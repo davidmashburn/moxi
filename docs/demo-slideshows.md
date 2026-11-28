@@ -1,6 +1,7 @@
 # Demo screenshot slideshows
 
-Capture the built application, then create a manifest in
+To view existing captures, start with the [slideshow index](../artifacts/demo-slideshows/index.md).
+To add a slideshow, capture the built application, then create a manifest in
 `artifacts/demo-slideshows/<demo-id>/manifest.json`. Keep the original PNGs in
 that directory. Each demo and distinct plot family has its own sequence.
 Do not reuse a polished end state as evidence of an intermediate interaction.

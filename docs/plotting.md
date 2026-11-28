@@ -285,9 +285,9 @@ spans, polar/radial sectors, calendar cells, graph-like edges, and sized points
 emit deterministic geometry in Python; the matching interval and edge families
 use native Scene primitives in Mojo. Every canonical mark name still has
 validation, exports, row-anchor hit testing, accessibility/tabular identity,
-and a shared parity/benchmark fixture. Rich nested-array layouts such as true
-Sankey routing, hierarchy packing, distribution envelopes, or contour surfaces
-remain explicit per-mark promotion work rather than implied upstream parity.
+and a shared parity/benchmark fixture. To use specialized geometry, opt into
+layout version 1 for a supported mark. The [capability table](capability-waves.md)
+links each family to its input contract, interaction behavior, and reference checks.
 
 ## Target matrix
 

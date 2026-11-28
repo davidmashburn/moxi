@@ -5,6 +5,7 @@ main. Seven completed their bounded experiments and 21 have partial implementati
 Across all 50 tracks, seven are implemented, nine completed their experiments and
 34 are partial as of November 26, 2026. The [delivery ledger](deferred-implementation.json)
 records the evidence and remaining acceptance criteria for each track.
+The [integration checkpoint](deferred-pause-handoff.md) records the earlier publication work.
 
 The [master plan on the planning branch](https://github.com/davidmashburn/moxi/blob/project-planning/DEFERRED-IMPLEMENTATION-MASTER.md)
 defines 28 feature and platform tracks, 15 vision experiments and seven additional

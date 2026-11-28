@@ -1,7 +1,8 @@
 # Constraint and graph layout evaluation
 
-The proposed [unified layout system](design/layout-system.md) consolidates this
-work into a target architecture and staged delivery plan. It is not yet implemented.
+The [layout design](design/layout-system.md) drew on this September 2026 research.
+The [delivery record](layout-delivery.md) identifies the parts later implemented
+in the optional retained layout workbench and the remaining acceptance checks.
 
 Research follow-up: 2026-09-24. This extends [the original research](layout-research.md)
 and revises its treatment of Cassowary. This pass changes documentation only.

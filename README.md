@@ -1,17 +1,36 @@
 # Moxi
 
-Moxi (pronounced "mox-ee") is an experimental native UI library for Mojo based on Rust's [Xilem](https://xilem.dev/) by Raph Levien. The
-name is a portmanteau of Mojo+Xilem and also plays off the meanings of "mojo" / "moxie." It's also a nod to the `xi` lineage behind
-Xilem. Notably, Xilem is based on SwiftUI, another major Chris Lattner project.
+Moxi (pronounced “mox-ee”) is an experimental native UI library for Mojo inspired by
+Raph Levien’s [Xilem](https://xilem.dev/). The name combines Mojo and Xilem,
+echoes “moxie,” and nods to Xilem’s `xi` lineage.
 
-Moxi is broader than a UI toolkit: the surface also includes a full plotting
-library, an in-process capability bus for agent-safe mutation authorization,
-and host bridges for iOS, Android, and the Web, alongside the core view and
-render pipeline. macOS on Apple Silicon (`osx-arm64`) provides the full demo
-catalog. Linux x86-64 (`linux-64`) has a provisional native retained layout
-workbench.
+Moxi also includes plotting, an in-process capability bus that authorizes
+mutations, and host bridges for iOS, Android, and the web.
 
-Three ideas anchor the design:
+## Quick start
+
+**Apple Silicon macOS.** The pinned Mojo 1.1.0 toolchain requires macOS 15+
+and Xcode or Command Line Tools 16+. Install [Pixi](https://pixi.sh), then run
+these commands from the repository root to open the Playground. See the
+[Mojo system requirements](https://mojolang.org/docs/requirements/) for prerequisites.
+
+```sh
+pixi run mojo --version
+pixi run demo
+```
+
+**x86-64 Linux.** Install the GTK4, Pango, and Cairo dependencies in the
+[layout workbench guide](docs/layout-workbench.md), then check and open the
+provisional native workbench from the repository root.
+
+```sh
+pixi run --locked linux-layout-check
+pixi run --locked linux-layout-workbench
+```
+
+To write your own application, start with the [authoring guide](docs/authoring/README.md).
+
+## Design
 
 1. **Identity-based reconciliation.** Declarative view trees are reconciled
    onto retained runtime state by stable id, reusing nodes across rebuilds
@@ -21,8 +40,7 @@ Three ideas anchor the design:
    Metal path, and a deterministic software renderer all consume the same
    contract.
 3. **Headless-first testing.** Deterministic headless renderers, golden-image
-   corpora, and shared conformance fixtures make behavior testable without a
-   display — a first-class design constraint, not an afterthought.
+   corpora, and shared conformance fixtures make behavior testable without a display.
 
 ## Highlights
 
@@ -72,21 +90,16 @@ API to the same application runtime.
 The [framework comparison](docs/authoring/comparisons.md) explains Moxi's choices
 alongside Xilem, Marko, Solid, React, Svelte, Vue, SwiftUI, Flutter, Qt Widgets,
 Qt Quick/QML, wxPython, and Enaml, with a separate discussion of Redux.
-Start with the comparison that answers your question:
 
 - **Xilem:** how declarative descriptions, retained UI state, and event routing
   fit together. This is Moxi's closest architectural reference.
 - **Marko 6 and Solid:** how concise authoring relates to fine-grained updates.
-  These are useful comfort and update-mechanism references; Moxi's ordinary
-  fields do not automatically track dependencies.
+  Moxi's ordinary fields do not automatically track dependencies.
 - **SwiftUI and Flutter:** how state ownership and declarative view descriptions
   fit native applications.
 - **React context and Redux:** how shared state reaches children and where
   mutations belong. State organization is a separate decision from how much UI
   work an update performs.
-
-The comparison separates authoring ergonomics, ownership, and update mechanics.
-It does not claim a cross-framework performance ranking.
 
 ## Recommended authoring example
 
@@ -115,7 +128,9 @@ def main():
     var app = App(HandlerHost(Counter()), Rect(0, 0, 320, 200))
 ```
 
-See the [authoring guide](docs/authoring/README.md) for keyed child identity,
+This example constructs the model and host. The [native counter](examples/authoring/window.mojo)
+also opens a window and runs the event loop. See the
+[authoring guide](docs/authoring/README.md) for keyed child identity,
 typed context routing, reset lifetimes, and the host/backend boundaries.
 
 ## Lower-level Component example
@@ -149,23 +164,9 @@ container with local event routing, and `TypedSubtreeExecutor`/
 rebuilding its parent. See [docs/features.md](docs/features.md) for the
 full runtime and reconciliation contract.
 
-## Quick start
+## Examples and project checks
 
-The pinned stable Mojo 1.1.0 compiler requires macOS 15+ on Apple silicon and
-Xcode or Command Line Tools 16+; see [Mojo system requirements](https://mojolang.org/docs/requirements/).
-Install [Pixi](https://pixi.sh), then run the macOS demo tasks:
-
-```sh
-pixi run mojo --version
-pixi run build
-pixi run test
-pixi run demo
-pixi run counter-demo
-pixi run plot-demo
-pixi run capability-bus-demo
-pixi run interactive-fractal-demo
-pixi run data-workbench
-```
+Run `pixi run build` to build the project and `pixi run test` for its test suite.
 
 To run the supported authoring examples and checks, start with the
 [authoring examples](examples/authoring/README.md):
@@ -202,13 +203,6 @@ paint example. Run `pixi run web-fractal-demo` to serve it in a browser. The [br
 linked scatter/histogram views and a virtualized table. See
 [the workbench guide](docs/data-workbench.md) for CSV limits, controls,
 validation evidence, and performance measurements.
-
-For the Linux native retained layout workbench, install the GTK4/Pango/Cairo
-dependencies in [the layout workbench guide](docs/layout-workbench.md), then
-run `pixi run --locked linux-layout-check` and
-`pixi run --locked linux-layout-workbench`. The guide records the compiled
-slice, shared frame/replay contract, external accessibility/clipboard evidence,
-and pending manual input checks.
 
 `pixi run workbench-release-gate` records the focused automated acceptance checks
 and their logs. See [the release gate](docs/workbench-release-gate.md) for optional

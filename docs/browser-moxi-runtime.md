@@ -1,17 +1,16 @@
 # Experimental Mojo/Moxi browser runtime
 
-P01 now has a running local browser path through the existing Mojo FDG
-application. Browser pointer/key/text/scroll/resize events enter
-`App[GraphApp]`; Moxi dispatches them, builds controls, produces scene commands,
-serializes SVG, and exports accessibility semantics. The existing
-`native/hosts/moxi_web_host.mjs` presents both outputs. Two apps have independent
-state and explicit teardown. No server or JavaScript solver participates in
-immediate input.
+The force-directed graph (FDG) experiment runs its Mojo application in the
+browser. Pointer, keyboard, text, scroll, and resize events enter
+`App[GraphApp]`. Moxi dispatches them, builds controls, and produces SVG and
+accessibility semantics. The [web host](../native/hosts/moxi_web_host.mjs)
+presents both outputs. Two app instances can keep independent state and shut
+down separately. Immediate input stays in the browser’s Mojo runtime.
 
-The [executable recipe](../experiments/browser-moxi/README.md) and
-[capture gallery](../artifacts/demo-slideshows/index.md) are the entry points.
-This remains an opt-in experiment, not a supported general web package or a
-replacement for the earlier standalone FDG solver probe.
+Follow the [build and run instructions](../experiments/browser-moxi/README.md)
+or open the [capture guide](../artifacts/demo-slideshows/browser-fdg/README.md).
+This opt-in experiment extends the standalone solver probe to a Moxi application.
+General web package support remains open.
 
 ## Supported experimental subset
 

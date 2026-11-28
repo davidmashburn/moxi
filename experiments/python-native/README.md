@@ -187,9 +187,11 @@ does not establish any of these.
 The build records the source revision **plus dirty state and source hashes**,
 compiler hash, object hash, original/bundled runtime hashes. The wheel
 inspection adds hashes of the wheel and installed binary members. The evidence
-manifest adds fixture, report, output and screenshot hashes. Binaries,
-renders, reports and generated HTML are ignored local outputs; small source,
-fixtures, documentation and the capture manifest remain reviewable.
+manifest adds fixture, report, output and screenshot hashes. Build binaries and
+machine-specific raw reports remain ignored local outputs. The
+[gallery publication bundle](../../artifacts/demo-slideshows/e04-python-native/README.md)
+retains selected exports, evidence pages, screenshots and portable summaries;
+it contains no wheels, objects or runtime libraries.
 
 No E02/E03 specialized plot dispatcher or implementation is edited. The
 compiled object imports their shared `moxi_plot` base, so integration must

@@ -1,8 +1,8 @@
 # D06: native geometry explorer (S1/S2)
 
-An executable **experimental** consumer of the public `moxi_spatial` package.
-Generated surfaces, camera navigation, selection, annotations and constrained
-edits run in the actual Moxi AppKit host with the bounded Metal depth bridge.
+Use this **experimental** macOS app to navigate generated surfaces, select and
+annotate geometry, and try constrained edits. It runs the public `moxi_spatial`
+package in the Moxi AppKit host with the bounded Metal depth bridge.
 This continues D05's experiment; it selects **no production renderer** and makes
 no 60 Hz or input-to-photon acceptance claim. No SceneKit dependency is added.
 

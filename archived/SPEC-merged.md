@@ -1,5 +1,7 @@
 # Moxi: AI-Native Reactive UI Specification for Mojo
 
+> Archived design draft. For implemented contracts, see the [architecture guide](../ARCHITECTURE.md).
+
 ## 1. Executive Summary and Design Goals
 
 Moxi is a proposed native, reactive user-interface framework for Mojo. It combines a declarative view layer, explicit state routing, a retained runtime widget tree, and platform rendering backends. Its design is informed by the architecture of Rust’s Xilem and Masonry, but the implementation must follow the capabilities and constraints of the target Mojo toolchain and operating system.

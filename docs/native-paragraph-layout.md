@@ -51,10 +51,11 @@ change; host notification wiring is not included in this slice.
 
 ## Boundaries
 
-This implements one region of paragraph/fixed-content leaves. Intrinsic queries,
-nested regions, adaptive built-ins, viewport virtualization, dependency graphs,
-and migration of `ColumnView` remain design work. It does not replace the
-existing estimated-text content-layout path.
+This slice implements one region of paragraph/fixed-content leaves. Intrinsic
+queries, nested regions, adaptive built-ins, viewport virtualization, dependency
+graphs, and migration of `ColumnView` are outside its scope. See the later
+[retained layout candidate](retained-layout.md) for nested flow/grid layout.
+This slice does not replace the existing estimated-text content-layout path.
 
 Native text currently uses the system font, natural/LTR/RTL base direction,
 word wrapping with a composed-cluster fallback, and LF/CR/CRLF hard breaks.

@@ -251,9 +251,10 @@ RECORDING DIRECTIONS
 
 IMPLEMENTATION FILES TO KEEP ALIGNED
 
-  src/moxi/capability.mojo
-  src/moxi/demo_browser.mojo
-  src/moxi/demo_walkthrough.mojo
+  src/moxi/capability_types.mojo
+  src/moxi/capability_bus.mojo
+  src/moxi_demo/demo_browser.mojo
+  src/moxi_demo/demo_walkthrough.mojo
   src/moxi/app.mojo
   src/moxi/interaction_showcase.mojo
   examples/demo_browser.mojo
@@ -265,6 +266,5 @@ IMPLEMENTATION FILES TO KEEP ALIGNED
   tests/demo_walkthrough.mojo
   tests/capability.mojo
 
-The script should be implemented beside the DemoBrowserState host path so the
-same capability names, event routing, and acceptance checks remain visible in
-source. Do not create a second fake demo runtime just for the recording.
+Keep the recording on the DemoBrowserState host path so the script and host
+tests exercise the same capability names, event routing, and state transitions.

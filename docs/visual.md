@@ -21,9 +21,11 @@ The browser interaction model and catalog policy are documented in
 Every catalog entry is mounted in the browser through a real component. Scene
 and plot entries declare a canvas and send their renderer-neutral scene to the
 active host renderer in that same window. The `Editable Live Component`
-entry watches `examples/editable_showcase.mojo` and swaps a rebuilt module into
-its existing canvas when the file is saved. Standalone tasks remain available
-as companion commands from the terminal.
+entry shares a session-local draft of `examples/editable_showcase.mojo` between
+its Source and Demo tabs. Run rebuilds the draft into the existing canvas;
+Revert restores and rebuilds the original source. Neither action writes the
+example file. See the [editable scene workflow](demo-browser.md#editable-scene-source).
+Standalone tasks remain available as companion commands from the terminal.
 
 Inspect the component-level showcase separately with:
 
@@ -92,8 +94,8 @@ attributes, and tears down both host and server. The served page publishes
 `window.__MOXI_HOST_READY__` and `window.__MOXI_HOST_STATE__` for a real-browser
 smoke check; this harness does not claim that a Mojo Web package runtime ships.
 
-This SVG is a deterministic design reference, not a fabricated runtime
-screenshot. The offscreen native scene has a checked-in tolerance/mask policy:
+These SVGs are deterministic design references. The offscreen native scene has
+a checked-in tolerance/mask policy:
 `pixi run native-screenshot-check` captures Metal pixels, compares them with
 the software oracle, and writes `dist/native-artifacts/native-scene-report.json`
 alongside the PPM capture. The CoreText region is explicitly masked because

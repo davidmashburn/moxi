@@ -3,10 +3,13 @@
 This example runs the **actual Mojo FDG solver, `App[GraphApp]`, Moxi event
 routing, view construction and SVG renderer** inside one Wasm64 instance per
 output. JavaScript handles notebook integration, browser input and bounded comms;
-it does not implement a substitute solver or graph scene. P01 remains unchanged.
-P02 informs the latest-state queue and generation checks; this bounded local graph
-does not need its million-point query server. P03's notebook and helpers remain
-independent. There is no P05 general adapter or shared chart/canvas change.
+it does not implement a substitute solver or graph scene. The
+[browser-runtime probe](../../../experiments/browser-moxi/README.md) (P01) remains
+unchanged. The [server-backed view probe](../../../experiments/server-backed-views/README.md)
+(P02) informs the latest-state queue and generation checks; this bounded local
+graph does not need its million-point query server. The [static notebook](README.md)
+and helpers (P03) remain independent. This slice adds no general notebook adapter
+or shared chart/canvas changes.
 
 ## Run
 

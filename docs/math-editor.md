@@ -10,9 +10,9 @@ the current selection.
 The standalone consumer has no Python or CAS dependency. The workbench adds an
 optional persistent SymPy process through the existing D01 boundary.
 
-This implementation is a local D02 candidate. See [measured evidence and remaining
-acceptance gates](math-editor-evidence.md); physical keyboard, IME, VoiceOver,
-and event-to-display acceptance are not established by automated replays.
+For this local D02 candidate, automated replays cover editing behavior.
+Physical keyboard, IME, VoiceOver, and event-to-display checks remain open.
+See the [measurements and acceptance gates](math-editor-evidence.md).
 
 ## Build and run
 

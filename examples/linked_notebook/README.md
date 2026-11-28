@@ -1,8 +1,7 @@
 # Linked plot notebook — P05 experiment
 
-A distinct second consumer: assay dose/response scatter plot, linked record
-selection, details, filtering and a keyboard-accessible table. The executable
-builds real Moxi `PlotDataTable`, `PlotSpec`, `PlotRuntime`, `PlotSelection`,
+Explore assay dose and response in a scatter plot. Selecting a record links
+the plot, details, and keyboard-accessible table. The executable builds Moxi `PlotDataTable`, `PlotSpec`, `PlotRuntime`, `PlotSelection`,
 `Scene`, accessibility snapshot and `SvgSceneRenderer` output. It has no FDG
 imports, solver or renamed graph. JavaScript presents the returned SVG and
 translates browser input; it does not calculate plot geometry or emulate Moxi.

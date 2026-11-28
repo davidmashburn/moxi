@@ -1,7 +1,8 @@
 # Layout research and proposed direction
 
-The proposed [unified layout system](design/layout-system.md) consolidates this
-work into a target architecture and staged delivery plan. It is not yet implemented.
+The [layout design](design/layout-system.md) drew on this September 2026 research.
+The [delivery record](layout-delivery.md) identifies the parts later implemented
+in the optional retained layout workbench and the remaining acceptance checks.
 
 Research date: 2026-09-24. The original proposal is preserved below with the
 recommendation updated after implementation and additional constraint-system

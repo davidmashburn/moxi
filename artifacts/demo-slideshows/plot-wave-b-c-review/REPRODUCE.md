@@ -97,8 +97,8 @@ changed hashes alone do not establish regression or improvement. The check
 record keeps every previous/new frame hash, and the review records structural
 and semantic comparisons against the committed observations.
 
-Raw driver, CSV, SVG and raster results and run logs remain locally under
-[output/e02-e03-d7fa3ed](../../../output/e02-e03-d7fa3ed/).
+Raw driver, CSV, SVG and raster results and run logs are generated locally under
+`output/e02-e03-d7fa3ed/`.
 Full project suites, installed consumers, package CI, native/GPU/physical input,
 screen-reader behavior, independent human/scientific acceptance and large-load
 performance are outside this evidence task and are not certified by it.

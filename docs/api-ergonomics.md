@@ -1,7 +1,7 @@
 # API ergonomics baseline
 
-The article review identified compile-time and diagnostic burden as risks for
-Moxi's Mojo-facing API. `pixi run api-ergonomics-quick` records a small public
+Measure how long a small Mojo consumer takes to compile and run, and how much
+diagnostic output an invalid request produces. `pixi run api-ergonomics-quick` records a small public
 consumer and request/effect example; `pixi run api-ergonomics-full` adds the
 composed and demo consumers.
 

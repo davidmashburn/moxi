@@ -2,8 +2,9 @@
 
 `moxi.overlay_layout.place_overlay` takes an anchor and viewport in the same
 published presentation coordinates. It tries ordered below/above/right/left
-candidates, chooses the first complete fit or greatest visible area, then shifts
-into the viewport. Oversized content receives a smaller allocation and
+candidates and chooses the first that fits completely, or the one with the
+greatest visible area if none fits. It then shifts the result into the viewport.
+Oversized content receives a smaller allocation and
 `needs_scroll`; remeasure at that width and supply scrolling rather than drawing
 outside the allocated rectangle. A removed anchor returns `present=False`.
 

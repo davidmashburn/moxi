@@ -2,9 +2,9 @@
 
 `moxi.retained_layout` is an optional Mojo-owned module. Mojo owns declarations,
 tree lifetime, flow/grid algorithms, measurement caches, staged geometry and
-snapshot publication. CoreText supplies paragraph measurements and AppKit draws
-the retained payloads; neither native service owns the layout tree. Kiwi remains
-the separate constraint-region dependency.
+snapshot publication. On macOS, CoreText supplies paragraph measurements and
+AppKit draws the retained payloads; neither native service owns the layout tree.
+Kiwi remains the separate constraint-region dependency.
 
 Run `pixi run retained-engine-test` for portable geometry contracts, or
 `pixi run retained-layout-check` on macOS for the CoreText integration. No Cargo

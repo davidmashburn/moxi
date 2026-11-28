@@ -6,7 +6,7 @@ local or CI sample. The host matrix and timing thresholds live in
 for the environment recorded in its JSON `environment` object (`git_revision`,
 dirty state, Mojo version, OS, and architecture).
 
-To refresh the macOS arm64 full-profile reference:
+From a clean repository root, refresh the macOS arm64 full-profile reference after reviewing changes to deterministic counters and checksums:
 
 ```sh
 MOXI_BENCHMARK_PROFILE=full \
@@ -15,8 +15,7 @@ MOXI_BENCHMARK_OUTPUT=benchmarks/results/macos-arm64-full.json \
 bash scripts/benchmark.sh
 ```
 
-Run this from a clean tree after reviewing deterministic counter/checksum
-changes, with at least the policy's three samples per case. The report is
+The policy requires at least three samples per case. The report is
 generated before the baseline file is written, so its `git_dirty` field
 describes the source revision being measured. Run
 `pixi run benchmark-policy-check` and review the diff; commit the baseline only

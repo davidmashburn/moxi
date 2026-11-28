@@ -4,7 +4,7 @@ Status: accepted for the convergence program.
 
 ## Decision
 
-Every upstream integration records a full Git revision, license, package
+Every upstream integration records a full Git revision, license, supported
 compiler range, supported platforms, and compatibility result. Moxi may use a
 Pixi Git source only after an isolated build succeeds. A flat submodule is
 reserved for a necessary compatibility patch that is intended for upstream;

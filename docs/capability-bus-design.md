@@ -1,9 +1,9 @@
 # Moxi capability-bus design note
 
-Status: design note aligned with the 0.5 implementation. This document describes
-the boundary that is shipped today and the seams reserved for a future agent
-bridge. It is not a promise that Moxi includes a network client, an LLM runtime,
-or a general-purpose JSON Schema implementation.
+The 0.5 capability bus authorizes named operations inside the UI process. This
+note covers that boundary and the extension points for a future agent bridge.
+Network clients, LLM runtimes, and general-purpose JSON Schema validation are
+outside the shipped implementation.
 
 The source of truth for the UI lifecycle is [ARCHITECTURE.md](../ARCHITECTURE.md).
 The executable contract examples are in [tests/capability.mojo](../tests/capability.mojo)

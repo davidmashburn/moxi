@@ -105,26 +105,28 @@ directory. The committed-document candidate contains the extension recipe and
 exact behavioral assertions so the result does not depend on keeping temporary
 files. No compile or assertion failure occurred in this exercise.
 
-## Friction and recommended documentation change
+## Friction observed before the guide update
 
 The existing guide identifies the correct files and warns about label IDs and
 stable source identity. Those instructions were sufficient to choose an
 extension location without changing the host.
 
-Three details still required reading implementation source:
+At the time of the exercise, three details required reading implementation
+source:
 
 - The model has `visible_value_at` and `visible_value_is_valid`, but the guide
-  does not show them. Using a visible position with `value_at`, which expects a
+  did not show them. Using a visible position with `value_at`, which expects a
   source row, would silently summarize the wrong observations after filtering.
 - Read-only derived UI can be computed in `build`; it does not need a second
-  mutation or refresh path. The guide does not currently show that pattern.
+  mutation or refresh path. The guide did not show that pattern.
 - The table's available height is manually calculated using 470, so adding a
   panel requires updating that unrelated-looking constant. This is app-specific
   layout knowledge, despite using public `ColumnView` APIs.
 
-The highest-value documentation improvement is a short extension recipe using
-the visible-row accessors and a routed filter test; the example above supplies
-that recipe. A broader helper or layout redesign is not justified by this one
+The recommended documentation improvement was a short extension recipe using
+the visible-row accessors and a routed filter test. The
+[guide now includes that recipe](data-workbench.md#add-a-summary-panel).
+A broader helper or layout redesign is not justified by this one
 exercise. A human developer should repeat it without implementation coaching
 before H6 is considered accepted.
 

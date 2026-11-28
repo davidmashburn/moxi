@@ -2,15 +2,14 @@
 
 E03 implements opt-in layout version 1 for the twelve Wave C rows in
 `docs/dataviz-capabilities.tsv`. The existing mark names and row-native version
-0 remain available. These implementations consume source hierarchies, edge
-lists, matrices, vectors and an explicit triangle mesh; row-native glyphs are
-not evidence of specialized behavior.
+0 remain available. Version 1 builds geometry from source hierarchies, edge
+lists, matrices, vectors, and an explicit triangle mesh. Select it when you need
+those relationships to determine the shape of the plot.
 
-This is a local implementation with bounded checks, not an E6 gate closure.
-The pinned upstream has **no tricontour module or API**, despite the prior inventory's
-`tricontour.mojo` entry (now corrected to `unavailable-at-pin`). Its slideshow explicitly records the missing reference.
-No substitute renderer is presented as upstream evidence. The other eleven
-references are produced by real unmodified upstream code.
+This local implementation has bounded checks. At the original upstream pin,
+eleven families had reference output. Tricontour lacked an upstream API and is
+marked `unavailable-at-pin`. The [dataviz 0.15.0 follow-up](../artifacts/demo-slideshows/plot-contour-followup/README.md)
+adds upstream tricontour output and records partial visual parity.
 
 Standalone specialized chords now use a centered square plot area and one closed
 path per positive ribbon or sector. Calendar grids reserve a month header and
@@ -220,5 +219,5 @@ unchanged; the added fields/primitive remain on existing provisional APIs.
 Not run: full repository/host suites, native windows, other operating systems,
 VoiceOver, independent human usability, large-data or physical-input performance.
 The timings describe these small source objects only and exclude rendering as
-stated in each record. Tricontour upstream parity remains unavailable. Parent
-review and integration, including E02 conflict resolution, remain outstanding.
+stated in each record. At the time of this run the tricontour reference was unavailable, and parent
+review and integration with E02 were still pending.

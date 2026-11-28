@@ -1,4 +1,7 @@
 # Moxi: AI-Native Reactive UI Specification for Mojo
+
+> Archived design draft. For implemented contracts, see the [architecture guide](../ARCHITECTURE.md).
+
 ## 1. Executive Summary
 Moxi is a high-performance, native graphical user interface framework built from the ground up for the Mojo 1.0 compilation ecosystem. By syncing the reactive, type-safe architecture of Rust's Xilem with Mojo’s hardware-level parallelism, MLIR code generation, and direct memory manipulation, Moxi achieves sub-millisecond layout passes and zero-allocation frame dispatches.
 ## Core Architectural Objectives

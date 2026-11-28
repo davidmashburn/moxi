@@ -2,8 +2,7 @@
 
 E01 adds opt-in layout version 1 for lollipop, waterfall, candlestick, bullet,
 grouped bar, stacked bar, Gantt, span chart and population pyramid. Existing
-PlotSpec version 1 and row-native layout version 0 remain compatible. The new
-work is geometry and source-row identity, not additional mark names.
+PlotSpec version 1 and row-native layout version 0 remain compatible. Version 1 adds specialized geometry and preserves source-row identity under the existing mark names.
 
 ```python
 from moxi import PlotSpec, plot

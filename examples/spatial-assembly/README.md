@@ -15,9 +15,15 @@ python3 examples/spatial-assembly/gallery.py
 
 The build uses the pinned Pixi Mojo environment when Mojo is absent from PATH. The check script builds both consumers and the public archive, runs the portable and native suites, precompiles both `moxi` and `moxi_spatial`, then compiles and replays **both complete applications** in a fresh `/tmp/moxi-d07-consumer.*` directory with only packaged Mojo imports. Native link inputs are the public spatial archive, each example's host object and the ordinary native text object. No source-tree import path is passed to these clean consumer builds.
 
-Full check/build/replay logs use `/tmp/moxi-d07-*`. The gallery recipe writes only `artifacts/demo-slideshows/spatial-assembly`: tracked candidates `manifest.json`, `provenance.json`, `timing.json`; ignored PNGs and self-contained `index.html`. It uses the existing `scripts/demo_slideshows.py` validator/renderer and does not edit the master gallery or deferred status registry. Provenance records HEAD, scoped dirty files, individual source hashes, aggregate source hash, executable hash, tool versions and commands. Regenerate after source edits.
+Full check/build/replay logs use `/tmp/moxi-d07-*`. The gallery recipe writes only `artifacts/demo-slideshows/spatial-assembly`. Its original output policy kept metadata as tracked candidates and PNGs/HTML ignored; the later [gallery review](../../artifacts/demo-slideshows/spatial-assembly/README.md) records the retained captures and validation. It uses the existing `scripts/demo_slideshows.py` validator/renderer and does not edit the master gallery or deferred status registry. Provenance records HEAD, scoped dirty files, individual source hashes, aggregate source hash, executable hash, tool versions and commands. Regenerate after source edits.
 
-Select a hierarchy row or click a surface. O/P/S choose orbit/pan/select; X/R choose translation/rotation, and Scale is a button. Drag visible handles in either view. Numeric input applies a delta (scale uses a multiplier); arrows translate along world X. Escape cancels, Cmd-Z undoes, Shift-Cmd-Z redoes. Probe mode alternates endpoints on actual surface hits, across either view. The clipping controls enable the X plane and advance its offset. Dispose/Recreate affects only the right view; Slow geometry demonstrates bounded latest-result computation. The window is deliberately fixed at 1200 × 790 points, with two 440 × 390 viewports.
+The window is deliberately fixed at 1200 × 790 points, with two 440 × 390 viewports.
+
+- Select a hierarchy row or click a surface.
+- O/P/S choose orbit/pan/select; X/R choose translation/rotation, and Scale is a button. Drag visible handles in either view.
+- Numeric input applies a delta (scale uses a multiplier); arrows translate along world X. Escape cancels, Cmd-Z undoes, Shift-Cmd-Z redoes.
+- Probe mode alternates endpoints on actual surface hits, across either view. The clipping controls enable the X plane and advance its offset.
+- Dispose/Recreate affects only the right view; Slow geometry demonstrates bounded latest-result computation.
 
 ## Shared document and independent views
 

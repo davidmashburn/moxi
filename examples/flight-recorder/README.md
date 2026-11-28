@@ -1,10 +1,11 @@
 # Experiment flight recorder (I15)
 
-Run from the repository root with Python 3.9+ and the Moxi Python reference renderer.
+Capture a synthetic sensor episode, then reopen it to inspect retained samples
+and gaps. Start the local recorder from the repository root with Python 3.9+
+and the Moxi Python reference renderer.
 
 ```sh
 PYTHONPATH=python python3 examples/flight-recorder/app.py
-PYTHONPATH=python python3 -m unittest discover -v -s examples/flight-recorder
 ```
 
 Open http://127.0.0.1:8175/ and choose **Capture episode**. Inspect ticks with the slider and arrow keys. Save the JSON, reload the page, and reopen the downloaded file. Repeat with **Omit async result** selected. Edit a copy of a file to remove one sample and reopen it to see the missing tick. The server processes episodes in memory and never writes uploaded files.
@@ -18,6 +19,12 @@ An episode identifies the schema, instrument, seed, logical clock, retention cap
 Reopen renders stored readings through Moxi PlotSpec and Figure. It never invokes the generator or the peak worker. The probe records logical sample times, not thread scheduling or wall-clock completion times. Historical readings lost to eviction, physical sensor state and alternative experiment outcomes are outside replay coverage.
 
 ## Verification record
+
+Run the recorder tests separately from the server:
+
+```sh
+PYTHONPATH=python python3 -m unittest discover -v -s examples/flight-recorder
+```
 
 The [capture manifest](evidence/flight-recorder/manifest.json) records the source revision, browser, fixture, actions and expected observations. All four scenarios passed in the collaborative browser on November 26, 2026 UTC. The [slideshow](evidence/flight-recorder/index.html) includes the observed states. The two JSON files under evidence are reusable reopen fixtures. Human usability, assistive technology, physical input and other browser/OS combinations have not been exercised. The source is synthetic and has no physical instrument integration.
 

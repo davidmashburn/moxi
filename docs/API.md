@@ -129,9 +129,10 @@ wxPython-style example browser. The catalog exposes real source paths, Pixi
 tasks, page kinds, and source excerpts; `DemoBrowserState` mounts the
 catalog pages through typed `ComponentSlot`s. Scene and plot pages mount a
 real canvas node and the host renders their `Scene` in the same window. The
-opt-in editable page uses `MacOSFileWatcher` and `MacOSLiveScript` to rebuild
-an exported `moxi_live_frame` module in place; standalone Pixi tasks remain
-separate companion entrypoints. The core `App` remains process-neutral.
+opt-in editable page rebuilds an exported `moxi_live_frame` module in place;
+see the [draft, Run, and Revert workflow](demo-browser.md#editable-scene-source).
+Standalone Pixi tasks remain separate companion entrypoints. The core `App`
+remains process-neutral.
 
 ## Focused import paths
 
@@ -177,8 +178,8 @@ adds a pointer-owned press threshold, cancellation, and stable-key drop
 command around that collection mutation. `ScrollbarState` adds
 renderer-independent thumb geometry and step/page movement for fixed or
 variable content; overflowing roots and linear containers emit a static
-track/thumb paint command that every renderer can consume. Pointer-driven thumb
-dragging remains a follow-up. `PopupLayerState` provides nested
+track/thumb paint command that every renderer can consume. `App` handles
+pointer-driven thumb dragging and track paging. `PopupLayerState` provides nested
 combo/menu/context-menu/dialog
 layers with placement, keyboard dismissal, stable action IDs, and explicit
 focus restoration.
@@ -250,9 +251,9 @@ normalize host input and expose deterministic software fallbacks;
 shims and local demo artifacts are provided under `native/hosts/`,
 `native/ios/`, `native/android/`, and `native/web/`. The workspace now resolves
 the portable package for `osx-arm64` and `linux-64`; `pixi run headless-check`
-is the Linux package/plot smoke lane. Native iOS, Android, and Web host
-adapters remain unavailable, and public package availability still depends on
-the release-channel preflight and upload step.
+is the Linux package/plot smoke lane. The iOS, Android, and Web host shims
+remain separate from Mojo runtime integration for those targets. Public package
+availability still depends on the release-channel preflight and upload step.
 `MacOSWindow` and `LinuxWindow` expose
 native queue depth, dropped-event, and draw-command-overflow counters for
 adapter diagnostics.

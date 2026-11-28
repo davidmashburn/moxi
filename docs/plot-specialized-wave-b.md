@@ -1,12 +1,11 @@
 # Specialized Wave B layouts (E02)
 
-E02 adds opt-in `layout_version: 1` geometry for fourteen distinct families, including
-`radialbar` from the authoritative capability inventory. Version 0 remains the
-existing row-native catalog. The capability TSV continues to describe that baseline;
-its contour module attribution is corrected to `absent-at-pin`. Specialized support
-is described here, not inferred from catalog mark names.
+E02 adds opt-in `layout_version: 1` geometry for fourteen families, including
+`radialbar`. The [capability inventory](dataviz-capabilities.tsv) records their
+version 0 row-native baseline. Its `absent-at-pin` label for contour refers to
+the pinned upstream module. The table below describes Moxi’s version 1 geometry.
 
-The E01 restrictions still apply: one untransformed layer, implicit linear scales,
+The [Wave A restrictions](plot-specialized-wave-a.md) still apply: one untransformed layer, implicit linear scales,
 no facets, composition, explicit scales or transforms. Existing PlotSpec wire fields
 are reused; no wire version or field is added. `specialize()` opts in. Unsupported
 channels/options fail validation. No automatic downgrade to version 0 occurs.
@@ -62,7 +61,7 @@ in `tests/fixtures/wave_b/DEJAVU-LICENSE`.
 **Neither contour API exists in the pinned source.** A tracked-tree search for
 `contour` under `dataviz` exits 1, and `dataviz/contour.mojo` is absent. The two
 contour slideshows show that primary-source absence report instead of substituting
-another renderer. Their real upstream-output gate remains missing.
+another renderer. Those checks were blocked at the original pin. The [0.15.0 follow-up](../artifacts/demo-slideshows/plot-contour-followup/README.md) supplies upstream output and records the remaining geometry differences.
 
 Both runners use 640×480 canvases, equal source values, 48/32/28/36 margins,
 3-pixel upstream point radius versus 6-pixel Moxi diameter, no upstream legend,
@@ -71,7 +70,7 @@ colors and mark color are normalized where the public Theme API permits. Several
 upstream categorical marks hard-code their palette; no upstream source is patched.
 Moxi's Python renderer and Canvas renderer have different presentation styles.
 
-Narrow checks in `compare.py` require colored plot-region silhouette overlap >98%
+The original checks in `compare.py` required colored plot-region silhouette overlap >98%
 for pie/donut/polar_bar/radialbar/violin/ridgeline/nightingale/streamgraph, >96% for
 gauge, exact radar/polar SVG vertex correspondence within 0.001 px, and source-row
 beeswarm centers within 1 px (upstream rounds/truncates pixel centers). Full-image
@@ -81,9 +80,11 @@ for radial families, and uses sampled arcs. Upstream renders category/radial lab
 Canvas currently lacks text/legend labels. These are remaining differences, not
 waived pixel checks disguised as parity.
 
-Ridgeline's top peak exceeds the nominal y domain: upstream paints into the top
-margin, while Moxi clamps it to the plot boundary. The silhouette comparison
-crops both images to the shared plot rectangle and does not cover that overflow.
+The original ridgeline check cropped both images to the plot rectangle, hiding
+the clipped peak. Moxi now expands the domain to include the whole curve.
+The [ridgeline follow-up](../artifacts/demo-slideshows/plot-ridgeline-followup/README.md)
+compares complete path vertices and explains why the repaired framing fails
+the historical silhouette threshold.
 
 ## Shared boundaries and interaction
 
@@ -123,8 +124,10 @@ registry is the only family inventory; the checked JSON export contains its hash
 
 ## Verification and reproduction
 
-Use separate E02 environment/output directories; the upstream checkout stays
-unchanged. Run from the implementation worktree:
+First follow the clone and locked Pixi install steps in the
+[Wave A reproduction guide](plot-specialized-wave-a.md#exact-reproduction-and-capture)
+to prepare `/tmp/moxi-e01-dataviz`. From the Moxi repository root, use separate
+Wave B environment and output directories:
 
 ```sh
 python3 -m venv /tmp/moxi-e02-venv

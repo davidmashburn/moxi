@@ -127,7 +127,8 @@ These checks do not substitute for physical pointer/keyboard inspection.
 After building, `python3 tests/test_python.py` checks the Python bridge against
 the real executable, including SVG/Unicode output, validation failures, and
 native launch/exit through the viewer's smoke mode. It requires a desktop
-session. Notebook frontend rendering itself has not been verified.
+session. Separate notebook frontend checks and their limits are documented in
+the [Jupyter verification recipe](notebook/README.md#frontend-and-evidence).
 
 `scripts/check-native-frame.sh` instruments every AppKit draw during 60 frames
 of control clicks, node selection, and simulation updates. It rejects any

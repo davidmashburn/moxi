@@ -129,7 +129,7 @@ else:
     )
 ```
 
-The same `build` method also floors derived widths below usable values, for
+The same `build` method also enforces minimum widths for derived values, for
 example clamping `page_width` to `240.0` and `main_width` to `240.0`. Width
 arithmetic that subtracts fixed chrome should be clamped (or expressed as
 `AxisSize.fill`) rather than allowed to go negative when the window narrows.

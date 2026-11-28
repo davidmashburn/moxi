@@ -68,7 +68,8 @@ pixi run content-layout-benchmark
 
 The reference check compares all nine rectangles in three shared fixtures with
 Taffy 0.14.0: weighted fill with a maximum, a padded column, and wrapped text at
-its allocated width. Both fixtures use the same deterministic text estimator.
+its allocated width. Both implementations use the same deterministic text
+estimator.
 This is evidence for those cases, not CSS conformance or native text parity.
 Rust is required only for the isolated reference experiment.
 

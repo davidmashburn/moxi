@@ -1,8 +1,9 @@
 # Moxi and Xilem
 
-Status: comparison and implementation plan for Moxi 0.5 plus experimental
-post-0.5 slices, checked against
-Xilem's upstream documentation and repository links on 2026-08-31.
+This comparison records Moxi 0.5 and its experimental extensions as of
+August 31, 2026. The gaps and proposed work below refer to that baseline.
+For current guidance, see the [authoring comparison](authoring/comparisons.md)
+and [support matrix](support-matrix.md).
 
 ## Executive summary
 

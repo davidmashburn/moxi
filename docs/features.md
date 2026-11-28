@@ -1,9 +1,8 @@
 # Moxi feature inventory
 
-This is the full per-feature inventory behind the [README](../README.md) pitch:
-every shipped capability, the exact 0.5/Core scope boundary, and the demo/example
-catalog. Fallback and limitation notes are preserved alongside the capabilities
-they qualify — they are load-bearing, not caveats to skim past.
+Use this inventory to find a feature, its supported backends, and a demo that
+exercises it. The [scope boundaries](#scope-boundaries) distinguish the 0.5
+baseline from later additions. Each feature lists its own limits and fallbacks.
 
 ## Data flow
 
@@ -419,17 +418,11 @@ its evidence is in [support-matrix.md](support-matrix.md).
 - A deterministic browser-host lifecycle harness that serves the Web demo,
   replays normalized input, verifies Canvas sizing and ARIA publication, and
   always tears down its server/host.
-- Shared platform host bridges for iOS, Android, and Web that normalize
-  touch/pointer/key/text/resize input and provide deterministic software/SVG
-  fallbacks. SDK-backed host artifacts now include an arm64 iOS simulator app,
-  an arm64 Android API-35 debug APK, and a browser Canvas demo; the Mojo
-  package itself remains target-neutral until Mojo iOS/Android/Web runtimes
-  are available.
-
-The named iOS, Android, and Web bridges normalize host events and provide
-fallback output. SDK-backed host artifacts are checked by `pixi run
-host-check`; the Mojo package remains capability-gated for native availability
-because it is currently published as an `osx-arm64` package.
+- iOS, Android, and web host bridges normalize touch, pointer, key, text, and
+  resize events and provide deterministic software or SVG fallbacks.
+  `pixi run host-check` checks the host artifacts. The Mojo workspace targets
+  `osx-arm64` and `linux-64`. The [browser runtime experiment](browser-moxi-runtime.md)
+  uses a separate compiler route for a bounded application.
 
 `pixi run ios-build` requires Xcode and produces a signed arm64 simulator app
 at `output/ios-host-sim/MoxiHost.app`. `pixi run android-build` requires the
@@ -661,12 +654,11 @@ shift-brush, option-lasso, mark visibility, and a deterministic streaming
 update are all exercised in place. The headless `plot-gallery` replay also
 demonstrates linked selection. Press `Escape` to clear the search query.
 
-The `Editable Live Component` watches `examples/editable_showcase.mojo`: save
-that file in your editor and its exported scene is rebuilt and swapped into
-the existing canvas. Close the window to end the event loop. `pixi run
-live-reload-check` validates that build/load/render ABI without a GUI. See
-[demo-browser.md](demo-browser.md#editable-source-and-hot-reload) for the full
-editable-source workflow.
+In `Editable Live Component`, edit the scene draft in the Playground and
+choose **Run** to compile it. A failed build leaves the last successful scene
+visible. **Revert** restores and rebuilds the original source. Both actions
+leave the example file on disk intact. See the [editable scene guide](demo-browser.md#editable-scene-source)
+for keyboard shortcuts, diagnostics, and the `live-editor-check` task.
 
 `pixi run hello-window-demo` retains the smallest native window example.
 `pixi run capability-bus-demo` opens the ten-step walkthrough component. Its
@@ -776,9 +768,8 @@ count label, and button, then regenerates the view and command stream after
 each click on `Increment` or root-size change. The smaller lifecycle example
 is in [../examples/hello_component.mojo](../examples/hello_component.mojo).
 
-For a source file that can be edited and reloaded while the host stays open,
-see [../examples/editable_showcase.mojo](../examples/editable_showcase.mojo)
-and [demo-browser.md](demo-browser.md#editable-source-and-hot-reload).
+The [editable showcase](../examples/editable_showcase.mojo) supplies the initial
+draft for the [Playground scene editor](demo-browser.md#editable-scene-source).
 
 The reusable-control and horizontal-layout slice is in
 [../examples/row.mojo](../examples/row.mojo) and uses the shared `RowState`

@@ -3,7 +3,7 @@
 Status: provisional architecture record, audited October 4, 2026.
 
 This document is the implementation-side companion to the
-[ecosystem convergence plan](../../../moxi-project-planning/ECOSYSTEM-CONVERGENCE-PLAN.md).
+[ecosystem convergence plan](https://github.com/davidmashburn/moxi/blob/project-planning/ECOSYSTEM-CONVERGENCE-PLAN.md).
 It records what Moxi owns, what remains an adapter, and which upstream
 compatibility facts have been measured rather than assumed.
 

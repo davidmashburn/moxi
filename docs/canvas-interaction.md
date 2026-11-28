@@ -1,7 +1,7 @@
 # Moxi canvas interaction
 
-D03 adds the `moxi_canvas` package and two running Moxi consumers: a rich-node
-composition probe and a freeform processing graph. Both mount ordinary
+Two applications demonstrate `moxi_canvas` (D03). The composition probe embeds
+controls in rich nodes, and the freeform graph editor connects processing nodes. Both mount ordinary
 `Component` implementations containing text input, buttons and sliders. They
 share the same document, interaction, geometry, history and native presenter.
 The public graph is an editor fixture; it does not execute processing pipelines.

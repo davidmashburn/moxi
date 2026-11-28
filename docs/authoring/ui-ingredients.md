@@ -1,39 +1,15 @@
 # UI Library Ingredients, Paradigms, and Architecture: Moxi in Context
 
-This document breaks down the fundamental "ingredients" of graphical user interface (GUI) libraries into a clear taxonomy. It provides architectural context for the decisions made in Moxi, drawing on the analysis in [comparisons.md](comparisons.md), Raph Levien’s foundational essays on reactive UI architecture, and modern GUI systems across native and web ecosystems.
+When a list changes order, how does an editor keep its draft, cursor, and focus
+on the right item? The answer involves several decisions. The application owns
+the draft, keys identify the item across updates, and the runtime routes input
+to the current owner. Two frameworks can look alike at the call site and handle
+these responsibilities differently.
 
----
+The six layers below organize those decisions. For worked Moxi examples, see
+the [authoring guide](README.md) and [framework comparisons](comparisons.md).
 
-## 1. The Central Problem of GUI Architecture
-
-At its core, every UI library is an answer to a single fundamental challenge:
-> **How do you synchronize dynamic, domain-specific application state with a visual, interactive output across time, while maintaining high performance, stable interactive identity (focus, cursor, selection, IME), and robust event delivery?**
-
-In native systems languages like Mojo, C++, and Rust, this problem is compounded by ownership, lifetimes, memory layout, and the avoidance of dangling pointers or cyclic reference graphs.
-
----
-
-## 2. The Taxonomy of UI Ingredients
-
-Every UI architecture can be broken into **six orthogonal layers**:
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ 1. State Ownership & Data Flow (Where state lives & who owns it)       │
-├────────────────────────────────────────────────────────────────────────┤
-│ 2. Authoring Paradigm (How the programmer describes the UI)           │
-├────────────────────────────────────────────────────────────────────────┤
-│ 3. Change Detection & Invalidation (How the runtime knows what changed)│
-├────────────────────────────────────────────────────────────────────────┤
-│ 4. Reconciliation & Runtime Graph (Virtual vs. Retained representation)│
-├────────────────────────────────────────────────────────────────────────┤
-│ 5. Identity & Ephemeral State (Preserving focus, scroll, selection)   │
-├────────────────────────────────────────────────────────────────────────┤
-│ 6. Event Routing & Async Boundaries (How actions flow back safely)     │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
----
+## Six decisions in UI architecture
 
 ### Layer 1: State Ownership & Modeling
 *Where does application truth live, and who is responsible for its memory?*
@@ -41,18 +17,18 @@ Every UI architecture can be broken into **six orthogonal layers**:
 * **Plain Value Types (Algebraic Data Types / Value Semantics)**:
   * Application state is stored in plain, idiomatic language structs/types with natural field ownership.
   * No base classes, framework introspection proxies, or hidden subscribers.
-  * *Examples*: Moxi (`struct Screen`), Xilem, SwiftUI (`struct View` state models).
+  * *Examples*: Moxi (a model struct implementing `Screen`), Xilem, SwiftUI (`struct View` state models).
 * **Retained Object Graphs (Classic OOP Model)**:
   * State is distributed across long-lived widget objects on the heap. Application logic queries and updates widgets directly (`textBox.getText()`, `progressBar.setValue()`).
-  * *Tradeoffs*: Leads to synchronization drift (state duplicated between widgets and domain models), tight coupling, and cyclic ownership graphs (`parent <-> child`).
+  * *Tradeoffs*: When a widget and domain model store the same value, their owners must keep the copies in sync. Parent and child references also need a clear lifetime policy.
   * *Examples*: Qt Widgets (`QObject`), wxWidgets, Win32, classic DOM.
 * **Centralized Single-Store / Unidirectional Data Flow**:
-  * State lives in a single normalized tree. Changes occur exclusively by dispatching action objects through pure reducer functions (`(state, action) -> new_state`).
-  * *Tradeoffs*: Highly predictable, serializable, and debuggable; but induces high verbosity and prop drilling unless accompanied by scoped selectors.
+  * An application keeps its model in a central store. Actions or messages describe changes, and an update function computes the next state.
+  * *Tradeoffs*: Serializable state and explicit actions make updates easier to trace. The cost is extra action definitions and wiring to deliver state to the views that need it.
   * *Examples*: Redux, The Elm Architecture (TEA).
 * **Entity Component System (ECS)**:
-  * State is decomposed into flat tables of data components indexed by sparse integer entity IDs, transformed sequentially by systems.
-  * *Tradeoffs*: Excellent for cache locality in games with flat or spatial queries, but historically ill-suited for GUI. GUI is inherently a nested tree hierarchy with cascading parent-child layout constraints, focus rings, clipping boundaries, and event bubbling. Emulating hierarchical trees over flat ECS tables introduces significant relational indexing overhead.
+  * Entities have IDs. Systems operate on the components attached to entities, often processing a group of similar components together.
+  * *Tradeoffs*: Grouping components by type can improve locality when many entities need the same operation. Layout, clipping, focus, and event routing also need parent–child relationships, so a UI built this way must maintain those links.
   * *Examples*: Bevy UI, Flecs GUI experiments.
 * **Lenses & Scopes (Functional State Slicing)**:
   * A lens provides bidirectional access to a sub-field of a parent model (`get: State -> SubState`, `set: (State, SubState) -> State`).
@@ -71,8 +47,8 @@ Every UI architecture can be broken into **six orthogonal layers**:
         count++;
     }
     ```
-  * *Pros*: Zero synchronization bugs; no retained widget tree; trivial dynamic UI.
-  * *Cons*: Layout negotiation is complex (often requiring 2+ frame delays or multi-pass layout hacks); continuous CPU/GPU load; highly problematic for native accessibility (screen readers need a persistent semantic tree) and complex text/IME input.
+  * *Pros*: Controls can read the application’s current values each frame. A conditional can add or remove a control without a separate widget mutation.
+  * *Cons*: Layout may need multiple passes. Text editing and accessibility need stable identities across frames, and continuous redraw can consume resources while idle.
   * *Examples*: Dear ImGui, egui.
 * **Pure Declarative Render Functions**:
   * An ephemeral view function runs against current state to return a lightweight description of the interface:
@@ -111,8 +87,8 @@ Coarse Invalidation           Fine-Grained Signals                Compiler Depen
   * Mutating a model triggers an invalidation flag on a component boundary. On the next tick, the component's `render()` method runs completely.
   * *Examples*: React (`setState`), Flutter (`setState`), Moxi's authoring contract (rebuilds declarations on event dispatch or synchronous command).
 * **Signals & Observers (Fine-Grained Reactivity)**:
-  * Values are wrapped in observable containers (`Signal[T]`). When an expression or component reads the signal, it registers as a subscriber in a runtime reactive graph. Writing to the signal immediately notifies only its direct subscribers.
-  * *Pros*: O(1) pinpoint updates without re-evaluating whole component functions or diffing trees.
+  * Values are wrapped in observable containers (`Signal[T]`). When an expression or component reads the signal, it registers as a subscriber in a runtime reactive graph. A write can invalidate subscribed computations. The framework determines when they run.
+  * *Pros*: A changed value can update just its subscribers. The cost depends on how many computations it invalidates and what they do.
   * *Cons*: Runtime memory overhead for the subscription dependency graph; dynamic allocations for closure callbacks; potential subscription leaks.
   * *Examples*: SolidJS, Vue 3 `ref`, Svelte 5 runes, Qt Signals & Slots.
 * **Compiler-Driven Dependency Tracking**:
@@ -132,7 +108,7 @@ Coarse Invalidation           Fine-Grained Signals                Compiler Depen
   * *Examples*: Masonry (in the Linebender/Xilem stack), Qt `QWidget`, DOM elements.
 * **Virtual DOM / Ephemeral Tree Diffing**:
   * Each render generates a transient tree of descriptors.
-  * A reconciler compares the new descriptor tree with the previous descriptor tree (or directly updates the retained widget tree) by matching identities: `(kind, id, key)`.
+  * A reconciler matches new declarations to earlier declarations or retained widgets using the framework’s identity rules.
   * It emits granular mutation commands (create, reuse, update, move, destroy) into the retained engine.
   * *Examples*: React reconciler, Flutter Element/RenderObject tree, Xilem diffing into Masonry, Moxi `ColumnRuntime`.
 * **Compiled Direct Mutations (No VDOM)**:
@@ -145,7 +121,7 @@ Coarse Invalidation           Fine-Grained Signals                Compiler Depen
 *How does transient interactive state (text cursor, IME composition, scroll position, focus) survive when views re-render?*
 
 * **Hooks (`useState`, `useEffect`)**:
-  * Local state is stored in an array owned by the underlying runtime node, indexed implicitly by the **lexical call order** during render.
+  * The runtime associates hook state with a component and the order of its hook calls. A stable call order lets a later render recover the same state.
   * *Fragility*: Rules of Hooks (cannot be called inside conditionals or loops).
 * **Explicit Keys & ID Paths**:
   * Elements in collections or dynamic trees carry explicit developer-provided or generation-indexed keys.
@@ -153,9 +129,9 @@ Coarse Invalidation           Fine-Grained Signals                Compiler Depen
 * **Property Wrappers & Bindings**:
   * Language attributes (`@State`, `@Binding` in SwiftUI) distinguish view-local storage from external model projections.
 * **Lifecycle & Reset Boundaries**:
-  * A critical distinction formulated in Moxi: **Replacement vs. Reset**.
+  * Moxi distinguishes updating an existing owner from starting a new lifetime.
     * *Replacement (in-place update)*: Preserves logical identity; selection, IME, and existing action routes continue to point to the current owner.
-    * *Reset (new lifetime)*: Clears retained controls, resets scroll capture, flushes IME and user input buffers, and rejects any queued asynchronous tasks from the prior lifetime.
+    * *Reset (new lifetime)*: Retires the old root and its owned requests. On supported native backends, integrated reset also retires queued user input and marked text while preserving lifecycle events such as resize. See the [reset contracts](README.md).
 
 ---
 
@@ -164,27 +140,25 @@ Coarse Invalidation           Fine-Grained Signals                Compiler Depen
 
 * **Direct Callbacks & Captured Closures**:
   * Widgets store callback closures: `button.on_click = || state.count += 1`.
-  * *The Systems Hazard*: In Rust and Mojo, capturing mutable pointers in retained widgets introduces aliasing violations, cyclic ownership, or lifetime compilation errors.
+  * *Lifetime concern*: A retained callback can outlive the model it addresses. The design must establish who owns the model and when the callback becomes invalid.
 * **Decoupled Method References / Action Queues**:
   * Views emit declarative action tokens or method pointers (`Self.increment`), never raw closures capturing model instances.
   * The runtime routes the action to the current live instance of the model during dispatch.
   * *Examples*: Elm messages, Xilem message routing, Moxi's `ActionQueue` and `moxi.authoring.UI` method references.
 * **Generational Task Lifetimes**:
-  * Background tasks and external requests are tagged with generation IDs tied to an explicit lifecycle scope. If a scope is destroyed before the task completes, late arriving results are discarded automatically, preventing race conditions or stale writes.
+  * Background tasks and external requests are tagged with generation IDs tied to an explicit lifecycle scope. If a scope is destroyed before the task completes, the receiver can reject a result tagged with the old generation before applying it to the new owner.
 
 ---
 
-# 3. What Does Moxi Choose?
-
-Moxi's authoring and runtime architecture (documented in [comparisons.md](comparisons.md) and [xilem-comparison.md](../xilem-comparison.md)) makes specific, deliberate choices:
+## How Moxi combines these layers
 
 | Ingredient | Moxi's Choice | Rationale & Tradeoffs |
 |---|---|---|
-| **State Ownership** | **Plain Mojo Value Structs (`Screen`)** | Avoids heap-allocated framework objects. State belongs to the author with idiomatic Mojo `mut self` methods. |
+| **State Ownership** | **Model structs implementing `Screen`** | State belongs to the author with idiomatic Mojo `mut self` methods. |
 | **Authoring Surface** | **Pure `render(self, mut ui: UI[Self])`** | Declarative, pure descriptions. No JSX, no custom DSL, no runtime compiler dependencies. |
 | **Reactivity / Invalidation** | **Event-Driven & Command Rebuilds (No Auto Tracking)** | Plain assignments do not notify. Rebuilds are triggered by dispatched events or synchronous `update_model` commands. Avoids runtime signal overhead. |
-| **Reconciliation** | **`ColumnRuntime` Retained Control Tree** | Flat, parent-aware `ViewNode` declarations diffed into retained controls using `(kind, id, key)`. Retains layout caches and native platform handles. |
-| **Identity & Lifetimes** | **`Keyed[T]` + Explicit Lifetime Contract** | Dynamic items use stable keys. Replacement updates current owner; explicit `reset()` retires retained controls, native IME, and queued tasks. |
+| **Reconciliation** | **`ColumnRuntime` Retained Control Tree** | The runtime matches flat, parent-aware `ViewNode` declarations to retained slots by ID and kind. Those slots retain control state and layout caches. Platform adapters own native handles. |
+| **Identity & Lifetimes** | **`Keyed[T]` + Explicit Lifetime Contract** | Dynamic items use stable keys. Replacement updates current owner; a root reset retires its UI lifetime and owned requests. |
 | **Event Routing** | **Typed Method References (`Self.method`) & Scopes** | No closures capturing pointers. The runtime resolves the method on the current owner at dispatch time. |
 | **Async & Agent Boundary**| **Deterministic Tasks + `CapabilityBus`** | Generation-tagged request lifecycles with explicit cancellation; in-process capability bus for authorized agent interactions. |
 
@@ -192,7 +166,7 @@ Moxi's authoring and runtime architecture (documented in [comparisons.md](compar
 
 The browser fractal uses the lower-level `Component` and `ColumnView` API. Mojo rebuilds the control declarations. JavaScript retains matching HTML elements so the depth field keeps focus during progress updates. The canvas has a different lifetime. Completed lines accumulate as pixels, so drawing one million lines does not require one million retained geometry objects. [Web walkthrough](../moxi-on-the-web.md) · [Renderer and widget measurements](../fractal-benchmarks.md#cost-of-updating-the-browser-controls)
 
-# 4. Design tradeoffs in Mojo
+## Tradeoffs for Mojo applications
 
 Value-owned state and method references let a retained control deliver its action to the current model without holding a mutable reference to it. Rebuilding declarations also lets Moxi reuse native controls, cached layout and accessibility nodes between renders. The browser fractal delegates those controls and their layout to the browser.
 

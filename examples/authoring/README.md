@@ -15,13 +15,15 @@ complete model file. Counter and Form also retain `pixi run counter-demo` and
 `pixi run form-demo`. The other standalone lessons run with `pixi run authoring-editors`,
 `pixi run authoring-shared`, and `pixi run authoring-workspace`.
 
-These lessons teach application authoring. Nested Containers, Composed, Rows,
-Alignment, Wrapped Text, and Wx Style teach component composition and layout;
-use them when you need those lower-level contracts. Plotting, scene, Metal,
-fractal, and Live Script pages retain their specialized rendering/host paths.
-`workspace.mojo` combines them: a shared document, keyed groups, and keyed drafts
-inside each group. Add, close, reverse, and reset operate through ordinary methods;
-the workspace needs one handwritten route to supply the shared document.
+`workspace.mojo` combines the introductory patterns in one application. Groups
+share a document, and each keyed group owns keyed drafts. Add, close, reverse,
+and reset use ordinary methods. One handwritten route supplies the shared
+document.
+
+For lower-level component composition and layout, open Nested Containers,
+Composed, Rows, Alignment, Wrapped Text, or Wx Style in the Playground.
+Plotting, scene, Metal, fractal, and Live Script pages use specialized rendering
+and host paths.
 
 To try extending it without a supplied solution, use the
 [group-action authoring trial](human-trial.md). It includes a behavior checklist

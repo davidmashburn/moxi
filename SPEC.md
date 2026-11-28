@@ -2,8 +2,10 @@
 
 > Status: design notes, not the 0.5.0 implementation specification. For the
 > current component, layout, runtime, rendering, and validation contracts see
-> [ARCHITECTURE.md](ARCHITECTURE.md). Some examples and sections below are
-> proposals and may not compile against the current package.
+> [ARCHITECTURE.md](ARCHITECTURE.md). Unless explicitly identified as an
+> implemented contract, the sections below describe proposals. Examples may not
+> compile against the current package. Claims about zero allocation, zero
+> overhead, or hardware timing are design goals, not measured guarantees.
 
 ## 1. Executive Summary & Design Paradigm
 Moxi is a proposed native architecture for bringing reactive, type-safe, and declarative user-interface patterns popularized by [Xilem](https://github.com/linebender/xilem) into the Mojo ecosystem. It is intended to reduce unnecessary tree churn and make state, ownership, and platform boundaries explicit; it does not assume that every application or backend can avoid allocation.
@@ -21,7 +23,7 @@ read as a design reference rather than an API promise.
 | Backend Rendering | CPU rasterization or platform widgets | Renderer-specific command and GPU backends | Pluggable CPU, native-widget, and GPU command backends |
 
 ## 2. Dual-Tree Reactive Model
-Moxi strictly adapts Xilem's dual-tree layout approach. The engine maintains a clear separation between the programmer's descriptive shell and the underlying physical rendering handles.
+The proposed design follows Xilem's separation between declarative views and retained runtime state. Lightweight descriptions remain separate from platform rendering handles.
 ## The Lightweight View Tree (The Declarative Shell)
 The programmer interacts solely with the View Tree. Every time application state shifts, a tree of lightweight View components is regenerated.
 
@@ -35,7 +37,8 @@ The backend rendering engine relies on a persistent, stateful hierarchy of nodes
 * When a state update forces a new View Tree execution, the lightweight objects are cross-referenced directly against their associated persistent retained node.
 * Instead of requiring a global diff over a unified tree structure, each View may execute a localized `rebuild()` call that computes mutations for its retained node.
 
-[ App State Mutation ] ──> Regenerates View Tree (Stack-Allocated Value Types)
+```text
+[ App State Mutation ] ──> Regenerates View Tree (Lightweight Value Types)
                                    │
                                    ▼
                        [ Localized Diff Pass ] ──> Invokes .rebuild() per view node
@@ -45,10 +48,10 @@ The backend rendering engine relies on a persistent, stateful hierarchy of nodes
                                    │
                                    ▼
                        [ Layout + Paint Backend ] ──> Records CPU/GPU commands
+```
 
 ## 3. Metaprogramming & Lensing Architecture
-A significant bottleneck within Rust’s Xilem framework is the complexity of state composition. Slicing a localized, mutable subsection of application data to supply to a modular child component often produces massive, complex generic type bounds (impl View<State, Action>) that increase code fragility and compiler stress.
-Moxi resolves this trait footprint by leveraging Mojo 1.0's native compile-time parameter expressions. Slicing behaviors (traditionally called Lenses or Adapters) are passed into views directly as compile-time function parameters using bracket syntax [].
+State composition can require complex adapter and generic types when a child component needs mutable access to part of a larger model. This proposal explores Mojo's compile-time parameter expressions as a way to keep that child interface small. State-access functions, traditionally called lenses or adapters, would be passed to views as compile-time parameters using bracket syntax `[]`.
 ## Compile-Time Lens Mechanics
 
    1. Specialized Access: Where supported by the toolchain, paths used to query and mutate state can be specialized at compile time rather than resolved through reflection.
@@ -98,7 +101,7 @@ Moxi can process TrueType or OpenType outlines as geometric paths consisting of 
 When a backend chooses GPU path rendering, changed or scaled glyph paths may be evaluated in parallel:
 
    1. Coarse Rasterization Pass: Compute pipelines bucket individual glyph boundaries into uniform screen tiles (such as 16x16 pixel blocks) within local hardware threads.
-   2. Fine Rasterization & Analytic Coverage: Rather than executing multi-sampled anti-aliasing (MSAA), specialized GPU threads calculate the exact mathematical intersection area of the Bézier curves over each pixel. This supports fluid, infinite scaling and continuous font weight animations without pixelation or resolution rebuilding overhead.
+   2. Fine Rasterization & Analytic Coverage: A GPU backend may evaluate Bézier coverage per pixel instead of using multi-sampled anti-aliasing (MSAA). Retaining vector paths permits rerasterization at new scales; precision, small-size readability, coverage error, and the cost of changing scale or font weight require validation.
    3. Backend integration: the resulting coverage masks are submitted through the selected graphics API. The implementation must define precision, caching, synchronization, and fallback behavior rather than assuming a particular shader intermediate representation.
 
 ## 6. Multi-Threaded Synchronization Model
@@ -136,13 +139,13 @@ To route hardware pointer actions (such as mouse clicks, touchscreen presses, or
 When a pointer event is captured by the native input loop, the layout engine searches the persistent hierarchy using an inverted tree traversal.
 
 * Front-to-Back Evaluation: The engine queries nodes in reverse paint order (youngest sibling to oldest sibling). This ensures that overlapping elements, modal overlays, or dropdown boxes positioned on top visually intercept pointer interactions first.
-* Short-Circuit Branch Pruning: If the incoming pointer coordinate coordinates fall completely outside a container element's boundaries, the entire sub-tree branch under that container is skipped immediately, avoiding costly deeper node iterations.
+* Short-Circuit Branch Pruning: If the incoming pointer coordinates fall completely outside a container element's boundaries, the entire sub-tree branch under that container is skipped immediately, avoiding costly deeper node iterations.
 
 ## SIMD-Accelerated Bounding Containment
 Rather than executing complex geometric intersection tests on the host CPU, containment evaluation leverages Mojo's hardware vector primitives.
 
 * Parallel Edge Alignment: The bounds of each retained widget are held as a unified 4-element vector (SIMD[DType.float32, 4]) tracking [Left, Top, Width, Height].
-* Vector Vector Checks: Evaluating whether a pointer point (X, Y) resides within an element's active area is processed using single-cycle vector comparison intrinsics, translating directly to rapid hardware instruction execution blocks free of sequential logical branch penalties.
+* Vector Checks: Evaluating whether a pointer point (X, Y) resides within an element's active area may use vector comparisons. Actual instruction count, latency, and branch behavior require measurement on the target hardware.
 
 ## 9. Animation Orchestration Model
 To handle highly fluid graphical transformations—such as layout transitions, spatial translations, and opacity shifts—without introducing rendering drops or memory spikes, Moxi decouples animation execution from the central application state reconciliation pipeline.
@@ -157,21 +160,21 @@ Traditional UI architectures track active transitions by dynamically injecting w
 
 * Inline Progression State: Retained components carry packed vector clocks storing basic normalized timestamps (start_time, duration) directly within their inline memory footprints.
 * SIMD-Accelerated Easing Curves: When a frame tick arrives, the active progress step is calculated using standard floating-point vector instructions. Easing metrics—such as cubic Bézier paths or spring physical approximations—are evaluated using raw SIMD primitives that map directly to physical hardware core capabilities, bypassing object generation entirely.
-* Short-Circuit Rendering Paths: Animations that only modify local visual representations (such as changing a button's background highlight color during a hover event) bypass the global declarative View tree diff pass completely, modifying fields inside the local retained node directly and reducing layout evaluation overhead to absolute zero.
+* Short-Circuit Rendering Paths: Animations that change only local paint properties, such as a button's hover color, may update the retained node without rebuilding the declarative View tree or recomputing layout. Scheduling, paint generation, and presentation still incur work; bounds-changing animations may require layout.
 
 ## 10. State-Serialization Design
-To support instantaneous state preservation, hot-reloading during development, and time-travel debugging capabilities, Moxi enforces a strict schema-driven approach to global state management.
+The proposed serialization layer would support session snapshots, hot reloading, and time-travel debugging through an explicit, versioned state schema.
 ## Monolithic State Snapshots
-Because the entire user application state is encapsulated within a single monolithic container (AppState), saving the current session requires zero structural traversal or graph discovery loops.
+An application may expose an `AppState` snapshot, but a single state container does not make its contents safe to copy as raw memory.
 
-* Linear Memory Layout: The state struct is designed with sequential memory fields, allowing the serialization engine to perform a single contiguous memory copy operation to capture the full runtime state of the application.
-* Blazing-Fast Hot Reloading: During code modifications, the underlying display server connection and Retained Widget Tree remain alive in memory. The Mojo compiler swaps the execution binary, and the stored snapshot is written back into the newly compiled AppState memory address instantly, preserving user interactions, cursor placements, and form entries seamlessly.
+* Snapshot Encoding: Copying a memory block is suitable only for a validated, pointer-free representation with a compatible layout. Owned strings, containers, pointers, and platform handles require explicit encoding or reconstruction.
+* Hot Reloading: Preserving the display connection and retained tree across a code reload requires a defined ABI, resource-lifetime rules, and state migration. The compiler alone does not supply this contract.
 
 ## Zero-Copy Inter-Process Transport
-When serializing state configurations to disk or passing telemetry metrics to external debugger processes, Moxi avoids string serialization and dynamic object mapping overhead.
+Binary snapshots and telemetry transport may avoid text formatting. Zero-copy access is possible only where representation, lifetime, alignment, and synchronization contracts permit it.
 
-* Raw Binary Dumps: State parameters are copied directly to low-level byte streams using unsafe memory pointer operations.
-* Zero Allocation Deserialization: Restoring an application session bypasses object parsing entirely. The incoming binary buffer is re-interpreted directly into the structural state context using standard memory offsets, providing hardware-speed session restoration.
+* Versioned Binary Data: Persisted or cross-process data must define its schema, byte order, bounds, and compatibility checks; process-local pointers are not a portable representation.
+* Validated Restoration: Restore state through the schema's validation and reconstruction path. Reinterpreting arbitrary incoming bytes as application objects is not a safe deserialization contract.
 
 ## 11. Resource Asset Compiler System
 To achieve full portability and eliminate runtime IO disk latency penalties, Moxi bypasses standard runtime asset file loading routines. Instead, images, icon geometries, localized strings, and layout configuration bundles are integrated directly into the compiled application binary using Mojo's metaprogramming capabilities.
@@ -179,12 +182,12 @@ To achieve full portability and eliminate runtime IO disk latency penalties, Mox
 Moxi uses Mojo's parameter expressions to ingest external assets during the compilation phase, embedding raw byte data directly into the final machine binary.
 
 * Zero Host File System Dependencies: The compiled executable acts as a single, self-contained deployment unit. Because binary blobs are baked straight into the data section (.rodata) of the executable, the application never crashes due to missing asset paths or directory changes at runtime.
-* Direct Flash Pointing: Embedded files do not need to be loaded from disk or parsed into temporary heap heap arrays when the UI initializes. The application points its UnsafePointer memory addresses directly to the binary's static data segments, reducing startup asset allocation costs to absolute zero.
+* Direct Embedded-Byte Access: Assets that can be consumed in their stored representation may be accessed through validated pointers into the binary's static data, avoiding an additional heap copy of those bytes. Decoding, decompression, format conversion, and GPU upload may still require allocations and startup work.
 
 ## Memory Layout and Image Cache Alignment
-Once assets are compiled into the binary payload, they are organized to match target hardware constraints perfectly.
+Once assets are compiled into the binary payload, their layout can be tuned to the target hardware.
 
-* Cache Line Packing: Binary assets are padded and aligned to match standard hardware cache configurations (such as 64-byte or 128-byte alignment boundaries). This optimization ensures that when a UI node references an embedded layout structure or icon geometry, the GPU or CPU can pull the raw parameters in a single hardware cycle.
+* Cache Line Packing: Binary assets may be padded and aligned for the target's cache and buffer requirements, such as 64-byte or 128-byte boundaries where appropriate. This can improve locality; access latency still depends on cache residency, memory traffic, and the processor or GPU.
 * Pre-Swizzled Graphical Textures: Compressed pixel resources are processed by the resource compiler ahead of time to match the native swizzling and channel ordering layouts expected by host graphics architectures—such as Apple Silicon Tile Memory configs—avoiding on-the-fly conversion overhead during frame render passes.
 
 ## 12. Developer Logging and Diagnostics Subsystem
@@ -199,7 +202,7 @@ Traditional string-based logging engines introduce catastrophic latency variatio
 Telemetry logs are retained in a compact, unformatted binary schema inside memory, deferring textual message composition and visualization entirely to external parsing systems.
 
 * Metadata ID Mapping: Rather than writing raw strings out to memory buffers, execution hooks write compact, standardized numerical identifiers representing system flags and high-resolution hardware clock timestamps.
-* External Capture Transport: External developer tooling profiles read raw telemetry bytes from these ring buffers using zero-copy FFI inspection channels or shared memory spaces, allowing developers to view comprehensive event timelines in tracking viewers (such as Perfetto or Chrome DevTools) with absolute zero impact on the host application's rendering frame budget.
+* External Capture Transport: External tooling may read telemetry ring buffers through FFI or shared memory and format timelines for viewers such as Perfetto or Chrome DevTools. Deferring formatting reduces render-thread work; recording, synchronization, buffer contention, and transport overhead still require measurement.
 
 ## 13. Cross-Platform Text Layout Pipeline
 To support internationalization and seamless localization across global languages, Moxi implements a high-performance, zero-allocation text layout and shaping pipeline natively within Mojo.
@@ -296,7 +299,7 @@ Traditional text rasterization processes treat pixels as uniform square points, 
 ## Multi-Channel Filter Correction Matrices
 
 * Context-Driven Grid Registration: The text engine queries target monitor configurations via platform window APIs using low-latency C-ABI bridges. The discovered layout type constants (e.g., standard horizontal RGB, inverted horizontal BGR, or vertical strip architectures) adjust processing parameters dynamically.
-* Zero-Allocation Weight Injection: Slicing filters are mapped straight to hardware-native SIMD vector lanes. By processing coverage weights as discrete float vectors (SIMD[DType.float32, 4]), text components preserve crisp edge definition across high-density layouts with absolute zero heap footprints.
+* SIMD Weight Evaluation: Coverage weights may be processed in fixed-size float vectors (`SIMD[DType.float32, 4]`) without allocating a separate heap object for each weight. This does not establish the allocation cost of the full text pipeline or guarantee visual quality across displays; both require separate checks.
 
 ## 20. Native Custom Desktop Window Resize Boundary Padding System
 To support fluid mouse interaction when dragging desktop frames without introducing layout jitter or visual lag, Moxi incorporates a client-side window resize boundary padding system built straight into its core hit-testing configuration matrices.
@@ -321,7 +324,7 @@ When multiple finger contacts are registered by system hardware, display servers
 * Active Contact Pruning: The polling event thread strips old contact tokens when fingers leave physical surfaces, compressing the array layout instantly to maintain optimal contiguous storage and ensure low-latency scan loops.
 
 ## Centroid Tracking and Geometric Transformation Vectors
-Synthesizing individual coordinate tracking points into human gestures (such as pitch expansions, page pans, or rotation matrices) requires applying continuous vector algorithms over active point evaluations.
+Synthesizing individual coordinate tracking points into human gestures (such as pinch expansions, page pans, or rotation matrices) requires applying continuous vector algorithms over active point evaluations.
 
 * Mass Centroid Processing: On each incoming interrupt, the engine computes the coordinate mean (the mechanical centroid) across all tracking elements. This calculation maps directly to SIMD vector configurations (SIMD[DType.float32, 2]), evaluating instant directional coordinates in parallel.
 * Pinch and Rotation Vector Analysis: Pinch-to-zoom parameters are derived by measuring tracking distance transformations between relative contact coordinates across frame iterations. Similarly, rotational vectors are extracted by assessing slope changes relative to the shared centroid. These calculations execute using zero-allocation hardware primitives, outputting clean scale multipliers and angular rotation offsets directly to the reactive animation engine.
@@ -377,7 +380,7 @@ possible future interfaces and pseudocode for the broader design; it is not a
 claim that these declarations are present in the 0.5 package. Prefer
 `ARCHITECTURE.md`, `docs/API.md`, and the contract tests when implementing
 against Moxi today.
-The following programmatic model demonstrates how Mojo 1.0 structures, interfaces, pointer parameters, memory mechanics, low-level synchronization primitives, semantic accessibility flags, spatial containment checks, zero-allocation frame interpolation formulas, binary state serialization methods, compile-time asset data maps, lock-free logging structures, cross-platform text shaping engines, client-side window chrome bounds definitions, native clipboard FFI interfaces, hardware cursor managers, multi-process drag-and-drop mechanics, inline IME composition anchoring engines, sub-pixel font hinting matrices, window resize padding subsystems, and multi-touch gesture engines define the core reactive architecture, native screen interaction interfaces, and thread-safe hardware input loops of the Moxi framework.
+The sketch covers retained views, state access, rendering, input, text, resources, diagnostics, and platform adapters. Its interfaces and pointer examples require implementation and validation against the selected Mojo toolchain.
 
 # ==============================================================================
 # Moxi Core Architecture Reference Model (Mojo 1.0 Specifications)

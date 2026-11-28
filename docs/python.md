@@ -1,8 +1,11 @@
 # Python support
 
-Moxi ships a clean-install Python package under `python/moxi`. It is a value-boundary package: importing it does not start Mojo, load a compiler, or require `canvas_mojo`.
+From the repository root, install the Python package in a Python 3.9+ virtual
+environment with `python -m pip install .`. To use `Figure.to_numpy()`, install
+`python -m pip install '.[numpy]'` instead. Importing `moxi` requires neither a
+Mojo compiler nor `canvas_mojo`.
 
-The supported MVP is:
+Build a line chart from two columns and save it as SVG:
 
 ```python
 import moxi
@@ -11,7 +14,8 @@ spec = moxi.PlotSpec("Telemetry")
 spec.add_line("CPU", "time", "value")
 figure = moxi.plot({"time": [0, 1, 2], "value": [1, 3, 2]}, spec)
 figure.save("telemetry.svg")
-pixels = figure.to_numpy()       # optional moxi[numpy]
+# With the NumPy extra installed:
+# pixels = figure.to_numpy()
 ```
 
 The same value boundary covers the statistical recipe wave:
@@ -45,7 +49,9 @@ shared parity/benchmark scenario. The optional `x2_field`, `y2_field`,
 `size_field`, `color_field`/`fill_field`, `opacity_field`, `text_field`, and
 statistic fields are carried by the same JSON schema. Row-native geometry is
 implemented for the common interval, sector, edge, calendar, and sized-point
-families; richer upstream nested-array layouts remain explicit promotion work.
+families. For supported specialized layouts, opt into version 1 with
+`spec.specialize(layer_id)`. The [layout guides](capability-waves.md) give the input contract and reference evidence
+for each family.
 
 The Python package and the Mojo package share the versioned `PlotSpec` JSON contract. `moxi.render(spec_json, named_columns, width, height, format)` is the low-level boundary for services that want bytes without retaining a `Figure`.
 

@@ -1,7 +1,9 @@
 # Moxi layout system
 
-Status: proposed architecture. A provisional [native paragraph slice](../native-paragraph-layout.md)
-implements the first measurement/publication path; the complete API remains proposed. This design consolidates the
+Status: proposed architecture. The [native paragraph slice](../native-paragraph-layout.md)
+implements the first measurement and publication path. See the
+[delivery record](../layout-delivery.md) for the subsequent retained layout
+workbench and the checks still required for public promotion. This design consolidates the
 [content-layout work](../content-layout.md), [engine research](../layout-research.md),
 [constraint research](../layout-constraints-and-graphs.md), and
 [Kiwi experiment](../../experiments/layout-kiwi/README.md). API decisions and their

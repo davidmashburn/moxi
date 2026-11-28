@@ -5,12 +5,6 @@ macOS workbench. It delegates to existing Pixi tasks, records the repository
 revision and dirty state, and writes a JSON report plus one JSON log per task
 under `dist/workbench-release-gate/<UTC timestamp>/`.
 
-The root manifest exposes the gate with this task:
-
-```toml
-workbench-release-gate = "python3 scripts/workbench_release_gate.py"
-```
-
 Run the required checks from the repository root:
 
 ```sh

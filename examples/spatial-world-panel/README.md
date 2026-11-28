@@ -13,8 +13,9 @@ bash examples/spatial-world-panel/check.sh --skip-build
 `gallery.py` is the standalone build/replay/capture recipe. It records toolchain
 versions, hashes all scoped source **before** building, and refuses to publish a
 manifest if the source differs after three replay processes. Native screenshots
-and generated HTML are ignored. Manifests are evidence from an uncommitted tree;
-the integrating parent must regenerate them after committing.
+and generated HTML are ignored. Generated manifests describe the captured tree,
+including scoped uncommitted changes. For the later published-source capture and
+its limits, see the [gallery review](../../artifacts/demo-slideshows/spatial-world-panel/REVIEW.md).
 
 The executable mounts `TextInputControl`, `ButtonControl` and `SliderControl` in
 one ordinary `App[Controls]`. Both modes use that exact model, runtime, focus IDs

@@ -1,25 +1,28 @@
 # Moxi architecture: 0.5 baseline and post-0.5 slices
 
-This document describes the stable 0.5 contracts and the experimental
-post-0.5 slices currently implemented in the tree. It is the current source
-of truth for the public architecture; the larger
-[SPEC.md](SPEC.md) is long-term design material and includes proposals that are
-not implemented.
+Use this guide for the implemented architecture, including the stable 0.5
+contracts and later experimental work. [SPEC.md](SPEC.md) records the longer-term design.
 
 ## Packages
 
-Moxi is three sibling Mojo packages under `src/`: `moxi` (core UI: views,
-layout, runtime, scene rendering, events, controls, and platform adapters),
-`moxi_plot` (the plot model, declarative spec, and interactive runtime), and
-`moxi_demo` (the showcase, demo browser, and demo walkthrough). Dependencies
-are one-directional: `moxi_plot` depends on `moxi`; `moxi_demo` depends on
-both `moxi` and `moxi_plot`; `moxi` never imports `moxi_plot` or `moxi_demo`.
-`mojo run -I src` and `mojo build -I src` resolve the sibling packages
-automatically; `mojo precompile` and `mojo doc` take one package directory
-per invocation, so each package is precompiled and documented separately
-(see [pixi.toml](../pixi.toml) and [scripts/check.sh](../scripts/check.sh)).
+The core package, [`moxi`](src/moxi/), owns views, layout, runtime, scene
+rendering, events, controls, and platform adapters. The sibling packages under
+[`src/`](src/) add canvas interaction (`moxi_canvas`), plotting (`moxi_plot`),
+math editing (`moxi_math`), mind maps (`moxi_mindmap`), and spatial interaction
+(`moxi_spatial`). The Playground and demo walkthrough live in `moxi_demo`.
+Plot and demo code depend on the core. The core does not import either package.
+
+`mojo run -I src` and `mojo build -I src` resolve these source packages.
+`mojo precompile` and `mojo doc` take one package directory per invocation.
+See the [build tasks](pixi.toml), [check script](scripts/check.sh), and
+[support matrix](docs/support-matrix.md) for packaging and host availability.
 
 ## Core contract
+
+For application code, start with a `Screen` model in
+[`moxi.authoring`](docs/authoring/README.md). Its `render` method declares
+controls from the model’s fields. `HandlerHost` implements `Component` and
+connects the screen to the same `App` loop described below.
 
 Moxi components are Mojo values. A component owns application state, builds a
 lightweight declarative view, and handles events:
@@ -258,9 +261,11 @@ The runtime exposes the last reconciliation's created, reused, updated,
 removed, and moved counts for deterministic contract tests. `LocalizedExecution`
 now records state-scope dependencies, propagates parent invalidation, and
 accounts for consumed component builds; `App` uses it for root lifecycle
-accounting. The current generic `App` still calls the component's complete
-`build()` method, so typed subtree execution and dependency-scoped paint
-submission remain future work. `PaintCommand` carries a transient
+accounting. A component can opt into [localized execution](docs/features.md#runtime-components-and-reconciliation)
+to rebuild a typed or keyed subtree. Components that implement only `build()`
+use the full-root path.
+
+`PaintCommand` carries a transient
 `changed` bit; `PaintCommands` reports changed/removed command counts and the
 union of their bounds. When a retained command moves, the runtime includes both
 its previous and current bounds in that union. `App.paint()` folds that region
@@ -424,18 +429,16 @@ availability even though the host artifacts themselves are buildable.
 backend-neutral events and exposes the same window lifecycle shape, allowing
 component and event-loop tests to run deterministically in headless builds.
 `WindowManager` provides the corresponding bounded portable ownership model
-for multiple window ids; native AppKit multi-window ownership is still a
-follow-up adapter.
+for multiple window IDs. On macOS, `MacOSWindowInstance` owns a native window.
+The [two-window lifecycle workbench](docs/native-window-lifecycle.md)
+demonstrates independent state, input routing, and close/reopen behavior.
 
 The portable package resolves macOS on Apple Silicon and Linux x86-64. The
 AppKit demo catalog and provisional GTK retained workbench are source-level
-native hosts; iOS, Android and Web host slices are documented separately. The
-capability bus is implemented as an in-process authorization/lease boundary;
-transport, serialization, and agent-session orchestration remain outside the core. The
-capability design note in
-[docs/capability-bus-design.md](docs/capability-bus-design.md)
-is maintained as a truthful future-adapter guide rather than an implementation
-claim.
+native hosts. The iOS, Android, and web hosts have separate guides. The
+in-process capability bus authorizes operations and manages leases.
+The [capability design note](docs/capability-bus-design.md) describes how an
+external agent bridge could add transport, serialization, and session orchestration.
 
 ## Performance contract
 
