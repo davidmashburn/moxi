@@ -5,7 +5,7 @@ from moxi.macos import MacOSWindow, MacOSRenderer
 from moxi.geometry import Point
 from moxi_math.native import present_math_frame
 from moxi_math.model import MathKind
-from moxi_math.view import MATH_SOURCE, MATH_COMMAND_BASE, MATH_SCRIPTS_MENU, prescript_base
+from moxi_math.view import MATH_SOURCE, MATH_COMMAND_BASE, MATH_SCRIPTS_MENU, MathToolPanel, prescript_base
 from moxi.event import Event, KeyEvent, POINTER_DOWN_KIND, POINTER_UP_KIND, NONE_KIND, KEY_DOWN_KIND, KEY_BACKSPACE, KEY_DELETE
 from moxi_math import MathEditor, MathEditorState, MathPosition, MathCommand, open_math_font, close_math_font, poll_math_event
 
@@ -528,6 +528,7 @@ def left_script_chain_check(mut app: App[MathEditor], mut window: MacOSWindow, m
     native_click_position(app,window,MathPosition(id,1))
     native_key(app,chr(0xf703),1)
     assert_equal(app.component.state.copy_text(),"b")
+    click_math_button(app,MathToolPanel.INSERT.id)
     click_math_button(app,MATH_SCRIPTS_MENU)
     assert_true(app.component.scripts_menu_open)
     click_math_button(app,MATH_COMMAND_BASE+MathCommand.LEFT_SUPER.value)
@@ -537,6 +538,7 @@ def left_script_chain_check(mut app: App[MathEditor], mut window: MacOSWindow, m
     var base=app.component.state.document.find_id(prescript_base(app.component.layout.snapshot,app.component.state.caret))
     assert_equal(app.component.state.document.print_node(base),"b")
     capture(app,renderer,"16-left-superscript-on-b")
+    click_math_button(app,MathToolPanel.STRUCTURE.id)
     click_math_button(app,MATH_COMMAND_BASE+MathCommand.ADD_COMPLEMENT.value)
     native_key(app,"i")
     assert_equal(app.component.state.document.text(),"row(a, scripts(b, ?, ?, ?, ?, i, n))")
@@ -548,6 +550,7 @@ def left_script_chain_check(mut app: App[MathEditor], mut window: MacOSWindow, m
 
     fixture(app,"ab")
     native_click_position(app,window,MathPosition(app.component.state.caret.id,1))
+    click_math_button(app,MathToolPanel.INSERT.id)
     click_math_button(app,MATH_SCRIPTS_MENU)
     click_math_button(app,MATH_COMMAND_BASE+MathCommand.LEFT_SUB.value)
     native_key(app,"i")

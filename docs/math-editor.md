@@ -1,8 +1,12 @@
 # Native math editor
 
 `moxi_math` is an optional Mojo component with a macOS native font/input adapter.
-The primary canvas edits notation directly. Its Text / 2D switch exposes a
-lossless, human-editable notation language using the same document and history.
+The canvas edits notation directly. **Insert** adds fractions, radicals and other
+forms. **Structure** changes an existing form, and **Symbols** searches by name.
+Choose **Edit as text** to edit the same document and history in source notation.
+**Document** contains save, reopen, zoom and history. In the workbench it also
+switches between Expression, Scratch and Result. **Compute** runs operations on
+the current selection.
 The standalone consumer has no Python or CAS dependency. The workbench adds an
 optional persistent SymPy process through the existing D01 boundary.
 
@@ -149,15 +153,15 @@ A template wraps the selected characters or structure. With a collapsed caret,
 it uses the word or expression immediately to the left when available. In
 `alpha + beta`, adding a fraction after `beta` uses `beta` as the numerator.
 Adding a subscript while editing the exponent nests it inside the exponent.
-Use **Pair** to visit an existing complementary slot. Use **+ Pair** to add a
+Use **Pair** to visit an existing complementary slot. Use **Add pair** to add a
 missing mate, such as a subscript while editing a superscript, or an index
 while editing a square root. Only authored slots appear on the canvas.
 
-For left-hand scripts, open **Scripts** and choose **Left subscript** or
+For left-hand scripts, open **Insert**, then **Scripts** and choose **Left subscript** or
 **Left superscript**. To attach a left superscript to the second letter of
 `ab`, select `b` first. A caret between the letters uses `a` as the base.
 While editing the left script, a tint marks its base. Selecting the whole
-scripted expression outlines the base and its annotations together. **+ Pair**
+scripted expression outlines the base and its annotations together. **Add pair**
 adds the other left slot on the same base.
 
 Clearing the last character of an exponent leaves an editable empty exponent.
