@@ -14,6 +14,8 @@ model update. An assignment alone does not create field-level dependency edges:
 the current API has no automatic field tracking. Selective-update probes
 are separate experiments beneath this surface.
 
+The runnable browser fractal uses the lower-level `Component` and `ColumnView` API. Its Mojo component rebuilds a widget description after a click, and its JavaScript adapter updates matching DOM elements by ID and kind. For a checkbox traced across both hosts and a comparison with React, Vue, Svelte and Solid, see [Using Moxi on the web](../moxi-on-the-web.md).
+
 ## Which comparisons matter most?
 
 For evaluating Moxi's current direction, use these references in order:
@@ -24,7 +26,7 @@ For evaluating Moxi's current direction, use these references in order:
    composition, and identity before comparing surface syntax.
 2. **Marko 6 for authoring comfort; Solid for fine-grained updates.**
    [Marko tracks reactive dependencies in its compiler](https://markojs.com/docs/reference/reactivity);
-   [Solid uses signals and observers](https://docs.solidjs.com/advanced-concepts/fine-grained-reactivity).
+   [Solid uses signals and observers](https://docs.solidjs.com/tutorial/signals/).
    Both help us ask how little authors should write and how little work an
    update should do. Those are two separate goals: Moxi's fields and methods
    provide neither system's dependency tracking by themselves.
@@ -97,7 +99,7 @@ added independently of either choice.
 | Framework | Authoring surface | Update mechanics | Practical Moxi comparison |
 |---|---|---|---|
 | [Svelte](https://svelte.dev/docs/svelte/$state) | Components with `$state`/`$derived`; assignments stay concise | Compiler/runtime state machinery tracks reads and writes; deep state can trigger granular updates | A comfort target, but its machinery is not present in ordinary Mojo fields |
-| [Solid](https://docs.solidjs.com/advanced-concepts/fine-grained-reactivity) | JSX plus signals/stores; [context](https://docs.solidjs.com/concepts/context) is separate | Runtime observers target computations that read changed signals | A reference for selective work and scoped access, not for changing Moxi ownership |
+| [Solid](https://docs.solidjs.com/tutorial/signals/) | JSX plus signals/stores; [context](https://docs.solidjs.com/reference/solid-js/components-context/create-context/) is separate | Runtime observers target computations that read changed signals | A reference for selective work and scoped access, not for changing Moxi ownership |
 | [React](https://react.dev/learn/render-and-commit) | Components and hooks; context handles deep access | State updates queue component rendering; reconciliation/commit applies necessary output changes | Pure render is analogous; plain field assignment is not a React state update |
 | [Vue](https://vuejs.org/guide/essentials/reactivity-fundamentals) | Templates plus refs/reactive objects | Reactive proxies/refs track access and trigger effects/rendering | Field tracking is framework machinery, not a property of assignment syntax |
 | [Marko](https://markojs.com/docs/reference/reactivity) | Tags API with `<let>` and ordinary-looking assignments | The compiler discovers dependencies, emits update functions, and batches work | Strong comfort and selective-update reference; Moxi has no compiler dependency graph |

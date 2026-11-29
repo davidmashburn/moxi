@@ -95,6 +95,8 @@ editor guides; line-upload metrics cover only those guides.
 The benchmark includes a depth-6 Peano Serpent case with 1,000,000 leaves in addition
 to the historical comparison fixtures.
 
+The browser fractal shares the Mojo rasterizer and presents the bitmap with Canvas 2D. Its measurements cover rendering through submission, updating a progress label, and clicking Reset through completion. [Browser measurements and methodology](fractal.md#browser-throughput) · [Shared UI walkthrough](moxi-on-the-web.md)
+
 Earlier measurements below used a different implementation: retained leaf
 endpoints, a 2.5-pixel early termination threshold, and GPU-instanced line
 expansion. They do not describe the current fractal implementation and cannot
@@ -216,8 +218,7 @@ planned until their compiler/runtime baselines can be collected and reviewed.
 The iOS and Android hosts now contain SDK-facing lifecycle,
 input, and accessibility source slices, and the Web Canvas demo runs in a
 real browser; these are host validation artifacts rather than Mojo package
-targets. Full device/browser runtime integration and platform performance
-baselines remain open. See
+targets. The source-built browser demos run real Mojo in Wasm. Their app-specific measurements are separate from the release benchmark baselines. See
 [ARCHITECTURE.md](../ARCHITECTURE.md) and
 [the planning branch execution plan](https://github.com/davidmashburn/moxi/blob/project-planning/PROJECT-PLANNING.md)
 for the staged roadmap. Historical implementation and validation policies are

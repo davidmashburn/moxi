@@ -190,7 +190,7 @@ above; `pixi run plot-demo` renders the plotting library through the software
 scene backend; `pixi run capability-bus-demo` opens a ten-step walkthrough
 whose controls all go through a typed `CapabilityBus` handler; and
 `pixi run interactive-fractal-demo` is a Metal-accelerated port of Xilem's
-paint example. Run `pixi run web-fractal-demo` to serve the [browser version and its benchmarks](docs/fractal.md#browser-throughput). See the [native throughput comparison with JavaScript Canvas 2D](docs/fractal.md#when-does-native-rendering-pay-off) for timings and reproduction steps. For the complete demo, benchmark, and packaging task list, see
+paint example. Run `pixi run web-fractal-demo` to serve it in a browser. [Using Moxi on the web](docs/moxi-on-the-web.md) shows where to edit the shared Mojo UI and what the JavaScript host does. The [browser benchmarks](docs/fractal.md#browser-throughput) and [native throughput comparison](docs/fractal.md#when-does-native-rendering-pay-off) include timings and reproduction steps. For the complete demo, benchmark, and packaging task list, see
 [docs/demo-browser.md](docs/demo-browser.md) and
 [docs/features.md](docs/features.md#demos).
 

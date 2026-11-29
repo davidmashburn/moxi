@@ -42,8 +42,8 @@ Linebender stack, Parley, and AccessKit.
 | Reconciliation | `ColumnRuntime` matches `(id, kind)`, preserves retained storage, reports created/reused/updated/moved/removed counts, and emits changed/removed paint metadata. | Xilem compares new view values and performs minimal updates to the retained Masonry tree. |
 | Layout | Linear columns/rows, padding, spacing, alignment, flexible slots, min/max constraints, intrinsic estimates, wrapping, stack, grid, split, and clipped portal containers. | Flex, grid, sized boxes, split panes, portals, z-stacks, and custom constraint-driven widgets. |
 | Scrolling | Bounded automatic root/linear overflow scrolling plus explicit portals, persistent offsets, clipping-aware hit testing, fixed/variable-extent range math, a stable-key `VirtualRecycler`/`VirtualizedList` with measured heights, prefix offsets, overscan, anchor correction, ensure-visible behavior, renderer-independent scrollbar geometry, static track/thumb painting, pointer-driven thumb dragging, and track paging. Richer viewport policy remains staged. | Mature virtual scrolling widgets and viewport integration. |
-| Rendering | Backend-neutral paint commands plus a scene IR. AppKit paints the native demo; `SoftwareSceneRenderer` is the deterministic oracle; `MacOSMetalRenderer` batches supported geometry, keeps an ASCII glyph fast path, rasterizes Unicode text through CoreText textures, uploads registered images, flattens quadratic/cubic/arc paths, and handles concave plus bounded even-odd compound/self-intersecting fills with blending, dynamic per-frame buffers, clips, transforms, synchronized CPU/GPU timing, and `CAMetalLayer` presentation. The interactive fractal path additionally uploads endpoints once and expands line quads in an instanced vertex shader; visible canvas frames use a three-slot async ring, while offscreen checksums synchronize. `SvgSceneRenderer` provides Web-compatible export. | Imaging abstraction with a high-performance 2D scene/rendering stack; Vello/wgpu is the current Linebender path. |
-| Windowing | AppKit window/event bridge on macOS Apple Silicon, configurable size limits/resizability/fullscreen, portable lifecycle/scale contracts, native iOS/Android host shims, a framework-free browser host module, and host-side accessibility bridges. Mojo mobile/browser package targets and multi-window ownership are not shipped. | Winit-based native support plus an experimental DOM/web backend. |
+| Rendering | Backend-neutral paint commands plus a scene IR. AppKit paints the native demo; `SoftwareSceneRenderer` is the deterministic oracle; `MacOSMetalRenderer` batches supported geometry, keeps an ASCII glyph fast path, rasterizes Unicode text through CoreText textures, uploads registered images, flattens quadratic/cubic/arc paths, and handles concave plus bounded even-odd compound/self-intersecting fills with blending, dynamic per-frame buffers, clips, transforms, synchronized CPU/GPU timing, and `CAMetalLayer` presentation. The interactive fractal streams leaves into a CPU raster and uploads the bitmap to Metal. Other dense line workloads can use GPU endpoint expansion. Visible Metal canvas frames use a three-slot ring. `SvgSceneRenderer` provides Web-compatible export. | Imaging abstraction with a high-performance 2D scene/rendering stack; Vello/wgpu is the current Linebender path. |
+| Windowing | AppKit window/event bridge on macOS Apple Silicon, configurable size limits/resizability/fullscreen, portable lifecycle/scale contracts, native iOS/Android host shims, a framework-free browser host module, and host-side accessibility bridges. The graph and fractal run Mojo in browser Wasm through app-specific entry points. General browser packaging, mobile package targets and multi-window ownership remain open. | Winit-based native support plus an experimental DOM/web backend. |
 | Text | Deterministic approximate portable shaping with script/direction/fallback runs and stable clusters; CoreText supplies native glyph ids, shaping, bidi, and fallback on macOS; Metal uses printable-ASCII geometry or a CoreText Unicode texture fallback. | Parley supplies rich layout, font fallback, shaping, bidi, segmentation, and editing infrastructure. |
 | Accessibility | Backend-neutral roles, labels, values, hints, checked/expanded state, scalar ranges, bounds, parent links, and semantic actions; native macOS AX hierarchy exposes those attributes, state/value notifications, nested hit testing, and action bridge; Web maps snapshots to ARIA and iOS/Android expose virtual native nodes. | AccessKit-based accessibility integrated into the widget contract, with broader platform coverage. |
 | Widgets | Label, button, text inputs, checkbox, progress, slider, switch, radio, image, multiline, combo, list, table, tree, menu, dialog, tabs, canvas, separator, containers, typed slots, and small state models. macOS collection presenters draw selection, headers/grids, disclosure, menu, dialog, tab, and canvas affordances from shared semantics; focused single-line text inputs use an AppKit field editor, while editable collection ownership remains open. | Broader and deeper widget layer, including platform-integrated controls and view composition. |
@@ -71,13 +71,9 @@ repeatability harness, not a comparative Xilem/Masonry performance result.
 
 - Metal now covers supported geometry, printable ASCII glyphs, CoreText Unicode
   texture text, registered image uploads, quadratic/cubic/arc paths, and
-  concave plus bounded compound/self-intersecting fills. The dense fractal
-  canvas has asynchronous pacing and GPU line expansion; generic GPU
-  tessellation and portable typography remain open work.
-- iOS, Android, and Web have native host shims, deterministic fallbacks, and
-  host-side accessibility bridges, but no linked Mojo package targets or
-  device CI is shipped; SVG remains an export fallback until the browser
-  runtime is linked.
+  concave plus bounded compound/self-intersecting fills. The fractal uploads its accumulated bitmap with asynchronous frame pacing. Generic GPU tessellation and portable typography remain open work.
+- The browser graph runs the Mojo application and presents SVG and accessibility data. The fractal uses shared Mojo control declarations, HTML controls and Canvas 2D. Both use experimental, app-specific Wasm builds. [Using Moxi on the web](moxi-on-the-web.md)
+- iOS and Android have host shims, deterministic fallbacks and host-side accessibility bridges. Device CI remains open.
 - Portable text remains approximate; there is no Parley-equivalent shaping or
   font-fallback engine outside the CoreText adapter.
 - Virtualization now has measured variable-height builder/recycling, anchor
@@ -135,7 +131,7 @@ against the deliberately focused 0.5 release boundary.
    parent/child scheduling semantics.
 4. Add native multi-window ownership, touch/gesture translation, and platform drag/drop adapters for macOS, iOS, Android, and Web.
 5. Add external async transport/executor adapters with cancellation and deadlines while keeping the core scheduler deterministic.
-6. Build the browser runtime and native mobile hosts behind the existing target contracts.
+6. Generalize the graph and fractal browser entry points into a reusable build and host, and develop the native mobile hosts.
 
 ### P2: production hardening
 
@@ -162,7 +158,7 @@ boundary as follows:
 | --- | --- | --- |
 | Core/platform/render seams | Complete, with hardened Metal/SVG slices | `Component`, `WindowBackend`, `Renderer`, `SceneRenderer`, `MacOSMetalWindow`, `SvgSceneRenderer` |
 | Layout and scrolling | Complete for the 0.5 contract; variable-height recycler slice added | stack/grid/split/portal, clipping, persistent scroll, `VirtualRecycler`, measured extents, anchor correction, tests |
-| Rendering and resources | Deterministic/native contract complete; Metal geometry/resource/text slice hardened | resource handles, scene IR, software rasterizer, AppKit paths, Metal offscreen/visible demos, GPU ASCII fast path, CoreText Unicode textures, image cache, curve/arc flattening, concave/compound tessellation, GPU-instanced fractal lines, async three-slot canvas ring, CPU/GPU timing counters |
+| Rendering and resources | Deterministic/native contract complete; Metal geometry/resource/text slice hardened | resource handles, scene IR, software rasterizer, AppKit paths, Metal offscreen/visible demos, GPU ASCII fast path, CoreText Unicode textures, image cache, curve/arc flattening, concave/compound tessellation, GPU-instanced line batches and fractal bitmap uploads, async three-slot canvas ring, CPU/GPU timing counters |
 | Text and editing | Split contract complete; production portable shaping remains approximate | grapheme helpers, IME/selection/clipboard, CoreText glyph runs, script/fallback runs, bidi metadata |
 | Components and reactivity | Complete for the focused catalog | descriptors, state models, action queues, memos/lenses/scopes, tasks |
 | Accessibility and native actions | Deeper macOS slice plus host bridges; live package/device work remains | explicit semantic state/ranges, AppKit AX hierarchy/notifications/hit testing, AppKit text-field editor, Web ARIA mapper/overlay, iOS virtual elements, Android virtual node provider/action bridge |
@@ -179,7 +175,7 @@ boundary as follows:
 5. **Components and reactivity — complete for 0.5.** Add the catalog, styles, state machines, semantic actions, task scheduler, queue bounds, and native presentation.
 6. **Accessibility and platform coverage — macOS slice complete.** Add catalog roles/actions, native AX action dispatch, WindowConfig plumbing, and honest unavailable backend descriptors.
 7. **Hardening and release — complete for 0.5.** Keep capacities observable, run property-style checks, refresh benchmarks, package-consumer checks, generated API docs, and visual references; the release gate now runs all of them.
-8. **Post-0.5 slices — in progress.** Hardened Metal resources, CoreText/portable shaped runs, Unicode text textures, curve/concave/arc/compound path tessellation, synchronized CPU/GPU timing, GPU-instanced dense fractal lines, asynchronous visible canvas pacing, richer semantic AX state, deeper macOS collection presenters, AppKit single-line field ownership, variable-height recycling, typed localized subtree execution, source-controlled visual goldens, structured benchmark profiles, Web/iOS/Android accessibility host shims, plotting foundations, native offscreen screenshot tolerance evidence, and host-independent quick benchmark contracts are now in tree; production portable shaping, generic GPU text/image/path tessellation, editable collection ownership, live mobile/browser package targets, stronger view-sequence diffing, and visible AppKit screenshot capture remain.
+8. **Post-0.5 slices — in progress.** Hardened Metal resources, CoreText/portable shaped runs, Unicode text textures, curve/concave/arc/compound path tessellation, synchronized CPU/GPU timing, GPU-instanced line batches and fractal bitmap uploads, asynchronous visible canvas pacing, richer semantic AX state, deeper macOS collection presenters, AppKit single-line field ownership, variable-height recycling, typed localized subtree execution, source-controlled visual goldens, structured benchmark profiles, Web/iOS/Android accessibility host shims, plotting foundations, native offscreen screenshot tolerance evidence, and host-independent quick benchmark contracts are now in tree; production portable shaping, generic GPU text/image/path tessellation, editable collection ownership, general browser packaging, mobile package targets, stronger view-sequence diffing, and visible AppKit screenshot capture remain.
 
 The current validation entry point is:
 
@@ -197,7 +193,7 @@ Describe Moxi as “a Mojo-native, inspectable UI core with agent
 capabilities and a plotting foundation,” not “Xilem for Mojo.” The highest-
 value next architectural steps are production portable shaping, generic GPU
 text/image/path tessellation, interactive scrollbars/viewport policy, editable native
-collection ownership, live mobile/browser package targets, and device-level
+collection ownership, general browser packaging, mobile package targets, and device-level
 accessibility automation.
 The capability bus should remain an optional first-class integration
 rather than becoming entangled with rendering.

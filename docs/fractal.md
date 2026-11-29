@@ -18,6 +18,8 @@ currently requires the [pinned Apple Silicon toolchain](#measurement-and-reprodu
 Both hosts open on Koch Curve at depth 5. To see one million colored lines,
 open **Presets**, choose **Peano Serpent**, and enter **6** in the depth field. Open **Options** and enable **Random colors**.
 
+For a walkthrough of changing one control on both hosts, porting another component and choosing between Moxi and a JavaScript framework, see [Using Moxi on the web](moxi-on-the-web.md).
+
 ### Where the UI lives
 
 Edit `FractalState.build()` to change the UI on both platforms. It declares the
@@ -182,6 +184,8 @@ available during drawing. Finished line geometry can be discarded immediately.
 
 ### Cost of updating the browser controls
 
+The published widget and Reset timings below used the panel that displayed both preset grids. The current picker changes the widget count. To reproduce those comparisons, build, serve and run the widget and Reset benchmarks from [the pre-picker checkout at `184b255`](https://github.com/davidmashburn/moxi/tree/184b2553e0516151bcbf5c58e2271c03e63570bf).
+
 On the same M4, changing just the progress label in a 48-widget view produced
 37 DOM mutations when the adapter reapplied every declaration. Skipping
 unchanged widgets reduced that to **one mutation**. Median JS time per update
@@ -230,9 +234,14 @@ submissions and progress updates. It excludes startup and monitor presentation.
 The shared panel's pooled median was 2.5% higher. Which panel finished first
 varied by batch, so the data do not establish a repeatable whole-demo slowdown.
 Both interactive panels use Wasm for line rendering. To reproduce, build
-revision `f0e4073` in a separate checkout, start the current demo server, set
-the Chrome and Playwright environment below, and run
-`node experiments/fractal-web/reset-benchmark.mjs /path/to/built-checkout`.
+revision `f0e4073` in a separate checkout for the hand-written panel. Start the
+demo server from `184b255`, set the Chrome and Playwright environment below,
+and pass the path to the built `f0e4073` checkout to its runner.
+
+```sh
+node experiments/fractal-web/reset-benchmark.mjs /path/to/built-checkout
+```
+
 Each invocation discards two warmups, alternates which panel runs first and
 reports one batch. [Renderer, widget and interaction trials](benchmarks/fractal-shared-ui-m4.json)
 

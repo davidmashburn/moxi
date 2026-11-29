@@ -190,17 +190,14 @@ Moxi's authoring and runtime architecture (documented in [comparisons.md](compar
 
 ---
 
-# 4. Architectural Analysis: What is Optimal for Mojo?
+The browser fractal uses the lower-level `Component` and `ColumnView` API. Mojo rebuilds the control declarations. JavaScript retains matching HTML elements so the depth field keeps focus during progress updates. The canvas has a different lifetime. Completed lines accumulate as pixels, so drawing one million lines does not require one million retained geometry objects. [Web walkthrough](../moxi-on-the-web.md) · [Renderer and widget measurements](../fractal.md#cost-of-updating-the-browser-controls)
 
-### 1. Why Moxi's Foundation is Solid
-* **Value Semantics Match Mojo**: In Mojo, value types with `inout`, `borrowed`, and `owned` semantics are first-class. Forcing an OOP widget graph with reference counting (`Arc<RefCell<...>>`) would undermine Mojo’s memory efficiency.
-* **Elimination of Captured Closures**: Routing actions through method tokens (`Self.increment`) completely avoids the closure-lifetime hazards that plague Rust and C++ GUI libraries.
-* **Retained Layout with Virtual Declarations**: Pure immediate mode cannot support high-quality typography (CoreText/HarfBuzz shaping), complex multi-pass layout constraints, or platform accessibility (macOS AX / AccessKit). A retained engine driven by ephemeral declarations provides the right separation of concerns.
+# 4. Design tradeoffs in Mojo
 
-### 2. The Path Forward: Where Moxi Can Evolve
-* **Compile-Time Lensing over Runtime Signals**:
-  Adding a JavaScript-style Signal runtime to Mojo would introduce significant allocation and bookkeeping overhead. The optimal evolution is **compile-time dependency analysis and memoization** (leveraging Mojo’s metaprogramming and struct reflection) to narrow updates to dirty subtrees.
-* **Typed Context / Environment Propagation**:
-  Prop-drilling shared state through explicit routes can create authoring ceremony. An ambient, typed context stack (similar to SwiftUI's `@Environment`) allows child views to read shared documents or theme data cleanly without manual parameter passing across intermediate layout containers.
-* **SIMD-Accelerated Layout Solver**:
-  Because Moxi's retained controls store flat, cache-friendly data structures, layout resolution (flexbox/grid constraints) can be vectorized using Mojo's native SIMD primitives, delivering sub-millisecond layout passes even across large document trees.
+Value-owned state and method references let a retained control deliver its action to the current model without holding a mutable reference to it. Rebuilding declarations also lets Moxi reuse native controls, cached layout and accessibility nodes between renders. The browser fractal delegates those controls and their layout to the browser.
+
+Three directions are worth testing as screens grow:
+
+* **Selective updates.** Compile-time dependency analysis or memoization could narrow a rebuild to the affected subtree. A useful test is how much view construction a single-field edit avoids. [Current update mechanics](comparisons.md)
+* **Shared context.** A typed context could pass a theme or shared document through intermediate containers. It would need a clear rule for which children update when that value changes.
+* **Layout throughput.** The native runtime's flat representation may suit SIMD for some layout operations. Establish which operations dominate on representative trees before predicting a speedup. The fractal browser timings measure widget publication and rendering, while CSS handles its layout.
