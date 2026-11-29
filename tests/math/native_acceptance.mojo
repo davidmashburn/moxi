@@ -5,7 +5,7 @@ from moxi.macos import MacOSWindow, MacOSRenderer
 from moxi.geometry import Point
 from moxi_math.native import present_math_frame
 from moxi_math.model import MathKind
-from moxi_math.view import MATH_SOURCE
+from moxi_math.view import MATH_SOURCE, MATH_COMMAND_BASE, MATH_SCRIPTS_MENU, prescript_base
 from moxi.event import Event, KeyEvent, POINTER_DOWN_KIND, POINTER_UP_KIND, NONE_KIND, KEY_DOWN_KIND, KEY_BACKSPACE, KEY_DELETE
 from moxi_math import MathEditor, MathEditorState, MathPosition, MathCommand, open_math_font, close_math_font, poll_math_event
 
@@ -335,6 +335,33 @@ def no_op_and_reverse_check(mut app: App[MathEditor]) raises:
     assert_equal(len(app.component.state.redo_stack),redo)
     print("PASS native Shift reversal across anchor, no-op forward Delete and empty-root deletion preserve revision/redo")
 
+def single_script_navigation_check(mut app: App[MathEditor]) raises:
+    var shortcuts = ["-", "6", ",", "7"]
+    for role in range(1, 5):
+        fixture(app, "x")
+        app.component.state.focus(app.component.state.document.root, True)
+        drain(app)
+        native_key(app, shortcuts[role-1], 3 if role == 3 else 2)
+        var root = app.component.state.document.root
+        var slots = app.component.state.document.nodes[root].children.copy()
+        var annotation = app.component.state.document.nodes[slots[role]].id
+        assert_equal(app.component.state.caret.id, annotation)
+        var notation = app.component.state.document.text()
+        var revision = app.component.state.document.revision
+        for slot in range(1, 5):
+            assert_equal(app.component.state.document.slot_exists(root, slot), slot == role)
+        for chord in ["5", chr(9)]:
+            native_key(app, chord, 2 if chord == "5" else 0)
+            assert_equal(app.component.state.caret.id, annotation)
+        for arrow in [0xf702, 0xf703, 0xf700, 0xf701]:
+            for _ in range(10):
+                native_key(app, chr(arrow))
+                var id = app.component.state.caret.id
+                assert_true(id == annotation or id == app.component.state.document.nodes[root].id or id == app.component.state.document.nodes[slots[0]].id)
+        assert_equal(app.component.state.document.text(), notation)
+        assert_equal(app.component.state.document.revision, revision)
+    print("PASS all four native script shortcuts author only their target, and navigation skips absent scripts")
+
 def authored_script_check(mut app: App[MathEditor], mut renderer: MacOSRenderer) raises:
     fixture(app,"scripts(x, ?, n, ?, ?)")
     var root=app.component.state.document.root
@@ -489,6 +516,44 @@ def click_in_editor(mut app: App[MathEditor], point: Point) raises:
         else:
             _ = app.dispatch(event)
 
+def click_math_button(mut app: App[MathEditor], id: Int) raises:
+    var bounds=app.view.bounds_for(id)
+    assert_true(bounds.width>0 and bounds.height>0)
+    click_in_editor(app,Point(bounds.x+bounds.width/2,bounds.y+bounds.height/2))
+    drain(app)
+
+def left_script_chain_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+    fixture(app,"ab")
+    var id=app.component.state.caret.id
+    native_click_position(app,window,MathPosition(id,1))
+    native_key(app,chr(0xf703),1)
+    assert_equal(app.component.state.copy_text(),"b")
+    click_math_button(app,MATH_SCRIPTS_MENU)
+    assert_true(app.component.scripts_menu_open)
+    click_math_button(app,MATH_COMMAND_BASE+MathCommand.LEFT_SUPER.value)
+    assert_true(not app.component.scripts_menu_open)
+    native_key(app,"n")
+    assert_equal(app.component.state.document.text(),"row(a, scripts(b, ?, ?, ?, ?, ?, n))")
+    var base=app.component.state.document.find_id(prescript_base(app.component.layout.snapshot,app.component.state.caret))
+    assert_equal(app.component.state.document.print_node(base),"b")
+    capture(app,renderer,"16-left-superscript-on-b")
+    click_math_button(app,MATH_COMMAND_BASE+MathCommand.ADD_COMPLEMENT.value)
+    native_key(app,"i")
+    assert_equal(app.component.state.document.text(),"row(a, scripts(b, ?, ?, ?, ?, i, n))")
+    native_key(app,".",2)
+    assert_equal(app.component.state.copy_text(),"i")
+    native_key(app,".",2)
+    assert_equal(app.component.state.copy_text(),"scripts(b, ?, ?, ?, ?, i, n)")
+    capture(app,renderer,"17-left-script-group-selected")
+
+    fixture(app,"ab")
+    native_click_position(app,window,MathPosition(app.component.state.caret.id,1))
+    click_math_button(app,MATH_SCRIPTS_MENU)
+    click_math_button(app,MATH_COMMAND_BASE+MathCommand.LEFT_SUB.value)
+    native_key(app,"i")
+    assert_equal(app.component.state.document.text(),"row(scripts(a, ?, ?, ?, ?, i, ?), b)")
+    print("PASS native Scripts menu, selected right operand versus preceding operand, left mate, base cue and group selection")
+
 def typing_focus_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
     app.component.state=MathEditorState("?")
     app.rebuild()
@@ -569,6 +634,8 @@ def main() raises:
     delete_hold_check(app,renderer)
     navigation_check(app,window,renderer)
     cross_slot_check(app,window,renderer)
+    single_script_navigation_check(app)
+    left_script_chain_check(app,window,renderer)
     authored_script_check(app,renderer)
     no_op_and_reverse_check(app)
     clipboard_check(app)

@@ -22,6 +22,18 @@ struct MathKind(ImplicitlyCopyable):
     def __ne__(self, other: Self) -> Bool:
         return self.value != other.value
 
+struct ScriptSlot:
+    """Stable scripts() child roles; the five-child form remains valid."""
+    comptime BASE: Int = 0
+    comptime SUB: Int = 1
+    comptime SUPER: Int = 2
+    comptime UNDER: Int = 3
+    comptime OVER: Int = 4
+    comptime LEFT_SUB: Int = 5
+    comptime LEFT_SUPER: Int = 6
+    comptime LEGACY_COUNT: Int = 5
+    comptime COUNT: Int = 7
+
 comptime MAX_NODES = 20000
 comptime MAX_DEPTH = 64
 comptime MAX_TEXT = 1048576
@@ -105,7 +117,7 @@ struct MathDocument(ImplicitlyCopyable):
         ref node = self.nodes[parent]
         if slot < 0 or slot >= len(node.children):
             return False
-        return (node.kind == MathKind.ROOT and slot == 0) or (node.kind == MathKind.SCRIPTS and slot > 0)
+        return (node.kind == MathKind.ROOT and slot == 0) or (node.kind == MathKind.SCRIPTS and slot > ScriptSlot.BASE)
 
     def slot_exists(self, parent: Int, slot: Int) -> Bool:
         """Legacy optional '?' is absent; an authored empty() remains a slot."""
@@ -116,6 +128,11 @@ struct MathDocument(ImplicitlyCopyable):
 
     def create_optional_slot(mut self, parent: Int, slot: Int) raises -> Int:
         """Make an absent optional hole persistent without replacing its ID."""
+        if parent >= 0 and parent < len(self.nodes) and (slot == ScriptSlot.LEFT_SUB or slot == ScriptSlot.LEFT_SUPER):
+            if self.nodes[parent].kind == MathKind.SCRIPTS and len(self.nodes[parent].children) == ScriptSlot.LEGACY_COUNT:
+                for _ in range(ScriptSlot.COUNT - ScriptSlot.LEGACY_COUNT):
+                    var child = self.add(MathKind.HOLE)
+                    self.nodes[parent].children.append(child)
         if not self.is_optional_slot(parent, slot):
             raise Error("Expected optional math slot")
         var child = self.nodes[parent].children[slot]
@@ -201,7 +218,7 @@ struct MathDocument(ImplicitlyCopyable):
         if n.authored_empty and n.kind != MathKind.HOLE:
             raise Error("Authored empty state requires a math hole")
         var count = len(n.children)
-        if ((n.kind == MathKind.TOKEN or n.kind == MathKind.HOLE or n.kind == MathKind.ERROR) and count != 0) or (n.kind == MathKind.FRACTION and count != 2) or (n.kind == MathKind.ROOT and count != 2) or (n.kind == MathKind.SCRIPTS and count != 5) or (n.kind == MathKind.GROUP and count != 1) or (n.kind == MathKind.FUNCTION and count != 1) or ((n.kind == MathKind.SUM or n.kind == MathKind.INTEGRAL) and count != 4):
+        if ((n.kind == MathKind.TOKEN or n.kind == MathKind.HOLE or n.kind == MathKind.ERROR) and count != 0) or (n.kind == MathKind.FRACTION and count != 2) or (n.kind == MathKind.ROOT and count != 2) or (n.kind == MathKind.SCRIPTS and count != ScriptSlot.LEGACY_COUNT and count != ScriptSlot.COUNT) or (n.kind == MathKind.GROUP and count != 1) or (n.kind == MathKind.FUNCTION and count != 1) or ((n.kind == MathKind.SUM or n.kind == MathKind.INTEGRAL) and count != 4):
             raise Error("Invalid math child roles")
         if n.kind == MathKind.MATRIX:
             if count < 1 or count > 100:
@@ -276,6 +293,12 @@ struct MathDocument(ImplicitlyCopyable):
         self.nodes[here].id = old.nodes[there].id
         var children = self.nodes[here].children.copy()
         var previous = old.nodes[there].children.copy()
+        if self.nodes[here].kind == MathKind.SCRIPTS and len(children) != len(previous):
+            # Adding prescripts appends roles; unchanged trailing holes must not
+            # transfer an existing right-side role's identity to a new left slot.
+            for slot in range(min(len(children),len(previous))):
+                self._reconcile(children[slot],old,previous[slot])
+            return
         # Preserve unchanged siblings around an insertion/deletion before aligning
         # changed slots. Avoid assigning a shifted sibling another node's ID.
         var prefix=0

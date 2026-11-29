@@ -1,5 +1,5 @@
 from std.collections import List
-from moxi_math import MathEditorState, MathPosition, MathCommand, MathKind, MathKeymap
+from moxi_math import MathEditorState, MathPosition, MathCommand, MathKind, MathKeymap, ScriptSlot
 from std.testing import assert_equal, assert_true
 
 def check_template_anchors() raises:
@@ -90,6 +90,7 @@ def check_template_anchors() raises:
 
     var templates = [MathCommand.FRACTION, MathCommand.ROOT, MathCommand.SUB,
                      MathCommand.SUPER, MathCommand.UNDER, MathCommand.OVER,
+                     MathCommand.LEFT_SUB, MathCommand.LEFT_SUPER,
                      MathCommand.GROUP, MathCommand.FUNCTION, MathCommand.MATRIX,
                      MathCommand.SUM, MathCommand.INTEGRAL]
     for inner in templates:
@@ -226,7 +227,91 @@ def check_canvas_contract() raises:
     assert_equal(op.document.nodes[op.index()].text, "x")
     assert_equal(op.caret.offset, 1)
 
+def check_absent_source_selection() raises:
+    var editor = MathEditorState("scripts(x, ?, n, ?, ?)")
+    editor.command(MathCommand.TEXT)
+    var root = editor.document.root
+    var slots = editor.document.nodes[root].children.copy()
+    var absent = editor.document.nodes[slots[1]]
+    editor.source.anchor = absent.start
+    editor.source.cursor = absent.end
+    editor.command(MathCommand.TEXT)
+    assert_true(editor.position_order(editor.caret) >= 0)
+    assert_equal(editor.selected, -1)
+    assert_equal(editor.document.text(), "scripts(x, ?, n, ?, ?)")
+
+def check_left_script_commands() raises:
+    var editor = MathEditorState("row(a, x)")
+    editor.focus(editor.document.root, True)
+    var base_id = editor.caret.id
+    editor.command(MathCommand.LEFT_SUB)
+    var scripts = editor.document.parent(editor.index())
+    assert_equal(editor.document.nodes[scripts].children[ScriptSlot.LEFT_SUB], editor.index())
+    assert_true(editor.document.nodes[editor.index()].kind == MathKind.HOLE)
+    assert_true(editor.document.nodes[editor.index()].authored_empty)
+    assert_equal(editor.document.nodes[editor.document.nodes[scripts].children[ScriptSlot.BASE]].id, base_id)
+    assert_equal(editor.document.text(), "row(a, scripts(x, ?, ?, ?, ?, empty(), ?))")
+    editor.insert("i")
+    var left_id = editor.caret.id
+    var revision = editor.document.revision
+    var history = len(editor.undo_stack)
+    editor.command(MathCommand.COMPLEMENT)
+    assert_equal(editor.caret.id, left_id)
+    assert_equal(editor.document.revision, revision)
+    assert_equal(len(editor.undo_stack), history)
+    editor.command(MathCommand.ADD_COMPLEMENT)
+    assert_equal(editor.document.text(), "row(a, scripts(x, ?, ?, ?, ?, i, empty()))")
+    assert_true(editor.document.nodes[editor.index()].authored_empty)
+    var upper_id = editor.caret.id
+    editor.command(MathCommand.UNDO)
+    assert_equal(editor.document.text(), "row(a, scripts(x, ?, ?, ?, ?, i, ?))")
+    assert_equal(editor.caret.id, left_id)
+    editor.command(MathCommand.REDO)
+    assert_equal(editor.caret.id, upper_id)
+    editor.insert("n")
+    editor.command(MathCommand.COMPLEMENT)
+    assert_equal(editor.caret.id, left_id)
+    editor.command(MathCommand.COMPLEMENT)
+    assert_equal(editor.caret.id, upper_id)
+
+    # A selected structure wins over the token beneath the caret.
+    var structure = MathEditorState("frac(x, y)")
+    structure.select(structure.document.root)
+    structure.command(MathCommand.LEFT_SUPER)
+    structure.insert("n")
+    assert_equal(structure.document.text(), "scripts(frac(x, y), ?, ?, ?, ?, ?, n)")
+    structure.command(MathCommand.ADD_COMPLEMENT)
+    assert_equal(structure.document.text(), "scripts(frac(x, y), ?, ?, ?, ?, empty(), n)")
+    structure.insert("i")
+    structure.command(MathCommand.COMPLEMENT)
+    assert_equal(structure.document.nodes[structure.index()].text, "n")
+
+    # Explicit reverse substring selection is kept by undo.
+    var selection = MathEditorState("abcdef")
+    var selected_id = selection.caret.id
+    selection.set_caret(MathPosition(selected_id, 4))
+    selection.set_caret(MathPosition(selected_id, 2), True)
+    selection.command(MathCommand.LEFT_SUPER)
+    selection.insert("m")
+    assert_equal(selection.document.text(), "row(ab, scripts(cd, ?, ?, ?, ?, ?, m), ef)")
+    selection.command(MathCommand.UNDO)
+    selection.command(MathCommand.UNDO)
+    assert_equal(selection.copy_text(), "cd")
+    assert_equal(selection.selection_anchor.offset, 4)
+    assert_equal(selection.caret.offset, 2)
+
+    var word = MathEditorState('"left+βeta suffix"')
+    word.set_caret(MathPosition(word.caret.id, 9))
+    word.command(MathCommand.LEFT_SUB)
+    word.insert("j")
+    assert_equal(word.document.text(), 'row(left+, scripts(βeta, ?, ?, ?, ?, j, ?), " suffix")')
+    var beginning = MathEditorState("x")
+    beginning.command(MathCommand.LEFT_SUB)
+    assert_equal(beginning.document.text(), "row(scripts(?, ?, ?, ?, ?, empty(), ?), x)")
+
 def main() raises:
+    check_left_script_commands()
+    check_absent_source_selection()
     check_canvas_contract()
     check_template_anchors()
     var editor = MathEditorState()

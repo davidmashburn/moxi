@@ -194,7 +194,7 @@ static MoxiMathLayer *layer;
         float x=[d[@"x"] floatValue], y=[d[@"y"] floatValue];
         float w=[d[@"w"] floatValue], h=[d[@"h"] floatValue];
         int tone=[d[@"tone"] intValue];
-        NSColor *color = tone==1 ? [NSColor colorWithSRGBRed:.20 green:.55 blue:.96 alpha:.23] : tone==2 ? [NSColor colorWithSRGBRed:.85 green:.18 blue:.18 alpha:1] : tone==3 ? [NSColor colorWithSRGBRed:.12 green:.45 blue:.85 alpha:1] : [NSColor colorWithSRGBRed:.12 green:.17 blue:.24 alpha:1];
+        NSColor *color = tone==4 ? [NSColor colorWithSRGBRed:.13 green:.53 blue:.42 alpha:.17] : tone==1 ? [NSColor colorWithSRGBRed:.20 green:.55 blue:.96 alpha:.23] : tone==2 ? [NSColor colorWithSRGBRed:.85 green:.18 blue:.18 alpha:1] : tone==3 ? [NSColor colorWithSRGBRed:.12 green:.45 blue:.85 alpha:1] : [NSColor colorWithSRGBRed:.12 green:.17 blue:.24 alpha:1];
         CGContextSetFillColorWithColor(ctx, color.CGColor);
         CGContextSetStrokeColorWithColor(ctx, color.CGColor);
         if (kind==0) {

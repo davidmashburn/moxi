@@ -29,6 +29,8 @@ struct MathCommand(ImplicitlyCopyable):
     comptime NEXT_HOLE = Self(23)
     comptime PREVIOUS_HOLE = Self(24)
     comptime ADD_COMPLEMENT = Self(25)
+    comptime LEFT_SUB = Self(26)
+    comptime LEFT_SUPER = Self(27)
     def __init__(out self, value: Int):
         self.value = value
     def __eq__(self, other: Self) -> Bool:

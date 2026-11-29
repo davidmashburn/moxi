@@ -67,6 +67,7 @@ spelling; parsing does not simplify or normalize mathematics.
 | `frac(a, b)` | Numerator, denominator |
 | `root(?, x)` or `root(3, x)` | Index, radicand; empty index is a square root |
 | `scripts(x, i, 2, n, k)` | Base, subscript, superscript, underscript, overscript |
+| `scripts(C, ?, ?, ?, ?, 6, 14)` | Two extra slots hold the left subscript and left superscript of C |
 | `group("(", ")", x)` | Explicit left/right delimiters and body |
 | `fn("sin", x)` | Named unary function and argument |
 | `matrix(row(a, b), row(c, d))` | Rectangular rows/cells |
@@ -151,6 +152,13 @@ Adding a subscript while editing the exponent nests it inside the exponent.
 Use **Pair** to visit an existing complementary slot. Use **+ Pair** to add a
 missing mate, such as a subscript while editing a superscript, or an index
 while editing a square root. Only authored slots appear on the canvas.
+
+For left-hand scripts, open **Scripts** and choose **Left subscript** or
+**Left superscript**. To attach a left superscript to the second letter of
+`ab`, select `b` first. A caret between the letters uses `a` as the base.
+While editing the left script, a tint marks its base. Selecting the whole
+scripted expression outlines the base and its annotations together. **+ Pair**
+adds the other left slot on the same base.
 
 Clearing the last character of an exponent leaves an editable empty exponent.
 It stays visible when you leave it and survives saving and reopening. In an

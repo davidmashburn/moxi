@@ -3,7 +3,7 @@ import os
 import sys
 import time
 import unittest
-from moxi_math.backend import Source, Notation as N, Computation, State, project, text
+from moxi_math.backend import Source, Notation as N, ScriptSlot, Computation, State, project, text
 from moxi_math_probe.model import BoundaryError, Kind, Operation, integer, symbol, node as semantic_node
 
 def token(s, identity=1): return Source(N.TOKEN,s,'',(),identity)
@@ -71,6 +71,31 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(self.c.submit(token('x'), [], Operation.EVALUATE, 1, partial_range=True))
         self.assertEqual(self.c.state, State.UNSUPPORTED)
         self.assertFalse(self.c.eligible(1))
+
+    def test_absent_prescripts_preserve_legacy_scalar_projection(self):
+        absent = node(N.HOLE)
+        for exponent in (absent, token('2')):
+            legacy = node(N.SCRIPTS, token('x'), absent, exponent, absent, absent)
+            extended = node(N.SCRIPTS, *legacy.children, absent, absent)
+            self.assertEqual(project(extended), project(legacy))
+
+    def test_prescripts_never_disappear_during_projection(self):
+        absent = node(N.HOLE)
+        for slot in (ScriptSlot.LEFT_SUB, ScriptSlot.LEFT_SUPER):
+            for value in (token('i'), Source(N.HOLE, '', '', (), 2, authored_empty=True)):
+                children = [token('x'), absent, token('2'), absent, absent, absent, absent]
+                children[slot] = value
+                selected = node(N.SCRIPTS, *children)
+                with self.assertRaises(BoundaryError):
+                    project(selected)
+                self.assertFalse(self.c.submit(selected, [], Operation.EVALUATE, 1))
+                self.assertEqual(self.c.state, State.UNSUPPORTED)
+                self.assertIsNone(self.c.controller.process)
+
+    def test_invalid_script_arity_is_rejected_at_boundary(self):
+        for count in (4, 6, 8):
+            with self.assertRaises(BoundaryError):
+                project(node(N.SCRIPTS, token('x'), *(node(N.HOLE) for _ in range(count - 1))))
 
     def test_cancel_restart(self):
         self.assertTrue(self.c.submit(polynomial(),[],Operation.EXPAND,1))

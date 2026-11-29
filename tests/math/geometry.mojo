@@ -1,6 +1,14 @@
-from moxi_math import parse_math, MathLayout, MathFont, MathPosition, MathKind, open_math_font, close_math_font
+from moxi_math import parse_math, MathLayout, MathSnapshot, MathFont, MathPosition, MathKind, ScriptSlot, open_math_font, close_math_font
+from moxi_math.font import MathConstant
 from moxi.geometry import Point
+from std.math import abs
 from std.testing import assert_true, assert_equal
+
+def _baseline(snapshot: MathSnapshot, id: Int) -> Float32:
+    for region in snapshot.regions:
+        if region.id==id:
+            return region.baseline
+    return -1
 
 def main() raises:
     open_math_font("assets/math/STIXTwoMath-Regular.otf")
@@ -29,7 +37,7 @@ def main() raises:
     for size in range(16,65,8):
         layout.publish(doc,Float32(size))
         assert_true(layout.snapshot.width>0)
-    var fixtures: List[String]=['root(?, frac(frac(x, y), root(3, z)))','scripts(frac(a, b), i, 2, n, k)','group("(", ")", matrix(row(frac(x, y), root(?, z)), row(a, b)))','sum(i, 0, n, scripts(x, ?, 2, ?, ?))','integral(x, 0, 1, frac(1, x))']
+    var fixtures: List[String]=['root(?, frac(frac(x, y), root(3, z)))','scripts(frac(a, b), i, 2, n, k)','scripts(frac(a, b), frac(i, j), root(?, 2), n, k, frac(m, n), root(3, 4))','row(a, scripts(x, ?, ?, ?, ?, i, ?), b, scripts(y, ?, ?, ?, ?, ?, 2))','group("(", ")", matrix(row(frac(x, y), root(?, z)), row(a, b)))','sum(i, 0, n, scripts(x, ?, 2, ?, ?))','integral(x, 0, 1, frac(1, x))']
     var font=MathFont()
     for fixture in fixtures:
         var d=parse_math(fixture)
@@ -55,6 +63,62 @@ def main() raises:
     assert_equal(layout.snapshot.width,plain_width+32*.16)
     assert_equal(layout.snapshot.height,plain_height)
     assert_equal(layout.snapshot.baseline,plain_baseline)
+    var legacy_empty=layout.snapshot
+    var absent_prescripts=parse_math("scripts(x, ?, ?, ?, ?, ?, ?)")
+    layout.publish(absent_prescripts)
+    assert_equal(len(layout.snapshot.regions),2)
+    assert_equal(len(layout.snapshot.prescript_bases),0)
+    assert_equal(layout.snapshot.width,legacy_empty.width)
+    assert_equal(layout.snapshot.height,legacy_empty.height)
+    assert_equal(layout.snapshot.baseline,legacy_empty.baseline)
+    # Both sides use the same script baselines; prescripts right-align at the base.
+    var bilateral=parse_math("scripts(x, i, 2, ?, ?, j, 3)")
+    var slots=bilateral.nodes[bilateral.root].children.copy()
+    var base_id=bilateral.nodes[slots[ScriptSlot.BASE]].id
+    var left_sub_id=bilateral.nodes[slots[ScriptSlot.LEFT_SUB]].id
+    var left_super_id=bilateral.nodes[slots[ScriptSlot.LEFT_SUPER]].id
+    var prescript_ids: List[Int]=[left_sub_id,left_super_id]
+    for size in range(16,65,8):
+        layout.publish(bilateral,Float32(size))
+        var base=layout.snapshot.bounds(base_id)
+        var left_sub=layout.snapshot.bounds(left_sub_id)
+        var left_super=layout.snapshot.bounds(left_super_id)
+        assert_true(left_sub.x+left_sub.width<base.x)
+        assert_true(left_super.x+left_super.width<base.x)
+        assert_true(abs(left_sub.x+left_sub.width-left_super.x-left_super.width)<.01)
+        assert_true(abs(_baseline(layout.snapshot,left_sub_id)-_baseline(layout.snapshot,bilateral.nodes[slots[ScriptSlot.SUB]].id))<.01)
+        assert_true(abs(_baseline(layout.snapshot,left_super_id)-_baseline(layout.snapshot,bilateral.nodes[slots[ScriptSlot.SUPER]].id))<.01)
+        assert_true(left_sub.y+.01>=left_super.y+left_super.height+font.constant(MathConstant.SCRIPT_GAP,Float32(size)))
+        assert_equal(layout.snapshot.prescript_bases[left_sub_id],base_id)
+        assert_equal(layout.snapshot.prescript_bases[left_super_id],base_id)
+        for id in prescript_ids:
+            var caret=layout.snapshot.caret(MathPosition(id,0))
+            assert_equal(layout.snapshot.hit(Point(caret.x,caret.y+caret.height/2)).id,id)
+    assert_true("left subscript" in layout.snapshot.regions[0].label)
+    assert_true("left superscript" in layout.snapshot.regions[0].label)
+    # An authored empty prescript has geometry and ownership; an absent one has neither.
+    var empty_prescript=parse_math("scripts(x, ?, ?, ?, ?, empty(), ?)")
+    layout.publish(empty_prescript)
+    assert_equal(len(layout.snapshot.regions),3)
+    assert_equal(len(layout.snapshot.prescript_bases),1)
+    var empty_prescript_id=empty_prescript.nodes[empty_prescript.nodes[empty_prescript.root].children[ScriptSlot.LEFT_SUB]].id
+    assert_true(layout.snapshot.bounds(empty_prescript_id).width>0)
+    assert_equal(layout.snapshot.prescript_bases[empty_prescript_id],empty_prescript.nodes[empty_prescript.nodes[empty_prescript.root].children[ScriptSlot.BASE]].id)
+    # A preceding sibling is farther from a prescript than its own base is.
+    var owned_prescript=parse_math("row(a, scripts(x, ?, ?, ?, ?, i, ?))")
+    layout.publish(owned_prescript)
+    var preceding_id=owned_prescript.nodes[owned_prescript.nodes[owned_prescript.root].children[0]].id
+    var owned_script=owned_prescript.nodes[owned_prescript.root].children[1]
+    var owned_left=layout.snapshot.bounds(owned_prescript.nodes[owned_prescript.nodes[owned_script].children[ScriptSlot.LEFT_SUB]].id)
+    var owned_base=layout.snapshot.bounds(owned_prescript.nodes[owned_prescript.nodes[owned_script].children[ScriptSlot.BASE]].id)
+    var preceding=layout.snapshot.bounds(preceding_id)
+    assert_true(owned_left.x-preceding.x-preceding.width>owned_base.x-owned_left.x-owned_left.width)
+    var legacy_row=parse_math("row(a, scripts(x, ?, ?, ?, ?))")
+    layout.publish(legacy_row)
+    var legacy_row_width=layout.snapshot.width
+    var absent_row=parse_math("row(a, scripts(x, ?, ?, ?, ?, ?, ?))")
+    layout.publish(absent_row)
+    assert_equal(layout.snapshot.width,legacy_row_width)
     var script=parse_math("scripts(x, ?, 2, ?, ?)")
     var absent=script.nodes[script.root].children[1]
     layout.publish(script,32,script.nodes[absent].id)

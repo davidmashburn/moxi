@@ -9,7 +9,7 @@ from .editor import MathEditorState, MathPosition, MathCommand, symbol_for
 from .commands import MathKeymap
 from moxi.controls_text import TextInputState
 from .layout import MathLayout, MathSnapshot
-from .model import MathKind
+from .model import MathKind, ScriptSlot
 from .input import MathDeleteHold
 
 comptime MATH_CANVAS = 500
@@ -30,6 +30,7 @@ comptime MATH_ZOOM_IN = 2009
 comptime MATH_ZOOM_OUT = 2010
 comptime MATH_EVALUATE = 2011
 comptime MATH_SUBSTITUTE = 2012
+comptime MATH_SCRIPTS_MENU = 2013
 
 struct MathEditor(Component):
     var keymap: MathKeymap
@@ -45,6 +46,7 @@ struct MathEditor(Component):
     var delete_hold: MathDeleteHold
     var backend_status: String
     var pending_action: Int
+    var scripts_menu_open: Bool
     var workbench_controls: Bool
     var last_caret_id: Int
     var last_caret_offset: Int
@@ -63,6 +65,7 @@ struct MathEditor(Component):
         self.delete_hold=MathDeleteHold()
         self.backend_status="Computation is optional · editing remains available without it"
         self.pending_action = -1
+        self.scripts_menu_open=False
         self.workbench_controls=False
         self.last_caret_id = -1
         self.last_caret_offset = -1
@@ -82,6 +85,7 @@ struct MathEditor(Component):
         self.delete_hold=copy.delete_hold
         self.backend_status=copy.backend_status
         self.pending_action=copy.pending_action
+        self.scripts_menu_open=copy.scripts_menu_open
         self.workbench_controls=copy.workbench_controls
         self.last_caret_id=copy.last_caret_id
         self.last_caret_offset=copy.last_caret_offset
@@ -109,12 +113,18 @@ struct MathEditor(Component):
         var labels: List[String]=["Fraction","Root","Sup","Sub","( group )","sin( )","Matrix","Sum","Integral"]
         for i in range(len(commands)):
             view.add_button_to(second,MATH_COMMAND_BASE+commands[i].value,labels[i]+" "+self.keymap.hint(commands[i]),34)
+        view.add_button_to(second,MATH_SCRIPTS_MENU,"Scripts ▴" if self.scripts_menu_open else "Scripts ▾",34)
         var third=view.add_row(4,0,34,4,0)
         var commands2: List[MathCommand]=[MathCommand.COMPLEMENT,MathCommand.ADD_COMPLEMENT,MathCommand.OVER,MathCommand.UNDER,MathCommand.ADD_ROW,MathCommand.ADD_COLUMN,MathCommand.REMOVE_ROW,MathCommand.REMOVE_COLUMN,MathCommand.UNWRAP,MathCommand.EXIT]
         var labels2: List[String]=["Pair","+ Pair","Over","Under","+ Row","+ Col","− Row","− Col","Unwrap","Leave"]
         for i in range(len(commands2)):
             view.add_button_to(third,MATH_COMMAND_BASE+commands2[i].value,labels2[i]+" "+self.keymap.hint(commands2[i]),34)
-        view.add_label_styled(5,"Click a slot · Tab visits holes · ⌘. selects enclosing · Escape starts symbols · Option-drag moves to a hole · Search symbols below",26,small_label)
+        if self.scripts_menu_open:
+            var scripts=view.add_row(5,0,26,4,0)
+            view.add_button_to(scripts,MATH_COMMAND_BASE+MathCommand.LEFT_SUB.value,"Left subscript",26)
+            view.add_button_to(scripts,MATH_COMMAND_BASE+MathCommand.LEFT_SUPER.value,"Left superscript",26)
+        else:
+            view.add_label_styled(5,"Click a slot · Tab visits holes · ⌘. selects enclosing · Escape starts symbols · Option-drag moves to a hole · Search symbols below",26,small_label)
         view.add_text_input_selection(MATH_SEARCH,self.search.text,30,default_text_input_style(),self.search.cursor,self.search.anchor)
         var symbols=view.add_row(9,0,30,4,0)
         var names: List[String]=["alpha","beta","gamma","delta","theta","pi","infinity","times","le","ge"]
@@ -140,6 +150,8 @@ struct MathEditor(Component):
         return view^
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         try:
+            if event.kind==POINTER_DOWN_KIND and (event.target==MATH_SEARCH or event.target==MATH_SOURCE):
+                self.scripts_menu_open=False
             if event.target==MATH_SEARCH:
                 if event.kind==POINTER_DOWN_KIND:
                     self.state.focused=False
@@ -151,12 +163,17 @@ struct MathEditor(Component):
                 if event.kind==KEY_DOWN_KIND:
                     return self.search.handle_key(event.key,event.modifiers)
             if event.is_activation():
+                if event.target==MATH_SCRIPTS_MENU:
+                    self.sync_source_selection()
+                    self.scripts_menu_open=not self.scripts_menu_open
+                    return True
+                self.scripts_menu_open=False
                 if event.target>=MATH_SYMBOL_BASE and event.target<MATH_SYMBOL_BASE+10:
                     var names: List[String]=["alpha","beta","gamma","delta","theta","pi","infinity","times","le","ge"]
                     self.state.focused=True
                     self.state.insert(symbol_for(names[event.target-MATH_SYMBOL_BASE]))
                     return True
-                if event.target>=MATH_COMMAND_BASE+1 and event.target<=MATH_COMMAND_BASE+MathCommand.ADD_COMPLEMENT.value:
+                if event.target>=MATH_COMMAND_BASE+1 and event.target<=MATH_COMMAND_BASE+MathCommand.LEFT_SUPER.value:
                     self.sync_source_selection()
                     self.state.focused=True
                     self.state.command(MathCommand(event.target-MATH_COMMAND_BASE))
@@ -229,7 +246,11 @@ struct MathEditor(Component):
             self.delete_hold.stop()
         if event.kind==POINTER_DOWN_KIND:
             self.sync_source_selection()
+        if self.scripts_menu_open and event.kind==KEY_DOWN_KIND and event.key==KEY_ESCAPE:
+            self.scripts_menu_open=False
+            return True
         if event.kind==POINTER_DOWN_KIND and self.viewport.contains(event.position):
+            self.scripts_menu_open=False
             self.state.focused=True
             if self.state.text_mode:
                 self.state.command(MathCommand.TEXT)
@@ -367,16 +388,36 @@ struct MathEditor(Component):
 def _item(kind: Int, glyph: Int, x: Float32, y: Float32, width: Float32, height: Float32, tone: Int = 0):
     external_call["moxi_math_scene_item",NoneType](Int32(kind),Int32(glyph),x,y,width,height,Int32(tone))
 
+def prescript_base(snapshot: MathSnapshot, caret: MathPosition) -> Int:
+    """Find the owner of the nearest enclosing left script."""
+    var id=caret.id
+    while id>=0:
+        if id in snapshot.prescript_bases:
+            return snapshot.prescript_bases.get(id,-1)
+        id=snapshot.parents.get(id,-1)
+    return -1
+
+def _highlight_node(snapshot: MathSnapshot, state: MathEditorState, id: Int):
+    var bounds=snapshot.bounds(id)
+    _item(1,0,bounds.x,bounds.y,bounds.width,bounds.height,1)
+    var index=state.document.find_id(id)
+    if index>=0 and state.document.nodes[index].kind==MathKind.SCRIPTS:
+        if state.document.slot_exists(index,ScriptSlot.LEFT_SUB) or state.document.slot_exists(index,ScriptSlot.LEFT_SUPER):
+            _item(2,0,bounds.x,bounds.y,bounds.width,bounds.height,3)
+
 def draw_math(snapshot: MathSnapshot, state: MathEditorState, viewport: Rect, zoom: Float32 = 1, scroll_x: Float32 = 0):
     external_call["moxi_math_scene_begin",NoneType](viewport.x,viewport.y,viewport.width,viewport.height,viewport.x+16-scroll_x,viewport.y+16,zoom)
+    if state.focused and not state.text_mode and len(snapshot.prescript_bases)>0:
+        var base=prescript_base(snapshot,state.caret)
+        if base>=0 and (not state.has_range_selection() or base==prescript_base(snapshot,state.selection_anchor)):
+            var bounds=snapshot.bounds(base)
+            _item(1,0,bounds.x,bounds.y,bounds.width,bounds.height,4)
     if state.selected>=0:
-        var bounds=snapshot.bounds(state.selected)
-        _item(1,0,bounds.x,bounds.y,bounds.width,bounds.height,1)
+        _highlight_node(snapshot,state,state.selected)
     elif state.has_range_selection():
         for span in state.range_spans():
             if span.whole:
-                var bounds=snapshot.bounds(span.id)
-                _item(1,0,bounds.x,bounds.y,bounds.width,bounds.height,1)
+                _highlight_node(snapshot,state,span.id)
             else:
                 var anchor=snapshot.caret(MathPosition(span.id,span.start))
                 var end=snapshot.caret(MathPosition(span.id,span.end))

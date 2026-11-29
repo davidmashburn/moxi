@@ -3,7 +3,7 @@ from std.collections import List, Dict
 from std.math import abs
 from moxi.geometry import Point, Rect
 from moxi.text_boundary import next_text_boundary
-from .model import MathDocument, MathKind
+from .model import MathDocument, MathKind, ScriptSlot
 from .editor import MathPosition
 from .font import MathFont, MathGlyph, MathConstant
 
@@ -69,6 +69,7 @@ struct MathSnapshot(ImplicitlyCopyable):
     var regions: List[MathRegion]
     var carets: List[MathCaret]
     var parents: Dict[Int, Int]
+    var prescript_bases: Dict[Int, Int]
     var width: Float32
     var height: Float32
     var baseline: Float32
@@ -80,6 +81,7 @@ struct MathSnapshot(ImplicitlyCopyable):
         self.regions = List[MathRegion]()
         self.carets = List[MathCaret]()
         self.parents = Dict[Int, Int]()
+        self.prescript_bases = Dict[Int, Int]()
         self.width = 0
         self.height = 0
         self.baseline = 0
@@ -91,6 +93,7 @@ struct MathSnapshot(ImplicitlyCopyable):
         self.regions = copy.regions.copy()
         self.carets = copy.carets.copy()
         self.parents = copy.parents.copy()
+        self.prescript_bases = copy.prescript_bases.copy()
         self.width = copy.width
         self.height = copy.height
         self.baseline = copy.baseline
@@ -237,8 +240,14 @@ struct MathLayout(ImplicitlyCopyable):
                     b.positions[j]=Point(b.width,b.baseline-c.baseline)
                     var token=doc.nodes[n.children[j]].text
                     var space=gap if token in "+−-=<>≤≥×*" and token != "" else Float32(0)
-                    b.positions[j].x += space
-                    b.width += c.width+space*2
+                    var ownership_gap: Float32=0
+                    var child=doc.nodes[n.children[j]]
+                    if j>0 and child.kind==MathKind.SCRIPTS and len(child.children)==ScriptSlot.COUNT:
+                        if doc.slot_exists(n.children[j],ScriptSlot.LEFT_SUB) or doc.slot_exists(n.children[j],ScriptSlot.LEFT_SUPER):
+                            # Keep a prescript closer to its own base than the preceding sibling.
+                            ownership_gap=gap
+                    b.positions[j].x += space+ownership_gap
+                    b.width += c.width+space*2+ownership_gap
                     descent=max(descent,c.height-c.baseline)
                 b.height=b.baseline+descent
                 if len(children)==0:
@@ -255,39 +264,55 @@ struct MathLayout(ImplicitlyCopyable):
                 b.height=b.positions[1].y+d.height
                 b.baseline=a.height+above+rule/2+self.font.constant(MathConstant.AXIS,size)
             elif n.kind == MathKind.SCRIPTS:
-                var base=children[0]; var sub=children[1]; var sup=children[2]
-                var under=children[3]; var over=children[4]
-                var above=max(base.baseline-size*.3,max(sup.height*.65,self.font.constant(MathConstant.SUPER_SHIFT,size)))
-                var below=max(base.height-base.baseline-small*.2,max(sub.height*.45,self.font.constant(MathConstant.SUB_SHIFT,size)))
-                var top=over.height+gap if b.visible[4] else Float32(0)
-                if b.visible[2]:
-                    top+=max(Float32(0),above+sup.baseline-base.baseline)
+                var base=children[ScriptSlot.BASE]; var sub=children[ScriptSlot.SUB]; var sup=children[ScriptSlot.SUPER]
+                var under=children[ScriptSlot.UNDER]; var over=children[ScriptSlot.OVER]
+                var left_sub=_Measure(); var left_sup=_Measure()
+                var has_left_sub=False; var has_left_sup=False
+                if len(children)==ScriptSlot.COUNT:
+                    left_sub=children[ScriptSlot.LEFT_SUB]; left_sup=children[ScriptSlot.LEFT_SUPER]
+                    has_left_sub=b.visible[ScriptSlot.LEFT_SUB]; has_left_sup=b.visible[ScriptSlot.LEFT_SUPER]
+                var above=max(base.baseline-size*.3,max(max(sup.height,left_sup.height)*.65,self.font.constant(MathConstant.SUPER_SHIFT,size)))
+                var below=max(base.height-base.baseline-small*.2,max(max(sub.height,left_sub.height)*.45,self.font.constant(MathConstant.SUB_SHIFT,size)))
+                var min_gap=self.font.constant(MathConstant.SCRIPT_GAP,size)
+                if b.visible[ScriptSlot.SUB] and b.visible[ScriptSlot.SUPER]:
+                    below=max(below,-above+sup.height-sup.baseline+min_gap+sub.baseline)
+                if has_left_sub and has_left_sup:
+                    below=max(below,-above+left_sup.height-left_sup.baseline+min_gap+left_sub.baseline)
+                var top=over.height+gap if b.visible[ScriptSlot.OVER] else Float32(0)
+                if b.visible[ScriptSlot.SUPER] or has_left_sup:
+                    top+=max(Float32(0),above+max(sup.baseline,left_sup.baseline)-base.baseline)
                 var base_x=max(Float32(0),(max(over.width,under.width)-base.width)/2)
-                b.positions[0]=Point(base_x,top)
+                var side_gap=size*.06
+                if has_left_sub or has_left_sup:
+                    base_x=max(base_x,max(left_sub.width,left_sup.width)+side_gap)
+                b.positions[ScriptSlot.BASE]=Point(base_x,top)
                 var italic: Float32=0
                 if len(base.glyphs)>0:
                     italic=self.font.metric(base.glyphs[len(base.glyphs)-1].id,size,5)
-                var script_x=base_x+base.width+italic+size*.06
+                var script_x=base_x+base.width+italic+side_gap
                 b.width=base_x+base.width
                 b.height=top+base.height
-                if b.visible[2]:
-                    b.positions[2]=Point(script_x,top+base.baseline-above-sup.baseline)
+                if b.visible[ScriptSlot.SUPER]:
+                    b.positions[ScriptSlot.SUPER]=Point(script_x,top+base.baseline-above-sup.baseline)
                     b.width=max(b.width,script_x+sup.width)
-                    b.height=max(b.height,b.positions[2].y+sup.height)
-                if b.visible[1]:
-                    b.positions[1]=Point(script_x,top+base.baseline+below-sub.baseline)
-                    if b.visible[2]:
-                        var min_gap=self.font.constant(MathConstant.SCRIPT_GAP,size)
-                        b.positions[1].y=max(b.positions[1].y,b.positions[2].y+sup.height+min_gap)
+                    b.height=max(b.height,b.positions[ScriptSlot.SUPER].y+sup.height)
+                if b.visible[ScriptSlot.SUB]:
+                    b.positions[ScriptSlot.SUB]=Point(script_x,top+base.baseline+below-sub.baseline)
                     b.width=max(b.width,script_x+sub.width)
-                    b.height=max(b.height,b.positions[1].y+sub.height)
-                if b.visible[4]:
-                    b.positions[4]=Point(base_x+(base.width-over.width)/2,0)
-                    b.width=max(b.width,b.positions[4].x+over.width)
-                if b.visible[3]:
-                    b.positions[3]=Point(base_x+(base.width-under.width)/2,b.height+gap)
-                    b.width=max(b.width,b.positions[3].x+under.width)
-                    b.height=b.positions[3].y+under.height
+                    b.height=max(b.height,b.positions[ScriptSlot.SUB].y+sub.height)
+                if has_left_sup:
+                    b.positions[ScriptSlot.LEFT_SUPER]=Point(base_x-side_gap-left_sup.width,top+base.baseline-above-left_sup.baseline)
+                    b.height=max(b.height,b.positions[ScriptSlot.LEFT_SUPER].y+left_sup.height)
+                if has_left_sub:
+                    b.positions[ScriptSlot.LEFT_SUB]=Point(base_x-side_gap-left_sub.width,top+base.baseline+below-left_sub.baseline)
+                    b.height=max(b.height,b.positions[ScriptSlot.LEFT_SUB].y+left_sub.height)
+                if b.visible[ScriptSlot.OVER]:
+                    b.positions[ScriptSlot.OVER]=Point(base_x+(base.width-over.width)/2,0)
+                    b.width=max(b.width,b.positions[ScriptSlot.OVER].x+over.width)
+                if b.visible[ScriptSlot.UNDER]:
+                    b.positions[ScriptSlot.UNDER]=Point(base_x+(base.width-under.width)/2,b.height+gap)
+                    b.width=max(b.width,b.positions[ScriptSlot.UNDER].x+under.width)
+                    b.height=b.positions[ScriptSlot.UNDER].y+under.height
                 b.baseline=top+base.baseline
             elif n.kind == MathKind.ROOT:
                 var index=children[0]; var body=children[1]
@@ -436,6 +461,10 @@ struct MathLayout(ImplicitlyCopyable):
         var b=self.cache[self._key(doc,i,size)]
         self.snapshot.parents[n.id]=parent_id
         self.snapshot.regions.append(MathRegion(n.id,Rect(x,y,b.width,b.height),y+b.baseline,role_label(n.kind),n.text,b.missing))
+        if n.kind==MathKind.SCRIPTS and len(n.children)==ScriptSlot.COUNT:
+            for slot in range(ScriptSlot.LEFT_SUB,ScriptSlot.COUNT):
+                if b.visible[slot]:
+                    self.snapshot.prescript_bases[doc.nodes[n.children[slot]].id]=doc.nodes[n.children[ScriptSlot.BASE]].id
         for g in b.glyphs:
             var placed=g
             placed.x+=x; placed.y+=y
@@ -515,7 +544,7 @@ def role_label(kind: MathKind) -> String:
     if kind==MathKind.ROOT:
         return "radical · index, radicand"
     if kind==MathKind.SCRIPTS:
-        return "scripts · base, subscript, superscript, under, over"
+        return "scripts · base, subscript, superscript, under, over, left subscript, left superscript"
     if kind==MathKind.MATRIX:
         return "matrix · rows and cells"
     if kind==MathKind.SUM:

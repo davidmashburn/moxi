@@ -18,6 +18,12 @@ class Notation(IntEnum):
     TOKEN=0; HOLE=1; ERROR=2; ROW=3; FRACTION=4; ROOT=5; SCRIPTS=6
     GROUP=7; FUNCTION=8; MATRIX=9; SUM=10; INTEGRAL=11
 
+class ScriptSlot(IntEnum):
+    BASE=0; SUB=1; SUPER=2; UNDER=3; OVER=4; LEFT_SUB=5; LEFT_SUPER=6
+
+LEGACY_SCRIPT_CHILD_COUNT = 5
+SCRIPT_CHILD_COUNT = 7
+
 class State(StrEnum):
     IDLE='idle'; PENDING='pending'; READY='ready'; STALE='stale'; UNSUPPORTED='unsupported'
     ERROR='error'; CANCELLED='cancelled'; CLOSED='closed'
@@ -59,9 +65,12 @@ def project(n):
             raise BoundaryError('Root degree must be a positive exact integer',identity,Status.UNSUPPORTED)
         return node(Kind.POW,project(c[1]),rational(1,int(degree.values[0])),id=identity)
     if k == Notation.SCRIPTS:
-        if any(c[i].kind != Notation.HOLE for i in (1,3,4)):
-            raise BoundaryError('Subscripts and above/below placements have no scalar projection',identity,Status.UNSUPPORTED)
-        return project(c[0]) if c[2].kind == Notation.HOLE else node(Kind.POW,project(c[0]),project(c[2]),id=identity)
+        if len(c) not in (LEGACY_SCRIPT_CHILD_COUNT, SCRIPT_CHILD_COUNT):
+            raise BoundaryError('Scripts require five or seven child roles',identity,Status.UNSUPPORTED)
+        if any(child.kind != Notation.HOLE for slot, child in enumerate(c)
+               if slot not in (ScriptSlot.BASE, ScriptSlot.SUPER)):
+            raise BoundaryError('Subscripts, prescripts and above/below placements have no scalar projection',identity,Status.UNSUPPORTED)
+        return project(c[ScriptSlot.BASE]) if c[ScriptSlot.SUPER].kind == Notation.HOLE else node(Kind.POW,project(c[ScriptSlot.BASE]),project(c[ScriptSlot.SUPER]),id=identity)
     if k == Notation.GROUP:
         if (n.text,n.extra) != ('(',')'):
             raise BoundaryError('Only explicit parentheses project as scalar grouping',identity,Status.UNSUPPORTED)

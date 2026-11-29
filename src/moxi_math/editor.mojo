@@ -3,7 +3,7 @@ from std.collections import List
 from moxi.controls_text import TextInputState
 from moxi.text_boundary import previous_text_boundary, next_text_boundary, clamp_text_boundary, codepoint_at
 from moxi.event import KEY_LEFT, KEY_RIGHT, KEY_HOME, KEY_END, KEY_BACKSPACE, KEY_DELETE, KEY_TAB, KEY_ESCAPE, KEY_ENTER, KEY_SPACE, MOD_SHIFT, MOD_COMMAND, MOD_CONTROL
-from .model import MAX_TEXT, MathDocument, MathKind, parse_math, quoted, MAX_NODES
+from .model import MAX_TEXT, MathDocument, MathKind, ScriptSlot, parse_math, quoted, MAX_NODES
 
 from .commands import MathCommand, math_binding
 
@@ -165,6 +165,17 @@ struct MathEditorState(ImplicitlyCopyable):
         return self.index() if i < 0 else i
     def edge_position(self, end: Bool = False) -> MathPosition:
         return self._node_edge(self.document.root, end)
+    def _traversal_slot(self, parent: Int, step: Int) -> Int:
+        """Visit left scripts before the base without changing stored roles."""
+        var n = self.document.nodes[parent]
+        if n.kind == MathKind.SCRIPTS and len(n.children) == ScriptSlot.COUNT:
+            return ScriptSlot.LEFT_SUB+step if step < 2 else step-2
+        return step
+    def _traversal_index(self, parent: Int, slot: Int) -> Int:
+        var n = self.document.nodes[parent]
+        if n.kind == MathKind.SCRIPTS and len(n.children) == ScriptSlot.COUNT:
+            return slot-ScriptSlot.LEFT_SUB if slot >= ScriptSlot.LEFT_SUB else slot+2
+        return slot
     def focus(mut self, i: Int, end: Bool = False):
         var leaf = i
         while self.position_order(self._node_edge(leaf, False)) < 0:
@@ -176,7 +187,7 @@ struct MathEditorState(ImplicitlyCopyable):
             var children = self.document.nodes[leaf].children.copy()
             var next = -1
             for step in range(len(children)):
-                var slot = len(children)-step-1 if end else step
+                var slot = self._traversal_slot(leaf, len(children)-step-1 if end else step)
                 if self.document.slot_exists(leaf, slot):
                     next = children[slot]
                     break
@@ -187,6 +198,10 @@ struct MathEditorState(ImplicitlyCopyable):
         self.caret = MathPosition(n.id, 0) if n.kind == MathKind.HOLE else self._node_edge(leaf, end)
         self.clear_selection()
     def select(mut self, i: Int):
+        # Source notation includes '?' for absent roles that have no canvas position.
+        if self.document.nodes[i].kind == MathKind.HOLE and self.position_order(self._node_edge(i, False)) < 0:
+            self.focus(i)
+            return
         self.selected = self.document.nodes[i].id
         self.caret = MathPosition(self.selected)
         self.selection_anchor = MathPosition(-1)
@@ -265,7 +280,8 @@ struct MathEditorState(ImplicitlyCopyable):
             return before+(2 if position.offset == -2 else 0 if position.offset == -1 else 1) if n.id == position.id else -1
         cursor += 1
         var found = -1
-        for slot in range(len(n.children)):
+        for step in range(len(n.children)):
+            var slot = self._traversal_slot(i, step)
             if self.document.slot_exists(i, slot):
                 var candidate = self._position_order(n.children[slot], position, cursor)
                 if candidate >= 0:
@@ -330,7 +346,8 @@ struct MathEditorState(ImplicitlyCopyable):
             self.focus(closest,offset>n.start)
     def _leaves(self, i: Int, mut result: List[Int]):
         var count = len(result)
-        for slot in range(len(self.document.nodes[i].children)):
+        for step in range(len(self.document.nodes[i].children)):
+            var slot = self._traversal_slot(i, step)
             if self.document.slot_exists(i, slot):
                 self._leaves(self.document.nodes[i].children[slot], result)
         if len(result) == count:
@@ -345,7 +362,8 @@ struct MathEditorState(ImplicitlyCopyable):
             cursor += n.text.count_codepoints()+1
         else:
             cursor += 1
-            for slot in range(len(n.children)):
+            for step in range(len(n.children)):
+                var slot = self._traversal_slot(i, step)
                 if self.document.slot_exists(i, slot):
                     self._hole_orders(n.children[slot], cursor, holes, orders)
             cursor += 1
@@ -668,7 +686,12 @@ struct MathEditorState(ImplicitlyCopyable):
                         if n.children[j] == child:
                             var next = (j + 1) % len(n.children)
                             if n.kind == MathKind.SCRIPTS:
-                                next = 4 if j == 3 else 3 if j == 4 else 2 if j == 1 else 1
+                                if j == ScriptSlot.LEFT_SUB or j == ScriptSlot.LEFT_SUPER:
+                                    next = ScriptSlot.LEFT_SUPER if j == ScriptSlot.LEFT_SUB else ScriptSlot.LEFT_SUB
+                                elif j == ScriptSlot.UNDER or j == ScriptSlot.OVER:
+                                    next = ScriptSlot.OVER if j == ScriptSlot.UNDER else ScriptSlot.UNDER
+                                else:
+                                    next = ScriptSlot.SUPER if j == ScriptSlot.SUB else ScriptSlot.SUB
                             elif n.kind == MathKind.SUM or n.kind == MathKind.INTEGRAL:
                                 next = 2 if j == 1 else 1
                             if not self.document.slot_exists(parent, next):
@@ -703,7 +726,8 @@ struct MathEditorState(ImplicitlyCopyable):
             var children = self.document.nodes[owner].children.copy()
             var row = self.document.add(MathKind.ROW)
             self.document.replace(owner, row)
-            for slot in range(len(children)):
+            for step in range(len(children)):
+                var slot = self._traversal_slot(owner, step)
                 if self.document.slot_exists(owner, slot):
                     self.document.nodes[row].children.append(children[slot])
             self.focus(row)
@@ -715,11 +739,13 @@ struct MathEditorState(ImplicitlyCopyable):
         elif command == MathCommand.ROOT:
             self._wrap(MathKind.ROOT, 2, 1, 1)
         elif command == MathCommand.SUPER:
-            self._wrap(MathKind.SCRIPTS, 5, 0, 2)
+            self._wrap(MathKind.SCRIPTS, ScriptSlot.LEGACY_COUNT, ScriptSlot.BASE, ScriptSlot.SUPER)
         elif command == MathCommand.SUB:
-            self._wrap(MathKind.SCRIPTS, 5, 0, 1)
+            self._wrap(MathKind.SCRIPTS, ScriptSlot.LEGACY_COUNT, ScriptSlot.BASE, ScriptSlot.SUB)
+        elif command == MathCommand.LEFT_SUB or command == MathCommand.LEFT_SUPER:
+            self._wrap(MathKind.SCRIPTS, ScriptSlot.COUNT, ScriptSlot.BASE, ScriptSlot.LEFT_SUB if command == MathCommand.LEFT_SUB else ScriptSlot.LEFT_SUPER)
         elif command == MathCommand.UNDER or command == MathCommand.OVER:
-            self._wrap(MathKind.SCRIPTS, 5, 0, 3 if command == MathCommand.UNDER else 4)
+            self._wrap(MathKind.SCRIPTS, ScriptSlot.LEGACY_COUNT, ScriptSlot.BASE, ScriptSlot.UNDER if command == MathCommand.UNDER else ScriptSlot.OVER)
         elif command == MathCommand.MATRIX:
             self._matrix()
         elif command == MathCommand.GROUP:
@@ -903,7 +929,7 @@ struct MathEditorState(ImplicitlyCopyable):
                 return
         elif n.kind != MathKind.HOLE and ((direction > 0 and position.offset == 0) or (direction < 0 and position.offset == 1)):
             for step in range(len(n.children)):
-                var slot = len(n.children)-step-1 if direction < 0 else step
+                var slot = self._traversal_slot(i, len(n.children)-step-1 if direction < 0 else step)
                 if self.document.slot_exists(i, slot):
                     self.set_caret(self._node_edge(n.children[slot], direction < 0), extend)
                     return
@@ -911,12 +937,13 @@ struct MathEditorState(ImplicitlyCopyable):
             return
         var parent = self.document.parent(i)
         if parent >= 0:
-            var slot = self._slot_number(parent, i)+direction
-            while slot >= 0 and slot < len(self.document.nodes[parent].children):
+            var step = self._traversal_index(parent, self._slot_number(parent, i))+direction
+            while step >= 0 and step < len(self.document.nodes[parent].children):
+                var slot = self._traversal_slot(parent, step)
                 if self.document.slot_exists(parent, slot):
                     self.set_caret(self._node_edge(self.document.nodes[parent].children[slot], direction < 0), extend)
                     return
-                slot += direction
+                step += direction
             self.set_caret(self._node_edge(parent, direction > 0), extend)
     def _common_range_ancestor(self) -> Int:
         var node = self.document.find_id(self.selection_anchor.id)
@@ -948,16 +975,24 @@ struct MathEditorState(ImplicitlyCopyable):
         output.nodes[result].extra = n.extra
         var child_cursor = before+1
         var any = False
-        for slot in range(len(n.children)):
+        var fixed_slots = (n.kind != MathKind.ROW and n.kind != MathKind.MATRIX) or pad_row
+        if fixed_slots:
+            for _ in range(len(n.children)):
+                output.nodes[result].children.append(-1)
+        for step in range(len(n.children)):
+            var slot = self._traversal_slot(i, step)
             var child = -1
             if self.document.slot_exists(i, slot):
                 child = self._range_fragment(n.children[slot], start, end, child_cursor, output, n.kind == MathKind.MATRIX)
             if child >= 0:
                 any = True
-                output.nodes[result].children.append(child)
-            elif n.kind != MathKind.ROW and n.kind != MathKind.MATRIX or pad_row:
+                if fixed_slots:
+                    output.nodes[result].children[slot] = child
+                else:
+                    output.nodes[result].children.append(child)
+            elif fixed_slots:
                 var hole = output.add(MathKind.HOLE)
-                output.nodes[result].children.append(hole)
+                output.nodes[result].children[slot] = hole
         return result if any else -1
     def _range_document(self) -> MathDocument:
         var fragment = MathDocument()
@@ -985,7 +1020,8 @@ struct MathEditorState(ImplicitlyCopyable):
             result.append(_SelectionSpan(n.id))
         else:
             var child_cursor = before+1
-            for slot in range(len(n.children)):
+            for step in range(len(n.children)):
+                var slot = self._traversal_slot(i, step)
                 if self.document.slot_exists(i, slot):
                     self._range_spans(n.children[slot], start, end, child_cursor, result)
     def range_spans(self) -> List[_SelectionSpan]:
@@ -1026,7 +1062,8 @@ struct MathEditorState(ImplicitlyCopyable):
             return True
         var child_cursor = before+1
         var kept = List[Int]()
-        for slot in range(len(n.children)):
+        for step in range(len(n.children)):
+            var slot = self._traversal_slot(i, step)
             var child = n.children[slot]
             var removed = False
             if self.document.slot_exists(i, slot):
@@ -1041,7 +1078,7 @@ struct MathEditorState(ImplicitlyCopyable):
                 else:
                     self._clear_node(child)
             kept.append(child)
-        self.document.nodes[i].children = kept^
+        self.document.nodes[i].children = n.children.copy() if n.kind == MathKind.SCRIPTS else kept^
         if self._expression_row(i) and len(self.document.nodes[i].children) == 0:
             self._clear_node(i)
         return False
@@ -1087,12 +1124,14 @@ struct MathEditorState(ImplicitlyCopyable):
             return self.index()
         if parent >= 0:
             var children = self.document.nodes[parent].children.copy()
-            for step in range(slot):
-                var previous = slot-step-1
+            var start_step = self._traversal_index(parent, slot)
+            for step in range(start_step):
+                var previous = self._traversal_slot(parent, start_step-step-1)
                 if previous < len(children) and self.document.slot_exists(parent, previous):
                     self.set_caret(self._node_edge(children[previous], True))
                     return self.index()
-            for next in range(max(0, slot), len(children)):
+            for step in range(max(0, start_step), len(children)):
+                var next = self._traversal_slot(parent, step)
                 if self.document.slot_exists(parent, next):
                     self.set_caret(self._node_edge(children[next], False))
                     return self.index()
