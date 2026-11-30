@@ -1,6 +1,15 @@
 # Streaming fractal benchmarks
 
-Compare native Mojo and browser Wasm with the original JavaScript Canvas 2D renderer on the same three curves. The [browser renderer trials](#browser-throughput) time drawing through Canvas submission. Separate trials measure [DOM updates](#cost-of-updating-the-browser-controls) and [the time from clicking Reset to a completed render](#did-sharing-the-ui-change-rendering-speed). For the interactive demo and its rendering algorithm, see the [streaming fractal guide](fractal.md).
+## TL;DR
+
+Median times on an Apple M4, with browser trials in Chrome 158. The rendering workload was one million individually colored Peano Serpent lines.
+
+- **Browser rendering was 7.2× faster.** Moxi/Wasm drew into one reusable bitmap and submitted it to Canvas in **138.5 ms**. The original JavaScript demo submitted a separate stroke for each line and took **999.9 ms**. [Browser trials](#browser-throughput)
+- **Native Moxi finished the raster in 76.6 ms.** In that comparison, the original JavaScript took **997 ms** to submit its strokes, giving native Moxi **13.0× the throughput**. The native timing ends before display upload. [Native trials](#when-does-native-rendering-pay-off)
+- **Updating one label was cheaper in JavaScript.** Rebuilding and publishing the 48-widget Mojo view took **78.5 µs** including DOM updates. JavaScript took **7.5 µs** to apply an already-built view, or **0.105 µs** to write a prepared string directly to the label. [Control-update trials](#cost-of-updating-the-browser-controls)
+- **Neither panel consistently finished first after Reset.** With the same Wasm renderer behind both panels, the median was **787 ms** for the shared Moxi UI and **768 ms** for the hand-written HTML/JS UI. The faster panel varied across three batches. [Reset trials](#did-sharing-the-ui-change-rendering-speed)
+
+To run the demo or explore the rendering algorithm, see the [streaming fractal guide](fractal.md).
 
 ## When does native rendering pay off?
 

@@ -2,7 +2,7 @@
 
 In Moxi, a Mojo component owns the state, controls and event handlers for a screen. The web host turns those controls into HTML. Start with one button, add a second, then run that same component in a desktop window.
 
-For timing data, see the [fractal benchmarks](fractal-benchmarks.md#browser-throughput). They compare Moxi/Wasm with the original JavaScript Canvas 2D renderer and [measure the cost of updating HTML controls from Mojo](fractal-benchmarks.md#cost-of-updating-the-browser-controls).
+For timing data, see the [fractal benchmarks](fractal-benchmarks.md). They compare Moxi/Wasm with the original JavaScript Canvas 2D renderer and [measure the cost of updating HTML controls from Mojo](fractal-benchmarks.md#cost-of-updating-the-browser-controls).
 
 ## How Mojo, JavaScript and HTML work together
 
