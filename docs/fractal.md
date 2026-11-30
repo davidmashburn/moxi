@@ -18,7 +18,7 @@ currently requires the [pinned Apple Silicon toolchain](#measurement-and-reprodu
 Both hosts open on Koch Curve at depth 5. To see one million colored lines,
 open **Presets**, choose **Peano Serpent**, and enter **6** in the depth field. Open **Options** and enable **Random colors**.
 
-For a walkthrough of changing one control on both hosts, porting another component and choosing between Moxi and a JavaScript framework, see [Using Moxi on the web](moxi-on-the-web.md).
+To build a new browser app and compare its UI code with JavaScript frameworks, see [Using Moxi on the web](moxi-on-the-web.md).
 
 ### Where the UI lives
 

@@ -183,6 +183,8 @@ with injected events. Set `MOXI_AUTHORING_OPEN_WINDOW=1` for the optional
 attached-window smoke. These checks do not establish physical input, IME, human
 usability, or rendering-performance acceptance.
 
+To start a browser app, copy the web starter and edit its Mojo component. The guide runs the same screen on macOS and compares its UI code with React, Vue, Svelte and Solid. [Build a web app with Moxi](docs/moxi-on-the-web.md)
+
 `pixi run demo` opens the Moxi Playground: search or filter the catalog, read
 an example's overview/source, and mount its real component page in the same
 window. `pixi run counter-demo` opens the interactive counter from the example
@@ -190,7 +192,7 @@ above; `pixi run plot-demo` renders the plotting library through the software
 scene backend; `pixi run capability-bus-demo` opens a ten-step walkthrough
 whose controls all go through a typed `CapabilityBus` handler; and
 `pixi run interactive-fractal-demo` is a Metal-accelerated port of Xilem's
-paint example. Run `pixi run web-fractal-demo` to serve it in a browser. [Using Moxi on the web](docs/moxi-on-the-web.md) shows where to edit the shared Mojo UI and what the JavaScript host does. The [browser benchmarks](docs/fractal.md#browser-throughput) and [native throughput comparison](docs/fractal.md#when-does-native-rendering-pay-off) include timings and reproduction steps. For the complete demo, benchmark, and packaging task list, see
+paint example. Run `pixi run web-fractal-demo` to serve it in a browser. The [browser benchmarks](docs/fractal.md#browser-throughput) and [native throughput comparison](docs/fractal.md#when-does-native-rendering-pay-off) include timings and reproduction steps. For the complete demo, benchmark, and packaging task list, see
 [docs/demo-browser.md](docs/demo-browser.md) and
 [docs/features.md](docs/features.md#demos).
 

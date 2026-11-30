@@ -1,3 +1,5 @@
+import {compilerImports} from "../shared/compiler-imports.mjs";
+import {widgetImport} from "../shared/widget-import.mjs";
 import { createMemory64Allocator, supportsMemory64 } from "../shared/memory64.mjs";
 export { supportsMemory64 };
 /** Experimental memory64 host for Mojo's actual FractalState + RGBA raster. */
@@ -5,15 +7,7 @@ export const Limits = Object.freeze({ memory: 64 * 1024 * 1024, instances: 8 });
 export const Status = Object.freeze({ ok: 0, invalidHandle: -1, invalidInput: -2 });
 export const EventKind = Object.freeze({ down: 1, up: 5, move: 6, frame: 10, cancel: 19 });
 export const RuntimeState = Object.freeze({ ready: "ready", failed: "failed", disposed: "disposed" });
-export const DiagnosticImports = Object.freeze([
-  "KGEN_CompilerRT_GetStackTrace",
-  "write",
-  "dup",
-  "fdopen",
-  "fflush",
-  "fclose",
-  "KGEN_CompilerRT_fprintf",
-]);
+export {DiagnosticImports} from "../shared/compiler-imports.mjs";
 
 // moxi_inspect field numbers are the wire contract with browser.mojo.
 const Field = Object.freeze({
@@ -59,20 +53,14 @@ export async function instantiateFractal(
   const handles = new Map();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const allocator = createMemory64Allocator({ memory: () => instance?.exports.memory, heapLimit });
-  const { range: memoryRange, alloc, free } = allocator;
+  const { range: memoryRange } = allocator;
   const fmax = (a, b) => (Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.max(a, b));
   const fmin = (a, b) => (Number.isNaN(a) ? b : Number.isNaN(b) ? a : Math.min(a, b));
   let widgets = null;
   let painter = null;
   const readText = (pointer, size) => decoder.decode(memoryRange(pointer, size));
   const env = {
-    moxi_widget(id, parent, kind, tp, tl, lp, ll, hp, hl, enabled, checked,
-                axis, justify, align, layout, columns, spacing, padding, width, height,
-                fill, ink, border, borderWidth, radius, font) {
-      widgets.push({id, parent, kind, text: readText(tp, tl), label: readText(lp, ll),
-        hint: readText(hp, hl), enabled: !!enabled, checked: !!checked, axis, justify, align, layout,
-        columns, spacing, padding, width, height, fill, ink, border, borderWidth, radius, font});
-    },
+    moxi_widget: widgetImport(readText, widget => widgets.push(widget)),
     moxi_clip: (...args) => painter.clip(...args),
     moxi_end: () => painter.end(),
     moxi_line: (...args) => painter.line(...args),
@@ -82,8 +70,7 @@ export async function instantiateFractal(
       const bytes = memoryRange(ptr, width * height * 4);
       painter.bitmap(new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.byteLength), width, height, ...bounds);
     },
-    KGEN_CompilerRT_AlignedAlloc: alloc,
-    KGEN_CompilerRT_AlignedFree: free,
+    ...compilerImports(allocator),
     sin: Math.sin,
     cos: Math.cos,
     sinf: Math.sin,
@@ -92,15 +79,6 @@ export async function instantiateFractal(
     fmin,
     fmaxf: fmax,
     fminf: fmin,
-    __multi3: (out, al, ah, bl, bh) => {
-      const a = (BigInt.asUintN(64, ah) << 64n) | BigInt.asUintN(64, al);
-      const b = (BigInt.asUintN(64, bh) << 64n) | BigInt.asUintN(64, bl);
-      const result = BigInt.asUintN(128, a * b);
-      const range = memoryRange(out, 16);
-      const view = new DataView(range.buffer, range.byteOffset, range.byteLength);
-      view.setBigUint64(0, BigInt.asUintN(64, result), true);
-      view.setBigUint64(8, result >> 64n, true);
-    },
     moxi_can_create: () => (handles.size < Limits.instances && nextHandle < 2n ** 63n ? 1 : 0),
     moxi_register: (address) => {
       if (handles.size >= Limits.instances || nextHandle >= 2n ** 63n) throw new Error("handle capacity");
@@ -118,10 +96,6 @@ export async function instantiateFractal(
       textOutput = decoder.decode(memoryRange(ptr, length));
     },
   };
-  for (const name of DiagnosticImports)
-    env[name] = () => {
-      throw new Error(`Unsupported Mojo diagnostic path: ${name}; module must be discarded`);
-    };
   const module = await WebAssembly.compile(bytes);
   const imports = WebAssembly.Module.imports(module);
   for (const item of imports)
