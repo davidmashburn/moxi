@@ -32,6 +32,31 @@ python3 -m http.server 8776 --bind 127.0.0.1 --directory examples/my-app/dist/si
 
 Open [your local app](http://127.0.0.1:8776/) and click **Count: 0**. It changes to **Count: 1**. To publish, copy the contents of `examples/my-app/dist/site/` to a static host. That directory includes the Wasm, HTML and JavaScript modules the browser needs.
 
+## What HTML and JavaScript does the build produce?
+
+`web-build` compiles your Mojo component into `page.wasm`. It copies the HTML and JavaScript into `dist/site/`. A different Mojo screen can use exactly the same HTML and JavaScript.
+
+| Output | Where it comes from |
+| --- | --- |
+| `index.html` | A copy of your app’s optional `page.html`, or the default shell containing an empty mount element and a module script. |
+| `page.wasm` | Your compiled `Page` and the Mojo code that exposes mounting, rendering and event handling to the host. |
+| `native/hosts/` and `experiments/shared/` | Shared ES modules copied with their relative paths intact. They load Wasm, exchange widget descriptions and input, and update the DOM. |
+
+For the starter, **View Page Source** shows the empty mount element. After the module runs, **Inspect Element** shows a real HTML button inside it. Changing the label in Mojo changes what Wasm asks the host to render. The build emits neither a JavaScript version of `Page` nor prerendered control markup. The reload client is added only by the development server. [Build script](../native/hosts/web-page/build.sh) · [Default HTML](../native/hosts/web-page/index.html)
+
+## Embed Moxi in an existing HTML or JavaScript app
+
+Suppose your site serves the contents of `dist/site/` at `/tools/counter/`. Keep the directory tree together so the loader can import its helpers. In your existing HTML, put an empty element wherever the counter belongs and load the module once.
+
+```html
+<section aria-label="Counter" data-moxi-page="/tools/counter/page.wasm"></section>
+<script type="module" src="/tools/counter/native/hosts/web-page/mount.mjs"></script>
+```
+
+Your existing JavaScript can keep managing navigation and surrounding controls. If you already have an ES module entry point, you can replace the script tag above with `await import("/tools/counter/native/hosts/web-page/mount.mjs")` after the mount element exists. The Wasm URL is resolved against the HTML document’s base URL.
+
+The loader scans for mount elements once. Give Moxi ownership of each element’s children and keep that element in place. A stable region alongside a framework-managed root works with the stock host. For a route or component that repeatedly mounts and unmounts, an `<iframe src="/tools/counter/" title="Counter"></iframe>` gives the page its own lifetime. Mounting directly into a dynamic component would require explicit mount and cleanup hooks in the host. [Loader and mount lifecycle](../native/hosts/web-page/mount.mjs)
+
 ## Live reload or hot reload during development
 
 Run **one** of these commands from the repository root. Each builds the app, serves it on localhost and watches for edits until you press Ctrl+C. Stop the static server above first, or add `--port 8777` to use another port.
@@ -128,3 +153,11 @@ The five JavaScript frameworks attach the click handler where they declare the H
 Moxi puts the handler in `Page.update`. When `COUNT_BUTTON` receives an activation, the handler runs `self.count += 1` and returns `True` so the host rebuilds the view.
 
 For a browser-only form that needs links, file inputs or third-party web components, HTML templates or JSX let you use those elements directly. Moxi pays off when the same screen and its behavior belong on desktop and web, or when the interaction depends on computation you already have in Mojo. The tradeoff is maintaining a Wasm build and extending the host for browser features your app needs.
+
+## Can the frameworks share state or reactivity?
+
+**With Moxi, values can cross the boundary through a custom adapter. Automatic reactive bindings are unavailable.** A Mojo field lives in Wasm memory. Changing it does not notify React, Vue, Svelte, Solid or Marko. Likewise, changing a framework’s state does not call `Page.update`. The stock host handles Moxi widget events and rendering. Its hot-reload hooks transfer snapshots between versions of a Mojo component, which is a separate operation from subscribing to live state.
+
+For example, suppose a Moxi editor and a JavaScript toolbar both show the selected item. Let one side own the selected ID. If JavaScript owns it, an adapter can forward each changed ID to a Mojo entry point and request a render. When the user selects an item in Moxi, a host callback can send that choice back to the JavaScript owner. This requires application code on both sides of the Wasm boundary. Embedding the screen alone requires none of that wiring.
+
+**Between JavaScript frameworks, a shared store is possible.** For example, a Svelte writable store can notify a React component through a small adapter. Implement React’s `subscribe` using the store’s subscription and supply `getSnapshot` to read its current value. Both components can then display the same count. Each framework still schedules its own UI updates. [React external stores](https://react.dev/reference/react/useSyncExternalStore) · [Svelte store contract](https://svelte.dev/docs/svelte/stores#Store-contract)
