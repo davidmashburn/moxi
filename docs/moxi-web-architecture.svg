@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="362" viewBox="0 0 512 362" role="img" aria-labelledby="title desc">
+  <title id="title">How a Moxi component drives HTML controls</title>
+  <desc id="desc">Mojo runs as WebAssembly. It publishes widgets to the JavaScript host, which creates or updates HTML controls. A browser click returns through the host as a Moxi activation event with the control ID.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#466278"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: system-ui, sans-serif; text-anchor: middle; fill: #183446 }
+    .name { font-size: 18px; font-weight: 650 }
+    .detail { font-size: 14px }
+    .edge { font-size: 13px }
+  </style>
+  <rect width="512" height="362" rx="12" fill="#f8fafb"/>
+  <g stroke="#466278" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M75 86v57"/><path d="M437 145V88"/>
+    <path d="M75 216v57"/><path d="M437 275v-57"/>
+  </g>
+  <g class="edge">
+    <text x="162" y="120">Widget descriptions</text><text x="340" y="120">Activation + control ID</text>
+    <text x="162" y="250">Create or update DOM</text><text x="340" y="250">Click event</text>
+  </g>
+  <g stroke="#9ab1c0">
+    <rect x="32" y="16" width="448" height="70" rx="8" fill="#e7f3ee"/>
+    <rect x="32" y="146" width="448" height="70" rx="8" fill="#e8f0f9"/>
+    <rect x="32" y="276" width="448" height="70" rx="8" fill="#fff3dc"/>
+  </g>
+  <text class="name" x="256" y="45">Mojo component · compiled to Wasm</text>
+  <text class="detail" x="256" y="68">Owns state, builds the view, handles events</text>
+  <text class="name" x="256" y="175">JavaScript host and DOM adapter</text>
+  <text class="detail" x="256" y="198">Loads Wasm, applies widget updates, forwards input</text>
+  <text class="name" x="256" y="305">HTML controls in the page</text>
+  <text class="detail" x="256" y="328">The browser displays controls and handles focus and clicks</text>
+</svg>

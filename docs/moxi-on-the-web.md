@@ -2,6 +2,20 @@
 
 In Moxi, a Mojo component owns the state, controls and event handlers for a screen. The web host turns those controls into HTML. Start with one button, add a second, then run that same component in a desktop window.
 
+## How Mojo, JavaScript and HTML work together
+
+All three participate at runtime. With the starter, you can add buttons, change their layout and handle their actions entirely in Mojo.
+
+| Layer | What runs in the browser | When you edit it |
+| --- | --- | --- |
+| Mojo | The component compiles to WebAssembly (Wasm). It owns the app state, describes the controls in `build`, and handles events in `update`. | To change what your app shows or does. |
+| JavaScript | The host loads Wasm. Its DOM adapter creates and updates HTML elements and forwards user input to Mojo. | To connect a browser API or carry an event the host doesn’t handle yet. |
+| HTML | The starter page supplies a mount point (`<main id="app">`) and a module script. The controls appear inside that element as the app runs. | To change where the app appears or add surrounding page content. |
+
+![Widget descriptions flow from Mojo through JavaScript to HTML controls. A click travels back through JavaScript to Mojo with the control ID.](moxi-web-architecture.svg)
+
+On the first render, Mojo declares a button labeled **Count: 0**. JavaScript creates a real HTML button. Click it, or press Enter while it has focus, and the host passes its ID to Mojo. Mojo increments the count and returns `True`. The host requests a fresh view and changes the existing button’s label to **Count: 1**, preserving focus. [Mojo component](../examples/web-starter/app.mojo) · [Wasm entry points](../examples/web-starter/browser.mojo) · [JavaScript host](../examples/web-starter/main.mjs) · [HTML page](../examples/web-starter/index.html)
+
 ## Start a new app
 
 The web backend is experimental. Building from source currently requires Apple Silicon, Pixi, Python 3 and Apple Clang 21.0.0 (build `clang-2100.3.34.2`, reported by `clang --version`). Pixi supplies Mojo and the linker. To run the result, use a browser with WebAssembly memory64 support, such as current Chrome. [Build requirements](../examples/web-starter/build.sh)
@@ -38,7 +52,7 @@ def update(mut self, event: Event, view: ColumnView) -> Bool:
     return False
 ```
 
-`build` declares a column with 12 points of padding, 8 points between controls and a 36-point button. The web build compiles this component to WebAssembly (Wasm). When someone presses the HTML button, JavaScript sends its stable ID, `COUNT_BUTTON`, to `update`. Returning `True` requests a fresh view. The adapter changes the text on the existing button, preserving keyboard focus.
+`build` declares a column with 12 points of padding, 8 points between controls and a 36-point button. Give each control a stable ID so `update` can identify which one was pressed.
 
 To add **Reset**, define `comptime RESET_BUTTON = 2` beside `COUNT_BUTTON`. In `build`, insert `view.add_button_to(column, RESET_BUTTON, "Reset", 36)` before `view.layout()`. In `update`, add this branch before the final `return False`.
 
@@ -50,7 +64,7 @@ if event.target == RESET_BUTTON:
 
 Rebuild, reload, count up and reset. Both buttons use the same JavaScript host.
 
-For a different screen, replace the fields with your application state. Use `build` to group controls into rows, columns or grids and to derive their labels and enabled states. Give each interactive control a distinct, stable ID and handle its actions in `update`. [Layout and control methods](../src/moxi/column_view.mojo)
+For a different screen, replace the fields with your application state. Use `build` to group controls into rows, columns or grids and to derive their labels and enabled states. [Layout and control methods](../src/moxi/column_view.mojo)
 
 ## What changes between desktop and web?
 
@@ -63,9 +77,18 @@ Run `bash examples/my-app/run-desktop.sh` from the repository root. Try the same
 
 [Desktop entry](../examples/web-starter/window.mojo) · [Browser entry](../examples/web-starter/browser.mojo) · [Page host](../examples/web-starter/main.mjs)
 
-The starter forwards button and checkbox activation. For a text field, the adapter already supplies the edited string. Carry it into Wasm in `main.mjs`, deliver a text event from `browser.mojo`, and handle that event in `Page.update` before the activation check. If you add a Wasm entry point, export it in `build.sh`. Browser-specific services such as local storage also go in JavaScript. [DOM adapter](../native/hosts/moxi_web_view.mjs) · [Example of passing text into Wasm](../experiments/fractal-web/runtime.mjs)
+## What does the web starter support?
 
-The portable UI shown here uses `Component` and `ColumnView`. When bringing over a desktop screen, check its controls against the DOM adapter and its Mojo dependencies against the Wasm build. The higher-level `moxi.authoring` API has a separate desktop runner. [Authoring API comparison](authoring/comparisons.md)
+| Capability | Current support |
+| --- | --- |
+| Labels, buttons, checkboxes | **Ready to use.** Declare them in Mojo. Buttons and checkboxes send activation events. For a checkbox, toggle its Boolean in the component and build the next view from that value. |
+| Rows, columns and grids | **Ready to use.** The adapter maps these containers to CSS flexbox and grid. It can display portal children in a flex container, but doesn’t reproduce desktop portal clipping or scrolling. |
+| Single-line text input | **Displays out of the box.** The adapter emits edited text and Enter events. The starter forwards only activation. To store an edit, pass its string through `main.mjs` and `browser.mojo`, then handle the text event in `Page.update` before its activation check. |
+| Canvas drawing and pointer input | **Needs a drawing host.** The starter creates the canvas element. To paint into it or handle a drag, connect the drawing and pointer callbacks as the fractal host does. |
+| Other desktop widgets or layouts | **Unsupported by the DOM adapter.** A slider, for example, needs an HTML control mapping, its range and value, and an event carrying the new value into Mojo. Unknown widget and container layout kinds raise an error. |
+| Browser services | **Available through JavaScript.** For example, a Mojo component that needs local storage requires a host function to read or write it. |
+
+These capabilities apply to the starter’s `Component` and `ColumnView` path. The higher-level desktop `moxi.authoring` runner and the experimental SVG graph host use different entry points. Any Mojo dependency you bring over must also compile for the Wasm target. [DOM adapter](../native/hosts/moxi_web_view.mjs) · [Fractal drawing host](../experiments/fractal-web/demo.mjs) · [Text-event bridge](../experiments/fractal-web/runtime.mjs) · [SVG graph host](browser-moxi-runtime.md) · [Authoring API comparison](authoring/comparisons.md)
 
 ## How does authoring compare with React, Vue, Svelte and Solid?
 
