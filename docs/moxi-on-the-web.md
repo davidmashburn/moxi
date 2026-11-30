@@ -97,17 +97,21 @@ A standard Moxi control should work as soon as you declare it in Mojo. Its HTML 
 
 Canvas needs a different default. A reusable drawing host could handle resizing, frame presentation and pointer capture while the app supplies the drawing code. Browser-only services such as file selection and storage make sense as opt-in adapters. A rebuild-and-reload command would remove the remaining manual step during development. These are proposed extensions.
 
-## How does authoring compare with React, Vue, Svelte and Solid?
+## How do Moxi, React, Vue, Svelte, Solid and Marko implement a counter?
 
 For the same counter, these are the state declaration and the button you write inside each component.
 
 | Framework | State | Button |
 | --- | --- | --- |
+| [Moxi](../examples/web-starter/app.mojo) | `var count: Int`, initialized with `self.count = 0` | `view.add_button_to(column, COUNT_BUTTON, String("Count: ", self.count), 36)` |
 | [React](https://react.dev/reference/react/useState) | `const [count, setCount] = useState(0)` | `<button onClick={() => setCount(n => n + 1)}>Count: {count}</button>` |
 | [Vue](https://vuejs.org/guide/essentials/reactivity-fundamentals.html) | `const count = ref(0)` in `<script setup>` | `<button @click="count++">Count: {{ count }}</button>` in the template |
 | [Svelte](https://svelte.dev/docs/svelte/$state) | `let count = $state(0)` in `<script>` | `<button onclick={() => count++}>Count: {count}</button>` |
 | [Solid](https://docs.solidjs.com/tutorial/signals/) | `const [count, setCount] = createSignal(0)` | `<button onClick={() => setCount(n => n + 1)}>Count: {count()}</button>` |
+| [Marko](https://markojs.com/docs/reference/reactivity) | `<let/count=0>` | `<button onClick() { count++ }>Count: ${count}</button>` |
 
-In all four, you attach the click handler where you declare the HTML button. React schedules a component render when you call the setter. Vue tracks the ref read by the template, Svelte compiles the binding to reactive state, and Solid tracks the signal read by the button’s text. In Moxi you declare a widget by ID, handle its event in Mojo, and explicitly report when the view needs rebuilding.
+The five JavaScript frameworks attach the click handler where they declare the HTML button. React schedules a component render when you call the setter. Vue tracks the ref read by the template, Svelte compiles the binding to reactive state, and Solid tracks the signal read by the button’s text. Marko updates the text expression that reads the changed tag variable.
+
+Moxi puts the handler in `Page.update`. When `COUNT_BUTTON` receives an activation, the handler runs `self.count += 1` and returns `True` so the host rebuilds the view.
 
 For a browser-only form that needs links, file inputs or third-party web components, HTML templates or JSX let you use those elements directly. Moxi pays off when the same screen and its behavior belong on desktop and web, or when the interaction depends on computation you already have in Mojo. The tradeoff is maintaining a Wasm build and extending the host for browser features your app needs.

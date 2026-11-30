@@ -183,7 +183,7 @@ with injected events. Set `MOXI_AUTHORING_OPEN_WINDOW=1` for the optional
 attached-window smoke. These checks do not establish physical input, IME, human
 usability, or rendering-performance acceptance.
 
-To start a browser app, write a Mojo `Page` component and run `pixi run web-build <app-directory>` to produce a static site. The guide runs the same screen on macOS and compares its UI code with React, Vue, Svelte and Solid. [Build a web app with Moxi](docs/moxi-on-the-web.md)
+To start a browser app, write a Mojo `Page` component and run `pixi run web-build <app-directory>` to produce a static site. The guide runs the same screen on macOS and compares the counter code in Moxi, React, Vue, Svelte, Solid and Marko. [Build a web app with Moxi](docs/moxi-on-the-web.md)
 
 `pixi run demo` opens the Moxi Playground: search or filter the catalog, read
 an example's overview/source, and mount its real component page in the same
