@@ -190,7 +190,7 @@ Moxi's authoring and runtime architecture (documented in [comparisons.md](compar
 
 ---
 
-The browser fractal uses the lower-level `Component` and `ColumnView` API. Mojo rebuilds the control declarations. JavaScript retains matching HTML elements so the depth field keeps focus during progress updates. The canvas has a different lifetime. Completed lines accumulate as pixels, so drawing one million lines does not require one million retained geometry objects. [Web walkthrough](../moxi-on-the-web.md) · [Renderer and widget measurements](../fractal.md#cost-of-updating-the-browser-controls)
+The browser fractal uses the lower-level `Component` and `ColumnView` API. Mojo rebuilds the control declarations. JavaScript retains matching HTML elements so the depth field keeps focus during progress updates. The canvas has a different lifetime. Completed lines accumulate as pixels, so drawing one million lines does not require one million retained geometry objects. [Web walkthrough](../moxi-on-the-web.md) · [Renderer and widget measurements](../fractal-benchmarks.md#cost-of-updating-the-browser-controls)
 
 # 4. Design tradeoffs in Mojo
 

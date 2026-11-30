@@ -95,7 +95,7 @@ editor guides; line-upload metrics cover only those guides.
 The benchmark includes a depth-6 Peano Serpent case with 1,000,000 leaves in addition
 to the historical comparison fixtures.
 
-The browser fractal shares the Mojo rasterizer and presents the bitmap with Canvas 2D. Its measurements cover rendering through submission, updating a progress label, and clicking Reset through completion. [Browser measurements and methodology](fractal.md#browser-throughput) · [Shared UI walkthrough](moxi-on-the-web.md)
+The browser fractal shares the Mojo rasterizer and presents the bitmap with Canvas 2D. Its measurements cover rendering through submission, updating a progress label, and clicking Reset through completion. [Browser measurements and methodology](fractal-benchmarks.md#browser-throughput) · [Shared UI walkthrough](moxi-on-the-web.md)
 
 Earlier measurements below used a different implementation: retained leaf
 endpoints, a 2.5-pixel early termination threshold, and GPU-instanced line
