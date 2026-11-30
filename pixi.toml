@@ -7,6 +7,8 @@ preview = ["pixi-build"]
 version = "0.6.0"
 
 [tasks]
+web-live-reload = "python3 native/hosts/web-page/dev.py live"
+web-hot-reload = "python3 native/hosts/web-page/dev.py hot"
 web-build = "bash native/hosts/web-page/build.sh"
 execution-debugger = "python3 examples/execution-debugger/app.py"
 d04-mindmap-contract = "bash scripts/mindmap/check.sh contract"

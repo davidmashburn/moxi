@@ -1,9 +1,11 @@
 """One component instance for the lifetime of the page's Wasm module."""
+from std.ffi import external_call
 from std.memory import Pointer
 from std.memory.alloc import alloc, Layout
 from moxi import ACTION_KIND, ACTION_PRESS, ColumnView, Event, Rect
 from moxi.event import TEXT_INPUT_KIND, KEY_DOWN_KIND, KEY_ENTER
 from moxi.view_node import BUTTON_KIND, CHECKBOX_KIND, TEXT_INPUT_VIEW_KIND
+from moxi.web_reload import WebReloadState
 from app import Page
 from web_view import publish_widgets
 
@@ -62,3 +64,35 @@ def widget_event(
             return 0
         return Int32(ptr[].model.update(event, ptr[].view))
     return 0
+
+
+def _save_state[T: ImplicitlyCopyable](ref model: T):
+    comptime if conforms_to(T, WebReloadState):
+        var state = model.save_reload_state()
+        external_call["moxi_reload_state", NoneType](
+            state.as_c_string_span().ptr(), Int64(state.byte_length())
+        )
+
+
+@export
+def save_state(address: Int64) abi("C"):
+    var ptr = PagePtr(unsafe_from_address=Int(address))
+    _save_state(ptr[].model)
+
+
+def _restore_state[T: ImplicitlyCopyable](mut model: T, data: Int64, size: Int32) -> Int32:
+    comptime if conforms_to(T, WebReloadState):
+        var bytes = Pointer[UInt8, MutUntrackedOrigin](unsafe_from_address=Int(data))
+        try:
+            var state = String(from_utf8=Span(unsafe_ptr=bytes, length=Int(size)))
+            return Int32(model.restore_reload_state(state))
+        except:
+            return 0
+    else:
+        return 0
+
+
+@export
+def restore_state(address: Int64, data: Int64, size: Int32) abi("C") -> Int32:
+    var ptr = PagePtr(unsafe_from_address=Int(address))
+    return _restore_state(ptr[].model, data, size)

@@ -30,7 +30,20 @@ pixi run web-build examples/my-app
 python3 -m http.server 8776 --bind 127.0.0.1 --directory examples/my-app/dist/site
 ```
 
-Open [your local app](http://127.0.0.1:8776/) and click **Count: 0**. It changes to **Count: 1**. Leave the server running. After editing Mojo, rerun `pixi run web-build examples/my-app` in a second terminal at the repository root and reload the page. To publish, copy the contents of `examples/my-app/dist/site/` to a static host. That directory includes the Wasm, HTML and JavaScript modules the browser needs.
+Open [your local app](http://127.0.0.1:8776/) and click **Count: 0**. It changes to **Count: 1**. To publish, copy the contents of `examples/my-app/dist/site/` to a static host. That directory includes the Wasm, HTML and JavaScript modules the browser needs.
+
+## Live reload or hot reload during development
+
+Run **one** of these commands from the repository root. Each builds the app, serves it on localhost and watches for edits until you press Ctrl+C. Stop the static server above first, or add `--port 8777` to use another port.
+
+| Command | What happens when you change the counter’s button label at count 7 |
+| --- | --- |
+| `pixi run web-live-reload examples/my-app` | The browser reloads the whole page. The new label appears and the count starts at 0. |
+| `pixi run web-hot-reload examples/my-app` | The browser swaps in the new Wasm module. The starter keeps the count at 7 and the existing button keeps focus. |
+
+**To preserve your own state**, have `Page` implement `WebReloadState` from `moxi.web_reload`. Its `save_reload_state(self) -> String` method writes the values you want to keep. Its `restore_reload_state(mut self, state: String) -> Bool` method reads them into the newly constructed component. The starter saves its count as decimal text. For a model that changes shape, the restore method can migrate an older format or return `False`. A refused restore leaves the old app running and reports the reason in the browser console. You can edit again or refresh to start fresh. Pages without hooks start with their initial state on each swap. [Counter implementation](../examples/web-starter/app.mojo)
+
+Both commands watch Mojo files in the app and Moxi source directories, the optional `page.html`, and the shared web build and host files. A compiler error appears in the terminal while the last successful build stays interactive. Changes to the generated HTML or JavaScript trigger a full reload in either mode. The development server uses a temporary build directory. Use `web-build` to produce a site for publication.
 
 ## Write the screen in Mojo
 
@@ -95,7 +108,7 @@ These capabilities apply to the shared host’s `Component` and `ColumnView` pat
 
 A standard Moxi control should work as soon as you declare it in Mojo. Its HTML element, accessible name, enabled state, keyboard behavior and event conversion belong in the shared host. A slider is a good next test. Changing it with a mouse or arrow key should deliver the same value change to `Page.update`. Adding a second slider should require only a new ID and the Mojo state it controls.
 
-Canvas needs a different default. A reusable drawing host could handle resizing, frame presentation and pointer capture while the app supplies the drawing code. Browser-only services such as file selection and storage make sense as opt-in adapters. A rebuild-and-reload command would remove the remaining manual step during development. These are proposed extensions.
+Canvas needs a different default. A reusable drawing host could handle resizing, frame presentation and pointer capture while the app supplies the drawing code. Browser-only services such as file selection and storage make sense as opt-in adapters. These are proposed extensions.
 
 ## How do Moxi, React, Vue, Svelte, Solid and Marko implement a counter?
 
