@@ -2,12 +2,16 @@
 
 ## TL;DR
 
-Median times on an Apple M4, with browser trials in Chrome 158. The rendering workload was one million individually colored Peano Serpent lines.
+**This report compares three ways to draw the same line fractal.** The original hand-written JavaScript demo generates each line and strokes it separately with the browser’s Canvas 2D API. Moxi’s Mojo renderer writes the lines directly into one 920×620 bitmap, discarding each line after drawing it. On the desktop, Mojo compiles to native code. In the browser, the same Mojo renderer runs as WebAssembly (Wasm), and a JavaScript host submits its bitmap to Canvas. [Original JavaScript renderer](https://github.com/davidmashburn/canvas-line-fractal/blob/5f78b3fb3e167365d86dc21b79788bec454c16ec/drawFractal.js#L11-L53) · [Moxi rendering algorithm](fractal.md#how-rendering-works)
 
-- **Browser rendering was 7.2× faster.** Moxi/Wasm drew into one reusable bitmap and submitted it to Canvas in **138.5 ms**. The original JavaScript demo submitted a separate stroke for each line and took **999.9 ms**. [Browser trials](#browser-throughput)
-- **Native Moxi finished the raster in 76.6 ms.** In that comparison, the original JavaScript took **997 ms** to submit its strokes, giving native Moxi **13.0× the throughput**. The native timing ends before display upload. [Native trials](#when-does-native-rendering-pay-off)
-- **Updating one label was cheaper in JavaScript.** Rebuilding and publishing the 48-widget Mojo view took **78.5 µs** including DOM updates. JavaScript took **7.5 µs** to apply an already-built view, or **0.105 µs** to write a prepared string directly to the label. [Control-update trials](#cost-of-updating-the-browser-controls)
-- **Neither panel consistently finished first after Reset.** With the same Wasm renderer behind both panels, the median was **787 ms** for the shared Moxi UI and **768 ms** for the hand-written HTML/JS UI. The faster panel varied across three batches. [Reset trials](#did-sharing-the-ui-change-rendering-speed)
+| What is being compared? | What the trials found on an Apple M4 (headless Chrome 158 for web) |
+| --- | --- |
+| **Two browser renderers.** Moxi/Wasm drawing into a bitmap vs. the original JS issuing one Canvas stroke per line. | For one million colored lines, median time through Canvas submission was **138.5 ms vs. 999.9 ms (7.2×)**. For 4,096 lines it was **0.6 ms vs. 4.0 ms**. [Browser trials](#browser-throughput) |
+| **One Mojo renderer, two compilation targets.** Native CPU vs. browser Wasm, timing just the work to produce the bitmap. | The same million lines took **68.3 ms native vs. 138.3 ms Wasm**. The separate **13.0×** figure compares native raster completion (76.6 ms) with the original JS submitting its strokes (997 ms). [Browser and native CPU trials](#browser-throughput) · [Native vs. original JS](#when-does-native-rendering-pay-off) |
+| **Two browser control panels, one Wasm renderer.** A shared Mojo UI rendered as HTML by Moxi’s JavaScript host vs. the demo’s earlier hand-written HTML/JS panel. | From clicking Reset to the page reporting one million lines complete, medians were **787 ms vs. 768 ms** across 21 trials per panel. Each panel finished first in at least one batch. [Reset trials](#did-sharing-the-ui-change-rendering-speed) |
+| **Three ways to update one progress label.** Rebuild a 48-widget view in Mojo and apply it in JS, apply an already-built view in JS, or set the known label directly in JS. | **78.5 µs, 7.5 µs and 0.105 µs**, respectively, before browser layout and paint. [Control-update trials](#cost-of-updating-the-browser-controls) |
+
+The **7.2×** result compares two drawing strategies as well as two languages. Both renderers emit the same number of lines, with different coloring and antialiasing. Measuring a language advantage would require a JavaScript implementation of the same bitmap algorithm. React, Vue, Svelte, Solid and Marko are compared separately on authoring features. These timing trials used hand-written JavaScript as the baseline. [Web authoring guide](moxi-on-the-web.md)
 
 To run the demo or explore the rendering algorithm, see the [streaming fractal guide](fractal.md).
 
