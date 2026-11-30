@@ -14,7 +14,7 @@ model update. An assignment alone does not create field-level dependency edges:
 the current API has no automatic field tracking. Selective-update probes
 are separate experiments beneath this surface.
 
-The web starter uses the lower-level `Component` and `ColumnView` API. The same Mojo component can run in a desktop window. In the browser, JavaScript keeps HTML elements matched to the component’s widgets by ID and kind. Try the starter and compare its button code with React, Vue, Svelte and Solid. [Build a web app with Moxi](../moxi-on-the-web.md)
+The web build takes a single `app.mojo` using the lower-level `Component` and `ColumnView` API and supplies the HTML page and JavaScript host. The same Mojo component can run in a desktop window. In the browser, JavaScript keeps HTML elements matched to the component’s widgets by ID and kind. Try the starter and compare its button code with React, Vue, Svelte and Solid. [Build a web app with Moxi](../moxi-on-the-web.md)
 
 ## Which comparisons matter most?
 

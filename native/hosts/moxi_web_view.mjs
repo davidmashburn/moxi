@@ -95,11 +95,13 @@ export class MoxiWidgetView {
         element = control = make("input");
         element.type = "text";
         element.oninput = e => { if (!e.isComposing) this.dispatch(node.id, WidgetEvent.replaceText, element.value); };
-        element.oncompositionstart = () => { element.dataset.composing = "true"; };
-        element.oncompositionend = () => {
+        element.addEventListener("compositionstart", () => {
+          element.dataset.composing = "true";
+        });
+        element.addEventListener("compositionend", () => {
           delete element.dataset.composing;
           this.dispatch(node.id, WidgetEvent.replaceText, element.value);
-        };
+        });
         element.onkeydown = e => {
           if (e.key === "Enter" && !e.isComposing) this.dispatch(node.id, WidgetEvent.enter);
         };

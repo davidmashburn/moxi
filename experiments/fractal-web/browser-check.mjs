@@ -91,7 +91,15 @@ try {
   await depth.press("Enter");
   assert.equal(await depth.inputValue(), "100000000000000000000000000000000");
   assert.ok(await depth.evaluate(e => e === document.activeElement));
-  await depth.fill("0");
+  // A render during composition must preserve the candidate until it is committed.
+  await depth.evaluate(field => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true}));
+    field.value = "0";
+    field.dispatchEvent(new InputEvent("input", {bubbles: true, isComposing: true}));
+    window.dispatchEvent(new Event("resize"));
+  });
+  assert.equal(await depth.inputValue(), "0");
+  await depth.evaluate(field => field.dispatchEvent(new CompositionEvent("compositionend", {bubbles: true})));
   await done();
   assert.match(await page.locator(progress).textContent(), /^Complete · rendered 1$/);
   await presets.click();
