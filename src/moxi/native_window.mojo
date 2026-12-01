@@ -155,10 +155,12 @@ struct NativeRenderer[backend_kind: Int](Renderer):
 
     var native_widgets: NativeWidgetRegistry
     var present_on_end_frame: Bool
+    var canvas_placeholders: Bool
 
-    def __init__(out self, *, present_on_end_frame: Bool = True):
+    def __init__(out self, *, present_on_end_frame: Bool = True, canvas_placeholders: Bool = True):
         self.native_widgets = NativeWidgetRegistry()
         self.present_on_end_frame = present_on_end_frame
+        self.canvas_placeholders = canvas_placeholders
 
     def backend_capabilities(self) -> BackendCapabilities:
         return backend_capabilities(Self.backend_kind)
@@ -652,7 +654,8 @@ struct NativeRenderer[backend_kind: Int](Renderer):
 
     def draw_canvas(mut self, command: PaintCommand) raises:
         """Present a canvas host with native focus affordances."""
-        self.draw_native_widget(command, NATIVE_WIDGET_CANVAS)
+        if self.canvas_placeholders:
+            self.draw_native_widget(command, NATIVE_WIDGET_CANVAS)
 
     def draw_separator(mut self, command: PaintCommand) raises:
         """Present a native separator instead of a filled panel."""
@@ -796,7 +799,7 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
                 command.fill.green,
                 command.fill.blue,
                 command.fill.alpha * command.opacity,
-                Float32(14.0),
+                command.text_style.size if command.has_text_style else Float32(14.0),
             )
 
     def end_scene(mut self) raises:

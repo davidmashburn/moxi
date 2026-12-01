@@ -6,6 +6,7 @@ portable reference renderer for notebooks, scripts, and export pipelines.
 """
 
 from .figure import Figure, BackendCapabilities, plot, render
+from .host import run
 from .spec import CATALOG_MARKS, PlotSpec, PLOT_MARKS, PLOT_SPEC_VERSION
 
 __version__ = "0.6.0"
@@ -19,4 +20,5 @@ __all__ = [
     "PlotSpec",
     "plot",
     "render",
+    "run",
 ]

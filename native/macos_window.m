@@ -959,6 +959,8 @@ static void moxi_reset_commands(void) {
 }
 
 static void moxi_reset_custom_commands(void) {
+    moxi_current_context()->scopedCustomPaint = NO;
+    [moxi_current_context()->scopedCustomSlices setLength:0];
     moxi_custom_line_count = 0;
     moxi_custom_circle_count = 0;
     moxi_custom_rect_count = 0;
@@ -1472,7 +1474,16 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 }
 @end
 
+static void moxi_update_surface_metrics(void);
+
 @implementation MoxiWindowDelegate
+- (void)windowDidResize:(NSNotification *)notification {
+    MOXI_CALLBACK_SCOPE(return);
+    (void)notification;
+    // A programmatic or accessibility resize can arrive while the application
+    // is asleep without an NSEvent. Queue the new metrics and wake the driver.
+    moxi_update_surface_metrics();
+}
 - (void)moxiMenuSelected:(NSMenuItem *)item {
     MOXI_CALLBACK_SCOPE(return);
     owner->menuResult = item.tag;
@@ -2168,6 +2179,13 @@ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
 }
 
 static void moxi_draw_custom_commands_uncached(void) {
+    MoxiWindowState *owner = moxi_current_context();
+    if (owner->scopedCustomPaint) {
+        const MoxiCustomSlice *slices = owner->scopedCustomSlices.bytes;
+        NSUInteger count = owner->scopedCustomSlices.length / sizeof(MoxiCustomSlice);
+        for (NSUInteger i = 0; i < count; i++) moxi_draw_custom_slice(slices[i]);
+        return;
+    }
     MoxiCustomSlice slice = {0, moxi_custom_rect_count, 0, moxi_custom_line_count,
         0, moxi_custom_circle_count, 0, moxi_custom_text_count,
         0, moxi_custom_bitmap_count,
@@ -3590,6 +3608,53 @@ void moxi_window_begin_custom_paint(void) {
     moxi_custom_paint_cache_invalidate();
     if (moxi_canvas != nil) {
         [moxi_canvas setNeedsDisplay:YES];
+    }
+}
+
+/* Separate from retained ordered-paint slots: ordinary controls keep their
+ * existing submission path, while one custom scene may have many local clips. */
+void moxi_window_begin_scoped_custom_paint(void) {
+    moxi_window_begin_custom_paint();
+    MoxiWindowState *owner = moxi_current_context();
+    owner->scopedCustomPaint = YES;
+    if (owner->scopedCustomSlices == nil) owner->scopedCustomSlices = [NSMutableData data];
+}
+
+static int moxi_custom_slice_primitive(MoxiCustomSlice slice) {
+    int kind = 0;
+    if (slice.rectEnd > slice.rectStart) kind |= 1;
+    if (slice.lineEnd > slice.lineStart) kind |= 2;
+    if (slice.circleEnd > slice.circleStart) kind |= 4;
+    if (slice.textEnd > slice.textStart) kind |= 8;
+    if (slice.bitmapEnd > slice.bitmapStart) kind |= 16;
+    return kind;
+}
+
+void moxi_window_seal_custom_paint(void) {
+    MoxiWindowState *owner = moxi_current_context();
+    if (!owner->scopedCustomPaint) return;
+    NSUInteger size = owner->scopedCustomSlices.length;
+    MoxiCustomSlice *slices = owner->scopedCustomSlices.mutableBytes;
+    MoxiCustomSlice previous = size ? slices[size / sizeof(MoxiCustomSlice) - 1] : (MoxiCustomSlice){0};
+    MoxiCustomSlice next = {previous.rectEnd, moxi_custom_rect_count,
+        previous.lineEnd, moxi_custom_line_count, previous.circleEnd, moxi_custom_circle_count,
+        previous.textEnd, moxi_custom_text_count, previous.bitmapEnd, moxi_custom_bitmap_count,
+        moxi_custom_clip_enabled, moxi_custom_clip_frame};
+    int kind = moxi_custom_slice_primitive(next);
+    if (!kind) return;
+    /* Consecutive primitives of one kind and clip can retain native batching.
+     * A kind change seals the run, preserving line/rect/text compositing order. */
+    if (size && (kind & (kind - 1)) == 0 &&
+        kind == moxi_custom_slice_primitive(previous) &&
+        previous.clipEnabled == next.clipEnabled && NSEqualRects(previous.clip, next.clip)) {
+        next.rectStart = previous.rectStart;
+        next.lineStart = previous.lineStart;
+        next.circleStart = previous.circleStart;
+        next.textStart = previous.textStart;
+        next.bitmapStart = previous.bitmapStart;
+        slices[size / sizeof(MoxiCustomSlice) - 1] = next;
+    } else {
+        [owner->scopedCustomSlices appendBytes:&next length:sizeof(next)];
     }
 }
 

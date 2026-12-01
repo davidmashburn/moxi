@@ -12,6 +12,7 @@ struct PythonComponent(Component):
     var api: PythonObject
     var component: PythonObject
     var builtins: PythonObject
+    var cached_view: PythonObject
 
     def __init__(out self, component: PythonObject) raises:
         self.api = Python.import_module("moxi.component")
@@ -19,6 +20,11 @@ struct PythonComponent(Component):
         if not Bool(self.builtins.isinstance(component, self.api.Component)):
             raise Error("create_component() must return a moxi.component.Component")
         self.component = component
+        # A Python cell lets immutable Component.build publish its exact source
+        # for the graphics host without calling the author's build twice.
+        self.cached_view = self.builtins.list()
+        self.cached_view.append(self.builtins.getattr(self.builtins, "None"))
+        self.cached_view.append(0)
 
     def _rect(self, bounds: Rect) raises -> PythonObject:
         return self.api.Rect(bounds.x, bounds.y, bounds.width, bounds.height)
@@ -70,6 +76,8 @@ struct PythonComponent(Component):
                     view.add_progress_to(parent, id, title, Float32(Float64(py=node.value)), h)
                 elif kind == Int(py=kinds.SLIDER):
                     view.add_slider_to(parent, id, title, Float32(Float64(py=node.value)), h)
+                elif kind == Int(py=kinds.CANVAS) or kind == Int(py=kinds.PLOT):
+                    view.add_canvas_to(parent, id, title, h)
                 else:
                     raise Error("Unsupported Python node kind")
                 var width = Float32(Float64(py=node.width))
@@ -79,8 +87,15 @@ struct PythonComponent(Component):
                 if label:
                     view.set_accessibility_label(id, label)
             view.layout()
+            self.cached_view.__setitem__(0, value=source)
+            self.cached_view.__setitem__(1, value=self.cached_view[1].__add__(1))
             return view^
         except err:
+            try:
+                self.cached_view.__setitem__(0, value=self.builtins.getattr(self.builtins, "None"))
+                self.cached_view.__setitem__(1, value=self.cached_view[1].__add__(1))
+            except:
+                pass
             print("Python component build failed:", err)
             var view = ColumnView(bounds, 12, 8)
             view.add_label(0, String("Python component error: ", err), 48)
@@ -109,14 +124,20 @@ struct PythonComponent(Component):
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         try:
-            return Bool(self.component.update(self._event(event), self._layout(view)))
+            var hook = self.component.update
+            if Bool(self.api._is_default_event_hook(hook, "update")):
+                return False
+            return Bool(hook(self._event(event), self._layout(view)))
         except err:
             print("Python component update failed:", err)
             return False
 
     def update_retained(mut self, event: Event, view: ColumnView) -> Bool:
         try:
-            return Bool(self.component.update_retained(self._event(event), self._layout(view)))
+            var hook = self.component.update_retained
+            if Bool(self.api._is_default_event_hook(hook, "update_retained")):
+                return False
+            return Bool(hook(self._event(event), self._layout(view)))
         except err:
             print("Python component update_retained failed:", err)
             return False
@@ -151,14 +172,20 @@ struct PythonComponent(Component):
 
     def scroll_reset_target(self, event: Event) -> Int:
         try:
-            return Int(py=self.component.scroll_reset_target(self._event(event)))
+            var hook = self.component.scroll_reset_target
+            if Bool(self.api._is_default_event_hook(hook, "scroll_reset_target")):
+                return -1
+            return Int(py=hook(self._event(event)))
         except err:
             print("Python component scroll_reset_target failed:", err)
             return -1
 
     def intercepts_pointer(self, event: Event) -> Bool:
         try:
-            return Bool(self.component.intercepts_pointer(self._event(event)))
+            var hook = self.component.intercepts_pointer
+            if Bool(self.api._is_default_event_hook(hook, "intercepts_pointer")):
+                return False
+            return Bool(hook(self._event(event)))
         except err:
             print("Python component intercepts_pointer failed:", err)
             return False

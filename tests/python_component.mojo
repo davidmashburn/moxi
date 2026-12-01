@@ -29,6 +29,11 @@ def main() raises:
     test_check(hooks.localized_last_child_nodes() == 3)
     test_check(hooks.localized_last_child_commands() == 5)
     test_check(hooks.update_retained(event, local))
+    # Instances can replace an inherited no-op hook while the host is live.
+    var plain = PythonComponent(counter.api.Component())
+    test_check(not plain.update_retained(event, local))
+    _ = plain.builtins.setattr(plain.component, "update_retained", hooks.component.update_retained)
+    test_check(plain.update_retained(event, local))
     test_check(hooks.intercepts_pointer(event))
     test_check(hooks.scroll_reset_target(event) == 2)
     test_check(hooks.clipboard_paste(2, "λ", local))

@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 from enum import IntEnum
+from types import MethodType
 from typing import List, NamedTuple, Tuple
+from ._native_graphics import PlotSnapshot
 
 
 class Rect(NamedTuple):
@@ -85,6 +87,8 @@ class NodeKind(IntEnum):
     CHECKBOX = 6
     SLIDER = 7
     PROGRESS = 8
+    CANVAS = 9
+    PLOT = 10
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,9 @@ class Node:
     spacing: float = 0
     value: float = 0
     accessibility_label: str = ""
+    scene: object = None
+    plot: object = None
+    data: object = None
 
 
 class ColumnView:
@@ -124,9 +131,31 @@ class ColumnView:
             raise ValueError(f"Unknown container {node.parent}")
         if not isinstance(node.kind, NodeKind):
             raise ValueError(f"Unknown node kind {node.kind!r}")
+        if node.kind is NodeKind.CANVAS:
+            from .drawing import Scene
+            if not isinstance(node.scene, Scene):
+                raise TypeError("canvas nodes require a moxi.drawing.Scene")
+        if node.kind is NodeKind.PLOT:
+            from .spec import PlotSpec
+            if not isinstance(node.plot, (PlotSpec, PlotSnapshot)) or (
+                not isinstance(node.plot, PlotSnapshot) and node.data is None
+            ):
+                raise TypeError("plot nodes require a PlotSpec and data")
         self._nodes.append(node)
         self._kinds[node.id] = node.kind
         return node.id
+
+    def add_canvas(self, node_id: int, scene, height: float = 200, *,
+                   parent: int = -1, width: float = 0, label: str = "Drawing") -> int:
+        return self.add(Node(node_id, NodeKind.CANVAS, label, height,
+                             parent=parent, width=width, scene=scene,
+                             accessibility_label=label))
+
+    def add_plot(self, node_id: int, spec, data=None, height: float = 240, *,
+                 parent: int = -1, width: float = 0, label: str = "") -> int:
+        return self.add(Node(node_id, NodeKind.PLOT, label or spec.title, height,
+                             parent=parent, width=width, plot=spec, data=data,
+                             accessibility_label=label or spec.title or "Plot"))
 
 
 class Layout:
@@ -202,3 +231,15 @@ class Component:
 
     def clipboard_paste(self, target: int, text: str, view: Layout) -> bool:
         return False
+
+# Capture the original functions so overriding a hook on an instance or class
+# remains observable even after a native window opens.
+_DEFAULT_EVENT_HOOKS = {
+    hook.__name__: hook
+    for hook in (Component.update, Component.update_retained,
+                 Component.intercepts_pointer, Component.scroll_reset_target)
+}
+
+
+def _is_default_event_hook(method, name):
+    return type(method) is MethodType and method.__func__ is _DEFAULT_EVENT_HOOKS[name]

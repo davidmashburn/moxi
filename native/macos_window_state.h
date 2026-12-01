@@ -72,6 +72,9 @@ enum { MoxiBaselineTableCapacity = 1024 };
     int moxi_ordered_paint_count;
     int customSliceCount;
     MoxiCustomSlice customSlices[MoxiCustomSliceCapacity];
+    /* Opt-in custom scenes preserve local clips and primitive paint order. */
+    BOOL scopedCustomPaint;
+    NSMutableData *scopedCustomSlices;
     NSWindow *moxi_window;
     MoxiWindowDelegate *moxi_delegate;
     MoxiCanvasView *moxi_canvas;

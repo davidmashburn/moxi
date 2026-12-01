@@ -35,6 +35,8 @@ bash scripts/demo_catalog_check.sh
 bash scripts/scenario_check.sh
 bash scripts/visual_check.sh
 bash scripts/python_check.sh
+pixi run python-component-check
+pixi run python-graphics-check
 bash scripts/headless_check.sh
 python3 scripts/dataviz_parity.py
 python3 scripts/plot_spec_contract_check.py
@@ -59,6 +61,7 @@ pixi run native-control-text-alignment
 pixi run native-workbench-capacity
 pixi run native-custom-rect-equivalence
 pixi run native-custom-paint-cache
+pixi run native-scoped-custom-paint
 pixi run native-accessibility-abi
 pixi run native-authoring
 pixi run native-demo-authoring

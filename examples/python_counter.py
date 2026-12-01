@@ -1,4 +1,4 @@
-"""Run with the prebuilt moxi-python-component host."""
+"""Run with Python and the compiled Moxi window runtime."""
 from moxi.component import ColumnView, Component, Node, NodeKind
 
 
@@ -21,3 +21,9 @@ class Counter(Component):
 
 def create_component():
     return Counter()
+
+
+if __name__ == "__main__":
+    import moxi
+
+    moxi.run(Counter(), title="Moxi · Python Counter")

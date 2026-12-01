@@ -46,6 +46,13 @@ int main(void) {
         assert(rejectedDuplicate);
         MoxiCanvasView *av=moxi_canvas;
         MoxiWindowDelegate *ad=moxi_delegate;
+        // Even an idle window receives a programmatic resize before the next
+        // mouse/key event or explicit pump.
+        [av.window setContentSize:NSMakeSize(420, 310)];
+        assert(moxi_window_poll_event() == MOXI_EVENT_WINDOW_RESIZED);
+        assert(moxi_window_width() == 420 && moxi_window_height() == 310);
+        [av.window setContentSize:NSMakeSize(400, 300)];
+        moxi_reset_event_queue();
         MoxiAccessibilityElement *ae=publish_editor(@"Alpha");
         moxi_window_begin_custom_paint();
         moxi_window_add_custom_rect(0,0,400,300,1,0,0,1,0,0,0,0,0);

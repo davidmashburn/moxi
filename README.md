@@ -19,6 +19,11 @@ pixi run mojo --version
 pixi run demo
 ```
 
+**Python on Apple Silicon macOS.** Run `pixi run python-component-demo` for a
+Python-owned window or `pixi run python-graphics-demo` for canvas drawing and
+an interactive plot. Edit and rerun either Python script using the same compiled
+runtime. For installation from wheels, see the [Python guide](docs/python.md#native-python-components-on-macos).
+
 **x86-64 Linux.** Install the GTK4, Pango, and Cairo dependencies in the
 [layout workbench guide](docs/layout-workbench.md), then check and open the
 provisional native workbench from the repository root.

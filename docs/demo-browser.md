@@ -166,6 +166,11 @@ events, and accessibility, so editing `build()` does not replace shell widgets.
 Run the browser from the repository with `pixi run demo` so the source, compiler,
 and imports are available. Other examples retain their existing Source excerpts.
 
+For a compile-free edit/run loop, the standalone Python examples can own their
+window and draw canvases and plots with the same compiled runtime. Edit the
+Python script and rerun it with the installed host. See the
+[Python component guide](python.md#native-python-components-on-macos).
+
 `pixi run live-editor-check` exercises the browser's draft/run/revert path with
 the real compiler, including failure retention, edits during compilation, shared
 tab drafts, and catalog state. `pixi run live-reload-check` continues to cover

@@ -216,15 +216,14 @@ struct App[ComponentType: Component & Deinitable]:
             last_tick = now
         return changed
 
-    def wait_for_host_work[WindowType: WindowBackend](
+    def host_wait_seconds(
         self,
-        mut window: WindowType,
+        now: Int,
         last_time: Int,
         last_tick: Int,
         frame_interval: Float32,
-    ) raises:
-        """Subtract frame work from the next wake deadline before waiting."""
-        var now = window.clock_nanoseconds()
+    ) -> Float32:
+        """Return the next wait duration after accounting for frame work."""
         var elapsed = Float32(max(0, now - last_time)) / 1_000_000_000.0
         var wait = self.frame_wait_seconds(
             Float32(max(0, last_time - last_tick)) / 1_000_000_000.0,
@@ -232,6 +231,16 @@ struct App[ComponentType: Component & Deinitable]:
         )
         if wait >= 0.0:
             wait = max(Float32(0.0), wait - elapsed)
+        return wait
+
+    def wait_for_host_work[WindowType: WindowBackend](
+        self,
+        mut window: WindowType,
+        last_time: Int,
+        last_tick: Int,
+        frame_interval: Float32,
+    ) raises:
+        var wait = self.host_wait_seconds(window.clock_nanoseconds(), last_time, last_tick, frame_interval)
         window.wait_for_work(wait)
 
     def schedule_task(
