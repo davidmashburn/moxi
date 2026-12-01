@@ -1,0 +1,31 @@
+- main [ref=e2]:
+  - generic [ref=e3]:
+    - paragraph [ref=e4]: SYNTHETIC DATA · HELD-OUT SESSION B
+    - heading "Room-temperature replay" [level=1] [ref=e5]
+  - generic [ref=e6]:
+    - heading "Temperature along a simulated transect" [level=2] [ref=e7]
+    - img "Synthetic temperature trace by elapsed seconds, with the selected forecast interval highlighted" [ref=e8]:
+      - generic [ref=e10]: 20°
+      - generic [ref=e11]: 21°
+      - generic [ref=e12]: 22°
+      - generic [ref=e13]: 23°
+      - generic [ref=e17]: 0 s
+      - generic [ref=e18]: 60 s
+      - generic [ref=e19]: 120 s
+      - generic [ref=e20]: 180 s
+      - generic [ref=e21]: 240 s
+    - paragraph [ref=e22]: Selected 10–40 s · Route 2–8 m · Origin 21.18 °C
+    - text: Forecast origin (elapsed seconds)
+    - slider "Forecast origin (elapsed seconds)" [ref=e23]: "10"
+    - generic [ref=e24]:
+      - button "Play" [ref=e25]
+      - button "Inspect reversal" [ref=e26]
+      - button "Restart" [ref=e27]
+  - generic [ref=e28]:
+    - heading "30-second forecast" [level=2] [ref=e29]
+    - status [ref=e30]: Trend from 0–10 s predicts 21.49 °C (band 21.16–21.81 °C). Persistence predicts 21.18 °C.
+    - paragraph [ref=e31]: "Synthetic outcome at 40 s: 21.41 °C · Inside the band"
+  - generic [ref=e32]:
+    - heading "Held-out evaluation" [level=2] [ref=e33]
+    - paragraph [ref=e34]: "Mean absolute error over 21 origins: trend 0.28 °C · persistence 0.47 °C. Band contains 17/21 outcomes."
+    - text: Band width uses the 90th percentile of absolute errors in synthetic calibration session A. The fixture introduces cooling after 120 s. No real recordings.
