@@ -65,6 +65,9 @@ hello-window-demo-build = { cmd = "mojo build -I src -Xlinker native/macos_windo
 hello-window-demo = { cmd = "./dist/moxi-hello-window-demo", depends-on = ["hello-window-demo-build"] }
 counter-demo-build = { cmd = "mojo build -I src -Xlinker native/macos_window.o -Xlinker -framework -Xlinker Cocoa examples/counter.mojo -o dist/moxi-counter-demo", depends-on = ["native-object"] }
 counter-demo = { cmd = "./dist/moxi-counter-demo", depends-on = ["counter-demo-build"] }
+python-component-build = { cmd = "mkdir -p dist && bash scripts/build_native_demo.sh -I src -Xlinker native/macos_window.o -Xlinker -framework -Xlinker Cocoa examples/python_component_host.mojo -o dist/moxi-python-component", depends-on = ["native-object"], inputs = ["src/**/*.mojo", "examples/python_component_host.mojo", "scripts/build_native_demo.sh", "native/macos_window.o"], outputs = ["dist/moxi-python-component"] }
+python-component-check = { cmd = "env PYTHONPATH=python mojo run -I src tests/python_component.mojo" }
+python-component-demo = { cmd = "env PYTHONPATH=python dist/moxi-python-component examples/python_counter.py", depends-on = ["python-component-build"] }
 component-demo-build = { cmd = "mojo build -I src -Xlinker native/macos_window.o -Xlinker -framework -Xlinker Cocoa examples/hello_component.mojo -o dist/moxi-component-demo", depends-on = ["native-object"] }
 component-demo = { cmd = "./dist/moxi-component-demo", depends-on = ["component-demo-build"] }
 capability-bus-demo-build = { cmd = "mojo build -I src -Xlinker native/macos_window.o -Xlinker -framework -Xlinker Cocoa examples/capability_bus.mojo -o dist/moxi-capability-bus-demo", depends-on = ["native-object"] }

@@ -59,3 +59,29 @@ The specialized plotting implementations adapt the pinned MIT-licensed
 `dataviz_mojo` algorithms identified in their source modules. The Python wheel
 and source distribution retain the copyright and permission notice at
 `moxi/licenses/DATAVIZ-LICENSE.txt`.
+
+### Native Python components on macOS
+
+Run `pixi run python-component-demo` from this checkout to open the Python
+counter in a native Moxi window. The first run builds the generic Mojo host.
+Edit `examples/python_counter.py`, close the window, and rerun the task. Python
+source is loaded at launch and changes to it do not rebuild the host. To run
+your own file after building, use
+`pixi run env PYTHONPATH=python dist/moxi-python-component path/to/component.py`.
+The host executes local Python code in its own process.
+
+Define a zero-argument `create_component()` returning a
+`moxi.component.Component`. Its `build(bounds)` returns a `ColumnView` with
+stable node IDs. Moxi lays out and paints the nodes, hit-tests them, manages
+focus, and publishes native accessibility. The same Python instance receives
+routed events in `update(event, layout)`. Return true to rebuild. Use
+`event.is_activation` to support pointer, keyboard, and accessibility presses.
+
+The bridge forwards the native component lifecycle, including retained and
+localized updates, clipboard hooks, pointer interception, scroll reset, and
+request reconciliation. Event callbacks receive a snapshot of laid-out node
+bounds. Requests support starting and cancelling global keyed timers.
+`NodeKind` lists the available native controls and containers. Custom scene
+painting, scoped request handles, and the in-playground Run button are outside
+this host's current surface. The standalone plotting wheel still works without
+installing the host.
