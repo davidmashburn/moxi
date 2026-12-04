@@ -9,6 +9,9 @@ on:
       - examples/python-annotations/render.py
       - python/**
       - tests/python/**
+      - tests/packaging/**
+      - scripts/build_python_host_wheel.py
+      - native/python_host_bootstrap.c
       - tests/fixtures/**
       - tests/test_specialized_c.py
       - scripts/wave_b/fixtures.py
@@ -28,6 +31,9 @@ on:
       - examples/python-annotations/render.py
       - python/**
       - tests/python/**
+      - tests/packaging/**
+      - scripts/build_python_host_wheel.py
+      - native/python_host_bootstrap.c
       - tests/fixtures/**
       - tests/test_specialized_c.py
       - scripts/wave_b/fixtures.py

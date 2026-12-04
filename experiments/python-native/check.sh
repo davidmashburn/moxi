@@ -15,6 +15,8 @@ if [ "${#native_wheels[@]}" != 1 ] || [ ! -f "${native_wheels[0]}" ]; then
 fi
 "$consumer/venv/bin/python" -m pip install "$here"/dist/wheels/moxi-*.whl "${native_wheels[0]}" pytest pillow pypdf pymupdf
 "$consumer/venv/bin/python" -m pip check
+# The wheel-builder tests compile the checkout's native bootstrap fixture.
+"$consumer/venv/bin/python" -I -m pytest "$root/tests/packaging" -q
 cp "$here"/tests/*.py "$consumer/tests/"
 "$python" "$here/inspect_wheel.py" "${native_wheels[0]}" > "$artifacts/packaging.json"
 "$python" "$here/check_wheel_notices.py" "$here"/dist/wheels/moxi-*.whl "${native_wheels[0]}"

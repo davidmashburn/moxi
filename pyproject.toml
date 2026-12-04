@@ -27,5 +27,5 @@ where = ["python"]
 moxi = ["py.typed", "licenses/*.txt"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/python"]
+testpaths = ["tests/python", "tests/packaging"]
 pythonpath = ["python"]
