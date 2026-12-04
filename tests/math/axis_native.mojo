@@ -5,7 +5,7 @@ from moxi import App, Rect, WindowConfig
 from moxi.macos import MacOSRenderer, MacOSWindow, MacOSCanvasSceneRenderer
 from moxi_math import MathEditorState, open_math_font, close_math_font
 from moxi_math.editor import MathCommand
-from moxi_math.view import MATH_COMMAND_BASE, MATH_CANVAS
+from moxi_math.view import MATH_COMMAND_BASE, MATH_CANVAS, MathToolPanel
 from moxi.event import MOD_COMMAND
 from axis_demo import (
     AxisPreview,
@@ -13,6 +13,8 @@ from axis_demo import (
     PlotAxis,
     present_axis_editor_frame,
     pump_axis_events,
+    _preview_plot,
+    MATH_PLOT_PREVIEW,
     MATH_AXIS_X,
     MATH_AXIS_Y,
 )
@@ -142,6 +144,26 @@ def main() raises:
     expect_notation(0, app.component.document(PlotAxis.X).text())
 
     expect_notation(1, y_edited)
+    # Resizing the live window must leave both open panels and the chart in reach.
+    var saved_x = app.component.document(PlotAxis.X).text()
+    click_control_native(app, mode_id)
+    pump(app, window, renderer, graph, layout)
+    click_control_native(app, MathToolPanel.INSERT.id)
+    pump(app, window, renderer, graph, layout)
+    assert_equal(external_call["moxi_math_probe_resize", Int32](Float32(390), Float32(540)), 1)
+    pump(app, window, renderer, graph, layout)
+    var chart = app.view.bounds_for(MATH_PLOT_PREVIEW)
+    assert_true(chart.width > 0 and chart.y + chart.height <= 540)
+    var compact_plot = _preview_plot(chart, layout)
+    assert_true(compact_plot.plot_area.height >= 5 * 14)  # Six legible numeric ticks.
+    assert_true(compact_plot.plot_area.width > 120)
+    assert_true(app.component.editor.state.text_mode)
+    assert_equal(app.component.editor.panel.id, MathToolPanel.INSERT.id)
+    assert_equal(app.component.document(PlotAxis.X).text(), saved_x)
+    assert_equal(app.component.document(PlotAxis.Y).text(), y_edited)
+    click_control_native(app, mode_id)
+    pump(app, window, renderer, graph, layout)
+
     # Matching node IDs, offsets and revisions in different documents must still reveal the caret.
     var long_label = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
     app.component.editor.state = MathEditorState(long_label)

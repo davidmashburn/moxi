@@ -163,3 +163,10 @@ int32_t axis_ax_notation_selected(int32_t axis) {
         return [node isAccessibilitySelected] ? 1 : 0;
     return 0;
 }
+
+int32_t moxi_math_probe_resize(float width, float height) {
+    NSWindow *window = math_view().window;
+    if (!window) return 0;
+    [window setContentSize:NSMakeSize(width, height)];
+    return 1;
+}

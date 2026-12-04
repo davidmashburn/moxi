@@ -128,13 +128,16 @@ struct PlotAxisLabelDemo(Component):
                 )
         var caption = small
         caption.text = Color(0.60, 0.80, 0.98, 1.0)
-        view.add_label_styled(
-            10,
-            self.editor.block_label + "   ·   " + ("Text editing" if self.editor.state.text_mode else "2D editing"),
-            24,
-            caption,
-        )
-        var chrome = Float32(36 + (74 if compact else 36) + 24 + 22 + 24 + 36 + 6 * 6) + panel_height
+        var show_captions = bounds.height >= 600
+        var chrome = Float32(36 + (74 if compact else 36) + 24 + 36 + 4 * 6) + panel_height
+        if show_captions:
+            view.add_label_styled(
+                10,
+                self.editor.block_label + "   ·   " + ("Text editing" if self.editor.state.text_mode else "2D editing"),
+                24,
+                caption,
+            )
+            chrome += 24 + 22 + 2 * 6
         if self.editor.state.text_mode:
             view.add_text_input_selection(
                 MATH_SOURCE,
@@ -147,10 +150,11 @@ struct PlotAxisLabelDemo(Component):
             view.set_accessibility_label(MATH_SOURCE, "Source notation")
             chrome += 44
         var available = max(Float32(0), bounds.height - chrome)
-        var editor_height = max(Float32(76), available * Float32(0.32))
-        var plot_height = max(Float32(150), available - editor_height)
+        var editor_height = min(available, max(Float32(56), available * Float32(0.32)))
+        var plot_height = available - editor_height
         view.add_canvas(MATH_CANVAS, "", editor_height)
-        view.add_label_styled(12, "Plot preview", 22, caption)
+        if show_captions:
+            view.add_label_styled(12, "Plot preview", 22, caption)
         view.add_canvas(MATH_PLOT_PREVIEW, "", plot_height)
         view.set_accessibility_label(MATH_PLOT_PREVIEW, "Sample chart preview")
         view.add_label_styled(7, self.editor.state.status, 24, small)
@@ -200,6 +204,11 @@ def _preview_plot(canvas: Rect, preview: AxisPreview) -> Plot:
     _ = spec.add_line("signal", "x", "y", Color(0.25, 0.72, 1.0, 1.0))
     var plot = plot_from_spec(spec, _sample_plot_data(), bounds)
     plot.show_legend = False
+    if canvas.height < 220:
+        # This chart has neither a title nor a legend. Keep just the numeric tick row.
+        plot.plot_area.y = bounds.y + 8
+        plot.plot_area.height = max(Float32(0), bounds.height - 32)
+        plot.y_scale.set_range(plot.plot_area.y + plot.plot_area.height, plot.plot_area.y)
     plot.background = Color(0.97, 0.98, 0.99, 1.0)
     plot.axis_color = Color(0.12, 0.22, 0.23, 1.0)
     plot.grid_color = Color(0.75, 0.81, 0.79, 0.45)
