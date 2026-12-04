@@ -509,6 +509,7 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `Panel` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |
 | `Style` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |
 | `Theme` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |
+| `ThemeOverride` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |
 | `default_button_style` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |
 | `default_checkbox_style` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |
 | `default_label_style` | `moxi.style` | stable-core | portable styling, measurement, or text boundaries |

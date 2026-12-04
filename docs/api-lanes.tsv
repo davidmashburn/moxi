@@ -48,6 +48,7 @@ plot_selection	provisional	stateful UI support primitives
 text_layout	provisional	portable text layout and editing
 text_shaping	provisional	portable text layout and editing
 plot_render	provisional	typed plotting data, specification, or runtime
+segment_canvas	provisional	renderer-neutral dense custom-canvas painter contract
 platform	host-adapter	platform and native-host adapters
 platform_adapters	host-adapter	platform and native-host adapters
 host_contract	host-adapter	platform and native-host adapters

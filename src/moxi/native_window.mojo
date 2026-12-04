@@ -37,7 +37,7 @@ from .event import (
     FocusEvent,
     TextInputEvent,
 )
-from .fractal import FractalCanvasPainter
+from .segment_canvas import SegmentCanvasPainter
 from .geometry import Point, Rect, Size
 from .paint import PANEL_KIND, SURFACE_KIND, PaintCommand, Renderer
 from .resources import ImageResource
@@ -806,7 +806,7 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
         pass
 
 
-struct NativeCanvasPainter[backend_kind: Int](FractalCanvasPainter):
+struct NativeCanvasPainter[backend_kind: Int](SegmentCanvasPainter):
     """Native painter for a dense custom canvas owned by a Moxi component."""
 
     def __init__(out self):

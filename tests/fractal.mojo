@@ -30,8 +30,18 @@ from moxi import (
     fractal_preset_group,
     test_check,
 )
-from moxi.fractal import FRACTAL_OPTIONS_ID, FRACTAL_PRESETS_ID, FRACTAL_EXPERIMENT_LABEL_ID, FRACTAL_CLASSIC_LABEL_ID, FRACTAL_PANEL_ID, FRACTAL_RENDER_BATCH, FractalCursor
+from moxi.fractal import (
+    FRACTAL_OPTIONS_ID,
+    FRACTAL_PRESETS_ID,
+    FRACTAL_EXPERIMENT_LABEL_ID,
+    FRACTAL_CLASSIC_LABEL_ID,
+    FRACTAL_PANEL_ID,
+    FRACTAL_RENDER_BATCH,
+    FractalCursor,
+    FractalSegment,
+)
 from moxi.natural import Natural
+from moxi.segment_canvas import CanvasLineSegment
 
 
 def action(target: Int) -> Event:
@@ -51,6 +61,10 @@ struct BitmapBoundsPainter(FractalCanvasPainter):
 
 
 def main() raises:
+    var alias_segment = FractalSegment(Point(0.0, 0.0), Point(4.0, 0.0))
+    var neutral: CanvasLineSegment = alias_segment
+    test_check(neutral.end.x == 4.0)
+
     test_check(FRACTAL_PRESET_COUNT == 27)
     test_check(fractal_preset_group(0) == FRACTAL_GROUP_CLASSIC)
     test_check(fractal_preset_group(26) == FRACTAL_GROUP_EXPERIMENT)

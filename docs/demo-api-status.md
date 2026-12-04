@@ -115,6 +115,7 @@ Generated from `src/moxi_demo/__init__.mojo`, `docs/demo-api-lanes.tsv`, and the
 | `DEMO_RESET_BUTTON_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |
 | `DEMO_NAV_PORTAL_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |
 | `DEMO_NAV_TREE_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |
+| `DEMO_NAV_FILTER_LABEL_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |
 | `DEMO_CONTENT_PORTAL_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |
 | `DEMO_SOURCE_TEXT_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |
 | `DEMO_EMPTY_CLEAR_ID` | `moxi_demo.demo_browser` | demo/support | examples, recipes, or validation support |

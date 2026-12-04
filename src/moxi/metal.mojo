@@ -12,7 +12,7 @@ from std.collections import List
 from std.ffi import external_call
 
 from .backend import BACKEND_GPU, BackendCapabilities, backend_capabilities
-from .fractal import FractalCanvasPainter, FractalSegment
+from .segment_canvas import CanvasLineSegment, SegmentCanvasPainter
 from .label_font import LABEL_FONT, label_glyphs
 from .raster import RasterImage
 from .scene import (
@@ -621,7 +621,7 @@ struct MacOSMetalRenderer(SceneRenderer):
             self.initialized = False
 
 
-struct MacOSMetalCanvasPainter(FractalCanvasPainter):
+struct MacOSMetalCanvasPainter(SegmentCanvasPainter):
     """GPU painter for dense component-owned canvases.
 
     The parent AppKit view still owns input, accessibility, and native
@@ -886,12 +886,12 @@ struct MacOSMetalCanvasPainter(FractalCanvasPainter):
 
     def line_batch(
         mut self,
-        ref segments: List[FractalSegment],
+        ref segments: List[CanvasLineSegment],
         offset: Point,
         color: Color,
         width: Float32,
     ) raises:
-        """Submit dense fractal endpoints through one borrowed-buffer FFI call."""
+        """Submit dense line endpoints through one borrowed-buffer FFI call."""
         if not self.initialized or len(segments) == 0:
             return
         var segment_pointer = segments.unsafe_ptr()
