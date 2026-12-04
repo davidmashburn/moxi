@@ -43,10 +43,11 @@ def fingerprint(repo, hb):
 
 
 def output_hashes(work):
-    paths = [work / name for name in ("window.o", "font.o", "workbench", "consumer")]
+    names = ("window.o", "font.o", "workbench", "consumer", "axis_demo")
+    paths = [work / name for name in names]
     if not all(p.is_file() for p in paths):
         return None
-    if not all(os.access(work / name, os.X_OK) for name in ("workbench", "consumer")):
+    if not all(os.access(work / name, os.X_OK) for name in ("workbench", "consumer", "axis_demo")):
         return None
     return {p.name: digest(p) for p in paths}
 

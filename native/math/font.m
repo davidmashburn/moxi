@@ -13,6 +13,8 @@ static hb_font_t *hb_font;
 static unsigned upem;
 static NSMutableArray<NSDictionary *> *commands;
 static NSMutableArray<NSDictionary *> *semantics;
+static NSMutableArray<NSDictionary *> *scene_regions;
+static int scene_region;
 static NSRect clip;
 static float origin_x, origin_y, view_scale=1;
 static NSString *composition=@"";
@@ -165,14 +167,27 @@ static MoxiMathLayer *layer;
 - (BOOL)isFlipped { return YES; }
 - (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
 - (BOOL)isAccessibilityElement { return NO; }
+static NSDictionary *scene_region_dict(NSUInteger index) {
+    return index < scene_regions.count ? scene_regions[index] : scene_regions.lastObject;
+}
+static void scene_region_transform(NSDictionary *region, NSRect *clip_out, float *ox, float *oy, float *scale) {
+    *clip_out = NSMakeRect([region[@"x"] floatValue], [region[@"y"] floatValue], [region[@"w"] floatValue], [region[@"h"] floatValue]);
+    *ox = [region[@"ox"] floatValue];
+    *oy = [region[@"oy"] floatValue];
+    *scale = [region[@"scale"] floatValue];
+}
 - (NSArray *)accessibilityChildren {
     NSMutableArray *children = [NSMutableArray array];
     for (NSDictionary *s in semantics) {
         NSAccessibilityElement *e = [NSAccessibilityElement accessibilityElementWithRole:NSAccessibilityStaticTextRole frame:NSZeroRect label:s[@"label"] parent:self];
+        NSDictionary *region = scene_region_dict([s[@"region"] unsignedIntValue]);
+        float ox, oy, scale;
+        NSRect clip_box;
+        scene_region_transform(region, &clip_box, &ox, &oy, &scale);
         NSRect r = [s[@"rect"] rectValue];
-        r.origin.x = origin_x + r.origin.x * view_scale;
-        r.origin.y = origin_y + r.origin.y * view_scale;
-        r.size.width *= view_scale; r.size.height *= view_scale;
+        r.origin.x = ox + r.origin.x * scale;
+        r.origin.y = oy + r.origin.y * scale;
+        r.size.width *= scale; r.size.height *= scale;
         NSRect screen = [self.window convertRectToScreen:[self convertRect:r toView:nil]];
         e.accessibilityFrame = screen;
         e.accessibilityValue = s[@"value"];
@@ -183,42 +198,52 @@ static MoxiMathLayer *layer;
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(ctx);
-    CGContextClipToRect(ctx, clip);
-    CGContextSetFillColorWithColor(ctx,NSColor.whiteColor.CGColor);
-    CGContextFillRect(ctx,clip);
-    CGContextTranslateCTM(ctx, origin_x, origin_y);
-    CGContextScaleCTM(ctx, view_scale, view_scale);
-    for (NSDictionary *d in commands) {
-        int kind = [d[@"kind"] intValue];
-        float x=[d[@"x"] floatValue], y=[d[@"y"] floatValue];
-        float w=[d[@"w"] floatValue], h=[d[@"h"] floatValue];
-        int tone=[d[@"tone"] intValue];
-        NSColor *color = tone==4 ? [NSColor colorWithSRGBRed:.13 green:.53 blue:.42 alpha:.17] : tone==1 ? [NSColor colorWithSRGBRed:.20 green:.55 blue:.96 alpha:.23] : tone==2 ? [NSColor colorWithSRGBRed:.85 green:.18 blue:.18 alpha:1] : tone==3 ? [NSColor colorWithSRGBRed:.12 green:.45 blue:.85 alpha:1] : [NSColor colorWithSRGBRed:.12 green:.17 blue:.24 alpha:1];
-        CGContextSetFillColorWithColor(ctx, color.CGColor);
-        CGContextSetStrokeColorWithColor(ctx, color.CGColor);
-        if (kind==0) {
-            CTFontRef font = CTFontCreateCopyWithAttributes(math_font, h, NULL, NULL);
-            CGGlyph glyph=(CGGlyph)[d[@"glyph"] unsignedIntValue];
-            CGPoint zero=CGPointZero;
-            CGContextSaveGState(ctx);
-            CGContextTranslateCTM(ctx,x,y);
-            CGContextScaleCTM(ctx,1,-1);
-            CGContextSetTextMatrix(ctx,CGAffineTransformIdentity);
-            CTFontDrawGlyphs(font,&glyph,&zero,1,ctx);
-            CGContextRestoreGState(ctx);
-            CFRelease(font);
-        } else if (kind==1) {
-            CGContextFillRect(ctx, CGRectMake(x,y,w,h));
-        } else {
-            CGContextSetLineWidth(ctx,1);
-            CGContextStrokeRect(ctx,CGRectMake(x,y,w,h));
+    NSUInteger region_count = scene_regions.count ? scene_regions.count : 1;
+    for (NSUInteger region_index = 0; region_index < region_count; region_index++) {
+        NSDictionary *region = scene_region_dict(region_index);
+        float ox, oy, scale;
+        NSRect region_clip;
+        scene_region_transform(region, &region_clip, &ox, &oy, &scale);
+        CGContextSaveGState(ctx);
+        CGContextClipToRect(ctx, region_clip);
+        if ([region[@"opaque"] boolValue]) {
+            CGContextSetFillColorWithColor(ctx,NSColor.whiteColor.CGColor);
+            CGContextFillRect(ctx,region_clip);
         }
+        CGContextTranslateCTM(ctx, ox, oy);
+        CGContextScaleCTM(ctx, scale, scale);
+        for (NSDictionary *d in commands) {
+            if ([d[@"region"] unsignedIntValue] != region_index) continue;
+            int kind = [d[@"kind"] intValue];
+            float x=[d[@"x"] floatValue], y=[d[@"y"] floatValue];
+            float w=[d[@"w"] floatValue], h=[d[@"h"] floatValue];
+            int tone=[d[@"tone"] intValue];
+            NSColor *color = tone==4 ? [NSColor colorWithSRGBRed:.13 green:.53 blue:.42 alpha:.17] : tone==1 ? [NSColor colorWithSRGBRed:.20 green:.55 blue:.96 alpha:.23] : tone==2 ? [NSColor colorWithSRGBRed:.85 green:.18 blue:.18 alpha:1] : tone==3 ? [NSColor colorWithSRGBRed:.12 green:.45 blue:.85 alpha:1] : [NSColor colorWithSRGBRed:.12 green:.17 blue:.24 alpha:1];
+            CGContextSetFillColorWithColor(ctx, color.CGColor);
+            CGContextSetStrokeColorWithColor(ctx, color.CGColor);
+            if (kind==0) {
+                CTFontRef font = CTFontCreateCopyWithAttributes(math_font, h, NULL, NULL);
+                CGGlyph glyph=(CGGlyph)[d[@"glyph"] unsignedIntValue];
+                CGPoint zero=CGPointZero;
+                CGContextSaveGState(ctx);
+                CGContextTranslateCTM(ctx,x,y);
+                CGContextScaleCTM(ctx,1,-1);
+                CGContextSetTextMatrix(ctx,CGAffineTransformIdentity);
+                CTFontDrawGlyphs(font,&glyph,&zero,1,ctx);
+                CGContextRestoreGState(ctx);
+                CFRelease(font);
+            } else if (kind==1) {
+                CGContextFillRect(ctx, CGRectMake(x,y,w,h));
+            } else {
+                CGContextSetLineWidth(ctx,1);
+                CGContextStrokeRect(ctx,CGRectMake(x,y,w,h));
+            }
+        }
+        if (region_index == 0 && composition.length) {
+            [composition drawInRect:composition_rect withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:20], NSUnderlineStyleAttributeName:@1, NSForegroundColorAttributeName:NSColor.systemBlueColor}];
+        }
+        CGContextRestoreGState(ctx);
     }
-    if (composition.length) {
-        [composition drawInRect:composition_rect withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:20], NSUnderlineStyleAttributeName:@1, NSForegroundColorAttributeName:NSColor.systemBlueColor}];
-    }
-    CGContextRestoreGState(ctx);
 }
 @end
 int32_t moxi_math_font_open(const char *path) {
@@ -241,14 +266,14 @@ int32_t moxi_math_font_open(const char *path) {
     hb_face_destroy(face);
     hb_ot_font_set_funcs(hb_font);
     hb_font_set_scale(hb_font,upem,upem);
-    commands=[NSMutableArray array]; semantics=[NSMutableArray array];
+    commands=[NSMutableArray array]; semantics=[NSMutableArray array]; scene_regions=[NSMutableArray array];
     return 1;
 }
 static hb_buffer_t *shape_buffer;
 void moxi_math_font_close(void) {
     if (shape_buffer) { hb_buffer_destroy(shape_buffer); shape_buffer=NULL; }
     [layer removeFromSuperview]; layer=nil;
-    commands=nil; semantics=nil; input_events=nil; current_event=nil; bound_keys=nil; clipboard_text=nil;
+    commands=nil; semantics=nil; scene_regions=nil; input_events=nil; current_event=nil; bound_keys=nil; clipboard_text=nil;
     leaf_text=@""; marked_text=@""; math_focused=NO;
     if (hb_font) hb_font_destroy(hb_font);
     if (math_font) CFRelease(math_font);
@@ -352,15 +377,27 @@ float moxi_math_piece(int32_t index,int32_t field) {
     if(index<0 || (unsigned)index>=piece_count) return 0;
     return field==0?pieces[index]:field==1?offsets[index]:stretch_height;
 }
-void moxi_math_scene_begin(float x,float y,float w,float h,float ox,float oy,float scale) {
-    [commands removeAllObjects]; [semantics removeAllObjects];
+static void scene_push_region(float x,float y,float w,float h,float ox,float oy,float scale,int32_t opaque) {
+    if (!scene_regions) scene_regions=[NSMutableArray array];
+    [scene_regions addObject:@{@"x":@(x),@"y":@(y),@"w":@(w),@"h":@(h),@"ox":@(ox),@"oy":@(oy),@"scale":@(scale),@"opaque":@(opaque!=0)}];
+    scene_region=(int)scene_regions.count-1;
     clip=NSMakeRect(x,y,w,h); origin_x=ox; origin_y=oy; view_scale=scale;
 }
+void moxi_math_scene_begin(float x,float y,float w,float h,float ox,float oy,float scale) {
+    [commands removeAllObjects]; [semantics removeAllObjects];
+    composition=@"";
+    if (!scene_regions) scene_regions=[NSMutableArray array];
+    [scene_regions removeAllObjects];
+    scene_push_region(x,y,w,h,ox,oy,scale,1);
+}
+void moxi_math_scene_region(float x,float y,float w,float h,float ox,float oy,float scale,int32_t opaque) {
+    scene_push_region(x,y,w,h,ox,oy,scale,opaque);
+}
 void moxi_math_scene_item(int32_t kind,int32_t glyph,float x,float y,float w,float h,int32_t tone) {
-    @autoreleasepool { [commands addObject:@{@"kind":@(kind),@"glyph":@(glyph),@"x":@(x),@"y":@(y),@"w":@(w),@"h":@(h),@"tone":@(tone)}]; }
+    @autoreleasepool { [commands addObject:@{@"kind":@(kind),@"glyph":@(glyph),@"x":@(x),@"y":@(y),@"w":@(w),@"h":@(h),@"tone":@(tone),@"region":@(scene_region)}]; }
 }
 void moxi_math_semantic(const char *label,const char *value,float x,float y,float w,float h) {
-    @autoreleasepool { [semantics addObject:@{@"label":[NSString stringWithUTF8String:label],@"value":[NSString stringWithUTF8String:value],@"rect":[NSValue valueWithRect:NSMakeRect(x,y,w,h)]}]; }
+    @autoreleasepool { [semantics addObject:@{@"label":[NSString stringWithUTF8String:label],@"value":[NSString stringWithUTF8String:value],@"rect":[NSValue valueWithRect:NSMakeRect(x,y,w,h)],@"region":@(scene_region)}]; }
 }
 void moxi_math_composition(const char *text,float x,float y) {
     composition=[NSString stringWithUTF8String:text]; composition_rect=NSMakeRect(x,y,250,40);
@@ -375,6 +412,7 @@ void moxi_math_scene_end(void) {
             }
         }
     }
+    if (layer.superview) [layer.superview addSubview:layer positioned:NSWindowAbove relativeTo:nil];
     if (math_focused && layer.window.firstResponder!=layer) [layer.window makeFirstResponder:layer];
     else if (!math_focused && layer.window.firstResponder==layer) [layer.window makeFirstResponder:layer.superview];
     [layer setNeedsDisplay:YES];

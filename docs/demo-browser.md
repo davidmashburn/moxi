@@ -90,10 +90,11 @@ The window is organized like this:
 - `Capability Bus Walkthrough` is a ten-step live component whose navigation,
   typed handler execution, agent request, and trusted approval all cross the
   same in-process `CapabilityBus` boundary;
-- **Formula Editor** (under **Text**) opens a separate native window with
-  **Open workbench**. The direct command is `pixi run formula-editor-demo`.
-  It uses HarfBuzz and the bundled math font. See the [math editor guide](math-editor.md)
-  for prerequisites and the optional SymPy setup.
+- **Formula Editor** (under **Text**) opens a separate native window for the
+  plot axis label demo. The direct command is `pixi run formula-editor-demo`.
+  It uses HarfBuzz and the bundled math font with no Python dependency. The full
+  D02 workbench with optional SymPy remains available through
+  `bash scripts/math/run.sh`; see the [math editor guide](math-editor.md).
 
 ## Interaction model & responsive layout
 

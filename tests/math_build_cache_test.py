@@ -54,7 +54,7 @@ class MathBuildCacheTests(unittest.TestCase):
 
     def build(self, *args, **kwargs):
         self.builds += 1
-        for name in ("window.o", "font.o", "workbench", "consumer"):
+        for name in ("window.o", "font.o", "workbench", "consumer", "axis_demo"):
             path = self.work / name
             path.write_text("compiled fixture")
             path.chmod(0o755)

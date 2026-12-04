@@ -413,12 +413,12 @@ struct DemoCatalog(ImplicitlyCopyable):
             DEMO_FORMULA_EDITOR_ID,
             "Formula Editor",
             DEMO_CATEGORY_TEXT,
-            "Edit fractions, radicals, and matrices in 2D or text. Expand a selection with optional SymPy.",
-            "examples/math/workbench.mojo",
+            "Edit mathematical X and Y axis labels with a live chart preview.",
+            "examples/math/axis_demo.mojo",
             "formula-editor-demo",
             DEMO_PAGE_STATIC,
             False,
-            "var app = App(MathEditor(), Rect(0, 0, 1180, 820))\napp.component.workbench_controls = True\napp.rebuild()",
+            "var app = App(MathEditor(), Rect(0, 0, 980, 720))\napp.component.configure_axis_editor()\napp.rebuild()",
         ))
 
     def __init__(out self, *, copy: Self):

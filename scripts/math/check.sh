@@ -8,6 +8,7 @@ bash scripts/math/build.sh
 for name in model editor ranges; do
   pixi run --frozen mojo run -I src "tests/math/$name.mojo" > "$work/$name-test.log" 2>&1
 done
+"$work/axis_demo" --self-test > "$work/axis_demo-test.log" 2>&1
 clang -Wall -Wextra -Werror -fobjc-arc -fmodules -c tests/math/native_probe.m -o "$work/probe.o" > "$work/probe-build.log" 2>&1
 for name in geometry performance native_acceptance; do
   pixi run --frozen mojo build -I src "tests/math/$name.mojo" -Xlinker "$work/window.o" -Xlinker "$work/font.o" -Xlinker "$work/probe.o" -Xlinker "$hb/lib/libharfbuzz.dylib" -Xlinker -framework -Xlinker Cocoa -Xlinker -framework -Xlinker CoreText -o "$work/$name" > "$work/$name-build.log" 2>&1

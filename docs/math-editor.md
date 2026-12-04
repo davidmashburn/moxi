@@ -32,7 +32,8 @@ resolves. Build outputs/logs default to `/tmp/moxi-d02`; override
 `MOXI_D02_BUILD_DIR` when needed.
 
 Builds reuse unchanged native objects and executables, including when launched
-through `pixi run formula-editor-demo` or the Playground. The cache checks source
+through `pixi run formula-editor-demo` (plot axis label demo), the Playground, or
+`bash scripts/math/run.sh` (full workbench). The cache checks source
 contents, HarfBuzz headers/library, the Pixi lockfile, compiler and SDK versions,
 and output contents. Missing or modified outputs rebuild automatically. Build
 directory and HarfBuzz prefix overrides remain supported. To force a rebuild,
@@ -49,13 +50,14 @@ export MOJO_PYTHON_LIBRARY="$(python3 -c 'import sysconfig; print((sysconfig.get
 bash scripts/math/run.sh
 ```
 
-`run.sh` sets the two local Python import paths and launches the real workbench.
-It defaults the worker executable to `python3`, not a developer-specific virtual
-environment. The worker reports unavailable SymPy, protocol errors and deadlines
-in the workbench status. A missing CPython shared library prevents this optional
-workbench from starting; the backend-free consumer remains available. A missing
-or non-MATH font raises an explicit startup diagnostic rather than substituting
-metrics from another font.
+`pixi run formula-editor-demo` opens the standalone axis editor. Select X or Y, edit the notation, and see the label change on the sample chart. The demo executable runs without a Python math backend.
+`run.sh` sets the two local Python import paths and launches the full
+workbench. It defaults the worker executable to `python3`, not a developer-specific
+virtual environment. The worker reports unavailable SymPy, protocol errors and
+deadlines in the workbench status. A missing CPython shared library prevents this
+optional workbench from starting; the axis demo and backend-free consumer remain
+available. A missing or non-MATH font raises an explicit startup diagnostic rather
+than substituting metrics from another font.
 
 ## Notation v1
 

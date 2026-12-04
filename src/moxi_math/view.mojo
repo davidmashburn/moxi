@@ -31,6 +31,9 @@ comptime MATH_ZOOM_OUT = 2010
 comptime MATH_EVALUATE = 2011
 comptime MATH_SUBSTITUTE = 2012
 comptime MATH_SCRIPTS_MENU = 2013
+comptime MATH_PLOT_PREVIEW = 503
+comptime MATH_AXIS_X = 2105
+comptime MATH_AXIS_Y = 2106
 
 @fieldwise_init
 struct MathToolPanel(ImplicitlyCopyable):
@@ -62,6 +65,11 @@ struct MathEditor(Component):
     var panel: MathToolPanel
     var block_label: String
     var workbench_controls: Bool
+    var axis_editor: Bool
+    var active_axis: Int
+    var axis_x: MathEditorState
+    var axis_y: MathEditorState
+    var preview_layout: MathLayout
     var last_caret_id: Int
     var last_caret_offset: Int
     var last_revision: Int
@@ -83,6 +91,11 @@ struct MathEditor(Component):
         self.panel = MathToolPanel.CLOSED
         self.block_label = "Expression"
         self.workbench_controls=False
+        self.axis_editor=False
+        self.active_axis=0
+        self.axis_x=MathEditorState("x")
+        self.axis_y=MathEditorState("t")
+        self.preview_layout=MathLayout()
         self.last_caret_id = -1
         self.last_caret_offset = -1
         self.last_revision = -1
@@ -105,10 +118,95 @@ struct MathEditor(Component):
         self.panel = copy.panel
         self.block_label = copy.block_label
         self.workbench_controls=copy.workbench_controls
+        self.axis_editor=copy.axis_editor
+        self.active_axis=copy.active_axis
+        self.axis_x=copy.axis_x
+        self.axis_y=copy.axis_y
+        self.preview_layout=copy.preview_layout
         self.last_caret_id=copy.last_caret_id
         self.last_caret_offset=copy.last_caret_offset
         self.last_revision=copy.last_revision
+    def configure_axis_editor(mut self) raises:
+        """Minimal plot-axis label demo: separate X/Y notation and live preview."""
+        self.axis_editor=True
+        self.title="Plot axis label"
+        self.block_label="X axis"
+        self.active_axis=0
+        self.axis_x=MathEditorState("x")
+        self.axis_y=MathEditorState("scripts(t, i, ?, ?, ?)")
+        self.state=self.axis_x
+        self.panel=MathToolPanel.CLOSED
+        self.workbench_controls=False
+    def _stash_active_axis(mut self):
+        if self.active_axis==0:
+            self.axis_x=self.state
+        else:
+            self.axis_y=self.state
+    def select_axis(mut self, index: Int) raises:
+        if not self.axis_editor or self.active_axis==index:
+            return
+        self._stash_active_axis()
+        self.active_axis=index
+        self.state=self.axis_x if index==0 else self.axis_y
+        self.block_label="X axis" if index==0 else "Y axis"
+        self.scroll_x=0
+        self.preferred_x = -1
+        self.layout.publish(self.state.document)
+    def axis_state(self, index: Int) -> MathEditorState:
+        if index==0:
+            return self.axis_x
+        return self.axis_y
+    def stash_axis_labels(mut self):
+        """Copy the active editor notation into the stored X/Y axis labels."""
+        self._stash_active_axis()
+    def _build_axis_editor(self, bounds: Rect) -> ColumnView:
+        var view = ColumnView(bounds, 18, 6)
+        view.set_surface_style(default_surface_style())
+        var heading = default_label_style()
+        heading.font_size = 26
+        var small = default_label_style()
+        small.font_size = 14
+        view.add_label_styled(1, self.title, 36, heading)
+        var compact = bounds.width < 560
+        var toolbar = view.add_grid(2, 74, 3, 0, 6) if compact else view.add_row(2, 0, 36, 0, 6)
+        view.add_button_to(toolbar, MATH_AXIS_X, "X axis", 34)
+        view.set_selected(MATH_AXIS_X, self.active_axis==0)
+        view.add_button_to(toolbar, MATH_AXIS_Y, "Y axis", 34)
+        view.set_selected(MATH_AXIS_Y, self.active_axis==1)
+        view.add_button_to(toolbar, MathToolPanel.INSERT.id, "Insert", 34)
+        view.set_expanded(MathToolPanel.INSERT.id, self.panel.id == MathToolPanel.INSERT.id)
+        view.set_selected(MathToolPanel.INSERT.id, self.panel.id == MathToolPanel.INSERT.id)
+        var mode_id = MATH_COMMAND_BASE + MathCommand.TEXT.value
+        view.add_button_to(toolbar, mode_id, "Edit in 2D" if self.state.text_mode else "Edit as text", 34)
+        var panel_height: Float32 = 0
+        if self.panel.id == MathToolPanel.INSERT.id:
+            var commands: List[MathCommand] = [MathCommand.FRACTION, MathCommand.ROOT, MathCommand.SUPER, MathCommand.SUB]
+            var labels: List[String] = ["Fraction", "Root", "Superscript", "Subscript"]
+            var cols = 2 if compact else 4
+            panel_height = Float32(((len(commands) + cols - 1) // cols) * 38)
+            var grid = view.add_grid(3, panel_height - 6, cols, 0, 6)
+            for i in range(len(commands)):
+                view.add_button_to(grid, MATH_COMMAND_BASE + commands[i].value, labels[i] + " " + self.keymap.hint(commands[i]), 32)
+        var caption = small
+        caption.text = Color(0.60, 0.80, 0.98, 1.0)
+        view.add_label_styled(10, self.block_label + "   ·   " + ("Text editing" if self.state.text_mode else "2D editing"), 24, caption)
+        var chrome = Float32(36 + (74 if compact else 36) + 24 + 22 + 24 + 36 + 6 * 6) + panel_height
+        if self.state.text_mode:
+            view.add_text_input_selection(MATH_SOURCE, self.state.source.text, 38, default_text_input_style(), self.state.source.cursor, self.state.source.anchor)
+            view.set_accessibility_label(MATH_SOURCE, "Source notation")
+            chrome += 44
+        var available = max(Float32(0), bounds.height - chrome)
+        var editor_height = max(Float32(76), available * Float32(0.32))
+        var plot_height = max(Float32(150), available - editor_height)
+        view.add_canvas(MATH_CANVAS, "", editor_height)
+        view.add_label_styled(12, "Plot preview", 22, caption)
+        view.add_canvas(MATH_PLOT_PREVIEW, "", plot_height)
+        view.add_label_styled(7, self.state.status, 24, small)
+        view.set_clip_to_bounds()
+        return view^
     def build(self, bounds: Rect) -> ColumnView:
+        if self.axis_editor:
+            return self._build_axis_editor(bounds)
         var view = ColumnView(bounds, 18, 6)
         view.set_surface_style(default_surface_style())
         var heading = default_label_style()
@@ -222,11 +320,19 @@ struct MathEditor(Component):
                 if event.kind==KEY_DOWN_KIND:
                     return self.search.handle_key(event.key,event.modifiers)
             if event.is_activation():
+                if self.axis_editor and event.target==MATH_AXIS_X:
+                    self.select_axis(0)
+                    return True
+                if self.axis_editor and event.target==MATH_AXIS_Y:
+                    self.select_axis(1)
+                    return True
                 if event.target==MATH_SCRIPTS_MENU:
                     self.sync_source_selection()
                     self.scripts_menu_open=not self.scripts_menu_open
                     return True
                 self.scripts_menu_open=False
+                if self.axis_editor and event.target>=MathToolPanel.STRUCTURE.id and event.target<=MathToolPanel.COMPUTE.id:
+                    return True
                 if MathToolPanel.INSERT.id <= event.target <= MathToolPanel.COMPUTE.id:
                     self.panel = MathToolPanel.CLOSED if self.panel.id == event.target else MathToolPanel(event.target)
                     return True
@@ -431,6 +537,8 @@ struct MathEditor(Component):
             return True
         return False
     def prepare(mut self, view: ColumnView) raises:
+        if self.axis_editor:
+            self._stash_active_axis()
         self.viewport=view.bounds_for(MATH_CANVAS)
         self.layout.publish(self.state.document,32,self.state.caret.id if self.state.focused and not self.state.text_mode else -1)
         var caret=self.layout.snapshot.caret(self.state.caret)
@@ -448,7 +556,19 @@ struct MathEditor(Component):
         external_call["moxi_math_keymap_begin",NoneType]()
         for binding in self.keymap.bindings:
             external_call["moxi_math_keymap_add",NoneType](Int32(binding.key),Int32(binding.modifiers))
-        draw_math(self.layout.snapshot,self.state,self.viewport,self.zoom,self.scroll_x)
+        begin_math_scene(self.viewport, self.zoom, self.scroll_x)
+        draw_math_content(self.layout.snapshot, self.state)
+        end_math_scene(self.layout.snapshot, self.state)
+    def present_axis_labels(mut self, x: MathSnapshot, x_viewport: Rect, y: MathSnapshot, y_viewport: Rect) raises:
+        """Single native scene: interactive editor plus read-only axis labels."""
+        external_call["moxi_math_keymap_begin",NoneType]()
+        for binding in self.keymap.bindings:
+            external_call["moxi_math_keymap_add",NoneType](Int32(binding.key),Int32(binding.modifiers))
+        begin_math_scene(self.viewport, self.zoom, self.scroll_x)
+        draw_math_content(self.layout.snapshot, self.state)
+        draw_math_readonly(x, x_viewport, Float32(0.85), Float32(0), "X axis label", self.axis_x.document.text())
+        draw_math_readonly(y, y_viewport, Float32(0.75), Float32(0), "Y axis label", self.axis_y.document.text())
+        end_math_scene(self.layout.snapshot, self.state)
 
 def _item(kind: Int, glyph: Int, x: Float32, y: Float32, width: Float32, height: Float32, tone: Int = 0):
     external_call["moxi_math_scene_item",NoneType](Int32(kind),Int32(glyph),x,y,width,height,Int32(tone))
@@ -470,8 +590,37 @@ def _highlight_node(snapshot: MathSnapshot, state: MathEditorState, id: Int):
         if state.document.slot_exists(index,ScriptSlot.LEFT_SUB) or state.document.slot_exists(index,ScriptSlot.LEFT_SUPER):
             _item(2,0,bounds.x,bounds.y,bounds.width,bounds.height,3)
 
-def draw_math(snapshot: MathSnapshot, state: MathEditorState, viewport: Rect, zoom: Float32 = 1, scroll_x: Float32 = 0):
+def begin_math_scene(viewport: Rect, zoom: Float32 = 1, scroll_x: Float32 = 0):
     external_call["moxi_math_scene_begin",NoneType](viewport.x,viewport.y,viewport.width,viewport.height,viewport.x+16-scroll_x,viewport.y+16,zoom)
+
+def end_math_scene(snapshot: MathSnapshot, state: MathEditorState):
+    var caret=snapshot.caret(state.caret)
+    var node=state.document.nodes[state.index()]
+    var token=node.kind==MathKind.TOKEN or node.kind==MathKind.ERROR
+    var leaf=node.text if token else String("")
+    var leaf_ptr=leaf.as_c_string_span()
+    external_call["moxi_math_input_state",NoneType](leaf_ptr.ptr(),Int32(state.selection_start() if token else 0),Int32(state.selection_end() if token else 0),Int32(state.focused and not state.text_mode),caret.x,caret.y,caret.width,caret.height)
+    external_call["moxi_math_scene_end",NoneType]()
+    external_call["moxi_math_track_source_selection",NoneType](Int32(state.focused and state.text_mode))
+
+def draw_math_readonly(snapshot: MathSnapshot, viewport: Rect, zoom: Float32, scroll_x: Float32, a11y_label: String, a11y_value: String):
+    if viewport.width <= 0 or viewport.height <= 0:
+        return
+    external_call["moxi_math_scene_region",NoneType](viewport.x,viewport.y,viewport.width,viewport.height,viewport.x+max(Float32(0),(viewport.width-snapshot.width*zoom)/2)-scroll_x,viewport.y+max(Float32(0),(viewport.height-snapshot.height*zoom)/2),zoom,Int32(0))
+    for glyph in snapshot.glyphs:
+        _item(0,glyph.id,glyph.x,glyph.y,0,glyph.size,0)
+    for rule in snapshot.rules:
+        _item(1,0,rule.x,rule.y,rule.width,rule.height)
+    var summary=a11y_value if a11y_value != "" else a11y_label
+    var label_copy = a11y_label
+    var summary_copy = summary
+    var label_ptr=label_copy.as_c_string_span()
+    var value_ptr=summary_copy.as_c_string_span()
+    var width=max(Float32(1), snapshot.width)
+    var height=max(Float32(1), snapshot.height if snapshot.height > 0 else Float32(24))
+    external_call["moxi_math_semantic",NoneType](label_ptr.ptr(),value_ptr.ptr(),Float32(0),Float32(0),width,height)
+
+def draw_math_content(snapshot: MathSnapshot, state: MathEditorState):
     if state.focused and not state.text_mode and len(snapshot.prescript_bases)>0:
         var base=prescript_base(snapshot,state.caret)
         if base>=0 and (not state.has_range_selection() or base==prescript_base(snapshot,state.selection_anchor)):
@@ -513,10 +662,8 @@ def draw_math(snapshot: MathSnapshot, state: MathEditorState, viewport: Rect, zo
     var ptr=text.as_c_string_span()
     var caret=snapshot.caret(state.caret)
     external_call["moxi_math_composition",NoneType](ptr.ptr(),caret.x,caret.y)
-    var node=state.document.nodes[state.index()]
-    var token=node.kind==MathKind.TOKEN or node.kind==MathKind.ERROR
-    var leaf=node.text if token else String("")
-    var leaf_ptr=leaf.as_c_string_span()
-    external_call["moxi_math_input_state",NoneType](leaf_ptr.ptr(),Int32(state.selection_start() if token else 0),Int32(state.selection_end() if token else 0),Int32(state.focused and not state.text_mode),caret.x,caret.y,caret.width,caret.height)
-    external_call["moxi_math_scene_end",NoneType]()
-    external_call["moxi_math_track_source_selection",NoneType](Int32(state.focused and state.text_mode))
+
+def draw_math(snapshot: MathSnapshot, state: MathEditorState, viewport: Rect, zoom: Float32 = 1, scroll_x: Float32 = 0):
+    begin_math_scene(viewport, zoom, scroll_x)
+    draw_math_content(snapshot, state)
+    end_math_scene(snapshot, state)
