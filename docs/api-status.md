@@ -151,22 +151,6 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `CapabilityHandler` | `moxi.capability_bus` | experimental | experimental or optional integration |
 | `ChatMessage` | `moxi.conversation` | experimental | experimental or optional integration |
 | `ConversationContext` | `moxi.conversation` | experimental | experimental or optional integration |
-| `CAPABILITY_WALKTHROUGH_STEP_COUNT` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_TITLE_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_STEP_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_BODY_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_PROGRESS_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_PREVIOUS_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_NEXT_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_RESTART_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_AGENT_RESET_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_APPROVE_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_STATUS_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_BUS_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CAPABILITY_WALKTHROUGH_HINT_ID` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CapabilityWalkthroughHandler` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `CapabilityWalkthroughState` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
-| `capability_walkthrough_step_count` | `moxi.capability_walkthrough` | demo/support | examples, recipes, or validation support |
 | `ButtonControl` | `moxi.controls_basic` | provisional | stateful UI support primitives |
 | `CheckboxControl` | `moxi.controls_basic` | provisional | stateful UI support primitives |
 | `ImageControl` | `moxi.controls_basic` | provisional | stateful UI support primitives |

@@ -138,24 +138,6 @@ from .capability_types import (
 )
 from .capability_bus import CapabilityBus, CapabilityHandler
 from .conversation import ChatMessage, ConversationContext
-from .capability_walkthrough import (
-    CAPABILITY_WALKTHROUGH_STEP_COUNT,
-    CAPABILITY_WALKTHROUGH_TITLE_ID,
-    CAPABILITY_WALKTHROUGH_STEP_ID,
-    CAPABILITY_WALKTHROUGH_BODY_ID,
-    CAPABILITY_WALKTHROUGH_PROGRESS_ID,
-    CAPABILITY_WALKTHROUGH_PREVIOUS_ID,
-    CAPABILITY_WALKTHROUGH_NEXT_ID,
-    CAPABILITY_WALKTHROUGH_RESTART_ID,
-    CAPABILITY_WALKTHROUGH_AGENT_RESET_ID,
-    CAPABILITY_WALKTHROUGH_APPROVE_ID,
-    CAPABILITY_WALKTHROUGH_STATUS_ID,
-    CAPABILITY_WALKTHROUGH_BUS_ID,
-    CAPABILITY_WALKTHROUGH_HINT_ID,
-    CapabilityWalkthroughHandler,
-    CapabilityWalkthroughState,
-    capability_walkthrough_step_count,
-)
 from .controls_basic import (
     ButtonControl,
     CheckboxControl,

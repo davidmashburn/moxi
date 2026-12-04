@@ -20,7 +20,7 @@ from .authoring_examples.form import Form
 from .authoring_examples.editors import Workspace as EditorWorkspace
 from .authoring_examples.shared import Desk
 from .authoring_examples.workspace import Workspace
-from moxi.capability_walkthrough import CapabilityWalkthroughState
+from moxi_demo.capability_walkthrough import CapabilityWalkthroughState
 from moxi.component import Component, ComponentSlot
 from moxi.composed import ComposedState
 from moxi.controls_collection import ComboBoxControl

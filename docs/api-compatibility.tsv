@@ -1,4 +1,17 @@
 # name	kind	replacement	introduced	remove_after
+CAPABILITY_WALKTHROUGH_AGENT_RESET_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_AGENT_RESET_ID	0.6	never
+CAPABILITY_WALKTHROUGH_APPROVE_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_APPROVE_ID	0.6	never
+CAPABILITY_WALKTHROUGH_BODY_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_BODY_ID	0.6	never
+CAPABILITY_WALKTHROUGH_BUS_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_BUS_ID	0.6	never
+CAPABILITY_WALKTHROUGH_HINT_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_HINT_ID	0.6	never
+CAPABILITY_WALKTHROUGH_NEXT_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_NEXT_ID	0.6	never
+CAPABILITY_WALKTHROUGH_PREVIOUS_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_PREVIOUS_ID	0.6	never
+CAPABILITY_WALKTHROUGH_PROGRESS_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_PROGRESS_ID	0.6	never
+CAPABILITY_WALKTHROUGH_RESTART_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_RESTART_ID	0.6	never
+CAPABILITY_WALKTHROUGH_STATUS_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_STATUS_ID	0.6	never
+CAPABILITY_WALKTHROUGH_STEP_COUNT	moved	moxi_demo.CAPABILITY_WALKTHROUGH_STEP_COUNT	0.6	never
+CAPABILITY_WALKTHROUGH_STEP_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_STEP_ID	0.6	never
+CAPABILITY_WALKTHROUGH_TITLE_ID	moved	moxi_demo.CAPABILITY_WALKTHROUGH_TITLE_ID	0.6	never
 CHANNEL_ANGLE	moved	moxi_plot.CHANNEL_ANGLE	0.6	never
 CHANNEL_COLOR	moved	moxi_plot.CHANNEL_COLOR	0.6	never
 CHANNEL_COLUMN	moved	moxi_plot.CHANNEL_COLUMN	0.6	never
@@ -32,6 +45,8 @@ COMPOSITION_FACET	moved	moxi_plot.COMPOSITION_FACET	0.6	never
 COMPOSITION_HORIZONTAL	moved	moxi_plot.COMPOSITION_HORIZONTAL	0.6	never
 COMPOSITION_LAYER	moved	moxi_plot.COMPOSITION_LAYER	0.6	never
 COMPOSITION_VERTICAL	moved	moxi_plot.COMPOSITION_VERTICAL	0.6	never
+CapabilityWalkthroughHandler	moved	moxi_demo.CapabilityWalkthroughHandler	0.6	never
+CapabilityWalkthroughState	moved	moxi_demo.CapabilityWalkthroughState	0.6	never
 DEMO_ALIGNMENT_ID	moved	moxi_demo.DEMO_ALIGNMENT_ID	0.6	never
 DEMO_ANIMATION_ID	moved	moxi_demo.DEMO_ANIMATION_ID	0.6	never
 DEMO_CAPABILITY_WALKTHROUGH_ID	moved	moxi_demo.DEMO_CAPABILITY_WALKTHROUGH_ID	0.6	never
@@ -297,6 +312,7 @@ ThemeShowcaseState	moved	moxi_demo.ThemeShowcaseState	0.6	never
 canonical_fractal_cases	moved	moxi_fractal.canonical_fractal_cases	0.6	never
 canonical_fractal_depths	moved	moxi_fractal.canonical_fractal_depths	0.6	never
 canonical_fractal_preset_ids	moved	moxi_fractal.canonical_fractal_preset_ids	0.6	never
+capability_walkthrough_step_count	moved	moxi_demo.capability_walkthrough_step_count	0.6	never
 channel_name	moved	moxi_plot.channel_name	0.6	never
 column_kind_name	moved	moxi_plot.column_kind_name	0.6	never
 composition_name	moved	moxi_plot.composition_name	0.6	never

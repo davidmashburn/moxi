@@ -1,6 +1,6 @@
 """A ten-step, interactive lesson for Moxi's capability-bus boundary."""
 
-from .capability_types import (
+from moxi.capability_types import (
     CALLER_AGENT,
     CALLER_UI,
     CAPABILITY_OK,
@@ -11,25 +11,25 @@ from .capability_types import (
     SIDE_EFFECT_DESTRUCTIVE,
     SIDE_EFFECT_LOCAL,
 )
-from .capability_bus import CapabilityBus, CapabilityHandler
-from .component import Component
-from .controls_basic import ButtonControl, LabelControl
-from .event import Event
-from .geometry import Rect
-from .style import (
+from moxi.capability_bus import CapabilityBus, CapabilityHandler
+from moxi.component import Component
+from moxi.controls_basic import ButtonControl, LabelControl
+from moxi.event import Event
+from moxi.geometry import Rect
+from moxi.style import (
     Color,
     Style,
     default_label_style,
     default_panel_style,
     default_surface_style,
 )
-from .scenarios import (
+from moxi.scenarios import (
     canonical_capability_hint,
     canonical_capability_initial_status,
     canonical_capability_steps,
     canonical_capability_title,
 )
-from .column_view import ColumnView
+from moxi.column_view import ColumnView
 
 
 comptime CAPABILITY_WALKTHROUGH_STEP_COUNT = 10

@@ -1,11 +1,7 @@
 """Interactive ten-step Moxi walkthrough built on CapabilityBus."""
 
-from moxi import (
-    App,
-    CapabilityWalkthroughState,
-    Rect,
-    WindowConfig,
-)
+from moxi import App, Rect, WindowConfig
+from moxi_demo.capability_walkthrough import CapabilityWalkthroughState
 from moxi.macos import MacOSRenderer, MacOSWindow
 
 
