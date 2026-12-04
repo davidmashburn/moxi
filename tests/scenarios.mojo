@@ -11,12 +11,10 @@ from moxi import (
     ScenarioRegistry,
     canonical_scenarios,
     canonical_capability_steps,
-    canonical_fractal_depths,
-    canonical_fractal_cases,
-    canonical_fractal_preset_ids,
     canonical_theme_modes,
     test_check,
 )
+from moxi_fractal import canonical_fractal_cases, canonical_fractal_depths, canonical_fractal_preset_ids
 from moxi_demo import DemoCatalog, DEMO_FORM_ID
 
 

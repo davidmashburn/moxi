@@ -1,6 +1,6 @@
 """Independent native renderer oracle; never imports the browser ABI."""
 from std.sys import argv
-from moxi import FractalState
+from moxi_fractal import FractalState
 from fractal_fixtures import set_fixture
 
 def main() raises:

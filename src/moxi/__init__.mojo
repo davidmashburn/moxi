@@ -486,25 +486,6 @@ from .scene_text import (
     SCENE_TEXT_DIRECTION_RTL,
     SceneTextStyle,
 )
-from .fractal import (
-    FRACTAL_CANVAS_HEIGHT,
-    FRACTAL_CANVAS_ID,
-    FRACTAL_CANVAS_WIDTH,
-    FRACTAL_SCROLL_ID,
-    FRACTAL_DEPTH_UP_ID,
-    FRACTAL_GUIDES_ID,
-    FRACTAL_GROUP_CLASSIC,
-    FRACTAL_GROUP_EXPERIMENT,
-    FRACTAL_PRESET_BUTTON_BASE,
-    FRACTAL_PRESET_COUNT,
-    FractalCanvasPainter,
-    FractalGeometry,
-    FractalSegment,
-    FractalState,
-    fractal_preset_group,
-    fractal_preset_geometry,
-    fractal_preset_name,
-)
 from .software import SoftwareSceneRenderer
 from .canvas_renderer import (
     CANVAS_RENDER_OK,
@@ -667,7 +648,6 @@ from .scenarios import (
     ScenarioRegistry,
     ThemeModeFixture,
     ScenarioStep,
-    FractalBenchmarkFixture,
     TextCorpusFixture,
     CanvasSceneFixture,
     CANVAS_SCENE_PRIMITIVES,
@@ -699,9 +679,6 @@ from .scenarios import (
     canonical_capability_initial_status,
     canonical_capability_hint,
     canonical_capability_steps,
-    canonical_fractal_cases,
-    canonical_fractal_preset_ids,
-    canonical_fractal_depths,
     InteractionScenario,
     make_interaction_foundation_scenario,
 )

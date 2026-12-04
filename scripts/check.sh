@@ -12,6 +12,7 @@ bash scripts/prose_artifact_check.sh
 bash -n scripts/workbench_benchmark.sh
 bash -n scripts/workbench_soak.sh
 bash -n scripts/record_demo.sh
+bash -n scripts/core_package_check.sh
 bash -n scripts/api_status_check.sh
 bash -n scripts/api_ergonomics.sh
 bash -n scripts/visual_check.sh
@@ -68,10 +69,13 @@ pixi run native-demo-authoring
 pixi run authoring-counter-build
 pixi run authoring-workspace-build
 mkdir -p dist
+bash scripts/core_package_check.sh
 mojo precompile src/moxi -o dist/moxi.mojoc
 mojo doc src/moxi -I src -o dist/moxi-api.json
 mojo precompile -I src src/moxi_plot -o dist/moxi_plot.mojoc
 mojo doc src/moxi_plot -I src -o dist/moxi_plot-api.json
+mojo precompile -I src src/moxi_fractal -o dist/moxi_fractal.mojoc
+mojo doc src/moxi_fractal -I src -o dist/moxi_fractal-api.json
 mojo precompile -I src src/moxi_demo -o dist/moxi_demo.mojoc
 mojo doc src/moxi_demo -I src -o dist/moxi_demo-api.json
 xmllint --noout docs/wx-style-showcase.svg

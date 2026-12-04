@@ -88,7 +88,9 @@ def main():
         (original_output / name).write_bytes(data)
         originals[name] = hashlib.sha256(data).hexdigest()
     inputs = [root / "benchmarks/fractal_throughput.mojo", root / "scripts/build_native_demo.sh"]
-    inputs.extend(sorted((root / "src/moxi").rglob("*.mojo")))
+    package_paths = ["src/moxi", "src/moxi_fractal"]
+    for package in package_paths:
+        inputs.extend(sorted((root / package).rglob("*.mojo")))
     fixture_source = root / "benchmarks/fractal_fixtures.mojo"
     if not fixture_source.is_file():
         raise FileNotFoundError(f"Required Wasm fixture source is missing: {fixture_source}")
@@ -105,7 +107,7 @@ def main():
                   "nativeSourceRevision": command(["git", "rev-parse", "HEAD"], root),
                   "nativeWorkingTree": command(["git", "status", "--porcelain", "--untracked-files=all", "--",
                                                 "benchmarks/fractal_throughput.mojo", "scripts/build_native_demo.sh",
-                                                "src/moxi", "benchmarks/fractal_fixtures.mojo"], root).splitlines(),
+                                                *package_paths, "benchmarks/fractal_fixtures.mojo"], root).splitlines(),
                   "nativeInputSha256": source_hashes,
                   "nativeStdoutSha256": sha256(output / "native-stdout.txt"),
                   "nativeBuildCommand": (native_command[:-1] + ["<output>/native-fractal-throughput"]

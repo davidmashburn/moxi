@@ -1,5 +1,12 @@
 # Streaming fractal demo
 
+The example, Playground, and WebAssembly host import `FractalState` from
+`moxi_fractal`, available in a source checkout with `-I src`. Import previously
+root-exported fractal types, presets, and benchmark fixtures from
+`moxi_fractal`. For other implementation symbols formerly in `moxi.fractal`,
+use `moxi_fractal.fractal`. Host painters implement the shared
+`moxi.segment_canvas` contract.
+
 ## Switch between native and web
 
 Choose a host by running its command from the repository root. Both commands
@@ -26,13 +33,13 @@ Edit `FractalState.build()` to change the UI on both platforms. It declares the
 depth field, plus and minus buttons, guide and color checkboxes, status labels,
 canvas and preset chooser. The chooser shows one family at a time. The same Mojo component handles their events
 and paints the canvas. Rebuild with the command for your host and reload the
-browser page after a web build. [Shared UI source](../src/moxi/fractal.mojo#L984)
+browser page after a web build. [Shared UI source](../src/moxi_fractal/fractal.mojo#L907)
 
 | Follow an action | What Mojo owns on both platforms | What the browser host does |
 | --- | --- | --- |
-| Show the presets | Open Presets and choose Classic or Experimental. The active preset carries a check mark. [Preset grid](../src/moxi/fractal.mojo#L1085) | The Wasm entry builds the component and publishes its widgets. A generic adapter creates accessible HTML controls and keeps their DOM identities across updates. [Build entry](../experiments/fractal-web/browser.mojo#L247) · [DOM adapter](../native/hosts/moxi_web_view.mjs) |
-| Increase the depth | The component handles a press on the plus button, increments its arbitrary-precision integer and restarts the render. [Control handler](../src/moxi/fractal.mojo#L1134) | The DOM supplies focus and keyboard or pointer activation. The host forwards the widget ID and action to the component. [Event entry](../experiments/fractal-web/browser.mojo#L260) |
-| Drag a handle | The component picks the handle, edits the generator and restarts rendering during the drag. Its painter orders the preview, bitmap, guides and handles. [Drag handler](../src/moxi/fractal.mojo#L1240) · [Canvas painter](../src/moxi/fractal.mojo#L1600) | JavaScript captures the pointer, converts its position to canvas coordinates and schedules frames. The Canvas 2D adapter executes the Mojo painter's primitives and uploads the bitmap. [Frame loop](../experiments/fractal-web/demo.mjs) · [Painter bridge](../experiments/fractal-web/web_painter.mojo) |
+| Show the presets | Open Presets and choose Classic or Experimental. The active preset carries a check mark. [Preset grid](../src/moxi_fractal/fractal.mojo#L1008) | The Wasm entry builds the component and publishes its widgets. A generic adapter creates accessible HTML controls and keeps their DOM identities across updates. [Build entry](../experiments/fractal-web/browser.mojo#L247) · [DOM adapter](../native/hosts/moxi_web_view.mjs) |
+| Increase the depth | The component handles a press on the plus button, increments its arbitrary-precision integer and restarts the render. [Control handler](../src/moxi_fractal/fractal.mojo#L1057) | The DOM supplies focus and keyboard or pointer activation. The host forwards the widget ID and action to the component. [Event entry](../experiments/fractal-web/browser.mojo#L260) |
+| Drag a handle | The component picks the handle, edits the generator and restarts rendering during the drag. Its painter orders the preview, bitmap, guides and handles. [Drag handler](../src/moxi_fractal/fractal.mojo#L1163) · [Canvas painter](../src/moxi_fractal/fractal.mojo#L1523) | JavaScript captures the pointer, converts its position to canvas coordinates and schedules frames. The Canvas 2D adapter executes the Mojo painter's primitives and uploads the bitmap. [Frame loop](../experiments/fractal-web/demo.mjs) · [Painter bridge](../experiments/fractal-web/web_painter.mojo) |
 
 HTML supplies a mount point and loading text. CSS and native browser controls
 provide responsive layout, keyboard focus and text editing. The DOM adapter
@@ -43,7 +50,7 @@ and canvas used here. [Page shell](../experiments/fractal-web/index.html) ·
 To compare the shared UI declarations with the browser widget adapter in Bygone:
 
 ```sh
-bygone --diff src/moxi/fractal.mojo native/hosts/moxi_web_view.mjs
+bygone --diff src/moxi_fractal/fractal.mojo native/hosts/moxi_web_view.mjs
 ```
 
 ## How rendering works

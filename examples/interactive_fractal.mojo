@@ -1,15 +1,11 @@
 """Interactive line-fractal explorer, ported from Xilem's paint example."""
 
-from moxi import (
-    App,
+from moxi import App, MacOSMetalCanvasPainter, NONE_KIND, Rect, WindowConfig
+from moxi_fractal import (
     FRACTAL_CANVAS_ID,
     FRACTAL_SCROLL_ID,
     FractalCanvasPainter,
     FractalState,
-    MacOSMetalCanvasPainter,
-    NONE_KIND,
-    Rect,
-    WindowConfig,
 )
 from moxi.macos import MacOSCanvasPainter, MacOSRenderer, MacOSWindow
 

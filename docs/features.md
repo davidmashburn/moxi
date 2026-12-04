@@ -377,8 +377,8 @@ scenario descriptors and their demo, test, benchmark, and golden consumers;
 its deterministic `fixture_size` and `fixture_seed` fields also supply the
 default collection and plot data used by those consumers. The same module owns
 the shared text conformance corpus, theme-mode records, capability walkthrough
-steps, and fractal preset records used by their tests, goldens, demos, and
-benchmarks. `pixi run scenario-check` verifies that the paths, Pixi tasks,
+steps, and their shared test data. Fractal benchmark presets live in
+`moxi_fractal.fixtures`. `pixi run scenario-check` verifies that the paths, Pixi tasks,
 golden labels, and fixture metadata still agree.
 
 An interaction lab renders and exercises stable-key collection/table, tree

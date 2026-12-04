@@ -48,7 +48,7 @@ from moxi.event import (
     SCROLL_KIND,
     TEXT_INPUT_KIND,
 )
-from moxi.fractal import FRACTAL_CANVAS_ID, FractalState
+from moxi_fractal import FRACTAL_CANVAS_ID, FractalState
 from moxi.geometry import Rect
 from moxi.interaction_showcase import (
     INTERACTION_SHOWCASE_CANVAS_ID,

@@ -9,8 +9,9 @@ The core package, [`moxi`](src/moxi/), owns views, layout, runtime, scene
 rendering, events, controls, and platform adapters. The sibling packages under
 [`src/`](src/) add canvas interaction (`moxi_canvas`), plotting (`moxi_plot`),
 math editing (`moxi_math`), mind maps (`moxi_mindmap`), and spatial interaction
-(`moxi_spatial`). The Playground and demo walkthrough live in `moxi_demo`.
-Plot and demo code depend on the core. The core does not import either package.
+(`moxi_spatial`). The line-fractal application lives in `moxi_fractal`. The
+Playground and demo walkthrough live in `moxi_demo`. These packages import
+core. Core can be compiled and consumed with only `src/moxi` present.
 
 `mojo run -I src` and `mojo build -I src` resolve these source packages.
 `mojo precompile` and `mojo doc` take one package directory per invocation.
@@ -232,7 +233,7 @@ or container level. A caller can rebuild the root with new bounds;
 The repository-level demo browser in `src/moxi_demo/demo_browser.mojo` is a
 catalog and typed workbench, not a dynamic component registry in the portable
 core. It lives in the `moxi_demo` package alongside `showcase.mojo` and
-`demo_walkthrough.mojo`, and depends on both `moxi` and `moxi_plot`. It keeps
+`demo_walkthrough.mojo`, and imports `moxi`, `moxi_plot`, and `moxi_fractal`. It keeps
 the example inventory searchable, mounts every catalog page through an
 explicit `ComponentSlot`, and renders scene/plot output into a declared canvas
 in the same window. The development-only `MacOSLiveScript` adapter watches an
@@ -374,7 +375,7 @@ per-frame buffers and ordered draw submissions; `MacOSMetalWindow` presents the
 same scene through an AppKit `CAMetalLayer`, including drawable-size/scale
 handling. `MacOSMetalCanvasPainter` embeds a Metal layer over the canvas region
 of the regular AppKit host, leaving controls, input, and accessibility on the
-host view while routing dense canvas geometry to Metal. Its uniform fractal
+host view while routing dense canvas geometry to Metal. Its uniform line-segment
 batch uploads endpoints once and expands them to quads in the GPU vertex
 shader; visible canvas frames use a three-slot asynchronous buffer ring.
 Metal renders printable ASCII glyph geometry, CoreText-rasterized

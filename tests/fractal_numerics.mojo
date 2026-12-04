@@ -1,8 +1,18 @@
 """Unbounded numeric inputs, replay order and finite raster working storage."""
 
 from std.math import abs
-from moxi import Color, Point, test_check, fractal_preset_geometry
-from moxi.fractal import FractalBranchRun, FractalCursor, FractalLocalSegment, FractalSegment, FractalState, _local_segments
+from moxi import Color, Point, test_check
+from moxi_fractal import (
+    FractalSegment,
+    FractalState,
+    fractal_preset_geometry,
+)
+from moxi_fractal.fractal import (
+    FractalBranchRun,
+    FractalCursor,
+    FractalLocalSegment,
+)
+from moxi_fractal.fractal import _local_segments
 from moxi.natural import Natural
 from moxi.raster import RasterImage
 from std.collections import List

@@ -11,11 +11,11 @@ from std.math import cos, sin, sqrt
 from std.memory import bitcast
 from std.time import perf_counter_ns
 
-from .accessibility import ACTION_PRESS
-from .component import Component
-from .controls_basic import ButtonControl, CheckboxControl
-from .controls_text import TextInputControl, TextInputState
-from .event import (
+from moxi.accessibility import ACTION_PRESS
+from moxi.component import Component
+from moxi.controls_basic import ButtonControl, CheckboxControl
+from moxi.controls_text import TextInputControl, TextInputState
+from moxi.event import (
     ACTION_KIND,
     CLICK_KIND,
     COMPOSITION_END_KIND,
@@ -33,17 +33,17 @@ from .event import (
     TEXT_INPUT_KIND,
     Event,
 )
-from .geometry import Point, Rect
-from .segment_canvas import (
+from moxi.geometry import Point, Rect
+from moxi.segment_canvas import (
     CanvasLineSegment as FractalSegment,
     SegmentCanvasPainter as FractalCanvasPainter,
 )
-from .layout import ALIGN_CENTER, ALIGN_STRETCH, JUSTIFY_START
-from .natural import Natural
-from .raster import RasterImage
-from .scene import Scene
-from .style import Color, default_button_style, default_label_style, default_panel_style, default_surface_style
-from .column_view import ColumnView
+from moxi.layout import ALIGN_CENTER, ALIGN_STRETCH, JUSTIFY_START
+from moxi.natural import Natural
+from moxi.raster import RasterImage
+from moxi.scene import Scene
+from moxi.style import Color, default_button_style, default_label_style, default_panel_style, default_surface_style
+from moxi.column_view import ColumnView
 
 
 comptime FRACTAL_CANVAS_WIDTH: Float32 = 920.0

@@ -1,6 +1,7 @@
 """Matched colored inputs for the native and browser throughput benchmarks."""
-from moxi import FractalState, Point, fractal_preset_geometry
-from moxi.fractal import _geometry_from_points
+from moxi import Point
+from moxi_fractal import FractalState, fractal_preset_geometry
+from moxi_fractal.fractal import _geometry_from_points
 
 
 def set_fixture(mut state: FractalState, index: Int) -> Bool:

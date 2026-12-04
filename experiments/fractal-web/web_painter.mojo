@@ -1,6 +1,6 @@
 """Canvas 2D implementation of the same painter used by the desktop explorer."""
 from std.ffi import external_call
-from moxi.fractal import FractalCanvasPainter
+from moxi_fractal import FractalCanvasPainter
 from moxi.geometry import Point, Rect
 from moxi.raster import RasterImage
 from moxi.style import Color

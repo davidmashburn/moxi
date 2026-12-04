@@ -3,16 +3,6 @@
 from moxi import (
     ACTION_PRESS,
     App,
-    FRACTAL_CANVAS_ID,
-    FRACTAL_DEPTH_UP_ID,
-    FRACTAL_GUIDES_ID,
-    FRACTAL_GROUP_CLASSIC,
-    FRACTAL_GROUP_EXPERIMENT,
-    FRACTAL_PRESET_COUNT,
-    FRACTAL_PRESET_BUTTON_BASE,
-    FRACTAL_SCROLL_ID,
-    FractalState,
-    FractalCanvasPainter,
     ActionEvent,
     Event,
     PointerEvent,
@@ -26,19 +16,31 @@ from moxi import (
     SCROLLBAR_KIND,
     SCENE_BITMAP,
     ScrollEvent,
-    fractal_preset_geometry,
-    fractal_preset_group,
     test_check,
 )
-from moxi.fractal import (
-    FRACTAL_OPTIONS_ID,
-    FRACTAL_PRESETS_ID,
-    FRACTAL_EXPERIMENT_LABEL_ID,
+from moxi_fractal import (
+    FRACTAL_CANVAS_ID,
+    FRACTAL_DEPTH_UP_ID,
+    FRACTAL_GROUP_CLASSIC,
+    FRACTAL_GROUP_EXPERIMENT,
+    FRACTAL_GUIDES_ID,
+    FRACTAL_PRESET_BUTTON_BASE,
+    FRACTAL_PRESET_COUNT,
+    FRACTAL_SCROLL_ID,
+    FractalCanvasPainter,
+    FractalSegment,
+    FractalState,
+    fractal_preset_geometry,
+    fractal_preset_group,
+)
+from moxi_fractal.fractal import (
     FRACTAL_CLASSIC_LABEL_ID,
+    FRACTAL_EXPERIMENT_LABEL_ID,
+    FRACTAL_OPTIONS_ID,
     FRACTAL_PANEL_ID,
+    FRACTAL_PRESETS_ID,
     FRACTAL_RENDER_BATCH,
     FractalCursor,
-    FractalSegment,
 )
 from moxi.natural import Natural
 from moxi.segment_canvas import CanvasLineSegment

@@ -4,11 +4,14 @@ from std.ffi import external_call
 from std.math import isfinite
 from std.memory import Pointer
 from std.memory.alloc import alloc, dealloc, Allocation, Layout as MemoryLayout
-from moxi import FractalState, Point, Rect, Event
+from moxi import Point, Rect, Event
 from moxi.column_view import ColumnView
 from moxi.natural import Natural
-from moxi.fractal import (
-    FRACTAL_CANVAS_ID, FRACTAL_PRESET_COUNT, fractal_preset_name,
+from moxi_fractal import (
+    FRACTAL_CANVAS_ID,
+    FRACTAL_PRESET_COUNT,
+    FractalState,
+    fractal_preset_name,
 )
 from moxi.event import POINTER_DOWN_KIND, POINTER_UP_KIND, POINTER_MOVE_KIND, POINTER_CANCEL_KIND, FRAME_TICK_KIND
 from fractal_fixtures import set_fixture

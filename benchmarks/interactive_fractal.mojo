@@ -10,17 +10,19 @@ from std.ffi import external_call
 from moxi.raster import RasterImage
 
 from moxi import (
+    Color,
+    MacOSMetalCanvasPainter,
+    Point,
+    Rect,
+    SCENARIO_FRACTAL,
+    canonical_scenarios,
+)
+from moxi_fractal import (
+    canonical_fractal_cases,
     FRACTAL_CANVAS_HEIGHT,
     FRACTAL_CANVAS_WIDTH,
     FractalCanvasPainter,
     FractalState,
-    MacOSMetalCanvasPainter,
-    Point,
-    Rect,
-    Color,
-    SCENARIO_FRACTAL,
-    canonical_fractal_cases,
-    canonical_scenarios,
     fractal_preset_geometry,
     fractal_preset_name,
 )

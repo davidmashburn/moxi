@@ -458,23 +458,6 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `SCENE_TEXT_DIRECTION_LTR` | `moxi.scene_text` | stable-core | portable paint/scene rendering |
 | `SCENE_TEXT_DIRECTION_RTL` | `moxi.scene_text` | stable-core | portable paint/scene rendering |
 | `SceneTextStyle` | `moxi.scene_text` | stable-core | portable paint/scene rendering |
-| `FRACTAL_CANVAS_HEIGHT` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_CANVAS_ID` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_CANVAS_WIDTH` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_SCROLL_ID` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_DEPTH_UP_ID` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_GUIDES_ID` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_GROUP_CLASSIC` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_GROUP_EXPERIMENT` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_PRESET_BUTTON_BASE` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FRACTAL_PRESET_COUNT` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FractalCanvasPainter` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FractalGeometry` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FractalSegment` | `moxi.fractal` | experimental | experimental or optional integration |
-| `FractalState` | `moxi.fractal` | experimental | experimental or optional integration |
-| `fractal_preset_group` | `moxi.fractal` | experimental | experimental or optional integration |
-| `fractal_preset_geometry` | `moxi.fractal` | experimental | experimental or optional integration |
-| `fractal_preset_name` | `moxi.fractal` | experimental | experimental or optional integration |
 | `SoftwareSceneRenderer` | `moxi.software` | stable-core | portable paint/scene rendering |
 | `CANVAS_RENDER_OK` | `moxi.canvas_renderer` | host-adapter | portable canvas raster and export adapter |
 | `CANVAS_RENDER_UNBALANCED_CLIP` | `moxi.canvas_renderer` | host-adapter | portable canvas raster and export adapter |
@@ -633,7 +616,6 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `ScenarioRegistry` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `ThemeModeFixture` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `ScenarioStep` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
-| `FractalBenchmarkFixture` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `TextCorpusFixture` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `CanvasSceneFixture` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `CANVAS_SCENE_PRIMITIVES` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
@@ -665,9 +647,6 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `canonical_capability_initial_status` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `canonical_capability_hint` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `canonical_capability_steps` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
-| `canonical_fractal_cases` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
-| `canonical_fractal_preset_ids` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
-| `canonical_fractal_depths` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `InteractionScenario` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `make_interaction_foundation_scenario` | `moxi.scenarios` | demo/support | examples, recipes, or validation support |
 | `FRAME_BUDGET_60_HZ_MS` | `moxi.performance` | provisional | stateful UI support primitives |

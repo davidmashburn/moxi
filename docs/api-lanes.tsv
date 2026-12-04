@@ -77,7 +77,6 @@ capability_bus	experimental	experimental or optional integration
 json	experimental	experimental or optional integration
 conversation	experimental	experimental or optional integration
 coretext	experimental	experimental or optional integration
-fractal	experimental	experimental or optional integration
 natural	provisional	nonnegative decimal counters
 raster	provisional	bounded streamed geometry raster
 harfbuzz	experimental	experimental or optional integration

@@ -1,7 +1,7 @@
 """Full colored render, excluding setup and presentation. Export both inputs and timing."""
 
 from std.time import perf_counter_ns
-from moxi import FractalState
+from moxi_fractal import FractalState
 from fractal_fixtures import set_fixture
 
 

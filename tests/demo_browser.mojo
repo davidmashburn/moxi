@@ -2,11 +2,10 @@
 
 from moxi.scene import SCENE_BITMAP
 
+from moxi_fractal import FRACTAL_CANVAS_ID, FRACTAL_SCROLL_ID
 from moxi import (
     ACTION_PRESS,
     App,
-    FRACTAL_SCROLL_ID,
-    FRACTAL_CANVAS_ID,
     ClickEvent,
     CAPABILITY_WALKTHROUGH_AGENT_RESET_ID,
     CAPABILITY_WALKTHROUGH_APPROVE_ID,

@@ -9,6 +9,5 @@ from .capability_types import (
 from .capability_bus import CapabilityBus
 from .conversation import ChatMessage, ConversationContext
 from .coretext import MacOSTextShaper
-from .fractal import FractalGeometry, FractalSegment, FractalState
 from .harfbuzz import HarfBuzzTextShaper
 from .metal import MacOSMetalCanvasPainter, MacOSMetalRenderer, MacOSMetalWindow

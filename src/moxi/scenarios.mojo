@@ -141,17 +141,6 @@ struct ScenarioStep(ImplicitlyCopyable):
         self.body = body
 
 
-struct FractalBenchmarkFixture(ImplicitlyCopyable):
-    """One preset/depth pair in the canonical fractal workload."""
-
-    var preset_id: Int
-    var depth: Int
-
-    def __init__(out self, preset_id: Int, depth: Int):
-        self.preset_id = preset_id
-        self.depth = depth
-
-
 struct TextCorpusFixture(ImplicitlyCopyable):
     """One shared text case for portable and native conformance checks."""
 
@@ -898,36 +887,6 @@ def canonical_capability_initial_status() -> String:
 def canonical_capability_hint() -> String:
     """Return the explanatory hint used by the capability walkthrough."""
     return "The buttons below are normal Component events. Their mutations cross the same CapabilityBus boundary used by an agent adapter."
-
-
-def canonical_fractal_cases() -> List[FractalBenchmarkFixture]:
-    """Return the canonical fractal preset/depth workload table."""
-    var result = List[FractalBenchmarkFixture](capacity=6)
-    result.append(FractalBenchmarkFixture(0, 5))
-    result.append(FractalBenchmarkFixture(4, 4))
-    result.append(FractalBenchmarkFixture(10, 5))
-    result.append(FractalBenchmarkFixture(19, 4))
-    result.append(FractalBenchmarkFixture(25, 4))
-    result.append(FractalBenchmarkFixture(12, 4))
-    return result^
-
-
-def canonical_fractal_preset_ids() -> List[Int]:
-    """Return the deterministic preset order for the fractal benchmark."""
-    var result = List[Int](capacity=6)
-    var cases = canonical_fractal_cases()
-    for index in range(len(cases)):
-        result.append(cases[index].preset_id)
-    return result^
-
-
-def canonical_fractal_depths() -> List[Int]:
-    """Return the deterministic depth order for the fractal benchmark."""
-    var result = List[Int](capacity=6)
-    var cases = canonical_fractal_cases()
-    for index in range(len(cases)):
-        result.append(cases[index].depth)
-    return result^
 
 
 struct InteractionScenario:

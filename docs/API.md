@@ -140,12 +140,11 @@ The compatibility root remains available for existing 0.5 callers, while new
 code can opt into smaller support surfaces: `moxi.authoring` for supported
 ordinary-model authoring, `moxi_plot.plot_api` for provisional plot
 data/spec/runtime types, `moxi.host_api` for portable and macOS host adapters,
-and `moxi.experimental_api` for capability, text-engine, fractal, and Metal
-integrations. The checked-in `docs/api-lanes.tsv`,
-`docs/plot-api-lanes.tsv`, and `docs/demo-api-lanes.tsv` policies make every
-re-exported module explicit for `moxi`, `moxi_plot`, and `moxi_demo`
-respectively; adding a new public module without a lane fails
-`pixi run api-status-check`. The authoring package has its own focused support
+and `moxi.experimental_api` for capability, text-engine, and Metal
+integrations. Source consumers of the line-fractal demo import `moxi_fractal`.
+Each package records its public modules and their support lanes in the
+corresponding API inventory. Run `pixi run api-status-check` to validate them.
+The authoring package has its own focused support
 lane in [`authoring/api-lanes.tsv`](authoring/api-lanes.tsv).
 
 ## View and layout
