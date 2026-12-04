@@ -31,7 +31,14 @@ an editable nested expression. Run it from the checkout so its example font path
 resolves. Build outputs/logs default to `/tmp/moxi-d02`; override
 `MOXI_D02_BUILD_DIR` when needed.
 
-The axis demo compiles only its executable and native objects on first launch.
+Run `pixi run formula-editor-demo` to edit a plot axis label. Select **X axis**
+or **Y axis**, type into the math canvas, and watch the label update on the
+chart. Each axis keeps its own notation, selection and undo history when you
+switch. **Edit as text** opens the source notation for the selected axis.
+
+The example in `examples/math/axis_demo.mojo` owns the two labels and the plot.
+It uses the same `MathEditor` as the standalone consumer. The axis demo runs
+without a Python math backend and builds only its executable and native objects.
 For a standalone build, use `bash scripts/math/build.sh --target axis`. The
 other targets are `workbench`, `consumer`, and `full` (the default). The
 workbench launcher selects `workbench` automatically.
@@ -52,7 +59,6 @@ export MOJO_PYTHON_LIBRARY="$(python3 -c 'import sysconfig; print((sysconfig.get
 bash scripts/math/run.sh
 ```
 
-`pixi run formula-editor-demo` opens the standalone axis editor. Select X or Y, edit the notation, and see the label change on the sample chart. The demo executable runs without a Python math backend.
 `run.sh` sets the two local Python import paths and launches the full
 workbench. It defaults the worker executable to `python3`, not a developer-specific
 virtual environment. The worker reports unavailable SymPy, protocol errors and

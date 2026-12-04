@@ -418,7 +418,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "formula-editor-demo",
             DEMO_PAGE_STATIC,
             False,
-            "var app = App(MathEditor(), Rect(0, 0, 980, 720))\napp.component.configure_axis_editor()\napp.rebuild()",
+            "var app = App(PlotAxisLabelDemo(), Rect(0, 0, 980, 720))\napp.rebuild()",
         ))
 
     def __init__(out self, *, copy: Self):

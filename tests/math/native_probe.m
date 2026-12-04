@@ -123,3 +123,43 @@ int32_t moxi_math_probe_clipboard(int32_t mode) {
     saved_pasteboard=nil;
     return 1;
 }
+
+int32_t moxi_math_probe_caret_inside(float x, float y, float width, float height) {
+    NSView<NSTextInputClient> *view = math_view();
+    if (!view || view.window.firstResponder != view) return 0;
+    NSRect screen = [view firstRectForCharacterRange:NSMakeRange(0, 0) actualRange:NULL];
+    NSRect caret = [view convertRect:[view.window convertRectFromScreen:screen] fromView:nil];
+    return !NSIsEmptyRect(caret) && NSContainsRect(NSMakeRect(x, y, width, height), caret);
+}
+
+static id axis_notation_node(int32_t axis) {
+    NSString *want = axis == 0 ? @"X axis notation" : @"Y axis notation";
+    NSWindow *window = math_view().window;
+    if (!window) return nil;
+    NSMutableArray *stack = [NSMutableArray arrayWithObject:window.contentView];
+    while (stack.count) {
+        id node = stack.lastObject;
+        [stack removeLastObject];
+        NSString *label = [node respondsToSelector:@selector(accessibilityLabel)] ? [node accessibilityLabel] : nil;
+        if ([label isEqual:want]) return node;
+        if ([node respondsToSelector:@selector(accessibilityChildren)]) {
+            for (id child in [node accessibilityChildren]) [stack addObject:child];
+        }
+    }
+    return nil;
+}
+
+int32_t axis_ax_notation_equals(int32_t axis, const char *expected) {
+    id node = axis_notation_node(axis);
+    if (!node || !expected) return -1;
+    NSString *value = [node respondsToSelector:@selector(accessibilityValue)] ? [node accessibilityValue] : nil;
+    return [value isEqualToString:[NSString stringWithUTF8String:expected]] ? 1 : 0;
+}
+
+int32_t axis_ax_notation_selected(int32_t axis) {
+    id node = axis_notation_node(axis);
+    if (!node) return -1;
+    if ([node respondsToSelector:@selector(isAccessibilitySelected)])
+        return [node isAccessibilitySelected] ? 1 : 0;
+    return 0;
+}

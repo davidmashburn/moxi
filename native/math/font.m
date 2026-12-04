@@ -15,8 +15,7 @@ static NSMutableArray<NSDictionary *> *commands;
 static NSMutableArray<NSDictionary *> *semantics;
 static NSMutableArray<NSDictionary *> *scene_regions;
 static int scene_region;
-static NSRect clip;
-static float origin_x, origin_y, view_scale=1;
+static float editor_origin_x, editor_origin_y, editor_scale=1;
 static NSString *composition=@"";
 static NSRect composition_rect;
 // Math-local input scope. The existing Moxi host continues to own the window.
@@ -142,9 +141,9 @@ static MoxiMathLayer *layer;
     (void)range;
     if(actual) *actual=leaf_selection;
     NSRect r=caret_rect;
-    r.origin.x=origin_x+r.origin.x*view_scale;
-    r.origin.y=origin_y+r.origin.y*view_scale;
-    r.size.width*=view_scale; r.size.height*=view_scale;
+    r.origin.x=editor_origin_x+r.origin.x*editor_scale;
+    r.origin.y=editor_origin_y+r.origin.y*editor_scale;
+    r.size.width*=editor_scale; r.size.height*=editor_scale;
     return [self.window convertRectToScreen:[self convertRect:r toView:nil]];
 }
 - (NSUInteger)characterIndexForPoint:(NSPoint)point { (void)point; return leaf_selection.location; }
@@ -381,13 +380,13 @@ static void scene_push_region(float x,float y,float w,float h,float ox,float oy,
     if (!scene_regions) scene_regions=[NSMutableArray array];
     [scene_regions addObject:@{@"x":@(x),@"y":@(y),@"w":@(w),@"h":@(h),@"ox":@(ox),@"oy":@(oy),@"scale":@(scale),@"opaque":@(opaque!=0)}];
     scene_region=(int)scene_regions.count-1;
-    clip=NSMakeRect(x,y,w,h); origin_x=ox; origin_y=oy; view_scale=scale;
 }
 void moxi_math_scene_begin(float x,float y,float w,float h,float ox,float oy,float scale) {
     [commands removeAllObjects]; [semantics removeAllObjects];
     composition=@"";
     if (!scene_regions) scene_regions=[NSMutableArray array];
     [scene_regions removeAllObjects];
+    editor_origin_x=ox; editor_origin_y=oy; editor_scale=scale;
     scene_push_region(x,y,w,h,ox,oy,scale,1);
 }
 void moxi_math_scene_region(float x,float y,float w,float h,float ox,float oy,float scale,int32_t opaque) {
