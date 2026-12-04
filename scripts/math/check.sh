@@ -4,7 +4,8 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${MOXI_D02_BUILD_DIR:-/tmp/moxi-d02}"
 hb="${MOXI_HARFBUZZ_PREFIX:-/opt/homebrew/opt/harfbuzz}"
 cd "$repo"
-bash scripts/math/build.sh
+python3 tests/math_build_cache_test.py
+bash scripts/math/build.sh --target full
 for name in model editor ranges; do
   pixi run --frozen mojo run -I src "tests/math/$name.mojo" > "$work/$name-test.log" 2>&1
 done

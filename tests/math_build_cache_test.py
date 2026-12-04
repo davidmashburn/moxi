@@ -27,6 +27,8 @@ class MathBuildCacheTests(unittest.TestCase):
         for name in (
             "pixi.toml", "pixi.lock", "src/example.mojo", "native/macos_window.m",
             "scripts/math/build_cached.py", "scripts/math/build.sh",
+            "examples/math/axis_demo.mojo", "examples/math/workbench.mojo",
+            "examples/math/consumer.mojo",
         ):
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,6 +47,7 @@ class MathBuildCacheTests(unittest.TestCase):
         for item in self.patches:
             item.start()
         self.builds = 0
+        self.last_target = None
 
     def tearDown(self):
         os.chdir(self.original_cwd)
@@ -52,12 +55,19 @@ class MathBuildCacheTests(unittest.TestCase):
             item.stop()
         self.temp.cleanup()
 
-    def build(self, *args, **kwargs):
+    def build(self, command, *args, **kwargs):
         self.builds += 1
-        for name in ("window.o", "font.o", "workbench", "consumer", "axis_demo"):
+        target = "full"
+        for index, token in enumerate(command):
+            if token == "--target" and index + 1 < len(command):
+                target = command[index + 1]
+        self.last_target = target
+        executables = cache.TARGETS[target]
+        for name in (*cache.NATIVE_OBJECTS, *executables):
             path = self.work / name
-            path.write_text("compiled fixture")
-            path.chmod(0o755)
+            path.write_text(f"compiled fixture ({name})")
+            if name in executables:
+                path.chmod(0o755)
 
     def test_unchanged_build_is_reused(self):
         cache.main()
@@ -103,8 +113,36 @@ class MathBuildCacheTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 cache.main()
         self.assertFalse((self.work / ".build-cache.json").exists())
+        for name in cache.TARGETS["full"]:
+            self.assertFalse((self.work / name).exists())
         cache.main()
         self.assertEqual(self.builds, 2)
+
+    def test_axis_target_does_not_require_workbench_outputs(self):
+        cache.main(target="axis")
+        cache.main(target="axis")
+        self.assertEqual(self.builds, 1)
+        self.assertFalse((self.work / "workbench").exists())
+
+    def test_full_after_axis_builds_missing_executables(self):
+        cache.main(target="axis")
+        cache.main(target="full")
+        self.assertEqual(self.builds, 2)
+        self.assertEqual(self.last_target, "full")
+        self.assertTrue((self.work / "workbench").exists())
+        self.assertTrue((self.work / "consumer").exists())
+
+    def test_axis_cache_survives_full_rebuild(self):
+        cache.main(target="axis")
+        cache.main(target="full")
+        cache.main(target="axis")
+        self.assertEqual(self.builds, 2)
+
+    def test_workbench_change_does_not_invalidate_axis_cache(self):
+        cache.main(target="axis")
+        (self.repo / "examples/math/workbench.mojo").write_text("changed")
+        cache.main(target="axis")
+        self.assertEqual(self.builds, 1)
 
 
 if __name__ == "__main__":

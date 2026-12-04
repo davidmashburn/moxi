@@ -31,13 +31,15 @@ an editable nested expression. Run it from the checkout so its example font path
 resolves. Build outputs/logs default to `/tmp/moxi-d02`; override
 `MOXI_D02_BUILD_DIR` when needed.
 
-Builds reuse unchanged native objects and executables, including when launched
-through `pixi run formula-editor-demo` (plot axis label demo), the Playground, or
-`bash scripts/math/run.sh` (full workbench). The cache checks source
-contents, HarfBuzz headers/library, the Pixi lockfile, compiler and SDK versions,
-and output contents. Missing or modified outputs rebuild automatically. Build
-directory and HarfBuzz prefix overrides remain supported. To force a rebuild,
-run `bash scripts/math/build.sh --force`.
+The axis demo compiles only its executable and native objects on first launch.
+For a standalone build, use `bash scripts/math/build.sh --target axis`. The
+other targets are `workbench`, `consumer`, and `full` (the default). The
+workbench launcher selects `workbench` automatically.
+
+Each target caches its outputs in the build directory. Changes to its entrypoint,
+shared sources, HarfBuzz, the Pixi lockfile, compiler, or SDK invalidate the
+cache. Missing or modified outputs rebuild automatically. Use `--force` to
+request a rebuild.
 
 For computation, use Python 3.11+ and the D01 pinned dependencies:
 
