@@ -30,11 +30,11 @@ from moxi import (
     ghost_button,
     badge,
     card_panel,
-    ThemeShowcaseState,
     TextInputEvent,
     test_check,
     measure_text,
 )
+from moxi_demo import ThemeShowcaseState
 
 
 def linear_channel(value: Float32) -> Float32:

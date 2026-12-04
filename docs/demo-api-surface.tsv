@@ -1,4 +1,16 @@
 # name	module	support lane	owner
+INTERACTION_SHOWCASE_CANVAS_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_SELECT_NEXT_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_MOVE_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_SCROLL_BACK_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_SCROLL_FORWARD_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_TREE_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_MENU_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_DIALOG_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_SORT_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+INTERACTION_SHOWCASE_RESET_ID	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+InteractionShowcaseState	moxi_demo.interaction_showcase	demo/support	examples, recipes, or validation support
+ThemeShowcaseState	moxi_demo.theme_showcase	demo/support	examples, recipes, or validation support
 SHOWCASE_ANIMATION	moxi_demo.showcase	demo/support	examples, recipes, or validation support
 SHOWCASE_CORETEXT	moxi_demo.showcase	demo/support	examples, recipes, or validation support
 SHOWCASE_HARFBUZZ	moxi_demo.showcase	demo/support	examples, recipes, or validation support

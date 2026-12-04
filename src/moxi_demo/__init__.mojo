@@ -1,10 +1,23 @@
 """Moxi Demo's public package boundary.
 
-The showcase, demo browser, and demo walkthrough build on both `moxi` (core
-UI) and `moxi_plot` (plot model, spec, and runtime). Nothing outside this
-package depends on it.
+The showcase, Playground, and walkthrough use the core UI, plot model, and
+source-only line-fractal application.
 """
 
+from .interaction_showcase import (
+    INTERACTION_SHOWCASE_CANVAS_ID,
+    INTERACTION_SHOWCASE_SELECT_NEXT_ID,
+    INTERACTION_SHOWCASE_MOVE_ID,
+    INTERACTION_SHOWCASE_SCROLL_BACK_ID,
+    INTERACTION_SHOWCASE_SCROLL_FORWARD_ID,
+    INTERACTION_SHOWCASE_TREE_ID,
+    INTERACTION_SHOWCASE_MENU_ID,
+    INTERACTION_SHOWCASE_DIALOG_ID,
+    INTERACTION_SHOWCASE_SORT_ID,
+    INTERACTION_SHOWCASE_RESET_ID,
+    InteractionShowcaseState,
+)
+from .theme_showcase import ThemeShowcaseState
 from .showcase import (
     SHOWCASE_ANIMATION,
     SHOWCASE_CORETEXT,

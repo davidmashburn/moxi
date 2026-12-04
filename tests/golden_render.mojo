@@ -10,7 +10,6 @@ from moxi import (
     Scene,
     SoftwareSceneRenderer,
     SliderControl,
-    ThemeShowcaseState,
     Transform,
     canonical_theme_golden_mode,
     canonical_text_fallback_caption,
@@ -19,6 +18,7 @@ from moxi import (
     scene_from_paint,
     test_check,
 )
+from moxi_demo import ThemeShowcaseState
 from moxi_plot.fixtures import make_plot_scenario
 
 

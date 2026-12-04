@@ -234,23 +234,11 @@ REORDER_CANCELLED	moxi.reorder	provisional	stateful UI support primitives
 REORDER_DROPPED	moxi.reorder	provisional	stateful UI support primitives
 REORDER_NO_INDEX	moxi.reorder	provisional	stateful UI support primitives
 ReorderInteraction	moxi.reorder	provisional	stateful UI support primitives
-INTERACTION_SHOWCASE_CANVAS_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_SELECT_NEXT_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_MOVE_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_SCROLL_BACK_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_SCROLL_FORWARD_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_TREE_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_MENU_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_DIALOG_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_SORT_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-INTERACTION_SHOWCASE_RESET_ID	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
-InteractionShowcaseState	moxi.interaction_showcase	demo/support	examples, recipes, or validation support
 COUNTER_INCREMENT_ACTION	moxi.app	demo/support	examples, recipes, or validation support
 CounterState	moxi.app	demo/support	examples, recipes, or validation support
 AlignmentState	moxi.alignment	demo/support	examples, recipes, or validation support
 App	moxi.app_runtime	stable-core	retained reconciliation and lifecycle
 FormState	moxi.form	demo/support	examples, recipes, or validation support
-ThemeShowcaseState	moxi.theme_showcase	demo/support	examples, recipes, or validation support
 COMPOSED_COUNTER_ID_OFFSET	moxi.composed	demo/support	examples, recipes, or validation support
 COMPOSED_COUNTER_SLOT_ID	moxi.composed	demo/support	examples, recipes, or validation support
 COMPOSED_TITLE_ID	moxi.composed	demo/support	examples, recipes, or validation support

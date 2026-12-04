@@ -141,6 +141,17 @@ INTERACTION_HOVER	moved	moxi_plot.INTERACTION_HOVER	0.6	never
 INTERACTION_KEYBOARD	moved	moxi_plot.INTERACTION_KEYBOARD	0.6	never
 INTERACTION_LASSO	moved	moxi_plot.INTERACTION_LASSO	0.6	never
 INTERACTION_PAN_ZOOM	moved	moxi_plot.INTERACTION_PAN_ZOOM	0.6	never
+INTERACTION_SHOWCASE_CANVAS_ID	moved	moxi_demo.INTERACTION_SHOWCASE_CANVAS_ID	0.6	never
+INTERACTION_SHOWCASE_DIALOG_ID	moved	moxi_demo.INTERACTION_SHOWCASE_DIALOG_ID	0.6	never
+INTERACTION_SHOWCASE_MENU_ID	moved	moxi_demo.INTERACTION_SHOWCASE_MENU_ID	0.6	never
+INTERACTION_SHOWCASE_MOVE_ID	moved	moxi_demo.INTERACTION_SHOWCASE_MOVE_ID	0.6	never
+INTERACTION_SHOWCASE_RESET_ID	moved	moxi_demo.INTERACTION_SHOWCASE_RESET_ID	0.6	never
+INTERACTION_SHOWCASE_SCROLL_BACK_ID	moved	moxi_demo.INTERACTION_SHOWCASE_SCROLL_BACK_ID	0.6	never
+INTERACTION_SHOWCASE_SCROLL_FORWARD_ID	moved	moxi_demo.INTERACTION_SHOWCASE_SCROLL_FORWARD_ID	0.6	never
+INTERACTION_SHOWCASE_SELECT_NEXT_ID	moved	moxi_demo.INTERACTION_SHOWCASE_SELECT_NEXT_ID	0.6	never
+INTERACTION_SHOWCASE_SORT_ID	moved	moxi_demo.INTERACTION_SHOWCASE_SORT_ID	0.6	never
+INTERACTION_SHOWCASE_TREE_ID	moved	moxi_demo.INTERACTION_SHOWCASE_TREE_ID	0.6	never
+InteractionShowcaseState	moved	moxi_demo.InteractionShowcaseState	0.6	never
 PLOT_ARC_DIAGRAM	moved	moxi_plot.PLOT_ARC_DIAGRAM	0.6	never
 PLOT_AREA	moved	moxi_plot.PLOT_AREA	0.6	never
 PLOT_BAND	moved	moxi_plot.PLOT_BAND	0.6	never
@@ -282,6 +293,7 @@ TYPE_NOMINAL	moved	moxi_plot.TYPE_NOMINAL	0.6	never
 TYPE_ORDINAL	moved	moxi_plot.TYPE_ORDINAL	0.6	never
 TYPE_QUANTITATIVE	moved	moxi_plot.TYPE_QUANTITATIVE	0.6	never
 TYPE_TEMPORAL	moved	moxi_plot.TYPE_TEMPORAL	0.6	never
+ThemeShowcaseState	moved	moxi_demo.ThemeShowcaseState	0.6	never
 canonical_fractal_cases	moved	moxi_fractal.canonical_fractal_cases	0.6	never
 canonical_fractal_depths	moved	moxi_fractal.canonical_fractal_depths	0.6	never
 canonical_fractal_preset_ids	moved	moxi_fractal.canonical_fractal_preset_ids	0.6	never

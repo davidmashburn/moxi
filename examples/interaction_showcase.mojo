@@ -1,14 +1,11 @@
 """Native-window showcase for Moxi's collection interaction primitives."""
 
-from moxi import (
-    App,
+from moxi import App, NONE_KIND, Rect, WindowConfig
+from moxi.macos import MacOSCanvasSceneRenderer, MacOSRenderer, MacOSWindow
+from moxi_demo import (
     INTERACTION_SHOWCASE_CANVAS_ID,
     InteractionShowcaseState,
-    NONE_KIND,
-    Rect,
-    WindowConfig,
 )
-from moxi.macos import MacOSCanvasSceneRenderer, MacOSRenderer, MacOSWindow
 
 
 def render_frame(

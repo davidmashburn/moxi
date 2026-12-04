@@ -2,16 +2,16 @@
 
 from std.collections import List
 
-from .collection_state import (
+from moxi.collection_state import (
     COLUMN_SORT_ASCENDING,
     COLUMN_SORT_DESCENDING,
     CollectionColumn,
     CollectionSelection,
     TreeCollectionState,
 )
-from .component import Component
-from .controls_basic import ButtonControl, LabelControl
-from .event import (
+from moxi.component import Component
+from moxi.controls_basic import ButtonControl, LabelControl
+from moxi.event import (
     ACTION_KIND,
     CLICK_KIND,
     KEY_DOWN,
@@ -32,8 +32,8 @@ from .event import (
     SCROLL_KIND,
     Event,
 )
-from .geometry import Point, Rect, Size
-from .popup import (
+from moxi.geometry import Point, Rect, Size
+from moxi.popup import (
     POPUP_CONTEXT_MENU,
     POPUP_DIALOG,
     POPUP_MENU,
@@ -43,9 +43,9 @@ from .popup import (
     PopupEntry,
     place_popup,
 )
-from .reorder import ReorderInteraction
-from .scene import Scene
-from .scrollbar import (
+from moxi.reorder import ReorderInteraction
+from moxi.scene import Scene
+from moxi.scrollbar import (
     SCROLLBAR_HIT_THUMB,
     SCROLLBAR_HIT_TRACK,
     SCROLLBAR_STEP_BACKWARD,
@@ -53,14 +53,14 @@ from .scrollbar import (
     SCROLLBAR_VERTICAL,
     ScrollbarState,
 )
-from .style import (
+from moxi.style import (
     Color,
     Style,
     default_button_style,
     default_panel_style,
     default_surface_style,
 )
-from .column_view import ColumnView
+from moxi.column_view import ColumnView
 
 
 comptime INTERACTION_SHOWCASE_CANVAS_ID = 1

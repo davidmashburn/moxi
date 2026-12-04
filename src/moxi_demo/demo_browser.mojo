@@ -50,7 +50,7 @@ from moxi.event import (
 )
 from moxi_fractal import FRACTAL_CANVAS_ID, FractalState
 from moxi.geometry import Rect
-from moxi.interaction_showcase import (
+from .interaction_showcase import (
     INTERACTION_SHOWCASE_CANVAS_ID,
     InteractionShowcaseState,
 )
@@ -59,7 +59,7 @@ from moxi.live_script import LIVE_SCRIPT_CANVAS_ID, LiveScriptState
 from moxi.nested import NestedState
 from moxi.paint import CANVAS_KIND, PaintCommand
 from moxi.row import RowState
-from moxi.theme_showcase import ThemeShowcaseState
+from .theme_showcase import ThemeShowcaseState
 from moxi.style import (
     Color,
     Style,

@@ -1,9 +1,9 @@
 """Theme and component recipe showcase demonstrating Moxi's design tokens."""
 
-from .component import Component
-from .controls_basic import CheckboxControl, SwitchControl
-from .controls_text import TextInputControl, TextInputState
-from .event import (
+from moxi.component import Component
+from moxi.controls_basic import CheckboxControl, SwitchControl
+from moxi.controls_text import TextInputControl, TextInputState
+from moxi.event import (
     ACTION_KIND,
     CLICK_KIND,
     COMPOSITION_END_KIND,
@@ -14,9 +14,9 @@ from .event import (
     KEY_SPACE,
     TEXT_INPUT_KIND,
 )
-from .geometry import Rect
-from .layout import ALIGN_CENTER, JUSTIFY_START
-from .recipes import (
+from moxi.geometry import Rect
+from moxi.layout import ALIGN_CENTER, JUSTIFY_START
+from moxi.recipes import (
     badge,
     destructive_button,
     ghost_button,
@@ -24,7 +24,7 @@ from .recipes import (
     primary_button,
     secondary_button,
 )
-from .tokens import (
+from moxi.tokens import (
     ThemeTokens,
     dark_tokens,
     emerald_tokens,
@@ -32,14 +32,14 @@ from .tokens import (
     theme_from_tokens,
     zinc_tokens,
 )
-from .scenarios import (
+from moxi.scenarios import (
     canonical_theme_modes,
     canonical_theme_mode_name,
     canonical_theme_selector_label,
     canonical_theme_status,
     canonical_theme_title,
 )
-from .column_view import ColumnView
+from moxi.column_view import ColumnView
 
 comptime THEME_DARK = 0
 comptime THEME_LIGHT = 1

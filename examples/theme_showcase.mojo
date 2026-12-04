@@ -1,12 +1,8 @@
 """Interactive theme and component recipe showcase."""
 
-from moxi import (
-    App,
-    Rect,
-    ThemeShowcaseState,
-    WindowConfig,
-)
+from moxi import App, Rect, WindowConfig
 from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi_demo import ThemeShowcaseState
 
 
 def main() raises:

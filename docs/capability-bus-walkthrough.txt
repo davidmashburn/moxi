@@ -256,7 +256,7 @@ IMPLEMENTATION FILES TO KEEP ALIGNED
   src/moxi_demo/demo_browser.mojo
   src/moxi_demo/demo_walkthrough.mojo
   src/moxi/app.mojo
-  src/moxi/interaction_showcase.mojo
+  src/moxi_demo/interaction_showcase.mojo
   examples/demo_browser.mojo
   examples/demo_walkthrough.mojo  (thin wrapper for the same host)
   native/macos_window_bounds.c

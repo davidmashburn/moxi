@@ -1,6 +1,7 @@
 """Typed component-slot and stable action-routing contract test."""
 
 from moxi import test_check
+from moxi_demo import INTERACTION_SHOWCASE_MENU_ID, InteractionShowcaseState
 from moxi import (
     App,
     ActionEvent,
@@ -16,8 +17,6 @@ from moxi import (
     COUNTER_INCREMENT_ACTION,
     Event,
     FormState,
-    INTERACTION_SHOWCASE_MENU_ID,
-    InteractionShowcaseState,
     KeyedSubtreeDescriptor,
     PANEL_KIND,
     Point,

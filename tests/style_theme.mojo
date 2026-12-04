@@ -3,11 +3,12 @@
 from moxi import (
     BUTTON_KIND, ButtonControl, CheckboxControl, Color, ColumnRuntime, ColumnView,
     LabelControl, MultilineTextControl, Rect, Style, SwitchControl,
-    TextInputControl, Theme, ThemeOverride, ThemeShowcaseState, ViewNode,
+    TextInputControl, Theme, ThemeOverride, ViewNode,
     badge, dark_theme, default_button_style, destructive_button,
     emerald_theme, ghost_button, light_theme, outline_button,
     primary_button, secondary_button, test_check, zinc_theme, PANEL_KIND,
 )
+from moxi_demo import ThemeShowcaseState
 
 
 def check_color(actual: Color, expected: Color):

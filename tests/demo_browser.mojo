@@ -31,6 +31,12 @@ from moxi import (
     SCROLLBAR_KIND,
     SCENE_ROUNDED_RECT,
     LIVE_SCRIPT_CANVAS_ID,
+    TextInputEvent,
+    ActionEvent,
+    test_check,
+)
+from moxi_demo.demo_browser import DEMO_STORY_CODE_ID, DEMO_STORY_CODE_HINT_ID
+from moxi_demo import (
     INTERACTION_SHOWCASE_CANVAS_ID,
     INTERACTION_SHOWCASE_DIALOG_ID,
     INTERACTION_SHOWCASE_MENU_ID,
@@ -39,12 +45,6 @@ from moxi import (
     INTERACTION_SHOWCASE_SELECT_NEXT_ID,
     INTERACTION_SHOWCASE_SORT_ID,
     INTERACTION_SHOWCASE_TREE_ID,
-    TextInputEvent,
-    ActionEvent,
-    test_check,
-)
-from moxi_demo.demo_browser import DEMO_STORY_CODE_ID, DEMO_STORY_CODE_HINT_ID
-from moxi_demo import (
     DEMO_CATEGORY_ALL,
     DEMO_CATEGORY_BUTTON_BASE,
     DEMO_CATEGORY_PLOTTING,

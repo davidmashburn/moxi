@@ -36,7 +36,7 @@ from .demo_browser import (
 )
 from moxi.event import ActionEvent, Event, ScrollEvent
 from moxi.geometry import Point
-from moxi.interaction_showcase import (
+from .interaction_showcase import (
     INTERACTION_SHOWCASE_CANVAS_ID,
     INTERACTION_SHOWCASE_MOVE_ID,
     INTERACTION_SHOWCASE_SELECT_NEXT_ID,
