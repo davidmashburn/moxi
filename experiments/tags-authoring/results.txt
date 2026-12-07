@@ -24,3 +24,38 @@ PASS change one prop from binding to initial value: counters become independent
 PASS move reusable counter into conditional: child local state resets on remount
 PASS share one text value between two child fields: text syncs, editor cursors stay separate
 All authoring variation checks passed
+
+Observed 2026-12-07 on macOS arm64 (27.2.1, build 26B131), Mojo 1.1.0 (8189361e), Node v26.10.0
+Bounded keyed-drafts trial; base 88c487a4de715be6dc766c4c3aa5e611e34214ba plus uncommitted tags-authoring changes.
+The source and pinned environment were also exercised together in the implementation checkout.
+check.sh exit: 0
+native.sh --drafts --build-only exit: 0
+Native build warning: a Mojo archive targets macOS 27.2 while the linker targets 27.0.
+Headless bounds: 620 x 800; synthetic Alpha/Beta/Gamma records; actual App/HandlerHost events.
+The assertions check initial layout/paint; editor identity/focus/selection/simulated composition across reversal; a queued edit after reversal; removal/stale text and composition; repeated removal; another reversal; root replacement; integer source keys. All pass.
+A separate native replay pressed Reverse drafts and Remove Beta via AppKit accessibility. Gamma and Alpha remained, in that order, with the same Alpha editor ID. Screenshot: evidence/keyed-reverse-remove.png. Browser parity, physical input, real IME candidates and VoiceOver were not exercised. Human participation remains pending.
+Command: bash experiments/tags-authoring/check.sh
+counters.marko -> Counters.mojo (6 source sites)
+greeting-form.marko -> GreetingForm.mojo (10 source sites)
+drafts.marko -> Drafts.mojo (6 source sites)
+PASS 10 reference compilations with the official Marko translator
+PASS generated four independent source variations
+PASS generated integer-key draft variation and keyed source manifest
+PASS 27 unsupported cases rejected with source locations
+PASS independent counters, shared bindings, keyboard activation, fresh root
+PASS child return, derived preview, trim, immediate Save, focus/cursor on rebuild
+PASS disabled Save, conditional mount, parent state survives hiding, reset, stale-event rejection
+PASS Unicode editing, composition/commit, clipboard hooks, Tab focus
+PASS production root reset rejects captured work from the previous owner
+All tags authoring behavior checks passed
+PASS static model without fields compiles and runs
+PASS change validation once: preview and Save both follow it
+PASS change one prop from binding to initial value: counters become independent
+PASS move reusable counter into conditional: child local state resets on remount
+PASS share one text value between two child fields: text syncs, editor cursors stay separate
+All authoring variation checks passed
+PASS keyed Marko reorder keeps editor IDs, focus, selection and marked text; delayed edit resolves current row
+PASS keyed Marko removal rejects delayed text/IME input and preserves surviving drafts
+PASS generated draft root replacement rejects queued edits from the previous owner
+PASS integer-key source variation uses the same production routing
+All keyed Marko draft checks passed

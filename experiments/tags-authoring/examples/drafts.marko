@@ -1,0 +1,14 @@
+<let/drafts=[
+  { id: "alpha", title: "Alpha", text: "Alpha draft" },
+  { id: "beta", title: "Beta", text: "Beta draft" },
+  { id: "gamma", title: "Gamma", text: "Gamma draft" }
+]>
+
+<button onClick() { drafts = drafts.toReversed(); }>Reverse drafts</button>
+<button onClick() { drafts = drafts.filter(draft => draft.id !== "beta"); }>Remove Beta</button>
+
+<for|draft| of=drafts by="id">
+  <label>${draft.title}</label>
+  <input aria-label=draft.title value:=draft.text>
+  <p>${draft.text}</p>
+</for>

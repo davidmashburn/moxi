@@ -7,7 +7,8 @@ from the production [`moxi.authoring` API](../../docs/authoring/README.md).
 
 This is an executable feasibility experiment, not a complete Marko backend or
 an adopted Moxi language. The production-target migration was checked on
-November 1, 2026. The supported Marko syntax and example sources are unchanged.
+November 1, 2026. A bounded keyed-draft trial was added on December 7; its
+supported subset and separate evidence are recorded below.
 
 ## What you write
 
@@ -61,6 +62,8 @@ bash experiments/tags-authoring/native.sh
 The last command builds and opens **Moxi Tags Experiment** on macOS. Edit the
 `.marko` sources and rerun it after closing the existing window. There is no hot
 reload. `native.sh --build-only` builds without opening a window.
+Use `native.sh --drafts` for the keyed-draft window, or
+`native.sh --drafts --build-only` to build it without opening it.
 
 The official Marko parser supplies the AST. `compile.cjs` lowers the supported
 subset into ordinary Mojo models in ignored `generated/`; it also writes
@@ -112,6 +115,75 @@ Marko can supply a separate visible label and `aria-label`. The migration adds
 `show_label=False` to production text inputs and checkboxes to preserve the
 accessible name without duplicating visible text. Existing API defaults remain
 visible. No private editor/event/clipboard adapter remains in this experiment.
+
+## Keyed editable drafts
+
+The real Marko [draft source](examples/drafts.marko) declares a closed initial
+collection and a keyed loop:
+
+```marko
+<let/drafts=[
+  { id: "alpha", title: "Alpha", text: "Alpha draft" },
+  { id: "beta", title: "Beta", text: "Beta draft" }
+]>
+<button onClick() { drafts = drafts.toReversed(); }>Reverse drafts</button>
+<button onClick() { drafts = drafts.filter(draft => draft.id !== "beta"); }>Remove Beta</button>
+<for|draft| of=drafts by="id">
+  <input aria-label=draft.title value:=draft.text>
+</for>
+```
+
+The official Marko translator compiles this syntax in both HTML and DOM modes.
+Our compiler emits a typed `Pane` for each record and a `List` owned by the
+generated `Screen`. Each unique literal source key receives a private integer
+Moxi slot at initialization. Reversal and filtering copy whole records, including
+that slot. `UI.child` captures the slot, and the generated route finds its record
+in the current list before applying an edit. It retains neither a list index nor
+a pointer to a prior record. The `by` property is readonly. Source manifests
+identify the loop site and its repeated control sites separately.
+
+The bounded subset is:
+
+- A root `let` initialized with 1–32 object literals of the same property names
+  and scalar string/integer/boolean types. One flat loop per collection.
+- One row parameter and `by="property"`, with unique literal string/integer
+  keys. The key cannot be rebound or assigned.
+- Labels, paragraphs, buttons, text inputs, and checkboxes inside the loop, using
+  the existing expression/handler subset against row properties.
+- Reordering by `rows = rows.toReversed()` and removal by
+  `rows = rows.filter(row => row.key !== literal)` on that loop's key property.
+
+There is no insertion, key reuse, arbitrary collection expression, loop index,
+nested loop, conditional row body, component import, loop-local declaration, or
+outer-state capture. Empty results after removal are allowed; empty initial
+collections are not. There is no general JavaScript array runtime or new runtime
+list API. The integer slots are stable only for this generated root's lifetime;
+recompilation and root replacement are distinct from list reordering.
+
+The repeatable [keyed checks](keyed-check.mojo) render the generated model through
+`App(HandlerHost(Drafts()))` and send production events. They verify editor IDs,
+focus, selection, and simulated marked text across reorder; delayed replacement
+text reaches the moved record in the newly assigned list. Removal rejects queued
+text and composition for the removed editor while keeping surviving records and
+IDs. Repeated removal is harmless; another reversal keeps edited text. Root reset
+rejects the previous owner's queued edit. An independent integer-key source
+variation exercises the same route. These are headless observations, including
+layout and paint, rather than physical-input or real-IME observations.
+
+On December 7, `check.sh` passed, including all previous examples and variations,
+10 official Marko HTML/DOM compilations and 27 rejected unsupported cases. The
+new checks and exact run environment are retained in [results.txt](results.txt).
+`native.sh --drafts --build-only` also passed; it emitted a linker warning about
+a Mojo archive targeting macOS 27.2 while the linker targets 27.0.
+A native replay opened the generated screen at 620 × 800 pt, pressed Reverse
+drafts and Remove Beta via AppKit accessibility, and verified that Alpha kept
+its editor ID. The resulting window shows Gamma followed by Alpha.
+[Native capture](evidence/keyed-reverse-remove.png)
+
+**High confidence** in reorder/removal and delayed delivery within this closed
+subset; a mismatch in the generated keyed scenario would change that conclusion.
+No author participation, browser behavioral parity, VoiceOver, or real IME check
+was performed for this trial.
 
 ## Observed results
 
@@ -174,7 +246,8 @@ Expressions use Mojo scalar/string behavior, not a JavaScript runtime.
 
 The form uses immediate validation. The planning sketch's touched-on-blur behavior
 was not implemented because Moxi's ordinary component event surface lacks blur.
-No keyed lists, async work, effects, dynamic components, reactive readonly props,
+Beyond the bounded keyed-draft trial above, no general keyed lists, async work,
+effects, dynamic components, reactive readonly props,
 custom layout, source-mapped Mojo compiler diagnostics, or Mojo application-logic
 interop were implemented. No language-compatibility claim follows from this subset.
 
