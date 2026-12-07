@@ -9,3 +9,9 @@ Implementation base [2f0417f](https://github.com/davidmashburn/moxi/commit/2f041
 5. Prepare independent blocks and call-data authoring trials for a dirty-draft warning and a per-draft revert action. Verify the starting fixtures and acceptance checks, offer the trial to a human without implementation hints, and report participation separately from automated feasibility.
 
 Keep the work experimental. Verify through actual authoring or rendering entry points, retain repeatable checks and relevant visual evidence, and distinguish headless from native or browser observations. Record unresolved behavior beside the implementation. Production rollout and adoption decisions are outside this trial.
+
+## Results
+
+All four technical trials passed their targeted headless and macOS checks. A live toolbar kept command identity through renames and reordering, retired replaced actions, and recovered from invalid edits. A responsive editor retained its selection and marked text through a move. AppKit reused its field editor when a duplicate took focus. Providing the focused presentation's identity to the existing native hook cleared the previous editor's marked text in the comparison run. Saved slot definitions customized a card, and the bounded Marko loop preserved draft ownership through reversal and removal. [Implementation, checks and evidence](https://github.com/davidmashburn/moxi/blob/899bd38/experiments/declarative-groups/README.md#workspace-trials)
+
+Both authoring fixtures and their acceptance checks are ready. Unassisted human participation is pending. Syntax preference, browser behavior, physical input-method behavior and large-list performance remain open. [Human trial brief](https://github.com/davidmashburn/moxi/blob/899bd38/experiments/declarative-groups/slots/TRIAL.md)
