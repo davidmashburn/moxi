@@ -21,5 +21,5 @@ def destination(path: String, wide: Bool) -> Int:
     if path.startswith(scope_path(ACTIVE) + "/"):
         return DETAIL if wide else DRAWER
     if path.startswith(scope_path(REFERENCE) + "/"):
-        return CONTEXT if wide else DRAWER
+        return CONTEXT
     return -1

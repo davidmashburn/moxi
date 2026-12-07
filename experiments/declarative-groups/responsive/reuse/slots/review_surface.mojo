@@ -8,7 +8,7 @@ def active() -> EditorSlot:
 
 
 def reference() -> EditorSlot:
-    return EditorSlot(REFERENCE, CONTEXT, DRAWER)
+    return EditorSlot(REFERENCE, CONTEXT, CONTEXT)
 
 
 def declare_notes(mut ui: UI[ReviewQueue], model: ReviewQueue):
