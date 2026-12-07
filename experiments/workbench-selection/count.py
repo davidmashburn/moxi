@@ -21,6 +21,7 @@ class Counter(IntEnum):
     PLOT_POINTS = 7
     RECYCLER_KEYS_INITIALIZED = 8
     HISTOGRAM_KEY_LOOKUPS = 9
+    VISIBILITY_KEY_CHECKS = 10
 
 
 def insert(path, function, anchor, code, within=""):
@@ -78,6 +79,9 @@ def run(root, tmp):
     model = src / "moxi_demo/workbench_data.mojo"
     count(model, "def _sort_visible_in_place(", "        var field_index =", Counter.SORTS)
     count(model, "def selected_visible_count(", "            if self.selected.contains", Counter.VISIBILITY_ROWS)
+    dense_key_check = "                if key < 0 or self.key_at(key) != key:"
+    if dense_key_check in model.read_text():
+        count(model, "def selected_visible_count(", dense_key_check, Counter.VISIBILITY_KEY_CHECKS)
     runtime = src / "moxi_plot/plot_runtime.mojo"
     count(runtime, "def set_linked_selection(", "        self.linked_selection =", Counter.LINKED_UPDATES)
     count(runtime, "def set_linked_selection(", "                if not point.interactive:", Counter.PLOT_POINTS)
