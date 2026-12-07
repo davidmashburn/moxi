@@ -333,6 +333,21 @@ Compare a key-based lookup against the scan for hit identity, ordering,
 visibility and multi-key marks. Measure index construction on refresh alongside
 selection dispatch before deciding whether to adopt it.
 
+Completed in `dcdb258` on `experiment/declarative-groups`. Reading each
+point and its keys in place brought median dispatch for 10,000 rows from
+1.823 to 0.301 ms across 20 samples per variant. A fixed-snapshot single-key
+index needed about 26 selections to recover its construction cost at that
+size, excluding teardown and memory. Direct edits to point keys and
+contributors can bypass the plot revision. Keep the live scan as the default.
+Revisit indexing when a consumer has immutable marks and enough selections
+between refreshes to justify building the index.
+
+Next, measure the workbench's hidden-selection count. Two reads visit 20,000
+rows per press on the 10,000-row fixture. Check the empty, unfiltered and
+sparsely filtered cases, including selected keys that disappear on import.
+Compare the counts with a full scan and measure mounted dispatch before
+considering another retained index.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
