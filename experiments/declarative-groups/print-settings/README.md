@@ -1,0 +1,25 @@
+# Print settings authoring trial
+
+A print settings form tests whether a typed tree earns its overhead on a screen with ordinary controls, a Boolean binding and no repeated rows. Two-sided printing and Add copy form the [baseline](https://github.com/davidmashburn/moxi/commit/3c7f3b8). The [follow-up edit](https://github.com/davidmashburn/moxi/commit/3b50014) inserts Flip on short edge between the two-sided checkbox and the copy count. The binding preference belongs to the model and survives a switch back to one-sided output.
+
+| Whole surface file | Baseline | With the optional control | What the edit required |
+| --- | ---: | ---: | --- |
+| [Direct Mojo blocks](blocks/surface.mojo) | 340 bytes | 514 bytes | An ordinary if and an explicit identity scope around the new checkbox. |
+| [Typed Mojo calls](calls/surface.mojo) | 449 bytes | 602 bytes | A keyed When containing a Checkbox, and 14 new lines in the generic node library to implement When. |
+
+Both use the same model, bindings and production host. Counts include imports and whitespace. The typed adapter grew from 42 to 56 lines. Its nodes are parameterized by screen, whereas the older draft group's nodes were tied to its model and document context. The calls form needs an explicit screen type on a plain Label because its text cannot identify the owner. No print-specific node was needed.
+
+**Two different ways to get a small edit wrong.** With the scope removed from a temporary copy of the blocks surface, the first duplex toggle exited with `control kind changed: /p2`. The binding checkbox took the position previously occupied by the copy count. The keyed When handles mounting correctly, but Mojo constructs its child before calling When. In the [evaluation probe](evaluation_check.mojo), a lookup available only in duplex mode raises even when When is hidden. An ordinary if skips that lookup. Both show the long-edge value in duplex mode. Authors using a value tree must guard a partial lookup before constructing its node.
+
+## Verification
+
+Run from this directory with the pinned Pixi environment.
+
+```sh
+bash check.sh
+bash check-native.sh
+```
+
+- Headless, both surfaces passed. Capture Add copy, show the binding, select short edge, queue input for the binding, hide it, and show it again. The old binding input was rejected while hidden and after remount. The preference survived. Add copy retained its identity and the original queued action incremented the count once.
+- Native AppKit, macOS 27.2.1, December 7, 2026. At 480 × 420 points, accessibility presses enabled duplex, selected short edge, added a copy and disabled duplex. The binding disappeared and the count reached two. Both surfaces produced byte-identical captures after adding a copy. [Native capture at 2×](evidence/duplex.png). Set MOXI_LIFECYCLE_CAPTURE_DIR to an absolute directory to save a capture per surface.
+- The native link emitted a 27.2 versus 27.0 deployment-target warning. These checks cover an in-memory form on this macOS version, with no printer interaction. Other platforms, physical input and the full repository suite were outside this run.
