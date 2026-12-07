@@ -167,6 +167,47 @@ has no active filter. The workbench model tests compare visible and hidden
 counts with a full scan after sorting, filtering, and successful or rejected
 imports, including sparse and absent keys. [Raw dispatch samples](visibility-timings.json)
 
+## Constructing the virtual table
+
+The workbench recreated a recycler for every build, even though its rows all
+have the same height and its builder already resolves each position to a
+stable source-row ID. It now uses `VirtualListState` to clamp the offset and
+compute the visible range. The enclosing table portal lays out the resulting
+row declarations.
+
+| Total rows | Recycler array entries initialized per press, before → after | Median mounted dispatch (µs), before → after | Median batched setup (µs), recycler → fixed-height state |
+| ---: | ---: | ---: | ---: |
+| 100 | 401 → 0 | 37 → 34.5 | 0.593 → 0.001 |
+| 1,000 | 4,001 → 0 | 43.5 → 37 | 3.750 → 0.001 |
+| 10,000 | 40,001 → 0 | 117 → 71 | 42.062 → 0.002 |
+
+Six instrumented presses per size each built 15 rows. At 10,000 rows the
+recycler initialized 10,000 keys, 10,000 extents, 10,000 measurement flags
+and 10,001 prefix offsets per press. The dispatch timings cover 40
+uninstrumented presses per variant and size. The 10,000-row process medians
+ranged from 95 to 133 µs before and 57 to 75 µs after. Compare timings within
+this run, since host load varied across experiments.
+
+The separate setup measurement constructs instances in reserved storage and
+checks their contents after timing. It batches 32 recyclers or 4,096 scalar
+states to resolve the shorter operation. Setup excludes teardown, building
+rows, dispatch and painting. It isolates a cost and is not an additive
+breakdown of dispatch. [Raw samples in nanoseconds](recycler-timings.json)
+
+To reproduce, use baseline `713e3fc` in the histogram experiment commands
+and run the eight-process dispatch sequence twice. Build `recycler.mojo`
+with both source trees using the same `-O3` flags. Compare their `window`
+and `row` output lines, then run the candidate eight times for the setup
+measurements. The mounted check compares row IDs with the original recycler
+and records bounds, text and accessibility values. All 199 row records
+matched across 14 windows covering aligned and fractional scrolling, both
+ends, sorting, filtering, resize and an empty result.
+
+The native offscreen workbench quick benchmark also passed all 12 cases at
+10,000 and 100,000 rows with one warm-up and one sample per case. It exercised
+cold load, filter, hover, resize, scroll and selection. On-screen latency was
+outside this experiment.
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

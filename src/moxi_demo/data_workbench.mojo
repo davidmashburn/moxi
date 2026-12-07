@@ -35,7 +35,7 @@ from moxi import (
     TextInputState,
     TEXT_INPUT_KIND,
     VirtualItemBuilder,
-    VirtualizedList,
+    VirtualListState,
     ViewNode,
 )
 from moxi.controls_basic import ButtonControl
@@ -145,7 +145,7 @@ struct WorkbenchRowBuilder[origin: Origin](VirtualItemBuilder):
         self.state = Pointer(to=state)
 
     def build(self, index: Int, key: Int, bounds: Rect) -> ViewNode:
-        # The recycler key stays positional. Resolve it to the source-row
+        # The table key stays positional. Resolve it to the source-row
         # index for values and widget identity so sorting never reuses a row's
         # control id for a different source row.
         ref state = self.state[]
@@ -804,15 +804,24 @@ struct DataWorkbenchState(Component):
         var table_height: Float32 = bounds.height - 470.0
         if table_height < 150.0:
             table_height = 150.0
-        var table_builder = WorkbenchRowBuilder(self)
-        var virtual = VirtualizedList(
-            table_builder,
+        var window = VirtualListState(
             self.data.visible_count(),
             DATA_WORKBENCH_TABLE_ROW_HEIGHT,
             2,
         )
-        virtual.set_offset(self.table_offset)
-        var table = virtual.build(Rect(bounds.x, bounds.y, bounds.width, table_height))
+        window.set_viewport(bounds.width, table_height)
+        window.scroll.set_offset(0.0, self.table_offset)
+        var rows = window.visible()
+        var table = ColumnView(
+            Rect(bounds.x, bounds.y, bounds.width, table_height), 0.0, 0.0
+        )
+        var table_builder = WorkbenchRowBuilder(self)
+        # The enclosing portal lays out these fixed-height declarations.
+        for index in range(rows.start, rows.end):
+            var row_bounds = Rect(
+                0.0, Float32(index) * rows.item_extent, bounds.width, rows.item_extent
+            )
+            table.add(table_builder.build(index, index, row_bounds))
         _ = root.add_portal(DATA_WORKBENCH_TABLE_PORTAL_ID, table_height, 0.0, 0.0, 0.0)
         root.add_component_view_to(
             DATA_WORKBENCH_TABLE_PORTAL_ID,
