@@ -258,6 +258,43 @@ The differentiator is the combination of:
 - typed plotting built on the same scene/runtime contracts; and
 - an optional authorization boundary for UI and agent actions.
 
+### Performance of the framework and the application
+
+Moxi has two performance goals. Its runtime should execute necessary UI work
+efficiently. Its APIs should also make an ordinary, correctly written
+application do work proportional to the interaction. Selecting one row in a
+sorted table changes the old and new highlights and any linked detail view.
+The selected key carries enough information to update those consumers and reuse
+the existing sort order. Sorting the table, in turn, can reuse plots drawn in
+source order.
+
+Use these questions when reviewing an API or its simplest working example:
+
+| Watch for | Question to ask |
+| --- | --- |
+| Broad subscriptions or whole-model comparisons | How many unrelated consumers wake up, and how much data is inspected just to discover that nothing changed? |
+| Filtering, sorting, measuring, or copying collections during view construction | Which inputs determine the result, and can an unrelated update reuse it? |
+| Position used as identity | After a reorder, do focus, selection and edit state still belong to the same record? |
+| Late virtualization | How many rows are copied, constructed or measured before the viewport asks for its first row? |
+| A growing backlog during rapid input | Which intermediate results can be superseded safely, and which input events must all be retained? |
+| Cache maintenance spread across event handlers | Can the next author add a dependency in one place and check the result against a full recomputation? |
+
+For an API evaluation, benchmark the straightforward example alongside any
+hand-tuned version. Start with a single-selection table, hold the viewport
+and visible output fixed, and vary total rows. Count sort invocations, source
+rows visited or copied, and row views constructed per click, alongside elapsed
+time. Verify the old and new highlights against a full render. Report linked
+views separately when they require additional work. A flat render count can
+hide a full collection copy earlier in the event.
+
+The existing selective-updates experiment exercises editor fan-out and checks
+against a full-render oracle. A fixed-viewport row-selection sweep remains
+open. In the implementation inspected on 2026-12-07
+(`experiment/declarative-groups` at `2f0417f`),
+`src/moxi_demo/data_workbench.mojo` copies row-provider inputs when building the
+table and scans visible observations to map selection to histogram bins. Include
+both paths when measuring the cost of the ordinary linked-workbench interaction.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
