@@ -17,6 +17,17 @@ Both the draft group and the form now use the same [KeyedScope](../keyed_scope.m
 
 The native presses were repeated on both surfaces after the change. Both captures matched the retained PNG byte for byte.
 
+## Moving or duplicating a command
+
+The [placement check](placement_check.mojo) renders Add copy in a toolbar, a footer, or both. The typed surface constructs one Button per render and can emit it twice. The direct surface calls the same helper at either site. Both use the same child key and bind to the same model method.
+
+- **Move directly.** After removing the toolbar button and mounting the footer button, the footer had a fresh ID. The toolbar’s captured command and queued press were both rejected. A fresh footer command incremented the count once.
+- **Overlap before moving.** With both buttons present, they had distinct IDs. Removing the toolbar preserved the footer ID. The footer’s pending command and press were accepted, and the toolbar’s were rejected. Restoring the toolbar created another fresh ID and left the original input retired.
+
+The key belongs to its parent scope. Sharing the declaration is useful for editing a label or handler once. It gives each mounted copy its own input lifetime. For an editor that must keep selection while changing panes, the [responsive trial](../responsive/README.md) kept the same presentation identity and changed its placement.
+
+The [AppKit check](placement_native.mojo) issued accessibility presses to both controls in a 480 × 420 pt native window, removed the toolbar, rendered again, and only then drained the native queue. Both original target IDs arrived exactly once. Only the footer press incremented the count. Both authoring surfaces passed on macOS 27.2.1 on December 7, 2026, using the placement fixture from `82874f6`. The test controls the queue order explicitly. Physical-device timing and other native backends remain unverified.
+
 ## Verification
 
 Run from this directory with the pinned Pixi environment.

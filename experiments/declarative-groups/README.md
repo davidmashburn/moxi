@@ -56,7 +56,7 @@ any future editable toolbar or live recipe loader. The group examples use
 stable positions for fixed commands and distinct keyed scopes for independently
 mounted presentations.
 
-The [same-kind reorder check](reorder_check.mojo) exercises a quieter failure. Queue a press for Add copy and capture its command, then swap Add copy and Preview. Under positional identity, both deliveries succeed: the queued press runs Preview and the captured command runs Add copy. With one stable key per command, both run Add copy. A key on the toolbar alone would leave its two children positional. Use a stable key at the level that moves.
+The [same-kind reorder check](reorder_check.mojo) exercises a quieter failure. Queue a press for Add copy and capture its command, then swap Add copy and Preview. Under positional identity, both deliveries succeed: the queued press runs Preview and the captured command runs Add copy. With one stable key per command, both run Add copy. A key on the toolbar alone would leave its two children positional. Use a stable key at the level that moves. The [cross-parent trial](print-settings/README.md#moving-or-duplicating-a-command) found the limit of that rule. Emitting the same keyed Button under a different parent created a new input lifetime. Emitting it in both parents created two independently addressable controls.
 
 ## Verification
 
