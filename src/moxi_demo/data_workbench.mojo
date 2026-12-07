@@ -837,15 +837,15 @@ struct DataWorkbenchState(Component):
         if table_height < 150.0:
             table_height = 150.0
         var table_builder = WorkbenchRowBuilder(
-            self.cached_keys.copy(),
-            self.cached_visible_sources.copy(),
-            self.cached_x.copy(),
-            self.cached_y.copy(),
-            self.cached_x_valid.copy(),
-            self.cached_y_valid.copy(),
+            self.cached_keys,
+            self.cached_visible_sources,
+            self.cached_x,
+            self.cached_y,
+            self.cached_x_valid,
+            self.cached_y_valid,
             self.x_field,
             self.y_field,
-            self.data.selected.clone(),
+            self.data.selected,
         )
         var virtual = VirtualizedList(
             table_builder,
@@ -959,7 +959,8 @@ struct DataWorkbenchState(Component):
                 self.status = String("Sort error: unknown field ", self.y_field)
             else:
                 self.table_offset = 0.0
-                self._refresh_visuals()
+                # Plot data and cached field values stay in source order.
+                self.cached_visible_sources = self.data.visible_indices()
                 self.status = String(
                     "Sorted ",
                     self.y_field,

@@ -251,8 +251,12 @@ def main() raises:
     test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
     test_check(app.component.selected_row_count() == 0)
 
-    # Sorting is routed by pointer activation and keeps the visible order
-    # monotone after the component rebuilds its plot/table projections.
+    # Sorting changes the virtual table's order. Both source-ordered plots
+    # should still be able to draw from their existing base packets.
+    _ = app.component.scatter_view.runtime.build_render_packet()
+    _ = app.component.histogram_view.runtime.build_render_packet()
+    var scatter_builds = app.component.scatter_view.runtime.packet_rebuilds()
+    var histogram_builds = app.component.histogram_view.runtime.packet_rebuilds()
     test_check(_click(app, DATA_WORKBENCH_SORT_ID))
     test_check(app.component.sort_descending)
     test_check(
@@ -261,6 +265,14 @@ def main() raises:
     )
     test_check(app.component.data.visible_key_at(0) == 12)
     test_check(app.component.data.visible_key_at(1) == 29)
+    test_check(
+        app.component.cached_visible_sources[0]
+        == app.component.data.visible_source_index_at(0)
+    )
+    _ = app.component.scatter_view.runtime.build_render_packet()
+    _ = app.component.histogram_view.runtime.build_render_packet()
+    test_check(app.component.scatter_view.runtime.packet_rebuilds() == scatter_builds)
+    test_check(app.component.histogram_view.runtime.packet_rebuilds() == histogram_builds)
     # The same focused button also handles the keyboard activation path.
     test_check(app.dispatch(Event(KeyEvent(KEY_ENTER))))
     test_check(not app.component.sort_descending)
