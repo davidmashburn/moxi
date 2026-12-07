@@ -28,6 +28,9 @@ class Counter(IntEnum):
     VISIBLE_REBUILDS = 14
     FILTER_SOURCE_ROWS = 15
     SORT_INPUT_ROWS = 16
+    CACHE_SOURCE_KEYS = 17
+    CACHE_AXIS_ENTRIES = 18
+    CACHE_VISIBLE_INDICES = 19
 
 
 def insert(path, function, anchor, code, within=""):
@@ -58,7 +61,17 @@ def run(root, tmp, filter_edits):
     src = tmp / "src"
     shutil.copytree(root / "src", src)
     demo = src / "moxi_demo/data_workbench.mojo"
-    count(demo, "def build(self, index:", "        var row_key = -1", Counter.ROW_BUILDS)
+    count(demo, "def build(self, index:", "        var row_key =", Counter.ROW_BUILDS)
+    source = demo.read_text()
+    refresh = "def _refresh_cache("
+    if refresh in source:
+        count(demo, refresh, "        self.cached_keys =", Counter.CACHE_SOURCE_KEYS, "self.data.row_count()")
+        count(demo, refresh, "        self.cached_visible_sources =", Counter.CACHE_VISIBLE_INDICES, "self.data.visible_count()")
+        for column in ("cached_x", "cached_y", "cached_x_valid", "cached_y_valid"):
+            count(demo, refresh, f"            self.{column}.append(", Counter.CACHE_AXIS_ENTRIES)
+    if "if visibility_only:" in source:
+        count(demo, "def _refresh_visuals(", "            self.cached_visible_sources =", Counter.CACHE_VISIBLE_INDICES, "self.data.visible_count()")
+
     source_row = "            var source = self.data.visible_source_index_at(visible_index)"
     count(demo, "def _histogram_parameters(", source_row, Counter.HISTOGRAM_RANGE_ROWS)
     projection = "def _histogram_selection_for_observations("

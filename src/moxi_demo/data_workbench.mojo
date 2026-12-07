@@ -149,22 +149,13 @@ struct WorkbenchRowBuilder[origin: Origin](VirtualItemBuilder):
         # index for values and widget identity so sorting never reuses a row's
         # control id for a different source row.
         ref state = self.state[]
-        var row_key = -1
-        var x: Float32 = 0.0
-        var y: Float32 = 0.0
-        var x_is_valid = False
-        var y_is_valid = False
-        var checked = False
-        var source = -1
-        if key >= 0 and key < len(state.cached_visible_sources):
-            source = state.cached_visible_sources[key]
-            if source >= 0 and source < len(state.cached_keys):
-                row_key = state.cached_keys[source]
-                x = state.cached_x[source]
-                y = state.cached_y[source]
-                x_is_valid = state.cached_x_valid[source]
-                y_is_valid = state.cached_y_valid[source]
-            checked = state.data.selected.contains(row_key)
+        var source = state.data.visible_source_index_at(key)
+        var row_key = state.data.key_at(source)
+        var x = state.data.value_at(state.x_field, source)
+        var y = state.data.value_at(state.y_field, source)
+        var x_is_valid = state.data.value_is_valid(state.x_field, source)
+        var y_is_valid = state.data.value_is_valid(state.y_field, source)
+        var checked = source >= 0 and state.data.selected.contains(row_key)
         var mark = "○"
         if checked:
             mark = "●"
@@ -209,12 +200,6 @@ struct DataWorkbenchState(Component):
     var svg_markup: String
     var status: String
     var histogram_bin_by_key: Dict[Int, Int]
-    var cached_keys: List[Int]
-    var cached_visible_sources: List[Int]
-    var cached_x: List[Float32]
-    var cached_y: List[Float32]
-    var cached_x_valid: List[Bool]
-    var cached_y_valid: List[Bool]
 
     def __init__(out self, *, copy: Self):
         """Copy component state without requiring WorkbenchData to be copyable."""
@@ -232,12 +217,6 @@ struct DataWorkbenchState(Component):
         self.svg_markup = copy.svg_markup
         self.status = copy.status
         self.histogram_bin_by_key = copy.histogram_bin_by_key.copy()
-        self.cached_keys = copy.cached_keys.copy()
-        self.cached_visible_sources = copy.cached_visible_sources.copy()
-        self.cached_x = copy.cached_x.copy()
-        self.cached_y = copy.cached_y.copy()
-        self.cached_x_valid = copy.cached_x_valid.copy()
-        self.cached_y_valid = copy.cached_y_valid.copy()
 
     def __init__(out self, fixture: WorkbenchData):
         """Create a workbench around caller-owned data for tests and hosts."""
@@ -259,12 +238,6 @@ struct DataWorkbenchState(Component):
             " rows · choose fields, filter, select, and export",
         )
         self.histogram_bin_by_key = Dict[Int, Int]()
-        self.cached_keys = List[Int]()
-        self.cached_visible_sources = List[Int]()
-        self.cached_x = List[Float32]()
-        self.cached_y = List[Float32]()
-        self.cached_x_valid = List[Bool]()
-        self.cached_y_valid = List[Bool]()
         self.scatter_view = PlotView(
             PlotSpec("Scatter"), PlotDataTable(), Rect(0.0, 0.0, 1.0, 1.0)
         )
@@ -277,7 +250,6 @@ struct DataWorkbenchState(Component):
         self.scatter_view = PlotView(scatter_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
         self.histogram_view = PlotView(histogram_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
         self._refresh_histogram_projection()
-        self._refresh_cache()
 
     def __init__(out self):
         self.data = make_workbench_fixture()
@@ -298,12 +270,6 @@ struct DataWorkbenchState(Component):
             " rows · choose fields, filter, select, and export",
         )
         self.histogram_bin_by_key = Dict[Int, Int]()
-        self.cached_keys = List[Int]()
-        self.cached_visible_sources = List[Int]()
-        self.cached_x = List[Float32]()
-        self.cached_y = List[Float32]()
-        self.cached_x_valid = List[Bool]()
-        self.cached_y_valid = List[Bool]()
         self.scatter_view = PlotView(
             PlotSpec("Scatter"), PlotDataTable(), Rect(0.0, 0.0, 1.0, 1.0)
         )
@@ -316,7 +282,6 @@ struct DataWorkbenchState(Component):
         self.scatter_view = PlotView(scatter_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
         self.histogram_view = PlotView(histogram_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
         self._refresh_histogram_projection()
-        self._refresh_cache()
 
     def _plot_table(self) -> PlotDataTable:
         var table = PlotDataTable()
@@ -480,21 +445,7 @@ struct DataWorkbenchState(Component):
                 _ = result.add(key)
         return result^
 
-    def _refresh_cache(mut self):
-        self.cached_keys = self.data.keys.copy()
-        self.cached_visible_sources = self.data.visible_indices()
-        self.cached_x = List[Float32](capacity=self.data.row_count())
-        self.cached_y = List[Float32](capacity=self.data.row_count())
-        self.cached_x_valid = List[Bool](capacity=self.data.row_count())
-        self.cached_y_valid = List[Bool](capacity=self.data.row_count())
-        for row in range(self.data.row_count()):
-            self.cached_x.append(self.data.value_at(self.x_field, row))
-            self.cached_y.append(self.data.value_at(self.y_field, row))
-            self.cached_x_valid.append(self.data.value_is_valid(self.x_field, row))
-            self.cached_y_valid.append(self.data.value_is_valid(self.y_field, row))
-
     def _refresh_visuals(mut self):
-        self._refresh_cache()
         var table = self._plot_table()
         self.scatter_view.replace_spec(self._scatter_spec(), table)
         self.histogram_view.replace_spec(self._histogram_spec(), table)
@@ -926,8 +877,6 @@ struct DataWorkbenchState(Component):
                 self.status = String("Sort error: unknown field ", self.y_field)
             else:
                 self.table_offset = 0.0
-                # Plot data and cached field values stay in source order.
-                self.cached_visible_sources = self.data.visible_indices()
                 self.status = String(
                     "Sorted ",
                     self.y_field,

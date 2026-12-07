@@ -91,6 +91,48 @@ def _read_file(path: String) raises -> String:
         return source.read()
 
 
+def _check_mounted_workbench_rows(app: App[DataWorkbenchState]):
+    """Check every row of a fixture small enough to fit in the viewport."""
+    var accessibility = app.accessibility()
+    var mounted_count = 0
+    for index in range(accessibility.count()):
+        var node = accessibility.node(index)
+        if node.id < DATA_WORKBENCH_TABLE_ROW_BASE:
+            continue
+        var source = app.component.data.visible_source_index_at(mounted_count)
+        test_check(source >= 0 and node.id == DATA_WORKBENCH_TABLE_ROW_BASE + source)
+        mounted_count += 1
+
+        var key = app.component.data.key_at(source)
+        var marker = "●" if app.component.data.is_selected_key(key) else "○"
+        var x_text = (
+            String(app.component.data.value_at(app.component.x_field, source))
+            if app.component.data.value_is_valid(app.component.x_field, source)
+            else "missing"
+        )
+        var y_text = (
+            String(app.component.data.value_at(app.component.y_field, source))
+            if app.component.data.value_is_valid(app.component.y_field, source)
+            else "missing"
+        )
+        var expected_label = String(
+            marker,
+            "  row ",
+            key,
+            "   ",
+            app.component.x_field,
+            " = ",
+            x_text,
+            "   ",
+            app.component.y_field,
+            " = ",
+            y_text,
+        )
+        test_check(node.label == expected_label)
+        test_check(node.value == String("source row ", source))
+    test_check(mounted_count == app.component.data.visible_count())
+
+
 def _check_histogram_projection(state: DataWorkbenchState):
     # Derive expected bins directly from the currently visible field values.
     var parameters = state._histogram_parameters()
@@ -317,10 +359,9 @@ def main() raises:
     )
     test_check(app.component.data.visible_key_at(0) == 12)
     test_check(app.component.data.visible_key_at(1) == 29)
-    test_check(
-        app.component.cached_visible_sources[0]
-        == app.component.data.visible_source_index_at(0)
-    )
+    test_check(app.view.bounds_for(
+        DATA_WORKBENCH_TABLE_ROW_BASE + app.component.data.visible_source_index_at(0)
+    ).height > 0.0)
     _ = app.component.scatter_view.runtime.build_render_packet()
     _ = app.component.histogram_view.runtime.build_render_packet()
     test_check(app.component.scatter_view.runtime.packet_rebuilds() == scatter_builds)
@@ -482,4 +523,51 @@ def main() raises:
     test_check(missing.accepted)
     _check_histogram_projection(app.component)
     _check_histogram_projection(copied)
+
+    # Mounted rows always reflect the model after filtering, axis changes,
+    # replacing the dataset with the same row count, and selection changes.
+    var mounted = App[DataWorkbenchState](
+        DataWorkbenchState(),
+        Rect(0.0, 0.0, 1180.0, 820.0),
+    )
+    var first_rows = mounted.component.load_csv_text(
+        "key,x,y,z\n11,1,10,100\n22,2,,200\n33,3,30,\n44,4,40,400\n"
+    )
+    test_check(first_rows.accepted)
+    mounted.rebuild()
+    test_check(mounted.component.total_row_count() == 4)
+    _check_mounted_workbench_rows(mounted)
+
+    test_check(_replace_text(mounted, DATA_WORKBENCH_THRESHOLD_ID, "2.5", 3))
+    test_check(mounted.component.visible_row_count() == 2)
+    _check_mounted_workbench_rows(mounted)
+    test_check(_click(mounted, DATA_WORKBENCH_TABLE_ROW_BASE + 2))
+    test_check(mounted.component.data.is_selected_key(33))
+    _check_mounted_workbench_rows(mounted)
+
+    test_check(_replace_text(mounted, DATA_WORKBENCH_THRESHOLD_ID, "0.5", 3))
+    test_check(mounted.component.visible_row_count() == 4)
+    _check_mounted_workbench_rows(mounted)
+    test_check(_click(mounted, DATA_WORKBENCH_X_FIELD_ID))
+    test_check(mounted.component.x_field == "z")
+    _check_mounted_workbench_rows(mounted)
+
+    var replacement_rows = mounted.component.load_csv_text(
+        "key,x,y,z\n101,4,,14\n202,3,23,24\n303,,33,34\n404,1,43,\n"
+    )
+    test_check(replacement_rows.accepted)
+    mounted.rebuild()
+    test_check(mounted.component.total_row_count() == 4)
+    test_check(mounted.component.data.selected_count() == 0)
+    test_check(mounted.component.data.key_at(0) == 101)
+    _check_mounted_workbench_rows(mounted)
+    test_check(_click(mounted, DATA_WORKBENCH_TABLE_ROW_BASE + 1))
+    test_check(mounted.component.data.is_selected_key(202))
+    _check_mounted_workbench_rows(mounted)
+    # A host can fill a missing cell in the model before the next filter event.
+    var y_column = mounted.component.data.field_index("y")
+    mounted.component.data.values[y_column] = 77.0
+    mounted.component.data.valid[y_column] = True
+    test_check(_replace_text(mounted, DATA_WORKBENCH_THRESHOLD_ID, "0.5", 3))
+    _check_mounted_workbench_rows(mounted)
     print("Moxi data-workbench integration test passed")

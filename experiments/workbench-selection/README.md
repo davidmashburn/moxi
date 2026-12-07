@@ -242,6 +242,55 @@ To reproduce, use the row-provider protocol below with baseline `a6954d7`,
 add `--filter-edits` to both counting commands and build `filter.mojo` for
 both timing binaries. Compare their `result` lines after the eight-process run.
 
+## Reading mounted rows directly
+
+The workbench model already stores each row's key, cell values, validity
+flags and visible position. The table now reads the two axis cells from
+that model when it builds a mounted row. This removes six list fields from
+the demo component and their initialization, copy and refresh paths.
+
+We compared the previous full refresh, a threshold-only change that copied
+just the visible indices, and direct model reads. All three built 15 rows
+per edit. At 10,000 source rows the full refresh copied 10,000 keys, wrote
+40,000 axis value and validity entries, and copied 3,529 or 5,293 visible
+indices depending on the threshold. The partial refresh copied just those
+indices. Direct reads performed zero table-cache writes in either direction.
+
+| Median time at 10,000 rows | Full cache | Visible indices only | Direct model reads |
+| --- | ---: | ---: | ---: |
+| Isolated table-cache refresh | 192 µs | 0.65 µs | No refresh |
+| Mounted filter dispatch | 2.97 ms | 2.59 ms | 2.46 ms |
+| Software render after dispatch | 9.90 ms | 9.81 ms | 9.34 ms |
+| Mounted row press | 74 µs | Unmeasured | 76 µs |
+
+At 1,000 rows the three median filter dispatch times were 0.429, 0.380 and
+0.390 ms, respectively. At 10,000 rows direct reads had a lower dispatch
+median than the full cache in all six process pairs. Row-press medians
+varied between processes and offer little evidence of a consistent change.
+The isolated refresh measures warm cache work separately from dispatch.
+These headless measurements exclude native input and display presentation.
+
+A host can fill a missing cell through the model's mutable storage. After
+an edit from missing to 77 and a new threshold, the baseline and direct
+version displayed 77. The partial refresh still displayed missing. This
+distinction matters even when dataset size and axis names stay the same.
+The mounted regression also checks row identities, labels, missing values
+and selection on filter edits, an axis switch and same-size CSV replacement.
+All 199 mounted row records matched the baseline across 14 windows in the
+recycler experiment, including scrolling, sorting, filtering and resizing.
+
+For reproduction, archive baseline `c1f92d1` twice as in the protocol below.
+Apply [the partial-refresh patch](visible-cache.patch) from the second copy
+with `patch -p1`. Build `filter.mojo` with `-O3` against each baseline
+copy and the implementation. Run each of the six possible process orders
+once, recording six warmed edits per size per process. Run the filter work
+counters on each source tree separately. For the row-press control, build
+`benchmark.mojo` against the baseline and implementation and alternate
+their order across six pairs of processes. Build `cache-refresh.mojo`
+against the unmodified baseline and run it six times to time the isolated
+operations. The shorter index-copy operation uses batches of 64.
+[Raw samples in nanoseconds](cache-timings.json)
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes
