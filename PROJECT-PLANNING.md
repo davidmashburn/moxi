@@ -364,6 +364,22 @@ fixed-height positional rows with the current recycler at the top, middle and
 end of the list. Check row identities, bounds and overscan after scrolling,
 sorting and filtering before changing the shared virtual-list API.
 
+Completed in `a6954d7` on `experiment/declarative-groups`. The workbench
+now builds fixed-height rows using the existing `VirtualListState`. At
+10,000 rows it builds the same 15 declarations and avoids initializing
+40,001 recycler array entries per press. Median dispatch fell from 117 to
+71 µs across 40 presses per variant. All 199 mounted row records matched
+across 14 windows, and the native offscreen quick benchmark passed at 10,000
+and 100,000 rows. Visible frame latency remains unmeasured by this experiment.
+
+Next, measure a filter edit on an already-sorted table. `set_filter` calls
+the field and threshold setters in sequence, and each rebuilds the visible
+rows and reapplies the active sort. Count the passes and time filter dispatch
+and a rendered frame independently. Try assigning the validated pair before
+a single rebuild. Check invalid fields, missing values, sort order and hidden
+selections against the existing behavior, including when the field stays
+the same and only the threshold changes.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
