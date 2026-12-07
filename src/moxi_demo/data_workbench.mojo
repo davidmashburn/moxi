@@ -8,6 +8,8 @@ rendering the retained Moxi view.
 
 from std.collections import List
 from std.math import floor
+from std.memory import Pointer
+from std.origin import Origin
 
 from moxi import (
     BUTTON_KIND,
@@ -134,56 +136,19 @@ def _parse_threshold(text: String) -> _ThresholdResult:
     return _ThresholdResult(True, sign * (whole + fraction))
 
 
-struct WorkbenchRowBuilder(VirtualItemBuilder):
-    """Build a table row from a source-row index supplied by the recycler."""
+struct WorkbenchRowBuilder[origin: Origin](VirtualItemBuilder):
+    """Read the workbench's columns while building the current viewport."""
 
-    var keys: List[Int]
-    var visible_sources: List[Int]
-    var x_values: List[Float32]
-    var y_values: List[Float32]
-    var x_valid: List[Bool]
-    var y_valid: List[Bool]
-    var x_field: String
-    var y_field: String
-    var selected: PlotSelection
+    var state: Pointer[DataWorkbenchState, Self.origin]
 
-    def __init__(
-        out self,
-        keys: List[Int],
-        visible_sources: List[Int],
-        x_values: List[Float32],
-        y_values: List[Float32],
-        x_valid: List[Bool],
-        y_valid: List[Bool],
-        x_field: String,
-        y_field: String,
-        selected: PlotSelection,
-    ):
-        self.keys = keys.copy()
-        self.visible_sources = visible_sources.copy()
-        self.x_values = x_values.copy()
-        self.y_values = y_values.copy()
-        self.x_valid = x_valid.copy()
-        self.y_valid = y_valid.copy()
-        self.x_field = x_field
-        self.y_field = y_field
-        self.selected = selected.clone()
-
-    def __init__(out self, *, copy: Self):
-        self.keys = copy.keys.copy()
-        self.visible_sources = copy.visible_sources.copy()
-        self.x_values = copy.x_values.copy()
-        self.y_values = copy.y_values.copy()
-        self.x_valid = copy.x_valid.copy()
-        self.y_valid = copy.y_valid.copy()
-        self.x_field = copy.x_field
-        self.y_field = copy.y_field
-        self.selected = copy.selected.clone()
+    def __init__(out self, ref[Self.origin] state: DataWorkbenchState):
+        self.state = Pointer(to=state)
 
     def build(self, index: Int, key: Int, bounds: Rect) -> ViewNode:
         # The recycler key stays positional. Resolve it to the source-row
         # index for values and widget identity so sorting never reuses a row's
         # control id for a different source row.
+        ref state = self.state[]
         var row_key = -1
         var x: Float32 = 0.0
         var y: Float32 = 0.0
@@ -191,23 +156,23 @@ struct WorkbenchRowBuilder(VirtualItemBuilder):
         var y_is_valid = False
         var checked = False
         var source = -1
-        if key >= 0 and key < len(self.visible_sources):
-            source = self.visible_sources[key]
-            if source >= 0 and source < len(self.keys):
-                row_key = self.keys[source]
-                x = self.x_values[source]
-                y = self.y_values[source]
-                x_is_valid = self.x_valid[source]
-                y_is_valid = self.y_valid[source]
-            checked = self.selected.contains(row_key)
+        if key >= 0 and key < len(state.cached_visible_sources):
+            source = state.cached_visible_sources[key]
+            if source >= 0 and source < len(state.cached_keys):
+                row_key = state.cached_keys[source]
+                x = state.cached_x[source]
+                y = state.cached_y[source]
+                x_is_valid = state.cached_x_valid[source]
+                y_is_valid = state.cached_y_valid[source]
+            checked = state.data.selected.contains(row_key)
         var mark = "○"
         if checked:
             mark = "●"
         var x_text = String(x) if x_is_valid else "missing"
         var y_text = String(y) if y_is_valid else "missing"
         var text = String(
-            mark, "  row ", row_key, "   ", self.x_field, " = ", x_text,
-            "   ", self.y_field, " = ", y_text,
+            mark, "  row ", row_key, "   ", state.x_field, " = ", x_text,
+            "   ", state.y_field, " = ", y_text,
         )
         var node = ButtonControl(
             DATA_WORKBENCH_TABLE_ROW_BASE + source,
@@ -836,17 +801,7 @@ struct DataWorkbenchState(Component):
         var table_height: Float32 = bounds.height - 470.0
         if table_height < 150.0:
             table_height = 150.0
-        var table_builder = WorkbenchRowBuilder(
-            self.cached_keys,
-            self.cached_visible_sources,
-            self.cached_x,
-            self.cached_y,
-            self.cached_x_valid,
-            self.cached_y_valid,
-            self.x_field,
-            self.y_field,
-            self.data.selected,
-        )
+        var table_builder = WorkbenchRowBuilder(self)
         var virtual = VirtualizedList(
             table_builder,
             self.data.visible_count(),
