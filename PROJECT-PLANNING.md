@@ -372,13 +372,24 @@ now builds fixed-height rows using the existing `VirtualListState`. At
 across 14 windows, and the native offscreen quick benchmark passed at 10,000
 and 100,000 rows. Visible frame latency remains unmeasured by this experiment.
 
-Next, measure a filter edit on an already-sorted table. `set_filter` calls
-the field and threshold setters in sequence, and each rebuilds the visible
-rows and reapplies the active sort. Count the passes and time filter dispatch
-and a rendered frame independently. Try assigning the validated pair before
-a single rebuild. Check invalid fields, missing values, sort order and hidden
-selections against the existing behavior, including when the field stays
-the same and only the threshold changes.
+Completed in `95f0f40` on `experiment/declarative-groups`. Applying a
+validated field and threshold together reduced every sorted filter edit to
+one scan and one sort. At 10,000 rows the scan visited 10,000 source rows
+instead of 20,000. Across 24 edits per build, median mounted dispatch fell
+from 4.22 to 3.87 ms and median software rendering rose from 11.59 to
+12.64 ms. Visible counts, hidden selections and raster checksums matched.
+Model tests covered missing values, invalid fields and stable sort order.
+The native offscreen quick benchmark passed all 12 cases.
+
+Next, measure what the workbench copies into its table-row cache on a
+threshold edit. The edit changes which source rows are visible, but
+`_refresh_cache` also copies all source keys and reconstructs the X and Y
+value and validity arrays. Count those copies and time the cache refresh
+and mounted dispatch separately. Compare refreshing only the visible source
+indices with the current path. Check row IDs, cell values, missing values
+and selection after filtering, switching axes and importing replacement
+data with the same row count. Those last two operations can change cell
+contents even when row positions stay the same.
 
 ## September 18 application validation priority
 
