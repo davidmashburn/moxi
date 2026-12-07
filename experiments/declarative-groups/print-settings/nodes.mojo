@@ -36,6 +36,20 @@ struct Checkbox[S: Screen](Item):
         ui.checkbox(self.text, self.checked, self.change)
 
 
+@fieldwise_init
+struct When[T: Item](Item):
+    comptime Owner = Self.T.Owner
+    var key: String
+    var visible: Bool
+    var child: Self.T
+
+    def emit(self, mut ui: UI[Self.Owner]):
+        if self.visible:
+            ui.begin_scope(self.key)
+            self.child.emit(ui)
+            ui.end_scope()
+
+
 def column[S: Screen, *Items: Item](mut ui: UI[S], var *items: *Items):
     comptime for i in range(len(Items)):
         comptime assert Items[i].Owner == S, "node belongs to a different screen"
