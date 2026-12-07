@@ -85,6 +85,60 @@ binaries for timing and the counting runner for work totals.
 )
 ```
 
+## Applying linked selections to plot marks
+
+The runtime used to copy each interactive point and materialize a list of its
+selection keys while scanning. It now borrows the point and reads its primary
+key or contributor keys in place. Clearing a selection returns immediately.
+A nonempty selection still scans the visible series in plot order, so a
+direct edit to a point's key or contributors takes effect on the next call.
+
+| Rows | Apply both linked selections, before → after (µs) | Mounted dispatch, before → after (µs) | Full refresh, before → after (ms) |
+| ---: | ---: | ---: | ---: |
+| 100 | 21.81 → 1.02 | 62.5 → 63 | 0.120 → 0.076 |
+| 1,000 | 151.25 → 5.89 | 212.5 → 59.5 | 0.755 → 0.564 |
+| 10,000 | 1,487.73 → 79.00 | 1,822.5 → 301 | 7.125 → 5.530 |
+
+The baseline is `8e1270a`, which includes histogram indexing. The workbench
+still builds 15 rows, applies two linked selections, visits N + 18 marks and
+uses one histogram lookup. The speedup at 10,000 rows came from reducing work
+per mark. The 100-row dispatch medians were within 0.5 µs of each other.
+
+### Would a persistent key index pay for itself?
+
+A separate prototype maps a key to its ordered hits in a fixed plot snapshot.
+It only handles single-key queries. Each process alternates the same two
+fixture rows through the optimized live scan and through prepared scatter and
+histogram indices. Checks compare hit identity and ordering, including repeated
+marks, contributors, hidden series, noninteractive points and missing keys.
+
+| Rows | Live scan (µs) | Snapshot lookup (µs) | Build both indices (µs) | Selections to recover build cost |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 0.97 | 0.53 | 15.5 | 36 |
+| 1,000 | 4.72 | 0.55 | 133 | 32 |
+| 10,000 | 48.45 | 0.59 | 1,224 | 26 |
+
+The last column divides median construction time by the per-selection saving
+and rounds up. It excludes index destruction and memory cost. Index storage
+grows with the number of key-to-hit entries. These microbenchmarks use two
+fixture rows in source order. The mounted benchmark uses sorted rows and runs
+in separate processes. Compare variants within each table.
+
+Keep the live scan as the default. A plot's public series and points can change
+without advancing its revision, including changes to contributor identity or
+interactivity. A retained index needs an immutable mark snapshot or a mutation
+boundary that covers every such edit. Revisit it for a workload that repeatedly
+selects on the same plot between refreshes. For the workbench, the next measured
+source of redundant work is computing hidden selection counts twice per press.
+
+To reproduce, use the histogram experiment commands above with baseline
+`8e1270a`. Build `linked-index.mojo` with the candidate source and the same
+`-O3` flags. Run the baseline, candidate and snapshot binaries in that order,
+then in reverse order, and repeat the sequence once. Each binary discards a
+warm-up and emits five samples per size. Timing excludes painting and native
+presentation. The reproduction used Mojo 1.1.0 on arm64 macOS.
+[Raw linked-selection samples](linked-timings.json)
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

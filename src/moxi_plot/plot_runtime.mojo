@@ -517,28 +517,30 @@ struct PlotRuntime:
         """Project an external selection onto every matching local mark."""
         self.linked_selection = selection.clone()
         self.selected_hits = List[PlotHit]()
+        if selection.count() == 0:
+            self.selected = PlotHit()
+            return
         for series_index in range(len(self.plot.series)):
-            if not self.plot.series[series_index].visible:
+            ref series = self.plot.series[series_index]
+            if not series.visible:
                 continue
-            for point_index in range(self.plot.series[series_index].count()):
-                var point = self.plot.series[series_index].points[point_index]
+            for point_index in range(series.count()):
+                ref point = series.points[point_index]
                 if not point.interactive:
                     continue
-                var keys = point.selection_keys()
-                if len(keys) == 0:
-                    keys.append(point.row_key)
-                for row_key in keys:
+                for key_index in range(point.selection_key_count()):
+                    var row_key = point.selection_key_at(key_index)
                     if not selection.contains(row_key):
                         continue
                     var duplicate = False
-                    if self.plot.series[series_index].has_layout_domain:
+                    if series.has_layout_domain:
                         for chosen in self.selected_hits:
-                            if chosen.series_id == self.plot.series[series_index].id and chosen.row_key == row_key:
+                            if chosen.series_id == series.id and chosen.row_key == row_key:
                                 duplicate = True
                     if duplicate:
                         continue
                     var hit = PlotHit()
-                    hit.series_id = self.plot.series[series_index].id
+                    hit.series_id = series.id
                     hit.point_index = point_index
                     hit.row_key = row_key
                     hit.distance_squared = 0.0
