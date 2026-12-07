@@ -14,7 +14,7 @@ The notebook had Beacon open. Each mistake supplied Atlas, then the test deliver
 | Atlas selected by a different notebook | Compiled and edited the receiving notebook’s Atlas page | Same result. Both notebooks have type `Notebook` |
 | Extract the queue reference’s key and construct a new notebook reference | The key already carries no owner information | Compiled and edited the receiving notebook’s Atlas page |
 
-In every misdirected write, Atlas ended as `Notebook Atlas.!` and Beacon stayed `Notebook Beacon.`. The editor read and wrote the same page throughout. What went wrong was the parent's choice of page. A parent type preserves where a selector came from only while callers forward that typed value intact. A UI that must distinguish two open notebooks also needs a way to identify the particular notebook.
+In every misdirected write, Atlas ended as `Notebook Atlas.!` and Beacon stayed `Notebook Beacon.`. The editor read and wrote the same page throughout. What went wrong was the parent's choice of page. A parent type preserves where a selector came from only while callers forward that typed value intact. The [notebook instance trial](../instances/README.md) tests a reusable slot, a slot and generation, and a fresh opening ID against delayed writes after replacement.
 
 ## Verification
 
