@@ -1,5 +1,6 @@
 """App-level workflow tests for the native data workbench surface."""
 
+from std.collections import List
 from moxi import (
     App,
     ACTION_PRESS,
@@ -15,6 +16,7 @@ from moxi import (
     MemoryClipboard,
     MOD_COMMAND,
     MOD_SHIFT,
+    PlotSelection,
     Point,
     PointerEvent,
     POINTER_DOWN_KIND,
@@ -89,6 +91,51 @@ def _read_file(path: String) raises -> String:
         return source.read()
 
 
+def _check_histogram_projection(state: DataWorkbenchState):
+    # Derive expected bins directly from the currently visible field values.
+    var parameters = state._histogram_parameters()
+    var empty = PlotSelection()
+    test_check(state._histogram_selection_for_observations(empty).count() == 0)
+    test_check(state._observations_for_histogram_selection(empty).count() == 0)
+    var all_keys = PlotSelection()
+    var expected_bins = PlotSelection()
+    var expected_rows = PlotSelection()
+    var bin_by_source = List[Int]()
+    for _ in range(state.data.row_count()):
+        bin_by_source.append(-1)
+    for i in range(state.data.visible_count()):
+        var source = state.data.visible_source_index_at(i)
+        if state.data.value_is_valid(state.y_field, source):
+            var bin_index = state._histogram_bin_for_value(
+                state.data.value_at(state.y_field, source), parameters.minimum, parameters.width
+            )
+            bin_by_source[source] = bin_index
+            _ = expected_rows.add(state.data.key_at(source))
+            _ = expected_bins.add(bin_index)
+    for i in range(state.data.row_count()):
+        var source = state.data.row_count() - i - 1
+        var key = state.data.key_at(source)
+        _ = all_keys.add(key)
+        var single = PlotSelection()
+        _ = single.add(key)
+        var projected = state._histogram_selection_for_observations(single)
+        test_check(projected.count() == Int(bin_by_source[source] >= 0))
+        test_check(projected.key_at(0) == bin_by_source[source])
+    var bins = state._histogram_selection_for_observations(all_keys)
+    test_check(bins.keys == expected_bins.keys)
+    var rows = state._observations_for_histogram_selection(bins)
+    test_check(rows.keys == expected_rows.keys)
+    for bin_index in expected_bins.keys:
+        var one_bin = PlotSelection()
+        _ = one_bin.add(bin_index)
+        var members = PlotSelection()
+        for j in range(state.data.visible_count()):
+            var row = state.data.visible_source_index_at(j)
+            if bin_by_source[row] == bin_index:
+                _ = members.add(state.data.key_at(row))
+        test_check(state._observations_for_histogram_selection(one_bin).keys == members.keys)
+
+
 def main() raises:
     # Explicit CSV keys preserve source identity across the batched plot path.
     var keyed = WorkbenchData()
@@ -100,6 +147,7 @@ def main() raises:
     test_check(keyed.sort_visible("y"))
     test_check(keyed.visible_key_at(0) == 400000)
     var keyed_state = DataWorkbenchState(keyed)
+    _check_histogram_projection(keyed_state)
     test_check(keyed_state.scatter_view.data.key_at(0) == 2)
     test_check(keyed_state.scatter_view.data.key_at(1) == 400000)
     test_check(keyed_state.scatter_view.data.row_count() == 2)
@@ -127,6 +175,7 @@ def main() raises:
     test_check(app.component.x_field == "time")
     test_check(_click(app, DATA_WORKBENCH_Y_FIELD_ID))
     test_check(app.component.y_field == "value")
+    _check_histogram_projection(app.component)
     test_check(_click(app, DATA_WORKBENCH_FILTER_FIELD_ID))
     test_check(app.component.filter_field == "size")
 
@@ -244,7 +293,9 @@ def main() raises:
     test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "6.0", 4))
     test_check(app.component.visible_row_count() < app.component.total_row_count())
     test_check(app.component.hidden_selected_row_count() == 1)
+    _check_histogram_projection(app.component)
     test_check(_click(app, DATA_WORKBENCH_CLEAR_FILTER_ID))
+    _check_histogram_projection(app.component)
     test_check(app.component.visible_row_count() == app.component.total_row_count())
     test_check(app.component.selected_row_count() == 1)
     test_check(app.component.hidden_selected_row_count() == 0)
@@ -259,6 +310,7 @@ def main() raises:
     var histogram_builds = app.component.histogram_view.runtime.packet_rebuilds()
     test_check(_click(app, DATA_WORKBENCH_SORT_ID))
     test_check(app.component.sort_descending)
+    _check_histogram_projection(app.component)
     test_check(
         app.component.data.visible_value_at("value", 0)
         >= app.component.data.visible_value_at("value", 1)
@@ -312,6 +364,7 @@ def main() raises:
     test_check(app.component.total_row_count() == 2)
     test_check(app.component.data.key_at(0) == 1000)
     test_check(app.component.data.key_at(1) == 2000)
+    _check_histogram_projection(app.component)
     test_check(not app.component.data.value_is_valid("y", 0))
     test_check(app.component.data.value_is_valid("y", 1))
     test_check(app.component.x_field == "x")
@@ -408,6 +461,7 @@ def main() raises:
     var old_rows = app.component.total_row_count()
     var rejected = app.component.load_csv_text("only\nnot-a-number\n")
     test_check(not rejected.accepted)
+    _check_histogram_projection(app.component)
     test_check(app.component.total_row_count() == old_rows)
     test_check(app.component.status_text().count_codepoints() > 0)
     app.rebuild()
@@ -417,4 +471,15 @@ def main() raises:
         app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID),
     )
     test_check(len(final_scene.commands) > 0)
+    var copied = DataWorkbenchState(copy=app.component)
+    var stale_key = PlotSelection()
+    _ = stale_key.add(2000)
+    test_check(copied._histogram_selection_for_observations(stale_key).count() == 0)
+    var equal = app.component.load_csv_text("key,x,y\n1,2,4\n5,3,4\n")
+    test_check(equal.accepted)
+    _check_histogram_projection(app.component)
+    var missing = app.component.load_csv_text("key,x,y\n1,1,null\n")
+    test_check(missing.accepted)
+    _check_histogram_projection(app.component)
+    _check_histogram_projection(copied)
     print("Moxi data-workbench integration test passed")
