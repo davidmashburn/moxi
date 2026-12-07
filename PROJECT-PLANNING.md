@@ -319,6 +319,20 @@ the fixed-viewport benchmark at 100, 1,000 and 10,000 rows. Time projection,
 applying the linked selections, and ordinary dispatch separately. Report the
 work moved into data refresh and use the results to choose the next target.
 
+Implemented and measured in `7f1df78` on `experiment/declarative-groups`.
+Every measured single-row activation used one histogram lookup and visited
+zero histogram rows. At 10,000 rows, median projection fell from 494 to 0.38 µs,
+dispatch from 2.626 to 2.195 ms, and full refresh rose from 10.744 to
+12.886 ms. At 1,000 rows median dispatch rose from 0.233 to 0.254 ms. The
+workbench integration tests compared both projection directions with a fresh
+calculation after field, filter, sort and import changes.
+
+Next, measure how `PlotRuntime.set_linked_selection` finds matching marks.
+The 10,000-row case visited 10,018 marks per activation after this change.
+Compare a key-based lookup against the scan for hit identity, ordering,
+visibility and multi-key marks. Measure index construction on refresh alongside
+selection dispatch before deciding whether to adopt it.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
