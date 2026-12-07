@@ -7,3 +7,4 @@ for style in blocks calls; do
 done
 pixi run --locked mojo run -I ../../../src -I .. -I calls evaluation_check.mojo
 pixi run --locked mojo run -I ../../../src -I .. -I blocks scope_check.mojo
+pixi run --locked mojo run -I ../../../src -I .. placement_check.mojo
