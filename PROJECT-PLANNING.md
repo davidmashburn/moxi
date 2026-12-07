@@ -288,12 +288,19 @@ views separately when they require additional work. A flat render count can
 hide a full collection copy earlier in the event.
 
 The existing selective-updates experiment exercises editor fan-out and checks
-against a full-render oracle. A fixed-viewport row-selection sweep remains
-open. In the implementation inspected on 2026-12-07
-(`experiment/declarative-groups` at `2f0417f`),
-`src/moxi_demo/data_workbench.mojo` copies row-provider inputs when building the
-table and scans visible observations to map selection to histogram bins. Include
-both paths when measuring the cost of the ordinary linked-workbench interaction.
+against a full-render oracle. The 2026-12-07 fixed-viewport experiment
+(`experiments/workbench-selection/` on the implementation checkout, baseline
+`25b4840`) measured one selected row in the linked workbench at 100, 1,000
+and 10,000 rows. Each semantic activation built 15 row views and invoked zero
+sorts. Borrowing the row provider's inputs eliminated 12 copied column elements
+per source row. End-to-end dispatch times showed no consistent improvement.
+
+Selection still initializes a recycler key per source row, scans visible rows
+twice for selection status, scans them twice for histogram projection, and
+visits the scatter and histogram marks. Next, measure reusing histogram range
+and bin membership across selection changes. Verify hidden selections, missing
+values, and invalidation on filter, field and import changes against full
+recomputation. Native input-to-presentation latency remains unmeasured.
 
 ## September 18 application validation priority
 
