@@ -545,8 +545,9 @@ struct WorkbenchData(ImplicitlyCopyable):
         self._rebuild_visible()
 
     def set_filter(mut self, field: String, threshold: Float32) -> Bool:
-        if not self.set_filter_field(field):
+        if self.field_index(field) < 0:
             return False
+        self.filter_field = field
         self.set_threshold(threshold)
         return True
 

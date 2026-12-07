@@ -1,4 +1,4 @@
-"""Count row-selection work in an isolated copy of the workbench."""
+"""Count mounted selection or filter work in an isolated copy of the workbench."""
 import argparse
 from enum import IntEnum
 from pathlib import Path
@@ -25,6 +25,9 @@ class Counter(IntEnum):
     RECYCLER_EXTENTS_INITIALIZED = 11
     RECYCLER_MEASUREMENT_FLAGS_INITIALIZED = 12
     RECYCLER_OFFSETS_INITIALIZED = 13
+    VISIBLE_REBUILDS = 14
+    FILTER_SOURCE_ROWS = 15
+    SORT_INPUT_ROWS = 16
 
 
 def insert(path, function, anchor, code, within=""):
@@ -51,7 +54,7 @@ def count(path, function, anchor, counter, amount="1", within=""):
     insert(path, function, anchor, call, within)
 
 
-def run(root, tmp):
+def run(root, tmp, filter_edits):
     src = tmp / "src"
     shutil.copytree(root / "src", src)
     demo = src / "moxi_demo/data_workbench.mojo"
@@ -80,6 +83,9 @@ def run(root, tmp):
         raise ValueError("Unrecognized row builder; review copy probe sites")
 
     model = src / "moxi_demo/workbench_data.mojo"
+    count(model, "def _rebuild_visible(", "        self.visible_rows =", Counter.VISIBLE_REBUILDS)
+    count(model, "def _rebuild_visible(", "            var include = True", Counter.FILTER_SOURCE_ROWS)
+    count(model, "def _sort_visible_in_place(", "        var scratch =", Counter.SORT_INPUT_ROWS, "count")
     count(model, "def _sort_visible_in_place(", "        var field_index =", Counter.SORTS)
     count(model, "def selected_visible_count(", "            if self.selected.contains", Counter.VISIBILITY_ROWS)
     dense_key_check = "                if key < 0 or self.key_at(key) != key:"
@@ -99,10 +105,11 @@ def run(root, tmp):
     ):
         count(recycler, "def __init__(", anchor, counter, within="struct VirtualRecycler:")
 
-    bench = tmp / "benchmark.mojo"
+    bench = tmp / ("filter.mojo" if filter_edits else "benchmark.mojo")
     shutil.copyfile(HERE / bench.name, bench)
     insert(bench, "def run(size:", "        var start =", '_ = external_call["probe_reset", Int]()')
-    insert(bench, "def run(size:", "        check_rows(app, source", '_ = external_call["probe_report", Int](size)')
+    report_at = "        test_check(changed)" if filter_edits else "        check_rows(app, source"
+    insert(bench, "def run(size:", report_at, '_ = external_call["probe_report", Int](size)')
     obj = tmp / "counts.o"
     subprocess.run(["cc", "-O2", f"-DNUM_COUNTS={len(Counter)}", "-c", HERE / "counts.c", "-o", obj], check=True)
     binary = tmp / "bench"
@@ -114,7 +121,8 @@ def run(root, tmp):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, default=ROOT)
+    parser.add_argument("--filter-edits", action="store_true")
     args = parser.parse_args()
     print("work rows", *(c.name.lower() for c in Counter), flush=True)
     with tempfile.TemporaryDirectory() as directory:
-        run(args.source_root.resolve(), Path(directory))
+        run(args.source_root.resolve(), Path(directory), args.filter_edits)

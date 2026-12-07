@@ -208,6 +208,40 @@ The native offscreen workbench quick benchmark also passed all 12 cases at
 cold load, filter, hover, resize, scroll and selection. On-screen latency was
 outside this experiment.
 
+## Editing a filter on a sorted table
+
+A threshold edit used to apply the field, rebuild and sort the visible rows
+with the previous threshold, then rebuild and sort again with the new one.
+The combined setter now validates the field and applies both inputs before
+deriving the visible rows once. This matters even when only the threshold
+changes.
+
+| Source rows | Filter row visits per edit | Sorts per edit | Median mounted dispatch (ms) | Median software render (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 2,000 → 1,000 | 2 → 1 | 0.555 → 0.491 | 8.85 → 8.63 |
+| 10,000 | 20,000 → 10,000 | 2 → 1 | 4.22 → 3.87 | 11.59 → 12.64 |
+
+At 10,000 rows the baseline sorted 8,822 row entries across the two passes
+on every edit. The new path sorted the 3,529 rows that passed the narrower
+threshold or the 5,293 that passed the wider one. Both builds returned the
+same visible and hidden-selection counts and the same retained-control and
+plot raster checksums for every measured edit. Model tests check the exact row
+order with ties, missing values, a changed field and a rejected field.
+
+The mounted fixture uses a descending sort, two selected keys and a 1180 × 820
+viewport. Each process alternates the text input between 4.50 and 3.50,
+discards the first pair and records six edits per size. Dispatch includes
+model changes and mounted view updates. Rendering covers retained paint,
+plot scene construction and both software raster passes. Pixel checksums are
+outside the timers. The four processes per build ran in alternating order on
+arm64 macOS with Mojo 1.1.0 (8189361e). The dispatch medians fell at both
+sizes, while the render medians moved in opposite directions. On-screen
+presentation was outside the measurement. [Raw timing samples](filter-timings.json)
+
+To reproduce, use the row-provider protocol below with baseline `a6954d7`,
+add `--filter-edits` to both counting commands and build `filter.mojo` for
+both timing binaries. Compare their `result` lines after the eight-process run.
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

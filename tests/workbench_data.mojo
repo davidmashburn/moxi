@@ -80,7 +80,36 @@ def _check_selection_projections():
     _check_selection_counts(data, 1, 0)
 
 
+def _check_sorted_filter_edits():
+    var data = WorkbenchData()
+    test_check(data.load_csv(
+        "key,value,other,rank\n10,2,8,3\n11,4,,3\n12,,9,5\n13,4,2,\n14,6,7,3\n"
+    ).accepted)
+    test_check(data.sort_visible("rank", True))
+    test_check(data.select_key(11))
+    test_check(data.select_key(12))
+    test_check(data.set_filter("value", 3.0))
+    # Equal ranks keep source order. The missing rank sorts last.
+    test_check(data.visible_count() == 3)
+    test_check(data.visible_key_at(0) == 11)
+    test_check(data.visible_key_at(1) == 14)
+    test_check(data.visible_key_at(2) == 13)
+    _check_selection_counts(data, 1, 1)
+    test_check(data.set_filter("value", 4.0))
+    test_check(data.visible_count() == 1 and data.visible_key_at(0) == 14)
+    _check_selection_counts(data, 0, 2)
+
+    test_check(data.set_filter("other", 7.0))
+    test_check(not data.set_filter("missing", -1.0))
+    test_check(data.filter_is_active() and data.selected_field() == "other")
+    test_check(data.filter_threshold == 7.0)
+    test_check(data.visible_count() == 2)
+    test_check(data.visible_key_at(0) == 12 and data.visible_key_at(1) == 10)
+    _check_selection_counts(data, 1, 1)
+
+
 def main() raises:
+    _check_sorted_filter_edits()
     _check_selection_projections()
     var fixture = make_workbench_fixture()
     test_check(fixture.row_count() == 48)
