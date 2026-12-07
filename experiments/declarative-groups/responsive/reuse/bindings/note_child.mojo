@@ -1,18 +1,7 @@
-from moxi.authoring import Action, Pane, UI
+from moxi.authoring import Action
+from note_pane import Note
 from review import ReviewQueue, ACTIVE, REFERENCE, DETAIL, DRAWER, CONTEXT, name
 from workspace import DraftKey, scope_path
-
-
-@fieldwise_init
-struct Note(Pane):
-    comptime Context = String
-    var text: String
-
-    def replace(mut self, value: String):
-        self.text = value
-
-    def render(self, mut ui: UI[Self, String], label: String):
-        ui.text_input(label, self.text, Self.replace)
 
 
 def write_note(mut queue: ReviewQueue, key: Int, action: Action[Note, String]):
