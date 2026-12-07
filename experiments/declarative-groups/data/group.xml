@@ -1,0 +1,22 @@
+<document>
+  <fragment name="revert">
+    <button text="Revert group" action="revert_group"/>
+  </fragment>
+  <section key="group">
+    <label bind="name"/>
+    <button text="Reverse drafts" action="reverse_drafts"/>
+    <use name="revert"/>
+    <button text="Toggle details" action="toggle_details"/>
+    <button text="Toggle dirty only" action="toggle_filter"/>
+    <button text="Pin next" action="pin_next"/>
+    <section key="pinned">
+      <drafts include="pinned_draft"/>
+    </section>
+    <when test="expanded">
+      <section key="details">
+        <drafts include="visible_draft"/>
+        <use name="revert"/>
+      </section>
+    </when>
+  </section>
+</document>

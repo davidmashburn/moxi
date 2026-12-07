@@ -1,0 +1,18 @@
+document(
+    fragment("revert", button("Revert group", action="revert_group")),
+    section("group",
+        label(bind="name"),
+        button("Reverse drafts", action="reverse_drafts"),
+        use("revert"),
+        button("Toggle details", action="toggle_details"),
+        button("Toggle dirty only", action="toggle_filter"),
+        button("Pin next", action="pin_next"),
+        section("pinned", drafts(include="pinned_draft")),
+        when("expanded",
+            section("details",
+                drafts(include="visible_draft"),
+                use("revert"),
+            ),
+        ),
+    ),
+)
