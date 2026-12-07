@@ -1,0 +1,13 @@
+--- a/src/moxi_demo/data_workbench.mojo
++++ b/src/moxi_demo/data_workbench.mojo
+@@ -496,2 +496,5 @@
+-    def _refresh_visuals(mut self):
+-        self._refresh_cache()
++    def _refresh_visuals(mut self, *, visibility_only: Bool = False):
++        if visibility_only:
++            self.cached_visible_sources = self.data.visible_indices()
++        else:
++            self._refresh_cache()
+@@ -643 +646 @@
+-        self._refresh_visuals()
++        self._refresh_visuals(visibility_only=True)

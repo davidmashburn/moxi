@@ -143,8 +143,8 @@ arbitrary source decimal precision.
 
 ## Composition lessons
 
-The application exposed three concrete traps worth checking in other Moxi
-consumers:
+The workbench illustrates several choices that also apply to other Moxi
+applications.
 
 - Assign labels their own IDs. Deriving a label ID with `button_id + 1`
   collides when the next button already owns that number. Keep the control
@@ -153,11 +153,13 @@ consumers:
   `render_scene(...)` calls each begin a custom paint frame; the second
   replaces the first. `combined_scene(scatter_bounds, histogram_bounds)`
   gathers both scenes with separate clips for one native submission.
-- Keep table position separate from observation identity. A virtual list's
-  positional recycler keys locate visible slots; the row builder maps each
-  position to the model's source index and stable observation key. Repeated
-  `set_key(...)` calls scan the recycler and can reject permutations against
-  its existing default keys.
+- Keep table position separate from observation identity. The row builder
+  maps each visible slot to a source index for the control ID and uses the
+  observation key for selection. Sorting can move a selected observation.
+- Let the viewport bound cell preparation. The model already holds the
+  visible source indices, keys, values and validity flags. Reading two cells
+  when a row is built avoids maintaining a second copy of every row's cells
+  whenever the filter, axes or dataset change.
 
 For example, the initial host submitted each plot independently:
 
