@@ -22,6 +22,9 @@ class Counter(IntEnum):
     RECYCLER_KEYS_INITIALIZED = 8
     HISTOGRAM_KEY_LOOKUPS = 9
     VISIBILITY_KEY_CHECKS = 10
+    RECYCLER_EXTENTS_INITIALIZED = 11
+    RECYCLER_MEASUREMENT_FLAGS_INITIALIZED = 12
+    RECYCLER_OFFSETS_INITIALIZED = 13
 
 
 def insert(path, function, anchor, code, within=""):
@@ -86,8 +89,15 @@ def run(root, tmp):
     count(runtime, "def set_linked_selection(", "        self.linked_selection =", Counter.LINKED_UPDATES)
     count(runtime, "def set_linked_selection(", "                if not point.interactive:", Counter.PLOT_POINTS)
 
-    count(src / "moxi/layout_primitives.mojo", "def __init__(", "            self.keys.append(index)",
-          Counter.RECYCLER_KEYS_INITIALIZED, within="struct VirtualRecycler:")
+    recycler = src / "moxi/layout_primitives.mojo"
+    for anchor, counter in (
+        ("            self.keys.append(index)", Counter.RECYCLER_KEYS_INITIALIZED),
+        ("            self.item_extents.append(", Counter.RECYCLER_EXTENTS_INITIALIZED),
+        ("            self.measured.append(0)", Counter.RECYCLER_MEASUREMENT_FLAGS_INITIALIZED),
+        ("        self.prefix_offsets.append(0.0)", Counter.RECYCLER_OFFSETS_INITIALIZED),
+        ("            self.prefix_offsets.append(\n", Counter.RECYCLER_OFFSETS_INITIALIZED),
+    ):
+        count(recycler, "def __init__(", anchor, counter, within="struct VirtualRecycler:")
 
     bench = tmp / "benchmark.mojo"
     shutil.copyfile(HERE / bench.name, bench)

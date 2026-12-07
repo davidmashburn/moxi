@@ -357,6 +357,12 @@ active slots, measured variable heights, prefix-offset lookup,
 anchor-preserving updates, and `ensure_visible()`. `ScrollState` clamps
 offsets against content and viewport extents.
 
+For a table with uniform row height, use `VirtualListState.visible()` to
+build the viewport and overscan rows. Resolve each visible position to its
+source row before assigning a control ID so sorting preserves identity.
+If the list uses measured heights or recycled slots, retain its recycler
+across updates. Constructing a fresh one initializes storage for every item.
+
 ### Experimental collection interaction foundation
 
 The post-0.5 interaction slice adds renderer-independent contracts for features
