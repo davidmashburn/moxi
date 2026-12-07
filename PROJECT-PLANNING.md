@@ -348,6 +348,22 @@ sparsely filtered cases, including selected keys that disappear on import.
 Compare the counts with a full scan and measure mounted dispatch before
 considering another retained index.
 
+Completed in `63a8f67` on `experiment/declarative-groups`. At 10,000
+unfiltered rows, the two reads now check one selected key each and visit zero
+visible rows. Median dispatch went from 754.5 to 426 µs over 40 samples per
+variant, with substantial process-to-process variation. The two smaller
+fixtures had slightly higher medians. Counts matched a full scan across
+filter, sort and CSV replacement cases. A partial view with a hidden selection
+can still require a full visible scan. Defer a visibility index until that
+case shows up as a cost in a representative workload.
+
+Next, measure virtual-list construction during a workbench row press. The
+10,000-row fixture still initializes 10,000 positional keys to build 15 row
+views. Isolate the cost of initializing keys, extents and offsets. Compare
+fixed-height positional rows with the current recycler at the top, middle and
+end of the list. Check row identities, bounds and overscan after scrolling,
+sorting and filtering before changing the shared virtual-list API.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
