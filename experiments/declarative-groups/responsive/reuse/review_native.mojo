@@ -38,7 +38,7 @@ def main() raises:
     external_call["responsive_resize", NoneType](Float32(480), Float32(610))
     frame(app, window, renderer)
     require(app.root_bounds.width == 480 and editor(app, ACTIVE, DRAWER) == active, "resize lost active editor")
-    require(editor(app, REFERENCE, DRAWER) == held and app.focus_id() == held, "resize lost pinned editor")
+    require(editor(app, REFERENCE, CONTEXT) == held and app.focus_id() == held, "resize lost pinned editor")
     require(external_call["responsive_selected_start", Int32]() == 1 and external_call["responsive_selected_length", Int32]() == 3, "resize lost native selection")
     capture("compact")
     external_call["responsive_commit", NoneType]()

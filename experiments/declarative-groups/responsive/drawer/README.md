@@ -46,3 +46,5 @@ The checks used the screen at commit `58522a3`, Mojo 1.1.0 (`8189361e`) and macO
 | Pin through accessibility while text is marked, then focus and edit the copy | Marked text survived pinning. Focusing the copy cleared native marked text. An AppKit commit reached the shared draft and the primary editor. Closing released native editor focus. Reopening and widening preserved both IDs. [Pinned](evidence/direct/pinned.png) |
 
 At each captured state, the PNG was byte-identical across the three surfaces. The native probe supplies the focused presentation ID to Moxi's existing native editor-key hook. Addressed accessibility actions and synthetic AppKit text composition were exercised. Physical IME candidate selection, pointer clicks during composition, and native rendering of the optional byte-count edit were outside this run. The linker warned that a Mojo object targets macOS 27.2 while the link target is 27.0. All three native executables ran on 27.2.1.
+
+The [two-screen follow-up](../reuse/README.md) tests a pin that keeps its own document when the user advances to the next review.

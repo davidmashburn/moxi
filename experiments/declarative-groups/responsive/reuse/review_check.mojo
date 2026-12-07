@@ -46,7 +46,7 @@ def main() raises:
     require(not app.component.host.accepts(stale) and editor(app, ACTIVE, DETAIL) != old_active, "active review did not retire")
     _ = app.resize(Rect(0, 0, 480, 610))
     var active = editor(app, ACTIVE, DRAWER)
-    require(editor(app, REFERENCE, DRAWER) == held and app.focus_id() == held, "pin moved to wrong panel or lost focus")
+    require(editor(app, REFERENCE, CONTEXT) == held and app.focus_id() == held, "pin moved to wrong panel or lost focus")
     require(app.component.host.accepts(saved) and app.update(saved.event), "pin lost its pending edit")
     require(app.component.host.root.atlas == "Pdd an example." and app.component.host.root.beacon == "Confirm the figures.", "pin edit missed its selection or changed the active review")
     require(app.dispatch(edit(active, "!")), "active edit rejected")
