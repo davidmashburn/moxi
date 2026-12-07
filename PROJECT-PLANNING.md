@@ -381,15 +381,21 @@ from 4.22 to 3.87 ms and median software rendering rose from 11.59 to
 Model tests covered missing values, invalid fields and stable sort order.
 The native offscreen quick benchmark passed all 12 cases.
 
-Next, measure what the workbench copies into its table-row cache on a
-threshold edit. The edit changes which source rows are visible, but
-`_refresh_cache` also copies all source keys and reconstructs the X and Y
-value and validity arrays. Count those copies and time the cache refresh
-and mounted dispatch separately. Compare refreshing only the visible source
-indices with the current path. Check row IDs, cell values, missing values
-and selection after filtering, switching axes and importing replacement
-data with the same row count. Those last two operations can change cell
-contents even when row positions stay the same.
+Completed in `e4457ff` on `experiment/declarative-groups`. The table now
+reads two cells from the model for each mounted row. At 10,000 rows a
+threshold edit built 15 rows and eliminated 10,000 copied keys, 40,000
+axis value and validity entries and 3,529–5,293 copied visible indices.
+Median filter dispatch fell from 2.97 to 2.46 ms across 36 edits per build.
+Median row-press time was 74 µs before and 76 µs after. The partial-cache
+alternative displayed a stale missing value after an in-place model edit.
+Direct reads matched the baseline there and across 199 mounted row records.
+
+This closes the scoped row-cache experiment. Before selecting another
+application cache to optimize, measure a threshold edit through the native
+window. Trace the input event to draw completion and, where observable,
+display presentation. Compare those intervals with the mounted dispatch
+and offscreen rendering measurements. The application-author lesson is
+recorded in `docs/data-workbench.md` on the implementation branch.
 
 ## September 18 application validation priority
 
