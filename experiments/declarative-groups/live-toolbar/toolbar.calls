@@ -1,0 +1,5 @@
+toolbar(
+    button("Apply draft", key="primary", action="apply", shortcut="cmd+s"),
+    button("Revert draft", key="secondary", action="revert", shortcut="cmd+r"),
+    button("Increment draft", key="increment", action="increment", shortcut="cmd+k"),
+)

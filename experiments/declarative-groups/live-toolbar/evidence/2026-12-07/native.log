@@ -1,0 +1,5 @@
+ld: warning: Mojo archive was built for newer 'macOS' version (27.2) than being linked (27.0)
+PASS native mouse click and Command keys; live rename/reorder and shortcut continuity
+PASS native shortcut reassignment from saved data without remounting commands
+PASS native invalid-edit diagnostic and continued operation of the last usable toolbar
+PASS native live recovery and action replacement; stale capture rejected; shortcut invokes Revert

@@ -1,0 +1,10 @@
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+PASS rename/reorder retain IDs; captured action and shortcuts use the current model
+PASS saved shortcut reassignment takes effect atomically without remounting commands
+PASS invalid syntax and duplicate shortcuts preserve the complete last usable recipe
+PASS valid edit recovers; replacement retires captured and queued input; shortcut follows replacement
+PASS removal/remount does not resurrect an old lifetime; modifier matching is exact
