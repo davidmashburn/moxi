@@ -22,12 +22,28 @@ def press(mut app: Trial, target: Int) raises:
 
 
 def main() raises:
-    var app = Trial(HandlerHost(PrintSettings(False, 1)), Rect(0, 0, 480, 420))
+    var app = Trial(HandlerHost(PrintSettings(duplex=False, copies=1, short_edge=False)), Rect(0, 0, 480, 420))
     var add = find(app, BUTTON_KIND, "Add copy")
     var delayed = app.component.capture(add)
-    press(app, find(app, CHECKBOX_KIND, "Two-sided"))
+    var duplex = find(app, CHECKBOX_KIND, "Two-sided")
+    if find(app, CHECKBOX_KIND, "Flip on short edge") >= 0:
+        raise Error("one-sided printing exposed the binding option")
+    press(app, duplex)
+    var binding = find(app, CHECKBOX_KIND, "Flip on short edge")
+    press(app, binding)
+    if not app.component.root.short_edge:
+        raise Error("binding selection missed the model")
+    var obsolete = app.component.queue(Event(SemanticActionEvent(binding, ACTION_PRESS)))
+    press(app, duplex)
+    if find(app, CHECKBOX_KIND, "Flip on short edge") >= 0 or deliver(app, obsolete):
+        raise Error("hidden binding accepted queued input")
+    press(app, duplex)
+    var remounted = find(app, CHECKBOX_KIND, "Flip on short edge")
+    if remounted < 0 or remounted == binding or deliver(app, obsolete) or not app.component.root.short_edge:
+        raise Error("binding lifetime or preference was lost")
+
     if not app.component.root.duplex or not deliver(app, delayed):
         raise Error("changing duplex lost the queued command")
     if find(app, LABEL_KIND, "Copies: 2") < 0 or find(app, BUTTON_KIND, "Add copy") != add:
         raise Error("wrong copy count or command identity")
-    print("PASS duplex toggle and queued copy command")
+    print("PASS binding remount rejects old input and preserves preference and queued copy command")

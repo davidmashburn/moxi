@@ -7,6 +7,11 @@ struct PrintSettings(Screen):
     var duplex: Bool
     var copies: Int
 
+    var short_edge: Bool
+
+    def set_short_edge(mut self, value: Bool):
+        self.short_edge = value
+
     def set_duplex(mut self, value: Bool):
         self.duplex = value
 
