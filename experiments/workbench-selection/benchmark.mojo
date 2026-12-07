@@ -1,7 +1,8 @@
 """Measure mounted row activation with exactly one selected row at a time."""
 
+from std.collections import List
 from std.time import perf_counter_ns
-from moxi import App, Rect, Event, SemanticActionEvent, ACTION_PRESS, test_check
+from moxi import App, Rect, PlotSelection, Event, SemanticActionEvent, ACTION_PRESS, test_check
 from moxi_demo.data_workbench import (
     DataWorkbenchState, DATA_WORKBENCH_SORT_ID, DATA_WORKBENCH_TABLE_ROW_BASE,
 )
@@ -51,6 +52,38 @@ def check_rows(app: App[DataWorkbenchState], selected_source: Int, bounds: Rect)
         test_check(scatter.contains(app.component.data.key_at(selected_source)))
 
 
+def measure_stages(mut state: DataWorkbenchState, size: Int):
+    var observations = List[PlotSelection]()
+    var bins = List[PlotSelection]()
+    for i in range(2):
+        var single = PlotSelection()
+        _ = single.add(state.data.visible_key_at(i))
+        bins.append(state._histogram_selection_for_observations(single))
+        observations.append(single^)
+    comptime batch = 32
+    for repetition in range(6):
+        var checksum = 0
+        var start = perf_counter_ns()
+        for i in range(batch):
+            var projected = state._histogram_selection_for_observations(observations[i % 2])
+            checksum += projected.key_at(0)
+        var project_ns = (perf_counter_ns() - start) // batch
+        test_check(checksum == (bins[0].key_at(0) + bins[1].key_at(0)) * (batch // 2))
+        start = perf_counter_ns()
+        for i in range(batch):
+            state.scatter_view.runtime.set_linked_selection(observations[i % 2])
+            state.histogram_view.runtime.set_linked_selection(bins[i % 2])
+        var apply_ns = (perf_counter_ns() - start) // batch
+        test_check(state.scatter_view.runtime.selection().keys == observations[1].keys)
+        start = perf_counter_ns()
+        state._refresh_visuals()
+        var refresh_ns = perf_counter_ns() - start
+        if repetition > 0:
+            print("project_ns", size, project_ns)
+            print("apply_ns", size, apply_ns)
+            print("refresh_ns", size, refresh_ns)
+
+
 def run(size: Int):
     var bounds = Rect(0, 0, 1180, 820)
     var app = App[DataWorkbenchState](DataWorkbenchState(make_workbench_fixture(size)), bounds)
@@ -66,6 +99,7 @@ def run(size: Int):
             print("select_ns", size, elapsed)
         activate(app, target)
         check_rows(app, -1, bounds)
+    measure_stages(app.component, size)
 
 
 def main():

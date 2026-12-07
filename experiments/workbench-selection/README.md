@@ -18,7 +18,7 @@ not establish a latency improvement.
 
 ## Where the remaining work goes
 
-For N unfiltered fixture rows, both implementations did the following work per
+For N unfiltered fixture rows, the owned and borrowed providers did the following work per
 selection. Counts were identical across all six activations at each size.
 
 | Consumer | Observed work |
@@ -28,14 +28,66 @@ selection. Counts were identical across all six activations at each size.
 | Linked histogram | Finding the range visited N rows, then projecting the selected observation onto bins visited N more. |
 | Linked plots | Applying the two selections examined N scatter points and 18 histogram points. |
 
-The next experiment is to reuse histogram range and bin membership across
-selection changes. Measure projection separately from applying the result to
-plot marks. Check against full recomputation after filtering, changing the Y
-field and importing data, including hidden selections and missing values.
+## Histogram selection experiment
 
-## Protocol and reproduction
+The workbench now indexes each visible observation with a valid Y value by
+stable key when it refreshes the histogram. Selecting one row looks up its bin.
+Filtering, changing fields and replacing the data rebuild the index. Sorting
+only changes the traversal order used for multi-row and reverse selection.
+The index holds one entry per visible valid observation. Building it adds a
+pass over visible rows when the histogram has a valid range.
 
-Run from the repository root. The baseline is `25b4840`; the candidate changes
+Each of six instrumented activations at each size went from two histogram
+scans (2N row visits) to zero row visits and one lookup. Both builds applied
+the linked selections to N + 18 marks and constructed 15 table rows.
+
+| Rows | Project one row (µs) | Apply both linked selections (ms) | Mounted dispatch (ms) | Full plot-data refresh (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 100 | 4.03 → 0.38 | 0.021 → 0.021 | 0.086 → 0.081 | 0.125 → 0.140 |
+| 1,000 | 45.36 → 0.36 | 0.286 → 0.215 | 0.233 → 0.254 | 1.171 → 1.029 |
+| 10,000 | 494.28 → 0.38 | 4.118 → 3.496 | 2.626 → 2.195 | 10.744 → 12.886 |
+
+Each pair shows the borrowed-provider baseline at `1e370ef` followed by the
+indexed workbench. Each cell is the median of 20 samples per variant and size.
+The measured projection cost stays below half a microsecond across this sweep.
+Dispatch and refresh timings vary by size. At 10,000 rows refresh took about
+2.14 ms longer. Applying linked selections still visits all 10,018 marks.
+That makes the plot runtime's selection-to-mark lookup the next experiment.
+Check the selected hit order and mark visibility against the existing scan
+before adopting an index there.
+
+Projection and application are timed in separate batches of 32, alternating
+two preselected observations. Application uses precomputed bins. A refresh
+sample rebuilds both plots from the same fixture with an empty model selection.
+These are independent workloads with different starting states and cannot be
+summed to obtain dispatch time. The dispatch sample uses the ordinary mounted
+semantic press described below. Native presentation is outside these timings.
+[Raw histogram timing samples](histogram-timings.json)
+
+To reproduce the histogram experiment, run the following from the repository
+root with the indexed implementation checked out. Use the uninstrumented
+binaries for timing and the counting runner for work totals.
+
+```sh
+(
+    set -e
+    experiment=experiments/workbench-selection
+    tmpdir=$(mktemp -d)
+    trap 'rm -rf "$tmpdir"' EXIT
+    git archive 1e370ef src | tar -xf - -C "$tmpdir"
+    python3 "$experiment/count.py" --source-root "$tmpdir"
+    python3 "$experiment/count.py"
+    pixi run mojo build -O3 -I "$tmpdir/src" "$experiment/benchmark.mojo" -o "$tmpdir/baseline"
+    pixi run mojo build -O3 -I src "$experiment/benchmark.mojo" -o "$tmpdir/indexed"
+    for variant in baseline indexed indexed baseline baseline indexed indexed baseline; do
+        "$tmpdir/$variant"
+    done
+)
+```
+
+## Row-provider experiment protocol
+
+Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes
 the workbench row provider to borrow its input. The measurements used native
 arm64 macOS and Mojo 1.1.0 (8189361e) on 2026-12-07.
 

@@ -20,6 +20,7 @@ class Counter(IntEnum):
     LINKED_UPDATES = 6
     PLOT_POINTS = 7
     RECYCLER_KEYS_INITIALIZED = 8
+    HISTOGRAM_KEY_LOOKUPS = 9
 
 
 def insert(path, function, anchor, code, within=""):
@@ -51,11 +52,16 @@ def run(root, tmp):
     shutil.copytree(root / "src", src)
     demo = src / "moxi_demo/data_workbench.mojo"
     count(demo, "def build(self, index:", "        var row_key = -1", Counter.ROW_BUILDS)
-    for method, counter in [
-        ("def _histogram_parameters(", Counter.HISTOGRAM_RANGE_ROWS),
-        ("def _histogram_selection_for_observations(", Counter.HISTOGRAM_MEMBERSHIP_ROWS),
-    ]:
-        count(demo, method, "            var source = self.data.visible_source_index_at(visible_index)", counter)
+    source_row = "            var source = self.data.visible_source_index_at(visible_index)"
+    count(demo, "def _histogram_parameters(", source_row, Counter.HISTOGRAM_RANGE_ROWS)
+    projection = "def _histogram_selection_for_observations("
+    if "var histogram_bin_by_key:" in demo.read_text():
+        count(demo, projection, "            var key = self.data.visible_key_at(visible_index)",
+              Counter.HISTOGRAM_MEMBERSHIP_ROWS)
+        count(demo, projection, "            var bin_index = self.histogram_bin_by_key.get",
+              Counter.HISTOGRAM_KEY_LOOKUPS)
+    else:
+        count(demo, projection, source_row, Counter.HISTOGRAM_MEMBERSHIP_ROWS)
 
     # Recognize both the baseline owned constructor and the measured borrowed implementation.
     builder = demo.read_text().split("struct WorkbenchRowBuilder", 1)[1].split("    def build(", 1)[0]

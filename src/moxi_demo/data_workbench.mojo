@@ -6,7 +6,7 @@ table.  Hosts own the native window and submit ``combined_scene`` once after
 rendering the retained Moxi view.
 """
 
-from std.collections import List
+from std.collections import Dict, List
 from std.math import floor
 from std.memory import Pointer
 from std.origin import Origin
@@ -208,6 +208,7 @@ struct DataWorkbenchState(Component):
     var selected_csv: String
     var svg_markup: String
     var status: String
+    var histogram_bin_by_key: Dict[Int, Int]
     var cached_keys: List[Int]
     var cached_visible_sources: List[Int]
     var cached_x: List[Float32]
@@ -230,6 +231,7 @@ struct DataWorkbenchState(Component):
         self.selected_csv = copy.selected_csv
         self.svg_markup = copy.svg_markup
         self.status = copy.status
+        self.histogram_bin_by_key = copy.histogram_bin_by_key.copy()
         self.cached_keys = copy.cached_keys.copy()
         self.cached_visible_sources = copy.cached_visible_sources.copy()
         self.cached_x = copy.cached_x.copy()
@@ -256,6 +258,7 @@ struct DataWorkbenchState(Component):
             self.data.row_count(),
             " rows · choose fields, filter, select, and export",
         )
+        self.histogram_bin_by_key = Dict[Int, Int]()
         self.cached_keys = List[Int]()
         self.cached_visible_sources = List[Int]()
         self.cached_x = List[Float32]()
@@ -273,7 +276,7 @@ struct DataWorkbenchState(Component):
         var histogram_spec = self._histogram_spec()
         self.scatter_view = PlotView(scatter_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
         self.histogram_view = PlotView(histogram_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
-        self._fit_histogram_domain()
+        self._refresh_histogram_projection()
         self._refresh_cache()
 
     def __init__(out self):
@@ -294,6 +297,7 @@ struct DataWorkbenchState(Component):
             self.data.row_count(),
             " rows · choose fields, filter, select, and export",
         )
+        self.histogram_bin_by_key = Dict[Int, Int]()
         self.cached_keys = List[Int]()
         self.cached_visible_sources = List[Int]()
         self.cached_x = List[Float32]()
@@ -311,7 +315,7 @@ struct DataWorkbenchState(Component):
         var histogram_spec = self._histogram_spec()
         self.scatter_view = PlotView(scatter_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
         self.histogram_view = PlotView(histogram_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
-        self._fit_histogram_domain()
+        self._refresh_histogram_projection()
         self._refresh_cache()
 
     def _plot_table(self) -> PlotDataTable:
@@ -409,16 +413,27 @@ struct DataWorkbenchState(Component):
             result.width = 1.0
         return result^
 
-    def _fit_histogram_domain(mut self):
-        """Include the final histogram bin's x2 edge in the x scale.
+    def _refresh_histogram_projection(mut self):
+        """Index visible observations and fit the plot to the same bin edges.
 
         ``Plot.fit_to_data`` fits positional x values, while histogram bars
         use ``x2`` for their right edge. The final bar therefore needs an
         application-provided upper bound equal to the computed data maximum.
         """
+        self.histogram_bin_by_key = Dict[Int, Int]()
         var parameters = self._histogram_parameters()
         if not parameters.valid:
             return
+        for visible_index in range(self.data.visible_count()):
+            var source = self.data.visible_source_index_at(visible_index)
+            if self.data.value_is_valid(self.y_field, source):
+                self.histogram_bin_by_key[self.data.key_at(source)] = (
+                    self._histogram_bin_for_value(
+                        self.data.value_at(self.y_field, source),
+                        parameters.minimum,
+                        parameters.width,
+                    )
+                )
         self.histogram_view.runtime.plot.set_x_domain(
             parameters.minimum,
             parameters.maximum,
@@ -438,22 +453,18 @@ struct DataWorkbenchState(Component):
         observations: PlotSelection,
     ) -> PlotSelection:
         var result = PlotSelection()
-        var parameters = self._histogram_parameters()
-        if not parameters.valid:
+        if observations.count() == 0:
             return result^
+        if observations.count() == 1:
+            var bin_index = self.histogram_bin_by_key.get(observations.key_at(0), -1)
+            _ = result.add(bin_index)
+            return result^
+        # Selection keys are ordered. Emit bins in current table order even
+        # when the observations were selected before the table was sorted.
         for visible_index in range(self.data.visible_count()):
-            var source = self.data.visible_source_index_at(visible_index)
-            if source < 0 or not self.data.value_is_valid(self.y_field, source):
-                continue
-            var key = self.data.key_at(source)
+            var key = self.data.visible_key_at(visible_index)
             if observations.contains(key):
-                _ = result.add(
-                    self._histogram_bin_for_value(
-                        self.data.value_at(self.y_field, source),
-                        parameters.minimum,
-                        parameters.width,
-                    )
-                )
+                _ = result.add(self.histogram_bin_by_key.get(key, -1))
         return result^
 
     def _observations_for_histogram_selection(
@@ -461,20 +472,12 @@ struct DataWorkbenchState(Component):
         bins: PlotSelection,
     ) -> PlotSelection:
         var result = PlotSelection()
-        var parameters = self._histogram_parameters()
-        if not parameters.valid:
+        if bins.count() == 0:
             return result^
         for visible_index in range(self.data.visible_count()):
-            var source = self.data.visible_source_index_at(visible_index)
-            if source < 0 or not self.data.value_is_valid(self.y_field, source):
-                continue
-            var bin_index = self._histogram_bin_for_value(
-                self.data.value_at(self.y_field, source),
-                parameters.minimum,
-                parameters.width,
-            )
-            if bins.contains(bin_index):
-                _ = result.add(self.data.key_at(source))
+            var key = self.data.visible_key_at(visible_index)
+            if bins.contains(self.histogram_bin_by_key.get(key, -1)):
+                _ = result.add(key)
         return result^
 
     def _refresh_cache(mut self):
@@ -495,7 +498,7 @@ struct DataWorkbenchState(Component):
         var table = self._plot_table()
         self.scatter_view.replace_spec(self._scatter_spec(), table)
         self.histogram_view.replace_spec(self._histogram_spec(), table)
-        self._fit_histogram_domain()
+        self._refresh_histogram_projection()
         var selection = self.data.selected.clone()
         self.scatter_view.runtime.set_linked_selection(selection)
         self.histogram_view.runtime.set_linked_selection(
