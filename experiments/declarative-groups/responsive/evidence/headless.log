@@ -1,0 +1,6 @@
+PASS wide -> narrow detail retains ID, focus, text, selection and marked text
+PASS explicit reparent preserves active editor; duplicate shares text with fresh transient state
+PASS duplicate edits synchronize text; blur ends composition; removal rejects delayed input
+PASS narrow switching retains text/selection, drops focus and rejects hidden queued input
+LIMIT headless hide/show retains marked text without restoring an OS IME session
+PASS draft text survives document switching; document editor lifetimes retire

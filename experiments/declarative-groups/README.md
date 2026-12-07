@@ -74,12 +74,35 @@ the [behavior check](check.mojo) separately against all four surfaces.
 | Revert an empty group and then append a draft | Empty stayed empty. The fresh draft kept its key and adopted the current saved title. |
 
 The [compiler checks](data/check_compiler.py) also compare the parsed documents,
-rename a shared fragment button once, and reject six malformed recipes. In a
+rename a shared fragment button once, and reject six malformed recipes. At the four-surface baseline, in a
 separate Marko probe, the installed official HTML and DOM compilers accepted
 `<for|draft| of=input.drafts by="id"><p>${draft.title}</p></for>` with zero
 diagnostics. Moxi's [Marko translator](../tags-authoring/compile.cjs)
 rejected it at line 1, column 1 with `Unsupported tag structure`.
 
-The check exercises the existing single-column host. Native-window input,
-browser rendering, live recipe reload, large-list performance, and independent
-human authoring trials remain unverified.
+The four-surface check exercises the existing single-column host. The follow-up
+trials below exercise native windows, layout changes and live file reload.
+
+## Workspace trials
+
+The [plan](https://github.com/davidmashburn/moxi/blob/5f1c353/docs/design/declarative-workspace-trials.md)
+was published before implementation. Each trial isolates a different design decision.
+
+| Decision | What the trial established |
+| --- | --- |
+| [Live toolbar recipe](live-toolbar/README.md) | A running window accepts a renamed or reordered command and preserves its identity. Changing the action under the same recipe key retires the old command. An invalid file shows a diagnostic while the previous commands and shortcuts still work. |
+| [Responsive editor lifetime](responsive/README.md) | Moving a visible editor can preserve selection and composition. Two editors can share draft text while owning separate input state. On macOS, the reused native field editor also needs the focused presentation's identity to clear marked text when focus switches to the duplicate. |
+| [Named slots](slots/README.md) | A saved recipe can supply a second command and replace the empty state while inheriting a working editor. Typed Mojo still owns draft state, slot selection and action delivery. |
+| [Keyed Marko drafts](../tags-authoring/README.md) | The translator lowers a bounded loop over literal records to keyed Moxi children. Delayed edits follow the surviving row after reversal and are rejected after removal. Native accessibility presses reversed the rows and removed Beta in a 620 × 800 pt macOS window. [Captured result](../tags-authoring/evidence/keyed-reverse-remove.png) |
+| [Unassisted authoring trial](slots/TRIAL.md) | Both starting surfaces and private completed variants were checked against the same task. Human participation is pending. |
+
+A conditional warning exposed a practical difference between the authoring
+surfaces. In an initial Mojo blocks attempt the warning took the positional
+identity of the following button. The host rejected the change of control kind.
+Scoping the conditional child fixed it. The call-data compiler can emit that
+scope automatically because it sees the conditional in the recipe.
+
+These results favor stable presentation keys for active editors and explicit
+command lifetimes in a live recipe. They leave the choice of default authoring
+syntax open. The trials cover small fixtures on macOS and headless Moxi.
+Browser behavior, large collections and unassisted author preference remain open.

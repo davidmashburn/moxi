@@ -1,0 +1,25 @@
+ld: warning: object file (temporary Mojo archive) was built for newer 'macOS' version (27.2) than being linked (27.0)
+MODE plain MacOSRenderer baseline
+PASS native AppKit resize preserves focused field identity and native selection
+PASS native accessibility Move editor action preserves field selection
+OBSERVED native marked text after dispatch/render: 1 model: Atlas: keep the editor, change its place.
+PASS native accessibility reparent keeps AppKit marked text on the same Moxi editor
+OBSERVED native marked text after narrow resize: 1
+OBSERVED duplicate focus reuses native field: True native marked text: 1 Moxi marked text:
+LIMIT baseline carries AppKit marked text into a distinct Moxi editor
+PASS native hide focuses Switch pane and removes input focus from the field editor
+OBSERVED after hide/show Moxi focus: Switch pane 2 native editor focused: 0
+PASS AppKit committed text reaches the shared model and duplicate through the native event queue
+LIMIT native field editing and Moxi transient state are separate; candidate UI and physical IME switching were not exercised
+MODE existing semantic-key hook
+PASS native AppKit resize preserves focused field identity and native selection
+PASS native accessibility Move editor action preserves field selection
+OBSERVED native marked text after dispatch/render: 1 model: Atlas: keep the editor, change its place.
+PASS native accessibility reparent keeps AppKit marked text on the same Moxi editor
+OBSERVED native marked text after narrow resize: 1
+OBSERVED duplicate focus reuses native field: True native marked text: 0 Moxi marked text:
+PASS existing semantic-key hook cancels native marked text when duplicate takes focus
+PASS native hide focuses Switch pane and removes input focus from the field editor
+OBSERVED after hide/show Moxi focus: Switch pane 2 native editor focused: 0
+PASS AppKit committed text reaches the shared model and duplicate through the native event queue
+LIMIT native field editing and Moxi transient state are separate; candidate UI and physical IME switching were not exercised
