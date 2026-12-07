@@ -1,5 +1,6 @@
 """Interactive plot runtime contract test."""
 
+from std.collections import List
 from moxi import (
     CLICK_KIND,
     ClickEvent,
@@ -15,6 +16,7 @@ from moxi import (
     POINTER_DOWN_KIND,
     POINTER_MOVE_KIND,
     POINTER_UP_KIND,
+    PlotSelection,
     Point,
     PointerEvent,
     Rect,
@@ -22,9 +24,62 @@ from moxi import (
     test_check,
 )
 from moxi_plot import PlotRuntime
+from moxi_plot.plot_point import PlotSelectionPolicy
+
+
+def _check_hits(runtime: PlotRuntime, series: List[Int], points: List[Int], keys: List[Int]):
+    test_check(len(runtime.selected_hits) == len(keys))
+    for i in range(len(keys)):
+        ref hit = runtime.selected_hits[i]
+        test_check(hit.series_id == series[i] and hit.point_index == points[i])
+        test_check(hit.row_key == keys[i] and hit.distance_squared == 0.0)
+    if len(keys):
+        test_check(runtime.selected.series_id == series[len(series) - 1])
+        test_check(runtime.selected.point_index == points[len(points) - 1])
+        test_check(runtime.selected.row_key == keys[len(keys) - 1])
+    else:
+        test_check(not runtime.selected.found())
+
+
+def _check_linked_selection():
+    var runtime = PlotRuntime(Rect(0, 0, 320, 240))
+    var color = Color(0, 0, 0, 1)
+    var a = runtime.plot.add_series("rows", color)
+    var b = runtime.plot.add_series("layout", color)
+    var row_keys: List[Int] = [90, 90, 7]
+    for key in row_keys:
+        _ = runtime.plot.add_point_with_key(a, 0, 0, key)
+    var layout_keys: List[Int] = [5, 90, 7]
+    for key in layout_keys:
+        _ = runtime.plot.add_point_with_key(b, 0, 0, key)
+    runtime.plot.series[0].points[2].interactive = False
+    runtime.plot.series[1].has_layout_domain = True
+    runtime.plot.series[1].points[0].selection_policy = PlotSelectionPolicy.CONTRIBUTORS
+    runtime.plot.series[1].points[0].source_keys = [7, 90, 7]
+    # An empty contributor list still selects the primary key.
+    runtime.plot.series[0].points[0].selection_policy = PlotSelectionPolicy.CONTRIBUTORS
+    var selection = PlotSelection()
+    _ = selection.add(90)
+    _ = selection.add(7)
+    _ = selection.add(20000)
+    runtime.set_linked_selection(selection)
+    _check_hits(runtime, [a, a, b, b], [0, 1, 0, 0], [90, 90, 7, 90])
+    test_check(runtime.selection().keys == selection.keys)
+    # These public edits bypass the plot revision and must affect the next call.
+    runtime.plot.series[0].points[0].row_key = 1000
+    runtime.plot.series[1].points[0].source_keys = [90]
+    runtime.set_linked_selection(selection)
+    _check_hits(runtime, [a, b, b], [1, 0, 2], [90, 90, 7])
+    _ = runtime.plot.set_series_visible(b, False)
+    runtime.set_linked_selection(selection)
+    _check_hits(runtime, [a], [1], [90])
+    runtime.set_linked_selection(PlotSelection())
+    _check_hits(runtime, [], [], [])
+    test_check(runtime.selection().count() == 0)
 
 
 def main():
+    _check_linked_selection()
     var runtime = PlotRuntime(Rect(0.0, 0.0, 320.0, 240.0))
     var series = runtime.plot.add_series("signal", Color(0.2, 0.8, 1.0, 1.0))
     _ = runtime.plot.add_point(series, 0.0, 0.0)

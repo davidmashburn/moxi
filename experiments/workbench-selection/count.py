@@ -80,7 +80,7 @@ def run(root, tmp):
     count(model, "def selected_visible_count(", "            if self.selected.contains", Counter.VISIBILITY_ROWS)
     runtime = src / "moxi_plot/plot_runtime.mojo"
     count(runtime, "def set_linked_selection(", "        self.linked_selection =", Counter.LINKED_UPDATES)
-    count(runtime, "def set_linked_selection(", "                var point =", Counter.PLOT_POINTS)
+    count(runtime, "def set_linked_selection(", "                if not point.interactive:", Counter.PLOT_POINTS)
 
     count(src / "moxi/layout_primitives.mojo", "def __init__(", "            self.keys.append(index)",
           Counter.RECYCLER_KEYS_INITIALIZED, within="struct VirtualRecycler:")

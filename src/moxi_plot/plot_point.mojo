@@ -158,8 +158,18 @@ struct PlotPoint(ImplicitlyCopyable):
         self.stat_median = copy.stat_median
         self.has_statistics = copy.has_statistics
 
+    def _uses_contributor_keys(self) -> Bool:
+        return self.selection_policy.value == PlotSelectionPolicy.CONTRIBUTORS.value and len(self.source_keys) > 0
+
+    def selection_key_count(self) -> Int:
+        return len(self.source_keys) if self._uses_contributor_keys() else 1
+
+    def selection_key_at(self, index: Int) -> Int:
+        """Read one key in selection order. The index must be in range."""
+        return self.source_keys[index] if self._uses_contributor_keys() else self.row_key
+
     def selection_keys(self) -> List[Int]:
-        if self.selection_policy.value == PlotSelectionPolicy.CONTRIBUTORS.value and len(self.source_keys) > 0:
+        if self._uses_contributor_keys():
             return self.source_keys.copy()
         return [self.row_key]
 
