@@ -11,6 +11,12 @@ Both use the same model, bindings and production host. Counts include imports an
 
 **Two different ways to get a small edit wrong.** With the scope removed from a temporary copy of the blocks surface, the first duplex toggle exited with `control kind changed: /p2`. The binding checkbox took the position previously occupied by the copy count. The keyed When handles mounting correctly, but Mojo constructs its child before calling When. In the [evaluation probe](evaluation_check.mojo), a lookup available only in duplex mode raises even when When is hidden. An ordinary if skips that lookup. Both show the long-edge value in duplex mode. Authors using a value tree must guard a partial lookup before constructing its node.
 
+## A scope for direct calls
+
+Both the draft group and the form now use the same [KeyedScope](../keyed_scope.mojo). The form writes an ordinary `if settings.duplex`, then `with KeyedScope(ui, "binding"):` around the checkbox. The block surface grew from 514 to 536 bytes including the import. The scope balances entry and exit on the original UI, including when control leaves through a return or an error. A [separate check](scope_check.mojo) verifies nested paths, skips an unavailable lookup on early return, and confirms that a sibling after a caught error occupies the expected root position.
+
+The native presses were repeated on both surfaces after the change. Both captures matched the retained PNG byte for byte.
+
 ## Verification
 
 Run from this directory with the pinned Pixi environment.
