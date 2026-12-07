@@ -20,7 +20,7 @@ The outer keyed scope distinguishes two presentations of Atlas. Inside it, the c
 
 These counts describe the declarations shown. With raw `ui.child`, assigning a local variable can eliminate repeated mentions of `model.held`, but the text and routing key remain independently supplied arguments. The compiler verifies the wrapper's signature. The shared mount implementation and the route into the current model still need behavioral checks. [Mount function](note_mount.mojo) · [Child and write route](note_child.mojo)
 
-The extra binding type adds a value that can be passed or stored. This queue consumes each binding where it is created. A parent that needs to pass a document binding to a reusable child would give that type a separate job worth testing.
+The extra binding type adds a value that can be passed or stored. This queue consumes each binding where it is created. Passing a document to an editor shared by two parent types gave the type a concrete job. Mojo rejected a queue reference forwarded to a notebook, while two notebook instances still accepted each other’s references. [Two-parent trial](parents/README.md)
 
 ## Reproduce
 
