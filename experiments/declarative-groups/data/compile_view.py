@@ -17,6 +17,10 @@ class Tag(Enum):
     BUTTON = "button"
     WHEN = "when"
     DRAFTS = "drafts"
+    CARD = "card"
+    SLOT = "slot"
+    TEXT = "text"
+    EDITOR = "editor"
 
 
 # The first attribute may also be written as the first positional string.
@@ -24,6 +28,7 @@ ATTRS = {
     Tag.DOCUMENT: (), Tag.FRAGMENT: ("name",), Tag.USE: ("name",),
     Tag.SECTION: ("key",), Tag.LABEL: ("bind",), Tag.BUTTON: ("text", "action"),
     Tag.WHEN: ("test",), Tag.DRAFTS: ("include",),
+    Tag.CARD: (), Tag.SLOT: ("name",), Tag.TEXT: ("value",), Tag.EDITOR: ("label",),
 }
 ACTIONS = {"revert_group", "reverse_drafts", "toggle_details", "toggle_filter", "pin_next"}
 
@@ -42,7 +47,7 @@ class Node:
         if self.tag in (Tag.FRAGMENT, Tag.WHEN):
             if len(self.children) != 1:
                 raise ValueError(f"{self.tag.value} requires one child")
-        elif self.tag not in (Tag.DOCUMENT, Tag.SECTION) and self.children:
+        elif self.tag not in (Tag.DOCUMENT, Tag.SECTION, Tag.CARD, Tag.SLOT) and self.children:
             raise ValueError(f"{self.tag.value} cannot contain children")
 
 

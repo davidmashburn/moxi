@@ -1,0 +1,5 @@
+card(
+    slot("toolbar", button("Save", action="save")),
+    slot("detail", editor("Draft")),
+    slot("empty", text("No draft")),
+)

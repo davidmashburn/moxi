@@ -1,0 +1,10 @@
+card(
+    slot("toolbar",
+        button("Save", action="save"),
+        button("Close draft", action="close"),
+    ),
+    slot("empty",
+        text("This card is available"),
+        button("Start a draft", action="open"),
+    ),
+)
