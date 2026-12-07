@@ -6,6 +6,7 @@ trap 'rm -rf "$generated"' EXIT
 
 python3 -B data/check_compiler.py
 pixi run --locked mojo run -I ../../src identity_check.mojo
+pixi run --locked mojo run -I ../../src reorder_check.mojo
 
 for format in calls xml; do
     mkdir "$generated/$format"

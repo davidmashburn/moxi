@@ -56,6 +56,8 @@ any future editable toolbar or live recipe loader. The group examples use
 stable positions for fixed commands and distinct keyed scopes for independently
 mounted presentations.
 
+The [same-kind reorder check](reorder_check.mojo) exercises a quieter failure. Queue a press for Add copy and capture its command, then swap Add copy and Preview. Under positional identity, both deliveries succeed: the queued press runs Preview and the captured command runs Add copy. With one stable key per command, both run Add copy. A key on the toolbar alone would leave its two children positional. Use a stable key at the level that moves.
+
 ## Verification
 
 Local macOS headless run, December 7, 2026, base `dedf1d0`, Mojo 1.1.0
