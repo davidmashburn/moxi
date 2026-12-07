@@ -21,7 +21,7 @@ West and East both had Atlas and Beacon. Before changing the shelf, the check qu
 
 In the last bare-slot case the editor also reused the old caret. West Atlas originally contained `West Atlas.` and the replacement started with `New West Atlas.`. The queued character produced `New West At!las.`. This is how an apparently harmless change from two updates to one can turn a rejected keystroke into a write to another notebook. The saved application reference was independent of the control's lifetime and needed its own lookup in all cases. Newly captured input and references worked on each replacement. [Headless scenarios](instance_check.mojo)
 
-These IDs are local to one shelf. The trial treats close as retirement. Cross-window transfer, persistence across process restarts and resuming a saved reference after reopening the same file would require a separate identity contract.
+These IDs are local to one shelf. The trial treats close as retirement. The follow-up tests a catalog bookmark across two windows, a rename, reopening and a process restart. [Window transfer trial](../transfer/README.md)
 
 ## Reproduce
 
