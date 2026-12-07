@@ -38,7 +38,50 @@ def _oversized_csv() -> String:
     return "".join(chunks)
 
 
+def _check_selection_counts(data: WorkbenchData, expected_visible: Int, expected_hidden: Int):
+    var visible = 0
+    for row in range(data.visible_count()):
+        visible += Int(data.is_selected_key(data.visible_key_at(row)))
+    test_check(visible == expected_visible)
+    test_check(data.selected_visible_count() == visible)
+    test_check(data.hidden_selected_count() == data.selected_count() - visible)
+    test_check(data.hidden_selected_count() == expected_hidden)
+
+
+def _check_selection_projections():
+    var data = WorkbenchData()
+    test_check(data.load_csv(_csv_with_rows(100)).accepted)
+    _check_selection_counts(data, 0, 0)
+    test_check(data.select_key(99))
+    test_check(data.select_key(0))
+    test_check(data.sort_visible("value", True))
+    _check_selection_counts(data, 2, 0)
+    test_check(data.set_filter("value", -1.0))
+    _check_selection_counts(data, 2, 0)
+    data.set_threshold(0)
+    _check_selection_counts(data, 1, 1)
+    data.set_threshold(97)
+    _check_selection_counts(data, 1, 1)
+    data.set_threshold(100)
+    _check_selection_counts(data, 0, 2)
+    data.clear_filter()
+    _check_selection_counts(data, 2, 0)
+    test_check(data.selected.add(1000))
+    _check_selection_counts(data, 2, 1)
+
+    test_check(data.load_csv("key,value\n45,7\n12,9\n").accepted)
+    _check_selection_counts(data, 0, 0)
+    test_check(not data.select_key(99))
+    test_check(data.select_key(12))
+    _check_selection_counts(data, 1, 0)
+    test_check(data.set_filter("value", 8.0))
+    _check_selection_counts(data, 1, 0)
+    test_check(not data.load_csv("value\ninvalid\n").accepted)
+    _check_selection_counts(data, 1, 0)
+
+
 def main() raises:
+    _check_selection_projections()
     var fixture = make_workbench_fixture()
     test_check(fixture.row_count() == 48)
     test_check(fixture.field_count() == 5)

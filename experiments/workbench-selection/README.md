@@ -139,6 +139,34 @@ warm-up and emits five samples per size. Timing excludes painting and native
 presentation. The reproduction used Mojo 1.1.0 on arm64 macOS.
 [Raw linked-selection samples](linked-timings.json)
 
+## Counting hidden selections
+
+The status message and table header both ask how many selected keys the
+current filter hides. Empty selections and empty views now return immediately.
+When every row is visible, the model checks whether each selected key identifies
+its source row directly. This works for generated keys in any sort order.
+For sparse keys or a partial view, the model scans visible rows until it finds
+every selected key or reaches the end. A hidden key can still require the whole
+visible scan. The change adds no retained index or refresh work.
+
+| Rows | Visible rows visited per press, before → after | Selected keys checked directly per press, before → after | Median mounted dispatch (µs), before → after |
+| ---: | ---: | ---: | ---: |
+| 100 | 200 → 0 | 0 → 2 | 56.5 → 59 |
+| 1,000 | 2,000 → 0 | 0 → 2 | 71.5 → 79 |
+| 10,000 | 20,000 → 0 | 0 → 2 | 754.5 → 426 |
+
+All six instrumented presses per size gave the same counts. The timing table
+uses 40 uninstrumented presses per variant and size. At 10,000 rows the eight
+process medians ranged from 217 to 1,943 µs before and 135 to 612 µs after.
+The work reduction was reproducible. The size of the latency gain is uncertain,
+and the two smaller fixtures had higher pooled medians after the change.
+
+To reproduce, use the histogram experiment commands above with baseline
+`dcdb258` and run the eight-process sequence twice. The measured fixture
+has no active filter. The workbench model tests compare visible and hidden
+counts with a full scan after sorting, filtering, and successful or rejected
+imports, including sparse and absent keys. [Raw dispatch samples](visibility-timings.json)
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

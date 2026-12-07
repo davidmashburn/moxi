@@ -593,10 +593,29 @@ struct WorkbenchData(ImplicitlyCopyable):
         self.selected.clear()
 
     def selected_visible_count(self) -> Int:
+        var selected = self.selected_count()
+        var visible = self.visible_count()
+        if selected == 0 or visible == 0:
+            return 0
+
+        # A full projection includes every source row, even after sorting.
+        # Generated keys identify their source directly. Check each one so a
+        # stale or externally supplied key still counts as hidden.
+        if visible == self.row_count():
+            var confirmed = 0
+            for key in self.selected.keys:
+                if key < 0 or self.key_at(key) != key:
+                    break
+                confirmed += 1
+            if confirmed == selected:
+                return selected
+
         var count = 0
-        for index in range(self.visible_count()):
+        for index in range(visible):
             if self.selected.contains(self.visible_key_at(index)):
                 count += 1
+                if count == selected:
+                    break
         return count
 
     def hidden_selected_count(self) -> Int:
