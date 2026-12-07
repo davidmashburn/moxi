@@ -302,6 +302,23 @@ and bin membership across selection changes. Verify hidden selections, missing
 values, and invalidation on filter, field and import changes against full
 recomputation. Native input-to-presentation latency remains unmeasured.
 
+#### Histogram selection experiment
+
+Use the borrowed-row workbench at `1e370ef` as the baseline. Build a lookup
+from visible observation keys to histogram bins when the workbench refreshes
+its plot data. Use the same range to fit the histogram. A single selected key
+should require one lookup and zero visible-row visits during projection.
+Multiple selected bins and rows must retain the existing visible-table order
+after sorting. Filtering, field changes and CSV replacement must replace stale
+membership, including when a previously valid observation becomes hidden or
+missing.
+
+Compare the cached result with full recomputation in both directions, including
+sparse keys, equal values, empty selections and copied workbenches. Repeat
+the fixed-viewport benchmark at 100, 1,000 and 10,000 rows. Time projection,
+applying the linked selections, and ordinary dispatch separately. Report the
+work moved into data refresh and use the results to choose the next target.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
