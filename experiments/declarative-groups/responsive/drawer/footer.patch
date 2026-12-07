@@ -1,0 +1,37 @@
+--- a/direct/drawer_surface.mojo
++++ b/direct/drawer_surface.mojo
+@@ -10,0 +11 @@
++            ui.label(String(model.draft.text().byte_length(), " bytes"))
+@@ -14,0 +16 @@
++                ui.label(String(model.draft.text().byte_length(), " bytes"))
+--- a/typed/drawer_surface.mojo
++++ b/typed/drawer_surface.mojo
+@@ -15,0 +16 @@
++                ui.label(String(self.text.byte_length(), " bytes"))
+--- a/helper/editor_slot.mojo
++++ b/helper/editor_slot.mojo
+@@ -17,0 +18 @@
++                ui.label(String(model.draft.text().byte_length(), " bytes"))
+--- a/drawer_check.mojo
++++ b/drawer_check.mojo
+@@ -27,0 +28,9 @@
++
++
++def require_footer(app: Trial, parent: Int) raises:
++    var expected = String(app.component.host.root.draft.text().byte_length(), " bytes")
++    for i in range(app.view.child_count()):
++        var node = app.view.child(i)
++        if node.parent_id == parent and node.text == expected:
++            return
++    raise Error("missing byte count under editor")
+@@ -58 +67 @@
+-    var queued = app.component.host.queue(edit(primary, "Z"))
++    var queued = app.component.host.queue(edit(primary, "Zip"))
+@@ -71 +80,3 @@
+-    require(app.component.host.root.draft.atlas.startswith("Ztlas") and app.component.host.ui.controls[app.component.host.ui.index(copy)].editor.text == app.component.host.root.draft.atlas, "queued edit missed selection or failed to sync")
++    require(app.component.host.root.draft.atlas.startswith("Ziptlas") and app.component.host.ui.controls[app.component.host.ui.index(copy)].editor.text == app.component.host.root.draft.atlas, "queued edit missed selection or failed to sync")
++    require_footer(app, DRAWER)
++    require_footer(app, PINNED)
+@@ -86,0 +98,2 @@
++    require_footer(app, DETAIL)
++    require_footer(app, PINNED)

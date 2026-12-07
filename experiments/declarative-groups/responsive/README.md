@@ -59,3 +59,5 @@ in-memory lifetime behavior. They do not implement persistence to disk, a
 general responsive authoring vocabulary, arbitrary editor caching, or a public
 split-view API. The native probe calls real AppKit entry points; it is not a
 human test with a physical input method or candidate window.
+
+The [drawer-and-pin comparison](drawer/README.md) runs the same responsive edit with direct Mojo, a typed editor, and a layout helper. It measures the cost of a second edit and exercises mistakes in identity and placement.
