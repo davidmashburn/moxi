@@ -1,0 +1,17 @@
+--- a/surface.mojo
++++ b/surface.mojo
+@@ -1,3 +1,4 @@
++from projection import keyed_entry
+ from keyed_scope import KeyedScope
+ from trial import Group
+ from moxi.authoring import UI
+@@ -27,7 +28,8 @@
+         ui.button("Toggle dirty only", Group.toggle_filter)
+         ui.button("Pin next", Group.pin_next)
+         with KeyedScope(ui, "pinned"):
+-            draft_rows(ui, group, document, drafts_key, Group.pinned_draft)
++            with KeyedScope(ui, String(drafts_key)):
++                keyed_entry["drafts", Draft](ui, group, document, key=group.pinned_key)
+         if group.expanded:
+             with KeyedScope(ui, "details"):
+                 draft_rows(ui, group, document, drafts_key, Group.visible_draft)
