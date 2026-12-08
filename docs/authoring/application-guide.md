@@ -109,6 +109,12 @@ function. Introduce a shared access mechanism only after a real application expo
 the repetition. A global object with every service makes short examples easier but
 does not establish scalable ownership.
 
+For linked tables and plots, identify what each view consumes before sharing
+derived data. Display order can belong to the table while plots use source
+order, and a stable key can carry selection across both views. Data Workbench
+and Investigation Tools exercise this design with `Component` and `App`.
+[Performance lessons from both applications](../performance.md#keeping-work-proportional-to-the-interaction)
+
 ### Combine shared context with dynamic children
 
 The [workspace example](../../examples/authoring/workspace.mojo) combines the
