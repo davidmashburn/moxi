@@ -341,6 +341,60 @@ A second three-process run through the reproduction script yielded a median
 [First run](native-filter-timings.csv) · [Reproduction run](native-filter-replay.csv)
 (both include warmups).
 
+## Where native filter drawing spends time
+
+On December 7, 2026, the native rectangle painter consumed a median **80.1%
+of each draw callback** on the sorted 10,000-row threshold fixture. Narrowing
+the filter painted 3,551 rectangles in 8.65 ms. Widening it painted 5,317 in
+12.18 ms. The scatter plot emits rounded rectangles for its point marks.
+The counts include other rectangle commands in the combined plot scene.
+
+| Median per stage, instrumented build | ms |
+| --- | ---: |
+| Plot rectangle painting | 11.22 |
+| Remaining plot raster work, including context flush | 0.66 |
+| Remaining custom-paint work, including bitmap allocation and context setup | 1.04 |
+| Drawing the cached bitmap into the view | 0.07 |
+| Controls, surface fill and remaining view work outside custom paint | 0.84 |
+
+The source was the native host and example from `fdd4ad5`, built on arm64
+macOS 27.2.1. Both builds used the preceding key-event workload and existing
+frame timing. Only the instrumented build added timestamps inside the draw
+callback. Each of four pairs ran both builds in fresh processes, reversing
+order every pair. Dropping the first two edits per process left 32 samples per
+build. Every measured instrumented edit rebuilt and composited one plot layer.
+Stage medians are independent. The bitmap draw interval measures CPU time
+submitting the composite. It excludes later window-server and display work.
+
+| Median interval | Ordinary | Instrumented |
+| --- | ---: | ---: |
+| Draw callback | 13.85 ms | 13.77 ms |
+| Synthetic key to draw completion | 24.83 ms | 27.59 ms |
+
+The dominant stage was consistent across process pairs. The differences in
+whole-frame medians varied by pair, so these runs do not resolve probe overhead
+or a change in user-visible latency.
+
+Two extra processes captured the settled AppKit content view at 2360 × 1640
+pixels after each edit direction. Both RGBA buffers matched their ordinary
+counterparts byte for byte, and the two thresholds produced distinct images.
+The fixture also checked row counts, hidden selections and sort direction.
+[3,529 visible rows](native-draw-narrow.png) ·
+[5,293 visible rows](native-draw-wide.png)
+
+The next candidate is to avoid reinstalling an identical fill color on
+consecutive rectangle commands. Count eligible transitions first. Keep each
+mark's draw order, path and alpha blending, and check mixed styles and
+overlapping marks as well as both threshold captures. The timers measure the
+whole rectangle painter and cannot distinguish color setup, path construction
+and Quartz rasterization within it.
+
+Reproduce with `bash experiments/workbench-selection/native-draw.sh > timings.csv`
+from the repository root on an unlocked macOS desktop with Python and Pillow.
+The script compiles the probes in a scratch copy and checks captured pixels,
+event/frame identity, rebuild counts and timestamp order before writing results.
+[Raw timings, including warmups](native-draw-timings.csv)
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

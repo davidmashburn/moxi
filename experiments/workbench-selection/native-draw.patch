@@ -1,0 +1,90 @@
+--- native/macos_window.m
++++ parts.m
+@@ -294,11 +294,16 @@
+     }
+ }
+
++// Isolated workbench experiment. Timestamps cover one cache rebuild and blit.
++static uint64_t customStart, rasterStart, rectStart, rectEnd, rasterEnd,
++    compositeStart, compositeEnd, customEnd;
++static int customCalls, rasterCalls, rectSlices, rectangles;
+ static void moxi_native_timing_draw_started(void) {
+     if (!moxi_native_timing_active || !moxi_native_timing.active ||
+         !moxi_native_timing.frameReady) {
+         return;
+     }
++    customCalls = rasterCalls = rectSlices = rectangles = 0;
+     moxi_native_timing.drawStartNs = moxi_native_timing_now_ns();
+ }
+
+@@ -356,6 +361,11 @@
+         (unsigned long long)moxi_native_timing.drawStartNs,
+         (unsigned long long)drawEndNs
+     );
++    fprintf(output, "DRAW_PARTS custom_start=%llu raster_start=%llu rect_start=%llu "
++        "rect_end=%llu raster_end=%llu composite_start=%llu composite_end=%llu "
++        "custom_end=%llu custom_calls=%d raster_calls=%d slices=%d rectangles=%d\n",
++        customStart, rasterStart, rectStart, rectEnd, rasterEnd,
++        compositeStart, compositeEnd, customEnd, customCalls, rasterCalls, rectSlices, rectangles);
+     fflush(output);
+     moxi_native_timing_reset();
+ }
+@@ -2109,7 +2119,11 @@
+
+ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
+     moxi_begin_clip(slice.clipEnabled, slice.clip);
++    rectSlices++;
++    rectangles += slice.rectEnd - slice.rectStart;
++    rectStart = moxi_native_timing_now_ns();
+     moxi_draw_custom_rectangles(slice.rectStart, slice.rectEnd);
++    rectEnd = moxi_native_timing_now_ns();
+
+     /* Raster curves follow their background and precede guide/handle geometry. */
+     for (int i = slice.bitmapStart; i < slice.bitmapEnd; i++) {
+@@ -2266,8 +2280,11 @@
+     NSGraphicsContext *context = [NSGraphicsContext
+         graphicsContextWithCGContext:cgContext flipped:YES];
+     [NSGraphicsContext setCurrentContext:context];
++    rasterCalls++;
++    rasterStart = moxi_native_timing_now_ns();
+     moxi_draw_custom_commands_uncached();
+     [context flushGraphics];
++    rasterEnd = moxi_native_timing_now_ns();
+     [NSGraphicsContext restoreGraphicsState];
+
+     moxi_custom_paint_cache_bitmap = bitmap;
+@@ -2288,17 +2305,19 @@
+         moxi_custom_paint_cache_valid = NO;
+         return NO;
+     }
++    compositeStart = moxi_native_timing_now_ns();
+     [moxi_custom_paint_cache_bitmap drawInRect:bounds
+                                       fromRect:NSZeroRect
+                                      operation:NSCompositingOperationSourceOver
+                                       fraction:1.0
+                                 respectFlipped:YES
+                                          hints:nil];
++    compositeEnd = moxi_native_timing_now_ns();
+     moxi_custom_paint_cache_hit_count += 1;
+     return YES;
+ }
+
+-static void moxi_draw_custom_commands(void) {
++static void draw_custom_body(void) {
+     if (!moxi_custom_paint_cache_enabled || moxi_canvas == nil) {
+         moxi_draw_custom_commands_uncached();
+         return;
+@@ -2313,6 +2332,13 @@
+     moxi_draw_custom_commands_uncached();
+ }
+
++static void moxi_draw_custom_commands(void) {
++    customCalls++;
++    customStart = moxi_native_timing_now_ns();
++    draw_custom_body();
++    customEnd = moxi_native_timing_now_ns();
++}
++
+ double moxi_window_benchmark_custom_paint_size(int iterations, int width, int height) {
+     if (iterations <= 0 || width <= 0 || height <= 0) {
+         return 0.0;
