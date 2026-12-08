@@ -1,0 +1,6 @@
+--- a/trial.mojo
++++ b/trial.mojo
+@@ -49,3 +48,0 @@
+-    def route_draft(mut self, mut document: Document, key: Int, action: Action[Draft, Document]):
+-        self.drafts.route(document, key, action)
+-

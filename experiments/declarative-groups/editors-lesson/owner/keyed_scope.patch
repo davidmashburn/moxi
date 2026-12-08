@@ -1,0 +1,5 @@
+--- a/keyed_scope.mojo
++++ b/keyed_scope.mojo
+@@ -5 +5 @@
+-struct KeyedScope[S: ImplicitlyCopyable, C: ImplicitlyCopyable, origin: MutOrigin]:
++struct KeyedScope[S: ImplicitlyCopyable & Deinitable, C: ImplicitlyCopyable & Deinitable, origin: MutOrigin]:

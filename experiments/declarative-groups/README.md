@@ -5,6 +5,8 @@ group has collapsible details, a dirty-only filter, and a pinned editor. Pinning
 a draft can put two editors for the same draft on screen. Group actions can
 arrive after a reorder, filter change, or remount.
 
+For the design decision and a worked input-lifetime example, see the [authoring guide](AUTHORING.md).
+
 Read the four author-written views, then run
 `bash experiments/declarative-groups/check.sh` from the repository root.
 

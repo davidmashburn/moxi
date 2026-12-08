@@ -1,0 +1,34 @@
+--- a/runtime.mojo
++++ b/runtime.mojo
+@@ -119 +119 @@
+-trait Pane(ImplicitlyCopyable):
++trait Pane(ImplicitlyCopyable, Deinitable):
+@@ -121 +121 @@
+-    comptime Context: ImplicitlyCopyable
++    comptime Context: ImplicitlyCopyable & Deinitable
+@@ -125 +125 @@
+-struct UI[S: ImplicitlyCopyable, C: ImplicitlyCopyable = NoneType](ImplicitlyCopyable):
++struct UI[S: ImplicitlyCopyable & Deinitable, C: ImplicitlyCopyable & Deinitable = NoneType](ImplicitlyCopyable):
+@@ -130,0 +131,2 @@
++    var _owner: Self.S
++    var _context: Self.C
+@@ -134 +136,3 @@
+-    def __init__(out self):
++    def __init__(out self, owner: Self.S, context: Self.C):
++        self._owner = owner
++        self._context = context
+@@ -139,0 +144,2 @@
++        self._owner = copy._owner
++        self._context = copy._context
+@@ -184 +190 @@
+-        var ui = UI[Child, Child.Context]()
++        var ui = UI[Child, Child.Context](child, context)
+@@ -198 +204 @@
+-        var ui = UI[Child, Child.Context]()
++        var ui = UI[Child, Child.Context](child, context)
+@@ -355 +361 @@
+-trait Screen(ImplicitlyCopyable):
++trait Screen(ImplicitlyCopyable, Deinitable):
+@@ -512 +518 @@
+-        var ui = UI[Self.Root]()
++        var ui = UI[Self.Root](self.root, NoneType())
