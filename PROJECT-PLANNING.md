@@ -457,10 +457,32 @@ separate press and release frames, keyboard Enter, and accessibility press.
 The replay, source timings, and table captures are in the implementation's
 `experiments/workbench-selection/` directory.
 
-Next, test whether the workbench component can report when its plots change.
-Compare that signal with the host's event-specific reuse checks using the
-sort, path, and filter replays. Keep the existing bounds check and include
-selection, import, and plot interaction when checking for stale output.
+### Authoring test for retained plots
+
+The next experiment starts from implementation `07bdfb9` on
+`experiment/declarative-groups`. Compose the existing virtual table, filter
+controls, scatter plot and histogram without a host-side list of events that
+can reuse plot output. The table consumes sorted, filtered rows. The scatter
+and histogram consume filtered rows in source order. The three components
+share selection by row key, including keys hidden by a filter.
+
+Give each plot a local way to retain its scene when its data, view state and
+bounds are unchanged. The host publishes the visible layers together and
+reuses the published raster when their output stays current. Use an
+order-sensitive plot as an authoring probe. It should consume the table's
+display order through a declaration at the plot, so adding it needs no sort
+event or renderer changes. Compare scene work per plot and native raster work
+per frame separately.
+
+Compare the composed workbench with both the event-specific baseline and a
+forced rebuild. On the existing 10,000-row replay, a sort or path-only edit
+should build zero plot scenes and zero rasters while the table or text input
+still updates. A filter mixed with a sort must publish fresh plots in either
+event order. Check native keyboard and accessibility activation, row order,
+keyed selection, successful and failed import, plot interaction and changed
+bounds. Compare deterministic scene output and native pixel captures wherever
+the existing replays can observe them. Keep physical input-to-display latency,
+independent authoring and a wider runtime redesign outside this experiment.
 
 ## September 18 application validation priority
 
