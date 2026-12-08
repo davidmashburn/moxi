@@ -459,7 +459,7 @@ The replay, source timings, and table captures are in the implementation's
 
 ### Authoring test for retained plots
 
-The next experiment starts from implementation `07bdfb9` on
+The experiment starts from implementation `07bdfb9` on
 `experiment/declarative-groups`. Compose the existing virtual table, filter
 controls, scatter plot and histogram without a host-side list of events that
 can reuse plot output. The table consumes sorted, filtered rows. The scatter
@@ -483,6 +483,24 @@ keyed selection, successful and failed import, plot interaction and changed
 bounds. Compare deterministic scene output and native pixel captures wherever
 the existing replays can observe them. Keep physical input-to-display latency,
 independent authoring and a wider runtime redesign outside this experiment.
+
+Implementation `e475d04` puts the row-order binding by the plot and retains
+each plot's scene in `PlotView`. On the 10,000-row sort replay, 40 complete
+clicks built zero plot scenes and zero rasters, matching the event-specific
+baseline at `07bdfb9`. The forced reference built 80 individual plot scenes
+and 40 rasters. Both mixed sort/filter orders built two scenes and one raster.
+The application test's line plot consumes table order, changes path on sort
+and keeps its selection by key while the original two scenes stay current.
+AppKit builds one combined raster when a layer changes.
+
+Forty native path-only edits also built zero scenes and zero rasters. Their
+seven plot captures matched the forced rebuild pixel for pixel. On 16
+plot-changing frames, combined publication drew once per frame and split
+publication drew twice. Both modes built two individual scenes and one
+raster per frame and matched at every capture checkpoint. The full test
+suite passed 90 files and nine Wave A fixtures.
+
+See the [replays, verification checks and samples](https://github.com/davidmashburn/moxi/blob/4da1a96/experiments/workbench-selection/README.md#declaring-row-order-and-retaining-each-plot).
 
 ## September 18 application validation priority
 
