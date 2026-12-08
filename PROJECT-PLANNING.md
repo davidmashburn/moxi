@@ -446,11 +446,21 @@ rebuilds. Native editing focus, accessibility values and seven plot captures
 passed. Samples and the replay protocol are in the implementation branch's
 `experiments/workbench-selection/` directory.
 
-Next, measure a table sort through the native workbench. Sorting already
-reuses the component's plot data, but the host still requests a combined
-scene. Compare plot pixels, raster builds, table order and focus for a sort
-alone and a sort batched with a filter change. If the plots match across
-sorts, measure the cost of retaining the plot output at unchanged bounds.
+On December 8, 2026, implementation `07bdfb9` retained native plot output
+across table sorts at unchanged bounds. Across four process pairs on a
+10,000-row fixture, 40 complete clicks avoided all 40 scene and raster
+rebuilds and still drew the sorted table once per click. Median native queue
+receipt to canvas draw return fell from 26.52 ms to 4.37 ms over 32 warmed
+clicks per mode. Both sort/filter orders rebuilt once and matched the
+forced-rebuild reference. Full row order, focus, and pixels passed, including
+separate press and release frames, keyboard Enter, and accessibility press.
+The replay, source timings, and table captures are in the implementation's
+`experiments/workbench-selection/` directory.
+
+Next, test whether the workbench component can report when its plots change.
+Compare that signal with the host's event-specific reuse checks using the
+sort, path, and filter replays. Keep the existing bounds check and include
+selection, import, and plot interaction when checking for stale output.
 
 ## September 18 application validation priority
 
