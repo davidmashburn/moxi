@@ -502,6 +502,26 @@ suite passed 90 files and nine Wave A fixtures.
 
 See the [replays, verification checks and samples](https://github.com/davidmashburn/moxi/blob/4da1a96/experiments/workbench-selection/README.md#declaring-row-order-and-retaining-each-plot).
 
+### Second application check for retained plots
+
+Investigation Tools in implementation `f01fece` uses the existing `PlotView`
+cache and AppKit renderer for its observed fit and residual plots. The
+screen declares the fixture, cohort IDs, and coefficients as the data inputs.
+Each plot receives its own bounds. The table's display order and filter
+remain local to the table, and the fitted cohort stays keyed by observation ID.
+
+In the native eight-observation fixture, sorting, filtering, and rejecting
+a coefficient edit built zero plot scenes and zero rasters. Fitting built
+two scenes and one raster. Resizing rebuilt both scenes. All 17 captures
+matched the fresh-build reference with the same raster cache, and the saved
+panel matched byte for byte. The layout and Unicode replays passed.
+
+This verifies the same retention API in a separate application with its own
+data model and layout. The app defines when fitted data needs to be projected
+again. The checks count rendering work on a small fixture and leave
+large-data latency and independent authoring open.
+[Investigation Tools evidence](https://github.com/davidmashburn/moxi/blob/f01fece/examples/investigation-tools/README.md#retaining-the-plots)
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
