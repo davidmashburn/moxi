@@ -1,0 +1,105 @@
+--- examples/data_workbench.mojo
++++ window.mojo
+@@ -43,6 +43,7 @@
+         and same_bounds(scatter, plot_output.scatter)
+         and same_bounds(histogram, plot_output.histogram)
+     )
++    reuse = external_call["path_scene_decision", Int32](Int32(reuse)) != 0
+     if reuse:
+         # begin_frame retains the native commands and raster output in this host.
+         if timing_enabled:
+@@ -75,6 +76,39 @@
+     plot_output.histogram = histogram
+
+
++from moxi import ACTION_PRESS, Event, SemanticActionEvent, TextInputEvent, test_check
++from moxi_demo.data_workbench import DATA_WORKBENCH_THRESHOLD_ID, DATA_WORKBENCH_TABLE_ROW_BASE, DATA_WORKBENCH_TABLE_PORTAL_ID
++from moxi_demo.workbench_data import make_workbench_fixture
++
++
++def check_sorted(app: App[DataWorkbenchState], step: Int):
++    var narrow = step == 11
++    var descending = step % 2 == 0 if step <= 12 else step == 13 or step == 15
++    test_check(app.component.sort_descending == descending)
++    test_check(app.component.visible_row_count() == (3529 if narrow else 5293))
++    test_check(app.component.threshold_input.text == ("4.50" if narrow else "3.50"))
++    test_check(app.component.data.is_selected_key(6) and app.component.data.is_selected_key(7))
++    test_check(app.component.hidden_selected_row_count() == Int(narrow))
++    var field = app.component.y_field
++    for i in range(1, app.component.visible_row_count()):
++        if app.component.data.visible_value_is_valid(field, i):
++            test_check(app.component.data.visible_value_is_valid(field, i - 1))
++            var previous = app.component.data.visible_value_at(field, i - 1)
++            var value = app.component.data.visible_value_at(field, i)
++            test_check(previous >= value if descending else previous <= value)
++    var seen = 0
++    var snapshot = app.accessibility()
++    for i in range(snapshot.count()):
++        var node = snapshot.node(i)
++        if node.id >= DATA_WORKBENCH_TABLE_ROW_BASE:
++            test_check(node.id == DATA_WORKBENCH_TABLE_ROW_BASE + app.component.data.visible_source_index_at(seen))
++            seen += 1
++    test_check(seen > 1)
++    if step > 0:
++        test_check(app.focus_id() == DATA_WORKBENCH_SORT_ID)
++        test_check((app.pressed_id() == DATA_WORKBENCH_SORT_ID) == (step == 13))
++
++
+ def main() raises:
+     var window = MacOSWindow()
+     var renderer = MacOSRenderer(present_on_end_frame=False)
+@@ -87,15 +121,45 @@
+         "moxi_window_timing_enabled", Int32
+     ]() != 0
+     var size = window.size()
++    var data = make_workbench_fixture(10000)
++    test_check(data.select_key(6) and data.select_key(7))
+     var app = App[DataWorkbenchState](
+-        DataWorkbenchState(),
++        DataWorkbenchState(data),
+         Rect(0.0, 0.0, size.width, size.height),
+     )
++    test_check(native_timing_enabled)
++    test_check(app.dispatch(Event(SemanticActionEvent(DATA_WORKBENCH_SORT_ID, ACTION_PRESS))))
++    var initial = Event(TextInputEvent("3.50", 0, 4))
++    initial.set_target(DATA_WORKBENCH_THRESHOLD_ID)
++    test_check(app.dispatch(initial))
+     var scene_renderer = MacOSCanvasSceneRenderer()
+     var plot_output = PlotOutputCache()
+     render_frame(app, renderer, scene_renderer, plot_output, False, False)
+     window.present()
+     while window.is_open():
++        var step = Int(external_call["sort_step", Int32]())
++        if step > 0:
++            var completed = step - 1
++            check_sorted(app, completed)
++            var scatter = plot_output.scatter
++            var histogram = plot_output.histogram
++            external_call["path_observe", NoneType](
++                Int32(completed), Float64(scatter.x), Float64(scatter.y),
++                Float64(histogram.x + histogram.width - scatter.x), Float64(scatter.height),
++            )
++            var table = app.view.bounds_for(DATA_WORKBENCH_TABLE_PORTAL_ID)
++            external_call["sort_capture_table", NoneType](
++                Int32(completed), Float64(table.x), Float64(table.y),
++                Float64(table.width), Float64(table.height),
++            )
++            if completed == 16:
++                window.close()
++                break
++            var button = app.view.bounds_for(DATA_WORKBENCH_SORT_ID)
++            external_call["sort_post", NoneType](
++                Int32(step), Int32(DATA_WORKBENCH_SORT_ID), Int32(DATA_WORKBENCH_THRESHOLD_ID),
++                Float64(button.x + button.width / 2), Float64(button.y + button.height / 2),
++            )
+         window.wait_for_work(1.0 / 60.0)
+         window.pump()
+         var event = window.poll_event()
+@@ -133,5 +197,7 @@
+                 native_timing_enabled and event_changed,
+             )
+             window.present()
++            if native_timing_enabled and event_changed:
++                external_call["sort_submitted", NoneType](Int32(DATA_WORKBENCH_SORT_ID))
+         if native_timing_enabled and not event_changed:
+             external_call["moxi_window_timing_cancel", NoneType]()

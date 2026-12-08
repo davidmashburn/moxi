@@ -2,11 +2,12 @@
 
 from std.ffi import external_call
 
-from moxi import App, NONE_KIND, Rect, WindowConfig
+from moxi import App, NONE_KIND, POINTER_DOWN_KIND, Rect, WindowConfig
 from moxi.macos import MacOSCanvasSceneRenderer, MacOSClipboard, MacOSRenderer, MacOSWindow
 from moxi_demo.data_workbench import (
     DATA_WORKBENCH_HISTOGRAM_CANVAS_ID,
     DATA_WORKBENCH_SCATTER_CANVAS_ID,
+    DATA_WORKBENCH_SORT_ID,
     DataWorkbenchState,
 )
 
@@ -102,11 +103,10 @@ def main() raises:
         var reuse_plot_output = not changed
         var event_changed = False
         while event.kind != NONE_KIND:
-            # Any other event (including an unchanged one) invalidates this batch.
-            reuse_plot_output = (
-                app.component.can_reuse_plot_output(event, app.view, app.focus_id())
-                and reuse_plot_output
+            var preserves_plots = app.component.can_reuse_plot_output(
+                event, app.view, app.focus_id()
             )
+            var previous_sort = app.component.sort_descending
             if native_timing_enabled:
                 external_call["moxi_window_timing_begin_dispatch", NoneType](
                     Int32(event.kind)
@@ -116,6 +116,12 @@ def main() raises:
                 external_call["moxi_window_timing_end_dispatch", NoneType]()
             event_changed = dispatched or event_changed
             changed = dispatched or changed
+            # Use the routed sort or button press, including keyboard and AX
+            # activation. Another event in the batch can still change the plots.
+            reuse_plot_output = reuse_plot_output and (
+                preserves_plots or previous_sort != app.component.sort_descending
+                or (event.kind == POINTER_DOWN_KIND and app.pressed_id() == DATA_WORKBENCH_SORT_ID)
+            )
             event = window.poll_event()
         if changed:
             render_frame(

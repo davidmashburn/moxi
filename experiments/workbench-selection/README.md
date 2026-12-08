@@ -527,6 +527,52 @@ on an unlocked macOS desktop with Python and Pillow. Timing runs exclude
 bitmap capture. The separate capture processes repeat the same state and
 draw-count checks.
 
+## Sorting the native table
+
+Sorting changes the virtual table's row order. Both plots draw the filtered
+rows in source order. At unchanged plot bounds the host now retains the
+combined plot scene and its raster when the Sort button is pressed or a
+routed action reverses the sort. Any plot-changing event in the same batch
+still forces a rebuild.
+
+On December 8, 2026, four pairs of processes ran the same optimized native
+binary on an Apple M4 with macOS 27.2.1 and Mojo 1.1.0. Each used a visible
+1180 × 820 point window at 2×, a 10,000-row fixture, and two selected keys.
+Each process made ten clicks, delivering AppKit mouse-down and mouse-up
+together before the host drained its queue. The reference forced a rebuild.
+The order of the two modes alternated by pair. The latency runs excluded
+bitmap captures and dropped the first two clicks per process for the medians.
+
+| Complete sort click | Force rebuild | Reuse plots |
+| --- | ---: | ---: |
+| Scenes built over 40 clicks | 40 | 0 |
+| Plot rasters built over 40 clicks | 40 | 0 |
+| Canvas draws over 40 clicks | 40 | 40 |
+| Median queue receipt to canvas draw return, 32 clicks | 26.52 ms | 4.37 ms |
+
+The median was lower with reuse in 4 of four pairs.
+The interval starts when the native host queues mouse-down and ends in the
+AppKit draw callback. Physical input and compositor presentation were outside
+the measurement. [Timing samples and frame counters](native-sort-timings.csv)
+
+Both mixed batches rebuilt exactly once in every process. Sort followed by
+filter narrowed the table from 5,293 rows to 3,529 and hid one selected key.
+Filter followed by sort restored the rows, selection visibility and original
+plot pixels. A press and release in separate frames, Enter on the focused
+Sort button and AppKit accessibility press each redrew the controls without
+rebuilding the plots in reuse mode. Every step checked the full sorted order,
+mounted accessibility row IDs, button focus and pressed state.
+
+Separate capture processes compared nine plot states and four table states
+pixel for pixel across modes. Ascending and descending sorts changed the
+visible table pixels while preserving both plots. One unforced replay of
+the host at `6f58b97` independently reproduced the reference's build and
+draw counts for all 16 steps. [Ascending and descending table captures](native-sort-rows.png)
+
+Reproduce with `bash experiments/workbench-selection/native-path.sh sort` on
+an unlocked macOS desktop with Python and Pillow. The runner verifies state,
+queue order, draw counts and pixels before emitting CSV.
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

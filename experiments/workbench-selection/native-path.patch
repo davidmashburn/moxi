@@ -13,7 +13,7 @@
 
 
 +from moxi import ACTION_PRESS, Event, FocusEvent, SemanticActionEvent, TextInputEvent, test_check
-+from moxi_demo.data_workbench import DATA_WORKBENCH_SORT_ID, DATA_WORKBENCH_THRESHOLD_ID
++from moxi_demo.data_workbench import DATA_WORKBENCH_THRESHOLD_ID
 +from moxi_demo.data_workbench import DATA_WORKBENCH_IMPORT_PATH_ID, DATA_WORKBENCH_IMPORT_ID
 +from moxi_demo.workbench_data import make_workbench_fixture
 +
