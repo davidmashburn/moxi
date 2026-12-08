@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-candidate=${1:?pass the path to the participant editors.mojo}
+candidate=${1:?pass the path to the candidate editors.mojo}
 mode=${2:-baseline}
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT

@@ -26,9 +26,8 @@ Composed, Rows, Alignment, Wrapped Text, or Wx Style in the Playground.
 Plotting, scene, Metal, fractal, and Live Script pages use specialized rendering
 and host paths.
 
-To try extending it without a supplied solution, use the
-[group-action authoring trial](human-trial.md). It includes a behavior checklist
-and prompts for recording confusion; human comfort has not yet been evaluated.
+To compare editor implementations, run the [pin and reorder check](../../experiments/declarative-groups/editors-lesson/follow-up/README.md).
+It checks both displayed copies, the untouched sibling, and queued input across repinning.
 
 `check.mojo` verifies the introductory examples. `workspace_check.mojo` checks
 nested reorder, current-value action dispatch, retirement of whole groups and

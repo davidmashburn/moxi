@@ -69,8 +69,9 @@ runtime owns the bookkeeping. A keyed collection looks up current membership
 when routing an action; removed children do not remain reachable through normal
 UI delivery. For a backend that opts in, native ingress cleanup and request
 cancellation share the supported `reset` boundary; `App` remains the
-request-delivery owner. The strategy combines
-ordinary methods with explicit identity; how comfortable that feels needs human application-author feedback.
+request-delivery owner. In the [editors lesson](README.md#start-with-two-drafts),
+reversing the list keeps a queued pin edit valid. Repinning to a different
+draft retires that edit even though both drafts are still in the model.
 
 ## Xilem/Raph, React context, and Redux
 

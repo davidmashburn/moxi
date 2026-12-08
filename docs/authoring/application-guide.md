@@ -254,8 +254,7 @@ intent for such an adapter without starting side effects in `render`.
 
 Production tests exercise the actual macOS queue, renderer, late accessibility
 callbacks, sequential input, request delivery, and reset. They inject events; they
-do not establish physical keyboard/IME behavior or GTK parity. Real OS composition,
-Linux input, and human authoring feedback remain separate validation work.
+do not establish physical keyboard/IME behavior or GTK parity.
 
 ## Preserve the distinction between data and a running host
 
@@ -289,13 +288,12 @@ ordinary fields do not automatically create a dependency graph. Cache or narrow
 expensive boundaries only with a clear invalidation rule. The runtime must handle
 selection, focus, and composition changes even when domain values look unchanged.
 
-Confidence is high for bounded lifetime cases covered by the production contract
-tests. The separate experiments and human trial are research and feedback
-artifacts, not additional production API contracts; confidence in the authoring
-strategy's comfort at application scale remains moderate. Human authors
-repeatedly needing manual generations, confusing assignment with reset, or
-passing large contexts through every pane would be evidence to revise the API.
-
+To evaluate an authoring change, run the same edit sequence against both
+implementations. In the [pin and reorder check](../../experiments/declarative-groups/editors-lesson/follow-up/README.md),
+queue text in the pin and reverse the list before delivery. Check both copies
+*and the untouched sibling*: a route that writes to the first visible row
+looks correct until the order changes. These experiments guide what the
+examples teach; the production contract is tested separately.
 
 To run the production contract checks from this repository:
 

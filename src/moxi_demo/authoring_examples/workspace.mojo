@@ -27,11 +27,7 @@ struct Group(Pane):
             self.drafts.remove(self.drafts.entries[0].key)
 
     def reverse_drafts(mut self):
-        for i in range(len(self.drafts.entries) // 2):
-            var j = len(self.drafts.entries) - i - 1
-            var entry = self.drafts.entries[i]
-            self.drafts.entries[i] = self.drafts.entries[j]
-            self.drafts.entries[j] = entry
+        self.drafts.entries.reverse()
 
     def reset_drafts(mut self):
         self.drafts.reset()
@@ -65,11 +61,7 @@ struct Workspace(Screen):
         _ = self.groups.append(Group("New group", "New first", "New second"))
 
     def reverse_groups(mut self):
-        for i in range(len(self.groups.entries) // 2):
-            var j = len(self.groups.entries) - i - 1
-            var entry = self.groups.entries[i]
-            self.groups.entries[i] = self.groups.entries[j]
-            self.groups.entries[j] = entry
+        self.groups.entries.reverse()
 
     def close_first_group(mut self):
         if len(self.groups.entries) > 0:

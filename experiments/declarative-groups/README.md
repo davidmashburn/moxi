@@ -105,7 +105,7 @@ was published before implementation. Each trial isolates a different design deci
 | [Three edits to the existing editors lesson](editors-lesson/README.md) | Direct calls handled a conditional action and a movable pin. A position-based write route compiled and edited the wrong draft after Reverse. |
 | [Named slots](slots/README.md) | A saved recipe can supply a second command and replace the empty state while inheriting a working editor. Typed Mojo still owns draft state, slot selection and action delivery. |
 | [Keyed Marko drafts](../tags-authoring/README.md) | The translator lowers a bounded loop over literal records to keyed Moxi children. Delayed edits follow the surviving row after reversal and are rejected after removal. Native accessibility presses reversed the rows and removed Beta in a 620 × 800 pt macOS window. [Captured result](../tags-authoring/evidence/keyed-reverse-remove.png) |
-| [Unassisted authoring trial](slots/TRIAL.md) | Both starting surfaces and private completed variants were checked against the same task. Human participation is pending. |
+| [Dirty draft exercise](slots/TRIAL.md) | Both starting surfaces and private completed variants were checked against the same task. |
 
 A conditional warning exposed a practical difference between the authoring
 surfaces. In an initial Mojo blocks attempt the warning took the positional
@@ -114,13 +114,12 @@ Scoping the conditional child fixed it. The call-data compiler can emit that
 scope automatically because it sees the conditional in the recipe.
 
 These results favor stable presentation keys for active editors and explicit
-command lifetimes in a live recipe. They leave the choice of default authoring
-syntax open. The trials cover small fixtures on macOS and headless Moxi.
-Browser behavior, large collections and unassisted author preference remain open.
+command lifetimes in a live recipe. The trials cover small fixtures on macOS and headless Moxi.
+Browser behavior and large collections remain open.
 
 ## Authoring recommendation
 
-Use direct Mojo UI calls and ordinary control flow as the starting point for forms. Use typed node values where authors actually reuse or compose a subtree. The [print settings follow-up](print-settings/README.md) narrowed the earlier recommendation to default to typed trees. Use call-shaped data when saving or reloading a recipe is a feature. This is a design judgment from the implementation and edit probes. The pending human trial measures discoverability separately.
+Use direct Mojo UI calls and ordinary control flow as the starting point for forms. Use typed node values where authors actually reuse or compose a subtree. The [print settings follow-up](print-settings/README.md) narrowed the earlier recommendation to default to typed trees. Use call-shaped data when saving or reloading a recipe is a feature. This is a design judgment from the implementation and edit probes.
 
 - **Conciseness.** At the four-surface baseline the group took 609 bytes in call-shaped data, 675 in XML, 914 in typed calls, and 1,676 in blocks. These are whole author-written surface files. The baseline blocks defined their scope helper locally, whereas calls import 62 lines of node machinery and the data surfaces share a 134-line compiler plus the node machinery. The numbers measure the cost of declaring another screen with this vocabulary. They say little about adding a new primitive.
 - **Simplicity.** In typed calls a button is a value, reuse is a local variable, and its handler is a Mojo method reference. Blocks earn their extra code when the interesting part is which rows exist and how their input is routed. The loop, predicate, row key and route appear together. A specialized node such as DraftRows compresses that decision for callers, but its implementer still needs to understand it.
@@ -128,4 +127,4 @@ Use direct Mojo UI calls and ordinary control flow as the starting point for for
 - **Saved recipes.** Call-shaped data earns its compiler when people edit a saved toolbar or fill established slots. A recipe change could add Close and customize the empty state while inheriting the editor. Introducing a domain operation crosses the vocabulary boundary into Mojo. XML produced byte-identical Mojo for the group and cost slightly more source. Its case depends on a consumer that needs XML tooling.
 - **Marko and HTML.** Marko expresses local and shared bindings compactly. Its bounded keyed-list probe also shows the cost of offering a familiar language in part. A loop can compile with the official tools while falling outside the native translator's supported forms. Choose Marko if supporting its semantics becomes a project goal. The XML experiment establishes no result about HTML layout, CSS or the DOM.
 
-Confidence is moderate. Typed calls made the group declaration smaller, while direct UI calls were shorter on the print form and an ordinary if guarded a conditional lookup. Both screens exposed positional-identity hazards. The [shared keyed scope](keyed_scope.mojo) now passes the group and print-form checks, including early return and error unwinding. The blocks group surface is now 1,351 bytes plus the 533-byte helper shared with the form. Evidence from a screen that rearranges reusable subtrees at runtime could shift the balance toward typed values. Human participation remains pending.
+Typed calls made the group declaration smaller, while direct UI calls were shorter on the print form and an ordinary if guarded a conditional lookup. Both screens exposed positional-identity hazards. The [shared keyed scope](keyed_scope.mojo) passes the group and print-form checks, including early return and error unwinding. The blocks group surface is 1,351 bytes plus the 533-byte helper shared with the form. Evidence from a screen that rearranges reusable subtrees at runtime could shift the balance toward typed values.

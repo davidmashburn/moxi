@@ -29,23 +29,9 @@ case "${1:-headless}" in
         grep -F 'pin edited the wrong draft' "$build/result"
         ;;
     conditional)
-        # Move Clear below the input, where it has no following sibling.
-        python3 - "$build/editors.mojo" <<'PYTHON'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-before = '''        if self.draft:
-            with KeyedScope(ui, "clear"):
-                ui.button("Clear draft", Self.clear)
-        ui.text_input("Draft", self.draft, Self.change)'''
-after = '''        ui.text_input("Draft", self.draft, Self.change)
-        if self.draft:
-            ui.button("Clear draft", Self.clear)'''
-source = path.read_text()
-assert source.count(before) == 1
-path.write_text(source.replace(before, after))
-PYTHON
+        # Compare the original scoped leading Clear with the shipped trailing Clear.
+        "${mojo[@]}" run "${includes[@]}" lesson_check.mojo
+        cp ../../../src/moxi_demo/authoring_examples/editors.mojo "$build/editors.mojo"
         "${mojo[@]}" run "${includes[@]}" lesson_check.mojo
         ;;
     native)
