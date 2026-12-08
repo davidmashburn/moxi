@@ -422,6 +422,20 @@ typing with a real import, threshold edits and mixed event batches. Use those
 counts, visible pixels and native timings to decide whether the workbench can
 safely retain plot output across path-only edits.
 
+Completed in `03247a9`. Forty CSV path edits avoided all 40 combined scene
+builds and all 40 raster builds. On the 10,000-row fixture, median posted-key
+to host and canvas completion fell from 24.41 to 5.97 ms. Each threshold
+change, mixed batch in either order and actual CSV import rebuilt both plots
+once. Seven settled plot captures matched the forced-rebuild reference.
+
+Next, investigate the two canvas draws observed on every plot-changing
+control frame in this replay. Measure the first draw during control rendering
+and the second after scene submission. Test whether publishing controls and
+plots together helps on threshold edits while preserving immediate updates
+for control-only frames. Check focus, accessibility, pixels and the final
+draw before the event loop waits. Keep the trial local to the workbench
+until measurements justify a change to the renderer contract.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
