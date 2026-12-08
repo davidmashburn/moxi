@@ -2,6 +2,8 @@
 
 This lesson now runs in the Playground under **Getting started → Editors** and uses the public `moxi.authoring.KeyedScope`. The headless and native checks exercise that model. The mutation and projection experiments use the original two-draft starter to reproduce their earlier comparisons. [Authoring guide](../../../docs/authoring/README.md)
 
+For the unassisted follow-up, open the [participant brief](follow-up/README.md) before reading the implementation below.
+
 
 Direct Mojo calls carried all three edits on the existing two-draft lesson. The useful distinction was how much each edit asked the author to remember. Clear belonged to the draft itself. Moving a focused editor depended on preserving its presentation key. Duplicating a draft needed a second presentation and a write route back to the same entry.
 
