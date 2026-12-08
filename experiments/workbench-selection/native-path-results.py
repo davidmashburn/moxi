@@ -40,12 +40,11 @@ def frames(log, mode):
         if (row["composites"] < 1 or row["callbacks"] < 1 or row["draw_ns"] <= 0
                 or not 0 < row["receipt_ns"] <= min(row["ready_ns"], row["last_draw_ns"])):
             raise ValueError(f"{log}: missing draw or invalid clock at step {step}")
-        if mode in (Mode.SPLIT, Mode.COMBINED):
-            split = int(mode is Mode.SPLIT)
-            expected_draws = 1 + split * rebuild
-            if (row["callbacks"] != expected_draws or row["composites"] != expected_draws
-                    or row["at_ready"] != split or row["before_wait"] != 1):
-                raise ValueError(f"{log}: unexpected publication at step {step}: {row}")
+        split = int(mode is not Mode.COMBINED)
+        expected_draws = 1 + split * rebuild
+        if (row["callbacks"] != expected_draws or row["composites"] != expected_draws
+                or row["at_ready"] != split or row["before_wait"] != 1):
+            raise ValueError(f"{log}: unexpected publication at step {step}: {row}")
         start = edits.get(step)
         if step <= 10 and (start is None or start > row["receipt_ns"]):
             raise ValueError(f"{log}: missing or late native key at step {step}")

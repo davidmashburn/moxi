@@ -332,8 +332,8 @@ trace covers CPU work through the draw callback. Physical input delivery,
 compositor presentation and display scanout remain unmeasured.
 
 Run `bash experiments/workbench-selection/native-filter.sh > timings.csv`
-from the repository root with an unlocked macOS desktop. Keep the three
-short-lived workbench windows visible and focused. The script builds the
+from the `07bdfb9` checkout with an unlocked macOS desktop. Keep the three
+short-lived workbench windows visible and focused. The historical script builds the
 optimized host and input driver in a temporary directory. It checks sample
 order, queue contents and monotonic timestamps before emitting the CSV.
 A second three-process run through the reproduction script yielded a median
@@ -390,7 +390,7 @@ whole rectangle painter and cannot distinguish color setup, path construction
 and Quartz rasterization within it.
 
 Reproduce with `bash experiments/workbench-selection/native-draw.sh > timings.csv`
-from the repository root on an unlocked macOS desktop with Python and Pillow.
+from the `c129249` checkout on an unlocked macOS desktop with Python and Pillow.
 The script compiles the probes in a scratch copy and checks captured pixels,
 event/frame identity, rebuild counts and timestamp order before writing results.
 [Raw timings, including warmups](native-draw-timings.csv)
@@ -444,10 +444,10 @@ RGBA arrays within the slice.
 ## Editing a CSV path
 
 Typing a local filename changes the text editor. The dataset and both plots
-stay the same until import. The workbench now reuses plot output for committed
-path text, including native keyboard edits routed through focus. It checks
-every event before dispatch and verifies that both plot bounds still match.
-This keeps reuse local to the workbench, where the dependency is known.
+stay the same until import. At `03247a9`, the workbench reused plot output
+for committed path text, including native keyboard edits routed through
+focus. It checked every event before dispatch and verified that both plot
+bounds still matched.
 
 On December 7, 2026, a sorted 10,000-row fixture ran in a visible 1180 × 820
 point AppKit window at 2× on arm64 macOS 27.2.1. Four process pairs each ran
@@ -479,9 +479,10 @@ checkpoints. Path edits kept the original pixels, widening restored them,
 and narrowing and importing each produced a distinct image.
 [Plot captures after a path edit, narrowing and import](native-path-plots.png)
 
-Reproduce with `bash experiments/workbench-selection/native-path.sh` on an
-unlocked macOS desktop with Python and Pillow. The runner checks event kinds,
-queue depths, counters, timestamps and plot pixels before emitting CSV.
+Reproduce this event-specific run from `03247a9` with
+`bash experiments/workbench-selection/native-path.sh` on an unlocked macOS
+desktop with Python and Pillow. The runner checks event kinds, queue depths,
+counters, timestamps and plot pixels before emitting CSV.
 
 ## Presenting controls and plots together
 
@@ -522,18 +523,19 @@ plot captures matched across modes, and the three distinct plot states also
 matched the previously saved pixels.
 [Path edit, narrowed threshold and imported plots](native-path-plots.png)
 
-Reproduce with `bash experiments/workbench-selection/native-path.sh publication`
-on an unlocked macOS desktop with Python and Pillow. Timing runs exclude
-bitmap capture. The separate capture processes repeat the same state and
-draw-count checks.
+Reproduce this event-specific run from `6f58b97` with
+`bash experiments/workbench-selection/native-path.sh publication` on an
+unlocked macOS desktop with Python and Pillow. Timing runs exclude bitmap
+capture. The separate capture processes repeat the same state and draw-count
+checks.
 
 ## Sorting the native table
 
 Sorting changes the virtual table's row order. Both plots draw the filtered
-rows in source order. At unchanged plot bounds the host now retains the
-combined plot scene and its raster when the Sort button is pressed or a
-routed action reverses the sort. Any plot-changing event in the same batch
-still forces a rebuild.
+rows in source order. At `07bdfb9`, the host retained the combined plot
+scene and its raster at unchanged plot bounds when the Sort button was
+pressed or a routed action reversed the sort. A plot-changing event in the
+same batch still forced a rebuild.
 
 On December 8, 2026, four pairs of processes ran the same optimized native
 binary on an Apple M4 with macOS 27.2.1 and Mojo 1.1.0. Each used a visible
@@ -569,9 +571,104 @@ visible table pixels while preserving both plots. One unforced replay of
 the host at `6f58b97` independently reproduced the reference's build and
 draw counts for all 16 steps. [Ascending and descending table captures](native-sort-rows.png)
 
-Reproduce with `bash experiments/workbench-selection/native-path.sh sort` on
-an unlocked macOS desktop with Python and Pillow. The runner verifies state,
-queue order, draw counts and pixels before emitting CSV.
+Reproduce this event-specific run from `07bdfb9` with
+`bash experiments/workbench-selection/native-path.sh sort` on an unlocked
+macOS desktop with Python and Pillow.
+
+## Declaring row order and retaining each plot
+
+The virtual table reads the filtered rows in display order. Scatter and
+histogram share a `WorkbenchPlotRows(WorkbenchRowOrder.SOURCE)` binding.
+Filtering and import invalidate both row orders. Sorting advances the table
+order revision alone. Each `PlotView` retains its scene and refreshes it when
+the plot data, viewport or interaction state changes. The AppKit host asks
+the workbench to refresh both layers after layout, and submits one combined
+paint pass when either layer changes.
+
+The application test adds a line plot with a `WorkbenchRowOrder.TABLE`
+binding and nonmonotonic CSV keys. Sorting reorders the line's input and
+changes its rendered path. The selected key survives, and neither original
+plot builds a scene. The test also exercises a scatter hover that rebuilds
+one layer, and checks retained against fresh SVG after routed path edits,
+table scrolling, resize, failed and successful import, and linked selection.
+
+On December 8, 2026, the native sort replay ran four alternating process
+pairs with the 10,000-row fixture, macOS 27.2.1 and Mojo 1.1.0. Each ran in a
+visible 1180 × 820 point window at 2× on an Apple M4. The forced mode calls
+`combined_scene` directly for every submitted frame. The retained mode
+counts each rebuilt plot separately from the combined AppKit raster.
+
+| Work across 40 complete sort clicks | Event-specific host at `07bdfb9` | Retained layers | Forced rebuild |
+| --- | ---: | ---: | ---: |
+| Individual plot scenes built | 0 | 0 | 80 |
+| Combined rasters built | 0 | 0 | 40 |
+| AppKit canvas draws | 40 | 40 | 40 |
+| Median native queue receipt to draw return over 32 warmed clicks | 4.37 ms | 3.84 ms | 30.62 ms |
+
+The event-specific column uses the earlier checked-in samples. The retained
+and forced columns use paired replays in the current checkout. Both mixed
+sort/filter orders built two plot scenes and one raster per frame. Separate
+press and release frames, keyboard Enter and AppKit accessibility activation
+kept both scenes current. The harness checked full row order, mounted
+accessibility row IDs, focus and pressed state, selected and hidden keys,
+and matching pixels in nine plot and four table captures across modes.
+Physical input delivery and display presentation were outside the timing
+interval. [Event-specific samples](native-sort-timings.csv) ·
+[Retained and forced samples](native-retained-sort-timings.csv)
+
+AppKit retains one raster for the two plot layers. If an interaction changes
+one plot, the other plot's scene stays cached and AppKit still rebuilds the
+combined raster. The line plot is an application-level authoring probe.
+
+The native path replay used the same fixture and four alternating process
+pairs. Both modes used split publication, as in the earlier path experiment,
+to isolate scene reuse.
+
+| Work across 40 path edits | Retained layers | Forced rebuild |
+| --- | ---: | ---: |
+| Individual plot scenes built | 0 | 80 |
+| Combined rasters built | 0 | 40 |
+| AppKit canvas draws | 40 | 80 |
+| Median synthetic key to host and draw completion over 32 warmed edits | 4.32 ms | 23.50 ms |
+
+The interval starts just before creating the key event and ends at the later
+of frame ready and the last draw return. The probe delivers each key directly
+to the field editor. Earlier runs posted the key to AppKit, so compare timings
+within these paired runs. The replay checked native field-editor and
+accessibility focus and values, selection, the filtered table, both mixed edit
+orders, and a successful CSV import. Seven plot captures matched the forced
+reference pixel for pixel. The path edit, narrowed threshold and imported
+plot captures also matched the checked-in baseline images.
+[Path samples](native-retained-path-timings.csv) ·
+[Matching baseline plot captures](native-path-plots.png)
+
+The publication replay kept scene retention enabled and ran four alternating
+pairs of split and combined frames. On all 16 plot-changing frames per
+mode, both modes built two plot scenes and one raster. Split publication
+drew twice, including one draw before the new plot scene was ready. Combined
+publication drew once after it was ready. Both modes completed the final
+draw before the next event-loop wait and matched at all seven plot capture
+checkpoints. Median native queue receipt to host and draw completion for
+those frames was 22.71 ms split and 19.52 ms combined.
+[Publication samples](native-retained-publication-timings.csv)
+
+Run the native checks from the repository root on an unlocked macOS desktop
+with Python and Pillow. The path replay delivers a synthetic key to the
+workbench window's AppKit field editor and filters ambient pointer motion,
+scrolling, and pointer cancellation while the fixture runs. The sort replay
+uses the key window's pointer, keyboard and accessibility routes. Each command
+emits CSV after validating both modes and their captures. Set
+`MOXI_PATH_EVIDENCE_DIR` to keep the images and process logs.
+
+```sh
+bash experiments/workbench-selection/native-path.sh sort
+bash experiments/workbench-selection/native-path.sh path
+bash experiments/workbench-selection/native-path.sh publication
+pixi run workbench-test
+pixi run test
+pixi run native-custom-paint-cache
+pixi run data-workbench-build
+```
 
 ## Row-provider experiment protocol
 

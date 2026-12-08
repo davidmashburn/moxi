@@ -40,10 +40,10 @@ for mode in "${modes[@]}"; do
     mkdir "$mode"
     MOXI_PATH_CAPTURE="$scratch/$mode" run "$mode" capture
 done
-python3 "$experiment/$fixture-results.py" "$scratch" "${modes[@]}"
 if [[ -n $evidence ]]; then
     for mode in "${modes[@]}"; do
         cp -R "$mode" "$evidence/"
-        cp "$mode-capture.log" "$evidence/"
     done
+    cp ./*.log "$evidence/"
 fi
+python3 "$experiment/$fixture-results.py" "$scratch" "${modes[@]}"

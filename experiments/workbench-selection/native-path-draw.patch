@@ -22,7 +22,22 @@
      if (!moxi_native_timing_active || !moxi_native_timing.active ||
          !moxi_native_timing.frameReady) {
          return;
-@@ -4918,5 +4924,6 @@
+@@ -820,6 +826,14 @@
+     float scrollX,
+     float scrollY
+ ) {
++#ifdef MOXI_PATH_INPUT_PROBE
++    if (path_replay_active &&
++        (kind == MOXI_EVENT_POINTER_MOVE || kind == MOXI_EVENT_POINTER_CANCEL ||
++         kind == MOXI_EVENT_SCROLL)) {
++        return NO;
++    }
++#endif
++
+     if (moxi_event_queue_count >= MOXI_EVENT_QUEUE_CAPACITY) {
+         moxi_event_dropped_count += 1;
+         return NO;
+@@ -4918,5 +4932,6 @@
      if (moxi_native_timing_active && moxi_native_timing.active) {
          moxi_native_timing.frameReady = YES;
          moxi_native_timing.frameReadyNs = moxi_native_timing_now_ns();
