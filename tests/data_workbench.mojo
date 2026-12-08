@@ -237,16 +237,30 @@ def main() raises:
         scatter_reuse_bounds.y + 20.0,
     )
 
-    # Plot output reuse is intentionally narrow: only a table scroll may
-    # preserve the plot render output, and only when the event is over the
-    # table portal (or has already been routed to that portal).
+    # App routes unaddressed text to focus and preserves explicit targets.
+    var path_event = Event(TextInputEvent("local.csv", 9, 9))
+    test_check(not app.component.can_reuse_plot_output(path_event, app.view))
+    test_check(app.component.can_reuse_plot_output(
+        path_event, app.view, DATA_WORKBENCH_IMPORT_PATH_ID
+    ))
+    test_check(not app.component.can_reuse_plot_output(
+        path_event, app.view, DATA_WORKBENCH_THRESHOLD_ID
+    ))
+    path_event.set_target(DATA_WORKBENCH_IMPORT_PATH_ID)
+    test_check(app.component.can_reuse_plot_output(
+        path_event, app.view, DATA_WORKBENCH_THRESHOLD_ID
+    ))
+    var import_event = Event(SemanticActionEvent(DATA_WORKBENCH_IMPORT_ID, ACTION_PRESS))
+    test_check(not app.component.can_reuse_plot_output(import_event, app.view))
     var selection_event = Event(
         SemanticActionEvent(DATA_WORKBENCH_TABLE_ROW_BASE, ACTION_PRESS)
     )
     test_check(not app.component.can_reuse_plot_output(selection_event, app.view))
     var filter_event = Event(TextInputEvent("6.0", 0, 3))
     filter_event.set_target(DATA_WORKBENCH_THRESHOLD_ID)
-    test_check(not app.component.can_reuse_plot_output(filter_event, app.view))
+    test_check(not app.component.can_reuse_plot_output(
+        filter_event, app.view, DATA_WORKBENCH_IMPORT_PATH_ID
+    ))
     var clear_filter_event = Event(
         SemanticActionEvent(DATA_WORKBENCH_CLEAR_FILTER_ID, ACTION_PRESS)
     )

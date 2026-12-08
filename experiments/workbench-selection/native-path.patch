@@ -1,0 +1,77 @@
+--- data_workbench.mojo
++++ window.mojo
+@@ -42,6 +42,7 @@
+         and same_bounds(scatter, plot_output.scatter)
+         and same_bounds(histogram, plot_output.histogram)
+     )
++    reuse = external_call["path_scene_decision", Int32](Int32(reuse)) != 0
+     if reuse:
+         # begin_frame retains the native commands and raster output in this host.
+         if timing_enabled:
+@@ -74,6 +75,12 @@
+     plot_output.histogram = histogram
+
+
++from moxi import ACTION_PRESS, Event, FocusEvent, SemanticActionEvent, TextInputEvent, test_check
++from moxi_demo.data_workbench import DATA_WORKBENCH_SORT_ID, DATA_WORKBENCH_THRESHOLD_ID
++from moxi_demo.data_workbench import DATA_WORKBENCH_IMPORT_PATH_ID, DATA_WORKBENCH_IMPORT_ID
++from moxi_demo.workbench_data import make_workbench_fixture
++
++
+ def main() raises:
+     var window = MacOSWindow()
+     var renderer = MacOSRenderer()
+@@ -86,14 +93,52 @@
+         "moxi_window_timing_enabled", Int32
+     ]() != 0
+     var size = window.size()
++    var data = make_workbench_fixture(10000)
++    test_check(data.select_key(6) and data.select_key(7))
+     var app = App[DataWorkbenchState](
+-        DataWorkbenchState(),
++        DataWorkbenchState(data),
+         Rect(0.0, 0.0, size.width, size.height),
+     )
++    test_check(native_timing_enabled)
++    test_check(app.dispatch(Event(SemanticActionEvent(DATA_WORKBENCH_SORT_ID, ACTION_PRESS))))
++    var initial = Event(TextInputEvent("3.50", 0, 4))
++    initial.set_target(DATA_WORKBENCH_THRESHOLD_ID)
++    test_check(app.dispatch(initial))
++    var path = Event(TextInputEvent("3.csv"))
++    path.set_target(DATA_WORKBENCH_IMPORT_PATH_ID)
++    test_check(app.dispatch(path))
++    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_IMPORT_PATH_ID)))
+     var scene_renderer = MacOSCanvasSceneRenderer()
+     var plot_output = PlotOutputCache()
+     render_frame(app, renderer, scene_renderer, plot_output, False, False)
+     while window.is_open():
++        var step = Int(external_call["path_step", Int32]())
++        if step > 0:
++            var completed = step - 1
++            if completed < 14:
++                var narrow = completed == 11 or completed == 13
++                var alternate_path = (completed < 11 and completed % 2 == 1) or completed == 12
++                test_check(app.component.import_path_input.text == ("4.csv" if alternate_path else "3.csv"))
++                test_check(app.component.threshold_input.text == ("4.50" if narrow else "3.50"))
++                test_check(app.component.visible_row_count() == (3529 if narrow else 5293))
++                test_check(app.component.hidden_selected_row_count() == Int(narrow))
++                test_check(app.component.sort_descending and app.component.selected_row_count() == 2)
++            else:
++                test_check(app.component.total_row_count() == 2)
++                test_check(app.component.data.key_at(0) == 1000 and app.component.data.key_at(1) == 2000)
++            var scatter = plot_output.scatter
++            var histogram = plot_output.histogram
++            external_call["path_observe", NoneType](
++                Int32(completed), Float64(scatter.x), Float64(scatter.y),
++                Float64(histogram.x + histogram.width - scatter.x), Float64(scatter.height),
++            )
++            if completed == 14:
++                window.close()
++                break
++            external_call["path_post", NoneType](
++                Int32(step), Int32(DATA_WORKBENCH_IMPORT_PATH_ID),
++                Int32(DATA_WORKBENCH_THRESHOLD_ID), Int32(DATA_WORKBENCH_IMPORT_ID),
++            )
+         window.wait_for_work(1.0 / 60.0)
+         window.pump()
+         var event = window.poll_event()

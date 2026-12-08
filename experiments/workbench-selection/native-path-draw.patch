@@ -1,0 +1,31 @@
+--- macos_window.m
++++ path-window.m
+@@ -293,8 +293,13 @@
+         moxi_native_timing_output = fopen(path, "a");
+     }
+ }
++
++static void path_draw_begin(void);
++static void path_draw_end(void);
++static void path_frame_ready(void);
+
+ static void moxi_native_timing_draw_started(void) {
++    path_draw_begin();
+     if (!moxi_native_timing_active || !moxi_native_timing.active ||
+         !moxi_native_timing.frameReady) {
+         return;
+@@ -303,6 +308,7 @@
+ }
+
+ static void moxi_native_timing_draw_completed(void) {
++    path_draw_end();
+     if (!moxi_native_timing_active || !moxi_native_timing.active ||
+         !moxi_native_timing.frameReady) {
+         return;
+@@ -4918,5 +4924,6 @@
+     if (moxi_native_timing_active && moxi_native_timing.active) {
+         moxi_native_timing.frameReady = YES;
+         moxi_native_timing.frameReadyNs = moxi_native_timing_now_ns();
++        path_frame_ready();
+     }
+ }

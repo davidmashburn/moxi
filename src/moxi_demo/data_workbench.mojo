@@ -785,12 +785,17 @@ struct DataWorkbenchState(Component):
         root.layout()
         return root^
 
-    def can_reuse_plot_output(self, event: Event, view: ColumnView) -> Bool:
-        """Only table scrolling is proven to leave both plots unchanged.
+    def can_reuse_plot_output(
+        self, event: Event, view: ColumnView, focus_id: Int = -1
+    ) -> Bool:
+        """Path text and table scrolls preserve both plots at unchanged bounds."""
+        if event.kind == TEXT_INPUT_KIND:
+            # As in App.dispatch, addressed text takes precedence over focus.
+            var target = focus_id if event.target == -1 else event.target
+            return target == DATA_WORKBENCH_IMPORT_PATH_ID
+        return self._is_table_scroll(event, view)
 
-        Hosts must rebuild for ticks or any other event in the same batch,
-        and when either plot's bounds change.
-        """
+    def _is_table_scroll(self, event: Event, view: ColumnView) -> Bool:
         return event.kind == SCROLL_KIND and (
             event.target == DATA_WORKBENCH_TABLE_PORTAL_ID
             or view.bounds_for(DATA_WORKBENCH_TABLE_PORTAL_ID).contains(event.position)
@@ -834,7 +839,7 @@ struct DataWorkbenchState(Component):
                 )
             return changed
 
-        if self.can_reuse_plot_output(event, view):
+        if self._is_table_scroll(event, view):
             self.table_offset += event.scroll_delta.y
             if self.table_offset < 0.0:
                 self.table_offset = 0.0
