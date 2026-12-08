@@ -408,12 +408,19 @@ callback. The ordinary and instrumented callbacks took 13.85 and 13.77 ms
 respectively. The narrowed and widened view captures matched byte for byte
 across builds. Timing ended inside AppKit's drawing callback.
 
-Next, count adjacent rectangles with identical fill colors, then test skipping
-redundant color setup if the count warrants it. Preserve individual mark order
-and blending. Compare ordinary and candidate filter frames in alternating
-process order, verify narrow and wide pixels and run the existing 1× and 2×
-rectangle equivalence fixture. The current data do not isolate the cost of
-changing a fill color.
+Completed the rectangle fill experiment in `4ac8cca`. The native painter
+now installs six fill colors across 3,551 or 5,317 rectangles depending on the
+threshold. Median draw time fell from 15.35 to 13.02 ms across six alternating
+process pairs. The separate within-process comparison favored reuse in each
+process. Both threshold captures matched the same-run baseline, and 1× and
+2× rectangle equivalence, cache and scoped painting checks passed.
+
+Next, measure typing into the CSV path field before importing. Editing a path
+changes text while the plotted dataset stays the same. Check whether the native
+host rebuilds and redraws the plots for each keystroke and compare ordinary
+typing with a real import, threshold edits and mixed event batches. Use those
+counts, visible pixels and native timings to decide whether the workbench can
+safely retain plot output across path-only edits.
 
 ## September 18 application validation priority
 
