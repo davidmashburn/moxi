@@ -26,7 +26,11 @@ static NSBitmapImageRep *render(BOOL legacy, CGFloat scale) {
             }
         }
     } else {
-        moxi_draw_custom_rectangles(0, moxi_custom_rect_count);
+        moxi_draw_custom_rectangles(0, 7);
+        // Each slice restores the caller's color. The next one must install
+        // its first fill even when it matches the preceding rectangle.
+        [[NSColor magentaColor] setFill];
+        moxi_draw_custom_rectangles(7, moxi_custom_rect_count);
     }
     [NSGraphicsContext restoreGraphicsState];
     return bitmap;
@@ -39,6 +43,10 @@ int main(void) {
             moxi_custom_rect_frames[i] = NSMakeRect(8.25 + (i % 10) * 9.125, 8.5 + (i / 10) * 8.25, 14.5, 12.75);
             moxi_custom_rect_radii[i] = (i % 5) * 3.0;
             moxi_copy_color(moxi_custom_rect_fills[i], 0.2, 0.4, 0.7, (i % 3 + 1) / 3.0);
+            if (i % 12 >= 4 && i % 12 <= 8) {
+                memcpy(moxi_custom_rect_fills[i], moxi_custom_rect_fills[i - 1],
+                       sizeof(moxi_custom_rect_fills[i]));
+            }
             moxi_copy_color(moxi_custom_rect_strokes[i], 0.8, 0.3, 0.2, 0.5);
             moxi_custom_rect_stroke_widths[i] = i % 2 ? 1.5 : 0.0;
         }

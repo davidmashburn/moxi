@@ -1,0 +1,78 @@
+--- native/macos_window.m
++++ switch.m
+@@ -2075,6 +2075,53 @@
+     CGContextSetLineDash(context, 0, NULL, 0);
+     for (int i = start; i < end; i++) {
+         [moxi_color(moxi_custom_rect_fills[i]) setFill];
++        NSRect frame = moxi_custom_rect_frames[i];
++        CGFloat radius = moxi_custom_rect_radii[i];
++        // AppKit's radius clamping has slightly different edge rounding.
++        // Retain its exact path for oversized radii and degenerate rectangles.
++        if (frame.size.width <= 0 || frame.size.height <= 0 ||
++            radius > MIN(frame.size.width, frame.size.height) * 0.5) {
++            NSBezierPath *legacy = [NSBezierPath bezierPathWithRoundedRect:frame xRadius:radius yRadius:radius];
++            [legacy fill];
++            if (moxi_custom_rect_stroke_widths[i] > 0 && moxi_custom_rect_strokes[i][3] > 0) {
++                [moxi_color(moxi_custom_rect_strokes[i]) setStroke];
++                legacy.lineWidth = moxi_custom_rect_stroke_widths[i];
++                [legacy stroke];
++            }
++            continue;
++        }
++        CGPathRef path = CGPathCreateWithRoundedRect(NSRectToCGRect(frame), radius, radius, NULL);
++        CGContextAddPath(context, path);
++        CGContextFillPath(context);
++        if (moxi_custom_rect_stroke_widths[i] > 0.0 &&
++            moxi_custom_rect_strokes[i][3] > 0.0) {
++            [moxi_color(moxi_custom_rect_strokes[i]) setStroke];
++            CGContextSetLineWidth(context, moxi_custom_rect_stroke_widths[i]);
++            // Separate operations preserve translucent fill/stroke overlap;
++            // batching or a combined fill-and-stroke changes compositing.
++            CGContextAddPath(context, path);
++            CGContextStrokePath(context);
++        }
++        CGPathRelease(path);
++    }
++    CGContextRestoreGState(context);
++}
++
++static void reuse_rect_fills(int start, int end) {
++    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
++    CGContextSaveGState(context);
++    // Match NSBezierPath's rasterization defaults. Core Graphics' default
++    // flatness differs, producing visible edge changes on small rounded marks.
++    CGContextSetFlatness(context, NSBezierPath.defaultFlatness);
++    CGContextSetLineJoin(context, (CGLineJoin)NSBezierPath.defaultLineJoinStyle);
++    CGContextSetLineCap(context, (CGLineCap)NSBezierPath.defaultLineCapStyle);
++    CGContextSetMiterLimit(context, NSBezierPath.defaultMiterLimit);
++    CGContextSetLineDash(context, 0, NULL, 0);
++    for (int i = start; i < end; i++) {
++        if (i == start || memcmp(moxi_custom_rect_fills[i], moxi_custom_rect_fills[i - 1],
++                                 sizeof(moxi_custom_rect_fills[i])) != 0) {
++            [moxi_color(moxi_custom_rect_fills[i]) setFill];
++        }
+         NSRect frame = moxi_custom_rect_frames[i];
+         CGFloat radius = moxi_custom_rect_radii[i];
+         // AppKit's radius clamping has slightly different edge rounding.
+@@ -2109,7 +2156,20 @@
+
+ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
+     moxi_begin_clip(slice.clipEnabled, slice.clip);
+-    moxi_draw_custom_rectangles(slice.rectStart, slice.rectEnd);
++    static int sample;
++    if (moxi_native_timing_active && moxi_native_timing.active && moxi_native_timing.frameReady &&
++        moxi_native_timing.firstEventKind == MOXI_EVENT_TEXT_INPUT) {
++        int group = sample++ / 2;
++        BOOL reuse = ((group + (getenv("MOXI_FILL_REVERSE") != NULL)) % 2) != 0;
++        uint64_t begin = moxi_native_timing_now_ns();
++        if (reuse) reuse_rect_fills(slice.rectStart, slice.rectEnd);
++        else moxi_draw_custom_rectangles(slice.rectStart, slice.rectEnd);
++        uint64_t elapsed = moxi_native_timing_now_ns() - begin;
++        fprintf(stderr, "FILL_PAINTER index=%d reuse=%d rects=%d ns=%llu\n",
++            sample - 1, reuse, slice.rectEnd - slice.rectStart, elapsed);
++    } else {
++        moxi_draw_custom_rectangles(slice.rectStart, slice.rectEnd);
++    }
+
+     /* Raster curves follow their background and precede guide/handle geometry. */
+     for (int i = slice.bitmapStart; i < slice.bitmapEnd; i++) {

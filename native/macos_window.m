@@ -2074,7 +2074,10 @@ static void moxi_draw_custom_rectangles(int start, int end) {
     CGContextSetMiterLimit(context, NSBezierPath.defaultMiterLimit);
     CGContextSetLineDash(context, 0, NULL, 0);
     for (int i = start; i < end; i++) {
-        [moxi_color(moxi_custom_rect_fills[i]) setFill];
+        if (i == start || memcmp(moxi_custom_rect_fills[i], moxi_custom_rect_fills[i - 1],
+                                 sizeof(moxi_custom_rect_fills[i])) != 0) {
+            [moxi_color(moxi_custom_rect_fills[i]) setFill];
+        }
         NSRect frame = moxi_custom_rect_frames[i];
         CGFloat radius = moxi_custom_rect_radii[i];
         // AppKit's radius clamping has slightly different edge rounding.

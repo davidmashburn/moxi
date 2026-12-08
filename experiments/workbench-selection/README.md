@@ -395,6 +395,52 @@ The script compiles the probes in a scratch copy and checks captured pixels,
 event/frame identity, rebuild counts and timestamp order before writing results.
 [Raw timings, including warmups](native-draw-timings.csv)
 
+## Reusing consecutive rectangle fills
+
+On December 7, 2026, the narrower filter painted 3,551 rectangles in six
+consecutive runs of fill color. The wider filter painted 5,317 rectangles in
+six runs. The native painter now sets the first fill in every slice, then sets
+it again only when the four stored RGBA components change. Each rectangle still
+gets its original path, fill and stroke in order. The change applies to the
+AppKit custom rectangle painter.
+
+| Median interval | Baseline | Reuse fill |
+| --- | ---: | ---: |
+| Rectangle painter, alternating implementations within each process | 12.11 ms | 10.30 ms |
+| Native draw callback, separate binaries | 15.35 ms | 13.02 ms |
+| Synthetic key timestamp to end of draw callback, separate binaries | 26.01 ms | 25.15 ms |
+
+Against baseline `c129249`, all six process pairs had lower median draw times
+with reuse. Each pair ran both binaries in alternating order, with eight
+warmed edits per binary (48 per build). A separate six-process replay switched
+painters every two edits inside the same process and reversed the starting
+order between processes (24 warmed samples per painter). All six also favored
+reuse inside the timed rectangle loop. High confidence in the direction for
+this fixture; color diversity, host load and other painter workloads could
+change the magnitude. Physical input and display presentation remain unmeasured.
+[Frame samples](native-fill-timings.csv) · [Painter samples](native-fill-painter.csv)
+
+In separate capture processes, both settled 2360 × 1640 RGBA images matched
+their same-run baseline byte for byte. The images from the preceding drawing
+study differ in one table-row highlight, including in the current baseline.
+The native fixture verified the threshold, visible counts, selection and sort
+on each edit. The 1× and 2× reference-painter tests covered overlapping
+translucent fills, mixed strokes and repeated colors across a slice boundary.
+The cache and scoped-paint tests also passed.
+[Narrow capture](native-fill-narrow.png) · [Wide capture](native-fill-wide.png)
+
+To repeat, build the preceding native threshold fixture against each revision
+using the commands in `native-filter.sh`. Use `native-draw-input.m` for the
+input object so separate capture runs can set `MOXI_DRAW_CAPTURE`. Run six
+pairs of processes, alternating which binary starts. Parse the logs with
+`native-filter-trace.py`. For the within-process comparison, apply the
+[painter probe patch](native-fill-probe.patch) to a scratch copy of the
+baseline native host, compile with `-I native`, and link that object into the
+same fixture. Alternate unset and set `MOXI_FILL_REVERSE` across six launches.
+Discard edits zero and one per process in both comparisons. In a separate
+counting run, count the first rectangle and each pair of adjacent unequal
+RGBA arrays within the slice.
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes
