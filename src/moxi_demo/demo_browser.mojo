@@ -1281,11 +1281,16 @@ struct DemoBrowserState(Component):
                 root.set_style(DEMO_STORY_CODE_TEXT_ID, _code_style())
                 root.set_enabled(DEMO_STORY_CODE_TEXT_ID, False)
                 root.set_accessibility_label(DEMO_STORY_CODE_TEXT_ID, "Example code")
+            var source_hint = entry.source
+            if editable:
+                source_hint = "Edit the scene, then Run. Revert restores and runs the original source."
+            elif entry.page_kind == DEMO_PAGE_EDITORS:
+                source_hint = entry.summary
             _add_wrapped_label_styled(
                 root,
                 code,
                 DEMO_STORY_CODE_HINT_ID,
-                "Edit the scene, then Run. Revert restores and runs the original source." if editable else entry.source,
+                source_hint,
                 source_width,
                 _small_style(),
             )

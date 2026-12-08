@@ -4,13 +4,16 @@ cd "$(dirname "$0")"
 build=$(mktemp -d "${TMPDIR:-/tmp}/moxi-lesson.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 cp ../../../examples/authoring/{check,counter,shared}.mojo "$build/"
-cp ../../../src/moxi_demo/authoring_examples/editors.mojo "$build/"
+cp follow-up/starter/editors.mojo "$build/"
 includes=(-I ../../../src -I .. -I "$build")
 mojo=(pixi run --locked mojo)
 if [[ ${1:-headless} == headless ]]; then
     "${mojo[@]}" run "${includes[@]}" "$build/check.mojo"
 fi
-patch -s -d "$build" -p1 < lesson.patch
+case "${1:-headless}" in
+    headless|native) cp ../../../src/moxi_demo/authoring_examples/editors.mojo "$build/editors.mojo" ;;
+    *) patch -s -d "$build" -p1 < lesson.patch ;;
+esac
 case "${1:-headless}" in
     headless)
         "${mojo[@]}" run "${includes[@]}" "$build/check.mojo"

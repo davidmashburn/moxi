@@ -11,8 +11,25 @@ Run the [examples](../../examples/authoring/README.md) headlessly, or explore th
 same models in the Playground. For a step-by-step build, use the
 [application guide](application-guide.md). The [framework comparisons](comparisons.md)
 and [UI architecture guide](ui-ingredients.md) explain the design choices.
-To open the Playground, run
-`pixi run demo` and choose Counter, Form, Editors, Shared document, or Workspace.
+## Start with two drafts
+
+Run `pixi run demo` and select **Editors** in the starting lessons. The Playground
+shows the Mojo declaration beside the live screen, or below it at narrow widths.
+
+1. Click **Pin first draft**, then **Reverse**. First now appears second in the list.
+2. Edit the pinned copy. Both copies of First update. Second keeps its text.
+3. Focus the pinned editor and use **Move pin above**. Its keyed presentation moves with it.
+4. Click **Pin first draft** again. The pin now edits Second. Input queued for
+   the former pinned editor expires, even though a text field still occupies that spot.
+
+The entry key identifies the draft within its collection. The enclosing
+`with KeyedScope(ui, "pin"):` gives its pinned editor a separate input lifetime
+from the list editor. Use a scope around a group that needs to retain its
+identity across a reorder. Use direct Mojo calls for the controls inside it.
+[Runnable model](../../src/moxi_demo/authoring_examples/editors.mojo)
+
+For composition beyond one screen, continue to the [authoring forms guide](../../experiments/declarative-groups/AUTHORING.md)
+for a card with typed slots and a toolbar that reloads a saved recipe.
 
 ## A counter
 
