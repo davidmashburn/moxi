@@ -16,10 +16,10 @@ def main() raises:
     window.open(config)
     var size = window.size()
     var app = App(InvestigationScreen(), Rect(0, 0, size.width, size.height))
-    var renderer = MacOSRenderer()
+    var renderer = MacOSRenderer(present_on_end_frame=False)
     var plots = MacOSCanvasSceneRenderer()
     var clipboard = MacOSClipboard()
-    render(app, renderer, plots)
+    _ = render(app, window, renderer, plots)
     var mode = external_call["investigation_replay_mode", Int32]()
     if external_call["investigation_unicode_check", Int32]():
         replay_unicode(app, window, renderer, plots, mode == REOPEN_MODE, external_call["investigation_unicode_live", Int32]() != 0)
@@ -35,4 +35,4 @@ def main() raises:
         var changed = app.tick(1.0 / 60.0)
         changed = dispatch_pending(app, window, clipboard) or changed
         if changed:
-            render(app, renderer, plots)
+            _ = render(app, window, renderer, plots)
