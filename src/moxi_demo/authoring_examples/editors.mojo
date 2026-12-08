@@ -18,10 +18,9 @@ struct Editor(Pane):
         self.draft = ""
 
     def render(self, mut ui: UI[Self, NoneType], context: NoneType):
-        if self.draft:
-            with KeyedScope(ui, "clear"):
-                ui.button("Clear draft", Self.clear)
         ui.text_input("Draft", self.draft, Self.change)
+        if self.draft:
+            ui.button("Clear draft", Self.clear)
 
 
 struct Workspace(Screen):
@@ -37,9 +36,7 @@ struct Workspace(Screen):
         _ = self.editors.append(Editor("Second"))
 
     def reverse(mut self):
-        var first = self.editors.entries[0]
-        self.editors.entries[0] = self.editors.entries[1]
-        self.editors.entries[1] = first
+        self.editors.entries.reverse()
 
     def new_drafts(mut self):
         self.pinned = None

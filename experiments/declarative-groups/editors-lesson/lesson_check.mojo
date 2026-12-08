@@ -53,10 +53,12 @@ def shown(app: Lesson, id: Int) raises -> String:
 def main() raises:
     var app = Lesson(HandlerHost(Workspace()), Rect(0, 0, 520, 740))
     var first = editors(app)[0]
+    var prior_clear = app.component.capture(buttons(app, "Clear draft")[0])
     press(app, "Clear draft")
     require(len(buttons(app, "Clear draft")) == 1 and editors(app)[0] == first and shown(app, first) == "", "clear shifted editor")
     require(app.dispatch(replacement(first, "First")), "refill failed")
     require(len(buttons(app, "Clear draft")) == 2, "clear did not return")
+    require(not deliver(app, prior_clear) and shown(app, first) == "First", "retired Clear erased the refilled draft")
     press(app, "Pin first draft")
     var pin = editors(app)[2]
     require(pin != first, "duplicate shares input ID")

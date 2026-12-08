@@ -102,9 +102,10 @@ _ = self.editors.append(Editor("First"))
 _ = self.editors.append(Editor("Second"))
 ```
 
-`append` allocates an entry key. Move the whole entry when reordering, so its key
-travels with its value. Removing an entry retires its controls after publication.
+`append` allocates an entry key. Reverse the list with `self.editors.entries.reverse()`
+so each key travels with its draft. Removing an entry retires its controls after publication.
 Adding a new entry creates a new owner even if its draft text matches an old one.
+Neither row position nor editable text is a stable key.
 
 The parent's declaration is:
 
@@ -118,11 +119,12 @@ supplies each entry's identity beneath it. `NoneType()` means these editors need
 no shared context. This is the API's explicit spelling; it is real remaining
 ceremony, not a new language to learn.
 
-Use stable keys for dynamic children. A row index or display label is usually the
-wrong key: sorting changes indices, and labels can change or repeat. Fixed controls
-inside one pane use declaration positions; changing their logical order requires
-explicit scopes. Keys do not automatically make arbitrary positional declarations
-safe to rearrange.
+Inside each row the text input comes first. The optional **Clear draft** button
+comes last, so showing or hiding it cannot shift the input's declaration position.
+Clear the draft and type again: the same editor stays mounted, but the returning
+button is new. An action captured from the old Clear cannot erase the new text.
+If the button must come *before* the input, wrap the conditional button in its own
+`KeyedScope` to keep the input's position stable.
 
 ## Shared data and local drafts
 

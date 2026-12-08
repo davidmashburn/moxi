@@ -3,6 +3,7 @@ from moxi import (App, Rect, Event, FocusEvent, TextInputEvent, CompositionEvent
     KeyEvent, KEY_END, KEY_LEFT, KEY_TAB, KEY_ENTER, MOD_SHIFT, MOD_COMMAND,
     KEY_C, KEY_X, KEY_V, TEXT_INPUT_VIEW_KIND, BUTTON_KIND, ActionEvent,
     ACTION_PRESS, Point, ScrollEvent, MemoryClipboard, test_check)
+from moxi_demo.authoring_examples.editors import Editor, Workspace
 from moxi_demo import (DemoBrowserState, DEMO_TAB_DEMO, DEMO_FORM_ID,
     DEMO_COUNTER_ID, DEMO_EDITORS_ID, DEMO_SHARED_ID, DEMO_WORKSPACE_ID,
     DEMO_ENTRY_VIEW_BASE, DEMO_RESET_BUTTON_ID, DEMO_CONTENT_PORTAL_ID)
@@ -40,7 +41,28 @@ def select(mut app: App[DemoBrowserState], page: Int):
     app.rebuild()
 
 
+def check_editor_reversal():
+    var workspace = Workspace()
+    _ = workspace.editors.append(Editor("Third"))
+    var before = workspace.editors.entries.copy()
+    workspace.reverse()
+    require(len(workspace.editors.entries) == len(before), "Reverse must preserve the draft count")
+    for i in range(len(before)):
+        ref actual = workspace.editors.entries[i]
+        ref expected = before[len(before) - 1 - i]
+        require(actual.key == expected.key and actual.value.draft == expected.value.draft,
+                "Reverse must move each key with its draft")
+    workspace.editors.reset()
+    workspace.reverse()
+    require(len(workspace.editors.entries) == 0, "Reverse must leave an empty collection empty")
+    var only_key = workspace.editors.append(Editor("Only"))
+    workspace.reverse()
+    require(len(workspace.editors.entries) == 1 and workspace.editors.entries[0].key == only_key,
+            "Reverse must preserve the only draft")
+
+
 def main() raises:
+    check_editor_reversal()
     var app = App(DemoBrowserState(), Rect(0, 0, 1180, 760))
     select(app, DEMO_FORM_ID)
     var input = target(app, TEXT_INPUT_VIEW_KIND, "Name")
