@@ -436,6 +436,22 @@ for control-only frames. Check focus, accessibility, pixels and the final
 draw before the event loop waits. Keep the trial local to the workbench
 until measurements justify a change to the renderer contract.
 
+Completed in `6f58b97` on `experiment/declarative-groups`. The workbench
+uses the existing deferred renderer to publish controls and plots together.
+In four paired AppKit replays, all 16 plot-changing frames drew once before
+the event loop waited. Split publication drew each frame twice and finished
+the new plots after the wait began. Median receipt-to-completion time fell
+from 25.06 to 17.28 ms. Path-only edits still drew once with zero plot
+rebuilds. Native editing focus, accessibility values and seven plot captures
+passed. Samples and the replay protocol are in the implementation branch's
+`experiments/workbench-selection/` directory.
+
+Next, measure a table sort through the native workbench. Sorting already
+reuses the component's plot data, but the host still requests a combined
+scene. Compare plot pixels, raster builds, table order and focus for a sort
+alone and a sort batched with a filter change. If the plots match across
+sorts, measure the cost of retaining the plot output at unchanged bounds.
+
 ## September 18 application validation priority
 
 The next execution milestone is specified in
