@@ -1,4 +1,4 @@
---- data_workbench.mojo
+--- examples/data_workbench.mojo
 +++ window.mojo
 @@ -42,6 +42,7 @@
          and same_bounds(scatter, plot_output.scatter)
@@ -8,7 +8,7 @@
      if reuse:
          # begin_frame retains the native commands and raster output in this host.
          if timing_enabled:
-@@ -74,6 +75,12 @@
+@@ -74,9 +75,16 @@
      plot_output.histogram = histogram
 
 
@@ -20,8 +20,13 @@
 +
  def main() raises:
      var window = MacOSWindow()
-     var renderer = MacOSRenderer()
-@@ -86,14 +93,52 @@
+-    var renderer = MacOSRenderer(present_on_end_frame=False)
++    var split = external_call["path_split_publication", Int32]() != 0
++    var renderer = MacOSRenderer(present_on_end_frame=split)
+     var clipboard = MacOSClipboard()
+     var config = WindowConfig("Moxi · Data Workbench", 1180.0, 820.0)
+     config.set_min_size(980.0, 720.0)
+@@ -86,15 +94,54 @@
          "moxi_window_timing_enabled", Int32
      ]() != 0
      var size = window.size()
@@ -44,6 +49,9 @@
      var scene_renderer = MacOSCanvasSceneRenderer()
      var plot_output = PlotOutputCache()
      render_frame(app, renderer, scene_renderer, plot_output, False, False)
+-    window.present()
++    if not split:
++        window.present()
      while window.is_open():
 +        var step = Int(external_call["path_step", Int32]())
 +        if step > 0:
@@ -75,3 +83,17 @@
          window.wait_for_work(1.0 / 60.0)
          window.pump()
          var event = window.poll_event()
+@@ -126,6 +173,12 @@
+                 reuse_plot_output,
+                 native_timing_enabled and event_changed,
+             )
+-            window.present()
++            if not split:
++                window.present()
++            if native_timing_enabled and event_changed:
++                external_call["path_submitted", NoneType](
++                    Int32(DATA_WORKBENCH_IMPORT_PATH_ID), Int32(DATA_WORKBENCH_THRESHOLD_ID),
++                    Int32(app.focus_id()),
++                )
+         if native_timing_enabled and not event_changed:
+             external_call["moxi_window_timing_cancel", NoneType]()

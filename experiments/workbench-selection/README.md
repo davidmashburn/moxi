@@ -483,6 +483,50 @@ Reproduce with `bash experiments/workbench-selection/native-path.sh` on an
 unlocked macOS desktop with Python and Pillow. The runner checks event kinds,
 queue depths, counters, timestamps and plot pixels before emitting CSV.
 
+## Presenting controls and plots together
+
+On a threshold edit, the workbench used to present updated controls with the
+old plot raster. Submitting the new scene then dirtied the canvas for another
+AppKit draw. The workbench now uses the existing deferred renderer and calls
+`window.present()` once after preparing each frame, including the initial
+frame and edits that reuse the plots.
+
+On December 7, 2026, four process pairs replayed the CSV-path experiment above
+in a visible 1180 × 820 point AppKit window at 2× on arm64 macOS 27.2.1.
+Both modes used the same optimized binary and retained path-only plots.
+The split mode reproduced the host behavior at `03247a9`. Each process
+delivered ten native path edits, a threshold edit, mixed edits in both orders,
+and an import from disk. The runner alternated which mode started first.
+
+| Per plot-changing frame, 16 frames per mode | Split | Combined |
+| --- | ---: | ---: |
+| Canvas draws per frame | 2 | 1 |
+| Draws completed when the new scene was ready | 1 | 0 |
+| Final draw completed before the next event-loop wait | 0 of 16 | 16 of 16 |
+| Median time inside canvas draw callbacks | 12.12 ms | 11.99 ms |
+| Median time from event receipt to host and canvas completion | 25.06 ms | 17.28 ms |
+
+The median receipt-to-completion time fell in all four process pairs.
+The early draw in split mode took a median 1.80 ms. The remaining difference
+includes AppKit scheduling and other host work. Completion is the later of
+the frame-ready timestamp and the last draw callback return. Physical input
+and display presentation were outside this measurement.
+[All samples and publication counters](native-publication-timings.csv)
+
+All 40 path-only edits in each mode drew once before the next wait with zero
+scene and raster builds. Median posted-key to completion on the 32 warmed
+edits was 5.87 ms split and 4.97 ms combined. Both modes passed the native
+field-editor and AppKit accessibility focus and value checks. Each of the
+four plot-changing actions rebuilt one scene and one raster. Seven settled
+plot captures matched across modes, and the three distinct plot states also
+matched the previously saved pixels.
+[Path edit, narrowed threshold and imported plots](native-path-plots.png)
+
+Reproduce with `bash experiments/workbench-selection/native-path.sh publication`
+on an unlocked macOS desktop with Python and Pillow. Timing runs exclude
+bitmap capture. The separate capture processes repeat the same state and
+draw-count checks.
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

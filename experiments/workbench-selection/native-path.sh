@@ -1,6 +1,11 @@
 #!/bin/bash
 # Run on an unlocked macOS desktop from the repository root. CSV goes to stdout.
 set -eu
+case ${1:-path} in
+    path) modes=(rebuild reuse) ;;
+    publication) modes=(split combined) ;;
+    *) echo "Usage: $0 [path|publication]" >&2; exit 2 ;;
+esac
 experiment="$PWD/experiments/workbench-selection"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -13,18 +18,19 @@ pixi run mojo build -O3 -I src -Xlinker "$scratch/input.o" -Xlinker -framework -
 cd "$scratch"
 printf 'key,x,y\n1000,1,\n2000,2,5\n' > 3.csv
 export MOXI_NATIVE_TIMING=1 MOXI_NATIVE_TIMING_FILE=''
-unset MOXI_PATH_CAPTURE MOXI_PATH_FORCE_REBUILD
+unset MOXI_PATH_CAPTURE MOXI_PATH_FORCE_REBUILD MOXI_PATH_SPLIT_PUBLICATION
 run() {
     if [[ $1 == rebuild ]]; then export MOXI_PATH_FORCE_REBUILD=1; else unset MOXI_PATH_FORCE_REBUILD; fi
+    if [[ $1 == combined ]]; then unset MOXI_PATH_SPLIT_PUBLICATION; else export MOXI_PATH_SPLIT_PUBLICATION=1; fi
     if ! ./run > "$1-$2.log" 2>&1; then tail -10 "$1-$2.log" >&2; exit 1; fi
 }
 for pair in 1 2 3 4; do
-    modes=(rebuild reuse)
-    if (( pair % 2 == 0 )); then modes=(reuse rebuild); fi
-    for mode in "${modes[@]}"; do run "$mode" "$pair"; done
+    order=("${modes[@]}")
+    if (( pair % 2 == 0 )); then order=("${modes[1]}" "${modes[0]}"); fi
+    for mode in "${order[@]}"; do run "$mode" "$pair"; done
 done
-for mode in rebuild reuse; do
+for mode in "${modes[@]}"; do
     mkdir "$mode"
     MOXI_PATH_CAPTURE="$scratch/$mode" run "$mode" capture
 done
-python3 "$experiment/native-path-results.py" "$scratch"
+python3 "$experiment/native-path-results.py" "$scratch" "${modes[@]}"
