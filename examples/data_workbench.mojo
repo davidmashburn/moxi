@@ -103,7 +103,7 @@ def main() raises:
         while event.kind != NONE_KIND:
             # Any other event (including an unchanged one) invalidates this batch.
             reuse_plot_output = (
-                app.component.can_reuse_plot_output(event, app.view)
+                app.component.can_reuse_plot_output(event, app.view, app.focus_id())
                 and reuse_plot_output
             )
             if native_timing_enabled:

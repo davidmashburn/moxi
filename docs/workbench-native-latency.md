@@ -40,12 +40,13 @@ measurement pass.
 
 ## Plot output reuse
 
-The workbench now opts into native custom-paint retention. A batch containing
-only table scroll events skips scene construction and command submission if
-both plot bounds still match the last rendered frame. Ticks that change state
-and every other event invalidate reuse, including mixed batches. This is a
-conservative event contract: filtering, selection, field changes, and plot
-interaction all rebuild through the existing path.
+The workbench opts into native custom-paint retention. A batch consisting
+entirely of table scrolls or CSV path text edits can reuse the last plot
+scene and raster when both plot bounds still match. The native text editor
+sends unaddressed text to the focused control. Text addressed to a specific
+control follows that target even when focus is elsewhere. A changed tick,
+an import, a threshold edit or any other event in the batch requires fresh
+plots. [Native path-edit experiment](../experiments/workbench-selection/README.md#editing-a-csv-path)
 
 The native host retains a transparent raster of the custom commands and
 composites it at the same point in the draw order. New commands, custom clip

@@ -13,14 +13,13 @@ int native_filter_step(void) {
     return edit + 1;
 }
 
-void native_filter_post(void) {
+static void post_digit_edit(NSString *before) {
     NSWindow *window = NSApp.keyWindow;
     NSTextView *editor = (NSTextView *)window.firstResponder;
-    NSString *before = edit % 2 ? @"4.50" : @"3.50";
     if (!window.visible || !(window.occlusionState & NSWindowOcclusionStateVisible) ||
         ![editor isKindOfClass:NSTextView.class] || !editor.isFieldEditor ||
         ![editor.string isEqualToString:before]) {
-        fprintf(stderr, "Expected a visible window and focused threshold %s\n", before.UTF8String);
+        fprintf(stderr, "Expected a visible window and focused text field %s\n", before.UTF8String);
         exit(2);
     }
     [editor setSelectedRange:NSMakeRange(0, 1)];
@@ -39,4 +38,8 @@ void native_filter_post(void) {
         window.contentView.bounds.size.width, window.contentView.bounds.size.height);
     next = NSProcessInfo.processInfo.systemUptime + 0.5;
     ++edit;
+}
+
+void native_filter_post(void) {
+    post_digit_edit(edit % 2 ? @"4.50" : @"3.50");
 }

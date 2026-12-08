@@ -153,6 +153,10 @@ applications.
   `render_scene(...)` calls each begin a custom paint frame; the second
   replaces the first. `combined_scene(scatter_bounds, histogram_bounds)`
   gathers both scenes with separate clips for one native submission.
+- Check which state an edit actually changes. Typing a CSV path changes the
+  editor, while importing that path replaces the dataset. The host can repaint
+  the editor with the existing plots while their bounds match. A threshold
+  edit in the same event batch requires fresh plots in either event order.
 - Keep table position separate from observation identity. The row builder
   maps each visible slot to a source index for the control ID and uses the
   observation key for selection. Sorting can move a selected observation.

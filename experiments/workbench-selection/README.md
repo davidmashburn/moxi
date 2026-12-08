@@ -441,6 +441,48 @@ Discard edits zero and one per process in both comparisons. In a separate
 counting run, count the first rectangle and each pair of adjacent unequal
 RGBA arrays within the slice.
 
+## Editing a CSV path
+
+Typing a local filename changes the text editor. The dataset and both plots
+stay the same until import. The workbench now reuses plot output for committed
+path text, including native keyboard edits routed through focus. It checks
+every event before dispatch and verifies that both plot bounds still match.
+This keeps reuse local to the workbench, where the dependency is known.
+
+On December 7, 2026, a sorted 10,000-row fixture ran in a visible 1180 × 820
+point AppKit window at 2× on arm64 macOS 27.2.1. Four process pairs each ran
+ten native field-editor keystrokes, alternating which mode ran first. Both
+modes used the same optimized binary. The reference forced the previous
+rebuild behavior. Medians exclude the first two edits per process, leaving
+32 edits per mode.
+
+| Path-only edit | Force rebuild | Reuse plots |
+| --- | ---: | ---: |
+| Combined scenes built over 40 edits | 40 | 0 |
+| Plot rasters built over 40 edits | 40 | 0 |
+| Median total time inside canvas draw callbacks per edit | 16.41 ms | 0.80 ms |
+| Median posted key to completion of host and canvas work | 24.41 ms | 5.97 ms |
+
+The completion boundary is the later of frame ready and the last canvas draw
+return. A retained frame can draw synchronously during control rendering,
+before the host marks the frame ready. The existing post-ready timing trace
+missed that draw. These probes measure AppKit work through both boundaries.
+Physical input and display presentation were outside the measurement.
+[Raw samples, including warmups and controls](native-path-timings.csv)
+
+Each run then narrowed the threshold, sent one mixed batch in each order
+and imported a two-row CSV from disk. Each of those four frames rebuilt
+one combined scene and one raster. The fixture checked the filename, threshold,
+visible and selected row counts, sort state and imported keys. In separate
+capture runs the 2304 × 504 pixel plot area matched the reference at all seven
+checkpoints. Path edits kept the original pixels, widening restored them,
+and narrowing and importing each produced a distinct image.
+[Plot captures after a path edit, narrowing and import](native-path-plots.png)
+
+Reproduce with `bash experiments/workbench-selection/native-path.sh` on an
+unlocked macOS desktop with Python and Pillow. The runner checks event kinds,
+queue depths, counters, timestamps and plot pixels before emitting CSV.
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes
