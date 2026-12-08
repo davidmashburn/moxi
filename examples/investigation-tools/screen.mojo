@@ -40,6 +40,34 @@ def number(value: Float64) -> String:
     return String(rounded)
 
 
+struct InvestigationPlotInputs(ImplicitlyCopyable):
+    """Both plots consume fitted observations in source order."""
+
+    var fixture: FixtureState
+    var members: List[Int]
+    var fit: Fit
+
+    def __init__(out self, model: Investigation):
+        self.fixture = model.fixture
+        self.members = model.members.copy()
+        self.fit = model.fit
+
+    def __init__(out self, *, copy: Self):
+        self.fixture = copy.fixture
+        self.members = copy.members.copy()
+        self.fit = copy.fit
+
+    def matches(self, model: Investigation) -> Bool:
+        if self.fixture != model.fixture or len(self.members) != len(model.members):
+            return False
+        if self.fit.c0 != model.fit.c0 or self.fit.c1 != model.fit.c1 or self.fit.c2 != model.fit.c2:
+            return False
+        for i in range(len(self.members)):
+            if self.members[i] != model.members[i]:
+                return False
+        return True
+
+
 struct InvestigationScreen(Component):
     var model: Investigation
     var name_input: TextInputState
@@ -53,6 +81,10 @@ struct InvestigationScreen(Component):
     var compared: Bool
     var panel_open: Bool
     var status: String
+    var _plot_inputs: InvestigationPlotInputs
+    var _fit_plot: PlotView
+    var _residual_plot: PlotView
+    var _plots_visible: Bool
 
     def __init__(out self):
         self.model = Investigation()
@@ -67,6 +99,11 @@ struct InvestigationScreen(Component):
         self.compared = False
         self.panel_open = False
         self.status = "Name a cohort, then collect readings >= 70 (button or F2)."
+        self._plot_inputs = InvestigationPlotInputs(self.model)
+        var empty_bounds = Rect(0, 0, 0, 0)
+        self._fit_plot = PlotView(PlotSpec(), PlotDataTable(), empty_bounds)
+        self._residual_plot = PlotView(PlotSpec(), PlotDataTable(), empty_bounds)
+        self._plots_visible = False
 
     def sync_coefficients(mut self):
         self.c0_input = TextInputState(String(self.model.fit.c0))
@@ -303,7 +340,7 @@ struct InvestigationScreen(Component):
             view.layout()
         return view^
 
-    def plot_scene(self, bounds: Rect, residuals: Bool) -> Scene:
+    def _make_plot(self, bounds: Rect, residuals: Bool) -> PlotView:
         var table = PlotDataTable()
         _ = table.add_float_column("predicted")
         _ = table.add_float_column("zero")
@@ -326,9 +363,9 @@ struct InvestigationScreen(Component):
                 if self.model.contains(self.model.notebook.rows[i].id):
                     extent = max(extent, Float32(abs(self.model.residual(i, self.model.fit))) * 1.2)
             plot.runtime.plot.set_y_domain(-extent, extent)
-        var full_scene = plot.build_scene()
-        var scene = Scene()
-        var area = plot.runtime.plot.plot_area
+        return plot^
+
+    def _append_plot_with_spaced_labels(self, full_scene: Scene, area: Rect, mut target: Scene):
         # The portable plot emits six y labels even in a short canvas. Compose
         # its public scene with fewer gutter labels, retaining both endpoints.
         # Marks, tick/grid lines, domains and data remain the original plot.
@@ -340,17 +377,39 @@ struct InvestigationScreen(Component):
                 if not is_top and (last_label_y - label_y < 18 or label_y - area.y < 18):
                     continue
                 last_label_y = label_y
-            scene.append(command)
+            target.append(command)
+
+    def plot_scene(self, bounds: Rect, residuals: Bool) -> Scene:
+        """Build a fresh reference for the native layout checks."""
+        var plot = self._make_plot(bounds, residuals)
+        var scene = Scene()
+        self._append_plot_with_spaced_labels(plot.build_scene(), plot.runtime.plot.plot_area, scene)
         return scene^
 
-    def combined_scene(self, view: ColumnView) -> Scene:
-        var scene = Scene()
+    def refresh_plots(mut self, view: ColumnView) -> Tuple[Int, Bool]:
+        """Return the scene build count and whether to publish plot output."""
         if not self.model.fitted:
-            return scene^
-        var fit = self.plot_scene(view.bounds_for(FIT_CANVAS_ID), False)
-        var residual = self.plot_scene(view.bounds_for(RESIDUAL_CANVAS_ID), True)
-        for command in fit.commands:
-            scene.append(command)
-        for command in residual.commands:
-            scene.append(command)
+            var was_visible = self._plots_visible
+            self._plots_visible = False
+            return (0, was_visible)
+        var fit_bounds = view.bounds_for(FIT_CANVAS_ID)
+        var residual_bounds = view.bounds_for(RESIDUAL_CANVAS_ID)
+        if not self._plots_visible or not self._plot_inputs.matches(self.model):
+            self._fit_plot = self._make_plot(fit_bounds, False)
+            self._residual_plot = self._make_plot(residual_bounds, True)
+            self._plot_inputs = InvestigationPlotInputs(self.model)
+            self._plots_visible = True
+        var fit_changed = self._fit_plot.refresh_scene(fit_bounds)
+        var residual_changed = self._residual_plot.refresh_scene(residual_bounds)
+        return (Int(fit_changed) + Int(residual_changed), fit_changed or residual_changed)
+
+    def retained_plot_scene(self) -> Scene:
+        var scene = Scene()
+        if self._plots_visible:
+            var fit = Scene()
+            self._fit_plot.append_retained_scene(fit, FIT_CANVAS_ID)
+            self._append_plot_with_spaced_labels(fit, self._fit_plot.runtime.plot.plot_area, scene)
+            var residual = Scene()
+            self._residual_plot.append_retained_scene(residual, RESIDUAL_CANVAS_ID)
+            self._append_plot_with_spaced_labels(residual, self._residual_plot.runtime.plot.plot_area, scene)
         return scene^

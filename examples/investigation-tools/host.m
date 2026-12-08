@@ -20,6 +20,10 @@ void investigation_select_all(void) {
     [moxi_canvas selectAll:nil];
 }
 
+uint64_t investigation_plot_raster_builds(void) {
+    return moxi_custom_paint_cache_build_count;
+}
+
 // Measure with the same AppKit font as the normal text-input painter/editor.
 float investigation_text_width(const char *text, float font_size) {
     return (float)[@(text) sizeWithAttributes:@{

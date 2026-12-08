@@ -56,6 +56,33 @@ native handles, caches or arbitrary code. Unapplied numeric edits block saving.
 Invalid, incompatible or missing files leave the current investigation intact;
 failed atomic writes leave the existing destination intact.
 
+## Retaining the plots
+
+The observation table owns its display filter and direction. The observed fit
+and residual plots depend on the fixture, the cohort's stable observation IDs,
+the fitted coefficients, and their individual canvas bounds. Both plots read
+the cohort in source order. Sorting or filtering the table and editing a
+coefficient field leave the fitted inputs unchanged until an edit is applied.
+
+Each plot uses the existing `PlotView` scene cache. The app submits a combined
+scene when either plot changes or when the fit clears, and presents after
+preparing controls and plot output. AppKit can then reuse the fitted plot
+raster on table and text updates. The screen still declares which model fields
+affect its plots, and its label layout still owns the minimum tick-label spacing.
+
+On the eight-observation native replay, fitting built two scenes and one
+AppKit raster. A table filter, a reverse sort, and a rejected coefficient edit
+used the existing scenes and raster. Resizing rebuilt both scenes at their new
+bounds. The table replay also checks that low rows are hidden, the visible
+order reverses, and the saved cohort and fit are identical.
+
+All 17 native captures and the saved panel matched a fresh-build reference
+from `4da1a96` with the AppKit raster cache enabled for fitted plots. That
+reference still built and submitted both scenes on every fitted frame.
+Against the original uncached path, the largest color difference was 4 out
+of 255 in a channel and was confined to the plot area. These checks measure
+rendering work and output on the synthetic fixture.
+
 ## Reproduce and inspect
 
 ```sh
