@@ -5,7 +5,7 @@
 
 
 +from moxi import ACTION_PRESS, Event, FocusEvent, SemanticActionEvent, TextInputEvent, TEXT_INPUT_KIND, test_check
-+from moxi_demo.data_workbench import DATA_WORKBENCH_SORT_ID, DATA_WORKBENCH_THRESHOLD_ID
++from moxi_demo.data_workbench import DATA_WORKBENCH_THRESHOLD_ID
 +from moxi_demo.workbench_data import make_workbench_fixture
 +
 +
@@ -53,7 +53,7 @@
          window.wait_for_work(1.0 / 60.0)
          window.pump()
          var event = window.poll_event()
-@@ -114,6 +143,9 @@
+@@ -114,5 +143,8 @@
              var dispatched = app.dispatch_with_clipboard(event, clipboard)
              if native_timing_enabled:
                  external_call["moxi_window_timing_end_dispatch", NoneType]()
@@ -62,4 +62,3 @@
 +                received += 1
              event_changed = dispatched or event_changed
              changed = dispatched or changed
-             event = window.poll_event()

@@ -1,18 +1,20 @@
 #!/bin/bash
 # Run on an unlocked macOS desktop from the repository root. CSV goes to stdout.
 set -eu
+fixture=native-path
 case ${1:-path} in
     path) modes=(rebuild reuse) ;;
     publication) modes=(split combined) ;;
-    *) echo "Usage: $0 [path|publication]" >&2; exit 2 ;;
+    sort) modes=(rebuild reuse); fixture=native-sort ;;
+    *) echo "Usage: $0 [path|publication|sort]" >&2; exit 2 ;;
 esac
 experiment="$PWD/experiments/workbench-selection"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-patch -s -F0 -o "$scratch/window.mojo" examples/data_workbench.mojo < "$experiment/native-path.patch"
+patch -s -F0 -o "$scratch/window.mojo" examples/data_workbench.mojo < "$experiment/$fixture.patch"
 patch -s -F0 -o "$scratch/path-window.m" native/macos_window.m < "$experiment/native-path-draw.patch"
 clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules -I "$scratch" -I native \
-    -c "$experiment/native-path-input.m" -o "$scratch/input.o"
+    -c "$experiment/$fixture-input.m" -o "$scratch/input.o"
 pixi run mojo build -O3 -I src -Xlinker "$scratch/input.o" -Xlinker -framework -Xlinker Cocoa \
     "$scratch/window.mojo" -o "$scratch/run" >&2
 cd "$scratch"
@@ -21,7 +23,7 @@ export MOXI_NATIVE_TIMING=1 MOXI_NATIVE_TIMING_FILE=''
 unset MOXI_PATH_CAPTURE MOXI_PATH_FORCE_REBUILD MOXI_PATH_SPLIT_PUBLICATION
 run() {
     if [[ $1 == rebuild ]]; then export MOXI_PATH_FORCE_REBUILD=1; else unset MOXI_PATH_FORCE_REBUILD; fi
-    if [[ $1 == combined ]]; then unset MOXI_PATH_SPLIT_PUBLICATION; else export MOXI_PATH_SPLIT_PUBLICATION=1; fi
+    if [[ $1 == combined || $fixture == native-sort ]]; then unset MOXI_PATH_SPLIT_PUBLICATION; else export MOXI_PATH_SPLIT_PUBLICATION=1; fi
     if ! ./run > "$1-$2.log" 2>&1; then tail -10 "$1-$2.log" >&2; exit 1; fi
 }
 for pair in 1 2 3 4; do
@@ -33,4 +35,4 @@ for mode in "${modes[@]}"; do
     mkdir "$mode"
     MOXI_PATH_CAPTURE="$scratch/$mode" run "$mode" capture
 done
-python3 "$experiment/native-path-results.py" "$scratch" "${modes[@]}"
+python3 "$experiment/$fixture-results.py" "$scratch" "${modes[@]}"

@@ -93,6 +93,18 @@ void path_submitted(int path, int threshold, int focus) {
     }
 }
 
+static void capture_view(const char *directory, NSString *name, int completed,
+                         double x, double y, double width, double height) {
+    NSView *view = NSApp.keyWindow.contentView;
+    NSRect rect = NSMakeRect(x, view.isFlipped ? y : NSHeight(view.bounds) - y - height,
+                             width, height);
+    NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:rect];
+    [view cacheDisplayInRect:rect toBitmapImageRep:bitmap];
+    NSString *file = [NSString stringWithFormat:@"%s/%@-%d.png", directory, name, completed];
+    NSData *data = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!data || ![data writeToFile:file atomically:YES]) exit(3);
+}
+
 void path_observe(int completed, double x, double y, double width, double height) {
     if (completed) {
         fprintf(stderr, "PATH_FRAME step=%d scenes=%d rasters=%llu composites=%llu"
@@ -109,27 +121,24 @@ void path_observe(int completed, double x, double y, double width, double height
     }
     const char *directory = getenv("MOXI_PATH_CAPTURE");
     if (directory && (completed <= 2 || completed >= 11)) {
-        NSView *view = NSApp.keyWindow.contentView;
-        NSRect rect = NSMakeRect(x, view.isFlipped ? y : NSHeight(view.bounds) - y - height,
-                                 width, height);
-        NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:rect];
-        [view cacheDisplayInRect:rect toBitmapImageRep:bitmap];
-        NSString *file = [NSString stringWithFormat:@"%s/plot-%d.png", directory, completed];
-        NSData *data = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        if (!data || ![data writeToFile:file atomically:YES]) exit(3);
+        capture_view(directory, @"plot", completed, x, y, width, height);
     }
+}
+
+static void begin_replay_step(int step) {
     prior_scenes = scene_builds;
     prior_rasters = moxi_custom_paint_cache_build_count;
     prior_draws = moxi_custom_paint_cache_hit_count;
-}
-
-void path_post(int step, int path, int threshold, int import_button) {
     path_phase = step;
     ready = receipt = last_draw_end = draw_ns = 0;
     callback_count = event_count = queue_depth = 0;
     callbacks_at_ready = callbacks_at_submit = -1;
     draw_ns_at_ready = 0;
     next = NSProcessInfo.processInfo.systemUptime + 0.5;
+}
+
+void path_post(int step, int path, int threshold, int import_button) {
+    begin_replay_step(step);
     if (step <= 10) {
         post_digit_edit(edit % 2 ? @"4.csv" : @"3.csv");
     } else if (step == 14) {
