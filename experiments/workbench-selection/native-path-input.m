@@ -1,4 +1,6 @@
 // Experiment-only access to the host queue and per-window raster counters.
+#define MOXI_PATH_INPUT_PROBE
+static int path_replay_active;
 #include "path-window.m"
 #include "native-filter-input.m"
 
@@ -40,6 +42,8 @@ static void path_frame_ready(void) {
 }
 
 int path_step(void) {
+    // Pointer motion and focus-driven cancellation are outside the scripted input.
+    path_replay_active = 1;
     if (!next) {
         next = NSProcessInfo.processInfo.systemUptime + 2;
     }
