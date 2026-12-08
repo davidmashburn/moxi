@@ -1,0 +1,5 @@
+--- a/composition.mojo
++++ b/composition.mojo
+@@ -16 +16 @@
+-def field[name: StringLiteral, S: ImplicitlyCopyable, C: ImplicitlyCopyable](mut ui: UI[S, C], parent: S, context: C, *, key: Int):
++def field[name: StringLiteral, S: ImplicitlyCopyable & Deinitable, C: ImplicitlyCopyable & Deinitable](mut ui: UI[S, C], parent: S, context: C, *, key: Int):

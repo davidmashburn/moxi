@@ -1,0 +1,11 @@
+--- a/surface.mojo
++++ b/surface.mojo
+@@ -0,0 +1 @@
++from projection import keyed_entry
+@@ -18 +19 @@
+-                ui.child(entry.value, document, Group.route_draft, key=entry.key)
++                keyed_entry["drafts", Draft](ui, key=entry.key)
+@@ -30 +31,2 @@
+-            draft_rows(ui, group, document, drafts_key, Group.pinned_draft)
++            with KeyedScope(ui, String(drafts_key)):
++                keyed_entry["drafts", Draft](ui, key=group.pinned_key)
