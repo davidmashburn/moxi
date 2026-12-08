@@ -402,9 +402,18 @@ visible 2× window. Physical input and compositor presentation remain
 unmeasured. The reproduction script and both sets of timestamps are in
 `experiments/workbench-selection/` on the implementation branch.
 
-Next, attribute the draw callback cost to plot rasterization, compositing and
-control painting on the same fixture. Verify output equivalence and compare
-instrumented and ordinary frame timings before choosing a rendering change.
+Completed the native drawing breakdown in `c129249`. Across 32 warmed edits
+with probes, rectangle painting consumed a median 80.1% of each draw
+callback. The ordinary and instrumented callbacks took 13.85 and 13.77 ms
+respectively. The narrowed and widened view captures matched byte for byte
+across builds. Timing ended inside AppKit's drawing callback.
+
+Next, count adjacent rectangles with identical fill colors, then test skipping
+redundant color setup if the count warrants it. Preserve individual mark order
+and blending. Compare ordinary and candidate filter frames in alternating
+process order, verify narrow and wide pixels and run the existing 1× and 2×
+rectangle equivalence fixture. The current data do not isolate the cost of
+changing a fill color.
 
 ## September 18 application validation priority
 
