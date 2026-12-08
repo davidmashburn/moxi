@@ -33,7 +33,7 @@ def frames(log, mode):
         rebuild = int(mode is Mode.REBUILD or step > 10)
         batch = 2 if step in (12, 13) else 1
         event_kind = 20 if step == 14 else 3  # Native action or text input
-        if (step != len(samples) + 1 or row["scenes"] != rebuild or row["rasters"] != rebuild
+        if (step != len(samples) + 1 or row["scenes"] != 2 * rebuild or row["rasters"] != rebuild
                 or row["events"] != batch or row["queue"] != batch
                 or (row["first"], row["last"]) != (event_kind, event_kind)):
             raise ValueError(f"{log}: unexpected work or event batch at step {step}: {row}")

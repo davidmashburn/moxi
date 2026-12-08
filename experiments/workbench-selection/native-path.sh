@@ -9,6 +9,11 @@ case ${1:-path} in
     *) echo "Usage: $0 [path|publication|sort]" >&2; exit 2 ;;
 esac
 experiment="$PWD/experiments/workbench-selection"
+evidence=${MOXI_PATH_EVIDENCE_DIR:-}
+if [[ -n $evidence ]]; then
+    mkdir -p "$evidence"
+    evidence=$(cd "$evidence" && pwd)
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 patch -s -F0 -o "$scratch/window.mojo" examples/data_workbench.mojo < "$experiment/$fixture.patch"
@@ -36,3 +41,9 @@ for mode in "${modes[@]}"; do
     MOXI_PATH_CAPTURE="$scratch/$mode" run "$mode" capture
 done
 python3 "$experiment/$fixture-results.py" "$scratch" "${modes[@]}"
+if [[ -n $evidence ]]; then
+    for mode in "${modes[@]}"; do
+        cp -R "$mode" "$evidence/"
+        cp "$mode-capture.log" "$evidence/"
+    done
+fi

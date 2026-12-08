@@ -6,8 +6,7 @@ from moxi import (
     ACTION_PRESS,
     ACTION_INCREMENT,
     Event,
-    FRAME_TICK_KIND,
-    FrameEvent,
+    FocusEvent,
     KEY_A,
     KEY_C,
     KEY_ENTER,
@@ -20,12 +19,13 @@ from moxi import (
     Point,
     PointerEvent,
     POINTER_DOWN_KIND,
+    POINTER_MOVE_KIND,
     POINTER_UP_KIND,
     Rect,
-    ResizeEvent,
+    Scene,
     ScrollEvent,
     SemanticActionEvent,
-    Size,
+    SvgSceneRenderer,
     TextInputEvent,
     test_check,
 )
@@ -47,8 +47,11 @@ from moxi_demo.data_workbench import (
     DATA_WORKBENCH_X_FIELD_ID,
     DATA_WORKBENCH_Y_FIELD_ID,
     DataWorkbenchState,
+    WorkbenchPlotRows,
+    WorkbenchRowOrder,
 )
 from moxi_demo.workbench_data import WorkbenchData
+from moxi_plot import PlotSpec, PlotView
 
 
 def _click(mut app: App[DataWorkbenchState], target: Int) -> Bool:
@@ -178,7 +181,76 @@ def _check_histogram_projection(state: DataWorkbenchState):
         test_check(state._observations_for_histogram_selection(one_bin).keys == members.keys)
 
 
+def _plot_markup(scene: Scene) raises -> String:
+    var svg = SvgSceneRenderer(1180, 820)
+    svg.render_scene(scene)
+    return svg.markup()
+
+
+def _check_plot_frame(mut app: App[DataWorkbenchState], rebuilt: Int) raises:
+    var scatter = app.view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID)
+    var histogram = app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    test_check(app.component.refresh_plot_scenes(scatter, histogram) == rebuilt)
+    var retained = app.component.retained_plot_scene()
+    var fresh = app.component.combined_scene(scatter, histogram)
+    test_check(_plot_markup(retained) == _plot_markup(fresh))
+
+
+def _check_sort_dependency() raises:
+    var data = WorkbenchData()
+    test_check(data.load_csv("key,x,y\n90,1,2\n2,2,8\n400000,3,5\n7,4,1\n").accepted)
+    test_check(data.select_key(90))
+    var app = App[DataWorkbenchState](
+        DataWorkbenchState(data^), Rect(0.0, 0.0, 1180.0, 820.0),
+    )
+    _check_plot_frame(app, 2)
+
+    # An additional plot consumes the same visible rows in table order.
+    # It composes through PlotView just like the existing source-ordered plots.
+    var trace_rows = WorkbenchPlotRows(WorkbenchRowOrder.TABLE)
+    var spec = PlotSpec("Trace in table order")
+    _ = spec.add_line("Trace")
+    var projection = trace_rows.project(app.component.data, "x", "y")
+    var bounds = Rect(0.0, 0.0, 360.0, 260.0)
+    var trace = PlotView(spec, projection, bounds)
+    trace.set_linked_selection(app.component.data.selected)
+    test_check(trace.refresh_scene(bounds))
+    var original_trace = _plot_markup(trace.build_scene())
+
+    test_check(app.dispatch(Event(SemanticActionEvent(DATA_WORKBENCH_SORT_ID, ACTION_PRESS))))
+    test_check(app.component.data.visible_key_at(0) == 2)
+    test_check(app.component.data.is_selected_key(90))
+    _check_plot_frame(app, 0)
+    test_check(trace_rows.needs_projection(app.component.data, "x", "y"))
+    projection = trace_rows.project(app.component.data, "x", "y")
+    test_check(projection.key_at(0) == 2 and projection.key_at(1) == 400000)
+    trace.replace_spec(spec, projection)
+    trace.set_linked_selection(app.component.data.selected)
+    test_check(trace.refresh_scene(bounds))
+    test_check(trace.runtime.selection().contains(90))
+    var retained_trace = Scene()
+    trace.append_retained_scene(retained_trace, 1)
+    var fresh_trace = Scene()
+    fresh_trace.append_clipped(trace.build_scene(), 1, bounds)
+    test_check(_plot_markup(retained_trace) == _plot_markup(fresh_trace))
+    test_check(_plot_markup(trace.build_scene()) != original_trace)
+    test_check(not trace_rows.needs_projection(app.component.data, "x", "y"))
+    test_check(not trace.refresh_scene(bounds))
+
+    # Both event orders publish the final filter before the next scene.
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "2.5", 4))
+    test_check(_click(app, DATA_WORKBENCH_SORT_ID))
+    _check_plot_frame(app, 2)
+    test_check(app.component.data.hidden_selected_count() == 1)
+    test_check(trace_rows.needs_projection(app.component.data, "x", "y"))
+    test_check(_click(app, DATA_WORKBENCH_SORT_ID))
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "0.0", 3))
+    _check_plot_frame(app, 2)
+    test_check(app.component.data.hidden_selected_count() == 0)
+
+
 def main() raises:
+    _check_sort_dependency()
     # Explicit CSV keys preserve source identity across the batched plot path.
     var keyed = WorkbenchData()
     var loaded = keyed.load_csv("key,x,y\n90,1,2\n2,2,8\n400000,3,5\n7,4,1\n")
@@ -231,70 +303,25 @@ def main() raises:
     # The table owns its own scroll state and preserves it through resize.
     var table_bounds = app.view.bounds_for(DATA_WORKBENCH_TABLE_PORTAL_ID)
     var table_point = Point(table_bounds.x + 20.0, table_bounds.y + 20.0)
-    var scatter_reuse_bounds = app.view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID)
-    var scatter_reuse_point = Point(
-        scatter_reuse_bounds.x + 20.0,
-        scatter_reuse_bounds.y + 20.0,
-    )
+    _check_plot_frame(app, 2)
 
-    # App routes unaddressed text to focus and preserves explicit targets.
-    var path_event = Event(TextInputEvent("local.csv", 9, 9))
-    test_check(not app.component.can_reuse_plot_output(path_event, app.view))
-    test_check(app.component.can_reuse_plot_output(
-        path_event, app.view, DATA_WORKBENCH_IMPORT_PATH_ID
-    ))
-    test_check(not app.component.can_reuse_plot_output(
-        path_event, app.view, DATA_WORKBENCH_THRESHOLD_ID
-    ))
-    path_event.set_target(DATA_WORKBENCH_IMPORT_PATH_ID)
-    test_check(app.component.can_reuse_plot_output(
-        path_event, app.view, DATA_WORKBENCH_THRESHOLD_ID
-    ))
-    var import_event = Event(SemanticActionEvent(DATA_WORKBENCH_IMPORT_ID, ACTION_PRESS))
-    test_check(not app.component.can_reuse_plot_output(import_event, app.view))
-    var selection_event = Event(
-        SemanticActionEvent(DATA_WORKBENCH_TABLE_ROW_BASE, ACTION_PRESS)
-    )
-    test_check(not app.component.can_reuse_plot_output(selection_event, app.view))
-    var filter_event = Event(TextInputEvent("6.0", 0, 3))
-    filter_event.set_target(DATA_WORKBENCH_THRESHOLD_ID)
-    test_check(not app.component.can_reuse_plot_output(
-        filter_event, app.view, DATA_WORKBENCH_IMPORT_PATH_ID
-    ))
-    var clear_filter_event = Event(
-        SemanticActionEvent(DATA_WORKBENCH_CLEAR_FILTER_ID, ACTION_PRESS)
-    )
-    test_check(not app.component.can_reuse_plot_output(clear_filter_event, app.view))
-    var x_axis_event = Event(
-        SemanticActionEvent(DATA_WORKBENCH_X_FIELD_ID, ACTION_PRESS)
-    )
-    test_check(not app.component.can_reuse_plot_output(x_axis_event, app.view))
-    var y_axis_event = Event(
-        SemanticActionEvent(DATA_WORKBENCH_Y_FIELD_ID, ACTION_PRESS)
-    )
-    test_check(not app.component.can_reuse_plot_output(y_axis_event, app.view))
-    var pointer_event = Event(
-        PointerEvent(POINTER_DOWN_KIND, scatter_reuse_point)
-    )
-    test_check(not app.component.can_reuse_plot_output(pointer_event, app.view))
-    var plot_zoom_event = Event(
-        ScrollEvent(scatter_reuse_point, Point(0.0, 20.0))
-    )
-    test_check(not app.component.can_reuse_plot_output(plot_zoom_event, app.view))
-    var resize_event = Event(ResizeEvent(Size(1020.0, 760.0)))
-    test_check(not app.component.can_reuse_plot_output(resize_event, app.view))
-    var tick_event = Event(FrameEvent(1.0 / 60.0))
-    test_check(tick_event.kind == FRAME_TICK_KIND)
-    test_check(not app.component.can_reuse_plot_output(tick_event, app.view))
-
-    var routed_table_scroll = Event(
-        ScrollEvent(Point(0.0, 0.0), Point(0.0, 120.0))
-    )
-    routed_table_scroll.set_target(DATA_WORKBENCH_TABLE_PORTAL_ID)
-    test_check(app.component.can_reuse_plot_output(routed_table_scroll, app.view))
+    # Focused text and explicitly addressed edits both leave plot output current.
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_IMPORT_PATH_ID)))
+    test_check(app.dispatch(Event(TextInputEvent("local.csv"))))
+    _check_plot_frame(app, 0)
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_THRESHOLD_ID)))
+    test_check(_replace_text(app, DATA_WORKBENCH_IMPORT_PATH_ID, "other.csv", 9))
+    test_check(app.component.import_path_input.text == "other.csv")
+    _check_plot_frame(app, 0)
+    test_check(app.dispatch(Event(SemanticActionEvent(DATA_WORKBENCH_IMPORT_ID, ACTION_PRESS))))
+    test_check(app.component.total_row_count() == 48)
+    _check_plot_frame(app, 0)
+    _ = app.tick(1.0 / 60.0)
+    _check_plot_frame(app, 0)
 
     # A real table scroll keeps the linked data and both plot models intact.
     test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
+    _check_plot_frame(app, 2)
     var scatter_selection_before = app.component.scatter_view.runtime.selection()
     var histogram_selection_before = app.component.histogram_view.runtime.selection()
     var scatter_revision_before = app.component.scatter_view.runtime.plot.revision
@@ -304,10 +331,10 @@ def main() raises:
     test_check(scatter_selection_before.count() == 1)
     test_check(histogram_selection_before.count() == 1)
     var table_scroll_event = Event(ScrollEvent(table_point, Point(0.0, 120.0)))
-    test_check(app.component.can_reuse_plot_output(table_scroll_event, app.view))
     test_check(
         app.dispatch(table_scroll_event)
     )
+    _check_plot_frame(app, 0)
     test_check(app.component.table_scroll_offset() > 0.0)
     test_check(app.component.data.selected_count() == 1)
     test_check(app.component.data.is_selected_key(0))
@@ -334,6 +361,7 @@ def main() raises:
     test_check(app.component.selected_row_count() == 0)
     var old_table_offset = app.component.table_scroll_offset()
     test_check(app.resize(Rect(0.0, 0.0, 1020.0, 760.0)))
+    _check_plot_frame(app, 2)
     test_check(app.component.table_scroll_offset() == old_table_offset)
     test_check(app.view.bounds_for(DATA_WORKBENCH_TABLE_PORTAL_ID).height >= 150.0)
     var reset_table_bounds = app.view.bounds_for(DATA_WORKBENCH_TABLE_PORTAL_ID)
@@ -358,6 +386,8 @@ def main() raises:
     test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
     test_check(app.component.selected_row_count() == 0)
 
+    _check_plot_frame(app, 2)
+
     # Sorting changes the virtual table's order. Both source-ordered plots
     # should still be able to draw from their existing base packets.
     _ = app.component.scatter_view.runtime.build_render_packet()
@@ -365,6 +395,7 @@ def main() raises:
     var scatter_builds = app.component.scatter_view.runtime.packet_rebuilds()
     var histogram_builds = app.component.histogram_view.runtime.packet_rebuilds()
     test_check(_click(app, DATA_WORKBENCH_SORT_ID))
+    _check_plot_frame(app, 0)
     test_check(app.component.sort_descending)
     _check_histogram_projection(app.component)
     test_check(
@@ -410,12 +441,13 @@ def main() raises:
     var svg_path = String(import_path, ".scatter.svg")
     var sparse_csv = "key,x,y\n1000,1,\n2000,2,5\n"
     _write_file(import_path, sparse_csv)
-    test_check(_replace_text(app, DATA_WORKBENCH_IMPORT_PATH_ID, import_path, 0))
+    test_check(_replace_text(app, DATA_WORKBENCH_IMPORT_PATH_ID, import_path, 9))
     test_check(
         app.dispatch(
             Event(SemanticActionEvent(DATA_WORKBENCH_IMPORT_ID, ACTION_PRESS))
         )
     )
+    _check_plot_frame(app, 2)
     test_check(app.component.total_row_count() == 2)
     test_check(app.component.data.key_at(0) == 1000)
     test_check(app.component.data.key_at(1) == 2000)
@@ -448,6 +480,7 @@ def main() raises:
     test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
     test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 1))
     test_check(app.component.selected_row_count() == 0)
+    _check_plot_frame(app, 2)
 
     # Clicking the only valid scatter observation selects its sparse key.
     var scatter_bounds = app.view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID)
@@ -456,7 +489,12 @@ def main() raises:
     app.component.histogram_view.set_bounds(histogram_bounds)
     var scatter_point = app.component.scatter_view.runtime.plot.series[0].points[0]
     var scatter_position = app.component.scatter_view.runtime.plot.screen_point(scatter_point)
+    # Hover changes one plot layer and leaves its sibling retained.
+    test_check(app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, scatter_position))))
+    _check_plot_frame(app, 1)
+    _check_plot_frame(app, 0)
     test_check(_click_point(app, scatter_position))
+    _check_plot_frame(app, 2)
     test_check(app.component.selected_row_count() == 1)
     test_check(app.component.data.is_selected_key(2000))
     var histogram_selection = app.component.histogram_view.runtime.selection()

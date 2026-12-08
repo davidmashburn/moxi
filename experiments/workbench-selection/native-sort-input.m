@@ -25,7 +25,6 @@ int sort_step(void) {
     double now = NSProcessInfo.processInfo.systemUptime;
     if (!deadline) {
         deadline = now + 10;
-        force_rebuild = getenv("MOXI_PATH_FORCE_REBUILD") != NULL;
     }
     if (callback_count && moxi_canvas.window.keyWindow &&
         (moxi_canvas.window.occlusionState & NSWindowOcclusionStateVisible) &&

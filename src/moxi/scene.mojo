@@ -167,6 +167,13 @@ struct Scene:
         """Append an already configured scene operation."""
         self.commands.append(command)
 
+    def append_clipped(mut self, scene: Scene, id: Int, bounds: Rect):
+        """Compose a child scene inside its viewport."""
+        self.push_clip(id, bounds)
+        for command in scene.commands:
+            self.append(command)
+        self.pop_clip(id)
+
     def append_rect(mut self, id: Int, bounds: Rect, fill: Color):
         """Append a filled rectangle."""
         self.commands.append(SceneCommand(SCENE_RECT, id, bounds, fill))

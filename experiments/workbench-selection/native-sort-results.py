@@ -40,7 +40,7 @@ def samples(log, forced):
         builds = int(forced or step in (11, 12))
         if (row["step"] != step or row["events"] != len(batch) or row["queue"] != len(batch)
                 or (row["first"], row["last"]) != (batch[0], batch[-1])
-                or row["scenes"] != builds or row["rasters"] != builds
+                or row["scenes"] != 2 * builds or row["rasters"] != builds
                 or row["callbacks"] != 1 or row["composites"] != 1
                 or row["before_wait"] != 1 or row["at_ready"] != 0
                 or not 0 < row["receipt_ns"] <= row["ready_ns"] <= row["last_draw_ns"]):
