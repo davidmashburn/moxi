@@ -1,17 +1,43 @@
 --- examples/data_workbench.mojo
 +++ window.mojo
-@@ -43,6 +43,7 @@
-         and same_bounds(scatter, plot_output.scatter)
-         and same_bounds(histogram, plot_output.histogram)
-     )
-+    reuse = external_call["path_scene_decision", Int32](Int32(reuse)) != 0
-     if reuse:
-         # begin_frame retains the native commands and raster output in this host.
-         if timing_enabled:
-@@ -75,6 +76,39 @@
-     plot_output.histogram = histogram
+@@ -7,6 +7,7 @@
+ from moxi_demo.data_workbench import (
+     DATA_WORKBENCH_HISTOGRAM_CANVAS_ID,
+     DATA_WORKBENCH_SCATTER_CANVAS_ID,
++    DATA_WORKBENCH_SORT_ID,
+     DataWorkbenchState,
+ )
 
-
+@@ -22,13 +23,19 @@
+     var histogram = app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+     if timing_enabled:
+         external_call["moxi_window_timing_begin_scene", NoneType]()
+-    var plots_changed = app.component.refresh_plot_scenes(scatter, histogram) > 0
+     var scene = Scene()
+-    if plots_changed:
+-        scene = app.component.retained_plot_scene()
++    var scene_builds: Int
++    if external_call["path_force_rebuild", Int32]() != 0:
++        scene = app.component.combined_scene(scatter, histogram)
++        scene_builds = 2
++    else:
++        scene_builds = app.component.refresh_plot_scenes(scatter, histogram)
++        if scene_builds > 0:
++            scene = app.component.retained_plot_scene()
++    external_call["path_record_scenes", NoneType](Int32(scene_builds))
+     if timing_enabled:
+         external_call["moxi_window_timing_end_scene", NoneType]()
+-    if plots_changed:
++    if scene_builds > 0:
+         var left = min(scatter.x, histogram.x)
+         var top = min(scatter.y, histogram.y)
+         var right = max(scatter.x + scatter.width, histogram.x + histogram.width)
+@@ -37,6 +44,39 @@
+         scene_renderer.render_scene(scene)
+     if timing_enabled:
+         external_call["moxi_window_timing_frame_ready", NoneType]()
++
++
 +from moxi import ACTION_PRESS, Event, SemanticActionEvent, TextInputEvent, test_check
 +from moxi_demo.data_workbench import DATA_WORKBENCH_THRESHOLD_ID, DATA_WORKBENCH_TABLE_ROW_BASE, DATA_WORKBENCH_TABLE_PORTAL_ID
 +from moxi_demo.workbench_data import make_workbench_fixture
@@ -43,12 +69,10 @@
 +    if step > 0:
 +        test_check(app.focus_id() == DATA_WORKBENCH_SORT_ID)
 +        test_check((app.pressed_id() == DATA_WORKBENCH_SORT_ID) == (step == 13))
-+
-+
+
+
  def main() raises:
-     var window = MacOSWindow()
-     var renderer = MacOSRenderer(present_on_end_frame=False)
-@@ -87,15 +121,45 @@
+@@ -51,14 +91,44 @@
          "moxi_window_timing_enabled", Int32
      ]() != 0
      var size = window.size()
@@ -65,16 +89,15 @@
 +    initial.set_target(DATA_WORKBENCH_THRESHOLD_ID)
 +    test_check(app.dispatch(initial))
      var scene_renderer = MacOSCanvasSceneRenderer()
-     var plot_output = PlotOutputCache()
-     render_frame(app, renderer, scene_renderer, plot_output, False, False)
+     render_frame(app, renderer, scene_renderer, False)
      window.present()
      while window.is_open():
 +        var step = Int(external_call["sort_step", Int32]())
 +        if step > 0:
 +            var completed = step - 1
 +            check_sorted(app, completed)
-+            var scatter = plot_output.scatter
-+            var histogram = plot_output.histogram
++            var scatter = app.view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID)
++            var histogram = app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
 +            external_call["path_observe", NoneType](
 +                Int32(completed), Float64(scatter.x), Float64(scatter.y),
 +                Float64(histogram.x + histogram.width - scatter.x), Float64(scatter.height),
@@ -95,7 +118,7 @@
          window.wait_for_work(1.0 / 60.0)
          window.pump()
          var event = window.poll_event()
-@@ -133,5 +197,7 @@
+@@ -83,5 +153,7 @@
                  native_timing_enabled and event_changed,
              )
              window.present()

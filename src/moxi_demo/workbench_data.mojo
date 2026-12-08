@@ -301,6 +301,8 @@ struct WorkbenchData(ImplicitlyCopyable):
     var sort_descending: Bool
     var next_key: Int
     var version: Int
+    var filtered_revision: Int
+    var ordered_revision: Int
     var last_load: CsvLoadResult
 
     def __init__(out self):
@@ -317,6 +319,8 @@ struct WorkbenchData(ImplicitlyCopyable):
         self.sort_descending = False
         self.next_key = 0
         self.version = 0
+        self.filtered_revision = 0
+        self.ordered_revision = 0
         self.last_load = CsvLoadResult(True, "empty", 0, 0, 0, 0, 0)
 
     def __init__(out self, *, copy: Self):
@@ -333,6 +337,8 @@ struct WorkbenchData(ImplicitlyCopyable):
         self.sort_descending = copy.sort_descending
         self.next_key = copy.next_key
         self.version = copy.version
+        self.filtered_revision = copy.filtered_revision
+        self.ordered_revision = copy.ordered_revision
         self.last_load = copy.last_load
 
     def clone(self) -> WorkbenchData:
@@ -437,7 +443,7 @@ struct WorkbenchData(ImplicitlyCopyable):
         self.values[offset] = value
         self.valid[offset] = is_valid
 
-    def _rebuild_visible(mut self):
+    def _rebuild_visible(mut self, filter_changed: Bool = True):
         self.visible_rows = List[Int]()
         for row in range(self.row_count()):
             var include = True
@@ -452,6 +458,9 @@ struct WorkbenchData(ImplicitlyCopyable):
             var active_sort_field = self.sort_field
             var active_sort_descending = self.sort_descending
             self._sort_visible_in_place(active_sort_field, active_sort_descending)
+        if filter_changed:
+            self.filtered_revision += 1
+        self.ordered_revision += 1
 
     def _sort_precedes(
         self,
@@ -564,12 +573,13 @@ struct WorkbenchData(ImplicitlyCopyable):
         self.sort_field = field
         self.sort_descending = descending
         self._sort_visible_in_place(field, descending)
+        self.ordered_revision += 1
         return True
 
     def clear_sort(mut self):
         self.sort_field = ""
         self.sort_descending = False
-        self._rebuild_visible()
+        self._rebuild_visible(filter_changed=False)
 
     def is_selected_key(self, key: Int) -> Bool:
         return self.selected.contains(key)
@@ -787,6 +797,8 @@ struct WorkbenchData(ImplicitlyCopyable):
         self.sort_descending = False
         self.next_key = temporary.next_key
         self.version += 1
+        self.filtered_revision += 1
+        self.ordered_revision += 1
         self.last_load = CsvLoadResult(True, "CSV loaded", 0, self.row_count(), self.field_count(), missing_values, 0)
         return self.last_load
 

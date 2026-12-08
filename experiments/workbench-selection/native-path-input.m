@@ -5,7 +5,6 @@
 static int path_phase, scene_builds;
 static uint64_t prior_rasters, prior_draws;
 static int prior_scenes;
-static BOOL force_rebuild;
 
 static uint64_t draw_start, last_draw_end, draw_ns, ready, receipt;
 static int kinds_first, kinds_last, event_count, queue_depth, callback_count;
@@ -43,17 +42,16 @@ static void path_frame_ready(void) {
 int path_step(void) {
     if (!next) {
         next = NSProcessInfo.processInfo.systemUptime + 2;
-        force_rebuild = getenv("MOXI_PATH_FORCE_REBUILD") != NULL;
     }
     return NSProcessInfo.processInfo.systemUptime >= next ? path_phase + 1 : 0;
 }
 
-int path_scene_decision(int reuse) {
-    if (!reuse || force_rebuild) {
-        ++scene_builds;
-        return 0;
-    }
-    return 1;
+int path_force_rebuild(void) {
+    return getenv("MOXI_PATH_FORCE_REBUILD") != NULL;
+}
+
+void path_record_scenes(int count) {
+    scene_builds += count;
 }
 
 static void check_field(int identifier, NSString *value) {
@@ -95,14 +93,17 @@ void path_submitted(int path, int threshold, int focus) {
 
 static void capture_view(const char *directory, NSString *name, int completed,
                          double x, double y, double width, double height) {
-    NSView *view = NSApp.keyWindow.contentView;
+    NSView *view = moxi_canvas.window.contentView;
     NSRect rect = NSMakeRect(x, view.isFlipped ? y : NSHeight(view.bounds) - y - height,
                              width, height);
     NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:rect];
     [view cacheDisplayInRect:rect toBitmapImageRep:bitmap];
     NSString *file = [NSString stringWithFormat:@"%s/%@-%d.png", directory, name, completed];
     NSData *data = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    if (!data || ![data writeToFile:file atomically:YES]) exit(3);
+    if (!data || ![data writeToFile:file atomically:YES]) {
+        fprintf(stderr, "Could not capture %s at step %d\n", name.UTF8String, completed);
+        exit(3);
+    }
 }
 
 void path_observe(int completed, double x, double y, double width, double height) {
@@ -140,7 +141,8 @@ static void begin_replay_step(int step) {
 void path_post(int step, int path, int threshold, int import_button) {
     begin_replay_step(step);
     if (step <= 10) {
-        post_digit_edit(edit % 2 ? @"4.csv" : @"3.csv");
+        // Send the key to this window's field editor even if another app is active.
+        send_digit_edit(moxi_canvas.window, edit % 2 ? @"4.csv" : @"3.csv", NO);
     } else if (step == 14) {
         moxi_queue_semantic_action(import_button, MOXI_ACTION_PRESS);
     } else {

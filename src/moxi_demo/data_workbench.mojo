@@ -2,8 +2,8 @@
 
 The component keeps the workflow state in one place and presents three linked
 surfaces: a PlotView scatter plot, a PlotView histogram, and a virtualized
-table.  Hosts own the native window and submit ``combined_scene`` once after
-rendering the retained Moxi view.
+table. Hosts ask the plots to refresh after rendering the retained Moxi view
+and publish their combined output when a layer changes.
 """
 
 from std.collections import Dict, List
@@ -183,6 +183,77 @@ def _copy_workbench_data(source: WorkbenchData) -> WorkbenchData:
     return source.clone()
 
 
+struct WorkbenchRowOrder(ImplicitlyCopyable):
+    var value: Int
+
+    comptime SOURCE = Self(0)
+    comptime TABLE = Self(1)
+
+    def __init__(out self, value: Int):
+        self.value = value
+
+
+struct WorkbenchPlotRows(ImplicitlyCopyable):
+    """Bind a plot's input to filtered rows in source or table order."""
+
+    var _order: WorkbenchRowOrder
+    var _revision: Int
+    var _x_field: String
+    var _y_field: String
+
+    def __init__(out self, order: WorkbenchRowOrder):
+        self._order = order
+        self._revision = -1
+        self._x_field = ""
+        self._y_field = ""
+
+    def _source_revision(self, data: WorkbenchData) -> Int:
+        if self._order.value == WorkbenchRowOrder.TABLE.value:
+            return data.ordered_revision
+        return data.filtered_revision
+
+    def needs_projection(self, data: WorkbenchData, x_field: String, y_field: String) -> Bool:
+        return (
+            self._revision != self._source_revision(data)
+            or self._x_field != x_field
+            or self._y_field != y_field
+        )
+
+    def project(mut self, data: WorkbenchData, x_field: String, y_field: String) -> PlotDataTable:
+        var source_order = self._order.value == WorkbenchRowOrder.SOURCE.value
+        var visible = List[Bool]()
+        if source_order:
+            # A visibility mask restores source order without sorting by key.
+            visible = List[Bool](capacity=data.row_count())
+            for _ in range(data.row_count()):
+                visible.append(False)
+            for index in range(data.visible_count()):
+                var source = data.visible_source_index_at(index)
+                if source >= 0 and source < data.row_count():
+                    visible[source] = True
+        var count = data.visible_count()
+        var keys = List[Int](capacity=count)
+        var xs = List[Float32](capacity=count)
+        var ys = List[Float32](capacity=count)
+        var xs_valid = List[Bool](capacity=count)
+        var ys_valid = List[Bool](capacity=count)
+        for index in range(data.row_count() if source_order else count):
+            if source_order and not visible[index]:
+                continue
+            var source = index if source_order else data.visible_source_index_at(index)
+            keys.append(data.key_at(source))
+            xs.append(data.value_at(x_field, source))
+            ys.append(data.value_at(y_field, source))
+            xs_valid.append(data.value_is_valid(x_field, source))
+            ys_valid.append(data.value_is_valid(y_field, source))
+        var table = PlotDataTable()
+        _ = table.append_rows(keys, xs, ys, xs_valid, ys_valid)
+        self._revision = self._source_revision(data)
+        self._x_field = x_field
+        self._y_field = y_field
+        return table^
+
+
 struct DataWorkbenchState(Component):
     """Stateful data exploration surface backed by ``WorkbenchData``."""
 
@@ -194,6 +265,7 @@ struct DataWorkbenchState(Component):
     var import_path_input: TextInputState
     var table_offset: Float32
     var sort_descending: Bool
+    var plot_rows: WorkbenchPlotRows
     var scatter_view: PlotView
     var histogram_view: PlotView
     var selected_csv: String
@@ -211,6 +283,7 @@ struct DataWorkbenchState(Component):
         self.import_path_input = copy.import_path_input
         self.table_offset = copy.table_offset
         self.sort_descending = copy.sort_descending
+        self.plot_rows = copy.plot_rows
         self.scatter_view = PlotView(copy=copy.scatter_view)
         self.histogram_view = PlotView(copy=copy.histogram_view)
         self.selected_csv = copy.selected_csv
@@ -230,6 +303,7 @@ struct DataWorkbenchState(Component):
         self.import_path_input = TextInputState()
         self.table_offset = 0.0
         self.sort_descending = False
+        self.plot_rows = WorkbenchPlotRows(WorkbenchRowOrder.SOURCE)
         self.selected_csv = ""
         self.svg_markup = ""
         self.status = String(
@@ -244,73 +318,10 @@ struct DataWorkbenchState(Component):
         self.histogram_view = PlotView(
             PlotSpec("Histogram"), PlotDataTable(), Rect(0.0, 0.0, 1.0, 1.0)
         )
-        var table = self._plot_table()
-        var scatter_spec = self._scatter_spec()
-        var histogram_spec = self._histogram_spec()
-        self.scatter_view = PlotView(scatter_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
-        self.histogram_view = PlotView(histogram_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
-        self._refresh_histogram_projection()
+        self._refresh_visuals()
 
     def __init__(out self):
-        self.data = make_workbench_fixture()
-        self.x_field = self.data.field_name(0)
-        self.y_field = self.data.field_name(1) if self.data.field_count() > 1 else self.x_field
-        self.filter_field = self.data.filter_field
-        if self.filter_field.count_codepoints() == 0 and self.data.field_count() > 0:
-            self.filter_field = self.data.field_name(0)
-        self.threshold_input = TextInputState("0.70")
-        self.import_path_input = TextInputState()
-        self.table_offset = 0.0
-        self.sort_descending = False
-        self.selected_csv = ""
-        self.svg_markup = ""
-        self.status = String(
-            "Fixture loaded · ",
-            self.data.row_count(),
-            " rows · choose fields, filter, select, and export",
-        )
-        self.histogram_bin_by_key = Dict[Int, Int]()
-        self.scatter_view = PlotView(
-            PlotSpec("Scatter"), PlotDataTable(), Rect(0.0, 0.0, 1.0, 1.0)
-        )
-        self.histogram_view = PlotView(
-            PlotSpec("Histogram"), PlotDataTable(), Rect(0.0, 0.0, 1.0, 1.0)
-        )
-        var table = self._plot_table()
-        var scatter_spec = self._scatter_spec()
-        var histogram_spec = self._histogram_spec()
-        self.scatter_view = PlotView(scatter_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
-        self.histogram_view = PlotView(histogram_spec, table, Rect(0.0, 0.0, 1.0, 1.0))
-        self._refresh_histogram_projection()
-
-    def _plot_table(self) -> PlotDataTable:
-        var table = PlotDataTable()
-        # Keep plotting in source order and let the table alone follow sorting.
-        # Validate all keys once: imported source keys need not be monotonic.
-        var keys = List[Int]()
-        var xs = List[Float32]()
-        var ys = List[Float32]()
-        var xs_valid = List[Bool]()
-        var ys_valid = List[Bool]()
-        var visible = List[Bool](capacity=self.data.row_count())
-        for _ in range(self.data.row_count()):
-            visible.append(False)
-        for visible_index in range(self.data.visible_count()):
-            var visible_source = self.data.visible_source_index_at(visible_index)
-            if visible_source >= 0 and visible_source < self.data.row_count():
-                visible[visible_source] = True
-        for source in range(self.data.row_count()):
-            if not visible[source]:
-                continue
-            var x_valid = self.data.value_is_valid(self.x_field, source)
-            var y_valid = self.data.value_is_valid(self.y_field, source)
-            keys.append(self.data.key_at(source))
-            xs.append(self.data.value_at(self.x_field, source))
-            ys.append(self.data.value_at(self.y_field, source))
-            xs_valid.append(x_valid)
-            ys_valid.append(y_valid)
-        _ = table.append_rows(keys, xs, ys, xs_valid, ys_valid)
-        return table^
+        self = Self(make_workbench_fixture())
 
     def _scatter_spec(self) -> PlotSpec:
         var spec = PlotSpec(String("Scatter · ", self.x_field, " × ", self.y_field))
@@ -446,13 +457,15 @@ struct DataWorkbenchState(Component):
         return result^
 
     def _refresh_visuals(mut self):
-        var table = self._plot_table()
+        if not self.plot_rows.needs_projection(self.data, self.x_field, self.y_field):
+            return
+        var table = self.plot_rows.project(self.data, self.x_field, self.y_field)
         self.scatter_view.replace_spec(self._scatter_spec(), table)
         self.histogram_view.replace_spec(self._histogram_spec(), table)
         self._refresh_histogram_projection()
         var selection = self.data.selected.clone()
-        self.scatter_view.runtime.set_linked_selection(selection)
-        self.histogram_view.runtime.set_linked_selection(
+        self.scatter_view.set_linked_selection(selection)
+        self.histogram_view.set_linked_selection(
             self._histogram_selection_for_observations(selection)
         )
         if self.table_offset < 0.0:
@@ -477,8 +490,8 @@ struct DataWorkbenchState(Component):
         for index in range(len(selection.keys)):
             _ = self.data.select_key(selection.keys[index])
         var linked = self.data.selected.clone()
-        self.scatter_view.runtime.set_linked_selection(linked)
-        self.histogram_view.runtime.set_linked_selection(
+        self.scatter_view.set_linked_selection(linked)
+        self.histogram_view.set_linked_selection(
             self._histogram_selection_for_observations(linked)
         )
         self.status = String(
@@ -511,8 +524,8 @@ struct DataWorkbenchState(Component):
         var key = self.data.key_at(source)
         var selected = self.data.toggle_selected_key(key)
         var selection = self.data.selected.clone()
-        self.scatter_view.runtime.set_linked_selection(selection)
-        self.histogram_view.runtime.set_linked_selection(
+        self.scatter_view.set_linked_selection(selection)
+        self.histogram_view.set_linked_selection(
             self._histogram_selection_for_observations(selection)
         )
         self.status = String(
@@ -785,16 +798,6 @@ struct DataWorkbenchState(Component):
         root.layout()
         return root^
 
-    def can_reuse_plot_output(
-        self, event: Event, view: ColumnView, focus_id: Int = -1
-    ) -> Bool:
-        """Path text and table scrolls preserve both plots at unchanged bounds."""
-        if event.kind == TEXT_INPUT_KIND:
-            # As in App.dispatch, addressed text takes precedence over focus.
-            var target = focus_id if event.target == -1 else event.target
-            return target == DATA_WORKBENCH_IMPORT_PATH_ID
-        return self._is_table_scroll(event, view)
-
     def _is_table_scroll(self, event: Event, view: ColumnView) -> Bool:
         return event.kind == SCROLL_KIND and (
             event.target == DATA_WORKBENCH_TABLE_PORTAL_ID
@@ -819,7 +822,7 @@ struct DataWorkbenchState(Component):
         ):
             self.scatter_view.set_bounds(view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID))
             var before_selection = self.scatter_view.runtime.selection()
-            var changed = self.scatter_view.runtime.dispatch(event)
+            var changed = self.scatter_view.dispatch(event)
             var after_selection = self.scatter_view.runtime.selection()
             if changed and not self._selection_equal(before_selection, after_selection):
                 self._sync_model_selection()
@@ -831,7 +834,7 @@ struct DataWorkbenchState(Component):
         ):
             self.histogram_view.set_bounds(view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID))
             var before_bins = self.histogram_view.runtime.selection()
-            var changed = self.histogram_view.runtime.dispatch(event)
+            var changed = self.histogram_view.dispatch(event)
             var after_bins = self.histogram_view.runtime.selection()
             if changed and not self._selection_equal(before_bins, after_bins):
                 self._replace_visible_selection(
@@ -1016,24 +1019,27 @@ struct DataWorkbenchState(Component):
         self.histogram_view.set_bounds(bounds)
         return self.histogram_view.build_scene()
 
-    def combined_scene(mut self, scatter_bounds: Rect, histogram_bounds: Rect) -> Scene:
-        """Return both plot scenes in one clipped render pass.
+    def refresh_plot_scenes(mut self, scatter_bounds: Rect, histogram_bounds: Rect) -> Int:
+        """Refresh both retained layers and return the number rebuilt."""
+        self._refresh_visuals()
+        var scatter_changed = self.scatter_view.refresh_scene(scatter_bounds)
+        var histogram_changed = self.histogram_view.refresh_scene(histogram_bounds)
+        return Int(scatter_changed) + Int(histogram_changed)
 
-        The native canvas renderer clears its custom command buffer at the
-        beginning of each render pass, so hosts should use this method when
-        presenting both linked plots in one frame.
-        """
+    def retained_plot_scene(self) -> Scene:
+        """Compose the refreshed layers into the host's single paint pass."""
+        var result = Scene()
+        self.scatter_view.append_retained_scene(result, DATA_WORKBENCH_SCATTER_CANVAS_ID)
+        self.histogram_view.append_retained_scene(result, DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+        return result^
+
+    def combined_scene(mut self, scatter_bounds: Rect, histogram_bounds: Rect) -> Scene:
+        """Build a fresh combined scene for hosts and reference replays."""
         var result = Scene()
         var scatter = self.scatter_scene(scatter_bounds)
-        result.push_clip(DATA_WORKBENCH_SCATTER_CANVAS_ID, scatter_bounds)
-        for index in range(len(scatter.commands)):
-            result.append(scatter.commands[index])
-        result.pop_clip(DATA_WORKBENCH_SCATTER_CANVAS_ID)
+        result.append_clipped(scatter, DATA_WORKBENCH_SCATTER_CANVAS_ID, scatter_bounds)
         var histogram = self.histogram_scene(histogram_bounds)
-        result.push_clip(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID, histogram_bounds)
-        for index in range(len(histogram.commands)):
-            result.append(histogram.commands[index])
-        result.pop_clip(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+        result.append_clipped(histogram, DATA_WORKBENCH_HISTOGRAM_CANVAS_ID, histogram_bounds)
         return result^
 
     def scene(mut self, bounds: Rect) -> Scene:

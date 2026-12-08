@@ -13,13 +13,13 @@ int native_filter_step(void) {
     return edit + 1;
 }
 
-static void post_digit_edit(NSString *before) {
-    NSWindow *window = NSApp.keyWindow;
+static void send_digit_edit(NSWindow *window, NSString *before, BOOL post_event) {
     NSTextView *editor = (NSTextView *)window.firstResponder;
-    if (!window.visible || !(window.occlusionState & NSWindowOcclusionStateVisible) ||
+    if (!window.visible || (post_event && !(window.occlusionState & NSWindowOcclusionStateVisible)) ||
         ![editor isKindOfClass:NSTextView.class] || !editor.isFieldEditor ||
         ![editor.string isEqualToString:before]) {
-        fprintf(stderr, "Expected a visible window and focused text field %s\n", before.UTF8String);
+        fprintf(stderr, "Expected a visible window and focused text field %s (visible=%d key=%d responder=%s)\n",
+            before.UTF8String, window.visible, window.keyWindow, NSStringFromClass(editor.class).UTF8String);
         exit(2);
     }
     [editor setSelectedRange:NSMakeRange(0, 1)];
@@ -32,7 +32,11 @@ static void post_digit_edit(NSString *before) {
         modifierFlags:0 timestamp:(double)ns / 1e9 windowNumber:window.windowNumber
         context:nil characters:digit charactersIgnoringModifiers:digit isARepeat:NO
         keyCode:edit % 2 ? 20 : 21];
-    [NSApp postEvent:key atStart:NO];
+    if (post_event) {
+        [NSApp postEvent:key atStart:NO];
+    } else {
+        [editor keyDown:key];
+    }
     fprintf(stderr, "NATIVE_EDIT index=%d input_ns=%llu scale=%.1f width=%.0f height=%.0f\n",
         edit, (unsigned long long)ns, window.backingScaleFactor,
         window.contentView.bounds.size.width, window.contentView.bounds.size.height);
@@ -41,5 +45,5 @@ static void post_digit_edit(NSString *before) {
 }
 
 void native_filter_post(void) {
-    post_digit_edit(edit % 2 ? @"4.50" : @"3.50");
+    send_digit_edit(NSApp.keyWindow, edit % 2 ? @"4.50" : @"3.50", YES);
 }

@@ -23,6 +23,7 @@ from moxi.execution import ExecutionWorkCounters, LocalizedExecution
 from .plot_data import PlotDataSnapshot, PlotDataTable
 from .plot_runtime import PlotRuntime
 from moxi.plot_render import PlotRenderPacket
+from moxi.plot_selection import PlotSelection
 from .plot_series import PlotHit
 from .plot_spec import PlotSpec, plot_from_spec
 from .plot_marks import PLOT_PARALLEL, PLOT_BUMP, PLOT_ARC_DIAGRAM
@@ -69,6 +70,9 @@ struct PlotView(Component):
     var pending_spec: PlotSpec
     var pending_data_valid: Bool
     var pending_spec_valid: Bool
+    var _retained_scene: Scene
+    var _scene_dirty: Bool
+    var _scene_plot_revision: Int
 
     def __init__(
         out self,
@@ -92,6 +96,9 @@ struct PlotView(Component):
         self.pending_spec = PlotSpec()
         self.pending_data_valid = False
         self.pending_spec_valid = False
+        self._retained_scene = Scene()
+        self._scene_dirty = True
+        self._scene_plot_revision = 0
         _ = self.execution.add_scope(self.reactive_scope_id)
         _ = self.execution.add_dependency(
             self.reactive_component_id,
@@ -119,6 +126,9 @@ struct PlotView(Component):
         self.pending_spec = PlotSpec()
         self.pending_data_valid = copy.pending_data_valid
         self.pending_spec_valid = copy.pending_spec_valid
+        self._retained_scene = Scene()
+        self._scene_dirty = True
+        self._scene_plot_revision = 0
         if self.pending_data_valid:
             self.pending_data = copy.pending_data.clone()
         if self.pending_spec_valid:
@@ -133,7 +143,9 @@ struct PlotView(Component):
 
     def dispatch(mut self, event: Event) -> Bool:
         """Forward a backend-neutral event and report whether state changed."""
-        return self.runtime.dispatch(event)
+        var changed = self.runtime.dispatch(event)
+        self._scene_dirty = self._scene_dirty or changed
+        return changed
 
     def build(self, bounds: Rect) -> ColumnView:
         """Build a canvas host so the plot can use Moxi's component runtime."""
@@ -174,6 +186,34 @@ struct PlotView(Component):
     def build_scene(self) -> Scene:
         """Build the current renderer-neutral scene."""
         return self.runtime.build_scene()
+
+    def invalidate_scene(mut self):
+        """Mark the retained scene stale after editing the runtime directly."""
+        self._scene_dirty = True
+
+    def refresh_scene(mut self, bounds: Rect) -> Bool:
+        """Refresh this plot's retained scene and report whether it changed.
+
+        Compose the retained output with ``append_retained_scene``. Changes
+        through PlotView are tracked automatically. Call ``invalidate_scene``
+        after changing the accessible runtime directly.
+        """
+        self.set_bounds(bounds)
+        if not self._scene_dirty and self._scene_plot_revision == self.runtime.plot.revision:
+            return False
+        self._retained_scene = self.build_scene()
+        self._scene_dirty = False
+        self._scene_plot_revision = self.runtime.plot.revision
+        return True
+
+    def append_retained_scene(self, mut target: Scene, clip_id: Int):
+        """Compose the output of the most recent ``refresh_scene`` call."""
+        target.append_clipped(self._retained_scene, clip_id, self.runtime.plot.bounds)
+
+    def set_linked_selection(mut self, selection: PlotSelection):
+        """Project a shared selection onto this plot's stable row keys."""
+        self.runtime.set_linked_selection(selection)
+        self.invalidate_scene()
 
     def scene(mut self, bounds: Rect) -> Scene:
         """Update the plot viewport and return its current scene."""
@@ -230,6 +270,7 @@ struct PlotView(Component):
             and self.runtime.plot.bounds.height == bounds.height
         ):
             return
+        self.invalidate_scene()
         if _wave_b_spec(self.spec) or (_catalog_trace_spec(self.spec) and self.spec.layers[0].mark == PLOT_ARC_DIAGRAM):
             var selection = self.runtime.selection()
             var previous = self.runtime.plot^
@@ -279,6 +320,7 @@ struct PlotView(Component):
         self.runtime.packet_cache_valid = False
         self.runtime.cached_packet_revision = -1
         self.specification_version = spec.version
+        self.invalidate_scene()
 
     def _clear_pending(mut self):
         """Release deferred snapshots after a local commit."""
@@ -375,12 +417,14 @@ struct PlotView(Component):
     def clear_hover(mut self):
         """Clear transient hover state without changing selection."""
         self.runtime.hovered = PlotHit()
+        self.invalidate_scene()
 
     def selected_count(self) -> Int:
         return self.runtime.selected_count()
 
     def clear_selection(mut self):
         self.runtime.clear_selection()
+        self.invalidate_scene()
 
     def data_table_csv(self) -> String:
         """Return the source table as a non-visual accessibility fallback."""
