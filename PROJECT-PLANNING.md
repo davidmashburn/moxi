@@ -390,12 +390,21 @@ Median row-press time was 74 µs before and 76 µs after. The partial-cache
 alternative displayed a stale missing value after an in-place model edit.
 Direct reads matched the baseline there and across 199 mounted row records.
 
-This closes the scoped row-cache experiment. Before selecting another
-application cache to optimize, measure a threshold edit through the native
-window. Trace the input event to draw completion and, where observable,
-display presentation. Compare those intervals with the mounted dispatch
-and offscreen rendering measurements. The application-author lesson is
-recorded in `docs/data-workbench.md` on the implementation branch.
+The application-author lesson is recorded in `docs/data-workbench.md` on the
+implementation branch.
+
+Completed the native threshold-edit trace in `a54b5cf`. At 10,000 rows, two
+three-process runs measured 26.61 and 28.17 ms median from a posted key's
+timestamp to the end of AppKit drawing. Drawing itself took 14.06 and
+13.11 ms, compared with 2.42 and 3.46 ms for dispatch and layout. Each run
+contained 24 warmed edits, alternating narrow and wide thresholds in a
+visible 2× window. Physical input and compositor presentation remain
+unmeasured. The reproduction script and both sets of timestamps are in
+`experiments/workbench-selection/` on the implementation branch.
+
+Next, attribute the draw callback cost to plot rasterization, compositing and
+control painting on the same fixture. Verify output equivalence and compare
+instrumented and ordinary frame timings before choosing a rendering change.
 
 ## September 18 application validation priority
 
