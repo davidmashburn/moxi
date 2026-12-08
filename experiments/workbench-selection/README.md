@@ -291,6 +291,56 @@ against the unmodified baseline and run it six times to time the isolated
 operations. The shorter index-copy operation uses batches of 64.
 [Raw samples in nanoseconds](cache-timings.json)
 
+## Editing a filter in a visible AppKit window
+
+On December 7, 2026, a sorted 10,000-row fixture at `e4457ff` took a median
+26.61 ms from a synthetic key event's timestamp to the final probe inside
+AppKit's drawing callback (nearest-rank p95 35.52 ms). Narrowing to 3,529 rows
+took a median 25.54 ms and widening to 5,293 rows took 29.75 ms. Each process
+opened a visible 1180 × 820 point workbench window at 2× on macOS 27.2.1 arm64.
+
+The experiment patches a scratch copy of the example host to initialize the
+same sorted, two-selection fixture as the mounted benchmark. Before each edit
+it checks visibility and the focused AppKit field editor, selects the leading
+digit, then posts a key-down to the application. The editor replaces that digit
+to alternate between 4.50 and 3.50. Model checks between samples verify the
+threshold, visible count, hidden selection, total selection and sort direction.
+Each edit produced one Moxi text-input event in its measured frame. Three fresh
+processes ran ten alternating edits each. The first pair in each process warmed
+both directions, leaving 24 edits for the summaries.
+
+| Interval | Median ms |
+| --- | ---: |
+| Key timestamp to Moxi event receipt | 2.36 |
+| Receipt to dispatch | 0.31 |
+| Dispatch and layout | 2.42 |
+| End of dispatch to start of plot scene | 4.75 |
+| Plot scene construction | 2.15 |
+| End of scene construction to frame ready | 0.54 |
+| Frame ready to draw start | 0.37 |
+| AppKit draw callback | 14.06 |
+
+The earlier headless direct-read benchmark measured 2.46 ms for dispatch and
+9.34 ms for software rendering. Native dispatch was similar on this run. The
+renderers, backing scale and timing boundaries differ, so a renderer speed
+ratio cannot be inferred. Stage medians are computed independently.
+
+The largest measured interval was AppKit drawing. Next, split native drawing
+time between plot rasterization, compositing and control painting during the
+same filter edits. That would show which drawing work merits changing. This
+trace covers CPU work through the draw callback. Physical input delivery,
+compositor presentation and display scanout remain unmeasured.
+
+Run `bash experiments/workbench-selection/native-filter.sh > timings.csv`
+from the repository root with an unlocked macOS desktop. Keep the three
+short-lived workbench windows visible and focused. The script builds the
+optimized host and input driver in a temporary directory. It checks sample
+order, queue contents and monotonic timestamps before emitting the CSV.
+A second three-process run through the reproduction script yielded a median
+28.17 ms end to end, 13.11 ms inside drawing and 3.46 ms in dispatch.
+[First run](native-filter-timings.csv) · [Reproduction run](native-filter-replay.csv)
+(both include warmups).
+
 ## Row-provider experiment protocol
 
 Run from the repository root at `fb1f346`. The baseline is `25b4840`; the candidate changes

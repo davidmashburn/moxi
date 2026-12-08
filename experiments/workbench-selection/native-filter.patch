@@ -1,0 +1,64 @@
+--- examples/data_workbench.mojo
++++ window.mojo
+@@ -74,6 +74,11 @@
+     plot_output.histogram = histogram
+
+
++from moxi import ACTION_PRESS, Event, FocusEvent, SemanticActionEvent, TextInputEvent, TEXT_INPUT_KIND, test_check
++from moxi_demo.data_workbench import DATA_WORKBENCH_SORT_ID, DATA_WORKBENCH_THRESHOLD_ID
++from moxi_demo.workbench_data import make_workbench_fixture
++
++
+ def main() raises:
+     var window = MacOSWindow()
+     var renderer = MacOSRenderer()
+@@ -86,14 +91,38 @@
+         "moxi_window_timing_enabled", Int32
+     ]() != 0
+     var size = window.size()
++    var data = make_workbench_fixture(10000)
++    test_check(data.select_key(6) and data.select_key(7))
+     var app = App[DataWorkbenchState](
+-        DataWorkbenchState(),
++        DataWorkbenchState(data),
+         Rect(0.0, 0.0, size.width, size.height),
+     )
++    test_check(native_timing_enabled)
++    test_check(app.dispatch(Event(SemanticActionEvent(DATA_WORKBENCH_SORT_ID, ACTION_PRESS))))
++    var initial = Event(TextInputEvent("3.50", 0, 4))
++    initial.set_target(DATA_WORKBENCH_THRESHOLD_ID)
++    test_check(app.dispatch(initial))
++    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_THRESHOLD_ID)))
++    var received = 0
+     var scene_renderer = MacOSCanvasSceneRenderer()
+     var plot_output = PlotOutputCache()
+     render_frame(app, renderer, scene_renderer, plot_output, False, False)
+     while window.is_open():
++        var step = external_call["native_filter_step", Int32]()
++        if step != 0:
++            var previous = 10 if step < 0 else Int(step) - 1
++            test_check(previous == received)
++            var narrow = received % 2 == 1
++            test_check(app.component.threshold_input.text == ("4.50" if narrow else "3.50"))
++            test_check(app.component.visible_row_count() == (3529 if narrow else 5293))
++            test_check(app.component.hidden_selected_row_count() == Int(narrow))
++            test_check(app.component.sort_descending and app.component.selected_row_count() == 2)
++        if step < 0:
++            test_check(received == 10)
++            window.close()
++            break
++        if step > 0:
++            external_call["native_filter_post", NoneType]()
+         window.wait_for_work(1.0 / 60.0)
+         window.pump()
+         var event = window.poll_event()
+@@ -113,6 +142,9 @@
+             var dispatched = app.dispatch_with_clipboard(event, clipboard)
+             if native_timing_enabled:
+                 external_call["moxi_window_timing_end_dispatch", NoneType]()
++            if event.kind == TEXT_INPUT_KIND:
++                test_check(dispatched)
++                received += 1
+             event_changed = dispatched or event_changed
+             changed = dispatched or changed
+             event = window.poll_event()
