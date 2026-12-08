@@ -1,0 +1,34 @@
+--- a/editors.mojo
++++ b/editors.mojo
+@@ -1,6 +1,7 @@
+ """Collection keys belong to entries, so they travel with reordered drafts."""
+ from moxi.authoring import Keyed, field
+-from moxi.authoring import Action, Pane, Screen, UI
++from projection import keyed_entry
++from moxi.authoring import Pane, Screen, UI
+ from keyed_scope import KeyedScope
+
+ comptime EDITORS = 1
+@@ -53,20 +54,14 @@
+         if len(self.editors.entries):
+             self.pinned = self.editors.entries[0].key
+
+-    def route_pin(mut self, key: Int, action: Action[Editor, NoneType]):
+-        var context: NoneType = None
+-        self.editors.route(context, key, action)
+-
+     def move_pin(mut self):
+         self.pin_above = not self.pin_above
+
+     def render_pin(self, mut ui: UI[Self]):
+         if self.pinned:
+             with KeyedScope(ui, "pin"):
+-                for entry in self.editors.entries:
+-                    if entry.key == self.pinned.value():
+-                        ui.label("Pinned draft")
+-                        ui.child(entry.value, None, Self.route_pin, key=entry.key)
++                ui.label("Pinned draft")
++                keyed_entry["editors", Editor](ui, self, NoneType(), key=self.pinned.value())
+
+     def render(self, mut ui: UI[Self]):
+         ui.button("Reverse", Self.reverse)

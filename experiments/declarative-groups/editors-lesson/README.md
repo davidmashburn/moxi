@@ -12,6 +12,8 @@ A one-line routing mistake compiled. The pin still displayed the intended draft,
 
 **API judgment.** Keep ordinary control flow for this lesson. A trailing optional control is especially cheap when the layout allows it. The existing keyed scope helper has a second concrete use here for placement independent of order. The best candidate for a narrower API is a way to mount one entry of a keyed collection by key, deriving both its displayed value and write route. This trial identifies the mistake such an API should prevent. It does not measure whether adding the API would simplify a second caller. [Trial patch](lesson.patch) · [Original lesson](../../../src/moxi_demo/authoring_examples/editors.mojo)
 
+The follow-up applied a one-key collection helper to this lesson and the grouped workspace, including wrong-key and wrong-owner probes. [Keyed entry projection](entry/README.md)
+
 ## Reproduce
 
 From this directory, run the following. The runner patches a temporary copy of the real lesson. The mistake command succeeds only when the mutated screen compiles and fails the expected behavior assertion.
