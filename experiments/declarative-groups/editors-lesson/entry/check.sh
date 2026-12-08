@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 build=$(mktemp -d "${TMPDIR:-/tmp}/moxi-entry.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-cp ../../../../src/moxi_demo/authoring_examples/editors.mojo ../../blocks/surface.mojo "$build/"
+cp ../follow-up/starter/editors.mojo ../../blocks/surface.mojo "$build/"
 patch -s -d "$build" -p1 < ../lesson.patch
 patch -s -d "$build" -p1 < editors.patch
 patch -s -d "$build" -p1 < surface.patch

@@ -9,7 +9,8 @@ python3 examples/authoring/run.py
 `counter.mojo`, `editors.mojo`, and `shared.mojo` introduce individual patterns.
 Their models live in [moxi_demo/authoring_examples](../../src/moxi_demo/authoring_examples/)
 and are shared by the runners, native windows, and Playground pages. Open
-`pixi run demo` and choose Counter → Form → Editors → Shared document → Workspace.
+`pixi run demo` and choose **Editors** under Getting started. Pin First, reverse, then edit the pin.
+Continue with Counter, Form, Shared document, or Workspace.
 The Demo tab shows the running model alongside an excerpt; Source names the
 complete model file. Counter and Form also retain `pixi run counter-demo` and
 `pixi run form-demo`. The other standalone lessons run with `pixi run authoring-editors`,

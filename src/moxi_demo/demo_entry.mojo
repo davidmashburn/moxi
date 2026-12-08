@@ -134,6 +134,17 @@ struct DemoCatalog(ImplicitlyCopyable):
             "struct HelloComponent(Component):\n    def build(self, bounds: Rect) -> ColumnView:\n        …\n        view.add_component_view_to(\n            -1, 2, Greeting(\"Ada\").build(row), 100, row.height)\n        view.add_component_view_to(\n            -1, 3, Greeting(\"Lin\").build(row), 200, row.height)\n        view.layout()\n        return view^",
         ))
         self.entries.append(DemoEntry(
+            DEMO_EDITORS_ID,
+            "Editors",
+            DEMO_CATEGORY_START,
+            "Pin First, reverse the list, then edit the pinned draft.",
+            "src/moxi_demo/authoring_examples/editors.mojo",
+            "authoring-editors",
+            DEMO_PAGE_EDITORS,
+            True,
+            "def render_pin(self, mut ui: UI[Self]):\n    if self.pinned:\n        with KeyedScope(ui, \"pin\"):\n            for entry in self.editors.entries:\n                if entry.key == self.pinned.value():\n                    ui.label(\"Pinned draft\")\n                    ui.child(entry.value, None, Self.route_pin, key=entry.key)",
+        ))
+        self.entries.append(DemoEntry(
             DEMO_COUNTER_ID,
             "Counter",
             DEMO_CATEGORY_COMPONENTS,
@@ -154,17 +165,6 @@ struct DemoCatalog(ImplicitlyCopyable):
             DEMO_PAGE_FORM,
             True,
             "struct Form(Screen):\n    …\n    def change_name(mut self, name: String):\n        self.name = name\n\n    def submit(mut self):\n        self.submitted_name = self.name\n        self.submissions += 1",
-        ))
-        self.entries.append(DemoEntry(
-            DEMO_EDITORS_ID,
-            "Editors",
-            DEMO_CATEGORY_COMPONENTS,
-            "Authoring: stable keyed editors keep their drafts while reordered.",
-            "src/moxi_demo/authoring_examples/editors.mojo",
-            "authoring-editors",
-            DEMO_PAGE_EDITORS,
-            True,
-            "struct Workspace(Screen):\n    var editors: Keyed[Editor]\n\n    def reverse(mut self):\n        var first = self.editors.entries[0]\n        self.editors.entries[0] = self.editors.entries[1]\n        self.editors.entries[1] = first\n\n    def render(self, mut ui: UI[Self]):\n        ui.button(\"Reverse\", Self.reverse)\n        ui.button(\"New drafts\", Self.new_drafts)\n        field[\"editors\"](ui, self, NoneType(), key=EDITORS)",
         ))
         self.entries.append(DemoEntry(
             DEMO_SHARED_ID,

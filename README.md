@@ -79,8 +79,8 @@ methods, keyed child models, and explicit reset lifetimes through four runnable
 examples. It includes an [application how-to](docs/authoring/application-guide.md)
 and [framework comparisons](docs/authoring/comparisons.md). These examples use
 `moxi.authoring`; run their checks with `python3 examples/authoring/run.py` or
-open `pixi run demo` and choose Counter, Form, Editors, Shared document, or
-Workspace. Those Playground pages share their models with the standalone
+open `pixi run demo` and start with **Editors**. Pin First, reverse the list,
+and edit it through the pin. Then explore Counter, Form, Shared document, or Workspace. Those Playground pages share their models with the standalone
 examples. Start with them for application state, methods, and child ownership.
 The `Component` API below remains available for layout, custom controls, and
 rendering integration. Adoption is not repository-wide: these lessons and the

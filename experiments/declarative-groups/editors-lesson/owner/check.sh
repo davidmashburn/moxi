@@ -8,8 +8,8 @@ cp -R "$src/moxi" "$build/"
 patch -s -d "$build/moxi/authoring" -p1 < runtime.patch
 patch -s -d "$build/moxi/authoring" -p1 < composition.patch
 cp ../../keyed_scope.mojo "$build/"
-patch -s -d "$build" -p1 < keyed_scope.patch
-cp "$src/moxi_demo/authoring_examples/editors.mojo" ../../blocks/surface.mojo ../../trial.mojo "$build/"
+patch -s "$build/moxi/authoring/scope.mojo" < keyed_scope.patch
+cp ../follow-up/starter/editors.mojo ../../blocks/surface.mojo ../../trial.mojo "$build/"
 patch -s -d "$build" -p1 < ../lesson.patch
 patch -s -d "$build" -p1 < ../entry/editors.patch
 sed -i.bak '/keyed_entry/ s/(ui, self, NoneType(), key=/(ui, key=/' "$build/editors.mojo"
