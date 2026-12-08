@@ -76,7 +76,7 @@ def render_frame(
 
 def main() raises:
     var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var renderer = MacOSRenderer(present_on_end_frame=False)
     var clipboard = MacOSClipboard()
     var config = WindowConfig("Moxi · Data Workbench", 1180.0, 820.0)
     config.set_min_size(980.0, 720.0)
@@ -93,6 +93,7 @@ def main() raises:
     var scene_renderer = MacOSCanvasSceneRenderer()
     var plot_output = PlotOutputCache()
     render_frame(app, renderer, scene_renderer, plot_output, False, False)
+    window.present()
     while window.is_open():
         window.wait_for_work(1.0 / 60.0)
         window.pump()
@@ -125,5 +126,6 @@ def main() raises:
                 reuse_plot_output,
                 native_timing_enabled and event_changed,
             )
+            window.present()
         if native_timing_enabled and not event_changed:
             external_call["moxi_window_timing_cancel", NoneType]()

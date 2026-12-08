@@ -11,8 +11,8 @@
 +
  def main() raises:
      var window = MacOSWindow()
-     var renderer = MacOSRenderer()
-@@ -86,14 +91,38 @@
+     var renderer = MacOSRenderer(present_on_end_frame=False)
+@@ -86,15 +91,39 @@
          "moxi_window_timing_enabled", Int32
      ]() != 0
      var size = window.size()
@@ -33,6 +33,7 @@
      var scene_renderer = MacOSCanvasSceneRenderer()
      var plot_output = PlotOutputCache()
      render_frame(app, renderer, scene_renderer, plot_output, False, False)
+     window.present()
      while window.is_open():
 +        var step = external_call["native_filter_step", Int32]()
 +        if step != 0:
@@ -52,7 +53,7 @@
          window.wait_for_work(1.0 / 60.0)
          window.pump()
          var event = window.poll_event()
-@@ -113,6 +142,9 @@
+@@ -114,6 +143,9 @@
              var dispatched = app.dispatch_with_clipboard(event, clipboard)
              if native_timing_enabled:
                  external_call["moxi_window_timing_end_dispatch", NoneType]()

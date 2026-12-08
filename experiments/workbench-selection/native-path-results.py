@@ -1,9 +1,17 @@
 """Validate native path edits, invalidation controls and plot pixels before emitting CSV."""
 import csv
+from enum import Enum
 from pathlib import Path
 import sys
 
 from PIL import Image
+
+
+class Mode(str, Enum):
+    REBUILD = "rebuild"
+    REUSE = "reuse"
+    SPLIT = "split"
+    COMBINED = "combined"
 
 
 def frames(log, mode):
@@ -22,7 +30,7 @@ def frames(log, mode):
             continue
         row = {key: int(value) for key, value in fields.items()}
         step = row["step"]
-        rebuild = int(mode == "rebuild" or step > 10)
+        rebuild = int(mode is Mode.REBUILD or step > 10)
         batch = 2 if step in (12, 13) else 1
         event_kind = 20 if step == 14 else 3  # Native action or text input
         if (step != len(samples) + 1 or row["scenes"] != rebuild or row["rasters"] != rebuild
@@ -32,6 +40,12 @@ def frames(log, mode):
         if (row["composites"] < 1 or row["callbacks"] < 1 or row["draw_ns"] <= 0
                 or not 0 < row["receipt_ns"] <= min(row["ready_ns"], row["last_draw_ns"])):
             raise ValueError(f"{log}: missing draw or invalid clock at step {step}")
+        if mode in (Mode.SPLIT, Mode.COMBINED):
+            split = int(mode is Mode.SPLIT)
+            expected_draws = 1 + split * rebuild
+            if (row["callbacks"] != expected_draws or row["composites"] != expected_draws
+                    or row["at_ready"] != split or row["before_wait"] != 1):
+                raise ValueError(f"{log}: unexpected publication at step {step}: {row}")
         start = edits.get(step)
         if step <= 10 and (start is None or start > row["receipt_ns"]):
             raise ValueError(f"{log}: missing or late native key at step {step}")
@@ -41,14 +55,14 @@ def frames(log, mode):
     return samples
 
 
-def check_pixels(directory):
+def check_pixels(directory, modes):
     captures = {}
     for step in (0, 1, 2, 11, 12, 13, 14):
-        for mode in ("rebuild", "reuse"):
-            with Image.open(directory / mode / f"plot-{step}.png") as capture:
+        for mode in modes:
+            with Image.open(directory / mode.value / f"plot-{step}.png") as capture:
                 rgba = capture.convert("RGBA")
                 pixels = (rgba.size, rgba.tobytes())
-            if mode == "rebuild":
+            if mode == modes[0]:
                 captures[step] = pixels
             elif pixels != captures[step]:
                 raise ValueError(f"plot pixels differ between modes at step {step}")
@@ -58,18 +72,18 @@ def check_pixels(directory):
         raise ValueError("wide, narrow and imported plots must differ")
 
 
-def main(directory):
-    check_pixels(directory)
+def main(directory, modes):
+    check_pixels(directory, modes)
     rows = []
-    for mode in ("rebuild", "reuse"):
-        frames(directory / f"{mode}-capture.log", mode)
+    for mode in modes:
+        frames(directory / f"{mode.value}-capture.log", mode)
         for pair in range(1, 5):
-            for sample in frames(directory / f"{mode}-{pair}.log", mode):
-                rows.append(dict(mode=mode, pair=pair, **sample))
+            for sample in frames(directory / f"{mode.value}-{pair}.log", mode):
+                rows.append(dict(mode=mode.value, pair=pair, **sample))
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), [Mode(v) for v in sys.argv[2:]] or [Mode.REBUILD, Mode.REUSE])
