@@ -74,6 +74,43 @@ offscreen benchmark; the visible CAMetalLayer path is measured separately
 because it submits asynchronously and only waits when its three-slot ring is
 exhausted.
 
+## Keeping work proportional to the interaction
+
+Give each consumer the data and ordering it needs. In Data Workbench, the
+table reads filtered rows in display order. The scatter plot and histogram
+read those rows in source order. Sorting can reuse both plot scenes. In the
+authoring test, a line plot declares that it reads table order, so the same
+sort updates its rendered path. Selection follows the row key through
+reordering and filtering, including when a selected row is hidden.
+[Data Workbench experiment](../experiments/workbench-selection/README.md#declaring-row-order-and-retaining-each-plot)
+
+The application owns data invalidation. Investigation Tools declares the
+fixture, cohort keys, and fitted coefficients as the inputs to its two plots.
+Reordering or filtering the table leaves the fitted cohort intact. Each
+`PlotView` owns scene retention and checks its own bounds and view state.
+Both apps use that API with the existing AppKit renderer. At larger data
+sizes, count the work needed to detect a change and project the data as well
+as the work needed to draw it. A scene cache hit can still follow a full
+collection scan or copy.
+[Investigation Tools experiment](../examples/investigation-tools/README.md#retaining-the-plots)
+
+Count scene builds, raster builds, and canvas draws independently. The
+AppKit host in these examples composites the plots into one raster, so
+refreshing one plot can rebuild the raster while the other scene stays
+cached. Prepare controls and changed plots before presenting the frame.
+The Workbench replay measured one canvas draw per plot-changing frame with
+combined publication, compared with two under split publication.
+[Workbench publication samples](../experiments/workbench-selection/native-retained-publication-timings.csv)
+
+Verify retained output against a fresh build using the same paint path.
+Replay actions that should reuse work and actions that should invalidate it,
+including mixed batches and viewport changes. Compare output and check
+focus, selection, and row order alongside the work counters. The Workbench
+replay used 10,000 rows and measured through AppKit draw completion.
+Investigation Tools confirmed reuse with an eight-observation fixture and
+its own model and layout. Sustained tail latency, physical input-to-display
+latency, and independent authoring remain open.
+
 ## Fractal comparison with Xilem
 
 The Moxi example is named `examples/interactive_fractal.mojo` and is exposed
