@@ -124,6 +124,10 @@ struct CanvasState(ImplicitlyCopyable):
                 return True
         return False
 
+    def last_selection(self) -> Int:
+        var count = len(self.selected)
+        return self.selected[count - 1] if count > 0 else -1
+
     def select(mut self, id: Int, toggle: Bool = False):
         if not toggle:
             self.selected.clear()

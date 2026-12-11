@@ -35,6 +35,8 @@
 @property(nonatomic, strong) NSTextView *nativeMultilineEditor;
 @property(nonatomic, copy) NSString *nativeMultilineValue;
 @property(nonatomic) int nativeMultilineKey;
+@property(nonatomic) BOOL commitsMultilineLabel;
+@property(nonatomic, copy) NSString *inlineLabelFamily;
 @property(nonatomic, strong) NSTrackingArea *moxiTrackingArea;
 - (void)hideNativeTextEditor;
 - (void)showNativeTextEditorForIndex:(int)index;
@@ -153,6 +155,7 @@ typedef struct {
     int target;
     int action;
     NSString *text;
+    int clickCount;
     uint64_t receivedAtNs;
 } MoxiQueuedEvent;
 
@@ -822,6 +825,7 @@ static BOOL moxi_enqueue_event(
         return NO;
     }
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
+    queued->clickCount = kind == MOXI_EVENT_POINTER_DOWN ? moxi_event_click_count : 0;
     queued->kind = kind;
     queued->key = key;
     queued->modifiers = modifiers;
@@ -971,6 +975,7 @@ static void moxi_reset_custom_commands(void) {
     moxi_custom_bitmap_count = 0;
     for (int i = 0; i < MOXI_MAX_CUSTOM_TEXT; i++) {
         moxi_custom_texts[i] = nil;
+        moxi_custom_text_fonts[i] = nil;
         moxi_custom_text_frames[i] = NSZeroRect;
         moxi_copy_color(moxi_custom_text_colors[i], 1.0, 1.0, 1.0, 1.0);
         moxi_custom_text_font_sizes[i] = 14.0;
@@ -2168,7 +2173,7 @@ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
 
     for (int i = slice.textStart; i < slice.textEnd; i++) {
         NSDictionary *attributes = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:moxi_custom_text_font_sizes[i]
+            NSFontAttributeName: moxi_custom_text_fonts[i] ?: [NSFont systemFontOfSize:moxi_custom_text_font_sizes[i]
                                                        weight:NSFontWeightSemibold],
             NSForegroundColorAttributeName: moxi_color(moxi_custom_text_colors[i]),
         };
@@ -3008,6 +3013,12 @@ double moxi_window_benchmark_custom_paint(int iterations) {
     moxi_native_timing_draw_completed();
 }
 
+// Select the clicked canvas item when returning from another application.
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     MOXI_CALLBACK_SCOPE(return);
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
@@ -3021,6 +3032,7 @@ double moxi_window_benchmark_custom_paint(int iterations) {
     moxi_last_pointer_y = point.y;
     moxi_mouse_is_down = YES;
     moxi_mouse_dragging = NO;
+    moxi_event_click_count = (int)event.clickCount;
     moxi_queue_event(MOXI_EVENT_POINTER_DOWN);
 }
 
@@ -3895,6 +3907,17 @@ void moxi_window_add_custom_text(
     moxi_custom_paint_cache_invalidate();
 }
 
+void moxi_window_add_custom_family_text(const char *text, float x, float y, float width, float height,
+                                       float red, float green, float blue, float alpha,
+                                       float font_size, const char *family) {
+    int slot = moxi_custom_text_count;
+    moxi_window_add_custom_text(text, x, y, width, height, red, green, blue, alpha, font_size);
+    if (moxi_custom_text_count > slot && family != NULL) {
+        NSString *name = [NSString stringWithUTF8String:family];
+        moxi_custom_text_fonts[slot] = [NSFont fontWithName:name size:font_size] ?: [NSFont systemFontOfSize:font_size];
+    }
+}
+
 void moxi_window_end_frame(void) {
     if (moxi_canvas != nil) {
         [moxi_canvas finishMoxiFrame];
@@ -4376,6 +4399,34 @@ void moxi_window_set_label_at(
         }
         [moxi_canvas setNeedsDisplay:YES];
     }
+}
+
+float moxi_window_measure_label(const char *text, const char *family, float size, float limit, int *lines) {
+    NSFont *font = [NSFont fontWithName:@(family) size:size] ?: [NSFont systemFontOfSize:size];
+    NSTextStorage *storage = [[NSTextStorage alloc] initWithString:@(text) attributes:@{NSFontAttributeName:font}];
+    NSLayoutManager *layout = [NSLayoutManager new];
+    NSTextContainer *container = [[NSTextContainer alloc] initWithSize:NSMakeSize(limit, CGFLOAT_MAX)];
+    container.lineFragmentPadding = 0;
+    [layout addTextContainer:container];
+    [storage addLayoutManager:layout];
+    [layout ensureLayoutForTextContainer:container];
+    NSUInteger glyph = 0;
+    CGFloat widest = 0;
+    *lines = 0;
+    while (glyph < layout.numberOfGlyphs) {
+        NSRange range;
+        NSRect used = [layout lineFragmentUsedRectForGlyphAtIndex:glyph effectiveRange:&range];
+        widest = MAX(widest, NSMaxX(used));
+        ++*lines;
+        glyph = NSMaxRange(range);
+    }
+    if (layout.extraLineFragmentTextContainer || !*lines) ++*lines;
+    return (float)ceil(widest);
+}
+
+void moxi_window_set_label_editing(int enabled, const char *family) {
+    moxi_canvas.inlineLabelFamily = family && *family ? @(family) : nil;
+    moxi_canvas.commitsMultilineLabel = enabled != 0;
 }
 
 // Called by the retained adapter before submitting its focused editor slot.
@@ -5023,6 +5074,7 @@ int moxi_window_poll_event(void) {
     moxi_current_event_receipt_ns = queued->receivedAtNs;
     moxi_current_event_queue_depth = moxi_event_queue_count;
     moxi_event_kind = queued->kind;
+    moxi_event_click_count = queued->clickCount;
     moxi_event_key = queued->key;
     moxi_event_modifiers = queued->modifiers;
     moxi_event_codepoint = queued->codepoint;
@@ -5067,6 +5119,8 @@ int moxi_window_command_capacity(void) {
 int moxi_window_event_key(void) {
     return moxi_event_key;
 }
+
+int moxi_window_event_click_count(void) { return moxi_event_click_count; }
 
 int moxi_window_event_modifiers(void) {
     return moxi_event_modifiers;

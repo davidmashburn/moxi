@@ -12,6 +12,8 @@ All tasks have D04-specific names; existing tasks and galleries remain separate.
 
 | Task | Purpose |
 | --- | --- |
+| `pixi run mindmap-19-days` | Open the [19 Days Ideas reconstruction](../examples/19-days/README.md) in this editor |
+| `pixi run mindmap-19-days-replay` | Exercise keyboard and pointer input on the reconstructed document and capture native views |
 | `pixi run d04-mindmap-app` | Build and open the actual AppKit application |
 | `pixi run d04-mindmap-probe` | Build the executable without opening a window |
 | `pixi run d04-mindmap-contract` | Headless document/layout/history and public event contracts; shortcut inventory |
@@ -48,6 +50,10 @@ On macOS, Primary means Command. The binding policy supports Control on Windows/
 | New / open / save / Save As | Primary+N / Primary+O / Primary+S / Primary+Shift+S |
 | Zoom | Alt+Up/Down; Fit in toolbar |
 | Move destination, side, spacing, style, tags, icons, recover, import | F6, Enter → Commands palette |
+
+From the root, Left and Right enter the corresponding side. Within a branch the outward arrow opens a folded topic and enters a visible child. The inward arrow returns to its parent. Returning outward restores the last child visited on that side when it is still visible. Up and Down visit visible siblings, then continue into the adjacent branch on the same side. For example, Down from Freeplane reaches Online/Connected. Shift extends selection from its anchor and shrinks it when you reverse direction.
+
+Primary+Up/Down moves a selected block of adjacent sibling branches one place. Primary+outward nests them under the preceding visible sibling. Primary+inward promotes them beside their former parent, or crosses the root when they are already top-level in a two-sided map. For destinations elsewhere in the tree use Move branch.
 
 The complete machine-readable inventory is `tests/mindmap/freeplane-reference.json`. Primary+D remains reserved for Freeplane clone semantics, which are excluded; Duplicate is explicitly named in the palette. Primary+Space is not captured on macOS because of Spotlight; Fold children has a palette entry. Summary nodes and their reserved chord are excluded. Native editor text selection and clipboard are kept separate from the application-local structured branch clipboard. Active marked composition owns Enter/Escape. Deterministic composition events are tested; physical input-method behavior is not accepted.
 

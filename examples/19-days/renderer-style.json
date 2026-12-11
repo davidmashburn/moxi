@@ -1,0 +1,12 @@
+{
+  "rootEllipse": [299, 130.5, 82.5, 15],
+  "fontFamily": "Verdana, sans-serif",
+  "topicSize": 9,
+  "appKitTopicSize": 8.75,
+  "rootSize": 15.5,
+  "textColor": "#000000",
+  "rootFill": "#ccffff",
+  "rootStroke": "#888888",
+  "strokeWidth": 0.65,
+  "underlineGap": 3.5
+}

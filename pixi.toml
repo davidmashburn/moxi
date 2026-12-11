@@ -14,6 +14,8 @@ execution-debugger = "python3 examples/execution-debugger/app.py"
 d04-mindmap-contract = "bash scripts/mindmap/check.sh contract"
 d04-mindmap-import-check = "bash scripts/mindmap/check.sh import"
 d04-mindmap-probe = "bash scripts/mindmap/check.sh build"
+mindmap-19-days = { cmd = "./dist/moxi-mindmap --document examples/19-days/19-days.moxi --theme examples/19-days/19-days.theme", depends-on = ["d04-mindmap-probe"] }
+mindmap-19-days-replay = { cmd = "./dist/moxi-mindmap --document examples/19-days/19-days.moxi --theme examples/19-days/19-days.theme --replay-ideas examples/19-days/evidence", depends-on = ["d04-mindmap-probe"] }
 d04-mindmap-app = "bash scripts/mindmap/check.sh app"
 d04-mindmap-native-check = "bash scripts/mindmap/check.sh capture"
 d04-mindmap-replay = "bash scripts/mindmap/check.sh capture"

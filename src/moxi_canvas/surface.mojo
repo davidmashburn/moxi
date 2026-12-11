@@ -20,6 +20,12 @@ comptime SURFACE_FOCUS_ID = 3
 comptime STATUS_ID = 4
 comptime SEARCH_LABEL_ID = 5
 comptime SEARCH_PANEL_ID = 7
+comptime SEARCH_ROW_BASE = 20
+comptime SEARCH_PAGE_SIZE = 9
+
+def is_search_overlay(id: Int) -> Bool:
+    return id == SEARCH_PANEL_ID or id == SEARCH_LABEL_ID or SEARCH_ROW_BASE <= id < SEARCH_ROW_BASE + SEARCH_PAGE_SIZE
+
 comptime TOOLBAR_BASE = 100
 comptime CONTROL_BASE = 10000
 comptime ID_STRIDE = 1000
@@ -100,6 +106,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
     var default_commands: Bool
     var toolbar: List[CanvasBinding]
     var surface_hint: String
+    var clickable_results: Bool
     var search_entries: List[String]
     var pending_command: CanvasCommand
     var publication: CanvasSnapshot
@@ -110,6 +117,8 @@ struct CanvasView[Child: Component & Deinitable](Component):
     var mounts: List[MountedComponent[Self.Child]]
     var content_history: List[ContentVersion[Self.Child]]
     var editor: Int
+    var inline_editor: Bool
+    var inline_offset: Point
     var content_before: List[MountedComponent[Self.Child]]
     var content_document_before: CanvasDocument
     var dispatching_editor_text: Bool
@@ -132,6 +141,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
         self.default_commands = True
         self.toolbar = List[CanvasBinding]()
         self.surface_hint = "Canvas. Arrows navigate; M move; R resize; C connect; slash search; Enter edit."
+        self.clickable_results = False
         self.search_entries = List[String]()
         self.pending_command = CanvasCommand.NONE
         self.geometry_cache = GeometryCache()
@@ -141,6 +151,8 @@ struct CanvasView[Child: Component & Deinitable](Component):
         self.policy = ConnectionPolicy()
         self.mounts = List[MountedComponent[Self.Child]]()
         self.content_history = List[ContentVersion[Self.Child]]()
+        self.inline_editor = False
+        self.inline_offset = Point(0, 0)
         self.editor = -1
         self.content_before = List[MountedComponent[Self.Child]]()
         self.content_document_before = document
@@ -164,6 +176,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
         self.default_commands = copy.default_commands
         self.toolbar = copy.toolbar.copy()
         self.surface_hint = copy.surface_hint
+        self.clickable_results = copy.clickable_results
         self.search_entries = copy.search_entries.copy()
         self.pending_command = copy.pending_command
         self.geometry_cache = copy.geometry_cache
@@ -173,6 +186,8 @@ struct CanvasView[Child: Component & Deinitable](Component):
         self.policy = copy.policy
         self.mounts = copy.mounts.copy()
         self.content_history = copy.content_history.copy()
+        self.inline_editor = copy.inline_editor
+        self.inline_offset = copy.inline_offset
         self.editor = copy.editor
         self.content_before = copy.content_before.copy()
         self.content_document_before = copy.content_document_before
@@ -291,16 +306,21 @@ struct CanvasView[Child: Component & Deinitable](Component):
             panel.semantics.selected = self.state.is_selected(object.id)
             panel.semantics.bounds = object_bounds.intersection(self.state.camera.viewport)
             root.add(panel)
+            if object.kind == ObjectKind.LABEL and self.editor != object.id:
+                continue
             var header = ViewNode(LABEL_KIND, self.control_id(object.id, 998), object.title, Float32(HEADER_HEIGHT) * Float32(self.state.camera.zoom))
             header.bounds = Rect(object_bounds.x + 10, object_bounds.y + 3, object_bounds.width - 20, Float32(HEADER_HEIGHT) * Float32(self.state.camera.zoom) - 4)
             header.style.font_size = 15 * Float32(self.state.camera.zoom)
             header.style.text = Color(0.82, 0.94, 1, 1)
             header.parent_id = panel.id
-            root.add(header)
+            if not self.inline_editor or object.kind != ObjectKind.LABEL:
+                root.add(header)
             var index = self.mount_index(object.id)
             if index < 0:
                 continue
             for child in self.mounts[index].nodes:
+                if self.inline_editor and object.kind == ObjectKind.LABEL and child.kind != TEXT_INPUT_VIEW_KIND:
+                    continue
                 var projected = child
                 projected.id = self.control_id(object.id, child.id)
                 projected.parent_id = panel.id if child.parent_id < 0 else self.control_id(object.id, child.parent_id)
@@ -310,6 +330,10 @@ struct CanvasView[Child: Component & Deinitable](Component):
                 local.y += world.y
                 projected.bounds = self.state.camera.rect(local)
                 projected.style.font_size *= Float32(self.state.camera.zoom)
+                if self.inline_editor and object.kind == ObjectKind.LABEL:
+                    var offset = self.inline_offset
+                    var zoom = Float32(self.state.camera.zoom)
+                    projected.bounds = Rect(object_bounds.x + offset.x * zoom, object_bounds.y + offset.y * zoom, max(Float32(1), object_bounds.width - offset.x * zoom), object_bounds.height - offset.y * zoom)
                 projected.style.corner_radius *= Float32(self.state.camera.zoom)
                 projected.style.border_width *= Float32(self.state.camera.zoom)
                 projected.semantics.id = projected.id
@@ -344,7 +368,9 @@ struct CanvasView[Child: Component & Deinitable](Component):
         if self.searching:
             var results = self.search_results()
             var text = String("Search: ", self.search, "   ↑↓ choose · Enter run · Esc close\n")
-            for i in range(min(len(results), 9)):
+            if not len(results):
+                text += "No matches"
+            for i in range(0 if self.clickable_results else min(len(results), SEARCH_PAGE_SIZE)):
                 text += String("› " if i == self.search_index else "  ", results[i], "\n")
             var panel = ViewNode(CONTAINER_KIND, SEARCH_PANEL_ID, "Search and command results", 360)
             panel.bounds = Rect(60, 100, bounds.width - 120, min(Float32(360), bounds.height - 120))
@@ -360,7 +386,17 @@ struct CanvasView[Child: Component & Deinitable](Component):
             search.style.font_size = 16
             search.style.text = Color(1, 1, 1, 1)
             search.wrap_text = True
+            if self.clickable_results and len(results):
+                search.bounds.height = 24
             root.add(search)
+            if self.clickable_results:
+                for i in range(min(len(results), SEARCH_PAGE_SIZE)):
+                    var row = ViewNode(LABEL_KIND, SEARCH_ROW_BASE + i, String("› " if i == self.search_index else "  ", results[i]), 30)
+                    row.bounds = Rect(search.bounds.x, search.bounds.y + 27 + Float32(i) * 31, search.bounds.width, 30)
+                    row.parent_id = SEARCH_PANEL_ID
+                    row.style.font_size = 16
+                    row.style.text = search.style.text
+                    root.add(row)
         return root^
 
     def child_view(self, object: Int, view: ColumnView) -> ColumnView:
@@ -938,7 +974,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
             if object.id != prior.id or object.title != prior.title or object.kind != prior.kind or (not semantic_graph and object.hidden != prior.hidden):
                 return False
             changed = changed or object.parent != prior.parent or object.bounds.x != prior.bounds.x or object.bounds.y != prior.bounds.y or object.bounds.width != prior.bounds.width or object.bounds.height != prior.bounds.height
-            if object.id not in self.document.object_index or not valid_bounds(object.bounds):
+            if object.id not in self.document.object_index or not valid_bounds(object.bounds, object.kind):
                 return False
             if object.parent >= 0:
                 var index = proposal.object_index.get(object.parent, -1)

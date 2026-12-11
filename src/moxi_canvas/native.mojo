@@ -11,7 +11,7 @@ comptime NATIVE_TEXT_CAPACITY = 256
 from moxi.accessibility import AccessibilitySnapshot
 from moxi.macos import MacOSRenderer, MacOSCanvasSceneRenderer
 from moxi.view_node import TEXT_INPUT_VIEW_KIND, SLIDER_KIND
-from .surface import CanvasView, CONTROL_BASE, ID_STRIDE, SEARCH_PANEL_ID, SEARCH_LABEL_ID
+from .surface import CanvasView, CONTROL_BASE, ID_STRIDE, is_search_overlay
 from .model import ObjectKind
 
 
@@ -98,7 +98,7 @@ def canvas_accessibility[Child: Component & Deinitable](app: App[CanvasView[Chil
     return snapshot^
 
 
-def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]], mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer) raises:
+def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]], mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, content: Scene = Scene(), editor: Int = -1) raises:
     var commands = app.paint()
     # Ask the linked adapter rather than duplicating its bounded slot ceiling.
     var capacity = Int(external_call["moxi_window_command_capacity", Int32]())
@@ -107,10 +107,15 @@ def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]]
     var semantics = canvas_accessibility(app)
     if len(semantics.nodes) > capacity:
         raise Error(String("Canvas native accessibility capacity exceeded (", capacity, " nodes)"))
+    var custom = content.count() > 0
     paint.begin_frame()
     external_call["moxi_window_ordered_paint_begin", NoneType]()
     for i in range(commands.count()):
         var command = commands.command(i)
+        if custom and command.id >= CONTROL_BASE and (command.id - CONTROL_BASE) // ID_STRIDE != editor:
+            continue
+        if custom and app.component.inline_editor and command.id >= CONTROL_BASE and command.kind != TEXT_INPUT_VIEW_KIND:
+            continue
         if command.kind == TEXT_INPUT_VIEW_KIND and command.focused:
             external_call["moxi_window_text_editor_key", NoneType](Int32(command.id))
         paint.draw(command)
@@ -118,7 +123,7 @@ def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]]
     # Populate ordinary slots once; ordering below does not recreate editors.
     for i in range(commands.count()):
         var command = commands.command(i)
-        if command.id == SEARCH_PANEL_ID or command.id == SEARCH_LABEL_ID:
+        if is_search_overlay(command.id):
             continue
         var background = command.id < CONTROL_BASE
         if not background:
@@ -126,8 +131,8 @@ def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]]
             background = object_index >= 0 and app.component.document.objects[object_index].kind == ObjectKind.GROUP
         if background and command.kind != SLIDER_KIND and command.kind != SURFACE_KIND:
             external_call["moxi_window_ordered_paint", NoneType](Int32(command.kind), Int32(command.slot))
-    var edges = clip_scene(app.component.edge_scene(), app.root_bounds)
-    graph.set_clip(app.root_bounds)
+    var edges = clip_scene(content, app.component.state.camera.viewport) if custom else clip_scene(app.component.edge_scene(), app.root_bounds)
+    graph.set_clip(app.component.state.camera.viewport if custom else app.root_bounds)
     graph.begin_scene()
     for i in range(edges.count()):
         graph.draw_scene_command(edges.command(i))
@@ -135,14 +140,16 @@ def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]]
         raise Error("Canvas native edge slice capacity exceeded")
     for i in range(commands.count()):
         var command = commands.command(i)
-        if command.id < CONTROL_BASE:
+        if command.id < CONTROL_BASE or (custom and (command.id - CONTROL_BASE) // ID_STRIDE != editor):
+            continue
+        if custom and app.component.inline_editor and command.kind != TEXT_INPUT_VIEW_KIND:
             continue
         var object_index = app.component.document.object_index.get((command.id - CONTROL_BASE) // ID_STRIDE, -1)
         if object_index >= 0 and app.component.document.objects[object_index].kind == ObjectKind.GROUP:
             continue
         if command.kind != SLIDER_KIND and command.kind != SURFACE_KIND:
             external_call["moxi_window_ordered_paint", NoneType](Int32(command.kind), Int32(command.slot))
-    var scene = app.component.overlay_scene()
+    var scene = Scene() if custom else app.component.overlay_scene()
     # Ordered AppKit currently accepts no slider slot. Render the genuine
     # PaintCommand through Scene; its ordinary control still owns value/input/AX.
     for i in range(commands.count()):
@@ -183,7 +190,7 @@ def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]]
     # Reuse their populated slots; do not add a parallel text or panel renderer.
     for i in range(commands.count()):
         var command = commands.command(i)
-        if command.id == SEARCH_PANEL_ID or command.id == SEARCH_LABEL_ID:
+        if is_search_overlay(command.id):
             external_call["moxi_window_ordered_paint", NoneType](Int32(command.kind), Int32(command.slot))
     paint.update_accessibility(semantics)
     if external_call["moxi_window_command_overflow_count", Int32]() != 0:

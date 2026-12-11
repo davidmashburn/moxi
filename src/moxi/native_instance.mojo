@@ -34,7 +34,7 @@ struct MacOSWindowInstance:
         if self.handle == 0 or external_call["moxi_window_select_instance", Int32](self.handle) == 0:
             raise Error("Native window instance is closed or retired")
 
-    def open(mut self, config: WindowConfig, x: Float32, y: Float32) raises:
+    def open(mut self, config: WindowConfig) raises:
         if self.handle != 0:
             raise Error("Close the native instance before reopening")
         self.handle = external_call["moxi_window_create_instance", UInt64]()
@@ -42,6 +42,9 @@ struct MacOSWindowInstance:
             raise Error("AppKit window instance capacity (8) exhausted")
         self.activate()
         self.transport.open(config)
+
+    def open(mut self, config: WindowConfig, x: Float32, y: Float32) raises:
+        self.open(config)
         external_call["moxi_window_set_position", NoneType](x, y)
 
     def is_open(self) raises -> Bool:

@@ -22,6 +22,7 @@ struct TopicControl(Component):
     var style: TopicStyle
     var field: EditorField
     var fold_requested: Bool
+    var inline_size: Float32
 
     def __init__(out self, text: String = "", subtitle: String = "", style: TopicStyle = TopicStyle.DEFAULT):
         self.input = TextInputState(text)
@@ -29,6 +30,7 @@ struct TopicControl(Component):
         self.style = style
         self.field = EditorField.LABEL
         self.fold_requested = False
+        self.inline_size = 0
 
     def build(self, bounds: Rect) -> ColumnView:
         var view = ColumnView(bounds, 8, 5)
@@ -44,6 +46,10 @@ struct TopicControl(Component):
             node.style.fill = Color(0.3, 0.19, 0.35, 1)
         elif self.style == TopicStyle.EMPHASIS:
             node.style.fill = Color(0.34, 0.22, 0.09, 1)
+        if self.inline_size > 0:
+            node.style.font_size = self.inline_size
+            node.style.text = Color(0, 0, 0, 1)
+            node.style.fill = Color(1, 1, 1, 0)
         view.add(node)
         view.add(ButtonControl(2, self.subtitle, 26).node())
         view.layout()

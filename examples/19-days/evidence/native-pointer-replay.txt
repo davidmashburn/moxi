@@ -1,0 +1,1 @@
+PASS AppKit clicks, blank miss, marquee, anchored Shift-click and Shift+Up, Command toggle, click jitter, double-click fold/unfold and leaf edit, drag preview, cyclic/blank drop cancellation, multi-drag commit, sibling slots before/after, root-side inheritance, selection and undo

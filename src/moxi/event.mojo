@@ -300,6 +300,7 @@ struct Event(ImplicitlyCopyable):
     var key: Int
     var modifiers: Int
     var key_repeat: Bool
+    var click_count: Int
     var text: String
     var selection_start: Int
     var selection_end: Int
@@ -327,6 +328,7 @@ struct Event(ImplicitlyCopyable):
         self.key = 0
         self.modifiers = 0
         self.key_repeat = False
+        self.click_count = 1
         self.text = ""
         self.selection_start = 0
         self.selection_end = 0

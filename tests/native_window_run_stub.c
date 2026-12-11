@@ -58,6 +58,7 @@ int moxi_window_poll_event(void) {
 }
 
 int moxi_window_event_key(void) { return 1000; }
+int moxi_window_event_click_count(void) { return 1; }
 int moxi_window_event_modifiers(void) { return 0; }
 int moxi_window_event_selection_start(void) { return -1; }
 int moxi_window_event_selection_end(void) { return -1; }

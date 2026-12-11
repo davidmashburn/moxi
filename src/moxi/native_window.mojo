@@ -789,6 +789,17 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
         elif command.kind == SCENE_TEXT:
             var text = command.text
             var c_text = text.as_c_string_span()
+            comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+                if command.has_text_style and command.text_style.family != "system-ui" and command.text_style.weight == 400:
+                    var family = command.text_style.family
+                    external_call["moxi_window_add_custom_family_text", NoneType](
+                        c_text.ptr(), command.bounds.x, command.bounds.y,
+                        command.bounds.width, command.bounds.height,
+                        command.fill.red, command.fill.green, command.fill.blue,
+                        command.fill.alpha * command.opacity, command.text_style.size,
+                        family.as_c_string_span().ptr(),
+                    )
+                    return
             external_call["moxi_window_add_custom_text", NoneType](
                 c_text.ptr(),
                 command.bounds.x,
@@ -1020,7 +1031,10 @@ struct NativeWindow[backend_kind: Int, invert_scroll_y: Bool = False](WindowBack
             pointer.set_modifiers(
                 Int(external_call["moxi_window_event_modifiers", Int32]())
             )
-            return Event(pointer)
+            var routed = Event(pointer)
+            if kind == POINTER_DOWN_KIND:
+                routed.click_count = Int(external_call["moxi_window_event_click_count", Int32]())
+            return routed
         elif kind == DRAG_BEGIN_KIND or kind == DRAG_UPDATE_KIND or kind == DROP_KIND:
             return Event(
                 DragEvent(

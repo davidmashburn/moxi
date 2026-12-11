@@ -9,6 +9,7 @@ struct ObjectKind(Equatable, ImplicitlyCopyable):
     var value: Int
     comptime NODE = Self(0)
     comptime GROUP = Self(1)
+    comptime LABEL = Self(2)
 
 
 @fieldwise_init
@@ -193,7 +194,7 @@ struct CanvasDocument(ImplicitlyCopyable):
             raise Error("Canvas object limit is 10000 (stress ceiling, not native capacity)")
         if object.id < 0 or object.id in self.object_index:
             raise Error("Object ID must be nonnegative and unique")
-        if not valid_bounds(object.bounds):
+        if not valid_bounds(object.bounds, object.kind):
             raise Error("Object bounds exceed the finite canvas contract")
         if object.parent >= 0:
             var parent = self.object_index.get(object.parent, -1)
@@ -298,10 +299,12 @@ struct CanvasDocument(ImplicitlyCopyable):
         self.revision += 1
 
 
-def valid_bounds(bounds: Rect) -> Bool:
+def valid_bounds(bounds: Rect, kind: ObjectKind = ObjectKind.NODE) -> Bool:
+    var min_width: Float32 = 1 if kind == ObjectKind.LABEL else 80
+    var min_height: Float32 = 1 if kind == ObjectKind.LABEL else 64
     return (isfinite(bounds.x) and isfinite(bounds.y) and isfinite(bounds.width) and isfinite(bounds.height)
             and abs(bounds.x) <= 1000000 and abs(bounds.y) <= 1000000
-            and bounds.width >= 80 and bounds.height >= 64 and bounds.width <= 100000 and bounds.height <= 100000)
+            and bounds.width >= min_width and bounds.height >= min_height and bounds.width <= 100000 and bounds.height <= 100000)
 
 
 struct CanvasHistory(ImplicitlyCopyable):

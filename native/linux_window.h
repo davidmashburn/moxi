@@ -465,6 +465,7 @@ int moxi_window_command_overflow_count(void);
 
 int moxi_window_event_key(void);
 
+int moxi_window_event_click_count(void);
 int moxi_window_event_modifiers(void);
 
 int moxi_window_event_codepoint(void);

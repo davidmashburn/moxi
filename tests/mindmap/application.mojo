@@ -87,8 +87,8 @@ def main() raises:
     event.buttons = 1
     event.pointer_id = 9
     _ = map.dispatch(event)
-    if map.mode != MapMode.MOVE:
-        raise Error("Header pointer did not begin semantic branch move")
+    if map.mode != MapMode.IDLE or map.focus() != 5:
+        raise Error("Header press must select without moving until dragged")
     event.kind = POINTER_MOVE_KIND
     event.position = Point(target.x + target.width / 2, target.y + target.height / 2)
     _ = map.dispatch(event)

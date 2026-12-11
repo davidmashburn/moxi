@@ -12,6 +12,16 @@
     return [self queueRun:event] || [super performKeyEquivalent:event];
 }
 - (void)keyDown:(NSEvent *)event {
+    MOXI_CALLBACK_SCOPE(return);
+    if (moxi_canvas.commitsMultilineLabel && !self.hasMarkedText &&
+        !(event.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagCommand |
+                                 NSEventModifierFlagOption | NSEventModifierFlagControl))) {
+        NSString *key = event.charactersIgnoringModifiers;
+        if ([key isEqualToString:@"\r"] || [key isEqualToString:@"\033"]) {
+            moxi_queue_key_event([key isEqualToString:@"\r"] ? MOXI_KEY_ENTER : MOXI_KEY_ESCAPE);
+            return;
+        }
+    }
     if (![self queueRun:event]) [super keyDown:event];
 }
 - (void)insertTab:(id)sender {
@@ -64,8 +74,17 @@
     NSTextView *editor = self.nativeMultilineEditor;
     editor.minSize = NSMakeSize(0, visible.size.height);
     editor.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
-    editor.textContainer.containerSize = NSMakeSize(self.nativeMultilineScroll.contentSize.width, CGFLOAT_MAX);
     editor.font = [NSFont monospacedSystemFontOfSize:moxi_text_input_font_sizes[index] weight:NSFontWeightRegular];
+    BOOL inlineLabel = self.inlineLabelFamily != nil;
+    self.nativeMultilineScroll.borderType = inlineLabel ? NSNoBorder : NSBezelBorder;
+    self.nativeMultilineScroll.hasVerticalScroller = !inlineLabel;
+    self.nativeMultilineScroll.drawsBackground = !inlineLabel;
+    editor.drawsBackground = !inlineLabel;
+    editor.textContainerInset = inlineLabel ? NSZeroSize : NSMakeSize(8, 8);
+    editor.textContainer.lineFragmentPadding = inlineLabel ? 0 : 5;
+    editor.textContainer.widthTracksTextView = !inlineLabel;
+    editor.textContainer.containerSize = NSMakeSize(inlineLabel ? logical.size.width : self.nativeMultilineScroll.contentSize.width, CGFLOAT_MAX);
+    if (inlineLabel) editor.font = [NSFont fontWithName:self.inlineLabelFamily size:moxi_text_input_font_sizes[index]] ?: [NSFont systemFontOfSize:moxi_text_input_font_sizes[index]];
     editor.textColor = moxi_color(moxi_text_input_text_colors[index]);
     editor.backgroundColor = moxi_color(moxi_text_input_fill_colors[index]);
     NSString *value = moxi_text_input_texts[index] ?: @"";

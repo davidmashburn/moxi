@@ -6,6 +6,7 @@ from moxi.measure import measure_text_wrapped
 from moxi.style import default_panel_style
 from moxi.event import *
 from moxi_canvas import CanvasView, CanvasCommand, CanvasBinding, ShortcutModifier, HostPlatform, dispatch_canvas, invoke_canvas, SessionKind, CanvasHistory, resolve_modifier, CanvasDocument
+from moxi_canvas.surface import SEARCH_ROW_BASE, SEARCH_PAGE_SIZE, SEARCH_PANEL_ID
 from moxi_canvas.geometry import overlaps, union
 from .model import *
 from .layout import MapLayout
@@ -39,6 +40,7 @@ struct MindMapApp:
     var report_text: String
     var query: TextInputState
     var results: List[Int]
+    var pressed_result: Int
     var result_index: Int
     var filter: String
     var reveal: List[Int]
@@ -54,10 +56,19 @@ struct MindMapApp:
     var edit_id: Int
     var edit_field: EditorField
     var provisional: Bool
+    var insertion_origin: Int
     var multiline: Bool
     var clipboard: String
-    var anchor: Int
+    var key_range_base: List[Int]
+    var key_range_path: List[Int]
+    var key_range_steps: List[MapCommand]
+    var last_root_child: Dict[Int, Int]
     var last_children: Dict[Int, Int]
+    var pressed_topic: Int
+    var pressed_extended: Bool
+    var pressed_pointer: Int
+    var move_selection: List[Int]
+    var move_focus: Int
     var pointer_start: Point
     var hover: Int
     var dwell: Float32
@@ -75,8 +86,8 @@ struct MindMapApp:
         canvas.retain_child_history = False
         canvas.bindings = bindings()
         canvas.surface_hint = "Mind map. Tab child; Enter sibling; F2 edit; Space fold; F6 toolbar and Commands."
-        var toolbar: List[MapCommand] = [MapCommand.PALETTE, MapCommand.CHILD, MapCommand.EDIT, MapCommand.MOVE, MapCommand.FOLD, MapCommand.FIND, MapCommand.OUTLINE, MapCommand.UNDO, MapCommand.SAVE, MapCommand.FIT]
-        var titles: List[String] = ["Commands", "Child · Tab", "Edit · F2", "Move branch", "Fold · Space", "Find · ⌘G", "Outline", "Undo · ⌘Z", "Save · ⌘S", "Fit map"]
+        var toolbar: List[MapCommand] = [MapCommand.PALETTE, MapCommand.CHILD, MapCommand.EDIT, MapCommand.MOVE, MapCommand.FOLD, MapCommand.FIND, MapCommand.OUTLINE, MapCommand.UNDO, MapCommand.OPEN, MapCommand.SAVE, MapCommand.FIT]
+        var titles: List[String] = ["Commands", "Child · Tab", "Edit · F2", "Move branch", "Fold · Space", "Find · ⌘G", "Outline", "Undo · ⌘Z", "Open", "Save · ⌘S", "Fit map"]
         for i in range(len(toolbar)):
             canvas.toolbar.append(CanvasBinding(-1, ShortcutModifier.NONE, CanvasCommand(toolbar[i].value), titles[i]))
         for topic in doc.topics:
@@ -88,6 +99,7 @@ struct MindMapApp:
         self.report_text = ""
         self.query = TextInputState()
         self.results = List[Int]()
+        self.pressed_result = -1
         self.result_index = 0
         self.filter = ""
         self.reveal = List[Int]()
@@ -102,11 +114,20 @@ struct MindMapApp:
         self.selection = List[Int]()
         self.edit_id = -1
         self.edit_field = EditorField.LABEL
+        self.insertion_origin = -1
         self.provisional = False
         self.multiline = False
         self.clipboard = ""
-        self.anchor = doc.root
+        self.key_range_base = List[Int]()
+        self.key_range_path = List[Int]()
+        self.key_range_steps = List[MapCommand]()
+        self.last_root_child = Dict[Int, Int]()
         self.last_children = Dict[Int, Int]()
+        self.pressed_topic = -1
+        self.pressed_extended = False
+        self.pressed_pointer = -1
+        self.move_selection = List[Int]()
+        self.move_focus = -1
         self.pointer_start = Point(0, 0)
         self.hover = -1
         self.dwell = 0
@@ -151,12 +172,81 @@ struct MindMapApp:
         return result^
 
     def select(mut self, id: Int, extend: Bool = False):
-        if self.doc.contains(id):
+        if id in self.layout.boxes:
+            self.reset_key_range()
             self.app.component.state.select(id, extend)
             self.app.component.state.camera.reveal(self.app.component.document.world_bounds(id))
-            if not extend:
-                self.anchor = id
             self.app.rebuild_localized()
+
+    def reset_key_range(mut self):
+        self.key_range_base.clear()
+        self.key_range_path.clear()
+        self.key_range_steps.clear()
+
+    def select_visible_range(mut self, id: Int):
+        ref state = self.app.component.state
+        var anchor = state.anchor if state.anchor in self.layout.boxes else state.focus
+        var order = self.doc.outline()
+        var anchor_index = -1
+        var end_index = -1
+        for i in range(len(order)):
+            if order[i] == anchor:
+                anchor_index = i
+            if order[i] == id:
+                end_index = i
+        if anchor_index < 0 or end_index < 0:
+            state.select(id)
+            return
+        self.reset_key_range()
+        state.selected.clear()
+        for offset in range(abs(end_index - anchor_index) + 1):
+            var item = order[anchor_index + (offset if end_index >= anchor_index else -offset)]
+            if item in self.layout.boxes:
+                state.selected.append(item)
+                if len(self.key_range_path):
+                    self.key_range_steps.append(MapCommand.NONE)
+                self.key_range_path.append(item)
+        state.focus = id
+        state.anchor = anchor
+        state.selected_edge = -1
+
+    def navigate(mut self, id: Int, extend: Bool, command: MapCommand):
+        if id not in self.layout.boxes:
+            return
+        ref state = self.app.component.state
+        if not extend:
+            state.select(id)
+        elif id != state.focus:
+            if not len(self.key_range_path):
+                self.key_range_base = state.selected.copy()
+                self.key_range_path.append(state.focus)
+                state.anchor = state.focus
+            var prior = -1
+            for i in range(len(self.key_range_path)):
+                if self.key_range_path[i] == id:
+                    prior = i
+                    break
+            if prior < 0:
+                self.key_range_path.append(id)
+                self.key_range_steps.append(command)
+            else:
+                while len(self.key_range_path) > prior + 1:
+                    _ = self.key_range_path.pop()
+                    _ = self.key_range_steps.pop()
+            state.selected.clear()
+            for selected in self.key_range_base:
+                if selected in self.layout.boxes:
+                    state.selected.append(selected)
+            for selected in self.key_range_path:
+                if selected in self.layout.boxes and not state.is_selected(selected):
+                    state.selected.append(selected)
+            state.focus = id
+            state.selected_edge = -1
+        state.camera.reveal(self.app.component.document.world_bounds(id))
+        self.app.rebuild_localized()
+
+    def display_side(self, id: Int) -> Side:
+        return Side.RIGHT if self.doc.arrangement == Arrangement.RIGHT_ONLY else self.doc.branch_side(id)
 
     @no_inline
     def settle_reflow(mut self):
@@ -212,6 +302,22 @@ struct MindMapApp:
             self.app.component.state.select(self.doc.root)
         self.app.rebuild_localized()
 
+    def retain_visible_selection(mut self, fallback: Int):
+        ref state = self.app.component.state
+        var visible = List[Int]()
+        for item in state.selected:
+            if item in self.layout.boxes:
+                visible.append(item)
+        if len(visible) == 0:
+            state.select(fallback)
+        else:
+            state.selected = visible^
+            if state.focus not in self.layout.boxes:
+                state.focus = state.selected[len(state.selected) - 1]
+            if state.anchor not in state.selected:
+                state.anchor = state.selected[0]
+        self.reset_key_range()
+
     def commit(mut self, candidate: MindMapDocument, title: String) raises -> Bool:
         var changed = self.history.commit(self.doc, candidate, self.expected)
         self.app.component.state.status = title if changed else "No change; history unchanged"
@@ -244,8 +350,13 @@ struct MindMapApp:
         var index = self.app.component.mount_index(topic.id)
         self.app.component.mounts[index].child.input = TextInputState(value)
         self.app.component.mounts[index].child.field = field
+        if self.layout.theme.enabled and field == EditorField.LABEL:
+            self.app.component.mounts[index].child.inline_size = self.layout.theme.root_size if topic.id == self.doc.root else self.layout.theme.topic_size
         self.app.component.mounts[index].refresh(self.app.component.document.world_bounds(topic.id))
+        var camera = self.app.component.state.camera
         _ = invoke_canvas(self.app, CanvasCommand.ENTER_CONTROLS)
+        if self.layout.theme.enabled and field == EditorField.LABEL:
+            self.app.component.state.camera = camera
         self.refresh_editor()
         self.status("Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape")
 
@@ -253,8 +364,24 @@ struct MindMapApp:
     def refresh_editor(mut self) raises:
         # Editing is presentation state. Reserve the wrapped draft's height
         # without committing it or changing semantic history.
+        var inline_label = self.layout.theme.enabled and self.edit_field == EditorField.LABEL
+        self.app.component.inline_editor = inline_label
         var mount = self.app.component.mount_index(self.edit_id)
         var bounds = self.layout.boxes[self.edit_id]
+        if self.layout.theme.enabled and self.edit_field == EditorField.LABEL:
+            var draft_doc = self.doc
+            draft_doc.topics[draft_doc.at(self.edit_id)].text = self.app.component.mounts[mount].child.input.text + self.app.component.mounts[mount].child.input.composition
+            var draft_label = draft_doc.topics[draft_doc.at(self.edit_id)].text
+            var offset = self.layout.theme.editor_offset(self.edit_id, self.doc.root, draft_label)
+            self.app.component.inline_offset = offset
+            var preview = self.layout
+            preview.compute(draft_doc, self.reveal, self.filter, self.partial)
+            for i in range(len(self.app.component.document.objects)):
+                var id = self.app.component.document.objects[i].id
+                if id in preview.boxes:
+                    self.app.component.document.objects[i].bounds = preview.boxes[id]
+            self.app.rebuild_localized()
+            return
         bounds.width = max(bounds.width, Float32(280))
         var style = default_panel_style()
         style.font_size = 15
@@ -271,6 +398,9 @@ struct MindMapApp:
         # mutating semantic text or the committed layout's measurement cache.
         editing_layout.sizes[self.edit_id] = bounds
         editing_layout.compute(self.doc, self.reveal, self.filter, self.partial)
+        if self.layout.theme.enabled:
+            # The compact label becomes a full native text editor until commit.
+            editing_layout.boxes[self.edit_id] = bounds
         for i in range(len(self.app.component.document.objects)):
             var id = self.app.component.document.objects[i].id
             if id in editing_layout.boxes:
@@ -334,6 +464,8 @@ struct MindMapApp:
             self.status("Edit cancelled; original content restored")
         if self.doc.contains(id):
             self.select(id)
+        elif self.provisional and self.doc.contains(self.insertion_origin):
+            self.select(self.insertion_origin)
         else:
             self.select(self.doc.root)
         self.provisional = False
@@ -341,6 +473,7 @@ struct MindMapApp:
     def begin_search(mut self, mode: MapMode):
         self.mode = mode
         self.query = TextInputState()
+        self.pressed_result = -1
         self.result_index = 0
         self.prior_reveal = self.reveal.copy()
         self.refresh_results()
@@ -350,6 +483,7 @@ struct MindMapApp:
         self.begin_search(MapMode.REPORT)
 
     def refresh_results(mut self):
+        self.app.component.clickable_results = self.mode != MapMode.REPORT
         self.results.clear()
         self.app.component.search_entries.clear()
         if self.mode == MapMode.REPORT:
@@ -376,15 +510,39 @@ struct MindMapApp:
                         self.app.component.search_entries.append(path)
         self.result_index = min(max(0, self.result_index), max(0, len(self.results) - 1))
         # Canvas overlay paints a bounded page. Keep selected result on that page.
-        var page = self.result_index // 9 * 9
+        var page = self.result_index // SEARCH_PAGE_SIZE * SEARCH_PAGE_SIZE
         var entries = self.app.component.search_entries.copy()
         self.app.component.search_entries.clear()
-        for i in range(page, min(page + 9, len(entries))):
+        for i in range(page, min(page + SEARCH_PAGE_SIZE, len(entries))):
             self.app.component.search_entries.append(entries[i])
         self.app.component.search = self.query.text
         self.app.component.search_index = self.result_index - page
         self.app.component.searching = True
         self.status("Import report · ↑↓ scroll · Escape closes · source untouched" if self.mode == MapMode.REPORT else "Outline / search · ↑↓ choose · Enter select · Escape restores reveal; Move branch uses the same destinations")
+
+    def accept_result(mut self) raises:
+        var chosen = self.results[self.result_index]
+        var mode = self.mode
+        self.close_search()
+        if mode == MapMode.PALETTE:
+            self.mode = MapMode.IDLE
+            self.execute(MapCommand(chosen))
+        elif mode == MapMode.MOVE:
+            self.choosing = False
+            self.propose(chosen, self.destination_count(chosen))
+        elif mode == MapMode.CONNECT:
+            var candidate = self.doc
+            candidate.connect(self.selection[0], chosen)
+            self.mode = MapMode.IDLE
+            _ = self.commit(candidate, "Crosslink added")
+        else:
+            self.mode = MapMode.IDLE
+            if mode == MapMode.FILTER:
+                self.filter = self.query.text
+            self.reveal = List[Int]([chosen])
+            self.sync()
+            self.select(chosen)
+            self.status("Search reveal is temporary · Escape restores folds/filter · Move branch works from this outline selection")
 
     def close_search(mut self):
         self.app.component.searching = False
@@ -398,6 +556,8 @@ struct MindMapApp:
                 self.status("Cannot move the root")
                 _ = invoke_canvas(self.app, CanvasCommand.CANCEL)
                 return
+        self.move_selection = self.app.component.state.selected.copy()
+        self.move_focus = self.focus()
         self.prior = self.doc
         self.proposed = self.doc
         self.expected = self.history.generation
@@ -478,11 +638,12 @@ struct MindMapApp:
             if not projection.objects[index].hidden:
                 branch_bounds = union(branch_bounds, projection.world_bounds(id))
         var offset: Float32 = 0
+        var row_gap: Float32 = 2 if self.layout.theme.enabled else 26
         for _ in range(len(projection.objects)):
             var shift: Float32 = 0
             for item in projection.objects:
                 if item.id not in moving and not item.hidden and overlaps(branch_bounds, item.bounds):
-                    shift = max(shift, item.bounds.y + item.bounds.height + 26 - branch_bounds.y)
+                    shift = max(shift, item.bounds.y + item.bounds.height + row_gap - branch_bounds.y)
             if shift == 0:
                 break
             branch_bounds.y += shift
@@ -497,6 +658,9 @@ struct MindMapApp:
 
     def cancel(mut self) raises:
         self.close_search()
+        if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
+            self.app.component.state.selected = self.move_selection.copy()
+            self.app.component.state.focus = self.move_focus
         _ = invoke_canvas(self.app, CanvasCommand.CANCEL)
         _ = self.app.runtime.cancel_press()
         self.reveal = self.prior_reveal.copy()
@@ -532,7 +696,16 @@ struct MindMapApp:
         self.mode = MapMode.IDLE
         self.reveal = self.prior_reveal.copy()
         var changed = self.commit(candidate, "Branch move committed · one undo step")
-        self.select(self.selection[0])
+        var needs_reveal = False
+        for branch in self.selection:
+            if branch not in self.layout.boxes:
+                self.reveal.append(branch)
+                needs_reveal = True
+        if needs_reveal:
+            self.sync()
+        self.app.component.state.selected = self.move_selection.copy()
+        self.app.component.state.focus = self.move_focus
+        self.app.rebuild_localized()
         if changed:
             var target = self.app.component.document
             var policy = self.reflow.policy
@@ -547,11 +720,31 @@ struct MindMapApp:
         if command != MapCommand.EXIT_FOCUS and self.app.component.is_toolbar_target(self.app.runtime.focus_id()):
             _ = invoke_canvas(self.app, CanvasCommand.LEAVE_CONTROLS)
         self.expected = self.history.generation
+        var opposite = MapCommand.NONE
+        if command == MapCommand.SELECT_UP:
+            opposite = MapCommand.SELECT_DOWN
+        elif command == MapCommand.SELECT_DOWN:
+            opposite = MapCommand.SELECT_UP
+        elif command == MapCommand.SELECT_LEFT:
+            opposite = MapCommand.SELECT_RIGHT
+        elif command == MapCommand.SELECT_RIGHT:
+            opposite = MapCommand.SELECT_LEFT
+        elif command == MapCommand.SELECT_PAGE_UP:
+            opposite = MapCommand.SELECT_PAGE_DOWN
+        elif command == MapCommand.SELECT_PAGE_DOWN:
+            opposite = MapCommand.SELECT_PAGE_UP
+        if opposite == MapCommand.NONE:
+            self.reset_key_range()
+        elif len(self.key_range_steps) > 0 and self.key_range_steps[len(self.key_range_steps)-1] == opposite:
+            var back = self.key_range_path[len(self.key_range_path)-2]
+            self.navigate(back, True, command)
+            return
         var id = self.focus()
         var topic = self.doc.topics[self.doc.at(id)]
         var candidate = self.doc
         if command == MapCommand.CHILD or command == MapCommand.SIBLING or command == MapCommand.PREVIOUS or command == MapCommand.PARENT:
             self.prior = self.doc
+            self.insertion_origin = id
             var parent = id
             var slot = len(topic.children)
             if command != MapCommand.CHILD and id != self.doc.root:
@@ -561,6 +754,8 @@ struct MindMapApp:
                     if siblings[i] == id:
                         slot = i + Int(command == MapCommand.SIBLING)
             var created = candidate.create(parent, slot)
+            if parent == self.doc.root and id != self.doc.root:
+                candidate.topics[candidate.at(created)].side = topic.side
             if command == MapCommand.PARENT:
                 if id == self.doc.root:
                     self.status("Insert parent is unavailable on the root")
@@ -603,18 +798,37 @@ struct MindMapApp:
             var best = id
             var distance = abs(bounds.y - desired)
             for node in self.doc.topics:
-                if node.id in self.layout.boxes and self.doc.branch_side(node.id) == self.doc.branch_side(id):
+                if node.id in self.layout.boxes and self.display_side(node.id) == self.display_side(id):
                     var rect = self.layout.boxes[node.id]
                     if abs(rect.y - desired) < distance:
                         best = node.id
                         distance = abs(rect.y - desired)
-            self.select(best, extend)
+            self.navigate(best, extend, command)
             return
         if command == MapCommand.UNDO or command == MapCommand.REDO:
-            _ = self.history.restore(self.doc, command == MapCommand.REDO)
+            var redo = command == MapCommand.REDO
+            var ancestors = List[Int]()
+            var ancestor = id
+            while ancestor != self.doc.root:
+                ancestor = self.doc.topics[self.doc.at(ancestor)].parent
+                ancestors.append(ancestor)
+            if not self.history.restore(self.doc, redo):
+                self.status("Nothing to redo" if redo else "Nothing to undo")
+                return
+            var prior_selection = self.app.component.state.selected.copy()
+            var prior_anchor = self.app.component.state.anchor
             self.mode = MapMode.IDLE
             self.sync()
-            self.select(id if self.doc.contains(id) else self.doc.root)
+            self.app.component.state.selected = prior_selection^
+            self.app.component.state.focus = id
+            self.app.component.state.anchor = prior_anchor
+            var fallback = self.doc.root
+            for item in ancestors:
+                if item in self.layout.boxes:
+                    fallback = item
+                    break
+            self.retain_visible_selection(fallback)
+            self.app.component.state.camera.reveal(self.app.component.document.world_bounds(self.focus()))
             self.status("History restored; stable IDs and incident crosslinks retained")
             return
         if command == MapCommand.ROOT:
@@ -657,8 +871,15 @@ struct MindMapApp:
             return
         if command == MapCommand.FOLD or command == MapCommand.FOLD_CHILDREN or command == MapCommand.NEXT_CHILD or command == MapCommand.FOLD_ALL or command == MapCommand.UNFOLD_ALL or command == MapCommand.FOLD_LEVEL or command == MapCommand.UNFOLD_LEVEL:
             var anchor_box = self.app.component.state.camera.rect(self.app.component.document.world_bounds(id))
+            if not len(topic.children):
+                return
             if command == MapCommand.FOLD:
-                self.doc.topics[self.doc.at(id)].folded = not topic.folded
+                var expanded = False
+                for child in topic.children:
+                    if child in self.layout.boxes:
+                        expanded = True
+                        break
+                self.doc.topics[self.doc.at(id)].folded = expanded
                 if id in self.partial:
                     _ = self.partial.pop(id)
             elif command == MapCommand.NEXT_CHILD:
@@ -705,89 +926,158 @@ struct MindMapApp:
                         self.doc.topics[i].folded = fold
             self.reveal.clear()
             self.sync()
-            var moved_box = self.app.component.state.camera.rect(self.app.component.document.world_bounds(id))
+            var visible_anchor = id
+            while visible_anchor not in self.layout.boxes and visible_anchor != self.doc.root:
+                visible_anchor = self.doc.topics[self.doc.at(visible_anchor)].parent
+            self.retain_visible_selection(visible_anchor)
+            var moved_box = self.app.component.state.camera.rect(self.app.component.document.world_bounds(visible_anchor))
             self.app.component.state.camera.pan(anchor_box.x - moved_box.x, anchor_box.y - moved_box.y)
             self.app.rebuild_localized()
             self.status("Fold preference updated; content history unchanged")
             return
         if command == MapCommand.SELECT_ALL or command == MapCommand.SELECT_BRANCH:
             self.app.component.state.selected.clear()
-            for target in self.doc.outline(command == MapCommand.SELECT_ALL):
-                if command == MapCommand.SELECT_ALL or self.doc.descendant(target, id):
+            for target in self.doc.outline():
+                if (command == MapCommand.SELECT_ALL and target in self.layout.boxes) or (command == MapCommand.SELECT_BRANCH and self.doc.descendant(target, id)):
                     self.app.component.state.selected.append(target)
             self.status(String(len(self.selected()), " topics selected; moves normalize selected ancestors"))
             return
         if command == MapCommand.UP or command == MapCommand.DOWN or command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN:
-            var order = self.doc.outline(True) if command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN else self.doc.children(topic.parent) if id != self.doc.root else self.doc.outline(True)
-            for i in range(len(order)):
-                if order[i] == id:
-                    var next = order[min(max(i + (-1 if command == MapCommand.UP or command == MapCommand.SELECT_UP else 1), 0), len(order) - 1)]
-                    if command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN:
-                        var anchor_index = i
-                        var next_index = i
-                        for j in range(len(order)):
-                            if order[j] == self.anchor:
-                                anchor_index = j
-                            if order[j] == next:
-                                next_index = j
-                        self.app.component.state.selected.clear()
-                        for j in range(min(anchor_index, next_index), max(anchor_index, next_index) + 1):
-                            self.app.component.state.selected.append(order[j])
-                        self.app.component.state.focus = next
-                        self.app.rebuild_localized()
-                    else:
-                        self.select(next)
-                    break
+            var up = command == MapCommand.UP or command == MapCommand.SELECT_UP
+            var extend = command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN
+            if id == self.doc.root:
+                var origin = self.layout.boxes[id].y + self.layout.boxes[id].height / 2
+                var best = id
+                var distance = Float32(0)
+                for child in topic.children:
+                    if child in self.layout.boxes:
+                        var delta = self.layout.boxes[child].y + self.layout.boxes[child].height / 2 - origin
+                        if (delta < 0 if up else delta > 0) and (best == id or abs(delta) < distance):
+                            best = child
+                            distance = abs(delta)
+                self.navigate(best, extend, command)
+            else:
+                # Continue into the adjacent cousin group at a sibling boundary.
+                # Prefer the same depth, falling back to a shorter visible branch.
+                var cursor = id
+                var climbed = 0
+                var side = self.display_side(id)
+                while cursor != self.doc.root:
+                    var siblings = self.doc.children(self.doc.topics[self.doc.at(cursor)].parent)
+                    var passed = False
+                    for i in range(len(siblings)):
+                        var target = siblings[len(siblings)-1-i if up else i]
+                        if target == cursor:
+                            passed = True
+                        elif passed and target in self.layout.boxes and self.display_side(target) == side:
+                            for _ in range(climbed):
+                                var children = self.doc.children(target)
+                                var next_id = target
+                                for j in range(len(children)):
+                                    var child = children[len(children)-1-j if up else j]
+                                    if child in self.layout.boxes:
+                                        next_id = child
+                                        break
+                                if next_id == target:
+                                    break
+                                target = next_id
+                            self.navigate(target, extend, command)
+                            return
+                    cursor = self.doc.topics[self.doc.at(cursor)].parent
+                    climbed += 1
             return
         if command == MapCommand.LEFT or command == MapCommand.RIGHT or command == MapCommand.SELECT_LEFT or command == MapCommand.SELECT_RIGHT:
             var right = command == MapCommand.RIGHT or command == MapCommand.SELECT_RIGHT
+            var side = Side.RIGHT if right else Side.LEFT
             var extend = command == MapCommand.SELECT_LEFT or command == MapCommand.SELECT_RIGHT
-            var outward = right == (self.doc.branch_side(id) == Side.RIGHT)
-            if id == self.doc.root:
+            if id == self.doc.root or self.display_side(id) == side:
+                if topic.folded and len(topic.children):
+                    self.doc.topics[self.doc.at(id)].folded = False
+                    self.sync()
+                var remembered = self.last_root_child.get(side.value, -1) if id == self.doc.root else self.last_children.get(id, -1)
+                var next = id
                 for child in topic.children:
-                    if (self.doc.branch_side(child) == Side.RIGHT) == right:
-                        self.select(child, extend)
-                        break
-            elif outward and len(topic.children):
-                self.doc.topics[self.doc.at(id)].folded = False
-                self.sync()
-                self.select(self.last_children.get(id, topic.children[0]), extend)
-            elif not outward:
-                self.last_children[topic.parent] = id
-                self.select(topic.parent, extend)
+                    if child in self.layout.boxes and self.display_side(child) == side:
+                        if next == id or child == remembered:
+                            next = child
+                self.navigate(next, extend, command)
+            else:
+                if topic.parent == self.doc.root:
+                    self.last_root_child[self.display_side(id).value] = id
+                else:
+                    self.last_children[topic.parent] = id
+                self.navigate(topic.parent, extend, command)
             return
         if command == MapCommand.REORDER_UP or command == MapCommand.REORDER_DOWN or command == MapCommand.LEVEL_LEFT or command == MapCommand.LEVEL_RIGHT:
             if id == self.doc.root:
                 self.status("Root cannot be moved")
                 return
-            var siblings = self.doc.children(topic.parent)
-            var index = 0
-            for i in range(len(siblings)):
-                if siblings[i] == id:
-                    index = i
+            var roots = self.doc.normalized(self.selected())
+            var first = roots[0]
+            var parent = self.doc.topics[self.doc.at(first)].parent
+            var side = self.display_side(first)
+            for branch in roots:
+                if branch == self.doc.root or self.doc.topics[self.doc.at(branch)].parent != parent or self.display_side(branch) != side:
+                    self.status("Choose sibling branches on one side, or use Move branch")
+                    return
+            var siblings = self.doc.children(parent)
+            var previous = -1
+            var following = -1
+            var inside = False
+            for sibling in siblings:
+                if sibling == first:
+                    inside = True
+                if self.display_side(sibling) != side or sibling not in self.layout.boxes:
+                    continue
+                if not inside:
+                    previous = sibling
+                elif sibling not in roots:
+                    if following < 0:
+                        following = sibling
+                elif following >= 0:
+                    self.status("Choose adjacent siblings, or use Move branch")
+                    return
             if command == MapCommand.REORDER_UP or command == MapCommand.REORDER_DOWN:
-                var target = index + (-1 if command == MapCommand.REORDER_UP else 1)
-                if target < 0 or target >= len(siblings):
+                var neighbor = previous if command == MapCommand.REORDER_UP else following
+                if neighbor < 0:
                     self.status("Already at sibling boundary")
                     return
-                candidate.move(List[Int]([id]), topic.parent, target)
+                var slot = Int(command == MapCommand.REORDER_DOWN)
+                for sibling in siblings:
+                    if sibling == neighbor:
+                        break
+                    if sibling not in roots:
+                        slot += 1
+                candidate.move(roots, parent, slot)
             else:
-                var outward = (command == MapCommand.LEVEL_RIGHT) == (self.doc.branch_side(id) == Side.RIGHT)
-                if not outward and topic.parent == self.doc.root:
-                    candidate.topics[candidate.at(id)].side = Side.LEFT if command == MapCommand.LEVEL_LEFT else Side.RIGHT
-                elif outward and index > 0:
-                    candidate.move(List[Int]([id]), siblings[index - 1], len(candidate.children(siblings[index - 1])))
-                elif not outward:
-                    var grandparent = candidate.topics[candidate.at(topic.parent)].parent
-                    var uncles = candidate.children(grandparent)
-                    var slot = 0
-                    for i in range(len(uncles)):
-                        if uncles[i] == topic.parent:
-                            slot = i + 1
-                    candidate.move(List[Int]([id]), grandparent, slot)
+                var outward = (command == MapCommand.LEVEL_RIGHT) == (side == Side.RIGHT)
+                if outward:
+                    if previous < 0:
+                        self.status("No preceding sibling to indent beneath")
+                        return
+                    candidate.move(roots, previous, len(candidate.children(previous)))
+                    candidate.topics[candidate.at(previous)].folded = False
+                elif parent == self.doc.root:
+                    if self.doc.arrangement == Arrangement.RIGHT_ONLY:
+                        self.status("Root branches stay on the right in this arrangement")
+                        return
+                    for branch in roots:
+                        candidate.topics[candidate.at(branch)].side = Side.LEFT if side == Side.RIGHT else Side.RIGHT
                 else:
-                    self.status("No preceding sibling to indent beneath")
-                    return
+                    var grandparent = candidate.topics[candidate.at(parent)].parent
+                    var slot = 0
+                    for uncle in candidate.children(grandparent):
+                        slot += 1
+                        if uncle == parent:
+                            break
+                    candidate.move(roots, grandparent, slot)
+                    if grandparent == self.doc.root:
+                        for branch in roots:
+                            candidate.topics[candidate.at(branch)].side = self.doc.branch_side(parent)
+            _ = self.commit(candidate, "Branch move committed · one undo step")
+            self.app.component.state.camera.reveal(self.app.component.document.world_bounds(id))
+            self.app.rebuild_localized()
+            return
         elif command == MapCommand.DELETE:
             candidate.erase(self.selected())
         elif command == MapCommand.COPY or command == MapCommand.CUT:
@@ -832,8 +1122,26 @@ struct MindMapApp:
             return
         else:
             return
+        var next_focus = id
+        if not candidate.contains(id):
+            # Keep the keyboard near the removed forest. Prefer the next
+            # visible sibling, then the preceding sibling, then the parent.
+            var removed = id
+            var parent = topic.parent
+            while not candidate.contains(parent):
+                removed = parent
+                parent = self.doc.topics[self.doc.at(parent)].parent
+            next_focus = parent
+            var past = False
+            for sibling in self.doc.children(parent):
+                if sibling == removed:
+                    past = True
+                elif sibling in self.layout.boxes and candidate.contains(sibling) and self.display_side(sibling) == self.display_side(removed):
+                    next_focus = sibling
+                    if past:
+                        break
         _ = self.commit(candidate, "Map command committed · one undo step")
-        self.select(id if self.doc.contains(id) else self.doc.root)
+        self.select(next_focus if next_focus in self.layout.boxes else self.doc.root)
 
     def dispatch(mut self, event: Event) -> Bool:
         try:
@@ -842,7 +1150,68 @@ struct MindMapApp:
             self.status(String("Rejected: ", e))
             return True
 
+    def preview_pointer(mut self, event: Event) raises -> Bool:
+        # Shared canvas capture/autopan owns pointer mechanics. Semantic
+        # hit regions remain the committed layout, never preview reflow.
+        _ = dispatch_canvas(self.app, event)
+        var hit = -1
+        for object in self.app.component.document.objects:
+            if not object.hidden and self.app.component.state.camera.rect(object.bounds).contains(event.position):
+                hit = object.id
+                break
+        if self.mode == MapMode.SPACING:
+            var candidate = self.prior
+            var id = self.selection[0]
+            candidate.topics[candidate.at(id)].spacing = min(400, max(-400, self.prior.topics[self.prior.at(id)].spacing + Int((event.position.x - self.pointer_start.x) / Float32(self.app.component.state.camera.zoom))))
+            self.proposed = candidate
+            self.destination = candidate.topics[candidate.at(id)].parent
+            self.publish_proposal(candidate)
+            self.status(String("Spacing preview: ", candidate.topics[candidate.at(id)].spacing, " · release commits; Escape cancels"))
+        elif hit >= 0:
+            for root in self.selection:
+                if self.doc.descendant(hit, root):
+                    self.destination = -1
+                    self.hover = -1
+                    self.app.component.has_destination = False
+                    return True
+            var parent = hit
+            var slot = self.destination_count(hit)
+            var bounds = self.app.component.state.camera.rect(self.app.component.document.world_bounds(hit))
+            if hit != self.doc.root and (event.position.y < bounds.y + bounds.height * 0.25 or event.position.y > bounds.y + bounds.height * 0.75):
+                parent = self.doc.topics[self.doc.at(hit)].parent
+                var siblings = self.doc.children(parent)
+                slot = 0
+                for sibling in siblings:
+                    if sibling == hit:
+                        break
+                    var moving = False
+                    for id in self.selection:
+                        moving = moving or id == sibling
+                    slot += Int(not moving)
+                slot += Int(event.position.y > bounds.y + bounds.height * 0.75)
+            if hit != self.hover:
+                self.hover = hit
+                self.dwell = 0
+            self.propose(parent, slot)
+            if parent == self.doc.root:
+                var side = self.doc.branch_side(hit)
+                if hit == self.doc.root:
+                    side = Side.LEFT if event.position.x < bounds.x + bounds.width / 2 else Side.RIGHT
+                for root in self.selection:
+                    self.proposed.topics[self.proposed.at(root)].side = side
+                var preview = self.proposed
+                self.publish_proposal(preview)
+        else:
+            self.destination = -1
+            self.hover = -1
+            self.app.component.has_destination = False
+        return True
+
     def handle(mut self, event: Event) raises -> Bool:
+        if event.kind == WINDOW_RESIZED_KIND:
+            return dispatch_canvas(self.app, event)
+        if event.kind == POINTER_DOWN_KIND:
+            self.reset_key_range()
         if event.kind == FRAME_TICK_KIND and self.reflow.active:
             var changed = self.reflow.advance(event.delta_seconds)
             if changed:
@@ -850,6 +1219,8 @@ struct MindMapApp:
                 self.app.rebuild_localized()
             return dispatch_canvas(self.app, event) or changed
         if event.kind == POINTER_CANCEL_KIND or (event.kind == FOCUS_KIND and not event.focused and event.target < 0):
+            self.pressed_topic = -1
+            self.pressed_result = -1
             if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
                 self.cancel()
             return dispatch_canvas(self.app, event)
@@ -870,7 +1241,7 @@ struct MindMapApp:
                         return newline_changed
                     self.finish_edit()
                     return True
-            if event.kind == POINTER_DOWN_KIND and self.app.component.control_at(event.position, self.app.view) < 0:
+            if event.kind == POINTER_DOWN_KIND and self.app.component.control_at(event.position, self.app.view) != self.app.component.control_id(self.edit_id, 1):
                 self.finish_edit()
             else:
                 self.app.component.dispatching_editor_text = event.kind == TEXT_INPUT_KIND
@@ -879,6 +1250,22 @@ struct MindMapApp:
                 self.refresh_editor()
                 return editor_changed
         if self.app.component.searching:
+            if event.kind == POINTER_DOWN_KIND or event.kind == POINTER_UP_KIND:
+                var hit = -1
+                if self.app.component.clickable_results and self.app.view.bounds_for(SEARCH_PANEL_ID).contains(event.position):
+                    for i in range(len(self.app.component.search_entries)):
+                        if self.app.view.bounds_for(SEARCH_ROW_BASE + i).contains(event.position):
+                            hit = self.result_index // SEARCH_PAGE_SIZE * SEARCH_PAGE_SIZE + i
+                            break
+                if event.kind == POINTER_DOWN_KIND:
+                    self.pressed_result = hit
+                else:
+                    var pressed = self.pressed_result
+                    self.pressed_result = -1
+                    if hit >= 0 and hit == pressed:
+                        self.result_index = hit
+                        self.accept_result()
+                return True
             if event.kind == TEXT_INPUT_KIND:
                 if self.mode == MapMode.REPORT:
                     return True
@@ -895,28 +1282,7 @@ struct MindMapApp:
                 elif event.key == KEY_ENTER and self.mode == MapMode.REPORT:
                     return True
                 elif event.key == KEY_ENTER and len(self.results):
-                    var chosen = self.results[self.result_index]
-                    var mode = self.mode
-                    self.close_search()
-                    if mode == MapMode.PALETTE:
-                        self.mode = MapMode.IDLE
-                        self.execute(MapCommand(chosen))
-                    elif mode == MapMode.MOVE:
-                        self.choosing = False
-                        self.propose(chosen, self.destination_count(chosen))
-                    elif mode == MapMode.CONNECT:
-                        var candidate = self.doc
-                        candidate.connect(self.selection[0], chosen)
-                        self.mode = MapMode.IDLE
-                        _ = self.commit(candidate, "Crosslink added")
-                    else:
-                        self.mode = MapMode.IDLE
-                        if mode == MapMode.FILTER:
-                            self.filter = self.query.text
-                        self.reveal = List[Int]([chosen])
-                        self.sync()
-                        self.select(chosen)
-                        self.status("Search reveal is temporary · Escape restores folds/filter · Move branch works from this outline selection")
+                    self.accept_result()
                 else:
                     if self.mode == MapMode.REPORT:
                         return True
@@ -924,6 +1290,33 @@ struct MindMapApp:
                     self.refresh_results()
                 return True
             return False
+        return self.handle_canvas_input(event)
+
+    @no_inline
+    def handle_canvas_input(mut self, event: Event) raises -> Bool:
+        # A press selects immediately. Start moving the selected forest only
+        # once the pointer crosses AppKit's four-point drag threshold.
+        if self.pressed_topic >= 0 and self.mode == MapMode.IDLE:
+            if event.kind == KEY_DOWN_KIND or event.kind == POINTER_DOWN_KIND:
+                self.pressed_topic = -1
+            elif event.pointer_id == self.pressed_pointer:
+                if event.kind == POINTER_UP_KIND or event.kind == DROP_KIND:
+                    if not self.pressed_extended:
+                        self.app.component.state.select(self.pressed_topic)
+                        self.app.rebuild_localized()
+                    self.pressed_topic = -1
+                    return True
+                if event.kind == POINTER_MOVE_KIND or event.kind == DRAG_UPDATE_KIND:
+                    var dx = event.position.x - self.pointer_start.x
+                    var dy = event.position.y - self.pointer_start.y
+                    if dx * dx + dy * dy < 16:
+                        return True
+                    var topic = self.pressed_topic
+                    self.pressed_topic = -1
+                    if topic == self.doc.root or not self.app.component.state.is_selected(topic):
+                        return True
+                    self.app.component.state.begin(self.app.component.document, SessionKind.MOVE, self.pointer_start, event.pointer_id)
+                    self.begin_move(True)
         if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
             if event.kind == KEY_DOWN_KIND:
                 if event.key == KEY_ESCAPE:
@@ -937,53 +1330,20 @@ struct MindMapApp:
                     self.propose(self.destination, min(count, max(0, self.slot + (-1 if event.key == KEY_LEFT else 1))))
                 return True
             if event.kind == POINTER_UP_KIND or event.kind == DROP_KIND:
+                # A release can arrive at a new position without another drag
+                # update (e.g. event coalescing). Validate the actual drop.
+                if self.app.component.state.pointer >= 0:
+                    if event.pointer_id != self.app.component.state.pointer:
+                        return False
+                    var last = self.app.component.state.last
+                    if last.x != event.position.x or last.y != event.position.y:
+                        var final_motion = event
+                        final_motion.kind = DRAG_UPDATE_KIND
+                        _ = self.preview_pointer(final_motion)
                 self.finish_move()
                 return True
             if event.kind == POINTER_MOVE_KIND or event.kind == DRAG_UPDATE_KIND:
-                # Shared canvas capture/autopan owns pointer mechanics. Semantic
-                # hit regions remain the committed layout, never preview reflow.
-                _ = dispatch_canvas(self.app, event)
-                var hit = -1
-                for object in self.app.component.document.objects:
-                    if not object.hidden and self.app.component.state.camera.rect(object.bounds).contains(event.position):
-                        hit = object.id
-                        break
-                if self.mode == MapMode.SPACING:
-                    var candidate = self.prior
-                    var id = self.selection[0]
-                    candidate.topics[candidate.at(id)].spacing = min(400, max(-400, self.prior.topics[self.prior.at(id)].spacing + Int((event.position.x - self.pointer_start.x) / Float32(self.app.component.state.camera.zoom))))
-                    self.proposed = candidate
-                    self.destination = candidate.topics[candidate.at(id)].parent
-                    self.publish_proposal(candidate)
-                    self.status(String("Spacing preview: ", candidate.topics[candidate.at(id)].spacing, " · release commits; Escape cancels"))
-                elif hit >= 0:
-                    var parent = hit
-                    var slot = self.destination_count(hit)
-                    var bounds = self.app.component.state.camera.rect(self.app.component.document.world_bounds(hit))
-                    if hit != self.doc.root and (event.position.y < bounds.y + bounds.height * 0.25 or event.position.y > bounds.y + bounds.height * 0.75):
-                        parent = self.doc.topics[self.doc.at(hit)].parent
-                        var siblings = self.doc.children(parent)
-                        slot = 0
-                        for sibling in siblings:
-                            if sibling == hit:
-                                break
-                            var moving = False
-                            for id in self.selection:
-                                moving = moving or id == sibling
-                            slot += Int(not moving)
-                        slot += Int(event.position.y > bounds.y + bounds.height * 0.75)
-                    if hit != self.hover:
-                        self.hover = hit
-                        self.dwell = 0
-                    self.propose(parent, slot)
-                    if parent == self.doc.root:
-                        self.proposed.topics[self.proposed.at(self.selection[0])].side = Side.LEFT if event.position.x < (self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).x + self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).width / 2) else Side.RIGHT
-                        var preview = self.proposed
-                        self.publish_proposal(preview)
-                else:
-                    self.destination = -1
-                    self.app.component.has_destination = False
-                return True
+                return self.preview_pointer(event)
             if event.kind == FRAME_TICK_KIND:
                 self.dwell += event.delta_seconds
                 if self.hover >= 0 and self.dwell > 0.6 and self.doc.topics[self.doc.at(self.hover)].folded:
@@ -1016,7 +1376,57 @@ struct MindMapApp:
             var editor_changed = dispatch_canvas(self.app, event)
             self.refresh_editor()
             return editor_changed
+        return self.handle_canvas_pointer(event)
+
+    @no_inline
+    def handle_canvas_pointer(mut self, event: Event) raises -> Bool:
+        if self.mode == MapMode.IDLE and event.kind == POINTER_DOWN_KIND and event.buttons != 4 and self.app.component.interaction_clip().contains(event.position):
+            var snapshot = self.app.component.publication
+            var id = snapshot.hit_object(event.position)
+            var themed = self.layout.theme.enabled
+            if themed and id < 0:
+                # The compact canvas omits the card minimap and ports. A blank
+                # click preserves selection; dragging blank space marquees.
+                _ = invoke_canvas(self.app, CanvasCommand.LEAVE_CONTROLS)
+                self.app.component.state.begin(self.app.component.document, SessionKind.MARQUEE, event.position, event.pointer_id)
+                return True
+            if id >= 0 and (themed or (not self.app.component.minimap().viewport.contains(event.position) and snapshot.hit_port(event.position) < 0)):
+                var bounds = self.app.component.state.camera.rect(self.app.component.document.world_bounds(id))
+                var handle = event.position.x > bounds.x + bounds.width - 14 and event.position.y > bounds.y + bounds.height - 14
+                if themed or (not handle and self.app.component.control_at(event.position, self.app.view) < 0):
+                    _ = invoke_canvas(self.app, CanvasCommand.LEAVE_CONTROLS)
+                    var extend = (event.modifiers & (MOD_SHIFT | MOD_COMMAND)) != 0
+                    if event.modifiers & MOD_SHIFT and not (event.modifiers & MOD_COMMAND):
+                        self.select_visible_range(id)
+                    elif extend or not self.app.component.state.is_selected(id):
+                        self.app.component.state.select(id, extend)
+                    else:
+                        self.app.component.state.focus = id
+                    if extend and not self.app.component.state.is_selected(id):
+                        var retained = self.app.component.state.last_selection()
+                        if retained >= 0:
+                            self.app.component.state.focus = retained
+                    if themed and event.click_count == 2 and not extend:
+                        self.begin_edit()
+                        return True
+                    self.pressed_topic = id
+                    self.pressed_extended = extend
+                    self.pressed_pointer = event.pointer_id
+                    self.pointer_start = event.position
+                    self.app.rebuild_localized()
+                    return True
+        if self.layout.theme.enabled and self.app.component.state.session == SessionKind.MARQUEE and event.kind == POINTER_UP_KIND and not self.app.component.state.active:
+            self.app.component.state.cancel()
+            self.app.rebuild_localized()
+            return True
+        var marquee_release = self.app.component.state.session == SessionKind.MARQUEE and (event.kind == DROP_KIND or event.kind == POINTER_UP_KIND)
         var changed = dispatch_canvas(self.app, event)
+        if marquee_release:
+            var retained = self.app.component.state.last_selection()
+            if retained >= 0:
+                self.app.component.state.focus = retained
+                self.app.component.state.anchor = retained
+                self.app.rebuild_localized()
         var pending = self.app.component.take_application_command()
         if pending != CanvasCommand.NONE:
             self.execute(MapCommand(pending.value))
@@ -1032,8 +1442,10 @@ struct MindMapApp:
                 if self.mode == MapMode.MOVE:
                     self.mode = MapMode.SPACING
             elif self.app.component.editor >= 0:
-                self.select(self.app.component.editor)
-                self.begin_edit()
+                var owner = self.app.component.editor
+                self.select(owner)
+                if self.app.component.control_at(event.position, self.app.view) == self.app.component.control_id(owner, 1):
+                    self.begin_edit()
         for i in range(len(self.app.component.mounts)):
             if self.app.component.mounts[i].child.fold_requested:
                 self.app.component.mounts[i].child.fold_requested = False

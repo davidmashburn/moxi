@@ -1,0 +1,14 @@
+✨ Pixi task (d04-mindmap-contract): bash scripts/mindmap/check.sh contract
+mindmap model: round trip, ordered normalized moves, undo, clipboard, cycle and incident links PASS
+Dense two-sided sibling stubs preserve edge hits and crosslink routing PASS
+44 reference bounds, stable fold, opposite-side move, fixed root, and new topic passed
+mindmap app: real canvas text event, keyboard create, semantic preview/cancel/commit/undo PASS
+PASS native map dispatch: two-sided and right-only navigation, selection, folding, multi-branch structural edits, undo, insertion and partial visibility
+dense terminal hits PASS: public pointer down/up, both root sides, unequal spacing, zoom 1/0.5, selected overlay
+PASS malformed codec/version/escape/duplicate, no-op, cycle/root, stale generation, folds and depth bounds
+mindmap neighbor reflow, collision-free trajectories, history, cancellation and reduced-motion contracts pass
+PASS exact final reflow bounds across large-coordinate cancellation
+PASS 70 command inventory entries, pinned primary provenance, Cmd+D and Cmd+Space reservations; live reference parity NOT VERIFIED
+✨ Pixi task (d04-mindmap-import-check): bash scripts/mindmap/check.sh import
+PASS native atomic save, revision guard, recovery mismatch, UTF-8, symlink/size/depth/ID/XXE/malformed rejection, inert loss report
+PASS shared native save session: failed first save, cancel, retry, draft recovery, existing replacement, revision race, open conflict and Save As escape

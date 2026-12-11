@@ -35,7 +35,7 @@ typedef struct {
 } Slot;
 typedef struct { int kind, slot; } Order;
 typedef struct {
-    int kind, key, modifiers, target, action, start, end;
+    int kind, key, modifiers, target, action, start, end, click_count;
     float x, y, dx, dy;
     char *text;
 } Event;
@@ -486,10 +486,11 @@ static void key_released(GtkEventControllerKey *controller, guint key,
 }
 static void pointer_pressed(GtkGestureClick *gesture, int count, double x,
                             double y, gpointer data) {
-    (void)count; (void)data;
+    (void)data;
     pointer_x = (float)x; pointer_y = (float)y;
     gtk_widget_grab_focus(canvas);
     Event event = new_event(1);
+    event.click_count = count;
     event.modifiers = modifiers(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture)));
     push(event);
 }
@@ -1197,6 +1198,7 @@ int moxi_window_event_queue_depth(void) {
 int moxi_window_event_dropped_count(void) { return dropped; }
 int moxi_window_command_overflow_count(void) { return overflow; }
 int moxi_window_event_key(void) { return current.key; }
+int moxi_window_event_click_count(void) { return current.click_count; }
 int moxi_window_event_modifiers(void) { return current.modifiers; }
 int moxi_window_event_codepoint_at(int index) {
     if (!current.text || index < 0 || index >= g_utf8_strlen(current.text,-1)) return -1;

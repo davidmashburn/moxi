@@ -1,0 +1,73 @@
+✨ Pixi task (mindmap-19-days-replay): ./dist/moxi-mindmap --document examples/19-days/19-days.moxi --theme examples/19-days/19-days.theme --replay-ideas examples/19-days/evidence
+reference transform in window points -5.41136 205.16867 1.8519793459552496
+offscreen-render examples/19-days/evidence/native-map.png ordinary_commands 58 visible_topics 44
+key 63235 modifiers 0 focus 24 mode 0 visible 44 status Tab child · Enter sibling · F2 edit · Space fold · F6 toolbar / Commands
+key 32 modifiers 0 focus 24 mode 0 visible 42 status Fold preference updated; content history unchanged
+offscreen-render examples/19-days/evidence/native-folded.png ordinary_commands 56 visible_topics 42
+key 32 modifiers 0 focus 24 mode 0 visible 44 status Fold preference updated; content history unchanged
+key 63235 modifiers 0 focus 25 mode 0 visible 44 status Fold preference updated; content history unchanged
+key 63233 modifiers 0 focus 26 mode 0 visible 44 status Fold preference updated; content history unchanged
+key 63233 modifiers 0 focus 28 mode 0 visible 44 status Fold preference updated; content history unchanged
+key 63232 modifiers 0 focus 26 mode 0 visible 44 status Fold preference updated; content history unchanged
+key 63232 modifiers 0 focus 25 mode 0 visible 44 status Fold preference updated; content history unchanged
+offscreen-render examples/19-days/evidence/native-before-edit.png ordinary_commands 58 visible_topics 44
+key 63237 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+offscreen-render examples/19-days/evidence/native-editor.png ordinary_commands 59 visible_topics 44
+key 97 modifiers 2 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 120 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+offscreen-render examples/19-days/evidence/native-typing.png ordinary_commands 59 visible_topics 44
+key 13 modifiers 0 focus 25 mode 0 visible 44 status Topic committed
+key 122 modifiers 2 focus 25 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 63237 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 97 modifiers 2 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 120 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 97 modifiers 2 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 87 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+offscreen-render examples/19-days/evidence/native-wide-word.png ordinary_commands 59 visible_topics 44
+key 97 modifiers 2 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 120 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 13 modifiers 1 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 121 modifiers 0 focus 25 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 27 modifiers 0 focus 25 mode 0 visible 44 status Edit cancelled; original content restored
+key 63237 modifiers 0 focus 1 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 97 modifiers 2 focus 1 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 120 modifiers 0 focus 1 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 13 modifiers 1 focus 1 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 121 modifiers 0 focus 1 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+offscreen-render examples/19-days/evidence/native-renamed-root.png ordinary_commands 58 visible_topics 44
+key 63237 modifiers 0 focus 1 mode 1 visible 44 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 27 modifiers 0 focus 1 mode 0 visible 44 status Edit cancelled; original content restored
+key 122 modifiers 2 focus 1 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 9 modifiers 0 focus 45 mode 1 visible 45 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 121 modifiers 0 focus 45 mode 1 visible 45 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 27 modifiers 0 focus 25 mode 0 visible 44 status Edit cancelled; original content restored
+key 13 modifiers 0 focus 46 mode 1 visible 45 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 122 modifiers 0 focus 46 mode 1 visible 45 status Editing · Enter commits · Shift+Enter newline · Escape cancels · composition owns Enter/Escape
+key 13 modifiers 0 focus 46 mode 0 visible 45 status Topic committed
+key 122 modifiers 2 focus 24 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 27 modifiers 0 focus 1 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 63234 modifiers 0 focus 2 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 63233 modifiers 1 focus 8 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 63232 modifiers 1 focus 2 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 63233 modifiers 0 focus 8 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+key 63234 modifiers 2 focus 8 mode 0 visible 44 status Branch move committed · one undo step
+key 122 modifiers 2 focus 8 mode 0 visible 44 status History restored; stable IDs and incident crosslinks retained
+PASS AppKit Shift selection growth and contraction, left-side indent and undo
+PASS AppKit right, fold, unfold, descend, F2, select-all, replace, commit, undo, Tab, type, cancel, restore selection, sibling, undo
+PASS AppKit clicks, blank miss, marquee, anchored Shift-click and Shift+Up, Command toggle, click jitter, double-click branch typing and leaf edit, drag preview, cyclic/blank drop cancellation, multi-drag commit, sibling slots before/after, root-side inheritance, selection and undo
+offscreen-render examples/19-days/evidence/native-find-resized.png ordinary_commands 41 visible_topics 44
+PASS native window resized to 800x600 while finding vim, then Return selected vim
+PASS AppKit mouse release outside result cancels, clicking the second vim selects its exact ID
+offscreen-render examples/19-days/evidence/native-open.png ordinary_commands 20 visible_topics 6
+PASS Open toolbar click, reopened fixture, unrelated document with active theme

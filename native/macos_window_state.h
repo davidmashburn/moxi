@@ -94,6 +94,7 @@ enum { MoxiBaselineTableCapacity = 1024 };
     int moxi_event_dropped_count;
     int moxi_event_kind;
     int moxi_event_key;
+    int moxi_event_click_count;
     int moxi_event_modifiers;
     int moxi_event_codepoint;
     NSString *moxi_event_text_value;
@@ -156,6 +157,7 @@ enum { MoxiBaselineTableCapacity = 1024 };
     NSRect moxi_custom_text_frames[MOXI_MAX_CUSTOM_TEXT];
     float moxi_custom_text_colors[MOXI_MAX_CUSTOM_TEXT][4];
     float moxi_custom_text_font_sizes[MOXI_MAX_CUSTOM_TEXT];
+    NSFont *moxi_custom_text_fonts[MOXI_MAX_CUSTOM_TEXT];
     int moxi_custom_bitmap_count;
     NSBitmapImageRep *moxi_custom_bitmaps[MOXI_MAX_CUSTOM_BITMAPS];
     NSRect moxi_custom_bitmap_frames[MOXI_MAX_CUSTOM_BITMAPS];
@@ -556,6 +558,7 @@ static void moxi_ensure_table_capacity(int required) {
 #define moxi_event_dropped_count (moxi_current_context()->moxi_event_dropped_count)
 #define moxi_event_kind (moxi_current_context()->moxi_event_kind)
 #define moxi_event_key (moxi_current_context()->moxi_event_key)
+#define moxi_event_click_count (moxi_current_context()->moxi_event_click_count)
 #define moxi_event_modifiers (moxi_current_context()->moxi_event_modifiers)
 #define moxi_event_codepoint (moxi_current_context()->moxi_event_codepoint)
 #define moxi_event_text_value (moxi_current_context()->moxi_event_text_value)
@@ -700,6 +703,7 @@ static void moxi_ensure_table_capacity(int required) {
 #define moxi_custom_rect_stroke_widths (moxi_current_context()->moxi_custom_rect_stroke_widths)
 #define moxi_custom_rect_radii (moxi_current_context()->moxi_custom_rect_radii)
 #define moxi_custom_text_count (moxi_current_context()->moxi_custom_text_count)
+#define moxi_custom_text_fonts (moxi_current_context()->moxi_custom_text_fonts)
 #define moxi_custom_texts (moxi_current_context()->moxi_custom_texts)
 #define moxi_custom_text_frames (moxi_current_context()->moxi_custom_text_frames)
 #define moxi_custom_text_colors (moxi_current_context()->moxi_custom_text_colors)
