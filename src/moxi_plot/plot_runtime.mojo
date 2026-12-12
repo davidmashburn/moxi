@@ -17,6 +17,7 @@ from moxi.event import (
     MOD_CONTROL,
     MOD_OPTION,
     MOD_SHIFT,
+    POINTER_CANCEL_KIND,
     POINTER_DOWN_KIND,
     POINTER_MOVE_KIND,
     POINTER_UP_KIND,
@@ -31,7 +32,9 @@ from moxi.event import (
 )
 from moxi.geometry import Point, Rect
 from .plot_series import PlotHit
-from .plotting import Plot
+from .plotting import Plot, SelectedMarkers
+from .plot_point import PlotGlyphKind
+from .plot_marks import PLOT_SCATTER, PLOT_DOT, PLOT_BUBBLE
 from moxi.plot_render import PlotRenderPacket
 from moxi.plot_selection import PlotSelection
 from .plot_spec import (
@@ -44,7 +47,6 @@ from .plot_spec import (
     PlotSpec,
 )
 from moxi.scene import Scene
-from moxi.style import Color
 
 
 comptime PLOT_INDEX_CELL_SIZE: Float32 = 32.0
@@ -99,6 +101,10 @@ struct PlotRuntime:
     var hover_enabled: Bool
     var brush_enabled: Bool
     var pan_zoom_enabled: Bool
+    var _pressed_mark: Optional[PlotHit]
+    var _pressed_inside_plot: Bool
+    var click_painted_circles: Bool
+    var clear_on_double_click: Bool
     var click_select_enabled: Bool
     var keyboard_enabled: Bool
     var lasso_enabled: Bool
@@ -116,6 +122,7 @@ struct PlotRuntime:
     var index_rebuild_count: Int
     var last_query_candidate_count: Int
     var cached_packet: PlotRenderPacket
+    var cached_marker_selection: SelectedMarkers
     var cached_packet_revision: Int
     var packet_cache_valid: Bool
     var packet_rebuild_count: Int
@@ -148,6 +155,10 @@ struct PlotRuntime:
         self.pan_x_only = False
         self.pan_y_only = False
         self.brush_additive_default = False
+        self._pressed_mark = None
+        self._pressed_inside_plot = False
+        self.click_painted_circles = False
+        self.clear_on_double_click = False
         self.click_additive_default = True
         self.lasso_additive_default = False
         self.index_revision = -1
@@ -162,6 +173,7 @@ struct PlotRuntime:
             bounds,
             self.plot.plot_area,
         )
+        self.cached_marker_selection = SelectedMarkers()
         self.cached_packet_revision = -1
         self.packet_cache_valid = False
         self.packet_rebuild_count = 0
@@ -182,6 +194,10 @@ struct PlotRuntime:
         self.pan_x_only = False
         self.pan_y_only = False
         self.brush_additive_default = False
+        self._pressed_mark = None
+        self._pressed_inside_plot = False
+        self.click_painted_circles = False
+        self.clear_on_double_click = False
         self.click_additive_default = True
         self.lasso_additive_default = False
         self.show_crosshair = False
@@ -202,6 +218,8 @@ struct PlotRuntime:
             elif interaction.kind == INTERACTION_CLICK_SELECT:
                 self.click_select_enabled = True
                 self.click_additive_default = interaction.additive
+                self.click_painted_circles = interaction.painted_circles
+                self.clear_on_double_click = interaction.clear_on_double_click
             elif interaction.kind == INTERACTION_KEYBOARD:
                 self.keyboard_enabled = True
             elif interaction.kind == INTERACTION_LASSO:
@@ -513,11 +531,12 @@ struct PlotRuntime:
         """Return the current stable-key selection for a linked view."""
         return self.linked_selection.clone()
 
-    def set_linked_selection(mut self, selection: PlotSelection):
-        """Project an external selection onto every matching local mark."""
+    def set_linked_selection(mut self, selection: PlotSelection, *, initial_fit: Bool = False):
+        """Apply linked keys. An initial fit includes their mark sizes in chart layout."""
         self.linked_selection = selection.clone()
         self.selected_hits = List[PlotHit]()
-        for series_index in range(len(self.plot.series)):
+        var series_count = len(self.plot.series) if selection.count() else 0
+        for series_index in range(series_count):
             if not self.plot.series[series_index].visible:
                 continue
             for point_index in range(self.plot.series[series_index].count()):
@@ -547,6 +566,9 @@ struct PlotRuntime:
             self.selected = self.selected_hits[len(self.selected_hits) - 1]
         else:
             self.selected = PlotHit()
+        if initial_fit and self.plot._fits_scatter_symbols():
+            self.plot.update_plot_area(selected=self._selected_markers())
+            self.plot._touch()
 
     def _focus_first(mut self) -> Bool:
         for series_index in range(len(self.plot.series)):
@@ -698,8 +720,51 @@ struct PlotRuntime:
         self.plot.set_y_domain(minimum_y, maximum_y)
         return True
 
+    def _select_click(mut self, event: Event) -> Bool:
+        var pressed = self._pressed_mark
+        self._pressed_mark = None
+        if not self.click_select_enabled:
+            return False
+        if self.clear_on_double_click and event.click_count == 2:
+            var changed = self.selected_count() > 0
+            self.clear_selection()
+            return changed
+        var previous_selected = self.selected
+        var next_selected: PlotHit
+        if self.click_painted_circles:
+            next_selected = self.plot.hit_painted_circle(event.position, self._selected_markers())
+            if pressed and self._hit_changed(pressed.value(), next_selected):
+                # Two different circles share a mark group. A circle and the
+                # frame share the plot background, which receives the click.
+                if pressed.value().found() and next_selected.found():
+                    return False
+                next_selected = PlotHit()
+            if not next_selected.found() and (
+                not self.plot.contains_plot_frame(event.position)
+                or (pressed and not self._pressed_inside_plot)
+            ):
+                return False
+        else:
+            next_selected = self._hit_test_index(event.position)
+        var before = len(self.selected_hits)
+        if self.click_additive_default and (event.modifiers & MOD_SHIFT) != 0:
+            self._toggle_selection(next_selected)
+        else:
+            self._replace_selection(next_selected)
+        var changed = self._hit_changed(previous_selected, next_selected) or before != len(self.selected_hits)
+        return changed
+
     def dispatch(mut self, event: Event) -> Bool:
         """Apply one pointer/scroll/key event and report visible state change."""
+        if event.kind == POINTER_CANCEL_KIND:
+            self._pressed_mark = None
+            return False
+        if (
+            event.kind == POINTER_DOWN_KIND
+            and self.click_select_enabled and self.click_painted_circles
+        ):
+            self._pressed_mark = self.plot.hit_painted_circle(event.position, self._selected_markers())
+            self._pressed_inside_plot = self.plot.contains_plot_frame(event.position)
         if event.kind == POINTER_DOWN_KIND or event.kind == TOUCH_BEGIN_KIND:
             if not self.plot.bounds.contains(event.position) or not self._has_pointer_gesture():
                 return False
@@ -725,6 +790,8 @@ struct PlotRuntime:
                 or (event.modifiers & MOD_CONTROL) != 0
             )
             self.dragging = self.pan_zoom_enabled and not self.brushing and not self.lassoing
+            if self.brushing or self.lassoing:
+                self._pressed_mark = None
             self.last_pointer = event.position
             self.brush_origin = event.position
             self.brush_current = event.position
@@ -787,6 +854,9 @@ struct PlotRuntime:
                 self.brushing = False
                 self.dragging = False
                 return True
+            if event.kind == DROP_KIND and self._pressed_mark and not self.dragging:
+                return self._select_click(event)
+            self._pressed_mark = None
             if not self.dragging:
                 return False
             self.dragging = False
@@ -818,18 +888,9 @@ struct PlotRuntime:
                 )
                 self.dragging = False
                 if not stationary:
+                    self._pressed_mark = None
                     return True
-            if not self.click_select_enabled:
-                return False
-            var previous_selected = self.selected
-            var next_selected = self._hit_test_index(event.position)
-            var before = len(self.selected_hits)
-            if self.click_additive_default and (event.modifiers & MOD_SHIFT) != 0:
-                self._toggle_selection(next_selected)
-            else:
-                self._replace_selection(next_selected)
-            var changed = self._hit_changed(previous_selected, next_selected) or before != len(self.selected_hits)
-            return changed
+            return self._select_click(event)
         if event.kind == SCROLL_KIND:
             if not self.pan_zoom_enabled or not self.plot.bounds.contains(event.position):
                 return False
@@ -865,21 +926,38 @@ struct PlotRuntime:
                 return before != len(self.selected_hits)
         return False
 
-    def build_scene(self) -> Scene:
-        var scene = self.plot.build_scene()
+    def _selected_markers(self) -> SelectedMarkers:
+        var result = SelectedMarkers()
+        if self.plot.restyle_selected_markers:
+            for hit in self.selected_hits:
+                var index = self.plot.series_index(hit.series_id)
+                if index < 0 or hit.point_index < 0 or hit.point_index >= self.plot.series[index].count():
+                    continue
+                ref series = self.plot.series[index]
+                if (series.kind == PLOT_SCATTER or series.kind == PLOT_DOT or series.kind == PLOT_BUBBLE) and series.points[hit.point_index].glyph.value == PlotGlyphKind.ROW.value:
+                    _ = result.add((index, hit.point_index))
+        return result^
+
+    def build_scene(self, *, closed_axis_frame: Bool = False) -> Scene:
+        var markers = self._selected_markers()
+        var scene = self.plot.build_scene(selected_markers=markers, closed_axis_frame=closed_axis_frame)
         # Selected points are drawn after the plot so the state remains visible
         # even when a dense layer has painted over the original marker.
         for selection_index in range(len(self.selected_hits)):
             var selected_hit = self.selected_hits[selection_index]
             var selected_series_index = self.plot.series_index(selected_hit.series_id)
+            if (selected_series_index, selected_hit.point_index) in markers:
+                continue
             if selected_series_index != -1 and selected_hit.point_index >= 0 and selected_hit.point_index < self.plot.series[selected_series_index].count():
                 var selected_point = self.plot.series[selected_series_index].points[selected_hit.point_index]
                 var selected_position = self.plot.screen_point(selected_point)
+                var diameter = self.plot.selection_diameter
+                var radius = diameter / 2
                 scene.append_rounded_rect(
                     910000 + selection_index,
-                    Rect(selected_position.x - 7.0, selected_position.y - 7.0, 14.0, 14.0),
-                    Color(1.0, 0.8, 0.25, 0.95),
-                    7.0,
+                    Rect(selected_position.x - radius, selected_position.y - radius, diameter, diameter),
+                    self.plot.interaction_colors.selection,
+                    radius,
                 )
         if self.hovered.found():
             var series_index = self.plot.series_index(self.hovered.series_id)
@@ -891,20 +969,20 @@ struct PlotRuntime:
                         900000,
                         Point(position.x, self.plot.plot_area.y),
                         Point(position.x, self.plot.plot_area.y + self.plot.plot_area.height),
-                        Color(0.9, 0.95, 1.0, 0.55),
+                        self.plot.interaction_colors.crosshair,
                         1.0,
                     )
                     scene.append_line(
                         900001,
                         Point(self.plot.plot_area.x, position.y),
                         Point(self.plot.plot_area.x + self.plot.plot_area.width, position.y),
-                        Color(0.9, 0.95, 1.0, 0.55),
+                        self.plot.interaction_colors.crosshair,
                         1.0,
                     )
                 scene.append_rounded_rect(
                     900010 + self.hovered.series_id,
                     Rect(position.x - 5.0, position.y - 5.0, 10.0, 10.0),
-                    Color(1.0, 1.0, 1.0, 0.9),
+                    self.plot.interaction_colors.hover,
                     5.0,
                 )
                 if self.show_tooltip:
@@ -928,21 +1006,21 @@ struct PlotRuntime:
                     scene.append_rounded_rect(
                         920000,
                         Rect(tooltip_x, tooltip_y, 190.0, 22.0),
-                        Color(0.03, 0.04, 0.07, 0.92),
+                        self.plot.interaction_colors.tooltip_surface,
                         5.0,
                     )
                     scene.append_text(
                         920001,
                         tooltip,
                         Rect(tooltip_x + 6.0, tooltip_y + 3.0, 178.0, 16.0),
-                        Color(0.95, 0.97, 1.0, 1.0),
+                        self.plot.interaction_colors.tooltip_text,
                     )
         if self.brushing:
             var brush = self._selection_rect()
             scene.append_rect(
                 930000,
                 brush,
-                Color(0.25, 0.65, 1.0, 0.20),
+                self.plot.interaction_colors.brush,
             )
         if self.lassoing and len(self.lasso_points) > 1:
             for index in range(1, len(self.lasso_points)):
@@ -950,25 +1028,27 @@ struct PlotRuntime:
                     940000 + index,
                     self.lasso_points[index - 1],
                     self.lasso_points[index],
-                    Color(0.95, 0.75, 0.30, 0.95),
+                    self.plot.interaction_colors.lasso,
                     1.5,
                 )
             scene.append_line(
                 940000 + len(self.lasso_points),
                 self.lasso_points[len(self.lasso_points) - 1],
                 self.lasso_points[0],
-                Color(0.95, 0.75, 0.30, 0.95),
+                self.plot.interaction_colors.lasso,
                 1.5,
             )
         return scene^
 
-    def _base_render_packet(mut self) -> PlotRenderPacket:
+    def _base_render_packet(mut self, markers: SelectedMarkers) -> PlotRenderPacket:
         """Return cached dense marks, rebuilding only after a plot revision."""
         if (
             not self.packet_cache_valid
             or self.cached_packet_revision != self.plot.revision
+            or self.cached_marker_selection != markers
         ):
-            self.cached_packet = self.plot.build_render_packet()
+            self.cached_packet = self.plot.build_render_packet(markers)
+            self.cached_marker_selection = markers.copy()
             self.cached_packet_revision = self.plot.revision
             self.packet_cache_valid = True
             self.packet_rebuild_count += 1
@@ -976,10 +1056,13 @@ struct PlotRuntime:
 
     def build_render_packet(mut self) -> PlotRenderPacket:
         """Build dense marks plus fast-path-safe interaction overlays."""
-        var packet = self._base_render_packet()
+        var markers = self._selected_markers()
+        var packet = self._base_render_packet(markers)
         for selection_index in range(len(self.selected_hits)):
             var selected_hit = self.selected_hits[selection_index]
             var series_index = self.plot.series_index(selected_hit.series_id)
+            if (series_index, selected_hit.point_index) in markers:
+                continue
             if (
                 series_index != -1
                 and selected_hit.point_index >= 0
@@ -988,8 +1071,8 @@ struct PlotRuntime:
                 var point = self.plot.series[series_index].points[selected_hit.point_index]
                 packet.append_marker(
                     self.plot.screen_point(point),
-                    14.0,
-                    Color(1.0, 0.8, 0.25, 0.95),
+                    self.plot.selection_diameter,
+                    self.plot.interaction_colors.selection,
                     1.0,
                 )
         if self.hovered.found():
@@ -1005,25 +1088,25 @@ struct PlotRuntime:
                     packet.append_line(
                         Point(position.x, self.plot.plot_area.y),
                         Point(position.x, self.plot.plot_area.y + self.plot.plot_area.height),
-                        Color(0.9, 0.95, 1.0, 0.55),
+                        self.plot.interaction_colors.crosshair,
                         1.0,
                     )
                     packet.append_line(
                         Point(self.plot.plot_area.x, position.y),
                         Point(self.plot.plot_area.x + self.plot.plot_area.width, position.y),
-                        Color(0.9, 0.95, 1.0, 0.55),
+                        self.plot.interaction_colors.crosshair,
                         1.0,
                     )
                 packet.append_marker(
                     position,
                     10.0,
-                    Color(1.0, 1.0, 1.0, 0.9),
+                    self.plot.interaction_colors.hover,
                     1.0,
                 )
         if self.brushing:
             packet.append_rect(
                 self._selection_rect(),
-                Color(0.25, 0.65, 1.0, 0.20),
+                self.plot.interaction_colors.brush,
                 1.0,
             )
         if self.lassoing:
@@ -1071,14 +1154,14 @@ struct PlotRuntime:
         scene.append_rounded_rect(
             920000,
             Rect(tooltip_x, tooltip_y, 190.0, 22.0),
-            Color(0.03, 0.04, 0.07, 0.92),
+            self.plot.interaction_colors.tooltip_surface,
             5.0,
         )
         scene.append_text(
             920001,
             tooltip,
             Rect(tooltip_x + 6.0, tooltip_y + 3.0, 178.0, 16.0),
-            Color(0.95, 0.97, 1.0, 1.0),
+            self.plot.interaction_colors.tooltip_text,
         )
         return scene^
 

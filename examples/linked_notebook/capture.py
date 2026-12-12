@@ -179,6 +179,8 @@ def main():
                 page.locator('.moxi-linked .surface').first.scroll_into_view_if_needed()
                 p=point(2);page.mouse.move(**p);page.mouse.down();page.mouse.move(p['x']+1,p['y']+1)
                 page.wait_for_function(f'{VIEWS}[0].linked.active!==null')
+                page.evaluate(f'()=>{{const e={VIEWS}[0];e.querySelector(".surface").setPointerCapture(e.linked.active);}}')
+                page.mouse.move(p['x']+1.5,p['y']+1.5)
                 page.evaluate(f'()=>{{const e={VIEWS}[0];e.querySelector(".surface").releasePointerCapture(e.linked.active);}}')
                 page.mouse.move(p['x']+2,p['y']+2);page.wait_for_function(f'{VIEWS}[0].linked.active===null');page.mouse.up();settled();assert frame()['selected']==5
                 page.mouse.move(**point(2));page.mouse.down();page.mouse.move(p['x']+1,p['y']+1)

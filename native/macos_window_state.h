@@ -74,6 +74,7 @@ enum { MoxiBaselineTableCapacity = 1024 };
     MoxiCustomSlice customSlices[MoxiCustomSliceCapacity];
     /* Opt-in custom scenes preserve local clips and primitive paint order. */
     BOOL scopedCustomPaint;
+    BOOL sceneSRGB;
     NSMutableData *scopedCustomSlices;
     NSWindow *moxi_window;
     MoxiWindowDelegate *moxi_delegate;
@@ -95,6 +96,7 @@ enum { MoxiBaselineTableCapacity = 1024 };
     int moxi_event_kind;
     int moxi_event_key;
     int moxi_event_modifiers;
+    int moxi_event_click_count;
     int moxi_event_codepoint;
     NSString *moxi_event_text_value;
     int moxi_event_selection_start;
@@ -155,6 +157,7 @@ enum { MoxiBaselineTableCapacity = 1024 };
     NSString *moxi_custom_texts[MOXI_MAX_CUSTOM_TEXT];
     NSRect moxi_custom_text_frames[MOXI_MAX_CUSTOM_TEXT];
     float moxi_custom_text_colors[MOXI_MAX_CUSTOM_TEXT][4];
+    NSAttributedString *anchoredText[MOXI_MAX_CUSTOM_TEXT];
     float moxi_custom_text_font_sizes[MOXI_MAX_CUSTOM_TEXT];
     int moxi_custom_bitmap_count;
     NSBitmapImageRep *moxi_custom_bitmaps[MOXI_MAX_CUSTOM_BITMAPS];
@@ -557,6 +560,7 @@ static void moxi_ensure_table_capacity(int required) {
 #define moxi_event_kind (moxi_current_context()->moxi_event_kind)
 #define moxi_event_key (moxi_current_context()->moxi_event_key)
 #define moxi_event_modifiers (moxi_current_context()->moxi_event_modifiers)
+#define moxi_event_click_count (moxi_current_context()->moxi_event_click_count)
 #define moxi_event_codepoint (moxi_current_context()->moxi_event_codepoint)
 #define moxi_event_text_value (moxi_current_context()->moxi_event_text_value)
 #define moxi_event_selection_start (moxi_current_context()->moxi_event_selection_start)

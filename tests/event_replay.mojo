@@ -20,6 +20,8 @@ def _assert_event(actual: Event, expected: Event) raises:
     assert_equal(_bits(actual.position.y),_bits(expected.position.y))
     assert_equal(actual.key,expected.key)
     assert_equal(actual.modifiers,expected.modifiers)
+    assert_equal(actual.click_count,expected.click_count)
+    assert_equal(actual.key_repeat,expected.key_repeat)
     assert_equal(actual.text,expected.text)
     assert_equal(actual.selection_start,expected.selection_start)
     assert_equal(actual.selection_end,expected.selection_end)
@@ -67,6 +69,8 @@ def _codec_contract() raises:
     record.buttons = 7
     record.drag_delta = Point(-19.75,41.875)
     record.focused = True
+    record.click_count = 2
+    record.key_repeat = True
     var replay = EventReplay()
     for kind in range(22):
         record.kind = kind
@@ -83,6 +87,8 @@ def _codec_contract() raises:
 
     # Existing version-1 fixture rows remain readable with no focus payload.
     var legacy = event_from_json('[1,0,-1,-1,0,0,0,0,"",0,0,-1,-1,0,0,0,0,0,-1,0,-1,0,-1,0,0,0,0]')
+    assert_equal(legacy.click_count, 1)
+    assert_equal(legacy.key_repeat, False)
     assert_equal(legacy.kind, 0)
     assert_equal(legacy.target, -1)
     assert_equal(legacy.focused, False)

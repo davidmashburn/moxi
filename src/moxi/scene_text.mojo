@@ -22,6 +22,8 @@ struct SceneTextStyle(ImplicitlyCopyable):
     var align: Int
     var baseline: Int
     var direction: Int
+    # Place a single line at (bounds.x, bounds.bottom) on canvas backends.
+    var anchored: Bool
     var fallback: String
 
     def __init__(
@@ -34,6 +36,8 @@ struct SceneTextStyle(ImplicitlyCopyable):
         baseline: Int = TEXT_BASELINE_ALPHABETIC,
         direction: Int = SCENE_TEXT_DIRECTION_AUTO,
         fallback: String = "sans-serif",
+        *,
+        anchored: Bool = False,
     ):
         self.family = family
         self.size = size if size > 0.0 else 1.0
@@ -42,4 +46,5 @@ struct SceneTextStyle(ImplicitlyCopyable):
         self.align = align
         self.baseline = baseline
         self.direction = direction
+        self.anchored = anchored
         self.fallback = fallback

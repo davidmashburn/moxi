@@ -8,6 +8,7 @@ from moxi import (
     Color,
     Event,
     Point,
+    PlotSelection,
     POINTER_MOVE_KIND,
     PointerEvent,
     Rect,
@@ -16,9 +17,11 @@ from moxi import (
     test_check,
 )
 from moxi_plot import (
+    altair_plot_theme,
     PlotControl,
     PlotDataTable,
     PlotSpec,
+    plot_spec_from_json,
     PlotView,
 )
 from moxi_plot.plot_marks import PLOT_ARC_DIAGRAM
@@ -102,8 +105,79 @@ def check_arc_collapsed_resize() raises:
     print("Moxi arc collapsed-resize test passed (both axes and restoration)")
 
 
+def check_scatter_selection_paint() raises:
+    # The selected circle can overlap the next record. Its data-order position
+    # and total mark count must agree between the retained scene and dense packet.
+    var theme = altair_plot_theme()
+    var data = PlotDataTable()
+    _ = data.append_with_key(42, 2, 3)
+    _ = data.append_with_key(71, 2, 3)
+    var spec = PlotSpec()
+    var layer = spec.add_scatter("Records", "x", "y", theme.mark)
+    _ = spec.set_layer_size(layer, theme.marker_diameter)
+    _ = spec.add_click_select(painted_circles=True, clear_on_double_click=True)
+    var parsed = plot_spec_from_json(spec.to_json())
+    test_check(parsed.valid and parsed.interaction(0).painted_circles)
+    test_check(parsed.interaction(0).clear_on_double_click)
+    var view = PlotView(spec, data, Rect(0, 0, 480, 240), theme=theme)
+    view.runtime.plot.set_x_domain(0, 5)
+    view.runtime.plot.set_y_domain(0, 6)
+    var initial = view.build_scene()
+    var pick = PlotSelection()
+    _ = pick.add(42)
+    view.set_linked_selection(pick)
+    var selected = view.build_scene()
+    test_check(selected.count() == initial.count())
+    var marks = 0
+    for i in range(selected.count()):
+        var command = selected.command(i)
+        if command.id == 2000 + layer * 100 or command.id == 2001 + layer * 100:
+            test_check(command.id == initial.command(i).id)
+            test_check(command.bounds.width == (theme.marker_diameter if marks else theme.selection_diameter))
+            test_check(command.fill.red == (theme.mark.red if marks else theme.interaction.selection.red))
+            marks += 1
+    test_check(marks == 2)
+    var packet = view.build_render_packet()
+    test_check(packet.instance_count() == 2 and packet.instance(0).color.red == theme.interaction.selection.red)
+    test_check(packet.instance(1).color.red == theme.mark.red)
+
+    # The later (unselected) mark wins at the shared center. Only the
+    # enlarged earlier record reaches five pixels out.
+    var center = view.runtime.plot.screen_point(view.runtime.plot.series[0].points[0])
+    var click = Event()
+    click.kind = CLICK_KIND
+    click.position = Point(center.x + 5, center.y)
+    _ = view.dispatch(click)
+    test_check(view.runtime.selected.row_key == 42)
+    click.position = center
+    _ = view.dispatch(click)
+    test_check(view.runtime.selected.row_key == 71)
+    click.click_count = 2
+    _ = view.dispatch(click)
+    test_check(view.runtime.selection().count() == 0)
+    click.click_count = 1
+    _ = view.dispatch(click)
+    test_check(view.runtime.selected.row_key == 71)
+    click.position = Point(center.x + 7, center.y)
+    _ = view.dispatch(click)
+    test_check(view.runtime.selection().count() == 0)
+
+    # A decimated selected record remains visible at its original paint depth.
+    view.runtime.plot.set_scatter_point_limit(1)
+    pick.clear()
+    _ = pick.add(71)
+    view.set_linked_selection(pick)
+    packet = view.build_render_packet()
+    test_check(packet.instance_count() == 2 and packet.instance(1).color.red == theme.interaction.selection.red)
+    test_check(view.build_scene().count() == initial.count())
+    view.clear_selection()
+    packet = view.build_render_packet()
+    test_check(packet.instance_count() == 1 and packet.instance(0).color.red == theme.mark.red)
+
+
 def main() raises:
     check_arc_collapsed_resize()
+    check_scatter_selection_paint()
     var data = PlotDataTable()
     _ = data.append(0.0, 1.0)
     _ = data.append(1.0, 2.0)
@@ -111,13 +185,19 @@ def main() raises:
     _ = spec.add_line("series", "x", "y", Color(0.2, 0.8, 1.0, 1.0))
     _ = spec.add_hover(False, True)
     _ = spec.add_click_select()
-    var view = PlotView(spec, data, Rect(0.0, 0.0, 320.0, 240.0))
+    var look = altair_plot_theme()
+    look.interaction.selection = Color(0.125, 0.3, 0.4, 1)
+    var view = PlotView(spec, data, Rect(0.0, 0.0, 320.0, 240.0), theme=look)
     var target = view.runtime.plot.screen_point(view.runtime.plot.series[0].points[0])
     var click = Event()
     click.kind = CLICK_KIND
     click.position = target
     test_check(view.dispatch(click))
     test_check(view.selected_count() == 1)
+    var selected_scene = view.build_scene()
+    test_check(selected_scene.command(selected_scene.count() - 1).fill.red == 0.125)
+    var selected_packet = view.build_render_packet()
+    test_check(selected_packet.instance(selected_packet.instance_count() - 1).color.red == 0.125)
     var hover_changed = view.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, target)))
     var view_packet = view.build_render_packet()
     var view_overlay = view.build_overlay_scene()
@@ -134,6 +214,8 @@ def main() raises:
     _ = replacement.append(10.0, 20.0)
     _ = view.replace_data(replacement)
     test_check(view.runtime.plot.point_count(1) == 1)
+    test_check(view.runtime.plot.background.red == 1)
+    test_check(view.runtime.plot.interaction_colors.selection.red == 0.125)
     test_check(not view.replace_data(replacement))
 
     # The localized path separates source mutation from plot compilation.
@@ -175,6 +257,7 @@ def main() raises:
     # PlotView uses the generic typed reactive executor without rebuilding its
     # stable one-canvas view for each retained scene interaction.
     var reactive_view = PlotView(spec, data, Rect(0.0, 0.0, 320.0, 240.0))
+    click.position = reactive_view.runtime.plot.screen_point(reactive_view.runtime.plot.series[0].points[0])
     var reactive = TypedSubtreeExecutor[PlotView](
         reactive_view,
         Rect(0.0, 0.0, 320.0, 240.0),

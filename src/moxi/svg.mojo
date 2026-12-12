@@ -61,11 +61,17 @@ struct SvgSceneRenderer(SceneRenderer):
     var height: Int
     var output: String
     var frame_count: Int
+    var translate_lines: Bool
+    var translate_text: Bool
+    var circle_symbol_paths: Bool
     var clip_depth: Int
     var clip_count: Int
     var layer_depth: Int
 
-    def __init__(out self, width: Int = 640, height: Int = 480):
+    def __init__(out self, width: Int = 640, height: Int = 480, *, circle_symbol_paths: Bool = False, translate_text: Bool = False, translate_lines: Bool = False):
+        self.translate_lines = translate_lines
+        self.translate_text = translate_text
+        self.circle_symbol_paths = circle_symbol_paths
         self.width = width if width > 0 else 1
         self.height = height if height > 0 else 1
         self.output = ""
@@ -108,6 +114,21 @@ struct SvgSceneRenderer(SceneRenderer):
                 "\"/> ",
             )
         elif command.kind == SCENE_ROUNDED_RECT:
+            var radius = command.corner_radius
+            if (self.circle_symbol_paths and radius > 0 and command.bounds.width == 2 * radius
+                and command.bounds.height == command.bounds.width):
+                # SVG symbol renderers draw a circle as two arcs and apply opacity
+                # to the completed path. Both affect antialiasing at small sizes.
+                var fill = command.fill
+                var opacity = fill.alpha * command.opacity
+                fill.alpha = 1
+                self.output += String(
+                    "<path transform=\"translate(", command.bounds.x + radius, ",", command.bounds.y + radius,
+                    ")\" d=\"M", radius, ",0A", radius, ",", radius, ",0,1,1,-", radius,
+                    ",0A", radius, ",", radius, ",0,1,1,", radius, ",0\" fill=\"", _svg_color(fill),
+                    "\" opacity=\"", opacity, "\"/> ",
+                )
+                return
             self.output += String(
                 "<rect x=\"",
                 command.bounds.x,
@@ -126,15 +147,13 @@ struct SvgSceneRenderer(SceneRenderer):
                 "\"/> ",
             )
         elif command.kind == SCENE_LINE:
+            var start = command.point_start
+            var end = command.point_end
+            var position = String("x1=\"", start.x, "\" y1=\"", start.y, "\" x2=\"", end.x, "\" y2=\"", end.y)
+            if self.translate_lines:
+                position = String("transform=\"translate(", start.x, ",", start.y, ")\" x2=\"", end.x - start.x, "\" y2=\"", end.y - start.y)
             self.output += String(
-                "<line x1=\"",
-                command.point_start.x,
-                "\" y1=\"",
-                command.point_start.y,
-                "\" x2=\"",
-                command.point_end.x,
-                "\" y2=\"",
-                command.point_end.y,
+                "<line ", position,
                 "\" stroke=\"",
                 _svg_color(command.stroke),
                 "\" stroke-width=\"",
@@ -163,12 +182,15 @@ struct SvgSceneRenderer(SceneRenderer):
                     "rtl" if command.text_style.direction == 3 else "ltr",
                     "\"",
                 )
+            var x = command.bounds.x
+            var y = command.bounds.y + command.bounds.height
+            # At a translated origin, Chromium rounds native text selection
+            # highlights the same way as Vega's translated SVG labels.
+            var position = String("x=\"", x, "\" y=\"", y, "\"")
+            if self.translate_text:
+                position = String("transform=\"translate(", x, ",", y, ")\"")
             self.output += String(
-                "<text x=\"",
-                command.bounds.x,
-                "\" y=\"",
-                command.bounds.y + command.bounds.height,
-                "\" fill=\"",
+                "<text ", position, " fill=\"",
                 _svg_color(command.fill),
                 "\" opacity=\"",
                 command.opacity,

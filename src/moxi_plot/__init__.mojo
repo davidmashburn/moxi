@@ -5,6 +5,7 @@ core (geometry, scene, style, accessibility, event, and the renderer packet
 contract in `moxi.plot_render`). This package never imports `moxi_demo`.
 """
 
+from .plot_theme import PlotInteractionColors, PlotTheme, altair_plot_theme
 from .plot_marks import (
     PLOT_AREA,
     PLOT_BAR,

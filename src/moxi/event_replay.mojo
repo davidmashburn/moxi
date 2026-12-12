@@ -1,10 +1,10 @@
 """Lossless, versioned normalized-event fixtures without native handles.
 
-Each JSON row is a version followed by every ``Event`` field in declaration
-order. Float32 fields use signed 32-bit IEEE bits, avoiding decimal rounding,
+Each JSON row begins with its version and stores normalized event fields. Float32 fields use signed 32-bit IEEE bits, avoiding decimal rounding,
 including signed zero. Text is a JSON string, never a diagnostic trace. The
 bounded reader accepts the same format from native recording tools. Version 2
-adds the focus flag; version 1 rows remain readable with that flag false.
+adds the focus flag. Version 3 extends the row for mouse click counts and key
+repeat. Ordinary single-click, non-repeating events still use version 2.
 """
 
 from std.collections import List
@@ -15,7 +15,8 @@ from .geometry import Point, Size
 from .json import json_char, json_quote, json_skip_whitespace
 
 
-comptime EVENT_REPLAY_VERSION = 2
+comptime EVENT_REPLAY_VERSION = 3
+comptime EVENT_REPLAY_FOCUS_VERSION = 2
 comptime EVENT_REPLAY_LEGACY_VERSION = 1
 comptime EVENT_REPLAY_MAX_EVENTS = 4096
 comptime EVENT_REPLAY_MAX_CODEPOINTS = 1048576
@@ -33,8 +34,10 @@ def _float_from_bits(value: Int) raises -> Float32:
 
 def event_to_json(event: Event) -> String:
     """Encode every normalized payload field, including inactive fields."""
+    var extended = event.click_count != 1 or event.key_repeat
+    var version = EVENT_REPLAY_VERSION if extended else EVENT_REPLAY_FOCUS_VERSION
     return String(
-        "[", EVENT_REPLAY_VERSION, ",", event.kind, ",", event.target, ",",
+        "[", version, ",", event.kind, ",", event.target, ",",
         event.action_id, ",", _float_bits(event.position.x), ",",
         _float_bits(event.position.y), ",", event.key, ",", event.modifiers,
         ",", json_quote(event.text), ",", event.selection_start, ",",
@@ -46,7 +49,8 @@ def event_to_json(event: Event) -> String:
         event.task_status, ",", event.request_key, ",", event.request_generation,
         ",", event.request_scope_id, ",", event.pointer_id, ",", event.buttons,
         ",", _float_bits(event.drag_delta.x), ",", _float_bits(event.drag_delta.y),
-        ",", Int(event.focused), "]",
+        ",", Int(event.focused),
+        String(",", event.click_count, ",", Int(event.key_repeat)) if extended else "", "]",
     )
 
 
@@ -167,7 +171,7 @@ struct _ReplayReader:
     def event(mut self) raises -> Event:
         self.expect("[")
         var version = self.integer()
-        if version != EVENT_REPLAY_VERSION and version != EVENT_REPLAY_LEGACY_VERSION:
+        if version < EVENT_REPLAY_LEGACY_VERSION or version > EVENT_REPLAY_VERSION:
             raise Error("Unsupported event replay version")
         var event = Event()
         event.kind = self.next_integer()
@@ -197,11 +201,17 @@ struct _ReplayReader:
         event.buttons = self.next_integer()
         event.drag_delta.x = _float_from_bits(self.next_integer())
         event.drag_delta.y = _float_from_bits(self.next_integer())
-        if version == EVENT_REPLAY_VERSION:
+        if version >= EVENT_REPLAY_FOCUS_VERSION:
             var focused = self.next_integer()
             if focused != 0 and focused != 1:
                 raise Error("Event replay focus flag must be 0 or 1")
             event.focused = focused == 1
+        if version == EVENT_REPLAY_VERSION:
+            event.click_count = self.next_integer()
+            var repeat = self.next_integer()
+            if repeat != 0 and repeat != 1:
+                raise Error("Event replay repeat flag must be 0 or 1")
+            event.key_repeat = repeat == 1
         self.expect("]")
         return event
 

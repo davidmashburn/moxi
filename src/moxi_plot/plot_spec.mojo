@@ -9,6 +9,7 @@ from moxi.geometry import Rect
 from moxi.style import Color
 from .plot_data import PlotDataTable
 from .plotting import Plot
+from .plot_theme import PlotTheme
 from .plot_marks import (
     PLOT_AREA,
     PLOT_BAND,
@@ -818,6 +819,8 @@ struct PlotSpec:
         crosshair: Bool = False,
         tooltip: Bool = False,
         additive: Bool = False,
+        painted_circles: Bool = False,
+        clear_on_double_click: Bool = False,
     ) -> Bool:
         if kind < INTERACTION_HOVER or kind > INTERACTION_LASSO:
             self.valid = False
@@ -828,6 +831,8 @@ struct PlotSpec:
         interaction.crosshair = crosshair
         interaction.tooltip = tooltip
         interaction.additive = additive
+        interaction.painted_circles = painted_circles
+        interaction.clear_on_double_click = clear_on_double_click
         self.interactions.append(interaction)
         return True
 
@@ -857,7 +862,11 @@ struct PlotSpec:
             y_only,
         )
 
-    def add_click_select(mut self, additive: Bool = True) -> Bool:
+    def add_click_select(
+        mut self, additive: Bool = True, *, painted_circles: Bool = False,
+        clear_on_double_click: Bool = False,
+    ) -> Bool:
+        """Select nearest data, or only visible scatter circles in scene paint order."""
         return self.add_interaction(
             INTERACTION_CLICK_SELECT,
             False,
@@ -865,6 +874,8 @@ struct PlotSpec:
             False,
             False,
             additive,
+            painted_circles,
+            clear_on_double_click,
         )
 
     def add_keyboard(mut self) -> Bool:
@@ -1195,6 +1206,8 @@ struct PlotSpec:
                 json_bool(interaction.tooltip),
                 ",\"additive\":",
                 json_bool(interaction.additive),
+                ",\"painted_circles\":true" if interaction.painted_circles else "",
+                ",\"clear_on_double_click\":true" if interaction.clear_on_double_click else "",
                 "}",
             )
         result += "],\"annotations\":["
@@ -1519,6 +1532,8 @@ def plot_spec_from_json(value: String) -> PlotSpec:
             interaction.crosshair = _bool_member(object, "crosshair")
             interaction.tooltip = _bool_member(object, "tooltip")
             interaction.additive = _bool_member(object, "additive")
+            interaction.painted_circles = _bool_member(object, "painted_circles")
+            interaction.clear_on_double_click = _bool_member(object, "clear_on_double_click")
             result.interactions.append(interaction)
 
     var annotation_end = _find_token(value, "]}", interactions_end + annotations_marker.count_codepoints())
@@ -1551,6 +1566,7 @@ def plot_from_spec(
     spec: PlotSpec,
     data: PlotDataTable,
     bounds: Rect,
+    theme: PlotTheme = PlotTheme(),
 ) -> Plot:
     """Compile a versioned spec and pure transforms into a scene plot model."""
     var transformed = data.clone()
@@ -1639,9 +1655,7 @@ def plot_from_spec(
                 transform.second_field,
                 transform.limit,
             )
-    var plot = Plot(bounds)
-    if spec.layer_count() == 1 and spec.layer(0).layout_version.value == PlotLayoutVersion.SPECIALIZED.value:
-        plot.update_plot_area(spec.layer(0).mark)
+    var plot = Plot(bounds, theme)
     plot.set_title(spec.title)
     plot.set_composition(spec.composition)
     if spec.facet_row.count_codepoints() > 0:
@@ -1656,6 +1670,10 @@ def plot_from_spec(
             plot.set_x_scale(scale.kind, scale.power, scale.reverse)
         elif scale.channel == CHANNEL_Y:
             plot.set_y_scale(scale.kind, scale.power, scale.reverse)
+    if spec.layer_count() == 1 and spec.layer(0).layout_version.value == PlotLayoutVersion.SPECIALIZED.value:
+        plot.update_plot_area(spec.layer(0).mark)
+    elif theme.linear_axis_rule:
+        plot.update_plot_area()
     for index in range(spec.layer_count()):
         var layer = spec.layer(index)
         if layer.layout_version.value == PlotLayoutVersion.SPECIALIZED.value:

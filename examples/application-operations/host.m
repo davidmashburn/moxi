@@ -2,13 +2,25 @@
 #import "../../native/macos_window.m"
 #include <assert.h>
 
-void cohort_mouse(float x, float y, int down) {
+void cohort_mouse_click(float x, float y, int down, int shift, int count) {
     NSPoint location = [moxi_canvas convertPoint:NSMakePoint(x, y) toView:nil];
     NSEvent *event = [NSEvent mouseEventWithType:down ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp
-        location:location modifierFlags:0 timestamp:0 windowNumber:moxi_window.windowNumber
-        context:nil eventNumber:0 clickCount:1 pressure:down];
+        location:location modifierFlags:shift ? NSEventModifierFlagShift : 0 timestamp:0 windowNumber:moxi_window.windowNumber
+        context:nil eventNumber:0 clickCount:count pressure:down];
     if (down) [moxi_canvas mouseDown:event];
     else [moxi_canvas mouseUp:event];
+}
+
+void cohort_mouse_drag(float x, float y, int shift) {
+    NSPoint location = [moxi_canvas convertPoint:NSMakePoint(x, y) toView:nil];
+    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+        location:location modifierFlags:shift ? NSEventModifierFlagShift : 0 timestamp:0 windowNumber:moxi_window.windowNumber
+        context:nil eventNumber:0 clickCount:1 pressure:1];
+    [moxi_canvas mouseDragged:event];
+}
+
+void cohort_mouse(float x, float y, int down) {
+    cohort_mouse_click(x, y, down, 0, 1);
 }
 
 void cohort_shortcut(void) {

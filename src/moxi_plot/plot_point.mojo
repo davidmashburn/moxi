@@ -308,7 +308,7 @@ struct PlotScale(ImplicitlyCopyable):
         self.pixel_min = minimum
         self.pixel_max = maximum
 
-    def map(self, value: Float32) -> Float32:
+    def map(self, value: Float32, clamp_to_range: Bool = True) -> Float32:
         var amount = (value - self.data_min) / (self.data_max - self.data_min)
         if self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
@@ -328,10 +328,11 @@ struct PlotScale(ImplicitlyCopyable):
         elif self.kind == SCALE_SQRT:
             var safe_amount = amount if amount > 0.0 else 0.0
             amount = Float32(sqrt(safe_amount))
-        if amount < 0.0:
-            amount = 0.0
-        if amount > 1.0:
-            amount = 1.0
+        if clamp_to_range:
+            if amount < 0.0:
+                amount = 0.0
+            if amount > 1.0:
+                amount = 1.0
         return self.pixel_min + amount * (self.pixel_max - self.pixel_min)
 
     def fraction(self, value: Float32) -> Float32:
@@ -415,7 +416,9 @@ struct PlotScale(ImplicitlyCopyable):
             return self.data_min + Float32(pow(fraction, 1.0 / self.power)) * (self.data_max - self.data_min)
         if self.kind == SCALE_SQRT:
             return self.data_min + fraction * fraction * (self.data_max - self.data_min)
-        return self.data_min + (self.data_max - self.data_min) * fraction
+        # Round once at the output so ticks such as 3/5 of 100 print as 60.
+        var span = Float64(self.data_max) - Float64(self.data_min)
+        return Float32(Float64(self.data_min) + span * Float64(safe_index) / Float64(safe_count))
 
     def ticks(self, count: Int) -> List[Float32]:
         """Return a deterministic list of scale-aware tick values."""

@@ -21,6 +21,8 @@ from moxi.event import (
 from moxi.geometry import Rect
 from moxi.execution import ExecutionWorkCounters, LocalizedExecution
 from .plot_data import PlotDataSnapshot, PlotDataTable
+from .plot_theme import PlotTheme
+from moxi.plot_selection import PlotSelection
 from .plot_runtime import PlotRuntime
 from moxi.plot_render import PlotRenderPacket
 from .plot_series import PlotHit
@@ -58,6 +60,7 @@ struct PlotView(Component):
     ``replace_*`` methods remain eager compatibility shims over that boundary.
     """
 
+    var _theme: PlotTheme
     var runtime: PlotRuntime
     var data: PlotDataSnapshot
     var spec: PlotSpec
@@ -77,11 +80,13 @@ struct PlotView(Component):
         bounds: Rect,
         component_id: Int = 0,
         scope_id: Int = 0,
+        theme: PlotTheme = PlotTheme(),
     ):
+        self._theme = theme
         self.runtime = PlotRuntime(bounds)
         self.data = data.snapshot()
         self.spec = spec.clone()
-        self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds)
+        self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds, self._theme)
         self.runtime.configure(self.spec)
         self.specification_version = spec.version
         self.execution = LocalizedExecution()
@@ -100,6 +105,7 @@ struct PlotView(Component):
 
     def __init__(out self, *, copy: Self):
         """Copy the declarative boundary without sharing mutable buffers."""
+        self._theme = copy._theme
         var bounds = copy.runtime.plot.bounds
         self.runtime = PlotRuntime(bounds)
         self.data = copy.data.clone()
@@ -108,6 +114,7 @@ struct PlotView(Component):
             self.spec,
             self.data.table,
             bounds,
+            self._theme,
         )
         self.runtime.configure(self.spec)
         self.specification_version = copy.specification_version
@@ -233,7 +240,7 @@ struct PlotView(Component):
         if _wave_b_spec(self.spec) or (_catalog_trace_spec(self.spec) and self.spec.layers[0].mark == PLOT_ARC_DIAGRAM):
             var selection = self.runtime.selection()
             var previous = self.runtime.plot^
-            self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds)
+            self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds, self._theme)
             self.runtime.plot.set_x_domain(previous.x_scale.data_min, previous.x_scale.data_max)
             self.runtime.plot.set_y_domain(previous.y_scale.data_min, previous.y_scale.data_max)
             for series_index in range(len(self.runtime.plot.series)):
@@ -271,7 +278,7 @@ struct PlotView(Component):
         self.data = data.snapshot()
         self.spec = spec.clone()
         var bounds = self.runtime.plot.bounds
-        self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds)
+        self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds, self._theme)
         self.runtime.configure(self.spec)
         self.runtime.clear_selection()
         self.runtime.hovered = PlotHit()
@@ -379,6 +386,10 @@ struct PlotView(Component):
     def selected_count(self) -> Int:
         return self.runtime.selected_count()
 
+    def set_linked_selection(mut self, selection: PlotSelection):
+        """Project a shared selection onto this plot's stable row keys."""
+        self.runtime.set_linked_selection(selection)
+
     def clear_selection(mut self):
         self.runtime.clear_selection()
 
@@ -397,8 +408,9 @@ struct PlotControl(Component):
         spec: PlotSpec,
         data: PlotDataTable,
         bounds: Rect,
+        theme: PlotTheme = PlotTheme(),
     ):
-        self.view = PlotView(spec, data, bounds)
+        self.view = PlotView(spec, data, bounds, theme=theme)
 
     def dispatch(mut self, event: Event) -> Bool:
         return self.view.dispatch(event)

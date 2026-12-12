@@ -72,6 +72,10 @@ struct PlotSeries:
     def append(mut self, point: PlotPoint):
         self.points.append(point)
 
+    def point_size(self, index: Int) -> Float32:
+        var size = self.points[index].size
+        return size if size != 6.0 else self.marker_size
+
     def count(self) -> Int:
         return len(self.points)
 

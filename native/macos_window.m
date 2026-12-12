@@ -1,4 +1,5 @@
 #import "macos_paragraph.h"
+#import <CoreText/CoreText.h>
 #include "button_state.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
@@ -143,6 +144,7 @@ typedef struct {
     int kind;
     int key;
     int modifiers;
+    int clickCount;
     int codepoint;
     int selectionStart;
     int selectionEnd;
@@ -825,6 +827,8 @@ static BOOL moxi_enqueue_event(
     queued->kind = kind;
     queued->key = key;
     queued->modifiers = modifiers;
+    queued->clickCount = (kind == MOXI_EVENT_POINTER_DOWN || kind == MOXI_EVENT_POINTER_UP)
+        ? moxi_event_click_count : 0;
     queued->codepoint = codepoint;
     queued->selectionStart = selectionStart;
     queued->selectionEnd = selectionEnd;
@@ -892,6 +896,7 @@ static void moxi_queue_semantic_action(int target, int action) {
     queued->kind = MOXI_EVENT_ACTION;
     queued->key = 0;
     queued->modifiers = 0;
+    queued->clickCount = 0;
     queued->codepoint = -1;
     queued->selectionStart = -1;
     queued->selectionEnd = -1;
@@ -960,6 +965,7 @@ static void moxi_reset_commands(void) {
 
 static void moxi_reset_custom_commands(void) {
     moxi_current_context()->scopedCustomPaint = NO;
+    moxi_current_context()->sceneSRGB = NO;
     [moxi_current_context()->scopedCustomSlices setLength:0];
     moxi_custom_line_count = 0;
     moxi_custom_circle_count = 0;
@@ -971,6 +977,7 @@ static void moxi_reset_custom_commands(void) {
     moxi_custom_bitmap_count = 0;
     for (int i = 0; i < MOXI_MAX_CUSTOM_TEXT; i++) {
         moxi_custom_texts[i] = nil;
+        moxi_current_context()->anchoredText[i] = nil;
         moxi_custom_text_frames[i] = NSZeroRect;
         moxi_copy_color(moxi_custom_text_colors[i], 1.0, 1.0, 1.0, 1.0);
         moxi_custom_text_font_sizes[i] = 14.0;
@@ -2063,6 +2070,14 @@ static void moxi_draw_native_widget(MoxiNativeWidgetSlot slot) {
     moxi_end_clip(slot.clipEnabled);
 }
 
+// Portable scenes carry the same sRGB components as the SVG renderer.
+static NSColor *moxi_scene_color(const float color[4]) {
+    if (moxi_current_context()->sceneSRGB) {
+        return [NSColor colorWithSRGBRed:color[0] green:color[1] blue:color[2] alpha:color[3]];
+    }
+    return moxi_color(color);
+}
+
 static void moxi_draw_custom_rectangles(int start, int end) {
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
     CGContextSaveGState(context);
@@ -2074,7 +2089,7 @@ static void moxi_draw_custom_rectangles(int start, int end) {
     CGContextSetMiterLimit(context, NSBezierPath.defaultMiterLimit);
     CGContextSetLineDash(context, 0, NULL, 0);
     for (int i = start; i < end; i++) {
-        [moxi_color(moxi_custom_rect_fills[i]) setFill];
+        [moxi_scene_color(moxi_custom_rect_fills[i]) setFill];
         NSRect frame = moxi_custom_rect_frames[i];
         CGFloat radius = moxi_custom_rect_radii[i];
         // AppKit's radius clamping has slightly different edge rounding.
@@ -2084,7 +2099,7 @@ static void moxi_draw_custom_rectangles(int start, int end) {
             NSBezierPath *legacy = [NSBezierPath bezierPathWithRoundedRect:frame xRadius:radius yRadius:radius];
             [legacy fill];
             if (moxi_custom_rect_stroke_widths[i] > 0 && moxi_custom_rect_strokes[i][3] > 0) {
-                [moxi_color(moxi_custom_rect_strokes[i]) setStroke];
+                [moxi_scene_color(moxi_custom_rect_strokes[i]) setStroke];
                 legacy.lineWidth = moxi_custom_rect_stroke_widths[i];
                 [legacy stroke];
             }
@@ -2095,7 +2110,7 @@ static void moxi_draw_custom_rectangles(int start, int end) {
         CGContextFillPath(context);
         if (moxi_custom_rect_stroke_widths[i] > 0.0 &&
             moxi_custom_rect_strokes[i][3] > 0.0) {
-            [moxi_color(moxi_custom_rect_strokes[i]) setStroke];
+            [moxi_scene_color(moxi_custom_rect_strokes[i]) setStroke];
             CGContextSetLineWidth(context, moxi_custom_rect_stroke_widths[i]);
             // Separate operations preserve translucent fill/stroke overlap;
             // batching or a combined fill-and-stroke changes compositing.
@@ -2133,7 +2148,7 @@ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
             batch_end += 1;
         }
 
-        [moxi_color(moxi_custom_line_colors[line_index]) setStroke];
+        [moxi_scene_color(moxi_custom_line_colors[line_index]) setStroke];
         NSBezierPath *path = [NSBezierPath bezierPath];
         [path setLineWidth:moxi_custom_line_widths[line_index]];
         for (int i = line_index; i < batch_end; i++) {
@@ -2154,12 +2169,12 @@ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
             radius * 2.0
         );
         if (moxi_custom_circle_fills[i][3] > 0.0) {
-            [moxi_color(moxi_custom_circle_fills[i]) setFill];
+            [moxi_scene_color(moxi_custom_circle_fills[i]) setFill];
             [[NSBezierPath bezierPathWithOvalInRect:frame] fill];
         }
         if (moxi_custom_circle_stroke_widths[i] > 0.0 &&
             moxi_custom_circle_strokes[i][3] > 0.0) {
-            [moxi_color(moxi_custom_circle_strokes[i]) setStroke];
+            [moxi_scene_color(moxi_custom_circle_strokes[i]) setStroke];
             NSBezierPath *path = [NSBezierPath bezierPathWithOvalInRect:frame];
             [path setLineWidth:moxi_custom_circle_stroke_widths[i]];
             [path stroke];
@@ -2167,10 +2182,20 @@ static void moxi_draw_custom_slice(MoxiCustomSlice slice) {
     }
 
     for (int i = slice.textStart; i < slice.textEnd; i++) {
+        NSAttributedString *anchored = moxi_current_context()->anchoredText[i];
+        if (anchored) {
+            // Align the text origin in the view's flipped coordinates before rasterizing.
+            NSPoint origin = moxi_custom_text_frames[i].origin;
+            NSPoint backing = [moxi_canvas convertPointToBacking:origin];
+            backing.x = round(backing.x);
+            backing.y = round(backing.y);
+            [anchored drawAtPoint:[moxi_canvas convertPointFromBacking:backing]];
+            continue;
+        }
         NSDictionary *attributes = @{
             NSFontAttributeName: [NSFont systemFontOfSize:moxi_custom_text_font_sizes[i]
                                                        weight:NSFontWeightSemibold],
-            NSForegroundColorAttributeName: moxi_color(moxi_custom_text_colors[i]),
+            NSForegroundColorAttributeName: moxi_scene_color(moxi_custom_text_colors[i]),
         };
         [moxi_custom_texts[i] drawInRect:moxi_custom_text_frames[i]
                           withAttributes:attributes];
@@ -3021,6 +3046,7 @@ double moxi_window_benchmark_custom_paint(int iterations) {
     moxi_last_pointer_y = point.y;
     moxi_mouse_is_down = YES;
     moxi_mouse_dragging = NO;
+    moxi_event_click_count = (int)event.clickCount;
     moxi_queue_event(MOXI_EVENT_POINTER_DOWN);
 }
 
@@ -3036,6 +3062,7 @@ double moxi_window_benchmark_custom_paint(int iterations) {
     if (moxi_mouse_dragging) {
         moxi_queue_event(MOXI_EVENT_DROP);
     } else {
+        moxi_event_click_count = (int)event.clickCount;
         moxi_queue_event(MOXI_EVENT_POINTER_UP);
     }
     moxi_mouse_is_down = NO;
@@ -3620,6 +3647,11 @@ void moxi_window_begin_scoped_custom_paint(void) {
     if (owner->scopedCustomSlices == nil) owner->scopedCustomSlices = [NSMutableData data];
 }
 
+void moxi_window_begin_scene_paint(void) {
+    moxi_window_begin_scoped_custom_paint();
+    moxi_current_context()->sceneSRGB = YES;
+}
+
 static int moxi_custom_slice_primitive(MoxiCustomSlice slice) {
     int kind = 0;
     if (slice.rectEnd > slice.rectStart) kind |= 1;
@@ -3893,6 +3925,90 @@ void moxi_window_add_custom_text(
     moxi_custom_text_font_sizes[index] = font_size > 0.0 ? font_size : 14.0;
     moxi_custom_text_count += 1;
     moxi_custom_paint_cache_invalidate();
+}
+
+// These FFI values correspond to the constants in moxi.scene_text.
+typedef NS_ENUM(int, MoxiTextAlign) { MoxiAlignStart = 1, MoxiAlignCenter, MoxiAlignEnd };
+typedef NS_ENUM(int, MoxiTextBaseline) { MoxiAlphabetic = 1, MoxiMiddle, MoxiHanging };
+typedef NS_ENUM(int, MoxiTextDirection) { MoxiAuto = 1, MoxiLtr, MoxiRtl };
+
+// A styled scene label uses a typographic anchor. Legacy text uses a layout box.
+static NSFont *moxi_scene_font(NSString *family, CGFloat size, NSInteger weight, BOOL italic) {
+    if ([family isEqualToString:@"sans-serif"]) family = @"Arial";
+    if ([family isEqualToString:@"serif"]) family = @"Times New Roman";
+    if ([family isEqualToString:@"monospace"]) family = @"Menlo";
+    NSFontManager *manager = NSFontManager.sharedFontManager;
+    if ([family isEqualToString:@"system-ui"]) {
+        NSFont *font = [NSFont systemFontOfSize:size weight:weight >= 600 ? NSFontWeightBold : NSFontWeightRegular];
+        return italic ? [manager convertFont:font toHaveTrait:NSItalicFontMask] : font;
+    }
+    NSFontTraitMask traits = (weight >= 600 ? NSBoldFontMask : 0) | (italic ? NSItalicFontMask : 0);
+    return [manager fontWithFamily:family traits:traits weight:weight >= 600 ? 9 : 5 size:size];
+}
+
+static NSFont *moxi_resolved_scene_font(const char *family, const char *fallback,
+                                        float size, int weight, int italic) {
+    return moxi_scene_font(@(family), size, weight, italic)
+        ?: moxi_scene_font(@(fallback), size, weight, italic)
+        ?: [NSFont systemFontOfSize:size];
+}
+
+// Optional ABI discovered by the portable plot layout when the AppKit host is linked.
+__attribute__((used, visibility("default")))
+void moxi_window_measure_axis_line(const char *text, const char *family, const char *fallback,
+                                   float size, int weight, int italic, float *result) {
+    @autoreleasepool {
+        NSFont *font = moxi_resolved_scene_font(family, fallback, size, weight, italic);
+        NSAttributedString *string = [[NSAttributedString alloc] initWithString:@(text)
+            attributes:@{NSFontAttributeName:font}];
+        CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)string);
+        CGFloat descent;
+        result[0] = CTLineGetTypographicBounds(line, NULL, &descent, NULL);
+        CGRect ink = CTLineGetBoundsWithOptions(line, kCTLineBoundsUseGlyphPathBounds);
+        if (CGRectIsEmpty(ink)) ink = CGRectZero;
+        // Reserve a baseline for capital letters and numerals. Individual ink
+        // bounds also account for ascenders, accents, and fallback glyphs.
+        result[1] = ceil(font.capHeight);
+        result[2] = round(descent);
+        result[3] = CGRectGetMinX(ink);
+        result[4] = CGRectGetMaxX(ink);
+        result[5] = CGRectGetMaxY(ink);
+        result[6] = -CGRectGetMinY(ink);
+        CFRelease(line);
+    }
+}
+
+void moxi_window_add_anchored_text(const char *text, float x, float y,
+        float red, float green, float blue, float alpha, float size,
+        const char *family, const char *fallback, int weight, int italic,
+        MoxiTextAlign align, MoxiTextBaseline baseline, MoxiTextDirection direction) {
+    int index = moxi_custom_text_count;
+    moxi_window_add_custom_text(text, x, y, 0, 0, red, green, blue, alpha, size);
+    if (index == moxi_custom_text_count) return;
+    NSFont *font = moxi_resolved_scene_font(family, fallback, size, weight, italic);
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    // SceneTextStyle direction and alignment use logical start/end.
+    paragraph.baseWritingDirection = direction == MoxiRtl ? NSWritingDirectionRightToLeft
+        : direction == MoxiLtr ? NSWritingDirectionLeftToRight : NSWritingDirectionNatural;
+    NSAttributedString *line = [[NSAttributedString alloc] initWithString:moxi_custom_texts[index]
+        attributes:@{NSFontAttributeName: font,
+                     NSForegroundColorAttributeName: moxi_scene_color(moxi_custom_text_colors[index]),
+                     NSParagraphStyleAttributeName: paragraph}];
+    CTLineRef shaped = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)line);
+    CGFloat width = CTLineGetTypographicBounds(shaped, NULL, NULL, NULL);
+    CFRelease(shaped);
+    if (align == MoxiAlignCenter) x -= width * 0.5;
+    else if (direction == MoxiRtl ? align == MoxiAlignStart : align == MoxiAlignEnd) x -= width;
+    CGFloat ascent = font.ascender;
+    if (baseline == MoxiMiddle) y += font.xHeight * 0.5;
+    else if (baseline == MoxiHanging) y += ascent * 0.8;
+    // drawAtPoint uses the text layout baseline, which AppKit rounds for
+    // each font. The continuous ascender differs even at ordinary sizes.
+    static NSLayoutManager *metrics;
+    if (!metrics) metrics = [NSLayoutManager new];
+    CGFloat textBaseline = [metrics defaultBaselineOffsetForFont:font];
+    moxi_custom_text_frames[index].origin = NSMakePoint(x, y - textBaseline);
+    moxi_current_context()->anchoredText[index] = line;
 }
 
 void moxi_window_end_frame(void) {
@@ -5024,6 +5140,7 @@ int moxi_window_poll_event(void) {
     moxi_current_event_queue_depth = moxi_event_queue_count;
     moxi_event_kind = queued->kind;
     moxi_event_key = queued->key;
+    moxi_event_click_count = queued->clickCount;
     moxi_event_modifiers = queued->modifiers;
     moxi_event_codepoint = queued->codepoint;
     moxi_event_selection_start = queued->selectionStart;
@@ -5066,6 +5183,10 @@ int moxi_window_command_capacity(void) {
 
 int moxi_window_event_key(void) {
     return moxi_event_key;
+}
+
+int moxi_window_event_click_count(void) {
+    return moxi_event_click_count;
 }
 
 int moxi_window_event_modifiers(void) {

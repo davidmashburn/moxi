@@ -177,3 +177,21 @@ def test_malformed_native_identity_preserves_frame(widget, tmp_path, patch):
     widget.binary = script
     deliver(widget, seq=2, kind=Kind.STATE, state=state(widget))
     assert widget.replies[-1]['kind'] is Kind.ERROR and widget.frame is old
+
+
+def test_multiple_selected_keys_survive_filter(widget):
+    deliver(widget)
+    s = dict(state(widget), selected=[7, 3, 5])
+    deliver(widget, seq=2, kind=Kind.STATE, state=s)
+    assert widget.frame['selectedKeys'] == [3, 5, 7]
+    deliver(widget, seq=3, kind=Kind.STATE, state=dict(s, minimum=70))
+    assert widget.frame['selectedKeys'] == [5, 7]
+    assert widget.frame['selected'] == 7
+
+
+@pytest.mark.parametrize('keys', [[0, 0], [-1], [12], [True], ['1']])
+def test_invalid_multiple_selection_preserves_frame(widget, keys):
+    deliver(widget)
+    old = widget.frame
+    deliver(widget, seq=2, kind=Kind.STATE, state=dict(state(widget), selected=keys))
+    assert widget.rejected == 1 and widget.frame is old

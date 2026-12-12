@@ -1,6 +1,7 @@
 """SVG Web-target serialization contract test."""
 
 from moxi import (
+    Color,
     Rect,
     Scene,
     SvgSceneRenderer,
@@ -35,6 +36,16 @@ def test_clip_ids() raises:
 
 def main() raises:
     test_clip_ids()
+    var symbols = Scene()
+    symbols.append_rounded_rect(1, Rect(2, 4, 6, 6), Color(1, 0, 0, 0.5), 3)
+    symbols.append_rounded_rect(2, Rect(12, 4, 8, 6), Color(1, 0, 0, 1), 3)
+    symbols.append_text(3, "Label", Rect(4, 2, 12, 8), Color(0, 0, 0, 1))
+    var symbol_renderer = SvgSceneRenderer(24, 16, circle_symbol_paths=True, translate_text=True)
+    symbol_renderer.render_scene(symbols)
+    test_check("<text transform=\"translate(4.0,10.0)\"" in symbol_renderer.markup())
+    test_check("M3.0,0A3.0,3.0,0,1,1,-3.0,0" in symbol_renderer.markup())
+    test_check("opacity=\"0.5\"" in symbol_renderer.markup())
+    test_check("<rect x=\"12.0\"" in symbol_renderer.markup())
     var plot = make_plot_scenario(Rect(0.0, 0.0, 320.0, 240.0))
     var renderer = SvgSceneRenderer(320, 240)
     renderer.render_scene(plot.build_scene())

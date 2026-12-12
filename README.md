@@ -315,6 +315,43 @@ For a reusable authored component, pass `theme_override=inspector` to
 another view. The equivalent call on a component's `ColumnView` is
 `set_theme_override_for(-1, inspector)`.
 
+### Copying a visual style
+
+Start with a preset and keep your edits together in the screen module. For
+an analytical screen, the plot and its surrounding controls can share an accent.
+
+```mojo
+from moxi import Color, Rect, light_tokens, theme_from_tokens
+from moxi_plot import PlotSpec, PlotView, altair_plot_theme
+
+var look = altair_plot_theme()
+look.mark = Color(0.10, 0.42, 0.46, 1)
+look.interaction.selection = Color(0.74, 0.27, 0.08, 1)
+
+var tokens = light_tokens()
+tokens.colors.primary = look.mark
+var controls = theme_from_tokens(tokens)  # Pass to HandlerHost(theme=controls).
+
+var spec = PlotSpec("Response by dose")
+var samples = spec.add_scatter("Samples", "x", "y", color=look.mark)
+_ = spec.set_layer_size(samples, look.marker_diameter)
+_ = spec.add_click_select(painted_circles=True, clear_on_double_click=True)
+var chart = PlotView(spec, data, Rect(0, 0, 720, 360), theme=look)
+```
+
+The [plot preset](src/moxi_plot/plot_theme.mojo) holds the canvas, grid,
+axis rules and labels, title style, marker diameters, and interaction colors.
+The Altair preset spaces numeric ticks in powers of ten scaled by 1, 2, or 5.
+Each layer owns its mark color so a chart can encode several series distinctly.
+For SVG output, pass `circle_symbol_paths=True` to `SvgSceneRenderer` to match
+Vega’s antialiasing on small circles. The view retains its theme when data or
+specifications are replaced.
+The [linked notebook](examples/linked_notebook/README.md) shows the preset
+with Altair-style point selection. Selected circles grow in their original
+layer order. Click a circle to replace the selection, Shift-click to toggle it,
+or double-click to clear. The comparison script replays the same gestures in
+Altair and the live notebook and saves paired screen grabs.
+
 ## Attribution
 
 The capability-bus concept is credited to David Ash and was seeded from [The

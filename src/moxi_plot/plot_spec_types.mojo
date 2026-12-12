@@ -172,6 +172,8 @@ struct PlotInteraction(ImplicitlyCopyable):
     var crosshair: Bool
     var tooltip: Bool
     var additive: Bool
+    var painted_circles: Bool
+    var clear_on_double_click: Bool
 
     def __init__(out self, kind: Int):
         self.kind = kind
@@ -180,6 +182,8 @@ struct PlotInteraction(ImplicitlyCopyable):
         self.crosshair = kind == INTERACTION_HOVER
         self.tooltip = kind == INTERACTION_HOVER
         self.additive = False
+        self.painted_circles = False
+        self.clear_on_double_click = False
 
 
 struct PlotLayer(ImplicitlyCopyable):

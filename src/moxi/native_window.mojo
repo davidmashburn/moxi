@@ -45,11 +45,14 @@ from .raster import RasterImage
 from .label_font import LABEL_FONT, label_ink
 from .scene import (
     SCENE_BITMAP,
+    SCENE_CLIP,
+    SCENE_POP_CLIP,
     SCENE_LINE,
     SCENE_RECT,
     SCENE_ROUNDED_RECT,
     SCENE_TEXT,
     SceneCommand,
+    Scene,
     SceneRenderer,
 )
 from .style import Color
@@ -699,10 +702,12 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
 
     var clip: Rect
     var clip_enabled: Bool
+    var scene_clips: List[Rect]
 
     def __init__(out self):
         self.clip = Rect(0.0, 0.0, 0.0, 0.0)
         self.clip_enabled = False
+        self.scene_clips = List[Rect]()
 
     def set_clip(mut self, bounds: Rect):
         """Restrict scene output to the component's declared canvas."""
@@ -710,7 +715,11 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
         self.clip_enabled = bounds.width > 0.0 and bounds.height > 0.0
 
     def begin_scene(mut self) raises:
-        external_call["moxi_window_begin_custom_paint", NoneType]()
+        comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+            self.scene_clips.clear()
+            external_call["moxi_window_begin_scene_paint", NoneType]()
+        else:
+            external_call["moxi_window_begin_custom_paint", NoneType]()
         if self.clip_enabled:
             external_call["moxi_window_set_custom_clip", NoneType](
                 self.clip.x,
@@ -720,6 +729,33 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
             )
 
     def draw_scene_command(mut self, command: SceneCommand) raises:
+        comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+            if command.kind == SCENE_CLIP:
+                var bounds = command.bounds
+                if self.scene_clips:
+                    bounds = bounds.intersection(self.scene_clips[len(self.scene_clips) - 1])
+                elif self.clip_enabled:
+                    bounds = bounds.intersection(self.clip)
+                self.scene_clips.append(bounds)
+                self._set_scene_clip(bounds)
+                return
+            if command.kind == SCENE_POP_CLIP:
+                if self.scene_clips:
+                    _ = self.scene_clips.pop()
+                    self._set_scene_clip(self.scene_clips[len(self.scene_clips) - 1] if self.scene_clips else self.clip)
+                return
+            if self.scene_clips:
+                var active_clip = self.scene_clips[len(self.scene_clips) - 1]
+                if active_clip.width <= 0 or active_clip.height <= 0:
+                    return
+        self._append_scene_command(command)
+        comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+            external_call["moxi_window_seal_custom_paint", NoneType]()
+
+    def _set_scene_clip(self, bounds: Rect) raises:
+        external_call["moxi_window_set_custom_clip", NoneType](bounds.x, bounds.y, bounds.width, bounds.height)
+
+    def _append_scene_command(mut self, command: SceneCommand) raises:
         if command.kind == SCENE_RECT:
             external_call["moxi_window_add_custom_rect", NoneType](
                 command.bounds.x,
@@ -789,6 +825,20 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
         elif command.kind == SCENE_TEXT:
             var text = command.text
             var c_text = text.as_c_string_span()
+            comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+                if command.has_text_style and command.text_style.anchored:
+                    var style = command.text_style
+                    var family = style.family
+                    var fallback = style.fallback
+                    external_call["moxi_window_add_anchored_text", NoneType](
+                        c_text.ptr(), command.bounds.x, command.bounds.y + command.bounds.height,
+                        command.fill.red, command.fill.green, command.fill.blue,
+                        command.fill.alpha * command.opacity, style.size,
+                        family.as_c_string_span().ptr(), fallback.as_c_string_span().ptr(),
+                        Int32(style.weight), Int32(style.italic), Int32(style.align),
+                        Int32(style.baseline), Int32(style.direction),
+                    )
+                    return
             external_call["moxi_window_add_custom_text", NoneType](
                 c_text.ptr(),
                 command.bounds.x,
@@ -1020,9 +1070,13 @@ struct NativeWindow[backend_kind: Int, invert_scroll_y: Bool = False](WindowBack
             pointer.set_modifiers(
                 Int(external_call["moxi_window_event_modifiers", Int32]())
             )
-            return Event(pointer)
+            var routed = Event(pointer)
+            comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+                if kind == POINTER_UP_KIND or kind == POINTER_DOWN_KIND:
+                    routed.click_count = Int(external_call["moxi_window_event_click_count", Int32]())
+            return routed^
         elif kind == DRAG_BEGIN_KIND or kind == DRAG_UPDATE_KIND or kind == DROP_KIND:
-            return Event(
+            var routed = Event(
                 DragEvent(
                     kind,
                     Point(
@@ -1031,6 +1085,9 @@ struct NativeWindow[backend_kind: Int, invert_scroll_y: Bool = False](WindowBack
                     ),
                 )
             )
+            comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
+                routed.modifiers = Int(external_call["moxi_window_event_modifiers", Int32]())
+            return routed^
         elif kind == KEY_DOWN_KIND:
             return Event(
                 KeyEvent(

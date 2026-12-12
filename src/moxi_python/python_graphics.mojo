@@ -312,7 +312,6 @@ struct PythonGraphics:
                     _native_clip(clips[len(clips) - 1])
                 elif clips[len(clips) - 1].width > 0 and clips[len(clips) - 1].height > 0:
                     renderer.draw_scene_command(command)
-                    external_call["moxi_window_seal_custom_paint", NoneType]()
         renderer.end_scene()
 
 

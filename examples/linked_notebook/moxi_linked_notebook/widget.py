@@ -77,9 +77,21 @@ def scope_svg(svg):
     return svg
 
 
+def selection_keys(selected, count):
+    """Accept the original scalar selection or a bounded set of stable keys."""
+    if type(selected) is int:
+        selected = [] if selected == -1 else [selected]
+    if (not isinstance(selected, list) or len(selected) > count
+            or any(type(k) is not int or not 0 <= k < count for k in selected)
+            or len(set(selected)) != len(selected)):
+        raise ValueError("invalid selection keys")
+    return selected
+
+
 def render(binary, rows, selected=-1, minimum=0, data_version=1):
     """Run one bounded child; subprocess.run kills and reaps on timeout."""
-    args = [str(binary), str(VERSION), str(selected), str(minimum)]
+    keys = selection_keys(selected, len(rows))
+    args = [str(binary), str(VERSION), ",".join(map(str, keys)) or "-1", str(minimum)]
     args.extend(str(row[key]) for row in rows for key in ("x", "y"))
     start = time.perf_counter()
     result = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT, check=True)
@@ -107,6 +119,10 @@ def render(binary, rows, selected=-1, minimum=0, data_version=1):
     selected_key = frame["selected"]
     if type(selected_key) is not int or (selected_key != -1 and selected_key not in visible):
         raise ValueError("unsupported Mojo selection key")
+    selected_keys = selection_keys(frame.get("selectedKeys", selected_key), len(rows))
+    if set(selected_keys) != visible.intersection(keys) or selected_key != (selected_keys[-1] if selected_keys else -1):
+        raise ValueError("inconsistent selection")
+    frame["selectedKeys"] = selected_keys
     frame["rows"] = [dict(key=i, **row) for i, row in enumerate(rows) if i in visible]
     frame["detail"] = dict(key=frame["selected"], **rows[frame["selected"]]) if frame["selected"] >= 0 else None
     if len(json.dumps(frame, allow_nan=False).encode()) > MAX_FRAME:
@@ -182,8 +198,7 @@ class LinkedPlot(anywidget.AnyWidget):
                 state = message["state"]
                 if not isinstance(state, dict) or set(state) != {"selected", "minimum", "finals", "dataVersion"}:
                     raise ValueError("state schema")
-                if type(state["selected"]) is not int or not -1 <= state["selected"] < len(self.rows):
-                    raise ValueError("selected key")
+                selection_keys(state["selected"], len(self.rows))
                 if type(state["minimum"]) is not int or not 0 <= state["minimum"] <= 100:
                     raise ValueError("minimum range")
                 if type(state["finals"]) is not int or not self.finals <= state["finals"] < 2**53:

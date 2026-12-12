@@ -54,13 +54,13 @@ Python owns the output session, slot generation, dataset generation and applied
 snapshot. The frontend owns the comm lease. A short-lived Mojo process reconstructs the application from
 that snapshot, applies stable-key selection and a declarative filter, builds its
 scene and reports the authoritative visible/selected keys. Python derives record
-details from that key. Filtering away a selected record clears its details. A
+details from those keys. Filtering keeps the selected records that remain visible. A
 failed update leaves the previous frame and data in place. No persistent Mojo
 process, native window or extra network listener exists.
 
 Each request uses the authenticated widget comm. Version 1 envelopes contain
 `v`, `session`, `generation`, `view`, `seq` and a named `kind`. State adds exactly
-`selected`, `minimum`, cumulative `finals`, and `dataVersion`. The backend rejects
+`selected`, `minimum`, cumulative `finals`, and `dataVersion`. The selection accepts a list of unique row keys or a legacy scalar key (−1 clears). The backend rejects
 unknown fields, stale identity/version/data, non-increasing sequences, regressing
 final counters, pre-hello state and a second view of the same widget. ACKs carry
 the matching identity/sequence and data generation. Old or pending-obsolete frames
@@ -81,19 +81,20 @@ unresponsive backend, then resumes it in `finally`. Each native invocation has a
 `subprocess.run` kills and reaps the direct child on timeout. Client messages are
 capped at 4 KiB, frames at 128 KiB, and timing samples at 120 per phase.
 
-The browser owns immediate pointer preview and keyboard focus. Plot geometry and
-acknowledged selection remain Moxi-owned. Preview circles use Moxi's returned
-screen coordinates. Pointer up commits a final selection; pointer cancel/lost
-capture/blur release the preview without selecting. There is no pan, zoom, brush,
-dragged record, animation loop or stream of queued pointer events in this consumer.
-SVG uses a fixed 720×360 viewBox scaled by the actual CSS rectangle, so picking
-uses CSS coordinates independently of DPR. Narrow layouts stack details and wrap
-controls; the table scrolls independently. SVG fragment IDs are scoped per output
-and per saved copy to prevent document-global clip collisions. Existing Moxi
-plot scenes clip axis labels to the data area; this consumer widens that scene
-clip to its application canvas before SVG rendering. Its bounded coordinates
-and lack of pan/zoom make that local presentation adjustment sufficient. All
-geometry and semantic nodes still come from Moxi; shared plotting is untouched.
+The scatter plot uses Altair’s point-selection gestures. Click a painted circle
+to select it, Shift-click to add or remove it, and click empty space inside the
+plot frame to clear. A Shift-click in empty space or a click in the title or
+axis margin preserves the selection. Double-click anywhere on the chart to clear. Hovering and holding a press leave the marks in place.
+Chrome hit-tests the SVG at its displayed size, including the larger selected
+circle. Dragging between circles keeps the selection. Wheel input scrolls the
+notebook and the axis domains stay fixed.
+
+The widget paints the selected circles immediately using the paths, colors and
+opacity supplied by Mojo. It keeps the mark elements in data order across
+acknowledgments so rapid clicks and native double-clicks reach the same targets.
+The table and details follow the kernel-confirmed keys. A failed request restores
+the confirmed marks. Keyboard focus has a separate ring. The SVG scales from a
+720×360 viewBox; narrow layouts stack the details beneath it.
 
 Rerun of the same slot closes the prior comm; clear output and view removal cancel
 listeners, capture, timers and the message callback. Explicit disposal does the
@@ -206,3 +207,63 @@ beyond JupyterLab, additional browser engines, Linux/Windows build/runtime,
 and public compatibility. Local success
 closes none of those gates. No public package, push, PR, planning or shared-ledger
 write is part of this implementation.
+
+### Compare the plot with Altair
+
+With the example's Python environment active, install the optional reference and
+capture tools and run this from the repository root with Chrome installed.
+
+```sh
+python -m pip install 'altair==6.4.0' 'vl-convert-python==1.9.0.post1' playwright pillow numpy
+sh examples/linked_notebook/build.sh
+python examples/linked_notebook/compare_altair.py examples/linked_notebook/dist/moxi-linked output/altair-comparison
+```
+
+The script saves four browser screen grabs of the same data and reports exact RGB
+matches across the entire chart and across pixels with visible ink. Compare the
+initial state and Sample 04 selected. To compare signed domains, endpoint marks,
+compact and wide layouts, and an edited theme, build the additional fixture.
+
+```sh
+pixi run mojo build -I src examples/linked_notebook/compare_domain.mojo -o /tmp/moxi-domain
+python examples/linked_notebook/compare_altair.py examples/linked_notebook/dist/moxi-linked output/altair-comparison --domain-binary /tmp/moxi-domain
+```
+
+To try a different aesthetic, change the
+Altair reference, then adjust the Mojo plot theme and rerun the comparison.
+
+To compare interactions, run the live notebook and Altair with the same browser
+gestures. This command starts and stops its own local JupyterLab server. Install
+the notebook capture dependencies in the same Python environment first.
+
+```sh
+python -m pip install -r examples/linked_notebook/requirements-capture.txt
+python examples/linked_notebook/compare_interactions.py examples/linked_notebook/dist/moxi-linked output/altair-interactions
+python examples/linked_notebook/compare_overlap.py examples/linked_notebook/dist/moxi-linked output/altair-overlap
+python examples/linked_notebook/compare_filter.py examples/linked_notebook/dist/moxi-linked output/altair-filter
+```
+
+The overlap and filter scripts also accept `--browser firefox` or `--browser webkit` with the corresponding Playwright browser installed. They run on the same active output cell so a focus change cannot move a point between press and release.
+
+Each gesture produces a pair of screen grabs and a result in `results.json`.
+The check compares selected marks, linked table rows, browser-highlighted text
+and RGB pixels. It also exercises a held kernel message, render failure and
+retry, keyboard selection, and hit testing at a narrow viewport. The filter
+comparison applies the notebook's rule that hiding a selected row removes its
+key from the selection. It also records Vega's default selection store before
+applying that rule. Read the saved state and pixel measurements separately
+when the strict screenshot check fails.
+
+On macOS, replay the same pointer positions against an AppKit window hosting
+the Mojo assay plot and a Chrome tab running Altair. This captures the actual
+content view and compares selection keys and color-managed RGB at each step.
+The inputs cover overlapping points, an enlarged selection, clicks on either
+side of the frame stroke, double-clicks, and drags that leave and return.
+The browser event trace distinguishes a point click from dragging selected
+axis text.
+
+```sh
+python examples/linked_notebook/capture_appkit.py output/altair-appkit
+```
+
+To apply this process to another component, use the [reference-matching skill](../../.agents/skills/match-reference-ui/SKILL.md). It includes a portable checkpoint comparison and a replay pattern for capturing both appearance and behavior.

@@ -7,15 +7,19 @@ overlays.
 """
 
 
-from moxi.scene_path import ScenePath
+from .plot_linear_axis import (
+    append_linear_axis, append_linear_grid, linear_layout, remember_linear_labels, AxisLayout,
+)
+from .axis_text import AxisMeasurements, measure_axis_line
+from .plot_theme import PlotInteractionColors, PlotTheme
 from .plot_point import PlotGlyphKind
 from moxi.label_font import LABEL_FONT
-from std.collections import List
+from std.collections import List, Set
 from std.math import ceil, sqrt
 
 
 from moxi.geometry import Point, Rect
-from moxi.scene_text import SceneTextStyle, TEXT_ALIGN_END, TEXT_ALIGN_START
+from moxi.scene_text import SceneTextStyle, TEXT_ALIGN_CENTER, TEXT_ALIGN_END, TEXT_ALIGN_START
 from moxi.scene import Scene
 from moxi.scene_path import ScenePath, ScenePathStorage
 from moxi.style import Color
@@ -82,7 +86,7 @@ from .plot_marks import (
     PLOT_TRICONTOUR,
     PLOT_WATERFALL,
 )
-from .plot_point import PlotPoint, PlotScale, SCALE_BAND, SCALE_LOG, SCALE_ORDINAL
+from .plot_point import PlotPoint, PlotScale, SCALE_BAND, SCALE_LINEAR, SCALE_LOG, SCALE_ORDINAL
 from .plot_series import PlotHit, PlotSeries
 
 
@@ -150,6 +154,54 @@ def _label_text(text: String, width: Float32) -> String:
     return String(text[codepoint=0:capacity-1], "…")
 
 
+def _fit_label(text: String, available: Float32, style: SceneTextStyle) -> String:
+    if measure_axis_line(text, style).advance <= available:
+        return text
+    if measure_axis_line("…", style).advance > available:
+        return ""
+    var low = 0
+    var high = text.count_codepoints()
+    while low + 1 < high:
+        var middle = (low + high) // 2
+        if measure_axis_line(String(text[codepoint=0:middle], "…"), style).advance <= available:
+            low = middle
+        else:
+            high = middle
+    return String(text[codepoint=0:low], "…")
+
+
+def _append_plot_text(
+    mut scene: Scene, identity: Int, text: String, bounds: Rect,
+    color: Color, style: Optional[SceneTextStyle],
+):
+    if style:
+        scene.append_text_styled(identity, text, bounds, color, style.value())
+    else:
+        scene.append_text(identity, text, bounds, color)
+
+
+# Series and source-point indices identify a rendered mark even when row keys repeat.
+comptime SelectedMarkers = Set[Tuple[Int, Int]]
+
+
+def _include_selected_markers(mut indices: List[Int], series: Int, count: Int, selected: SelectedMarkers):
+    """Keep selected representatives visible and in source order under decimation."""
+    if len(selected) == 0 or len(indices) == count:
+        return
+    var visible = Set[Int]()
+    for entry in selected:
+        if entry[0] == series:
+            _ = visible.add(entry[1])
+    if len(visible) == 0:
+        return
+    for index in indices:
+        _ = visible.add(index)
+    indices = List[Int](capacity=len(visible))
+    for index in range(count):
+        if index in visible:
+            indices.append(index)
+
+
 struct Plot:
     """Declarative plot model with deterministic scene output."""
 
@@ -158,10 +210,20 @@ struct Plot:
     var revision: Int
     var bounds: Rect
     var plot_area: Rect
+    var _axis_measurements: AxisMeasurements
+    var _title_measurements: AxisMeasurements
     var x_scale: PlotScale
     var y_scale: PlotScale
     var series: List[PlotSeries]
     var title: String
+    var title_style: Optional[SceneTextStyle]
+    var label_style: Optional[SceneTextStyle]
+    var linear_axis_rule: Optional[Color]
+    var selection_diameter: Float32
+    var fit_scatter_symbols: Bool
+    var restyle_selected_markers: Bool
+    var interaction_colors: PlotInteractionColors
+    var corner_radius: Float32
     var background: Color
     var grid_color: Color
     var axis_color: Color
@@ -189,7 +251,7 @@ struct Plot:
     var independent_x_scale: Bool
     var independent_y_scale: Bool
 
-    def __init__(out self, bounds: Rect):
+    def __init__(out self, bounds: Rect, theme: PlotTheme = PlotTheme()):
         self.revision = 0
         self.bounds = bounds
         self.plot_area = Rect(48.0, 28.0, 0.0, 0.0)
@@ -197,9 +259,19 @@ struct Plot:
         self.y_scale = PlotScale()
         self.series = List[PlotSeries]()
         self.title = ""
-        self.background = Color(0.07, 0.09, 0.14, 1.0)
-        self.grid_color = Color(0.25, 0.30, 0.40, 0.45)
-        self.axis_color = Color(0.75, 0.80, 0.90, 0.9)
+        self.title_style = theme.title_style
+        self.label_style = theme.label_style
+        self._axis_measurements = AxisMeasurements(SceneTextStyle())
+        self._title_measurements = AxisMeasurements(SceneTextStyle())
+        self.linear_axis_rule = theme.linear_axis_rule
+        self.fit_scatter_symbols = theme.fit_scatter_symbols
+        self.restyle_selected_markers = theme.restyle_selected_markers
+        self.selection_diameter = max(Float32(1), theme.selection_diameter)
+        self.interaction_colors = theme.interaction
+        self.corner_radius = theme.corner_radius
+        self.background = theme.background
+        self.grid_color = theme.grid
+        self.axis_color = theme.axis
         self.show_grid = True
         self.show_legend = True
         self.next_series_id = 1
@@ -228,22 +300,119 @@ struct Plot:
     def _touch(mut self):
         self.revision += 1
 
-    def update_plot_area(mut self, initial_kind: Int = -1):
+    def _fits_scatter_symbols(self) -> Bool:
+        return (
+            self.fit_scatter_symbols and len(self.series) == 1
+            and self.series[0].kind == PLOT_SCATTER and not self.series[0].has_layout_domain
+            and self.x_scale.kind == SCALE_LINEAR and self.y_scale.kind == SCALE_LINEAR
+            and self.facet_count() == 0 and self.facet_column_count() == 0
+        )
+
+    def _scatter_extents(self, selected: SelectedMarkers) -> Rect:
+        """Symbol bounds at the provisional size, before space is reserved for axes."""
+        var width = self.bounds.width
+        var height = self.bounds.height
+        var xs = self.x_scale
+        var ys = self.y_scale
+        if self.x_scale.pixel_min > self.x_scale.pixel_max:
+            xs.set_range(width, 0)
+        else:
+            xs.set_range(0, width)
+        if self.y_scale.pixel_min < self.y_scale.pixel_max:
+            ys.set_range(0, height)
+        else:
+            ys.set_range(height, 0)
+        var left: Float32 = 0
+        var top: Float32 = 0
+        var right = width
+        var bottom = height
+        if self.series[0].visible and xs.domain_is_valid() and ys.domain_is_valid():
+            for index in range(self.series[0].count()):
+                ref point = self.series[0].points[index]
+                var x = xs.map(point.x, False)
+                var y = ys.map(point.y, False)
+                var diameter = self.series[0].point_size(index)
+                if len(selected) and (0, index) in selected:
+                    diameter = self.selection_diameter
+                var radius = diameter / 2
+                left = min(left, x - radius)
+                right = max(right, x + radius)
+                top = min(top, y - radius)
+                bottom = max(bottom, y + radius)
+        return Rect(left, top, right - left, bottom - top)
+
+    def update_plot_area(mut self, initial_kind: Int = -1, selected: SelectedMarkers = SelectedMarkers()):
         var left_margin: Float32 = 48.0
-        if len(self.series) == 1 and self.series[0].categories_on_y:
-            for label in self.series[0].category_labels:
-                left_margin = max(left_margin, min(self.bounds.width / 3, Float32(label.count_codepoints() * 7 + 8)))
-        var width = self.bounds.width - left_margin - 32.0
-        # Below the data area, ticks and their labels take 22 points. Leave a
-        # separate row for the legend, with six points between the text rows.
-        var height = self.bounds.height - 28.0 - 52.0
+        var style = self._axis_label_style()
+        self._axis_measurements = AxisMeasurements(style)
+        var title_style = self.title_style.value() if self.title_style else SceneTextStyle(LABEL_FONT, 11)
+        self._title_measurements = AxisMeasurements(title_style)
+        if self.title:
+            self._title_measurements.remember(self.title)
+        var right_margin: Float32 = 32
+        var top_margin: Float32 = 28
+        var bottom_margin: Float32 = 52
+        if len(self.series) == 1 and len(self.series[0].category_labels):
+            var horizontal = not self.series[0].categories_on_y
+            self._axis_measurements.remember_all(self.series[0].category_labels)
+            var extent = self._fit_categories(self.series[0].category_labels, horizontal, style)
+            if horizontal:
+                bottom_margin = max(bottom_margin, extent)
+            else:
+                left_margin = max(left_margin, extent)
+        else:
+            if len(self.x_labels) and (self.x_scale.kind == SCALE_ORDINAL or self.x_scale.kind == SCALE_BAND):
+                self._axis_measurements.remember_all(self.x_labels)
+                bottom_margin = max(bottom_margin, self._fit_categories(self.x_labels, True, style))
+            if len(self.y_labels) and (self.y_scale.kind == SCALE_ORDINAL or self.y_scale.kind == SCALE_BAND):
+                self._axis_measurements.remember_all(self.y_labels)
+                left_margin = max(left_margin, self._fit_categories(self.y_labels, False, style))
+        if initial_kind == -1 and self._uses_linear_axis_style():
+            # Fit autosizing measures the y axis at the requested height before
+            # title and horizontal-axis space reduce the final tick count.
+            remember_linear_labels(self._axis_measurements, self.x_scale, self.bounds.width)
+            remember_linear_labels(self._axis_measurements, self.y_scale, self.bounds.height)
+            var x_axis = linear_layout(self.x_scale, self.bounds.width, style, True, self._axis_measurements)
+            var y_axis = linear_layout(self.y_scale, self.bounds.height, style, False, self._axis_measurements)
+            left_margin = 5 + ceil(max(y_axis.left, x_axis.left))
+            right_margin = 5 + ceil(x_axis.right)
+            top_margin = 5 + ceil(y_axis.top)
+            bottom_margin = 5 + ceil(max(y_axis.bottom, x_axis.bottom))
+            var title_margin: Float32 = 0
+            if self.title:
+                var line = self._title_measurements.line(self.title, title_style)
+                title_margin = ceil(max(line.cap_height, line.above) + max(line.descent, line.below)) + 4
+            if self._fits_scatter_symbols():
+                var extent = self._scatter_extents(selected)
+                left_margin = max(left_margin, 5 + ceil(-extent.x))
+                top_margin = max(top_margin, 5 + ceil(-extent.y))
+                right_margin = max(right_margin, 5 + ceil(extent.x + extent.width - self.bounds.width))
+                bottom_margin = max(bottom_margin, 5 + ceil(extent.y + extent.height - self.bounds.height))
+            top_margin += title_margin
+            if self.show_legend:
+                bottom_margin += 24
+        elif self.label_style and self._uses_cartesian_axes():
+            var categorical = len(self.series) == 1 and len(self.series[0].category_labels) > 0
+            var categories_on_y = categorical and self.series[0].categories_on_y
+            if (not categorical or categories_on_y) and not len(self.x_labels):
+                for i in range(6):
+                    self._axis_measurements.remember(String(self.x_scale.tick(i, 5)))
+                var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
+                bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
+            if not categories_on_y and not len(self.y_labels):
+                for i in range(6):
+                    self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
+                var axis = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
+                left_margin = max(left_margin, ceil(axis.left) + 5)
+        var width = self.bounds.width - left_margin - right_margin
+        var height = self.bounds.height - top_margin - bottom_margin
         if width < 0.0:
             width = 0.0
         if height < 0.0:
             height = 0.0
         var kind = self.series[0].kind if len(self.series) == 1 and self.series[0].has_layout_domain else initial_kind
         var left = self.bounds.x + left_margin
-        var top = self.bounds.y + 28.0
+        var top = self.bounds.y + top_margin
         if kind == PLOT_CHORD:
             var side = min(width,height)
             left += (width-side)/2
@@ -254,6 +423,8 @@ struct Plot:
             var reserve = min(Float32(16),height)
             top += reserve
             height -= reserve
+        var reverse_x = self.x_scale.pixel_min > self.x_scale.pixel_max
+        var reverse_y = self.plot_area.height > 0 and self.y_scale.pixel_min < self.y_scale.pixel_max
         self.plot_area = Rect(
             left,
             top,
@@ -261,12 +432,12 @@ struct Plot:
             height,
         )
         self.x_scale.set_range(
-            self.plot_area.x,
-            self.plot_area.x + self.plot_area.width,
+            left + width if reverse_x else left,
+            left if reverse_x else left + width,
         )
         self.y_scale.set_range(
-            self.plot_area.y + self.plot_area.height,
-            self.plot_area.y,
+            top if reverse_y else top + height,
+            top + height if reverse_y else top,
         )
 
     def set_bounds(mut self, bounds: Rect):
@@ -275,15 +446,22 @@ struct Plot:
         self._touch()
 
     def set_title(mut self, title: String):
+        var needs_layout = self.title != title and self._uses_linear_axis_style()
         self.title = title
+        if needs_layout:
+            self.update_plot_area()
         self._touch()
 
     def set_x_domain(mut self, minimum: Float32, maximum: Float32):
         self.x_scale.set_domain(minimum, maximum)
+        if self.label_style or self._uses_linear_axis_style():
+            self.update_plot_area()
         self._touch()
 
     def set_y_domain(mut self, minimum: Float32, maximum: Float32):
         self.y_scale.set_domain(minimum, maximum)
+        if self.label_style or self._uses_linear_axis_style():
+            self.update_plot_area()
         self._touch()
 
     def set_x_scale(mut self, kind: Int, power: Float32 = 2.0, reverse: Bool = False):
@@ -299,6 +477,8 @@ struct Plot:
                 self.plot_area.x,
                 self.plot_area.x + self.plot_area.width,
             )
+        if self.linear_axis_rule or len(self.x_labels) or len(self.y_labels):
+            self.update_plot_area()
         self._touch()
 
     def set_y_scale(mut self, kind: Int, power: Float32 = 2.0, reverse: Bool = False):
@@ -314,6 +494,8 @@ struct Plot:
                 self.plot_area.y + self.plot_area.height,
                 self.plot_area.y,
             )
+        if self.linear_axis_rule or len(self.x_labels) or len(self.y_labels):
+            self.update_plot_area()
         self._touch()
 
     def set_line_point_limit(mut self, limit: Int):
@@ -835,6 +1017,8 @@ struct Plot:
         else:
             self.x_scale.set_domain(0.0, 1.0)
             self.y_scale.set_domain(0.0, 1.0)
+        if self.label_style or self._uses_linear_axis_style() or len(self.x_labels) or len(self.y_labels) or (len(self.series) == 1 and len(self.series[0].category_labels)):
+            self.update_plot_area()
         self._rebuild_facet_scales()
         self._touch()
 
@@ -855,8 +1039,9 @@ struct Plot:
             x_scale = self.facet_x_scales[facet_scale_index]
         if self.independent_y_scale and facet_scale_index < len(self.facet_y_scales):
             y_scale = self.facet_y_scales[facet_scale_index]
-        var x = x_scale.map(point.x)
-        var y = y_scale.map(point.y)
+        var clamp = not self._fits_scatter_symbols()
+        var x = x_scale.map(point.x, clamp)
+        var y = y_scale.map(point.y, clamp)
         if self.composition == PLOT_COMPOSITION_HORIZONTAL and self.series_count() > 1:
             var panel_width = self.plot_area.width / Float32(self.series_count())
             x = self.plot_area.x + panel_width * Float32(point.panel_index) + x_scale.fraction(point.x) * panel_width
@@ -988,6 +1173,50 @@ struct Plot:
                 result.append(index)
         return result^
 
+    def _scene_scatter_indices(self, index: Int, selected: SelectedMarkers) -> List[Int]:
+        var indices = self.scatter_indices(self.series[index].id)
+        _include_selected_markers(indices, index, self.series[index].count(), selected)
+        return indices^
+
+    def contains_plot_frame(self, cursor: Point) -> Bool:
+        """Include the outside edge of the one-unit, half-pixel-offset axis frame."""
+        var area = self.plot_area
+        if area.width <= 0 or area.height <= 0 or not self._uses_linear_axis_style():
+            return area.contains(cursor)
+        return (
+            self.bounds.contains(cursor) and area.x <= cursor.x <= area.x + area.width + 1
+            and area.y <= cursor.y <= area.y + area.height + 1
+        )
+
+    def hit_painted_circle(self, cursor: Point, selected: SelectedMarkers) -> PlotHit:
+        """Return the frontmost interactive row circle painted by the scene."""
+        var hit = PlotHit()
+        var clip = self.bounds if self._fits_scatter_symbols() else self.plot_area
+        if not clip.contains(cursor):
+            return hit
+        for layer in range(len(self.series) - 1, -1, -1):
+            ref series = self.series[layer]
+            if not series.visible or not (series.kind == PLOT_SCATTER or series.kind == PLOT_DOT or series.kind == PLOT_BUBBLE):
+                continue
+            var indices = self._scene_scatter_indices(layer, selected)
+            for i in range(len(indices) - 1, -1, -1):
+                var index = indices[i]
+                ref source = series.points[index]
+                if not source.interactive or source.glyph.value != PlotGlyphKind.ROW.value:
+                    continue
+                var center = self.screen_point(source)
+                var dx = cursor.x - center.x
+                var dy = cursor.y - center.y
+                var distance = dx * dx + dy * dy
+                var diameter = self.selection_diameter if (layer, index) in selected else series.point_size(index)
+                if diameter > 0 and distance <= diameter * diameter / 4:
+                    hit.series_id = series.id
+                    hit.point_index = index
+                    hit.row_key = source.row_key
+                    hit.distance_squared = distance
+                    return hit
+        return hit
+
     def packet_scatter_indices(self, series_id: Int) -> List[Int]:
         """Return one deterministic representative per screen-space cell.
 
@@ -1056,7 +1285,7 @@ struct Plot:
     def _grid_line_id(self, axis: Int, index: Int) -> Int:
         return 100 + axis * 10 + index
 
-    def build_render_packet(self) -> PlotRenderPacket:
+    def build_render_packet(self, selected_markers: SelectedMarkers = SelectedMarkers()) -> PlotRenderPacket:
         """Build the dense mark layer as ordered contiguous batches.
 
         This is an optional acceleration path.  The full ``Scene`` remains the
@@ -1313,6 +1542,7 @@ struct Plot:
                 indices = self.packet_line_indices(self.series[series_index].id)
             elif is_marker:
                 indices = self.packet_scatter_indices(self.series[series_index].id)
+                _include_selected_markers(indices, series_index, series_count, selected_markers)
             else:
                 for index in range(series_count):
                     indices.append(index)
@@ -1324,12 +1554,13 @@ struct Plot:
                 var point_color = self.series[series_index].color
                 if source_point.has_color:
                     point_color = source_point.color
-                var point_size = self.series[series_index].marker_size
-                if source_point.size != 6.0:
-                    point_size = source_point.size
+                var point_size = self.series[series_index].point_size(point_index)
                 var opacity = self.series[series_index].opacity * source_point.opacity
 
                 if is_marker:
+                    if (series_index, point_index) in selected_markers:
+                        point_size = self.selection_diameter
+                        point_color = self.interaction_colors.selection
                     packet.append_marker(point, point_size, point_color, opacity)
                 elif (
                     kind == PLOT_RECT
@@ -1442,26 +1673,136 @@ struct Plot:
     def _append_compact_pyramid_ticks(self, mut scene: Scene):
         # Keep the mirrored endpoints and zero when they fit. On very narrow
         # canvases retain zero alone rather than overlap or truncate numbers.
+        var style = self._axis_label_style()
+        style.align = TEXT_ALIGN_START
         var previous_right = self.bounds.x
         var endpoints_fit = True
+        var labels = List[String]()
+        var boxes = List[Rect]()
+        var y = self.plot_area.y + self.plot_area.height
         for index in range(3):
-            var width = Float32(String(self.x_scale.tick(index, 2)).count_codepoints() * 7)
+            var label = String(self.x_scale.tick(index, 2))
+            var line = measure_axis_line(label, style)
+            var width = line.advance
             var x = self.plot_area.x + self.plot_area.width * Float32(index) / 2
             var left = max(self.bounds.x + 2, min(x - width / 2, self.bounds.x + self.bounds.width - width - 2))
             endpoints_fit = endpoints_fit and width <= self.bounds.width - 4 and (index == 0 or left >= previous_right + 8)
             previous_right = left + width
-        var y = self.plot_area.y + self.plot_area.height
+            labels.append(label^)
+            var height = line.cap_height + line.descent if style.family == LABEL_FONT else line.cap_height
+            boxes.append(Rect(left, y + 6, width, height))
         for index in range(3):
-            if not endpoints_fit and index != 1:
+            if (not endpoints_fit and index != 1) or boxes[index].width > self.bounds.width - 4:
                 continue
             var x = self.plot_area.x + self.plot_area.width * Float32(index) / 2
-            var label = String(self.x_scale.tick(index, 2))
-            var width = Float32(label.count_codepoints() * 7)
-            if width > self.bounds.width - 4:
-                continue
-            var left = max(self.bounds.x + 2, min(x - width / 2, self.bounds.x + self.bounds.width - width - 2))
             scene.append_line(160 + index, Point(x, y), Point(x, y + 5), self.axis_color, 1)
-            scene.append_text_styled(700 + index, label, Rect(left, y + 6, width, 9), self.axis_color, SceneTextStyle(LABEL_FONT, 11))
+            scene.append_text_styled(700 + index, labels[index], boxes[index], self.axis_color, style)
+
+    def _uses_linear_axis_style(self) -> Bool:
+        if not self.linear_axis_rule or self.x_scale.kind != SCALE_LINEAR or self.y_scale.kind != SCALE_LINEAR:
+            return False
+        if self.facet_count() or self.facet_column_count():
+            return False
+        for index in range(len(self.series)):
+            if self.series[index].has_layout_domain or len(self.series[index].category_labels):
+                return False
+        return True
+
+    def set_legend_visible(mut self, visible: Bool):
+        if self.show_legend == visible:
+            return
+        self.show_legend = visible
+        if self._uses_linear_axis_style():
+            self.update_plot_area()
+        self._touch()
+
+    def _axis_label_style(self) -> SceneTextStyle:
+        if self.label_style:
+            return self.label_style.value()
+        if self._uses_linear_axis_style():
+            return SceneTextStyle("sans-serif", 10, anchored=True)
+        return SceneTextStyle(LABEL_FONT, 11)
+
+    def _six_tick_layout(self, scale: PlotScale, length: Float32, horizontal: Bool, style: SceneTextStyle) -> AxisLayout:
+        var layout = AxisLayout()
+        for index in range(6):
+            var fraction = Float32(index) / 5
+            var offset = length * (fraction if horizontal else 1 - fraction)
+            var text = String(scale.tick(index, 5))
+            var align = TEXT_ALIGN_END
+            if horizontal:
+                align = TEXT_ALIGN_START if index == 0 else (TEXT_ALIGN_END if index == 5 else TEXT_ALIGN_CENTER)
+            layout.add(text, Float64(offset), self._axis_measurements.line(text, style), horizontal, align)
+        layout.finish(horizontal, length)
+        return layout^
+
+    def _fit_categories(self, labels: List[String], horizontal: Bool, style: SceneTextStyle) -> Float32:
+        var length = self.bounds.width if horizontal else self.bounds.height
+        var layout = self._category_layout(labels, horizontal, length, -1, style)
+        return ceil(layout.bottom) + 5 if horizontal else min(self.bounds.width / 3, layout.left + 1)
+
+    def _category_layout(self, labels: List[String], horizontal: Bool, length: Float32,
+                         available: Float32, style: SceneTextStyle) -> AxisLayout:
+        var layout = AxisLayout()
+        var scale = self.x_scale if horizontal else self.y_scale
+        if scale.pixel_min > scale.pixel_max:
+            scale.set_range(length, 0)
+        else:
+            scale.set_range(0, length)
+        for index in range(len(labels)):
+            var label = labels[index]
+            var line = self._axis_measurements.line(label, style)
+            if available >= 0 and line.advance > available:
+                label = _fit_label(label, available, style)
+                line = measure_axis_line(label, style)
+            var offset = scale.map(Float32(index), False)
+            var align = TEXT_ALIGN_END
+            if horizontal:
+                align = TEXT_ALIGN_START if offset == 0 else (TEXT_ALIGN_END if offset == length else TEXT_ALIGN_CENTER)
+            layout.add(label, Float64(offset), line, horizontal, align)
+        layout.finish(horizontal, length)
+        return layout^
+
+    def _append_category_axis(self, mut scene: Scene, labels: List[String], horizontal: Bool, identity: Int):
+        var area = self.plot_area
+        if area.width <= 0 or area.height <= 0:
+            return
+        var style = self._axis_label_style()
+        var length = area.width if horizontal else area.height
+        var available = length if horizontal else area.x - self.bounds.x - 8
+        var origin = Point(area.x, area.y + (area.height if horizontal else 0))
+        if style.anchored:
+            # Band centers are unsnapped along the axis. Across it the rule
+            # and its tick-label anchor start at the center of the pixel.
+            if horizontal:
+                origin.y += 0.5
+            else:
+                origin.x += 0.5
+        var layout = self._category_layout(labels, horizontal, length, available, style)
+        var last = -1
+        for index in range(len(labels)):
+            ref label = layout.labels[index]
+            var offset = Float32(label.offset)
+            if identity != 900 and offset >= 0 and offset <= length:
+                var tick_id = (160 if horizontal else 180) + index if index < 6 else (940000 if horizontal else 950000) + index
+                if horizontal:
+                    scene.append_line(tick_id, Point(origin.x + offset, origin.y), Point(origin.x + offset, origin.y + 5), self.axis_color, 1)
+                else:
+                    scene.append_line(tick_id, Point(origin.x, origin.y + offset), Point(origin.x - 5, origin.y + offset), self.axis_color, 1)
+            if not label.visible or not label.text or label.offset < 0 or label.offset > Float64(length):
+                continue
+            var box = label.bounds
+            if horizontal and (origin.x + box.x < self.bounds.x or origin.x + box.x + box.width > self.bounds.x + self.bounds.width):
+                continue
+            # At very small sizes even the two surviving endpoints can collide.
+            if last >= 0:
+                var previous = layout.labels[last].bounds
+                if (box.x < previous.x + previous.width and previous.x < box.x + box.width
+                    and box.y < previous.y + previous.height and previous.y < box.y + box.height):
+                    continue
+            last = index
+            var label_id = identity + index if identity == 900 or index < 6 else (960000 if horizontal else 970000) + index
+            label.paint(scene, label_id, origin, self.axis_color, style)
 
     def _append_cartesian_axes(self, mut scene: Scene):
         scene.append_line(
@@ -1476,15 +1817,25 @@ struct Plot:
         )
         var categorical = len(self.series) == 1 and len(self.series[0].category_labels) > 0
         var categories_on_y = categorical and self.series[0].categories_on_y
+        var ordinal_x = not categorical and (self.x_scale.kind == SCALE_ORDINAL or self.x_scale.kind == SCALE_BAND) and len(self.x_labels) > 0
+        var ordinal_y = not categorical and (self.y_scale.kind == SCALE_ORDINAL or self.y_scale.kind == SCALE_BAND) and len(self.y_labels) > 0
         # Preserve the normal six-tick scene once its 48-point boxes fit.
         var compact_pyramid = self._is_population_pyramid() and self.plot_area.width < 5 * 48
         if compact_pyramid:
             self._append_compact_pyramid_ticks(scene)
+        var x_layout = AxisLayout()
+        var y_layout = AxisLayout()
+        var style = self._axis_label_style()
+        if self.label_style:
+            if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+                x_layout = self._six_tick_layout(self.x_scale, self.plot_area.width, True, style)
+            if not categories_on_y and not ordinal_y:
+                y_layout = self._six_tick_layout(self.y_scale, self.plot_area.height, False, style)
         for index in range(0, 6):
             var fraction = Float32(index) / 5.0
             var x = self.plot_area.x + self.plot_area.width * fraction
             var y = self.plot_area.y + self.plot_area.height
-            if (not categorical or categories_on_y) and not compact_pyramid:
+            if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
                 scene.append_line(
                     160 + index,
                     Point(x, y),
@@ -1492,20 +1843,13 @@ struct Plot:
                     self.axis_color,
                     1.0,
                 )
-                var x_tick_label = String(self.x_scale.tick(index, 5))
-                if (self.x_scale.kind == SCALE_ORDINAL or self.x_scale.kind == SCALE_BAND) and len(self.x_labels) > 0:
-                    var label_index = Int(Float32(index) / 5.0 * Float32(len(self.x_labels)))
-                    if label_index >= len(self.x_labels):
-                        label_index = len(self.x_labels) - 1
-                    x_tick_label = self.x_labels[label_index]
-                scene.append_text(
-                    700 + index,
-                    x_tick_label,
-                    Rect(x - 24.0, y + 6.0, 48.0, 16.0),
-                    self.axis_color,
-                )
+                if self.label_style:
+                    x_layout.labels[index].paint(scene, 700 + index, Point(self.plot_area.x, y), self.axis_color, style)
+                else:
+                    scene.append_text(700 + index, String(self.x_scale.tick(index, 5)),
+                        Rect(x - 24, y + 6, 48, 16), self.axis_color)
             var horizontal_y = self.plot_area.y + self.plot_area.height * (1.0 - fraction)
-            if not categories_on_y:
+            if not categories_on_y and not ordinal_y:
                 scene.append_line(
                     180 + index,
                     Point(self.plot_area.x - 5.0, horizontal_y),
@@ -1513,38 +1857,17 @@ struct Plot:
                     self.axis_color,
                     1.0,
                 )
-                var y_tick_label = String(self.y_scale.tick(index, 5))
-                if (self.y_scale.kind == SCALE_ORDINAL or self.y_scale.kind == SCALE_BAND) and len(self.y_labels) > 0:
-                    var label_index = Int(Float32(index) / 5.0 * Float32(len(self.y_labels)))
-                    if label_index >= len(self.y_labels):
-                        label_index = len(self.y_labels) - 1
-                    y_tick_label = self.y_labels[label_index]
-                scene.append_text(
-                    720 + index,
-                    y_tick_label,
-                    Rect(self.bounds.x + 2.0, horizontal_y - 8.0, 42.0, 16.0),
-                    self.axis_color,
-                )
-        if categorical and self.plot_area.width > 0 and self.plot_area.height > 0:
-            var count = len(self.series[0].category_labels)
-            var spacing = abs(self.y_scale.map(1) - self.y_scale.map(0)) if categories_on_y else abs(self.x_scale.map(1) - self.x_scale.map(0))
-            var stride = max(1, Int(ceil(14 / max(14 / Float32(count), spacing))))
-            for index in range(0, count, stride):
-                var available = self.plot_area.x - self.bounds.x - 8 if categories_on_y else spacing * Float32(stride) - 4
-                var label = _label_text(self.series[0].category_labels[index], available)
-                if label == "":
-                    continue
-                var width = Float32(label.count_codepoints() * 7)
-                var x = self.x_scale.map(Float32(index)) - width / 2
-                var y = self.plot_area.y + self.plot_area.height + 9
-                if categories_on_y:
-                    x = self.plot_area.x - width - 6
-                    y = self.y_scale.map(Float32(index)) - 4
-                    if y < self.plot_area.y or y + 8 > self.plot_area.y + self.plot_area.height:
-                        continue
-                elif x < self.plot_area.x or x + width > self.plot_area.x + self.plot_area.width:
-                    continue
-                scene.append_text_styled(900 + index, label, Rect(x, y, width, 9), self.axis_color, SceneTextStyle(LABEL_FONT, 11))
+                if self.label_style:
+                    y_layout.labels[index].paint(scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style)
+                else:
+                    scene.append_text(720 + index, String(self.y_scale.tick(index, 5)),
+                        Rect(self.bounds.x + 2, horizontal_y - 8, 42, 16), self.axis_color)
+        if categorical:
+            self._append_category_axis(scene, self.series[0].category_labels, not categories_on_y, 900)
+        if ordinal_x:
+            self._append_category_axis(scene, self.x_labels, True, 700)
+        if ordinal_y:
+            self._append_category_axis(scene, self.y_labels, False, 720)
         scene.append_line(
             151,
             Point(self.plot_area.x, self.plot_area.y),
@@ -1553,7 +1876,7 @@ struct Plot:
             1.0,
         )
 
-    def build_scene(self, include_marks: Bool = True) -> Scene:
+    def build_scene(self, include_marks: Bool = True, selected_markers: SelectedMarkers = SelectedMarkers(), *, closed_axis_frame: Bool = False) -> Scene:
         """Build a complete plot scene for any Moxi scene renderer.
 
         ``include_marks=False`` keeps the plot chrome while leaving the dense
@@ -1563,7 +1886,7 @@ struct Plot:
         """
         var scene = Scene()
         if self.bounds.width > 0 and self.bounds.height > 0:
-            scene.append_rounded_rect(1, self.bounds, self.background, 12.0)
+            scene.append_rounded_rect(1, self.bounds, self.background, self.corner_radius)
         # A collapsed data area has no drawable content or valid clip bounds.
         if self.plot_area.width <= 0 or self.plot_area.height <= 0:
             return scene^
@@ -1606,7 +1929,8 @@ struct Plot:
                         self.axis_color,
                     )
         var cartesian = self._uses_cartesian_axes()
-        if cartesian and self.show_grid:
+        var linear_axes = cartesian and self._uses_linear_axis_style()
+        if cartesian and self.show_grid and not linear_axes:
             for index in range(1, 5):
                 var fraction = Float32(index) / 5.0
                 var x = self.plot_area.x + self.plot_area.width * fraction
@@ -1627,10 +1951,38 @@ struct Plot:
                 )
         # Tick labels occupy the margins, outside the data clip.
         scene.pop_clip()
-        if cartesian:
+        if linear_axes:
+            var area = self.plot_area
+            var top_left = Point(area.x + 0.5, area.y + 0.5)
+            var top_right = Point(top_left.x + area.width, top_left.y)
+            var bottom_left = Point(top_left.x, top_left.y + area.height)
+            var bottom_right = Point(top_right.x, bottom_left.y)
+            if closed_axis_frame:
+                var path = ScenePath()
+                path.move_to(top_left)
+                path.line_to(top_right)
+                path.line_to(bottom_right)
+                path.line_to(bottom_left)
+                path.close()
+                scene.append_typed_path(932000, path, Color(0, 0, 0, 0), self.grid_color, 1)
+            else:
+                # AppKit canvas supports the four line primitives.
+                scene.append_line(932000, Point(top_left.x - 0.5, top_left.y), Point(top_right.x + 0.5, top_right.y), self.grid_color, 1)
+                scene.append_line(932001, Point(top_right.x, top_right.y + 0.5), Point(bottom_right.x, bottom_right.y - 0.5), self.grid_color, 1)
+                scene.append_line(932002, Point(bottom_left.x - 0.5, bottom_left.y), Point(bottom_right.x + 0.5, bottom_right.y), self.grid_color, 1)
+                scene.append_line(932003, Point(top_left.x, top_left.y + 0.5), Point(bottom_left.x, bottom_left.y - 0.5), self.grid_color, 1)
+            if self.show_grid:
+                append_linear_grid(scene, area, self.x_scale, True, self.grid_color)
+                append_linear_grid(scene, area, self.y_scale, False, self.grid_color)
+            var labels = self._axis_label_style()
+            append_linear_axis(scene, area, self.x_scale, True, self.linear_axis_rule.value(), self.axis_color, labels, self._axis_measurements)
+            scene.append_line(150, bottom_left, Point(top_right.x, bottom_left.y), self.linear_axis_rule.value(), 1)
+            append_linear_axis(scene, area, self.y_scale, False, self.linear_axis_rule.value(), self.axis_color, labels, self._axis_measurements)
+            scene.append_line(151, bottom_left, top_left, self.linear_axis_rule.value(), 1)
+        elif cartesian:
             self._append_cartesian_axes(scene)
 
-        scene.push_clip(3, self.plot_area)
+        scene.push_clip(3, self.bounds if self._fits_scatter_symbols() else self.plot_area)
         for series_index in range(len(self.series)):
             if not include_marks:
                 continue
@@ -1836,7 +2188,7 @@ struct Plot:
                 ):
                     line_indices = self.line_indices(self.series[series_index].id)
                 elif (self.series[series_index].kind == PLOT_SCATTER or self.series[series_index].kind == PLOT_DOT or self.series[series_index].kind == PLOT_BUBBLE) and self.scatter_point_limit > 0:
-                    line_indices = self.scatter_indices(self.series[series_index].id)
+                    line_indices = self._scene_scatter_indices(series_index, selected_markers)
                 else:
                     for index in range(self.series[series_index].count()):
                         line_indices.append(index)
@@ -1849,8 +2201,8 @@ struct Plot:
                     var point_color = self.series[series_index].color
                     if source_point.has_color:
                         point_color = source_point.color
-                    var point_size = self.series[series_index].marker_size
-                    if source_point.size != 6.0 or (source_point.glyph.value != PlotGlyphKind.ROW.value and self.series[series_index].kind == PLOT_PUNCHCARD):
+                    var point_size = self.series[series_index].point_size(point_index)
+                    if source_point.glyph.value != PlotGlyphKind.ROW.value and self.series[series_index].kind == PLOT_PUNCHCARD:
                         point_size = source_point.size
                     var point_opacity = self.series[series_index].opacity * source_point.opacity
                     if source_point.glyph.value != PlotGlyphKind.ROW.value:
@@ -1905,6 +2257,9 @@ struct Plot:
                         scene.commands[len(scene.commands)-1] = command
                         continue
                     if self.series[series_index].kind == PLOT_SCATTER or self.series[series_index].kind == PLOT_DOT or self.series[series_index].kind == PLOT_BUBBLE:
+                        if (series_index, point_index) in selected_markers:
+                            point_size = self.selection_diameter
+                            point_color = self.interaction_colors.selection
                         scene.append_rounded_rect(
                             2000 + self.series[series_index].id * 100 + point_index,
                             Rect(
@@ -2271,7 +2626,7 @@ struct Plot:
 
         if self.title.count_codepoints() > 0:
             var title_width = self.bounds.width - 24
-            if self._is_population_pyramid() and Float32(self.title.count_codepoints() * 7) > title_width:
+            if self._is_population_pyramid() and not self.title_style and measure_axis_line(self.title, SceneTextStyle(LABEL_FONT, 11)).advance > title_width:
                 # Two portable text rows fit above the unchanged data area.
                 # Only the scene is abbreviated; title/semantics retain it all.
                 var capacity = max(0, Int(title_width / 7))
@@ -2283,12 +2638,19 @@ struct Plot:
                     var second = split + (1 if self.title[codepoint=split] == " " else 0)
                     scene.append_text_styled(400, String(self.title[codepoint=0:split]), Rect(self.bounds.x + 12, self.bounds.y + 4, title_width, 9), self.axis_color, SceneTextStyle(LABEL_FONT, 11))
                     scene.append_text_styled(401, _label_text(String(self.title[codepoint=second:]), title_width), Rect(self.bounds.x + 12, self.bounds.y + 16, title_width, 9), self.axis_color, SceneTextStyle(LABEL_FONT, 11))
+            elif self.title_style and self.title_style.value().align == TEXT_ALIGN_CENTER:
+                var style = self.title_style.value()
+                var line = self._title_measurements.line(self.title, style)
+                scene.append_text_styled(400, self.title, Rect(self.plot_area.x + self.plot_area.width / 2,
+                    self.bounds.y + 5, title_width, ceil(max(line.cap_height, line.above))), self.axis_color, style)
             else:
-                scene.append_text(
+                _append_plot_text(
+                    scene,
                     400,
                     self.title,
                     Rect(self.bounds.x + 12.0, self.bounds.y + 4.0, title_width, 20.0),
                     self.axis_color,
+                    self.title_style,
                 )
         if self.show_legend:
             var legend_x = self.bounds.x + 56.0
@@ -2320,11 +2682,13 @@ struct Plot:
                     self.series[series_index].color,
                     self.series[series_index].line_width,
                 )
-                scene.append_text(
+                _append_plot_text(
+                    scene,
                     600 + self.series[series_index].id,
                     self.series[series_index].label,
                     Rect(legend_x + 18.0, legend_y, 100.0, 18.0),
                     self.axis_color,
+                    self.label_style,
                 )
                 legend_x += 128.0
         return scene^
