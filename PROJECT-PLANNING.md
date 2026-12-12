@@ -2,6 +2,14 @@
 
 ## Remaining work after the gallery review
 
+### December 12 · P05 plot styling and axis layout
+
+The [Altair plot preset and linked notebook](https://github.com/davidmashburn/moxi/tree/6aab0af098789a23285bfc234d321c78d6d4270e/examples/linked_notebook) shipped on main. Moxi’s macOS renderer uses the resolved font to fit and place styled axis labels and centered titles. Standalone SVG uses estimated metrics. The [reference matching skill](https://github.com/davidmashburn/moxi/tree/6aab0af098789a23285bfc234d321c78d6d4270e/.agents/skills/match-reference-ui) documents paired captures and input replay for other UI components.
+
+The native integration replay reproduced the recorded axis geometry at all 13 resize checkpoints. Narrowing by one point reduced the numeric axis from 13 labels to seven and the category axis from three to two. Widening restored both. The earlier Vega comparison covered 148 label and title observations. The [native regression](https://github.com/davidmashburn/moxi/blob/6aab0af098789a23285bfc234d321c78d6d4270e/tests/native_plot_axis.mojo) covers font fallback and proportional widths.
+
+Open checks include automatic category margins, Linux and Metal layout, and other display scales. The previous pointer replay matched 150 of 158 selection checkpoints. A drag returning to a mark still differed after Chrome selected axis text. The November P05 adapter and accessibility items remain open.
+
 ### November 26 verification
 
 Firefox 159 on Linux arm64 and Playwright WebKit 27.2 on macOS arm64 each passed 12 browser-runtime scenarios. After disposing the first graph, a stale search left the second graph responsive to clicks and keyboard selection. Both engines passed 6,515 native/Wasm comparisons and 100 disposal cycles with zero tracked live allocations. Safari, macOS Firefox, mobile and physical input remain open. [Engine evidence and reproduction commands](https://github.com/davidmashburn/moxi/tree/7eb6d88/experiments/browser-moxi/evidence/alternate-engines-2026-11-26)
