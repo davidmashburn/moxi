@@ -73,6 +73,8 @@ python-host-wheel-check = { cmd = "python scripts/check_python_host_wheel.py", d
 python-component-check = { cmd = "env PYTHONPATH=python mojo run -I src tests/python_component.mojo" }
 python-graphics-check = { cmd = "env PYTHONPATH=python mojo run -I src tests/python_graphics.mojo" }
 gearbox = { cmd = "env PYTHONPATH=python:dist/python-host python examples/gearbox.py", depends-on = ["python-host-build"] }
+gearbox-mojo-build = { cmd = "mkdir -p dist && bash scripts/build_native_demo.sh -I src -I examples -Xlinker native/macos_window.o -Xlinker native/macos_text.o -Xlinker -framework -Xlinker CoreText -Xlinker -framework -Xlinker Cocoa examples/gearbox.mojo -o dist/moxi-gearbox", depends-on = ["native-object", "text-object"], inputs = ["src/**/*.mojo", "examples/gearbox.mojo", "examples/gearbox_demo/*.mojo", "scripts/build_native_demo.sh", "native/macos_window.o", "native/macos_text.o"], outputs = ["dist/moxi-gearbox"] }
+gearbox-mojo = { cmd = "./dist/moxi-gearbox", depends-on = ["gearbox-mojo-build"] }
 python-graphics-demo = { cmd = "env PYTHONPATH=python:dist/python-host python examples/python_graphics.py", depends-on = ["python-host-build"] }
 python-component-demo = { cmd = "env PYTHONPATH=python:dist/python-host python examples/python_counter.py", depends-on = ["python-host-build"] }
 component-demo-build = { cmd = "mojo build -I src -Xlinker native/macos_window.o -Xlinker -framework -Xlinker Cocoa examples/hello_component.mojo -o dist/moxi-component-demo", depends-on = ["native-object"] }

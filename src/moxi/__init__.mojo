@@ -34,6 +34,8 @@ from .accessibility import (
     ACTION_COLLAPSE,
 )
 from .geometry import Point, Rect, Size, Transform
+from .history import History, HistoryMode
+from .session_file import SessionFile, SessionState, SessionValue, session_decode, session_encode
 from .content_layout import AxisSize, LayoutStyle, LayoutNode, LayoutTree
 from .backend import (
     BACKEND_GPU,

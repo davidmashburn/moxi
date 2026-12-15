@@ -122,6 +122,8 @@ Python package can also be installed on its own for standalone figure exports.
 
 ### Resume a component on its next launch
 
+For native Mojo components, see [Save a model and undo its edits](authoring/application-guide.md#save-a-model-and-undo-its-edits).
+
 For the counter above, declare the fields to save and pass one extra argument
 when opening the window.
 

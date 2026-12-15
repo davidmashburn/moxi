@@ -269,6 +269,95 @@ values for the same document may preserve it. Make that choice explicit at the
 application boundary. The native Python host provides a [dataclass-based session
 file](../python.md#resume-a-component-on-its-next-launch) for this pattern.
 
+### Save a model and undo its edits
+
+In Mojo the boundary is a struct you own. Put the data that should survive a
+restart in a `SessionState`. Keep hover, pointer capture and other interaction
+state on the component. For a component with a `model: Counter` field, one
+call restores the model before the first view and saves it on normal exit.
+
+```mojo
+var session = SessionFile[Counter]("counter.json")
+App[CounterComponent].run_session(component, bounds, window, renderer, session)
+```
+
+You can also choose when to save, for example after an edit or from a Save
+button. The following standalone example defines the model, records an edit,
+and saves the result.
+
+```mojo
+from moxi import History, HistoryMode, SessionFile, SessionState
+
+struct Counter(SessionState, ImplicitlyCopyable, Equatable):
+    var count: Int
+
+    def __init__(out self):
+        self.count = 0
+
+def increment(mut model: Counter) raises:
+    model.count += 1
+
+def main() raises:
+    var session = SessionFile[Counter]("counter.json")
+    var model = session.load()
+    var history = History[Counter](mode=HistoryMode.TREE)
+    _ = history.edit(model, "Increment", increment)
+    session.save(model)
+```
+
+The struct's field names become JSON keys. A missing file gives you a fresh
+model. Older files use constructor defaults for newly added fields. Implement
+`validate(self) raises` when your model has rules such as “one angle per
+shaft.” A failed restore leaves the live model intact. A successful save
+replaces the previous file atomically. When two windows use the same path,
+the last successful save wins.
+
+The codec handles strings, booleans, integers through 64 bits, finite
+`Float32` and `Float64` values, nested records, `List`, `Set`, and
+`Optional`. Implement `SessionValue` to give a type its own wire format.
+The gearbox uses this for enum names so Python and Mojo can read the same file.
+
+The callback passed to `edit` is one undo step. If it raises, the model
+rolls back. For an edit spanning several events, call `begin` on the first
+change and `commit` once at the end.
+
+```mojo
+history.begin(model, "Adjust counter")
+model.count += 1
+model.count += 2
+_ = history.commit(model)
+_ = history.undo(model)
+_ = history.redo(model)
+```
+
+| Retain | Configure |
+| --- | --- |
+| One undoable edit and its redo | `mode=HistoryMode.SINGLE` |
+| Every edit along the current path | `mode=HistoryMode.LINEAR` (default) |
+| Up to N edits along the current path | `limit=N` |
+| Alternate futures after undo | `mode=HistoryMode.TREE` |
+
+`redo_branches(model)` lists the immediate choices in creation order.
+`redo(model, index)` follows one. Plain `redo(model)` retraces the last-used
+branch. `cancel(model)` rolls back an open edit. An edit that ends where it
+started preserves redo. Restoring a session starts a new in-memory history
+when the app constructs a fresh component. An external change to the tracked
+model disables navigation until the next edit establishes a new starting point.
+
+The save and undo boundaries can differ. For example, save a session struct
+containing both a document and a zoom level, and pass only the document to
+`History`. History relies on independent value copies and value equality.
+Even single-step undo needs before and after values for one edit. A large
+asset can be represented in the model by an immutable revision ID.
+
+The [Mojo gearbox](../../examples/gearbox.mojo) runs with `pixi run gearbox-mojo`.
+Crank, undo, shift ratio and undo again to see two redo branches. Reopen the
+window to resume the mechanical state with fresh controls and history. Each
+demo has its own file by default. To open a Python gearbox save in Mojo, run
+`./dist/moxi-gearbox "$HOME/Library/Application Support/Moxi/gearbox.json"`
+after building with `pixi run gearbox-mojo-build`. This saves subsequent edits
+to that path. See the [Python version](../python.md#undo-and-redo-an-edit) for the same exercise.
+
 ## Check behavior, then measure work
 
 Test commands without UI where possible. Add UI tests for the ownership boundaries

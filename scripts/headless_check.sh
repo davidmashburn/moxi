@@ -15,6 +15,10 @@ trap cleanup EXIT
 # boundary that Linux and other future headless targets must carry.
 mojo run -I src tests/portable_plot.mojo
 mojo run -I src tests/authoring.mojo
+mojo run -I src tests/session_file.mojo
+mojo run -I src tests/app_session.mojo
+mojo run -I src tests/history.mojo
+mojo run -I src -I examples tests/gearbox_native.mojo
 mojo run -I src examples/authoring/check.mojo
 mojo run -I src examples/authoring/workspace_check.mojo
 mojo run -I src examples/authoring/draft_revert_check.mojo

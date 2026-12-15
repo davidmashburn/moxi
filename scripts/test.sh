@@ -18,6 +18,9 @@ tests=(
   examples/authoring/workspace_check.mojo
   examples/authoring/draft_revert_check.mojo
   tests/component.mojo
+  tests/session_file.mojo
+  tests/app_session.mojo
+  tests/history.mojo
   tests/not_implemented.mojo
   tests/counter.mojo
   tests/form.mojo
@@ -102,7 +105,9 @@ for test_file in "${tests[@]}"; do
   mojo run -I src "$test_file"
 done
 
+mojo run -I src -I examples tests/gearbox_native.mojo
+
 # The generated fixture driver reaches the compact-pyramid resize assertions.
 PYTHONPATH=python python3 scripts/wave_a/verify.py dist/wave-a-check --mojo-only
 
-echo "Moxi test suite passed (${#tests[@]} files plus Wave A fixtures)"
+echo "Moxi test suite passed (${#tests[@]} files plus the native gearbox and Wave A fixtures)"

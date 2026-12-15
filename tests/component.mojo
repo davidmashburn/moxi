@@ -3,6 +3,66 @@
 from moxi import test_check
 from moxi import ComponentSlot
 from moxi import App, ClickEvent, ColumnView, Component, CounterState, Point, Rect
+from moxi import ActionEvent, Event, History, SessionState, session_decode, session_encode
+
+
+struct SavedCounter(SessionState, Equatable, ImplicitlyCopyable):
+    var count: Int
+
+    def __init__(out self):
+        self.count = 0
+
+
+def increment(mut model: SavedCounter) raises:
+    model.count += 1
+
+
+struct UndoableCounter(Component):
+    var model: SavedCounter
+    var history: History[SavedCounter]
+    var activations: Int
+
+    comptime INCREMENT = 10
+    comptime UNDO = 11
+
+    def __init__(out self, model: SavedCounter) raises:
+        self.model = model
+        self.history = History[SavedCounter]()
+        self.activations = 0
+
+    def build(self, bounds: Rect) -> ColumnView:
+        var view = ColumnView(bounds, 10, 4)
+        view.add_label(1, String(self.model.count), 24)
+        view.layout()
+        return view^
+
+    def update(mut self, event: Event, view: ColumnView) -> Bool:
+        if event.action_id == Self.UNDO:
+            return self.history.undo(self.model)
+        if event.action_id == Self.INCREMENT:
+            self.activations += 1
+            try:
+                return self.history.edit(self.model, "Increment", increment)
+            except:
+                return False
+        return False
+
+
+def component_model_boundaries() raises:
+    var bounds = Rect(0, 0, 200, 80)
+    var initial = session_decode[SavedCounter]('{"count":4}')
+    var app = App[UndoableCounter](UndoableCounter(initial), bounds)
+    test_check(app.view.child(0).text == "4")
+    test_check(app.dispatch(Event(ActionEvent(UndoableCounter.INCREMENT))))
+    test_check(app.view.child(0).text == "5")
+    var snapshot = session_encode(app.component.model)
+    test_check(app.dispatch(Event(ActionEvent(UndoableCounter.UNDO))))
+    test_check(app.view.child(0).text == "4" and app.component.activations == 1)
+    var reopened = App[UndoableCounter](
+        UndoableCounter(session_decode[SavedCounter](snapshot)), bounds,
+    )
+    test_check(reopened.view.child(0).text == "5" and reopened.component.activations == 0)
+    test_check(not reopened.dispatch(Event(ActionEvent(UndoableCounter.UNDO))))
 
 
 struct GreetingComponent(Component):
@@ -21,7 +81,8 @@ def built_child_count[ComponentType: Component](component: ComponentType) -> Int
     return view.child_count()
 
 
-def main():
+def main() raises:
+    component_model_boundaries()
     var greeting = GreetingComponent()
     test_check(built_child_count(greeting) == 1)
 

@@ -1,6 +1,7 @@
 """High-level component lifecycle for mounting, updating, and rendering."""
 
 from std.collections import List
+from std.reflection import reflect
 
 from .component import Component
 from .clipboard import ClipboardBackend
@@ -72,6 +73,7 @@ from .tasks import (
 from .column_view import ColumnView
 from .view_node import CONTAINER_KIND, ROOT_SCROLL_ID, TEXT_INPUT_VIEW_KIND
 from .window import WindowBackend
+from .session_file import SessionFile, SessionState
 
 
 struct App[ComponentType: Component & Deinitable]:
@@ -1061,6 +1063,36 @@ struct App[ComponentType: Component & Deinitable]:
         renderer.update_accessibility(self.accessibility())
         renderer.end_frame()
         self.clear_invalidation()
+
+    @staticmethod
+    def run_session[
+        Model: SessionState & Deinitable,
+        WindowType: WindowBackend,
+        RendererType: Renderer,
+    ](
+        component: Self.ComponentType,
+        bounds: Rect,
+        mut window: WindowType,
+        mut renderer: RendererType,
+        session: SessionFile[Model],
+    ) raises:
+        """Restore ``component.model``, run a fresh App, then save on success.
+
+        The component's ``model`` field must have the session's exact schema
+        type. Restoration precedes the first view build; all other component
+        fields and runtime state begin with the supplied component's values.
+        The existing host and renderer follow the ordinary ``run`` lifecycle.
+        A restore or run failure propagates without writing the session file.
+        """
+        comptime index = reflect[Self.ComponentType].field_index["model"]()
+        comptime assert (
+            reflect[Self.ComponentType].field_types()[index] == Model
+        ), "App.run_session requires component.model to match SessionFile's state type"
+        var restored = component
+        _ = session.restore(rebind[Model](reflect[Self.ComponentType].field_ref[index](restored)))
+        var application = Self(restored^, bounds)
+        application.run(window, renderer)
+        session.save(rebind[Model](reflect[Self.ComponentType].field_ref[index](application.component)))
 
     def run[
         WindowType: WindowBackend,
