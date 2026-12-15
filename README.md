@@ -34,7 +34,7 @@ this reconciliation does not schedule them.
 
 ## Owning plans
 
-- [Keep Objective-C inside the Apple backends](docs/design/apple-backend-boundary.md) — portable iOS Spring Study and migration of application-level Apple code.
+- [Keep Objective-C inside the Apple backends](docs/design/apple-backend-boundary.md) — implemented on `feat/portable-apple-demos`; integration into `main` is pending.
 
 - [Style, alignment and scrolling defaults](docs/design/style-layout-defaults.md)
 
