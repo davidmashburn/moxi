@@ -266,7 +266,8 @@ the existing owner. `App` itself is not implicitly copyable.
 Persist domain values, not runtime control IDs, delivery scopes, or caret internals.
 Loading a different document/session usually creates a new lifetime; refreshing
 values for the same document may preserve it. Make that choice explicit at the
-application boundary.
+application boundary. The native Python host provides a [dataclass-based session
+file](../python.md#resume-a-component-on-its-next-launch) for this pattern.
 
 ## Check behavior, then measure work
 

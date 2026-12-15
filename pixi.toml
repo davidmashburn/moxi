@@ -72,6 +72,7 @@ python-host-wheel = { cmd = "python scripts/build_python_host_wheel.py", depends
 python-host-wheel-check = { cmd = "python scripts/check_python_host_wheel.py", depends-on = ["python-host-wheel"] }
 python-component-check = { cmd = "env PYTHONPATH=python mojo run -I src tests/python_component.mojo" }
 python-graphics-check = { cmd = "env PYTHONPATH=python mojo run -I src tests/python_graphics.mojo" }
+gearbox = { cmd = "env PYTHONPATH=python:dist/python-host python examples/gearbox.py", depends-on = ["python-host-build"] }
 python-graphics-demo = { cmd = "env PYTHONPATH=python:dist/python-host python examples/python_graphics.py", depends-on = ["python-host-build"] }
 python-component-demo = { cmd = "env PYTHONPATH=python:dist/python-host python examples/python_counter.py", depends-on = ["python-host-build"] }
 component-demo-build = { cmd = "mojo build -I src -Xlinker native/macos_window.o -Xlinker -framework -Xlinker Cocoa examples/hello_component.mojo -o dist/moxi-component-demo", depends-on = ["native-object"] }

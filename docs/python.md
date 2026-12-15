@@ -120,6 +120,107 @@ Consumer machines with matching environments can install wheels for both
 packages and run application scripts without Pixi, Mojo or Xcode. The portable
 Python package can also be installed on its own for standalone figure exports.
 
+### Resume a component on its next launch
+
+For the counter above, declare the fields to save and pass one extra argument
+when opening the window.
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class SavedCounter:
+    count: int = 0
+
+moxi.run(Counter(), session=moxi.SessionFile("counter.json", SavedCounter))
+```
+
+The schema names the component attributes Moxi reads and restores. A component
+can inherit its schema to use the same field definitions for initialization and
+persistence. The gearbox does this with `GearboxState`, which declares the
+transmission, four shaft angles, and engaged clutches. The component constructs
+its radial controls and pointer capture separately. Close the gearbox after
+disengaging a clutch and turning its free gear. On relaunch the gear keeps that exact position, and the next drag starts
+with a fresh pointer gesture. The readout is computed from the restored angles.
+The demo stores its session in
+`~/Library/Application Support/Moxi/gearbox.json`.
+See the [complete gearbox example](../examples/gearbox.py).
+
+Pass a fresh component to start each session with fresh transient state. Reusing
+the same instance also reuses its in-memory controls. The host reads the file
+before the first build and writes it after a normal window close. A missing file
+uses the component's initial values. A malformed file raises an error before the
+window opens and leaves the file available for recovery. To start fresh, move the file aside. For an explicit Save command,
+call `session.save(component)` at the point you want a checkpoint.
+
+To move the boundary, add a typed field to the saved dataclass or move it to the
+component's transient attributes. Give new saved fields defaults so older files
+can still open. Fields can hold strings, booleans, integers, finite floats,
+enums, nested dataclasses, and typed lists or sets of those values. Choose a
+different path for each independent session. If two instances share a path,
+the last successful save wins.
+
+### Undo and redo an edit
+
+Give a component a `History` and wrap each user action in `edit`. For the
+counter above, add these lines to its constructor and increment handler.
+
+```python
+# In __init__, after initializing count:
+self.history = moxi.History(self, SavedCounter, limit=50)
+
+# In the increment handler:
+with self.history.edit("Increment"):
+    self.count += 1
+```
+
+Call `history.undo()` or `history.redo()` in a button handler and return its
+boolean result to request a redraw when the state changes. The dataclass selects
+which fields move together. A document can use the same dataclass for saves and
+undo, or a smaller undo schema when, for example, the selected tab should
+survive a restart but stay put while undoing a document edit.
+
+| Configuration | What happens after undoing and making another edit |
+| --- | --- |
+| `mode=moxi.HistoryMode.SINGLE` | Keeps one undoable edit and its redo. The new edit replaces the previous one. |
+| `limit=50` | Keeps the most recent 50 linear edits. A new edit discards the old redo path. |
+| `mode=moxi.HistoryMode.LINEAR` (default) | Same redo behavior, with unlimited depth by default. |
+| `mode=moxi.HistoryMode.TREE` | Keeps the old redo path as a sibling branch. |
+
+In tree mode, `history.redo_branches` lists the immediate choices by label.
+`history.redo(branch=0)` follows the first choice. A plain `redo()` retraces the
+branch you last undid at that fork. Editing after an undo creates a branch only
+when the selected state actually changes.
+
+For a gesture spanning multiple events, call `begin(label)` at the start and
+`commit()` at the end. Use `cancel()` to restore the pre-gesture values if the
+gesture should revert. The gearbox keeps the movement already shown when a
+gesture is interrupted, so it finishes that edit. Try cranking once, undoing,
+then shifting ratio and undoing again. Both outcomes are available at that fork.
+[Gearbox implementation](../examples/gearbox.py)
+
+History lives in memory. Reopening a saved component starts a new history at
+the restored values. Track changes to the selected fields inside edits. If
+their values change outside an edit, navigation stops and the next edit starts
+a fresh history from those values.
+
+History copies the selected attributes and compares them by value. Choose fields
+that support `deepcopy` and boolean equality. A one-step limit bounds the number
+of retained edits. A single edit to a large image can still require a large
+copy. For large media, an application can keep immutable asset revision IDs in
+the undo schema and manage the lifetime of the corresponding assets itself.
+An alternative retention policy is a byte budget, as in GIMP. Moxi's linear
+limit counts edits. [GIMP undo memory settings](https://docs.gimp.org/3.0/en/gimp-prefs-system-resources.html)
+
+An undo tree preserves alternative local futures, as in Vim. Selective undo
+reverses a chosen edit while preserving later independent work. In a shared
+document it can also scope undo to one author's edits. Archagon's causal trees
+represent dependencies among operations so replicas can merge. Restoring a previous whole-document snapshot
+would lose the intervening edits. [Vim undo branches](https://vimhelp.org/undo.txt.html#undo-branches)
+· [Qt undo limits and command grouping](https://doc.qt.io/qt-6/qundostack.html)
+· [Yjs selective undo](https://docs.yjs.dev/api/undo-manager)
+· [Archagon on causal trees](https://archagon.net/blog/2018/03/24/data-laced-with-history/)
+
 ### The Python–Mojo boundary
 
 Python supplies application state, declarative nodes with stable IDs, event

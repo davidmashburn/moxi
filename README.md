@@ -24,6 +24,16 @@ Python-owned window or `pixi run python-graphics-demo` for canvas drawing and
 an interactive plot. Edit and rerun either Python script using the same compiled
 runtime. For installation from wheels, see the [Python guide](docs/python.md#native-python-components-on-macos).
 
+Run `pixi run gearbox` to open a hand-cranked gearbox with two outputs branching
+off a shared idler. Drag any gear or use **Crank ¼ turn**. Click **Output** or
+**Aux** on the gear face to disengage its clutch. The recessed gear can spin
+freely while the other branch stays in mesh. Click again to seat the nearest
+tooth and resume drive. **Shift ratio** changes gearing and zeros the counters.
+Close and reopen to resume the same ratio, shaft positions, and clutches. See
+[how to choose which fields survive a restart](docs/python.md#resume-a-component-on-its-next-launch).
+Undo a crank, shift ratio instead, and undo again to explore both
+[redo branches](docs/python.md#undo-and-redo-an-edit).
+
 **x86-64 Linux.** Install the GTK4, Pango, and Cairo dependencies in the
 [layout workbench guide](docs/layout-workbench.md), then check and open the
 provisional native workbench from the repository root.

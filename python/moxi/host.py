@@ -3,18 +3,22 @@
 import math
 import sys
 import threading
+from typing import Optional
 
 from .component import Component
+from .session import SessionFile
 
 
 _running = False
 
 
 def run(
-    component: Component, *, title: str = "Moxi", width: float = 560, height: float = 320
+    component: Component, *, title: str = "Moxi", width: float = 560, height: float = 320,
+    session: Optional[SessionFile] = None,
 ) -> None:
     """Open a native window and return when it closes, preserving component state.
 
+    A session restores its declared fields before opening and saves on normal close.
     Call from the main thread. The optional moxi-python-host companion supplies
     the compiled runtime. Importing moxi or editing a component needs no compiler.
     """
@@ -43,6 +47,10 @@ def run(
         ) from error
     _running = True
     try:
+        if session is not None:
+            session.restore(component)
         _moxi_host.run(component, title, width, height)
+        if session is not None:
+            session.save(component)
     finally:
         _running = False
