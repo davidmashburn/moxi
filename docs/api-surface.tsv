@@ -34,6 +34,13 @@ Point	moxi.geometry	stable-core	portable geometry values
 Rect	moxi.geometry	stable-core	portable geometry values
 Size	moxi.geometry	stable-core	portable geometry values
 Transform	moxi.geometry	stable-core	portable geometry values
+History	moxi.history	provisional	model undo and redo history
+HistoryMode	moxi.history	provisional	model undo and redo history
+SessionFile	moxi.session_file	provisional	typed session persistence
+SessionState	moxi.session_file	provisional	typed session persistence
+SessionValue	moxi.session_file	provisional	typed session persistence
+session_decode	moxi.session_file	provisional	typed session persistence
+session_encode	moxi.session_file	provisional	typed session persistence
 AxisSize	moxi.content_layout	provisional	explicit content and weighted fill layout
 LayoutStyle	moxi.content_layout	provisional	explicit content and weighted fill layout
 LayoutNode	moxi.content_layout	provisional	explicit content and weighted fill layout

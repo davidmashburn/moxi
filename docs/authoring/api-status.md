@@ -28,3 +28,4 @@ Generated from `src/moxi/authoring/__init__.mojo`, `docs/authoring/api-lanes.tsv
 | `reset_headless` | `moxi.authoring.runtime` | stable-core | bounded authoring and session lifecycle |
 | `schedule_action` | `moxi.authoring.runtime` | stable-core | bounded authoring and session lifecycle |
 | `update_model` | `moxi.authoring.runtime` | stable-core | bounded authoring and session lifecycle |
+| `KeyedScope` | `moxi.authoring.scope` | stable-core | keyed child ownership and lifetime |

@@ -30,6 +30,8 @@ controls_basic	provisional	stateful UI support primitives
 controls_text	provisional	stateful UI support primitives
 controls_collection	provisional	stateful UI support primitives
 controls_state	provisional	stateful UI support primitives
+history	provisional	model undo and redo history
+session_file	provisional	typed session persistence
 control_state	provisional	stateful UI support primitives
 collection_state	provisional	stateful UI support primitives
 scrollbar	provisional	stateful UI support primitives

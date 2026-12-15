@@ -4,3 +4,4 @@ composition	stable-core	field projection and keyed child ownership
 delivery	stable-core	lifetime-scoped delivery envelopes
 identity	stable-core	child mount identity
 runtime	stable-core	bounded authoring and session lifecycle
+scope	stable-core	keyed child ownership and lifetime

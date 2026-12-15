@@ -84,6 +84,9 @@ moxi	SegmentCanvasPainter	fill_rect
 moxi	SegmentCanvasPainter	line
 moxi	SegmentCanvasPainter	line_batch
 moxi	SegmentCanvasPainter	set_canvas_bounds
+moxi	SessionState	validate
+moxi	SessionValue	from_session_json
+moxi	SessionValue	to_session_json
 moxi	TextShaper	shape
 moxi	VirtualItemBuilder	build
 moxi	WebReloadState	restore_reload_state

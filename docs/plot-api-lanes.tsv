@@ -9,6 +9,7 @@ plot_spec_names	provisional	typed plotting data, specification, or runtime
 plot_spec_json	provisional	typed plotting data, specification, or runtime
 plot_spec_types	provisional	typed plotting data, specification, or runtime
 plot_runtime	provisional	typed plotting data, specification, or runtime
+plot_theme	provisional	typed plotting data, specification, or runtime
 plot_view	provisional	typed plotting data, specification, or runtime
 plot_link	provisional	typed plotting data, specification, or runtime
 plot_api	provisional	focused plotting import path

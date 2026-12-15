@@ -10,6 +10,9 @@ Generated from `src/moxi_plot/__init__.mojo`, `docs/plot-api-lanes.tsv`, and the
 
 | Export | Module | Support lane | Ownership |
 | --- | --- | --- | --- |
+| `PlotInteractionColors` | `moxi_plot.plot_theme` | provisional | typed plotting data, specification, or runtime |
+| `PlotTheme` | `moxi_plot.plot_theme` | provisional | typed plotting data, specification, or runtime |
+| `altair_plot_theme` | `moxi_plot.plot_theme` | provisional | typed plotting data, specification, or runtime |
 | `PLOT_AREA` | `moxi_plot.plot_marks` | provisional | typed plotting data, specification, or runtime |
 | `PLOT_BAR` | `moxi_plot.plot_marks` | provisional | typed plotting data, specification, or runtime |
 | `PLOT_BAND` | `moxi_plot.plot_marks` | provisional | typed plotting data, specification, or runtime |
