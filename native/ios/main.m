@@ -3,19 +3,25 @@
 #import "MoxiDemoViewController.h"
 
 @interface MoxiAppDelegate : UIResponder <UIApplicationDelegate>
-@property(nonatomic, strong) UIWindow *window;
 @end
 
 @implementation MoxiAppDelegate
+@end
 
-- (BOOL)application:(UIApplication *)application
-    didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    (void)application;
-    (void)launchOptions;
-    self.window = [[UIWindow alloc] initWithFrame:CGRectMake(0.0, 0.0, 375.0, 812.0)];
+@interface MoxiSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+
+@implementation MoxiSceneDelegate
+
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)connectionOptions {
+    (void)session;
+    (void)connectionOptions;
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = [[MoxiDemoViewController alloc] init];
     [self.window makeKeyAndVisible];
-    return YES;
 }
 
 @end
