@@ -1,4 +1,5 @@
 """Native frame resource leases reject stale and malformed publications."""
+from std.sys.info import CompilationTarget
 from moxi import test_check, Size
 from moxi.backend import BACKEND_MACOS_APPKIT, BACKEND_LINUX
 from moxi.frame import SurfaceMetrics, FramePacket
@@ -46,7 +47,9 @@ def check_native_frame[kind: Int]() raises:
 
 
 def main() raises:
-    # Both adapters share resource validation and the same native C ABI.
-    check_native_frame[BACKEND_MACOS_APPKIT]()
-    check_native_frame[BACKEND_LINUX]()
+    # Resource validation is shared; scene rendering uses the host's native ABI.
+    comptime if CompilationTarget.is_macos():
+        check_native_frame[BACKEND_MACOS_APPKIT]()
+    else:
+        check_native_frame[BACKEND_LINUX]()
     print("Moxi native frame resource validation passed")
