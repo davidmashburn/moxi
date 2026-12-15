@@ -102,6 +102,11 @@ API to the same application runtime.
 
 ## Comparison with other frameworks
 
+Moxi spans two levels. Application authors declare views, much as they do in
+Xilem. Control authors work with retained state, events, layout, and paint
+commands, at a level closer to Masonry. The architecture guide compares that
+lower layer with FLTK and GTK4 as well. [Toolkit comparison and platform dependencies](ARCHITECTURE.md#what-moxi-owns)
+
 The [framework comparison](docs/authoring/comparisons.md) explains Moxi's choices
 alongside Xilem, Marko, Solid, React, Svelte, Vue, SwiftUI, Flutter, Qt Widgets,
 Qt Quick/QML, wxPython, and Enaml, with a separate discussion of Redux.
@@ -252,8 +257,12 @@ stream on every update. Native AppKit renders that stream directly, or it can
 be translated into the backend-neutral `Scene`/`SceneRenderer` path for the
 Metal and software backends.
 
-The Linux workbench shares the Mojo retained layout engine and uses GTK4 for
-the window and input, Cairo for drawing, and Pango for native paragraphs.
+A Moxi button on macOS is a hit target in the Mojo layout tree and a paint
+command drawn on a shared AppKit canvas. AppKit supplies the window and delivers
+mouse and keyboard events. Some controls use deeper platform integration, such
+as the native field editor for a focused single-line input. The provisional
+Linux workbench shares the Mojo layout and event logic, with GTK4 for the
+window and input, Cairo for drawing, and Pango for native paragraphs.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) documents the implemented contracts and
 lifecycle in full. [SPEC.md](SPEC.md) is long-term design material and

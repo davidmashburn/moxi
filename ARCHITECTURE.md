@@ -291,6 +291,30 @@ remain available as compatibility helpers. New composed code should use
 
 ## Rendering and windowing
 
+### What Moxi owns
+
+| Responsibility | Owner |
+| --- | --- |
+| Control identity, state, and interaction | The Mojo runtime reconciles the view tree, hit-tests laid-out nodes, tracks focus and presses, and routes actions to components. |
+| Layout and text | Moxi places controls and decides how to use measured text. Native paragraph measurement and painting use Core Text on macOS and Pango in the Linux workbench. Font metrics can therefore change geometry across hosts. |
+| Painting | Moxi describes a frame with ordered paint commands and canvas geometry. The AppKit renderer paints catalog controls on a shared view. Metal can draw supported scene content. The software scene renderer can exercise drawing headlessly. |
+| Desktop integration | The host owns the window, delivers native input, and connects text input, clipboard, and accessibility to the OS. The macOS host also uses a native field editor for focused single-line inputs. The provisional Linux workbench uses GTK4 and Cairo and implements a subset of the macOS controls. |
+
+For example, when a user presses a button, AppKit delivers a mouse event to
+`MoxiCanvasView`. The host translates it into a Moxi event. The Mojo runtime
+uses the control bounds to find the button and updates its pressed state. The
+renderer then paints the button on the shared canvas. A change to button hit
+testing belongs in the runtime. A change to which events reach Moxi when a
+drag crosses a window edge belongs in the host. [Mojo runtime](src/moxi/app_runtime.mojo) · [AppKit host](native/macos_window.m) · [Linux host](native/linux_window.c)
+
+| Toolkit | Closest Moxi counterpart |
+| --- | --- |
+| Xilem / Masonry | Xilem's declarative views correspond to Moxi's authoring layer. Masonry's retained widgets, event routing, and layout correspond to Moxi's runtime. This is the closest comparison for someone implementing a new control. [Xilem architecture](https://github.com/linebender/xilem/blob/main/ARCHITECTURE.md) |
+| FLTK | A custom FLTK widget implements `handle()` for events and `draw()` for appearance. Moxi gives control authors similar ownership of interaction and appearance, with drawing expressed as commands that a renderer consumes. [FLTK widget subclassing](https://www.fltk.org/doc-1.4/subclassing.html) |
+| GTK4 | GTK measures and allocates widgets, then snapshots them into render nodes for GSK. Moxi has its own layout tree and paint stream. On Linux, GTK also serves as Moxi's desktop host while Mojo lays out the controls inside the window. [GTK drawing model](https://docs.gtk.org/gtk4/drawing-model.html) |
+
+### Renderer and host contracts
+
 `Renderer` has these relevant operations:
 
 - `begin_frame()` clears the backend's previous command slots.
