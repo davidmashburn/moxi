@@ -2,6 +2,8 @@
 
 ## Remaining work after the gallery review
 
+The [independent input and collaborative editing plan](docs/design/multi-input-and-collaboration.md) covers local seats, multi-caret text, pen input and the shared undo boundary.
+
 ### December 12 · P05 plot styling and axis layout
 
 The [Altair plot preset and linked notebook](https://github.com/davidmashburn/moxi/tree/6aab0af098789a23285bfc234d321c78d6d4270e/examples/linked_notebook) shipped on main. Moxi’s macOS renderer uses the resolved font to fit and place styled axis labels and centered titles. Standalone SVG uses estimated metrics. The [reference matching skill](https://github.com/davidmashburn/moxi/tree/6aab0af098789a23285bfc234d321c78d6d4270e/.agents/skills/match-reference-ui) documents paired captures and input replay for other UI components.
