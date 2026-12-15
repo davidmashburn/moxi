@@ -15,6 +15,8 @@ void *moxi_ios_host_create(
 );
 
 void moxi_ios_host_destroy(void *handle);
+void moxi_ios_host_set_active(void *handle, int active);
+void moxi_ios_host_set_animating(void *handle, int animating);
 void moxi_ios_host_request_frame(void *handle);
 void moxi_ios_host_resize(void *handle, float width, float height);
 void moxi_ios_host_text(void *handle, const char *text, int start, int end);

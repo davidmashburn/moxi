@@ -420,9 +420,11 @@ without probing platform internals.
 hosts, iOS, Android, and Web. Named iOS/Android/Web adapters normalize host
 input and provide deterministic software fallbacks (plus SVG frame export on
 Web). `native/hosts/` contains the platform-owned UIKit/Metal, Android-NDK,
-and browser lifecycle/input shims. `native/ios/MoxiHost.xcodeproj` and
-`native/android/` build small host demos, while `native/web/host_demo.html` is
-browser-runnable. This macOS package does not link those SDK/runtime surfaces;
+and browser lifecycle/input shims. The iOS simulator target links one Mojo app
+from `examples/mobile/` against the shared UIKit presenter. Its C ABI carries
+logical-point drawing commands, controls, input and elapsed frame time. The
+Mojo entry owns scene layout and interaction semantics. `native/android/`
+builds the Android host demo and `native/web/host_demo.html` runs in a browser. This macOS package does not link those SDK/runtime surfaces;
 `HostContract` therefore continues to fail closed for Mojo package-side native
 availability even though the host artifacts themselves are buildable.
 

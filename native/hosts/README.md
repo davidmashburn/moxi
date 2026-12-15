@@ -1,14 +1,15 @@
 # Native host slices
 
-These files are small host-owned lifecycle/input bridges. They deliberately
-stop at the scalar callback boundary in [`moxi_host.h`](moxi_host.h): Moxi
-receives normalized resize, pointer/touch, key, text, composition, and frame
-notifications, while the platform owns its application object and surface.
+The platform owns its application object and surface. The lifecycle bridge passes
+normalized resize, input, composition and frame notifications through `moxi_host.h`.
+The iOS application presenter also implements the drawing and control contract in
+[`moxi_app.h`](moxi_app.h).
 
 - `moxi_ios_host.m` is a UIKit `MTKView` that reports layout, touch, drawable,
   and frame callbacks. `../ios/MoxiHost.xcodeproj` is an app target and
   `../../scripts/ios_build.sh` builds a signed arm64 simulator app with UIKit,
-  Metal, and MetalKit.
+  Metal, and MetalKit. The shell links either Spring Study or Counter from
+  [the portable Mojo applications](../../examples/mobile/README.md).
 - `moxi_android_host.cpp` owns an `ANativeWindow*` lifetime and translates NDK
   motion/key events. `../android/` contains the CMake/JNI host and a tiny
   installable APK target; `../../scripts/android_build.sh` builds the arm64
@@ -19,8 +20,7 @@ notifications, while the platform owns its application object and surface.
   listeners. `../web/host_demo.html` is a browser-run Canvas example, while
   `presentSVG()` is the deterministic browser fallback.
 
-The current `osx-arm64` Mojo package does not link UIKit, the Android NDK, or a
-browser runtime. `scripts/host_check.sh` checks the Android NDK/APK and iOS
-simulator app when their SDKs are installed, and always runs the Web host under
-Node. The Mojo `HostContract` reports the portable bridge separately from the
-native host artifact: Mojo code is not yet compiled to iOS, Android, or Web.
+The desktop Mojo package and platform host artifacts have separate build targets.
+`scripts/host_check.sh` checks the mobile artifacts when their SDKs are available
+and runs the web host under Node. The iOS simulator target cross-compiles a
+selected Mojo application object and links it into the UIKit executable.

@@ -1,0 +1,97 @@
+"""Scalar immediate commands shared by portable apps and native presenters.
+
+The matching C contract is native/hosts/moxi_app.h. No toolkit types cross it.
+"""
+from std.ffi import external_call
+
+comptime STATE_BYTES = 512
+comptime STATE_ALIGNMENT = 16
+comptime ACTION = 20
+comptime POINTER_DOWN = 1
+comptime POINTER_UP = 5
+comptime POINTER_MOVE = 6
+comptime TOUCH_BEGIN = 16
+comptime TOUCH_UPDATE = 17
+comptime TOUCH_END = 18
+comptime POINTER_CANCEL = 19
+comptime FONT_SYSTEM = 0
+comptime FONT_SERIF = 1
+comptime WEIGHT_REGULAR = 0
+comptime WEIGHT_BOLD = 1
+comptime ALIGN_LEFT = 0
+comptime ALIGN_CENTER = 1
+comptime CONTROL_BUTTON = 1
+comptime CONTROL_SLIDER = 2
+comptime STYLE_PRIMARY = 1
+comptime STYLE_SECONDARY = 2
+
+
+def clamp(value: Float32, low: Float32, high: Float32) -> Float32:
+    return max(low, min(high, value))
+
+
+def begin(color: UInt32):
+    external_call["moxi_host_begin", NoneType](color)
+
+
+def end():
+    external_call["moxi_host_end", NoneType]()
+
+
+def clip(x: Float32, y: Float32, width: Float32, height: Float32, radius: Float32):
+    external_call["moxi_host_clip", NoneType](x, y, width, height, radius)
+
+
+def pop_clip():
+    external_call["moxi_host_pop_clip", NoneType]()
+
+
+def rect(x: Float32, y: Float32, width: Float32, height: Float32,
+         radius: Float32, color: UInt32):
+    external_call["moxi_host_rect", NoneType](x, y, width, height, radius, color)
+
+
+def ellipse(x: Float32, y: Float32, width: Float32, height: Float32,
+            color: UInt32):
+    external_call["moxi_host_ellipse", NoneType](x, y, width, height, color)
+
+
+def line(x1: Float32, y1: Float32, x2: Float32, y2: Float32,
+         width: Float32, color: UInt32):
+    external_call["moxi_host_line", NoneType](x1, y1, x2, y2, width, color)
+
+
+def text(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
+         value: String, size: Float32, face: Int32 = FONT_SYSTEM,
+         weight: Int32 = WEIGHT_REGULAR, align: Int32 = ALIGN_LEFT,
+         color: UInt32 = 0x000000FF):
+    var source = value
+    var native = source.as_c_string_span()
+    external_call["moxi_host_text", NoneType](
+        id, x, y, width, height, native.ptr(), size, face, weight, align, color)
+
+
+def button(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
+           label: String, glyph: String, style: Int32,
+           fill: UInt32, foreground: UInt32, radius: Float32):
+    var source = label
+    var native = source.as_c_string_span()
+    var glyph_source = glyph
+    var native_glyph = glyph_source.as_c_string_span()
+    external_call["moxi_host_control", NoneType](
+        Int32(CONTROL_BUTTON), id, x, y, width, height, native.ptr(),
+        native_glyph.ptr(), radius,
+        Float32(0), Float32(0), Float32(1), style, fill, foreground)
+
+
+def slider(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
+           label: String, value: Float32, minimum_track: UInt32, maximum_track: UInt32):
+    var source = label
+    var native = source.as_c_string_span()
+    var glyph = String("")
+    var native_glyph = glyph.as_c_string_span()
+    external_call["moxi_host_control", NoneType](
+        Int32(CONTROL_SLIDER), id, x, y, width, height, native.ptr(),
+        native_glyph.ptr(), Float32(0),
+        value, Float32(0), Float32(1), Int32(STYLE_PRIMARY),
+        minimum_track, maximum_track)

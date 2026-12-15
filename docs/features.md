@@ -430,8 +430,10 @@ its evidence is in [support-matrix.md](support-matrix.md).
   `osx-arm64` and `linux-64`. The [browser runtime experiment](browser-moxi-runtime.md)
   uses a separate compiler route for a bounded application.
 
-`pixi run ios-build` requires Xcode and produces a signed arm64 simulator app
-at `output/ios-host-sim/MoxiHost.app`. `pixi run android-build` requires the
+`pixi run ios-build` builds Spring Study for the arm64 iOS simulator at
+`output/ios-host-sim/MoxiHost.app`. `pixi run ios-build counter` builds Counter
+in the `counter/` subdirectory. Both use Xcode and the same UIKit shell.
+[Mobile app build and interaction guide](../examples/mobile/README.md). `pixi run android-build` requires the
 Android SDK/NDK and produces a signed arm64 API-35 APK at
 `output/android/moxi-host-debug.apk`. To inspect the browser host, serve the
 repository and open `native/web/host_demo.html`, for example:

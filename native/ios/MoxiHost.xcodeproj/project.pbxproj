@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A00000000000000000000001 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000011 /* main.m */; };
-		A00000000000000000000002 /* MoxiDemoViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* MoxiDemoViewController.m */; };
+		A00000000000000000000002 /* MoxiAppViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* MoxiAppViewController.m */; };
 		A00000000000000000000003 /* moxi_ios_host.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* moxi_ios_host.m */; };
 		A00000000000000000000004 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000021 /* UIKit.framework */; };
 		A00000000000000000000005 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000022 /* Metal.framework */; };
@@ -18,8 +18,8 @@
 /* Begin PBXFileReference section */
 		A00000000000000000000010 /* MoxiHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MoxiHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A00000000000000000000011 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
-		A00000000000000000000012 /* MoxiDemoViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiDemoViewController.m; sourceTree = "<group>"; };
-		A00000000000000000000014 /* MoxiDemoViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MoxiDemoViewController.h; sourceTree = "<group>"; };
+		A00000000000000000000012 /* MoxiAppViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiAppViewController.m; sourceTree = "<group>"; };
+		A00000000000000000000014 /* MoxiAppViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MoxiAppViewController.h; sourceTree = "<group>"; };
 		A00000000000000000000013 /* moxi_ios_host.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = moxi_ios_host.m; sourceTree = "<group>"; };
 		A00000000000000000000015 /* moxi_ios_host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = moxi_ios_host.h; sourceTree = "<group>"; };
 		A00000000000000000000016 /* moxi_host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = moxi_host.h; sourceTree = "<group>"; };
@@ -58,8 +58,8 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000011 /* main.m */,
-				A00000000000000000000012 /* MoxiDemoViewController.m */,
-				A00000000000000000000014 /* MoxiDemoViewController.h */,
+				A00000000000000000000012 /* MoxiAppViewController.m */,
+				A00000000000000000000014 /* MoxiAppViewController.h */,
 			);
 			path = .;
 			sourceTree = "<group>";
@@ -100,6 +100,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = A00000000000000000000061 /* Build configuration list for PBXNativeTarget "MoxiHost" */;
 			buildPhases = (
+				A00000000000000000000033 /* Compile portable app */,
 				A00000000000000000000030 /* Sources */,
 				A00000000000000000000031 /* Frameworks */,
 				A00000000000000000000032 /* Resources */,
@@ -154,13 +155,28 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		A00000000000000000000033 /* Compile portable app */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Compile portable app";
+			outputPaths = ("$(DERIVED_FILE_DIR)/moxi_portable_app.o");
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/../../scripts/ios_compile_app.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		A00000000000000000000030 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000001 /* main.m in Sources */,
-				A00000000000000000000002 /* MoxiDemoViewController.m in Sources */,
+				A00000000000000000000002 /* MoxiAppViewController.m in Sources */,
 				A00000000000000000000003 /* moxi_ios_host.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -202,6 +218,10 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = Info.plist;
+				MOXI_APP = spring;
+				MOXI_APP_DISPLAY_NAME = "Spring Study";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/moxi_portable_app.o");
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = org.moxi.host-demo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -217,6 +237,10 @@
 				CODE_SIGNING_REQUIRED = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = Info.plist;
+				MOXI_APP = spring;
+				MOXI_APP_DISPLAY_NAME = "Spring Study";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/moxi_portable_app.o");
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = org.moxi.host-demo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
