@@ -3,14 +3,20 @@ import hashlib
 import json
 from pathlib import Path
 import platform
+import shlex
 import subprocess
 import sys
 
 repo = Path(__file__).resolve().parents[2]
 output = Path(sys.argv[1])
-sources = sorted([*repo.glob("src/**/*.mojo"), repo / "native/macos_window.m", repo / "native/macos_window_state.h", repo / "native/macos_window_tables.def",
-                  *Path(__file__).parent.glob("capture.*"), Path(__file__),
-                  Path(__file__).with_name("run.sh")])
+# Ask the compiler for the local transitive includes used by the bitmap host.
+dependencies = subprocess.check_output(
+    ["clang", "-MM", "-fobjc-arc", "native/tests/macos_bitmap_capture.m"], cwd=repo, text=True
+)
+inputs = shlex.split(dependencies.partition(":")[2].replace("\\\n", " "))
+native_sources = [(repo / name).resolve() for name in inputs if name.startswith("native/")]
+sources = sorted({*repo.glob("src/**/*.mojo"), *native_sources, Path(__file__).with_name("capture.mojo"),
+                  Path(__file__), Path(__file__).with_name("run.sh")})
 fingerprint = hashlib.sha256(b"".join(
     str(p.relative_to(repo)).encode() + p.read_bytes() for p in sources)).hexdigest()
 states = [

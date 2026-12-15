@@ -69,3 +69,11 @@ struct WorldPanel:
         return external_call["ms_panel_project", Float64](self._view,x,y,Int32(1))
     def render(self, source_owner: UInt64, slot: Int32) -> Bool:
         return external_call["ms_panel_render", Int32](self._view,source_owner,slot) != 0
+
+    def bind_text_geometry(self, source_owner: UInt64, focused: Bool):
+        """Project AppKit's source editor bounds into the selected panel destination."""
+        external_call["ms_panel_bind_text_geometry", NoneType](self._view, source_owner, Int32(focused))
+
+    @staticmethod
+    def unbind_text_geometry():
+        external_call["ms_panel_bind_text_geometry", NoneType](UInt64(0), UInt64(0), Int32(0))

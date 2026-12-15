@@ -1,5 +1,6 @@
 """Normal entry point. --replay drives this same mounted app, never a mock view."""
 from std.sys import argv
+from std.sys.defines import get_defined_int
 from std.time import perf_counter_ns
 from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
 from host import open_app, render, drain, tick
@@ -14,7 +15,10 @@ def main() raises:
     render(app, window, paint, graph)
     var args = argv()
     if len(args) == 3 and args[1] == "--replay":
-        replay(app, window, paint, graph, args[2])
+        comptime if get_defined_int["MOXI_REPLAY", 0]():
+            replay(app, window, paint, graph, args[2])
+        else:
+            raise Error("Use run.py --replay to build the replay driver")
         window.close()
         return
     var previous = perf_counter_ns()

@@ -1,5 +1,5 @@
 """Finite, opt-in replay of the real app for reproducible capture evidence."""
-from std.ffi import external_call
+from moxi.window_services import capture_frame
 from moxi import App, Rect, Point, Event, PointerEvent, ScrollEvent, ClickEvent
 from moxi.event import POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_CANCEL_KIND
 from graph_app import GraphApp, CANVAS, FIND, NEIGHBORS
@@ -44,8 +44,3 @@ def replay_action(mut app: App[GraphApp], phase: Int, directory: String) raises:
         app.component.message = "Recovered: unsupported .jpg rejected; SVG still available"
         export_graph(app.component, bounds, String(directory, "/recovered.svg"))
     app.rebuild()
-
-def capture_frame(var path: String) raises:
-    var c_path = path.as_c_string_span()
-    if external_call["fdg_capture_frame", Int32](c_path.ptr()) != 0:
-        raise Error("Native content capture failed")

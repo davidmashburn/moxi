@@ -21,7 +21,7 @@ All tasks have D04-specific names; existing tasks and galleries remain separate.
 | `pixi run d04-mindmap-consumer` | Compile three packages, then run a consumer outside the source checkout |
 | `pixi run d04-mindmap-benchmark` | Headless layout and real application update/paint-list measurements |
 
-Public headless modules are `moxi_mindmap.model`, `.codec`, `.history` and `.layout`. `MindMapApp` composes those with the public canvas. `storage` is optional macOS FFI, linked with `native/mindmap/storage.m` and Cocoa; it is not required by the clean headless consumer. See `packages/moxi_mindmap/README.md`. Package consumption is demonstrated with `.mojoc` files; registry distribution, installer signing and notarization are not supplied.
+Public headless modules are `moxi_mindmap.model`, `.codec`, `.history` and `.layout`. `MindMapApp` composes those with the public canvas. Optional `storage` links portable `src/moxi_mindmap/storage.cpp` with libxml2 for bounded Freeplane import and POSIX atomic files. Its dialog wording and recovery location are selected in Mojo through generic window/system services; those services use Cocoa in the macOS app. Storage is not required by the clean headless consumer. See `packages/moxi_mindmap/README.md`. Package consumption is demonstrated with `.mojoc` files; registry distribution, installer signing and notarization are not supplied.
 
 The app opens with an original synthetic useful map. Its production loop polls `MacOSWindowInstance` input and uses the same controller as replay. It retains explicit native instance ownership; the test capture helper selects only its exact window title. The capture helper is not an input/runtime implementation.
 

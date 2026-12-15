@@ -266,3 +266,7 @@ double ms_renderer_timing(uint64_t handle, int metric) {
     return NAN;
   }
 }
+
+void ms_panel_bind_text_geometry(uint64_t view, uint64_t source, int focused) {
+  moxi_composition_bind_text_projection(source, view, focused, view ? ms_panel_caret_bounds : NULL);
+}

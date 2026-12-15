@@ -1,4 +1,6 @@
 """Replay the notebook's assay scene through an AppKit PlotView."""
+from std.os import abort, getenv
+from moxi.event import POINTER_DOWN_KIND, POINTER_UP_KIND, DRAG_UPDATE_KIND
 from std.ffi import external_call
 from std.sys import argv
 from moxi import App, PlotSelection, Point, Rect, WindowConfig
@@ -122,22 +124,26 @@ def main() raises:
     var last = first
     for step in steps:
         if held and (step.at.x != last.x or step.at.y != last.y):
-            external_call["cohort_mouse_drag", NoneType](step.at.x, step.at.y, Int32(step.shift))
+            external_call["moxi_replay_pointer", NoneType](Int32(DRAG_UPDATE_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(1))
             drain(app, window)
         last = step.at
         if step.down:
             held = True
-            external_call["cohort_mouse_click", NoneType](step.at.x, step.at.y, Int32(1), Int32(step.shift), Int32(step.count))
+            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_DOWN_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
             drain(app, window)
         if step.up:
             held = False
-            external_call["cohort_mouse_click", NoneType](step.at.x, step.at.y, Int32(0), Int32(step.shift), Int32(step.count))
+            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_UP_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
             drain(app, window)
         app.render(renderer)
         canvas.render_scene(app.component.build_scene())
         window.present()
         var filename = String("moxi-", step.name, ".png")
-        external_call["cohort_snapshot", NoneType](filename.as_c_string_span().ptr())
+        var capture_dir = getenv("MOXI_COHORT_CAPTURE", "")
+        if capture_dir:
+            var destination = capture_dir + "/" + filename
+            if not external_call["moxi_replay_capture", Int32](destination.as_c_string_span().ptr()):
+                abort("Frame capture failed")
         var selection = app.component.runtime.selection()
         var keys = String("[")
         for i in range(selection.count()):

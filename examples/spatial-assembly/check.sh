@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if ! command -v mojo >/dev/null; then exec pixi run bash examples/spatial-assembly/check.sh "$@"; fi
-bash examples/spatial-assembly/build.sh > /tmp/moxi-d07-build.log 2>&1
+bash examples/spatial-explorer/build.sh --replay > /tmp/moxi-d07-explorer-build.log 2>&1
+bash examples/spatial-assembly/build.sh --replay > /tmp/moxi-d07-build.log 2>&1
 for test in contract assembly; do
   clang++ -std=c++20 -O2 -Wall -Wextra -Werror native/spatial/core.cpp "tests/spatial/$test.cpp" -o "dist/spatial-assembly/$test-test"
   "dist/spatial-assembly/$test-test" > "/tmp/moxi-d07-$test.log" 2>&1
@@ -35,7 +36,7 @@ for app in spatial-explorer spatial-assembly; do
   cp "examples/$app/main.mojo" "$consumer/main.mojo"
   link=(-Xlinker "$PWD/dist/$app/host.o" -Xlinker "$PWD/dist/spatial-explorer/libmoxi_spatial.a" -Xlinker "$PWD/dist/spatial-explorer/text.o")
   for framework in Cocoa CoreText Metal QuartzCore; do link+=(-Xlinker -framework -Xlinker "$framework"); done
-  mojo build -I "$consumer" "${link[@]}" -Xlinker -lc++ "$consumer/main.mojo" -o "$consumer/$app" > "/tmp/moxi-d07-packaged-$app-build.log" 2>&1
+  mojo build -D MOXI_REPLAY=1 -I "$consumer" "${link[@]}" -Xlinker -lc++ "$consumer/main.mojo" -o "$consumer/$app" > "/tmp/moxi-d07-packaged-$app-build.log" 2>&1
 done
 "$consumer/spatial-explorer" --replay /tmp/moxi-d07-explorer-replay > /tmp/moxi-d07-explorer-replay.log 2>&1
 tail -1 /tmp/moxi-d07-explorer-replay.log

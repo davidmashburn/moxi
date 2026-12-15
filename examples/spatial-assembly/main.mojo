@@ -1,4 +1,7 @@
 """Second public consumer. App glue: layout, tool choice, event dispatch and scheduling."""
+from std.math import isfinite
+from moxi.geometry import Point, Rect
+from std.sys.defines import get_defined_int
 from std.ffi import external_call
 from std.sys import argv
 from std.time import perf_counter_ns, sleep
@@ -42,9 +45,45 @@ struct Control(ImplicitlyCopyable):
         self.value = value
 
 
-def label(slot: Int32, text: String, x: Float32, y: Float32, w: Float32, h: Float32, size: Float32 = 13):
-    var value = text
-    external_call["sa_label", NoneType](slot,value.as_c_string_span().ptr(),x,y,w,h,size)
+def label(slot: Int32, var text: String, x: Float32, y: Float32, w: Float32, h: Float32, size: Float32 = 13):
+    external_call["moxi_window_set_label_at", NoneType](
+        slot, text.as_c_string_span().ptr(), x, y, w, h,
+        Float32(0.80), Float32(0.87), Float32(0.95), Float32(1), size, Int32(1),
+    )
+
+
+def initialize_panel():
+    external_call["moxi_window_set_surface", NoneType](
+        Float32(0.028), Float32(0.045), Float32(0.07), Float32(1),
+    )
+    external_call["moxi_window_begin_frame", NoneType]()
+    label(0,"ASSEMBLY / INSPECTOR",22,16,950,38,27)
+    label(1,"D07   •   One document / two views   •   Experimental copied-image Metal",24,55,1100,25,13)
+    label(2,"TRANSFORM HIERARCHY",24,104,210,24,12)
+    label(3,"PERSPECTIVE",252,104,420,25,13)
+    label(4,"ORTHOGRAPHIC / FRONT",728,104,420,25,13)
+    label(5,"MANIPULATE",24,328,200,24,12)
+    label(6,"O orbit   P pan   S select   M probe   X translate   R rotate   Esc cancel   Cmd Z undo",252,718,930,24,12)
+    label(7,"Right-handed +Y  •  world units  •  probe anchors follow transforms  •  clip has no cap",252,747,930,22,11)
+
+
+def set_clip(enabled: Bool, x: Float32 = 0):
+    external_call["moxi_window_set_clip", NoneType](
+        Int32(enabled), x, Float32(140), Float32(440), Float32(390),
+    )
+
+
+def numeric_field(var text: String, focused: Bool):
+    var empty = String()
+    var end = Int32(text.byte_length())
+    external_call["moxi_window_set_text_input_at", NoneType](
+        Int32(0), text.as_c_string_span().ptr(), Float32(24), Float32(482),
+        Float32(204), Float32(32), Float32(0.07), Float32(0.1), Float32(0.15),
+        Float32(1), Float32(0.95), Float32(0.95), Float32(1), Float32(1),
+        Float32(4), Float32(16), Int32(0), Int32(focused), end, end, end,
+        empty.as_c_string_span().ptr(), Int32(0), Int32(0),
+    )
+
 
 
 def number(value: Float64) -> String:
@@ -54,20 +93,22 @@ def number(value: Float64) -> String:
 
 
 def draw_view(view: SpatialViewport, slot: Int32, x: Float32, tool: SpatialTool) -> Bool:
-    external_call["sa_unclip", NoneType]()
+    set_clip(False)
     var ok = view.render(slot)
     label(20+slot,"" if ok else "View disposed / unavailable\nRecreate to recover",x+45,285,350,90,21)
-    external_call["sa_clip", NoneType](x)
+    set_clip(True, x)
     if ok:
         var lines = view.overlays(tool)
         for line in lines:
-            external_call["sa_line", NoneType](Float32(line.x1),Float32(line.y1),Float32(line.x2),Float32(line.y2),Float32(line.color.x),Float32(line.color.y),Float32(line.color.z),Int32(line.handle))
+            external_call["moxi_window_add_custom_line", NoneType](Float32(line.x1),Float32(line.y1),Float32(line.x2),Float32(line.y2),Float32(line.color.x),Float32(line.color.y),Float32(line.color.z),Float32(1),Float32(3 if line.handle else 1))
 
-    external_call["sa_unclip", NoneType]()
+    set_clip(False)
     return ok
 
 
 struct Assembly:
+    var frames: List[Rect]
+    var control_builds: Int
     var left: SpatialViewport
     var right: SpatialViewport
     var active: View
@@ -82,6 +123,8 @@ struct Assembly:
     var message: String
 
     def __init__(out self, owner: UInt64, scale: Float64) raises:
+        self.frames = List[Rect]()
+        self.control_builds = 0
         self.left = SpatialViewport()
         self.right = SpatialViewport(self.left)
         self.active = View.LEFT
@@ -114,7 +157,50 @@ struct Assembly:
         _ = self.left.set_camera(camera)
         if not self.left.mount(owner) or not self.right.mount(owner):
             raise Error("Experimental native renderer unavailable")
-        external_call["sa_init", NoneType]()
+        initialize_panel()
+
+    def button(mut self, control: Control, var name: String, x: Float32, y: Float32,
+               width: Float32, active: Bool):
+        debug_assert(Int(control.value) == len(self.frames))
+        self.frames.append(Rect(x, y, width, 30))
+        external_call["moxi_window_set_button_at", NoneType](
+            control.value, name.as_c_string_span().ptr(), x, y, width, Float32(30),
+            Float32(0.20 if active else 0.085), Float32(0.29 if active else 0.13),
+            Float32(0.37 if active else 0.19), Float32(1), Float32(0.93),
+            Float32(0.96), Float32(1), Float32(1), Float32(5), Float32(13),
+            Int32(0), Int32(0), Int32(0), Int32(0), Int32(1),
+        )
+
+    def hit(self, x: Float32, y: Float32) -> Int32:
+        for i in range(len(self.frames)):
+            if self.frames[i].contains(Point(x, y)):
+                return Int32(i)
+        return Control.NONE.value
+
+    def controls(mut self, selected: UInt64, tool: Int32, measure: Bool,
+                 clipped: Bool, disposed: Bool):
+        self.frames.clear()
+        self.control_builds += 1
+        self.button(Control.CARRIER, "10  /  Carrier", 24, 138, 204, selected == 10)
+        self.button(Control.ARM, "    72  /  Arm", 24, 178, 204, selected == 72)
+        self.button(Control.JOINT, "        405  /  Joint", 24, 218, 204, selected == 405)
+        self.button(Control.BALANCE, "    93  /  Balance", 24, 258, 204, selected == 93)
+        self.button(Control.SELECT, "Select [S]", 24, 364, 98, tool == 0 and not measure)
+        self.button(Control.ORBIT, "Orbit [O]", 130, 364, 98, tool == 1)
+        self.button(Control.PAN, "Pan [P]", 24, 402, 98, tool == 2)
+        self.button(Control.AXIS, "X axis [X]", 130, 402, 98, tool == 3)
+        self.button(Control.ROTATE, "Z rotation [R]", 24, 440, 98, tool == 9)
+        self.button(Control.SCALE, "Scale", 130, 440, 98, tool == 10)
+        self.button(Control.APPLY, "Apply numeric", 24, 524, 204, False)
+        self.button(Control.PROBE, "Surface probe [M]", 252, 556, 210, measure)
+        self.button(Control.CLEAR, "Clear probes", 476, 556, 210, False)
+        self.button(Control.CLIP, "Disable clip" if clipped else "Clip X >= 0", 728, 556, 210, clipped)
+        self.button(Control.PLANE, "Plane +0.25", 952, 556, 210, False)
+        self.button(Control.UNDO, "Undo", 24, 576, 98, False)
+        self.button(Control.REDO, "Redo", 130, 576, 98, False)
+        self.button(Control.FIT, "Fit both", 24, 620, 204, False)
+        self.button(Control.DISPOSE, "Recreate right" if disposed else "Dispose right", 728, 650, 210, disposed)
+        self.button(Control.SLOW, "Slow geometry", 952, 650, 210, False)
 
     def cancel(self):
         _ = self.left.command(SpatialCommand.CANCEL)
@@ -133,9 +219,13 @@ struct Assembly:
             var tools: List[SpatialTool] = [SpatialTool.SELECT,SpatialTool.ORBIT,SpatialTool.PAN,SpatialTool.AXIS_X,SpatialTool.ROTATE_Z,SpatialTool.SCALE]
             self.tool = tools[Int(i-Control.SELECT.value)]
         elif i == Control.APPLY.value:
-            var text = self.numeric
-            var value = external_call["sa_parse", Float64](text.as_c_string_span().ptr())
-            self.message = "Numeric edit committed through shared operation." if self.left.operation(self.tool,value) else "Numeric operation rejected; select a transform tool and a finite valid value."
+            var applied = False
+            try:
+                var value = Float64(self.numeric.strip())
+                applied = isfinite(value) and self.left.operation(self.tool, value)
+            except:
+                pass
+            self.message = "Numeric edit committed through shared operation." if applied else "Numeric operation rejected; select a transform tool and a finite valid value."
         elif i == Control.PROBE.value:
             self.measuring = not self.measuring
             self.tool = SpatialTool.SELECT
@@ -172,7 +262,7 @@ struct Assembly:
                 self.controls_dirty = True
                 self.dirty = True
                 return
-            self.armed = Control(external_call["sa_hit", Int32](Float32(x),Float32(y)))
+            self.armed = Control(self.hit(Float32(x), Float32(y)))
             if self.armed.value >= 0:
                 self.cancel()
             elif y >= 140 and y <= 530 and ((x >= 252 and x <= 692) or (x >= 728 and x <= 1168)):
@@ -196,7 +286,7 @@ struct Assembly:
                 self.dirty = self.right.pointer_move(x,y,(event.modifiers & MOD_SHIFT) != 0) or self.dirty
         elif event.kind == POINTER_UP_KIND or event.kind == DROP_KIND:
             if self.armed.value >= 0:
-                if self.armed.value == external_call["sa_hit", Int32](Float32(x),Float32(y)):
+                if self.armed.value == self.hit(Float32(x), Float32(y)):
                     var c = self.armed
                     self.action(c)
             elif self.active.value == View.LEFT.value:
@@ -255,12 +345,12 @@ struct Assembly:
         var selected = self.left.metric(SpatialMetric.SELECTED)
         self.controls_dirty = self.controls_dirty or selected != self.selected
         if self.controls_dirty:
-            external_call["sa_controls", NoneType](Int32(selected),self.tool.value,Int32(self.measuring),Int32(self.left.clip().enabled),Int32(self.right.state() == SpatialState.DISPOSED or self.right.state() == SpatialState.FAILED))
-            var text = self.numeric
-            external_call["sa_numeric", NoneType](text.as_c_string_span().ptr(),Int32(self.numeric_focus))
+            self.controls(selected, self.tool.value, self.measuring, self.left.clip().enabled,
+                          self.right.state() == SpatialState.DISPOSED or self.right.state() == SpatialState.FAILED)
+            numeric_field(self.numeric, self.numeric_focus)
             self.controls_dirty = False
         self.selected = selected
-        external_call["sa_paint", NoneType]()
+        external_call["moxi_window_begin_custom_paint", NoneType]()
         var left_rendered = draw_view(self.left,0,252,self.tool)
         var right_rendered = draw_view(self.right,1,728,self.tool)
         label(10,String("Selected ",selected,"  /  parent ",self.left.parent(selected),"  /  local X ",number(self.left.transform(selected,SpatialComponent.X)),"  /  world X ",number(self.left.world_transform(selected,SpatialComponent.X)),"  /  world Y ",number(self.left.world_transform(selected,SpatialComponent.Y))),252,84,920,20,11)
@@ -271,7 +361,8 @@ struct Assembly:
         label(14,self.message,252,691,920,23,12)
         label(15,String("camera ",self.left.metric(SpatialMetric.CAMERA),"  •  doc ",self.left.metric(SpatialMetric.DOCUMENT)),252,532,440,20,11)
         label(16,String("camera ",self.right.metric(SpatialMetric.CAMERA),"  •  doc ",self.right.metric(SpatialMetric.DOCUMENT)),728,532,440,20,11)
-        external_call["sa_finish", NoneType]()
+        set_clip(False)
+        external_call["moxi_window_end_frame", NoneType]()
         self.dirty = False
         return (left_rendered, right_rendered)
 
@@ -289,7 +380,7 @@ def drain(mut window: MacOSWindowInstance, mut app: Assembly) raises:
 
 def inject(mut window: MacOSWindowInstance, mut app: Assembly, kind: Int, x: Float32 = 0, y: Float32 = 0, key: Int = 0, modifiers: Int = 0) raises:
     window.activate()
-    external_call["sa_inject", NoneType](Int32(kind),x,y,Int32(key),Int32(modifiers))
+    external_call["moxi_replay_inject", NoneType](Int32(kind),x,y,Int32(key),Int32(modifiers))
     drain(window,app)
 
 
@@ -297,7 +388,7 @@ def capture(mut app: Assembly, directory: String, name: String):
     app.dirty = True
     _ = app.draw()
     var path = directory+"/"+name+".png"
-    external_call["sa_capture", NoneType](path.as_c_string_span().ptr())
+    _ = external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr())
 
 
 def handle(view: SpatialViewport, tool: SpatialTool) raises -> SpatialPoint:
@@ -401,7 +492,7 @@ def replay(mut window: MacOSWindowInstance, mut app: Assembly, directory: String
     # Numeric editing uses the same operation validator and commit/history as pointer.
     inject(window,app,POINTER_DOWN_KIND,80,495)
     var text: String = "0.25"
-    external_call["sa_numeric_input", NoneType](text.as_c_string_span().ptr())
+    external_call["moxi_replay_numeric_input", NoneType](text.as_c_string_span().ptr())
     drain(window,app)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ENTER)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ESCAPE)
@@ -434,7 +525,7 @@ def replay(mut window: MacOSWindowInstance, mut app: Assembly, directory: String
     capture(app,directory,"14-recovered")
     # Both camera targets render each iteration, but shared geometry and UI controls are retained.
     var builds = app.left.metric(SpatialMetric.FRAME_BUILDS)
-    var controls = external_call["sa_controls_count", Int32]()
+    var controls = app.control_builds
     for step in range(60):
         var left_before = app.left.metric(SpatialMetric.SUBMISSIONS)
         var right_before = app.right.metric(SpatialMetric.SUBMISSIONS)
@@ -451,7 +542,7 @@ def replay(mut window: MacOSWindowInstance, mut app: Assembly, directory: String
                 print("TIMING",view,app.left.timing(SpatialTiming.CPU),app.left.timing(SpatialTiming.ENCODE),app.left.timing(SpatialTiming.WAIT),app.left.timing(SpatialTiming.GPU),app.left.timing(SpatialTiming.READBACK),app.left.timing(SpatialTiming.PUBLICATION),app.left.timing(SpatialTiming.TOTAL))
             else:
                 print("TIMING",view,app.right.timing(SpatialTiming.CPU),app.right.timing(SpatialTiming.ENCODE),app.right.timing(SpatialTiming.WAIT),app.right.timing(SpatialTiming.GPU),app.right.timing(SpatialTiming.READBACK),app.right.timing(SpatialTiming.PUBLICATION),app.right.timing(SpatialTiming.TOTAL))
-    if uploads != app.left.metric(SpatialMetric.UPLOADS) or builds != app.left.metric(SpatialMetric.FRAME_BUILDS) or controls != external_call["sa_controls_count", Int32]():
+    if uploads != app.left.metric(SpatialMetric.UPLOADS) or builds != app.left.metric(SpatialMetric.FRAME_BUILDS) or controls != app.control_builds:
         raise Error("Camera frames rebuilt shared geometry or unrelated controls")
     var left_frames = app.left.metric(SpatialMetric.SUBMISSIONS)
     var right_frames = app.right.metric(SpatialMetric.SUBMISSIONS)
@@ -471,7 +562,10 @@ def main() raises:
     var app = Assembly(window.handle,Float64(scale))
     var args = argv()
     if len(args) >= 3 and args[1] == "--replay":
-        replay(window,app,args[2])
+        comptime if get_defined_int["MOXI_REPLAY", 0]():
+            replay(window,app,args[2])
+        else:
+            raise Error("Build with replay support to run --replay")
     else:
         while window.is_open():
             drain(window,app)

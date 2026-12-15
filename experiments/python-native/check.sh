@@ -40,6 +40,7 @@ for wave in wave_b wave_c; do
   cp "$root/scripts/$wave/fixtures.py" "$root/scripts/$wave/boundaries.py" "$consumer/scripts/$wave/"
 done
 mkdir -p "$consumer/examples/python-annotations"
+cp "$root/examples/gearbox.py" "$consumer/examples/"
 cp "$root/examples/python-annotations/render.py" "$consumer/examples/python-annotations/"
 cp "$root/src/moxi/scenarios.mojo" "$consumer/src/moxi/"
 cp "$root/docs/dataviz-capabilities.tsv" "$consumer/docs/"

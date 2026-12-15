@@ -5,14 +5,13 @@ experiment=experiments/workbench-selection
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 patch -s -F0 -o "$scratch/window.mojo" examples/data_workbench.mojo < "$experiment/native-filter.patch"
-patch -s -F0 -o "$scratch/parts.m" native/macos_window.m < "$experiment/native-draw.patch"
+bash native/tests/build_timing_probe.sh parts "$scratch"
 flags=(-O3 -Wall -Wextra -Werror -fobjc-arc -fmodules -I native)
-clang "${flags[@]}" -c "$experiment/native-draw-input.m" -o "$scratch/input.o"
+clang "${flags[@]}" -c native/tests/macos_input_metrics.m -o "$scratch/metrics.o"
+clang -std=c11 -O3 -Wall -Wextra -Werror -c "$experiment/native-draw-input.c" -o "$scratch/input.o"
+clang "${flags[@]}" -c native/macos_window.m -o "$scratch/ordinary.o"
 for mode in ordinary parts; do
-    source=native/macos_window.m
-    if [[ $mode == parts ]]; then source="$scratch/parts.m"; fi
-    clang "${flags[@]}" -c "$source" -o "$scratch/$mode.o"
-    pixi run mojo build -O3 -I src -Xlinker "$scratch/$mode.o" -Xlinker "$scratch/input.o" \
+    pixi run mojo build -O3 -I src -Xlinker "$scratch/$mode.o" -Xlinker "$scratch/input.o" -Xlinker "$scratch/metrics.o" \
         -Xlinker -framework -Xlinker Cocoa "$scratch/window.mojo" -o "$scratch/$mode" >&2
 done
 run() {

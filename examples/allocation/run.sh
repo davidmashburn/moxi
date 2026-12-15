@@ -5,7 +5,7 @@ out=dist/allocation
 mkdir -p "$out"
 case "${1:-run}" in
   run) entry=window; host=native/macos_window.m ;;
-  check) entry=check; host=examples/allocation/probe.m ;;
+  check) entry=check; host=tests/native_lifecycle_probe.m ;;
   *) echo "usage: $0 [run|check]" >&2; exit 2 ;;
 esac
 clang -O2 -fobjc-arc -fmodules -c "$host" -o "$out/$entry.o"

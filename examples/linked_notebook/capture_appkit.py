@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import tempfile
 
@@ -29,16 +30,17 @@ def native_capture(fixtures, output):
         binary = Path(temp) / "assay"
         subprocess.run([
             "clang", "-O2", "-fobjc-arc", "-fmodules", "-c",
-            root / "examples/application-operations/host.m", "-o", host,
+            root / "native/tests/macos_window_replay.m", "-o", host,
         ], check=True)
+        environment = [] if shutil.which("mojo") else ["pixi", "run"]
         subprocess.run([
-            "pixi", "run", "bash", "scripts/build_native_demo.sh", "-I", "src",
+            *environment, "bash", "scripts/build_native_demo.sh", "-I", "src",
             "-Xlinker", host, "-Xlinker", "-framework", "-Xlinker", "Cocoa",
             here / "capture_appkit.mojo", "-o", binary,
         ], cwd=root, check=True)
         sources = [
             Path(__file__).resolve(), here / "compare_altair.py", here / "capture_appkit.mojo",
-            here / "linked.mojo", root / "examples/application-operations/host.m",
+            here / "linked.mojo", root / "native/tests/macos_window_replay.m",
             root / "native/macos_window.m", root / "native/macos_window_state.h",
             root / "src/moxi/event.mojo", root / "src/moxi/native_window.mojo",
             *sorted((root / "src/moxi_plot").glob("*.mojo")),

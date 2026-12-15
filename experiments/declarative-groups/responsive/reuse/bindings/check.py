@@ -85,7 +85,7 @@ def native(output, styles):
         obj = str(Path(scratch) / "probe.o")
         exe = str(Path(scratch) / "check")
         run_checked(["clang", "-O1", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-                     "-c", "../native_probe.m", "-o", obj])
+                     "-c", str(QUEUE.parents[3] / "native/tests/macos_field_editor_probe.m"), "-o", obj])
         for style in styles:
             print(style, flush=True)
             run_checked([*MOJO, "build", *INCLUDES, "-I", str(HERE / style),

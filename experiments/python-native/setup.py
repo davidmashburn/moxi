@@ -36,13 +36,16 @@ class NativeWheel(bdist_wheel):
         return python, abi, platform.rsplit("_", 1)[0] + "_arm64"
 
 here = Path(__file__).parent
-obj = here / "dist" / "render.o"
-if not obj.exists():
+inputs = here / "dist"
+objects = [inputs / "render.o", inputs / "graphics.o"]
+header = inputs / "moxi_graphics_sink.h"
+if not all(path.is_file() for path in [header, *objects]):
     raise RuntimeError("Run build.sh first; source installation requires a build-time Mojo compiler")
 setup(cmdclass={"build_ext": NativeBuildExt, "bdist_wheel": NativeWheel},
-      ext_modules=[Extension("moxi_native._core", ["native/module.c", "native/graphics.c"],
-                            depends=["native/graphics.h", str(obj)],
-                            extra_objects=[str(obj)],
+      ext_modules=[Extension("moxi_native._core", ["native/module.c"],
+                            include_dirs=[str(inputs)],
+                            depends=[str(path) for path in [header, *objects]],
+                            extra_objects=[str(path) for path in objects],
                             libraries=["KGENCompilerRTShared"],
                             library_dirs=[str(here / "moxi_native/.libs")],
                             extra_compile_args=["-std=c11", "-Wall", "-Wextra", "-Werror"],

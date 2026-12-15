@@ -15,7 +15,7 @@ from PIL import Image, ImageGrab
 APP = Path(__file__).resolve().parents[2]
 VIEWER = APP / "dist/moxi-fdg"
 FIXTURE = APP / "tests/fixtures/export.json"
-TITLE = r"^Export graph \(\.svg, \.png or \.pdf\)$"
+TITLE = r"^Export graph \(SVG, PNG or PDF\)$"
 
 
 def xdo(*args):

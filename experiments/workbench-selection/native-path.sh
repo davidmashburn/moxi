@@ -17,10 +17,9 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 patch -s -F0 -o "$scratch/window.mojo" examples/data_workbench.mojo < "$experiment/$fixture.patch"
-patch -s -F0 -o "$scratch/path-window.m" native/macos_window.m < "$experiment/native-path-draw.patch"
-clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules -I "$scratch" -I native \
-    -c "$experiment/$fixture-input.m" -o "$scratch/input.o"
-pixi run mojo build -O3 -I src -Xlinker "$scratch/input.o" -Xlinker -framework -Xlinker Cocoa \
+bash native/tests/build_timing_probe.sh frame "$scratch"
+clang -std=c11 -O3 -Wall -Wextra -Werror -c "$experiment/$fixture-input.c" -o "$scratch/input.o"
+pixi run mojo build -O3 -I src -Xlinker "$scratch/input.o" -Xlinker "$scratch/metrics.o" -Xlinker -framework -Xlinker Cocoa \
     "$scratch/window.mojo" -o "$scratch/run" >&2
 cd "$scratch"
 printf 'key,x,y\n1000,1,\n2000,2,5\n' > 3.csv

@@ -66,48 +66,7 @@
 #define MOXI_EVENT_QUEUE_CAPACITY 64
 #define MOXI_POINTER_DRAG_THRESHOLD 4.0f
 
-#define MOXI_EVENT_NONE 0
-#define MOXI_EVENT_POINTER_DOWN 1
-#define MOXI_EVENT_KEY_DOWN 2
-#define MOXI_EVENT_TEXT_INPUT 3
-#define MOXI_EVENT_WINDOW_RESIZED 4
-#define MOXI_EVENT_POINTER_UP 5
-#define MOXI_EVENT_POINTER_MOVE 6
-#define MOXI_EVENT_CLICK 7
-#define MOXI_EVENT_COMPOSITION_UPDATE 8
-#define MOXI_EVENT_COMPOSITION_END 9
-#define MOXI_EVENT_SCROLL 11
-#define MOXI_EVENT_DRAG_BEGIN 12
-#define MOXI_EVENT_DRAG_UPDATE 13
-#define MOXI_EVENT_DROP 14
-#define MOXI_EVENT_POINTER_CANCEL 19
-#define MOXI_EVENT_ACTION 20
-#define MOXI_EVENT_FOCUS 21
-
-#define MOXI_MOD_SHIFT 1
-#define MOXI_MOD_COMMAND 2
-#define MOXI_MOD_CONTROL 4
-#define MOXI_MOD_OPTION 8
-
-#define MOXI_KEY_TAB 9
-#define MOXI_KEY_ENTER 13
-#define MOXI_KEY_ESCAPE 27
-#define MOXI_KEY_SPACE 32
-#define MOXI_KEY_BACKSPACE 8
-#define MOXI_KEY_DELETE 127
-#define MOXI_KEY_LEFT 1000
-#define MOXI_KEY_RIGHT 1001
-#define MOXI_KEY_UP 1002
-#define MOXI_KEY_DOWN 1003
-#define MOXI_KEY_HOME 1004
-#define MOXI_KEY_END 1005
-#define MOXI_KEY_F2 1006
-#define MOXI_KEY_PAGE_UP 1007
-#define MOXI_KEY_PAGE_DOWN 1008
-#define MOXI_KEY_F6 1009
-#define MOXI_KEY_C 99
-#define MOXI_KEY_V 118
-#define MOXI_KEY_X 120
+#include "moxi_window_events.h"
 
 #define MOXI_ACTION_PRESS 1
 #define MOXI_ACTION_INCREMENT 2
@@ -823,6 +782,9 @@ static BOOL moxi_enqueue_event(
         moxi_event_dropped_count += 1;
         return NO;
     }
+#ifdef MOXI_QUEUE_SLOT_WRITTEN
+    MOXI_QUEUE_SLOT_WRITTEN(moxi_event_queue_tail);
+#endif
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
     queued->kind = kind;
     queued->key = key;
@@ -892,6 +854,9 @@ static void moxi_queue_semantic_action(int target, int action) {
         moxi_event_dropped_count += 1;
         return;
     }
+#ifdef MOXI_QUEUE_SLOT_WRITTEN
+    MOXI_QUEUE_SLOT_WRITTEN(moxi_event_queue_tail);
+#endif
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
     queued->kind = MOXI_EVENT_ACTION;
     queued->key = 0;
@@ -1518,6 +1483,11 @@ static void moxi_update_surface_metrics(void);
 
 - (void)windowWillClose:(NSNotification *)notification {
     MOXI_CALLBACK_SCOPE(return);
+    if (owner->documentKeyMonitor) {
+        [NSEvent removeMonitor:owner->documentKeyMonitor];
+        owner->documentKeyMonitor = nil;
+        owner->documentKeyBindings = nil;
+    }
     moxi_window_opened = NO;
     moxi_wake_event_wait();
     moxi_custom_paint_cache_enabled = NO;
@@ -4343,27 +4313,34 @@ void moxi_window_set_scrollbar_at(
     }
 }
 
+// Internal bridge for backend-native images. The selected window owns the registration.
+void moxi_window_bind_native_image(int resource_id, void *native_image) {
+    if (resource_id < 0) return;
+    int slot = -1;
+    int allocatedCapacity = moxi_current_context()->tableCapacity;
+    for (int i = 0; i < allocatedCapacity; i++) {
+        if (moxi_registered_image_ids[i] == resource_id) {
+            slot = i;
+            break;
+        }
+        if (slot < 0 && moxi_registered_image_ids[i] < 0) {
+            slot = i;
+        }
+    }
+    if (slot < 0 && allocatedCapacity < MOXI_MAX_DRAW_COMMANDS) {
+        slot = allocatedCapacity;
+        moxi_ensure_table_capacity(slot + 1);
+    }
+    if (slot < 0) {
+        return;
+    }
+    moxi_registered_image_ids[slot] = resource_id;
+    moxi_registered_images[slot] = (__bridge NSImage *)native_image;
+}
+
 void moxi_window_register_image(int resource_id, const char *source) {
     @autoreleasepool {
         if (resource_id < 0 || source == NULL) {
-            return;
-        }
-        int slot = -1;
-        int allocatedCapacity = moxi_current_context()->tableCapacity;
-        for (int i = 0; i < allocatedCapacity; i++) {
-            if (moxi_registered_image_ids[i] == resource_id) {
-                slot = i;
-                break;
-            }
-            if (slot < 0 && moxi_registered_image_ids[i] < 0) {
-                slot = i;
-            }
-        }
-        if (slot < 0 && allocatedCapacity < MOXI_MAX_DRAW_COMMANDS) {
-            slot = allocatedCapacity;
-            moxi_ensure_table_capacity(slot + 1);
-        }
-        if (slot < 0) {
             return;
         }
         NSString *path = [NSString stringWithUTF8String:source];
@@ -4374,8 +4351,7 @@ void moxi_window_register_image(int resource_id, const char *source) {
         if (image == nil && [path length] > 0) {
             image = [NSImage imageNamed:path];
         }
-        moxi_registered_image_ids[slot] = resource_id;
-        moxi_registered_images[slot] = image;
+        moxi_window_bind_native_image(resource_id, (__bridge void *)image);
     }
 }
 
@@ -4495,6 +4471,10 @@ void moxi_window_set_label_at(
         }
         [moxi_canvas setNeedsDisplay:YES];
     }
+}
+
+void moxi_window_hide(void) {
+    [moxi_window orderOut:nil];
 }
 
 // Called by the retained adapter before submitting its focused editor slot.
@@ -5461,6 +5441,10 @@ int moxi_window_destroy_instance(uint64_t handle) {
             [state->dialog.window orderOut:nil];
             state->dialog = nil;
         }
+        if (state->documentKeyMonitor) {
+            [NSEvent removeMonitor:state->documentKeyMonitor];
+            state->documentKeyMonitor = nil;
+        }
         // Retirement suppresses callbacks; close housekeeping is explicit below.
         moxi_window_close();
         moxi_custom_paint_cache_discard();
@@ -5538,3 +5522,88 @@ int moxi_window_dialog_show(int target, const char *title, const char *message) 
 /* Bounded owner-safe image composition (opt-in). */
 #import "macos_composition.inc"
 #import "macos_source_editor.inc"
+
+int moxi_file_write_utf8_atomic(const char *path, const char *text) {
+    NSError *error = nil;
+    return [@(text) writeToFile:@(path) atomically:YES encoding:NSUTF8StringEncoding error:&error] ? 1 : 0;
+}
+
+// Measure with the same AppKit font as the normal text-input painter/editor.
+float moxi_window_text_width(const char *text, float font_size) {
+    return (float)[@(text) sizeWithAttributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:font_size]
+    }].width;
+}
+
+// Match drawInRect:withAttributes: in the native label painter. In particular,
+// do not request font leading: emoji/CJK fallback leading can shorten the
+// measured rows, while drawInRect: uses the taller default line fragments.
+float moxi_window_wrapped_text_height(const char *text, float font_size, float width) {
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.lineBreakMode = NSLineBreakByCharWrapping;
+    NSRect measured = [@(text) boundingRectWithSize:NSMakeSize(width, CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin
+        attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:font_size],
+                     NSParagraphStyleAttributeName: paragraph}];
+    return (float)ceil(measured.size.height) + 2;
+}
+
+// The shared single-line editor clips instead of scrolling long values. Use
+// AppKit's scrolling field editor when a focused input requests it. Reconfigure only when entering/leaving these fields, preserving the
+// selection and restoring other inputs' normal editor behavior.
+void moxi_window_set_editor_scrollable(int enabled) {
+    NSTextField *field = moxi_canvas.nativeTextEditor;
+    if (field == nil || field.hidden) return;
+    NSTextFieldCell *cell = (NSTextFieldCell *)field.cell;
+    NSText *editor = field.currentEditor;
+    if (cell.scrollable != (enabled != 0)) {
+        NSRange selection = editor.selectedRange;
+        cell.scrollable = enabled != 0;
+        if (editor != nil && editor == moxi_window.firstResponder) {
+            // The cell configures horizontal layout when editing begins.
+            [field abortEditing];
+            [moxi_window makeFirstResponder:field];
+            editor = field.currentEditor;
+            [editor setSelectedRange:selection];
+        }
+    }
+    if (enabled && editor == moxi_window.firstResponder && [editor isKindOfClass:NSTextView.class]) {
+        [(NSTextView *)editor scrollRangeToVisible:editor.selectedRange];
+    }
+}
+
+#include "macos_host_controls.inc"
+
+// Register a window-scoped command that remains available in native field editors.
+void moxi_window_bind_key(int key, int modifiers) {
+    MoxiWindowState *state = moxi_current_context();
+    if (!state->documentKeyBindings) state->documentKeyBindings = [NSMutableSet new];
+    [state->documentKeyBindings addObject:@(((uint64_t)(uint32_t)modifiers << 32) | (uint32_t)key)];
+    if (state->documentKeyMonitor) return;
+    __weak MoxiWindowState *weakOwner = state;
+    state->documentKeyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+        handler:^NSEvent *(NSEvent *event) {
+            MoxiWindowState *owner = weakOwner;
+            if (!owner || owner->retired) return event;
+            __attribute__((cleanup(moxi_restore_context))) MoxiWindowState *previousContext = moxi_active_context;
+            moxi_active_context = owner;
+            NSString *text = event.charactersIgnoringModifiers.lowercaseString;
+            if (event.window != moxi_window || text.length != 1) return event;
+            int code = [text characterAtIndex:0];
+            int flags = moxi_event_modifiers_for_flags(event.modifierFlags);
+            if (![owner->documentKeyBindings containsObject:@(((uint64_t)(uint32_t)flags << 32) | (uint32_t)code)])
+                return event;
+            moxi_enqueue_event(MOXI_EVENT_KEY_DOWN,code,flags,0,nil,0,0,0,0,0,0);
+            return nil;
+        }];
+}
+
+void moxi_window_focus_canvas(void) {
+    [moxi_canvas hideNativeTextEditor];
+    moxi_active_text_input_index = -1;
+    [moxi_window makeFirstResponder:moxi_canvas];
+}
+
+NSView *moxi_macos_current_content_view(void) {
+    return moxi_window.contentView;
+}

@@ -22,6 +22,10 @@ installation, signing, device configuration or independent spatial event loop.
 The example owns the existing `MacOSWindowInstance` pump/wait loop. The public
 package owns the bounded computation worker, not application scheduling.
 
+The normal build produces the interactive executable and app bundle. To run the
+scripted input scenarios independently, build with `bash examples/spatial-explorer/build.sh --replay`
+and run `dist/spatial-explorer/explorer-replay --replay <existing-output-directory>`.
+
 ## Public surface and ownership
 
 `src/moxi_spatial` exports `SpatialViewport`, typed camera/object/point records,

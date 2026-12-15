@@ -8,7 +8,7 @@ mkdir -p "$output"
 output="$(cd "$output" && pwd)"
 build="$(mktemp -d /tmp/moxi-n01-capture.XXXXXX)"
 trap 'rm -rf "$build"' EXIT
-clang -O2 -fobjc-arc -fmodules -c "$here/capture.m" -o "$build/capture.o"
+clang -O2 -fobjc-arc -fmodules -c "$repo/native/tests/macos_bitmap_capture.m" -o "$build/capture.o"
 pixi run --manifest-path "$repo/pixi.toml" --frozen mojo build -I "$repo/src" \
   -Xlinker "$build/capture.o" -Xlinker -framework -Xlinker Cocoa \
   "$here/capture.mojo" -o "$build/capture"

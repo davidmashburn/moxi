@@ -49,8 +49,7 @@ void moxi_app_input(int32_t kind, int32_t id, float x, float y);
  * supplied label for their visible and accessibility labels. An optional UTF-8
  * glyph decorates the visible label only; radius is the button corner radius.
  * For sliders fill is the minimum track and foreground the maximum track.
- * Any control not
- * emitted in the current frame is removed. */
+ * Any control not emitted in the current frame is removed. */
 void *moxi_host_app_state(void);
 void moxi_host_begin(uint32_t background);
 void moxi_host_end(void);

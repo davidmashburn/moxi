@@ -119,7 +119,7 @@ def main():
     budget_workloads = list(WORKLOAD_NAMES[:4])
     exceeded = [name for name in budget_workloads if workloads[name]["p95_ms"] > 16.67]
     sources = ["benchmarks/layout_workbench.mojo", "src/moxi/retained_engine.mojo", "src/moxi/layout_workbench.mojo", "src/moxi/layout_workbench_replay.mojo", "src/moxi/frame.mojo", "src/moxi/native_frame.mojo", "src/moxi/native_window.mojo", "src/moxi/retained_leaf.mojo"]
-    sources += ["benchmarks/layout_workbench_host.m", "native/macos_window.m", "native/macos_text.m"] if backend == "macos-appkit" else ["benchmarks/layout_workbench_host.c", "native/linux_window.c", "native/linux_text.c"]
+    sources += ["native/tests/macos_bitmap_benchmark.m", "native/macos_window.m", "native/macos_text.m"] if backend == "macos-appkit" else ["benchmarks/layout_workbench_host.c", "native/linux_window.c", "native/linux_text.c"]
     result = {
         "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "host": host, "backend": backend, "profile": profile,

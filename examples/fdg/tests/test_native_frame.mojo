@@ -13,7 +13,7 @@ def main() raises:
     var canvas = MacOSCanvasSceneRenderer()
     var app = App[GraphApp](GraphApp(sample_graph()), Rect(0, 0, 900, 650))
     app.component.fit(app.view.bounds_for(CANVAS))
-    external_call["fdg_probe_install", NoneType]()
+    external_call["moxi_draw_probe_install", NoneType](Int32(1), Int32(1))
     var deferred_frames = 0
     for frame in range(60):
         if frame % 3 == 0:
@@ -25,12 +25,12 @@ def main() raises:
         _ = app.tick(1.0 / 60.0)
         render(app, renderer, canvas)
         assert_equal(window.command_overflow_count(), 0)
-        deferred_frames += Int(external_call["fdg_probe_pending", Int32]())
+        deferred_frames += Int(external_call["moxi_draw_probe_pending", Int32]())
         # Also inspect draws that AppKit schedules on the following pump.
         window.pump()
-    var draws = external_call["fdg_probe_draw_count", Int32]()
-    var blank = external_call["fdg_probe_blank_count", Int32]()
-    external_call["fdg_close_window", NoneType]()
+    var draws = external_call["moxi_draw_probe_draw_count", Int32]()
+    var blank = external_call["moxi_draw_probe_blank_count", Int32]()
+    window.close()
     print("Native frames: draws=", draws, " blank=", blank, " deferred=", deferred_frames)
     assert_true(draws >= 60)
     assert_equal(blank, 0)

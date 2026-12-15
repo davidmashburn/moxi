@@ -44,6 +44,10 @@ struct MacOSWindowInstance:
         self.transport.open(config)
         external_call["moxi_window_set_position", NoneType](x, y)
 
+    def hide(self) raises:
+        self.activate()
+        external_call["moxi_window_hide", NoneType]()
+
     def is_open(self) raises -> Bool:
         if self.handle == 0:
             return False

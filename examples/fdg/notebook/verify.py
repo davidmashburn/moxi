@@ -27,6 +27,7 @@ DIST = EXAMPLE / "dist/notebook"
 
 
 def command(directory, pid, **request):
+    request["window_title"] = "Moxi Force Graph"
     path = directory / f"{pid}.json"
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(request))
@@ -58,7 +59,7 @@ def source_paths():
                     EXAMPLE / "moxi_fdg.py", EXAMPLE / "entrypoints.ipynb",
                     *EXAMPLE.joinpath("notebook").glob("*.py"),
                     *EXAMPLE.joinpath("notebook").glob("requirements*.txt"),
-                    EXAMPLE / "notebook/native_probe.m",
+                    ROOT / "native/tests/macos_window_probe.m",
                     EXAMPLE / "scripts/build.sh", ROOT / "pixi.toml", ROOT / "pixi.lock"})
 
 
@@ -76,7 +77,7 @@ def main():
     DESTINATION.mkdir(parents=True, exist_ok=True)
     probe = DIST / "native_probe.dylib"
     subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
-                    "-dynamiclib", str(EXAMPLE / "notebook/native_probe.m"),
+                    "-dynamiclib", str(ROOT / "native/tests/macos_window_probe.m"),
                     "-framework", "Cocoa", "-o", str(probe)], check=True)
     bounds = DIST / "window-bounds"
     subprocess.run(["clang", str(ROOT / "native/macos_window_bounds.c"),
@@ -91,7 +92,7 @@ def main():
     client = NotebookClient(notebook, km=km, timeout=30,
                             resources={"metadata": {"path": str(EXAMPLE)}})
     environment = dict(os.environ, DYLD_INSERT_LIBRARIES=str(probe),
-                       MOXI_NOTEBOOK_PROBE_DIR=str(command_directory))
+                       MOXI_WINDOW_PROBE_DIR=str(command_directory))
     evidence = {"rounds": [], "source_sha256": source_fingerprint()}
     child_pids = set()
     try:

@@ -78,8 +78,8 @@ def source_snapshot():
 def main():
     revision, files = source_snapshot()
     DEST.mkdir(parents=True, exist_ok=True)
-    build_command = ["bash", "examples/spatial-assembly/build.sh"]
-    replay_command = ["./dist/spatial-assembly/assembly", "--replay", "artifacts/demo-slideshows/spatial-assembly"]
+    build_command = ["bash", "examples/spatial-assembly/build.sh", "--replay"]
+    replay_command = ["./dist/spatial-assembly/assembly-replay", "--replay", "artifacts/demo-slideshows/spatial-assembly"]
     build_seconds = run(build_command, "/tmp/moxi-d07-gallery-build.log")
     replay_seconds = run(replay_command, LOG)
     lines = LOG.read_text().splitlines()
@@ -112,7 +112,7 @@ def main():
                     fixture=f"4 objects; 3 hierarchy levels; {vertices:,} shared expanded vertices; {gpu_bytes:,} GPU geometry bytes; source SHA-256 {fingerprint}; uncommitted scoped source: {bool(dirty)}",
                     reproduce="python3 examples/spatial-assembly/gallery.py", slides=slides)
     (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    executable = ROOT / "dist/spatial-assembly/assembly"
+    executable = ROOT / "dist/spatial-assembly/assembly-replay"
     provenance = dict(base_revision=revision, uncommitted_source=bool(dirty), scoped_git_status=dirty,
                       source_sha256=fingerprint, files=files,
                       captured_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

@@ -14,7 +14,7 @@ case "${1:-headless}" in
     native)
         build=$(mktemp -d "${TMPDIR:-/tmp}/moxi-notebooks.XXXXXX")
         trap 'rm -rf "$build"' EXIT
-        clang -O1 -Wall -Wextra -Werror -fobjc-arc -c ../../../native_probe.m -o "$build/probe.o"
+        clang -O1 -Wall -Wextra -Werror -fobjc-arc -c ../../../../../../native/tests/macos_field_editor_probe.m -o "$build/probe.o"
         pixi run --locked mojo build "${includes[@]}" -I fresh \
             -Xlinker "$build/probe.o" -Xlinker -framework -Xlinker Cocoa \
             -Xlinker -framework -Xlinker QuartzCore instance_native.mojo -o "$build/check"

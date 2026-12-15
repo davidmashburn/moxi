@@ -1,5 +1,6 @@
 """S4 probe: one ordinary App model, two explicit presentation modes."""
 from std.ffi import external_call
+from std.sys.defines import get_defined_int
 from std.collections import List
 from std.sys import argv
 from std.time import perf_counter_ns
@@ -91,6 +92,18 @@ struct Probe:
         _ = self.app.dispatch(e)
 
 
+def label(slot: Int32, var title: String, x: Float32, y: Float32, w: Float32, h: Float32,
+          r: Float32, g: Float32, b: Float32, size: Float32):
+    external_call["moxi_window_set_label_at", NoneType](
+        slot, title.as_c_string_span().ptr(), x, y, w, h, r, g, b, Float32(1), size, Int(1)
+    )
+
+
+def hide_semantics():
+    external_call["moxi_window_begin_accessibility", NoneType]()
+    external_call["moxi_window_end_accessibility", NoneType]()
+
+
 def draw(mut probe: Probe,window: MacOSWindowInstance,source: MacOSWindowInstance,view: SpatialViewport,panel: WorldPanel) raises:
     var renderer = MacOSRenderer()
     if probe.mode == PanelMode.WORLD:
@@ -99,16 +112,17 @@ def draw(mut probe: Probe,window: MacOSWindowInstance,source: MacOSWindowInstanc
         probe.app.rebuild()
         probe.app.render(renderer)
         window.activate()
-        external_call["wp_begin",NoneType]()
+        external_call["moxi_window_begin_frame", NoneType]()
+        external_call["moxi_window_set_surface", NoneType](Float32(0.025), Float32(0.04), Float32(0.065), Float32(1))
         assert_true(panel.render(source.handle,0))
         source.activate()
-        external_call["wp_hide_semantics",NoneType]()
+        hide_semantics()
         window.activate()
-        external_call["wp_hide_semantics",NoneType]()
-        external_call["wp_bind_geometry",NoneType](view._handle,source.handle,Int32(probe.app.focus_id()==1))
+        hide_semantics()
+        panel.bind_text_geometry(source.handle, probe.app.focus_id() == 1)
     else:
         window.activate()
-        external_call["wp_bind_geometry",NoneType](UInt64(0),source.handle,Int32(0))
+        WorldPanel.unbind_text_geometry()
         var x = Float32(panel.project_x(0,0))
         var y = Float32(panel.project_y(0,0))
         assert_true(x == x and y == y)
@@ -116,8 +130,13 @@ def draw(mut probe: Probe,window: MacOSWindowInstance,source: MacOSWindowInstanc
         probe.app.rebuild()
         probe.app.render(renderer)
     var mode = "WORLD / perspective texture + depth + ray mapping" if probe.mode == PanelMode.WORLD else "PROJECTED SCREEN EDITOR / ordinary native coordinates"
-    var message = probe.message
-    external_call["wp_chrome",NoneType](mode.as_c_string_span().ptr(),message.as_c_string_span().ptr())
+    external_call["moxi_window_set_clip", NoneType](Int(0), Float32(0), Float32(0), Float32(0), Float32(0))
+    label(40, "S4 / WORLD PANEL FEASIBILITY", 24, 18, 950, 40, 0.93, 0.96, 1, 27)
+    label(41, mode, 26, 65, 940, 30, 0.40, 0.76, 1, 16)
+    label(42, probe.message, 26, 560, 940, 54, 0.92, 0.76, 0.40, 15)
+    label(43, "F6 / click mode title: switch  •  Tab: controls  •  Escape: cancel / leave controls", 26, 632, 940, 26, 0.75, 0.82, 0.9, 14)
+    label(44, "Experimental copied-image Metal. Experimental range geometry; use screen mode for editing. VoiceOver paused.", 26, 665, 950, 25, 0.64, 0.72, 0.82, 13)
+    external_call["moxi_window_end_frame", NoneType]()
     probe.frames += 1
 
 
@@ -125,9 +144,9 @@ def capture(window: MacOSWindowInstance,directory: String,name: String,outline_r
     window.activate()
     var path = directory+"/"+name+".png"
     if outline_range:
-        external_call["wp_capture_range",NoneType](path.as_c_string_span().ptr())
+        external_call["moxi_text_replay_capture_text_range",NoneType](path.as_c_string_span().ptr(), Int32(3), Int32(2))
     else:
-        external_call["wp_capture",NoneType](path.as_c_string_span().ptr())
+        assert_true(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()) != 0)
 
 
 def drain(mut window: MacOSWindowInstance,mut probe: Probe,panel: WorldPanel) raises:
@@ -139,16 +158,21 @@ def drain(mut window: MacOSWindowInstance,mut probe: Probe,panel: WorldPanel) ra
 
 def pointer(mut window: MacOSWindowInstance,mut probe: Probe,panel: WorldPanel,phase: Int32,x: Float64,y: Float64) raises:
     window.activate()
-    external_call["wp_pointer",NoneType](phase,panel.project_x(x,y),panel.project_y(x,y))
+    var kind = POINTER_DOWN_KIND if phase == 0 else (DRAG_UPDATE_KIND if phase == 1 else POINTER_UP_KIND)
+    external_call["moxi_replay_inject",NoneType](Int32(kind), Float32(panel.project_x(x,y)), Float32(panel.project_y(x,y)), Int32(0), Int32(0))
     drain(window,probe,panel)
 
 
 def replay(mut window: MacOSWindowInstance,mut source: MacOSWindowInstance,mut probe: Probe,view: SpatialViewport,panel: WorldPanel,directory: String) raises:
     window.activate()
-    external_call["wp_clear_events",NoneType]()
+    external_call["moxi_text_replay_clear_events",NoneType]()
     var cold = perf_counter_ns()
     draw(probe,window,source,view,panel)
     print("COLD",Float64(perf_counter_ns()-cold)/1e6)
+    source.activate()
+    assert_equal(external_call["moxi_text_replay_has_accessibility", Int32](), Int32(0))
+    window.activate()
+    assert_equal(external_call["moxi_text_replay_has_accessibility", Int32](), Int32(0))
     capture(window,directory,"01-oblique")
     var bounds = probe.app.view.bounds_for(3)
     var slider_y = Float64(bounds.y+bounds.height/2)
@@ -174,15 +198,15 @@ def replay(mut window: MacOSWindowInstance,mut source: MacOSWindowInstance,mut p
     var renderer = MacOSRenderer()
     probe.app.rebuild()
     probe.app.render(renderer)
-    assert_equal(external_call["wp_contract",Int32](),Int32(7))
-    var identity = external_call["wp_editor_identity",UInt64]()
-    var caret_x = external_call["wp_caret",Float64](Int32(0))
-    var caret_y = external_call["wp_caret",Float64](Int32(1))
+    assert_equal(external_call["moxi_text_replay_visible_control_roles",Int32](),Int32(7))
+    var identity = external_call["moxi_text_replay_editor_identity",UInt64]()
+    var caret_x = external_call["moxi_text_replay_caret_position",Float64](Int32(0))
+    var caret_y = external_call["moxi_text_replay_caret_position",Float64](Int32(1))
     var expected_x = panel.project_x(caret_x,caret_y)
     var expected_y = panel.project_y(caret_x,caret_y)
     assert_true(abs(expected_x-caret_x)>50)
     print("BASELINE_SOURCE_ONLY local_caret",caret_x,caret_y,"required_projected",expected_x,expected_y)
-    external_call["wp_marked",NoneType]()
+    external_call["moxi_text_replay_marked_text",NoneType]()
     # Drain source-owner protocol events directly to the ordinary runtime.
     var e = source.poll_event()
     while e.kind != NONE_KIND:
@@ -193,14 +217,14 @@ def replay(mut window: MacOSWindowInstance,mut source: MacOSWindowInstance,mut p
     probe.message = "Projected native text range on oblique plane. F6 opens the supported screen editor."
     draw(probe,window,source,view,panel)
     source.activate()
-    assert_equal(external_call["wp_editor_identity",UInt64](),identity)
+    assert_equal(external_call["moxi_text_replay_editor_identity",UInt64](),identity)
     window.activate()
-    external_call["wp_check_geometry",NoneType](view._handle,source.handle,Int32(1))
+    external_call["moxi_text_replay_check_projected_range",NoneType](view._handle,source.handle,Int32(1))
     capture(window,directory,"03-projected-range",True)
     # Half-space clips the left side; foreground real scene geometry occludes right.
     assert_true(view.set_clip(SpatialClip(True,SpatialPoint(1,0,0),0)))
     draw(probe,window,source,view,panel)
-    external_call["wp_check_geometry",NoneType](view._handle,source.handle,Int32(0))
+    external_call["moxi_text_replay_check_projected_range",NoneType](view._handle,source.handle,Int32(0))
     var objects = List[SpatialObject]()
     objects.append(SpatialObject(91,SpatialPoint(.8,0,.8),0,.8,SpatialPoint(.9,.25,.18)))
     assert_true(view.replace_objects(objects))
@@ -215,9 +239,10 @@ def replay(mut window: MacOSWindowInstance,mut source: MacOSWindowInstance,mut p
     probe.event(panel,Event(KeyEvent(KEY_F6)))
     draw(probe,window,source,view,panel)
     window.activate()
-    assert_equal(external_call["wp_contract",Int32](),Int32(7))
-    external_call["wp_marked",NoneType]()
-    external_call["wp_insert",NoneType]()
+    assert_equal(external_call["moxi_text_replay_visible_control_roles",Int32](),Int32(7))
+    external_call["moxi_text_replay_marked_text",NoneType]()
+    var insertion = String(" · native")
+    external_call["moxi_text_replay_insert_text",NoneType](insertion.as_c_string_span().ptr())
     drain(window,probe,panel)
     assert_true("native" in probe.app.component.input.text)
     # Selection / clipboard command semantics use the ordinary App contract.
@@ -241,11 +266,11 @@ def replay(mut window: MacOSWindowInstance,mut source: MacOSWindowInstance,mut p
     probe.message = "Screen: same model; native insert / marked-text callbacks, selection, clipboard, Tab and arrows verified."
     draw(probe,window,source,view,panel)
     window.activate()
-    external_call["wp_field_protocol",NoneType]()
+    external_call["moxi_text_replay_check_field_protocol",NoneType]()
     drain(window,probe,panel)
     assert_equal(probe.app.component.input.text,old_text)
-    var screen_caret_x = external_call["wp_caret",Float64](Int32(0))
-    var screen_caret_y = external_call["wp_caret",Float64](Int32(1))
+    var screen_caret_x = external_call["moxi_text_replay_caret_position",Float64](Int32(0))
+    var screen_caret_y = external_call["moxi_text_replay_caret_position",Float64](Int32(1))
     var screen_bounds = probe.app.view.bounds_for(1)
     assert_true(screen_caret_x >= Float64(screen_bounds.x) and screen_caret_x <= Float64(screen_bounds.x+screen_bounds.width))
     assert_true(screen_caret_y >= Float64(screen_bounds.y) and screen_caret_y <= Float64(screen_bounds.y+screen_bounds.height))
@@ -285,7 +310,7 @@ def main() raises:
     var config = WindowConfig("D08 component texture owner",400,240)
     config.resizable = False
     source.open(config,80,600)
-    external_call["wp_hide",NoneType]()
+    source.hide()
     var window = MacOSWindowInstance()
     config = WindowConfig("Moxi · S4 world panel experiment",1000,710)
     config.resizable = False
@@ -305,7 +330,10 @@ def main() raises:
     var probe = Probe()
     var args = argv()
     if len(args)>=3 and args[1]=="--replay":
-        replay(window,source,probe,view,panel,args[2])
+        comptime if get_defined_int["MOXI_REPLAY", 0]():
+            replay(window,source,probe,view,panel,args[2])
+        else:
+            raise Error("Build with replay support to run --replay")
     else:
         draw(probe,window,source,view,panel)
         while window.is_open():

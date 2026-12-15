@@ -1,6 +1,6 @@
 // Real AppKit/Metal composition and F02 isolation, using private state only as
 // an independent test oracle (never as the consumer's publication path).
-#import "../../examples/spatial-explorer/host.m"
+#import "../../native/tests/macos_window_replay.m"
 #import "../../native/spatial/api.h"
 static int checks = 0;
 #define CHECK(x)                                                               \

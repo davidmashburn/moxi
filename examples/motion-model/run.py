@@ -25,18 +25,21 @@ def main():
         subprocess.run([*mojo, "run", str(HERE / "model_check.mojo")], cwd=ROOT, check=True)
         return
     OUT.mkdir(parents=True, exist_ok=True)
-    obj = OUT / "native.o"
-    subprocess.run(["clang", "-O2", "-fobjc-arc", "-fmodules", "-c", str(HERE / "native.m"),
+    obj = OUT / ("replay.o" if args.replay else "native.o")
+    subprocess.run(["clang", "-O2", "-fobjc-arc", "-fmodules", "-c", str(ROOT / ("native/tests/macos_window_replay.m" if args.replay else "native/macos_window.m")),
                     "-o", str(obj)], cwd=ROOT, check=True)
-    bundle = OUT / "Motion Model.app"
-    app = bundle / "Contents/MacOS/motion-model"
-    app.parent.mkdir(parents=True, exist_ok=True)
-    with (bundle / "Contents/Info.plist").open("wb") as stream:
-        plistlib.dump(dict(CFBundleIdentifier="org.moxi.motion-model",
-                          CFBundleName="Moxi Motion Model", CFBundleExecutable="motion-model",
-                          CFBundlePackageType="APPL", CFBundleShortVersionString="0.1.0",
-                          NSHighResolutionCapable=True), stream)
-    subprocess.run([*mojo, "build", "-I", str(ROOT / "src"), "-Xlinker", str(obj),
+    if args.replay:
+        app = OUT / "motion-replay"
+    else:
+        bundle = OUT / "Motion Model.app"
+        app = bundle / "Contents/MacOS/motion-model"
+        app.parent.mkdir(parents=True, exist_ok=True)
+        with (bundle / "Contents/Info.plist").open("wb") as stream:
+            plistlib.dump(dict(CFBundleIdentifier="org.moxi.motion-model",
+                              CFBundleName="Moxi Motion Model", CFBundleExecutable="motion-model",
+                              CFBundlePackageType="APPL", CFBundleShortVersionString="0.1.0",
+                              NSHighResolutionCapable=True), stream)
+    subprocess.run([*mojo, "build", "-D", f"MOXI_REPLAY={int(bool(args.replay))}", "-I", str(ROOT / "src"), "-Xlinker", str(obj),
                     "-Xlinker", "-framework", "-Xlinker", "Cocoa", str(HERE / "app.mojo"),
                     "-o", str(app)], cwd=ROOT, check=True)
     if args.build_only:

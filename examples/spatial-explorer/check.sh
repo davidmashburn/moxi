@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if ! command -v mojo >/dev/null; then exec pixi run bash examples/spatial-explorer/check.sh "$@"; fi
-bash examples/spatial-explorer/build.sh > /tmp/moxi-d06-build.log 2>&1
+bash examples/spatial-explorer/build.sh --replay > /tmp/moxi-d06-build.log 2>&1
 clang++ -std=c++20 -O2 -Wall -Wextra -Werror native/spatial/core.cpp tests/spatial/contract.cpp -o dist/spatial-explorer/contract
 ./dist/spatial-explorer/contract > /tmp/moxi-d06-contract.log 2>&1
 clang -O2 -Wall -Wextra -Werror -fobjc-arc -fmodules -c tests/spatial/native.m -o dist/spatial-explorer/native-test.o

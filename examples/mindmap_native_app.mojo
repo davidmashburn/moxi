@@ -2,6 +2,7 @@
 from std.ffi import external_call
 from std.collections import List
 from std.sys import argv
+from std.sys.defines import get_defined_int
 from std.time import perf_counter_ns
 from moxi import Event, WindowConfig, Point, Rect
 from moxi.event import *
@@ -49,7 +50,7 @@ def capture(mut map: MindMapApp, mut window: MacOSWindowInstance, mut paint: Mac
     render_canvas(map.app, paint, graph)
     window.pump()
     var file = path
-    if external_call["moxi_mm_capture", Int32](file.as_c_string_span().ptr()) != 1:
+    if external_call["moxi_replay_capture", Int32](file.as_c_string_span().ptr()) != 1:
         raise Error("AppKit content-view capture failed")
     print("offscreen-render", file, "ordinary_commands", map.app.paint().count(), "visible_topics", map.layout.visible)
 
@@ -90,8 +91,8 @@ def replay_dense_hits(mut map: MindMapApp, mut window: MacOSWindowInstance, mut 
             window.pump()
             # Construct AppKit mouse events, traverse the native view handlers and
             # drain the same native event queue used by the ordinary main loop.
-            if external_call["moxi_mm_native_click", Int32](Float64(point.x), Float64(point.y)) != 1:
-                raise Error("Native mouse event delivery failed")
+            for kind in [POINTER_DOWN_KIND, POINTER_UP_KIND]:
+                external_call["moxi_replay_pointer", NoneType](Int32(kind),point.x,point.y,Int32(0),Int32(1))
             var event = window.poll_event()
             var downs = 0
             var ups = 0
@@ -116,7 +117,7 @@ def replay(mut map: MindMapApp, mut window: MacOSWindowInstance, mut paint: MacO
     capture(map, window, paint, graph, path + "/01-initial.png")
     map.select(4)
     # Traverse the real AppKit keyDown -> native event queue boundary for F2.
-    _ = external_call["moxi_mm_native_key", Int32](Int32(0xF705), Int32(0))
+    external_call["moxi_replay_key", NoneType](Int32(KEY_F2), Int32(0))
     var event = window.poll_event()
     while event.kind != NONE_KIND:
         _ = map.dispatch(event)
@@ -254,10 +255,10 @@ def benchmark_input(mut window: MacOSWindowInstance, mut paint: MacOSRenderer, m
         render_canvas(map.app, paint, graph)
         window.pump()
         var start = perf_counter_ns()
-        var cpu_start = external_call["moxi_mm_thread_cpu_ns", UInt64]()
+        var cpu_start = external_call["moxi_replay_thread_cpu_ns", UInt64]()
         text(map, "語")
         render_canvas(map.app, paint, graph)
-        var cpu_elapsed = external_call["moxi_mm_thread_cpu_ns", UInt64]() - cpu_start
+        var cpu_elapsed = external_call["moxi_replay_thread_cpu_ns", UInt64]() - cpu_start
         var elapsed = Float64(perf_counter_ns() - start) / 1e6
         if trial >= 4:
             samples.append(elapsed)
@@ -290,23 +291,26 @@ def main() raises:
     var paint = MacOSRenderer()
     var graph = MacOSCanvasSceneRenderer()
     var args = argv()
-    if len(args) == 2 and args[1] == "--benchmark-input":
-        benchmark_input(window, paint, graph)
-        window.close()
-        return
-    if len(args) == 3 and args[1] == "--capture":
-        replay(map, window, paint, graph, args[2])
-        window.close()
-        return
+    comptime if get_defined_int["MOXI_REPLAY", 0]():
+        if len(args) == 2 and args[1] == "--benchmark-input":
+            benchmark_input(window, paint, graph)
+            window.close()
+            return
+        if len(args) == 3 and args[1] == "--capture":
+            replay(map, window, paint, graph, args[2])
+            window.close()
+            return
+    if len(args) != 1:
+        raise Error("Use the replay build for --capture and --benchmark-input")
     var storage = LocalSession(map.history.generation)
     var clipboard = MacOSClipboard()
     window.activate()
     render_canvas(map.app, paint, graph)
-    map.set_motion_policy(MotionPolicy.REDUCED if external_call["moxi_mm_reduced_motion", Int32]() else MotionPolicy.NEIGHBORS)
+    map.set_motion_policy(MotionPolicy.REDUCED if external_call["moxi_system_reduced_motion", Int32]() else MotionPolicy.NEIGHBORS)
     var prior_tick = perf_counter_ns()
     while window.is_open():
         window.pump()
-        var motion = MotionPolicy.REDUCED if external_call["moxi_mm_reduced_motion", Int32]() else MotionPolicy.NEIGHBORS
+        var motion = MotionPolicy.REDUCED if external_call["moxi_system_reduced_motion", Int32]() else MotionPolicy.NEIGHBORS
         var changed = motion != map.reflow.policy
         map.set_motion_policy(motion)
         var event = window.poll_event()

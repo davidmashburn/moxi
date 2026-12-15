@@ -58,7 +58,6 @@ class Session:
         self.capture_pending = ""
         self.capture_entry = None
         self.capture_error = None
-        self.window_id = 0
         self.capture_root = Path(os.environ["MOXI_MATH_CAPTURE_DIR"]) if os.environ.get("MOXI_MATH_CAPTURE_DIR") else None
         self.scripted = self.capture_root is not None
         self.stage = -1

@@ -1,4 +1,5 @@
 """Paint and persistence regressions through the normal native entry point."""
+from moxi.event import POINTER_DOWN_KIND, POINTER_UP_KIND
 from std.ffi import external_call
 from moxi import App
 from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
@@ -24,9 +25,9 @@ def scroll_edge(mut app: App[InvestigationScreen], mut window: MacOSWindow, mut 
         var track = app.scrollbar_track_for(102)
         var x = track.x + track.width/2
         var y = track.y + track.height - 2 if bottom else track.y + 2
-        external_call["cohort_mouse", NoneType](x, y, Int32(1))
+        external_call["moxi_replay_pointer", NoneType](Int32(POINTER_DOWN_KIND), x, y, Int32(0), Int32(1))
         drain(app, window, renderer, plots)
-        external_call["cohort_mouse", NoneType](x, y, Int32(0))
+        external_call["moxi_replay_pointer", NoneType](Int32(POINTER_UP_KIND), x, y, Int32(0), Int32(1))
         drain(app, window, renderer, plots)
     var expected = app.view.scroll_max_offset(102) if bottom else Float32(0)
     check(abs(app.scroll_offset_for(102)-expected) < 1, "Native scrollbar reaches the requested end")
@@ -35,14 +36,14 @@ def scroll_edge(mut app: App[InvestigationScreen], mut window: MacOSWindow, mut 
 def inspect_sizes(mut app: App[InvestigationScreen], mut window: MacOSWindow, mut renderer: MacOSRenderer, mut plots: MacOSCanvasSceneRenderer, prefix: String) raises -> Bool:
     var fits = True
     for width in [980, 1140]:
-        external_call["investigation_resize", NoneType](Float32(width), Float32(800 if width == 980 else 860))
+        external_call["moxi_replay_resize", NoneType](Float32(width), Float32(800 if width == 980 else 860))
         drain(app, window, renderer, plots)
         scroll_edge(app, window, renderer, plots, False)
         check(app.root_bounds.width == Float32(width), "Regression uses actual native content size")
         capture(prefix + "-" + String(width) + ".png")
         for text in [app.component.model.name, app.component.model.hypothesis, "Mode: " + app.component.model.mode.value]:
             var label = text
-            var visible = external_call["investigation_label_fits", Int32](label.as_c_string_span().ptr()) != 0
+            var visible = external_call["moxi_replay_label_fits", Int32](label.as_c_string_span().ptr()) != 0
             print("PAINT CASE", prefix, width, text.count_codepoints(), "codepoints; complete native raster", visible)
             fits = visible and fits
         var previous = app.view.bounds_for(3)
@@ -88,22 +89,22 @@ def replay_unicode(mut app: App[InvestigationScreen], mut window: MacOSWindow, m
     click(app, window, renderer, plots, QUADRATIC_ID)
     var fits = True
     for width in [980, 1140]:
-        external_call["investigation_resize", NoneType](Float32(width), Float32(800 if width == 980 else 860))
+        external_call["moxi_replay_resize", NoneType](Float32(width), Float32(800 if width == 980 else 860))
         drain(app, window, renderer, plots)
         edit(app, window, renderer, plots, C1_ID, repeated(" ", 140) + PADDED_COEFFICIENT)
         var padded = app.component.c1_input.text
-        print("PADDED active ink", width, external_call["investigation_input_ink", Int32](padded.as_c_string_span().ptr()))
+        print("PADDED active ink", width, external_call["moxi_replay_input_ink", Int32](padded.as_c_string_span().ptr()))
         capture("padded-active-" + String(width) + ".png")
         var replacement = String("7")
-        external_call["investigation_edit_last_character", NoneType](replacement.as_c_string_span().ptr())
+        external_call["moxi_replay_edit_last_character", NoneType](replacement.as_c_string_span().ptr())
         drain(app, window, renderer, plots)
         check(app.component.c1_input.text == repeated(" ", 140) + PADDED_COEFFICIENT, "Native End/delete/reinsert preserves the padded coefficient")
-        print("PADDED edited ink", width, external_call["investigation_input_ink", Int32](padded.as_c_string_span().ptr()))
+        print("PADDED edited ink", width, external_call["moxi_replay_input_ink", Int32](padded.as_c_string_span().ptr()))
         capture("padded-edited-" + String(width) + ".png")
         click(app, window, renderer, plots, APPLY_ID)
         check(app.component.model.fit.c1 == Float64(PADDED_COEFFICIENT), "Apply accepts whitespace padding without numeric loss")
         var applied = app.component.c1_input.text
-        var ink = external_call["investigation_input_ink", Int32](applied.as_c_string_span().ptr())
+        var ink = external_call["moxi_replay_input_ink", Int32](applied.as_c_string_span().ptr())
         print("PADDED applied ink", width, ink)
         fits = ink > 100 and fits
         capture("padded-applied-" + String(width) + ".png")
@@ -117,7 +118,7 @@ def replay_unicode(mut app: App[InvestigationScreen], mut window: MacOSWindow, m
     edit(app, window, renderer, plots, C1_ID, repeated(" ", 140) + PADDED_COEFFICIENT)
     click(app, window, renderer, plots, SAVE_ID)
     var saved_coefficient = app.component.c1_input.text
-    print("PADDED saved ink", 1140, external_call["investigation_input_ink", Int32](saved_coefficient.as_c_string_span().ptr()))
+    print("PADDED saved ink", 1140, external_call["moxi_replay_input_ink", Int32](saved_coefficient.as_c_string_span().ptr()))
     capture("padded-saved-1140.png")
     check(saved_coefficient == String(app.component.model.fit.c1), "Save canonicalizes an equivalent padded coefficient without numeric loss")
     click(app, window, renderer, plots, INTERNALS_ID)

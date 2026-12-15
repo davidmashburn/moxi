@@ -4,6 +4,7 @@ from std.python import Python
 from std.sys import argv
 from moxi import App, Rect, WindowConfig
 from moxi.authoring import HandlerHost, deliver
+from moxi.event import MOD_COMMAND, POINTER_DOWN_KIND, POINTER_UP_KIND
 from moxi.macos import MacOSRenderer, MacOSWindow
 from toolbar import Toolbar, Shortcut, command_id
 from driver import Driver
@@ -31,7 +32,7 @@ def settle(mut driver: Driver, mut app: Trial, mut window: MacOSWindow, mut rend
 
 
 def key(shortcut: Shortcut) raises:
-    require(external_call["moxi_toolbar_key", Int32](Int32(shortcut.key)) == 1, "native key injection failed")
+    external_call["moxi_replay_key", NoneType](Int32(shortcut.key), Int32(MOD_COMMAND))
 
 
 def click(app: Trial, key: String) raises:
@@ -39,7 +40,10 @@ def click(app: Trial, key: String) raises:
     for i in range(app.view.child_count()):
         var item = app.view.child(i)
         if item.id == target:
-            require(external_call["moxi_toolbar_click", Int32](item.bounds.x + item.bounds.width / 2, item.bounds.y + item.bounds.height / 2) == 1, "native click failed")
+            var x = item.bounds.x + item.bounds.width / 2
+            var y = item.bounds.y + item.bounds.height / 2
+            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_DOWN_KIND), x, y, Int32(0), Int32(1))
+            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_UP_KIND), x, y, Int32(0), Int32(1))
             return
     raise Error("Native button has no bounds")
 
@@ -47,7 +51,7 @@ def click(app: Trial, key: String) raises:
 def capture(directory: String, name: String) raises:
     var path = directory + "/" + name + ".png"
     var c_path = path.as_c_string_span()
-    require(external_call["moxi_toolbar_capture", Int32](c_path.ptr()) == 1, "actual-window capture failed")
+    require(external_call["moxi_replay_capture", Int32](c_path.ptr()) == 1, "actual-window capture failed")
 
 
 def main() raises:

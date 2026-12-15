@@ -15,14 +15,14 @@ def frame(mut app: ShelfApp, mut window: MacOSWindow, mut renderer: MacOSRendere
 
 
 def press(mut app: ShelfApp, mut window: MacOSWindow, mut renderer: MacOSRenderer, label: String) raises:
-    require(external_call["responsive_ax_press", Int32](Int32(button(app, label))) != 0, "AX press rejected")
+    require(external_call["moxi_probe_press", Int32](Int32(button(app, label))) != 0, "AX press rejected")
     frame(app, window, renderer)
 
 
 def focus(mut app: ShelfApp, mut window: MacOSWindow, mut renderer: MacOSRenderer, id: Int) raises:
-    external_call["responsive_ax_focus", NoneType](Int32(id))
+    external_call["moxi_probe_focus", NoneType](Int32(id))
     frame(app, window, renderer)
-    require(app.focus_id() == id and external_call["responsive_native_focused", Int32]() != 0,
+    require(app.focus_id() == id and external_call["moxi_probe_editor_has_focus", Int32]() != 0,
             "field did not acquire native focus")
 
 
@@ -36,18 +36,19 @@ def main() raises:
     press(app, window, renderer, REMEMBER)
     var west = editor(app, "West Atlas")
     focus(app, window, renderer, west)
-    external_call["responsive_select", NoneType](Int32(1), Int32(3))
+    external_call["moxi_probe_editor_select", NoneType](Int32(1), Int32(3))
     var old_y = app.view.bounds_for(west).y
     press(app, window, renderer, SWITCH)
     require(editor(app, "West Atlas") == west and app.view.bounds_for(west).y > old_y and app.focus_id() == west,
             "reorder lost the focused West editor")
-    require(external_call["responsive_selected_start", Int32]() == 1 and external_call["responsive_selected_length", Int32]() == 3,
+    require(external_call["moxi_probe_selection_start", Int32]() == 1 and external_call["moxi_probe_selection_length", Int32]() == 3,
             "native selection lost on reorder")
     var args = argv()
     if len(args) == 2:
         var path = String(args[1])
-        require(external_call["responsive_capture", Int32](path.as_c_string_span().ptr()) != 0, "capture failed")
-    external_call["responsive_commit", NoneType]()
+        require(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()) != 0, "capture failed")
+    var committed_text = String("Native: committed text.")
+    external_call["moxi_probe_editor_commit", NoneType](committed_text.as_c_string_span().ptr())
     frame(app, window, renderer)
     require(app.component.root.west.atlas == "Native: committed text." and app.component.root.east.atlas == "East Atlas.",
             "native edit reached wrong notebook")
@@ -64,12 +65,12 @@ def main() raises:
     var reopened = editor(app, "New West Atlas")
     require(reopened != replacement and not deliver(app, stale), "reopen revived retired input")
     focus(app, window, renderer, reopened)
-    external_call["responsive_commit", NoneType]()
+    external_call["moxi_probe_editor_commit", NoneType](committed_text.as_c_string_span().ptr())
     frame(app, window, renderer)
     press(app, window, renderer, REMEMBER)
     press(app, window, renderer, MARK)
     var root = app.component.root
     require(root.west.atlas == "Native: committed text." and root.west.beacon == "Marked." and
             root.east.atlas == "East Atlas." and root.east.beacon == "East Beacon.", "bad final notebook contents")
-    external_call["responsive_close", NoneType]()
+    external_call["moxi_window_close", NoneType]()
     print("PASS native focus, selection, reorder, edit, replace, close/reopen and fresh reference")

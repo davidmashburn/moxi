@@ -23,12 +23,13 @@ export ASAN_OPTIONS=detect_leaks=0:halt_on_error=1
 export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
 for demo in explorer assembly; do
   src="examples/spatial-$demo"
-  clang "${san[@]}" "${objc[@]}" -c "$src/host.m" -o "$out/$demo-host.o"
+  host=native/tests/macos_window_replay.m
+  clang "${san[@]}" "${objc[@]}" -c "$host" -o "$out/$demo-host.o"
   link=()
   for arg in "${common[@]}" "$out/$demo-host.o" "$asan" -rpath "$runtime_dir" "${frameworks[@]}" -lc++; do
     link+=(-Xlinker "$arg")
   done
-  mojo build -I src "${link[@]}" "$src/main.mojo" -o "$out/$demo"
+  mojo build -D MOXI_REPLAY=1 -I src "${link[@]}" "$src/main.mojo" -o "$out/$demo"
   mkdir "$out/$demo-frames"
   for round in 1 2 3; do
     log="$out/$demo-$round.log"

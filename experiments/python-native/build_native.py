@@ -45,6 +45,11 @@ def main():
     runtime_license, notices = copy_runtime_notices(prefix, HERE / 'moxi_native/runtime-notices')
     output = HERE / 'dist'
     output.mkdir(exist_ok=True)
+    # Stage the public C header with both precompiled objects for wheel assembly.
+    shutil.copy2(ROOT / 'native/moxi_graphics_sink.h', output)
+    subprocess.run(['clang', '-arch', 'arm64', '-mmacosx-version-min=15.0', '-O2', '-std=c11',
+                    '-Wall', '-Wextra', '-Werror', '-c', str(ROOT / 'native/macos_graphics_sink.c'),
+                    '-o', str(output / 'graphics.o')], check=True)
     obj = output / 'render.o'
     subprocess.run([compiler, 'build', '--emit', 'object', '-I', str(ROOT / 'src'),
                     str(HERE / 'native/render.mojo'), '-o', str(obj)], check=True)
@@ -73,7 +78,7 @@ def main():
     for base in (ROOT / 'src/moxi', ROOT / 'src/moxi_plot', HERE / 'native', HERE / 'moxi_native'):
         files.extend(p for p in base.rglob('*') if p.is_file() and p.suffix in ('.mojo', '.c', '.h', '.py')
                      and p.name != '_build.py' and '__pycache__' not in p.parts)
-    files += [HERE / 'build_native.py', HERE / 'setup.py', HERE / 'pyproject.toml']
+    files += [ROOT / 'native/macos_graphics_sink.c', ROOT / 'native/moxi_graphics_sink.h', HERE / 'build_native.py', HERE / 'setup.py', HERE / 'pyproject.toml']
     sources = {str(p.relative_to(ROOT)): sha(p) for p in sorted(files)}
     build = dict(compiler=version, compiler_sha256=sha(Path(compiler)),
                  revision=run('git', '-C', str(ROOT), 'rev-parse', 'HEAD'),

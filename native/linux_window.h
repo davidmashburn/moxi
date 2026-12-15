@@ -25,6 +25,8 @@ void moxi_window_begin_frame(void);
 
 void moxi_window_ordered_paint_begin(void);
 
+int moxi_window_ordered_custom_slice(void);
+
 void moxi_window_ordered_paint(int kind, int slot);
 
 void moxi_window_set_custom_paint_cache_enabled(int enabled);

@@ -12,6 +12,10 @@ from .layout import MathLayout, MathSnapshot
 from .model import MathKind, ScriptSlot
 from .input import MathDeleteHold
 
+comptime FRAGMENT_TYPE = "org.moxi.math.fragment.v1"
+comptime FRAGMENT_PREFIX = "moxi-math/1\n"
+comptime MAX_PASTE_BYTES = 1048576
+
 comptime MATH_CANVAS = 500
 comptime MATH_SOURCE = 501
 comptime MATH_SEARCH = 502
@@ -395,16 +399,19 @@ struct MathEditor(Component):
             if event.key==99 or event.key==120:
                 var text=self.state.copy_text()
                 var ptr=text.as_c_string_span()
-                var fragment=self.state.copy_fragment_text()
+                var fragment=String(FRAGMENT_PREFIX, self.state.copy_fragment_text())
+                var format = String(FRAGMENT_TYPE)
                 var fragment_ptr=fragment.as_c_string_span()
-                external_call["moxi_math_clipboard", NoneType](ptr.ptr(),fragment_ptr.ptr())
+                external_call["moxi_math_clipboard", NoneType](ptr.ptr(),format.as_c_string_span().ptr(),fragment_ptr.ptr())
                 if event.key==120:
                     if not self.state.has_range_selection():
                         self.state.select(self.state.target())
                     self.state.delete()
                 return True
             if event.key==118:
-                var count=Int(external_call["moxi_math_paste_begin",Int32]())
+                var format = String(FRAGMENT_TYPE)
+                var prefix = String(FRAGMENT_PREFIX)
+                var count=Int(external_call["moxi_math_paste_begin",Int32](format.as_c_string_span().ptr(),prefix.as_c_string_span().ptr(),Int32(MAX_PASTE_BYTES)))
                 if count<0:
                     raise Error("Clipboard exceeds the 1 MiB math text limit")
                 var text=String("")
@@ -447,6 +454,8 @@ struct MathEditor(Component):
     def begin_presentation(self):
         """Draw the editor before any read-only notation sharing its native scene."""
         external_call["moxi_math_keymap_begin",NoneType]()
+        for key in String("acvx").codepoints():
+            external_call["moxi_math_keymap_add", NoneType](Int32(ord(String(key))), Int32(MOD_COMMAND))
         for binding in self.keymap.bindings:
             external_call["moxi_math_keymap_add",NoneType](Int32(binding.key),Int32(binding.modifiers))
         begin_math_scene(self.viewport, self.zoom, self.scroll_x)

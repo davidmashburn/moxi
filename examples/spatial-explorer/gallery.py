@@ -57,14 +57,14 @@ def sha(data):
 
 def main():
     DEST.mkdir(parents=True, exist_ok=True)
-    build_seconds = run(["bash", "examples/spatial-explorer/build.sh"], "/tmp/moxi-d06-gallery-build.log")
-    run([str(ROOT / "dist/spatial-explorer/explorer"), "--replay", str(DEST)], "/tmp/moxi-d06-replay.log")
+    build_seconds = run(["bash", "examples/spatial-explorer/build.sh", "--replay"], "/tmp/moxi-d06-gallery-build.log")
+    run([str(ROOT / "dist/spatial-explorer/explorer-replay"), "--replay", str(DEST)], "/tmp/moxi-d06-replay.log")
     # Include direct/transitive native and Mojo source dependencies plus this
     # recipe. Hashes complement HEAD: all implementation is intentionally local.
     paths = set()
     for directory in ("examples/spatial-explorer", "native/spatial", "src/moxi_spatial", "src/moxi", "tests/spatial"):
         paths.update(p for p in (ROOT / directory).rglob("*") if p.suffix in {".m", ".h", ".hpp", ".cpp", ".mojo", ".sh", ".py", ".md"})
-    for name in ("native/macos_window.m", "native/macos_window_state.h", "native/macos_window_tables.def", "native/macos_composition.h", "native/macos_composition.inc", "native/macos_metal.m", "native/macos_text.m", "native/macos_paragraph.h", "scripts/demo_slideshows.py", "pixi.lock", "pixi.toml"):
+    for name in ("native/tests/macos_window_replay.m", "native/macos_window.m", "native/macos_window_state.h", "native/macos_window_tables.def", "native/macos_composition.h", "native/macos_composition.inc", "native/macos_metal.m", "native/macos_text.m", "native/macos_paragraph.h", "scripts/demo_slideshows.py", "pixi.lock", "pixi.toml"):
         paths.add(ROOT / name)
     files = {str(p.relative_to(ROOT)): sha(p.read_bytes()) for p in sorted(paths)}
     fingerprint = sha(json.dumps(files, sort_keys=True).encode())
@@ -86,7 +86,7 @@ def main():
                     fixture=f"3 generated surfaces; 13,680 expanded vertices; source SHA-256 {fingerprint}; uncommitted scoped source: {bool(dirty)}",
                     reproduce="python3 examples/spatial-explorer/gallery.py", slides=slides)
     (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
-    executable = ROOT / "dist/spatial-explorer/explorer"
+    executable = ROOT / "dist/spatial-explorer/explorer-replay"
     provenance = dict(base_revision=revision, uncommitted_source=bool(dirty), scoped_git_status=dirty,
                       source_sha256=fingerprint, files=files,
                       captured_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

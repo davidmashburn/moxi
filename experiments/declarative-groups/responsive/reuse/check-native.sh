@@ -4,7 +4,7 @@ output=${1:+$(mkdir -p "$1" && cd "$1" && pwd)}
 cd "$(dirname "$0")"
 build=$(mktemp -d "${TMPDIR:-/tmp}/moxi-review.XXXXXX")
 trap 'rm -rf "$build"' EXIT
-clang -O1 -Wall -Wextra -Werror -fobjc-arc -c ../native_probe.m -o "$build/probe.o"
+clang -O1 -Wall -Wextra -Werror -fobjc-arc -c ../../../../native/tests/macos_field_editor_probe.m -o "$build/probe.o"
 for style in plain slots; do
     echo "$style"
     surfaces=(-I "$style")

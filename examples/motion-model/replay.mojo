@@ -1,4 +1,5 @@
 """Native UI replay of the normal entry point. No direct model mutations."""
+from moxi.event import POINTER_DOWN_KIND, DRAG_UPDATE_KIND, POINTER_UP_KIND
 from std.ffi import external_call
 from std.testing import assert_equal, assert_true
 from moxi import Point
@@ -24,17 +25,18 @@ def settle(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer
 
 def press(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, command: Command) raises:
     control(app, command)
-    external_call["motion_press", NoneType](Int32(command.value))
+    external_call["moxi_replay_press", NoneType](Int32(command.value))
     settle(app, window, paint, graph)
 
 
 def pointer(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, phase: Int, point: Point) raises:
-    external_call["motion_pointer", NoneType](Int32(phase), point.x, point.y)
+    var kind = POINTER_DOWN_KIND if phase == 0 else (DRAG_UPDATE_KIND if phase == 1 else POINTER_UP_KIND)
+    external_call["moxi_replay_pointer", NoneType](Int32(kind), point.x, point.y, Int32(0), Int32(1))
     settle(app, window, paint, graph)
 
 
 def key(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, code: Int, modifiers: Int = 0) raises:
-    external_call["motion_key", NoneType](Int32(code), Int32(modifiers))
+    external_call["moxi_replay_key", NoneType](Int32(code), Int32(modifiers))
     settle(app, window, paint, graph)
 
 
@@ -65,8 +67,8 @@ def activate_keyboard(mut app: MotionApp, mut window: MacOSWindow, mut paint: Ma
 def capture(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, directory: String, name: String) raises:
     settle(app, window, paint, graph)
     var path = directory + "/" + name + ".png"
-    assert_equal(external_call["motion_capture", Int32](path.as_c_string_span().ptr()), Int32(1))
-    external_call["motion_assert_host", NoneType]()
+    assert_equal(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()), Int32(1))
+    external_call["moxi_replay_assert_host", NoneType]()
 
 
 def mixed_input_drafts(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, directory: String) raises:
@@ -324,7 +326,7 @@ def replay(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer
     assert_equal(app.component.studio.doc.note_y, original.note_y)
     capture(app, window, paint, graph, directory, "15-sketch-undo")
     control(app, Command.REQUEST, False)
-    external_call["motion_resize", NoneType](Float32(960), Float32(760))
+    external_call["moxi_replay_resize", NoneType](Float32(960), Float32(760))
     settle(app, window, paint, graph)
     assert_equal(window.size().width, Float32(960))
     assert_equal(window.size().height, Float32(760))

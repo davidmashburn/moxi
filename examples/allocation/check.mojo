@@ -66,7 +66,7 @@ def main() raises:
     _ = control(app, "Promote Commons", False)
     var reason = String("Keep five garden and grove plots; revisit play space.")
     var id = control(app, "Decision reason")
-    external_call["allocation_set_reason", NoneType](Int32(id), reason.as_c_string_span().ptr())
+    external_call["moxi_lifecycle_set_value", NoneType](Int32(id), reason.as_c_string_span().ptr())
     drain(app, window, renderer)
     press(app, window, renderer, "Promote Commons")
     _ = control(app, reason)

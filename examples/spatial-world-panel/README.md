@@ -10,6 +10,10 @@ python3 examples/spatial-world-panel/gallery.py
 bash examples/spatial-world-panel/check.sh --skip-build
 ```
 
+The interactive `panel` binary uses the window and composition backends. Add
+`--replay` to the build command to produce `panel-replay` with AppKit protocol checks
+and capture support. The check script builds those inputs unless given `--skip-build`.
+
 `gallery.py` is the standalone build/replay/capture recipe. It records toolchain
 versions, hashes all scoped source **before** building, and refuses to publish a
 manifest if the source differs after three replay processes. Native screenshots

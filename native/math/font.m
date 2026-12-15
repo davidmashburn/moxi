@@ -88,8 +88,7 @@ static MoxiMathLayer *layer;
     int key=shortcut_key(chars);
     NSString *chord=[NSString stringWithFormat:@"%d:%d",key,input_modifiers];
     NSString *unshifted=[NSString stringWithFormat:@"%d:%d",key,input_modifiers&~1];
-    BOOL editing=(input_modifiers&2) && (key=='a'||key=='c'||key=='v'||key=='x');
-    if (!marked_text.length && (editing || [bound_keys containsObject:chord] || [bound_keys containsObject:unshifted])) {
+    if (!marked_text.length && ([bound_keys containsObject:chord] || [bound_keys containsObject:unshifted])) {
         input_push(2,key,nil,NSMakeRange(NSNotFound,0));
     } else {
         [self interpretKeyEvents:@[event]];
@@ -104,7 +103,7 @@ static MoxiMathLayer *layer;
     int key=shortcut_key(chars), mods=modifiers(event.modifierFlags);
     NSString *chord=[NSString stringWithFormat:@"%d:%d",key,mods];
     NSString *alias=[NSString stringWithFormat:@"%d:%d",key,mods&~1];
-    if ([bound_keys containsObject:chord] || [bound_keys containsObject:alias] || ((mods&2)&&(key=='a'||key=='c'||key=='v'||key=='x'))) {
+    if ([bound_keys containsObject:chord] || [bound_keys containsObject:alias]) {
         [self keyDown:event]; return YES;
     }
     return NO;
@@ -402,14 +401,13 @@ void moxi_math_composition(const char *text,float x,float y) {
     composition=[NSString stringWithUTF8String:text]; composition_rect=NSMakeRect(x,y,250,40);
 }
 void moxi_math_scene_end(void) {
-    if (!layer) {
-        for(NSWindow *w in NSApp.windows) {
-            if(w==NSApp.keyWindow || [w.title hasPrefix:@"Moxi Math"]) {
-                layer=[[MoxiMathLayer alloc] initWithFrame:w.contentView.bounds];
-                layer.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
-                [w.contentView addSubview:layer]; break;
-            }
-        }
+    extern NSView *moxi_macos_current_content_view(void);
+    NSView *content = moxi_macos_current_content_view();
+    if (content && layer.superview != content) {
+        [layer removeFromSuperview];
+        layer=[[MoxiMathLayer alloc] initWithFrame:content.bounds];
+        layer.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+        [content addSubview:layer];
     }
     if (layer.superview) [layer.superview addSubview:layer positioned:NSWindowAbove relativeTo:nil];
     if (math_focused && layer.window.firstResponder!=layer) [layer.window makeFirstResponder:layer];
@@ -426,12 +424,12 @@ int32_t moxi_math_capture(const char *path) {
     NSData *png=[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     return [png writeToFile:[NSString stringWithUTF8String:path] atomically:YES];
 }
-void moxi_math_clipboard(const char *text,const char *fragment) {
+void moxi_math_clipboard(const char *text,const char *type,const char *fragment) {
     NSString *s=[NSString stringWithUTF8String:text];
     NSPasteboard *p=NSPasteboard.generalPasteboard;
     [p clearContents];
     [p setString:s forType:NSPasteboardTypeString];
-    [p setString:[@"moxi-math/1\n" stringByAppendingString:[NSString stringWithUTF8String:fragment]] forType:@"org.moxi.math.fragment.v1"];
+    [p setString:@(fragment) forType:@(type)];
 }
 
 void moxi_math_keymap_begin(void) { bound_keys=[NSMutableSet set]; }
@@ -509,13 +507,13 @@ int32_t moxi_math_input_codepoint(int32_t index) {
 }
 
 // One immutable clipboard snapshot; prefer the versioned fragment when present.
-int32_t moxi_math_paste_begin(void) {
+int32_t moxi_math_paste_begin(const char *type,const char *prefix,int32_t limit) {
     NSPasteboard *p=NSPasteboard.generalPasteboard;
-    NSString *fragment=[p stringForType:@"org.moxi.math.fragment.v1"];
-    clipboard_text=[fragment hasPrefix:@"moxi-math/1\n"]?[fragment substringFromIndex:12]:[p stringForType:NSPasteboardTypeString];
+    NSString *fragment=[p stringForType:@(type)];
+    clipboard_text=[fragment hasPrefix:@(prefix)]?[fragment substringFromIndex:@(prefix).length]:[p stringForType:NSPasteboardTypeString];
     clipboard_text=clipboard_text?:@"";
     paste_index=-1; paste_utf16=0;
-    if([clipboard_text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>1048576) { clipboard_text=nil; return -1; }
+    if([clipboard_text lengthOfBytesUsingEncoding:NSUTF8StringEncoding]>(NSUInteger)limit) { clipboard_text=nil; return -1; }
     return codepoints_to(clipboard_text,clipboard_text.length);
 }
 int32_t moxi_math_paste_codepoint(int32_t index) {

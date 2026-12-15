@@ -4,7 +4,7 @@ from std.ffi import external_call
 from moxi import test_check, App, Rect, Event, ActionEvent, ACTION_PRESS, KeyEvent, KEY_TAB, KEY_ENTER, Point, ScrollEvent, INVALIDATE_ALL
 from moxi.macos import MacOSRenderer
 from moxi_demo.demo_browser import DemoBrowserState, DEMO_ENTRY_VIEW_BASE, DEMO_TAB_DEMO_ID
-from moxi_demo.demo_style import DEMO_NOT_IMPLEMENTED_ID
+from moxi_demo.catalog_types import DEMO_NOT_IMPLEMENTED_ID
 from moxi_demo.not_implemented_demo import NotImplementedDemo, PATTERN_REPLACE_BUTTON_ID, PATTERN_FIRST_OFFSET
 
 def act(target: Int) -> Event:
@@ -18,7 +18,7 @@ def save(mut app: App[NotImplementedDemo], path: String, width: Int, height: Int
     app.invalidate(INVALIDATE_ALL, bounds)
     app.render(renderer)
     var name = path
-    if external_call["n01_capture_save", Int32](name.as_c_string_span().ptr(), Int32(width), Int32(height)) != 1:
+    if external_call["moxi_bitmap_capture_save", Int32](name.as_c_string_span().ptr(), Int32(width), Int32(height)) != 1:
         raise Error("native capture failed")
 
 def main() raises:
@@ -26,7 +26,7 @@ def main() raises:
     if len(args) != 2:
         raise Error("Provide the output directory")
     var output = args[1]
-    external_call["n01_capture_init", NoneType](Int32(600), Int32(620))
+    external_call["moxi_bitmap_capture_init", NoneType](Int32(600), Int32(620))
     var app = App(NotImplementedDemo(), Rect(0,0,600,620))
     save(app, output + "/initial.png",600,620)
     _ = app.dispatch(Event(KeyEvent(KEY_ENTER)))
@@ -53,6 +53,6 @@ def main() raises:
     browser.invalidate(INVALIDATE_ALL, bounds)
     browser.render(renderer)
     var path = output + "/playground.png"
-    if external_call["n01_capture_save", Int32](path.as_c_string_span().ptr(),Int32(1100),Int32(760)) != 1:
+    if external_call["moxi_bitmap_capture_save", Int32](path.as_c_string_span().ptr(),Int32(1100),Int32(760)) != 1:
         raise Error("Playground capture failed")
     print("Native renderer captures written")

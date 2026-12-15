@@ -52,7 +52,7 @@ kernel manager, verifies a different PID and absent old globals, then repeats th
 sequence. It also checks missing-executable instructions and nonblocking invalid
 input exit status. The final check verifies no observed viewer process survives.
 
-The test-only `native_probe.m` is loaded with `DYLD_INSERT_LIBRARIES`. It observes
+The test-only `native/tests/macos_window_probe.m` is loaded with `DYLD_INSERT_LIBRARIES`. It observes
 real AppKit windows, acknowledges commands in a private test directory, invokes
 normal close callbacks, and captures live content views with `cacheDisplay`.
 No core source or production binary is patched. Captures exclude window chrome,

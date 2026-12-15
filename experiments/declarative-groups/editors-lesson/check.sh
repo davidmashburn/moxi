@@ -35,7 +35,7 @@ case "${1:-headless}" in
         "${mojo[@]}" run "${includes[@]}" lesson_check.mojo
         ;;
     native)
-        clang -O1 -Wall -Wextra -Werror -fobjc-arc -c ../responsive/native_probe.m -o "$build/probe.o"
+        clang -O1 -Wall -Wextra -Werror -fobjc-arc -c ../../../native/tests/macos_field_editor_probe.m -o "$build/probe.o"
         "${mojo[@]}" build "${includes[@]}" -Xlinker "$build/probe.o" -Xlinker -framework -Xlinker Cocoa \
             -Xlinker -framework -Xlinker QuartzCore lesson_native.mojo -o "$build/native"
         "$build/native" "${@:2}"

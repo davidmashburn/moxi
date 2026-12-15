@@ -3,7 +3,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
-#include "graphics.h"
+#include "moxi_graphics_sink.h"
 
 /* Private, host ABI. All pointers are owned/pinned by this frame. GIL held. */
 enum { MAX_COLUMNS = 8, MAX_ROWS = 4096, MAX_SPEC = 16384, MAX_SIDE = 1024 };

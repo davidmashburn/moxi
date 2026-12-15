@@ -1,6 +1,6 @@
 # Compose a timed exhibit reveal
 
-Run `examples/lived-spaces/run.sh` from the repository root on macOS with the Xcode command-line tools and an active graphical session. The script compiles the local Moxi spatial core and opens a 1260 × 714 pt AppKit window. No package install or network access is required.
+Run `examples/lived-spaces/run.sh` from the repository root on macOS with the Xcode command-line tools and an active graphical session. The script compiles the C++ studio and Moxi spatial core, then opens a 1260 × 714 pt window. The studio supplies the scene, control definitions, keyboard commands and playback clock. The macOS backend paints the scene and mounts the buttons, slider and selectable documents. Use `--build-only` to compile the ordinary launch target without opening a window. No package install or network access is required.
 
 The north and south visitors walk opposite sides of a partition on two authored 7 m paths, taking 14 s and 10 s respectively. Scrub or play elapsed time to compare them. Gray intervals mark occlusion at the visitor’s eye height. Teal intervals mark a clear view of the exhibit’s center. The floor view uses Moxi’s orthographic projection; visibility uses the nearest triangle hit on the finite eye-to-exhibit segment. Each visibility strip samples at 0.1 s intervals. The cursor tests the exact current position.
 
@@ -28,6 +28,6 @@ Run `examples/lived-spaces/run.sh --check-model` for the headless perspective/vi
 | Failure | Restoring before setting a checkpoint reports the missing checkpoint. Moving below −2 m preserves the previous partition and history depth. |
 | Manual checkpoint | Switching to South, scrubbing to 5 s and moving the partition −1 m sets up a checkpoint. Restoring after exploration recovers the saved route, time, score and undo history. |
 | I06 semantic zoom | Command-F from the plot selects the width term. Command-D opens its definition. Command-D again returns keyboard focus and the original selection to the formula. The formula is read-only. |
-| Timed preview | Play advances the shared cursor on the native run loop. Pause invalidates the timer. The check evaluates the rise, peak and fall for every allowed peak time. |
+| Timed preview | Play advances the shared cursor by elapsed time between host events. Pause stops advancement. The check evaluates the rise, peak and fall for every allowed peak time. |
 
 The evidence covers a synthetic exhibit, automated AppKit interaction and visible control checks in the normally launched app. Independent designer assessment and photometric validation remain open. Physical illumination, visitor behavior, end-to-end timing accuracy, sustained playback performance, smaller displays, hardware keyboard use, VoiceOver and other operating systems remain unverified. There is no sensor or building-control connection.

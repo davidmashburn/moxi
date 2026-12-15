@@ -1,5 +1,7 @@
-"""Optional macOS local I/O adapter. Model/layout/codec remain backend neutral."""
+"""Portable document storage and optional generic system/dialog services."""
 from std.ffi import external_call
+from moxi.system_services import application_support_directory
+from moxi.window_services import choose_path, FileDialogMode
 from .model import MindMapDocument
 from .codec import encode, decode
 
@@ -67,7 +69,8 @@ def import_mm(path: String) raises -> Tuple[MindMapDocument, String]:
     return (decode(result.text(ResultField.PAYLOAD)), result.text(ResultField.REPORT))
 
 def draft_file() raises -> LocalFile:
-    var result = LocalResult(external_call["moxi_mm_draft_path", UInt64]())
+    var directory = recovery_directory()
+    var result = LocalResult(external_call["moxi_mm_draft_path", UInt64](directory.as_c_string_span().ptr()))
     result.check()
     return LocalFile(result.text(ResultField.PAYLOAD))
 
@@ -136,6 +139,15 @@ struct LocalSession:
         return "" if warning == "" else warning + "; edits recovered in " + self.draft.path + ".recovery. Use Save As for another destination."
 
 def choose_file(save: Bool, recovery: Bool = False) raises -> String:
-    var result = LocalResult(external_call["moxi_mm_choose", UInt64](Int32(2 if recovery else Int(save))))
-    result.check()
-    return result.text(ResultField.PAYLOAD)
+    var directory = recovery_directory() if recovery else ""
+    var saving = save and not recovery
+    var path = choose_path(FileDialogMode.SAVE if saving else FileDialogMode.OPEN,
+                          "Save Moxi mind map" if saving else "Open local mind map or .mm",
+                          initial_directory=directory)
+    if path == "":
+        raise Error("File choice cancelled")
+    return path
+
+
+def recovery_directory() raises -> String:
+    return application_support_directory() + "/MoxiMindmap/Recovery"

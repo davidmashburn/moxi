@@ -8,7 +8,7 @@ pkg-config --exists 'gtk4 >= 4.14' || { echo 'Requires GTK >=4.14 development fi
 read -r -a cflags <<< "$(pkg-config --cflags gtk4)"
 read -r -a libs <<< "$(pkg-config --libs gtk4)"
 mkdir -p "$app_dir/dist"
-for source in "$repo/native/linux_window.c" "$repo/native/linux_text.c" "$app_dir/native/linux_services.c" "$app_dir/native/export.c"; do
+for source in "$repo/native/linux_window.c" "$repo/native/linux_text.c" "$repo/native/linux_services.c" "$app_dir/native/export.c"; do
   cc -std=c11 -O3 -Wall -Wextra -Werror "${cflags[@]}" -c "$source" -o "$app_dir/dist/$(basename "${source%.c}").o"
 done
 links=()

@@ -75,8 +75,8 @@ def main():
                  'pixi_lock_sha256': before['pixi.lock'], 'host': platform.platform()}
     # The source manifest exists before any build, independently of final output.
     Path('/tmp/moxi-d08-source-before.json').write_text(json.dumps({'revision': revision, 'files': before, 'source_sha256': source_hash, 'scoped_git_status': dirty}, indent=2)+'\n')
-    build_seconds = run(['bash','examples/spatial-world-panel/build.sh'], '/tmp/moxi-d08-gallery-build.log')
-    executable = ROOT / 'dist/spatial-world-panel/panel'
+    build_seconds = run(['bash','examples/spatial-world-panel/build.sh','--replay'], '/tmp/moxi-d08-gallery-build.log')
+    executable = ROOT / 'dist/spatial-world-panel/panel-replay'
     cold, warm, bridge, evidence = [], [], [], []
     for index in range(3):
         log = f'/tmp/moxi-d08-gallery-replay-{index}.log'

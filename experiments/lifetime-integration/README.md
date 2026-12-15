@@ -53,13 +53,12 @@ operation slots: the scheduler retains generation state for each distinct key un
 its scope closes. The bounded-reset result does not claim bounded storage for an
 ever-growing key vocabulary inside one live scope.
 
-## Real native queue, generated lifetime prototype
+## Real native queue lifetime prototype
 
-`native_probe.m` includes a generated copy of `native/macos_window.m`. The runner adds
-a queue-entry lifetime and current backend lifetime, stamping both real enqueue
-paths. It compiles with warnings as errors, then `native_queue.mojo` uses the real
-Mojo `MacOSWindow.poll_event` adapter. No production native source is modified and no
-window is displayed.
+The test adapter in `native/tests/macos_queue_lifetime_probe.m` stamps both enqueue
+paths with the current backend lifetime. It compiles the AppKit backend with queue
+instrumentation, then `native_queue.mojo` exercises the real Mojo
+`MacOSWindow.poll_event` adapter. The prototype runs without displaying a window.
 
 The negative control demonstrates that queued, unaddressed keyboard text edits a
 replacement root after model-only reset. The candidate host transaction invalidates

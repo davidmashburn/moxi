@@ -1,5 +1,6 @@
 """Normal native entry point. The replay only supplies native input callbacks."""
-from std.ffi import external_call
+from std.os import getenv
+from std.sys.defines import get_defined_int
 from moxi import App, Rect, WindowConfig
 from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer, MacOSClipboard
 from screen import InvestigationScreen
@@ -20,16 +21,34 @@ def main() raises:
     var plots = MacOSCanvasSceneRenderer()
     var clipboard = MacOSClipboard()
     _ = render(app, window, renderer, plots)
-    var mode = external_call["investigation_replay_mode", Int32]()
-    if external_call["investigation_unicode_check", Int32]():
-        replay_unicode(app, window, renderer, plots, mode == REOPEN_MODE, external_call["investigation_unicode_live", Int32]() != 0)
-        return
-    if external_call["investigation_layout_check", Int32]():
-        replay_layout(app, window, renderer, plots, mode == REOPEN_MODE)
-        return
-    if mode:
-        replay(app, window, renderer, plots, mode)
-        return
+    comptime if get_defined_int["MOXI_REPLAY", 0]():
+        var selection = getenv("MOXI_I10_REPLAY", "")
+        var mode: Int32 = 0
+        if selection == "create":
+            mode = 1
+        elif selection == "reopen":
+            mode = REOPEN_MODE
+        elif selection == "invalid":
+            mode = 3
+        elif selection == "write-failure":
+            mode = 4
+        elif selection:
+            raise Error("Unknown investigation replay mode")
+        var unicode_case = getenv("MOXI_I10_UNICODE_CHECK", "")
+        if unicode_case:
+            if unicode_case != "live" and unicode_case != "frozen":
+                raise Error("Unknown Unicode replay case")
+            replay_unicode(app, window, renderer, plots, mode == REOPEN_MODE, unicode_case == "live")
+            return
+        var layout = getenv("MOXI_I10_LAYOUT_CHECK", "")
+        if layout:
+            if layout != "1":
+                raise Error("Unknown layout replay case")
+            replay_layout(app, window, renderer, plots, mode == REOPEN_MODE)
+            return
+        if mode:
+            replay(app, window, renderer, plots, mode)
+            return
     while window.is_open():
         window.wait_for_work(1.0 / 60.0)
         var changed = app.tick(1.0 / 60.0)

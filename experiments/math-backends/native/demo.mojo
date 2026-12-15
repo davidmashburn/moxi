@@ -1,6 +1,7 @@
 """A real Moxi App with asynchronous symbolic workers, using unchanged renderers."""
 from std.python import Python, PythonObject
 from std.ffi import external_call
+from std.sys.defines import get_defined_int
 from moxi import App, Rect, WindowConfig, ColumnView
 from moxi.component import Component
 from moxi.event import Event, CLICK_KIND, FRAME_TICK_KIND, KEY_DOWN_KIND, KEY_ENTER, KEY_SPACE, NONE_KIND
@@ -81,7 +82,6 @@ def main() raises:
     var renderer = MacOSRenderer()
     window.open(WindowConfig("Moxi D01 · Symbolic backend comparison", 1100, 760))
     window.pump()
-    session.window_id = external_call["moxi_math_window_id", Int64]()
     var app = App(Comparison(session), Rect(0, 0, 1100, 760))
     app.request_animation_frames()
     # Same public App dispatch/tick/render contract as App.run, with a finite
@@ -99,9 +99,10 @@ def main() raises:
         previous = now
         if app.needs_frame():
             app.render(renderer)
-        if Bool(session.capture_pending):
-            var path = String(session.capture_pending)
-            var c_path = path.as_c_string_span()
-            session.captured(external_call["moxi_math_capture_window", Int32](c_path.ptr()) != 0)
+        comptime if get_defined_int["MOXI_REPLAY", 0]():
+            if Bool(session.capture_pending):
+                var path = String(session.capture_pending)
+                var c_path = path.as_c_string_span()
+                session.captured(external_call["moxi_replay_capture", Int32](c_path.ptr()) != 0)
         clock.sleep(0.016)
     session.close()

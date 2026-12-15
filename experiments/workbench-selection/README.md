@@ -430,7 +430,7 @@ The cache and scoped-paint tests also passed.
 [Narrow capture](native-fill-narrow.png) · [Wide capture](native-fill-wide.png)
 
 To repeat, build the preceding native threshold fixture against each revision
-using the commands in `native-filter.sh`. Use `native-draw-input.m` for the
+using the commands in `native-filter.sh`. Use `native-draw-input.c` for the
 input object so separate capture runs can set `MOXI_DRAW_CAPTURE`. Run six
 pairs of processes, alternating which binary starts. Parse the logs with
 `native-filter-trace.py`. For the within-process comparison, apply the

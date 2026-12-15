@@ -15,7 +15,7 @@ def render(mut app: App[InvestigationScreen], mut window: MacOSWindow, mut rende
         plots.render_scene(app.component.retained_plot_scene())
     window.present()
     var coefficient_focus = app.focus_id() == C0_ID or app.focus_id() == C1_ID or app.focus_id() == C2_ID
-    external_call["investigation_coefficient_editor", NoneType](Int32(coefficient_focus))
+    external_call["moxi_window_set_editor_scrollable", NoneType](Int32(coefficient_focus))
     return refresh[0]
 
 

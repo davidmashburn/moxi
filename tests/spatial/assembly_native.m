@@ -1,4 +1,4 @@
-#import "../../examples/spatial-explorer/host.m"
+#import "../../native/tests/macos_window_replay.m"
 #import "../../native/spatial/api.h"
 static int checks;
 #define CHECK(x) do { ++checks; if (!(x)) { fprintf(stderr,"line %d: %s\n",__LINE__,#x); abort(); } } while(0)
