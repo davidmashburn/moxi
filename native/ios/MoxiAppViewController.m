@@ -191,17 +191,46 @@ void moxi_host_rect(float x, float y, float w, float h, float radius, uint32_t r
     else CGContextFillRect(g, rect);
 }
 
+void moxi_host_vertical_gradient(float x, float y, float w, float h,
+                                  uint32_t top, uint32_t bottom) {
+    CGContextRef g = UIGraphicsGetCurrentContext();
+    CGFloat components[] = {
+        (top >> 24) / 255.0, ((top >> 16) & 255) / 255.0,
+        ((top >> 8) & 255) / 255.0, (top & 255) / 255.0,
+        (bottom >> 24) / 255.0, ((bottom >> 16) & 255) / 255.0,
+        ((bottom >> 8) & 255) / 255.0, (bottom & 255) / 255.0,
+    };
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, components, NULL, 2);
+    CGContextSaveGState(g);
+    CGContextClipToRect(g, CGRectMake(x, y, w, h));
+    CGContextDrawLinearGradient(g, gradient, CGPointMake(x, y), CGPointMake(x, y + h), 0);
+    CGContextRestoreGState(g);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(space);
+}
+
 void moxi_host_ellipse(float x, float y, float w, float h, uint32_t rgba) {
     CGContextRef g = UIGraphicsGetCurrentContext();
     setFill(g, rgba);
     CGContextFillEllipseInRect(g, CGRectMake(x, y, w, h));
 }
 
-void moxi_host_line(float x1, float y1, float x2, float y2, float width, uint32_t rgba) {
-    CGContextRef g = UIGraphicsGetCurrentContext();
+static void setStroke(CGContextRef g, float width, uint32_t rgba) {
     CGContextSetRGBStrokeColor(g, (rgba >> 24) / 255.0, ((rgba >> 16) & 255) / 255.0,
                                ((rgba >> 8) & 255) / 255.0, (rgba & 255) / 255.0);
     CGContextSetLineWidth(g, width);
+}
+
+void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, uint32_t rgba) {
+    CGContextRef g = UIGraphicsGetCurrentContext();
+    setStroke(g, width, rgba);
+    CGContextStrokeEllipseInRect(g, CGRectMake(x, y, w, h));
+}
+
+void moxi_host_line(float x1, float y1, float x2, float y2, float width, uint32_t rgba) {
+    CGContextRef g = UIGraphicsGetCurrentContext();
+    setStroke(g, width, rgba);
     CGContextSetLineCap(g, kCGLineCapRound);
     CGContextMoveToPoint(g, x1, y1);
     CGContextAddLineToPoint(g, x2, y2);

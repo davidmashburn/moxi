@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdint.h>
+#include "moxi_window_events.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -104,18 +105,15 @@ static id<MTLTexture> moxi_metal_texture;
 static id<MTLTexture> moxi_metal_render_texture;
 static id<CAMetalDrawable> moxi_metal_drawable;
 static id<MTLBuffer> moxi_metal_vertex_buffer;
-static id<MTLBuffer> moxi_metal_image_buffer;
 static id<MTLBuffer> moxi_metal_line_buffer;
 static id<MTLBuffer> moxi_metal_plot_line_buffer;
 static id<MTLBuffer> moxi_metal_plot_instance_buffer;
 static id<MTLCommandBuffer> moxi_metal_command_buffer;
 static id<MTLBuffer> moxi_metal_vertex_buffers[MOXI_METAL_FRAME_BUFFERS];
-static id<MTLBuffer> moxi_metal_image_buffers[MOXI_METAL_FRAME_BUFFERS];
 static id<MTLBuffer> moxi_metal_line_buffers[MOXI_METAL_FRAME_BUFFERS];
 static id<MTLBuffer> moxi_metal_plot_line_buffers[MOXI_METAL_FRAME_BUFFERS];
 static id<MTLBuffer> moxi_metal_plot_instance_buffers[MOXI_METAL_FRAME_BUFFERS];
 static MoxiMetalVertex *moxi_metal_vertex_storages[MOXI_METAL_FRAME_BUFFERS];
-static MoxiMetalImageVertex *moxi_metal_image_storages[MOXI_METAL_FRAME_BUFFERS];
 static MoxiMetalLine *moxi_metal_line_storages[MOXI_METAL_FRAME_BUFFERS];
 static MoxiMetalPlotLine *moxi_metal_plot_line_storages[MOXI_METAL_FRAME_BUFFERS];
 static MoxiMetalPlotInstance *moxi_metal_plot_instance_storages[MOXI_METAL_FRAME_BUFFERS];
@@ -127,7 +125,6 @@ static id<MTLCommandBuffer> moxi_metal_in_flight_buffers[MOXI_METAL_FRAME_BUFFER
 static CFTimeInterval moxi_metal_frame_start_times[MOXI_METAL_FRAME_BUFFERS];
 static id<MTLRenderCommandEncoder> moxi_metal_encoder;
 static MoxiMetalVertex *moxi_metal_vertices;
-static MoxiMetalImageVertex *moxi_metal_image_vertices;
 static MoxiMetalLine *moxi_metal_lines;
 static MoxiMetalPlotLine *moxi_metal_plot_lines;
 static MoxiMetalPlotInstance *moxi_metal_plot_instances;
@@ -179,6 +176,33 @@ static BOOL moxi_metal_window_opened;
 static float moxi_metal_mouse_x = -1.0f;
 static float moxi_metal_mouse_y = -1.0f;
 static BOOL moxi_metal_left_mouse_down = NO;
+typedef struct { int32_t kind; float x, y; } MoxiMetalPointerEvent;
+static NSMutableData *moxi_metal_pointer_events;
+static NSUInteger moxi_metal_pointer_read;
+
+void moxi_metal_enable_pointer_events(void) {
+    moxi_metal_pointer_events = [NSMutableData data];
+    moxi_metal_pointer_read = 0;
+}
+
+static void moxi_metal_record_pointer(int32_t kind) {
+    MoxiMetalPointerEvent event = {kind, moxi_metal_mouse_x, moxi_metal_mouse_y};
+    [moxi_metal_pointer_events appendBytes:&event length:sizeof(event)];
+}
+
+int32_t moxi_metal_next_pointer_event(float *x, float *y) {
+    if (moxi_metal_pointer_read >= moxi_metal_pointer_events.length) {
+        moxi_metal_pointer_events.length = 0;
+        moxi_metal_pointer_read = 0;
+        return MOXI_EVENT_NONE;
+    }
+    MoxiMetalPointerEvent event;
+    [moxi_metal_pointer_events getBytes:&event range:NSMakeRange(moxi_metal_pointer_read, sizeof(event))];
+    moxi_metal_pointer_read += sizeof(event);
+    *x = event.x;
+    *y = event.y;
+    return event.kind;
+}
 static CFTimeInterval moxi_metal_next_frame_time = 0.0;
 static id<MTLTexture> moxi_metal_images[MOXI_METAL_MAX_IMAGES];
 static int moxi_metal_image_ids[MOXI_METAL_MAX_IMAGES];
@@ -947,6 +971,32 @@ static int moxi_metal_find_text_cache(NSString *key) {
     return -1;
 }
 
+/* These values mirror the portable SceneTextStyle wire constants. */
+typedef NS_ENUM(int, MoxiMetalTextAlignment) {
+    MoxiMetalTextAlignmentStart = 1,
+    MoxiMetalTextAlignmentCenter = 2,
+    MoxiMetalTextAlignmentEnd = 3,
+};
+
+typedef NS_ENUM(int, MoxiMetalTextBaseline) {
+    MoxiMetalTextBaselineAlphabetic = 1,
+    MoxiMetalTextBaselineMiddle = 2,
+};
+
+static const int MoxiMetalTextWeightRegular = 400;
+
+static NSFontWeight moxi_metal_system_font_weight(int weight) {
+    if (weight < 150) return NSFontWeightUltraLight;
+    if (weight < 250) return NSFontWeightThin;
+    if (weight < 350) return NSFontWeightLight;
+    if (weight < 450) return NSFontWeightRegular;
+    if (weight < 550) return NSFontWeightMedium;
+    if (weight < 650) return NSFontWeightSemibold;
+    if (weight < 750) return NSFontWeightBold;
+    if (weight < 850) return NSFontWeightHeavy;
+    return NSFontWeightBlack;
+}
+
 static int moxi_metal_draw_coretext_text(
     const char *text,
     float x,
@@ -954,6 +1004,9 @@ static int moxi_metal_draw_coretext_text(
     float width,
     float height,
     float font_size,
+    int font_weight,
+    int text_alignment,
+    int text_baseline,
     float red,
     float green,
     float blue,
@@ -984,16 +1037,41 @@ static int moxi_metal_draw_coretext_text(
             font = CTFontCreateWithName(CFSTR("Helvetica"), fontSize, NULL);
         }
         if (font == NULL) return -1;
+        if (font_weight != MoxiMetalTextWeightRegular) {
+            NSFont *weightedFont = [NSFont systemFontOfSize:fontSize
+                weight:moxi_metal_system_font_weight(font_weight)];
+            if (weightedFont != nil) {
+                CFRelease(font);
+                font = (CTFontRef)CFRetain((__bridge CTFontRef)weightedFont);
+            }
+        }
 
         CGColorRef textColor = CGColorCreateGenericRGB(red, green, blue, alpha);
         if (textColor == NULL) {
             CFRelease(font);
             return -1;
         }
-        NSDictionary *attributes = @{
+        NSMutableDictionary *attributes = [@{
             (__bridge id)kCTFontAttributeName: (__bridge id)font,
             (__bridge id)kCTForegroundColorAttributeName: (__bridge id)textColor,
-        };
+        } mutableCopy];
+        if (text_alignment != MoxiMetalTextAlignmentStart) {
+            CTTextAlignment alignment = kCTTextAlignmentNatural;
+            if (text_alignment == MoxiMetalTextAlignmentCenter) {
+                alignment = kCTTextAlignmentCenter;
+            } else if (text_alignment == MoxiMetalTextAlignmentEnd) {
+                alignment = kCTTextAlignmentRight;
+            }
+            CTParagraphStyleSetting setting = {
+                kCTParagraphStyleSpecifierAlignment, sizeof(alignment), &alignment,
+            };
+            CTParagraphStyleRef paragraph = CTParagraphStyleCreate(&setting, 1);
+            if (paragraph != NULL) {
+                attributes[(__bridge id)kCTParagraphStyleAttributeName] =
+                    (__bridge id)paragraph;
+                CFRelease(paragraph);
+            }
+        }
         NSAttributedString *attributed = [[NSAttributedString alloc]
             initWithString:string
             attributes:attributes];
@@ -1042,11 +1120,14 @@ static int moxi_metal_draw_coretext_text(
         size_t byteCount = pixelWidth * pixelHeight * 4;
 
         NSString *cacheKey = [NSString stringWithFormat:
-            @"%@|%.6f|%.6f|%.6f|%.6f|%.6f|%.6f|%.6f|%.6f",
+            @"%@|%.6f|%.6f|%.6f|%d|%d|%d|%.6f|%.6f|%.6f|%.6f|%.6f",
             string,
             logicalWidth,
             logicalHeight,
             fontSize,
+            font_weight,
+            text_alignment,
+            text_baseline,
             red,
             green,
             blue,
@@ -1116,8 +1197,14 @@ static int moxi_metal_draw_coretext_text(
         CGContextTranslateCTM(context, 0.0, (CGFloat)pixelHeight);
         CGContextScaleCTM(context, 1.0, -1.0);
         CGContextScaleCTM(context, moxi_metal_scale, moxi_metal_scale);
+        CGFloat layoutHeight = logicalHeight;
+        CGFloat layoutY = 0.0;
+        if (text_baseline == MoxiMetalTextBaselineMiddle) {
+            layoutHeight = MIN(logicalHeight, MAX(1.0, ceil(suggested.height + 2.0)));
+            layoutY = (logicalHeight - layoutHeight) * 0.5;
+        }
         CGPathRef path = CGPathCreateWithRect(
-            CGRectMake(0.0, 0.0, logicalWidth, logicalHeight),
+            CGRectMake(0.0, layoutY, logicalWidth, layoutHeight),
             NULL
         );
         CTFrameRef frame = CTFramesetterCreateFrame(
@@ -1270,6 +1357,21 @@ void moxi_metal_draw_label_glyphs(
     }
 }
 
+int moxi_metal_draw_styled_text(
+    const char *text,
+    float x, float y, float width, float height, float font_size,
+    int font_weight, int text_alignment, int text_baseline,
+    float red, float green, float blue, float alpha,
+    float m11, float m12, float m21, float m22, float tx, float ty
+) {
+    return moxi_metal_draw_coretext_text(
+        text, x, y, width, height, font_size,
+        font_weight, text_alignment, text_baseline,
+        red, green, blue, alpha,
+        m11, m12, m21, m22, tx, ty
+    );
+}
+
 int moxi_metal_draw_text(
     const char *text,
     float x,
@@ -1299,7 +1401,10 @@ int moxi_metal_draw_text(
     }
     if (!ascii) {
         return moxi_metal_draw_coretext_text(
-            text, x, y, width, height, font_size, red, green, blue, alpha,
+            text, x, y, width, height, font_size,
+            MoxiMetalTextWeightRegular, MoxiMetalTextAlignmentStart,
+            MoxiMetalTextBaselineAlphabetic,
+            red, green, blue, alpha,
             m11, m12, m21, m22, tx, ty
         );
     }
@@ -2486,7 +2591,7 @@ static int moxi_metal_draw_texture_quad(
     BOOL text_coordinates
 ) {
     if (moxi_metal_encoder == nil || texture == nil ||
-        moxi_metal_image_buffer == nil || moxi_metal_image_pipeline == nil ||
+        moxi_metal_image_pipeline == nil ||
         width <= 0.0f || height <= 0.0f) {
         return 0;
     }
@@ -2495,7 +2600,7 @@ static int moxi_metal_draw_texture_quad(
     vector_float2 bottomLeft = moxi_transform_point(x, y + height, m11, m12, m21, m22, tx, ty);
     vector_float2 bottomRight = moxi_transform_point(x + width, y + height, m11, m12, m21, m22, tx, ty);
     vector_float4 color = (vector_float4){1.0f, 1.0f, 1.0f, moxi_clamp(alpha)};
-    MoxiMetalImageVertex *vertices = moxi_metal_image_vertices;
+    MoxiMetalImageVertex vertices[6];
     float top_v = text_coordinates ? 1.0f : 0.0f;
     float bottom_v = text_coordinates ? 0.0f : 1.0f;
     vertices[0] = (MoxiMetalImageVertex){moxi_ndc(topLeft.x, topLeft.y), (vector_float2){0.0f, top_v}, color};
@@ -2506,7 +2611,9 @@ static int moxi_metal_draw_texture_quad(
     vertices[5] = (MoxiMetalImageVertex){moxi_ndc(bottomRight.x, bottomRight.y), (vector_float2){1.0f, bottom_v}, color};
     moxi_metal_flush_all_batches();
     [moxi_metal_encoder setRenderPipelineState:moxi_metal_image_pipeline];
-    [moxi_metal_encoder setVertexBuffer:moxi_metal_image_buffer offset:0 atIndex:0];
+    // The encoder copies each quad. Later labels can have different bounds
+    // before the GPU has consumed this draw.
+    [moxi_metal_encoder setVertexBytes:vertices length:sizeof(vertices) atIndex:0];
     [moxi_metal_encoder setFragmentTexture:texture atIndex:0];
     [moxi_metal_encoder setFragmentSamplerState:moxi_metal_image_sampler atIndex:0];
     [moxi_metal_encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
@@ -2541,12 +2648,6 @@ int moxi_metal_init(int width, int height) {
         moxi_metal_in_flight_buffers[slot] = nil;
         moxi_metal_frame_start_times[slot] = 0.0;
         moxi_metal_frame_encode_times[slot] = 0.0f;
-        moxi_metal_image_buffers[slot] = [moxi_metal_device
-            newBufferWithLength:sizeof(MoxiMetalImageVertex) * 6
-            options:MTLResourceStorageModeShared];
-        if (moxi_metal_image_buffers[slot] == nil) return 0;
-        moxi_metal_image_storages[slot] = (MoxiMetalImageVertex *)[
-            moxi_metal_image_buffers[slot] contents];
         moxi_metal_line_buffers[slot] = [moxi_metal_device
             newBufferWithLength:sizeof(MoxiMetalLine) * MOXI_METAL_INITIAL_LINES
             options:MTLResourceStorageModeShared];
@@ -2572,12 +2673,10 @@ int moxi_metal_init(int width, int height) {
     moxi_metal_current_frame_slot = 0;
     moxi_metal_in_flight_count = 0;
     moxi_metal_vertex_buffer = moxi_metal_vertex_buffers[0];
-    moxi_metal_image_buffer = moxi_metal_image_buffers[0];
     moxi_metal_line_buffer = moxi_metal_line_buffers[0];
     moxi_metal_plot_line_buffer = moxi_metal_plot_line_buffers[0];
     moxi_metal_plot_instance_buffer = moxi_metal_plot_instance_buffers[0];
     moxi_metal_vertices = moxi_metal_vertex_storages[0];
-    moxi_metal_image_vertices = moxi_metal_image_storages[0];
     moxi_metal_lines = moxi_metal_line_storages[0];
     moxi_metal_plot_lines = moxi_metal_plot_line_storages[0];
     moxi_metal_plot_instances = moxi_metal_plot_instance_storages[0];
@@ -2720,12 +2819,10 @@ void moxi_metal_begin(float red, float green, float blue, float alpha) {
     moxi_metal_current_frame_slot = next_slot;
     moxi_metal_bitmap_count = 0;
     moxi_metal_vertex_buffer = moxi_metal_vertex_buffers[next_slot];
-    moxi_metal_image_buffer = moxi_metal_image_buffers[next_slot];
     moxi_metal_line_buffer = moxi_metal_line_buffers[next_slot];
     moxi_metal_plot_line_buffer = moxi_metal_plot_line_buffers[next_slot];
     moxi_metal_plot_instance_buffer = moxi_metal_plot_instance_buffers[next_slot];
     moxi_metal_vertices = moxi_metal_vertex_storages[next_slot];
-    moxi_metal_image_vertices = moxi_metal_image_storages[next_slot];
     moxi_metal_lines = moxi_metal_line_storages[next_slot];
     moxi_metal_plot_lines = moxi_metal_plot_line_storages[next_slot];
     moxi_metal_plot_instances = moxi_metal_plot_instance_storages[next_slot];
@@ -3078,8 +3175,7 @@ int moxi_metal_draw_image(
     float tx,
     float ty
 ) {
-    if (moxi_metal_encoder == nil || moxi_metal_image_buffer == nil ||
-        moxi_metal_image_pipeline == nil) return 0;
+    if (moxi_metal_encoder == nil || moxi_metal_image_pipeline == nil) return 0;
     int slot = moxi_metal_find_image(resource_id);
     if (slot < 0 || width <= 0.0f || height <= 0.0f) return 0;
     return moxi_metal_draw_texture_quad(
@@ -3401,17 +3497,16 @@ void moxi_metal_shutdown(void) {
     moxi_metal_view = nil;
     moxi_metal_layer = nil;
     moxi_metal_window_opened = NO;
+    moxi_metal_pointer_events = nil;
     moxi_metal_mouse_x = -1.0f;
     moxi_metal_mouse_y = -1.0f;
     moxi_metal_left_mouse_down = NO;
     moxi_metal_encoder = nil;
     moxi_metal_command_buffer = nil;
     moxi_metal_texture = nil;
-    moxi_metal_image_buffer = nil;
     moxi_metal_line_buffer = nil;
     moxi_metal_plot_line_buffer = nil;
     moxi_metal_plot_instance_buffer = nil;
-    moxi_metal_image_vertices = NULL;
     moxi_metal_lines = NULL;
     moxi_metal_plot_lines = NULL;
     moxi_metal_plot_instances = NULL;
@@ -3435,12 +3530,10 @@ void moxi_metal_shutdown(void) {
     }
     for (int slot = 0; slot < MOXI_METAL_FRAME_BUFFERS; slot++) {
         moxi_metal_vertex_buffers[slot] = nil;
-        moxi_metal_image_buffers[slot] = nil;
         moxi_metal_line_buffers[slot] = nil;
         moxi_metal_plot_line_buffers[slot] = nil;
         moxi_metal_plot_instance_buffers[slot] = nil;
         moxi_metal_vertex_storages[slot] = NULL;
-        moxi_metal_image_storages[slot] = NULL;
         moxi_metal_line_storages[slot] = NULL;
         moxi_metal_plot_line_storages[slot] = NULL;
         moxi_metal_plot_instance_storages[slot] = NULL;
@@ -3537,27 +3630,34 @@ void moxi_metal_shutdown(void) {
     if (self != moxi_metal_view || !NSPointInRect(point, self.bounds)) return nil;
     return self;
 }
-- (void)mouseMoved:(NSEvent *)event {
+- (void)updatePointer:(NSEvent *)event {
     NSPoint local = [self convertPoint:event.locationInWindow fromView:nil];
     moxi_metal_mouse_x = (float)local.x;
     moxi_metal_mouse_y = (float)local.y;
+}
+- (void)mouseMoved:(NSEvent *)event {
+    [self updatePointer:event];
+    moxi_metal_record_pointer(MOXI_EVENT_POINTER_MOVE);
 }
 - (void)mouseDragged:(NSEvent *)event {
     [self mouseMoved:event];
 }
 - (void)mouseDown:(NSEvent *)event {
     moxi_metal_left_mouse_down = YES;
-    [self mouseMoved:event];
+    [self updatePointer:event];
+    moxi_metal_record_pointer(MOXI_EVENT_POINTER_DOWN);
 }
 - (void)mouseUp:(NSEvent *)event {
     moxi_metal_left_mouse_down = NO;
-    [self mouseMoved:event];
+    [self updatePointer:event];
+    moxi_metal_record_pointer(MOXI_EVENT_POINTER_UP);
 }
 - (void)mouseExited:(NSEvent *)event {
     (void)event;
     moxi_metal_mouse_x = -1.0f;
     moxi_metal_mouse_y = -1.0f;
     moxi_metal_left_mouse_down = NO;
+    moxi_metal_record_pointer(MOXI_EVENT_POINTER_CANCEL);
 }
 - (void)layout {
     [super layout];
@@ -3671,6 +3771,7 @@ void moxi_metal_close_window(void) {
     moxi_metal_view = nil;
     moxi_metal_layer = nil;
     moxi_metal_window_opened = NO;
+    moxi_metal_pointer_events = nil;
     moxi_metal_mouse_x = -1.0f;
     moxi_metal_mouse_y = -1.0f;
     moxi_metal_left_mouse_down = NO;

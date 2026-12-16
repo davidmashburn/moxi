@@ -3,8 +3,9 @@
 The matching C contract is native/hosts/moxi_app.h. No toolkit types cross it.
 """
 from std.ffi import external_call
+from std.memory import stack_allocation
 
-comptime STATE_BYTES = 512
+comptime STATE_BYTES = 2048
 comptime STATE_ALIGNMENT = 16
 comptime ACTION = 20
 comptime POINTER_DOWN = 1
@@ -24,6 +25,20 @@ comptime CONTROL_BUTTON = 1
 comptime CONTROL_SLIDER = 2
 comptime STYLE_PRIMARY = 1
 comptime STYLE_SECONDARY = 2
+
+
+trait HostedApp:
+    """Per-window value state. The host owns storage and drives these methods."""
+
+    def __init__(out self):
+        ...
+
+    def frame(mut self, width: Float32, height: Float32, top_inset: Float32,
+              bottom_inset: Float32, dt: Float32) -> Bool:
+        ...
+
+    def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
+        ...
 
 
 def clamp(value: Float32, low: Float32, high: Float32) -> Float32:
@@ -51,9 +66,19 @@ def rect(x: Float32, y: Float32, width: Float32, height: Float32,
     external_call["moxi_host_rect", NoneType](x, y, width, height, radius, color)
 
 
+def vertical_gradient(x: Float32, y: Float32, width: Float32, height: Float32,
+                      top: UInt32, bottom: UInt32):
+    external_call["moxi_host_vertical_gradient", NoneType](x, y, width, height, top, bottom)
+
+
 def ellipse(x: Float32, y: Float32, width: Float32, height: Float32,
             color: UInt32):
     external_call["moxi_host_ellipse", NoneType](x, y, width, height, color)
+
+
+def stroke_ellipse(x: Float32, y: Float32, width: Float32, height: Float32,
+                   stroke_width: Float32, color: UInt32):
+    external_call["moxi_host_stroke_ellipse", NoneType](x, y, width, height, stroke_width, color)
 
 
 def line(x1: Float32, y1: Float32, x2: Float32, y2: Float32,
@@ -69,6 +94,38 @@ def text(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
     var native = source.as_c_string_span()
     external_call["moxi_host_text", NoneType](
         id, x, y, width, height, native.ptr(), size, face, weight, align, color)
+
+
+def integer_text[prefix: StringLiteral](
+    id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
+    value: Int64, size: Float32, face: Int32 = FONT_SYSTEM,
+    align: Int32 = ALIGN_LEFT, color: UInt32 = 0x000000FF,
+):
+    """Draw a prefixed integer without allocating a formatted string."""
+    comptime prefix_size = StringSlice(prefix).byte_length()
+    # At most 20 characters for a signed 64-bit integer, plus a NUL.
+    var buffer = stack_allocation[prefix_size + 21, UInt8]()
+    var bytes = StringSlice(prefix).as_bytes()
+    for i in range(prefix_size):
+        buffer[unsafe_offset=i] = bytes[i]
+    var start = prefix_size
+    var magnitude = UInt64(value)
+    if value < 0:
+        buffer[unsafe_offset=start] = 45  # '-'
+        start += 1
+        magnitude = UInt64(0) - magnitude
+    var last = start
+    var digits = magnitude
+    while digits >= 10:
+        digits //= 10
+        last += 1
+    buffer[unsafe_offset=last + 1] = 0
+    for pos in range(last, start - 1, -1):
+        buffer[unsafe_offset=pos] = 48 + UInt8(magnitude % 10)
+        magnitude //= 10
+    external_call["moxi_host_text", NoneType](
+        id, x, y, width, height, buffer, size, face,
+        Int32(WEIGHT_REGULAR), align, color)
 
 
 def button(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,

@@ -12,7 +12,7 @@ extern "C" {
  * Coordinates are logical points in the full frame. Insets identify its safe
  * top and bottom edges; all commands use the same coordinate space as input.
  * Commands, app entry points and state access run on one host UI thread. */
-#define MOXI_APP_STATE_BYTES 512
+#define MOXI_APP_STATE_BYTES 2048
 #define MOXI_APP_STATE_ALIGNMENT 16
 #define MOXI_APP_ACTION 20
 
@@ -60,8 +60,13 @@ void moxi_host_clip(float x, float y, float width, float height, float radius);
 void moxi_host_pop_clip(void);
 void moxi_host_rect(float x, float y, float width, float height,
                     float radius, uint32_t color);
+/* Interpolate from top to bottom inside the rectangle and current clip. */
+void moxi_host_vertical_gradient(float x, float y, float width, float height,
+                                  uint32_t top, uint32_t bottom);
 void moxi_host_ellipse(float x, float y, float width, float height,
                        uint32_t color);
+void moxi_host_stroke_ellipse(float x, float y, float width, float height,
+                              float stroke_width, uint32_t color);
 void moxi_host_line(float x1, float y1, float x2, float y2,
                     float width, uint32_t color);
 void moxi_host_text(int32_t id, float x, float y, float width, float height,

@@ -99,6 +99,12 @@ def main() raises:
     test_check(metal.rendered_text_ink_width_min() == metal.rendered_text_ink_width_max())
     test_check(metal.rendered_text_ink_height_min() > 0)
     test_check(metal.rendered_text_ink_height_min() == metal.rendered_text_ink_height_max())
+    # Moving only the first textured quad offscreen must change the output,
+    # even when a later label uses a different quad in the same frame.
+    var both_labels = metal.checksum()
+    stable_scene.commands[0].bounds.x = -320
+    metal.render_scene(stable_scene)
+    test_check(metal.checksum() != both_labels)
     metal.enable_text_ink_metrics(False)
     metal.shutdown()
     print("Moxi native scene parity passed")

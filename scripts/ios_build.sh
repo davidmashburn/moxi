@@ -9,17 +9,31 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
 fi
 
 app=${1:-spring}
+destination=${2:-simulator}
+layout=${3:-touch}
+usage="Usage: $0 [spring|counter|ripple] [simulator|mac] [touch|desktop (ripple only)]"
+case "$destination" in
+  simulator) xcode_destination='generic/platform=iOS Simulator'; default_build=output/ios-host-sim ;;
+  mac) xcode_destination='platform=macOS,variant=Mac Catalyst,arch=arm64'; default_build=output/mac-catalyst ;;
+  *) echo "$usage" >&2; exit 2 ;;
+esac
 case "$app" in
   spring) display_name="Spring Study"; bundle_id=org.moxi.host-demo; subdir="" ;;
+  ripple) display_name="Ripple Tank"; bundle_id=org.moxi.ripple; subdir=/ripple ;;
   counter) display_name=Counter; bundle_id=org.moxi.counter; subdir=/counter ;;
-  *) echo "Usage: $0 [spring|counter]" >&2; exit 2 ;;
+  *) echo "$usage" >&2; exit 2 ;;
 esac
-if [[ $# -gt 1 ]]; then echo "Usage: $0 [spring|counter]" >&2; exit 2; fi
+if [[ $# -gt 3 || ( $# -eq 3 && $app != ripple ) ]]; then echo "$usage" >&2; exit 2; fi
+case "$layout" in
+  touch) desktop_layout=0 ;;
+  desktop) desktop_layout=1; subdir="$subdir-desktop" ;;
+  *) echo "$usage" >&2; exit 2 ;;
+esac
 if ! compiler=$(command -v mojo); then
-  exec pixi run --manifest-path "$repo_dir/pixi.toml" bash scripts/ios_build.sh "$app"
+  exec pixi run --manifest-path "$repo_dir/pixi.toml" bash scripts/ios_build.sh "$@"
 fi
 
-build_dir="${MOXI_IOS_BUILD_DIR:-output/ios-host-sim}$subdir"
+build_dir="${MOXI_IOS_BUILD_DIR:-$default_build}$subdir"
 mkdir -p "$build_dir"
 build_dir="$(cd "$build_dir" && pwd)"
 app_dir="$build_dir/MoxiHost.app"
@@ -38,16 +52,21 @@ xcodebuild -quiet \
   -project native/ios/MoxiHost.xcodeproj \
   -scheme MoxiHost \
   -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' \
+  -destination "$xcode_destination" \
   -derivedDataPath "$build_dir/DerivedData" \
   CONFIGURATION_BUILD_DIR="$build_dir" \
   "MOXI_MOJO=$compiler" \
   "MOXI_APP=$app" \
+  "MOXI_DESKTOP_LAYOUT=$desktop_layout" \
   "MOXI_APP_DISPLAY_NAME=$display_name" \
   "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
   ARCHS=arm64 \
   "${build_settings[@]}" \
   build
 
-echo "Moxi iOS simulator app built: $app_dir"
-file "$app_dir/MoxiHost"
+echo "Built $app for $destination: $app_dir"
+if [[ $destination == mac ]]; then
+  file "$app_dir/Contents/MacOS/MoxiHost"
+else
+  file "$app_dir/MoxiHost"
+fi
