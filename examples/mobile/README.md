@@ -9,6 +9,12 @@ slider, Pluck and Reset. Counter shows the result of each increment and reset. R
 | Spring Study | `pixi run ios-build` | `output/ios-host-sim/MoxiHost.app` | `org.moxi.host-demo` |
 | Counter | `pixi run ios-build counter` | `output/ios-host-sim/counter/MoxiHost.app` | `org.moxi.counter` |
 | Ripple Tank | `pixi run ios-build ripple` | `output/ios-host-sim/ripple/MoxiHost.app` | `org.moxi.ripple` |
+| Theme Showcase | `pixi run ios-build theme` | `output/ios-host-sim/theme/MoxiHost.app` | `org.moxi.theme` |
+
+Theme Showcase uses the same Mojo component as `pixi run theme-showcase-demo` on macOS.
+Choose a palette, try the five button recipes, toggle the options, or edit the text field.
+To run the UIKit presentation on a Mac, build with `pixi run ios-build theme mac` and
+open `output/mac-catalyst/theme/MoxiHost.app`.
 
 Choose the Ripple Tank layout independently of the renderer.
 
@@ -41,17 +47,22 @@ xcrun simctl launch booted org.moxi.host-demo
 
 Each demo supplies an `App` implementing `HostedApp` in its `application.mojo` with a constructor,
 a `frame` method and an `input` method. A frame returns true to request another
-animation frame. Keep the app state in fixed-size value fields that need no
-destruction when a window closes.
+animation frame. Each window owns its Mojo strings and collections. Reset
+destroys the previous app before constructing a fresh instance. Closing the
+window destroys its last instance.
 
 Xcode and the host-interface tests compile the same
 [portable host adapter](../../native/hosts/portable_app.mojo) with the selected
-app directory on the Mojo import path. The adapter exports the three C
-callbacks and accesses the current window’s aligned storage. Each scene owns
+app directory on the Mojo import path. The adapter exports the C app callbacks
+and accesses the current window’s aligned storage. The app value and its
+lifetime header must fit in the contract’s 2048-byte block. Each scene owns
 its window, app state and controls.
 A frame receives logical dimensions, safe-area insets and elapsed seconds.
 The app emits drawing commands, accessible text and controls with stable IDs.
-The presenter copies any UTF-8 strings it needs to retain.
+The presenter copies any UTF-8 strings it needs to retain. A native text field
+sends its complete value to the app’s optional `text_input` method. The Apple
+host supplies allocation, deallocation and formatted diagnostics for the Mojo
+object through [a small C runtime bridge](../../native/hosts/mojo_apple_runtime.c).
 
 For example, Spring Study declares its slider with a label, ID, bounds, range
 and value. UIKit sends changes back with that ID. The Mojo model updates

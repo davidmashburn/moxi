@@ -23,6 +23,7 @@ comptime ALIGN_LEFT = 0
 comptime ALIGN_CENTER = 1
 comptime CONTROL_BUTTON = 1
 comptime CONTROL_SLIDER = 2
+comptime CONTROL_SWITCH = 3
 comptime STYLE_PRIMARY = 1
 comptime STYLE_SECONDARY = 2
 
@@ -39,6 +40,10 @@ trait HostedApp:
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         ...
+
+    def text_input(mut self, id: Int32, value: String):
+        """Receive a native editor's complete UTF-8 value for a stable field ID."""
+        pass
 
 
 def clamp(value: Float32, low: Float32, high: Float32) -> Float32:
@@ -96,6 +101,23 @@ def text(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
         id, x, y, width, height, native.ptr(), size, face, weight, align, color)
 
 
+def text_field(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
+               value: String, placeholder: String, label: String,
+               size: Float32 = 16, fill: UInt32 = 0xFFFFFFFF,
+               foreground: UInt32 = 0x000000FF, border: UInt32 = 0x808080FF,
+               radius: Float32 = 8):
+    """Declare a retained native single-line editor; edits call HostedApp.text_input."""
+    var source = value
+    var native = source.as_c_string_span()
+    var placeholder_source = placeholder
+    var native_placeholder = placeholder_source.as_c_string_span()
+    var label_source = label
+    var native_label = label_source.as_c_string_span()
+    external_call["moxi_host_text_field", NoneType](
+        id, x, y, width, height, native.ptr(), native_placeholder.ptr(),
+        native_label.ptr(), size, fill, foreground, border, radius)
+
+
 def integer_text[prefix: StringLiteral](
     id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
     value: Int64, size: Float32, face: Int32 = FONT_SYSTEM,
@@ -139,6 +161,23 @@ def button(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
         Int32(CONTROL_BUTTON), id, x, y, width, height, native.ptr(),
         native_glyph.ptr(), radius,
         Float32(0), Float32(0), Float32(1), style, fill, foreground)
+
+
+def switch_control(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
+                   label: String, checked: Bool, foreground: UInt32, tint: UInt32):
+    var source = label
+    var native = source.as_c_string_span()
+    var glyph = String("")
+    var native_glyph = glyph.as_c_string_span()
+    external_call["moxi_host_control", NoneType](
+        Int32(CONTROL_SWITCH), id, x, y, width, height, native.ptr(), native_glyph.ptr(),
+        Float32(0), Float32(Int(checked)), Float32(0), Float32(1),
+        Int32(STYLE_PRIMARY), tint, foreground)
+
+
+def control_state(id: Int32, enabled: Bool, selected: Bool):
+    """Apply semantic state to a control declared in this frame."""
+    external_call["moxi_host_control_state", NoneType](id, Int32(enabled), Int32(selected))
 
 
 def slider(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,

@@ -11,7 +11,7 @@ fi
 app=${1:-spring}
 destination=${2:-simulator}
 layout=${3:-touch}
-usage="Usage: $0 [spring|counter|ripple] [simulator|mac] [touch|desktop (ripple only)]"
+usage="Usage: $0 [spring|counter|ripple|theme] [simulator|mac] [touch|desktop (ripple only)]"
 case "$destination" in
   simulator) xcode_destination='generic/platform=iOS Simulator'; default_build=output/ios-host-sim ;;
   mac) xcode_destination='platform=macOS,variant=Mac Catalyst,arch=arm64'; default_build=output/mac-catalyst ;;
@@ -19,6 +19,7 @@ case "$destination" in
 esac
 case "$app" in
   spring) display_name="Spring Study"; bundle_id=org.moxi.host-demo; subdir="" ;;
+  theme) display_name="Theme Showcase"; bundle_id=org.moxi.theme; subdir=/theme ;;
   ripple) display_name="Ripple Tank"; bundle_id=org.moxi.ripple; subdir=/ripple ;;
   counter) display_name=Counter; bundle_id=org.moxi.counter; subdir=/counter ;;
   *) echo "$usage" >&2; exit 2 ;;

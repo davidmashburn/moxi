@@ -8,16 +8,62 @@
 @implementation MoxiButton
 @end
 
+@interface MoxiTextField : UITextField
+@end
+@implementation MoxiTextField
+- (CGRect)textRectForBounds:(CGRect)bounds {
+    return UIEdgeInsetsInsetRect(bounds, UIEdgeInsetsMake(0, 12, 0, 12));
+}
+- (CGRect)editingRectForBounds:(CGRect)bounds {
+    return [self textRectForBounds:bounds];
+}
+@end
+
+// A switch and its visible label share one action and accessibility target.
+@interface MoxiSwitchRow : UIControl
+@property(nonatomic, strong) UISwitch *toggle;
+@property(nonatomic, strong) UILabel *caption;
+@end
+
+@implementation MoxiSwitchRow
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _toggle = [[UISwitch alloc] init];
+        _caption = [[UILabel alloc] init];
+        _caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        _caption.adjustsFontSizeToFitWidth = YES;
+        _caption.minimumScaleFactor = 0.8;
+        _caption.isAccessibilityElement = NO;
+        self.isAccessibilityElement = NO;
+        [self addSubview:_caption];
+        [self addSubview:_toggle];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = [self.toggle sizeThatFits:self.bounds.size];
+    self.toggle.frame = CGRectMake(0, (self.bounds.size.height - size.height) / 2,
+                                   size.width, size.height);
+    CGFloat left = CGRectGetMaxX(self.toggle.frame) + 8;
+    self.caption.frame = CGRectMake(left, 0, MAX(0, self.bounds.size.width - left),
+                                     self.bounds.size.height);
+}
+@end
+
 @interface MoxiCanvas : UIView
 @property(nonatomic, weak) MoxiAppViewController *controller;
 @end
 
-@interface MoxiAppViewController () {
+@interface MoxiAppViewController () <UITextFieldDelegate, UIGestureRecognizerDelegate> {
     _Alignas(MOXI_APP_STATE_ALIGNMENT) unsigned char _appState[MOXI_APP_STATE_BYTES];
 }
 @property(nonatomic) void *host;
-@property(nonatomic, strong) UIView *viewport;
+@property(nonatomic, strong) UIScrollView *viewport;
 @property(nonatomic, strong) MoxiCanvas *canvas;
+@property(nonatomic, weak) UITextField *focusedTextField;
+@property(nonatomic) CGRect keyboardFrame;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, UIView *> *elements;
 @property(nonatomic, strong) NSMutableSet<NSNumber *> *visibleIDs;
 @property(nonatomic) CFTimeInterval lastFrame;
@@ -30,6 +76,9 @@
 // UIKit calls each app synchronously on the main thread. The installed context
 // selects the window's state and presenters for exactly one call into Mojo.
 static __weak MoxiAppViewController *currentApp;
+// Keep the selected storage separate from the weak presenter. ARC clears weak
+// references during deallocation, while Mojo still needs to destroy its value.
+static void *currentAppState;
 
 static void forwardTouch(void *context, int kind, int pointer, float x, float y,
                          int buttons, int modifiers) {
@@ -57,8 +106,19 @@ static void requestFrame(void *context) {
     [super viewDidLoad];
     self.elements = [NSMutableDictionary dictionary];
     self.visibleIDs = [NSMutableSet set];
-    self.viewport = [[UIView alloc] init];
+    self.viewport = [[UIScrollView alloc] init];
+    self.viewport.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.viewport.bounces = NO;
+    self.viewport.delaysContentTouches = NO;
+    self.viewport.scrollEnabled = NO;
     [self.view addSubview:self.viewport];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(keyboardChanged:)
+        name:UIKeyboardWillChangeFrameNotification object:nil];
+    UITapGestureRecognizer *dismissKeyboard = [[UITapGestureRecognizer alloc]
+        initWithTarget:self action:@selector(dismissKeyboard:)];
+    dismissKeyboard.cancelsTouchesInView = NO;
+    dismissKeyboard.delegate = self;
+    [self.viewport addGestureRecognizer:dismissKeyboard];
     self.canvas = [[MoxiCanvas alloc] init];
     self.canvas.controller = self;
     self.canvas.userInteractionEnabled = NO;
@@ -70,9 +130,12 @@ static void requestFrame(void *context) {
     if (input) [self.viewport addSubview:input];
     [self.viewport addSubview:self.canvas];
     MoxiAppViewController *previous = currentApp;
+    void *previousState = currentAppState;
     currentApp = self;
+    currentAppState = _appState;
     moxi_app_reset();
     currentApp = previous;
+    currentAppState = previousState;
 }
 
 - (void)viewDidLayoutSubviews {
@@ -81,9 +144,12 @@ static void requestFrame(void *context) {
     // The app receives top and bottom insets. Respect the cutout in landscape
     // by giving drawing, controls and touches the same horizontal safe bounds.
     self.viewport.frame = UIEdgeInsetsInsetRect(self.view.bounds, UIEdgeInsetsMake(0, safe.left, 0, safe.right));
-    self.canvas.frame = self.viewport.bounds;
+    CGRect contentFrame = CGRectMake(0, 0, self.viewport.bounds.size.width, self.viewport.bounds.size.height);
+    self.viewport.contentSize = contentFrame.size;
+    self.canvas.frame = contentFrame;
     UIView *input = (__bridge UIView *)self.host;
-    input.frame = self.viewport.bounds;
+    input.frame = contentFrame;
+    [self updateKeyboardInsets];
     [self.canvas setNeedsDisplay];
 }
 
@@ -101,24 +167,92 @@ static void requestFrame(void *context) {
     CGSize size = self.canvas.bounds.size;
     UIEdgeInsets safe = self.view.safeAreaInsets;
     MoxiAppViewController *previous = currentApp;
+    void *previousState = currentAppState;
     currentApp = self;
+    currentAppState = _appState;
     BOOL animate = moxi_app_frame(size.width, size.height, safe.top, safe.bottom, elapsed) != 0;
     moxi_ios_host_set_animating(self.host, self.hostActive && animate);
     if (!animate) self.lastFrame = 0;
     currentApp = previous;
+    currentAppState = previousState;
 }
 
 - (void)sendInput:(int)kind identifier:(int)identifier x:(float)x y:(float)y {
     MoxiAppViewController *previous = currentApp;
+    void *previousState = currentAppState;
     currentApp = self;
+    currentAppState = _appState;
     moxi_app_input(kind, identifier, x, y);
     currentApp = previous;
+    currentAppState = previousState;
     [self.canvas setNeedsDisplay];
 }
 
 - (void)controlChanged:(UIControl *)sender {
     float value = [sender isKindOfClass:UISlider.class] ? ((UISlider *)sender).value : 0;
+    if ([sender isKindOfClass:UISwitch.class]) value = ((UISwitch *)sender).on;
+    if ([sender isKindOfClass:MoxiSwitchRow.class]) value = !((MoxiSwitchRow *)sender).toggle.on;
     [self sendInput:MOXI_APP_ACTION identifier:(int)sender.tag x:value y:0];
+}
+
+- (void)textChanged:(UITextField *)sender {
+    MoxiAppViewController *previous = currentApp;
+    void *previousState = currentAppState;
+    currentApp = self;
+    currentAppState = [self appState];
+    moxi_app_text_input((int32_t)sender.tag, (sender.text ?: @"").UTF8String);
+    currentAppState = previousState;
+    currentApp = previous;
+    [self.canvas setNeedsDisplay];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [textField resignFirstResponder];
+    return YES;
+}
+
+- (void)textFieldDidBeginEditing:(UITextField *)textField {
+    self.focusedTextField = textField;
+    [self updateKeyboardInsets];
+}
+
+- (void)textFieldDidEndEditing:(UITextField *)textField {
+    if (self.focusedTextField == textField) self.focusedTextField = nil;
+}
+
+- (void)keyboardChanged:(NSNotification *)notification {
+    self.keyboardFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    NSTimeInterval duration = [notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
+    [UIView animateWithDuration:duration animations:^{ [self updateKeyboardInsets]; }];
+}
+
+- (void)updateKeyboardInsets {
+    UIWindow *window = self.view.window;
+    CGRect keyboard = [window convertRect:self.keyboardFrame fromCoordinateSpace:window.screen.coordinateSpace];
+    keyboard = [self.view convertRect:keyboard fromView:window];
+    CGRect overlap = CGRectIntersection(self.viewport.frame, keyboard);
+    CGFloat bottom = !CGRectIsNull(overlap) && CGRectGetMaxY(overlap) >= CGRectGetMaxY(self.viewport.frame) - 1
+        ? CGRectGetHeight(overlap) : 0;
+    self.viewport.contentInset = UIEdgeInsetsMake(0, 0, bottom, 0);
+    self.viewport.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, bottom, 0);
+    self.viewport.scrollEnabled = bottom > 0;
+    if (bottom > 0 && self.focusedTextField) {
+        [self.viewport scrollRectToVisible:CGRectInset(self.focusedTextField.frame, 0, -12) animated:NO];
+    } else if (bottom == 0) {
+        self.viewport.contentOffset = CGPointZero;
+    }
+}
+
+- (void)dismissKeyboard:(UITapGestureRecognizer *)recognizer {
+    [self.viewport endEditing:YES];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch {
+    // Editing and other native controls keep their normal UIKit touch flow.
+    for (UIView *view = touch.view; view && view != self.viewport; view = view.superview) {
+        if ([view isKindOfClass:UIControl.class]) return NO;
+    }
+    return YES;
 }
 
 // Retaining native controls by app ID preserves tracking and VoiceOver focus.
@@ -134,7 +268,21 @@ static void requestFrame(void *context) {
         }
         element.tag = identifier;
         element.accessibilityIdentifier = [NSString stringWithFormat:@"moxi-%d", identifier];
-        if ([element isKindOfClass:UIControl.class]) {
+        if (type == MoxiSwitchRow.class) {
+            MoxiSwitchRow *row = (MoxiSwitchRow *)element;
+            row.toggle.tag = identifier;
+            row.toggle.accessibilityIdentifier = element.accessibilityIdentifier;
+            element.accessibilityIdentifier = nil;
+            [row.toggle addTarget:self action:@selector(controlChanged:) forControlEvents:UIControlEventValueChanged];
+        }
+        if ([element isKindOfClass:MoxiTextField.class]) {
+            MoxiTextField *field = (MoxiTextField *)element;
+            field.delegate = self;
+            field.returnKeyType = UIReturnKeyDone;
+            field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            field.autocorrectionType = UITextAutocorrectionTypeNo;
+            [field addTarget:self action:@selector(textChanged:) forControlEvents:UIControlEventEditingChanged];
+        } else if ([element isKindOfClass:UIControl.class]) {
             UIControlEvents event = type == UISlider.class ? UIControlEventValueChanged : UIControlEventTouchUpInside;
             [(UIControl *)element addTarget:self action:@selector(controlChanged:) forControlEvents:event];
         }
@@ -147,6 +295,10 @@ static void requestFrame(void *context) {
 
 - (void)dealloc {
     moxi_ios_host_destroy(_host);
+    void *previousState = currentAppState;
+    currentAppState = _appState;
+    moxi_app_destroy();
+    currentAppState = previousState;
 }
 @end
 
@@ -162,7 +314,7 @@ static void setFill(CGContextRef g, uint32_t rgba) {
                              ((rgba >> 8) & 255) / 255.0, (rgba & 255) / 255.0);
 }
 
-void *moxi_host_app_state(void) { return [currentApp appState]; }
+void *moxi_host_app_state(void) { return currentAppState; }
 
 void moxi_host_begin(uint32_t background) {
     MoxiAppViewController *app = currentApp;
@@ -270,12 +422,44 @@ void moxi_host_text(int32_t identifier, float x, float y, float w, float h,
     if (![label.text isEqualToString:string]) label.text = string;
 }
 
+void moxi_host_text_field(int32_t identifier, float x, float y, float w, float h,
+                          const char *value, const char *placeholder, const char *label,
+                          float size, uint32_t fill, uint32_t foreground,
+                          uint32_t border, float radius) {
+    MoxiTextField *field = (MoxiTextField *)[currentApp element:identifier type:MoxiTextField.class];
+    field.frame = CGRectMake(x, y, w, h);
+    field.font = appFont(size, MOXI_APP_FONT_SYSTEM, MOXI_APP_WEIGHT_REGULAR);
+    field.textColor = appColor(foreground);
+    field.tintColor = appColor(foreground);
+    field.backgroundColor = appColor(fill);
+    field.layer.borderColor = appColor(border).CGColor;
+    field.layer.borderWidth = 1;
+    field.layer.cornerRadius = radius;
+    field.attributedPlaceholder = [[NSAttributedString alloc]
+        initWithString:[NSString stringWithUTF8String:placeholder]
+        attributes:@{NSForegroundColorAttributeName: [field.textColor colorWithAlphaComponent:0.68]}];
+    field.accessibilityLabel = [NSString stringWithUTF8String:label];
+    field.isAccessibilityElement = YES;
+    NSString *text = [NSString stringWithUTF8String:value];
+    // Re-emission is normal during edits, layout and theme changes. Keep the
+    // same native editor and do not disturb its caret or marked composition.
+    if (!field.markedTextRange && ![field.text isEqualToString:text]) field.text = text;
+}
+
 void moxi_host_control(int32_t kind, int32_t identifier, float x, float y, float w, float h,
                        const char *label, const char *glyph, float radius, float value, float minimum, float maximum,
                        int32_t style, uint32_t fill, uint32_t foreground) {
     CGRect frame = CGRectMake(x, y, w, h);
     NSString *title = [NSString stringWithUTF8String:label];
-    if (kind == MOXI_APP_CONTROL_SLIDER) {
+    if (kind == MOXI_APP_CONTROL_SWITCH) {
+        MoxiSwitchRow *row = (MoxiSwitchRow *)[currentApp element:identifier type:MoxiSwitchRow.class];
+        row.frame = frame;
+        row.caption.text = title;
+        row.caption.textColor = appColor(foreground);
+        row.toggle.accessibilityLabel = title;
+        row.toggle.onTintColor = appColor(fill);
+        if (row.toggle.on != (value != 0)) [row.toggle setOn:value != 0 animated:NO];
+    } else if (kind == MOXI_APP_CONTROL_SLIDER) {
         UISlider *slider = (UISlider *)[currentApp element:identifier type:UISlider.class];
         slider.frame = frame;
         slider.accessibilityLabel = title;
@@ -311,6 +495,19 @@ void moxi_host_control(int32_t kind, int32_t identifier, float x, float y, float
         button.titleLabel.accessibilityElementsHidden = YES;
         button.titleLabel.isAccessibilityElement = NO;
     }
+}
+
+void moxi_host_control_state(int32_t identifier, int32_t enabled, int32_t selected) {
+    UIControl *control = (UIControl *)currentApp.elements[@(identifier)];
+    if (![control isKindOfClass:UIControl.class]) return;
+    control.enabled = enabled != 0;
+    if ([control isKindOfClass:MoxiSwitchRow.class]) {
+        ((MoxiSwitchRow *)control).toggle.enabled = control.enabled;
+        return;
+    }
+    UIAccessibilityTraits traits = control.accessibilityTraits;
+    control.accessibilityTraits = selected ? traits | UIAccessibilityTraitSelected
+                                           : traits & ~UIAccessibilityTraitSelected;
 }
 
 void moxi_host_end(void) {

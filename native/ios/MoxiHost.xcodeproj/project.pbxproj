@@ -10,6 +10,7 @@
 		A00000000000000000000001 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000011 /* main.m */; };
 		A00000000000000000000002 /* MoxiAppViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* MoxiAppViewController.m */; };
 		A00000000000000000000003 /* moxi_ios_host.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* moxi_ios_host.m */; };
+		A00000000000000000000007 /* mojo_apple_runtime.c in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000018 /* mojo_apple_runtime.c */; };
 		A00000000000000000000004 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000021 /* UIKit.framework */; };
 		A00000000000000000000005 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000022 /* Metal.framework */; };
 		A00000000000000000000006 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000023 /* MetalKit.framework */; };
@@ -21,6 +22,7 @@
 		A00000000000000000000012 /* MoxiAppViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiAppViewController.m; sourceTree = "<group>"; };
 		A00000000000000000000014 /* MoxiAppViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MoxiAppViewController.h; sourceTree = "<group>"; };
 		A00000000000000000000013 /* moxi_ios_host.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = moxi_ios_host.m; sourceTree = "<group>"; };
+		A00000000000000000000018 /* mojo_apple_runtime.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = mojo_apple_runtime.c; sourceTree = "<group>"; };
 		A00000000000000000000015 /* moxi_ios_host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = moxi_ios_host.h; sourceTree = "<group>"; };
 		A00000000000000000000016 /* moxi_host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = moxi_host.h; sourceTree = "<group>"; };
 		A00000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -68,6 +70,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000013 /* moxi_ios_host.m */,
+				A00000000000000000000018 /* mojo_apple_runtime.c */,
 				A00000000000000000000015 /* moxi_ios_host.h */,
 				A00000000000000000000016 /* moxi_host.h */,
 			);
@@ -178,6 +181,7 @@
 				A00000000000000000000001 /* main.m in Sources */,
 				A00000000000000000000002 /* MoxiAppViewController.m in Sources */,
 				A00000000000000000000003 /* moxi_ios_host.m in Sources */,
+				A00000000000000000000007 /* mojo_apple_runtime.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

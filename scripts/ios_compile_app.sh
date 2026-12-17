@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app=${MOXI_APP:-spring}
 case "$app" in
-  spring|counter|ripple) ;;
-  *) echo "Unknown Moxi app: $app (expected spring, counter or ripple)" >&2; exit 2 ;;
+  spring|counter|ripple|theme) ;;
+  *) echo "Unknown Moxi app: $app (expected spring, counter, ripple or theme)" >&2; exit 2 ;;
 esac
 case "${PLATFORM_NAME:?}" in
   iphonesimulator) suffix=-simulator ;;
