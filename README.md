@@ -35,6 +35,7 @@ this reconciliation does not schedule them.
 ## Owning plans
 
 - [Mojo roadmap adoption](docs/design/mojo-roadmap.md) — proposed event, callback and async experiments with host compatibility checks.
+- [Collaborative numerical scratchpad](docs/design/collaborative-scratchpad.md) — proposed integration test for peer edits, authorized suggestions, recovery and replay.
 
 - [Keep Objective-C inside the Apple backends](docs/design/apple-backend-boundary.md) — implemented on `feat/portable-apple-demos`; integration into `main` is pending.
 

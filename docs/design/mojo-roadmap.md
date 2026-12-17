@@ -23,6 +23,8 @@ When payload unions and matching work, give resize and completion distinct paylo
 
 ## Joint trial — edit a shared formula
 
+Start with the [numerical scratchpad](collaborative-scratchpad.md) to verify a common compiler, fixed expressions, durable edits and stale proposal handling. Add concurrent formula editing after that baseline works.
+
 Extend the [collaborative editing plan](multi-input-and-collaboration.md) with two views editing one formula. Moxi owns focus, selection, rendering and request scopes. ymo owns replicated edits and document undo. Mojj evaluates the agreed expression against a versioned dataset. Keep intermediate arrays local. After a remote edit, deliver the old evaluation last. Both views must show the converged formula and current result, with responsive input and one undo operation per intended edit. Exercise this first with replayed updates and a fake worker. No network service is required.
 
 ## Compiler checks shared with the other projects
