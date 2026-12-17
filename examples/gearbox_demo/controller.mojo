@@ -3,7 +3,8 @@
 from std.math import atan2, sqrt, round
 from moxi.geometry import Point, Rect, Size
 from moxi.event import *
-from moxi.history import History, HistoryMode
+from moxi.auto_history import AutomaticHistory, dispatch_with_history, history_command
+from moxi.history import HISTORY_REDO_ACTION, HISTORY_UNDO_ACTION, HistoryMode
 from moxi.frame import FramePacket, SurfaceMetrics
 from moxi.invalidation import INVALIDATE_ALL
 from moxi.paint import PaintCommand
@@ -26,7 +27,6 @@ comptime STATUS_ID = 16
 comptime SHAFT_ID_BASE = 100
 comptime NO_CONTROL = -1
 comptime NO_BRANCH = -1
-comptime KEY_Z = 122
 
 
 def distance(a: Point, b: Point) -> Float32:
@@ -37,13 +37,12 @@ def distance(a: Point, b: Point) -> Float32:
 
 struct Gearbox:
     var state: GearboxState
-    var history: History[GearboxState]
+    var history: AutomaticHistory[GearboxState]
     var captured: Int
     var origin: Point
     var last_angle: Float64
     var has_angle: Bool
     var dragging: Bool
-    var drag_edit: Bool
     var pressed: Int
     var focused: Int
     var redo_branch: Int
@@ -52,13 +51,12 @@ struct Gearbox:
 
     def __init__(out self) raises:
         self.state = GearboxState()
-        self.history = History[GearboxState](mode=HistoryMode.TREE)
+        self.history = AutomaticHistory[GearboxState](mode=HistoryMode.TREE)
         self.captured = NO_SHAFT
         self.origin = Point(0, 0)
         self.last_angle = 0
         self.has_angle = False
         self.dragging = False
-        self.drag_edit = False
         self.pressed = NO_CONTROL
         self.focused = CRANK_ID
         self.redo_branch = NO_BRANCH
@@ -87,57 +85,75 @@ struct Gearbox:
     def wheel_scale(self, shaft: Shaft) -> Float32:
         return 1 if self.state.is_engaged(shaft) else Float32(0.78)
 
-    def finish_capture(mut self) raises -> Bool:
-        """Cancellation and close retain turns already made as one undo step."""
+    def _release_capture(mut self):
         self.captured = NO_SHAFT
         self.has_angle = False
         self.dragging = False
         self.pressed = NO_CONTROL
-        if self.drag_edit:
-            self.drag_edit = False
-            return self.history.commit(self.state)
-        return False
 
-    def turn_edit(mut self, shaft: Shaft, delta: Float64, label: String) raises -> Bool:
-        _ = self.finish_capture()
-        self.history.begin(self.state, label)
-        self.state.turn(shaft, delta)
-        self.redo_branch = NO_BRANCH
-        return self.history.commit(self.state)
+    def finish_capture(mut self) -> Bool:
+        """Retire capture and retain any turns already made."""
+        self._release_capture()
+        return self.history.finish_gesture(self.state)
 
     def activate(mut self, id: Int) raises -> Bool:
-        var finalized = self.finish_capture()
+        return self.dispatch(Event(SemanticActionEvent(id, ACTION_PRESS)))
+
+    def _activate(mut self, id: Int) -> Bool:
+        self._release_capture()
         if id == REDO_BRANCH_ID:
             var branches = self.history.redo_branches(self.state)
-            if len(branches) < 2: return finalized
+            if len(branches) < 2: return False
             self.redo_branch = 0 if self.redo_branch == NO_BRANCH else (self.redo_branch + 1) % len(branches)
             return True
-        if id == UNDO_ID or id == REDO_ID:
-            var changed: Bool
-            if id == UNDO_ID:
-                changed = self.history.undo(self.state)
-            elif self.redo_branch == NO_BRANCH:
-                changed = self.history.redo(self.state)
-            else:
-                changed = self.history.redo(self.state, self.redo_branch)
-            if changed: self.redo_branch = NO_BRANCH
-            return changed or finalized
         if id == CRANK_ID:
-            return self.turn_edit(Shaft.INPUT, PI / 2, "Crank quarter turn") or finalized
-        if id == SHIFT_ID or id == ZERO_ID:
-            self.redo_branch = NO_BRANCH
-            if id == SHIFT_ID:
-                return self.history.edit(self.state, "Shift ratio", GearboxState.shift) or finalized
-            return self.history.edit(self.state, "Zero shafts", GearboxState.zero) or finalized
-        if id == SHAFT_ID_BASE + Shaft.OUTPUT.value or id == SHAFT_ID_BASE + Shaft.AUX.value:
-            var shaft = Shaft(id - SHAFT_ID_BASE)
-            self.history.begin(self.state, String("Toggle ", shaft.name(), " clutch"))
-            _ = self.state.toggle(shaft)
-            self.redo_branch = NO_BRANCH
-            return self.history.commit(self.state) or finalized
-        return finalized
+            self.state.turn(Shaft.INPUT, PI / 2)
+        elif id == SHIFT_ID:
+            self.state.shift()
+        elif id == ZERO_ID:
+            self.state.zero()
+        elif id == SHAFT_ID_BASE + Shaft.OUTPUT.value or id == SHAFT_ID_BASE + Shaft.AUX.value:
+            _ = self.state.toggle(Shaft(id - SHAFT_ID_BASE))
+        else:
+            return False
+        self.redo_branch = NO_BRANCH
+        return True
 
-    def focus_next(mut self, backward: Bool) raises:
+    def _activated_control(self, event: Event) -> Int:
+        if event.kind == ACTION_KIND:
+            return event.target
+        if event.kind == KEY_DOWN_KIND and (event.key == KEY_ENTER or event.key == KEY_SPACE):
+            return self.focused
+        if (
+            self.pressed != NO_CONTROL
+            and (event.kind == POINTER_UP_KIND or event.kind == CLICK_KIND)
+            and self.hit_control(event.position) == self.pressed
+        ):
+            return self.pressed
+        return NO_CONTROL
+
+    def _history_label(self, event: Event, control: Int) -> String:
+        if control == CRANK_ID: return "Crank quarter turn"
+        if control == SHIFT_ID: return "Shift ratio"
+        if control == ZERO_ID: return "Zero shafts"
+        if control >= SHAFT_ID_BASE and control < SHAFT_ID_BASE + 4:
+            var shaft = Shaft(control - SHAFT_ID_BASE)
+            if event.kind == ACTION_KIND and (event.action_id == ACTION_INCREMENT or event.action_id == ACTION_DECREMENT):
+                return String("Turn ", shaft.name())
+            return String("Toggle ", shaft.name(), " clutch")
+        if self.captured != NO_SHAFT:
+            var shaft = Shaft(self.captured)
+            if (
+                (event.kind == POINTER_UP_KIND or event.kind == CLICK_KIND)
+                and not self.dragging
+                and distance(event.position, self.origin) < 4
+                and (shaft == Shaft.OUTPUT or shaft == Shaft.AUX)
+            ):
+                return String("Toggle ", shaft.name(), " clutch")
+            return String("Turn ", shaft.name(), " gear")
+        return ""
+
+    def focus_next(mut self, backward: Bool):
         var controls = [SHIFT_ID, CRANK_ID, ZERO_ID, UNDO_ID, REDO_ID, REDO_BRANCH_ID, SHAFT_ID_BASE + Shaft.OUTPUT.value, SHAFT_ID_BASE + Shaft.AUX.value]
         var index = 0
         for i in range(len(controls)):
@@ -152,36 +168,63 @@ struct Gearbox:
             return
 
     def dispatch(mut self, event: Event) raises -> Bool:
+        var control = self._activated_control(event)
+        var routed = event
+        if control == UNDO_ID or control == REDO_ID:
+            routed = Event(ActionEvent(HISTORY_UNDO_ACTION if control == UNDO_ID else HISTORY_REDO_ACTION))
+        var command = history_command(routed)
+        var had_capture = False
+        if command != NO_ACTION:
+            had_capture = self.captured != NO_SHAFT or self.pressed != NO_CONTROL
+            self._release_capture()
+        var label = self._history_label(event, control)
+        var branch = self.redo_branch
+        var changed = dispatch_with_history[Self, GearboxState, "state"](
+            self,
+            routed,
+            Self._update,
+            label=label,
+            redo_branch=branch,
+        )
+        if changed and command != NO_ACTION:
+            self.redo_branch = NO_BRANCH
+        return changed or had_capture
+
+    def _update(mut self, event: Event) -> Bool:
         if event.kind == WINDOW_RESIZED_KIND:
-            _ = self.finish_capture()
+            self._release_capture()
             self.size = event.size
             return True
         if event.kind == POINTER_CANCEL_KIND:
             var active = self.captured != NO_SHAFT or self.pressed != NO_CONTROL
-            return self.finish_capture() or active
+            self._release_capture()
+            return active
         if event.kind == FOCUS_KIND:
             self.focused = event.target
             return True
         if event.kind == ACTION_KIND:
             if event.target >= SHAFT_ID_BASE and event.target < SHAFT_ID_BASE + 4:
                 var shaft = Shaft(event.target - SHAFT_ID_BASE)
-                if event.action_id == ACTION_INCREMENT:
-                    return self.turn_edit(shaft, PI / 12, String("Turn ", shaft.name()))
-                if event.action_id == ACTION_DECREMENT:
-                    return self.turn_edit(shaft, -PI / 12, String("Turn ", shaft.name()))
-            return self.activate(event.target)
+                if event.action_id == ACTION_INCREMENT or event.action_id == ACTION_DECREMENT:
+                    self._release_capture()
+                    var delta = PI / 12 if event.action_id == ACTION_INCREMENT else -PI / 12
+                    self.state.turn(shaft, delta)
+                    self.redo_branch = NO_BRANCH
+                    return True
+            return self._activate(event.target)
         if event.kind == KEY_DOWN_KIND:
             if event.key == KEY_TAB:
                 self.focus_next((event.modifiers & MOD_SHIFT) != 0)
                 return True
-            if event.key == KEY_ESCAPE: return self.finish_capture()
-            if event.key == KEY_Z and (event.modifiers & MOD_COMMAND) != 0:
-                return self.activate(REDO_ID if (event.modifiers & MOD_SHIFT) != 0 else UNDO_ID)
+            if event.key == KEY_ESCAPE:
+                var active = self.captured != NO_SHAFT or self.pressed != NO_CONTROL
+                self._release_capture()
+                return active
             if event.key == KEY_ENTER or event.key == KEY_SPACE:
-                return self.activate(self.focused)
+                return self._activate(self.focused)
             return False
         if event.kind == POINTER_DOWN_KIND:
-            _ = self.finish_capture()
+            self._release_capture()
             self.pressed = self.hit_control(event.position)
             if self.pressed != NO_CONTROL:
                 self.focused = self.pressed
@@ -206,7 +249,7 @@ struct Gearbox:
             if event.kind == POINTER_UP_KIND or event.kind == CLICK_KIND:
                 var id = self.pressed
                 self.pressed = NO_CONTROL
-                if self.hit_control(event.position) == id: _ = self.activate(id)
+                if self.hit_control(event.position) == id: _ = self._activate(id)
                 return True
             return False
         if self.captured == NO_SHAFT: return False
@@ -230,18 +273,15 @@ struct Gearbox:
                 var delta = angle - self.last_angle
                 delta -= round(delta / TAU) * TAU
                 if delta != 0:
-                    if not self.drag_edit:
-                        self.history.begin(self.state, String("Turn ", shaft.name(), " gear"))
-                        self.drag_edit = True
-                        self.redo_branch = NO_BRANCH
                     self.state.turn(shaft, delta)
+                    self.redo_branch = NO_BRANCH
                     changed = True
             self.has_angle = angular
             self.last_angle = angle
         elif finish and d <= radius and (shaft == Shaft.OUTPUT or shaft == Shaft.AUX):
-            changed = self.activate(SHAFT_ID_BASE + shaft.value)
+            changed = self._activate(SHAFT_ID_BASE + shaft.value)
         if finish:
-            _ = self.finish_capture()
+            self._release_capture()
             return True
         return changed
 

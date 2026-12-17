@@ -34,8 +34,11 @@ class GearboxDriver:
     def point_at(self, kind, angle, shaft=Shaft.INPUT):
         return self.dispatch(kind, Control.TRAIN, angle=angle, shaft=shaft)
 
+    def shortcut(self, modifiers):
+        return self.dispatch(EventKind.KEY_DOWN, -1, Point(0, 0), key=ord("z"), modifiers=modifiers)
+
     def dispatch(self, kind, target, point=None, *, is_activation=False, angle=0,
-                 shaft=Shaft.INPUT):
+                 shaft=Shaft.INPUT, key=0, modifiers=0):
         view = self.view()
         node = next(node for node in view.nodes if node.id == Control.TRAIN)
         bounds = Rect(view.padding, view.padding, WINDOW.width - 2 * view.padding,
@@ -47,7 +50,7 @@ class GearboxDriver:
                           bounds.y + center.y + radius / 2 * sin(angle))
         return self.gearbox.update(
             SimpleNamespace(kind=kind, target=target, position=point,
-                            is_activation=is_activation),
+                            is_activation=is_activation, key=key, modifiers=modifiers),
             Layout({Control.TRAIN: bounds}),
         )
 
@@ -121,6 +124,22 @@ def test_crank_clutch_shift_and_zero_are_discrete_edits():
     assert not driver.activate(Control.REDO)
 
 
+def test_keyboard_undo_releases_drag_and_the_redo_button_restores_it():
+    driver = GearboxDriver()
+    initial = driver.state()
+    driver.point_at(EventKind.POINTER_DOWN, 0)
+    assert driver.point_at(EventKind.DRAG_UPDATE, pi / 2)
+    turned = driver.state()
+
+    assert driver.shortcut(2)
+    assert driver.state() == initial
+    assert driver.gearbox.captured is None
+    assert not driver.point_at(EventKind.DRAG_UPDATE, pi)
+    assert driver.state() == initial
+    assert driver.activate(Control.REDO)
+    assert driver.state() == turned
+
+
 def test_no_op_edits_keep_redo():
     driver = GearboxDriver()
     assert driver.activate(Control.CRANK)
@@ -164,9 +183,10 @@ def test_redo_branch_selection_and_default_redo_fit_existing_window():
     assert driver.activate(Control.REDO_BRANCH)
     chooser = next(node for node in driver.view().nodes if node.id == Control.REDO_BRANCH)
     assert "Branch 1/2 · Crank ¼ turn" in chooser.accessibility_label
-    assert driver.activate(Control.REDO)
+    assert driver.shortcut(3)
     assert driver.state() == cranked
     assert driver.activate(Control.UNDO)
+    assert driver.gearbox.history.selected_redo_branch is None
     assert driver.activate(Control.REDO_BRANCH)
     assert driver.activate(Control.REDO_BRANCH)
     chooser = next(node for node in driver.view().nodes if node.id == Control.REDO_BRANCH)

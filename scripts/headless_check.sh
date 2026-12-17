@@ -18,6 +18,7 @@ mojo run -I src tests/authoring.mojo
 mojo run -I src tests/session_file.mojo
 mojo run -I src tests/app_session.mojo
 mojo run -I src tests/history.mojo
+mojo run -I src tests/automatic_history.mojo
 mojo run -I src -I examples tests/gearbox_native.mojo
 mojo run -I src examples/authoring/check.mojo
 mojo run -I src examples/authoring/workspace_check.mojo

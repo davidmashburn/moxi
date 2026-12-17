@@ -71,12 +71,12 @@ def grouped_drag() raises:
     pointer(box, POINTER_DOWN_KIND, start)
     pointer(box, POINTER_MOVE_KIND, middle)
     pointer(box, POINTER_MOVE_KIND, end)
-    check(box.drag_edit and box.captured == Shaft.INPUT.value, "Pointer capture spans drag updates")
+    check(box.history.is_gesture_active() and box.captured == Shaft.INPUT.value, "Pointer capture spans drag updates")
     near(box.state.angle(Shaft.INPUT), PI / 2, "Continuous drag turns input")
     var during = session_encode(box.state)
     check("captured" not in during and "history" not in during and "redo_branch" not in during, "Transient interaction is absent from persistence")
     pointer(box, POINTER_UP_KIND, end)
-    check(not box.drag_edit and box.captured == NO_SHAFT, "Release clears capture")
+    check(not box.history.is_gesture_active() and box.captured == NO_SHAFT, "Release clears capture")
     var after = box.state
     pointer(box, CLICK_KIND, end)
     check(box.state == after, "Trailing host click does not apply a second turn")
@@ -87,7 +87,7 @@ def grouped_drag() raises:
     pointer(box, POINTER_DOWN_KIND, start)
     pointer(box, POINTER_MOVE_KIND, middle)
     pointer(box, POINTER_CANCEL_KIND, middle)
-    check(not box.drag_edit and box.captured == NO_SHAFT, "Cancellation commits and retires captured drag")
+    check(not box.history.is_gesture_active() and box.captured == NO_SHAFT, "Cancellation commits and retires captured drag")
     _ = box.activate(UNDO_ID)
     check(box.state == after, "Cancelled gesture remains one undo step")
 
@@ -152,7 +152,7 @@ def wire_sessions() raises:
     check(reversed_clutches == GearboxState(), "Python set serialization order does not change model equality")
     var relaunched = Gearbox()
     relaunched.state = round_trip
-    check(relaunched.captured == NO_SHAFT and not relaunched.drag_edit and relaunched.redo_branch == NO_BRANCH, "Fresh launch retains domain state without transient capture")
+    check(relaunched.captured == NO_SHAFT and not relaunched.history.is_gesture_active() and relaunched.redo_branch == NO_BRANCH, "Fresh launch retains domain state without transient capture")
     check(not relaunched.history.can_undo(relaunched.state), "Restored session has fresh undo history")
     _ = relaunched.activate(CRANK_ID)
     _ = relaunched.activate(UNDO_ID)

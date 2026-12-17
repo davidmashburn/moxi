@@ -21,6 +21,7 @@ tests=(
   tests/session_file.mojo
   tests/app_session.mojo
   tests/history.mojo
+  tests/automatic_history.mojo
   tests/not_implemented.mojo
   tests/counter.mojo
   tests/form.mojo

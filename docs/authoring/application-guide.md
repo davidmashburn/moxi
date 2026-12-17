@@ -281,9 +281,49 @@ var session = SessionFile[Counter]("counter.json")
 App[CounterComponent].run_session(component, bounds, window, renderer, session)
 ```
 
-You can also choose when to save, for example after an edit or from a Save
-button. The following standalone example defines the model, records an edit,
-and saves the result.
+To enable undo independently, add a single declaration to the component
+that owns the model. Import `HistoryOptions` and `HistoryMode` from `moxi`.
+
+```mojo
+struct CounterComponent(Component):
+    comptime history_options = HistoryOptions[Counter, HistoryMode.TREE]
+    var model: Counter
+
+    # Keep the existing constructor, build and update methods.
+```
+
+`App` records changes to `model` during user input. A press, drag and release
+form one edit. Cancellation keeps the movement already shown. Focus changes,
+hover, frame ticks and background completions do not create edits. Keep
+transient fields outside `model`. It must support independent value copies
+and equality. No session file is required.
+
+| Keep | Component declaration value |
+| --- | --- |
+| One undoable edit and its redo | `HistoryOptions[Counter, HistoryMode.SINGLE]` |
+| All edits along the current path | `HistoryOptions[Counter]` |
+| Up to 50 edits along the current path | `HistoryOptions[Counter, HistoryMode.LINEAR, 50]` |
+| Alternate futures after undo | `HistoryOptions[Counter, HistoryMode.TREE]` |
+
+The standard `App` window loops connect **Edit → Undo** and **Edit → Redo**
+on macOS and GTK. Use ⌘Z and ⇧⌘Z on Mac, or Ctrl+Z and Ctrl+Shift+Z on Linux.
+Native Mac text editors retain their own commands while focused. For optional
+buttons in `build`, use `view.add_undo_button(2)` and `view.add_redo_button(3)`
+with unused IDs. Moxi routes them and updates their enabled state.
+
+For custom controls, `app.can_undo()`, `app.can_redo()`, `app.undo()` and
+`app.redo()` use the same history. Inspect `app.redo_branches()` and pass
+a zero-based branch to `app.redo(index)` to choose another future. To group
+several operations explicitly, call `app.begin_history_edit(label)`, then
+`app.commit_history_edit()` or `app.cancel_history_edit()`.
+
+A custom event loop can use `AutomaticHistory` and `dispatch_with_history`
+as in the [gearbox controller](../../examples/gearbox_demo/controller.mojo).
+The [window loop](../../examples/gearbox.mojo) publishes command availability
+with `window.set_history` whenever it renders.
+
+For full control over recording, use standalone `History`. This example defines
+the model, records an explicit edit and saves the result.
 
 ```mojo
 from moxi import History, HistoryMode, SessionFile, SessionState

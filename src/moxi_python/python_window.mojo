@@ -1,9 +1,12 @@
 """One native event loop for Python-launched and Mojo-launched components."""
 from std.python import Python, PythonObject
 from std.python._cpython import GILReleased
-from moxi import App, Rect, WindowConfig
+from moxi import App, Rect, WindowConfig, history_command
 from moxi.clipboard import ClipboardBackend
-from moxi.event import Event, NONE_KIND, SCROLL_KIND
+from moxi.event import (
+    Event, NO_ACTION, NONE_KIND, POINTER_CANCEL_KIND, PointerEvent, SCROLL_KIND,
+    WINDOW_RESIZED_KIND,
+)
 from moxi.macos import MacOSClipboard, MacOSRenderer, MacOSWindow, MacOSCanvasSceneRenderer
 from moxi.python_component import PythonComponent
 from .python_graphics import PythonGraphics
@@ -19,7 +22,28 @@ def dispatch_python_event[ClipboardType: ClipboardBackend](
     # reach App so native focus, pointer press and component hooks are retained.
     if event.kind == SCROLL_KIND and changed:
         return True
-    return app.dispatch_with_clipboard(event, clipboard) or changed
+    if not app.component.history_enabled:
+        return app.dispatch_with_clipboard(event, clipboard) or changed
+    # App normally handles resize before component hooks. Close any pending
+    # gesture while its original layout and pointer capture are still valid.
+    var before = app.component.history_state()
+    var generation = Int(py=app.component.cached_view[1])
+    if history_command(event) != NO_ACTION:
+        # End capture in both the App router and the Python handler before
+        # restoring a snapshot. A subsequent pointer-up must not click.
+        var pointer = Int(py=app.component.history_api._history_pointer(app.component.component))
+        if pointer >= 0:
+            changed = app.dispatch(Event(PointerEvent(
+                POINTER_CANCEL_KIND, event.position, pointer, 0
+            ))) or changed
+    if event.kind == WINDOW_RESIZED_KIND:
+        changed = app.component.update(event, app.view) or changed
+    changed = app.dispatch_with_clipboard(event, clipboard) or changed
+    # A retained update can change command availability without rebuilding.
+    if generation == Int(py=app.component.cached_view[1]) and before != app.component.history_state():
+        app.rebuild()
+        return True
+    return changed
 
 
 def render_python_component(
@@ -28,6 +52,9 @@ def render_python_component(
     mut scene_renderer: MacOSCanvasSceneRenderer,
 ) raises:
     graphics.sync(app.component, app.view)
+    var history = app.component.history_state()
+    if history >= 0:
+        window.set_history((history & 1) != 0, (history & 2) != 0)
     app.render(renderer)
     graphics.render(scene_renderer)
     window.present()
@@ -69,6 +96,8 @@ def run_python_component(instance: PythonObject, title: String, width: Float32, 
                 )
                 with GILReleased(Python()):
                     window.wait_for_work(wait)
+        if app.component.history_enabled:
+            _ = app.component.history_api._finish_history(instance)
     except err:
         window.close()
         raise err

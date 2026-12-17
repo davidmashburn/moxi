@@ -9,6 +9,7 @@ moxi	Component	build
 moxi	Component	clipboard_copy
 moxi	Component	clipboard_cut
 moxi	Component	clipboard_paste
+moxi	Component	history_label
 moxi	Component	intercepts_pointer
 moxi	Component	localized_dispatch
 moxi	Component	localized_last_child_commands
@@ -103,6 +104,7 @@ moxi	WindowBackend	poll_event
 moxi	WindowBackend	pump
 moxi	WindowBackend	reset_input
 moxi	WindowBackend	run
+moxi	WindowBackend	set_history
 moxi	WindowBackend	size
 moxi	WindowBackend	supports_input_reset
 moxi	WindowBackend	wait_for_work

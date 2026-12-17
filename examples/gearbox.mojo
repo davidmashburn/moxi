@@ -23,6 +23,7 @@ def main() raises:
     var config = WindowConfig("Moxi · Gearbox · Mojo", 860, 590)
     config.set_min_size(760, 550)
     window.open(config, 70, 850)
+    window.set_history(gearbox.history.can_undo(gearbox.state), gearbox.history.can_redo(gearbox.state))
     window.submit(gearbox.frame(window.size()))
     print("Gearbox session:", path)
     while window.is_open():
@@ -32,12 +33,13 @@ def main() raises:
             var event = window.poll_event()
             if event.kind == NONE_KIND: break
             dirty = gearbox.dispatch(event) or dirty
-        if not gearbox.drag_edit and gearbox.state != saved:
+        if not gearbox.history.is_gesture_active() and gearbox.state != saved:
             session.save(gearbox.state)
             saved = gearbox.state
             gearbox.session_status = "Saved"
             dirty = True
         if dirty and window.is_open():
+            window.set_history(gearbox.history.can_undo(gearbox.state), gearbox.history.can_redo(gearbox.state))
             window.submit(gearbox.frame(window.size()))
         if window.is_open(): window.wait(60)
     # A normal close also finalizes a captured gesture, without saving capture.

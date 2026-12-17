@@ -185,6 +185,29 @@ static gboolean wake_with_event(gpointer data) {
     push(new_event(6));
     return G_SOURCE_REMOVE;
 }
+static void check_history_menu(void) {
+    moxi_window_open("Moxi history",320,240,0,0,0,0,1,0);
+    assert(!history_menu && !history_actions);
+    moxi_window_set_history(1,0);
+    assert(GTK_IS_POPOVER_MENU_BAR(history_menu));
+    GActionGroup *actions = G_ACTION_GROUP(history_actions);
+    assert(g_action_group_get_action_enabled(actions,"undo"));
+    assert(!g_action_group_get_action_enabled(actions,"redo"));
+    drain_events();
+    gtk_widget_activate_action(history_menu,"history.redo",NULL);
+    assert(moxi_window_poll_event() == 0);
+    assert(gtk_widget_activate_action(history_menu,"history.undo",NULL));
+    assert(moxi_window_poll_event() == 2 && moxi_window_event_key() == 'z');
+    assert(moxi_window_event_modifiers() == modifiers(GDK_CONTROL_MASK));
+    moxi_window_set_history(0,1);
+    assert(!g_action_group_get_action_enabled(actions,"undo"));
+    assert(gtk_widget_activate_action(history_menu,"history.redo",NULL));
+    assert(moxi_window_poll_event() == 2 && moxi_window_event_key() == 'z');
+    assert(moxi_window_event_modifiers() == modifiers(GDK_CONTROL_MASK | GDK_SHIFT_MASK));
+    moxi_window_close();
+    assert(!history_menu && !history_actions);
+    puts("GTK Edit menu availability, Undo/Redo routing and teardown: pass");
+}
 static void check_host_lifecycle(void) {
     moxi_window_open("Moxi host regression",200,100,0,0,0,0,1,0);
     for (int i=0;i<3;++i) { moxi_window_wait(0.03f); drain_events(); }
@@ -239,6 +262,7 @@ int main(int argc, char **argv) {
     check_input_environment();
     if (argc == 2 && strcmp(argv[1],"--display") == 0) {
         check_same_editor_reopen();
+        check_history_menu();
         check_host_lifecycle();
         return 0;
     }

@@ -1,8 +1,19 @@
 """Exercise a Python-authored component through the ordinary native App."""
 from std.python import Python
 from moxi import App, ClickEvent, Event, Point, Rect, test_check
+from moxi.event import (
+    KEY_Z, MOD_COMMAND, MOD_SHIFT, POINTER_DOWN_KIND, POINTER_UP_KIND,
+    KeyEvent, PointerEvent,
+)
 from moxi.tasks import RequestScheduler
 from moxi.python_component import PythonComponent
+
+
+def click_button(mut app: App[PythonComponent], id: Int):
+    var bounds = app.view.bounds_for(id)
+    var point = Point(bounds.x + 4, bounds.y + 4)
+    _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, point)))
+    _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, point)))
 
 
 def main() raises:
@@ -19,6 +30,26 @@ def main() raises:
     test_check(app.view.child(0).text == "Count: 1")
     test_check(app.paint().count() > 0)
     var fixture = Python.import_module("runpy").run_path("tests/python_component_fixture.py")
+    test_check(counter.history_state() == -1)
+    var tracked = App[PythonComponent](
+        PythonComponent(fixture["HistoryCounter"]()), Rect(0, 0, 320, 200)
+    )
+    test_check(tracked.component.history_state() == 0)
+    test_check(not tracked.view.child(1).enabled and not tracked.view.child(2).enabled)
+    click_button(tracked, 1)
+    test_check(tracked.view.child(0).text == "Count: 1")
+    test_check(tracked.component.history_state() == 1)
+    test_check(tracked.view.child(1).enabled and not tracked.view.child(2).enabled)
+    click_button(tracked, 2)
+    test_check(tracked.view.child(0).text == "Count: 0")
+    test_check(tracked.component.history_state() == 2)
+    test_check(not tracked.view.child(1).enabled and tracked.view.child(2).enabled)
+    test_check(tracked.dispatch(Event(KeyEvent(KEY_Z, MOD_COMMAND | MOD_SHIFT))))
+    test_check(tracked.view.child(0).text == "Count: 1")
+    test_check(tracked.dispatch(Event(KeyEvent(KEY_Z, MOD_COMMAND))))
+    test_check(tracked.view.child(0).text == "Count: 0")
+    click_button(tracked, 3)
+    test_check(tracked.view.child(0).text == "Count: 1")
     var hooks = PythonComponent(fixture["Hooks"]())
     test_check(hooks.supports_localized_execution())
     var local = hooks.localized_view(Rect(0, 0, 320, 200))

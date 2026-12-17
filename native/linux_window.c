@@ -63,6 +63,8 @@ typedef struct {
 } Custom;
 
 static GtkWidget *window, *canvas, *semantic_root;
+static GtkWidget *history_menu;
+static GSimpleActionGroup *history_actions;
 static GtkIMContext *im;
 static gboolean opened, im_focused, resetting_im, im_has_preedit;
 static float window_width, window_height, window_scale = 1, pointer_x, pointer_y;
@@ -467,6 +469,13 @@ static int key_code(guint key) {
 static gboolean key_pressed(GtkEventControllerKey *controller, guint key,
                             guint keycode, GdkModifierType state, gpointer data) {
     (void)keycode; (void)data;
+    GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(window));
+    /* Let GTK open Edit via its mnemonic or F10 and navigate the menu. */
+    if (history_menu && (key == GDK_KEY_F10 ||
+            ((state & GDK_ALT_MASK) && gdk_keyval_to_lower(key) == GDK_KEY_e) ||
+            (focus && (focus == history_menu || gtk_widget_is_ancestor(focus, history_menu))))) {
+        return FALSE;
+    }
     GdkEvent *native = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
     /* The IM context consumes printable/preedit keys. Tab still reaches the
      * Mojo focus order, and shortcuts/navigation reach its editor state. */
@@ -831,7 +840,10 @@ void moxi_window_open(const char *title, float width, float height,
     gtk_widget_set_can_target(semantic_root,FALSE);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay),semantic_root);
     gtk_overlay_set_measure_overlay(GTK_OVERLAY(overlay),semantic_root,FALSE);
-    gtk_window_set_child(GTK_WINDOW(window),overlay);
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL,0);
+    gtk_widget_set_vexpand(overlay,TRUE);
+    gtk_box_append(GTK_BOX(content),overlay);
+    gtk_window_set_child(GTK_WINDOW(window),content);
     gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(canvas),draw,NULL,NULL);
     g_signal_connect(canvas,"resize",G_CALLBACK(resized),NULL);
     g_signal_connect(canvas,"notify::scale-factor",G_CALLBACK(scale_changed),NULL);
@@ -864,6 +876,46 @@ void moxi_window_open(const char *title, float width, float height,
     if (fullscreen) gtk_window_fullscreen(GTK_WINDOW(window));
     gtk_widget_grab_focus(canvas);
 }
+static void activate_history(GSimpleAction *action, GVariant *parameter, gpointer data) {
+    (void)action; (void)parameter;
+    Event event = new_event(2);
+    event.key = key_code(GDK_KEY_z);
+    event.modifiers = modifiers(GDK_CONTROL_MASK | GPOINTER_TO_INT(data));
+    push(event);
+    gtk_widget_grab_focus(canvas);
+}
+
+static void add_history_action(GMenu *edit, const char *name, const char *title,
+                               GdkModifierType extra) {
+    GSimpleAction *action = g_simple_action_new(name,NULL);
+    g_signal_connect(action,"activate",G_CALLBACK(activate_history),GINT_TO_POINTER(extra));
+    g_action_map_add_action(G_ACTION_MAP(history_actions),G_ACTION(action));
+    g_object_unref(action);
+    char *detailed = g_strconcat("history.",name,NULL);
+    g_menu_append(edit,title,detailed);
+    g_free(detailed);
+}
+
+void moxi_window_set_history(int can_undo, int can_redo) {
+    if (!window) return;
+    if (!history_menu) {
+        history_actions = g_simple_action_group_new();
+        GMenu *edit = g_menu_new();
+        add_history_action(edit,"undo","_Undo",0);
+        add_history_action(edit,"redo","_Redo",GDK_SHIFT_MASK);
+        GMenu *bar = g_menu_new();
+        g_menu_append_submenu(bar,"_Edit",G_MENU_MODEL(edit));
+        history_menu = gtk_popover_menu_bar_new_from_model(G_MENU_MODEL(bar));
+        g_object_unref(edit);
+        g_object_unref(bar);
+        gtk_widget_insert_action_group(history_menu,"history",G_ACTION_GROUP(history_actions));
+        gtk_box_prepend(GTK_BOX(gtk_window_get_child(GTK_WINDOW(window))),history_menu);
+    }
+    GActionMap *actions = G_ACTION_MAP(history_actions);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(actions,"undo")),can_undo);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(g_action_map_lookup_action(actions,"redo")),can_redo);
+}
+
 void moxi_window_begin_frame(void) {
     for (int kind=0;kind<25;++kind) for (int i=0;i<SLOT_CAPACITY;++i) clear_slot(&slots[kind][i]);
     overflow = order_count = ordered = 0;
@@ -1076,6 +1128,8 @@ void moxi_window_pump(void) {
         editor_key = next_editor_key = active_editor = -1;
         im_has_preedit = resetting_im = FALSE;
         clear_proxies();
+        history_menu = NULL;
+        g_clear_object(&history_actions);
         gtk_window_destroy(GTK_WINDOW(window)); window = canvas = semantic_root = NULL;
         moxi_window_begin_frame(); clear_custom();
         moxi_window_begin_accessibility();

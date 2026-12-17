@@ -6,10 +6,17 @@ from .layout import ROW_AXIS
 from .column_view import ColumnView
 from .view_node import CONTAINER_KIND, ViewNode
 from .tasks import RequestScheduler
+from .history import HistoryConfiguration, HistoryOptions
 
 
 trait Component(ImplicitlyCopyable):
     """Own state, build a lightweight view, and handle input."""
+
+    comptime history_options: HistoryConfiguration = HistoryOptions[Int, Enabled=False]
+
+    def history_label(self, event: Event) -> String:
+        """Optionally name the history edit for this routed input."""
+        return ""
 
     def build(self, bounds: Rect) -> ColumnView:
         """Build the current declarative view tree."""

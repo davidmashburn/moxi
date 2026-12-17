@@ -14,7 +14,7 @@
 
 @class MoxiWindowState;
 
-@interface MoxiWindowDelegate : NSObject <NSWindowDelegate>
+@interface MoxiWindowDelegate : NSObject <NSWindowDelegate, NSMenuItemValidation>
 @property(nonatomic, weak) MoxiWindowState *moxiOwner;
 @end
 
@@ -108,6 +108,7 @@
 #define MOXI_KEY_C 99
 #define MOXI_KEY_V 118
 #define MOXI_KEY_X 120
+#define MOXI_KEY_Z 122
 
 #define MOXI_ACTION_PRESS 1
 #define MOXI_ACTION_INCREMENT 2
@@ -1495,6 +1496,34 @@ static void moxi_update_surface_metrics(void);
     MOXI_CALLBACK_SCOPE(return);
     owner->menuResult = item.tag;
 }
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    MOXI_CALLBACK_SCOPE(return NO);
+    if (item.action == @selector(undo:)) {
+        item.title = @"Undo";
+        return owner->historyEnabled && owner->canUndo;
+    }
+    if (item.action == @selector(redo:)) {
+        item.title = @"Redo";
+        return owner->historyEnabled && owner->canRedo;
+    }
+    return YES;
+}
+- (void)undo:(id)sender {
+    MOXI_CALLBACK_SCOPE(return);
+    (void)sender;
+    if (!owner->historyEnabled || !owner->canUndo) return;
+    moxi_interpreting_modifiers = MOXI_MOD_COMMAND;
+    moxi_queue_key_event(MOXI_KEY_Z);
+    moxi_interpreting_modifiers = 0;
+}
+- (void)redo:(id)sender {
+    MOXI_CALLBACK_SCOPE(return);
+    (void)sender;
+    if (!owner->historyEnabled || !owner->canRedo) return;
+    moxi_interpreting_modifiers = MOXI_MOD_COMMAND | MOXI_MOD_SHIFT;
+    moxi_queue_key_event(MOXI_KEY_Z);
+    moxi_interpreting_modifiers = 0;
+}
 - (instancetype)init {
     self = [super init];
     if (self) {
@@ -1547,6 +1576,17 @@ static void moxi_update_surface_metrics(void);
 - (BOOL)acceptsFirstResponder {
     MOXI_CALLBACK_SCOPE(return 0);
     return YES;
+}
+
+- (id)supplementalTargetForAction:(SEL)action sender:(id)sender {
+    MOXI_CALLBACK_SCOPE(return [super supplementalTargetForAction:action sender:sender]);
+    // Keep AppKit's native undo manager in charge while a text view or field
+    // editor has focus, even though the canvas is in its responder chain.
+    if (owner->historyEnabled && self.window.firstResponder == self &&
+        (action == @selector(undo:) || action == @selector(redo:))) {
+        return moxi_delegate;
+    }
+    return [super supplementalTargetForAction:action sender:sender];
 }
 
 - (void)updateTrackingAreas {
@@ -3363,6 +3403,18 @@ double moxi_window_benchmark_custom_paint(int iterations) {
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     MOXI_CALLBACK_SCOPE(return NO);
+    // Canvases with their own history received this chord as a regular key
+    // event before the native Redo equivalent was registered correctly.
+    int modifiers = moxi_event_modifiers_for_flags(event.modifierFlags);
+    if (!owner->historyEnabled && self.window.firstResponder == self &&
+        moxi_active_text_input_index < 0 &&
+        modifiers == (MOXI_MOD_COMMAND | MOXI_MOD_SHIFT) &&
+        [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"z"]) {
+        moxi_interpreting_modifiers = modifiers;
+        moxi_queue_key_event(MOXI_KEY_Z);
+        moxi_interpreting_modifiers = 0;
+        return YES;
+    }
     // AppKit field editors consume Command-Return before doCommandBySelector:.
     // Route the browser's Run chord even while the search field owns focus.
     return moxi_queue_modified_enter(event) || [super performKeyEquivalent:event];
@@ -3479,8 +3531,9 @@ void moxi_window_open(
                 action:nil keyEquivalent:@""];
             NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
             [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+            // AppKit matches the shifted character for the Redo equivalent.
             NSMenuItem *redoItem = [editMenu addItemWithTitle:@"Redo"
-                action:@selector(redo:) keyEquivalent:@"z"];
+                action:@selector(redo:) keyEquivalent:@"Z"];
             redoItem.keyEquivalentModifierMask = NSEventModifierFlagCommand |
                 NSEventModifierFlagShift;
             [editMenu addItem:[NSMenuItem separatorItem]];
@@ -3567,6 +3620,13 @@ void moxi_window_begin_frame(void) {
     if (moxi_canvas != nil) {
         [moxi_canvas setNeedsDisplay:YES];
     }
+}
+
+void moxi_window_set_history(int can_undo, int can_redo) {
+    MoxiWindowState *owner = moxi_current_context();
+    owner->historyEnabled = can_undo >= 0 && can_redo >= 0;
+    owner->canUndo = can_undo > 0;
+    owner->canRedo = can_redo > 0;
 }
 
 void moxi_window_ordered_paint_begin(void) {

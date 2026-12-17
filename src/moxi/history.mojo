@@ -23,6 +23,37 @@ struct HistoryMode(Equatable, ImplicitlyCopyable):
 comptime _NO_REVISION = -1
 comptime _UNLIMITED = 0
 
+# Negative ids outside the ordinary application and accessibility ranges.
+comptime HISTORY_UNDO_ACTION = -1001
+comptime HISTORY_REDO_ACTION = -1002
+
+
+trait HistoryConfiguration:
+    comptime State: ImplicitlyCopyable & Equatable & Deinitable
+    comptime mode: HistoryMode
+    comptime limit: Int
+    comptime enabled: Bool
+
+
+struct HistoryOptions[
+    Model: ImplicitlyCopyable & Equatable & Deinitable,
+    Mode: HistoryMode = HistoryMode.LINEAR,
+    Limit: Int = _UNLIMITED,
+    Enabled: Bool = True,
+](HistoryConfiguration):
+    """Opt in to automatic App history for the component's typed model."""
+
+    comptime State = Self.Model
+    comptime mode = Self.Mode
+    comptime limit = Self.Limit
+    comptime enabled = Self.Enabled
+
+
+@fieldwise_init
+struct _HistorySettings(ImplicitlyCopyable):
+    var mode: HistoryMode
+    var limit: Int
+
 
 struct _Revision[Model: ImplicitlyCopyable & Equatable & Deinitable](ImplicitlyCopyable):
     var state: Self.Model
@@ -78,8 +109,11 @@ struct History[Model: ImplicitlyCopyable & Equatable & Deinitable](ImplicitlyCop
             raise Error("mode must be a HistoryMode")
         if limit and (mode != HistoryMode.LINEAR or limit.value() < 1):
             raise Error("limit must be a positive integer for linear history")
-        self._mode = mode
-        self._limit = 1 if mode == HistoryMode.SINGLE else (limit.value() if limit else _UNLIMITED)
+        self = Self(_HistorySettings(mode, limit.value() if limit else _UNLIMITED))
+
+    def __init__(out self, settings: _HistorySettings):
+        self._mode = settings.mode
+        self._limit = 1 if settings.mode == HistoryMode.SINGLE else settings.limit
         self._revisions = List[_Revision[Self.Model]]()
         self._cursor = _NO_REVISION
         self._before = Optional[Self.Model]()
@@ -102,6 +136,9 @@ struct History[Model: ImplicitlyCopyable & Equatable & Deinitable](ImplicitlyCop
         """Capture the live model before a possibly multi-step edit."""
         if self.is_editing():
             raise Error("A history edit is already active")
+        self._begin(model, label)
+
+    def _begin(mut self, model: Self.Model, label: String):
         if self._cursor != _NO_REVISION and model == self._revisions[self._cursor].state:
             # The cursor already owns an independent copy of these values.
             self._before_revision = self._cursor
@@ -116,6 +153,9 @@ struct History[Model: ImplicitlyCopyable & Equatable & Deinitable](ImplicitlyCop
         """Record a changed model, preserving existing redo for a no-op."""
         if not self.is_editing():
             raise Error("No history edit is active")
+        return self._commit(model)
+
+    def _commit(mut self, model: Self.Model) -> Bool:
         var unchanged: Bool
         if self._before_revision != _NO_REVISION:
             unchanged = model == self._revisions[self._before_revision].state
@@ -170,15 +210,26 @@ struct History[Model: ImplicitlyCopyable & Equatable & Deinitable](ImplicitlyCop
             raise error
 
     def can_undo(self, model: Self.Model) -> Bool:
-        return self._can_navigate(model) and self._revisions[self._cursor].parent != _NO_REVISION
+        return not self.is_editing() and self._can_undo_snapshot(model)
 
     def can_redo(self, model: Self.Model) -> Bool:
-        return self._can_navigate(model) and self._revisions[self._cursor].preferred_child != _NO_REVISION
+        return not self.is_editing() and self._can_redo_snapshot(model)
 
     def redo_branches(self, model: Self.Model) -> List[String]:
         """Immediate child labels in creation order, when redo is available."""
+        if self.is_editing():
+            return List[String]()
+        return self._redo_snapshot_branches(model)
+
+    def _can_undo_snapshot(self, model: Self.Model) -> Bool:
+        return self._matches_snapshot(model) and self._revisions[self._cursor].parent != _NO_REVISION
+
+    def _can_redo_snapshot(self, model: Self.Model) -> Bool:
+        return self._matches_snapshot(model) and self._revisions[self._cursor].preferred_child != _NO_REVISION
+
+    def _redo_snapshot_branches(self, model: Self.Model) -> List[String]:
         var labels = List[String]()
-        if self.can_redo(model):
+        if self._can_redo_snapshot(model):
             for child in self._revisions[self._cursor].children:
                 labels.append(self._revisions[child].label)
         return labels^
@@ -206,8 +257,8 @@ struct History[Model: ImplicitlyCopyable & Equatable & Deinitable](ImplicitlyCop
             return False
         return self._restore_child(model, self._revisions[self._cursor].children[branch])
 
-    def _can_navigate(self, model: Self.Model) -> Bool:
-        return not self.is_editing() and self._cursor != _NO_REVISION and model == self._revisions[self._cursor].state
+    def _matches_snapshot(self, model: Self.Model) -> Bool:
+        return self._cursor != _NO_REVISION and model == self._revisions[self._cursor].state
 
     def _restore_child(mut self, mut model: Self.Model, child: Int) -> Bool:
         model = self._revisions[child].state

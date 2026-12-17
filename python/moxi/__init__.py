@@ -5,8 +5,9 @@ same compact JSON contract emitted by the Mojo package, while ``Figure`` is a
 portable reference renderer for notebooks, scripts, and export pipelines.
 """
 
+from .component import RedoButton, UndoButton
 from .figure import Figure, BackendCapabilities, plot, render
-from .history import History, HistoryMode
+from .history import History, HistoryMode, Undo
 from .host import run
 from .session import SessionFile
 from .spec import CATALOG_MARKS, PlotSpec, PLOT_MARKS, PLOT_SPEC_VERSION
@@ -22,7 +23,10 @@ __all__ = [
     "PLOT_MARKS",
     "PLOT_SPEC_VERSION",
     "PlotSpec",
+    "RedoButton",
     "SessionFile",
+    "Undo",
+    "UndoButton",
     "plot",
     "render",
     "run",

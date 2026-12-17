@@ -34,7 +34,8 @@ from .accessibility import (
     ACTION_COLLAPSE,
 )
 from .geometry import Point, Rect, Size, Transform
-from .history import History, HistoryMode
+from .history import HISTORY_REDO_ACTION, HISTORY_UNDO_ACTION, History, HistoryMode, HistoryOptions
+from .auto_history import AutomaticHistory, dispatch_with_history, history_command
 from .session_file import SessionFile, SessionState, SessionValue, session_decode, session_encode
 from .content_layout import AxisSize, LayoutStyle, LayoutNode, LayoutTree
 from .backend import (
@@ -71,6 +72,8 @@ from .event import (
     KEY_TAB,
     KEY_V,
     KEY_X,
+    KEY_Y,
+    KEY_Z,
     KEY_UP,
     POINTER_MOVE_KIND,
     POINTER_UP_KIND,

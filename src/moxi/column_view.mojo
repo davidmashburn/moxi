@@ -5,6 +5,7 @@ from std.collections import Dict, List
 
 
 from .geometry import Point, Rect, Size
+from .history import HISTORY_REDO_ACTION, HISTORY_UNDO_ACTION
 from .scrollbar import scroll_overflow_extent
 from .content_layout import AxisSize, LayoutStyle, LayoutNode, LayoutTree
 from .layout import (
@@ -820,6 +821,31 @@ struct ColumnView:
         preferred_height: Float32,
     ):
         self.add(ViewNode(BUTTON_KIND, id, text, preferred_height))
+
+    def add_undo_button(mut self, id: Int, height: Float32 = 32, parent: Int = -1):
+        """Add a standard Undo command managed by App history."""
+        var button = ViewNode(BUTTON_KIND, id, "Undo", height)
+        button.set_action(HISTORY_UNDO_ACTION)
+        button.enabled = False
+        button.semantics.enabled = False
+        self.add_to(parent, button)
+
+    def add_redo_button(mut self, id: Int, height: Float32 = 32, parent: Int = -1):
+        """Add a standard Redo command managed by App history."""
+        var button = ViewNode(BUTTON_KIND, id, "Redo", height)
+        button.set_action(HISTORY_REDO_ACTION)
+        button.enabled = False
+        button.semantics.enabled = False
+        self.add_to(parent, button)
+
+    def set_history_enabled(mut self, can_undo: Bool, can_redo: Bool):
+        """Refresh command availability for hit testing and accessibility."""
+        for index in range(len(self.children)):
+            var action = self.children[index].action_id
+            if action == HISTORY_UNDO_ACTION or action == HISTORY_REDO_ACTION:
+                var enabled = can_undo if action == HISTORY_UNDO_ACTION else can_redo
+                self.children[index].enabled = enabled
+                self.children[index].semantics.enabled = enabled
 
     def add_checkbox(
         mut self,

@@ -67,6 +67,10 @@ trait WindowBackend(FrameHost):
         """Consume one pending backend-neutral input event."""
         return Event()
 
+    def set_history(mut self, can_undo: Bool, can_redo: Bool) raises:
+        """Publish Edit menu availability on hosts with native menus."""
+        pass
+
     def supports_input_reset(self) -> Bool:
         """Whether reset_input retires queued input and native editing gestures."""
         return False

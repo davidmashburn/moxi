@@ -106,16 +106,15 @@ class GearboxState:
 
 
 class Gearbox(GearboxState, Component):
+    history = moxi.Undo(GearboxState, mode=moxi.HistoryMode.TREE)
+
     def __init__(self):
         super().__init__()
-        self.history = moxi.History(self, GearboxState, mode=moxi.HistoryMode.TREE)
         self.controls = {shaft: ClickableRadialControl(
-            partial(self.drag_turn, shaft),
-            partial(self.click_clutch, shaft) if shaft in CLUTCHES else None,
+            partial(self.turn, shaft),
+            partial(self.toggle, shaft) if shaft in CLUTCHES else None,
         ) for shaft in Shaft}
         self.captured = None
-        self._drag_edit = False
-        self._redo_branch = None
 
     @property
     def input_angle(self):
@@ -144,18 +143,6 @@ class Gearbox(GearboxState, Component):
             self.angles[shaft] += remainder(nominal - self.angles[shaft], pitch)
             self.engaged.add(shaft)
         return True
-
-    def drag_turn(self, shaft, delta):
-        if not self._drag_edit:
-            self.history.begin(f"Turn {shaft.name.lower()} gear")
-            self._drag_edit = True
-            self._redo_branch = None
-        return self.turn(shaft, delta)
-
-    def click_clutch(self, shaft):
-        self._redo_branch = None
-        with self.history.edit(f"Toggle {shaft.name.lower()} clutch"):
-            return self.toggle(shaft)
 
     def wheel_scale(self, shaft):
         return 0.78 if shaft in CLUTCHES and shaft not in self.engaged else 1.0
@@ -209,15 +196,11 @@ class Gearbox(GearboxState, Component):
             view.add(Node(control, NodeKind.BUTTON, label, parent=Control.TOOLBAR))
 
         view.add(Node(Control.HISTORY_BAR, NodeKind.ROW, height=34, spacing=8))
-        for control, label, available in (
-                (Control.UNDO, "Undo", self.history.can_undo),
-                (Control.REDO, "Redo", self.history.can_redo)):
-            kind = NodeKind.BUTTON if available else NodeKind.LABEL
-            view.add(Node(control, kind, label if available else f"{label} unavailable",
-                          parent=Control.HISTORY_BAR))
+        view.add(moxi.UndoButton(Control.UNDO, self.history, parent=Control.HISTORY_BAR))
+        view.add(moxi.RedoButton(Control.REDO, self.history, parent=Control.HISTORY_BAR))
         branches = self.history.redo_branches
         if len(branches) > 1:
-            branch = self._redo_branch
+            branch = self.history.selected_redo_branch
             if branch is None:
                 label = f"Choose redo branch ({len(branches)})"
             else:
@@ -229,10 +212,10 @@ class Gearbox(GearboxState, Component):
 
     def update(self, event, view):
         if event.kind in (EventKind.POINTER_CANCEL, EventKind.WINDOW_RESIZED):
-            return self.cancel_capture()
+            self.cancel_capture()
+            return False
         if event.is_activation and event.target in (
-                Control.SHIFT, Control.CRANK, Control.ZERO,
-                Control.UNDO, Control.REDO, Control.REDO_BRANCH):
+                Control.SHIFT, Control.CRANK, Control.ZERO, Control.REDO_BRANCH):
             return self.activate(event.target)
 
         if event.kind != EventKind.POINTER_DOWN and self.captured is None:
@@ -240,65 +223,47 @@ class Gearbox(GearboxState, Component):
         bounds = view.bounds_for(Control.TRAIN)
         point = Point(event.position.x - bounds.x, event.position.y - bounds.y)
         wheels, unit = geometry(bounds.width, bounds.height, self.transmission.value)
-        finalized = False
         if event.kind == EventKind.POINTER_DOWN:
-            finalized = self.cancel_capture()
+            self.cancel_capture()
             if event.target != Control.TRAIN or unit <= 0:
-                return finalized
+                return False
             for shaft in Shaft:
                 center, radius = wheels[shaft]
                 if hypot(point.x - center.x, point.y - center.y) <= (radius + unit) * self.wheel_scale(shaft):
                     self.captured = shaft
                     break
         if self.captured is None:
-            return finalized
+            return False
         shaft = self.captured
         center, radius = wheels[shaft]
         changed = self.controls[shaft].handle(event.kind, point, center,
                                               (radius + unit) * self.wheel_scale(shaft))
         if event.kind in (EventKind.DROP, EventKind.POINTER_UP, EventKind.CLICK):
-            return self.cancel_capture() or changed
-        return changed or finalized
+            self.cancel_capture()
+        return changed
 
     def activate(self, control):
-        finalized = self.cancel_capture()
+        self.cancel_capture()
         if control == Control.REDO_BRANCH:
             branches = self.history.redo_branches
             if len(branches) < 2:
-                return finalized
-            branch = self._redo_branch
-            self._redo_branch = 0 if branch is None else (branch + 1) % len(branches)
-            return True
-        if control in (Control.UNDO, Control.REDO):
-            changed = (self.history.undo() if control == Control.UNDO
-                       else self.history.redo(self._redo_branch))
-            if changed:
-                self._redo_branch = None
-            return changed or finalized
+                return False
+            selected = self.history.selected_redo_branch
+            return self.history.select_redo_branch(0 if selected is None else (selected + 1) % len(branches))
         if control == Control.CRANK:
-            self._redo_branch = None
-            with self.history.edit("Crank ¼ turn"):
-                return self.turn(Shaft.INPUT, pi / 2)
+            return self.turn(Shaft.INPUT, pi / 2)
         if control == Control.ZERO and not any(self.angles):
-            return finalized
-        self._redo_branch = None
-        with self.history.edit("Shift ratio" if control == Control.SHIFT else "Zero shafts"):
-            if control == Control.SHIFT:
-                modes = tuple(Transmission)
-                self.transmission = modes[(modes.index(self.transmission) + 1) % len(modes)]
-            self.angles = [0.0 for _ in Shaft]
+            return False
+        if control == Control.SHIFT:
+            modes = tuple(Transmission)
+            self.transmission = modes[(modes.index(self.transmission) + 1) % len(modes)]
+        self.angles = [0.0 for _ in Shaft]
         return True
 
     def cancel_capture(self):
         if self.captured is not None:
             self.controls[self.captured].cancel()
             self.captured = None
-        if self._drag_edit:
-            # A pointer cancellation ends the gesture and keeps the turns applied so far.
-            self.history.commit()
-            self._drag_edit = False
-            return True
-        return False
 
 
 def create_component():

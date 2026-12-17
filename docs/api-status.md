@@ -45,8 +45,14 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `Rect` | `moxi.geometry` | stable-core | portable geometry values |
 | `Size` | `moxi.geometry` | stable-core | portable geometry values |
 | `Transform` | `moxi.geometry` | stable-core | portable geometry values |
+| `HISTORY_REDO_ACTION` | `moxi.history` | provisional | model undo and redo history |
+| `HISTORY_UNDO_ACTION` | `moxi.history` | provisional | model undo and redo history |
 | `History` | `moxi.history` | provisional | model undo and redo history |
 | `HistoryMode` | `moxi.history` | provisional | model undo and redo history |
+| `HistoryOptions` | `moxi.history` | provisional | model undo and redo history |
+| `AutomaticHistory` | `moxi.auto_history` | provisional | automatic input grouping and history commands |
+| `dispatch_with_history` | `moxi.auto_history` | provisional | automatic input grouping and history commands |
+| `history_command` | `moxi.auto_history` | provisional | automatic input grouping and history commands |
 | `SessionFile` | `moxi.session_file` | provisional | typed session persistence |
 | `SessionState` | `moxi.session_file` | provisional | typed session persistence |
 | `SessionValue` | `moxi.session_file` | provisional | typed session persistence |
@@ -87,6 +93,8 @@ Generated from `src/moxi/__init__.mojo`, `docs/api-lanes.tsv`, and the compatibi
 | `KEY_TAB` | `moxi.event` | stable-core | normalized input events |
 | `KEY_V` | `moxi.event` | stable-core | normalized input events |
 | `KEY_X` | `moxi.event` | stable-core | normalized input events |
+| `KEY_Y` | `moxi.event` | stable-core | normalized input events |
+| `KEY_Z` | `moxi.event` | stable-core | normalized input events |
 | `KEY_UP` | `moxi.event` | stable-core | normalized input events |
 | `POINTER_MOVE_KIND` | `moxi.event` | stable-core | normalized input events |
 | `POINTER_UP_KIND` | `moxi.event` | stable-core | normalized input events |

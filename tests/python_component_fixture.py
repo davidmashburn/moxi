@@ -1,5 +1,30 @@
 """Exercise optional Python hooks through the compiled Mojo adapter."""
+from dataclasses import dataclass
+
+from moxi import RedoButton, Undo, UndoButton
 from moxi.component import ColumnView, Component, EventKind, LocalDispatch, Node, NodeKind
+
+
+@dataclass
+class Count:
+    count: int = 0
+
+
+class HistoryCounter(Count, Component):
+    history = Undo(Count)
+
+    def build(self, bounds):
+        view = ColumnView(bounds)
+        view.add(Node(1, NodeKind.BUTTON, f"Count: {self.count}"))
+        view.add(UndoButton(2, self.history))
+        view.add(RedoButton(3, self.history))
+        return view
+
+    def update(self, event, view):
+        if event.target == 1 and event.is_activation:
+            self.count += 1
+            return True
+        return False
 
 
 class Hooks(Component):

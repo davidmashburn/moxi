@@ -23,6 +23,8 @@ void moxi_window_open(
 
 void moxi_window_begin_frame(void);
 
+void moxi_window_set_history(int can_undo, int can_redo);
+
 void moxi_window_ordered_paint_begin(void);
 
 void moxi_window_ordered_paint(int kind, int slot);

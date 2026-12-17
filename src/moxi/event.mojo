@@ -53,6 +53,8 @@ comptime KEY_A = 97
 comptime KEY_C = 99
 comptime KEY_V = 118
 comptime KEY_X = 120
+comptime KEY_Y = 121
+comptime KEY_Z = 122
 
 
 struct ClickEvent(ImplicitlyCopyable):

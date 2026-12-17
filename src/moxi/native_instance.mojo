@@ -58,6 +58,10 @@ struct MacOSWindowInstance:
         self.activate()
         return self.transport.poll_event()
 
+    def set_history(mut self, can_undo: Bool, can_redo: Bool) raises:
+        self.activate()
+        self.transport.set_history(can_undo, can_redo)
+
     def pump(mut self) raises:
         self.activate()
         self.transport.pump()

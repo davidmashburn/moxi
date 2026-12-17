@@ -31,6 +31,7 @@ controls_text	provisional	stateful UI support primitives
 controls_collection	provisional	stateful UI support primitives
 controls_state	provisional	stateful UI support primitives
 history	provisional	model undo and redo history
+auto_history	provisional	automatic input grouping and history commands
 session_file	provisional	typed session persistence
 control_state	provisional	stateful UI support primitives
 collection_state	provisional	stateful UI support primitives

@@ -965,6 +965,9 @@ struct NativeWindow[backend_kind: Int, invert_scroll_y: Bool = False](WindowBack
     def supports_input_reset(self) -> Bool:
         return Self.backend_kind == BACKEND_MACOS_APPKIT
 
+    def set_history(mut self, can_undo: Bool, can_redo: Bool) raises:
+        external_call["moxi_window_set_history", NoneType](Int32(can_undo), Int32(can_redo))
+
     def reset_input(mut self) raises:
         comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
             external_call["moxi_window_reset_input", NoneType]()

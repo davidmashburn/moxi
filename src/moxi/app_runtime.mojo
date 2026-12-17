@@ -5,7 +5,9 @@ from std.reflection import reflect
 
 from .component import Component
 from .clipboard import ClipboardBackend
-from .accessibility import AccessibilitySnapshot
+from .accessibility import AccessibilitySnapshot, ACTION_PRESS
+from .auto_history import AutomaticHistory, history_command
+from .history import HISTORY_REDO_ACTION, HISTORY_UNDO_ACTION
 from .invalidation import (
     INVALIDATE_ALL,
     INVALIDATE_CONTENT,
@@ -30,6 +32,7 @@ from .event import (
     MOD_COMMAND,
     MOD_CONTROL,
     MOD_SHIFT,
+    NO_ACTION,
     NONE_KIND,
     POINTER_MOVE_KIND,
     POINTER_DOWN_KIND,
@@ -48,6 +51,7 @@ from .event import (
     Event,
     FrameEvent,
     TaskEvent,
+    PointerEvent,
 )
 from .geometry import Point, Rect
 from .paint import PaintCommands, Renderer
@@ -79,6 +83,13 @@ from .session_file import SessionFile, SessionState
 struct App[ComponentType: Component & Deinitable]:
     """Own a component, its current view, and its retained runtime."""
 
+    comptime _HistoryModel = Self.ComponentType.history_options.State
+    comptime _HistoryStorage = (
+        AutomaticHistory[Self._HistoryModel]
+        if Self.ComponentType.history_options.enabled
+        else NoneType
+    )
+
     var component: Self.ComponentType
     var root_bounds: Rect
     var view: ColumnView
@@ -97,13 +108,15 @@ struct App[ComponentType: Component & Deinitable]:
     var local_execution: LocalizedExecution
     var animation_frames_requested: Bool
     var force_repaint_requested: Bool
+    var _history: Self._HistoryStorage
+    var _undo_enabled: Bool
+    var _redo_enabled: Bool
 
     def __init__(out self, component: Self.ComponentType, bounds: Rect):
         self.component = component
         self.root_bounds = bounds
         self.runtime = ColumnRuntime()
         self.view = self.component.build(bounds)
-        self.runtime.reconcile(self.view)
         self.clipboard = ""
         self.pending = Invalidation()
         self.pending.invalidate(INVALIDATE_ALL, bounds)
@@ -120,13 +133,114 @@ struct App[ComponentType: Component & Deinitable]:
         self.localized_enabled = self.component.supports_localized_execution()
         if self.localized_enabled:
             self.view = self.component.localized_view(bounds)
-            self.runtime = ColumnRuntime()
-            self.runtime.reconcile(self.view)
         self.local_execution = LocalizedExecution()
         _ = self.local_execution.add_scope(0)
         _ = self.local_execution.add_dependency(0, 0)
         _ = self.local_execution.invalidate_scope(0)
         _ = self.local_execution.take_dirty(0)
+        comptime if Self.ComponentType.history_options.enabled:
+            self._history = rebind[Self._HistoryStorage](
+                AutomaticHistory[Self._HistoryModel].configured[Self.ComponentType.history_options]()
+            )
+        else:
+            self._history = rebind[Self._HistoryStorage](None)
+        self._undo_enabled = False
+        self._redo_enabled = False
+        self._configure_history_controls()
+        self.runtime.reconcile(self.view)
+
+    def _history_recorder[origin: Origin](ref[origin] self) -> ref[self._history] AutomaticHistory[Self._HistoryModel]:
+        return rebind[AutomaticHistory[Self._HistoryModel]](self._history)
+
+    def _history_model[origin: Origin](ref[origin] self) -> ref[self.component] Self._HistoryModel:
+        comptime index = reflect[Self.ComponentType].field_index["model"]()
+        comptime assert reflect[Self.ComponentType].field_types()[index] == Self._HistoryModel, "HistoryOptions must match component.model's type"
+        return rebind[Self._HistoryModel](reflect[Self.ComponentType].field_ref[index](self.component))
+
+    def can_undo(self) -> Bool:
+        comptime if Self.ComponentType.history_options.enabled:
+            return self._history_recorder().can_undo(self._history_model())
+        else:
+            return False
+
+    def can_redo(self) -> Bool:
+        comptime if Self.ComponentType.history_options.enabled:
+            return self._history_recorder().can_redo(self._history_model())
+        else:
+            return False
+
+    def redo_branches(self) -> List[String]:
+        comptime if Self.ComponentType.history_options.enabled:
+            return self._history_recorder().redo_branches(self._history_model())
+        else:
+            return List[String]()
+
+    def undo(mut self) -> Bool:
+        """Restore the parent snapshot and rebuild the view."""
+        return self._apply_history_command(HISTORY_UNDO_ACTION)
+
+    def redo(mut self, branch: Int = -1) -> Bool:
+        """Restore the preferred child or choose a zero-based redo branch."""
+        return self._apply_history_command(HISTORY_REDO_ACTION, branch)
+
+    def _apply_history_command(mut self, command: Int, branch: Int = -1) -> Bool:
+        comptime if Self.ComponentType.history_options.enabled:
+            var canceled_capture = False
+            var pointer = self._history_recorder().gesture_pointer()
+            if pointer:
+                canceled_capture = self.dispatch(Event(PointerEvent(
+                    POINTER_CANCEL_KIND, Point(0.0, 0.0), pointer.value(), 0
+                )))
+            var changed = (
+                self._history_recorder().undo(self._history_model())
+                if command == HISTORY_UNDO_ACTION
+                else self._history_recorder().redo(self._history_model(), branch)
+            )
+            if changed:
+                self.rebuild()
+            return changed or canceled_capture
+        else:
+            return False
+
+    def begin_history_edit(mut self, label: String) raises:
+        """Group subsequent mutations and events into an explicit edit."""
+        comptime if Self.ComponentType.history_options.enabled:
+            self._history_recorder().begin(self._history_model(), label)
+            _ = self._refresh_history_controls()
+        else:
+            raise Error("The component has not enabled automatic history")
+
+    def commit_history_edit(mut self) raises -> Bool:
+        comptime if Self.ComponentType.history_options.enabled:
+            var changed = self._history_recorder().commit(self._history_model())
+            if changed:
+                self.rebuild()
+            else:
+                _ = self._refresh_history_controls()
+            return changed
+        else:
+            raise Error("The component has not enabled automatic history")
+
+    def cancel_history_edit(mut self) raises:
+        comptime if Self.ComponentType.history_options.enabled:
+            self._history_recorder().cancel(self._history_model())
+            self.rebuild()
+        else:
+            raise Error("The component has not enabled automatic history")
+
+    def _configure_history_controls(mut self):
+        comptime if Self.ComponentType.history_options.enabled:
+            self._undo_enabled = self.can_undo()
+            self._redo_enabled = self.can_redo()
+            self.view.set_history_enabled(self._undo_enabled, self._redo_enabled)
+
+    def _refresh_history_controls(mut self) -> Bool:
+        if self._undo_enabled == self.can_undo() and self._redo_enabled == self.can_redo():
+            return False
+        self._configure_history_controls()
+        self.runtime.reconcile(self.view)
+        self.pending.invalidate(INVALIDATE_ALL, self.root_bounds)
+        return True
 
     def update(mut self, event: ClickEvent) -> Bool:
         """Compatibility spelling for dispatching a pointer click."""
@@ -386,6 +500,16 @@ struct App[ComponentType: Component & Deinitable]:
     def dispatch_action(mut self, message: ActionMessage) -> Bool:
         """Deliver a typed action without inventing a pointer target."""
         var event = Event(ActionEvent(message.id, message.payload))
+        comptime if Self.ComponentType.history_options.enabled:
+            var command = history_command(event)
+            if command != NO_ACTION:
+                return self._apply_history_command(command)
+            _ = self._history_recorder().before_event(self._history_model(), event)
+            self._label_history_event(event)
+        var changed = self._dispatch_action(event)
+        return self._after_history_event() or changed
+
+    def _dispatch_action(mut self, event: Event) -> Bool:
         var localized_result = self.try_localized(event)
         if localized_result != 0:
             return localized_result == 2
@@ -413,6 +537,27 @@ struct App[ComponentType: Component & Deinitable]:
 
     def dispatch(mut self, event: Event) -> Bool:
         """Route an event through focus, hit-testing, and component state."""
+        comptime if Self.ComponentType.history_options.enabled:
+            var command = history_command(event)
+            if command != NO_ACTION:
+                return self._apply_history_command(command)
+            _ = self._history_recorder().before_event(self._history_model(), event)
+        var changed = self._dispatch(event)
+        return self._after_history_event() or changed
+
+    def _label_history_event(mut self, event: Event):
+        comptime if Self.ComponentType.history_options.enabled:
+            if self._history_recorder()._is_recording_event():
+                self._history_recorder().label_event(self.component.history_label(event))
+
+    def _after_history_event(mut self) -> Bool:
+        comptime if Self.ComponentType.history_options.enabled:
+            var changed = self._history_recorder().after_event(self._history_model())
+            return self._refresh_history_controls() or changed
+        else:
+            return False
+
+    def _dispatch(mut self, event: Event) -> Bool:
         if event.kind == WINDOW_RESIZED_KIND:
             return self.resize(
                 Rect(
@@ -437,6 +582,7 @@ struct App[ComponentType: Component & Deinitable]:
             return changed
 
         if event.kind == KEY_DOWN_KIND and self.is_clipboard_command(event):
+            self._label_history_event(event)
             return self.dispatch_clipboard(event)
 
         var routed = event
@@ -664,6 +810,7 @@ struct App[ComponentType: Component & Deinitable]:
             var target = self.runtime.scroll_target(event.position)
             routed.set_target(target)
             routed.set_action(self.runtime.action_for(target))
+            self._label_history_event(routed)
             # Embedded canvases get first refusal. Moving the outer portal
             # before a child sees its wheel event can make one gesture affect
             # two viewports and invalidate the child's pointer coordinates.
@@ -744,6 +891,20 @@ struct App[ComponentType: Component & Deinitable]:
             routed.set_action(self.runtime.action_for(target))
 
         if not component_dispatched:
+            comptime if Self.ComponentType.history_options.enabled:
+                if (
+                    routed.is_activation()
+                    and not pointer_intercepted
+                    and (event.kind != ACTION_KIND or event.target != -1)
+                ):
+                    var command = self.runtime.action_for(routed.target)
+                    if command == HISTORY_UNDO_ACTION or command == HISTORY_REDO_ACTION:
+                        var history_changed = self._after_history_event()
+                        var navigated = self._apply_history_command(command)
+                        if focus_changed or pointer_changed:
+                            self.pending.invalidate(INVALIDATE_ALL, self.retained_region(routed))
+                        return navigated or history_changed or focus_changed or pointer_changed or rebuilt
+                self._label_history_event(routed)
             var localized_result = self.try_localized(routed)
             if localized_result != 0:
                 rebuilt = localized_result == 2
@@ -892,6 +1053,7 @@ struct App[ComponentType: Component & Deinitable]:
         _ = self.local_execution.invalidate_scope(0)
         self.view = self.component.build(self.root_bounds)
         self.apply_scroll_offsets()
+        self._configure_history_controls()
         self.runtime.reconcile(self.view)
         self.component.reconcile_requests(self.requests)
         if (
@@ -912,6 +1074,7 @@ struct App[ComponentType: Component & Deinitable]:
         """Recompose the parent around retained keyed child views."""
         self.view = self.component.localized_view(self.root_bounds)
         self.apply_scroll_offsets()
+        self._configure_history_controls()
         self.runtime.reconcile(self.view)
         if (
             self.scrollbar_pointer_id >= 0
@@ -1106,6 +1269,8 @@ struct App[ComponentType: Component & Deinitable]:
         var last_time = window.clock_nanoseconds()
         var last_tick = last_time
         _ = self.tick(0.0)
+        comptime if Self.ComponentType.history_options.enabled:
+            window.set_history(self.can_undo(), self.can_redo())
         self.render(renderer)
         var interval = max(Float32(0.001), window.frame_interval_seconds())
         while window.is_open():
@@ -1119,9 +1284,13 @@ struct App[ComponentType: Component & Deinitable]:
                 changed = self.dispatch(event) or changed
                 event = window.poll_event()
             if changed or self.needs_frame():
+                comptime if Self.ComponentType.history_options.enabled:
+                    window.set_history(self.can_undo(), self.can_redo())
                 self.render(renderer)
             if window.is_open():
                 self.wait_for_host_work(window, last_time, last_tick, interval)
+        comptime if Self.ComponentType.history_options.enabled:
+            _ = self._history_recorder().finish_gesture(self._history_model())
 
     def run_with_clipboard[
         WindowType: WindowBackend,
@@ -1137,6 +1306,8 @@ struct App[ComponentType: Component & Deinitable]:
         var last_time = window.clock_nanoseconds()
         var last_tick = last_time
         _ = self.tick(0.0)
+        comptime if Self.ComponentType.history_options.enabled:
+            window.set_history(self.can_undo(), self.can_redo())
         self.render(renderer)
         var interval = max(Float32(0.001), window.frame_interval_seconds())
         while window.is_open():
@@ -1150,9 +1321,13 @@ struct App[ComponentType: Component & Deinitable]:
                 changed = self.dispatch_with_clipboard(event, clipboard) or changed
                 event = window.poll_event()
             if changed or self.needs_frame():
+                comptime if Self.ComponentType.history_options.enabled:
+                    window.set_history(self.can_undo(), self.can_redo())
                 self.render(renderer)
             if window.is_open():
                 self.wait_for_host_work(window, last_time, last_tick, interval)
+        comptime if Self.ComponentType.history_options.enabled:
+            _ = self._history_recorder().finish_gesture(self._history_model())
 
     def hit_test(self, position: Point) -> Int:
         """Return the focusable view id under a point, or -1."""

@@ -164,23 +164,34 @@ the last successful save wins.
 
 ### Undo and redo an edit
 
-Give a component a `History` and wrap each user action in `edit`. For the
-counter above, add these lines to its constructor and increment handler.
+Add one class attribute to the counter above, after defining `SavedCounter`.
+Leave the increment handler as it is.
 
 ```python
-# In __init__, after initializing count:
-self.history = moxi.History(self, SavedCounter, limit=50)
+class Counter(Component):
+    history = moxi.Undo(SavedCounter, limit=50)
 
-# In the increment handler:
-with self.history.edit("Increment"):
-    self.count += 1
+    # Existing __init__, build and update methods stay the same.
 ```
 
-Call `history.undo()` or `history.redo()` in a button handler and return its
-boolean result to request a redraw when the state changes. The dataclass selects
-which fields move together. A document can use the same dataclass for saves and
-undo, or a smaller undo schema when, for example, the selected tab should
-survive a restart but stay put while undoing a document edit.
+The native Python host connects **Edit → Undo** and **Edit → Redo** on macOS,
+including ⌘Z and ⇧⌘Z. Each instance has its own history. A click that changes
+`count` is one edit. A drag from press to release is also one edit. A no-op
+leaves redo available. Focus, hovering, frame ticks and background completions
+do not create edits.
+
+To put the same commands inside the view, add these optional buttons in
+`build`. Moxi handles activation and disables each button when unavailable.
+
+```python
+view.add(moxi.UndoButton(2, self.history))
+view.add(moxi.RedoButton(3, self.history))
+```
+
+Only the attributes named by the dataclass move together. A document can use
+the same dataclass for saves and undo, or a smaller undo schema when the
+selected tab should survive a restart but stay put while undoing an edit.
+Saving and undo are independent. Choose retention on `moxi.Undo`.
 
 | Configuration | What happens after undoing and making another edit |
 | --- | --- |
@@ -190,16 +201,27 @@ survive a restart but stay put while undoing a document edit.
 | `mode=moxi.HistoryMode.TREE` | Keeps the old redo path as a sibling branch. |
 
 In tree mode, `history.redo_branches` lists the immediate choices by label.
-`history.redo(branch=0)` follows the first choice. A plain `redo()` retraces the
-branch you last undid at that fork. Editing after an undo creates a branch only
-when the selected state actually changes.
+`history.redo(branch=0)` follows the first choice immediately. To select it for
+the next Redo button, menu command or shortcut, call
+`history.select_redo_branch(0)`. Without a selection, `redo()` retraces the
+branch you last undid at that fork. An edit creates a new branch only when
+the tracked state changes.
 
-For a gesture spanning multiple events, call `begin(label)` at the start and
-`commit()` at the end. Use `cancel()` to restore the pre-gesture values if the
-gesture should revert. The gearbox keeps the movement already shown when a
-gesture is interrupted, so it finishes that edit. Try cranking once, undoing,
-then shifting ratio and undoing again. Both outcomes are available at that fork.
-[Gearbox implementation](../examples/gearbox.py)
+The [gearbox](../examples/gearbox.py) uses tree history. Crank once, undo,
+shift ratio and undo again. Both outcomes are available at that fork. An
+interrupted drag keeps the movement already shown as one undoable edit.
+
+For a named edit inside or outside an input handler, use the same history directly.
+
+```python
+with self.history.edit("Reset counter"):
+    self.count = 0
+```
+
+For explicit grouping across calls, use `begin(label)` and `commit()`, or
+`cancel()` to restore the initial values. To control every boundary yourself,
+construct `moxi.History(self, SavedCounter)` in `__init__` instead of declaring
+`Undo`. Call `undo()` and `redo()` from your own handlers in that case.
 
 History lives in memory. Reopening a saved component starts a new history at
 the restored values. Track changes to the selected fields inside edits. If

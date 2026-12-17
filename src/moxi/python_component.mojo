@@ -13,6 +13,8 @@ struct PythonComponent(Component):
     var component: PythonObject
     var builtins: PythonObject
     var cached_view: PythonObject
+    var history_api: PythonObject
+    var history_enabled: Bool
 
     def __init__(out self, component: PythonObject) raises:
         self.api = Python.import_module("moxi.component")
@@ -20,11 +22,22 @@ struct PythonComponent(Component):
         if not Bool(self.builtins.isinstance(component, self.api.Component)):
             raise Error("create_component() must return a moxi.component.Component")
         self.component = component
+        self.history_api = Python.import_module("moxi.history")
+        self.history_enabled = (
+            Bool(self.builtins.hasattr(self.history_api, "_history_state"))
+            and Int(py=self.history_api._history_state(component)) >= 0
+        )
         # A Python cell lets immutable Component.build publish its exact source
         # for the graphics host without calling the author's build twice.
         self.cached_view = self.builtins.list()
         self.cached_view.append(self.builtins.getattr(self.builtins, "None"))
         self.cached_view.append(0)
+
+    def history_state(self) raises -> Int:
+        """Read the Python command availability mask only for opted-in instances."""
+        if not self.history_enabled:
+            return -1
+        return Int(py=self.history_api._history_state(self.component))
 
     def _rect(self, bounds: Rect) raises -> PythonObject:
         return self.api.Rect(bounds.x, bounds.y, bounds.width, bounds.height)
@@ -80,6 +93,8 @@ struct PythonComponent(Component):
                     view.add_canvas_to(parent, id, title, h)
                 else:
                     raise Error("Unsupported Python node kind")
+                if not Bool(self.builtins.getattr(node, "enabled", True)):
+                    view.set_enabled(id, False)
                 var width = Float32(Float64(py=node.width))
                 if width > 0:
                     view.set_preferred_width(id, width)
