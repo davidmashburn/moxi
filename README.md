@@ -34,6 +34,8 @@ this reconciliation does not schedule them.
 
 ## Owning plans
 
+- [Mojo roadmap adoption](docs/design/mojo-roadmap.md) — proposed event, callback and async experiments with host compatibility checks.
+
 - [Keep Objective-C inside the Apple backends](docs/design/apple-backend-boundary.md) — implemented on `feat/portable-apple-demos`; integration into `main` is pending.
 
 - [Style, alignment and scrolling defaults](docs/design/style-layout-defaults.md)
