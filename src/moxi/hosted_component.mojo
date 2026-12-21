@@ -1226,7 +1226,8 @@ def _hosted_should_synthesize_click(
         if not node.enabled:
             return False
         if node.kind == CANVAS_KIND:
-            return False
+            # Scene canvases opt in to tap activation with an explicit action.
+            return node.action_id >= 0
         if node.kind == SLIDER_KIND:
             return False
         return True
@@ -1290,20 +1291,30 @@ def dispatch_component_pointer[State: Component](
             event.target = track.value().target
         else:
             event.target = release_target
-        handled = state.update(event, view)
-        if track and _hosted_should_synthesize_click(view, track.value(), release_target, point):
+        var synthesize_click = track and _hosted_should_synthesize_click(
+            view, track.value(), release_target, point,
+        )
+        var click = Event()
+        if synthesize_click:
             for index in range(view.child_count()):
                 var node = view.child(index)
                 if node.id != track.value().target:
                     continue
-                var click = Event()
                 click.kind = _hosted_activation_kind(node)
                 click.target = node.id
                 click.position = point
                 click.pointer_id = pid
                 click.action_id = node.action_id
-                handled = state.update(click, view) or handled
+                if node.kind == CANVAS_KIND:
+                    # Match App: a canvas tap has one terminal click event.
+                    # Sending up first can dismiss popup input capture before
+                    # its click and activate the content underneath it.
+                    event = click
+                    synthesize_click = False
                 break
+        handled = state.update(event, view)
+        if synthesize_click:
+            handled = state.update(click, view) or handled
         capture.forget(pid)
     elif event_kind == POINTER_CANCEL_KIND:
         var captured = capture.captured_target(pid)

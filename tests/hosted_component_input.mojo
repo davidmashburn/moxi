@@ -1,9 +1,13 @@
 """Hosted catalog pointer and native-action routing through shared dispatch helpers."""
 
+from std.testing import assert_equal
+
 from moxi import ButtonControl, ColumnView, Event, Rect
 from moxi import app_host
 from moxi.component import Component
-from moxi.event import CLICK_KIND, POINTER_CANCEL_KIND, POINTER_DOWN_KIND, POINTER_MOVE_KIND
+from moxi.event import (
+    CLICK_KIND, POINTER_CANCEL_KIND, POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_UP_KIND,
+)
 from moxi.hosted_component import (
     HostedPointerCapture,
     dispatch_component_action,
@@ -92,6 +96,117 @@ struct DragTapState(Component):
         return False
 
 
+struct CanvasInputState(Component):
+    var action_id: Int
+    var enabled: Bool
+    var clicks: Int
+    var ups: Int
+    var cancels: Int
+    var last_action: Int
+    var last_pointer: Int
+    var last_point: Point
+
+    def __init__(out self, action_id: Int = -1):
+        self.action_id = action_id
+        self.enabled = True
+        self.clicks = 0
+        self.ups = 0
+        self.cancels = 0
+        self.last_action = -1
+        self.last_pointer = -1
+        self.last_point = Point(0.0, 0.0)
+
+    def build(self, bounds: Rect) -> ColumnView:
+        var view = ColumnView(bounds, 8.0, 4.0)
+        view.add_canvas(7, "Canvas", 60.0)
+        view.set_action(7, self.action_id)
+        view.set_enabled(7, self.enabled)
+        view.add(ButtonControl(8, "Other target", 36.0).node())
+        view.layout()
+        return view^
+
+    def update(mut self, event: Event, view: ColumnView) -> Bool:
+        _ = view
+        if event.target != 7:
+            return False
+        if event.kind == CLICK_KIND:
+            self.clicks += 1
+            self.last_action = event.action_id
+            self.last_pointer = event.pointer_id
+            self.last_point = event.position
+        elif event.kind == POINTER_UP_KIND:
+            self.ups += 1
+        elif event.kind == POINTER_CANCEL_KIND:
+            self.cancels += 1
+        return True
+
+
+def _canvas_pointer(
+    mut state: CanvasInputState, mut capture: HostedPointerCapture,
+    bounds: Rect, kind: Int32, point: Point,
+):
+    _ = dispatch_component_pointer(
+        state, bounds, kind, 31, point.x, point.y, capture,
+    )
+
+
+def _check_canvas_input() raises:
+    var bounds = Rect(0.0, 0.0, 200.0, 160.0)
+    var raw = CanvasInputState()
+    var view = raw.build(bounds)
+    var point = _button_point(view, 7)
+    var other = _button_point(view, 8)
+    var capture = HostedPointerCapture()
+    _canvas_pointer(raw, capture, bounds, app_host.TOUCH_BEGIN, point)
+    _canvas_pointer(raw, capture, bounds, app_host.TOUCH_END, point)
+    assert_equal(raw.clicks, 0)
+    assert_equal(raw.ups, 1)
+
+    var clickable = CanvasInputState(701)
+    var release = Point(point.x + 2.0, point.y + 1.0)
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_BEGIN, point)
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_END, release)
+    assert_equal(clickable.clicks, 1)
+    # A tap has one terminal event, as in App. An up before click would let
+    # popup dismissal release its input guard before the underlying click.
+    assert_equal(clickable.ups, 0)
+    assert_equal(clickable.last_action, 701)
+    assert_equal(clickable.last_pointer, 31)
+    assert_equal(clickable.last_point.x, release.x)
+    assert_equal(clickable.last_point.y, release.y)
+    assert_equal(capture.captured_target(31), -1)
+
+    # Crossing the drag threshold remains ineligible after returning home.
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_BEGIN, point)
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_UPDATE, Point(point.x + 20.0, point.y))
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_UPDATE, point)
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_END, point)
+    assert_equal(clickable.clicks, 1)
+    assert_equal(clickable.ups, 1)
+
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_BEGIN, point)
+    _canvas_pointer(clickable, capture, bounds, app_host.POINTER_CANCEL, point)
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_END, point)
+    assert_equal(clickable.clicks, 1)
+    assert_equal(clickable.cancels, 1)
+    assert_equal(capture.captured_target(31), -1)
+
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_BEGIN, point)
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_END, other)
+    assert_equal(clickable.clicks, 1)
+
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_BEGIN, point)
+    clickable.enabled = False
+    _canvas_pointer(clickable, capture, bounds, app_host.TOUCH_END, point)
+    assert_equal(clickable.clicks, 1)
+
+    var zero_action = CanvasInputState(0)
+    _canvas_pointer(zero_action, capture, bounds, app_host.TOUCH_BEGIN, point)
+    _canvas_pointer(zero_action, capture, bounds, app_host.TOUCH_END, point)
+    assert_equal(zero_action.clicks, 1)
+    assert_equal(zero_action.last_action, 0)
+
+
 def _button_point(view: ColumnView, id: Int) -> Point:
     var bounds = view.bounds_for(id)
     return Point(bounds.x + 2.0, bounds.y + 2.0)
@@ -115,7 +230,8 @@ def _tap(
     )
 
 
-def main():
+def main() raises:
+    _check_canvas_input()
     var state = InputTapState()
     var bounds = Rect(0.0, 0.0, 200.0, 120.0)
     var capture = HostedPointerCapture()
