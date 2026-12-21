@@ -13,22 +13,6 @@ static __weak MoxiAppViewController *currentApp;
 @property(nonatomic) int32_t appStyle;
 @end
 @implementation MoxiButton
-- (MoxiAppViewController *)moxiAppController {
-    for (UIResponder *r = self; r; r = r.nextResponder) {
-        if ([r isKindOfClass:MoxiAppViewController.class]) return (MoxiAppViewController *)r;
-    }
-    return nil;
-}
-// XCTest and agent-device ref taps activate accessibility rather than always
-// delivering UIControlEventTouchUpInside on configured system buttons.
-- (BOOL)accessibilityActivate {
-    MoxiAppViewController *controller = [self moxiAppController] ?: currentApp;
-    if (controller) {
-        [controller sendInput:MOXI_APP_ACTION identifier:(int)self.tag x:0 y:0];
-        return YES;
-    }
-    return [super accessibilityActivate];
-}
 @end
 
 @interface MoxiTextField : UITextField
@@ -137,15 +121,9 @@ static __weak MoxiAppViewController *currentApp;
 // Retain scene bitmap bytes until the next frame; layer compositing may read them
 // after Mojo returns from moxi_app_frame.
 @property(nonatomic, strong) NSMutableArray<NSData *> *frameBitmapCopies;
-@property(nonatomic, strong) CADisplayLink *canvasDisplayLink;
-@property(nonatomic) CFTimeInterval pumpFrameTime;
-@property(nonatomic) BOOL pumpingFrame;
 @property(nonatomic, strong) UIPanGestureRecognizer *scenePanGesture;
 @property(nonatomic) int32_t scenePanPointerID;
-@property(nonatomic) int32_t moxiLastAppActionId;
-@property(nonatomic) CFTimeInterval moxiLastAppActionTime;
 - (void *)appState;
-- (void)tickCanvas:(CADisplayLink *)link;
 - (void)emitViewportTouch:(UITouch *)touch kind:(int)kind;
 - (void)beginPendingFileExportIfNeeded;
 - (void)clearPendingExportTempFile;
@@ -194,11 +172,7 @@ static void requestFrame(void *context) {
 }
 
 - (void)drawRect:(CGRect)rect {
-    if (self.controller.pumpingFrame) {
-        [self.controller renderAtTime:self.controller.pumpFrameTime];
-    } else {
-        [self.controller render];
-    }
+    [self.controller render];
 }
 @end
 
@@ -243,9 +217,6 @@ static void requestFrame(void *context) {
     // Let paintPointer and native controls receive touches; the canvas only paints.
     self.canvas.userInteractionEnabled = NO;
     self.canvas.contentMode = UIViewContentModeRedraw;
-    self.canvasDisplayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(tickCanvas:)];
-    [self.canvasDisplayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    self.canvasDisplayLink.paused = YES;
     self.host = moxi_ios_host_create(1, 1, (MoxiHostCallbacks){
         .event = forwardTouch,
         .frame = requestFrame,
@@ -312,38 +283,7 @@ static void requestFrame(void *context) {
     self.lastFrame = 0;
     _hostActive = active;
     moxi_ios_host_set_active(self.host, active);
-    self.canvasDisplayLink.paused = !active;
     if (active) [self.canvas setNeedsDisplay];
-}
-
-- (void)tickCanvas:(CADisplayLink *)link {
-    (void)link;
-    self.canvas.layer.contents = nil;
-    [self.canvas setNeedsDisplay];
-}
-
-- (void)pumpCanvasFrames:(int)count {
-    CFTimeInterval now = self.lastFrame ? self.lastFrame : CACurrentMediaTime();
-    CGSize size = self.canvas.bounds.size;
-    if (size.width < 1 || size.height < 1) return;
-    CGFloat scale = self.canvas.contentScaleFactor;
-    CGRect rect = CGRectMake(0, 0, size.width, size.height);
-    self.pumpingFrame = YES;
-    for (int frame = 0; frame < count; frame++) {
-        now += 1.0 / 60.0;
-        self.pumpFrameTime = now;
-        UIGraphicsBeginImageContextWithOptions(size, NO, scale);
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        UIGraphicsPushContext(context);
-        [self.canvas drawRect:rect];
-        UIGraphicsPopContext();
-        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
-        UIGraphicsEndImageContext();
-        self.canvas.layer.contents = (__bridge id)image.CGImage;
-    }
-    self.pumpingFrame = NO;
-    self.lastFrame = now;
-    [self.canvas setNeedsDisplay];
 }
 
 - (void)renderAtTime:(CFTimeInterval)now {
@@ -389,15 +329,6 @@ static void requestFrame(void *context) {
 }
 
 - (void)sendInput:(int)kind identifier:(int)identifier x:(float)x y:(float)y {
-    if (kind == MOXI_APP_ACTION) {
-        CFTimeInterval now = CACurrentMediaTime();
-        if (identifier == self.moxiLastAppActionId &&
-            now - self.moxiLastAppActionTime < 0.1) {
-            return;
-        }
-        self.moxiLastAppActionId = identifier;
-        self.moxiLastAppActionTime = now;
-    }
     MoxiAppViewController *previous = currentApp;
     void *previousState = currentAppState;
     currentApp = self;
@@ -405,21 +336,7 @@ static void requestFrame(void *context) {
     moxi_app_input(kind, identifier, x, y);
     currentApp = previous;
     currentAppState = previousState;
-    BOOL canvasCapturesPan = [self.viewport isKindOfClass:MoxiViewport.class] &&
-        ((MoxiViewport *)self.viewport).canvasCapturesPan;
-    self.canvas.layer.contents = nil;
-    if (kind == MOXI_APP_ACTION ||
-        (!canvasCapturesPan &&
-         (kind == MOXI_HOST_TOUCH_END || kind == MOXI_HOST_POINTER_CANCEL))) {
-        [self.canvas setNeedsDisplay];
-        NSTimeInterval wait = 0.35;
-        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:wait];
-        while ([deadline timeIntervalSinceNow] > 0) {
-            [[NSRunLoop currentRunLoop] runMode:NSRunLoopCommonModes beforeDate:deadline];
-        }
-    } else {
-        [self.canvas setNeedsDisplay];
-    }
+    [self.canvas setNeedsDisplay];
 }
 
 - (void)controlChanged:(UIControl *)sender {
@@ -469,6 +386,7 @@ static void requestFrame(void *context) {
     self.keyboardFrame = [notification.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
     NSTimeInterval duration = [notification.userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
     [UIView animateWithDuration:duration animations:^{ [self updateKeyboardInsets]; }];
+    [self.canvas setNeedsDisplay];
 }
 
 - (void)updateKeyboardInsets {
@@ -532,27 +450,6 @@ static void requestFrame(void *context) {
     [self sendInput:kind identifier:self.scenePanPointerID x:(float)point.x y:(float)point.y];
 }
 
-- (BOOL)deliverHostedControlAtViewportPoint:(CGPoint)point sendAction:(BOOL)sendAction {
-    NSUInteger canvasIndex = [self.viewport.subviews indexOfObject:self.canvas];
-    for (UIControl *element in self.elements.allValues) {
-        if (![element isKindOfClass:UIControl.class] || element.hidden) continue;
-        CGPoint local = [self.viewport convertPoint:point toView:element];
-        if (![element pointInside:local withEvent:nil]) continue;
-        NSUInteger controlIndex = [self.viewport.subviews indexOfObject:element];
-        if (controlIndex != NSNotFound && canvasIndex != NSNotFound && controlIndex > canvasIndex) {
-            if (sendAction) {
-                [self sendInput:MOXI_APP_ACTION identifier:(int)element.tag x:0 y:0];
-            }
-            return YES;
-        }
-        if (sendAction) {
-            [self sendInput:MOXI_APP_ACTION identifier:(int)element.tag x:0 y:0];
-        }
-        return YES;
-    }
-    return NO;
-}
-
 - (void)paintPointer:(UILongPressGestureRecognizer *)recognizer {
     if (recognizer.state != UIGestureRecognizerStateBegan
         && recognizer.state != UIGestureRecognizerStateChanged
@@ -561,10 +458,6 @@ static void requestFrame(void *context) {
         return;
     }
     CGPoint point = [recognizer locationInView:self.viewport];
-    if ([self deliverHostedControlAtViewportPoint:point
-                                      sendAction:recognizer.state == UIGestureRecognizerStateEnded]) {
-        return;
-    }
     point.x += self.viewport.contentOffset.x;
     point.y += self.viewport.contentOffset.y;
     if (recognizer.state == UIGestureRecognizerStateBegan) {
@@ -706,7 +599,6 @@ static void requestFrame(void *context) {
 }
 
 - (void)dealloc {
-    [self.canvasDisplayLink invalidate];
     [self clearPendingExportTempFile];
     moxi_ios_host_destroy(_host);
     void *previousState = currentAppState;
