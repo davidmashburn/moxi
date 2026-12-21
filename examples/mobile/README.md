@@ -98,6 +98,32 @@ Each demo supplies `HostedApp` in `application.mojo` (`frame`, `input`, optional
 `pixi run mobile-app-tests` exercises models and records the C presenter ABI per
 app (no simulator required).
 
+### Checking touch behavior in the simulator
+
+For a hosted canvas, attach an action with `root.set_action(canvas_id, action_id)`
+when the component handles taps as clicks. A tap then ends with one click in
+place of pointer-up, as on desktop. A drag still ends with pointer-up. Leave the
+action unset for canvases that handle raw pointer events. Hosted coordinates
+include the scroll offset. Subtract the canvas origin once when sending a
+position to a plot whose bounds start at zero.
+
+After running the portable tests, check these paths on a phone-sized simulator.
+
+- In **Plot Gallery**, open Linked scatter before selecting anything. It should
+  show zero selected. Return to Telemetry, tap a mark and open Linked scatter
+  again. Both panels should report one selection. Pan without selecting another
+  point.
+- In **Interaction Lab**, open the modal and tap an action. Open the nested menu
+  and dismiss it outside. The row underneath should keep its selection.
+- In **wx-style**, scroll to the bottom, tap the canvas off center and drag
+  across it. The orange dot should follow your finger.
+- In **Editors**, pin a draft, reverse the drafts and move the pin. Check that
+  the same draft moves and that the button remains readable when disabled.
+- In **Ripple Tank**, let the initial wave settle. Record a center drop and a
+  separate tap. Inspect the recording 150 and 400 ms after each wave first
+  appears. Look for one expanding ring per input. Separate screenshot commands
+  can take longer than the interval being measured.
+
 ## Limitations
 
 - **No feature parity claim** between AppKit catalog windows and UIKit hosts:
