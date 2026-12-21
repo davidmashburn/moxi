@@ -78,8 +78,11 @@ struct CoreTextInspection(HostedComponentState):
         column.add_label(
             SHAPING_STATUS_ID,
             coretext_lesson_status_host_label(available),
-            24.0,
+            0.0,
         )
+        column.set_preferred_width(SHAPING_STATUS_ID, wrap_width)
+        column.set_wrap(SHAPING_STATUS_ID)
+        column.set_intrinsic_height(SHAPING_STATUS_ID)
         column.add_label(
             SHAPING_DETAIL_ID,
             format_coretext_lesson_summary(result, available),
@@ -118,8 +121,11 @@ struct HarfBuzzInspection(HostedComponentState):
         column.add_label(
             SHAPING_STATUS_ID,
             harfbuzz_lesson_status_host_label(available),
-            24.0,
+            0.0,
         )
+        column.set_preferred_width(SHAPING_STATUS_ID, wrap_width)
+        column.set_wrap(SHAPING_STATUS_ID)
+        column.set_intrinsic_height(SHAPING_STATUS_ID)
         column.add_label(
             SHAPING_DETAIL_ID,
             format_harfbuzz_lesson_summary(result, available),
