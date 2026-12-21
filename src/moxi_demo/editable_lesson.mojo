@@ -24,13 +24,25 @@ def editable_portable_body() -> String:
 
 
 def build_editable_column(bounds: Rect, body: String) -> ColumnView:
+    var wrap_width = bounds.width - 40.0
+    if wrap_width < 0.0:
+        wrap_width = 0.0
     var root = ColumnView(bounds, 22.0, 10.0)
     root.add_label(EDITABLE_TITLE_ID, "Editable component", 34.0)
-    root.add_label(EDITABLE_BODY_ID, body, 28.0)
+    root.add_label(EDITABLE_BODY_ID, body, 0.0)
+    root.set_preferred_width(EDITABLE_BODY_ID, wrap_width)
+    root.set_wrap(EDITABLE_BODY_ID)
+    root.set_intrinsic_height(EDITABLE_BODY_ID)
+    root.layout()
+    var body_bounds = root.bounds_for(EDITABLE_BODY_ID)
+    var canvas_top = body_bounds.y + body_bounds.height + root.layout_spec.spacing
+    var canvas_height = bounds.y + bounds.height - canvas_top - root.layout_spec.padding
+    if canvas_height < 120.0:
+        canvas_height = 120.0
     root.add_canvas(
         EDITABLE_CANVAS_ID,
         "Editable scene canvas",
-        bounds.height - 120.0,
+        canvas_height,
     )
     root.layout()
     return root^
