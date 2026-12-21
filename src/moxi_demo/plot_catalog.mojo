@@ -3,6 +3,7 @@
 from moxi import (
     ColumnView,
     Rect,
+    Point,
     Scene,
     default_panel_style,
     default_surface_style,
@@ -184,6 +185,7 @@ struct PlotGalleryDemo(HostedSceneState):
         root.add_canvas(
             PLOT_GALLERY_CANVAS_ID, self.panel.title(), canvas_height
         )
+        root.set_action(PLOT_GALLERY_CANVAS_ID, PLOT_GALLERY_CANVAS_ID)
         root.set_clip_children(PLOT_GALLERY_CANVAS_ID)
         root.set_clip_to_bounds()
         root.layout()
@@ -229,9 +231,16 @@ struct PlotGalleryDemo(HostedSceneState):
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         var canvas = view.bounds_for(PLOT_GALLERY_CANVAS_ID)
         if plot_canvas_accepts(event, PLOT_GALLERY_CANVAS_ID, canvas):
+            var local_event = event
+            local_event.position = Point(
+                event.position.x - canvas.x, event.position.y - canvas.y
+            )
             if self.panel == PlotGalleryPanel.TELEMETRY:
                 self.telemetry.set_bounds(_plot_gallery_canvas_local(canvas))
-                return self.telemetry.dispatch(event)
+                var changed = self.telemetry.dispatch(local_event)
+                if changed:
+                    self.link_ready = False
+                return changed
             if self.panel == PlotGalleryPanel.LINKED:
                 if not self.link_ready:
                     apply_linked_selection(
@@ -239,7 +248,7 @@ struct PlotGalleryDemo(HostedSceneState):
                     )
                     self.link_ready = True
                 self.linked.set_bounds(_plot_gallery_canvas_local(canvas))
-                return self.linked.dispatch(event)
+                return self.linked.dispatch(local_event)
         if event.kind != CLICK_KIND:
             return False
         if event.target == PLOT_GALLERY_PREV_ID:

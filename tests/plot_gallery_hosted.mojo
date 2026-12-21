@@ -3,6 +3,8 @@
 from moxi import (
     CLICK_KIND,
     Event,
+    ClickEvent,
+    Point,
     PointerEvent,
     POINTER_MOVE_KIND,
     Rect,
@@ -11,6 +13,8 @@ from moxi import (
     test_check,
 )
 from std.collections import List
+from moxi import app_host
+from moxi.hosted_component import HostedPointerCapture, dispatch_component_pointer
 from moxi.host_file_export import (
     FILE_EXPORT_SAVED,
     acknowledge_hosted_file_export,
@@ -19,6 +23,7 @@ from moxi.host_file_export import (
 from moxi_demo.plot_catalog import (
     PLOT_GALLERY_CANVAS_ID,
     PLOT_GALLERY_NEXT_ID,
+    PLOT_GALLERY_PREV_ID,
     PLOT_GALLERY_REFRESH_ID,
     PlotGalleryDemo,
     PlotSvgDemo,
@@ -65,7 +70,126 @@ def plot_scene_checksum(mut demo: PlotGalleryDemo, bounds: Rect) raises -> Int:
     return renderer.checksum()
 
 
+def test_hosted_selection() raises:
+    # Nonzero content origin catches accidental viewport-coordinate dispatch.
+    var bounds = Rect(13.0, 21.0, 402.0, 812.0)
+    var demo = PlotGalleryDemo()
+    var view = demo.build(bounds)
+    var canvas = view.bounds_for(PLOT_GALLERY_CANVAS_ID)
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    var next = Event()
+    next.kind = CLICK_KIND
+    next.target = PLOT_GALLERY_NEXT_ID
+    var prev = Event()
+    prev.kind = CLICK_KIND
+    prev.target = PLOT_GALLERY_PREV_ID
+    test_check(demo.telemetry.selected_count() == 0)
+    var domain_before = demo.telemetry.runtime.plot.x_scale.data_max
+    test_check(demo.update(next, view))
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    test_check(demo.linked.selected_count() == 0)
+    test_check(demo.telemetry.selected_count() == 0)
+    test_check(demo.telemetry.runtime.plot.x_scale.data_max == domain_before)
+    test_check(demo.update(prev, view))
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    var local = demo.telemetry.runtime.plot.screen_point(
+        demo.telemetry.runtime.plot.series[0].points[0]
+    )
+    var hit = demo.telemetry.runtime.hit_test(local)
+    test_check(hit.found())
+    var click = Event(ClickEvent(Point(canvas.x + local.x, canvas.y + local.y)))
+    click.target = PLOT_GALLERY_CANVAS_ID
+    test_check(demo.update(click, view))
+    test_check(demo.telemetry.selected_count() == 1)
+    test_check(demo.telemetry.runtime.selection().contains(hit.row_key))
+    test_check(demo.update(next, view))
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    test_check(demo.linked.selected_count() == 1)
+    test_check(demo.linked.runtime.selection().contains(hit.row_key))
+    test_check(demo.telemetry.selected_count() == 1)
+    test_check(demo.update(prev, view))
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    test_check(demo.telemetry.selected_count() == 1)
+    var other_local = demo.telemetry.runtime.plot.screen_point(
+        demo.telemetry.runtime.plot.series[0].points[5]
+    )
+    var other_hit = demo.telemetry.runtime.hit_test(other_local)
+    test_check(other_hit.found() and other_hit.row_key != hit.row_key)
+    var other_click = Event(ClickEvent(Point(
+        canvas.x + other_local.x, canvas.y + other_local.y
+    )))
+    # Untargeted content events use the same localization after hit routing.
+    test_check(demo.update(other_click, view))
+    test_check(demo.telemetry.selected_count() == 1)
+    test_check(demo.update(next, view))
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    test_check(demo.linked.selected_count() == 1)
+    test_check(demo.linked.runtime.selection().contains(other_hit.row_key))
+    test_check(not demo.linked.runtime.selection().contains(hit.row_key))
+
+
+def test_hosted_pointer_selection() raises:
+    var bounds = Rect(13.0, 21.0, 402.0, 812.0)
+    var demo = PlotGalleryDemo()
+    var view = demo.build(bounds)
+    var canvas = view.bounds_for(PLOT_GALLERY_CANVAS_ID)
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    var local = demo.telemetry.runtime.plot.screen_point(
+        demo.telemetry.runtime.plot.series[0].points[0]
+    )
+    var point = Point(canvas.x + local.x, canvas.y + local.y)
+    var hit = demo.telemetry.runtime.hit_test(local)
+    test_check(hit.found())
+    var capture = HostedPointerCapture()
+    _ = dispatch_component_pointer(
+        demo, bounds, app_host.TOUCH_BEGIN, 7, point.x, point.y, capture,
+    )
+    test_check(demo.telemetry.selected_count() == 0)
+    _ = dispatch_component_pointer(
+        demo, bounds, app_host.TOUCH_END, 7, point.x, point.y, capture,
+    )
+    if demo.telemetry.selected_count() != 1:
+        raise Error("hosted gallery pointer release did not select one row")
+    test_check(demo.telemetry.runtime.selection().contains(hit.row_key))
+    test_check(not demo.telemetry.runtime.dragging)
+
+    var next = view.bounds_for(PLOT_GALLERY_NEXT_ID)
+    _ = dispatch_component_pointer(
+        demo, bounds, app_host.TOUCH_BEGIN, 8, next.x + 2, next.y + 2, capture,
+    )
+    _ = dispatch_component_pointer(
+        demo, bounds, app_host.TOUCH_END, 8, next.x + 2, next.y + 2, capture,
+    )
+    test_check(demo.panel == PlotGalleryPanel.LINKED)
+    _ = demo.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    test_check(demo.linked.selected_count() == 1)
+    test_check(demo.linked.runtime.selection().contains(hit.row_key))
+
+    var drag = PlotGalleryDemo()
+    _ = drag.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    var domain_before = drag.telemetry.runtime.plot.x_scale.data_min
+    _ = dispatch_component_pointer(
+        drag, bounds, app_host.TOUCH_BEGIN, 9, point.x, point.y, capture,
+    )
+    _ = dispatch_component_pointer(
+        drag, bounds, app_host.TOUCH_UPDATE, 9, point.x + 30, point.y, capture,
+    )
+    # Returning to the press point must not turn a completed drag into a tap.
+    _ = dispatch_component_pointer(
+        drag, bounds, app_host.TOUCH_END, 9, point.x, point.y, capture,
+    )
+    test_check(drag.telemetry.selected_count() == 0)
+    test_check(not drag.telemetry.runtime.dragging)
+    test_check(drag.telemetry.runtime.plot.x_scale.data_min != domain_before)
+    _ = dispatch_component_pointer(
+        drag, bounds, app_host.TOUCH_END, 9, point.x, point.y, capture,
+    )
+    test_check(drag.telemetry.selected_count() == 0)
+
+
 def main() raises:
+    test_hosted_selection()
+    test_hosted_pointer_selection()
     var bounds = Rect(0.0, 0.0, 390.0, 720.0)
     var demo = PlotGalleryDemo()
     var telemetry_checksum = plot_scene_checksum(demo, bounds)

@@ -202,14 +202,11 @@ def replay_telemetry_interactions(mut view: PlotView) raises -> TelemetryReplayR
 def apply_linked_selection(
     mut telemetry: PlotView, mut linked: PlotView, data: PlotDataTable
 ):
-    try:
-        _ = replay_telemetry_interactions(telemetry)
-        var link = PlotLink()
-        link.capture(telemetry.runtime)
-        link.apply(linked.runtime)
-        _ = linked.selected_count()
-    except:
-        pass
+    """Propagate the current selection without replaying lesson gestures."""
+    var link = PlotLink()
+    link.capture(telemetry.runtime)
+    link.apply(linked.runtime)
+    _ = linked.selected_count()
     _ = data
 
 
