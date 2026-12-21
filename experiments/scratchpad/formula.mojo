@@ -78,7 +78,7 @@ struct Selection:
     var anchor: RelativePosition
     var cursor: RelativePosition
 
-    def __init__(out self, doc: Doc, field: TextInputState):
+    def __init__(out self, doc: Doc, field: TextInputState) raises:
         # Forward selections stick to their interior. A caret stays just
         # after its preceding character when a peer appends a suffix.
         self.anchor = relative_from_index(doc, field.selection_start(), 0)
