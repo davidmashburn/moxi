@@ -1196,12 +1196,15 @@ struct FractalState(Component):
                 FRACTAL_PREVIEW_HEIGHT,
             )
         var margin_x = FRACTAL_BASELINE_RADIUS + 14.0
-        var margin_y = FRACTAL_BASELINE_RADIUS + 10.0
+        # Extra top inset leaves room above the default Koch peak when the user
+        # drags upward on phone; desktop keeps this space via FRACTAL_PREVIEW_Y.
+        var margin_y_top = FRACTAL_BASELINE_RADIUS + 10.0 + FRACTAL_PREVIEW_Y
+        var margin_y_bottom = FRACTAL_BASELINE_RADIUS + 10.0
         return Rect(
             origin.x + margin_x,
-            origin.y + margin_y,
+            origin.y + margin_y_top,
             max(canvas_bounds.width - margin_x * 2.0, 0.0),
-            max(canvas_bounds.height - margin_y * 2.0, 0.0),
+            max(canvas_bounds.height - margin_y_top - margin_y_bottom, 0.0),
         )
 
     @staticmethod
