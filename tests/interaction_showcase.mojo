@@ -10,10 +10,12 @@ from moxi import (
     DRAG_UPDATE_KIND,
     DROP_KIND,
     Event,
+    KEY_ENTER,
     KEY_ESCAPE,
     KeyEvent,
     POINTER_DOWN_KIND,
     POINTER_MOVE_KIND,
+    POINTER_CANCEL_KIND,
     POINTER_UP_KIND,
     Point,
     PointerEvent,
@@ -21,6 +23,8 @@ from moxi import (
     ScrollEvent,
     test_check,
 )
+from moxi import app_host
+from moxi.hosted_component import HostedSceneComponent
 from moxi_demo import (
     INTERACTION_SHOWCASE_CANVAS_ID,
     INTERACTION_SHOWCASE_DIALOG_ID,
@@ -40,7 +44,143 @@ def action(target: Int) -> Event:
     return event
 
 
-def main():
+def test_phone_popup_layout() raises:
+    for phone_width in range(2):
+        var width: Float32 = 402.0 if phone_width == 0 else 320.0
+        var state = InteractionShowcaseState()
+        var view = state.build(Rect(0.0, 0.0, width, 812.0))
+        var canvas = view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)
+        test_check(state.update(action(INTERACTION_SHOWCASE_DIALOG_ID), view))
+        var dialog = state.popups.top_bounds()
+        test_check(dialog.x >= 0.0 and dialog.x + dialog.width <= canvas.width)
+        test_check(dialog.y >= 0.0 and dialog.y + dialog.height <= canvas.height)
+        test_check(state.update(Event(KeyEvent(KEY_ESCAPE)), view))
+        test_check(state.update(action(INTERACTION_SHOWCASE_MENU_ID), view))
+        for index in range(state.popups.depth()):
+            var entry = state.popups.entries[index]
+            test_check(entry.bounds.x >= 0.0)
+            test_check(entry.bounds.x + entry.bounds.width <= canvas.width)
+            test_check(entry.bounds.y + entry.bounds.height <= canvas.height)
+            test_check(entry.anchor.x >= 0.0)
+            test_check(entry.anchor.x + entry.anchor.width <= canvas.width)
+            # Every complete painted action row must fit inside its popup.
+            test_check(36.0 + Float32(entry.action_count() - 1) * 28.0 + 24.0 <= entry.bounds.height)
+
+
+def _hosted_tap(
+    mut phone: HostedSceneComponent[InteractionShowcaseState], point: Point, pid: Int32
+):
+    phone.input(app_host.TOUCH_BEGIN, pid, point.x, point.y)
+    phone.input(app_host.TOUCH_END, pid, point.x, point.y)
+
+
+def test_phone_popup_taps() raises:
+    # This is examples/mobile/interaction/application.mojo's actual host type.
+    var phone = HostedSceneComponent[InteractionShowcaseState]()
+    phone.bounds = Rect(0.0, 0.0, 402.0, 812.0)
+    phone.input(app_host.ACTION, INTERACTION_SHOWCASE_SELECT_NEXT_ID, 0.0, 0.0)
+    var selected_key = phone.component.collection.focus_key
+    phone.input(app_host.ACTION, INTERACTION_SHOWCASE_DIALOG_ID, 0.0, 0.0)
+    var view = phone.component.build(phone.bounds)
+    var canvas = view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)
+    var popup = phone.component.popups.top_bounds()
+    # The reported screen tap (327, 476) is content (327, 414): top inset 62.
+    var accept = Point(327.0, canvas.y + popup.y + 48.0)
+    _hosted_tap(phone, accept, 31)
+    test_check(not phone.component.popups.is_open())
+    test_check(phone.component.status == "Activated popup action 210 by pointer.")
+    test_check(phone.component.collection.focus_key == selected_key)
+
+    phone.input(app_host.ACTION, INTERACTION_SHOWCASE_DIALOG_ID, 0.0, 0.0)
+    popup = phone.component.popups.top_bounds()
+    # The four-pixel gap and the frame padding are not painted action rows.
+    _hosted_tap(phone, Point(canvas.x + popup.x + 20.0, canvas.y + popup.y + 62.0), 32)
+    test_check(phone.component.popups.is_open())
+    _hosted_tap(phone, Point(canvas.x + popup.x + 4.0, canvas.y + popup.y + 48.0), 33)
+    test_check(phone.component.popups.is_open())
+    _hosted_tap(phone, Point(canvas.x + popup.x + 20.0, canvas.y + popup.y + 76.0), 34)
+    test_check(not phone.component.popups.is_open())
+    test_check(phone.component.status == "Activated popup action 211 by pointer.")
+    test_check(phone.component.collection.focus_key == selected_key)
+
+    phone.input(app_host.ACTION, INTERACTION_SHOWCASE_MENU_ID, 0.0, 0.0)
+    popup = phone.component.popups.top_bounds()
+    # The bottom of the second nested row was outside the old 82px popup.
+    _hosted_tap(phone, Point(canvas.x + popup.x + 20.0, canvas.y + popup.y + 86.0), 35)
+    test_check(phone.component.popups.depth() == 1)
+    test_check(phone.component.status == "Activated popup action 110 by pointer.")
+    test_check(phone.component.collection.focus_key == selected_key)
+
+
+def test_phone_popup_dismissal() raises:
+    # Small moves finish as clicks; larger moves and cancellation finish with
+    # pointer terminals. All three must consume the dismissed popup's stream.
+    for scenario in range(6):
+        var terminal = scenario % 3
+        var wide = scenario >= 3
+        var phone = HostedSceneComponent[InteractionShowcaseState]()
+        var width: Float32 = 760.0 if wide else 402.0
+        phone.bounds = Rect(0.0, 0.0, width, 812.0)
+        phone.input(app_host.ACTION, INTERACTION_SHOWCASE_SELECT_NEXT_ID, 0.0, 0.0)
+        var selected_key = phone.component.collection.focus_key
+        var tree_expanded = phone.component.tree.is_expanded(10)
+        phone.input(app_host.ACTION, INTERACTION_SHOWCASE_MENU_ID, 0.0, 0.0)
+        var view = phone.component.build(phone.bounds)
+        # Leave only the root menu so the outside down dismisses its last layer.
+        test_check(phone.component.update(Event(KeyEvent(KEY_ESCAPE)), view))
+        test_check(phone.component.popups.depth() == 1)
+        var canvas = view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)
+        var row = Point(canvas.x + 30.0, canvas.y + 90.0)
+        if wide:
+            # Tree selection uses click rather than the table's pointer down.
+            row = Point(canvas.x + canvas.width - 140.0, canvas.y + 66.0)
+        var distance: Float32 = 20.0 if terminal == 2 else 2.0
+        var moved = Point(row.x + distance, row.y)
+        phone.input(app_host.TOUCH_BEGIN, 41, row.x, row.y)
+        test_check(not phone.component.popups.is_open())
+        phone.input(app_host.TOUCH_UPDATE, 41, moved.x, moved.y)
+        phone.input(
+            Int32(app_host.POINTER_CANCEL if terminal == 1 else app_host.TOUCH_END),
+            41, moved.x, moved.y,
+        )
+        test_check(phone.component.collection.focus_key == selected_key)
+        test_check(phone.component.tree.is_expanded(10) == tree_expanded)
+        test_check(phone.component.dismissed_popup_pointer_id == -1)
+        test_check(phone.pointer_capture.captured_target(41) == -1)
+        # Reusing the same pointer id starts an independent row selection.
+        _hosted_tap(phone, row, 41)
+        if wide:
+            test_check(phone.component.tree.is_expanded(10) != tree_expanded)
+        else:
+            test_check(phone.component.collection.focus_index() == 1)
+        selected_key = phone.component.collection.focus_key
+        phone.input(app_host.ACTION, INTERACTION_SHOWCASE_DIALOG_ID, 0.0, 0.0)
+        view = phone.component.build(phone.bounds)
+        test_check(phone.component.update(Event(KeyEvent(KEY_ENTER)), view))
+        test_check(not phone.component.popups.is_open())
+        test_check(phone.component.status == "Activated popup action 210.")
+        test_check(phone.component.collection.focus_key == selected_key)
+
+    # Keyboard handling stays available while a dismissed child menu still
+    # owns its pointer stream and the parent menu remains open.
+    var state = InteractionShowcaseState()
+    var view = state.build(Rect(0.0, 0.0, 760.0, 812.0))
+    var canvas = view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)
+    test_check(state.update(action(INTERACTION_SHOWCASE_MENU_ID), view))
+    var outside = Point(canvas.x + 30.0, canvas.y + 90.0)
+    test_check(state.update(Event(PointerEvent(POINTER_DOWN_KIND, outside, 42, 1)), view))
+    test_check(state.popups.depth() == 1)
+    test_check(state.dismissed_popup_pointer_id == 42)
+    test_check(state.update(Event(KeyEvent(KEY_ESCAPE)), view))
+    test_check(not state.popups.is_open())
+    test_check(state.update(Event(PointerEvent(POINTER_CANCEL_KIND, outside, 42, 0)), view))
+    test_check(state.dismissed_popup_pointer_id == -1)
+
+
+def main() raises:
+    test_phone_popup_layout()
+    test_phone_popup_taps()
+    test_phone_popup_dismissal()
     var component = InteractionShowcaseState()
     var view = component.build(Rect(0.0, 0.0, 760.0, 680.0))
     var canvas = view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)

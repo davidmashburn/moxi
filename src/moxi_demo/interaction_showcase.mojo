@@ -104,6 +104,14 @@ struct InteractionShowcaseColumnWidths(ImplicitlyCopyable):
         self.key = key
 
 
+def _popup_action_rect(popup: Rect, index: Int) -> Rect:
+    """Share the painted row geometry with scene-owned pointer hit testing."""
+    return Rect(
+        popup.x + 8.0, popup.y + 36.0 + Float32(index) * 28.0,
+        popup.width - 16.0, 24.0,
+    )
+
+
 def _ink() -> Color:
     return Color(0.93, 0.96, 1.0, 1.0)
 
@@ -435,12 +443,16 @@ struct InteractionShowcaseState(HostedSceneState):
             entry.bounds.height,
         )
 
-    def _open_menu(mut self):
-        var anchor = Rect(420.0, 40.0, 130.0, 28.0)
+    def _open_menu(mut self, canvas: Rect):
+        var viewport = Rect(0.0, 0.0, canvas.width, canvas.height)
+        var anchor = Rect(
+            min(Float32(420.0), max(Float32(0.0), canvas.width - 130.0)),
+            40.0, 130.0, 28.0,
+        )
         var popup = place_popup(
             anchor,
-            Size(190.0, 118.0),
-            Rect(0.0, 0.0, 700.0, 270.0),
+            Size(min(Float32(190.0), canvas.width - 8.0), 118.0),
+            viewport,
             POPUP_PLACE_BELOW,
         )
         _ = self.popups.open_root(
@@ -466,8 +478,8 @@ struct InteractionShowcaseState(HostedSceneState):
         var nested_anchor = Rect(popup.x + 12.0, popup.y + 38.0, 130.0, 24.0)
         var nested = place_popup(
             nested_anchor,
-            Size(164.0, 82.0),
-            Rect(0.0, 0.0, 700.0, 270.0),
+            Size(min(Float32(164.0), canvas.width - 8.0), 92.0),
+            viewport,
             POPUP_PLACE_RIGHT,
         )
         _ = self.popups.open(
@@ -488,14 +500,22 @@ struct InteractionShowcaseState(HostedSceneState):
             INTERACTION_SHOWCASE_CONTEXT_POPUP_ID,
             nested_actions,
         )
-        self.status = "Nested menu open · arrows navigate · Esc restores focus."
+        self.status = (
+            "Tap an action or tap outside the menu to close it."
+            if canvas.width < 640.0 else
+            "Nested menu open · arrows navigate · Esc restores focus."
+        )
 
-    def _open_dialog(mut self):
-        var anchor = Rect(250.0, 40.0, 120.0, 28.0)
+    def _open_dialog(mut self, canvas: Rect):
+        var viewport = Rect(0.0, 0.0, canvas.width, canvas.height)
+        var anchor = Rect(
+            min(Float32(250.0), max(Float32(0.0), canvas.width - 120.0)),
+            40.0, 120.0, 28.0,
+        )
         var popup = place_popup(
             anchor,
-            Size(300.0, 154.0),
-            Rect(0.0, 0.0, 700.0, 270.0),
+            Size(min(Float32(300.0), canvas.width - 8.0), 154.0),
+            viewport,
             POPUP_PLACE_BELOW,
         )
         _ = self.popups.open_root(
@@ -516,7 +536,11 @@ struct InteractionShowcaseState(HostedSceneState):
             INTERACTION_SHOWCASE_DIALOG_POPUP_ID,
             actions,
         )
-        self.status = "Modal dialog open · focus is trapped until Esc or Enter."
+        self.status = (
+            "Tap an action to close the dialog."
+            if canvas.width < 640.0 else
+            "Modal dialog open · focus is trapped until Esc or Enter."
+        )
 
     def _move_selected(mut self) -> Bool:
         var source = self._selected_index()
@@ -720,7 +744,7 @@ struct InteractionShowcaseState(HostedSceneState):
 
     def _handle_popup_input(mut self, event: Event, view: ColumnView) -> Bool:
         # A non-modal popup closes on pointer-down outside its bounds. Keep
-        # consuming that pointer's terminal events after the layer disappears;
+        # consuming that pointer's stream after the layer disappears;
         # otherwise App's captured release can synthesize a click for the
         # underlying table or tree.
         if self.dismissed_popup_pointer_id >= 0:
@@ -729,8 +753,6 @@ struct InteractionShowcaseState(HostedSceneState):
                 # that reuse pointer id 0 and deliver a second down before a
                 # synthetic terminal event for the previous stream.
                 self.dismissed_popup_pointer_id = -1
-            elif event.pointer_id != self.dismissed_popup_pointer_id:
-                return False
             if event.kind != POINTER_DOWN_KIND and (
                 event.kind == POINTER_MOVE_KIND
                 or event.kind == DRAG_BEGIN_KIND
@@ -740,10 +762,16 @@ struct InteractionShowcaseState(HostedSceneState):
                 or event.kind == DROP_KIND
                 or event.kind == CLICK_KIND
             ):
-                self.dismissed_popup_pointer_id = -1
+                if event.pointer_id != self.dismissed_popup_pointer_id:
+                    return False
+                if (
+                    event.kind == POINTER_UP_KIND
+                    or event.kind == POINTER_CANCEL_KIND
+                    or event.kind == DROP_KIND
+                    or event.kind == CLICK_KIND
+                ):
+                    self.dismissed_popup_pointer_id = -1
                 return True
-            if event.kind != POINTER_DOWN_KIND:
-                return False
         if not self.popups.is_open():
             return False
         var canvas = self._canvas_bounds(view)
@@ -809,17 +837,14 @@ struct InteractionShowcaseState(HostedSceneState):
             var top_index = self.popups.depth() - 1
             var entry = self.popups.entries[top_index]
             if entry.bounds.contains(local):
-                var action_offset = local.y - entry.bounds.y - 36.0
-                if action_offset >= 0.0:
-                    var action_index = Int(action_offset / 28.0)
-                    if action_index < entry.action_count():
+                for action_index in range(entry.action_count()):
+                    if _popup_action_rect(entry.bounds, action_index).contains(local):
                         _ = self.popups.set_highlighted_index(action_index)
                         var action = self.popups.activate_top()
                         self.status = String(
-                            "Activated popup action ",
-                            action,
-                            " by pointer.",
+                            "Activated popup action ", action, " by pointer.",
                         )
+                        break
                 return True
             if self.popups.dismiss_if_outside(local):
                 self.status = "Dismissed popup outside its bounds."
@@ -1070,6 +1095,7 @@ struct InteractionShowcaseState(HostedSceneState):
             "Collection, tree, scrollbar, and popup interaction canvas",
             canvas_height,
         )
+        root.set_action(INTERACTION_SHOWCASE_CANVAS_ID, INTERACTION_SHOWCASE_CANVAS_ID)
         root.set_accessibility_label(
             INTERACTION_SHOWCASE_CANVAS_ID,
             "Collection interaction canvas",
@@ -1109,6 +1135,8 @@ struct InteractionShowcaseState(HostedSceneState):
         root.add(
             LabelControl(
                 INTERACTION_SHOWCASE_INSTRUCTIONS_ID,
+                "Tap rows · drag to reorder · tap popup actions."
+                if compact else
                 "Keyboard: Up/Down selects · Shift extends · Cmd/Ctrl toggles · Esc cancels a drag or closes a popup.",
                 24.0,
                 _label_style(12.0, _muted_ink()),
@@ -1205,10 +1233,10 @@ struct InteractionShowcaseState(HostedSceneState):
                 return True
             return False
         if event.target == INTERACTION_SHOWCASE_MENU_ID:
-            self._open_menu()
+            self._open_menu(self._canvas_bounds(view))
             return True
         if event.target == INTERACTION_SHOWCASE_DIALOG_ID:
-            self._open_dialog()
+            self._open_dialog(self._canvas_bounds(view))
             return True
         if event.target == INTERACTION_SHOWCASE_RESET_ID:
             self.reset()
@@ -1407,12 +1435,7 @@ struct InteractionShowcaseState(HostedSceneState):
                 _accent_ink(),
             )
             for action_index in range(entry.action_count()):
-                var action_row = Rect(
-                    popup.x + 8.0,
-                    popup.y + 36.0 + Float32(action_index) * 28.0,
-                    popup.width - 16.0,
-                    24.0,
-                )
+                var action_row = _popup_action_rect(popup, action_index)
                 if action_index == entry.highlighted_index:
                     scene.append_rounded_rect(
                         180 + popup_index * 10 + action_index,
