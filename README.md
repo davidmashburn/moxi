@@ -184,6 +184,10 @@ full runtime and reconciliation contract.
 
 ## Examples and project checks
 
+The optional [collaborative scratchpad](experiments/scratchpad/README.md)
+combines a native Moxi panel with ymo replicas, a SQLite journal and Mojj
+reductions. Run its standalone checks with matching sibling checkouts.
+
 Run `pixi run build` to build the project and `pixi run test` for its test suite.
 
 To run the supported authoring examples and checks, start with the

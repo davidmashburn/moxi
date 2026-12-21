@@ -7,6 +7,14 @@ preview = ["pixi-build"]
 version = "0.6.0"
 
 [tasks]
+scratchpad = "bash experiments/scratchpad/run.sh native"
+scratchpad-build = "bash experiments/scratchpad/run.sh build"
+scratchpad-formula = "bash experiments/scratchpad/run.sh formula"
+scratchpad-replay-test = "bash experiments/scratchpad/run.sh replay-test"
+scratchpad-bench = "bash experiments/scratchpad/run.sh bench"
+scratchpad-test = "bash experiments/scratchpad/run.sh test"
+scratchpad-replay = "bash experiments/scratchpad/run.sh replay"
+scratchpad-probe = "bash experiments/scratchpad/run.sh probe"
 web-live-reload = "python3 native/hosts/web-page/dev.py live"
 web-hot-reload = "python3 native/hosts/web-page/dev.py hot"
 web-build = "bash native/hosts/web-page/build.sh"

@@ -3422,7 +3422,16 @@ double moxi_window_benchmark_custom_paint(int iterations) {
 
 - (void)keyDown:(NSEvent *)event {
     MOXI_CALLBACK_SCOPE(return);
-    moxi_interpreting_modifiers = moxi_event_modifiers_for_flags([event modifierFlags]);
+    int modifiers = moxi_event_modifiers_for_flags(event.modifierFlags);
+#if defined(MOXI_SINGLE_PRESS_SHORTCUTS) && MOXI_SINGLE_PRESS_SHORTCUTS
+    // A shortcut-only canvas treats committed text as a button press.
+    // Filter before interpretKeyEvents loses repeat and Option metadata.
+    // Leave editors and the normal Command/Control accelerator path alone.
+    if (moxi_active_text_input_index < 0 &&
+        !(modifiers & (MOXI_MOD_COMMAND | MOXI_MOD_CONTROL)) &&
+        (event.isARepeat || (modifiers & MOXI_MOD_OPTION))) return;
+#endif
+    moxi_interpreting_modifiers = modifiers;
     // Logical application accelerators must survive AppKit's text key bindings.
     // A native editor/composition retains its existing responder path.
     NSString *logical = event.charactersIgnoringModifiers;
