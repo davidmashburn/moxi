@@ -13,10 +13,17 @@ if [[ $mode == formula ]]; then
   exit
 fi
 flags=(-std=c11)
-if [[ $mode == test ]]; then flags+=(-DYMO_FAULT_TEST); fi
+if [[ $mode == test || $mode == peers ]]; then flags+=(-DYMO_FAULT_TEST); fi
 cc "${flags[@]}" -O2 -Wall -Wextra -Werror -c "$ymo/native/journal.c" -o "$tmp/journal.o"
 args=(-I src -I "$dest" -I "$ymo" -I "$mojj/src" -Xlinker "$tmp/journal.o" -Xlinker -lsqlite3)
 case $mode in
+  peers)
+    sync="$ymo/experiments/local_sync"
+    cc -std=c11 -O2 -Wall -Wextra -Werror -c "$sync/transport.c" -o "$tmp/transport.o"
+    mojo build "${args[@]}" -I "$sync" -Xlinker "$tmp/transport.o" \
+      "$dest/peers.mojo" -o "$tmp/peer"
+    bash "$dest/test_peers.sh" "$tmp"
+    ;;
   test)
     mojo build "${args[@]}" "$dest/test_model.mojo" -o "$tmp/check"
     "$tmp/check" "$tmp"
@@ -99,5 +106,5 @@ case $mode in
       "$tmp/pad" "$db" "${@:3}"
     fi
     ;;
-  *) echo 'expected test, bench, build, native, probe, formula, replay or replay-test' >&2; exit 2 ;;
+  *) echo 'expected test, peers, bench, build, native, probe, formula, replay or replay-test' >&2; exit 2 ;;
 esac

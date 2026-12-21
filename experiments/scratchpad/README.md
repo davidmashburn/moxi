@@ -75,6 +75,39 @@ Accept. The app returned in 34 ms after reloading revision 1. With an
 exclusive lock, a follow check marked the app offline in 42 ms. Both paths
 retired the pending approval. Neither retried the edit automatically.
 
+## Disconnect two independent workspaces
+
+Run `pixi run --locked scratchpad-peers` from Moxi. This headless test
+uses the same Scratchpad host, approval checks and Mojj calculations as
+the app. The two processes each open their own SQLite file in a private
+temporary directory. They exchange bounded frames through ymo’s local Unix
+socket trial. No shared database, network service or model is needed.
+
+1. Start with the same seed, verify it over the socket and disconnect.
+   The server replaces the third value with 7 offline. The client replaces
+   the first with 9. Both now have revision 2 with **different content**.
+2. Reconnect with a pending proposal at each host. Deliver the other edit
+   and force one process to exit just before or just after SQLite commit.
+   The survivor detects the missing acknowledgement. The test repeats
+   both failure points with each host as the interrupted writer.
+3. Restart and resend the original packets. Both histories reach revision 3
+   in opposite edit orders. The hosts compare clocks, delete sets, encoded
+   state and visible values. The merged array is `[9,2,7,4,5]`. A stale
+   approval and a delayed calculation cannot change it.
+4. Approve a fresh proposal on the server and replicate the saved expression.
+   Repeat delivery and restart. Both hosts recover **175** at revision 4.
+
+For an independent check, make Yjs 13.6.33 resolvable by Node and run
+`SCRATCHPAD_YJS=1 pixi run --locked scratchpad-peers`. The oracle checks
+both SQLite histories, applies every packet twice and compares the results.
+
+The roles, common seed, distinct cell assignments and one expression author
+are fixed for this experiment. Each receiver reconstructs the packet it
+expects before admitting it. This checks the operation bytes. It cannot
+authenticate a peer or prove that a remote human approved a change. Use
+only cooperating processes. The interactive `--follow` mode continues
+to use one shared file.
+
 ## Build and check
 
 Use sibling checkouts named `moxi`, `ymo` and `mojj` with the scratchpad
