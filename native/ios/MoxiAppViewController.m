@@ -478,10 +478,13 @@ static void requestFrame(void *context) {
     CGRect overlap = CGRectIntersection(self.viewport.frame, keyboard);
     CGFloat bottom = !CGRectIsNull(overlap) && CGRectGetMaxY(overlap) >= CGRectGetMaxY(self.viewport.frame) - 1
         ? CGRectGetHeight(overlap) : 0;
-    self.viewport.contentInset = UIEdgeInsetsMake(0, 0, bottom, 0);
-    self.viewport.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, bottom, 0);
     BOOL canvasCapturesPan = [self.viewport isKindOfClass:MoxiViewport.class] &&
         ((MoxiViewport *)self.viewport).canvasCapturesPan;
+    if (!canvasCapturesPan) {
+        bottom = MAX(bottom, self.view.safeAreaInsets.bottom);
+    }
+    self.viewport.contentInset = UIEdgeInsetsMake(0, 0, bottom, 0);
+    self.viewport.verticalScrollIndicatorInsets = UIEdgeInsetsMake(0, 0, bottom, 0);
     if (canvasCapturesPan) {
         self.viewport.scrollEnabled = NO;
         self.viewport.canCancelContentTouches = NO;
