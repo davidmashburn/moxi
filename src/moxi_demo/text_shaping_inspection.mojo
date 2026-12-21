@@ -70,6 +70,9 @@ struct CoreTextInspection(HostedComponentState):
             0.0,
             CORETEXT_LESSON_DIRECTION,
         )
+        var wrap_width = bounds.width - 40.0
+        if wrap_width < 0.0:
+            wrap_width = 0.0
         var column = ColumnView(bounds, 20.0, 10.0)
         column.add_label(SHAPING_TITLE_ID, "CoreText shaping", 32.0)
         column.add_label(
@@ -82,9 +85,11 @@ struct CoreTextInspection(HostedComponentState):
             format_coretext_lesson_summary(result, available),
             0.0,
         )
+        column.set_preferred_width(SHAPING_DETAIL_ID, wrap_width)
         column.set_wrap(SHAPING_DETAIL_ID)
         column.set_intrinsic_height(SHAPING_DETAIL_ID)
         column.add_label(4, sample, 0.0)
+        column.set_preferred_width(4, wrap_width)
         column.set_wrap(4)
         column.set_intrinsic_height(4)
         column.layout()
@@ -105,6 +110,9 @@ struct HarfBuzzInspection(HostedComponentState):
             0.0,
             HARFBUZZ_LESSON_DIRECTION,
         )
+        var wrap_width = bounds.width - 40.0
+        if wrap_width < 0.0:
+            wrap_width = 0.0
         var column = ColumnView(bounds, 20.0, 10.0)
         column.add_label(SHAPING_TITLE_ID, "HarfBuzz shaping", 32.0)
         column.add_label(
@@ -117,9 +125,11 @@ struct HarfBuzzInspection(HostedComponentState):
             format_harfbuzz_lesson_summary(result, available),
             0.0,
         )
+        column.set_preferred_width(SHAPING_DETAIL_ID, wrap_width)
         column.set_wrap(SHAPING_DETAIL_ID)
         column.set_intrinsic_height(SHAPING_DETAIL_ID)
         column.add_label(4, sample, 0.0)
+        column.set_preferred_width(4, wrap_width)
         column.set_wrap(4)
         column.set_intrinsic_height(4)
         column.layout()

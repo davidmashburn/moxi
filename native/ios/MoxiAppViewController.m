@@ -911,6 +911,7 @@ void moxi_host_text(int32_t identifier, float x, float y, float w, float h,
     UILabel *label = (UILabel *)[currentApp element:identifier type:UILabel.class];
     label.frame = frame;
     label.numberOfLines = 0;
+    label.lineBreakMode = NSLineBreakByWordWrapping;
     label.font = font;
     label.textAlignment = alignment;
     label.textColor = color;
