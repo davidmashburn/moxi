@@ -33,8 +33,16 @@ struct MetalSceneHostedDemo(HostedMetalSceneState):
         return METAL_SCENE_CANVAS_ID
 
     def build(self, bounds: Rect) -> ColumnView:
-        var root = build_metal_scene_column(bounds, metal_scene_portable_body())
-        root.add_label(12, self.metrics_note, 18.0)
+        var wrap_width = bounds.width - 40.0
+        if wrap_width < 0.0:
+            wrap_width = 0.0
+        var root = build_metal_scene_column(
+            bounds, metal_scene_portable_body(), 36.0
+        )
+        root.add_label(METAL_METRICS_LABEL_ID, self.metrics_note, 0.0)
+        root.set_preferred_width(METAL_METRICS_LABEL_ID, wrap_width)
+        root.set_wrap(METAL_METRICS_LABEL_ID)
+        root.set_intrinsic_height(METAL_METRICS_LABEL_ID)
         root.layout()
         return root^
 

@@ -18,7 +18,12 @@ def metal_scene_portable_body() -> String:
     )
 
 
-def build_metal_scene_column(bounds: Rect, body: String) -> ColumnView:
+def build_metal_scene_column(
+    bounds: Rect, body: String, bottom_reserved: Float32 = 0.0
+) -> ColumnView:
+    var wrap_width = bounds.width - 40.0
+    if wrap_width < 0.0:
+        wrap_width = 0.0
     var root = ColumnView(bounds, 20.0, 10.0)
     root.set_surface_style(default_surface_style())
     root.set_panel(
@@ -32,8 +37,23 @@ def build_metal_scene_column(bounds: Rect, body: String) -> ColumnView:
         default_panel_style(),
     )
     root.add_label(METAL_SCENE_LABEL_ID, "Metal scene component", 32.0)
-    root.add_label(11, body, 24.0)
-    root.add_canvas(METAL_SCENE_CANVAS_ID, "Metal scene", bounds.height - 140.0)
+    root.add_label(11, body, 0.0)
+    root.set_preferred_width(11, wrap_width)
+    root.set_wrap(11)
+    root.set_intrinsic_height(11)
+    root.layout()
+    var body_bounds = root.bounds_for(11)
+    var canvas_top = body_bounds.y + body_bounds.height + root.layout_spec.spacing
+    var canvas_height = (
+        bounds.y
+        + bounds.height
+        - canvas_top
+        - root.layout_spec.padding
+        - bottom_reserved
+    )
+    if canvas_height < 120.0:
+        canvas_height = 120.0
+    root.add_canvas(METAL_SCENE_CANVAS_ID, "Metal scene", canvas_height)
     root.layout()
     return root^
 
