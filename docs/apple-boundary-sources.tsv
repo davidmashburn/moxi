@@ -1,5 +1,8 @@
 path	owner	consumer or including source	responsibility
+native/hosts/moxi_host_scene.c	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	CoreGraphics scene-path replay for portable host paint cycle
 native/hosts/moxi_ios_host.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/host_check.sh	iOS touch, display-link, Metal surface and accessibility bridge
+native/ios/ios_coretext_shape.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	iOS CoreText shaping adapter for mobile lessons
+native/ios/ios_math_font.m	backend	scripts/ios_math_native.sh	iOS CoreText, HarfBuzz MATH font and math scene paint adapter
 native/ios/MoxiAppViewController.h	backend	native/ios/main.m, native/ios/MoxiAppViewController.m	UIKit controller interface for the portable app
 native/ios/MoxiAppViewController.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	UIKit scene presentation and generic control adapter
 native/ios/main.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	iOS application and scene lifecycle
@@ -17,6 +20,7 @@ native/macos_window.m	backend	pixi.toml, scripts/check.sh	AppKit window, canvas,
 native/macos_window_bounds.c	backend	scripts/record_demo.sh, examples/fdg/notebook/verify.py	CoreGraphics window bounds for frame capture
 native/macos_window_state.h	backend	native/macos_window.m, scripts/canvas_gallery.py	AppKit window state and retained control slots
 native/math/font.m	backend	scripts/math/build.sh, scripts/math/package.sh	CoreText glyph rendering, AppKit text input, clipboard and window integration
+native/math/math_scene_paint.h	backend	native/ios/ios_math_font.m	Math scene paint API for immediate-mode CoreGraphics contexts
 native/spatial/mesh_host.m	backend	experiments/spatial-probe/build.sh, experiments/spatial-probe/gallery.py	Offscreen Metal and SceneKit mesh adapters, GPU timing and frame ownership
 native/spatial/renderer.m	backend	scripts/spatial_native_sanitizers.sh, examples/spatial-explorer/build-core.sh	Metal spatial scene presentation
 native/tests/macos_bitmap_benchmark.m	backend-test	scripts/layout_workbench_benchmark.py, scripts/layout_workbench_benchmark.sh	macos bitmap benchmark

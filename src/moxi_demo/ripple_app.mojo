@@ -15,6 +15,7 @@ from .ripple_tank import RippleTank
 
 comptime CENTER_DROP = 303
 comptime NO_TOUCH = -1
+comptime INSTANT_WAVE_AGE = Float32(0.3)
 
 
 @fieldwise_init
@@ -92,6 +93,9 @@ struct RippleApp[touch_layout: Bool](CanvasView, Component):
                               Color(211.0 / 255, 247.0 / 255, 1, 1), 12)
         canvas.end()
 
+    def prime_host_input(mut self, bounds: Rect):
+        self.bounds = Self.tank_bounds(bounds)
+
     def frame[C: Canvas](mut self, mut canvas: C, bounds: Rect, dt: Float32) -> Bool:
         self.bounds = Self.tank_bounds(bounds)
         var basin = self.tank.basin(self.bounds)
@@ -105,7 +109,24 @@ struct RippleApp[touch_layout: Bool](CanvasView, Component):
         var basin = self.tank.basin(self.bounds)
         var point = Point(x, y)
         if kind == ACTION_KIND and id == CENTER_DROP:
-            self.tank.emit(Point(basin.x + basin.width * 0.5, basin.y + basin.height * 0.5), 1)
+            comptime if Self.touch_layout:
+                self.tank.emit(
+                    Point(basin.x + basin.width * 0.5, basin.y + basin.height * 0.5),
+                    Float32(1.0),
+                    INSTANT_WAVE_AGE,
+                )
+            else:
+                self.tank.emit(Point(basin.x + basin.width * 0.5, basin.y + basin.height * 0.5), 1)
+        elif (
+            (kind == TOUCH_END_KIND or kind == POINTER_UP_KIND)
+            and self.touch_id == NO_TOUCH
+            and basin.contains(point)
+        ):
+            # Simulator taps may deliver only the release when the paint host eats began.
+            comptime if Self.touch_layout:
+                self.tank.emit(point, Float32(1.0), INSTANT_WAVE_AGE)
+            else:
+                self.tank.emit(point, Float32(1.0))
         elif (kind == TOUCH_BEGIN_KIND or kind == POINTER_DOWN_KIND) and self.touch_id == NO_TOUCH and basin.contains(point):
             self.touch_id = id
             self.pointer = point

@@ -2,6 +2,7 @@
 
 from moxi import test_check
 from moxi import (
+    ALIGN_STRETCH,
     ColumnRuntime,
     ColumnView,
     CONTAINER_KIND,
@@ -98,6 +99,7 @@ def main():
     row.set_min_width(2, 120.0)
     row.set_max_width(3, 100.0)
     row.set_min_height(3, 36.0)
+    row.set_cross_alignment(ALIGN_STRETCH)
     row.layout()
     test_check(row.child(0).bounds.width == 120.0)
     test_check(row.child(1).bounds.width == 100.0)

@@ -32,8 +32,11 @@ def moxi_app_reset() abi("C"):
     moxi_app_destroy()
     # Assignment would first destroy uninitialized bytes. Initialize the value
     # in place, then publish its lifetime to subsequent host calls.
-    _state[App]().unsafe_write(App())
-    _storage()[] = _STATE_LIVE
+    try:
+        _state[App]().unsafe_write(App())
+        _storage()[] = _STATE_LIVE
+    except e:
+        _ = e
 
 
 @export

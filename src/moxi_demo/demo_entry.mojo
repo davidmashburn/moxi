@@ -247,7 +247,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             DEMO_LIVE_SCRIPT_ID,
             "Editable Live Component",
             DEMO_CATEGORY_COMPONENTS,
-            "Edit a real Mojo scene here, Run asynchronously, and keep the last good scene on errors.",
+            "Edit a real Mojo scene here, Run asynchronously, and keep the last good scene on errors. Scene geometry is shared via moxi_demo/editable_lesson.mojo with the iOS editable-showcase host (simulator rebuild).",
             "examples/editable_showcase.mojo",
             "live-script-demo",
             DEMO_PAGE_LIVE_SCRIPT,

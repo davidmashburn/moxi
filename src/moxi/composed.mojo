@@ -2,6 +2,7 @@
 
 from .app import COUNTER_INCREMENT_ACTION, CounterState
 from .component import Component, ComponentSlot, KeyedSubtreeDescriptor
+from .hosted_component import HostedComponentState
 from .event import Event
 from .geometry import Rect
 from .layout import ALIGN_START
@@ -14,7 +15,7 @@ comptime COMPOSED_COUNTER_SLOT_ID = 10
 comptime COMPOSED_COUNTER_ID_OFFSET = 1000
 
 
-struct ComposedState(Component):
+struct ComposedState(HostedComponentState):
     """A parent component that owns and routes to a typed counter child."""
 
     var counter: ComponentSlot[CounterState]
@@ -23,7 +24,7 @@ struct ComposedState(Component):
     var localized_child_commands: Int
     var localized_initialized: Bool
 
-    def __init__(out self):
+    def __init__(out self) raises:
         self.counter = ComponentSlot(
             CounterState(),
             KeyedSubtreeDescriptor(

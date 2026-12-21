@@ -1,91 +1,112 @@
-# iOS simulator demos
+# Portable demos (iOS Simulator and Mac Catalyst)
 
-Build a Mojo application with Xcode, the locked Pixi environment and an
-arm64 iOS simulator. Spring Study opens with a draggable weight, a damping
-slider, Pluck and Reset. Counter shows the result of each increment and reset. Ripple Tank uses one Mojo screen for the desktop Metal window and the touch presentation. Hold or drag in the water to make waves, or use the touch layout’s “Drop in center” button.
+These directories host thin `application.mojo` entrypoints for UIKit /
+Mac Catalyst. Desktop lessons stay in `src/moxi_demo/` and `examples/`; the
+demo browser catalog in `src/moxi_demo/demo_entry.mojo` is the metadata source
+for names, summaries, and `pixi` tasks on macOS.
 
-| Application | Command | Simulator bundle | Bundle ID |
-| --- | --- | --- | --- |
-| Spring Study | `pixi run ios-build` | `output/ios-host-sim/MoxiHost.app` | `org.moxi.host-demo` |
-| Counter | `pixi run ios-build counter` | `output/ios-host-sim/counter/MoxiHost.app` | `org.moxi.counter` |
-| Ripple Tank | `pixi run ios-build ripple` | `output/ios-host-sim/ripple/MoxiHost.app` | `org.moxi.ripple` |
-| Theme Showcase | `pixi run ios-build theme` | `output/ios-host-sim/theme/MoxiHost.app` | `org.moxi.theme` |
+## Listing build targets
 
-Theme Showcase uses the same Mojo component as `pixi run theme-showcase-demo` on macOS.
-Choose a palette, try the five button recipes, toggle the options, or edit the text field.
-To run the UIKit presentation on a Mac, build with `pixi run ios-build theme mac` and
-open `output/mac-catalyst/theme/MoxiHost.app`.
-
-Choose the Ripple Tank layout independently of the renderer.
-
-| Renderer | Touch layout | Desktop layout |
-| --- | --- | --- |
-| Native Mac Metal window | `pixi run metal-window-demo --touch` | `pixi run metal-window-demo` |
-| iOS Simulator | `pixi run ios-build ripple` | `pixi run ios-build ripple simulator desktop` |
-| Mac Catalyst on Apple silicon | `pixi run ripple-touch-mac` | `pixi run ios-build ripple mac desktop`, then open `output/mac-catalyst/ripple-desktop/MoxiHost.app` |
-
-Simulator builds go in `ripple/` or `ripple-desktop/` under `output/ios-host-sim/`.
-Both layouts use the bundle ID `org.moxi.ripple`, so installing the other build
-switches layouts. Catalyst also supports `pixi run ios-build spring mac` and
-`pixi run ios-build counter mac`.
-
-Both renderers run [RippleApp](../../src/moxi_demo/ripple_app.mojo). It chooses
-the labels, controls and input behavior for the selected layout and draws the
-basin through the same canvas interface. [RippleTank](../../src/moxi_demo/ripple_tank.mojo)
-computes the wave positions and reflections once for both renderers. The Metal
-adapter records the canvas commands into a scene and hit-tests its buttons.
-The UIKit adapter draws into the host view and receives actions from native controls.
-
-Install the bundle on a booted simulator and open it by bundle ID. For example,
+All portable app ids, bundle metadata, and output subdirectories live in one
+registry:
 
 ```sh
-xcrun simctl install booted output/ios-host-sim/MoxiHost.app
-xcrun simctl launch booted org.moxi.host-demo
+bash -c 'source scripts/ios_app_registry.sh && ios_app_all_ids'
 ```
 
-## How input reaches the app
+`pixi run ios-build` usage strings come from the same file (`ios_app_usage_suffix`).
 
-Each demo supplies an `App` implementing `HostedApp` in its `application.mojo` with a constructor,
-a `frame` method and an `input` method. A frame returns true to request another
-animation frame. Each window owns its Mojo strings and collections. Reset
-destroys the previous app before constructing a fresh instance. Closing the
-window destroys its last instance.
+| Count | Role |
+| --- | --- |
+| 28 | Desktop catalog entries (each maps to one portable id below) |
+| 2 | Legacy-only hosts (`spring`, `counter`) — not separate catalog rows |
+| **30** | Total `pixi run ios-build <id> simulator` targets |
 
-Xcode and the host-interface tests compile the same
-[portable host adapter](../../native/hosts/portable_app.mojo) with the selected
-app directory on the Mojo import path. The adapter exports the C app callbacks
-and accesses the current window’s aligned storage. The app value and its
-lifetime header must fit in the contract’s 2048-byte block. Each scene owns
-its window, app state and controls.
-A frame receives logical dimensions, safe-area insets and elapsed seconds.
-The app emits drawing commands, accessible text and controls with stable IDs.
-The presenter copies any UTF-8 strings it needs to retain. A native text field
-sends its complete value to the app’s optional `text_input` method. The Apple
-host supplies allocation, deallocation and formatted diagnostics for the Mojo
-object through [a small C runtime bridge](../../native/hosts/mojo_apple_runtime.c).
+## Build and run
 
-For example, Spring Study declares its slider with a label, ID, bounds, range
-and value. UIKit sends changes back with that ID. The Mojo model updates
-damping and the next frame uses it when advancing the spring. Plucking or
-releasing a moving weight requests further frames until the model settles.
-A cancelled gesture releases the active pointer. Counter updates only on
-input or layout.
+From the repo root (locked Pixi env, Xcode, arm64 iOS Simulator SDK):
 
-`pixi run mobile-app-tests` exercises the models and links each entry point
-to a recording C presenter. It checks the drawing and control contract, input
-routing, animation requests and independence of two app instances. The host
-ABI is documented in [moxi_app.h](../../native/hosts/moxi_app.h).
+```sh
+pixi run ios-build <app-id> simulator
+```
 
-## Simulator verification
+Default `<app-id>` is `spring`. Mac Catalyst (Apple silicon):
 
-On December 15, 2026, both apps ran on T3's iPhone 17 simulator with iOS 27.2.
-The commands above used Mojo 1.1.0 (8189361e) and the
-`arm64-apple-ios15.0-simulator` target. Each bundle linked its selected Mojo
-object with the same UIKit entry point, view controller and host adapter.
+```sh
+pixi run ios-build <app-id> mac
+```
 
-Counter displayed 0, 1 and 2 after successive taps, then returned to 0 on
-Reset. Spring Study's resting weight was centered at y=460 points in both the
-original and migrated portrait frames. A recorded drag and pluck moved it
-between y=412 and y=586. The accessible damping slider changed from 28% to 48%
-and Reset restored 28%. Pluck and Reset remained accessible after rotation.
-Closing and reopening Spring Study restored its initial state.
+Ripple Tank / Metal Window shares one bundle id; touch vs desktop layout:
+
+```sh
+pixi run ios-build ripple simulator          # touch (default)
+pixi run ios-build ripple simulator desktop  # desktop layout in simulator
+pixi run ios-build ripple mac desktop        # Catalyst desktop layout
+```
+
+Install on a booted simulator:
+
+```sh
+xcrun simctl install booted output/ios-host-sim/<subdir>/MoxiHost.app
+xcrun simctl launch booted <bundle-id>
+```
+
+Bundle paths and IDs are resolved by `scripts/ios_app_registry.sh` (for example
+`hello-window` → `output/ios-host-sim/hello-window/MoxiHost.app`,
+`org.moxi.hello-window`).
+
+### macOS desktop equivalents
+
+| Portable id | Desktop catalog / task | Notes |
+| --- | --- | --- |
+| `spring` | — | Spring study only on portable hosts |
+| `counter` | — | Imperative counter (not catalog Counter) |
+| `authoring-counter` | Counter · `counter-demo` | Catalog authoring counter |
+| `ripple` | Metal Window · `metal-window-demo` | Same `ripple_app` / tank as desktop Metal window |
+| `editable-showcase` | Editable Live Component · `live-script-demo` | Shared lesson model; **live script edits on iOS need rebuild** |
+| `theme` | Theme & Recipe · `theme-showcase-demo` | |
+| `form` | Form · `form-demo` | |
+| *(other ids)* | Same slug as directory · `*-demo` or catalog task | See `ios_app_id_for_catalog_task` in the registry |
+
+Regression: `pixi run demo-catalog-check` asserts 28 catalog tasks, 30 portable
+ids, unique bundle ids, existing `examples/mobile/<id>/application.mojo`, and the
+aliases above. `pixi run mobile-app-tests` links each entry through the portable
+host adapter.
+
+## Layout notes (spring, counter, ripple)
+
+Spring Study and the legacy Counter use imperative `HostedApp` frames.
+Ripple Tank and the desktop Metal Window both run
+[`ripple_app.mojo`](../../src/moxi_demo/ripple_app.mojo) with the same wave
+model; layout is selected at build time (`MOXI_DESKTOP_LAYOUT`).
+
+On macOS, the Metal window demo:
+
+```sh
+pixi run metal-window-demo              # desktop layout
+pixi run metal-window-demo --touch      # touch layout
+```
+
+## Host contract
+
+Each demo supplies `HostedApp` in `application.mojo` (`frame`, `input`, optional
+`text_input`). Xcode compiles
+[`portable_app.mojo`](../../native/hosts/portable_app.mojo) with
+`-I examples/mobile/<id>`. See [`moxi_app.h`](../../native/hosts/moxi_app.h) and
+[`mojo_apple_runtime.c`](../../native/hosts/mojo_apple_runtime.c).
+
+`pixi run mobile-app-tests` exercises models and records the C presenter ABI per
+app (no simulator required).
+
+## Limitations
+
+- **No feature parity claim** between AppKit catalog windows and UIKit hosts:
+  some lessons use hosted components; others use bespoke portable UI (spring,
+  counter, ripple layouts).
+- **Live editable scenes** (`editable-showcase`): editing the on-disk Mojo
+  source and hot-reloading works on desktop; on iOS you must rebuild the app
+  bundle after source changes.
+- **HarfBuzz** and **formula-editor** simulator builds may pull extra native
+  artifacts (`MOXI_SKIP_IOS_HARFBUZZ`, etc.) when dependencies are absent.
+- Catalyst builds are arm64-only; simulator builds target
+  `arm64-apple-ios*-simulator`.

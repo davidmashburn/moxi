@@ -87,7 +87,7 @@ struct RippleTank(ImplicitlyCopyable):
                 )
         if pointer_inside and pointer_down:
             if not self.was_pointer_down:
-                self.emit(pointer, Float32(1.0))
+                self.emit(pointer, Float32(1.0), Float32(0.3))
                 self.emission_elapsed = 0.0
             elif self.emission_elapsed >= HOLD_EMISSION_SECONDS:
                 self.emission_elapsed -= HOLD_EMISSION_SECONDS
@@ -141,10 +141,10 @@ struct RippleTank(ImplicitlyCopyable):
         var strength = self.ripple_strength[ripple]
         var age = self.ripple_age[ripple]
         var radius = age * RIPPLE_SPEED
-        var fade = min(Float32(1), max(Float32(0), (radius - 16) / RIPPLE_FADE_IN_DISTANCE))
+        var fade = min(Float32(1), max(Float32(0), (radius - 8) / RIPPLE_FADE_IN_DISTANCE))
         fade = fade * fade * (3 - 2 * fade)
         var life = 1 - age / RIPPLE_LIFETIME
-        return radius, strength * fade * life * life * 0.82, 2 + strength * 0.35
+        return radius, strength * fade * life * life * 0.95, 2 + strength * 0.35
 
     def draw_wave[C: Canvas](
         self, mut surface: C, basin: Rect, origin: Point,

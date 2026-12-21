@@ -48,9 +48,9 @@ from moxi.column_view import ColumnView
 
 comptime FRACTAL_CANVAS_WIDTH: Float32 = 920.0
 comptime FRACTAL_CANVAS_HEIGHT: Float32 = 620.0
-comptime FRACTAL_PREVIEW_X: Float32 = 24.0
+comptime FRACTAL_PREVIEW_X: Float32 = 40.0
 comptime FRACTAL_PREVIEW_Y: Float32 = 24.0
-comptime FRACTAL_PREVIEW_WIDTH: Float32 = 872.0
+comptime FRACTAL_PREVIEW_WIDTH: Float32 = 840.0
 comptime FRACTAL_PREVIEW_HEIGHT: Float32 = 560.0
 comptime FRACTAL_HANDLE_RADIUS: Float32 = 8.0
 comptime FRACTAL_BASELINE_RADIUS: Float32 = 9.5
@@ -916,13 +916,28 @@ struct FractalState(Component):
         root.set_clip_children(panel)
         var content = root.add_portal_to(panel, FRACTAL_SCROLL_ID, max(panel_height - 12, 0.0), 12, 8, 0)
         root.set_accessibility_label(content, "Fractal explorer content")
-        var header = root.add_row_to(content, FRACTAL_STATUS_ID, 0, 34, 0, 8)
-        root.add_label_to(header, FRACTAL_TITLE_ID, "Line Fractal Explorer", 34)
-        var heading = default_label_style()
-        heading.font_size = 22 if bounds.width >= 540 else 17
-        root.set_style(FRACTAL_TITLE_ID, heading)
-        root.add_label_to(header, FRACTAL_STATUS_SEGMENTS_ID, self.estimated_segments_label(), 30)
-        root.set_container_alignment(header, JUSTIFY_START, ALIGN_CENTER)
+        var status_text = self.estimated_segments_label()
+        var narrow_header = bounds.width < 620
+        if narrow_header:
+            root.add_label_to(content, FRACTAL_TITLE_ID, "Line Fractal Explorer", 34)
+            var heading = default_label_style()
+            heading.font_size = 22 if bounds.width >= 540 else 17
+            root.set_style(FRACTAL_TITLE_ID, heading)
+            root.add_label_to(content, FRACTAL_STATUS_SEGMENTS_ID, status_text, 0)
+            root.set_wrap_text(FRACTAL_STATUS_SEGMENTS_ID)
+            root.set_preferred_width(FRACTAL_STATUS_SEGMENTS_ID, panel_width)
+            root.set_intrinsic_height(FRACTAL_STATUS_SEGMENTS_ID)
+            root.set_min_height(FRACTAL_STATUS_SEGMENTS_ID, 20.0)
+        else:
+            var header = root.add_row_to(content, FRACTAL_STATUS_ID, 0, 34, 0, 8)
+            root.add_label_to(header, FRACTAL_TITLE_ID, "Line Fractal Explorer", 34)
+            var heading = default_label_style()
+            heading.font_size = 22 if bounds.width >= 540 else 17
+            root.set_style(FRACTAL_TITLE_ID, heading)
+            root.add_label_to(header, FRACTAL_STATUS_SEGMENTS_ID, status_text, 30)
+            root.set_container_alignment(header, JUSTIFY_START, ALIGN_CENTER)
+        root.set_accessibility_label(FRACTAL_STATUS_SEGMENTS_ID, "Render status")
+        root.set_accessibility_value(FRACTAL_STATUS_SEGMENTS_ID, status_text)
 
         var controls = root.add_row_to(content, FRACTAL_CONTROL_ROW_ID, 0, 36, 0, 6)
         root.add_button_to(controls, FRACTAL_PRESETS_ID, String("Presets · ", fractal_preset_name(self.preset_id), " ▴" if self.presets_open else " ▾"), 34)
@@ -980,13 +995,24 @@ struct FractalState(Component):
             root.add_button_to(options, FRACTAL_RESET_ID, "Reset preset", 34)
             root.set_accessibility_label(FRACTAL_RESET_ID, "Reset current preset")
             root.set_container_alignment(options, JUSTIFY_START, ALIGN_CENTER)
+        var phone_preview = bounds.width < FRACTAL_CANVAS_WIDTH - 0.5
+        var canvas_width = panel_width if phone_preview else FRACTAL_CANVAS_WIDTH
+        var canvas_height = FRACTAL_CANVAS_HEIGHT
+        if phone_preview:
+            var header_chrome: Float32 = 58.0 if narrow_header else 34.0
+            var chrome: Float32 = header_chrome + 36.0 + 36.0 + 6.0 * 4.0 + 12.0
+            var help_reserve: Float32 = 98.0
+            var available = Float32(bounds.height) - chrome - help_reserve
+            if available < 252.0:
+                available = 252.0
+            canvas_height = available
         root.add_canvas_to(
             content,
             FRACTAL_CANVAS_ID,
             "Interactive line fractal editor",
-            FRACTAL_CANVAS_HEIGHT,
+            canvas_height,
         )
-        root.set_fixed_width(FRACTAL_CANVAS_ID, FRACTAL_CANVAS_WIDTH)
+        root.set_fixed_width(FRACTAL_CANVAS_ID, canvas_width)
         root.set_accessibility_label(
             FRACTAL_CANVAS_ID,
             "Interactive line fractal editor with draggable generator points and baseline",
@@ -999,9 +1025,11 @@ struct FractalState(Component):
             content,
             FRACTAL_HELP_ID,
             "Drag red handles or the red scaffold to shape the generator. Drag blue handles or the blue line to reposition the baseline. Double-click a docked endpoint to reveal its inner generator handle.",
-            48.0,
+            0.0,
         )
         root.set_wrap_text(FRACTAL_HELP_ID)
+        root.set_preferred_width(FRACTAL_HELP_ID, panel_width)
+        root.set_intrinsic_height(FRACTAL_HELP_ID)
         root.layout()
         return root^
 
@@ -1152,13 +1180,66 @@ struct FractalState(Component):
 
     @staticmethod
     def _drawing_origin(canvas: Rect) -> Point:
-        # A narrow native pane crops the fixed-resolution artboard. Keep the
-        # preset center in view without changing drag distances or handle sizes.
-        return Point(canvas.x + min(Float32(0), canvas.width / 2 - FRACTAL_PRESET_TARGET_CENTER_X), canvas.y)
+        # A wide host crops the fixed-resolution artboard horizontally. Keep the
+        # preset center in view without shifting the phone preview well.
+        if canvas.width > FRACTAL_CANVAS_WIDTH + 0.5:
+            return Point(canvas.x + min(Float32(0), canvas.width / 2 - FRACTAL_PRESET_TARGET_CENTER_X), canvas.y)
+        return Point(canvas.x, canvas.y)
+
+    @staticmethod
+    def _preview_well_rect(canvas_bounds: Rect, origin: Point) -> Rect:
+        if canvas_bounds.width > FRACTAL_CANVAS_WIDTH + 0.5:
+            return Rect(
+                origin.x + FRACTAL_PREVIEW_X,
+                origin.y + FRACTAL_PREVIEW_Y,
+                FRACTAL_PREVIEW_WIDTH,
+                FRACTAL_PREVIEW_HEIGHT,
+            )
+        var margin_x = FRACTAL_BASELINE_RADIUS + 14.0
+        var margin_y = FRACTAL_BASELINE_RADIUS + 10.0
+        return Rect(
+            origin.x + margin_x,
+            origin.y + margin_y,
+            max(canvas_bounds.width - margin_x * 2.0, 0.0),
+            max(canvas_bounds.height - margin_y * 2.0, 0.0),
+        )
+
+    @staticmethod
+    def _bitmap_dest_rect(canvas_bounds: Rect, origin: Point) -> Rect:
+        if canvas_bounds.width > FRACTAL_CANVAS_WIDTH + 0.5:
+            return Rect(origin.x, origin.y, FRACTAL_CANVAS_WIDTH, FRACTAL_CANVAS_HEIGHT)
+        return Self._preview_well_rect(canvas_bounds, origin)
+
+    @staticmethod
+    def _overlay_point(canvas_bounds: Rect, origin: Point, point: Point) -> Point:
+        if canvas_bounds.width > FRACTAL_CANVAS_WIDTH + 0.5:
+            return Point(origin.x + point.x, origin.y + point.y)
+        var dest = Self._bitmap_dest_rect(canvas_bounds, origin)
+        return Point(
+            dest.x + point.x * dest.width / FRACTAL_CANVAS_WIDTH,
+            dest.y + point.y * dest.height / FRACTAL_CANVAS_HEIGHT,
+        )
+
+    @staticmethod
+    def _artboard_point(canvas_bounds: Rect, local: Point) -> Point:
+        """Invert preview-well scaling into fixed artboard coordinates."""
+        if canvas_bounds.width > FRACTAL_CANVAS_WIDTH + 0.5:
+            return local
+        var origin = Self._drawing_origin(canvas_bounds)
+        var dest = Self._bitmap_dest_rect(canvas_bounds, origin)
+        return Point(
+            (local.x - (dest.x - origin.x)) * FRACTAL_CANVAS_WIDTH / dest.width,
+            (local.y - (dest.y - origin.y)) * FRACTAL_CANVAS_HEIGHT / dest.height,
+        )
 
     def update_canvas(mut self, event: Event, view: ColumnView) -> Bool:
-        var origin = Self._drawing_origin(view.bounds_for(FRACTAL_CANVAS_ID))
-        return self.update_canvas_point(event, Point(event.position.x - origin.x, event.position.y - origin.y))
+        var canvas_bounds = view.bounds_for(FRACTAL_CANVAS_ID)
+        var origin = Self._drawing_origin(canvas_bounds)
+        var local = Point(event.position.x - origin.x, event.position.y - origin.y)
+        return self.update_canvas_point(
+            event,
+            Self._artboard_point(canvas_bounds, local),
+        )
 
     def update_canvas_point(mut self, event: Event, local: Point) -> Bool:
         """Handle a pointer already mapped into fractal artboard coordinates."""
@@ -1323,6 +1404,9 @@ struct FractalState(Component):
                 self.rendered_segments.append(preview.leaf)
         self.cursor = FractalCursor(self.depth, self.geometry.baseline_start, self.geometry.baseline_end)
         self.raster.reset(Int(FRACTAL_CANVAS_WIDTH), Int(FRACTAL_CANVAS_HEIGHT))
+        self.raster.fill_solid(
+            Color(246.0 / 255.0, 242.0 / 255.0, 233.0 / 255.0, 1.0),
+        )
         self.coordinate_overflow = False
 
     def advance_render(mut self, budget: Int = FRACTAL_RENDER_BATCH) -> Bool:
@@ -1391,12 +1475,7 @@ struct FractalState(Component):
         var border = Color(204.0 / 255.0, 188.0 / 255.0, 160.0 / 255.0, 1.0)
         scene.append_rect(FRACTAL_CANVAS_ID, canvas_bounds, canvas_fill)
         var origin = Self._drawing_origin(canvas_bounds)
-        var preview = Rect(
-            origin.x + FRACTAL_PREVIEW_X,
-            origin.y + FRACTAL_PREVIEW_Y,
-            FRACTAL_PREVIEW_WIDTH,
-            FRACTAL_PREVIEW_HEIGHT,
-        )
+        var preview = Self._preview_well_rect(canvas_bounds, origin)
         scene.append_rect(FRACTAL_CANVAS_ID + 1, preview, preview_fill)
         scene.append_line(
             FRACTAL_CANVAS_ID + 2,
@@ -1433,21 +1512,21 @@ struct FractalState(Component):
                 color = _random_line_color(segment.start, segment.end)
             scene.append_line(
                 FRACTAL_CANVAS_ID + 100 + index,
-                Point(origin.x + segment.start.x, origin.y + segment.start.y),
-                Point(origin.x + segment.end.x, origin.y + segment.end.y),
+                Self._overlay_point(canvas_bounds, origin, segment.start),
+                Self._overlay_point(canvas_bounds, origin, segment.end),
                 color,
                 1.0,
             )
         if not self.cursor.emitted.is_zero():
             scene.append_bitmap(
                 FRACTAL_CANVAS_ID + 6,
-                Rect(origin.x, origin.y, FRACTAL_CANVAS_WIDTH, FRACTAL_CANVAS_HEIGHT),
+                Self._bitmap_dest_rect(canvas_bounds, origin),
                 self.raster,
             )
         scene.append_line(
             FRACTAL_CANVAS_ID + 2,
-            Point(origin.x + self.geometry.baseline_start.x, origin.y + self.geometry.baseline_start.y),
-            Point(origin.x + self.geometry.baseline_end.x, origin.y + self.geometry.baseline_end.y),
+            Self._overlay_point(canvas_bounds, origin, self.geometry.baseline_start),
+            Self._overlay_point(canvas_bounds, origin, self.geometry.baseline_end),
             Color(55.0 / 255.0, 108.0 / 255.0, 171.0 / 255.0, 1.0),
             3.0,
         )
@@ -1455,8 +1534,8 @@ struct FractalState(Component):
             for index in range(len(self.geometry.generator_points) - 1):
                 scene.append_line(
                     FRACTAL_CANVAS_ID + 10000 + index,
-                    Point(origin.x + self.geometry.generator_points[index].x, origin.y + self.geometry.generator_points[index].y),
-                    Point(origin.x + self.geometry.generator_points[index + 1].x, origin.y + self.geometry.generator_points[index + 1].y),
+                    Self._overlay_point(canvas_bounds, origin, self.geometry.generator_points[index]),
+                    Self._overlay_point(canvas_bounds, origin, self.geometry.generator_points[index + 1]),
                     Color(186.0 / 255.0, 57.0 / 255.0, 39.0 / 255.0, 1.0),
                     2.0,
                 )
@@ -1470,10 +1549,7 @@ struct FractalState(Component):
                 var is_first = index == 0
                 var is_last = index == len(self.geometry.generator_points) - 1
                 var point = self.geometry.generator_points[index]
-                var center = Point(
-                    origin.x + point.x,
-                    origin.y + point.y,
-                )
+                var center = Self._overlay_point(canvas_bounds, origin, point)
                 if is_first and self.geometry.endpoint0_docked:
                     _append_scene_docked_endpoint(
                         scene,
@@ -1500,7 +1576,7 @@ struct FractalState(Component):
         var baseline_handle_base = FRACTAL_CANVAS_ID + 21000
         for index in range(2):
             var point = self.geometry.baseline_start if index == 0 else self.geometry.baseline_end
-            var center = Point(origin.x + point.x, origin.y + point.y)
+            var center = Self._overlay_point(canvas_bounds, origin, point)
             var docked = self.geometry.endpoint0_docked if index == 0 else self.geometry.endpoint1_docked
             var revealed = self.endpoint0_revealed if index == 0 else self.endpoint1_revealed
             if docked:
@@ -1540,12 +1616,7 @@ struct FractalState(Component):
             0.0,
         )
         var origin = Self._drawing_origin(canvas_bounds)
-        var preview = Rect(
-            origin.x + FRACTAL_PREVIEW_X,
-            origin.y + FRACTAL_PREVIEW_Y,
-            FRACTAL_PREVIEW_WIDTH,
-            FRACTAL_PREVIEW_HEIGHT,
-        )
+        var preview = Self._preview_well_rect(canvas_bounds, origin)
         painter.fill_rect(
             preview,
             Color(1.0, 1.0, 1.0, 0.92),
@@ -1555,36 +1626,32 @@ struct FractalState(Component):
         painter.begin_line_geometry()
         var color = Color(28.0 / 255.0, 96.0 / 255.0, 99.0 / 255.0, 1.0)
         if not self.render_complete() and not self.random_colors:
-            painter.line_batch(
-                self.rendered_segments,
-                Point(origin.x, origin.y),
-                color,
-                1.0,
-            )
+            for index in range(len(self.rendered_segments)):
+                var segment = self.rendered_segments[index]
+                painter.line(
+                    Self._overlay_point(canvas_bounds, origin, segment.start),
+                    Self._overlay_point(canvas_bounds, origin, segment.end),
+                    color,
+                    1.0,
+                )
         elif not self.render_complete():
             for index in range(len(self.rendered_segments)):
                 var segment = self.rendered_segments[index]
                 painter.line(
-                    Point(origin.x + segment.start.x, origin.y + segment.start.y),
-                    Point(origin.x + segment.end.x, origin.y + segment.end.y),
+                    Self._overlay_point(canvas_bounds, origin, segment.start),
+                    Self._overlay_point(canvas_bounds, origin, segment.end),
                     _random_line_color(segment.start, segment.end),
                     1.0,
                 )
         if not self.cursor.emitted.is_zero():
             painter.bitmap(
                 self.raster,
-                Rect(origin.x, origin.y, FRACTAL_CANVAS_WIDTH, FRACTAL_CANVAS_HEIGHT),
+                Self._bitmap_dest_rect(canvas_bounds, origin),
             )
         painter.end_line_geometry()
 
-        var baseline_start = Point(
-            origin.x + self.geometry.baseline_start.x,
-            origin.y + self.geometry.baseline_start.y,
-        )
-        var baseline_end = Point(
-            origin.x + self.geometry.baseline_end.x,
-            origin.y + self.geometry.baseline_end.y,
-        )
+        var baseline_start = Self._overlay_point(canvas_bounds, origin, self.geometry.baseline_start)
+        var baseline_end = Self._overlay_point(canvas_bounds, origin, self.geometry.baseline_end)
         painter.line(
             baseline_start,
             baseline_end,
@@ -1596,8 +1663,8 @@ struct FractalState(Component):
                 var start = self.geometry.generator_points[index]
                 var end = self.geometry.generator_points[index + 1]
                 painter.line(
-                    Point(origin.x + start.x, origin.y + start.y),
-                    Point(origin.x + end.x, origin.y + end.y),
+                    Self._overlay_point(canvas_bounds, origin, start),
+                    Self._overlay_point(canvas_bounds, origin, end),
                     Color(186.0 / 255.0, 57.0 / 255.0, 39.0 / 255.0, 1.0),
                     2.0,
                 )
@@ -1605,7 +1672,7 @@ struct FractalState(Component):
                 var is_first = index == 0
                 var is_last = index == len(self.geometry.generator_points) - 1
                 var point = self.geometry.generator_points[index]
-                var center = Point(origin.x + point.x, origin.y + point.y)
+                var center = Self._overlay_point(canvas_bounds, origin, point)
                 if is_first and self.geometry.endpoint0_docked:
                     self.paint_docked_endpoint(painter, center, self.endpoint0_revealed)
                 elif is_last and self.geometry.endpoint1_docked:

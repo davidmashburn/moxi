@@ -12,9 +12,12 @@ extern "C" {
  * Coordinates are logical points in the full frame. Insets identify its safe
  * top and bottom edges; all commands use the same coordinate space as input.
  * Commands, app entry points and state access run on one host UI thread. */
-#define MOXI_APP_STATE_BYTES 2048
+#define MOXI_APP_STATE_BYTES 16384
 #define MOXI_APP_STATE_ALIGNMENT 16
 #define MOXI_APP_ACTION 20
+/* Semantic accessibility or overlay actions (SELECT, EXPAND, ...). id is the
+ * stable control target; x carries the MOXI_HOST_ACTION_* bit mask. */
+#define MOXI_APP_SEMANTIC_ACTION 22
 
 #define MOXI_APP_FONT_SYSTEM 0
 #define MOXI_APP_FONT_SERIF 1
@@ -64,6 +67,10 @@ void moxi_app_text_input(int32_t id, const char *value);
 void *moxi_host_app_state(void);
 void moxi_host_begin(uint32_t background);
 void moxi_host_end(void);
+/* Logical scrollable height for the current frame, at least the viewport. */
+void moxi_host_set_content_extent(float width, float height);
+/* When enabled, UIScrollView will not cancel touches in the paint canvas view. */
+void moxi_host_set_canvas_captures_pan(int32_t enabled);
 /* Clips apply to painted geometry and anonymous text (id=0), nest, and must be
  * balanced before end. Identified text and native controls are overlay views;
  * emit them outside clips. */
@@ -80,6 +87,25 @@ void moxi_host_stroke_ellipse(float x, float y, float width, float height,
                               float stroke_width, uint32_t color);
 void moxi_host_line(float x1, float y1, float x2, float y2,
                     float width, uint32_t color);
+void moxi_host_stroke_rounded_rect(float x, float y, float width, float height,
+                                   float radius, float stroke_width, uint32_t color);
+void moxi_host_linear_gradient(float x, float y, float width, float height,
+                               float start_x, float start_y, float end_x, float end_y,
+                               uint32_t start_color, uint32_t end_color, float opacity);
+/* Typed path replay for scene ``SCENE_PATH`` commands. ``path_paint`` consumes the path. */
+void moxi_host_path_begin(void);
+void moxi_host_path_move(float x, float y);
+void moxi_host_path_line(float x, float y);
+void moxi_host_path_quad(float cx, float cy, float x, float y);
+void moxi_host_path_cubic(float c1x, float c1y, float c2x, float c2y, float x, float y);
+void moxi_host_path_close(void);
+void moxi_host_path_paint(uint32_t fill, float fill_opacity, uint32_t stroke,
+                          float stroke_width, float stroke_opacity);
+/* RGBA8 rows, tightly packed. Draw inside the active clip and logical frame. */
+void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
+                      int32_t pixel_width, int32_t pixel_height,
+                      float x, float y, float width, float height,
+                      float opacity);
 void moxi_host_text(int32_t id, float x, float y, float width, float height,
                     const char *text, float size, int32_t face, int32_t weight,
                     int32_t align, uint32_t color);
@@ -90,7 +116,33 @@ void moxi_host_text(int32_t id, float x, float y, float width, float height,
 void moxi_host_text_field(int32_t id, float x, float y, float width, float height,
                           const char *value, const char *placeholder,
                           const char *label, float size, uint32_t fill,
-                          uint32_t foreground, uint32_t border, float radius);
+                          uint32_t foreground, uint32_t border, float radius,
+                          int32_t multiline);
+void moxi_host_begin_accessibility(void);
+void moxi_host_set_accessibility_node(
+    int index,
+    int identifier,
+    int parent_id,
+    int role,
+    const char *label,
+    const char *value,
+    const char *hint,
+    float x,
+    float y,
+    float width,
+    float height,
+    int enabled,
+    int focused,
+    int selected,
+    int checked,
+    int expanded,
+    int has_value_range,
+    float value_min,
+    float value_max,
+    float value_now,
+    int actions
+);
+void moxi_host_end_accessibility(void);
 /* Optional state for the preceding control. By default a new control is
  * enabled and unselected. A control using this call emits it every frame. */
 void moxi_host_control_state(int32_t id, int32_t enabled, int32_t selected);
@@ -99,6 +151,25 @@ void moxi_host_control(int32_t kind, int32_t id, float x, float y,
                        const char *glyph, float radius,
                        float value, float minimum, float maximum,
                        int32_t style, uint32_t fill, uint32_t foreground);
+
+#define MOXI_FILE_EXPORT_IDLE 0
+#define MOXI_FILE_EXPORT_PENDING 1
+#define MOXI_FILE_EXPORT_SAVED 2
+#define MOXI_FILE_EXPORT_CANCELLED 3
+#define MOXI_FILE_EXPORT_FAILED 4
+
+/* Queue bytes for a user-directed export (iOS document picker, test sink).
+ * filename is a suggested basename; content_type is a MIME type such as
+ * image/svg+xml. Returns 0 when queued and nonzero when rejected. */
+int32_t moxi_host_offer_file_export(const char *filename, const char *content_type,
+                                    const char *bytes, int32_t byte_count);
+int32_t moxi_host_file_export_status(void);
+void moxi_host_ack_file_export(void);
+/* Test-only: the next offer is cancelled without writing bytes. */
+void moxi_host_test_cancel_next_file_export(void);
+/* Test-only: read captured export bytes; returns length or -1. */
+int32_t moxi_host_test_last_file_export(char *out, int32_t capacity);
+int moxi_host_test_file_export_offer_count(void);
 
 #ifdef __cplusplus
 }

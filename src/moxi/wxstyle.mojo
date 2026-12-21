@@ -1,6 +1,11 @@
 """Shared wxPython-style teaching scenario used by the demo and tests."""
 
+from std.sys.defines import get_defined_int
+
 from .component import Component, ComponentSlot
+from .hosted_component import HostedSceneState
+from .scenarios import CANVAS_SCENE_PRIMITIVES, make_canvas_scene
+from .scene import Scene
 from .accessibility import ACTION_INCREMENT, ACTION_DECREMENT
 from .accessibility import ACTION_COLLAPSE, ACTION_EXPAND, ACTION_PRESS, ACTION_SELECT
 from .control_state import (
@@ -15,7 +20,7 @@ from .control_state import (
 )
 from .app import CounterState
 from .conversation import ConversationContext
-from .backend import BACKEND_MACOS_APPKIT, backend_capabilities
+from .backend import BACKEND_IOS, BACKEND_MACOS_APPKIT, backend_capabilities
 from .capability_types import (
     CALLER_AGENT,
     CALLER_UI,
@@ -55,9 +60,9 @@ from .event import (
     POINTER_MOVE_KIND,
     POINTER_UP_KIND,
 )
-from .geometry import Rect
+from .geometry import Point, Rect
 from .layout import ALIGN_STRETCH, JUSTIFY_START
-from .style import default_panel_style, default_surface_style
+from .style import Color, default_panel_style, default_surface_style
 from .style import default_label_style
 from .text_layout import RichText, TextSpan, layout_rich_text
 from .column_view import ColumnView
@@ -112,8 +117,20 @@ comptime WX_RESET_ACTION = 203
 comptime WX_AGENT_RESET_ACTION = 204
 comptime WX_APPROVE_RESET_ACTION = 205
 
+comptime WX_SHOWCASE_BACKEND = BACKEND_MACOS_APPKIT + get_defined_int[
+    "MOXI_PORTABLE_HOST",
+    0,
+]() * (BACKEND_IOS - BACKEND_MACOS_APPKIT)
 
-struct WxStyleState(Component):
+
+def wx_text_layout_line() -> String:
+    comptime if get_defined_int["MOXI_PORTABLE_HOST", 0]():
+        return "Text layout: CoreText shaping + bidi"
+    else:
+        return "Text layout: AppKit shaping + bidi"
+
+
+struct WxStyleState(HostedSceneState):
     """A small wxPython-shaped app built from Moxi's current primitives.
 
     The ids intentionally make the usual wx vocabulary visible in one file:
@@ -142,7 +159,7 @@ struct WxStyleState(Component):
     var tabs: TabsState
     var canvas: CanvasState
 
-    def __init__(out self):
+    def __init__(out self) raises:
         self.input = TextInputState()
         self.status = "Ready. Type a name."
         self.submissions = 0
@@ -325,7 +342,7 @@ struct WxStyleState(Component):
         var details = root.add_column_to(panel, WX_CAPABILITIES_ID, 184.0, 8.0, 4.0)
         var detail_style = default_label_style()
         detail_style.font_size = 16.0
-        var backend = backend_capabilities(BACKEND_MACOS_APPKIT)
+        var backend = backend_capabilities(WX_SHOWCASE_BACKEND)
         var backend_text = String("Backend: ")
         backend_text += backend.name
         var backend_label = LabelControl(
@@ -337,7 +354,7 @@ struct WxStyleState(Component):
         root.add_to(details, backend_label.node())
         var layout_label = LabelControl(
             WX_LAYOUT_ID,
-            "Text layout: AppKit shaping + bidi",
+            wx_text_layout_line(),
             24.0,
             detail_style,
         )
@@ -354,10 +371,14 @@ struct WxStyleState(Component):
         var capability_label = LabelControl(
             WX_CAPABILITY_STATUS_ID,
             capability_text,
-            24.0,
+            0.0,
             detail_style,
         )
-        root.add_to(details, capability_label.node())
+        var capability_node = capability_label.node()
+        capability_node.set_wrap_text()
+        root.add_to(details, capability_node)
+        root.set_preferred_width(WX_CAPABILITY_STATUS_ID, panel_width - 16.0)
+        root.set_intrinsic_height(WX_CAPABILITY_STATUS_ID)
         var rich_document = RichText()
         var rich_style = default_label_style()
         rich_document.append(TextSpan("Rich ", rich_style))
@@ -410,12 +431,14 @@ struct WxStyleState(Component):
         var help = LabelControl(
             WX_HELP_ID,
             "Flow: click -> route -> action -> authorize -> update -> rebuild.\nThe same request envelope can be used by an agent adapter.",
-            64.0,
+            0.0,
             help_style,
         )
         var help_node = help.node()
         help_node.set_wrap_text()
         root.add_to(panel, help_node)
+        root.set_preferred_width(WX_HELP_ID, panel_width)
+        root.set_intrinsic_height(WX_HELP_ID)
         root.set_accessibility_label(WX_HELP_ID, "Event flow explanation")
 
         # A real typed child component proves that the wx-shaped screen can
@@ -436,14 +459,19 @@ struct WxStyleState(Component):
         # framework primitives. It is intentionally a portal: the section is
         # taller than its viewport so wheel input exercises clipping,
         # persistent scroll state, and virtual-list-ready composition.
-        var advanced = root.add_portal_to(
-            panel,
-            WX_ADVANCED_ID,
-            248.0,
-            8.0,
-            6.0,
-            0.0,
-        )
+        # On phone-sized frames, skip the clipped portal so advanced controls stay reachable.
+        var advanced: Int
+        if bounds.height < 820.0:
+            advanced = root.add_column_to(panel, WX_ADVANCED_ID, 0.0, 8.0, 6.0)
+        else:
+            advanced = root.add_portal_to(
+                panel,
+                WX_ADVANCED_ID,
+                248.0,
+                8.0,
+                6.0,
+                0.0,
+            )
         root.set_accessibility_label(advanced, "Advanced controls showcase")
         root.add_label_to(advanced, WX_LAYOUT_ID + 100, "Advanced controls", 24.0)
         root.add_slider_to(
@@ -551,7 +579,7 @@ struct WxStyleState(Component):
                     return self.slider.nudge(1)
                 if event.action_id == ACTION_DECREMENT:
                     return self.slider.nudge(-1)
-                return False
+                return self.slider.set_value(event.position.x)
             if event.kind == KEY_DOWN_KIND:
                 return self.slider.handle_key(event.key)
             if (
@@ -734,6 +762,30 @@ struct WxStyleState(Component):
             _ = self.approve_agent_reset()
             return True
         return False
+
+    def scene(mut self, bounds: Rect, canvas_id: Int) -> Scene:
+        """Portable canvas lesson using shared primitive fixtures plus pointer ink."""
+        _ = canvas_id
+        var scene = make_canvas_scene(CANVAS_SCENE_PRIMITIVES)
+        var local = Point(
+            self.canvas.pointer.x - bounds.x,
+            self.canvas.pointer.y - bounds.y,
+        )
+        if self.canvas.dragging:
+            scene.append_line(
+                200,
+                Point(local.x - 18.0, local.y - 12.0),
+                local,
+                Color(0.48, 0.79, 1.0, 1.0),
+                2.5,
+            )
+        scene.append_rounded_rect(
+            201,
+            Rect(local.x - 4.0, local.y - 4.0, 8.0, 8.0),
+            Color(1.0, 0.45, 0.25, 1.0),
+            4.0,
+        )
+        return scene^
 
     def slider_track_bounds(self, bounds: Rect) -> Rect:
         """Match the native slider's visible track, excluding its label."""

@@ -1,14 +1,15 @@
 """The greeting components shared by the Playground and their native windows."""
 
 from moxi import ColumnView, Component, Rect
+from moxi.hosted_component import HostedComponentState
 from moxi.controls_basic import LabelControl
 from moxi.layout import JUSTIFY_CENTER
 from moxi.palette import light_tokens
 from moxi.style import Theme
 
 
-struct HelloWindow(Component):
-    def __init__(out self):
+struct HelloWindow(HostedComponentState):
+    def __init__(out self) raises:
         pass
 
     def build(self, bounds: Rect) -> ColumnView:
@@ -47,8 +48,8 @@ struct Greeting(Component):
         return view^
 
 
-struct HelloComponent(Component):
-    def __init__(out self):
+struct HelloComponent(HostedComponentState):
+    def __init__(out self) raises:
         pass
 
     def build(self, bounds: Rect) -> ColumnView:

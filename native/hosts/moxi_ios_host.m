@@ -3,8 +3,11 @@
 #import <MetalKit/MetalKit.h>
 
 #include "moxi_ios_host.h"
+#include "moxi_host.h"
+#include "../math/math_scene_paint.h"
 
 #define MOXI_IOS_MAX_ACCESSIBILITY_NODES 128
+#define MOXI_MATH_SEMANTIC_ID_BASE 600000
 
 #define MOXI_ROLE_BUTTON 2
 #define MOXI_ROLE_TEXT_INPUT 3
@@ -140,6 +143,41 @@
 
 - (void)accessibilityDecrement {
     (void)[self moxiPerformAction:MOXI_HOST_ACTION_DECREMENT];
+}
+
+- (BOOL)accessibilitySelect {
+    return [self moxiPerformAction:MOXI_HOST_ACTION_SELECT];
+}
+
+- (BOOL)accessibilityExpand {
+    return [self moxiPerformAction:MOXI_HOST_ACTION_EXPAND];
+}
+
+- (BOOL)accessibilityCollapse {
+    return [self moxiPerformAction:MOXI_HOST_ACTION_COLLAPSE];
+}
+
+- (NSArray<UIAccessibilityCustomAction *> *)accessibilityCustomActions {
+    NSMutableArray<UIAccessibilityCustomAction *> *actions = [NSMutableArray array];
+    if ((self.moxiActions & MOXI_HOST_ACTION_SELECT) != 0) {
+        [actions addObject:[[UIAccessibilityCustomAction alloc]
+            initWithName:@"Select"
+                  target:self
+                selector:@selector(accessibilitySelect)]];
+    }
+    if ((self.moxiActions & MOXI_HOST_ACTION_EXPAND) != 0) {
+        [actions addObject:[[UIAccessibilityCustomAction alloc]
+            initWithName:@"Expand"
+                  target:self
+                selector:@selector(accessibilityExpand)]];
+    }
+    if ((self.moxiActions & MOXI_HOST_ACTION_COLLAPSE) != 0) {
+        [actions addObject:[[UIAccessibilityCustomAction alloc]
+            initWithName:@"Collapse"
+                  target:self
+                selector:@selector(accessibilityCollapse)]];
+    }
+    return actions.count ? actions : nil;
 }
 
 @end
@@ -480,5 +518,33 @@ void moxi_ios_host_set_accessibility_node(
 void moxi_ios_host_end_accessibility(void *handle) {
     if (handle == NULL) return;
     MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    uint32_t semantic_count = moxi_math_semantic_count();
+    for (uint32_t semantic_index = 0; semantic_index < semantic_count; semantic_index++) {
+        const char *label = "";
+        const char *value = "";
+        float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
+        moxi_math_semantic_rect(semantic_index, &label, &value, &x, &y, &w, &h);
+        NSInteger index = (NSInteger)view.moxiAccessibilityElements.count;
+        if (index < 0 || index >= MOXI_IOS_MAX_ACCESSIBILITY_NODES) break;
+        moxi_ios_host_set_accessibility_node(
+            handle, (int)index, MOXI_MATH_SEMANTIC_ID_BASE + (int)semantic_index, -1,
+            MOXI_ROLE_BUTTON, label, value, "", x, y, w, h, 1, 0, 0, 0, 0, 0, 0.f, 0.f, 0.f,
+            MOXI_HOST_ACTION_PRESS);
+    }
     [view rebuildAccessibilityElements];
+}
+
+__attribute__((visibility("default")))
+int moxi_ios_bundle_resource_path(const char *filename, char *out, int capacity) {
+    if (filename == NULL || filename[0] == '\0' || out == NULL || capacity <= 0) return 0;
+    @autoreleasepool {
+        NSString *name = [NSString stringWithUTF8String:filename];
+        if (name == nil) return 0;
+        NSString *base = [name stringByDeletingPathExtension];
+        NSString *ext = [name pathExtension];
+        NSString *resolved = [[NSBundle mainBundle] pathForResource:base ofType:ext];
+        if (resolved == nil) return 0;
+        if (![resolved getCString:out maxLength:(NSUInteger)capacity encoding:NSUTF8StringEncoding]) return 0;
+        return 1;
+    }
 }

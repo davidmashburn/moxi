@@ -18,6 +18,8 @@ void KGEN_CompilerRT_AlignedFree(void *pointer) {
     free(pointer);
 }
 
+void KGEN_CompilerRT_GetStackTrace(void) {}
+
 int KGEN_CompilerRT_fprintf(uintptr_t stream, const char *format, ...) {
     va_list args;
     va_start(args, format);

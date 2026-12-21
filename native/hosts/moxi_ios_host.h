@@ -47,6 +47,7 @@ void moxi_ios_host_set_accessibility_node(
     int actions
 );
 void moxi_ios_host_end_accessibility(void *handle);
+int moxi_ios_bundle_resource_path(const char *filename, char *out, int capacity);
 
 #ifdef __cplusplus
 }

@@ -1,235 +1,70 @@
 """Plot axis label demo: native math editing with a live plot preview. No Python."""
 from std.ffi import external_call
 from std.sys import argv
-from moxi import App, Color, Rect, Scene, WindowConfig, Event, ColumnView
+from moxi import App, Color, Rect, WindowConfig, Event, ColumnView
+from moxi_plot import Plot
 from moxi.component import Component
 from moxi.geometry import Point
 from moxi.event import NONE_KIND, KEY_DOWN_KIND, TEXT_INPUT_KIND, CLICK_KIND, MOD_COMMAND
 from moxi.macos import MacOSRenderer, MacOSWindow, MacOSCanvasSceneRenderer
-from moxi_plot import Plot, PlotDataTable, PlotSpec, plot_from_spec
 from moxi_math.input import poll_math_event
 from moxi_math import MathEditor, MathEditorState, open_math_font, close_math_font
 from moxi_math.editor import MathCommand
 from moxi_math.model import MathDocument
-from moxi_math.layout import MathLayout, MathSnapshot
-from moxi_math.view import (
-    MATH_CANVAS,
-    MATH_SOURCE,
-    MATH_COMMAND_BASE,
-    MathToolPanel,
-    draw_math_readonly,
-)
-from moxi.style import default_surface_style, default_label_style, default_text_input_style
+from moxi_math.view import MATH_CANVAS, MATH_SOURCE, MATH_COMMAND_BASE, MathToolPanel
 from std.testing import assert_true
+from moxi_demo.plot_axis_lesson import (
+    PLOT_AXIS_PLOT_CANVAS,
+    PLOT_AXIS_X,
+    PLOT_AXIS_Y,
+    X_LABEL_ZOOM,
+    Y_LABEL_ZOOM,
+    AxisPreview,
+    PlotAxis,
+    PlotAxisEditors,
+    axis_label_viewport,
+    build_plot_axis_column,
+    fit_label_zoom,
+    paint_axis_labels,
+    plot_axis_update,
+    preview_plot,
+    preview_scene,
+)
 
-comptime MATH_PLOT_PREVIEW = 503
-comptime MATH_AXIS_X = 2105
-comptime MATH_AXIS_Y = 2106
-
-comptime X_LABEL_ZOOM: Float32 = 0.85
-comptime Y_LABEL_ZOOM: Float32 = 0.75
-
-
-@fieldwise_init
-struct PlotAxis(ImplicitlyCopyable):
-    var value: Int
-    comptime X = Self(0)
-    comptime Y = Self(1)
-
-    def __eq__(self, other: Self) -> Bool:
-        return self.value == other.value
+comptime MATH_PLOT_PREVIEW = PLOT_AXIS_PLOT_CANVAS
+comptime MATH_AXIS_X = PLOT_AXIS_X
+comptime MATH_AXIS_Y = PLOT_AXIS_Y
 
 
 struct PlotAxisLabelDemo(Component):
-    """Demo host: X/Y axis notation, toolbar, plot preview slot, and label overlays."""
-    var editor: MathEditor
-    var active: PlotAxis
-    var inactive: MathEditorState
+    """Desktop host: X/Y axis notation, toolbar, plot preview slot, and label overlays."""
+    var axes: PlotAxisEditors
 
     def __init__(out self) raises:
-        self.active = PlotAxis.X
-        self.inactive = MathEditorState("scripts(t, i, ?, ?, ?)")
-        self.editor = MathEditor("x")
-        self.editor.title = "Plot axis label"
-        self.editor.block_label = "X axis"
-        self.editor.panel = MathToolPanel.CLOSED
-        self.editor.workbench_controls = False
+        self.axes = PlotAxisEditors()
 
     def __init__(out self, *, copy: Self):
-        self.editor = copy.editor
-        self.active = copy.active
-        self.inactive = copy.inactive
+        self.axes = PlotAxisEditors(copy=copy.axes)
 
-    def document(self, axis: PlotAxis) -> ref[origin_of(self.editor.state.document, self.inactive.document)] MathDocument:
-        if self.active == axis:
-            return self.editor.state.document
-        return self.inactive.document
+    def document(self, axis: PlotAxis) -> ref[origin_of(self.axes.editor.state.document, self.axes.inactive.document)] MathDocument:
+        return self.axes.document(axis)
 
     def select_axis(mut self, axis: PlotAxis):
-        if self.active == axis:
-            return
-        self.editor.sync_source_selection()
-        var previous = self.editor.state^
-        self.editor.state = self.inactive^
-        self.inactive = previous^
-        self.active = axis
-        self.editor.block_label = "X axis" if axis == PlotAxis.X else "Y axis"
-        self.editor.scroll_x = 0
-        self.editor.last_caret_id = -1  # The two documents can reuse caret IDs and revisions.
-        self.editor.preferred_x = -1
-        self.editor.delete_hold.stop()
+        self.axes.select_axis(axis)
 
     def route(mut self, event: Event) raises -> Bool:
-        return self.editor.route(event)
+        return self.axes.editor.route(event)
 
     def build(self, bounds: Rect) -> ColumnView:
-        var view = ColumnView(bounds, 18, 6)
-        view.set_surface_style(default_surface_style())
-        var heading = default_label_style()
-        heading.font_size = 26
-        var small = default_label_style()
-        small.font_size = 14
-        view.add_label_styled(1, self.editor.title, 36, heading)
-        var compact = bounds.width < 560
-        var toolbar = view.add_grid(2, 74, 2, 0, 6) if compact else view.add_row(2, 0, 36, 0, 6)
-        view.add_button_to(toolbar, MATH_AXIS_X, "✓ X axis" if self.active == PlotAxis.X else "X axis", 34)
-        view.set_selected(MATH_AXIS_X, self.active == PlotAxis.X)
-        view.set_accessibility_label(MATH_AXIS_X, "X axis notation")
-        view.set_accessibility_value(MATH_AXIS_X, self.document(PlotAxis.X).text())
-        view.add_button_to(toolbar, MATH_AXIS_Y, "✓ Y axis" if self.active == PlotAxis.Y else "Y axis", 34)
-        view.set_selected(MATH_AXIS_Y, self.active == PlotAxis.Y)
-        view.set_accessibility_label(MATH_AXIS_Y, "Y axis notation")
-        view.set_accessibility_value(MATH_AXIS_Y, self.document(PlotAxis.Y).text())
-        view.add_button_to(toolbar, MathToolPanel.INSERT.id, "Insert", 34)
-        view.set_expanded(MathToolPanel.INSERT.id, self.editor.panel.id == MathToolPanel.INSERT.id)
-        view.set_selected(MathToolPanel.INSERT.id, self.editor.panel.id == MathToolPanel.INSERT.id)
-        view.set_accessibility_label(MathToolPanel.INSERT.id, "Insert structures")
-        var mode_id = MATH_COMMAND_BASE + MathCommand.TEXT.value
-        view.add_button_to(toolbar, mode_id, "Edit in 2D" if self.editor.state.text_mode else "Edit as text", 34)
-        view.set_accessibility_label(mode_id, "Toggle text or 2D editing")
-        var panel_height: Float32 = 0
-        if self.editor.panel.id == MathToolPanel.INSERT.id:
-            var commands: List[MathCommand] = [
-                MathCommand.FRACTION,
-                MathCommand.ROOT,
-                MathCommand.SUPER,
-                MathCommand.SUB,
-            ]
-            var labels: List[String] = ["Fraction", "Root", "Superscript", "Subscript"]
-            var cols = 2 if compact else 4
-            panel_height = Float32(((len(commands) + cols - 1) // cols) * 38)
-            var grid = view.add_grid(3, panel_height - 6, cols, 0, 6)
-            for i in range(len(commands)):
-                view.add_button_to(
-                    grid,
-                    MATH_COMMAND_BASE + commands[i].value,
-                    labels[i] + " " + self.editor.keymap.hint(commands[i]),
-                    32,
-                )
-        var caption = small
-        caption.text = Color(0.60, 0.80, 0.98, 1.0)
-        var show_captions = bounds.height >= 600
-        var chrome = Float32(36 + (74 if compact else 36) + 24 + 36 + 4 * 6) + panel_height
-        if show_captions:
-            view.add_label_styled(
-                10,
-                self.editor.block_label + "   ·   " + ("Text editing" if self.editor.state.text_mode else "2D editing"),
-                24,
-                caption,
-            )
-            chrome += 24 + 22 + 2 * 6
-        if self.editor.state.text_mode:
-            view.add_text_input_selection(
-                MATH_SOURCE,
-                self.editor.state.source.text,
-                38,
-                default_text_input_style(),
-                self.editor.state.source.cursor,
-                self.editor.state.source.anchor,
-            )
-            view.set_accessibility_label(MATH_SOURCE, "Source notation")
-            chrome += 44
-        var available = max(Float32(0), bounds.height - chrome)
-        var editor_height = min(available, max(Float32(56), available * Float32(0.32)))
-        var plot_height = available - editor_height
-        view.add_canvas(MATH_CANVAS, "", editor_height)
-        if show_captions:
-            view.add_label_styled(12, "Plot preview", 22, caption)
-        view.add_canvas(MATH_PLOT_PREVIEW, "", plot_height)
-        view.set_accessibility_label(MATH_PLOT_PREVIEW, "Sample chart preview")
-        view.add_label_styled(7, self.editor.state.status, 24, small)
-        view.set_clip_to_bounds()
-        return view^
+        return build_plot_axis_column(self.axes, bounds)
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
-        if event.is_activation() and (event.target == MATH_AXIS_X or event.target == MATH_AXIS_Y):
-            self.select_axis(PlotAxis.X if event.target == MATH_AXIS_X else PlotAxis.Y)
-            self.editor.state.focused = True
-            return True
-        return self.editor.update(event, view)
-
-
-def _sample_plot_data() -> PlotDataTable:
-    var data = PlotDataTable()
-    for index in range(11):
-        _ = data.append(Float32(index), Float32((index * 5) % 6))
-    return data^
-
-
-struct AxisPreview:
-    """Keep each axis layout warm while the other axis is being edited."""
-    var x: MathLayout
-    var y: MathLayout
-
-    def __init__(out self):
-        self.x = MathLayout()
-        self.y = MathLayout()
-
-    def prepare(mut self, demo: PlotAxisLabelDemo) raises:
-        self.x.publish(demo.document(PlotAxis.X), 24)
-        self.y.publish(demo.document(PlotAxis.Y), 24)
-
-
-def _fit_label_zoom(snapshot: MathSnapshot, viewport: Rect, zoom: Float32) -> Float32:
-    return min(zoom, min(viewport.width / max(Float32(1), snapshot.width),
-                         viewport.height / max(Float32(1), snapshot.height)))
+        return plot_axis_update(self.axes, event, view)
 
 
 def _preview_plot(canvas: Rect, preview: AxisPreview) -> Plot:
-    # Reserve room for the notation while keeping at least two thirds for the chart.
-    var left = min(canvas.width / 3, max(Float32(64), preview.y.snapshot.width * Y_LABEL_ZOOM + 6))
-    var bottom = min(canvas.height / 3, max(Float32(44), preview.x.snapshot.height * X_LABEL_ZOOM + 6))
-    var bounds = Rect(canvas.x + left, canvas.y, canvas.width - left, canvas.height - bottom)
-    var spec = PlotSpec("")
-    _ = spec.add_line("signal", "x", "y", Color(0.25, 0.72, 1.0, 1.0))
-    var plot = plot_from_spec(spec, _sample_plot_data(), bounds)
-    plot.show_legend = False
-    if canvas.height < 220:
-        # This chart has neither a title nor a legend. Keep just the numeric tick row.
-        plot.plot_area.y = bounds.y + 8
-        plot.plot_area.height = max(Float32(0), bounds.height - 32)
-        plot.y_scale.set_range(plot.plot_area.y + plot.plot_area.height, plot.plot_area.y)
-    plot.background = Color(0.97, 0.98, 0.99, 1.0)
-    plot.axis_color = Color(0.12, 0.22, 0.23, 1.0)
-    plot.grid_color = Color(0.75, 0.81, 0.79, 0.45)
-    return plot^
-
-
-def _axis_label_viewport(canvas: Rect, plot: Plot, axis: PlotAxis) -> Rect:
-    var area = plot.plot_area
-    if axis == PlotAxis.X:
-        var top = plot.bounds.y + plot.bounds.height
-        return Rect(area.x, top, area.width, canvas.y + canvas.height - top)
-    return Rect(canvas.x, area.y, plot.bounds.x - canvas.x, area.height)
-
-
-def preview_scene(canvas: Rect, plot: Plot) -> Scene:
-    var scene = Scene()
-    scene.append_rounded_rect(0, canvas, plot.background, 12.0)
-    var chart = plot.build_scene()
-    for index in range(chart.count()):
-        scene.append(chart.command(index))
-    return scene^
+    """Backward-compatible name for native axis tests."""
+    return preview_plot(canvas, preview)
 
 
 def pump_axis_events(mut app: App[PlotAxisLabelDemo], mut window: MacOSWindow) raises:
@@ -246,8 +81,8 @@ def pump_axis_events(mut app: App[PlotAxisLabelDemo], mut window: MacOSWindow) r
         else:
             _ = app.dispatch(event)
         event = window.poll_event()
-    if app.component.editor.pending_action >= 0:
-        app.component.editor.pending_action = -1
+    if app.component.axes.editor.pending_action >= 0:
+        app.component.axes.editor.pending_action = -1
         app.rebuild()
 
 
@@ -259,29 +94,34 @@ def present_axis_editor_frame(
 ) raises:
     if not app.needs_frame():
         return
-    if app.component.editor.state.focused:
-        _ = app.runtime.set_focus(MATH_SOURCE if app.component.editor.state.text_mode else -1)
-    app.component.editor.prepare(app.view)
+    if app.component.axes.editor.state.focused:
+        _ = app.runtime.set_focus(
+            MATH_SOURCE if app.component.axes.editor.state.text_mode else -1
+        )
+    app.component.axes.editor.prepare(app.view)
     app.render(renderer)
     var canvas = app.view.bounds_for(MATH_PLOT_PREVIEW)
     if canvas.width <= 0 or canvas.height <= 0:
         return
-    preview.prepare(app.component)
-    var plot = _preview_plot(canvas, preview)
+    preview.prepare(
+        app.component.axes.editor, app.component.axes.active, app.component.axes.inactive
+    )
+    var plot = preview_plot(canvas, preview)
     var scene = preview_scene(canvas, plot)
     graph.set_clip(canvas)
     graph.begin_scene()
     for index in range(scene.count()):
         graph.draw_scene_command(scene.command(index))
     graph.end_scene()
-    var x = _axis_label_viewport(canvas, plot, PlotAxis.X)
-    var y = _axis_label_viewport(canvas, plot, PlotAxis.Y)
-    app.component.editor.begin_presentation()
-    draw_math_readonly(preview.x.snapshot, x, _fit_label_zoom(preview.x.snapshot, x, X_LABEL_ZOOM),
-                       0, "X axis label", app.component.document(PlotAxis.X).text())
-    draw_math_readonly(preview.y.snapshot, y, _fit_label_zoom(preview.y.snapshot, y, Y_LABEL_ZOOM),
-                       0, "Y axis label", app.component.document(PlotAxis.Y).text())
-    app.component.editor.end_presentation()
+    app.component.axes.editor.begin_presentation()
+    paint_axis_labels(
+        preview,
+        canvas,
+        app.component.axes.editor,
+        app.component.axes.active,
+        app.component.axes.inactive,
+    )
+    app.component.axes.editor.end_presentation()
 
 
 def click_control(mut app: App[PlotAxisLabelDemo], id: Int) raises:
@@ -318,13 +158,13 @@ def replay_capture(
         return True
     if step == 1:
         click_control(app, MATH_AXIS_Y)
-        type_text(app.component.editor, "2")
+        type_text(app.component.axes.editor, "2")
         return True
     if step == 2:
         click_control(app, MATH_AXIS_X)
-        key(app.component.editor, 97, MOD_COMMAND)
-        key(app.component.editor, 47, MOD_COMMAND)
-        type_text(app.component.editor, "n")
+        key(app.component.axes.editor, 97, MOD_COMMAND)
+        key(app.component.axes.editor, 47, MOD_COMMAND)
+        type_text(app.component.axes.editor, "n")
         return True
     return False
 
@@ -339,40 +179,40 @@ def self_test() raises:
     open_math_font("assets/math/STIXTwoMath-Regular.otf")
     try:
         var demo = PlotAxisLabelDemo()
-        assert_true(demo.active == PlotAxis.X)
+        assert_true(demo.axes.active == PlotAxis.X)
         assert_true(demo.document(PlotAxis.X).text() == "x")
         assert_true(demo.document(PlotAxis.Y).text() == "scripts(t, i, ?, ?, ?)")
         var app = App(PlotAxisLabelDemo(), Rect(0, 0, 980, 720))
         app.rebuild()
         click_control(app, MATH_AXIS_Y)
-        type_text(app.component.editor, "2")
+        type_text(app.component.axes.editor, "2")
         assert_true("2" in app.component.document(PlotAxis.Y).text())
 
         click_control(app, MATH_AXIS_X)
-        type_text(app.component.editor, "z")
-        key(app.component.editor, 122, MOD_COMMAND)
-        assert_true(app.component.editor.state.document.text() == "x")
+        type_text(app.component.axes.editor, "z")
+        key(app.component.axes.editor, 122, MOD_COMMAND)
+        assert_true(app.component.axes.editor.state.document.text() == "x")
         assert_true("2" in app.component.document(PlotAxis.Y).text())
 
         click_control(app, MathToolPanel.INSERT.id)
         click_control(app, MATH_COMMAND_BASE + MathCommand.FRACTION.value)
-        assert_true("frac" in app.component.editor.state.document.text())
+        assert_true("frac" in app.component.axes.editor.state.document.text())
 
         var preview = AxisPreview()
-        app.component.editor.state = MathEditorState("frac(distance, frac(time, 2))")
-        app.component.inactive = MathEditorState("frac(scripts(velocity, i, 2, ?, ?), elapsed)")
-        preview.prepare(app.component)
+        app.component.axes.editor.state = MathEditorState("frac(distance, frac(time, 2))")
+        app.component.axes.inactive = MathEditorState("frac(scripts(velocity, i, 2, ?, ?), elapsed)")
+        preview.prepare(app.component.axes.editor, app.component.axes.active, app.component.axes.inactive)
         for width in [520, 980]:
             var sized_app = App(PlotAxisLabelDemo(), Rect(0, 0, Float32(width), 720))
             sized_app.rebuild()
             var canvas = sized_app.view.bounds_for(MATH_PLOT_PREVIEW)
-            var plot = _preview_plot(canvas, preview)
-            var x = _axis_label_viewport(canvas, plot, PlotAxis.X)
-            var y = _axis_label_viewport(canvas, plot, PlotAxis.Y)
+            var plot = preview_plot(canvas, preview)
+            var x = axis_label_viewport(canvas, plot, PlotAxis.X)
+            var y = axis_label_viewport(canvas, plot, PlotAxis.Y)
             assert_true(plot.plot_area.width > 120 and plot.plot_area.height > 80)
             assert_true(y.x + y.width <= plot.bounds.x and x.y >= plot.plot_area.y + plot.plot_area.height)
-            var x_scale = _fit_label_zoom(preview.x.snapshot, x, X_LABEL_ZOOM)
-            var y_scale = _fit_label_zoom(preview.y.snapshot, y, Y_LABEL_ZOOM)
+            var x_scale = fit_label_zoom(preview.x.snapshot, x, X_LABEL_ZOOM)
+            var y_scale = fit_label_zoom(preview.y.snapshot, y, Y_LABEL_ZOOM)
             assert_true(preview.x.snapshot.width * x_scale <= x.width + 0.01)
             assert_true(preview.x.snapshot.height * x_scale <= x.height + 0.01)
             assert_true(preview.y.snapshot.width * y_scale <= y.width + 0.01)

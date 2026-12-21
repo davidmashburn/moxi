@@ -3,11 +3,14 @@
 The matching C contract is native/hosts/moxi_app.h. No toolkit types cross it.
 """
 from std.ffi import external_call
-from std.memory import stack_allocation
+from std.memory import Pointer, stack_allocation
 
-comptime STATE_BYTES = 2048
+from .accessibility import AccessibilitySnapshot
+
+comptime STATE_BYTES = 16384
 comptime STATE_ALIGNMENT = 16
 comptime ACTION = 20
+comptime SEMANTIC_ACTION = 22
 comptime POINTER_DOWN = 1
 comptime POINTER_UP = 5
 comptime POINTER_MOVE = 6
@@ -21,6 +24,7 @@ comptime WEIGHT_REGULAR = 0
 comptime WEIGHT_BOLD = 1
 comptime ALIGN_LEFT = 0
 comptime ALIGN_CENTER = 1
+comptime ALIGN_RIGHT = 2
 comptime CONTROL_BUTTON = 1
 comptime CONTROL_SLIDER = 2
 comptime CONTROL_SWITCH = 3
@@ -31,7 +35,7 @@ comptime STYLE_SECONDARY = 2
 trait HostedApp:
     """Per-window value state. The host owns storage and drives these methods."""
 
-    def __init__(out self):
+    def __init__(out self) raises:
         ...
 
     def frame(mut self, width: Float32, height: Float32, top_inset: Float32,
@@ -56,6 +60,30 @@ def begin(color: UInt32):
 
 def end():
     external_call["moxi_host_end", NoneType]()
+
+
+def set_content_extent(width: Float32, height: Float32):
+    external_call["moxi_host_set_content_extent", NoneType](width, height)
+
+
+def set_canvas_captures_pan(enabled: Bool):
+    external_call["moxi_host_set_canvas_captures_pan", NoneType](1 if enabled else 0)
+
+
+def bitmap(
+    pixels: Pointer[UInt8, MutUntrackedOrigin],
+    byte_count: Int32,
+    pixel_width: Int32,
+    pixel_height: Int32,
+    x: Float32,
+    y: Float32,
+    width: Float32,
+    height: Float32,
+    opacity: Float32,
+):
+    external_call["moxi_host_bitmap", NoneType](
+        pixels, byte_count, pixel_width, pixel_height, x, y, width, height, opacity,
+    )
 
 
 def clip(x: Float32, y: Float32, width: Float32, height: Float32, radius: Float32):
@@ -91,6 +119,91 @@ def line(x1: Float32, y1: Float32, x2: Float32, y2: Float32,
     external_call["moxi_host_line", NoneType](x1, y1, x2, y2, width, color)
 
 
+def stroke_rounded_rect(
+    x: Float32,
+    y: Float32,
+    width: Float32,
+    height: Float32,
+    radius: Float32,
+    stroke_width: Float32,
+    color: UInt32,
+):
+    external_call["moxi_host_stroke_rounded_rect", NoneType](
+        x, y, width, height, radius, stroke_width, color,
+    )
+
+
+def linear_gradient(
+    bounds_x: Float32,
+    bounds_y: Float32,
+    bounds_width: Float32,
+    bounds_height: Float32,
+    start_x: Float32,
+    start_y: Float32,
+    end_x: Float32,
+    end_y: Float32,
+    start_color: UInt32,
+    end_color: UInt32,
+    opacity: Float32,
+):
+    external_call["moxi_host_linear_gradient", NoneType](
+        bounds_x,
+        bounds_y,
+        bounds_width,
+        bounds_height,
+        start_x,
+        start_y,
+        end_x,
+        end_y,
+        start_color,
+        end_color,
+        opacity,
+    )
+
+
+def path_begin():
+    external_call["moxi_host_path_begin", NoneType]()
+
+
+def path_move(x: Float32, y: Float32):
+    external_call["moxi_host_path_move", NoneType](x, y)
+
+
+def path_line(x: Float32, y: Float32):
+    external_call["moxi_host_path_line", NoneType](x, y)
+
+
+def path_quad(cx: Float32, cy: Float32, x: Float32, y: Float32):
+    external_call["moxi_host_path_quad", NoneType](cx, cy, x, y)
+
+
+def path_cubic(
+    c1x: Float32,
+    c1y: Float32,
+    c2x: Float32,
+    c2y: Float32,
+    x: Float32,
+    y: Float32,
+):
+    external_call["moxi_host_path_cubic", NoneType](c1x, c1y, c2x, c2y, x, y)
+
+
+def path_close():
+    external_call["moxi_host_path_close", NoneType]()
+
+
+def path_paint(
+    fill: UInt32,
+    fill_opacity: Float32,
+    stroke: UInt32,
+    stroke_width: Float32,
+    stroke_opacity: Float32,
+):
+    external_call["moxi_host_path_paint", NoneType](
+        fill, fill_opacity, stroke, stroke_width, stroke_opacity,
+    )
+
+
 def text(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,
          value: String, size: Float32, face: Int32 = FONT_SYSTEM,
          weight: Int32 = WEIGHT_REGULAR, align: Int32 = ALIGN_LEFT,
@@ -105,8 +218,8 @@ def text_field(id: Int32, x: Float32, y: Float32, width: Float32, height: Float3
                value: String, placeholder: String, label: String,
                size: Float32 = 16, fill: UInt32 = 0xFFFFFFFF,
                foreground: UInt32 = 0x000000FF, border: UInt32 = 0x808080FF,
-               radius: Float32 = 8):
-    """Declare a retained native single-line editor; edits call HostedApp.text_input."""
+               radius: Float32 = 8, multiline: Bool = False):
+    """Declare a retained native editor; edits call HostedApp.text_input."""
     var source = value
     var native = source.as_c_string_span()
     var placeholder_source = placeholder
@@ -115,7 +228,51 @@ def text_field(id: Int32, x: Float32, y: Float32, width: Float32, height: Float3
     var native_label = label_source.as_c_string_span()
     external_call["moxi_host_text_field", NoneType](
         id, x, y, width, height, native.ptr(), native_placeholder.ptr(),
-        native_label.ptr(), size, fill, foreground, border, radius)
+        native_label.ptr(), size, fill, foreground, border, radius,
+        Int32(multiline))
+
+
+def publish_accessibility(snapshot: AccessibilitySnapshot) raises:
+    """Publish a backend-neutral semantic tree to the portable host bridge."""
+    external_call["moxi_host_begin_accessibility", NoneType]()
+    for index in range(snapshot.count()):
+        var node = snapshot.node(index)
+        var label = node.label
+        var value = node.value
+        var hint = node.hint
+        var c_label = label.as_c_string_span()
+        var c_value = value.as_c_string_span()
+        var c_hint = hint.as_c_string_span()
+        var enabled = Int32(node.enabled)
+        var focused = Int32(node.focused)
+        var selected = Int32(node.selected)
+        var checked = Int32(node.checked)
+        var expanded = Int32(node.expanded)
+        var has_value_range = Int32(node.has_value_range)
+        external_call["moxi_host_set_accessibility_node", NoneType](
+            Int32(index),
+            Int32(node.id),
+            Int32(node.parent_id),
+            Int32(node.role),
+            c_label.ptr(),
+            c_value.ptr(),
+            c_hint.ptr(),
+            node.bounds.x,
+            node.bounds.y,
+            node.bounds.width,
+            node.bounds.height,
+            enabled,
+            focused,
+            selected,
+            checked,
+            expanded,
+            has_value_range,
+            node.value_min,
+            node.value_max,
+            node.value_now,
+            Int32(node.actions),
+        )
+    external_call["moxi_host_end_accessibility", NoneType]()
 
 
 def integer_text[prefix: StringLiteral](

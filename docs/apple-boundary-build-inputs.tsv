@@ -44,7 +44,9 @@ experiments/spatial-probe/gallery.py	native/tests/macos_window_replay.m
 experiments/workbench-selection/native-draw.sh	native/tests/macos_input_metrics.m
 experiments/workbench-selection/native-fill-probe.patch	switch.m
 experiments/workbench-selection/native-filter.sh	native/tests/macos_input_metrics.m
-native/ios/MoxiHost.xcodeproj/project.pbxproj	MoxiAppViewController.m | main.m | moxi_ios_host.m | sourcecode.c.objc MoxiAppViewController.m | sourcecode.c.objc main.m | sourcecode.c.objc moxi_ios_host.m
+native/ios/MoxiHost.xcodeproj/project.pbxproj	MoxiAppViewController.m | main.m | moxi_ios_host.m | ios_coretext_shape.m | sourcecode.c.objc MoxiAppViewController.m | sourcecode.c.objc main.m | sourcecode.c.objc moxi_ios_host.m | sourcecode.c.objc ios_coretext_shape.m
+scripts/ios_math_native.sh	$repo_dir/native/ios/ios_math_font.m | ios_math_font.m
+scripts/ios_metal_native.sh	$repo_dir/native/macos_metal.m
 native/tests/build_timing_probe.sh	$out/parts.m | $out/path-window.m | native/tests/macos_frame_metrics.m
 native/tests/macos_draw_timing.patch	parts.m
 native/tests/macos_frame_timing.patch	macos_window.m | path-window.m

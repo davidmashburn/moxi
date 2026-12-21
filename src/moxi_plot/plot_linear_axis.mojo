@@ -7,7 +7,7 @@ from moxi.scene import Scene
 from moxi.scene_text import SceneTextStyle, TEXT_ALIGN_CENTER, TEXT_ALIGN_END, TEXT_ALIGN_START
 from moxi.style import Color
 from .axis_text import AxisLine, AxisMeasurements
-from .plot_point import PlotScale
+from .plot_point import PlotScale, SCALE_TEMPORAL
 
 
 struct _LinearTicks(ImplicitlyCopyable):
@@ -234,10 +234,17 @@ struct AxisLayout(Movable):
                 self.bottom = max(self.bottom, r.y + r.height - (0 if horizontal else length))
 
 
+def _linear_tick_text(scale: PlotScale, ticks: _LinearTicks, index: Int) -> String:
+    if scale.kind == SCALE_TEMPORAL:
+        var value = Float32(ticks.value_at(Float64(ticks.first + index)))
+        return scale.format(value)
+    return ticks.label(index)
+
+
 def remember_linear_labels(mut measurements: AxisMeasurements, scale: PlotScale, length: Float32):
     var ticks = _LinearTicks(scale, length)
     for i in range(ticks.count):
-        measurements.remember(ticks.label(i))
+        measurements.remember(_linear_tick_text(scale, ticks, i))
 
 
 def linear_layout(scale: PlotScale, length: Float32, style: SceneTextStyle, horizontal: Bool, measurements: AxisMeasurements) -> AxisLayout:
@@ -246,7 +253,7 @@ def linear_layout(scale: PlotScale, length: Float32, style: SceneTextStyle, hori
     var result = AxisLayout()
     for i in range(ticks.count):
         var offset = ticks.offset(i, length, reverse)
-        var text = ticks.label(i)
+        var text = _linear_tick_text(scale, ticks, i)
         result.add(text, offset, measurements.line(text, style), horizontal,
             _horizontal_label_align(offset, length) if horizontal else TEXT_ALIGN_END)
     result.finish(horizontal, length)

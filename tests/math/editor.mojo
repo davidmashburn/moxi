@@ -41,7 +41,7 @@ def check_template_anchors() raises:
 
     var start = MathEditorState("abc")
     start.command(MathCommand.FRACTION)
-    assert_equal(start.document.text(), "row(frac(?, ?), abc)")
+    assert_equal(start.document.text(), "frac(abc, ?)")
     var sibling = MathEditorState("row(abc, def)")
     sibling.focus(sibling.document.nodes[sibling.document.root].children[1])
     sibling.command(MathCommand.ROOT)

@@ -46,3 +46,7 @@ trait CanvasView(ImplicitlyCopyable & Deinitable):
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         ...
+
+    def prime_host_input(mut self, bounds: Rect):
+        """Apply the latest hosted layout rect before viewport input."""
+        pass

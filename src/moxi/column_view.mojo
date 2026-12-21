@@ -10,6 +10,7 @@ from .content_layout import AxisSize, LayoutStyle, LayoutNode, LayoutTree
 from .layout import (
     ALIGN_CENTER,
     ALIGN_END,
+    ALIGN_START,
     ALIGN_STRETCH,
     COLUMN_AXIS,
     ColumnLayout,
@@ -2145,4 +2146,7 @@ def make_row(bounds: Rect, padding: Float32, spacing: Float32) -> ColumnView:
     """Build a horizontal container with flexible children by default."""
     var row = ColumnView(bounds, padding, spacing)
     row.set_row_layout()
+    # Rows are usually toolbars; keep children at their declared height instead
+    # of stretching them to the panel's full cross-axis extent.
+    row.set_cross_alignment(ALIGN_START)
     return row^

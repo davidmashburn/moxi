@@ -67,11 +67,16 @@ struct MathFont(ImplicitlyCopyable):
             result.append(MathGlyph(id, 0, top + self.metric(id, size, 1), size, self.metric(id, size, 0)))
         return result^
 
+def math_font_is_open() -> Bool:
+    return external_call["moxi_math_font_is_open", Int32]() != 0
+
 def open_math_font(path: String) raises:
+    if math_font_is_open():
+        return
     var source = path
     var ptr = source.as_c_string_span()
-    if external_call["moxi_math_font_open", Int32](ptr.ptr()) == 0:
-        raise Error("Pinned math font missing, already open, or has no MATH table")
+    if external_call["moxi_math_font_open", Int32](ptr.ptr()) == 0 and not math_font_is_open():
+        raise Error("Pinned math font missing or has no MATH table")
 
 def close_math_font():
     external_call["moxi_math_font_close", NoneType]()

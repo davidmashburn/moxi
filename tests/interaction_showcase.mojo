@@ -49,7 +49,7 @@ def main():
     test_check(len(component.columns) == 3)
     test_check(component.tree.selection.item_count() == 3)
     test_check(component.scrollbar.can_scroll())
-    test_check(component.scene(canvas).count() > 20)
+    test_check(component.scene(canvas, INTERACTION_SHOWCASE_CANVAS_ID).count() > 20)
 
     test_check(component.update(action(INTERACTION_SHOWCASE_SELECT_NEXT_ID), view))
     test_check(component.collection.focus_index() == 2)
@@ -263,7 +263,7 @@ def main():
     native_drop.set_target(INTERACTION_SHOWCASE_CANVAS_ID)
     test_check(component.update(native_drop, view))
     test_check(component.collection.key_at(2) == 107)
-    test_check(component.scene(canvas).count() > 20)
+    test_check(component.scene(canvas, INTERACTION_SHOWCASE_CANVAS_ID).count() > 20)
 
     # An open scene popup owns the pointer stream: clicking its modal outside
     # area must not move focus to the underlying canvas or leave it pressed.

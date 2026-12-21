@@ -86,7 +86,7 @@ from .plot_marks import (
     PLOT_TRICONTOUR,
     PLOT_WATERFALL,
 )
-from .plot_point import PlotPoint, PlotScale, SCALE_BAND, SCALE_LINEAR, SCALE_LOG, SCALE_ORDINAL
+from .plot_point import PlotPoint, PlotScale, SCALE_BAND, SCALE_LINEAR, SCALE_LOG, SCALE_ORDINAL, SCALE_TEMPORAL
 from .plot_series import PlotHit, PlotSeries
 
 
@@ -391,19 +391,40 @@ struct Plot:
             top_margin += title_margin
             if self.show_legend:
                 bottom_margin += 24
-        elif self.label_style and self._uses_cartesian_axes():
+        elif self._uses_cartesian_axes():
             var categorical = len(self.series) == 1 and len(self.series[0].category_labels) > 0
             var categories_on_y = categorical and self.series[0].categories_on_y
             if (not categorical or categories_on_y) and not len(self.x_labels):
-                for i in range(6):
-                    self._axis_measurements.remember(String(self.x_scale.tick(i, 5)))
-                var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
-                bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
-            if not categories_on_y and not len(self.y_labels):
-                for i in range(6):
-                    self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
-                var axis = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
-                left_margin = max(left_margin, ceil(axis.left) + 5)
+                var narrow_temporal_x = self.bounds.width < 430.0 and self.x_scale.kind == SCALE_TEMPORAL
+                if narrow_temporal_x:
+                    remember_linear_labels(self._axis_measurements, self.x_scale, self.bounds.width)
+                    var axis = linear_layout(self.x_scale, self.bounds.width, style, True, self._axis_measurements)
+                    bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
+                elif self.label_style:
+                    for i in range(6):
+                        self._axis_measurements.remember(self.x_scale.format(self.x_scale.tick(i, 5)))
+                    var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
+                    bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
+            if self.label_style:
+                if not categories_on_y and not len(self.y_labels):
+                    for i in range(6):
+                        self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
+                    var axis = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
+                    left_margin = max(left_margin, ceil(axis.left) + 5)
+        if self.bounds.width < 430.0 and self._uses_cartesian_axes() and self.label_style:
+            for i in range(6):
+                self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
+            var narrow_y = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
+            left_margin = max(left_margin, ceil(narrow_y.left) + 10.0)
+            left_margin = max(left_margin, 58.0)
+            if self.facet_count() > 0 and self.bounds.width < 480.0:
+                for facet_index in range(len(self.facet_values)):
+                    var facet_label = self.facet_values[facet_index]
+                    self._axis_measurements.remember(facet_label)
+                    var facet_line = self._axis_measurements.line(facet_label, style)
+                    left_margin = max(left_margin, facet_line.advance + 14.0)
+        elif self.bounds.width < 430.0 and self._uses_linear_axis_style():
+            left_margin = max(left_margin, 58.0)
         var width = self.bounds.width - left_margin - right_margin
         var height = self.bounds.height - top_margin - bottom_margin
         if width < 0.0:
@@ -1012,6 +1033,13 @@ struct Plot:
                     if point.y > maximum_y:
                         maximum_y = point.y
         if found:
+            if self.facet_count() > 0 and self.y_scale.kind == SCALE_LINEAR:
+                var span_y = maximum_y - minimum_y
+                if span_y <= 0:
+                    span_y = max(abs(maximum_y), abs(minimum_y), Float32(1))
+                var pad_y = span_y * 0.08
+                maximum_y += pad_y
+                minimum_y -= pad_y
             self.x_scale.set_domain(minimum_x, maximum_x)
             self.y_scale.set_domain(minimum_y, maximum_y)
         else:
@@ -1728,7 +1756,7 @@ struct Plot:
         for index in range(6):
             var fraction = Float32(index) / 5
             var offset = length * (fraction if horizontal else 1 - fraction)
-            var text = String(scale.tick(index, 5))
+            var text = scale.format(scale.tick(index, 5))
             var align = TEXT_ALIGN_END
             if horizontal:
                 align = TEXT_ALIGN_START if index == 0 else (TEXT_ALIGN_END if index == 5 else TEXT_ALIGN_CENTER)
@@ -1826,28 +1854,62 @@ struct Plot:
         var x_layout = AxisLayout()
         var y_layout = AxisLayout()
         var style = self._axis_label_style()
-        if self.label_style:
-            if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+        var margin_y_tick_labels = self.bounds.width < 430.0
+        var narrow_temporal_x = margin_y_tick_labels and self.x_scale.kind == SCALE_TEMPORAL and not ordinal_x
+        if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+            if narrow_temporal_x:
+                x_layout = linear_layout(
+                    self.x_scale, self.plot_area.width, style, True, self._axis_measurements
+                )
+            elif self.label_style:
                 x_layout = self._six_tick_layout(self.x_scale, self.plot_area.width, True, style)
-            if not categories_on_y and not ordinal_y:
+        if self.label_style:
+            if not categories_on_y and not ordinal_y and not margin_y_tick_labels:
                 y_layout = self._six_tick_layout(self.y_scale, self.plot_area.height, False, style)
+        if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+            var x_tick_count = len(x_layout.labels) if narrow_temporal_x else 6
+            var axis_y = self.plot_area.y + self.plot_area.height
+            for index in range(x_tick_count):
+                if narrow_temporal_x:
+                    ref x_label = x_layout.labels[index]
+                    var x = self.plot_area.x + Float32(x_label.offset)
+                    scene.append_line(
+                        160 + index,
+                        Point(x, axis_y),
+                        Point(x, axis_y + 5.0),
+                        self.axis_color,
+                        1.0,
+                    )
+                    if self.label_style or narrow_temporal_x:
+                        x_label.paint(scene, 700 + index, Point(self.plot_area.x, axis_y), self.axis_color, style)
+                    else:
+                        scene.append_text(
+                            700 + index,
+                            x_label.text,
+                            Rect(x - 24, axis_y + 6, 48, 16),
+                            self.axis_color,
+                        )
+                else:
+                    var fraction = Float32(index) / 5.0
+                    var x = self.plot_area.x + self.plot_area.width * fraction
+                    scene.append_line(
+                        160 + index,
+                        Point(x, axis_y),
+                        Point(x, axis_y + 5.0),
+                        self.axis_color,
+                        1.0,
+                    )
+                    if self.label_style:
+                        x_layout.labels[index].paint(scene, 700 + index, Point(self.plot_area.x, axis_y), self.axis_color, style)
+                    else:
+                        scene.append_text(
+                            700 + index,
+                            self.x_scale.format(self.x_scale.tick(index, 5)),
+                            Rect(x - 24, axis_y + 6, 48, 16),
+                            self.axis_color,
+                        )
         for index in range(0, 6):
             var fraction = Float32(index) / 5.0
-            var x = self.plot_area.x + self.plot_area.width * fraction
-            var y = self.plot_area.y + self.plot_area.height
-            if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
-                scene.append_line(
-                    160 + index,
-                    Point(x, y),
-                    Point(x, y + 5.0),
-                    self.axis_color,
-                    1.0,
-                )
-                if self.label_style:
-                    x_layout.labels[index].paint(scene, 700 + index, Point(self.plot_area.x, y), self.axis_color, style)
-                else:
-                    scene.append_text(700 + index, String(self.x_scale.tick(index, 5)),
-                        Rect(x - 24, y + 6, 48, 16), self.axis_color)
             var horizontal_y = self.plot_area.y + self.plot_area.height * (1.0 - fraction)
             if not categories_on_y and not ordinal_y:
                 scene.append_line(
@@ -1858,7 +1920,24 @@ struct Plot:
                     1.0,
                 )
                 if self.label_style:
-                    y_layout.labels[index].paint(scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style)
+                    if margin_y_tick_labels:
+                        var tick_text = String(self.y_scale.tick(index, 5))
+                        var tick_style = style
+                        tick_style.align = TEXT_ALIGN_START
+                        var tick_box = self.plot_area.x - self.bounds.x - 8.0
+                        if tick_box < 36.0:
+                            tick_box = 36.0
+                        scene.append_text_styled(
+                            720 + index,
+                            tick_text,
+                            Rect(self.bounds.x + 4.0, horizontal_y - 8.0, tick_box, 16.0),
+                            self.axis_color,
+                            tick_style,
+                        )
+                    else:
+                        y_layout.labels[index].paint(
+                            scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style
+                        )
                 else:
                     scene.append_text(720 + index, String(self.y_scale.tick(index, 5)),
                         Rect(self.bounds.x + 2, horizontal_y - 8, 42, 16), self.axis_color)
@@ -1890,6 +1969,7 @@ struct Plot:
         # A collapsed data area has no drawable content or valid clip bounds.
         if self.plot_area.width <= 0 or self.plot_area.height <= 0:
             return scene^
+        var facet_row_label_in_margin = self.bounds.width < 480.0 and self.facet_count() > 0
         scene.push_clip(2, self.plot_area)
         if self.facet_count() > 0:
             var facet_height = self.plot_area.height / Float32(self.facet_count())
@@ -1906,12 +1986,13 @@ struct Plot:
                     self.grid_color,
                     1.0,
                 )
-                scene.append_text(
-                    70 + facet_index,
-                    self.facet_values[facet_index],
-                    Rect(self.plot_area.x + 4.0, facet_top + 2.0, 120.0, 16.0),
-                    self.axis_color,
-                )
+                if not facet_row_label_in_margin:
+                    scene.append_text(
+                        70 + facet_index,
+                        self.facet_values[facet_index],
+                        Rect(self.plot_area.x + 4.0, facet_top + 2.0, 120.0, 16.0),
+                        self.axis_color,
+                    )
             for column_index in range(facet_column_count):
                 var facet_left = self.plot_area.x + facet_width * Float32(column_index)
                 scene.append_line(
@@ -1951,6 +2032,23 @@ struct Plot:
                 )
         # Tick labels occupy the margins, outside the data clip.
         scene.pop_clip()
+        if facet_row_label_in_margin:
+            var facet_height = self.plot_area.height / Float32(self.facet_count())
+            var label_width = self.plot_area.x - self.bounds.x - 8.0
+            if label_width < 36.0:
+                label_width = 36.0
+            var facet_style = self._axis_label_style()
+            facet_style.align = TEXT_ALIGN_START
+            for facet_index in range(self.facet_count()):
+                var facet_top = self.plot_area.y + facet_height * Float32(facet_index)
+                var label_y = facet_top + facet_height * 0.5 - 8.0
+                scene.append_text_styled(
+                    70 + facet_index,
+                    self.facet_values[facet_index],
+                    Rect(self.bounds.x + 4.0, label_y, label_width, 16.0),
+                    self.axis_color,
+                    facet_style,
+                )
         if linear_axes:
             var area = self.plot_area
             var top_left = Point(area.x + 0.5, area.y + 0.5)

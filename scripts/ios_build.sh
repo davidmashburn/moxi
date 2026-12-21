@@ -11,19 +11,29 @@ fi
 app=${1:-spring}
 destination=${2:-simulator}
 layout=${3:-touch}
-usage="Usage: $0 [spring|counter|ripple|theme] [simulator|mac] [touch|desktop (ripple only)]"
+# shellcheck source=ios_app_registry.sh
+source "$(dirname "$0")/ios_app_registry.sh"
+usage="Usage: $0 [$(ios_app_usage_suffix)] [simulator|mac] [touch|desktop (ripple only)]"
 case "$destination" in
-  simulator) xcode_destination='generic/platform=iOS Simulator'; default_build=output/ios-host-sim ;;
-  mac) xcode_destination='platform=macOS,variant=Mac Catalyst,arch=arm64'; default_build=output/mac-catalyst ;;
+  simulator)
+    xcode_destination='generic/platform=iOS Simulator'
+    default_build=output/ios-host-sim
+    MOXI_IOS_NATIVE_PLATFORM=simulator
+    native_sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+    ;;
+  mac)
+    xcode_destination='platform=macOS,variant=Mac Catalyst,arch=arm64'
+    default_build=output/mac-catalyst
+    MOXI_IOS_NATIVE_PLATFORM=macabi
+    native_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+    ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
-case "$app" in
-  spring) display_name="Spring Study"; bundle_id=org.moxi.host-demo; subdir="" ;;
-  theme) display_name="Theme Showcase"; bundle_id=org.moxi.theme; subdir=/theme ;;
-  ripple) display_name="Ripple Tank"; bundle_id=org.moxi.ripple; subdir=/ripple ;;
-  counter) display_name=Counter; bundle_id=org.moxi.counter; subdir=/counter ;;
-  *) echo "$usage" >&2; exit 2 ;;
-esac
+export MOXI_IOS_NATIVE_PLATFORM
+ios_app_resolve_metadata "$app" || { echo "$usage" >&2; exit 2; }
+display_name=$MOXI_IOS_DISPLAY_NAME
+bundle_id=$MOXI_IOS_BUNDLE_ID
+subdir=$MOXI_IOS_SUBDIR
 if [[ $# -gt 3 || ( $# -eq 3 && $app != ripple ) ]]; then echo "$usage" >&2; exit 2; fi
 case "$layout" in
   touch) desktop_layout=0 ;;
@@ -39,7 +49,72 @@ mkdir -p "$build_dir"
 build_dir="$(cd "$build_dir" && pwd)"
 app_dir="$build_dir/MoxiHost.app"
 
+# Avoid host SDKROOT / CPATH leakage from the parent environment.
+unset SDKROOT CPATH LIBRARY_PATH DYLD_LIBRARY_PATH
+export SDKROOT="$native_sdk"
+export ARCHS=arm64
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-15.0}"
+
+native_deps_base="${MOXI_IOS_NATIVE_DEPS_BASE:-${MOXI_IOS_BUILD_DIR:-$default_build}}"
+native_deps_base="${native_deps_base%/}"
+native_root="$(cd "$native_deps_base" && pwd)/DerivedData/native-$destination"
+export MOXI_HARFBUZZ_LIBS_DIR="$native_root/harfbuzz-libs"
+mkdir -p "$MOXI_HARFBUZZ_LIBS_DIR"
+
+harfbuzz_ldflags=()
+math_ldflags=()
+metal_ldflags=()
+
+if [[ "$app" == harfbuzz && -z "${MOXI_SKIP_IOS_HARFBUZZ:-}" ]]; then
+  derived="$native_root/harfbuzz-app"
+  mkdir -p "$derived"
+  export DERIVED_FILE_DIR="$derived"
+  export MOXI_HARFBUZZ_ADAPTER_DIR="$derived"
+  bash scripts/ios_harfbuzz_native.sh
+  while IFS= read -r arg; do harfbuzz_ldflags+=("$arg"); done <"$derived/linker.args"
+fi
+
+if [[ "$app" == metal-scene && -z "${MOXI_SKIP_IOS_METAL:-}" ]]; then
+  derived="$native_root/metal-app"
+  export DERIVED_FILE_DIR="$derived"
+  mkdir -p "$derived"
+  bash scripts/ios_metal_native.sh
+  while IFS= read -r arg; do metal_ldflags+=("$arg"); done <"$derived/metal_linker.args"
+fi
+
+if [[ "$app" == formula-editor && -z "${MOXI_SKIP_IOS_MATH:-}" ]]; then
+  derived="$native_root/math-app"
+  export MOXI_HARFBUZZ_ADAPTER_DIR="$native_root/harfbuzz-app"
+  mkdir -p "$derived" "$MOXI_HARFBUZZ_ADAPTER_DIR"
+  export DERIVED_FILE_DIR="$derived"
+  bash scripts/ios_math_native.sh
+  while IFS= read -r arg; do math_ldflags+=("$arg"); done <"$derived/math_linker.args"
+fi
+
 build_settings=(GCC_TREAT_WARNINGS_AS_ERRORS=YES)
+if ((${#harfbuzz_ldflags[@]})); then
+  hb_extra=""
+  for arg in "${harfbuzz_ldflags[@]}"; do hb_extra+=" $arg"; done
+  build_settings+=("OTHER_LDFLAGS=\$(inherited)${hb_extra}")
+fi
+if ((${#math_ldflags[@]})); then
+  math_extra=""
+  for arg in "${math_ldflags[@]}"; do math_extra+=" $arg"; done
+  if ((${#harfbuzz_ldflags[@]})); then
+    build_settings[-1]="OTHER_LDFLAGS=\$(inherited)${hb_extra}${math_extra}"
+  else
+    build_settings+=("OTHER_LDFLAGS=\$(inherited)${math_extra}")
+  fi
+fi
+if ((${#metal_ldflags[@]})); then
+  metal_extra=""
+  for arg in "${metal_ldflags[@]}"; do metal_extra+=" $arg"; done
+  if ((${#harfbuzz_ldflags[@]})) || ((${#math_ldflags[@]})); then
+    build_settings[-1]="${build_settings[-1]}${metal_extra}"
+  else
+    build_settings+=("OTHER_LDFLAGS=\$(inherited)${metal_extra}")
+  fi
+fi
 if [[ -n "${MOXI_CLANG_FRAGMENT_DIR:-}" ]]; then
   mkdir -p "$MOXI_CLANG_FRAGMENT_DIR"
   fragment_dir="$(cd "$MOXI_CLANG_FRAGMENT_DIR" && pwd)"
@@ -68,6 +143,28 @@ xcodebuild -quiet \
 echo "Built $app for $destination: $app_dir"
 if [[ $destination == mac ]]; then
   file "$app_dir/Contents/MacOS/MoxiHost"
+  if [[ "$app" == formula-editor || "$app" == harfbuzz ]]; then
+    resources="$app_dir/Contents/Resources"
+    if [[ "$app" == formula-editor ]]; then
+      [[ -f "$resources/STIXTwoMath-Regular.otf" ]] || { echo "Missing bundled math font in $resources" >&2; exit 1; }
+    fi
+    if [[ "$app" == harfbuzz ]]; then
+      for f in MoxiTestPrimary.ttf MoxiTestFallback.ttf MoxiTestWide.ttf; do
+        [[ -f "$resources/$f" ]] || { echo "Missing bundled test font $f in $resources" >&2; exit 1; }
+      done
+    fi
+  fi
 else
   file "$app_dir/MoxiHost"
+  if [[ "$app" == formula-editor || "$app" == harfbuzz ]]; then
+    if [[ "$app" == formula-editor ]]; then
+      [[ -f "$app_dir/STIXTwoMath-Regular.otf" ]] \
+        || { echo "Missing STIXTwoMath-Regular.otf in $app_dir" >&2; exit 1; }
+    fi
+    if [[ "$app" == harfbuzz ]]; then
+      for f in MoxiTestPrimary.ttf MoxiTestFallback.ttf MoxiTestWide.ttf; do
+        [[ -f "$app_dir/$f" ]] || { echo "Missing bundled test font $f" >&2; exit 1; }
+      done
+    fi
+  fi
 fi

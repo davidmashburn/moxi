@@ -1,20 +1,14 @@
 """GPU scene component; links the offscreen Metal renderer."""
 
-from moxi import (
-    App,
-    Color,
-    ColumnView,
-    Component,
-    MacOSMetalRenderer,
-    Point,
-    Rect,
-    Scene,
-    default_panel_style,
-    default_surface_style,
+from moxi import App, ColumnView, MacOSMetalRenderer, Rect, Scene
+from moxi.component import Component
+
+from moxi_demo.metal_scene_lesson import (
+    METAL_SCENE_CANVAS_ID,
+    build_metal_scene_column,
+    metal_scene_desktop_body,
+    metal_scene_geometry,
 )
-
-
-comptime METAL_CANVAS_ID = 1
 
 
 struct MetalSceneDemo(Component):
@@ -24,49 +18,11 @@ struct MetalSceneDemo(Component):
         pass
 
     def build(self, bounds: Rect) -> ColumnView:
-        var root = ColumnView(bounds, 20.0, 10.0)
-        root.set_surface_style(default_surface_style())
-        root.set_panel(
-            0,
-            Rect(
-                bounds.x + 16.0,
-                bounds.y + 16.0,
-                bounds.width - 32.0,
-                bounds.height - 32.0,
-            ),
-            default_panel_style(),
-        )
-        root.add_label(10, "Metal scene component", 32.0)
-        root.add_canvas(METAL_CANVAS_ID, "Metal scene", bounds.height - 100.0)
-        root.layout()
-        return root^
+        _ = METAL_SCENE_CANVAS_ID
+        return build_metal_scene_column(bounds, metal_scene_desktop_body())
 
     def scene(self, bounds: Rect) -> Scene:
-        var scene = Scene()
-        scene.append_rounded_rect(
-            1,
-            bounds,
-            Color(0.055, 0.085, 0.15, 1.0),
-            16.0,
-        )
-        scene.append_text(
-            2,
-            "Metal scene",
-            Rect(bounds.x + 22.0, bounds.y + 18.0, bounds.width - 44.0, 28.0),
-            Color(0.82, 0.92, 1.0, 1.0),
-        )
-        for index in range(18):
-            var x = bounds.x + 28.0 + Float32(index) * 14.0
-            var top = bounds.y + 72.0
-            var bottom = bounds.y + bounds.height - 24.0 - Float32(index % 5) * 18.0
-            scene.append_line(
-                100 + index,
-                Point(x, top),
-                Point(bounds.x + bounds.width - 28.0 - Float32(index) * 9.0, bottom),
-                Color(0.25, 0.75, 1.0, 0.84),
-                2.0,
-            )
-        return scene^
+        return metal_scene_geometry(bounds)
 
 
 def main() raises:

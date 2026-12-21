@@ -244,6 +244,8 @@ static void scene_region_transform(NSDictionary *region, NSRect *clip_out, float
     }
 }
 @end
+int32_t moxi_math_font_is_open(void) { return (math_font && hb_font) ? 1 : 0; }
+
 int32_t moxi_math_font_open(const char *path) {
     if (math_font || hb_font) return 0; /* one owned session, no silent replacement */
     NSURL *url=[NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];

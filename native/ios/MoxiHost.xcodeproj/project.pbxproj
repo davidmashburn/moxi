@@ -11,7 +11,11 @@
 		A00000000000000000000002 /* MoxiAppViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000012 /* MoxiAppViewController.m */; };
 		A00000000000000000000003 /* moxi_ios_host.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* moxi_ios_host.m */; };
 		A00000000000000000000007 /* mojo_apple_runtime.c in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000018 /* mojo_apple_runtime.c */; };
+		A00000000000000000000008 /* moxi_host_scene.c in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000019 /* moxi_host_scene.c */; };
+		A0000000000000000000000A /* moxi_metal_stub.c in Sources */ = {isa = PBXBuildFile; fileRef = A0000000000000000000001A /* moxi_metal_stub.c */; };
+		A00000000000000000000009 /* ios_coretext_shape.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000024 /* ios_coretext_shape.m */; };
 		A00000000000000000000004 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000021 /* UIKit.framework */; };
+		A0000000000000000000000A /* CoreText.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000025 /* CoreText.framework */; };
 		A00000000000000000000005 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000022 /* Metal.framework */; };
 		A00000000000000000000006 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A00000000000000000000023 /* MetalKit.framework */; };
 /* End PBXBuildFile section */
@@ -23,12 +27,16 @@
 		A00000000000000000000014 /* MoxiAppViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MoxiAppViewController.h; sourceTree = "<group>"; };
 		A00000000000000000000013 /* moxi_ios_host.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = moxi_ios_host.m; sourceTree = "<group>"; };
 		A00000000000000000000018 /* mojo_apple_runtime.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = mojo_apple_runtime.c; sourceTree = "<group>"; };
+		A00000000000000000000019 /* moxi_host_scene.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_host_scene.c; sourceTree = "<group>"; };
+		A0000000000000000000001A /* moxi_metal_stub.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_metal_stub.c; sourceTree = "<group>"; };
 		A00000000000000000000015 /* moxi_ios_host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = moxi_ios_host.h; sourceTree = "<group>"; };
 		A00000000000000000000016 /* moxi_host.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = moxi_host.h; sourceTree = "<group>"; };
 		A00000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A00000000000000000000021 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		A00000000000000000000022 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		A00000000000000000000023 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		A00000000000000000000024 /* ios_coretext_shape.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ios_coretext_shape.m; sourceTree = "<group>"; };
+		A00000000000000000000025 /* CoreText.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreText.framework; path = System/Library/Frameworks/CoreText.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -39,6 +47,7 @@
 				A00000000000000000000004 /* UIKit.framework in Frameworks */,
 				A00000000000000000000005 /* Metal.framework in Frameworks */,
 				A00000000000000000000006 /* MetalKit.framework in Frameworks */,
+				A0000000000000000000000A /* CoreText.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -62,6 +71,7 @@
 				A00000000000000000000011 /* main.m */,
 				A00000000000000000000012 /* MoxiAppViewController.m */,
 				A00000000000000000000014 /* MoxiAppViewController.h */,
+				A00000000000000000000024 /* ios_coretext_shape.m */,
 			);
 			path = .;
 			sourceTree = "<group>";
@@ -71,6 +81,8 @@
 			children = (
 				A00000000000000000000013 /* moxi_ios_host.m */,
 				A00000000000000000000018 /* mojo_apple_runtime.c */,
+				A00000000000000000000019 /* moxi_host_scene.c */,
+				A0000000000000000000001A /* moxi_metal_stub.c */,
 				A00000000000000000000015 /* moxi_ios_host.h */,
 				A00000000000000000000016 /* moxi_host.h */,
 			);
@@ -104,6 +116,7 @@
 			buildConfigurationList = A00000000000000000000061 /* Build configuration list for PBXNativeTarget "MoxiHost" */;
 			buildPhases = (
 				A00000000000000000000033 /* Compile portable app */,
+				A00000000000000000000034 /* Bundle catalog resources */,
 				A00000000000000000000030 /* Sources */,
 				A00000000000000000000031 /* Frameworks */,
 				A00000000000000000000032 /* Resources */,
@@ -171,6 +184,20 @@
 			shellPath = /bin/sh;
 			shellScript = "\"$SRCROOT/../../scripts/ios_compile_app.sh\"";
 		};
+		A00000000000000000000034 /* Bundle catalog resources */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle catalog resources";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/../../scripts/ios_bundle_app_resources.sh\"\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -182,6 +209,9 @@
 				A00000000000000000000002 /* MoxiAppViewController.m in Sources */,
 				A00000000000000000000003 /* moxi_ios_host.m in Sources */,
 				A00000000000000000000007 /* mojo_apple_runtime.c in Sources */,
+				A00000000000000000000008 /* moxi_host_scene.c in Sources */,
+				A0000000000000000000000A /* moxi_metal_stub.c in Sources */,
+				A00000000000000000000009 /* ios_coretext_shape.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

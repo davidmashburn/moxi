@@ -34,6 +34,20 @@ struct RasterImage(ImplicitlyCopyable):
         else:
             self.pixels[:].fill(0)
 
+    def fill_solid(mut self, color: Color):
+        """Paint opaque RGBA into every pixel (for hosted bitmap backgrounds)."""
+        if self.is_empty():
+            return
+        var r = UInt8(Int(max(Float32(0.0), min(color.red * 255.0 + 0.5, 255.0))))
+        var g = UInt8(Int(max(Float32(0.0), min(color.green * 255.0 + 0.5, 255.0))))
+        var b = UInt8(Int(max(Float32(0.0), min(color.blue * 255.0 + 0.5, 255.0))))
+        var a = UInt8(Int(max(Float32(0.0), min(color.alpha * 255.0 + 0.5, 255.0))))
+        for offset in range(0, len(self.pixels), 4):
+            self.pixels[offset] = r
+            self.pixels[offset + 1] = g
+            self.pixels[offset + 2] = b
+            self.pixels[offset + 3] = a
+
     def is_empty(self) -> Bool:
         return self.width == 0 or self.height == 0
 

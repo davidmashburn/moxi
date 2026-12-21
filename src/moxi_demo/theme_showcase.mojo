@@ -74,7 +74,7 @@ struct ThemeShowcaseState(HostedComponentState):
     var checkbox_checked: Bool
     var switch_checked: Bool
 
-    def __init__(out self):
+    def __init__(out self) raises:
         self.theme_mode = THEME_DARK
         self.click_count = 0
         self.status_message = "Ready. Click theme buttons to switch palettes."

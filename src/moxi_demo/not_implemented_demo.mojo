@@ -2,6 +2,7 @@
 
 from moxi.app import CounterState
 from moxi.component import Component, ComponentSlot
+from moxi.hosted_component import HostedComponentState
 from moxi.column_view import ColumnView
 from moxi.event import Event
 from moxi.geometry import Rect
@@ -16,7 +17,7 @@ comptime PATTERN_FIRST_OFFSET = 100
 comptime PATTERN_SECOND_OFFSET = 200
 
 
-struct NotImplementedDemo(Component):
+struct NotImplementedDemo(HostedComponentState):
     """Demonstrate inert content, surrounding input, and normal replacement."""
 
     var host_clicks: Int
@@ -25,7 +26,7 @@ struct NotImplementedDemo(Component):
     var second: ComponentSlot[NotImplemented]
     var counter: ComponentSlot[CounterState]
 
-    def __init__(out self):
+    def __init__(out self) raises:
         self.host_clicks = 0
         self.show_implemented_counter = False
         self.first = ComponentSlot(

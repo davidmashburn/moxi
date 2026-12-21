@@ -4,6 +4,7 @@ from moxi.app_host import (
     HostedApp,
     ACTION, FONT_SERIF, WEIGHT_BOLD, STYLE_PRIMARY, STYLE_SECONDARY,
     begin, end, clip, pop_clip, rect, ellipse, line, text, button, slider,
+    SEMANTIC_ACTION,
 )
 from palette import PAPER, INK, BRASS, WHITE, SECONDARY_FILL, SLIDER_TRACK
 from spring_model import (
@@ -85,8 +86,8 @@ struct App(HostedApp):
         return not self.model.dragging and (self.model.displacement != 0 or self.model.velocity != 0)
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
-        if kind == ACTION:
-            self.model.action(id, x)
+        if kind == ACTION or kind == SEMANTIC_ACTION:
+            self.model.action(id, x if kind == ACTION else Float32(0))
             return
         var layout = self.layout
         self.model.input(kind, id, x - layout.left, y - layout.stage_top,

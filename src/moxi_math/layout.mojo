@@ -520,8 +520,12 @@ struct MathLayout(ImplicitlyCopyable):
         for node in doc.nodes:
             ids+=String(node.id)+","
         if text==self.last_text and ids==self.last_ids and size==self.last_size:
-            self.snapshot.measured_nodes=0
-            return
+            # Hosted apps may publish before the native math font session opens;
+            # do not keep an empty glyph snapshot once the document has text.
+            if len(self.snapshot.glyphs) > 0 or text == "":
+                self.snapshot.measured_nodes=0
+                return
+            self.cache.clear()
         if len(self.cache)>40000:
             self.cache.clear()
         self.measured=0

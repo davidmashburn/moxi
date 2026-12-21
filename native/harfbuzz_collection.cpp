@@ -1,6 +1,8 @@
 #include "harfbuzz_collection.h"
 #include <hb-ft.h>
+#if !defined(MOXI_NO_FONTCONFIG)
 #include <fontconfig/fontconfig.h>
+#endif
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
@@ -123,6 +125,11 @@ extern "C" int moxi_font_collection_add_file(MoxiFontCollection *c, const char *
     c->faces.push_back(face); c->changed(); return 1;
 }
 extern "C" int moxi_font_collection_add_family(MoxiFontCollection *c, const char *family) {
+#if defined(MOXI_NO_FONTCONFIG)
+    (void)c;
+    (void)family;
+    return 0;
+#else
     if (!c || !family || !*family || !FcInit()) return 0;
     FcPattern *p = FcPatternBuild(nullptr, FC_FAMILY, FcTypeString, family, nullptr);
     if (!p) return 0;
@@ -135,6 +142,7 @@ extern "C" int moxi_font_collection_add_family(MoxiFontCollection *c, const char
     int ok = FcPatternGetString(match, FC_FILE, 0, &path) == FcResultMatch
         && moxi_font_collection_add_file(c, reinterpret_cast<const char *>(path), index);
     FcPatternDestroy(match); return ok;
+#endif
 }
 extern "C" int moxi_font_collection_policy(MoxiFontCollection *c, int policy) {
     if (!c || (policy != MOXI_FONT_NOTDEF && policy != MOXI_FONT_REJECT)) return 0;
