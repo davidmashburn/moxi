@@ -13,6 +13,26 @@ static __weak MoxiAppViewController *currentApp;
 @property(nonatomic) int32_t appStyle;
 @end
 @implementation MoxiButton
+- (void)updateConfiguration {
+    [super updateConfiguration];
+    UIButtonConfiguration *config = self.configuration;
+    if (!config) return;
+    // The app supplies colors for its surface, which may differ from UIKit's
+    // current appearance. Derive disabled text from that foreground as well.
+    UIColor *foreground = config.baseForegroundColor;
+    if (!self.enabled && foreground) {
+        UIColor *disabledForeground = [foreground colorWithAlphaComponent:0.6];
+        config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(
+            NSDictionary<NSAttributedStringKey, id> *attributes) {
+            NSMutableDictionary *result = [attributes mutableCopy];
+            result[NSForegroundColorAttributeName] = disabledForeground;
+            return result;
+        };
+    } else {
+        config.titleTextAttributesTransformer = nil;
+    }
+    self.configuration = config;
+}
 @end
 
 @interface MoxiTextField : UITextField
@@ -891,7 +911,8 @@ void moxi_host_control_state(int32_t identifier, int32_t enabled, int32_t select
         ((MoxiSwitchRow *)control).toggle.enabled = control.enabled;
         return;
     }
-    UIAccessibilityTraits traits = control.accessibilityTraits;
+    UIAccessibilityTraits traits = control.accessibilityTraits & ~UIAccessibilityTraitNotEnabled;
+    if (!control.enabled) traits |= UIAccessibilityTraitNotEnabled;
     control.accessibilityTraits = selected ? traits | UIAccessibilityTraitSelected
                                            : traits & ~UIAccessibilityTraitSelected;
 }
