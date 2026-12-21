@@ -32,7 +32,10 @@ struct Form(Screen):
         ui.label(canonical_form_hint())
         ui.text_input("Name", self.name, Self.change_name, hint="Enter your name")
         ui.button(canonical_form_submit_label(), Self.submit, role=RecipeRole.primary())
-        ui.label(String("Submitted: ", self.submissions))
+        var confirmation = String("Submissions: ", self.submissions)
+        if self.submitted_name != "":
+            confirmation = String("Submitted: ", self.submitted_name, " (", self.submissions, ")")
+        ui.label(confirmation)
 
 
 def make_form() -> HandlerHost[Form]:
