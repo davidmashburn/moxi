@@ -70,6 +70,57 @@
 #else
 #define MOXI_TEST_SHORT_HOSTED_VIEW 0
 #endif
+#if MOXI_TEST_AUTHORING_COUNTER || MOXI_TEST_SHARED || MOXI_TEST_ALIGNMENT \
+    || MOXI_TEST_ROW || MOXI_TEST_NESTED || MOXI_TEST_COMPOSED
+#define MOXI_TEST_CATALOG_ACTIONS 1
+#else
+#define MOXI_TEST_CATALOG_ACTIONS 0
+#endif
+
+#if MOXI_TEST_CATALOG_ACTIONS
+enum emitted_kind { EMITTED_LABEL, EMITTED_BUTTON, EMITTED_FIELD };
+struct emitted_item {
+    enum emitted_kind kind;
+    int32_t id;
+    char text[256];
+};
+static struct emitted_item emitted_items[64];
+static int emitted_count;
+
+static void record_emitted(enum emitted_kind kind, int32_t id, const char *text) {
+    assert(emitted_count < (int)(sizeof emitted_items / sizeof emitted_items[0]));
+    struct emitted_item *item = &emitted_items[emitted_count++];
+    item->kind = kind;
+    item->id = id;
+    assert(strlen(text) < sizeof item->text);
+    strcpy(item->text, text);
+}
+
+static int32_t emitted_id(enum emitted_kind kind, const char *text, int occurrence) {
+    for (int i = 0; i < emitted_count; i++) {
+        struct emitted_item *item = &emitted_items[i];
+        if (item->kind == kind && !strcmp(item->text, text) && occurrence-- == 0)
+            return item->id;
+    }
+    fprintf(stderr, "Missing emitted item: %s\n", text);
+    assert(0);
+    return 0;
+}
+
+static void assert_emitted(enum emitted_kind kind, int32_t id, const char *text) {
+    for (int i = 0; i < emitted_count; i++) {
+        struct emitted_item *item = &emitted_items[i];
+        if (item->kind == kind && item->id == id) {
+            if (strcmp(item->text, text))
+                fprintf(stderr, "Emitted %d: expected '%s', got '%s'\n", id, text, item->text);
+            assert(!strcmp(item->text, text));
+            return;
+        }
+    }
+    fprintf(stderr, "Missing emitted id: %d\n", id);
+    assert(0);
+}
+#endif
 
 static alignas(MOXI_APP_STATE_ALIGNMENT) unsigned char states[2][MOXI_APP_STATE_BYTES];
 static int selected, controls, texts, clips, wave_circles, lines, scene_bitmaps;
@@ -143,6 +194,9 @@ static unsigned theme_button_bit(int32_t id) {
 
 void *moxi_host_app_state(void) { return states[selected]; }
 void moxi_host_begin(uint32_t color) {
+#if MOXI_TEST_CATALOG_ACTIONS
+    emitted_count = 0;
+#endif
 #if MOXI_TEST_HOSTED_CATALOG
     extent_during_present = 1;
     extent_before_end = 0;
@@ -269,6 +323,9 @@ void moxi_host_text(int32_t id, float x, float y, float w, float h,
     assert(face >= MOXI_APP_FONT_SYSTEM && face <= MOXI_APP_FONT_MONOSPACE);
     assert(weight >= MOXI_APP_WEIGHT_REGULAR && weight <= MOXI_APP_WEIGHT_BOLD);
     assert(align >= MOXI_APP_ALIGN_LEFT && align <= MOXI_APP_ALIGN_RIGHT);
+#if MOXI_TEST_CATALOG_ACTIONS
+    record_emitted(EMITTED_LABEL, id, text);
+#endif
 #if MOXI_TEST_FORM || MOXI_TEST_THEME
     if ((MOXI_TEST_THEME && id == 4001) || (MOXI_TEST_FORM && strcmp(text, "Name"))) {
         assert(strlen(text) < sizeof value_text);
@@ -312,6 +369,9 @@ void moxi_host_text_field(int32_t id, float x, float y, float w, float h,
                           uint32_t border, float radius, int32_t multiline) {
     assert(id > 0 && isfinite(x) && isfinite(y) && w > 0 && h > 0 && size > 0);
     assert(value && placeholder && label && *label && radius >= 0);
+#if MOXI_TEST_CATALOG_ACTIONS
+    record_emitted(EMITTED_FIELD, id, value);
+#endif
 #if MOXI_TEST_THEME
     record_bounds(x, y, w, h);
     field_count++;
@@ -343,6 +403,9 @@ void moxi_host_control(int32_t kind, int32_t id, float x, float y,
     assert(id > 0 && isfinite(x) && isfinite(y) && w > 0 && h > 0);
     assert(label && *label && glyph && radius >= 0);
     assert(style == MOXI_APP_STYLE_PRIMARY || style == MOXI_APP_STYLE_SECONDARY);
+#if MOXI_TEST_CATALOG_ACTIONS
+    if (kind == MOXI_APP_CONTROL_BUTTON) record_emitted(EMITTED_BUTTON, id, label);
+#endif
 #if MOXI_TEST_THEME
     record_bounds(x, y, w, h);
     unsigned bit = theme_button_bit(id);
@@ -597,8 +660,66 @@ int main(void) {
 #elif MOXI_TEST_HOSTED_AUTHORING
     assert(!frame(0));
     assert(controls >= 2 && texts > 0);
+#if MOXI_TEST_SHARED
+    int32_t left_field = emitted_id(EMITTED_FIELD, "Shared title", 0);
+    int32_t right_field = emitted_id(EMITTED_FIELD, "Shared title", 1);
+    int32_t left_status = emitted_id(EMITTED_LABEL, "Saved: Shared title | Status: Clean", 0);
+    int32_t right_status = emitted_id(EMITTED_LABEL, "Saved: Shared title | Status: Clean", 1);
+    int32_t left_apply = emitted_id(EMITTED_BUTTON, "Apply", 0);
+    int32_t right_apply = emitted_id(EMITTED_BUTTON, "Apply", 1);
+    int32_t left_revert = emitted_id(EMITTED_BUTTON, "Revert", 0);
+    int32_t right_revert = emitted_id(EMITTED_BUTTON, "Revert", 1);
+    assert(left_field != right_field && left_status != right_status);
+    assert(left_apply != right_apply && left_revert != right_revert);
+
+    moxi_app_text_input(left_field, "Left draft Ω");
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, left_field, "Left draft Ω");
+    assert_emitted(EMITTED_FIELD, right_field, "Shared title");
+    assert_emitted(EMITTED_LABEL, left_status, "Saved: Shared title | Status: Dirty");
+    assert_emitted(EMITTED_LABEL, right_status, "Saved: Shared title | Status: Clean");
+    moxi_app_input(MOXI_APP_ACTION, left_apply, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, right_field, "Shared title");
+    assert_emitted(EMITTED_LABEL, left_status, "Saved: Left draft Ω | Status: Clean");
+    assert_emitted(EMITTED_LABEL, right_status, "Saved: Left draft Ω | Status: Dirty");
+    moxi_app_input(MOXI_APP_ACTION, right_revert, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, right_field, "Left draft Ω");
+    assert_emitted(EMITTED_LABEL, right_status, "Saved: Left draft Ω | Status: Clean");
+
+    moxi_app_text_input(right_field, "Right draft 🙂");
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, left_field, "Left draft Ω");
+    assert_emitted(EMITTED_FIELD, right_field, "Right draft 🙂");
+    assert_emitted(EMITTED_LABEL, left_status, "Saved: Left draft Ω | Status: Clean");
+    assert_emitted(EMITTED_LABEL, right_status, "Saved: Left draft Ω | Status: Dirty");
+    moxi_app_input(MOXI_APP_ACTION, right_apply, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, left_status, "Saved: Right draft 🙂 | Status: Dirty");
+    assert_emitted(EMITTED_LABEL, right_status, "Saved: Right draft 🙂 | Status: Clean");
+    moxi_app_input(MOXI_APP_ACTION, left_revert, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, left_field, "Right draft 🙂");
+    assert_emitted(EMITTED_LABEL, left_status, "Saved: Right draft 🙂 | Status: Clean");
+
+    selected = 1;
+    moxi_app_reset();
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, left_field, "Shared title");
+    assert_emitted(EMITTED_FIELD, right_field, "Shared title");
+    selected = 0;
+    assert(!frame(0));
+    assert_emitted(EMITTED_FIELD, left_field, "Right draft 🙂");
+    assert_emitted(EMITTED_FIELD, right_field, "Right draft 🙂");
+    moxi_app_reset();
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, left_status, "Saved: Shared title | Status: Clean");
+    assert_emitted(EMITTED_LABEL, right_status, "Saved: Shared title | Status: Clean");
+#else
     for (int i = 0; i < 5; i++) moxi_app_input(MOXI_APP_ACTION, -1, 0, 0);
     frame(0);
+#endif
     puts("Portable hosted authoring C ABI tests passed");
 #elif MOXI_TEST_HOSTED_CATALOG
 #if MOXI_TEST_ANIMATION
@@ -630,24 +751,87 @@ int main(void) {
     assert(texts > 0 || controls > 0);
 #endif
 #endif
-#if MOXI_TEST_ALIGNMENT
-    assert(controls >= 3);
-    moxi_app_input(MOXI_APP_ACTION, 2, 0, 0);
-    frame(0);
+#if MOXI_TEST_AUTHORING_COUNTER
+    assert(!frame(0));
+    int32_t increment = emitted_id(EMITTED_BUTTON, "Increment", 0);
+    int32_t count = emitted_id(EMITTED_LABEL, "Count: 0", 0);
+    moxi_app_input(MOXI_APP_ACTION, increment, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 1");
+    moxi_app_input(MOXI_APP_ACTION, increment, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 2");
+    moxi_app_input(MOXI_APP_ACTION, -1, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 2");
+    selected = 1;
+    moxi_app_reset();
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 0");
+    selected = 0;
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 2");
+    moxi_app_reset();
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 0");
+#elif MOXI_TEST_ALIGNMENT
+    assert(!frame(0));
+    int32_t start = emitted_id(EMITTED_BUTTON, "Start", 0);
+    int32_t center = emitted_id(EMITTED_BUTTON, "Selected", 0);
+    int32_t end = emitted_id(EMITTED_BUTTON, "End", 0);
+    moxi_app_input(MOXI_APP_ACTION, start, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, start, "Selected");
+    assert_emitted(EMITTED_BUTTON, center, "Center");
+    assert_emitted(EMITTED_BUTTON, end, "End");
+    moxi_app_input(MOXI_APP_ACTION, end, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, start, "Start");
+    assert_emitted(EMITTED_BUTTON, center, "Center");
+    assert_emitted(EMITTED_BUTTON, end, "Selected");
+    moxi_app_input(MOXI_APP_ACTION, center, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, start, "Start");
+    assert_emitted(EMITTED_BUTTON, center, "Selected");
+    assert_emitted(EMITTED_BUTTON, end, "End");
 #elif MOXI_TEST_ROW
-    assert(controls >= 2);
-    moxi_app_input(MOXI_APP_ACTION, 3, 0, 0);
-    frame(0);
+    assert(!frame(0));
+    int32_t previous = emitted_id(EMITTED_BUTTON, "Previous", 0);
+    int32_t next = emitted_id(EMITTED_BUTTON, "Next", 0);
+    moxi_app_input(MOXI_APP_ACTION, next, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, previous, "Previous");
+    assert_emitted(EMITTED_BUTTON, next, "Selected");
+    moxi_app_input(MOXI_APP_ACTION, previous, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, previous, "Selected");
+    assert_emitted(EMITTED_BUTTON, next, "Next");
 #elif MOXI_TEST_NESTED
-    assert(controls >= 2);
-    moxi_app_input(MOXI_APP_ACTION, 21, 0, 0);
-    moxi_app_text_input(12, "iOS nested");
-    frame(0);
+    assert(!frame(0));
+    int32_t first = emitted_id(EMITTED_BUTTON, "One", 0);
+    int32_t second = emitted_id(EMITTED_BUTTON, "Two", 0);
+    int32_t field = emitted_id(EMITTED_FIELD, "Nested", 0);
+    moxi_app_input(MOXI_APP_ACTION, first, 0, 0);
+    moxi_app_text_input(field, "iOS nested Ω");
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, first, "Selected");
+    assert_emitted(EMITTED_BUTTON, second, "Two");
+    assert_emitted(EMITTED_FIELD, field, "iOS nested Ω");
+    moxi_app_input(MOXI_APP_ACTION, second, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_BUTTON, first, "One");
+    assert_emitted(EMITTED_BUTTON, second, "Selected");
+    assert_emitted(EMITTED_FIELD, field, "iOS nested Ω");
 #elif MOXI_TEST_COMPOSED
-    assert(controls >= 1);
-    moxi_app_input(MOXI_APP_ACTION, 1003, 0, 0);
-    frame(0);
-    assert(texts > 0);
+    assert(!frame(0));
+    int32_t increment = emitted_id(EMITTED_BUTTON, "Increment", 0);
+    int32_t count = emitted_id(EMITTED_LABEL, "Count: 0", 0);
+    moxi_app_input(MOXI_APP_ACTION, increment, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 1");
+    moxi_app_input(MOXI_APP_ACTION, increment, 0, 0);
+    assert(!frame(0));
+    assert_emitted(EMITTED_LABEL, count, "Count: 2");
 #elif MOXI_TEST_HOSTED_SCENE
     assert(texts >= 1 || scene_bitmaps == 1);
 #endif
