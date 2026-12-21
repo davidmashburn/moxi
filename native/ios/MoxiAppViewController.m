@@ -115,8 +115,6 @@ static __weak MoxiAppViewController *currentApp;
 @property(nonatomic, strong) NSURL *pendingExportTempURL;
 @property(nonatomic) int32_t fileExportStatus;
 @property(nonatomic) BOOL exportPickerVisible;
-@property(nonatomic, strong) NSMapTable<UITouch *, NSNumber *> *touchPointers;
-@property(nonatomic) int32_t nextTouchPointer;
 @property(nonatomic) int32_t paintGesturePointerID;
 // Retain scene bitmap bytes until the next frame; layer compositing may read them
 // after Mojo returns from moxi_app_frame.
@@ -124,7 +122,6 @@ static __weak MoxiAppViewController *currentApp;
 @property(nonatomic, strong) UIPanGestureRecognizer *scenePanGesture;
 @property(nonatomic) int32_t scenePanPointerID;
 - (void *)appState;
-- (void)emitViewportTouch:(UITouch *)touch kind:(int)kind;
 - (void)beginPendingFileExportIfNeeded;
 - (void)clearPendingExportTempFile;
 - (void)render;
@@ -183,7 +180,6 @@ static void requestFrame(void *context) {
     [super viewDidLoad];
     self.elements = [NSMutableDictionary dictionary];
     self.visibleIDs = [NSMutableSet set];
-    self.touchPointers = [NSMapTable strongToStrongObjectsMapTable];
     self.frameBitmapCopies = [NSMutableArray array];
     self.contentHeight = 0;
     self.fileExportStatus = MOXI_FILE_EXPORT_IDLE;
@@ -312,22 +308,6 @@ static void requestFrame(void *context) {
     [self renderAtTime:CACurrentMediaTime()];
 }
 
-- (void)emitViewportTouch:(UITouch *)touch kind:(int)kind {
-    if (kind == MOXI_HOST_TOUCH_BEGIN) {
-        self.nextTouchPointer = (self.nextTouchPointer % INT32_MAX) + 1;
-        [self.touchPointers setObject:@(self.nextTouchPointer) forKey:touch];
-    }
-    NSNumber *pointerID = [self.touchPointers objectForKey:touch];
-    if (!pointerID) return;
-    CGPoint point = [touch locationInView:self.viewport];
-    point.x += self.viewport.contentOffset.x;
-    point.y += self.viewport.contentOffset.y;
-    if (kind == MOXI_HOST_TOUCH_END || kind == MOXI_HOST_POINTER_CANCEL) {
-        [self.touchPointers removeObjectForKey:touch];
-    }
-    [self sendInput:kind identifier:pointerID.intValue x:(float)point.x y:(float)point.y];
-}
-
 - (void)sendInput:(int)kind identifier:(int)identifier x:(float)x y:(float)y {
     MoxiAppViewController *previous = currentApp;
     void *previousState = currentAppState;
@@ -431,8 +411,6 @@ static void requestFrame(void *context) {
         point = [recognizer locationInView:recognizer.view];
         point = [self.viewport convertPoint:point fromView:recognizer.view];
     }
-    point.x += self.viewport.contentOffset.x;
-    point.y += self.viewport.contentOffset.y;
     int kind = 0;
     if (recognizer.state == UIGestureRecognizerStateBegan) {
         self.scenePanPointerID = (self.scenePanPointerID % INT32_MAX) + 1;
@@ -457,9 +435,8 @@ static void requestFrame(void *context) {
         && recognizer.state != UIGestureRecognizerStateCancelled) {
         return;
     }
+    // UIScrollView bounds coordinates already include the content offset.
     CGPoint point = [recognizer locationInView:self.viewport];
-    point.x += self.viewport.contentOffset.x;
-    point.y += self.viewport.contentOffset.y;
     if (recognizer.state == UIGestureRecognizerStateBegan) {
         self.paintGesturePointerID = (self.paintGesturePointerID % INT32_MAX) + 1;
         [self sendInput:MOXI_HOST_TOUCH_BEGIN identifier:self.paintGesturePointerID

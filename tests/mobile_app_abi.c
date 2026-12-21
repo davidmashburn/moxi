@@ -148,6 +148,9 @@ static float last_control_bottom;
 #endif
 #if MOXI_TEST_WX_STYLE
 static char wx_combo_label[128];
+static char wx_canvas_label[128];
+static float wx_canvas_x, wx_canvas_y, wx_canvas_width, wx_canvas_height;
+static float wx_canvas_dot_x, wx_canvas_dot_y;
 #endif
 
 #if MOXI_TEST_FORM
@@ -252,6 +255,12 @@ void moxi_host_clip(float x, float y, float w, float h, float radius) {
 void moxi_host_pop_clip(void) { assert(clips > 0); clips--; }
 void moxi_host_rect(float x, float y, float w, float h, float r, uint32_t color) {
     assert(isfinite(x) && isfinite(y) && w > 0 && h > 0 && r >= 0);
+#if MOXI_TEST_WX_STYLE
+    if (w == 8.f && h == 8.f && r == 4.f) {
+        wx_canvas_dot_x = x + 4.f;
+        wx_canvas_dot_y = y + 4.f;
+    }
+#endif
     (void)color;
 }
 void moxi_host_vertical_gradient(float x, float y, float w, float h,
@@ -390,6 +399,14 @@ void moxi_host_set_accessibility_node(
     const char *value, const char *hint, float x, float y, float width, float height,
     int enabled, int focused, int selected, int checked, int expanded, int has_value_range,
     float value_min, float value_max, float value_now, int actions) {
+#if MOXI_TEST_WX_STYLE
+    if (identifier == 139) {
+        wx_canvas_x = x; wx_canvas_y = y;
+        wx_canvas_width = width; wx_canvas_height = height;
+        assert(strlen(label) < sizeof wx_canvas_label);
+        strcpy(wx_canvas_label, label);
+    }
+#endif
     (void)index; (void)identifier; (void)parent_id; (void)role; (void)label; (void)value;
     (void)hint; (void)x; (void)y; (void)width; (void)height; (void)enabled; (void)focused;
     (void)selected; (void)checked; (void)expanded; (void)has_value_range; (void)value_min;
@@ -617,6 +634,29 @@ int main(void) {
     moxi_app_input(MOXI_APP_SEMANTIC_ACTION, 132, (float)MOXI_HOST_ACTION_SELECT, 0);
     frame(0);
     assert(strstr(wx_combo_label, "Theme option 1") != NULL);
+    /* UIKit scrolls content coordinates; the canvas is below the viewport. */
+    assert(!moxi_app_frame(402.f, 812.f, 0.f, 34.f, 0.f));
+    assert(wx_canvas_y > 812.f && wx_canvas_width > 0.f && wx_canvas_height > 0.f);
+    {
+        float local_x = wx_canvas_width * .25f;
+        float local_y = wx_canvas_height * .4f;
+        float x = wx_canvas_x + local_x;
+        float y = wx_canvas_y + local_y;
+        char before[sizeof wx_canvas_label];
+        strcpy(before, wx_canvas_label);
+        moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 31, x, y);
+        moxi_app_input(MOXI_HOST_TOUCH_END, 31, x, y);
+        assert(!moxi_app_frame(402.f, 812.f, 0.f, 34.f, 0.f));
+        assert(strcmp(before, wx_canvas_label));
+        assert(fabsf(wx_canvas_dot_x - wx_canvas_x - local_x) < .01f);
+        assert(fabsf(wx_canvas_dot_y - wx_canvas_y - local_y) < .01f);
+        moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 32, x, y);
+        moxi_app_input(MOXI_HOST_TOUCH_UPDATE, 32, x + 40.f, y);
+        moxi_app_input(MOXI_HOST_TOUCH_END, 32, x + 40.f, y);
+        assert(!moxi_app_frame(402.f, 812.f, 0.f, 34.f, 0.f));
+        assert(fabsf(wx_canvas_dot_x - wx_canvas_x - local_x - 40.f) < .01f);
+        assert(fabsf(wx_canvas_dot_y - wx_canvas_y - local_y) < .01f);
+    }
 #elif MOXI_TEST_WORKSPACE_INPUT
     assert(add_group_id > 0 && close_first_group_id > 0 && content_extent > 0);
     assert(content_extent > 874.f + 1.f);

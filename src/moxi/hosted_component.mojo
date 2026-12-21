@@ -1233,6 +1233,20 @@ def _hosted_should_synthesize_click(
     return False
 
 
+def _hosted_hit_test(view: ColumnView, point: Point) -> Int:
+    """Match hosted presentation in native scroll-content coordinates."""
+    # Hosted presenters emit every node into one native scrolling surface.
+    # ColumnView's root/ancestor viewport clips would reject visible content
+    # after the native host scrolls it into view.
+    var index = view.child_count() - 1
+    while index >= 0:
+        var node = view.child(index)
+        if node.focusable and node.enabled and node.bounds.contains(point):
+            return node.id
+        index -= 1
+    return -1
+
+
 def dispatch_component_pointer[State: Component](
     mut state: State,
     bounds: Rect,
@@ -1255,7 +1269,7 @@ def dispatch_component_pointer[State: Component](
     var handled = False
     if event_kind == POINTER_DOWN_KIND:
         capture.forget(pid)
-        var target = view.hit_test(point)
+        var target = _hosted_hit_test(view, point)
         event.kind = POINTER_DOWN_KIND
         event.target = target
         if target != -1 and _hosted_capture_target(view, target):
@@ -1265,12 +1279,12 @@ def dispatch_component_pointer[State: Component](
         capture.note_move(pid, point)
         var captured = capture.captured_target(pid)
         event.kind = POINTER_MOVE_KIND
-        event.target = captured if captured != -1 else view.hit_test(point)
+        event.target = captured if captured != -1 else _hosted_hit_test(view, point)
         handled = state.update(event, view)
     elif event_kind == POINTER_UP_KIND:
         capture.note_move(pid, point)
         var track = capture.track_for(pid)
-        var release_target = view.hit_test(point)
+        var release_target = _hosted_hit_test(view, point)
         event.kind = POINTER_UP_KIND
         if track:
             event.target = track.value().target
@@ -1294,7 +1308,7 @@ def dispatch_component_pointer[State: Component](
     elif event_kind == POINTER_CANCEL_KIND:
         var captured = capture.captured_target(pid)
         event.kind = POINTER_CANCEL_KIND
-        event.target = captured if captured != -1 else view.hit_test(point)
+        event.target = captured if captured != -1 else _hosted_hit_test(view, point)
         handled = state.update(event, view)
         capture.forget(pid)
     return handled

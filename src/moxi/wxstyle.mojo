@@ -767,21 +767,20 @@ struct WxStyleState(HostedSceneState):
         """Portable canvas lesson using shared primitive fixtures plus pointer ink."""
         _ = canvas_id
         var scene = make_canvas_scene(CANVAS_SCENE_PRIMITIVES)
-        var local = Point(
-            self.canvas.pointer.x - bounds.x,
-            self.canvas.pointer.y - bounds.y,
-        )
+        # The primitive fixture resets its transform before the pointer ink.
+        # Ink therefore uses layout coordinates, matching the canvas clip.
+        var pointer = self.canvas.pointer
         if self.canvas.dragging:
             scene.append_line(
                 200,
-                Point(local.x - 18.0, local.y - 12.0),
-                local,
+                Point(pointer.x - 18.0, pointer.y - 12.0),
+                pointer,
                 Color(0.48, 0.79, 1.0, 1.0),
                 2.5,
             )
         scene.append_rounded_rect(
             201,
-            Rect(local.x - 4.0, local.y - 4.0, 8.0, 8.0),
+            Rect(pointer.x - 4.0, pointer.y - 4.0, 8.0, 8.0),
             Color(1.0, 0.45, 0.25, 1.0),
             4.0,
         )
