@@ -22,11 +22,15 @@ struct SpatialIndex(ImplicitlyCopyable):
         self.large = copy.large.copy()
         self.writes = copy.writes
 
-    def keys(self, rect: Rect) -> List[Int]:
+    def _cell_bounds(self, rect: Rect) -> Tuple[Int, Int, Int, Int]:
         var x0 = Int(floor(rect.x / 128))
         var y0 = Int(floor(rect.y / 128))
         var x1 = Int(floor((rect.x + rect.width) / 128))
         var y1 = Int(floor((rect.y + rect.height) / 128))
+        return (x0, y0, x1, y1)
+
+    def keys(self, rect: Rect) -> List[Int]:
+        var x0, y0, x1, y1 = self._cell_bounds(rect)
         var result = List[Int]()
         # Huge crossing paths use one bounded overflow entry, never millions of cells.
         if (x1 - x0 + 1) * (y1 - y0 + 1) <= 256:
@@ -67,6 +71,12 @@ struct SpatialIndex(ImplicitlyCopyable):
         if id in self.bounds:
             var old = self.bounds.get(id, Rect(0, 0, 0, 0))
             if old.x == rect.x and old.y == rect.y and old.width == rect.width and old.height == rect.height:
+                return
+            # Sub-cell pans often leave every bucket unchanged. Hit tests rank
+            # candidates by snapshot position or distance, never bucket order.
+            if self._cell_bounds(old) == self._cell_bounds(rect):
+                self.bounds[id] = rect
+                self.writes += 1
                 return
             self.remove(id)
         self.bounds[id] = rect

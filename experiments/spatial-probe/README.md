@@ -17,6 +17,8 @@ open artifacts/demo-slideshows/spatial-probe/index.html
 ```
 
 Requires macOS, its GUI session, Metal hardware and Xcode command-line tools.
+The C++ application owns mesh generation, camera controls, layout and input routing. The renderer accepts vertices and camera data through `native/spatial/mesh_host.h`. The replay driver builds a separate executable with the native event and capture support.
+
 No Mojo toolchain is needed: the executable directly uses the same native Moxi
 host as Mojo consumers. Builds use ARC, optimization and warnings-as-errors;
 SceneKit deprecation warnings alone are suppressed. Build/replay logs are under
@@ -41,7 +43,7 @@ performance to a production scene renderer. Current evidence does not meet a
 60 Hz end-to-end presentation gate at the larger measured viewport.
 
 Both candidates execute on the real Metal device and queue initialized by
-`native/macos_metal.m`. `renderer.m` includes that source in an isolated translation
+`native/macos_metal.m`. `native/spatial/mesh_host.m` includes that source in an isolated translation
 unit and adds its own mesh/depth pipelines and per-instance targets. This tests
 an extension of the existing route, not the unchanged 2D shader as if it already
 supported depth. SceneKit uses `SCNRenderer` to encode into the same target type
@@ -96,8 +98,7 @@ shared bridge device ownership into a public API by copying it unchanged.
 - Per-renderer ARC ownership covers its pipeline, vertex buffer, depth/color
   targets, SceneKit scene/camera and CPU image. Work completes before readback or
   replacement. F02's explicit window handle selects every host publication;
-  the same image ID in two owners refers to distinct images. The private
-  in-memory resource-table access is confined to `probe.m`. Old renderer weak
+  the same image ID in two owners refers to distinct images. The backend registers the completed image against the selected window. Old renderer weak
   references clear after disposal. The bridge device/queue and its existing
   global caches remain process-owned until exit; full bridge teardown, concurrent
   rendering and independent per-window GPU queues are not claimed.
@@ -124,7 +125,7 @@ separately reported cold frame. Cases vary 256 vs 768 square pixels, 2 vs 64
 concatenated cube objects, 24 vs 3,072 triangles (duplicate-triangle overdraw),
 and static vs per-frame geometry replacement. The mesh-heavy case is explicitly
 synthetic overdraw, not evidence for a complex imported mesh. CPU process time
-includes harness overhead and geometry updates; encoding, completion wait,
+includes the Python benchmark loop, C ABI calls and geometry updates; encoding, completion wait,
 texture `getBytes`, alpha conversion, geometry updates and total frame-to-CPU-image
 are separately labeled wall times. GPU time is
 [completed-command-buffer GPU end minus start](https://developer.apple.com/documentation/metal/mtlcommandbuffer/gpustarttime).

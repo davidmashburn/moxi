@@ -42,13 +42,14 @@ An unreadable saved mapping activates defaults with a recovery message and leave
 
 ## Reproduce verification
 
-The checks use Node.js, locally resolvable `playwright-core`, and installed Chrome in an isolated temporary profile. Set `NODE_PATH` to an existing node_modules directory if needed. No dependency installation is required. Both checks launch with `--mute-audio`; playback validation observes scheduling, not audibility.
+The checks use Node.js, locally resolvable `playwright-core`, and installed Chrome in an isolated temporary profile. Set `NODE_PATH` to an existing node_modules directory if needed. No dependency installation is required. All three checks launch with `--mute-audio`. The audio check runs the Play handler with a native `OfflineAudioContext` and compares keyboard and pointer PCM at 44.1 and 48 kHz. It checks note onset, duration, accent peaks, silent steps and the decay of short notes. No listening test is involved.
 
 With the server running:
 
 ```sh
 node examples/personal-instrument/check.cjs /tmp/phrase-baseline
 node examples/personal-instrument/graph-check.cjs /tmp/phrase-graph
+node examples/personal-instrument/audio-check.cjs
 ```
 
 Set `PORT` if using a non-default server port. The optional directories receive screenshots; the graph check also writes per-scenario expected/observed results, capture times, browser/viewport, Git revision and source SHA-256 hashes. It verifies the served HTML matches the tested checkout. Fault injection and storage fixture resets happen only inside the temporary browser profile.

@@ -2,9 +2,12 @@
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
 
+#include "moxi_ios_host.h"
 #include "moxi_host.h"
+#include "../math/math_scene_paint.h"
 
 #define MOXI_IOS_MAX_ACCESSIBILITY_NODES 128
+#define MOXI_MATH_SEMANTIC_ID_BASE 600000
 
 #define MOXI_ROLE_BUTTON 2
 #define MOXI_ROLE_TEXT_INPUT 3
@@ -50,10 +53,13 @@
 @interface MoxiIOSHostView : MTKView <MTKViewDelegate>
 @property(nonatomic, assign) MoxiHostCallbacks callbacks;
 @property(nonatomic, assign) void *callbackContext;
+@property(nonatomic, strong) NSMapTable<UITouch *, NSNumber *> *pointerIDs;
+@property(nonatomic) uint32_t nextPointerID;
 @property(nonatomic, assign) CGSize lastReportedSize;
 @property(nonatomic, assign) CGFloat lastReportedScale;
 @property(nonatomic, strong) NSMutableArray *moxiAccessibilityElements;
 @property(nonatomic, strong) NSMutableArray *moxiAccessibilityRootElements;
+- (void)cancelPointers;
 - (void)rebuildAccessibilityElements;
 - (void)syncAccessibilityFrames;
 @end
@@ -139,6 +145,41 @@
     (void)[self moxiPerformAction:MOXI_HOST_ACTION_DECREMENT];
 }
 
+- (BOOL)accessibilitySelect {
+    return [self moxiPerformAction:MOXI_HOST_ACTION_SELECT];
+}
+
+- (BOOL)accessibilityExpand {
+    return [self moxiPerformAction:MOXI_HOST_ACTION_EXPAND];
+}
+
+- (BOOL)accessibilityCollapse {
+    return [self moxiPerformAction:MOXI_HOST_ACTION_COLLAPSE];
+}
+
+- (NSArray<UIAccessibilityCustomAction *> *)accessibilityCustomActions {
+    NSMutableArray<UIAccessibilityCustomAction *> *actions = [NSMutableArray array];
+    if ((self.moxiActions & MOXI_HOST_ACTION_SELECT) != 0) {
+        [actions addObject:[[UIAccessibilityCustomAction alloc]
+            initWithName:@"Select"
+                  target:self
+                selector:@selector(accessibilitySelect)]];
+    }
+    if ((self.moxiActions & MOXI_HOST_ACTION_EXPAND) != 0) {
+        [actions addObject:[[UIAccessibilityCustomAction alloc]
+            initWithName:@"Expand"
+                  target:self
+                selector:@selector(accessibilityExpand)]];
+    }
+    if ((self.moxiActions & MOXI_HOST_ACTION_COLLAPSE) != 0) {
+        [actions addObject:[[UIAccessibilityCustomAction alloc]
+            initWithName:@"Collapse"
+                  target:self
+                selector:@selector(accessibilityCollapse)]];
+    }
+    return actions.count ? actions : nil;
+}
+
 @end
 
 /* A UIKit-owned MTKView is the smallest useful native iOS vertical slice:
@@ -150,6 +191,8 @@
 - (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device {
     self = [super initWithFrame:frame device:device];
     if (self != nil) {
+        self.pointerIDs = [NSMapTable strongToStrongObjectsMapTable];
+        self.multipleTouchEnabled = YES;
         self.moxiAccessibilityElements = [[NSMutableArray alloc] initWithCapacity:
             MOXI_IOS_MAX_ACCESSIBILITY_NODES];
         self.moxiAccessibilityRootElements = [[NSMutableArray alloc] initWithCapacity:
@@ -272,9 +315,23 @@
 - (void)emitTouch:(UITouch *)touch kind:(int)kind event:(UIEvent *)event {
     (void)event;
     if (self.callbacks.event == NULL) return;
+    if (kind == MOXI_HOST_TOUCH_BEGIN) {
+        self.nextPointerID = (self.nextPointerID % INT32_MAX) + 1;
+        [self.pointerIDs setObject:@(self.nextPointerID) forKey:touch];
+    }
+    NSNumber *pointerID = [self.pointerIDs objectForKey:touch];
+    if (!pointerID) return;
     CGPoint point = [touch locationInView:self];
-    int pointerID = (int)[touch hash];
-    self.callbacks.event(self.callbackContext, kind, pointerID, (float)point.x, (float)point.y, 1, 0);
+    if (kind == MOXI_HOST_TOUCH_END || kind == MOXI_HOST_POINTER_CANCEL) {
+        [self.pointerIDs removeObjectForKey:touch];
+    }
+    self.callbacks.event(self.callbackContext, kind, pointerID.intValue, (float)point.x, (float)point.y, 1, 0);
+}
+
+- (void)cancelPointers {
+    for (UITouch *touch in self.pointerIDs.keyEnumerator.allObjects) {
+        [self emitTouch:touch kind:MOXI_HOST_POINTER_CANCEL event:nil];
+    }
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -322,7 +379,29 @@ void *moxi_ios_host_create(
 
 void moxi_ios_host_destroy(void *handle) {
     if (handle == NULL) return;
-    (void)CFBridgingRelease(handle);
+    MoxiIOSHostView *view = CFBridgingRelease(handle);
+    view.paused = YES;
+    view.delegate = nil;
+    view.callbacks = (MoxiHostCallbacks){0};
+    view.callbackContext = NULL;
+    [view.pointerIDs removeAllObjects];
+    for (MoxiIOSAccessibilityElement *element in view.moxiAccessibilityElements) {
+        if (![element isKindOfClass:MoxiIOSAccessibilityElement.class]) continue;
+        element.moxiCallbacks = (MoxiHostCallbacks){0};
+        element.moxiCallbackContext = NULL;
+    }
+}
+
+void moxi_ios_host_set_active(void *handle, int active) {
+    if (handle == NULL) return;
+    MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    if (!active) [view cancelPointers];
+    view.paused = !active;
+}
+
+void moxi_ios_host_set_animating(void *handle, int animating) {
+    MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    view.paused = !animating;
 }
 
 void moxi_ios_host_request_frame(void *handle) {
@@ -362,6 +441,14 @@ static NSString *moxi_ios_accessibility_string(const char *value) {
 void moxi_ios_host_begin_accessibility(void *handle) {
     if (handle == NULL) return;
     MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    // VoiceOver can retain nodes from the preceding tree. Revoke their actions
+    // before replacing the tree or releasing the app's callback context.
+    for (MoxiIOSAccessibilityElement *element in view.moxiAccessibilityElements) {
+        if (![element isKindOfClass:MoxiIOSAccessibilityElement.class]) continue;
+        element.moxiEnabled = NO;
+        element.moxiCallbacks = (MoxiHostCallbacks){0};
+        element.moxiCallbackContext = NULL;
+    }
     [view.moxiAccessibilityElements removeAllObjects];
     [view.moxiAccessibilityRootElements removeAllObjects];
 }
@@ -431,5 +518,33 @@ void moxi_ios_host_set_accessibility_node(
 void moxi_ios_host_end_accessibility(void *handle) {
     if (handle == NULL) return;
     MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    uint32_t semantic_count = moxi_math_semantic_count();
+    for (uint32_t semantic_index = 0; semantic_index < semantic_count; semantic_index++) {
+        const char *label = "";
+        const char *value = "";
+        float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
+        moxi_math_semantic_rect(semantic_index, &label, &value, &x, &y, &w, &h);
+        NSInteger index = (NSInteger)view.moxiAccessibilityElements.count;
+        if (index < 0 || index >= MOXI_IOS_MAX_ACCESSIBILITY_NODES) break;
+        moxi_ios_host_set_accessibility_node(
+            handle, (int)index, MOXI_MATH_SEMANTIC_ID_BASE + (int)semantic_index, -1,
+            MOXI_ROLE_BUTTON, label, value, "", x, y, w, h, 1, 0, 0, 0, 0, 0, 0.f, 0.f, 0.f,
+            MOXI_HOST_ACTION_PRESS);
+    }
     [view rebuildAccessibilityElements];
+}
+
+__attribute__((visibility("default")))
+int moxi_ios_bundle_resource_path(const char *filename, char *out, int capacity) {
+    if (filename == NULL || filename[0] == '\0' || out == NULL || capacity <= 0) return 0;
+    @autoreleasepool {
+        NSString *name = [NSString stringWithUTF8String:filename];
+        if (name == nil) return 0;
+        NSString *base = [name stringByDeletingPathExtension];
+        NSString *ext = [name pathExtension];
+        NSString *resolved = [[NSBundle mainBundle] pathForResource:base ofType:ext];
+        if (resolved == nil) return 0;
+        if (![resolved getCString:out maxLength:(NSUInteger)capacity encoding:NSUTF8StringEncoding]) return 0;
+        return 1;
+    }
 }

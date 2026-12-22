@@ -8,18 +8,19 @@ artifacts="${MOXI_E04_ARTIFACTS:-$root/artifacts/demo-slideshows/e04-python-nati
 mkdir -p "$artifacts" "$consumer/tests" "$consumer/home"
 "$python" -m venv "$consumer/venv"
 tag="$("$consumer/venv/bin/python" -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
-native_wheels=("$here"/dist/wheels/moxi_native*-"$tag"-"$tag"-*.whl)
+platform="$("$python" "$here/deployment.py")"
+native_wheels=("$here"/dist/wheels/moxi_native*-"$tag"-"$tag"-"$platform".whl)
 if [ "${#native_wheels[@]}" != 1 ] || [ ! -f "${native_wheels[0]}" ]; then
-  printf 'Expected exactly one native wheel for %s\n' "$tag" >&2
+  printf 'Expected exactly one native wheel for %s on %s\n' "$tag" "$platform" >&2
   exit 1
 fi
+"$python" "$here/inspect_wheel.py" "${native_wheels[0]}" > "$artifacts/packaging.json"
+"$python" "$here/check_wheel_notices.py" "$here"/dist/wheels/moxi-*.whl "${native_wheels[0]}"
 "$consumer/venv/bin/python" -m pip install "$here"/dist/wheels/moxi-*.whl "${native_wheels[0]}" pytest pillow pypdf pymupdf
 "$consumer/venv/bin/python" -m pip check
 # The wheel-builder tests compile the checkout's native bootstrap fixture.
 "$consumer/venv/bin/python" -I -m pytest "$root/tests/packaging" -q
 cp "$here"/tests/*.py "$consumer/tests/"
-"$python" "$here/inspect_wheel.py" "${native_wheels[0]}" > "$artifacts/packaging.json"
-"$python" "$here/check_wheel_notices.py" "$here"/dist/wheels/moxi-*.whl "${native_wheels[0]}"
 # Isolated mode omits the repo and user-site. pytest loads only copied test files.
 native_status=0
 (cd "$consumer" && env -i HOME="$consumer/home" PATH=/usr/bin:/bin PYTHONMALLOC=debug \

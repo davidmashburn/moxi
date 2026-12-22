@@ -71,6 +71,21 @@ def test_hello_sequence_identity_exact_fields(widget):
     m=message(widget,seq=2);widget._receive(widget,m,[b'x']);assert widget.rejected==5
 
 
+def test_dispose_after_unsent_hello(widget):
+    # No view bound if the initial HELLO threw in the widget manager.
+    deliver(widget, seq=2, kind=Kind.DISPOSE)
+    assert widget.backend is Backend.CLOSED and widget.comm is None
+
+
+def test_other_view_cannot_dispose(widget):
+    deliver(widget)
+    foreign = message(widget, seq=2, kind=Kind.DISPOSE)
+    foreign['view'] = str(uuid.uuid4())
+    widget._receive(widget, foreign, [])
+    assert widget.rejected == 1 and widget.backend is Backend.AVAILABLE
+    assert widget.sequence == 1
+
+
 def test_final_counter_recovery_and_dispose(widget):
     deliver(widget);deliver(widget,seq=2,kind=Kind.STATE,state=state(widget))
     s=state(widget);s['finals']=0;deliver(widget,seq=3,kind=Kind.STATE,state=s)

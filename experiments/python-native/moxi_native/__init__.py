@@ -132,8 +132,10 @@ def _columns(named_columns: Mapping[str, Column]) -> tuple:
               mask.dtype != np.dtype('bool') or mask.ndim != 1 or
               not mask.flags.c_contiguous or mask.size != rows):
             raise InputError("validity must be a contiguous bool array matching the column")
-        # Unconditionally own snapshots before native dispatch. Never zero-copy.
-        mask = mask.copy()
+        else:
+            # External bool buffers can store True as any nonzero byte. Take an
+            # owned snapshot with the strict 0/1 representation the C ABI checks.
+            mask = mask.view(np.uint8) != 0
         numbers = values.astype(np.float64, copy=True)
         numbers[~mask] = 0.0
         if not np.isfinite(numbers).all() or np.any(np.abs(numbers) > MAX_VALUE):

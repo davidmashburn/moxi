@@ -46,6 +46,11 @@ from moxi.natural import Natural
 from moxi.segment_canvas import CanvasLineSegment
 
 
+def canvas_pointer(canvas: Rect, artboard: Point) -> Point:
+    var origin = FractalState._drawing_origin(canvas)
+    return FractalState._overlay_point(canvas, origin, artboard)
+
+
 def action(target: Int) -> Event:
     var event = Event(ActionEvent(ACTION_PRESS))
     event.set_target(target)
@@ -138,14 +143,15 @@ def main() raises:
     test_check(painter.bitmap_bounds.width == 920.0 and painter.bitmap_bounds.height == 620.0)
 
     var initial_point_y = app.component.geometry.generator_points[1].y
-    var point = Point(
-        canvas.x + app.component.geometry.generator_points[1].x,
-        canvas.y + initial_point_y,
+    var handle_artboard = app.component.geometry.generator_points[1]
+    var point = canvas_pointer(
+        canvas,
+        Point(handle_artboard.x, initial_point_y),
     )
     test_check(app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, point))))
     test_check(app.dispatch(Event(PointerEvent(
         POINTER_MOVE_KIND,
-        Point(point.x, point.y + 10.0),
+        canvas_pointer(canvas, Point(handle_artboard.x, initial_point_y + 10.0)),
     ))))
     test_check(app.component.rendered_segment_count() > 0)
     test_check(app.component.rendered_segment_count() <= FRACTAL_RENDER_BATCH)
@@ -155,11 +161,12 @@ def main() raises:
     var held_count = app.component.rendered_segment_count()
     # Repeated positions must not reset the same in-flight render.
     test_check(not app.dispatch(Event(PointerEvent(
-        POINTER_MOVE_KIND, Point(point.x, point.y + 10.0),
+        POINTER_MOVE_KIND,
+        canvas_pointer(canvas, Point(handle_artboard.x, initial_point_y + 10.0)),
     ))))
     test_check(app.dispatch(Event(PointerEvent(
         POINTER_UP_KIND,
-        Point(point.x, point.y + 10.0),
+        canvas_pointer(canvas, Point(handle_artboard.x, initial_point_y + 10.0)),
     ))))
     test_check(app.component.geometry.generator_points[1].y == initial_point_y + 10.0)
     test_check(not app.component.dragging)
@@ -183,10 +190,7 @@ def main() raises:
     test_check(app.component.preset_id == 1)
 
     # Two quick clicks on a docked endpoint reveal the nested draggable point.
-    var endpoint = Point(
-        canvas.x + app.component.geometry.baseline_start.x,
-        canvas.y + app.component.geometry.baseline_start.y,
-    )
+    var endpoint = canvas_pointer(canvas, app.component.geometry.baseline_start)
     test_check(app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, endpoint))))
     test_check(app.dispatch(Event(PointerEvent(POINTER_UP_KIND, endpoint))))
     test_check(app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, endpoint))))
@@ -230,11 +234,15 @@ def main() raises:
     dragging.rebuild()
     var dense_canvas = dragging.view.bounds_for(FRACTAL_CANVAS_ID)
     var handle = dragging.component.geometry.generator_points[1]
-    var origin = Point(dense_canvas.x + handle.x, dense_canvas.y + handle.y)
-    test_check(dragging.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, origin))))
+    var press = canvas_pointer(dense_canvas, handle)
+    test_check(dragging.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, press))))
     for move in range(1, 13):
         test_check(dragging.dispatch(Event(PointerEvent(
-            POINTER_MOVE_KIND, Point(origin.x + Float32(move), origin.y + Float32(move)),
+            POINTER_MOVE_KIND,
+            canvas_pointer(
+                dense_canvas,
+                Point(handle.x + Float32(move), handle.y + Float32(move)),
+            ),
         ))))
         test_check(dragging.component.geometry.generator_points[1].x == handle.x + Float32(move))
         test_check(dragging.component.rendered_segment_count() > 0)
@@ -244,7 +252,11 @@ def main() raises:
         test_check(not dragging.component.cursor.emitted.is_zero())
     var before_release = dragging.component.cursor.emitted
     test_check(dragging.dispatch(Event(PointerEvent(
-        POINTER_UP_KIND, Point(origin.x + 12, origin.y + 12),
+        POINTER_UP_KIND,
+        canvas_pointer(
+            dense_canvas,
+            Point(handle.x + 12.0, handle.y + 12.0),
+        ),
     ))))
     test_check(dragging.component.cursor.emitted == before_release)
     test_check(dragging.component.advance_render(1000))

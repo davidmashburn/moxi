@@ -10,6 +10,17 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 dist_dir="$repo_dir/dist"
+build_dir="$dist_dir"
+investigation=""
+if (( $# )); then
+  if [[ "$1" != --with-investigation || $# -gt 2 ]]; then
+    echo "Usage: $0 [--with-investigation [BUILD_DIR]]" >&2
+    exit 2
+  fi
+  build_dir="${2:-$dist_dir}"
+  dist_dir="$build_dir/investigation-tools"
+  investigation="$dist_dir/investigation"
+fi
 app_path="$dist_dir/Moxi Data Workbench.app"
 app_name="Moxi Data Workbench.app"
 
@@ -52,7 +63,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$staged_app/Contents/MacOS"
-cp "$dist_dir/moxi-data-workbench" "$staged_app/Contents/MacOS/moxi-data-workbench"
+cp "$build_dir/moxi-data-workbench" "$staged_app/Contents/MacOS/moxi-data-workbench"
 cp native/moxi_workbench_Info.plist "$staged_app/Contents/Info.plist"
 chmod +x "$staged_app/Contents/MacOS/moxi-data-workbench"
 
@@ -73,6 +84,10 @@ manifest = {
 }
 (app / "Contents/Resources/build.json").write_text(json.dumps(manifest, indent=2) + "\n")
 PY
+
+if [[ -n "$investigation" ]]; then
+  python3 scripts/package_workbench_cohort.py "$staged_app" "$investigation"
+fi
 
 # A linker-signed executable is not enough for LaunchServices to accept an
 # application bundle. Ad-hoc sign the bundle so Info.plist and its resource

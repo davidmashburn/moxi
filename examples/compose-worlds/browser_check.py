@@ -140,6 +140,11 @@ def exercise(page, capture):
     assert pixels("branch") == origin and loc("history").locator("li").count() == 0
 
 
+def canvas_hash(page):
+    pixels = page.locator("canvas").evaluate_all("nodes => nodes.map(c => c.toDataURL()).join('|')")
+    return hashlib.sha256(pixels.encode()).digest()
+
+
 def replay_sweep(page):
     """Record every season of each allowed midpoint, then reopen rows out of order."""
     rule, season = page.locator("#rule"), page.locator("#season")
@@ -152,8 +157,7 @@ def replay_sweep(page):
             if index:
                 season.press("ArrowRight")
             assert season.input_value() == str(index)
-            canvases = page.locator("canvas").evaluate_all("nodes => nodes.map(c => c.toDataURL()).join('|')")
-            frames.append(hashlib.sha256(canvases.encode()).digest())
+            frames.append(canvas_hash(page))
         return status, frames
 
     recorded = []
@@ -169,6 +173,98 @@ def replay_sweep(page):
         assert rule.input_value() == str(index * 10)
         assert trajectory() == recorded[index]
     assert page.locator("#history li").count() == 11
+
+
+def promotion_replay(page):
+    """Resume and undo a promotion sequence from different historical trials."""
+    active, rule, season = (page.locator(f"#{name}") for name in ("active", "rule", "season"))
+    undo, promote = page.locator("#undo"), page.locator("#promote")
+    prediction = page.locator("#prediction")
+    names = ("North", "East", "South")
+    states = [
+        (50, (0, 100, 30)),
+        (100, (0, None, 30)),
+        (30, (0, None, None)),
+        (0, (None, None, None)),
+    ]
+    trials = [
+        ("East", "more"), ("South", "fewer"), ("North", "fewer"), ("East", "equal"),
+    ]
+
+    def assert_settings(index, owner):
+        shared, overrides = states[index]
+        assert page.locator("#shared").input_value() == str(shared)
+        summary = " · ".join(
+            f"{name} {shared}% (shared)" if value is None else f"{name} {value}% (local)"
+            for name, value in zip(names, overrides)
+        )
+        assert page.locator("#settings").inner_text() == summary
+        assert active.input_value() == owner
+        override = overrides[names.index(owner)]
+        assert rule.input_value() == str(shared if override is None else override)
+        assert promote.is_disabled() == (override is None)
+        assert undo.is_disabled() == (index == 0)
+
+    def comparison():
+        assert season.input_value() == "12" and season.is_enabled()
+        status = page.locator("#status").inner_text()
+        final_frame = canvas_hash(page)
+        season.press("Home")
+        for _ in range(4):
+            season.press("ArrowRight")
+        assert season.input_value() == "4"
+        return status, final_frame, canvas_hash(page)
+
+    recorded = []
+
+    def record(index):
+        owner, predicted = trials[index]
+        active.select_option(owner)
+        prediction.select_option(predicted)
+        page.locator("#compare").click()
+        assert_settings(index, owner)
+        recorded.append(comparison())
+
+    def visit(index):
+        page.get_by_role("button", name=f"Replay trial {index + 1}", exact=True).click()
+        owner, predicted = trials[index]
+        assert_settings(index, owner)
+        assert prediction.input_value() == predicted
+        assert comparison() == recorded[index]
+
+    rule.press("Home")
+    active.select_option("East")
+    rule.press("End")
+    active.select_option("South")
+    for _ in range(2):
+        rule.press("ArrowLeft")
+    record(0)
+    for index, promoter in enumerate(("East", "South", "North"), start=1):
+        active.select_option(promoter)
+        promote.click()
+        record(index)
+        visit(0)
+        visit(index)
+
+    visit(1)
+    undo.click()
+    assert_settings(0, "South")
+    # Each visit needs an independent stack, even after consuming all three undos.
+    for owner in names:
+        visit(3)
+        active.select_option(owner)
+        for index in (2, 1, 0):
+            undo.click()
+            assert_settings(index, owner)
+            assert season.is_disabled() and season.input_value() == "0"
+    visit(2)
+    undo.click()
+    assert_settings(1, "North")
+    rule.press("ArrowRight")
+    assert undo.is_disabled()
+    for index in (3, 0, 2, 1):
+        visit(index)
+    assert page.locator("#history li").count() == len(trials)
 
 
 def main():
@@ -205,6 +301,8 @@ def main():
                                    viewport=[width, height], result="pass"))
 
             exercise(page, capture)
+            promotion_replay(page)
+            page.reload()
             replay_sweep(page)
             assert not errors, errors
             page.close()

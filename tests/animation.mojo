@@ -21,6 +21,7 @@ from moxi import (
     TestRenderer,
     TestWindow,
 )
+from moxi_demo.animation_demo import AnimationDemo
 
 
 struct TickingState(Component):
@@ -156,6 +157,18 @@ def main() raises:
     )
     test_check(ticking_app.tick(1.0 / 60.0))
     test_check(ticking_app.component.ticks == 1)
+
+    var zero_tick_app = App[AnimationDemo](
+        AnimationDemo(),
+        Rect(0.0, 0.0, 640.0, 420.0),
+    )
+    test_check(zero_tick_app.component.frame_count == 0)
+    test_check(zero_tick_app.tick(0.0))
+    test_check(zero_tick_app.component.frame_count == 0)
+    test_check(zero_tick_app.component.animation.value() == 0.0)
+    test_check(zero_tick_app.tick(1.0 / 60.0))
+    test_check(zero_tick_app.component.frame_count == 1)
+    test_check(zero_tick_app.component.animation.value() > 0.0)
 
     var app = App[CounterState](CounterState(), Rect(0.0, 0.0, 384.0, 184.0))
     test_check(app.pending_invalidation().has(INVALIDATE_ALL))

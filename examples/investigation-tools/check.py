@@ -183,19 +183,21 @@ def review_record(manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", type=Path, default=DEFAULT_DEST)
+    parser.add_argument("--skip-build", action="store_true", help="use the existing replay and model-test binaries")
     args = parser.parse_args()
     dest = args.dest.resolve()
     dest.mkdir(parents=True, exist_ok=True)
     logs = dest / "logs"
     logs.mkdir(exist_ok=True)
     build_log = logs / "build.log"
-    run(["bash", HERE / "build.sh"], log=build_log, timeout=900)
-    binary = ROOT / "dist/investigation-tools/investigation"
-    tests = ROOT / "dist/investigation-tools/model-tests"
+    if not args.skip_build:
+        run(["bash", HERE / "build.sh", "--replay"], log=build_log, timeout=900)
+    binary = ROOT / "dist/investigation-tools/investigation-replay"
+    tests = ROOT / "dist/investigation-tools/model-replay-tests"
     domain = run([tests], log=logs / "domain.log")
-    source_paths = sorted([*HERE.glob("*.mojo"), HERE / "host.m", HERE / "build.sh", HERE / "check.py",
+    source_paths = sorted([*HERE.glob("*.mojo"), HERE / "build.sh", HERE / "check.py",
                            ROOT / "examples/application-operations/cohort.mojo",
-                           ROOT / "examples/application-operations/host.m"])
+                           ROOT / "native/tests/macos_window_replay.m"])
     source_hashes = {str(path.relative_to(ROOT)): digest(path) for path in source_paths}
     env = dict(os.environ, MOXI_COHORT_CAPTURE=str(dest))
     with tempfile.TemporaryDirectory(prefix="moxi-i10-") as temp:

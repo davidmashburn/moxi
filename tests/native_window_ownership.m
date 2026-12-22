@@ -86,10 +86,55 @@ int main(void) {
         assert(moxi_window_poll_event()==MOXI_EVENT_TEXT_INPUT && [moxi_event_text_value isEqual:@"Edited A"]);
         assert(moxi_window_poll_event()==MOXI_EVENT_FOCUS && moxi_event_target==50001);
         moxi_reset_event_queue();
+        // The key window owns the menu bar even when another window's
+        // renderer is selected. Reuse a target and title across both windows.
+        const int command = 42;
+        assert(moxi_window_add_command("Commands", "First", command));
+        assert(!moxi_window_add_command("Other", "Duplicate", command));
+        assert(moxi_window_add_command("Commands", "Second", command + 1));
+        assert(ad.commandGroups.count == 1);
+        NSMenuItem *itemA = [ad commandForTarget:command];
+        assert(!itemA.enabled && itemA.menu.numberOfItems == 2);
+        moxi_window_enable_command(command, 1);
+        assert(moxi_window_select_instance(b));
+        assert(moxi_window_add_command("Commands", "Other", command));
+        NSMenuItem *itemB = [moxi_delegate commandForTarget:command];
+        assert(itemA.enabled && !itemB.enabled);
+        [moxi_delegate windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:bv.window]];
+        assert(moxi_window_poll_event() == MOXI_EVENT_POINTER_CANCEL);
+        NSNotification *keyA = [NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:av.window];
+        [ad windowDidBecomeKey:keyA];
+        [ad windowDidBecomeKey:keyA];
+        assert(ad.commandGroups.firstObject.menu == NSApp.mainMenu);
+        assert(!moxi_delegate.commandGroups.firstObject.menu);
+        [itemA.menu performActionForItemAtIndex:[itemA.menu indexOfItem:itemA]];
+        assert(moxi_canvas == bv && moxi_window_poll_event() == MOXI_EVENT_NONE);
+        assert(moxi_window_select_instance(a));
+        assert(moxi_window_poll_event() == MOXI_EVENT_ACTION);
+        assert(moxi_event_target == command && moxi_event_action == MOXI_ACTION_PRESS);
+        assert(moxi_window_poll_event() == MOXI_EVENT_NONE);
         // A's drag stream must not inherit B's pointer state or clear B's queue.
         assert(moxi_window_select_instance(b));
         moxi_mouse_is_down=YES;
+        moxi_click_pending=YES;
+        NSEvent *exit = [NSEvent enterExitEventWithType:NSEventTypeMouseExited
+            location:NSMakePoint(420, 100) modifierFlags:0 timestamp:0
+            windowNumber:bv.window.windowNumber context:nil eventNumber:0 trackingNumber:0 userData:NULL];
+        [bv mouseExited:exit];
+        assert(moxi_mouse_is_down && !moxi_click_pending && moxi_window_poll_event()==MOXI_EVENT_NONE);
+        NSEvent *enter = [NSEvent enterExitEventWithType:NSEventTypeMouseEntered
+            location:NSMakePoint(380, 100) modifierFlags:0 timestamp:0
+            windowNumber:bv.window.windowNumber context:nil eventNumber:0 trackingNumber:0 userData:NULL];
+        [bv mouseEntered:enter];
+        assert(moxi_mouse_is_down && moxi_window_poll_event()==MOXI_EVENT_NONE);
+        moxi_mouse_is_down=NO;
+        [bv mouseExited:exit];
+        assert(moxi_window_poll_event()==MOXI_EVENT_POINTER_CANCEL);
+        moxi_mouse_is_down=YES;
         [ad windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:av.window]];
+        assert(!ad.commandGroups.firstObject.menu);
+        [moxi_delegate windowDidBecomeKey:[NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:bv.window]];
+        assert(moxi_delegate.commandGroups.firstObject.menu == NSApp.mainMenu);
         assert(moxi_mouse_is_down && moxi_event_queue_count==0);
         assert(moxi_window_select_instance(a));
         assert(!moxi_mouse_is_down && moxi_window_poll_event()==MOXI_EVENT_POINTER_CANCEL);
@@ -145,6 +190,7 @@ int main(void) {
         assert(moxi_window_destroy_instance(a));
         assert(imageA==nil && !moxi_window_select_instance(a));
         assert(moxi_canvas==bv && moxi_window_is_open());
+        [itemA.menu performActionForItemAtIndex:[itemA.menu indexOfItem:itemA]];
         [av insertText:@"late" replacementRange:NSMakeRange(0,0)];
         [ae setAccessibilityFocused:YES];
         assert(moxi_event_queue_count==0);
@@ -161,13 +207,15 @@ int main(void) {
         assert([[be accessibilityAttributeValue:NSAccessibilityValueAttribute] isEqual:@"Beta"]);
 #pragma clang diagnostic pop
         assert(moxi_window_destroy_instance(reopened));
+        NSMenuItem *groupB = moxi_delegate.commandGroups.firstObject;
         assert(moxi_window_destroy_instance(b));
+        assert(!groupB.menu);
         uint64_t handles[MoxiWindowCapacity];
         for(int i=0;i<MoxiWindowCapacity;i++) assert((handles[i]=moxi_window_create_instance())!=0);
         assert(moxi_window_create_instance()==0);
         for(int i=0;i<MoxiWindowCapacity;i++) assert(moxi_window_destroy_instance(handles[i]));
         assert(!moxi_window_destroy_instance(a));
-        puts("F02 native ownership: draw/image/event/AX isolation, stale callbacks, close/reopen, capacity PASS");
+        puts("F02 native ownership: draw/image/event/menu/AX isolation, stale callbacks, close/reopen, capacity PASS");
     }
     return 0;
 }

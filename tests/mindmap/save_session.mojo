@@ -1,8 +1,10 @@
 """Headless native-loop persistence transitions against real local storage."""
 from std.sys import argv
-from moxi_mindmap.model import MindMapDocument
+from moxi_mindmap.model import MindMapDocument, TopicStyle
+from moxi_mindmap.application import MindMapApp
+from moxi_mindmap.commands import MapCommand
 from moxi_mindmap.codec import encode
-from moxi_mindmap.storage import LocalFile, LocalSession, destination_file
+from moxi_mindmap.storage import LocalFile, LocalSession, destination_file, import_mm
 
 
 def require(value: Bool, message: String) raises:
@@ -19,8 +21,110 @@ def rejected(mut session: LocalSession, doc: MindMapDocument, generation: Int, v
     require(failed, "Expected save failure")
 
 
+comptime INTERRUPT = "--interrupt"
+comptime OPEN = "--open"
+comptime RECOVER = "--recover"
+
+
+def journey(root: String, phase: String) raises:
+    # Each phase runs in a new process. Only the saved map and its sidecars
+    # cross the boundary, never the app's history or revision tokens.
+    var path = root + "/journey.moxi"
+    var source = root + "/original.MM"
+    var session = LocalSession(-1)
+    if phase == INTERRUPT:
+        var imported = import_mm(source)
+        var map = MindMapApp(imported[0])
+        require("Icons retained as inert names" in imported[1], "Missing icon loss report")
+        var reserved = False
+        try:
+            _ = destination_file(source)
+        except:
+            reserved = True
+        require(reserved, "Save As accepted the imported source")
+        session.draft = LocalFile(root + "/import.moxi")
+        _ = session.recover(map.doc, map.history.generation)
+        var candidate = map.doc
+        for i in range(128):
+            _ = candidate.create(3, i, String("枝 ", i))
+        candidate.topics[candidate.at(4)].text = "A long uneven label · العربية · 日本語 · café é 🙂 · field observations and next steps"
+        candidate.topics[candidate.at(4)].note = "First line\n第二行\t\\"
+        _ = map.commit(candidate, "Edit imported branch")
+        map.select(4)
+        map.execute(MapCommand.STYLE)
+        map.execute(MapCommand.SPACE_MORE)
+        _ = session.recover(map.doc, map.history.generation)
+        session.save_as(map.doc, map.history.generation, destination_file(path))
+        _ = session.recover(map.doc, map.history.generation)
+        candidate = map.doc
+        candidate.move([4], 1, 0)
+        candidate.topics[candidate.at(4)].note += " · unsaved"
+        map.expected = map.history.generation
+        _ = map.commit(candidate, "Reorder and annotate")
+        _ = session.recover(map.doc, map.history.generation)
+        # Exit without an explicit save of the latest generation.
+        print("PASS interrupted with reordered, annotated snapshot")
+        return
+
+    var incoming = LocalFile(path)
+    var saved = incoming.load()
+    require(saved.topics[0].children[0] == 2 and saved.topics[saved.at(4)].note == "First line\n第二行\t\\", "Saved copy changed")
+    if phase == OPEN:
+        var draft = LocalFile(root + "/import.moxi")
+        require(encode(draft.load(True)) == encode(saved), "Edits before first Save lost")
+        var map = MindMapApp(saved)
+        session.adopt_loaded(incoming^, map.history.generation, False)
+        require("Recover" in session.file.report, "Open did not offer pending recovery")
+        session.draft = LocalFile(root + "/fallback.moxi")
+        require(session.recover(map.doc, map.history.generation) == "", "Open wrote an unnecessary draft")
+        var check = LocalFile(path)
+        require(check.load(True).topics[0].children[0] == 4, "Open destroyed pending recovery")
+        map.select(4)
+        map.execute(MapCommand.SPACE_MORE)
+        require(session.recover(map.doc, map.history.generation) != "", "Expected private draft fallback")
+        require(encode(session.draft.load(True)) == encode(map.doc), "New edits stranded")
+        rejected(session, map.doc, map.history.generation, destination_file(path))
+        print("PASS ordinary Open and later edits preserve pending recovery")
+        return
+
+    require(phase == RECOVER, "Unknown journey phase")
+    var map = MindMapApp(incoming.load(True))
+    session.adopt_loaded(incoming^, map.history.generation, True)
+    session.draft = LocalFile(root + "/unexpected.moxi")
+    require(session.saved_generation != map.history.generation, "Recovery falsely marked saved")
+    var fallback = LocalFile(root + "/fallback.moxi")
+    var later = fallback.load(True)
+    require(later.topics[later.at(4)].spacing == 40, "Later edits unavailable after restart")
+    var competing = LocalFile(path)
+    _ = competing.load(True)
+    var expected = saved
+    expected.move([4], 1, 0)
+    expected.topics[expected.at(4)].note += " · unsaved"
+    require(encode(map.doc) == encode(expected), "Recovered content or ordering changed")
+    var branch = map.doc.topics[map.doc.at(4)]
+    var leaf = map.doc.topics[map.doc.at(3)]
+    require(branch.spacing == 20 and branch.style == TopicStyle.IDEA and "العربية · 日本語" in branch.text, "Lost placement, style or label")
+    require(leaf.folded and len(leaf.children) == 128 and leaf.link == "https://example.org", "Lost folded subtree or link")
+    require(map.doc.links[0].source == 4 and map.doc.links[0].target == 3 and map.doc.links[0].label == "related", "Lost crosslink")
+    map.select(4)
+    map.execute(MapCommand.SPACE_MORE)
+    require(session.recover(map.doc, map.history.generation) == "", "Recovered session lost ownership")
+    var check = LocalFile(path)
+    var stale = LocalSession()
+    stale.adopt_loaded(competing^, 0, True)
+    rejected(stale, saved, 1, destination_file(path))
+    require(encode(check.load()) == encode(saved), "Recovery overwrote saved file")
+    require(encode(check.load(True)) == encode(map.doc), "Recovered session could not continue")
+    session.save_as(map.doc, map.history.generation, destination_file(path))
+    require(encode(check.load()) == encode(map.doc), "Explicit save after recovery failed")
+    print("PASS fresh recovery, subsequent edit and explicit save")
+
+
 def main() raises:
     var root = argv()[1]
+    if len(argv()) == 3:
+        journey(root, argv()[2])
+        return
     var session = LocalSession()
     session.draft = LocalFile(root + "/draft.moxi")
     var doc = MindMapDocument("First edit")

@@ -117,6 +117,7 @@ el("insert").onclick = () => {
 el("export").onclick = () => {
   const doc = document.implementation.createHTMLDocument("Shuttle cost comparison");
   doc.documentElement.lang = "en";
+  doc.head.prepend(document.querySelector("meta[charset]").cloneNode(true));
   doc.head.append(document.querySelector('meta[name="viewport"]').cloneNode(true));
   doc.head.append(document.querySelector("style").cloneNode(true));
   const main = doc.body.appendChild(doc.createElement("main"));

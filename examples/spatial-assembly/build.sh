@@ -2,12 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if ! command -v mojo >/dev/null; then exec pixi run bash examples/spatial-assembly/build.sh "$@"; fi
-# D06 is the shared library build, and remains a required regression consumer.
-bash examples/spatial-explorer/build.sh
-mkdir -p dist/spatial-assembly
-clang -O2 -Wall -Wextra -Werror -fobjc-arc -fmodules -c examples/spatial-assembly/host.m -o dist/spatial-assembly/host.o
-link=(-Xlinker dist/spatial-assembly/host.o)
+bash examples/spatial-explorer/build-core.sh
+out=dist/spatial-assembly
+mkdir -p "$out"
+case "${1:-}" in
+  "") host=dist/spatial-explorer/window.o; replay=0; app=assembly ;;
+  --replay)
+    host="$out/host.o"; replay=1; app=assembly-replay
+    clang -O2 -Wall -Wextra -Werror -fobjc-arc -fmodules -c native/tests/macos_window_replay.m -o "$host"
+    ;;
+  *) echo "Usage: $0 [--replay]" >&2; exit 2 ;;
+esac
+link=(-Xlinker "$host")
 for name in core api renderer text; do link+=(-Xlinker "dist/spatial-explorer/$name.o"); done
 for framework in Cocoa CoreText Metal QuartzCore; do link+=(-Xlinker -framework -Xlinker "$framework"); done
-mojo build -I src "${link[@]}" -Xlinker -lc++ examples/spatial-assembly/main.mojo -o dist/spatial-assembly/assembly
-printf 'Built dist/spatial-assembly/assembly\n'
+mojo build -I src -D "MOXI_REPLAY=$replay" "${link[@]}" -Xlinker -lc++ examples/spatial-assembly/main.mojo -o "$out/$app"
+echo "Built $out/$app"

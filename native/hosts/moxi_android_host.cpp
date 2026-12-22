@@ -49,6 +49,10 @@ extern "C" MoxiAndroidHost *moxi_android_host_create(
     return host;
 }
 
+extern "C" void *moxi_android_host_context(MoxiAndroidHost *host) {
+    return host == NULL ? NULL : host->context;
+}
+
 extern "C" void moxi_android_host_destroy(MoxiAndroidHost *host) {
     if (host == NULL) return;
 #if defined(__ANDROID__)

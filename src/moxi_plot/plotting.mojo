@@ -13,7 +13,7 @@ from .plot_linear_axis import (
 from .axis_text import AxisMeasurements, measure_axis_line
 from .plot_theme import PlotInteractionColors, PlotTheme
 from .plot_point import PlotGlyphKind
-from moxi.label_font import LABEL_FONT
+from moxi.label_font import LABEL_FONT, anchored_label_cell
 from std.collections import List, Set
 from std.math import ceil, sqrt
 
@@ -86,13 +86,25 @@ from .plot_marks import (
     PLOT_TRICONTOUR,
     PLOT_WATERFALL,
 )
-from .plot_point import PlotPoint, PlotScale, SCALE_BAND, SCALE_LINEAR, SCALE_LOG, SCALE_ORDINAL
+from .plot_point import PlotPoint, PlotScale, SCALE_BAND, SCALE_LINEAR, SCALE_LOG, SCALE_ORDINAL, SCALE_TEMPORAL
 from .plot_series import PlotHit, PlotSeries
 
 
 comptime PLOT_COMPOSITION_LAYER = 1
 comptime PLOT_COMPOSITION_HORIZONTAL = 2
 comptime PLOT_COMPOSITION_VERTICAL = 3
+
+
+def _gauge_luma(color: Color) -> Float32:
+    return .2126 * color.red + .7152 * color.green + .0722 * color.blue
+
+
+def _uses_radial_frame(kind: Int) -> Bool:
+    return (
+        kind == PLOT_PIE or kind == PLOT_DONUT or kind == PLOT_RADAR
+        or kind == PLOT_GAUGE or kind == PLOT_POLAR or kind == PLOT_POLAR_BAR
+        or kind == PLOT_RADIALBAR or kind == PLOT_NIGHTINGALE
+    )
 
 
 def _append_polygon(mut scene: Scene, identity: Int, vertices: List[Point], color: Color, opacity: Float32):
@@ -351,7 +363,10 @@ struct Plot:
             self._title_measurements.remember(self.title)
         var right_margin: Float32 = 32
         var top_margin: Float32 = 28
-        var bottom_margin: Float32 = 52
+        var kind = self.series[0].kind if len(self.series) == 1 and self.series[0].has_layout_domain else initial_kind
+        # Radial marks reserve the legend strip without a Cartesian tick row.
+        # Use the same frame for initial aspect calculation and later relayout.
+        var bottom_margin: Float32 = 36 if _uses_radial_frame(kind) else 52
         if len(self.series) == 1 and len(self.series[0].category_labels):
             var horizontal = not self.series[0].categories_on_y
             self._axis_measurements.remember_all(self.series[0].category_labels)
@@ -391,26 +406,38 @@ struct Plot:
             top_margin += title_margin
             if self.show_legend:
                 bottom_margin += 24
-        elif self.label_style and self._uses_cartesian_axes():
+        elif self._uses_cartesian_axes():
             var categorical = len(self.series) == 1 and len(self.series[0].category_labels) > 0
             var categories_on_y = categorical and self.series[0].categories_on_y
             if (not categorical or categories_on_y) and not len(self.x_labels):
-                for i in range(6):
-                    self._axis_measurements.remember(String(self.x_scale.tick(i, 5)))
-                var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
-                bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
-            if not categories_on_y and not len(self.y_labels):
-                for i in range(6):
-                    self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
-                var axis = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
-                left_margin = max(left_margin, ceil(axis.left) + 5)
+                var narrow_temporal_x = self.bounds.width < 430.0 and self.x_scale.kind == SCALE_TEMPORAL
+                if narrow_temporal_x:
+                    remember_linear_labels(self._axis_measurements, self.x_scale, self.bounds.width)
+                    var axis = linear_layout(self.x_scale, self.bounds.width, style, True, self._axis_measurements)
+                    bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
+                elif self.label_style:
+                    for i in range(6):
+                        self._axis_measurements.remember(self.x_scale.format(self.x_scale.tick(i, 5)))
+                    var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
+                    bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
+            if self.label_style:
+                if not categories_on_y and not len(self.y_labels):
+                    for i in range(6):
+                        self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
+                    var axis = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
+                    left_margin = max(left_margin, ceil(axis.left) + 5)
+            # Compact facet captions share the margin with measured axis labels.
+            if self.label_style and self.bounds.width < 430.0 and self.facet_count() > 0:
+                for facet_label in self.facet_values:
+                    self._axis_measurements.remember(facet_label)
+                    var facet_line = self._axis_measurements.line(facet_label, style)
+                    left_margin = max(left_margin, facet_line.advance + 14.0)
         var width = self.bounds.width - left_margin - right_margin
         var height = self.bounds.height - top_margin - bottom_margin
         if width < 0.0:
             width = 0.0
         if height < 0.0:
             height = 0.0
-        var kind = self.series[0].kind if len(self.series) == 1 and self.series[0].has_layout_domain else initial_kind
         var left = self.bounds.x + left_margin
         var top = self.bounds.y + top_margin
         if kind == PLOT_CHORD:
@@ -1012,6 +1039,13 @@ struct Plot:
                     if point.y > maximum_y:
                         maximum_y = point.y
         if found:
+            if self.facet_count() > 0 and self.y_scale.kind == SCALE_LINEAR:
+                var span_y = maximum_y - minimum_y
+                if span_y <= 0:
+                    span_y = max(abs(maximum_y), abs(minimum_y), Float32(1))
+                var pad_y = span_y * 0.08
+                maximum_y += pad_y
+                minimum_y -= pad_y
             self.x_scale.set_domain(minimum_x, maximum_x)
             self.y_scale.set_domain(minimum_y, maximum_y)
         else:
@@ -1644,23 +1678,26 @@ struct Plot:
         packet.emitted_point_count = emitted_count
         return packet^
 
+    def _has_fitted_radial_domain(self) -> Bool:
+        if len(self.series) != 1:
+            return False
+        ref series = self.series[0]
+        return (
+            series.has_layout_domain and _uses_radial_frame(series.kind)
+            and self.x_scale.data_min == series.layout_x_min and self.x_scale.data_max == series.layout_x_max
+            and self.y_scale.data_min == series.layout_y_min and self.y_scale.data_max == series.layout_y_max
+        )
+
     def _uses_cartesian_axes(self) -> Bool:
         if len(self.series) != 1 or not self.series[0].has_layout_domain:
             return True
         var kind = self.series[0].kind
         return not (
-            kind == PLOT_PIE
+            _uses_radial_frame(kind)
             or kind == PLOT_ARC_DIAGRAM
             or kind == PLOT_BUMP
             or kind == PLOT_PARALLEL
             or kind == PLOT_FUNNEL
-            or kind == PLOT_DONUT
-            or kind == PLOT_RADAR
-            or kind == PLOT_GAUGE
-            or kind == PLOT_POLAR
-            or kind == PLOT_POLAR_BAR
-            or kind == PLOT_RADIALBAR
-            or kind == PLOT_NIGHTINGALE
             or kind == PLOT_CALENDAR_HEATMAP
             or kind == PLOT_SANKEY
             or kind == PLOT_CHORD
@@ -1669,6 +1706,167 @@ struct Plot:
 
     def _is_population_pyramid(self) -> Bool:
         return len(self.series) == 1 and self.series[0].has_layout_domain and self.series[0].kind == PLOT_POPULATION_PYRAMID
+
+    def _append_radar_labels(self, mut scene: Scene):
+        # Match the Python seven-point cells and screen-space gap. Keep names
+        # outside the marks, allowing the side margins but reserving title and legend.
+        var style = SceneTextStyle(LABEL_FONT, 11)
+        var occupied = List[Rect]()
+        var left = self.bounds.x + 2
+        var right = self.bounds.x + self.bounds.width - 2
+        var top = self.plot_area.y if self.title else self.bounds.y + 4
+        var bottom = self.bounds.y + self.bounds.height - Float32(28 if self.show_legend else 4)
+        var gap = max(Float32(8), self.series[0].marker_size / 2 + 5)
+        var below_title_label = top
+        var center = Point(self.x_scale.map(0, False), self.y_scale.map(0, False))
+        for i in range(len(self.series[0].layout_labels)):
+            ref label = self.series[0].layout_labels[i]
+            var x = self.x_scale.map(label.x, False)
+            var y = self.y_scale.map(label.y, False)
+            if not self.plot_area.contains(Point(x, y)):
+                continue
+            var dx = x - center.x
+            var dy = y - center.y
+            var distance = sqrt(dx * dx + dy * dy)
+            if distance < 1:
+                continue
+            var cosine = dx / distance
+            # If the title occupies the space above the top spoke, set its
+            # name alongside the tip instead of moving it over the polygon.
+            var beside_title = abs(cosine) <= .3 and y + gap * dy / distance - 5 < top
+            if beside_title:
+                cosine = 1
+                y = max(y, top + 5)
+                # Clear adjacent full-scale markers on a densely filled rim.
+                var radius = distance + self.series[0].marker_size / 2
+                var rise = max(Float32(0), center.y - (y + 4))
+                var rim = sqrt(max(Float32(0), radius * radius - rise * rise))
+                x = max(x, center.x + rim - gap + 2)
+            else:
+                y += gap * dy / distance
+            x += gap * cosine
+            y += 4
+            var space = 2 * min(x - left, right - x)
+            if cosine > .3:
+                space = right - x
+            elif cosine < -.3:
+                space = x - left
+            var text = _label_text(label.text, space)
+            if text == "" or (text == "…" and text != label.text):
+                continue
+            var line = measure_axis_line(text, style)
+            if cosine < -.3:
+                x -= line.advance
+            elif cosine <= .3:
+                x -= line.advance / 2
+            var height = line.cap_height + line.descent
+            # Leave a line below a displaced top name, moving the right
+            # neighbor by at most the spoke gap on very small dials.
+            if not beside_title and cosine > .7 and y - height >= below_title_label - gap:
+                y = max(y, below_title_label + height)
+            var box = Rect(x, y - height, line.advance, height)
+            if box.y < top or y > bottom:
+                continue
+            var crowded = False
+            for previous in occupied:
+                var overlap = previous.intersection(box)
+                if overlap.width > 0 and overlap.height > 0:
+                    crowded = True
+                    break
+            if not crowded:
+                if beside_title:
+                    below_title_label = y + 3
+                occupied.append(Rect(box.x - 3, box.y - 3, box.width + 6, box.height + 6))
+                scene.append_text_styled(710000 + i, text, box, self.axis_color, style)
+
+    def _append_flow_calendar_label(
+        self, mut scene: Scene, mut occupied: List[Rect], identity: Int,
+        text: String, bounds: Rect, align: Int,
+    ):
+        # Fit in the plot's outer bounds, including the reserved header and
+        # margins. Keep the SVG anchor independent of the rounded ink origin.
+        var available = self.bounds.x + self.bounds.width - bounds.x
+        if align == TEXT_ALIGN_END:
+            available = bounds.x - self.bounds.x
+        var fitted = _label_text(text, available)
+        if fitted == "":
+            return
+        var cell = anchored_label_cell(fitted, bounds, align)
+        if (cell.x < self.bounds.x or cell.x + cell.width > self.bounds.x + self.bounds.width
+            or cell.y < self.bounds.y or cell.y + cell.height > self.bounds.y + self.bounds.height):
+            return
+        # Match Python's first-fit order and two-pixel separation.
+        for prior in occupied:
+            if (cell.x < prior.x + prior.width + 2 and prior.x < cell.x + cell.width + 2
+                and cell.y < prior.y + prior.height + 2 and prior.y < cell.y + cell.height + 2):
+                return
+        occupied.append(cell)
+        var ink = self.axis_color
+        if (self.series[0].kind == PLOT_SANKEY and self.series[0].has_layout_domain
+            and cell.x < self.plot_area.x + self.plot_area.width):
+            # Software strokes the triangles Canvas fills. A translucent backing
+            # works on either surface, including a band edge crossing a glyph.
+            # Leave margin labels and explicit axis colors alone.
+            var axis = PlotTheme().axis
+            if (ink.red == axis.red and ink.green == axis.green
+                and ink.blue == axis.blue and ink.alpha == axis.alpha):
+                # Cover the fractional SVG anchor as well as the rounded bitmap
+                # without extending past the two-pixel gap reserved above.
+                var backing = Rect(cell.x - 2, cell.y - 2, cell.width + 3.5, cell.height + 3)
+                scene.append_rounded_rect(
+                    identity + 10000, backing.intersection(self.bounds), Color(0, 0, 0, 0.5), 1,
+                )
+                ink = Color(1, 1, 1, 1)
+        scene.append_text_styled(
+            identity, fitted, bounds, ink,
+            SceneTextStyle("DejaVu Sans", 12, align=align, fallback=LABEL_FONT, anchored=True),
+        )
+
+    def _append_gauge_value(self, mut scene: Scene, identity: Int, text: String, anchor: Point):
+        # Keep the whole number in the dial's open 90-degree sector. At
+        # compact sizes move it away from the pivot and both needle limits.
+        var style = SceneTextStyle(LABEL_FONT, 11)
+        var line = measure_axis_line(text, style)
+        var height = line.cap_height + line.descent
+        var half_width = line.advance / 2
+        var pivot = self.y_scale.map(0, False)
+        var rx = abs(self.x_scale.map(1, False) - self.x_scale.map(0, False))
+        var ry = abs(self.y_scale.map(1, False) - pivot)
+        if rx <= 0 or ry <= 0 or not self.plot_area.contains(Point(self.x_scale.map(0, False), pivot)):
+            return
+        var clearance = (half_width + 2) * ry / rx + 2
+        var top = max(anchor.y - height, pivot + clearance)
+        if self.y_scale.pixel_min < self.y_scale.pixel_max:
+            top = min(anchor.y, pivot - clearance - height)
+        var area = self.plot_area
+        if (anchor.x - half_width < area.x or anchor.x + half_width > area.x + area.width
+            or top < area.y or top + height > area.y + area.height):
+            return
+        scene.append_text_styled(identity, text, Rect(anchor.x - half_width, top, line.advance, height), self.axis_color, style)
+
+    def _append_funnel_legend(self, mut scene: Scene, y: Float32):
+        # The specialized layout already ranked the stages at source precision.
+        # Sample only the legend, keeping all bands and their hit targets intact.
+        var count = len(self.series[0].points)
+        if count == 0 or y < self.plot_area.y + self.plot_area.height + 4:
+            return
+        var capacity = max(1, Int(self.plot_area.width / 32))
+        var stride = (count + capacity - 1) // capacity
+        var slots = (count + stride - 1) // stride
+        var slot = self.plot_area.width / Float32(slots)
+        for i in range(slots):
+            ref stage = self.series[0].points[i * stride]
+            var label = _label_text(stage.text, slot - 18)
+            if label == "":
+                continue
+            var x = self.plot_area.x + Float32(i) * slot
+            # Pair IDs so a wide legend cannot reuse a text ID for swatch 101.
+            var swatch_id = 500 + 2 * i
+            scene.append_rect(swatch_id, Rect(x, y, 9, 9), stage.color)
+            scene.append_text_styled(
+                swatch_id + 1, label, Rect(x + 13, y, slot - 13, 9),
+                self.axis_color, SceneTextStyle(LABEL_FONT, 11),
+            )
 
     def _append_compact_pyramid_ticks(self, mut scene: Scene):
         # Keep the mirrored endpoints and zero when they fit. On very narrow
@@ -1728,7 +1926,7 @@ struct Plot:
         for index in range(6):
             var fraction = Float32(index) / 5
             var offset = length * (fraction if horizontal else 1 - fraction)
-            var text = String(scale.tick(index, 5))
+            var text = scale.format(scale.tick(index, 5))
             var align = TEXT_ALIGN_END
             if horizontal:
                 align = TEXT_ALIGN_START if index == 0 else (TEXT_ALIGN_END if index == 5 else TEXT_ALIGN_CENTER)
@@ -1826,28 +2024,61 @@ struct Plot:
         var x_layout = AxisLayout()
         var y_layout = AxisLayout()
         var style = self._axis_label_style()
-        if self.label_style:
-            if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+        var narrow_temporal_x = self.bounds.width < 430.0 and self.x_scale.kind == SCALE_TEMPORAL and not ordinal_x
+        if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+            if narrow_temporal_x:
+                x_layout = linear_layout(
+                    self.x_scale, self.plot_area.width, style, True, self._axis_measurements
+                )
+            elif self.label_style:
                 x_layout = self._six_tick_layout(self.x_scale, self.plot_area.width, True, style)
+        if self.label_style:
             if not categories_on_y and not ordinal_y:
                 y_layout = self._six_tick_layout(self.y_scale, self.plot_area.height, False, style)
+        if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
+            var x_tick_count = len(x_layout.labels) if narrow_temporal_x else 6
+            var axis_y = self.plot_area.y + self.plot_area.height
+            for index in range(x_tick_count):
+                if narrow_temporal_x:
+                    ref x_label = x_layout.labels[index]
+                    var x = self.plot_area.x + Float32(x_label.offset)
+                    scene.append_line(
+                        160 + index,
+                        Point(x, axis_y),
+                        Point(x, axis_y + 5.0),
+                        self.axis_color,
+                        1.0,
+                    )
+                    if self.label_style or narrow_temporal_x:
+                        x_label.paint(scene, 700 + index, Point(self.plot_area.x, axis_y), self.axis_color, style)
+                    else:
+                        scene.append_text(
+                            700 + index,
+                            x_label.text,
+                            Rect(x - 24, axis_y + 6, 48, 16),
+                            self.axis_color,
+                        )
+                else:
+                    var fraction = Float32(index) / 5.0
+                    var x = self.plot_area.x + self.plot_area.width * fraction
+                    scene.append_line(
+                        160 + index,
+                        Point(x, axis_y),
+                        Point(x, axis_y + 5.0),
+                        self.axis_color,
+                        1.0,
+                    )
+                    if self.label_style:
+                        x_layout.labels[index].paint(scene, 700 + index, Point(self.plot_area.x, axis_y), self.axis_color, style)
+                    else:
+                        scene.append_text(
+                            700 + index,
+                            self.x_scale.format(self.x_scale.tick(index, 5)),
+                            Rect(x - 24, axis_y + 6, 48, 16),
+                            self.axis_color,
+                        )
         for index in range(0, 6):
             var fraction = Float32(index) / 5.0
-            var x = self.plot_area.x + self.plot_area.width * fraction
-            var y = self.plot_area.y + self.plot_area.height
-            if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
-                scene.append_line(
-                    160 + index,
-                    Point(x, y),
-                    Point(x, y + 5.0),
-                    self.axis_color,
-                    1.0,
-                )
-                if self.label_style:
-                    x_layout.labels[index].paint(scene, 700 + index, Point(self.plot_area.x, y), self.axis_color, style)
-                else:
-                    scene.append_text(700 + index, String(self.x_scale.tick(index, 5)),
-                        Rect(x - 24, y + 6, 48, 16), self.axis_color)
             var horizontal_y = self.plot_area.y + self.plot_area.height * (1.0 - fraction)
             if not categories_on_y and not ordinal_y:
                 scene.append_line(
@@ -1858,7 +2089,9 @@ struct Plot:
                     1.0,
                 )
                 if self.label_style:
-                    y_layout.labels[index].paint(scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style)
+                    y_layout.labels[index].paint(
+                        scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style
+                    )
                 else:
                     scene.append_text(720 + index, String(self.y_scale.tick(index, 5)),
                         Rect(self.bounds.x + 2, horizontal_y - 8, 42, 16), self.axis_color)
@@ -1890,6 +2123,7 @@ struct Plot:
         # A collapsed data area has no drawable content or valid clip bounds.
         if self.plot_area.width <= 0 or self.plot_area.height <= 0:
             return scene^
+        var facet_row_label_in_margin = self.bounds.width < 480.0 and self.facet_count() > 0
         scene.push_clip(2, self.plot_area)
         if self.facet_count() > 0:
             var facet_height = self.plot_area.height / Float32(self.facet_count())
@@ -1906,12 +2140,13 @@ struct Plot:
                     self.grid_color,
                     1.0,
                 )
-                scene.append_text(
-                    70 + facet_index,
-                    self.facet_values[facet_index],
-                    Rect(self.plot_area.x + 4.0, facet_top + 2.0, 120.0, 16.0),
-                    self.axis_color,
-                )
+                if not facet_row_label_in_margin:
+                    scene.append_text(
+                        70 + facet_index,
+                        self.facet_values[facet_index],
+                        Rect(self.plot_area.x + 4.0, facet_top + 2.0, 120.0, 16.0),
+                        self.axis_color,
+                    )
             for column_index in range(facet_column_count):
                 var facet_left = self.plot_area.x + facet_width * Float32(column_index)
                 scene.append_line(
@@ -1951,6 +2186,23 @@ struct Plot:
                 )
         # Tick labels occupy the margins, outside the data clip.
         scene.pop_clip()
+        if facet_row_label_in_margin:
+            var facet_height = self.plot_area.height / Float32(self.facet_count())
+            var label_width = self.plot_area.x - self.bounds.x - 8.0
+            if label_width < 36.0:
+                label_width = 36.0
+            var facet_style = self._axis_label_style()
+            facet_style.align = TEXT_ALIGN_START
+            for facet_index in range(self.facet_count()):
+                var facet_top = self.plot_area.y + facet_height * Float32(facet_index)
+                var label_y = facet_top + facet_height * 0.5 - 8.0
+                scene.append_text_styled(
+                    70 + facet_index,
+                    self.facet_values[facet_index],
+                    Rect(self.bounds.x + 4.0, label_y, label_width, 16.0),
+                    self.axis_color,
+                    facet_style,
+                )
         if linear_axes:
             var area = self.plot_area
             var top_left = Point(area.x + 0.5, area.y + 0.5)
@@ -2212,6 +2464,17 @@ struct Plot:
                         endpoint.y = source_point.y2
                         var end = self._screen_point(endpoint)
                         var identity = 500000 + series_index * 100000 + point_index
+                        if (len(self.series) == 1 and self.series[0].kind == PLOT_GAUGE
+                            and self.series[0].has_layout_domain and source_point.interactive):
+                            # Prefer the layer accent on dark dials and Python ink on
+                            # light ones. A thin ink edge separates matching bands.
+                            var accent = self.series[0].color
+                            var surface = _gauge_luma(self.background)
+                            if abs(_gauge_luma(accent) - surface) > abs(_gauge_luma(point_color) - surface):
+                                if source_point.glyph.value == PlotGlyphKind.SEGMENT.value:
+                                    scene.append_line(700000, point, end, point_color, self.series[0].line_width + 2)
+                                    scene.commands[len(scene.commands) - 1].set_opacity(point_opacity * accent.alpha)
+                                point_color = accent
                         if source_point.glyph.value == PlotGlyphKind.POLYLINE.value:
                             var path = ScenePath(ScenePathStorage.EXTENDED)
                             for j in range(len(source_point.vertices)):
@@ -2598,14 +2861,24 @@ struct Plot:
                             scene.commands[len(scene.commands) - 1] = line_command
         scene.pop_clip()
 
-        if len(self.series) == 1 and self.series[0].visible:
+        if len(self.series) == 1 and self.series[0].visible and self.series[0].kind == PLOT_RADAR:
+            self._append_radar_labels(scene)
+        elif len(self.series) == 1 and self.series[0].visible:
+            var occupied = List[Rect]()
             for i in range(len(self.series[0].layout_labels)):
                 var label = self.series[0].layout_labels[i]
                 var anchor = self._screen_point(PlotPoint(label.x,label.y))
-                scene.append_text_styled(
-                    710000+i, label.text, Rect(anchor.x+label.dx,anchor.y+label.dy-12,0,12),
-                    self.axis_color, SceneTextStyle("DejaVu Sans",12,align=TEXT_ALIGN_END if label.align_end else TEXT_ALIGN_START),
-                )
+                if self.series[0].kind == PLOT_GAUGE:
+                    self._append_gauge_value(scene, 710000+i, label.text, anchor)
+                    continue
+                var bounds = Rect(anchor.x + label.dx, anchor.y + label.dy - 12, 0, 12)
+                var align = TEXT_ALIGN_END if label.align_end else TEXT_ALIGN_START
+                if self.series[0].kind == PLOT_CALENDAR_HEATMAP or self.series[0].kind == PLOT_SANKEY:
+                    self._append_flow_calendar_label(scene, occupied, 710000+i, label.text, bounds, align)
+                else:
+                    scene.append_text_styled(
+                        710000+i, label.text, bounds, self.axis_color, SceneTextStyle("DejaVu Sans", 12, align=align),
+                    )
 
         for annotation_index in range(len(self.annotation_ids)):
             var annotation_position = Point(
@@ -2657,6 +2930,9 @@ struct Plot:
             var legend_y = self.bounds.y + self.bounds.height - 24.0
             for series_index in range(len(self.series)):
                 if not self.series[series_index].visible:
+                    continue
+                if len(self.series) == 1 and self.series[0].kind == PLOT_FUNNEL and self.series[0].has_layout_domain:
+                    self._append_funnel_legend(scene, legend_y)
                     continue
                 if len(self.series[series_index].category_labels) > 0:
                     var entries = len(self.series[series_index].legend_labels)

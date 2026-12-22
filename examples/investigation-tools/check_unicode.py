@@ -21,8 +21,8 @@ def main():
     dest = args.dest.resolve()
     dest.mkdir(parents=True, exist_ok=True)
     if not args.skip_build:
-        run(["bash", HERE / "build.sh"], log=dest / "build.log", timeout=900)
-    binary = ROOT / "dist/investigation-tools/investigation"
+        run(["bash", HERE / "build.sh", "--replay"], log=dest / "build.log", timeout=900)
+    binary = ROOT / "dist/investigation-tools/investigation-replay"
     failures = []
     processes = {}
     for mode in ("frozen", "live"):
@@ -60,8 +60,8 @@ def main():
                 (case / "saved-panel.json").write_bytes(saved.read_bytes())
             else:
                 assert saved.read_bytes() == (case / "saved-panel.json").read_bytes()
-    sources = sorted([*HERE.glob("*.mojo"), *HERE.glob("*.py"), HERE / "host.m", HERE / "build.sh",
-                      ROOT / "examples/application-operations/host.m", ROOT / "native/macos_window.m",
+    sources = sorted([*HERE.glob("*.mojo"), *HERE.glob("*.py"), HERE / "build.sh",
+                      ROOT / "native/tests/macos_window_replay.m", ROOT / "native/macos_window.m",
                       ROOT / "pixi.lock"])
     captures = {}
     for path in sorted(dest.glob("*/*.png")):

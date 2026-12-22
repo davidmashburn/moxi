@@ -1,4 +1,4 @@
-import {Kind, nodes, selected, edit, append, revise, schedule, angleAt} from "./score.mjs";
+import {Kind, Timing, nodes, selected, edit, append, revise, schedule, angleAt} from "./score.mjs";
 import {openScore} from "./persistence.mjs";
 
 const $ = id => document.getElementById(id);
@@ -22,13 +22,16 @@ function change(fn, message) {
 }
 function schemaInput() {
   return {names: Object.fromEntries(Object.values(Kind).map(k => [k, fields[k].value.trim()])),
+    ...(fields.timing.value === Timing.serial ? {} : {timing: fields.timing.value}),
     order: fields.order.value, capacity: fields.capacity.valueAsNumber, beat: fields.beat.valueAsNumber};
 }
 function resetForm() {
   for (const [k,v] of Object.entries(doc.schema.names)) fields[k].value = v;
   for (const k of ["order","capacity","beat"]) fields[k].value = doc.schema[k];
+  fields.timing.value = doc.schema.timing ?? Timing.serial;
 }
 function preview() {
+  $("timing-help").hidden = fields.timing.value !== Timing.step;
   try {
     const {duration} = schedule(revise(doc, schemaInput()));
     $("candidate").textContent = `Proposed score · ${duration} ticks`;
@@ -129,6 +132,7 @@ function draw() {
     b.disabled = n.kind === Kind.motion;
   }
   compiled = schedule(doc);
+  $("active-step").hidden = doc.schema.timing !== Timing.step;
   $("summary").textContent = `${compiled.events.length} motions · ${compiled.duration} ticks`;
   $("timeline").replaceChildren(...compiled.events.map(e => {
     const row = document.createElement("div");

@@ -3,9 +3,25 @@
 #include <epoxy/gl.h>
 #include <assert.h>
 
-int main(void) {
+int main(int argc, char **argv) {
+    const char *expected = "GskNglRenderer";
+    if (argc == 2 && strcmp(argv[1],"--expect-cairo") == 0) {
+        expected = "GskCairoRenderer";
+    } else if (argc != 1) {
+        fprintf(stderr,"usage: %s [--expect-cairo]\n",argv[0]);
+        return 2;
+    }
     for (int cycle=0;cycle<3;cycle++) {
         moxi_window_open("Moxi Scene resource probe",80,60,0,0,0,0,1,0);
+        /* A separate GL context doesn't identify GTK's chosen renderer. */
+        GskRenderer *renderer = gtk_native_get_renderer(GTK_NATIVE(window));
+        const char *actual = renderer ? G_OBJECT_TYPE_NAME(renderer) : "none";
+        if (strcmp(actual,expected) != 0) {
+            fprintf(stderr,"cycle %d: expected %s, got %s\n",cycle+1,expected,actual);
+            moxi_window_close();
+            return 1;
+        }
+        printf("cycle %d: %s\n",cycle+1,actual);
         GdkDisplay *display = gtk_widget_get_display(canvas);
         GError *error = NULL;
         GdkGLContext *context = gdk_display_create_gl_context(display,&error);
@@ -31,7 +47,6 @@ int main(void) {
         GskRenderNode *node = gtk_snapshot_free_to_node(snapshot);
         moxi_window_begin_custom_paint();
         assert(weak && !custom->len); /* Published node retains the texture. */
-        GskRenderer *renderer = gtk_native_get_renderer(GTK_NATIVE(window));
         GdkTexture *result = gsk_renderer_render_texture(renderer,node,&viewport);
         unsigned char pixels[400];
         gdk_texture_download(result,pixels,40);

@@ -35,6 +35,25 @@ class Contracts(unittest.TestCase):
         with urlopen(self.url+'/experiments/server-backed-views/demo.mjs') as response:
             self.assertEqual(response.status,200)
 
+    def test_shared_runtime_assets_are_allowlisted_individually(self):
+        browser_path = '/experiments/browser-moxi/'
+        asset_url = self.url + browser_path + 'fdg/input.mjs'
+        source = (Path(__file__).resolve().parents[1] / 'browser-moxi/fdg/input.mjs').read_bytes()
+
+        for method in ('GET', 'HEAD'):
+            with self.subTest(method=method), urlopen(Request(asset_url, method=method)) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(response.headers.get_content_type(), ('text/javascript', 'application/javascript'))
+                self.assertEqual(int(response.headers['Content-Length']), len(source))
+                self.assertEqual(response.read(), source if method == 'GET' else b'')
+
+            for name in ('fdg/', 'fdg/adapter.mojo', 'fdg/exports.mojo', 'retarget.py'):
+                with self.subTest(method=method, name=name):
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(Request(self.url + browser_path + name, method=method))
+                    with error.exception as response:
+                        self.assertEqual(response.code, 404)
+
     def test_full_and_binary(self):
         q=self.request();result=self.post('/api/query',q)
         self.assertEqual(sum(result['counts']),1000000)

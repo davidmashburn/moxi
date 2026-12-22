@@ -10,8 +10,10 @@ from moxi.tasks import (
     RequestHandle, RequestResult, RequestScheduler, RequestScopeHandle,
     TASK_CANCELLED, TASK_COMPLETED,
 )
+from ymo.binary import bytes_equal
 from ymo.doc import (
     Doc, Edit, RelativePosition, absolute_index, delete_edit, insert_edit,
+    can_redo, can_undo, equal_snapshots, snapshot,
     manager, redo, relative_from_index, stop_capturing, transact, undo,
 )
 from ymo.simulated import reconcile
@@ -79,10 +81,12 @@ struct Selection:
     var cursor: RelativePosition
 
     def __init__(out self, doc: Doc, field: TextInputState) raises:
-        # Forward selections stick to their interior. A caret stays just
-        # after its preceding character when a peer appends a suffix.
-        self.anchor = relative_from_index(doc, field.selection_start(), 0)
-        self.cursor = relative_from_index(doc, field.cursor, -1)
+        # Keep both ends inside the selected range, regardless of direction.
+        # A caret stays after the preceding character on a concurrent insert.
+        var anchor = field.anchor if field.has_selection() else field.cursor
+        var backward = anchor > field.cursor
+        self.anchor = relative_from_index(doc, anchor, -1 if backward else 0)
+        self.cursor = relative_from_index(doc, field.cursor, 0 if backward else -1)
 
 
 struct View:
@@ -91,14 +95,21 @@ struct View:
     var runtime: ColumnRuntime
     var scope: RequestScopeHandle
     var output: String
+    var output_version: Int
+    var can_write: Bool
 
     def __init__(out self, var doc: Doc, scope: RequestScopeHandle) raises:
         manager(doc)
+        # Replay groups end explicitly, independent of host load.
+        doc.undo.use_manual_clock = True
+        doc.undo.manual_time_ms = 1
+        self.can_write = True
         self.field = TextInputState(doc.to_string())
         self.doc = doc^
         self.scope = scope
         self.runtime = ColumnRuntime()
         self.output = PENDING
+        self.output_version = 0
         self.layout()
 
     @no_inline
@@ -128,7 +139,9 @@ struct View:
         assert_equal(frame.command(2).text, output)
 
     @no_inline
-    def type_text(mut self, input: String) raises:
+    def type_text(mut self, input: String) raises -> Bool:
+        if not self.can_write:
+            return False
         assert_equal(self.runtime.focus_id(), EDITOR)
         var start = self.field.selection_start()
         var count = self.field.selection_end() - start
@@ -140,14 +153,40 @@ struct View:
         _ = transact(self.doc, edits)
         assert_equal(self.doc.to_string(), self.field.text)
         self.output = PENDING
+        return True
 
-    def refresh(mut self, selection: Selection) raises:
+    def receive(mut self, sender: View, update: List[UInt8], data: Data) raises -> Bool:
+        # The local fixture supplies the sender independently of the bytes.
+        if not sender.can_write:
+            return False
+        var selection = Selection(self.doc, self.field)
+        self.doc.apply_update(update)
+        self.refresh(selection, data.version)
+        return True
+
+    def history(mut self, data: Data, *, forward: Bool) raises -> Bool:
+        if not self.can_write:
+            return False
+        if not (can_redo(self.doc) if forward else can_undo(self.doc)):
+            return False
+        var selection = Selection(self.doc, self.field)
+        if forward:
+            redo(self.doc)
+        else:
+            undo(self.doc)
+        self.refresh(selection, data.version)
+        return True
+
+    def refresh(mut self, selection: Selection, version: Int) raises:
         var selected = self.field.has_selection()
-        self.field.set_text(self.doc.to_string())
+        var phrase = self.doc.to_string()
+        if self.field.text != phrase or self.output_version != version:
+            self.output = PENDING
+        # Relative positions can move even when visible text is unchanged.
+        self.field.set_text(phrase)
         self.field.cursor = absolute_index(self.doc, selection.cursor)
         if selected:
             self.field.anchor = absolute_index(self.doc, selection.anchor)
-        self.output = PENDING
 
     def submit(mut self, mut requests: RequestScheduler, data: Data) -> Job:
         self.output = PENDING
@@ -165,16 +204,20 @@ struct View:
         ):
             return False
         self.output = result.payload
+        self.output_version = job.version
         return True
 
 
 @no_inline
-def exchange(mut left: View, mut right: View) raises:
+def exchange(mut left: View, mut right: View, data: Data) raises:
+    # This bidirectional reconnect is for two authors. A viewer only receives.
+    assert_true(left.can_write and right.can_write)
     var a = Selection(left.doc, left.field)
     var b = Selection(right.doc, right.field)
     reconcile(left.doc, right.doc)
-    left.refresh(a)
-    right.refresh(b)
+    left.refresh(a, data.version)
+    right.refresh(b, data.version)
+    assert_true(equal_snapshots(snapshot(left.doc), snapshot(right.doc)))
     assert_equal(left.field.text, right.field.text)
 
 
@@ -201,7 +244,126 @@ def check_history(mut left: Doc, mut right: Doc) raises:
     assert_equal(right.to_string(), MEAN_SQUARES)
 
 
+@no_inline
+def check_concurrent_insert() raises:
+    var requests = RequestScheduler()
+    var data = Data()
+    var seed = Doc(LEFT, "formula")
+    seed.insert(0, "square")
+    var peer = Doc(RIGHT, "formula")
+    peer.apply_update(seed.encode_update())
+    var left = View(seed^, requests.mount_scope(LEFT))
+    var right = View(peer^, requests.mount_scope(RIGHT))
+
+    # Both authors insert at zero. LEFT sorts first at this shared boundary.
+    left.field.cursor = 0
+    right.field.cursor = 0
+    var base = left.doc.encode_state_vector()
+    assert_true(left.type_text("me"))
+    var first = left.doc.encode_diff(base)
+    var middle = left.doc.encode_state_vector()
+    assert_true(left.type_text("an"))
+    var last = left.doc.encode_diff(middle)
+    stop_capturing(left.doc)
+    assert_true(right.type_text(" of "))
+    stop_capturing(right.doc)
+    right.field.anchor = 10  # Select square backwards, cursor at 4.
+
+    # The tail cannot integrate before its predecessor. The other direction
+    # stays disconnected until the state-vector exchange.
+    var before = snapshot(right.doc)
+    assert_true(right.receive(left, last, data))
+    assert_true(right.receive(left, last, data))
+    assert_true(equal_snapshots(before, snapshot(right.doc)))
+    right.check_frame(" of square", PENDING)
+    assert_equal(right.field.anchor, 10)
+    assert_equal(right.field.cursor, 4)
+    assert_true(right.receive(left, first, data))
+    right.check_frame(MEAN_SQUARES, PENDING)
+    assert_equal(right.field.anchor, 14)
+    assert_equal(right.field.cursor, 8)
+    left.check_frame("meansquare", PENDING)
+    exchange(left, right, data)
+    assert_equal(left.field.cursor, 4)
+    var job = right.submit(requests, data)
+    var result = job.finish(requests)
+    assert_true(right.deliver(requests, data, job, result))
+    assert_true(right.receive(left, first, data))
+    assert_true(right.receive(left, last, data))
+    right.check_frame(MEAN_SQUARES, String(Float64(11)))
+    assert_equal(right.field.selected_text(), "square")
+    assert_equal(right.field.anchor, 14)
+    assert_equal(right.field.cursor, 8)
+    assert_true(equal_snapshots(snapshot(left.doc), snapshot(right.doc)))
+
+    # Downgrade an author with real undo history. Even a valid new update
+    # from that session must be refused before it reaches the other replica.
+    right.can_write = False
+    assert_true(can_undo(right.doc))
+    assert_false(right.type_text("x"))
+    assert_false(right.history(data, forward=False))
+    var attempt = Doc(RIGHT, "formula")
+    attempt.apply_update(right.doc.encode_update())
+    attempt.insert(0, "x")
+    var unauthorized = attempt.encode_diff(left.doc.encode_state_vector())
+    var control = Doc(LEFT, "formula")
+    control.apply_update(left.doc.encode_update())
+    control.apply_update(unauthorized)
+    assert_equal(control.to_string(), "xmean of square")
+    assert_false(left.receive(right, unauthorized, data))
+    left.check_frame(MEAN_SQUARES, PENDING)
+    right.check_frame(MEAN_SQUARES, String(Float64(11)))
+    assert_equal(right.field.anchor, 14)
+    assert_equal(right.field.cursor, 8)
+    assert_equal(right.runtime.focus_id(), EDITOR)
+    assert_true(can_undo(right.doc))
+    assert_false(can_redo(right.doc))
+    assert_true(equal_snapshots(snapshot(left.doc), snapshot(right.doc)))
+
+    # Undo both keystrokes together. A viewer can still receive the delete.
+    assert_true(left.history(data, forward=False))
+    assert_false(can_undo(left.doc))
+    assert_true(bytes_equal(left.doc.encode_state_vector(), right.doc.encode_state_vector()))
+    left.check_frame(" of square", PENDING)
+    var deletion = left.doc.encode_diff(right.doc.encode_state_vector())
+    assert_true(right.receive(left, deletion, data))
+    assert_true(equal_snapshots(snapshot(left.doc), snapshot(right.doc)))
+    right.check_frame(" of square", PENDING)
+    assert_equal(right.field.anchor, 10)
+    assert_equal(right.field.cursor, 4)
+    right.can_write = True
+    assert_true(left.history(data, forward=True))
+    exchange(left, right, data)
+    right.check_frame(MEAN_SQUARES, PENDING)
+    assert_true(right.history(data, forward=False))
+    assert_false(can_undo(right.doc))
+    right.check_frame("meansquare", PENDING)
+    assert_equal(right.field.anchor, 10)
+    assert_equal(right.field.cursor, 4)
+    assert_true(bytes_equal(left.doc.encode_state_vector(), right.doc.encode_state_vector()))
+    exchange(left, right, data)
+    left.check_frame("meansquare", PENDING)
+    right.can_write = False
+    assert_false(right.history(data, forward=True))
+    assert_true(can_redo(right.doc))
+    right.can_write = True
+    assert_true(right.history(data, forward=True))
+    exchange(left, right, data)
+    left.check_frame(MEAN_SQUARES, PENDING)
+    right.check_frame(MEAN_SQUARES, PENDING)
+    assert_equal(right.field.anchor, 14)
+    assert_equal(right.field.cursor, 8)
+    assert_equal(right.field.selected_text(), "square")
+    assert_false(can_redo(left.doc))
+    assert_false(can_redo(right.doc))
+    assert_true(requests.unmount_scope(LEFT))
+    assert_true(requests.unmount_scope(RIGHT))
+    print("Concurrent insert replay passed", right.field.anchor, right.field.cursor,
+          right.field.selected_text())
+
+
 def main() raises:
+    check_concurrent_insert()
     var data = Data()
     var requests = RequestScheduler()
     var seed = Doc(LEFT, "formula")
@@ -215,10 +377,10 @@ def main() raises:
 
     # Both authors edit the same seed offline while evaluation is pending.
     assert_true(left.field.select_all())
-    left.type_text(MEAN)
+    assert_true(left.type_text(MEAN))
     stop_capturing(left.doc)
-    right.type_text(" of ")
-    right.type_text("square")
+    assert_true(right.type_text(" of "))
+    assert_true(right.type_text("square"))
     stop_capturing(right.doc)
     right.field.anchor = 7
     left.check_frame(MEAN, PENDING)
@@ -226,7 +388,10 @@ def main() raises:
     var earlier = right.submit(requests, data)
     var held = earlier.finish(requests)
     assert_equal(held.payload, String(Float64(55)))
-    exchange(left, right)
+    assert_true(right.deliver(requests, data, earlier, held))
+    right.check_frame(SUM_SQUARES, String(Float64(55)))
+    exchange(left, right, data)
+    right.check_frame(MEAN_SQUARES, PENDING)
     assert_equal(left.field.cursor, 4)
     assert_equal(right.field.anchor, 8)
     assert_equal(right.field.cursor, 14)
@@ -235,9 +400,15 @@ def main() raises:
     assert_false(right.deliver(requests, data, earlier, held))
 
     var old_data = right.submit(requests, data)
-    data.replace(2, 7)
     var outdated = old_data.finish(requests)
     assert_equal(outdated.payload, String(Float64(11)))
+    assert_true(right.deliver(requests, data, old_data, outdated))
+    right.check_frame(MEAN_SQUARES, String(Float64(11)))
+    # A dataset change alone invalidates a displayed result on refresh.
+    data.replace(2, 7)
+    assert_equal(old_data.evaluate(), 11.0)
+    exchange(left, right, data)
+    right.check_frame(MEAN_SQUARES, PENDING)
     assert_true(requests.should_deliver(outdated))
     assert_false(right.deliver(requests, data, old_data, outdated))
     var a = left.submit(requests, data)
@@ -252,7 +423,7 @@ def main() raises:
     left.check_frame(MEAN_SQUARES, PENDING)
     right.check_frame(MEAN_SQUARES, PENDING)
 
-    # Complete the second request first, then receive an already queued
+    # Complete the second request first, then receive a duplicate
     # result from before the merge and a worker that missed cancellation.
     var latest = b.finish(requests)
     assert_false(left.deliver(requests, data, b, latest))
@@ -265,6 +436,15 @@ def main() raises:
     assert_false(requests.complete(slow.handle, payload=String(slow.evaluate())))
     left.check_frame(MEAN_SQUARES, String(Float64(19)))
     right.check_frame(MEAN_SQUARES, String(Float64(19)))
+    # A duplicate exchange must not hide completed results or move the
+    # caret, selection or focus while there is no new evaluation pending.
+    exchange(left, right, data)
+    left.check_frame(MEAN_SQUARES, String(Float64(19)))
+    right.check_frame(MEAN_SQUARES, String(Float64(19)))
+    assert_equal(left.field.cursor, 4)
+    assert_equal(right.field.selected_text(), "square")
+    assert_equal(left.runtime.focus_id(), RUN)
+    assert_equal(right.runtime.focus_id(), EDITOR)
     assert_true(requests.unmount_scope(LEFT))
     assert_false(requests.should_deliver(current))
     assert_true(requests.should_deliver(latest))

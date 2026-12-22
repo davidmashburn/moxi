@@ -17,7 +17,7 @@ case "$(uname -s)" in
     "$cc_tool" -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
       -c native/macos_text.m -o dist/native/layout_benchmark_text.o
     "$cc_tool" -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
-      -c benchmarks/layout_workbench_host.m -o dist/layout_workbench_host.o
+      -c native/tests/macos_bitmap_benchmark.m -o dist/layout_workbench_host.o
     bash experiments/layout-kiwi/scripts/build.sh
     text_object=dist/native/layout_benchmark_text.o
     links=(-Xlinker -lc++

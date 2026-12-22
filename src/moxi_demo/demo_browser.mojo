@@ -382,7 +382,7 @@ struct DemoBrowserState(Component):
             DEMO_SHOWCASE_ID_OFFSET,
         )
         self.fractal = ComponentSlot[FractalState](
-            FractalState(), DEMO_FRACTAL_SLOT_ID, DEMO_FRACTAL_ID_OFFSET
+            FractalState(fixed_artboard=True), DEMO_FRACTAL_SLOT_ID, DEMO_FRACTAL_ID_OFFSET
         )
         self.live_script = ComponentSlot[LiveScriptState](
             LiveScriptState(),
@@ -601,7 +601,7 @@ struct DemoBrowserState(Component):
                 showcase_mode_for_demo(self.selected_id)
             )
         elif self.selected_id == DEMO_FRACTAL_ID:
-            self.fractal.component = FractalState()
+            self.fractal.component = FractalState(fixed_artboard=True)
         elif self.selected_entry().page_kind == DEMO_PAGE_LIVE_SCRIPT:
             self.live_script.component = LiveScriptState()
 

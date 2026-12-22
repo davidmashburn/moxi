@@ -9,6 +9,12 @@ const sensor = require('./sensor.js');
 const root = path.resolve(__dirname, '../..');
 const output = path.join(root, 'dist/temperature-replay');
 const hash = file => createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex');
+// The native proxy trace needs every observation, including non-forecast times.
+for (const s of sensor.evaluation) {
+  for (const p of s.samples) {
+    assert.ok(Number.isFinite(p.proxy), `Missing replay proxy in ${s.id} at ${p.time} s`);
+  }
+}
 fs.mkdirSync(output, {recursive: true});
 execFileSync('pixi', ['run', 'mojo', 'build', '-I', 'src',
   'examples/temperature-replay/replay_app.mojo', '-o', path.join(output, 'moxi-replay')], {cwd: root, stdio: 'inherit'});
@@ -29,7 +35,7 @@ for (const s of scenarios) {
   for (const row of s.rows) {
     const args = [s.mode, row.origin.time, row.without, row.withProxy,
       s.radii.without, s.radii.withProxy, minimum, maximum,
-      ...s.samples.flatMap(p => [p.time, p.temperature, p.proxy ?? sensor.proxyCenter])].map(String);
+      ...s.samples.flatMap(p => [p.time, p.temperature, s.mode === RenderMode.PROXY ? p.proxy : sensor.proxyCenter])].map(String);
     const frame = JSON.parse(execFileSync(path.join(output, 'moxi-replay'), args, {encoding: 'utf8', maxBuffer: 1024 * 1024}));
     assert.equal(frame.origin, row.origin.time);
     assert.equal(frame.sampleCount, 25);

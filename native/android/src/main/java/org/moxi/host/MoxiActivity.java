@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.os.Bundle;
 import android.os.Build;
 import android.util.SparseArray;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -16,7 +17,10 @@ import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +50,7 @@ public final class MoxiActivity extends Activity {
     private native void nativeKey(long handle, int key, int modifiers);
     private native void nativeText(long handle, String text, int start, int end);
     private native void nativeAction(long handle, int target, int action);
+    private native String nativeCounterText(long handle);
     private native void nativeFrame(long handle);
 
     @Override
@@ -59,7 +64,39 @@ public final class MoxiActivity extends Activity {
         canvas = new MoxiCanvas(this);
         root.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         root.addView(canvas, new FrameLayout.LayoutParams(-1, -1));
+        String count = nativeCounterText(nativeHost);
+        if (count != null) addCounter(root, count);
         setContentView(root);
+    }
+
+    // Stable action targets from examples/mobile/counter_model.mojo.
+    private static final int COUNTER_INCREMENT = 201;
+    private static final int COUNTER_RESET = 202;
+
+    private void addCounter(FrameLayout root, String initial) {
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setGravity(Gravity.CENTER);
+        TextView total = new TextView(this);
+        total.setTextSize(32);
+        total.setTextColor(Color.WHITE);
+        total.setText(initial);
+        controls.addView(total);
+        controls.addView(counterButton("Increment", COUNTER_INCREMENT, total));
+        controls.addView(counterButton("Reset", COUNTER_RESET, total));
+        root.addView(controls, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ));
+    }
+
+    private Button counterButton(String label, int target, TextView total) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setOnClickListener(view -> {
+            nativeAction(nativeHost, target, MoxiCanvas.MOXI_ACTION_PRESS);
+            total.setText(nativeCounterText(nativeHost));
+        });
+        return button;
     }
 
     @Override

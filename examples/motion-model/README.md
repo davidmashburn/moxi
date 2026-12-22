@@ -24,8 +24,9 @@ normally after `run.py --build-only`.
 
 Start with **Formalize arm**. Only the arm and pivot become executable; the
 unfinished note keeps its content and document position. Length changes the arm
-geometry. Peak and turn change the executable response. Undo all document edits
-to return to the original informal sketch, including its note.
+geometry. Peak and turn change the executable response. Undo retains the last 64
+document edits. While formalization is in history, undoing it restores the
+original informal sketch, including its note.
 
 The two states are TRACK and RETURN. With peak angle `A`, turn time `u` and
 duration two seconds, TRACK evaluates `A sin(pi*t/(2*u))`; RETURN evaluates
@@ -47,7 +48,8 @@ in eighth-second increments. Every candidate respects the endpoint pins and
 80-degree angular cap. Up to three candidates with knot RMS error at most six
 degrees are offered in deterministic error order. Green is a preview; blue stays
 the committed implementation. **Apply preview** commits the selected parameter
-pair as one undoable edit. The target remains intact.
+pair as one undoable edit. Applying the current pair closes the preview without
+using an undo slot or clearing redo. The target remains intact.
 
 Cancel works while searching and while previewing. Editing or undoing the
 document invalidates any pending or ready result by revision. An impossible

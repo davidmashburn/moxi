@@ -10,6 +10,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+export MOXI_CANVAS_SCENE_OUTPUT="$tmp_dir/scene.png"
 /usr/bin/time -l pixi run canvas-scene >"$tmp_dir/output" 2>"$tmp_dir/time"
 cat "$tmp_dir/output"
 
@@ -18,7 +19,7 @@ fallbacks="$(awk -F':  ' '/Moxi canvas scene fallbacks/ {print $2}' "$tmp_dir/ou
 checksum="$(awk -F':  ' '/Moxi canvas scene checksum/ {print $2}' "$tmp_dir/output")"
 wall_seconds="$(awk '/real / {print $1}' "$tmp_dir/time" | tail -n 1)"
 max_rss_bytes="$(awk '/maximum resident set size/ {print $1}' "$tmp_dir/time" | tail -n 1)"
-png_bytes="$(stat -f%z /tmp/moxi-canvas-scene.png)"
+png_bytes="$(stat -f%z "$MOXI_CANVAS_SCENE_OUTPUT")"
 expected_checksum="$(awk -F'\t' '$1 == "plot-gallery" {print $7}' tests/canvas_scene_checksums.tsv)"
 
 if [[ "$checksum" != "$expected_checksum" ]]; then

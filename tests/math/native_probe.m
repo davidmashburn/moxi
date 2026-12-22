@@ -90,15 +90,15 @@ int32_t moxi_math_probe_semantics(void) {
 }
 // Preserve every pasteboard item/type around the isolated clipboard probe.
 static NSArray<NSPasteboardItem *> *saved_pasteboard;
-extern int32_t moxi_math_paste_begin(void);
+extern int32_t moxi_math_paste_begin(const char *,const char *,int32_t);
 extern int32_t moxi_math_paste_codepoint(int32_t index);
 int32_t moxi_math_probe_clipboard_limits(void) {
     NSPasteboard *p=NSPasteboard.generalPasteboard;
     [p clearContents];
     [p setString:[@"x" stringByPaddingToLength:1048577 withString:@"x" startingAtIndex:0] forType:NSPasteboardTypeString];
-    if(moxi_math_paste_begin()!=-1) return 0;
+    if(moxi_math_paste_begin("org.moxi.math.fragment.v1","moxi-math/1\n",1048576)!=-1) return 0;
     [p clearContents]; [p setString:@"a😀β" forType:NSPasteboardTypeString];
-    return moxi_math_paste_begin()==3 && moxi_math_paste_codepoint(0)=='a' &&
+    return moxi_math_paste_begin("org.moxi.math.fragment.v1","moxi-math/1\n",1048576)==3 && moxi_math_paste_codepoint(0)=='a' &&
         moxi_math_paste_codepoint(1)==0x1f600 && moxi_math_paste_codepoint(2)==0x3b2 &&
         moxi_math_paste_codepoint(0)=='a' && moxi_math_paste_codepoint(2)==0x3b2;
 }

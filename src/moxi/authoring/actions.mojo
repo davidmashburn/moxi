@@ -90,8 +90,10 @@ struct _ChildBinding[R: ImplicitlyCopyable, RC: ImplicitlyCopyable, S: Implicitl
 
 
 def _route[R: ImplicitlyCopyable, RC: ImplicitlyCopyable, S: ImplicitlyCopyable, C: ImplicitlyCopyable, K: ImplicitlyCopyable & Deinitable = Int](raw: _Raw, mut state: R, mut context: RC, text: String, checked: Bool):
-    var binding = raw.unsafe_bitcast[_ChildBinding[R, RC, S, C, K]]()[]
-    binding.route(state, binding.key, binding.action.with_input(text, checked))
+    ref binding = raw.unsafe_bitcast[_ChildBinding[R, RC, S, C, K]]()[]
+    # Own the key across reentry. Only copy the action once, with its input.
+    var key = binding.key
+    binding.route(state, key, binding.action.with_input(text, checked))
 
 
 def child_action[R: ImplicitlyCopyable, RC: ImplicitlyCopyable, S: ImplicitlyCopyable, C: ImplicitlyCopyable, K: ImplicitlyCopyable & Deinitable = Int](key: K, route: def(mut R, K, Action[S, C]) thin -> None, action: Action[S, C]) -> Action[R, RC]:
@@ -110,8 +112,10 @@ struct _ContextChildBinding[R: ImplicitlyCopyable, RC: ImplicitlyCopyable, S: Im
 
 
 def _context_route[R: ImplicitlyCopyable, RC: ImplicitlyCopyable, S: ImplicitlyCopyable, C: ImplicitlyCopyable, K: ImplicitlyCopyable & Deinitable = Int](raw: _Raw, mut state: R, mut context: RC, text: String, checked: Bool):
-    var binding = raw.unsafe_bitcast[_ContextChildBinding[R, RC, S, C, K]]()[]
-    binding.route(state, context, binding.key, binding.action.with_input(text, checked))
+    ref binding = raw.unsafe_bitcast[_ContextChildBinding[R, RC, S, C, K]]()[]
+    # Own the key across reentry. Only copy the action once, with its input.
+    var key = binding.key
+    binding.route(state, context, key, binding.action.with_input(text, checked))
 
 
 def child_action[R: ImplicitlyCopyable, RC: ImplicitlyCopyable, S: ImplicitlyCopyable, C: ImplicitlyCopyable, K: ImplicitlyCopyable & Deinitable = Int](key: K, route: def(mut R, mut RC, K, Action[S, C]) thin -> None, action: Action[S, C]) -> Action[R, RC]:

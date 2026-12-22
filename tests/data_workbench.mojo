@@ -1,5 +1,6 @@
 """App-level workflow tests for the native data workbench surface."""
 
+from std.tempfile import TemporaryDirectory
 from std.collections import List
 from moxi import (
     App,
@@ -250,6 +251,11 @@ def _check_sort_dependency() raises:
 
 
 def main() raises:
+    with TemporaryDirectory() as root:
+        _check_workbench(root)
+
+
+def _check_workbench(root: String) raises:
     _check_sort_dependency()
     # Explicit CSV keys preserve source identity across the batched plot path.
     var keyed = WorkbenchData()
@@ -436,7 +442,7 @@ def main() raises:
 
     # Import through the bounded native-file action using sparse stable keys.
     # The missing y value also exercises the table/plot validity contract.
-    var import_path = "/tmp/moxi-data-workbench-integration.csv"
+    var import_path = root + "/input.csv"
     var selected_path = String(import_path, ".selected.csv")
     var svg_path = String(import_path, ".scatter.svg")
     var sparse_csv = "key,x,y\n1000,1,\n2000,2,5\n"

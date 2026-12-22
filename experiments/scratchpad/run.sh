@@ -56,7 +56,7 @@ case $mode in
   native|probe|build)
     window=native/macos_window.m
     if [[ $mode == probe ]]; then
-      window="$dest/probe.m"
+      window=native/tests/macos_scratchpad_probe.m
       if [[ -n ${MOXI_LIFECYCLE_CAPTURE_DIR:-} ]]; then
         mkdir -p "$MOXI_LIFECYCLE_CAPTURE_DIR"
       fi

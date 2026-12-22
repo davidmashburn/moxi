@@ -13,6 +13,7 @@ from moxi.capability_types import (
 )
 from moxi.capability_bus import CapabilityBus, CapabilityHandler
 from moxi.component import Component
+from moxi.hosted_component import HostedComponentState
 from moxi.controls_basic import ButtonControl, LabelControl
 from moxi.event import Event
 from moxi.geometry import Rect
@@ -97,7 +98,7 @@ struct CapabilityWalkthroughHandler(CapabilityHandler):
         )
 
 
-struct CapabilityWalkthroughState(Component):
+struct CapabilityWalkthroughState(HostedComponentState):
     """A real Moxi Component that makes the capability bus visible."""
 
     var bus: CapabilityBus
@@ -304,15 +305,16 @@ struct CapabilityWalkthroughState(Component):
         )
         root.set_clip_to_bounds()
 
-        root.add_to(
-            -1,
-            LabelControl(
-                CAPABILITY_WALKTHROUGH_TITLE_ID,
-                canonical_capability_title(),
-                38.0,
-                _label_style(30.0, Color(0.93, 0.96, 1.0, 1.0)),
-            ).node(),
+        var title_label = LabelControl(
+            CAPABILITY_WALKTHROUGH_TITLE_ID,
+            canonical_capability_title(),
+            38.0,
+            _label_style(30.0, Color(0.93, 0.96, 1.0, 1.0)),
         )
+        var content_width = bounds.width - padding * 2.0 - 32.0
+        if content_width < 0.0:
+            content_width = 0.0
+        root.add(title_label.wrapped_node(content_width))
         root.add_to(
             -1,
             LabelControl(

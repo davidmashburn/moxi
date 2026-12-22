@@ -71,6 +71,8 @@ struct MindMapApp:
         self.layout.compute(doc)
         var canvas = CanvasView[TopicControl](self.layout.project(doc))
         canvas.default_commands = False
+        # Leave a line of clearance above sloping branches at every zoom.
+        canvas.edge_label_clearance = 18
         # MapHistory owns the editor transaction, including cancellation and undo.
         canvas.retain_child_history = False
         canvas.bindings = bindings()
@@ -128,10 +130,19 @@ struct MindMapApp:
     @staticmethod
     def subtitle(doc: MindMapDocument, id: Int) -> String:
         var topic = doc.topics[doc.at(id)]
+        var children = len(topic.children)
         var incident = 0
         for link in doc.links:
             incident += Int(link.source == id or link.target == id)
-        return String("▸ " if topic.folded else "▾ ", len(topic.children), " children · ", incident, " links", " · note" if topic.note != "" else "", " · ", topic.tags, " ", topic.icons)
+        return String(
+            "▸ " if topic.folded else "▾ ",
+            children,
+            " child · " if children == 1 else " children · ",
+            incident,
+            " link" if incident == 1 else " links",
+            " · note" if topic.note != "" else "",
+            " · ", topic.tags, " ", topic.icons,
+        )
 
     def status(mut self, message: String):
         self.app.component.state.status = message

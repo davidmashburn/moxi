@@ -49,9 +49,18 @@ both operations. All sessions contain 25 ten-second samples over 240 seconds.
 The comparison uses the same eligible timestamps and temperature history in
 both arms. A missing proxy makes the candidate unavailable and excludes that
 origin from both arms' paired metrics; it never silently becomes a zero input.
-Timestamp joins drop a missing previous/target sample. Tests poison future
-values to verify that forecasts do not consume them. No coefficient, threshold
-or band is tuned on test outcomes.
+Alignment requires strictly increasing elapsed times on the ten-second grid.
+Duplicate and out-of-order observations are rejected. A gap drops only joins
+that need that sample as previous, origin or target. The checks compare exact
+joins and predictions against a separate grid scan and poison future values
+at every held-out origin. No coefficient, threshold or band is tuned on test
+outcomes.
+
+The missing-proxy comparison applies to model evaluation. Fitting and band
+calibration require a finite proxy at each eligible origin. Offline playback
+requires all 25 ordered samples from 0 to 240 seconds and, for a proxy plot,
+a finite proxy at every sample. The build rejects incomplete proxy traces
+instead of drawing a substitute reading.
 
 | Held-out session | Without proxy MAE (°C) | With proxy MAE (°C) | Δ (with − without) | Band hits (without / with) |
 | --- | ---: | ---: | ---: | --- |
@@ -86,8 +95,8 @@ uses an offline context, checks the resulting deck, and writes only its own
 
 ## Original standalone temperature replay and evidence
 
-The original `index.html`, model, playback, checks, capture runner, and four-slide
-evidence below are retained unchanged from `3689e17`.
+The standalone replay now shares the timestamp checks described above.
+The four-slide evidence below predates this change.
 
 Open `index.html` directly in a browser. The prototype runs offline. Use the
 range control's arrow keys to step ten seconds, Play to advance, Inspect

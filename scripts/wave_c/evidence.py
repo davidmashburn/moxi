@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 from fixtures import CASES,ROOT,figure
 from moxi.specialized import layout
 from verify import runtime_source_hash
+from upstream import PIN, CANVAS_PIN
 
 NOTES={
  'treemap':'Alternating slice/dice leaf rectangles; descendant sums ignore branch own values. Input-order siblings; branch colors.',
@@ -22,7 +23,7 @@ NOTES={
  'barbs':'Round speed to nearest five; upwind staff, 50-unit flags, 10-unit full ticks, 5-unit half ticks and calm circles. No arrow substitution.',
  'tricontour':'Explicit validated triangle mesh and strictly increasing levels; marching triangles with half-open vertex ownership. All three vertex keys retained. Pinned upstream has no tricontour module/API: reference gate is missing.',
 }
-COMMON='Same 640×480 source fixture. Upstream margins normalized to native Scene (48/32/28/52), legend disabled, DejaVu Sans pinned. Fixed upstream palettes cannot be overridden by these APIs; Moxi retains its palette. Moxi Canvas text/legend absent; semantic/source table is the fallback. Python export margins differ. Circular geometry is stretched by independent native x/y scales; upstream uses the smaller plot dimension. Barbs use data-space lengths in Moxi versus pixel staff length upstream. These are recorded visual/metric differences, not pixel parity. No native-window, VoiceOver, human usability or physical performance gate is claimed.'
+COMMON='Same 640×480 source fixture. Upstream margins normalized to native Scene (48/32/28/52), legend disabled, DejaVu Sans pinned. Fixed upstream palettes cannot be overridden by these APIs; Moxi retains its palette. Canvas shows calendar headings and Sankey node names. General text and legend coverage remains incomplete. Check the source table for exact values. These are recorded visual/metric differences, not pixel parity. No native-window, VoiceOver, human usability or physical performance gate is claimed.'
 
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def table(cols,selected=-1):
@@ -108,6 +109,19 @@ def structural(reference,name,g):
   checks.append('All staff, full/half tick and flag vertices agree within .002 px after translation and 28 px length normalization; default hemisphere orientation checked')
  return dict(svg_elements=dict(tags),assertions=checks)
 
+def reference_gap(provenance):
+    # The full command and font directory contain absolute local paths.
+    fields = ('revision', 'canvas_revision', 'lock_sha256', 'driver_sha256',
+              'font_sha256', 'tricontour_available')
+    public = {key: provenance[key] for key in fields}
+    if (public['revision'] != PIN or public['canvas_revision'] != CANVAS_PIN
+            or public['tricontour_available'] is not False):
+        raise ValueError('Expected a missing tricontour reference at the original pin')
+    return ('<h2>Reference unavailable</h2><p>The original pinned checkout has no '
+            'tricontour module or API. No replacement reference is shown.</p><pre>'
+            + html.escape(json.dumps(public, indent=2)) + '</pre>')
+
+
 def main():
  p=argparse.ArgumentParser();p.add_argument('reference',type=Path);p.add_argument('moxi',type=Path);a=p.parse_args()
  root=ROOT/'artifacts/demo-slideshows';revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
@@ -146,9 +160,9 @@ def main():
   contract={k:v for k,v in layer.items() if k in ('mark','layout_version','x','y','y2','series_fields','triangles','levels') and v not in ('',[])}
   schema='{\n'+',\n'.join('  '+json.dumps(k)+': '+json.dumps(v) for k,v in contract.items())+'\n}'
   (out/'source.html').write_text(page(name,'<h2>1 · Source data and schema</h2><div class="pair"><section>'+table(case['columns'])+'</section><pre>'+html.escape(schema)+'</pre></div>',revision,source_hash))
-  missing='<h2>Reference unavailable</h2><p>The exact pinned checkout has no tricontour module or API. Inventory mismatch confirmed by source inspection. No replacement reference is shown.</p><pre>'+html.escape(json.dumps(provenance,indent=2))+'</pre>'
-  if name=='tricontour':(out/'reference.html').write_text(page(name,missing,revision,source_hash))
-  reference='<img src="02-reference.png" alt="Pinned dataviz output">' if name!='tricontour' else '<section style="width:560px"><h2>Reference unavailable</h2><p>The pinned checkout has no tricontour module or API. No replacement image is shown. Full dependency provenance is on the preceding reference slide.</p></section>'
+  if name=='tricontour':
+   (out/'reference.html').write_text(page(name,reference_gap(provenance),revision,source_hash))
+  reference='<img src="02-reference.png" alt="Pinned dataviz output">' if name!='tricontour' else '<section style="width:560px"><h2>Reference unavailable</h2><p>The pinned checkout has no tricontour module or API. No replacement image is shown. The preceding slide records the original pin and dependency hashes.</p></section>'
   (out/'comparison.html').write_text(page(name,'<h2>3 · Pinned upstream / actual Moxi Scene and Canvas</h2><div class="pair">'+reference+'<img src="moxi.png" alt="Moxi Canvas output"></div><p>'+NOTES[name]+'</p><p>'+COMMON+'</p>',revision,source_hash))
   with (a.moxi/(name+'-table.csv')).open() as file:rows=list(csv.DictReader(file))
   columns={k:[r[k] for r in rows] for k in rows[0]}

@@ -10,6 +10,7 @@ from moxi.collection_state import (
     TreeCollectionState,
 )
 from moxi.component import Component
+from moxi.hosted_component import HostedSceneState
 from moxi.controls_basic import ButtonControl, LabelControl
 from moxi.event import (
     ACTION_KIND,
@@ -90,6 +91,25 @@ comptime INTERACTION_SHOWCASE_DIALOG_CANCEL_ID = 211
 comptime INTERACTION_SHOWCASE_ROW_HEIGHT: Float32 = 32.0
 comptime INTERACTION_SHOWCASE_HEADER_HEIGHT: Float32 = 34.0
 comptime INTERACTION_SHOWCASE_VISIBLE_ROWS = 6
+
+
+struct InteractionShowcaseColumnWidths(ImplicitlyCopyable):
+    var name: Float32
+    var state: Float32
+    var key: Float32
+
+    def __init__(out self, name: Float32, state: Float32, key: Float32):
+        self.name = name
+        self.state = state
+        self.key = key
+
+
+def _popup_action_rect(popup: Rect, index: Int) -> Rect:
+    """Share the painted row geometry with scene-owned pointer hit testing."""
+    return Rect(
+        popup.x + 8.0, popup.y + 36.0 + Float32(index) * 28.0,
+        popup.width - 16.0, 24.0,
+    )
 
 
 def _ink() -> Color:
@@ -200,7 +220,7 @@ def _copy_popups(source: PopupLayerState) -> PopupLayerState:
     return result^
 
 
-struct InteractionShowcaseState(Component):
+struct InteractionShowcaseState(HostedSceneState):
     """A real component exercising every post-0.5 interaction primitive."""
 
     var collection: CollectionSelection
@@ -313,6 +333,40 @@ struct InteractionShowcaseState(Component):
             table_width = canvas.width - 32.0
         return table_width
 
+    def _resolved_column_widths(
+        self, table_width: Float32
+    ) -> InteractionShowcaseColumnWidths:
+        """Shrink Name/State on narrow tables so Stable key stays inside the row."""
+        var widths = InteractionShowcaseColumnWidths(
+            self.columns[0].width,
+            self.columns[1].width,
+            self.columns[2].width,
+        )
+        var budget = table_width - 74.0
+        if widths.name + widths.state + widths.key <= budget:
+            return widths^
+        widths.key = self.columns[2].width
+        var min_name = self.columns[0].min_width
+        var min_state = self.columns[1].min_width
+        var min_key = self.columns[2].min_width
+        var pair_budget = budget - widths.key
+        if pair_budget < min_name + min_state:
+            widths.key = budget - min_name - min_state
+            if widths.key < min_key:
+                widths.key = min_key
+            pair_budget = budget - widths.key
+        var pair_total = widths.name + widths.state
+        if pair_total > pair_budget and pair_total > 0.0:
+            widths.name = pair_budget * (widths.name / pair_total)
+            widths.state = pair_budget - widths.name
+        if widths.state < min_state:
+            widths.state = min_state
+            widths.name = pair_budget - widths.state
+        if widths.name < min_name:
+            widths.name = min_name
+            widths.state = pair_budget - widths.name
+        return widths^
+
     def _scrollbar_track(self, canvas: Rect) -> Rect:
         var table_width = self._table_width(canvas)
         return Rect(
@@ -389,12 +443,16 @@ struct InteractionShowcaseState(Component):
             entry.bounds.height,
         )
 
-    def _open_menu(mut self):
-        var anchor = Rect(420.0, 40.0, 130.0, 28.0)
+    def _open_menu(mut self, canvas: Rect):
+        var viewport = Rect(0.0, 0.0, canvas.width, canvas.height)
+        var anchor = Rect(
+            min(Float32(420.0), max(Float32(0.0), canvas.width - 130.0)),
+            40.0, 130.0, 28.0,
+        )
         var popup = place_popup(
             anchor,
-            Size(190.0, 118.0),
-            Rect(0.0, 0.0, 700.0, 270.0),
+            Size(min(Float32(190.0), canvas.width - 8.0), 118.0),
+            viewport,
             POPUP_PLACE_BELOW,
         )
         _ = self.popups.open_root(
@@ -420,8 +478,8 @@ struct InteractionShowcaseState(Component):
         var nested_anchor = Rect(popup.x + 12.0, popup.y + 38.0, 130.0, 24.0)
         var nested = place_popup(
             nested_anchor,
-            Size(164.0, 82.0),
-            Rect(0.0, 0.0, 700.0, 270.0),
+            Size(min(Float32(164.0), canvas.width - 8.0), 92.0),
+            viewport,
             POPUP_PLACE_RIGHT,
         )
         _ = self.popups.open(
@@ -442,14 +500,22 @@ struct InteractionShowcaseState(Component):
             INTERACTION_SHOWCASE_CONTEXT_POPUP_ID,
             nested_actions,
         )
-        self.status = "Nested menu open · arrows navigate · Esc restores focus."
+        self.status = (
+            "Tap an action or tap outside the menu to close it."
+            if canvas.width < 640.0 else
+            "Nested menu open · arrows navigate · Esc restores focus."
+        )
 
-    def _open_dialog(mut self):
-        var anchor = Rect(250.0, 40.0, 120.0, 28.0)
+    def _open_dialog(mut self, canvas: Rect):
+        var viewport = Rect(0.0, 0.0, canvas.width, canvas.height)
+        var anchor = Rect(
+            min(Float32(250.0), max(Float32(0.0), canvas.width - 120.0)),
+            40.0, 120.0, 28.0,
+        )
         var popup = place_popup(
             anchor,
-            Size(300.0, 154.0),
-            Rect(0.0, 0.0, 700.0, 270.0),
+            Size(min(Float32(300.0), canvas.width - 8.0), 154.0),
+            viewport,
             POPUP_PLACE_BELOW,
         )
         _ = self.popups.open_root(
@@ -470,7 +536,11 @@ struct InteractionShowcaseState(Component):
             INTERACTION_SHOWCASE_DIALOG_POPUP_ID,
             actions,
         )
-        self.status = "Modal dialog open · focus is trapped until Esc or Enter."
+        self.status = (
+            "Tap an action to close the dialog."
+            if canvas.width < 640.0 else
+            "Modal dialog open · focus is trapped until Esc or Enter."
+        )
 
     def _move_selected(mut self) -> Bool:
         var source = self._selected_index()
@@ -674,7 +744,7 @@ struct InteractionShowcaseState(Component):
 
     def _handle_popup_input(mut self, event: Event, view: ColumnView) -> Bool:
         # A non-modal popup closes on pointer-down outside its bounds. Keep
-        # consuming that pointer's terminal events after the layer disappears;
+        # consuming that pointer's stream after the layer disappears;
         # otherwise App's captured release can synthesize a click for the
         # underlying table or tree.
         if self.dismissed_popup_pointer_id >= 0:
@@ -683,8 +753,6 @@ struct InteractionShowcaseState(Component):
                 # that reuse pointer id 0 and deliver a second down before a
                 # synthetic terminal event for the previous stream.
                 self.dismissed_popup_pointer_id = -1
-            elif event.pointer_id != self.dismissed_popup_pointer_id:
-                return False
             if event.kind != POINTER_DOWN_KIND and (
                 event.kind == POINTER_MOVE_KIND
                 or event.kind == DRAG_BEGIN_KIND
@@ -694,10 +762,16 @@ struct InteractionShowcaseState(Component):
                 or event.kind == DROP_KIND
                 or event.kind == CLICK_KIND
             ):
-                self.dismissed_popup_pointer_id = -1
+                if event.pointer_id != self.dismissed_popup_pointer_id:
+                    return False
+                if (
+                    event.kind == POINTER_UP_KIND
+                    or event.kind == POINTER_CANCEL_KIND
+                    or event.kind == DROP_KIND
+                    or event.kind == CLICK_KIND
+                ):
+                    self.dismissed_popup_pointer_id = -1
                 return True
-            if event.kind != POINTER_DOWN_KIND:
-                return False
         if not self.popups.is_open():
             return False
         var canvas = self._canvas_bounds(view)
@@ -763,17 +837,14 @@ struct InteractionShowcaseState(Component):
             var top_index = self.popups.depth() - 1
             var entry = self.popups.entries[top_index]
             if entry.bounds.contains(local):
-                var action_offset = local.y - entry.bounds.y - 36.0
-                if action_offset >= 0.0:
-                    var action_index = Int(action_offset / 28.0)
-                    if action_index < entry.action_count():
+                for action_index in range(entry.action_count()):
+                    if _popup_action_rect(entry.bounds, action_index).contains(local):
                         _ = self.popups.set_highlighted_index(action_index)
                         var action = self.popups.activate_top()
                         self.status = String(
-                            "Activated popup action ",
-                            action,
-                            " by pointer.",
+                            "Activated popup action ", action, " by pointer.",
                         )
+                        break
                 return True
             if self.popups.dismiss_if_outside(local):
                 self.status = "Dismissed popup outside its bounds."
@@ -821,97 +892,200 @@ struct InteractionShowcaseState(Component):
         root.set_preferred_width(INTERACTION_SHOWCASE_BODY_ID, bounds.width - 64.0)
         root.set_intrinsic_height(INTERACTION_SHOWCASE_BODY_ID)
 
-        var controls = root.add_row(
-            20,
-            0.0,
-            38.0,
-            0.0,
-            6.0,
+        var application_viewport = bounds.width >= 300.0 and bounds.height >= 240.0
+        var compact = (
+            application_viewport
+            and bounds.width < 640.0
+            and bounds.height >= bounds.width
         )
-        var select_button = ButtonControl(
-            INTERACTION_SHOWCASE_SELECT_NEXT_ID,
-            "Select next",
-            34.0,
-            _button_style(),
-        )
-        root.add_to(controls, select_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_SELECT_NEXT_ID, 96.0)
-        var move_button = ButtonControl(
-            INTERACTION_SHOWCASE_MOVE_ID,
-            "Move selected",
-            34.0,
-            _button_style(),
-        )
-        root.add_to(controls, move_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_MOVE_ID, 112.0)
-        var sort_button = ButtonControl(
-            INTERACTION_SHOWCASE_SORT_ID,
-            "Sort Name",
-            34.0,
-            _button_style(
-                self.columns[0].sort_order == COLUMN_SORT_ASCENDING
-            ),
-        )
-        root.add_to(controls, sort_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_SORT_ID, 94.0)
-        var back_button = ButtonControl(
-            INTERACTION_SHOWCASE_SCROLL_BACK_ID,
-            "Scroll -",
-            34.0,
-            _button_style(),
-        )
-        root.add_to(controls, back_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_SCROLL_BACK_ID, 82.0)
-        var forward_button = ButtonControl(
-            INTERACTION_SHOWCASE_SCROLL_FORWARD_ID,
-            "Scroll +",
-            34.0,
-            _button_style(),
-        )
-        root.add_to(controls, forward_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_SCROLL_FORWARD_ID, 82.0)
+        var control_height: Float32 = 44.0 if compact else 34.0
+        var toolbar_spacing: Float32 = 6.0
+        var toolbar_block: Float32
+        if compact:
+            toolbar_block = 3.0 * control_height + 2.0 * toolbar_spacing
+            var toolbar = root.add_grid(
+                20,
+                toolbar_block,
+                3,
+                0.0,
+                toolbar_spacing,
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_SELECT_NEXT_ID,
+                    "Select next",
+                    control_height,
+                    _button_style(),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_MOVE_ID,
+                    "Move selected",
+                    control_height,
+                    _button_style(),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_SORT_ID,
+                    "Sort Name",
+                    control_height,
+                    _button_style(
+                        self.columns[0].sort_order == COLUMN_SORT_ASCENDING
+                    ),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_SCROLL_BACK_ID,
+                    "Scroll -",
+                    control_height,
+                    _button_style(),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_SCROLL_FORWARD_ID,
+                    "Scroll +",
+                    control_height,
+                    _button_style(),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_TREE_ID,
+                    "Toggle tree",
+                    control_height,
+                    _button_style(self.tree.is_expanded(10)),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_MENU_ID,
+                    "Nested menu",
+                    control_height,
+                    _button_style(self.popups.top_kind() == POPUP_CONTEXT_MENU),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_DIALOG_ID,
+                    "Modal dialog",
+                    control_height,
+                    _button_style(self.popups.top_kind() == POPUP_DIALOG),
+                ).node(),
+            )
+            root.add_to(
+                toolbar,
+                ButtonControl(
+                    INTERACTION_SHOWCASE_RESET_ID,
+                    "Reset lab",
+                    control_height,
+                    _button_style(),
+                ).node(),
+            )
+        else:
+            var controls = root.add_row(
+                20,
+                0.0,
+                38.0,
+                0.0,
+                toolbar_spacing,
+            )
+            var select_button = ButtonControl(
+                INTERACTION_SHOWCASE_SELECT_NEXT_ID,
+                "Select next",
+                control_height,
+                _button_style(),
+            )
+            root.add_to(controls, select_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_SELECT_NEXT_ID, 96.0)
+            var move_button = ButtonControl(
+                INTERACTION_SHOWCASE_MOVE_ID,
+                "Move selected",
+                control_height,
+                _button_style(),
+            )
+            root.add_to(controls, move_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_MOVE_ID, 112.0)
+            var sort_button = ButtonControl(
+                INTERACTION_SHOWCASE_SORT_ID,
+                "Sort Name",
+                control_height,
+                _button_style(
+                    self.columns[0].sort_order == COLUMN_SORT_ASCENDING
+                ),
+            )
+            root.add_to(controls, sort_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_SORT_ID, 94.0)
+            var back_button = ButtonControl(
+                INTERACTION_SHOWCASE_SCROLL_BACK_ID,
+                "Scroll -",
+                control_height,
+                _button_style(),
+            )
+            root.add_to(controls, back_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_SCROLL_BACK_ID, 82.0)
+            var forward_button = ButtonControl(
+                INTERACTION_SHOWCASE_SCROLL_FORWARD_ID,
+                "Scroll +",
+                control_height,
+                _button_style(),
+            )
+            root.add_to(controls, forward_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_SCROLL_FORWARD_ID, 82.0)
 
-        var layers = root.add_row(
-            21,
-            0.0,
-            38.0,
-            0.0,
-            6.0,
-        )
-        var tree_button = ButtonControl(
-            INTERACTION_SHOWCASE_TREE_ID,
-            "Toggle tree",
-            34.0,
-            _button_style(self.tree.is_expanded(10)),
-        )
-        root.add_to(layers, tree_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_TREE_ID, 104.0)
-        var menu_button = ButtonControl(
-            INTERACTION_SHOWCASE_MENU_ID,
-            "Nested menu",
-            34.0,
-            _button_style(self.popups.top_kind() == POPUP_CONTEXT_MENU),
-        )
-        root.add_to(layers, menu_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_MENU_ID, 108.0)
-        var dialog_button = ButtonControl(
-            INTERACTION_SHOWCASE_DIALOG_ID,
-            "Modal dialog",
-            34.0,
-            _button_style(self.popups.top_kind() == POPUP_DIALOG),
-        )
-        root.add_to(layers, dialog_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_DIALOG_ID, 106.0)
-        var reset_button = ButtonControl(
-            INTERACTION_SHOWCASE_RESET_ID,
-            "Reset lab",
-            34.0,
-            _button_style(),
-        )
-        root.add_to(layers, reset_button.node())
-        root.set_fixed_width(INTERACTION_SHOWCASE_RESET_ID, 92.0)
+            var layers = root.add_row(
+                21,
+                0.0,
+                38.0,
+                0.0,
+                toolbar_spacing,
+            )
+            var tree_button = ButtonControl(
+                INTERACTION_SHOWCASE_TREE_ID,
+                "Toggle tree",
+                control_height,
+                _button_style(self.tree.is_expanded(10)),
+            )
+            root.add_to(layers, tree_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_TREE_ID, 104.0)
+            var menu_button = ButtonControl(
+                INTERACTION_SHOWCASE_MENU_ID,
+                "Nested menu",
+                control_height,
+                _button_style(self.popups.top_kind() == POPUP_CONTEXT_MENU),
+            )
+            root.add_to(layers, menu_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_MENU_ID, 108.0)
+            var dialog_button = ButtonControl(
+                INTERACTION_SHOWCASE_DIALOG_ID,
+                "Modal dialog",
+                control_height,
+                _button_style(self.popups.top_kind() == POPUP_DIALOG),
+            )
+            root.add_to(layers, dialog_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_DIALOG_ID, 106.0)
+            var reset_button = ButtonControl(
+                INTERACTION_SHOWCASE_RESET_ID,
+                "Reset lab",
+                control_height,
+                _button_style(),
+            )
+            root.add_to(layers, reset_button.node())
+            root.set_fixed_width(INTERACTION_SHOWCASE_RESET_ID, 92.0)
+            toolbar_block = 82.0
 
-        var canvas_height = bounds.height - 278.0
+        var canvas_height = bounds.height - 278.0 - (toolbar_block - 82.0)
         if bounds.height < 520.0:
             canvas_height = 180.0
         elif canvas_height < 250.0:
@@ -921,6 +1095,7 @@ struct InteractionShowcaseState(Component):
             "Collection, tree, scrollbar, and popup interaction canvas",
             canvas_height,
         )
+        root.set_action(INTERACTION_SHOWCASE_CANVAS_ID, INTERACTION_SHOWCASE_CANVAS_ID)
         root.set_accessibility_label(
             INTERACTION_SHOWCASE_CANVAS_ID,
             "Collection interaction canvas",
@@ -960,6 +1135,8 @@ struct InteractionShowcaseState(Component):
         root.add(
             LabelControl(
                 INTERACTION_SHOWCASE_INSTRUCTIONS_ID,
+                "Tap rows · drag to reorder · tap popup actions."
+                if compact else
                 "Keyboard: Up/Down selects · Shift extends · Cmd/Ctrl toggles · Esc cancels a drag or closes a popup.",
                 24.0,
                 _label_style(12.0, _muted_ink()),
@@ -1056,18 +1233,19 @@ struct InteractionShowcaseState(Component):
                 return True
             return False
         if event.target == INTERACTION_SHOWCASE_MENU_ID:
-            self._open_menu()
+            self._open_menu(self._canvas_bounds(view))
             return True
         if event.target == INTERACTION_SHOWCASE_DIALOG_ID:
-            self._open_dialog()
+            self._open_dialog(self._canvas_bounds(view))
             return True
         if event.target == INTERACTION_SHOWCASE_RESET_ID:
             self.reset()
             return True
         return False
 
-    def has_scene(self) -> Bool:
-        return True
+    def scene(mut self, bounds: Rect, canvas_id: Int) -> Scene:
+        _ = canvas_id
+        return self.scene(bounds)
 
     def scene(self, bounds: Rect) -> Scene:
         """Paint the state snapshot; all mutation remains in ``update``."""
@@ -1087,6 +1265,7 @@ struct InteractionShowcaseState(Component):
         var table_y = bounds.y + 16.0
         var table_height = bounds.height - 32.0
         var table = Rect(table_x, table_y, table_width, table_height)
+        var column_widths = self._resolved_column_widths(table_width)
         scene.append_rounded_rect(2, table, Color(0.075, 0.11, 0.19, 1.0), 10.0)
         var header = Rect(
             table.x,
@@ -1098,16 +1277,16 @@ struct InteractionShowcaseState(Component):
         scene.append_text(
             4,
             self.columns[0].title,
-            Rect(header.x + 12.0, header.y + 8.0, self.columns[0].width, 18.0),
+            Rect(header.x + 12.0, header.y + 8.0, column_widths.name, 18.0),
             _accent_ink(),
         )
         scene.append_text(
             5,
             self.columns[1].title,
             Rect(
-                header.x + self.columns[0].width + 18.0,
+                header.x + column_widths.name + 18.0,
                 header.y + 8.0,
-                self.columns[1].width,
+                column_widths.state,
                 18.0,
             ),
             _accent_ink(),
@@ -1116,9 +1295,9 @@ struct InteractionShowcaseState(Component):
             6,
             self.columns[2].title,
             Rect(
-                header.x + self.columns[0].width + self.columns[1].width + 24.0,
+                header.x + column_widths.name + column_widths.state + 24.0,
                 header.y + 8.0,
-                self.columns[2].width,
+                column_widths.key,
                 18.0,
             ),
             _accent_ink(),
@@ -1149,7 +1328,7 @@ struct InteractionShowcaseState(Component):
             scene.append_text(
                 40 + visible_index,
                 String("row-", key),
-                Rect(row.x + 10.0, row.y + 7.0, self.columns[0].width, 18.0),
+                Rect(row.x + 10.0, row.y + 7.0, column_widths.name, 18.0),
                 _ink(),
             )
             var state_text = "ready"
@@ -1161,9 +1340,9 @@ struct InteractionShowcaseState(Component):
                 60 + visible_index,
                 state_text,
                 Rect(
-                    row.x + self.columns[0].width + 16.0,
+                    row.x + column_widths.name + 16.0,
                     row.y + 7.0,
-                    self.columns[1].width,
+                    column_widths.state,
                     18.0,
                 ),
                 _muted_ink(),
@@ -1172,9 +1351,9 @@ struct InteractionShowcaseState(Component):
                 80 + visible_index,
                 String("#", key),
                 Rect(
-                    row.x + self.columns[0].width + self.columns[1].width + 22.0,
+                    row.x + column_widths.name + column_widths.state + 22.0,
                     row.y + 7.0,
-                    self.columns[2].width,
+                    column_widths.key,
                     18.0,
                 ),
                 _subtle_ink(),
@@ -1259,12 +1438,7 @@ struct InteractionShowcaseState(Component):
                 _accent_ink(),
             )
             for action_index in range(entry.action_count()):
-                var action_row = Rect(
-                    popup.x + 8.0,
-                    popup.y + 36.0 + Float32(action_index) * 28.0,
-                    popup.width - 16.0,
-                    24.0,
-                )
+                var action_row = _popup_action_rect(popup, action_index)
                 if action_index == entry.highlighted_index:
                     scene.append_rounded_rect(
                         180 + popup_index * 10 + action_index,

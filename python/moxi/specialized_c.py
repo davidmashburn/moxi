@@ -299,6 +299,9 @@ def layout(layer, data):
         x=col(layer.x);y=col(layer.y);z=col(layer.series_fields[0]);xd=(min(x),max(x));yd=(min(y),max(y))
         if xd[0]==xd[1] or yd[0]==yd[1]:raise ValueError('degenerate triangle domain')
         _validate_mesh(x,y,layer.triangles)
+        low, high = min(z), max(z)
+        # Keep the color scale finite without changing other contour families.
+        scale = 1.0 if isfinite(high - low) else 0.5
         edge_count={}
         for ti,t in enumerate(layer.triangles):
             if max(t)>=n:raise ValueError('missing triangle vertex')
@@ -312,8 +315,28 @@ def layout(layer, data):
                 for a,b in zip(t,t[1:]+t[:1]):
                     # Half-open level ownership: vertices exactly on a level are deterministic.
                     if (z[a]<=level<z[b]) or (z[b]<=level<z[a]):
-                        f=(level-z[a])/(z[b]-z[a]);crossings.append((x[a]+f*(x[b]-x[a]),y[a]+f*(y[b]-y[a])))
-                if len(crossings)==2 and crossings[0]!=crossings[1]:seg(t[0],f'triangle:{ti}:level:{level:g}',*crossings,sources=t,color=scalar_color(level,min(z),max(z)),label=scalar_level_label(layer.series_fields[0],level))
+                        # Reconstructing an endpoint by subtraction and addition
+                        # can turn a vertex-only touch into a selectable segment.
+                        if level == z[a] or level == z[b]:
+                            vertex = a if level == z[a] else b
+                            crossings.append((x[vertex], y[vertex]))
+                        else:
+                            span = z[b] - z[a]
+                            if isfinite(span):
+                                f = (level - z[a]) / span
+                            else:
+                                # Halve before subtracting and interpolate from the
+                                # nearer end so a small displacement survives rounding.
+                                za, zb, target = z[a] * .5, z[b] * .5, level * .5
+                                if abs(target - zb) < abs(target - za):
+                                    a, b = b, a
+                                    za, zb = zb, za
+                                f = (target - za) / (zb - za)
+                            crossings.append((x[a]+f*(x[b]-x[a]), y[a]+f*(y[b]-y[a])))
+                if len(crossings)==2 and crossings[0]!=crossings[1]:
+                    color = scalar_color(level*scale, low*scale, high*scale)
+                    seg(t[0], f'triangle:{ti}:level:{level:g}', *crossings, sources=t,
+                        color=color, label=scalar_level_label(layer.series_fields[0],level))
     return Layout(glyphs,xd,yd,rows)
 
 

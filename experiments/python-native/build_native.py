@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+from deployment import check_file, host_target
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RUNTIMES = ('libKGENCompilerRTShared.dylib', 'libMSupportGlobals.dylib', 'libAsyncRTRuntimeGlobals.dylib')
@@ -37,6 +39,7 @@ def copy_runtime_notices(prefix, destination):
 def main():
     if sys.platform != 'darwin' or run('uname', '-m') != 'arm64':
         raise SystemExit('This experimental packaging recipe supports macOS arm64 only')
+    target_os = host_target()
     prefix = Path(os.environ['CONDA_PREFIX'])
     compiler = shutil.which('mojo')
     version = run(compiler, '--version')
@@ -45,9 +48,16 @@ def main():
     runtime_license, notices = copy_runtime_notices(prefix, HERE / 'moxi_native/runtime-notices')
     output = HERE / 'dist'
     output.mkdir(exist_ok=True)
+    # Stage the public C header with both precompiled objects for wheel assembly.
+    shutil.copy2(ROOT / 'native/moxi_graphics_sink.h', output)
+    subprocess.run(['clang', '-arch', 'arm64', f'-mmacosx-version-min={target_os}', '-O2', '-std=c11',
+                    '-Wall', '-Wextra', '-Werror', '-c', str(ROOT / 'native/macos_graphics_sink.c'),
+                    '-o', str(output / 'graphics.o')], check=True)
     obj = output / 'render.o'
-    subprocess.run([compiler, 'build', '--emit', 'object', '-I', str(ROOT / 'src'),
+    subprocess.run([compiler, 'build', '--emit', 'object',
+                    '--target-triple', f'arm64-apple-macosx{target_os}', '-I', str(ROOT / 'src'),
                     str(HERE / 'native/render.mojo'), '-o', str(obj)], check=True)
+    object_minos = {path.name: check_file(path, target_os) for path in (obj, output / 'graphics.o')}
     libs = HERE / 'moxi_native/.libs'
     libs.mkdir(exist_ok=True)
     runtimes = {}
@@ -73,12 +83,13 @@ def main():
     for base in (ROOT / 'src/moxi', ROOT / 'src/moxi_plot', HERE / 'native', HERE / 'moxi_native'):
         files.extend(p for p in base.rglob('*') if p.is_file() and p.suffix in ('.mojo', '.c', '.h', '.py')
                      and p.name != '_build.py' and '__pycache__' not in p.parts)
-    files += [HERE / 'build_native.py', HERE / 'setup.py', HERE / 'pyproject.toml']
+    files += [ROOT / 'native/macos_graphics_sink.c', ROOT / 'native/moxi_graphics_sink.h', HERE / 'build_native.py', HERE / 'setup.py', HERE / 'deployment.py', HERE / 'pyproject.toml']
     sources = {str(p.relative_to(ROOT)): sha(p) for p in sorted(files)}
     build = dict(compiler=version, compiler_sha256=sha(Path(compiler)),
                  revision=run('git', '-C', str(ROOT), 'rev-parse', 'HEAD'),
                  dirty=bool(run('git', '-C', str(ROOT), 'status', '--porcelain')),
                  sources_sha256=hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest(),
+                 deployment_target=target_os, object_minos=object_minos,
                  object_sha256=sha(obj), sources=sources, runtimes=runtimes,
                  runtime_license=runtime_license, runtime_notices=notices,
                  redistribution_review='not performed; local proof only')

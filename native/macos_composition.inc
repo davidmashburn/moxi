@@ -157,3 +157,67 @@ int moxi_composition_snapshot(uint64_t owner, uint8_t *rgba, size_t capacity,
     return 1;
   }
 }
+
+// Inclusive edges keep zero-width insertion rectangles valid.
+static BOOL moxi_range_is_visible(NSRect rect, NSRect visible) {
+  return NSWidth(rect) >= 0 && NSHeight(rect) > 0 &&
+      NSMinX(rect) >= NSMinX(visible) && NSMaxX(rect) <= NSMaxX(visible) &&
+      NSMinY(rect) >= NSMinY(visible) && NSMaxY(rect) <= NSMaxY(visible);
+}
+
+// Install only on the destination canvas. AppKit supplies UTF-16 range
+// geometry (including horizontal scrolling) from the source field editor.
+void moxi_composition_bind_text_projection(uint64_t source, uint64_t context,
+                                          int focused, MoxiTextProjectionFn project) {
+  __weak MoxiCanvasView *destination = moxi_canvas;
+  if (!project) {
+    moxi_canvas.composedCharacterRect = nil;
+  } else {
+    moxi_canvas.composedCharacterRect = ^NSRect(NSRange range, NSRangePointer actual) {
+      if (actual) *actual = NSMakeRange(NSNotFound,0);
+      __attribute__((cleanup(moxi_restore_context))) MoxiWindowState *previous = moxi_active_context;
+      if (!focused || !moxi_window_select_instance(source) || !moxi_window_opened) return NSZeroRect;
+      NSTextField *field = moxi_canvas.nativeTextEditor;
+      NSTextView *editor = (NSTextView *)field.currentEditor;
+      if (!editor || editor != moxi_window.firstResponder) return NSZeroRect;
+      if (range.location > editor.string.length ||
+          range.length > editor.string.length - range.location) return NSZeroRect;
+      // Accessing layoutManager can switch the field editor to TextKit 1.
+      // Use the same layout for the first rectangle and the clipping check.
+      NSLayoutManager *layout = editor.layoutManager;
+      NSTextContainer *container = editor.textContainer;
+      if (!layout || !container) return NSZeroRect;
+      NSRange resolved;
+      NSRect screen = [editor firstRectForCharacterRange:range actualRange:&resolved];
+      NSRect local = [moxi_canvas convertRect:[moxi_window convertRectFromScreen:screen] fromView:nil];
+      NSRect visible = NSIntersectionRect(
+          [field convertRect:field.visibleRect toView:moxi_canvas],
+          [editor convertRect:editor.visibleRect toView:moxi_canvas]);
+      if (!moxi_range_is_visible(local,visible) || resolved.location > editor.string.length ||
+          resolved.length > editor.string.length - resolved.location) return NSZeroRect;
+      // firstRect may already be clipped while actualRange still names the
+      // entire substring. Check the unclipped layout before projecting it.
+      NSRange glyphs = [layout glyphRangeForCharacterRange:resolved actualCharacterRange:NULL];
+      NSPoint origin = editor.textContainerOrigin;
+      __block BOOL measured = NO, contained = YES;
+      [layout enumerateEnclosingRectsForGlyphRange:glyphs
+          withinSelectedGlyphRange:NSMakeRange(NSNotFound,0) inTextContainer:container
+          usingBlock:^(NSRect rect, BOOL *stop) {
+            // View conversion includes the field editor's scroll offset.
+            NSRect bounds = [moxi_canvas convertRect:NSOffsetRect(rect,origin.x,origin.y) fromView:editor];
+            measured = YES;
+            if (!moxi_range_is_visible(bounds,visible)) { contained = NO; *stop = YES; }
+          }];
+      if (!measured || !contained) return NSZeroRect;
+      double projected[4];
+      if (!project(context,local.origin.x,local.origin.y,
+                                 local.size.width,local.size.height,projected)) return NSZeroRect;
+      MoxiCanvasView *canvas = destination;
+      if (!canvas.window) return NSZeroRect;
+      NSRect rect = NSMakeRect(projected[0],projected[1],projected[2],projected[3]);
+      if (actual) *actual = resolved;
+      return [canvas.window convertRectToScreen:[canvas convertRect:rect toView:nil]];
+    };
+  }
+  [moxi_canvas.inputContext invalidateCharacterCoordinates];
+}

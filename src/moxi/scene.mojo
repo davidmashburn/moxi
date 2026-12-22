@@ -155,7 +155,12 @@ struct SceneCommand(ImplicitlyCopyable):
         self.transform = transform
 
 
-struct Scene:
+trait LineSink:
+    def append_line(mut self, id: Int, start: Point, end: Point, color: Color, width: Float32):
+        ...
+
+
+struct Scene(LineSink):
     """Ordered scene operations independent of a window or graphics API."""
 
     var commands: List[SceneCommand]

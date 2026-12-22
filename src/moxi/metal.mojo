@@ -9,6 +9,7 @@ checked against the software renderer.
 """
 
 from std.collections import List
+from std.memory import Pointer
 from std.ffi import external_call
 
 from .backend import BACKEND_GPU, BackendCapabilities, backend_capabilities
@@ -324,24 +325,40 @@ struct MacOSMetalRenderer(SceneRenderer):
             var font_size = Float32(14.0)
             if command.has_text_style and command.text_style.size > 0.0:
                 font_size = command.text_style.size
-            var result = external_call["moxi_metal_draw_text", Int32](
-                text.as_c_string_span().ptr(),
-                command.bounds.x,
-                command.bounds.y,
-                command.bounds.width,
-                command.bounds.height,
-                font_size,
-                color.red,
-                color.green,
-                color.blue,
-                color.alpha,
-                self.transform.m11,
-                self.transform.m12,
-                self.transform.m21,
-                self.transform.m22,
-                self.transform.tx,
-                self.transform.ty,
-            )
+            var result: Int32
+            if command.has_text_style and command.text_style.family == "system-ui":
+                result = external_call["moxi_metal_draw_styled_text", Int32](
+                    text.as_c_string_span().ptr(),
+                    command.bounds.x, command.bounds.y,
+                    command.bounds.width, command.bounds.height,
+                    font_size,
+                    Int32(command.text_style.weight),
+                    Int32(command.text_style.align),
+                    Int32(command.text_style.baseline),
+                    color.red, color.green, color.blue, color.alpha,
+                    self.transform.m11, self.transform.m12,
+                    self.transform.m21, self.transform.m22,
+                    self.transform.tx, self.transform.ty,
+                )
+            else:
+                result = external_call["moxi_metal_draw_text", Int32](
+                    text.as_c_string_span().ptr(),
+                    command.bounds.x,
+                    command.bounds.y,
+                    command.bounds.width,
+                    command.bounds.height,
+                    font_size,
+                    color.red,
+                    color.green,
+                    color.blue,
+                    color.alpha,
+                    self.transform.m11,
+                    self.transform.m12,
+                    self.transform.m21,
+                    self.transform.m22,
+                    self.transform.tx,
+                    self.transform.ty,
+                )
             if result >= 0:
                 self.frame_text_count += 1
                 self.frame_text_glyph_count += Int(result)
@@ -1096,3 +1113,45 @@ struct MacOSMetalWindow(WindowBackend):
     def close(mut self):
         external_call["moxi_metal_close_window", NoneType]()
         self.opened = False
+
+
+trait MetalSceneApp:
+    def pointer_event(mut self, kind: Int32, point: Point):
+        pass
+
+    def frame(mut self, bounds: Rect, pointer: Point, down: Bool, dt: Float32) -> Scene:
+        ...
+
+
+def run_metal_window[App: MetalSceneApp](mut component: App, config: WindowConfig) raises:
+    """Drive a scene-producing app with the Metal window's pointer and clock."""
+    var renderer = MacOSMetalRenderer(Int(config.width), Int(config.height))
+    var window = MacOSMetalWindow()
+    window.open(config)
+    if not renderer.is_ready() or not window.is_open():
+        print("Moxi Metal window unavailable")
+        renderer.shutdown()
+        return
+    external_call["moxi_metal_enable_pointer_events", NoneType]()
+    var previous_time = external_call["moxi_metal_time_seconds", Float64]()
+    while window.is_open():
+        window.pump()
+        var x = Float32(0)
+        var y = Float32(0)
+        while True:
+            var kind = external_call["moxi_metal_next_pointer_event", Int32](Pointer(to=x), Pointer(to=y))
+            if kind == 0:
+                break
+            component.pointer_event(kind, Point(x, y))
+        var current_time = external_call["moxi_metal_time_seconds", Float64]()
+        var delta_seconds = Float32(current_time - previous_time)
+        previous_time = current_time
+        var bounds = Rect(0.0, 0.0, window.config.width, window.config.height)
+        var scene = component.frame(
+            bounds,
+            window.pointer_position(),
+            window.left_mouse_down(),
+            delta_seconds,
+        )
+        renderer.render_scene(scene)
+    renderer.shutdown()

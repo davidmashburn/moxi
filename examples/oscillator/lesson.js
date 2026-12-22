@@ -19,6 +19,13 @@ for (const step of recordedExplanation.steps) {
     el("recordedSteps").append(item);
 }
 const values = () => Object.fromEntries(fields.map(key => [key, el(key).value]));
+function setValues(p) {
+    for (const key of fields) el(key).value = p[key];
+}
+function hasPendingTrial() {
+    return committed && fields.some(key => el(key).value !== committed.p[key]);
+}
+const pendingTrialMessage = "Edits pending. Compare or inspect to update the displayed run.";
 const describe = p => `m = ${p.m} kg, k = ${p.k} N/m, A = ${p.a} m`;
 const fmt = value => value.toFixed(3);
 function message(text) { el("error").textContent = text; }
@@ -54,11 +61,12 @@ function recordPrediction() {
     el("m").focus();
 }
 el("lock").onclick = recordPrediction;
-async function compare(p = values(), focusSample = false) {
+async function compare(p = values(), {focusSample = false, applyValues = false} = {}) {
     const request = ++revision;
     try {
         const data = await read("/run?" + new URLSearchParams(p));
         if (request !== revision) return false;
+        if (applyValues) setValues(p);
         displayRun({p: {...p}, data});
         message("");
         if (focusSample) el("t").focus();
@@ -100,9 +108,9 @@ el("column").onchange = showTerm;
 for (const key of fields) el(key).oninput = () => {
     revision++;
     el("insert").disabled = true;
-    message("Edits pending. Compare or inspect to update the displayed run.");
+    message(pendingTrialMessage);
 };
-el("compare").onclick = () => compare(values(), true);
+el("compare").onclick = () => compare(values(), {focusSample: true});
 el("scrub").oninput = () => {
     el("t").value = el("scrub").value;
     compare();
@@ -121,7 +129,7 @@ el("detail").onclose = () => {
     el("note").setSelectionRange(...selection);
 };
 el("branch").onclick = () => {
-    if (fields.some(key => values()[key] !== committed.p[key])) {
+    if (hasPendingTrial()) {
         message("Compare the pending values before checkpointing."); return;
     }
     saveCheckpoint();
@@ -135,7 +143,6 @@ function saveCheckpoint() {
         prompt: el("prompt").textContent, answerError: el("answerError").textContent,
         feedback: el("feedback").textContent, error: el("error").textContent});
     exploring = true;
-    el("branch").disabled = true;
     el("restore").disabled = false;
     el("checkpoint").textContent = "Checkpoint saved. Change the working copy, then compare.";
     updatePlayback();
@@ -146,7 +153,7 @@ el("restore").onclick = () => {
     // never overwrite the restored run or reveal an answer after this boundary.
     revision++;
     revealRevision++;
-    for (const key of fields) el(key).value = checkpoint.run.p[key];
+    setValues(checkpoint.run.p);
     stage = checkpoint.stage;
     playbackStep = checkpoint.playbackStep;
     el("prediction").value = checkpoint.prediction;
@@ -163,7 +170,6 @@ el("restore").onclick = () => {
     el("column").selectedIndex = checkpoint.column;
     exploring = false;
     displayRun(structuredClone(checkpoint.run));
-    el("branch").disabled = false;
     el("insert").disabled = el("restore").disabled = true;
     el("checkpoint").textContent = "Checkpoint restored.";
     message(checkpoint.error);
@@ -219,6 +225,7 @@ el("reveal").onclick = async () => {
 function updatePlayback() {
     const complete = playbackStep === recordedExplanation.steps.length;
     el("step").disabled = !playbackStep || complete || exploring || stepPending;
+    el("branch").disabled = exploring || stepPending;
     el("playStatus").textContent = playbackStep
         ? `Recording v${recordedExplanation.version} · ${playbackStep} of 5 steps. ` +
             (exploring ? "Exploring a copy. Restore checkpoint to resume the recorded path." : complete ? "Complete." : "Continue with the next recorded step.")
@@ -235,14 +242,13 @@ el("play").onclick = () => {
     exploring = false;
     playbackStep = 0;
     stage = LessonStage.Prediction;
-    for (const key of fields) el(key).value = recordedExplanation.steps[1].p[key];
+    setValues(recordedExplanation.steps[1].p);
     for (const key of ["note", "prediction", "answer"]) el(key).value = "";
     for (const key of ["prompt", "answerError", "feedback", "checkpoint"]) el(key).textContent = "";
     for (const key of ["lab", "result", "transfer"]) el(key).hidden = true;
     el("column").selectedIndex = 0;
     el("prediction").readOnly = el("answer").readOnly = el("reveal").disabled = false;
     el("lock").disabled = false;
-    el("branch").disabled = false;
     el("restore").disabled = el("insert").disabled = true;
     playNext();
 };
@@ -253,6 +259,7 @@ async function playNext() {
     el("play").disabled = true;
     updatePlayback();
     const step = recordedExplanation.steps[playbackStep];
+    const trial = recordedExplanation.steps[1].p;
     try {
         switch (step.action) {
             case Action.Predict:
@@ -260,16 +267,15 @@ async function playNext() {
                 recordPrediction();
                 break;
             case Action.SetTrial:
-                for (const key of fields) el(key).value = step.p[key];
+                revision++;
+                setValues(step.p);
+                message(hasPendingTrial() ? pendingTrialMessage : "");
                 break;
             case Action.Compare:
-                for (const key of fields) el(key).value = recordedExplanation.steps[1].p[key];
-                if (!await compare(recordedExplanation.steps[1].p)) return;
+                if (!await compare(trial, {applyValues: true})) return;
                 break;
             case Action.Inspect:
-                for (const key of fields) el(key).value = recordedExplanation.steps[1].p[key];
-                el("t").value = step.time;
-                if (!await compare()) return;
+                if (!await compare({...trial, t: step.time}, {applyValues: true})) return;
                 el("column").selectedIndex = step.column;
                 showTerm();
                 break;

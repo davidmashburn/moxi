@@ -39,24 +39,10 @@ def main():
     generated = {}
     skipped = []
     if platform.system() == 'Darwin':
-        native = (ROOT / 'native/macos_window.m').read_text()
-        patches = {
-            '    uint64_t receivedAtNs;\n': '    uint64_t receivedAtNs;\n    uint64_t lifetime;\n',
-            'static MoxiQueuedEvent moxi_event_queue[MOXI_EVENT_QUEUE_CAPACITY];':
-                'static uint64_t moxi_probe_lifetime = 1;\nstatic MoxiQueuedEvent moxi_event_queue[MOXI_EVENT_QUEUE_CAPACITY];',
-            '    queued->kind = kind;': '    queued->lifetime = moxi_probe_lifetime;\n    queued->kind = kind;',
-            '    queued->kind = MOXI_EVENT_ACTION;': '    queued->lifetime = moxi_probe_lifetime;\n    queued->kind = MOXI_EVENT_ACTION;',
-        }
-        for old, new in patches.items():
-            assert native.count(old) == 1, 'native anchor changed: ' + old
-            native = native.replace(old, new)
-        backend = folder / 'native_lifetime_backend.m'
-        backend.write_text(native)
-        generated[backend.name] = hashlib.sha256(backend.read_bytes()).hexdigest()
         obj = folder / 'probe.o'
         binary = folder / 'probe'
         run('native_compile', ['clang', '-Wall', '-Wextra', '-Werror', '-fobjc-arc', '-fmodules',
-                              '-I', str(folder), '-I', 'native', '-c', str(HERE / 'native_probe.m'),
+                              '-I', str(folder), '-I', 'native', '-c', str(ROOT / 'native/tests/macos_queue_lifetime_probe.m'),
                               '-o', str(obj)], require_pass=False)
         run('native_mojo_build', mojo + ['build', *includes, '-Xlinker', str(obj),
                                         '-Xlinker', '-framework', '-Xlinker', 'Cocoa',
@@ -64,7 +50,7 @@ def main():
         run('native_queue', [str(binary)])
     else:
         skipped.append('native queue requires macOS/Cocoa')
-    paths = [*HERE.glob('*.mojo'), HERE / 'native_probe.m', Path(__file__).resolve(),
+    paths = [*HERE.glob('*.mojo'), ROOT / 'native/tests/macos_queue_lifetime_probe.m', Path(__file__).resolve(),
              HERE / 'author-first-attempt.mojo.txt', ROOT / 'pixi.toml', ROOT / 'pixi.lock',
              *ROOT.glob('src/**/*.mojo'), *ROOT.glob('native/*')]
     for directory in INCLUDES[1:]:

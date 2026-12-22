@@ -124,6 +124,24 @@ def test_builtin_xy_and_nullable():
     assert call(spec.to_json(), cols)
 
 
+def test_boolean_buffer_validity_uses_numpy_truth_values():
+    spec, columns = canonical()
+    # A bool view of an external buffer can encode True with any nonzero byte.
+    raw = bytes([255, 0, 2, 128, 1, 0])
+    mask = np.frombuffer(raw, dtype=np.bool_)
+    values = np.array([1., np.nan, 2., 5., 4., np.inf])
+    columns['value'] = Column(values, mask)
+    filtered = {name: Column(col.values[[0, 2, 3, 4]]) for name, col in columns.items()}
+    expected = call(spec.to_json(), filtered)
+    assert call(spec.to_json(), columns) == expected
+    values[2] = np.nan
+    with pytest.raises(InputError, match='finite'):
+        call(spec.to_json(), columns)
+    values[2] = 2.
+    assert call(spec.to_json(), columns) == expected
+    assert mask.tobytes() == raw
+
+
 @pytest.mark.parametrize('kind,dtype', [(ColumnKind.CATEGORY, 'int32'),
                                       (ColumnKind.STRING, 'U1'),
                                       (ColumnKind.TIMESTAMP, 'datetime64[D]')])

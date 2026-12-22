@@ -79,6 +79,7 @@ struct RetainedPresentation:
                 command.badge_label = node.badge_label
                 if node.badge_label:
                     command.wrap_text = node.wrap_text
+                command._text_frame = node._text_frame
                 command.cursor = node.cursor
                 command.set_selection(node.selection_anchor,node.cursor)
                 command.set_composition(node.composition,node.composition_selection_start,node.composition_selection_end)

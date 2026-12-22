@@ -49,7 +49,7 @@ export class Channel {
 export default {render({model,el}) {
   const identity={session:model.get('session'),generation:model.get('generation'),view:crypto.randomUUID()};
   let life=Life.starting, frame=model.get('initial'), desired, finals=0, timer=0, active=null, focused=-1, inputAt=0;
-  let chart=null, plotBounds=null, pressedInPlot=false, releasedInPlot=false, marks=[], styles=[], cancelled=false;
+  let chart=null, pressedInPlot=false, releasedInPlot=false, marks=[], styles=[], cancelled=false;
   const listeners=new AbortController(), metrics={domMs:[],inputToDomMs:[],frameBytes:[],layoutMs:[],sceneMs:[],svgMs:[],processMs:[]};
   el.innerHTML=`<section class="moxi-linked"><style>
 .moxi-linked{padding:16px;border:1px solid #97aebe;border-radius:8px;background:#f7fafc;color:#18334a;font:14px system-ui;max-width:1100px}
@@ -67,10 +67,32 @@ export default {render({model,el}) {
   const $=s=>el.querySelector(s), surface=$('.surface'), status=$('.status'), tbody=$('tbody'), records=$('.records'), preview=$('.preview'), filter=$('select');
   $('h3').textContent=model.get('title');
   const on=(target,event,handler)=>target.addEventListener(event,handler,{signal:listeners.signal});
-  function setLife(value,text){life=value;el.dataset.linkedLife=value;status.textContent=text;filter.disabled=value!==Life.live;$('.clear').disabled=value!==Life.live;$('.retry').disabled=value!==Life.failed;}
+  const retry=$('.retry');
+  function setLife(value,text){
+    life=value;el.dataset.linkedLife=value;status.textContent=text;
+    filter.disabled=value!==Life.live;$('.clear').disabled=value!==Life.live;
+    // Disabling a focused button drops focus into Jupyter's document. Keep
+    // Retry focused during the handshake, unless the user moves elsewhere.
+    const onRetry=document.activeElement===retry;
+    if(onRetry && value===Life.live)(tbody.querySelector('button[tabindex="0"]') ?? surface).focus();
+    retry.disabled=value!==Life.failed && !(onRetry && value===Life.starting);
+    retry.setAttribute('aria-disabled',String(value!==Life.failed));
+    if(value===Life.disposed){
+      for(const button of el.querySelectorAll('button'))button.disabled=true;
+      surface.tabIndex=-1;
+    }
+  }
   function resetDesired(){desired={selected:frame.selectedKeys,minimum:frame.minimum,finals,dataVersion:frame.dataVersion};filter.value=String(frame.minimum);}
   function showPreview(key){const p=frame.points.find(p=>p.key===key);preview.style.display=p?'block':'none';if(p){preview.style.left=`${100*p.x/720}%`;preview.style.top=`${100*p.y/360}%`;}}
-  function cancel(event){if(event?.pointerId!==undefined && event.pointerId!==active)return;if(active!==null){active=null;cancelled=true;if(life===Life.live){finals++;desired.finals=finals;channel.queue(desired);}}showPreview(-1);}
+  function resetPointer(){
+    active=null;cancelled=true;pressedInPlot=false;releasedInPlot=false;showPreview(-1);
+  }
+  function cancel(event){
+    if(event.pointerId!==undefined && event.pointerId!==active)return;
+    const held=active!==null;
+    resetPointer();
+    if(held && life===Life.live){finals++;desired.finals=finals;channel.queue(desired);}
+  }
   function draw(next){
     if(next.schema!==Protocol.version || next.dataVersion!==model.get('initial').dataVersion)throw Error('Unsupported or stale frame');
     const start=performance.now(), priorFocus=document.activeElement;
@@ -113,7 +135,6 @@ export default {render({model,el}) {
         for(const mark of marks)mark.parentElement.append(mark);
       }
       const plotClip=chart.querySelector('clipPath rect');
-      plotBounds=plotClip?.getBBox();
       // Vega's background accepts pointer events inside the plotting frame.
       // Leave the margins to the SVG root for native text selection.
       if(plotClip){
@@ -150,7 +171,7 @@ export default {render({model,el}) {
     for(const [key,value] of Object.entries({layoutMs:frame.layoutNs/1e6,sceneMs:frame.sceneNs/1e6,svgMs:frame.svgNs/1e6,processMs:frame.processMs}))sample(metrics[key],value);
     if(inputAt){sample(metrics.inputToDomMs,performance.now()-inputAt);inputAt=0;}
   }
-  function fail(text){paintSelection(frame.selectedKeys);resetDesired();setLife(Life.failed,text);cancel();clearInterval(timer);timer=0;channel.stop();}
+  function fail(text){paintSelection(frame.selectedKeys);resetDesired();setLife(Life.failed,text);resetPointer();clearInterval(timer);timer=0;channel.stop();}
   const channel=new Channel(model,identity,{fail,ack(m,kind){
     if(m.dataVersion!==model.get('initial').dataVersion)return;
     finals=Math.max(finals,m.finals);
@@ -177,12 +198,11 @@ export default {render({model,el}) {
   }
   // Let the browser choose the click target. A drag across two circles
   // targets their common mark group. A release outside never clicks the SVG.
-  function insideFrame(event){
-    if(!plotBounds)return false;
-    const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(chart.getScreenCTM().inverse());
-    // Include the far edge of the one-unit frame stroke.
-    return p.x>=plotBounds.x && p.x<=plotBounds.x+plotBounds.width+1 &&
-      p.y>=plotBounds.y && p.y<=plotBounds.y+plotBounds.height+1;
+  function insideFrame({target}){
+    // The frame, background and marks receive hits. The margins hit the
+    // SVG root. Inverting rounded pointer coordinates at a scaled stroke
+    // can disagree with the browser's own hit test.
+    return target!==chart && chart.contains(target);
   }
   on(surface,'pointerdown',event=>{
     if(life!==Life.live || event.button!==0 || !event.isPrimary)return;
@@ -194,8 +214,8 @@ export default {render({model,el}) {
   });
   on(window,'pointerup',event=>{
     if(event.pointerId!==active)return;
-    // Chrome rounds click coordinates to whole CSS pixels. The actual release
-    // retains the subpixel position needed at a responsively scaled frame.
+    // A drag can click the common ancestor of the two targets. Keep both
+    // endpoint hits so a drag to or from a margin does not clear selection.
     releasedInPlot=insideFrame(event);
     active=null;
   });
@@ -219,10 +239,10 @@ export default {render({model,el}) {
   on(tbody,'click',event=>{const button=event.target.closest('button');if(button)commit([Number(button.dataset.key)]);});
   on(tbody,'keydown',event=>{const buttons=[...tbody.querySelectorAll('button')],i=buttons.indexOf(event.target);if(i<0)return;let next=i;if(['ArrowDown','ArrowRight'].includes(event.key))next=Math.min(i+1,buttons.length-1);else if(['ArrowUp','ArrowLeft'].includes(event.key))next=Math.max(i-1,0);else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else if(event.key==='Escape'){commit([]);event.preventDefault();return;}else return;event.preventDefault();buttons[next].focus();});
   on(filter,'change',()=>{desired.minimum=Number(filter.value);commit();});
-  on($('.clear'),'click',()=>commit([]));on($('.retry'),'click',start);
-  function dispose(){if(life===Life.disposed)return;cancel();clearInterval(timer);timer=0;channel.dispose();listeners.abort();model.off('change:initial',update);setLife(Life.disposed,'Output disposed. Saved plot and table remain available.');}
+  on($('.clear'),'click',()=>commit([]));on(retry,'click',()=>{if(life===Life.failed)start();});
+  function dispose(){if(life===Life.disposed)return;resetPointer();clearInterval(timer);timer=0;channel.dispose();listeners.abort();model.off('change:initial',update);setLife(Life.disposed,'Output disposed. Saved plot and table remain available.');}
   on($('.dispose'),'click',dispose);
-  function update(){if(life===Life.disposed)return;cancel();channel.stop();draw(model.get('initial'));resetDesired();start();}
+  function update(){if(life===Life.disposed)return;resetPointer();channel.stop();draw(model.get('initial'));resetDesired();start();}
   model.on('change:initial',update);
   // Read-only diagnostics support real integration checks; no alternate renderer.
   el.linked={channel,metrics,get frame(){return frame;},get life(){return life;},get active(){return active;},get timer(){return timer;},identity};

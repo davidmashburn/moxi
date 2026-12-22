@@ -16,6 +16,9 @@
 
 @interface MoxiWindowDelegate : NSObject <NSWindowDelegate, NSMenuItemValidation>
 @property(nonatomic, weak) MoxiWindowState *moxiOwner;
+@property(nonatomic, strong) NSMutableArray<NSMenuItem *> *commandGroups;
+- (void)detachCommands;
+- (NSMenuItem *)commandForTarget:(int)target;
 @end
 
 @interface MoxiEditorClipView : NSView
@@ -29,6 +32,7 @@
 // Optional destination-side geometry for experimental composed content.
 @property(nonatomic, copy) NSRect (^composedCharacterRect)(NSRange, NSRangePointer);
 @property(nonatomic, strong) NSTextField *nativeTextEditor;
+@property(nonatomic, strong) NSTextView *singleLineEditor;
 @property(nonatomic, strong) MoxiEditorClipView *nativeTextEditorClip;
 @property(nonatomic, strong) NSString *nativeTextEditorValue;
 @property(nonatomic, assign) BOOL synchronizingNativeTextEditor;
@@ -50,6 +54,7 @@
 @interface MoxiAccessibilityElement : NSAccessibilityElement
 @property(nonatomic, weak) MoxiWindowState *moxiOwner;
 @property(nonatomic) int moxiIdentifier;
+@property(nonatomic) NSRect moxiLastPublishedFrame;
 @property(nonatomic, strong) NSMutableArray *moxiChildren;
 @end
 
@@ -66,49 +71,7 @@
 #define MOXI_EVENT_QUEUE_CAPACITY 64
 #define MOXI_POINTER_DRAG_THRESHOLD 4.0f
 
-#define MOXI_EVENT_NONE 0
-#define MOXI_EVENT_POINTER_DOWN 1
-#define MOXI_EVENT_KEY_DOWN 2
-#define MOXI_EVENT_TEXT_INPUT 3
-#define MOXI_EVENT_WINDOW_RESIZED 4
-#define MOXI_EVENT_POINTER_UP 5
-#define MOXI_EVENT_POINTER_MOVE 6
-#define MOXI_EVENT_CLICK 7
-#define MOXI_EVENT_COMPOSITION_UPDATE 8
-#define MOXI_EVENT_COMPOSITION_END 9
-#define MOXI_EVENT_SCROLL 11
-#define MOXI_EVENT_DRAG_BEGIN 12
-#define MOXI_EVENT_DRAG_UPDATE 13
-#define MOXI_EVENT_DROP 14
-#define MOXI_EVENT_POINTER_CANCEL 19
-#define MOXI_EVENT_ACTION 20
-#define MOXI_EVENT_FOCUS 21
-
-#define MOXI_MOD_SHIFT 1
-#define MOXI_MOD_COMMAND 2
-#define MOXI_MOD_CONTROL 4
-#define MOXI_MOD_OPTION 8
-
-#define MOXI_KEY_TAB 9
-#define MOXI_KEY_ENTER 13
-#define MOXI_KEY_ESCAPE 27
-#define MOXI_KEY_SPACE 32
-#define MOXI_KEY_BACKSPACE 8
-#define MOXI_KEY_DELETE 127
-#define MOXI_KEY_LEFT 1000
-#define MOXI_KEY_RIGHT 1001
-#define MOXI_KEY_UP 1002
-#define MOXI_KEY_DOWN 1003
-#define MOXI_KEY_HOME 1004
-#define MOXI_KEY_END 1005
-#define MOXI_KEY_F2 1006
-#define MOXI_KEY_PAGE_UP 1007
-#define MOXI_KEY_PAGE_DOWN 1008
-#define MOXI_KEY_F6 1009
-#define MOXI_KEY_C 99
-#define MOXI_KEY_V 118
-#define MOXI_KEY_X 120
-#define MOXI_KEY_Z 122
+#include "moxi_window_events.h"
 
 #define MOXI_ACTION_PRESS 1
 #define MOXI_ACTION_INCREMENT 2
@@ -517,43 +480,48 @@ static NSAccessibilityRole moxi_accessibility_role(int role) {
     }
 }
 
-static NSAccessibilityElement *moxi_accessibility_element_for_id(int id) {
-    /* Resolve the main-thread owner's lookup metadata before scanning. The
-     * dispatch cursor is save/restored by Cocoa callbacks; looking it up for
-     * every slot also retains/releases the window state on every comparison. */
-    int count = moxi_accessibility_count;
-    const int *ids = moxi_accessibility_ids;
-    for (int i = 0; i < count; i++) {
-        if (ids[i] == id) {
-            return moxi_accessibility_elements[i];
-        }
+// Parent and snapshot comparisons use the first occurrence of an ID, while
+// retained elements use the last. Keep these indexes local to publication.
+typedef NSDictionary<NSNumber *, NSNumber *> MoxiAccessibilityIndex;
+enum { MoxiAccessibilityIndexThreshold = 256 };
+
+static MoxiAccessibilityIndex *moxi_accessibility_make_index(const int *ids, int count)
+    __attribute__((ns_returns_retained)) {
+    // Avoid building dictionaries for ordinary small snapshots.
+    if (count < MoxiAccessibilityIndexThreshold ||
+        moxi_accessibility_count < MoxiAccessibilityIndexThreshold) return nil;
+    NSMutableDictionary *index = [[NSMutableDictionary alloc] initWithCapacity:count];
+    if (index == nil) return nil;
+    for (int i = count - 1; i >= 0; --i) index[@(ids[i])] = @(i);
+    return index;
+}
+
+static int moxi_accessibility_find(MoxiAccessibilityIndex *index, const int *ids,
+                                   int count, int identifier) {
+    if (index != nil) {
+        NSNumber *slot = index[@(identifier)];
+        return slot == nil ? -1 : slot.intValue;
     }
-    return nil;
+    // Small scenes and unavailable indexes retain the original linear scan.
+    for (int i = 0; i < count; i++) {
+        if (ids[i] == identifier) return i;
+    }
+    return -1;
 }
 
 static int moxi_accessibility_index_for_id(int id) {
-    int count = moxi_accessibility_count;
-    const int *ids = moxi_accessibility_ids;
-    for (int i = 0; i < count; i++) {
-        if (ids[i] == id) {
-            return i;
-        }
-    }
-    return -1;
+    return moxi_accessibility_find(nil, moxi_accessibility_ids, moxi_accessibility_count, id);
 }
 
-static int moxi_previous_accessibility_index_for_id(int id) {
-    if (!moxi_accessibility_has_previous_snapshot) {
-        return -1;
-    }
-    int count = moxi_previous_accessibility_count;
-    const int *ids = moxi_previous_accessibility_ids;
-    for (int i = 0; i < count; i++) {
-        if (ids[i] == id) {
-            return i;
-        }
-    }
-    return -1;
+static NSAccessibilityElement *moxi_accessibility_element_for_id(int id) {
+    int slot = moxi_accessibility_index_for_id(id);
+    return slot < 0 ? nil : moxi_accessibility_elements[slot];
+}
+
+static NSAccessibilityElement *moxi_accessibility_parent(MoxiAccessibilityIndex *index, int parentID) {
+    if (index == nil) return moxi_accessibility_element_for_id(parentID);
+    NSNumber *slot = index[@(parentID)];
+    return slot == nil ? nil : moxi_accessibility_elements[slot.intValue];
 }
 
 static void moxi_accessibility_capture_previous(void) {
@@ -601,8 +569,13 @@ static void moxi_accessibility_build_elements(void) {
             structureChanged = YES;
         }
         [element.moxiChildren removeAllObjects];
-        if (!reused || !NSEqualRects(element.accessibilityFrame, screenFrame))
+        // A moved element needs the AppKit setter anyway. Only pay for its
+        // screen-space getter when we might be able to skip that setter.
+        if (!reused || !NSEqualRects(element.moxiLastPublishedFrame, screenFrame) ||
+            !NSEqualRects(element.accessibilityFrame, screenFrame)) {
             element.accessibilityFrame = screenFrame;
+            element.moxiLastPublishedFrame = screenFrame;
+        }
         if (!reused || ![element.accessibilityLabel isEqualToString:label])
             element.accessibilityLabel = label;
         if (!reused || element.accessibilityEnabled != moxi_accessibility_enabled[i])
@@ -623,10 +596,12 @@ static void moxi_accessibility_build_elements(void) {
         if (nextRetained != nil) nextRetained[key] = element;
     }
 
+    MoxiAccessibilityIndex *currentIndex = moxi_accessibility_make_index(
+        moxi_accessibility_ids, moxi_accessibility_count);
     for (int i = 0; i < moxi_accessibility_count; i++) {
         NSAccessibilityElement *element = moxi_accessibility_elements[i];
         int parentID = moxi_accessibility_parent_ids[i];
-        NSAccessibilityElement *parent = moxi_accessibility_element_for_id(parentID);
+        NSAccessibilityElement *parent = moxi_accessibility_parent(currentIndex, parentID);
         if (parent == nil) {
             if (element.accessibilityParent != moxi_canvas)
                 [element setAccessibilityParent:moxi_canvas];
@@ -647,10 +622,12 @@ static void moxi_accessibility_build_elements(void) {
         NSAccessibilityPostNotification(moxi_canvas, NSAccessibilityLayoutChangedNotification);
 
     if (moxi_accessibility_has_previous_snapshot) {
+        MoxiAccessibilityIndex *previousIndex = moxi_accessibility_make_index(
+            moxi_previous_accessibility_ids, moxi_previous_accessibility_count);
         for (int i = 0; i < moxi_accessibility_count; i++) {
-            int previous = moxi_previous_accessibility_index_for_id(
-                moxi_accessibility_ids[i]
-            );
+            int previous = moxi_accessibility_find(
+                previousIndex, moxi_previous_accessibility_ids,
+                moxi_previous_accessibility_count, moxi_accessibility_ids[i]);
             if (previous < 0 ||
                 moxi_previous_accessibility_roles[previous] != moxi_accessibility_roles[i]) {
                 if (moxi_accessibility_focused[i]) {
@@ -681,8 +658,8 @@ static void moxi_accessibility_build_elements(void) {
                     moxi_accessibility_checked[i] ||
                 moxi_previous_accessibility_expanded[previous] !=
                     moxi_accessibility_expanded[i] ||
-                moxi_accessibility_selected[previous] !=
-                moxi_accessibility_selected[i] ||
+                moxi_previous_accessibility_selected[previous] !=
+                    moxi_accessibility_selected[i] ||
                 scalarChanged;
             BOOL enabledChanged = moxi_previous_accessibility_enabled[previous] !=
                 moxi_accessibility_enabled[i];
@@ -700,9 +677,8 @@ static void moxi_accessibility_build_elements(void) {
             }
             if (moxi_previous_accessibility_selected[previous] !=
                 moxi_accessibility_selected[i]) {
-                NSAccessibilityElement *parent = moxi_accessibility_element_for_id(
-                    moxi_accessibility_parent_ids[i]
-                );
+                NSAccessibilityElement *parent = moxi_accessibility_parent(
+                    currentIndex, moxi_accessibility_parent_ids[i]);
                 NSAccessibilityPostNotification(
                     parent == nil ? moxi_canvas : parent,
                     NSAccessibilitySelectedChildrenChangedNotification
@@ -824,6 +800,9 @@ static BOOL moxi_enqueue_event(
         moxi_event_dropped_count += 1;
         return NO;
     }
+#ifdef MOXI_QUEUE_SLOT_WRITTEN
+    MOXI_QUEUE_SLOT_WRITTEN(moxi_event_queue_tail);
+#endif
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
     queued->kind = kind;
     queued->key = key;
@@ -893,6 +872,9 @@ static void moxi_queue_semantic_action(int target, int action) {
         moxi_event_dropped_count += 1;
         return;
     }
+#ifdef MOXI_QUEUE_SLOT_WRITTEN
+    MOXI_QUEUE_SLOT_WRITTEN(moxi_event_queue_tail);
+#endif
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
     queued->kind = MOXI_EVENT_ACTION;
     queued->key = 0;
@@ -1484,13 +1466,176 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 static void moxi_update_surface_metrics(void);
 
+// AppKit registers the deletion of a selected span on the first mark, then
+// registers the insertion on unmark. Restoring textStorage alone leaves both
+// operations in history with ranges that refer to the provisional string.
+@interface MoxiFieldEditor : NSTextView
+@property(nonatomic, weak) MoxiCanvasView *canvas;
+@property(nonatomic, strong) NSUndoManager *fieldHistory;
+@property(nonatomic, copy) NSString *beforeMark;
+- (NSRange)discardDraft;
+@end
+@implementation MoxiFieldEditor
+// A custom field editor otherwise shares the window's undo stack, including
+// other controls. Keep history local to the active field session.
+- (NSUndoManager *)undoManager {
+    if (!_fieldHistory) {
+        _fieldHistory = [NSUndoManager new];
+        for (NSNotificationName name in @[NSUndoManagerDidUndoChangeNotification,
+                                         NSUndoManagerDidRedoChangeNotification]) {
+            [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(historyChanged:)
+                                                       name:name object:_fieldHistory];
+        }
+    }
+    return _fieldHistory;
+}
+
+// AppKit empties a detached field editor's storage. Its private undo manager
+// must not replay ranges from that session against the now-empty string.
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (!self.window) {
+        [_fieldHistory removeAllActions];
+        self.beforeMark = nil;
+    }
+}
+
+- (void)undo:(id)sender {
+    if (self.hasMarkedText && [self discardDraft].location == NSNotFound) return;
+    [self.undoManager undo];
+}
+
+- (void)redo:(id)sender {
+    if (self.hasMarkedText && [self discardDraft].location == NSNotFound) return;
+    [self.undoManager redo];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(undo:)) return self.undoManager.canUndo;
+    if (item.action == @selector(redo:)) return self.undoManager.canRedo;
+    return [super validateMenuItem:item];
+}
+
+- (void)historyChanged:(NSNotification *)notification {
+    if (self.window.firstResponder == self) [self didChangeText];
+}
+
+- (void)setMarkedText:(id)value selectedRange:(NSRange)selection replacementRange:(NSRange)replacement {
+    // Capture the live field, even when the model has not polled its last edit.
+    if (!self.hasMarkedText) self.beforeMark = self.string;
+    NSUndoManager *manager = self.undoManager;
+    [manager disableUndoRegistration];
+    @try {
+        [super setMarkedText:value selectedRange:selection replacementRange:replacement];
+    } @finally {
+        [manager enableUndoRegistration];
+    }
+}
+
+- (NSRange)discardDraft {
+    NSString *committed = self.beforeMark;
+    NSRange mark = self.markedRange;
+    NSString *draft = self.string;
+    NSRange missing = NSMakeRange(NSNotFound, 0);
+    if (!self.hasMarkedText || !committed || NSMaxRange(mark) > draft.length) return missing;
+    NSUInteger suffix = draft.length - NSMaxRange(mark);
+    if (committed.length < mark.location + suffix) return missing;
+    NSRange original = NSMakeRange(mark.location, committed.length - mark.location - suffix);
+    NSString *replacement = [committed substringWithRange:original];
+    if (![[draft stringByReplacingCharactersInRange:mark withString:replacement]
+            isEqualToString:committed]) return missing;
+
+    NSUndoManager *manager = self.undoManager;
+    BOOL syncing = self.canvas.synchronizingNativeTextEditor;
+    self.canvas.synchronizingNativeTextEditor = YES;
+    [manager disableUndoRegistration];
+    @try {
+        [super unmarkText];
+        [self.textStorage replaceCharactersInRange:mark withString:replacement];
+        [self setSelectedRange:original];
+        self.beforeMark = nil;
+    } @finally {
+        [manager enableUndoRegistration];
+        self.canvas.synchronizingNativeTextEditor = syncing;
+    }
+    return original;
+}
+
+// Record a commit as a normal replacement of the original selection.
+- (void)insertText:(id)value replacementRange:(NSRange)range {
+    if (self.hasMarkedText) {
+        NSRange mark = self.markedRange;
+        if (range.location == NSNotFound) range = mark;
+        if (range.location <= mark.location && NSMaxRange(range) >= NSMaxRange(mark)) {
+            NSRange original = [self discardDraft];
+            if (original.location != NSNotFound) range.length = range.length - mark.length + original.length;
+        }
+    }
+    [super insertText:value replacementRange:range];
+}
+
+- (void)unmarkText {
+    if (self.hasMarkedText) {
+        NSString *value = [self.string substringWithRange:self.markedRange];
+        NSRange original = [self discardDraft];
+        if (original.location != NSNotFound) {
+            [super insertText:value replacementRange:original];
+            return;
+        }
+    }
+    [super unmarkText];
+}
+@end
+
 @implementation MoxiWindowDelegate
+- (id)windowWillReturnFieldEditor:(NSWindow *)sender toObject:(id)client {
+    MOXI_CALLBACK_SCOPE(return nil);
+    if (!client || client != moxi_canvas.nativeTextEditor) return nil;
+    if (!moxi_canvas.singleLineEditor) {
+        MoxiFieldEditor *editor = [[MoxiFieldEditor alloc] initWithFrame:NSZeroRect];
+        editor.canvas = moxi_canvas;
+        editor.fieldEditor = YES;
+        editor.richText = NO;
+        editor.importsGraphics = NO;
+        editor.allowsUndo = YES;
+        moxi_canvas.singleLineEditor = editor;
+    }
+    return moxi_canvas.singleLineEditor;
+}
 - (void)windowDidResize:(NSNotification *)notification {
     MOXI_CALLBACK_SCOPE(return);
     (void)notification;
     // A programmatic or accessibility resize can arrive while the application
     // is asleep without an NSEvent. Queue the new metrics and wake the driver.
     moxi_update_surface_metrics();
+}
+// The menu bar is process-wide. Only the key window publishes its groups.
+// Keep the items on their delegate so changing the selected renderer cannot
+// redirect a command or change another window's enablement.
+- (void)windowDidBecomeKey:(NSNotification *)notification {
+    MOXI_CALLBACK_SCOPE(return);
+    (void)notification;
+    for (NSMenuItem *group in self.commandGroups) {
+        if (!group.menu) [NSApp.mainMenu addItem:group];
+    }
+}
+- (void)detachCommands {
+    for (NSMenuItem *group in self.commandGroups) {
+        [group.menu removeItem:group];
+    }
+}
+- (NSMenuItem *)commandForTarget:(int)target {
+    for (NSMenuItem *group in self.commandGroups) {
+        NSMenuItem *command = [group.submenu itemWithTag:target];
+        if (command) return command;
+    }
+    return nil;
+}
+- (void)moxiPerformCommand:(NSMenuItem *)item {
+    MOXI_CALLBACK_SCOPE(return);
+    if (item.enabled && [self commandForTarget:(int)item.tag] == item) {
+        moxi_queue_semantic_action((int)item.tag, MOXI_ACTION_PRESS);
+    }
 }
 - (void)moxiMenuSelected:(NSMenuItem *)item {
     MOXI_CALLBACK_SCOPE(return);
@@ -1534,6 +1679,7 @@ static void moxi_update_surface_metrics(void);
 }
 - (void)windowDidResignKey:(NSNotification *)notification {
     MOXI_CALLBACK_SCOPE(return);
+    [self detachCommands];
     (void)notification;
     /* AppKit can switch applications without delivering mouseUp. End the
      * current stream and clear hover so the next window cannot inherit a
@@ -1547,6 +1693,16 @@ static void moxi_update_surface_metrics(void);
 
 - (void)windowWillClose:(NSNotification *)notification {
     MOXI_CALLBACK_SCOPE(return);
+    [self detachCommands];
+    self.commandGroups = nil;
+    if (owner->documentKeyMonitor) {
+        [NSEvent removeMonitor:owner->documentKeyMonitor];
+        owner->documentKeyMonitor = nil;
+        owner->documentKeyBindings = nil;
+    }
+    // A closed window can retain its first responder until disposal.
+    // End this field session now so delayed history actions cannot publish edits.
+    [moxi_canvas.nativeTextEditor abortEditing];
     moxi_window_opened = NO;
     moxi_wake_event_wait();
     moxi_custom_paint_cache_enabled = NO;
@@ -1558,6 +1714,8 @@ static void moxi_update_surface_metrics(void);
     moxi_click_pending = NO;
 }
 @end
+
+static BOOL moxi_multiline_edit_queued(int key, NSString *value);
 
 @implementation MoxiCanvasView
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -1662,6 +1820,7 @@ static void moxi_update_surface_metrics(void);
     if (self.nativeTextEditor == nil) {
         return;
     }
+    if (!self.nativeTextEditor.hidden) [self.singleLineEditor.undoManager removeAllActions];
     self.nativeTextEditor.hidden = YES;
 }
 
@@ -1731,8 +1890,16 @@ static void moxi_update_surface_metrics(void);
         : moxi_text_input_texts[index];
     BOOL valueChanged = self.nativeTextEditorValue == nil ||
         ![self.nativeTextEditorValue isEqualToString:value];
+    // As with the wrapped editor, accept model corrections once the latest
+    // full-value edit has left this window's queue.
+    if (valueChanged && self.nativeTextEditorValue &&
+        moxi_multiline_edit_queued(moxi_retained_text_editor_key, self.nativeTextEditorValue)) {
+        moxi_native_text_editor_seen = YES;
+        return;
+    }
     if (valueChanged) {
         self.synchronizingNativeTextEditor = YES;
+        [self.singleLineEditor.undoManager removeAllActions];
         self.nativeTextEditor.stringValue = value;
         self.nativeTextEditorValue = [value copy];
         self.synchronizingNativeTextEditor = NO;
@@ -1811,8 +1978,8 @@ static void moxi_update_surface_metrics(void);
     if ([value isEqualToString:previous]) {
         return;
     }
-    moxi_queue_text_event(
-        MOXI_EVENT_TEXT_INPUT,
+    moxi_queue_text_event_for_target(
+        moxi_retained_text_editor_key, MOXI_EVENT_TEXT_INPUT,
         value,
         moxi_codepoint_index_for_utf16(previous, 0),
         moxi_codepoint_index_for_utf16(previous, [previous length])
@@ -1826,6 +1993,11 @@ doCommandBySelector:(SEL)commandSelector {
     MOXI_CALLBACK_SCOPE(return 0);
     if (control != self.nativeTextEditor) {
         return NO;
+    }
+    if (commandSelector == @selector(cancelOperation:) && textView.hasMarkedText &&
+        textView == self.singleLineEditor) {
+        [(MoxiFieldEditor *)textView discardDraft];
+        return YES;
     }
     if (commandSelector == @selector(insertNewline:) ||
         commandSelector == @selector(insertLineBreak:) ||
@@ -3140,18 +3312,21 @@ double moxi_window_benchmark_custom_paint(int iterations) {
 
 - (void)mouseExited:(NSEvent *)event {
     MOXI_CALLBACK_SCOPE(return);
+    moxi_click_pending = NO;
+    // AppKit keeps delivering the pressed view's drag and up events outside
+    // its bounds. Only an idle exit should clear the hover stream.
+    if (moxi_mouse_is_down) return;
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
     moxi_event_modifiers = moxi_event_modifiers_for_flags([event modifierFlags]);
     moxi_event_x = point.x;
     moxi_event_y = point.y;
-    moxi_click_pending = NO;
     moxi_queue_event(MOXI_EVENT_POINTER_CANCEL);
-    moxi_mouse_is_down = NO;
-    moxi_mouse_dragging = NO;
 }
 
 - (void)mouseEntered:(NSEvent *)event {
     MOXI_CALLBACK_SCOPE(return);
+    // The captured drag stream supplies movement until mouseUp.
+    if (moxi_mouse_is_down) return;
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
     moxi_event_modifiers = moxi_event_modifiers_for_flags([event modifierFlags]);
     moxi_event_x = point.x;
@@ -4412,27 +4587,34 @@ void moxi_window_set_scrollbar_at(
     }
 }
 
+// Internal bridge for backend-native images. The selected window owns the registration.
+void moxi_window_bind_native_image(int resource_id, void *native_image) {
+    if (resource_id < 0) return;
+    int slot = -1;
+    int allocatedCapacity = moxi_current_context()->tableCapacity;
+    for (int i = 0; i < allocatedCapacity; i++) {
+        if (moxi_registered_image_ids[i] == resource_id) {
+            slot = i;
+            break;
+        }
+        if (slot < 0 && moxi_registered_image_ids[i] < 0) {
+            slot = i;
+        }
+    }
+    if (slot < 0 && allocatedCapacity < MOXI_MAX_DRAW_COMMANDS) {
+        slot = allocatedCapacity;
+        moxi_ensure_table_capacity(slot + 1);
+    }
+    if (slot < 0) {
+        return;
+    }
+    moxi_registered_image_ids[slot] = resource_id;
+    moxi_registered_images[slot] = (__bridge NSImage *)native_image;
+}
+
 void moxi_window_register_image(int resource_id, const char *source) {
     @autoreleasepool {
         if (resource_id < 0 || source == NULL) {
-            return;
-        }
-        int slot = -1;
-        int allocatedCapacity = moxi_current_context()->tableCapacity;
-        for (int i = 0; i < allocatedCapacity; i++) {
-            if (moxi_registered_image_ids[i] == resource_id) {
-                slot = i;
-                break;
-            }
-            if (slot < 0 && moxi_registered_image_ids[i] < 0) {
-                slot = i;
-            }
-        }
-        if (slot < 0 && allocatedCapacity < MOXI_MAX_DRAW_COMMANDS) {
-            slot = allocatedCapacity;
-            moxi_ensure_table_capacity(slot + 1);
-        }
-        if (slot < 0) {
             return;
         }
         NSString *path = [NSString stringWithUTF8String:source];
@@ -4443,8 +4625,7 @@ void moxi_window_register_image(int resource_id, const char *source) {
         if (image == nil && [path length] > 0) {
             image = [NSImage imageNamed:path];
         }
-        moxi_registered_image_ids[slot] = resource_id;
-        moxi_registered_images[slot] = image;
+        moxi_window_bind_native_image(resource_id, (__bridge void *)image);
     }
 }
 
@@ -4564,6 +4745,10 @@ void moxi_window_set_label_at(
         }
         [moxi_canvas setNeedsDisplay:YES];
     }
+}
+
+void moxi_window_hide(void) {
+    [moxi_window orderOut:nil];
 }
 
 // Called by the retained adapter before submitting its focused editor slot.
@@ -5523,12 +5708,17 @@ int moxi_window_destroy_instance(uint64_t handle) {
         MoxiWindowState *previousContext = moxi_active_context == state ? nil : moxi_active_context;
         moxi_active_context = state;
         state->retired = YES;
+        [moxi_delegate detachCommands];
         [state->menu cancelTracking];
         state->menu = nil;
         if (state->dialog != nil) {
             [moxi_window endSheet:state->dialog.window returnCode:NSModalResponseCancel];
             [state->dialog.window orderOut:nil];
             state->dialog = nil;
+        }
+        if (state->documentKeyMonitor) {
+            [NSEvent removeMonitor:state->documentKeyMonitor];
+            state->documentKeyMonitor = nil;
         }
         // Retirement suppresses callbacks; close housekeeping is explicit below.
         moxi_window_close();
@@ -5560,6 +5750,36 @@ int moxi_window_destroy_instance(uint64_t handle) {
 
 void moxi_window_set_position(float x, float y) {
     [moxi_window setFrameTopLeftPoint:NSMakePoint(x, y)];
+}
+
+int moxi_window_add_command(const char *groupTitle, const char *label, int target) {
+    if (!moxi_window_opened || target < 0 || [moxi_delegate commandForTarget:target]) return 0;
+    NSString *title = @(groupTitle);
+    NSMenuItem *group = nil;
+    for (NSMenuItem *candidate in moxi_delegate.commandGroups) {
+        if ([candidate.title isEqualToString:title]) {
+            group = candidate;
+            break;
+        }
+    }
+    if (!group) {
+        group = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+        group.submenu = [[NSMenu alloc] initWithTitle:title];
+        group.submenu.autoenablesItems = NO;
+        if (!moxi_delegate.commandGroups) moxi_delegate.commandGroups = [NSMutableArray array];
+        [moxi_delegate.commandGroups addObject:group];
+        if (moxi_window.isKeyWindow) [NSApp.mainMenu addItem:group];
+    }
+    NSMenuItem *item = [group.submenu addItemWithTitle:@(label)
+        action:@selector(moxiPerformCommand:) keyEquivalent:@""];
+    item.target = moxi_delegate;
+    item.tag = target;
+    item.enabled = NO;
+    return 1;
+}
+
+void moxi_window_enable_command(int target, int enabled) {
+    [moxi_delegate commandForTarget:target].enabled = enabled != 0;
 }
 
 /* Portable MenuState/DialogState own policy. These are window-owned AppKit
@@ -5607,3 +5827,88 @@ int moxi_window_dialog_show(int target, const char *title, const char *message) 
 /* Bounded owner-safe image composition (opt-in). */
 #import "macos_composition.inc"
 #import "macos_source_editor.inc"
+
+int moxi_file_write_utf8_atomic(const char *path, const char *text) {
+    NSError *error = nil;
+    return [@(text) writeToFile:@(path) atomically:YES encoding:NSUTF8StringEncoding error:&error] ? 1 : 0;
+}
+
+// Measure with the same AppKit font as the normal text-input painter/editor.
+float moxi_window_text_width(const char *text, float font_size) {
+    return (float)[@(text) sizeWithAttributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:font_size]
+    }].width;
+}
+
+// Match drawInRect:withAttributes: in the native label painter. In particular,
+// do not request font leading: emoji/CJK fallback leading can shorten the
+// measured rows, while drawInRect: uses the taller default line fragments.
+float moxi_window_wrapped_text_height(const char *text, float font_size, float width) {
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.lineBreakMode = NSLineBreakByCharWrapping;
+    NSRect measured = [@(text) boundingRectWithSize:NSMakeSize(width, CGFLOAT_MAX)
+        options:NSStringDrawingUsesLineFragmentOrigin
+        attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:font_size],
+                     NSParagraphStyleAttributeName: paragraph}];
+    return (float)ceil(measured.size.height) + 2;
+}
+
+// The shared single-line editor clips instead of scrolling long values. Use
+// AppKit's scrolling field editor when a focused input requests it. Reconfigure only when entering/leaving these fields, preserving the
+// selection and restoring other inputs' normal editor behavior.
+void moxi_window_set_editor_scrollable(int enabled) {
+    NSTextField *field = moxi_canvas.nativeTextEditor;
+    if (field == nil || field.hidden) return;
+    NSTextFieldCell *cell = (NSTextFieldCell *)field.cell;
+    NSText *editor = field.currentEditor;
+    if (cell.scrollable != (enabled != 0)) {
+        NSRange selection = editor.selectedRange;
+        cell.scrollable = enabled != 0;
+        if (editor != nil && editor == moxi_window.firstResponder) {
+            // The cell configures horizontal layout when editing begins.
+            [field abortEditing];
+            [moxi_window makeFirstResponder:field];
+            editor = field.currentEditor;
+            [editor setSelectedRange:selection];
+        }
+    }
+    if (enabled && editor == moxi_window.firstResponder && [editor isKindOfClass:NSTextView.class]) {
+        [(NSTextView *)editor scrollRangeToVisible:editor.selectedRange];
+    }
+}
+
+#include "macos_host_controls.inc"
+
+// Register a window-scoped command that remains available in native field editors.
+void moxi_window_bind_key(int key, int modifiers) {
+    MoxiWindowState *state = moxi_current_context();
+    if (!state->documentKeyBindings) state->documentKeyBindings = [NSMutableSet new];
+    [state->documentKeyBindings addObject:@(((uint64_t)(uint32_t)modifiers << 32) | (uint32_t)key)];
+    if (state->documentKeyMonitor) return;
+    __weak MoxiWindowState *weakOwner = state;
+    state->documentKeyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+        handler:^NSEvent *(NSEvent *event) {
+            MoxiWindowState *owner = weakOwner;
+            if (!owner || owner->retired) return event;
+            __attribute__((cleanup(moxi_restore_context))) MoxiWindowState *previousContext = moxi_active_context;
+            moxi_active_context = owner;
+            NSString *text = event.charactersIgnoringModifiers.lowercaseString;
+            if (event.window != moxi_window || text.length != 1) return event;
+            int code = [text characterAtIndex:0];
+            int flags = moxi_event_modifiers_for_flags(event.modifierFlags);
+            if (![owner->documentKeyBindings containsObject:@(((uint64_t)(uint32_t)flags << 32) | (uint32_t)code)])
+                return event;
+            moxi_enqueue_event(MOXI_EVENT_KEY_DOWN,code,flags,0,nil,0,0,0,0,0,0);
+            return nil;
+        }];
+}
+
+void moxi_window_focus_canvas(void) {
+    [moxi_canvas hideNativeTextEditor];
+    moxi_active_text_input_index = -1;
+    [moxi_window makeFirstResponder:moxi_canvas];
+}
+
+NSView *moxi_macos_current_content_view(void) {
+    return moxi_window.contentView;
+}

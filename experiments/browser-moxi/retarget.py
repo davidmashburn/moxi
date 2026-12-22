@@ -39,6 +39,14 @@ define internal {ty} {wrapper}({ty} %a, {ty} %b) alwaysinline {{
 
 
 def convert(source, *, host_math=False):
+    # HandlerHost._require terminates on invariant failure. Preserve fail-stop
+    # semantics locally without granting a host exit import or allowing return.
+    if '@exit(' in source:
+        source = re.sub(r'^declare void @exit\(i64\)(?: #\d+)?$', '', source, flags=re.M)
+        source = re.sub(r'^  call void @exit\(i64 1\)$', '  call void @llvm.trap()', source, flags=re.M)
+        if '@exit(' in source or 'declare void @llvm.trap()' not in source:
+            raise ValueError('unrecognized process exit')
+
     # Mojo's UTF-8 validator uses AArch64 TBL1. Lower this exact 16-byte lookup
     # to portable LLVM: out-of-range byte indices produce zero. Never pass an
     # invalid index to extractelement (which would produce poison).

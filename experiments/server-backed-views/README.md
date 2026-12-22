@@ -26,7 +26,11 @@ python3 experiments/server-backed-views/server.py --port 8766 > /tmp/moxi-p02-se
 Open `http://127.0.0.1:8766/experiments/server-backed-views/` in a memory64-capable
 Chromium browser. The build requires Mojo 1.1.0 (`8189361e`), Apple Clang 21.0.0
 (`clang-2100.3.34.2`) and LLD 24.0.0. It reuses P01's **experimental** LLVM
-retargeter, runtime allocator/handle registry and Moxi host unchanged. This is
+retargeter, browser lifecycle, runtime allocator/handle registry and Moxi host
+unchanged. The density adapter advertises wheel input. `moxi_status(handle)`
+reads view flags. Only `moxi_set_transport_status(handle, value)` sets the
+loading, ready or error state. An activated toolchain can set
+`MOXI_TOOLCHAIN_BIN` to the directory containing Mojo and LLD to skip Pixi. This is
 not an official Mojo browser target or a general Moxi web backend. Missing
 Wasm, unsupported memory64, transport errors and compiler failures stay visible.
 No JavaScript rendering fallback is provided.
@@ -96,6 +100,7 @@ installed Chrome, without adding dependencies to the project:
 npm install --prefix /tmp/moxi-p01-tools playwright@1.56.1 --ignore-scripts
 export MOXI_PLAYWRIGHT_MODULE=/tmp/moxi-p01-tools/node_modules/playwright/index.mjs
 export MOXI_CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+# Optional isolated captures and comparison: export MOXI_DENSITY_OUTPUT=/tmp/moxi-density
 # Optional alternate server: export MOXI_DENSITY_URL=http://127.0.0.1:8899/
 node experiments/server-backed-views/browser-check.mjs > /tmp/moxi-p02-browser.log 2>&1
 # P02-only gallery when other demos' ignored PNGs are absent:

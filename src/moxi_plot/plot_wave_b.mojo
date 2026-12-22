@@ -9,8 +9,8 @@ from std.math import cos, sin, pi, sqrt, exp, pow, isfinite, floor, ceil
 from moxi.geometry import Point
 from moxi.style import Color
 from .plot_point import PlotPoint, PlotGlyphKind, PlotSelectionPolicy
-from .plot_series import PlotSeries
-from .plot_data import PlotDataTable, COLUMN_STRING, COLUMN_CATEGORY, COLUMN_BOOL
+from .plot_series import PlotSeries, PlotLayoutLabel
+from .plot_data import PlotDataTable, COLUMN_STRING, COLUMN_CATEGORY, COLUMN_BOOL, COLUMN_FLOAT64, COLUMN_FLOAT32
 from .plot_spec_types import PlotLayer
 from .plot_spec_json import _string_array
 from .plot_scalar import scalar_color, scalar_level_label, scalar_band_label
@@ -197,6 +197,22 @@ def _sector(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable, i: In
     _emit(result,layer,data,[i],PlotGlyphKind.POLYGON,part,points,color,interactive)
 
 
+def _gauge_value(data: PlotDataTable, field: String) -> String:
+    # Read the measurement before projection to Float32 or needle clamping.
+    var kind = data.field_kind(field)
+    var value = Float64(data.float_field_at(field, 0))
+    if kind == COLUMN_FLOAT64:
+        value = data.columns[data.column_index(field)].float64_values[0]
+    elif kind != COLUMN_FLOAT32:
+        return String(data.int_field_at(field, 0), ".0")
+    # Match the pinned half-away-from-zero formatter, including negative zero.
+    if abs(value) * 10 > 9007199254740992.0:
+        return String(value)
+    var tenths = Int(floor(abs(value) * 10 + 0.5))
+    var sign = "-" if value < 0 and tenths != 0 else ""
+    return String(sign, tenths // 10, ".", tenths % 10)
+
+
 def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, height: Float32) -> PlotSeries:
     var result = PlotSeries(id,layer.label,layer.color,layer.mark)
     result.line_width = layer.line_width
@@ -247,6 +263,7 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
                 _sector(result,layer,data,i,"wedge",angle-span+gap,angle-gap,v/hi,0,_color(i))
                 angle -= span
     elif mark == PLOT_GAUGE:
+        result.layout_labels.append(PlotLayoutLabel(_gauge_value(data, layer.y_field), 0, -.35, 0, 0, False))
         var minimum = Float64(data.float_field_at(layer.stat_low_field,0)) if layer.stat_low_field != "" else 0.0
         var maximum = Float64(data.float_field_at(layer.stat_high_field,0)) if layer.stat_high_field != "" else 100.0
         var breaks: List[Float64] = [0,.2,.8,1]
@@ -278,7 +295,14 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
                     for f in fields:
                         maximum = max(maximum,Float64(data.float_field_at(f,i)))
                 var frac = Float64(data.float_field_at(fields[j],i))/maximum if maximum > 0 else 0.0
-                points.append(_polar(pi/2-2*pi*Float64(i)/Float64(n),frac))
+                var angle = pi/2-2*pi*Float64(i)/Float64(n)
+                if j == 0:
+                    # One name per spoke, even when a series is zero at this row.
+                    var spoke = _polar(angle, 1)
+                    result.layout_labels.append(PlotLayoutLabel(
+                        data.string_field_at(layer.x_field, i), spoke.x, spoke.y, 0, 0, False,
+                    ))
+                points.append(_polar(angle,frac))
                 ids.append(i)
             var color = _color(j)
             var fill = color

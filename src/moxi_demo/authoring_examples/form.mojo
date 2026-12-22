@@ -1,7 +1,13 @@
 """A form owns application values; the host retains its editor state."""
 from moxi.view_node import RecipeRole
-from moxi.authoring import Screen, UI
-from moxi.scenarios import canonical_form_submit_label
+from moxi.authoring import HandlerHost, Screen, UI
+from moxi.palette import light_tokens
+from moxi.style import Theme
+from moxi.scenarios import (
+    canonical_form_hint,
+    canonical_form_submit_label,
+    canonical_form_title,
+)
 
 
 struct Form(Screen):
@@ -22,9 +28,15 @@ struct Form(Screen):
         self.submissions += 1
 
     def render(self, mut ui: UI[Self]):
+        ui.label(canonical_form_title())
+        ui.label(canonical_form_hint())
         ui.text_input("Name", self.name, Self.change_name, hint="Enter your name")
         ui.button(canonical_form_submit_label(), Self.submit, role=RecipeRole.primary())
         var confirmation = String("Submissions: ", self.submissions)
         if self.submitted_name != "":
             confirmation = String("Submitted: ", self.submitted_name, " (", self.submissions, ")")
         ui.label(confirmation)
+
+
+def make_form() -> HandlerHost[Form]:
+    return HandlerHost(Form(), theme=Theme(light_tokens()))

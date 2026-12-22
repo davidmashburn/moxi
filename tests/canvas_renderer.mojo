@@ -1,5 +1,6 @@
 """Contract test for the portable canvas SceneRenderer adapter."""
 
+from std.tempfile import TemporaryDirectory
 from moxi import (
     CANVAS_RENDER_INVALID_BOUNDS,
     CANVAS_RENDER_UNBALANCED_CLIP,
@@ -105,8 +106,9 @@ def main() raises:
     test_check(len(bytes) == 32 * 24 * 4)
     test_check(bytes[0] > 0)
     var first_checksum = renderer.checksum()
-    renderer.write_png("/tmp/moxi-canvas-renderer-test.png")
-    renderer.write_bmp("/tmp/moxi-canvas-renderer-test.bmp")
+    with TemporaryDirectory() as root:
+        renderer.write_png(root + "/scene.png")
+        renderer.write_bmp(root + "/scene.bmp")
 
     # Re-rendering must clear canvas state and remain deterministic.
     renderer.render_scene(scene)

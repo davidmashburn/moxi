@@ -1,0 +1,73 @@
+recipe	inputs
+docs/evidence/spatial-native-2026-11-25/fail-right-after-capture-14.patch	a/native/spatial/renderer.m | b/native/spatial/renderer.m
+examples/allocation/run.sh	native/tests/macos_allocation_probe.m
+examples/application-operations/build.sh	native/tests/macos_window_replay.m
+examples/fdg/notebook/verify.py	*.m | native/tests/macos_window_probe.m
+examples/fdg/scripts/check-native-frame.sh	$moxi_dir/native/tests/macos_frame_probe.m
+examples/fdg/tests/dialog/mac.py	native/tests/macos_save_dialog_replay.m
+examples/fdg/tests/dialog/mac_cancel.py	native/tests/macos_save_dialog_cancel.m
+examples/inspectable-transforms/build.sh	native/tests/macos_window_replay.m
+examples/investigation-tools/build.sh	native/tests/macos_window_offscreen_replay.m | native/tests/macos_window_replay.m
+examples/investigation-tools/check.py	native/tests/macos_window_replay.m
+examples/investigation-tools/check_layout.py	native/tests/macos_window_replay.m
+examples/investigation-tools/check_unicode.py	native/tests/macos_window_replay.m
+examples/linked_notebook/capture_appkit.py	native/tests/macos_window_replay.m
+examples/lived-spaces/gallery.py	native/tests/macos_window_replay.m
+examples/lived-spaces/run.sh	native/tests/macos_window_replay.m
+examples/motion-model/reproduce.py	native/tests/macos_window_replay.m
+examples/motion-model/run.py	native/tests/macos_window_replay.m
+examples/sketchpad/run.py	native/tests/macos_window_replay.m
+examples/spatial-assembly/build.sh	native/tests/macos_window_replay.m
+examples/spatial-assembly/check.sh	tests/spatial/$test.m
+examples/spatial-assembly/gallery.py	native/tests/macos_window_replay.m
+examples/spatial-explorer/build.sh	native/tests/macos_window_replay.m
+examples/spatial-explorer/check.sh	tests/spatial/native.m
+examples/spatial-explorer/gallery.py	native/tests/macos_window_replay.m
+examples/spatial-world-panel/build.sh	native/tests/macos_text_projection_replay.m
+examples/spatial-world-panel/check.sh	native/tests/macos_window_replay.m | tests/spatial/$test.m
+examples/visible-proposals/run.sh	tests/native_lifecycle_probe.m
+experiments/declarative-groups/editors-lesson/check.sh	../../../native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/editors-lesson/entry/check.sh	../../../../native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/live-toolbar/native_check.sh	native/tests/macos_window_replay.m
+experiments/declarative-groups/print-settings/check-native.sh	../../../tests/native_lifecycle_probe.m
+experiments/declarative-groups/responsive/check-native.sh	native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/responsive/drawer/check-native.sh	../../../../native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/responsive/reuse/bindings/check.py	native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/responsive/reuse/bindings/instances/check.sh	../../../../../../native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/responsive/reuse/bindings/transfer/check.sh	../../../../../../native/macos_text.m | ../../../../../../native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/responsive/reuse/check-native.sh	../../../../native/tests/macos_field_editor_probe.m
+experiments/declarative-groups/slots/native_check.sh	../../../tests/native_lifecycle_probe.m
+experiments/lifetime-integration/run.py	native/tests/macos_queue_lifetime_probe.m
+experiments/math-backends/run-demo.sh	native/tests/macos_window_replay.m
+experiments/not-implemented-capture/manifest.py	native/tests/macos_bitmap_capture.m
+experiments/not-implemented-capture/run.sh	$repo/native/tests/macos_bitmap_capture.m
+experiments/scratchpad/run.sh	native/tests/macos_scratchpad_probe.m
+experiments/spatial-probe/build.sh	native/tests/macos_window_replay.m
+experiments/spatial-probe/gallery.py	native/tests/macos_window_replay.m
+experiments/workbench-selection/native-draw.sh	native/tests/macos_input_metrics.m
+experiments/workbench-selection/native-fill-probe.patch	switch.m
+experiments/workbench-selection/native-filter.sh	native/tests/macos_input_metrics.m
+native/ios/MoxiHost.xcodeproj/project.pbxproj	MoxiAppViewController.m | main.m | moxi_ios_host.m | ios_coretext_shape.m | sourcecode.c.objc MoxiAppViewController.m | sourcecode.c.objc main.m | sourcecode.c.objc moxi_ios_host.m | sourcecode.c.objc ios_coretext_shape.m
+scripts/ios_math_native.sh	$repo_dir/native/ios/ios_math_font.m | ios_math_font.m
+scripts/ios_metal_native.sh	$repo_dir/native/macos_metal.m
+native/tests/build_timing_probe.sh	$out/parts.m | $out/path-window.m | native/tests/macos_frame_metrics.m
+native/tests/macos_draw_timing.patch	parts.m
+native/tests/macos_frame_timing.patch	macos_window.m | path-window.m
+pixi.toml	tests/native_accessibility_probe.m | tests/native_authoring_probe.m | tests/native_bitmap_probe.m | tests/native_control_text_alignment.m | tests/native_custom_paint_cache.m | tests/native_custom_rect_equivalence.m | tests/native_paragraph_probe.m | tests/native_scoped_custom_paint.m
+python/moxi_math/capture.py	native/*.m
+scripts/build_native_demo.sh	-x objective-c
+scripts/canvas_checks.sh	tests/canvas/capacity_probe.m | tests/canvas/capture.m | tests/canvas/native_capacity.m | tests/canvas/native_layers.m | tests/canvas/native_table_growth.m | tests/canvas/native_window_cost.m
+scripts/canvas_gallery.py	tests/canvas/capture.m | tests/canvas/native_layers.m
+scripts/layout_candidate_check.sh	native/tests/macos_clipboard_test.m | native/tests/macos_frame_test.m | native/tests/macos_wait_test.m | tests/native_retained_presentation.m
+scripts/layout_workbench_benchmark.py	native/tests/macos_bitmap_benchmark.m
+scripts/layout_workbench_benchmark.sh	native/tests/macos_bitmap_benchmark.m
+scripts/math/build_cached.py	native/math/*.m
+scripts/math/check.sh	tests/math/native_probe.m
+scripts/mindmap/check.sh	native/tests/macos_window_replay.m | tests/mindmap/fixtures/supported.mm
+scripts/mindmap/manifest.py	loss.mm
+scripts/native_lifecycle_check.sh	tests/native_lifecycle_probe.m | tests/native_window_ownership.m
+scripts/native_lifecycle_gallery.py	tests/native_lifecycle_probe.m
+scripts/spatial_native_sanitizers.sh	native/tests/macos_window_replay.m | tests/spatial/resize_close.m
+tests/mindmap/storage_test.py	bad{i}.mm | misnested.mm | mixed.mm | tests/mindmap/fixtures/supported.mm
+tests/multi_caret_appkit.sh	tests/multi_caret_appkit.m
+tests/workbench_input.sh	native/tests/macos_workbench_input.m

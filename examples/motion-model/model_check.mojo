@@ -8,6 +8,85 @@ def finish(mut studio: Studio):
         _ = studio.tick(0)
 
 
+def check_history() raises:
+    var s = Studio()
+    s.formalize()
+    s.knot = 3
+    # Unique values identify each surviving snapshot, even at the eviction edge.
+    for value in range(1, 68):
+        s.edit_target(Float64(value))
+    assert_equal(len(s.undo_stack), 64)
+    for i in range(64):
+        s.undo()
+        assert_equal(s.doc.target[3], Float64(66 - i))
+        assert_equal(len(s.redo_stack), i + 1)
+    var floor_revision = s.revision
+    s.undo()
+    assert_equal(s.revision, floor_revision)
+    for i in range(64):
+        s.redo()
+        assert_equal(s.doc.target[3], Float64(4 + i))
+        assert_equal(len(s.undo_stack), i + 1)
+    print("PASS history: 67 target edits, undo to 3, redo to 67")
+
+    s.undo()
+    s.request()
+    finish(s)
+    assert_true(s.search.state == SolveState.READY)
+    s.search.selected = 1
+    var parameters = s.doc.parameters
+    var revision = s.revision
+    for pin in [0, KNOTS - 1]:
+        s.knot = pin
+        s.edit_target(70)
+        assert_true(not s.begin_drag(pin))
+        assert_equal(s.doc.target[pin], Float64(0))
+    assert_equal(s.revision, revision)
+    assert_equal(len(s.redo_stack), 1)
+    assert_true(s.search.state == SolveState.READY)
+    s.edit_length(10)
+    assert_equal(len(s.redo_stack), 0)
+    s.redo()
+    assert_equal(s.doc.length, 130)
+    s.undo()
+    # Returning to the same document on a new branch cannot revive a fit.
+    assert_equal(s.doc.length, 120)
+    assert_equal(s.doc.target[3], Float64(66))
+    assert_true(s.search.state == SolveState.STALE)
+    assert_equal(len(s.search.choices), 0)
+    s.apply()
+    assert_true(s.doc.parameters == parameters)
+    assert_equal(s.revision, revision + 2)
+    s.redo()
+    assert_equal(s.doc.length, 130)
+    assert_equal(s.doc.target[3], Float64(66))
+    print("PASS branch: pins preserve redo, new edit replaces it, stale fit refused")
+
+
+def check_unchanged_fit() raises:
+    var s = Studio()
+    s.formalize()
+    s.request()
+    finish(s)
+    s.apply()
+    assert_true(s.doc.parameters == Parameters(60, 6))
+    s.edit_length(10)
+    s.undo()
+    var revision = s.revision
+    s.request()
+    finish(s)
+    assert_true(s.search.state == SolveState.READY)
+    assert_true(s.visible_parameters() == s.doc.parameters)
+    s.apply()
+    print("Reapplied identical fit: revision delta", s.revision - revision,
+          "undo depth", len(s.undo_stack), "redo depth", len(s.redo_stack))
+    assert_equal(s.revision, revision)
+    assert_equal(len(s.undo_stack), 2)
+    assert_equal(len(s.redo_stack), 1)
+    s.redo()
+    assert_equal(s.doc.length, 130)
+
+
 def main() raises:
     # Every admissible curve honors the pins, amplitude bound, continuity and
     # state transition. The midpoint values have an independent 45-degree oracle.
@@ -143,3 +222,5 @@ def main() raises:
     assert_equal(s.doc.target[3], original.target[3])
     assert_true(s.search.state == SolveState.STALE)
     print("PASS: 117 curves / 23517 sample bounds, response laws, pins, states, ownership, sketch undo, three fits, failed/cancelled/stale solve, apply/undo/redo")
+    check_history()
+    check_unchanged_fit()

@@ -141,7 +141,9 @@ struct ReplayApp(Component):
 def main() raises:
     var args = argv()
     # mode, origin, both predictions/radii, fixed y domain, then 25 triples.
-    if len(args) != 9 + SAMPLE_COUNT * 3:
+    comptime FIRST_SAMPLE = 9
+    comptime FIELDS = 3
+    if len(args) != FIRST_SAMPLE + SAMPLE_COUNT * FIELDS:
         raise Error("expected mode, origin, predictions, radii, domain, 25 time/temperature/proxy triples")
     var mode_value = Int(args[1])
     if mode_value != ReplayMode.TEMPERATURE.value and mode_value != ReplayMode.PROXY.value:
@@ -154,15 +156,18 @@ def main() raises:
         var value = Float64(String(args[i]))
         if not isfinite(value) or abs(value) > 10000:
             raise Error("bounded finite fixture values required")
+        # Validate timestamps before narrowing to plot coordinates.
+        if i >= FIRST_SAMPLE and (i - FIRST_SAMPLE) % FIELDS == 0:
+            var index = (i - FIRST_SAMPLE) // FIELDS
+            if value != Float64(index * CADENCE):
+                raise Error("fixture times must use the fixed cadence")
         numbers.append(Float32(value))
     if numbers[2] < 0 or numbers[3] < 0 or numbers[4] >= numbers[5]:
         raise Error("invalid calibration radii or y domain")
     var data = PlotDataTable()
     _ = data.add_float_column("proxy")
     for i in range(SAMPLE_COUNT):
-        var offset = 6 + i * 3
-        if numbers[offset] != Float32(i * CADENCE):
-            raise Error("fixture times must use the fixed cadence")
+        var offset = 6 + i * FIELDS
         _ = data.append_with_key(i, numbers[offset], numbers[offset + 1])
         _ = data.set_float_field("proxy", i, numbers[offset + 2])
     var mode = ReplayMode(mode_value)

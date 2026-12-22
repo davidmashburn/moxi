@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {Kind, initial, append, edit} from "./score.mjs";
+import {Kind, Timing, initial, append, edit, revise, schedule} from "./score.mjs";
 import {openScore, scoreKey, recoveryKey} from "./persistence.mjs";
 
 function memory(entries = []) {
@@ -109,4 +109,27 @@ test("failed initial reads block writes even if storage later becomes writable",
   assert.equal(storage.getItem(scoreKey), raw);
   assert.deepEqual(storage.writes, []);
   assert.equal(openScore(() => storage).doc.root.children.length, 1);
+});
+
+test("a pre-timing save opens unchanged, then a step revision survives reopening", () => {
+  const raw = JSON.stringify({
+    format: 1, revision: 4, selected: 3, next: 4,
+    schema: {names: {motion:"Hit", sequence:"Bar", group:"Chord"}, order:"forward", capacity:2, beat:2},
+    root: {id:1, kind:"sequence", children:[
+      {id:2, kind:"motion", beats:3}, {id:3, kind:"motion", beats:2}]},
+    sketch: {note:"Keep this", x:70, y:85, arm:30}
+  }, null, 2);
+  const storage = memory([[scoreKey, raw]]);
+  const session = openScore(() => storage);
+  assert.deepEqual(session.doc, JSON.parse(raw));
+  assert.equal(schedule(session.doc).duration, 10);
+  assert.deepEqual(storage.writes, []);
+  assert.equal(storage.getItem(scoreKey), raw);
+  const step = revise(session.doc, {...session.doc.schema, timing:Timing.step});
+  session.save(step);
+  const reopened = openScore(() => storage);
+  assert.deepEqual(reopened.doc, {...JSON.parse(raw), format:2, revision:5, schema:step.schema});
+  assert.deepEqual(schedule(reopened.doc), {duration:6, events:[
+    {id:2,start:0,end:6}, {id:3,start:2,end:6}]});
+  assert.deepEqual(storage.writes, [scoreKey]);
 });

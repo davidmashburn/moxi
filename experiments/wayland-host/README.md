@@ -34,11 +34,47 @@ Moxi frame publication and GTK draw records, and captures Sway's output with
 grim. The fresh evidence directory holds the original PNGs, state checks, trace
 and logs. The compositor exits after the run.
 
+The first seven captures follow the recorded sequence below. After the wide
+layout returns, captures 08–12 reopen Dialog, Tab to the second button,
+Shift+Tab back to the first, Shift+Tab again to wrap to the last, and press
+Return to activate it. Each focus move requires a new key-down event and a
+newly drawn frame with a single focused control. While the dialog is open,
+the driver checks its role and that Dataset is absent. Both Escape and
+activation must restore launcher focus and preserve the original Dataset.
+The trace records event kinds, not key names or modifiers. The expected focus
+transitions distinguish forward from reverse traversal.
+
+## Optional cross-client clipboard checks
+
+Include `wl-clipboard` alongside `sway grim wtype` in the package command above.
+Use a fresh output directory and launch through the wrapper so the workbench,
+`wl-copy` and `wl-paste` use the same private compositor.
+
+```bash
+bash experiments/wayland-host/replay.sh "$scratch/clipboard" --clipboard
+```
+
+After the same 12 captures, Tab returns to Dataset. The driver pastes text
+containing a combining mark, emoji, Japanese and Hebrew, then checks copy and
+cut against the exact UTF-8 bytes read by a separate client. Each must displace
+a different clipboard owner first. Sway moves focus to an empty workspace
+while a peer replaces the selection. The driver checks the workbench's focus
+before and after returning, then pastes the replacement.
+
+To exercise the GTK read deadline, the driver stops a working foreground
+`wl-copy` process, sends Ctrl+V followed by Tab, and checks that Summary gains
+focus without changing Dataset. It resumes the peer, verifies that paste on
+Summary leaves Dataset alone, then returns to Dataset and pastes fresh text.
+Expect one read failure in `app.log`. The `clipboard` array in `results.json`
+records drawn frames, values and focus. Elapsed time includes input injection
+and redraw. The trace does not expose the exact instant GTK cancels a request.
+
+## Earlier gallery run
+
 See the [offline sequence](../../artifacts/demo-slideshows/p11-wayland/index.html)
 and [recorded checks](../../artifacts/demo-slideshows/p11-wayland/results.json).
 
-
-## Recorded build and result
+### Recorded build and result
 
 The retained run used a network-disabled Ubuntu 24.04.5 x86-64 container,
 GTK 4.14.5, Sway 1.9, wlroots 0.17.1, grim 1.4 and wtype 0.4, with IPAGothic
@@ -73,10 +109,11 @@ was `eda050dadde5f63a4872e35b1470a83a5c51c42e5b1ec32028b46d1b9f688999`.
 
 The private xdg-shell surface showed the form, virtual collection and chart.
 Tab moved focus from Dataset to Summary. Space moved the body from y=64 to
-y=119. Opening Dialog scoped the published controls to the modal and focused
-its first button. Escape restored focus to the launcher. At 680 pixels the
-splitter disappeared and the panes stacked. Restoring 1024 pixels brought back
-the splitter and preserved the dataset value. The window closed with exit 0.
+y=118 in the recorded run. Opening Dialog scoped the published controls to
+the modal and focused its first button. Escape restored focus to the launcher.
+At 680 pixels the splitter disappeared and the panes stacked. Restoring 1024
+pixels brought back the splitter and preserved the dataset value. The window
+closed with exit 0.
 
 The session did not exercise pointer or touch input, IME, clipboard, physical
 display scaling, desktop integration or GPU presentation. GTK reported an

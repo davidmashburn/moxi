@@ -38,6 +38,11 @@ async function check() {
     report.browser = browser.version();
     const context = await browser.newContext({viewport,deviceScaleFactor:1,offline:true,acceptDownloads:true});
     await context.addInitScript(() => {
+      window.pickerEvents = [];
+      for (const type of ['input','change','cancel'])
+        document.addEventListener(type,event => {
+          if (event.target.id === 'document-file') window.pickerEvents.push([type,event.isTrusted]);
+        },true);
       const original = Blob.prototype.text;
       Blob.prototype.text = function() {
         if (this instanceof File && this.name === 'unreadable.json')
@@ -55,7 +60,7 @@ async function check() {
   const state = page => page.evaluate(() => ({
     faces:['flat','folded'].map(id=>[...document.querySelectorAll('#'+id+' polygon')].map(p=>({panel:Number(p.dataset.panel),points:p.getAttribute('points'),active:p.classList.contains('active')}))),
     selected:document.querySelector('#pick').value,
-    inputs:['pitch','tilt','sweep'].map(id=>document.getElementById(id).value),
+    inputs:['pitch','tilt','opening','sweep'].map(id=>document.getElementById(id).value),
     comparison:document.querySelector('#comparison').innerText,
     sheet:document.querySelector('#sheet').textContent,
     adjacency:document.querySelector('#adjacency').textContent,
@@ -73,12 +78,30 @@ async function check() {
     await apply(page);
   };
   const imported = async (page,file) => {
+    await page.evaluate(()=>window.pickerEvents = []);
     const chooserPromise = page.waitForEvent('filechooser');
     await page.getByRole('button',{name:'Import document',exact:true}).click();
     const chooser = await chooserPromise;
-    await chooser.setFiles(file ? [file] : []);
+    assert.equal(await chooser.element().getAttribute('id'),'document-file');
+    assert.equal(chooser.isMultiple(),false);
+    await chooser.setFiles(file);
+    assert.deepEqual(await page.evaluate(()=>window.pickerEvents),[['input',true],['change',true]]);
     await page.waitForFunction(()=>!document.querySelector('#import-document').disabled);
     return page.locator('#document-status').innerText();
+  };
+  // An empty FileList can dispatch change. Ask Chrome itself to cancel the
+  // chooser and verify a trusted cancel event, without opening any OS dialog.
+  const cancelChooser = async page => {
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send('Page.setInterceptFileChooserDialog',{enabled:true,cancel:true});
+      await page.evaluate(()=>window.pickerEvents = []);
+      await page.locator('#import-document').press('Enter');
+      await page.waitForFunction(()=>window.pickerEvents.length,null,{timeout:3000});
+      assert.deepEqual(await page.evaluate(()=>window.pickerEvents),[['cancel',true]]);
+    } finally {
+      await session.detach();
+    }
   };
   const exported = async (page,file) => {
     const downloadPromise = page.waitForEvent('download');
@@ -93,7 +116,7 @@ async function check() {
   };
   const patch = async (page,doc) => {
     const actual = await state(page);
-    assert.deepEqual(actual.inputs,[String(doc.pitch),String(doc.tilt),String(doc.tilt)]);
+    assert.deepEqual(actual.inputs,[String(doc.pitch),String(doc.tilt),String(180-2*doc.tilt),String(doc.tilt)]);
     assert.equal(actual.selected,String(doc.selectedPanel));
     for (const faces of actual.faces) assert.deepEqual(faces.filter(face=>face.active).map(face=>face.panel),[doc.selectedPanel]);
     assert.equal(actual.measureDisabled,doc.measuring);
@@ -127,17 +150,19 @@ async function check() {
     return file;
   };
   const baseline = {format:'moxi-accordion',version:1,pitch:20,tilt:30,selectedPanel:1,measuring:false};
-  const saved = {...baseline,pitch:24.5,tilt:60,selectedPanel:5,measuring:true};
+  const saved = {...baseline,pitch:24.5,tilt:45,selectedPanel:5,measuring:true};
   try {
-    for (const viewport of [{width:1180,height:900},{width:390,height:844}]) {
+    for (const viewport of [{width:1180,height:900},{width:390,height:844},{width:320,height:700}]) {
       let page = await launch(viewport);
       const prefix = String(viewport.width);
       const savedFile = path.join(output,prefix+'-document.json');
       let savedVisual;
       await scenario(page,'committed-only export with pending preview',
-        'Apply 24.5 mm / 60 degrees, select panel 5, measure crease 3; draft 27.1 / 22 and preview one tilt step; export via Enter.',
-        'Downloaded v1 JSON contains committed 24.5 / 60, panel 5 and measurement; pending preview and undo history are untouched.',async () => {
-          await edit(page,saved.pitch,saved.tilt);
+        'Apply 24.5 mm / 90° hinge opening, select panel 5, measure crease 3; draft 27.1 / 22 and preview one tilt step; export via Enter.',
+        'Downloaded v1 JSON contains committed 24.5 / 45, panel 5 and measurement; pending preview and undo history are untouched.',async () => {
+          await page.locator('#pitch').fill(String(saved.pitch));
+          await page.locator('#opening').fill('90');
+          await page.locator('#opening').press('Enter');
           await page.locator('#pick').selectOption(String(saved.selectedPanel));
           await page.locator('#measure').click();
           await patch(page,saved);
@@ -150,7 +175,7 @@ async function check() {
           assert.deepEqual(await exported(page,savedFile),saved);
           assert.deepEqual(await state(page),before);
           report.documents.push({file:path.basename(savedFile),sha256:sha256(savedFile),contents:saved});
-          await capture(page,prefix+'-export-preview','Export while a 27.1 mm / 23 degree preview is pending.','Preview remains; downloaded file holds the committed 24.5 mm / 60 degree configuration.');
+          await capture(page,prefix+'-export-preview','Export while a 27.1 mm / 23 degree preview is pending.','Preview remains; downloaded file holds the committed 24.5 mm / 45 degree configuration.');
           await undo(page);
           assert.equal((await state(page)).measureDisabled,false);
           assert.deepEqual((await state(page)).inputs,before.inputs);
@@ -177,13 +202,13 @@ async function check() {
           assert.match(await imported(page,savedFile),/^Document imported/);
           await patch(page,saved);
           assert.deepEqual(visual(await state(page)),savedVisual);
-          await capture(page,prefix+'-fresh-import','Import the downloaded file in a new offline Chrome process.','Panel 5, 24.5 mm / 60 degrees, 73.5 mm span, 21.2 mm rise and crease trace restored in both views.');
+          await capture(page,prefix+'-fresh-import','Import the downloaded file in a new offline Chrome process.','Panel 5, 24.5 mm / 45 degrees, 103.9 mm span, 17.3 mm rise and crease trace restored in both views.');
           await page.locator('#flat-pitch').press('ArrowUp');
           await page.locator('#flat-pitch').press('Enter');
           await patch(page,{...saved,pitch:24.6});
           await page.locator('#folded-tilt').press('ArrowDown');
           await page.locator('#folded-tilt').press('Enter');
-          await patch(page,{...saved,pitch:24.6,tilt:59});
+          await patch(page,{...saved,pitch:24.6,tilt:44});
           await undo(page);
           await patch(page,{...saved,pitch:24.6});
           await undo(page);
@@ -231,14 +256,15 @@ async function check() {
         });
       await scenario(page,'invalid documents, picker cancellation, read failure and recovery',
         'Commit 18.2 / 12, select panel 2, measure; retain an invalid numeric draft while trying malformed, foreign, incomplete, oversized and out-of-range documents plus a synthetic read failure. Repeat under a preview, correct the same file and import it.',
-        'All rejected imports preserve both views, controls, measurement, selection, pending edits and history. Cancellation is inert; same-file retry succeeds; undo order remains intact.',async () => {
+        'All rejected imports preserve both views, controls, measurement, selection, pending edits and history. A trusted Chrome chooser cancel event leaves the draft untouched; same-file retry succeeds; undo order remains intact.',async () => {
           await page.reload();
           await edit(page,18.2,12);
           await page.locator('#pick').selectOption('2');
           await page.locator('#measure').click();
           await page.locator('#pitch').fill('9');
+          await page.locator('#opening').fill('91');
           const rejectedDraft = await state(page);
-          await imported(page,null);
+          await cancelChooser(page);
           assert.deepEqual(await state(page),rejectedDraft);
           const invalids = [
             ['malformed','{'],['empty',''],['null','null'],['array','[]'],['primitive','42'],
@@ -246,6 +272,7 @@ async function check() {
             ['extra field',{...saved,unknown:true}],['foreign format',{...saved,format:'another-document'}],
             ['future version',{...saved,version:2}],['string version',{...saved,version:'1'}],
             ['low pitch',{...saved,pitch:9.9}],['high pitch',{...saved,pitch:30.1}],
+            ['off-grid pitch',{...saved,pitch:20.00000000001}],['joint override',{...saved,opening:66}],
             ['pitch precision',{...saved,pitch:20.01}],['string pitch',{...saved,pitch:'20'}],
             ['null pitch',{...saved,pitch:null}],['boolean pitch',{...saved,pitch:true}],
             ['infinite pitch',JSON.stringify(saved).replace('24.5','1e400')],
@@ -264,12 +291,13 @@ async function check() {
             assert.deepEqual(await state(page),rejectedDraft,name);
             results.push({name,status,result:'pass'});
           }
-          await capture(page,prefix+'-rejected-import','Reject an oversized document with a 9 mm numeric draft pending, after the malformed/schema/type/range cases.','Last valid measured geometry, panel 2, invalid draft and history remain intact; the size-limit error is reported.');
+          await capture(page,prefix+'-rejected-import','Reject an oversized document with invalid 9 mm and 91° drafts pending, after the malformed/schema/type/range cases.','Last valid measured geometry, panel 2, invalid draft and history remain intact; the size-limit error is reported.');
           const failure = await imported(page,fixture('unreadable.json',saved));
           assert.match(failure,/Import rejected.*Synthetic file read failure/);
           assert.deepEqual(await state(page),rejectedDraft);
           report.scenarios.at(-1).invalid_cases = results;
           await page.locator('#pitch').fill('21.3');
+          await page.locator('#opening').fill('156');
           await page.locator('#folded-tilt').press('ArrowUp');
           const preview = await state(page);
           assert.match(preview.comparison,/Preview/);
@@ -315,7 +343,7 @@ async function check() {
     }
     assert.deepEqual(report.errors,[]);
     assert.deepEqual(report.network_requests,[]);
-    console.log('PASS '+report.scenarios.length+' scenarios; 60 invalid-document cases; no page/console errors or HTTP(S) requests.');
+    console.log('PASS '+report.scenarios.length+' scenarios; '+report.scenarios.reduce((n,s)=>n+(s.invalid_cases?.length || 0),0)+' invalid-document cases; no page/console errors or HTTP(S) requests.');
   } finally {
     if (browser) await browser.close();
     report.finished_at = new Date().toISOString();

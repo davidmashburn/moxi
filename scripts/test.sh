@@ -50,6 +50,7 @@ tests=(
   tests/clipping.mojo
   tests/capability.mojo
   tests/controls.mojo
+  tests/multi_caret.mojo
   tests/extended_controls.mojo
   tests/backend.mojo
   tests/platform.mojo
@@ -70,6 +71,7 @@ tests=(
   tests/plot_runtime.mojo
   tests/plot_view.mojo
   tests/plot_statistics.mojo
+  tests/plot_tricontour.mojo
   tests/plot_selection.mojo
   tests/metal_contract.mojo
   tests/text_layout.mojo
@@ -92,6 +94,7 @@ tests=(
   tests/accessibility_contract.mojo
   tests/scene_renderer.mojo
   tests/canvas_renderer.mojo
+  tests/host_scene_canvas_geometry.mojo
   tests/canvas_scene_parity.mojo
   tests/property_contracts.mojo
   tests/action_dispatch.mojo
@@ -107,8 +110,9 @@ for test_file in "${tests[@]}"; do
 done
 
 mojo run -I src -I examples tests/gearbox_native.mojo
+mojo run -I src -I examples tests/editable_lesson.mojo
 
 # The generated fixture driver reaches the compact-pyramid resize assertions.
 PYTHONPATH=python python3 scripts/wave_a/verify.py dist/wave-a-check --mojo-only
 
-echo "Moxi test suite passed (${#tests[@]} files plus the native gearbox and Wave A fixtures)"
+echo "Moxi test suite passed (${#tests[@]} files plus the native gearbox, editable lesson and Wave A fixtures)"

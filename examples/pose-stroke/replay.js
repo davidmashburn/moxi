@@ -77,7 +77,9 @@ async function operate(operation, mapping) {
     message(error.message + " Last rendered state retained. Start the local host from the README if needed.");
   } finally {
     lock(false);
-    if (focused && !focused.disabled) focused.focus({preventScroll: true});
+    // At the last sample Next stays disabled. Continue in replay tab order.
+    const target = focused === get("next") && focused.disabled ? get("hold") : focused;
+    if (target && !target.disabled) target.focus({preventScroll: true});
   }
 }
 function save() {

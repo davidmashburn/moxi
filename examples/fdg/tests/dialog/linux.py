@@ -1,10 +1,12 @@
 """Exercise the compiled GTK FDG viewer on a fresh, private X11 display."""
 from datetime import datetime, timezone
+from enum import Enum, auto
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,9 +15,15 @@ import time
 from PIL import Image, ImageGrab
 
 APP = Path(__file__).resolve().parents[2]
-VIEWER = APP / "dist/moxi-fdg"
+VIEWER = Path(os.environ.get("MOXI_FDG_EXECUTABLE", APP / "dist/moxi-fdg")).resolve()
 FIXTURE = APP / "tests/fixtures/export.json"
-TITLE = r"^Export graph \(\.svg, \.png or \.pdf\)$"
+TITLE = r"^Export graph \(SVG, PNG or PDF\)$"
+
+
+class Response(Enum):
+    SAVE = auto()
+    CANCEL = auto()
+    CONVERSION_FAILURE = auto()
 
 
 def xdo(*args):
@@ -31,7 +39,7 @@ def windows(title):
 
 
 def wait(test, description):
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + int(os.environ.get("FDG_DIALOG_TIMEOUT", "15"))
     while time.monotonic() < deadline:
         result = test()
         if result:
@@ -51,7 +59,8 @@ def visible_text(frame, bounds):
     png = io.BytesIO()
     crop.save(png, format="PNG")
     text = subprocess.check_output(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"],
-                                   input=png.getvalue(), stderr=subprocess.PIPE, timeout=10,
+                                   input=png.getvalue(), stderr=subprocess.PIPE,
+                                   timeout=int(os.environ.get("FDG_DIALOG_TIMEOUT", "10")),
                                    env=dict(os.environ, OMP_THREAD_LIMIT="1"))
     return " ".join(text.decode().split())
 
@@ -95,23 +104,74 @@ def capture(root, name, regions):
     return frame
 
 
+def digests(files):
+    return {key: hashlib.sha256(data).hexdigest() for key, data in files.items()}
+
+
+def failing_converter(root):
+    # Fail only after leaving a partial file. Record the paths outside exports
+    # so the driver can check cleanup before enabling the real converter.
+    converter = root / "converter"
+    converter.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import json
+import sys
+
+args = sys.argv[1:]
+output = Path(args[args.index("--output") + 1])
+assert output.parent == Path(__file__).parent / "exports"
+output.write_bytes(b"partial PNG")
+Path(__file__).with_suffix(".json").write_text(json.dumps(dict(
+    format=args[args.index("--format") + 1], output=str(output), source=args[-1])))
+sys.exit(7)
+""")
+    converter.chmod(0o700)
+    return converter
+
+
 def run(root):
     exports = root / "exports"
     exports.mkdir()
+    real = shutil.which(os.environ.get("MOXI_FDG_RSVG", "rsvg-convert"))
+    if not real:
+        raise RuntimeError("GTK replay requires rsvg-convert")
+    converter = failing_converter(root)
     log = (root / "viewer.log").open("w")
-    viewer = subprocess.Popen([VIEWER, FIXTURE], stdout=log, stderr=log, cwd=root)
+    viewer = subprocess.Popen([VIEWER, FIXTURE], stdout=log, stderr=log, cwd=root,
+                              env=dict(os.environ, MOXI_FDG_RSVG=str(converter)))
     try:
+        launched = Path(f"/proc/{viewer.pid}/exe")
+        assert launched.samefile(VIEWER), "Unexpected viewer executable"
+        (root / "viewer.sha256").write_text(hashlib.sha256(launched.read_bytes()).hexdigest())
         window, = wait(lambda: windows("^Moxi Force Graph$"), "graph window")
 
         def button(x):
             xdo("windowfocus", "--sync", window, "mousemove", "--window", window,
                 x, 70, "click", "1")
 
+        # A mapped window can still drop the initial pause and search inputs.
+        x, y, _, _ = geometry(window)
+        capture(root, "ready-result", {
+            "status": {"bounds": [x + 16, y + 136, x + 550, y + 174], "contains": ["Select a node"]},
+        })
         button(70)  # Pause; keep identical live scene geometry for every export.
         xdo("mousemove", "--window", window, 125, 113, "click", "1", "type", "A")
         xdo("mousemove", "--window", window, 310, 113, "click", "1")
         button(575)  # Neighbors of the selected Unicode node.
-        for name in ["current.svg", "cancelled.svg", "current.png", "current.pdf", "recovered.svg"]:
+        capture(root, "selection-result", {
+            "toolbar": {"bounds": [x + 16, y + 50, x + 765, y + 94],
+                        "contains": ["Resume"]},
+            "selection": {"bounds": [x + 16, y + 136, x + 550, y + 174], "contains": ["degree 2"]},
+        })
+        for name, response in [
+            ("current.svg", Response.SAVE),
+            ("cancelled.svg", Response.CANCEL),
+            ("current.png", Response.CONVERSION_FAILURE),
+            ("current.png", Response.SAVE),
+            ("current.pdf", Response.SAVE),
+            ("recovered.svg", Response.SAVE),
+        ]:
+            attempt = "failed-" + name if response is Response.CONVERSION_FAILURE else name
             before = {p.name: p.read_bytes() for p in exports.iterdir()}
             button(700)  # Export… in the fixed initial 1100x800 content window.
             panel, = wait(lambda: windows(TITLE), "GTK export chooser for " + name)
@@ -120,33 +180,43 @@ def run(root):
             xdo("key", "ctrl+a")
             xdo("type", "--clearmodifiers", str(exports / name))
             x, y, width, height = geometry(panel)
-            capture(root, name + "-chooser", {
+            capture(root, attempt + "-chooser", {
                 "filename": {"bounds": [x, y, x + width, y + 40], "contains": [name]},
                 "actions": {"bounds": [x, y + height - 50, x + width, y + height],
                             "contains": ["Cancel", "Save"]},
             })
-            if name == "cancelled.svg":
-                xdo("key", "Escape")
-            else:
-                xdo("key", "Return")
-            wait(lambda: not windows(TITLE), "chooser response for " + name)
-            if name != "cancelled.svg":
+            xdo("key", "Escape" if response is Response.CANCEL else "Return")
+            wait(lambda: not windows(TITLE), "chooser response for " + attempt)
+            if response is Response.SAVE:
                 wait(lambda: (exports / name).is_file(), "saved " + name)
+                status = ["Saved snapshot:", name]
+            elif response is Response.CANCEL:
+                status = ["Export cancelled"]
+            else:
+                status = ["Export failed:", "rsvg-convert failed"]
             x, y, width, height = geometry(window)
-            status = ["Export cancelled"] if name == "cancelled.svg" else ["Saved snapshot:", name]
-            frame = capture(root, name + "-result", {
+            frame = capture(root, attempt + "-result", {
                 "status": {"bounds": [x + 16, y + 136, x + width - 16, y + 174], "contains": status},
             })
-            if name == "cancelled.svg":
+            if response is not Response.SAVE:
                 after = {p.name: p.read_bytes() for p in exports.iterdir()}
-                assert after == before, "Cancellation changed destination bytes"
-                digests = lambda files: {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
-                (root / "cancellation.json").write_text(json.dumps(dict(
-                    destination_bytes_unchanged=True, before=digests(before), after=digests(after)), indent=2) + "\n")
+                assert after == before, f"{attempt} changed destination contents"
+                record = dict(destination_bytes_unchanged=True, before=digests(before), after=digests(after))
+                report = root / "cancellation.json"
+                if response is Response.CONVERSION_FAILURE:
+                    report = root / "failure.json"
+                    invocation = json.loads(converter.with_suffix(".json").read_text())
+                    assert invocation["format"] == "png" and name not in before
+                    assert not Path(invocation["output"]).exists(), "Leaked partial output"
+                    assert not Path(invocation["source"]).exists(), "Leaked converter input"
+                    record.update(invocation=invocation, retry=name)
+                    converter.unlink()
+                    converter.symlink_to(Path(real).resolve())
+                report.write_text(json.dumps(record, indent=2) + "\n")
             if name == "current.pdf":
                 # No window manager; the 1100x800 client is at the display origin.
                 frame.crop((0, 0, 1100, 800)).save(exports / "phase-2.png")
-            print("completed", name, flush=True)
+            print("completed", attempt, flush=True)
         assert sorted(p.name for p in exports.iterdir()) == ["current.pdf", "current.png", "current.svg", "phase-2.png", "recovered.svg"]
     finally:
         viewer.terminate()
@@ -166,7 +236,8 @@ def main():
     # Never target an existing session, portal, chooser history or display.
     runtime = root / "runtime"
     runtime.mkdir(mode=0o700)
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", XDG_RUNTIME_DIR=str(runtime),
+    env = dict(os.environ, MOXI_FDG_EXECUTABLE=str(VIEWER), PYTHONDONTWRITEBYTECODE="1",
+               XDG_RUNTIME_DIR=str(runtime), XDG_CACHE_HOME=str(home / ".cache"),
                HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                XDG_DATA_HOME=str(home / ".local/share"), GSETTINGS_BACKEND="memory",
                GTK_USE_PORTAL="0", GDK_BACKEND="x11", GSK_RENDERER="cairo",
@@ -176,11 +247,17 @@ def main():
                     "from pathlib import Path; import linux, sys; linux.run(Path(sys.argv[1]))", str(root)],
                    env=env, cwd=Path(__file__).parent, check=True)
     subprocess.run([sys.executable, APP / "tests/verify_artifacts.py", root / "exports"], check=True)
+    write_result(root)
+
+
+def write_result(root):
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-              for p in [VIEWER, FIXTURE, *sorted((root / "exports").iterdir())]}
+              for p in [FIXTURE, *sorted((root / "exports").iterdir())]}
+    hashes[VIEWER.name] = (root / "viewer.sha256").read_text()
     result = dict(captured_utc=datetime.now(timezone.utc).isoformat(),
                   hashes=hashes, checks=json.loads((root / "exports/export-check.json").read_text()),
                   cancellation=json.loads((root / "cancellation.json").read_text()),
+                  failure=json.loads((root / "failure.json").read_text()),
                   captures={p.stem: json.loads(p.read_text())
                             for p in sorted([*root.glob("*-chooser.json"), *root.glob("*-result.json")])})
     (root / "result.json").write_text(json.dumps(result, indent=2) + "\n")

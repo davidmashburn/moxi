@@ -87,15 +87,28 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="fdg-appkit-", dir="/tmp")).resolve()
     print(root, flush=True)
     (root / "exports").mkdir()
-    (root / "home").mkdir()
+    repo = APP.parents[1]
+    native_probe = repo / "native/tests/macos_save_dialog_replay.m"
+    configuration = root / "replay.json"
+    configuration.write_text(json.dumps(dict(
+        root=str(root), window_title="Moxi Force Graph",
+        panel_title="Export graph (SVG, PNG or PDF)", open_label="Export…",
+        cancel_status="Export cancelled", saved_status_prefix="Saved snapshot: ",
+        local_events=args.local_events,
+        scenarios=[dict(name=name, cancel=name.startswith("cancelled")) for name in SCENARIOS],
+        prepare=[dict(op="press", label="Pause"), dict(op="wait", label="Resume"),
+                 dict(op="set_value", label="Find a node by ID", value="A"),
+                 dict(op="wait_value", label="Find a node by ID", value="A"),
+                 dict(op="press", label="Find next"), dict(op="wait", label="degree 2"),
+                 dict(op="press", label="Neighbors"), dict(op="wait", label="All nodes")],
+    )), encoding="utf-8")
     probe = root / "probe.dylib"
     subprocess.run(["clang", "-dynamiclib", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
                     "-framework", "Cocoa", "-framework", "ApplicationServices",
-                    HERE / "mac.m", "-o", probe], check=True)
+                    native_probe, "-o", probe], check=True)
     bundle = APP / "dist/Moxi Force Graph.app"
     binary = bundle / "Contents/MacOS/moxi-fdg"
     fixture = APP / "tests/fixtures/export.json"
-    repo = APP.parents[1]
     sources = [p for folder in (repo / "src", repo / "native", APP / "src", APP / "native")
                for p in folder.rglob("*") if p.is_file()]
     record = dict(started_utc=datetime.now(timezone.utc).isoformat(),
@@ -104,14 +117,13 @@ def main():
                   os=subprocess.check_output(["sw_vers"], text=True),
                   binary_sha256=sha(binary), fixture_sha256=sha(fixture),
                   application_sources={str(p.relative_to(repo)): sha(p) for p in sorted(sources)},
-                  replay_sources={p.name: sha(p) for p in (HERE / "mac.py", HERE / "mac.m")},
+                  replay_sources={str(p.relative_to(repo)): sha(p) for p in (HERE / "mac.py", native_probe)},
                   input_mode="local" if args.local_events else "external",
                   user_data="synthetic four-node fixture in a fresh private /tmp directory",
                   url="native AppKit window; no server", viewport=[1100, 800])
     (root / "verification.json").write_text(json.dumps(record, indent=2) + "\n")
-    environment = dict(os.environ, DYLD_INSERT_LIBRARIES=str(probe), FDG_DIALOG_DIR=str(root),
-                       HOME=str(root / "home"),
-                       FDG_DIALOG_LOCAL_EVENTS="1" if args.local_events else "")
+    environment = dict(os.environ, DYLD_INSERT_LIBRARIES=str(probe),
+                       MOXI_SAVE_DIALOG_REPLAY=str(configuration))
     print("Inspect request.json and the chooser, then send Return/ Escape using native automation.", flush=True)
     try:
         # Own the child directly. `open -W` can report success for an app that

@@ -1,13 +1,18 @@
 """Native integration contract for the editable Mojo module ABI."""
 
 from std.ffi import external_call
+from std.tempfile import TemporaryDirectory
 
 from moxi import test_check
 
 
 def main() raises:
+    with TemporaryDirectory() as root:
+        _check_live_reload(root + "/moxi-live-contract.dylib")
+
+
+def _check_live_reload(var output: String) raises:
     var source = "examples/editable_showcase.mojo"
-    var output = "/tmp/moxi-live-contract.dylib"
     var c_source = source.as_c_string_span()
     var c_output = output.as_c_string_span()
     test_check(

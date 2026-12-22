@@ -170,7 +170,7 @@ def parse_panel(text: String) raises -> Investigation:
 def save_panel(path: String, model: Investigation) raises:
     var contents = panel_json(model)
     var filename = path
-    if external_call["investigation_save", Int32](filename.as_c_string_span().ptr(), contents.as_c_string_span().ptr()) == 0:
+    if external_call["moxi_file_write_utf8_atomic", Int32](filename.as_c_string_span().ptr(), contents.as_c_string_span().ptr()) == 0:
         raise Error("Could not save panel; previous file was preserved")
 
 

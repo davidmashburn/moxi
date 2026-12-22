@@ -1,6 +1,7 @@
 """Shared 0.5 alignment scenario used by the demo and contract test."""
 
 from .component import Component
+from .hosted_component import HostedComponentState
 from .controls_basic import ButtonControl, LabelControl
 from .event import CLICK_KIND, Event
 from .geometry import Rect
@@ -14,7 +15,7 @@ comptime CENTER_BUTTON_ID = 3
 comptime END_BUTTON_ID = 4
 
 
-struct AlignmentState(Component):
+struct AlignmentState(HostedComponentState):
     """A small centered column exercising 0.5 alignment controls."""
 
     var selected: Int

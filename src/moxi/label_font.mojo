@@ -1,6 +1,8 @@
 """Portable fixed-width plot font. Glyph rows match python/moxi/_label_font.py."""
 from std.collections import List
+from std.math import round
 from .geometry import Rect
+from .scene_text import SceneTextStyle, TEXT_ALIGN_END, TEXT_ALIGN_CENTER, TEXT_BASELINE_ALPHABETIC
 
 comptime LABEL_FONT = "Moxi Mono"
 
@@ -52,3 +54,28 @@ def label_ink(text: String, x: Float32, y: Float32) -> List[Rect]:
                     result.append(Rect(origin + Float32(column), y + Float32(row), 1, 1))
         origin += 7
     return result^
+
+
+def uses_label_ink(style: SceneTextStyle) -> Bool:
+    return style.family == LABEL_FONT or (
+        style.anchored and style.baseline == TEXT_BASELINE_ALPHABETIC and style.fallback == LABEL_FONT
+    )
+
+
+def anchored_label_cell(text: String, bounds: Rect, align: Int) -> Rect:
+    """Convert an alphabetic SVG anchor to the portable 7 by 9 text cells."""
+    var width = Float32(7 * text.count_codepoints())
+    var x = bounds.x
+    if align == TEXT_ALIGN_END:
+        x -= width
+    elif align == TEXT_ALIGN_CENTER:
+        x -= width / 2
+    return Rect(round(x), round(bounds.y + bounds.height - 9), width, 9)
+
+
+def raster_label_ink(text: String, bounds: Rect, style: SceneTextStyle) -> List[Rect]:
+    # Existing Moxi Mono commands already supply the top-left ink origin.
+    if style.family == LABEL_FONT:
+        return label_ink(text, bounds.x, bounds.y)
+    var cell = anchored_label_cell(text, bounds, style.align)
+    return label_ink(text, cell.x, cell.y)

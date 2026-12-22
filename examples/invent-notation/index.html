@@ -7,6 +7,8 @@
 <label>Sequence <input name="sequence" maxlength="24"></label>
 <label>Group <input name="group" maxlength="24"></label></fieldset>
 <label>Sequence order <select name="order"><option value="forward">First to last</option><option value="reverse">Last to first</option></select></label>
+<label>Sequence timing <select name="timing" aria-describedby="timing-help"><option value="serial">Wait for finish</option><option value="step">Step every beat</option></select></label>
+<p id="timing-help" hidden>In step mode, each sequence starts a slot every beat. Long motions overlap. Use an empty group for a rest.</p>
 <label>Parallel group capacity <input type="number" name="capacity" min="1" max="8"></label>
 <label>Ticks per beat <input type="number" name="beat" min="1" max="8"></label>
 <p id="candidate"></p><button>Apply revision</button></form>
@@ -18,7 +20,7 @@
 <aside id="recovery" aria-label="Saved score recovery" hidden>
 <p>Original saved source retained for recovery. Download a copy for safekeeping; this editor cannot open it.</p>
 <div id="recovery-links"></div><p id="recovery-error" role="status"></p></aside></section>
-<section><h2>Motion study</h2><p id="summary"></p><div id="timeline"></div>
+<section><h2>Motion study</h2><p id="summary"></p><p id="active-step" hidden>Step timing · one slot per beat</p><div id="timeline"></div>
 <img id="curve" alt="Moxi plot of joint rotation across the score"><p id="plotError" role="status"></p>
 <label>Preview tick <input id="tick" type="range" min="0" step=".05" value="0"></label><output id="readout"></output>
 <svg id="sketch" viewBox="0 0 300 120" aria-label="Joint, arm and informal note"><circle cx="70" cy="85" r="5"/><line id="arm" x1="70" y1="85"/><text id="annotation" x="82" y="104"></text></svg>

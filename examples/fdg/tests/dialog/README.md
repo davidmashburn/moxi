@@ -1,6 +1,6 @@
 # Native FDG Save dialog replay
 
-The GTK replay launches the compiled viewer on a new 1280×1024 Xvfb display with a private home directory and session bus. It pauses the graph, searches for `A`, selects the result and enables Neighbors. Each destination goes through the viewer's Export… button and GTK file chooser. The driver types the absolute path, presses Return or Escape, and waits for the chooser to close.
+The GTK replay launches the compiled viewer on a new 1280×1024 Xvfb display with a private home directory and session bus. It waits for the initial “Select a node” prompt to paint before sending input, pauses the graph, searches for `A`, selects the result and enables Neighbors. Before exporting it requires “Resume” and “degree 2” in the rendered window. The reopen check verifies the neighborhood filter by excluding the isolated node. Each destination goes through the viewer's Export… button and GTK file chooser. The driver types the absolute path, presses Return or Escape, and waits for the chooser to close.
 
 On Linux, build FDG using the existing [Linux instructions](../../P06.md#linux-lane). Run the following command with Xvfb, xauth, xdotool, dbus-run-session, rsvg-convert, Pillow with XCB support, pypdfium2, and Tesseract with English data (`tesseract-ocr` and `tesseract-ocr-eng` on Ubuntu) available. Tesseract is a replay dependency, not a viewer dependency.
 
@@ -8,9 +8,13 @@ On Linux, build FDG using the existing [Linux instructions](../../P06.md#linux-l
 python examples/fdg/tests/dialog/linux.py
 ```
 
+To test a clean wheel installation, set `MOXI_FDG_EXECUTABLE` to the absolute path of the installed native `_moxi_fdg_data/moxi-fdg` binary. The replay checks the running process via `/proc` and hashes its executable at launch. The test needs an executable temporary directory and `python3` on PATH. Under slow emulation, `FDG_DIALOG_TIMEOUT=90` gives each wait and OCR invocation up to 90 seconds instead of the usual 15 and 10 seconds.
+
 The script prints its newly allocated temporary directory. It retains the actual files, screenshots of every chooser and response, binary and export digests, and the [reopen verifier](../verify_artifacts.py) output. A timeout or failed assertion exits nonzero. Each capture first reads the expected text from the X11 screen pixels, then requires a second identical frame. A mapped title or an unchanged earlier graph frame cannot satisfy the check. Choosers must show the typed filename and both Cancel and Save; response captures must show the expected status. OCR ignores whitespace differences, including inserted spaces around filename punctuation, but requires the expected characters without fuzzy matching. The replay fixes the locale to English and uses the initial window geometry.
 
 Cancellation must visibly say “Export cancelled” and leave the directory contents byte for byte unchanged. The before/after digests are retained in `result.json` alongside each capture's text regions, recognized text, timestamp and screenshot digest. Timeout images and recognized text are retained separately and never marked verified. Another Save after cancellation must reproduce the original SVG exactly.
+
+After Cancel, the first Save to `current.png` uses a private converter that writes partial bytes and exits with status 7. The viewer must display “Export failed” and “rsvg-convert failed”, remove both temporary files and preserve the entire export directory. The replay then points the converter at real librsvg and retries the same path in the same viewer. The `failed-current.png` captures and `failure` record in `result.json` distinguish this attempt from the successful PNG. The earlier retained GTK evidence below predates this failure check.
 
 The pixel regression tests use the retained real GTK/X11 images, including both negative controls, without targeting a desktop session:
 

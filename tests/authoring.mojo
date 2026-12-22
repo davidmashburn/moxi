@@ -1,5 +1,7 @@
 """Authoring lifetimes, request delivery, and integrated reset contracts."""
 
+from std.memory import ArcPointer
+from moxi.authoring.actions import _Raw, child_action
 from moxi import (
     App,
     Color,
@@ -33,6 +35,8 @@ from moxi import (
 )
 from moxi.authoring import (
     Action,
+    CapturedAction,
+    deliver,
     HandlerHost,
     Keyed,
     Pane,
@@ -200,6 +204,79 @@ def collection_lifetimes_and_reorder():
     test_check(reordered.advance_tasks(0.0))
     test_check(reordered.component.root.children.entries[0].value.hits == 1)
     test_check(reordered.component.root.children.entries[1].value.hits == 1)
+
+
+struct ActionCounts(ImplicitlyCopyable):
+    var live: Int
+    var drops: Int
+
+    def __init__(out self):
+        self.live = 0
+        self.drops = 0
+
+
+struct TrackedTap(ImplicitlyCopyable):
+    var counts: ArcPointer[ActionCounts]
+
+    def __init__(out self, counts: ArcPointer[ActionCounts]):
+        self.counts = counts
+        self.counts[].live += 1
+
+    def __init__(out self, *, copy: Self):
+        self = Self(copy.counts)
+
+    def __deinit__(deinit self):
+        self.counts[].live -= 1
+        self.counts[].drops += 1
+
+
+def tracked_tap(raw: _Raw, mut leaf: Leaf, mut context: NoneType, text: String, checked: Bool):
+    test_check(raw.unsafe_bitcast[TrackedTap]()[].counts[].live == 1)
+    leaf.tap()
+
+
+def capture_tracked(mut app: App[HandlerHost[Root]], target: Int, counts: ArcPointer[ActionCounts]) -> CapturedAction[Root]:
+    # Instrument just one retained button, using both production route signatures.
+    var tap = Action[Leaf](payload=TrackedTap(counts), invoke=tracked_tap)
+    var entry = child_action[Keyed[Leaf], NoneType, Leaf, NoneType](1, Keyed[Leaf].route, tap)
+    var index = app.component.ui.index(target)
+    app.component.ui.controls[index].action = child_action[Root, NoneType, Keyed[Leaf], NoneType](2, Root.route, entry)
+    return app.component.capture(target)
+
+
+def remove_first_key(mut root: Root):
+    root.children.remove(1)
+    _ = root.children.append(Leaf(3))
+
+
+def copied_action_lifetime():
+    var counts = ArcPointer(ActionCounts())
+    var app = App(HandlerHost(Root()), Rect(0, 0, 520, 320))
+    var target = keyed_button_id(app, 1)
+    var queued = app.component.queue(Event(SemanticActionEvent(target, ACTION_PRESS)))
+    var packet = capture_tracked(app, target, counts)
+    var survivor = packet
+    # Rebuilding replaces the retained descriptor. Release the first capture too.
+    update_model(app, Root.reorder_children)
+    _ = packet
+    test_check(counts[].live == 1)
+    var drops = counts[].drops
+    test_check(deliver(app, survivor))
+    test_check(app.component.root.children.entries[0].value.hits == 0)
+    test_check(app.component.root.children.entries[1].value.hits == 1)
+
+    update_model(app, remove_first_key)
+    test_check(not deliver(app, survivor))
+    test_check(not deliver(app, queued))
+    # Even invoking the descriptor directly must not retarget the vacated slot.
+    var context = NoneType()
+    survivor.action(app.component.root, context)
+    for entry in app.component.root.children.entries:
+        test_check(entry.value.hits == 0)
+    test_check(counts[].live == 1 and counts[].drops == drops)
+    _ = survivor  # Mojo releases the last owner at its last use.
+    test_check(counts[].live == 0 and counts[].drops == drops + 1)
+
 
 def request_statuses_and_bounded_storage():
     var app = App(HandlerHost(Root()), Rect(0.0, 0.0, 520.0, 320.0))
@@ -580,6 +657,7 @@ def interleaved_control_ids():
 def main() raises:
     root_and_copy_lifetimes()
     collection_lifetimes_and_reorder()
+    copied_action_lifetime()
     request_statuses_and_bounded_storage()
     integrated_reset_and_backend_guard()
     existing_app_loop_and_editing_state()

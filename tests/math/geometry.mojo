@@ -43,6 +43,9 @@ def main() raises:
         var d=parse_math(fixture)
         for size in range(16,65,8):
             layout.publish(d,Float32(size))
+            for stop in layout.snapshot.carets:
+                var center=Point(stop.bounds.x,stop.bounds.y+stop.bounds.height/2)
+                assert_equal(layout.snapshot.structure_at(center),-1,fixture+" at "+String(stop.position.id)+":"+String(stop.position.offset))
             for region in layout.snapshot.regions:
                 assert_true(region.bounds.x>=-1 and region.bounds.y>=-1)
                 assert_true(region.bounds.x+region.bounds.width<=layout.snapshot.width+1)

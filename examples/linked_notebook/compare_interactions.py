@@ -79,7 +79,7 @@ def replay(page, chart, marks, output, name, reference=None):
     outside = (box["x"] + box["width"] + 5, blank[1])
     chart.evaluate("""svg => {
         window.replayPointerTrace=[];
-        for (const type of ['pointerdown','pointerup','click']) svg.addEventListener(type,event=>{
+        for (const type of ['pointerdown','pointerup','pointercancel','dragstart','dragend','click']) svg.addEventListener(type,event=>{
             const box=svg.getBoundingClientRect(), target=event.target;
             window.replayPointerTrace.push([type,event.clientX,event.clientY,box.x,box.y,
                 target.tagName,target.dataset.key??null]);
@@ -256,6 +256,33 @@ def replay(page, chart, marks, output, name, reference=None):
         check(f"drag-frame-{label}")
     mouse.click(*blank)
     check("reset-after-frame", [])
+    # Reproduce the AppKit comparison's return drag with and without an
+    # existing axis text range. On macOS a held press can start a native
+    # text drag instead of delivering a click to the original circle.
+    middle = (box["x"] + box["width"]/2, box["y"] + box["height"]/2)
+    mouse.click(*b)
+    check("select-before-range", [4])
+    drag(a, middle)
+    check("axis-range", [])
+    assert results["axis-range"]["highlightedText"]
+    for prefix in ("range", "clean"):
+        if prefix == "clean":
+            mouse.click(*middle)
+            check("clean-start", [])
+            assert not results["clean-start"]["highlightedText"]
+        start = page.evaluate("window.replayPointerTrace.length")
+        mouse.move(*b)
+        mouse.down()
+        check(f"{prefix}-press", [])
+        page.wait_for_timeout(400)
+        mouse.move(*middle)
+        check(f"{prefix}-away", [])
+        mouse.move(*b)
+        mouse.up()
+        label = f"{prefix}-return"
+        check(label)
+        results[label]["events"] = page.evaluate(
+            "start=>window.replayPointerTrace.slice(start).map(e=>e[0])", start)
     # A fractional scale puts hits on opposite sides of a CSS pixel. Use
     # viewport coordinates after the resize and let Chrome hit-test both SVGs.
     host = chart.locator("xpath=ancestor::*[contains(@class,'surface')][1]")
@@ -278,6 +305,14 @@ def replay(page, chart, marks, output, name, reference=None):
                 mouse.click(*small_a)
                 mouse.click(edge + offset, small_a[1])
                 check(f"scaled-subpixel-{side}-{offset:+.2f}")
+        # Probe the far stroke edges of the pinned 720x360 assay in the
+        # same surface coordinates, independent of either mark's position.
+        scaled = chart.bounding_box()
+        for side, x, y in (("right", 715, 156), ("bottom", 420, 338.99)):
+            mouse.click(*small_a)
+            mouse.click(scaled["x"] + x * scaled["width"] / 720,
+                        scaled["y"] + y * scaled["height"] / 360)
+            check(f"scaled-stroke-{side}")
     finally:
         host.evaluate("(e,w)=>e.style.width=w", original_width)
     mouse.click(*blank)

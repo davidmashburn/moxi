@@ -1,6 +1,7 @@
 from std.sys import argv
 from model import Investigation, Fit, ModelKind, MembershipMode, FixtureState
 from panel import panel_json, parse_panel, load_panel
+from selection import investigation_from_selection
 
 
 def check(condition: Bool, description: String) raises:
@@ -17,6 +18,21 @@ def main() raises:
         var model = load_panel(String(args[2]))
         print(panel_json(model))
         return
+    # A disjoint subset in reverse sample order must not reuse the replay's
+    # four members, infer x from CSV offsets, or collect all high readings.
+    var pair = investigation_from_selection("key,sample,reading\n752,6.0,128.0\n429,3.0,80.0\n")
+    check(pair.ids() == "[429,752]", "Resolve exported IDs in sample order")
+    pair.fit_model(ModelKind.LINEAR)
+    near(pair.fit.c0, 32, "two-point intercept")
+    near(pair.fit.c1, 16, "two-point slope")
+    var insufficient = False
+    try:
+        pair.fit_model(ModelKind.QUADRATIC)
+    except:
+        insufficient = True
+    check(insufficient and pair.fit.kind == ModelKind.LINEAR and pair.fitted, "Preserve fit on insufficient selection")
+    check(parse_panel(panel_json(pair)).ids() == pair.ids(), "Reopen noncontiguous pair")
+
     var model = Investigation()
     model.collect()
     check(model.ids() == "[318,429,530,641,752,863]", "I20 cohort membership")

@@ -14,6 +14,15 @@ with tempfile.TemporaryDirectory(prefix="moxi-p06-formats-") as tmp:
         output = root / ("space ' quote ; graph."+suffix)
         subprocess.run([binary, fixture, "--export", output], check=True, capture_output=True, timeout=30)
         assert output.read_bytes().startswith(signature)
+        # The sibling temporary file must fit even when the destination
+        # already uses the filesystem's entire basename allowance.
+        name = "g" * (min(os.pathconf(root, "PC_NAME_MAX"), 255) - 4) + "." + suffix
+        long_path = root / name
+        if suffix != "svg":
+            long_path.write_bytes(b"replace me")
+        subprocess.run([binary, fixture.resolve(), "--export", name], cwd=root,
+                       check=True, capture_output=True, timeout=30)
+        assert long_path.read_bytes().startswith(signature)
     target = root / "keep.png"
     target.write_bytes(b"keep-existing-destination")
     env = dict(os.environ, MOXI_FDG_RSVG=str(root / "missing-converter"))

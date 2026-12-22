@@ -281,8 +281,11 @@ struct PlotView(Component):
             var selection = self.runtime.selection()
             var previous = self.runtime.plot^
             self.runtime.plot = plot_from_spec(self.spec, self.data.table, bounds, self._theme)
-            self.runtime.plot.set_x_domain(previous.x_scale.data_min, previous.x_scale.data_max)
-            self.runtime.plot.set_y_domain(previous.y_scale.data_min, previous.y_scale.data_max)
+            # Fitted radial domains encode the frame aspect. Reusing them
+            # stretches circles after resize. Preserve user viewports as a pair.
+            if not previous._has_fitted_radial_domain():
+                self.runtime.plot.set_x_domain(previous.x_scale.data_min, previous.x_scale.data_max)
+                self.runtime.plot.set_y_domain(previous.y_scale.data_min, previous.y_scale.data_max)
             for series_index in range(len(self.runtime.plot.series)):
                 for previous_index in range(len(previous.series)):
                     if previous.series[previous_index].id == self.runtime.plot.series[series_index].id:

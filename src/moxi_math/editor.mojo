@@ -117,6 +117,7 @@ struct MathEditorState(ImplicitlyCopyable):
         self.caret = MathPosition(self.document.nodes[self.document.root].id)
         self.source = TextInputState(self.document.text())
         self.focus(self.document.root)
+        self._refresh_slot_status()
 
     def _snapshot(self) -> _History:
         return _History(self.document, self.caret, self.selected, self.selection_anchor, self.text_mode, self.source)
@@ -391,7 +392,16 @@ struct MathEditorState(ImplicitlyCopyable):
         if chosen >= 0:
             self.focus(chosen)
             return
-        self.status = "No placeholders · use Leave to exit editor nesting"
+        self._refresh_slot_status()
+    def _refresh_slot_status(mut self):
+        var holes = List[Int]()
+        var orders = List[Int]()
+        var cursor = 0
+        self._hole_orders(self.document.root, cursor, holes, orders)
+        if len(holes) > 0:
+            self.status = "Click a slot to type. Tab moves to the next empty slot."
+        else:
+            self.status = "No placeholders · use Leave to exit editor nesting"
     def ancestor(self, kind: MathKind) -> Int:
         var i = self.index()
         while i >= 0:
@@ -735,6 +745,18 @@ struct MathEditorState(ImplicitlyCopyable):
             return
         self.begin()
         if command == MathCommand.FRACTION:
+            if self.selected < 0 and not self.has_range_selection():
+                var target = self.target()
+                var node = self.document.nodes[target]
+                var wrap_leaf = -1
+                if node.kind == MathKind.TOKEN and self.caret.offset == 0 and node.text.count_codepoints() > 0:
+                    wrap_leaf = target
+                elif node.kind == MathKind.ROW and self._expression_row(target) and self.caret.offset == 0 and len(node.children) == 1:
+                    var only = node.children[0]
+                    if self.document.nodes[only].kind == MathKind.TOKEN and self.document.nodes[only].text.count_codepoints() > 0:
+                        wrap_leaf = only
+                if wrap_leaf >= 0:
+                    self.set_caret(self._node_edge(wrap_leaf, True))
             self._wrap(MathKind.FRACTION, 2, 0, 1)
         elif command == MathCommand.ROOT:
             self._wrap(MathKind.ROOT, 2, 1, 1)
@@ -874,17 +896,19 @@ struct MathEditorState(ImplicitlyCopyable):
             var length = n.text.count_codepoints()
             var in_text = n.kind == MathKind.TOKEN or n.kind == MathKind.ERROR
             if not in_text or (at == length if forward else at == 0):
-                if parent < 0:
-                    return
+                # A sequence can fill a slot or a cell. Its first/last item
+                # has the same outward boundary as the sequence itself.
+                while self._expression_row(parent):
+                    var slot = self._slot_number(parent, index) + (1 if forward else -1)
+                    if slot >= 0 and slot < len(self.document.nodes[parent].children):
+                        index = self.document.nodes[parent].children[slot]
+                        break
+                    index = parent
+                    parent = self.document.parent(index)
                 if not self._expression_row(parent):
-                    if self.document.nodes[parent].kind != MathKind.ROW and self.document.nodes[parent].kind != MathKind.MATRIX:
+                    if parent >= 0 and self.document.nodes[parent].kind != MathKind.ROW and self.document.nodes[parent].kind != MathKind.MATRIX:
                         self.select(parent)
                     return
-                var slot = self._slot_number(parent, index) + (1 if forward else -1)
-                if slot < 0 or slot >= len(self.document.nodes[parent].children):
-                    self.select(parent)
-                    return
-                index = self.document.nodes[parent].children[slot]
                 n = self.document.nodes[index]
                 if n.kind != MathKind.TOKEN and n.kind != MathKind.ERROR:
                     self.select(index)

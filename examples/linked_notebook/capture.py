@@ -86,6 +86,31 @@ def main():
                 def point(key):return page.evaluate(f"""key=>{{const e={VIEWS}[0],s=e.querySelector('.surface'),r=s.getBoundingClientRect(),p=e.linked.frame.points.find(p=>p.key===key);return {{x:r.left+p.x*r.width/720,y:r.top+p.y*r.height/360}};}}""",key)
                 def click_point(key):
                     page.locator('.moxi-linked .surface').first.scroll_into_view_if_needed();page.mouse.click(**point(key));selected(key);settled()
+                def hold_for_retirement(index):
+                    surface=page.locator('.moxi-linked .surface').nth(index)
+                    surface.scroll_into_view_if_needed()
+                    bounds=surface.bounding_box()
+                    page.mouse.move(bounds['x']+70,bounds['y']+60)
+                    page.mouse.down()
+                    page.wait_for_function(f"""()=>{{
+                        const view={VIEWS}[{index}].linked, c=view.channel;
+                        return view.active!==null && !c.flight && !c.pending && performance.now()-c.lastSend>65;
+                    }}""")
+                    # Observe the real comm without suppressing delivery. Heartbeats
+                    # may cross the lifecycle boundary and are independent of input.
+                    page.evaluate(f"""()=>{{
+                        const model={VIEWS}[{index}].linked.channel.model, send=model.send;
+                        window.retirementMessages=[];
+                        model.send=function(message,...args){{
+                            if(message.kind!=='ping')retirementMessages.push(message.kind);
+                            return send.call(this,message,...args);
+                        }};
+                        window.restoreSend=()=>{{model.send=send;}};
+                    }}""")
+                def release_after_retirement(expected):
+                    page.mouse.up()
+                    page.evaluate('window.restoreSend()')
+                    assert page.evaluate('window.retirementMessages')==[expected]
                 def rerun(index):page.evaluate("async index=>{const a=window.jupyterapp;a.shell.currentWidget.content.activeCellIndex=index;await a.commands.execute('notebook:run-cell');}",index)
                 settled();capture('01-initial.png','Initial real Mojo scatter plot and linked record table')
                 before_b=frame(1);fdg_before=page.evaluate("document.querySelector('[data-moxi-life]').moxi.snapshot()")
@@ -140,7 +165,19 @@ def main():
                 assert 'Kernel comm closed' in page.locator('.moxi-linked .status').first.inner_text()
                 assert page.evaluate(f'{VIEWS}[0].linked.timer')==0
                 checks['closed_comm_retry_stops_timer']=True
-                code('a.set_backend_available(True)');page.locator('.moxi-linked .retry').first.click();settled()
+                # Travel backwards from a record through the plot and Dispose.
+                buttons.last.focus()
+                for _ in range(3):page.keyboard.press('Shift+Tab')
+                retry=page.locator('.moxi-linked .retry').first
+                assert retry.evaluate('button=>document.activeElement===button')
+                page.keyboard.press('Enter')
+                page.wait_for_function(f"{VIEWS}[0].linked.life==='failed'")
+                assert retry.evaluate('button=>document.activeElement===button')
+                code('a.set_backend_available(True)')
+                page.keyboard.press('Enter');settled()
+                assert buttons.last.evaluate('button=>document.activeElement===button')
+                page.keyboard.press('ArrowUp');page.keyboard.press('Enter');selected(4);settled()
+                checks['keyboard_retry_focus_and_selection']=True
                 click_point(4);capture('07-recovery.png','Explicit Retry reconnects and selection works again')
                 checks['backend_failure_recovery']=True
                 code('saved_binary=a.binary; a.binary=__import__("pathlib").Path("/missing-p05-executable")')
@@ -149,6 +186,23 @@ def main():
                 assert 'Mojo process failed' in page.locator('.moxi-linked .status').first.inner_text()
                 code('a.binary=saved_binary');page.locator('.moxi-linked .retry').first.click();settled()
                 checks['actual_process_failure_recovery']=True
+                # Interrupt only an execution started by this isolated notebook.
+                # Wait for its stream marker so the interrupt cannot race startup.
+                prior_pid=code('import os; print(os.getpid())')
+                page.evaluate("""()=>{
+                    const k=window.jupyterapp.shell.currentWidget.sessionContext.session.kernel;
+                    window.interruptStarted=false;
+                    const f=k.requestExecute({code:'import time; print("ready", flush=True); time.sleep(30)',store_history:false});
+                    f.onIOPub=m=>{if(m.header.msg_type==='stream')window.interruptStarted=true;};
+                    window.interrupted=f.done;
+                }""")
+                page.wait_for_function('window.interruptStarted')
+                page.evaluate('window.jupyterapp.shell.currentWidget.sessionContext.session.kernel.interrupt()')
+                assert page.evaluate('window.interrupted.then(reply=>reply.content.ename)')=='KeyboardInterrupt'
+                assert code('print(os.getpid())')==prior_pid
+                buttons.first.focus();page.keyboard.press('ArrowDown');page.keyboard.press('Enter');selected(1);settled()
+                assert page.evaluate("document.querySelector('[data-moxi-life]').moxi.snapshot()")==fdg_before
+                checks['kernel_interrupt_preserves_session_and_selection_input']=True
                 # Busy kernel: real kernel request, immediate focus/gesture feedback,
                 # repeated semantic selections coalesce and final value wins.
                 page.evaluate("()=>{const k=window.jupyterapp.shell.currentWidget.sessionContext.session.kernel;window.busy=k.requestExecute({code:'import time; time.sleep(1.3)',store_history:false}).done;}")
@@ -175,7 +229,8 @@ def main():
                 click_point(5)
                 checks['unresponsive_kernel_lease_recovery']={'method':'SIGSTOP/SIGCONT of owned local test kernel','preservedFrame':5,'inFlightApplied':1,'unsentDropped':4,'timerStopped':True}
                 # Pointer capture loss and explicit browser cancellation clear the
-                # presentation preview; neither changes acknowledged selection.
+                # presentation preview. Both still publish a final action while live.
+                prior_finals=int(code('print(a.finals)'))
                 page.locator('.moxi-linked .surface').first.scroll_into_view_if_needed()
                 p=point(2);page.mouse.move(**p);page.mouse.down();page.mouse.move(p['x']+1,p['y']+1)
                 page.wait_for_function(f'{VIEWS}[0].linked.active!==null')
@@ -186,6 +241,7 @@ def main():
                 page.mouse.move(**point(2));page.mouse.down();page.mouse.move(p['x']+1,p['y']+1)
                 page.evaluate(f'()=>{{const e={VIEWS}[0];e.querySelector(".surface").dispatchEvent(new PointerEvent("pointercancel",{{pointerId:e.linked.active,bubbles:true}}));}}')
                 page.wait_for_function(f'{VIEWS}[0].linked.active===null');page.mouse.up();settled();assert frame()['selected']==5
+                assert int(code('print(a.finals)'))==prior_finals+2
                 checks['capture_loss_and_synthetic_cancel']=True
                 cdp=context.new_cdp_session(page)
                 page.set_viewport_size({'width':620,'height':1100})
@@ -239,6 +295,11 @@ def main():
                 # Stale schema/session/generation/data are rejected by the actual kernel.
                 out=code("import uuid\nbase=dict(v=1,session=a.session,generation=a.generation,view=a.view,seq=a.sequence+1,kind='ping')\nold=a.rejected\nfor patch in [dict(v=2),dict(session='old'),dict(generation=0),dict(seq=0)]:\n a._receive(a,dict(base,**patch),[])\nprint(a.rejected-old)")
                 assert out=='4';checks['real_kernel_stale_rejection']=True
+                hold_for_retirement(0)
+                code('a.update(sample_rows())')
+                page.wait_for_function(f'{VIEWS}[0].linked.frame.dataVersion===3');settled()
+                release_after_retirement('hello')
+                checks['held_update_no_stale_state']=True
                 page.evaluate(f'window.oldA={VIEWS}[0];window.oldB={VIEWS}[1]')
                 rerun(1);page.wait_for_function(f"window.oldA.linked.life==='disposed' && {VIEWS}[0].linked.life==='live' && {VIEWS}[0]!==window.oldA")
                 assert page.evaluate('window.oldA.linked.timer')==0
@@ -248,7 +309,10 @@ def main():
                 page.wait_for_function("window.oldB.linked.life==='disposed'");assert page.evaluate('window.oldB.linked.timer')==0
                 checks['clear_disposal']=True
                 rerun(2);page.wait_for_function(f"{VIEWS}.length===2 && {VIEWS}[1].linked.life==='live'")
-                page.evaluate(f'window.disposedB={VIEWS}[1]');page.locator('.moxi-linked .dispose').nth(1).click()
+                hold_for_retirement(1)
+                page.evaluate(f'window.disposedB={VIEWS}[1];window.disposedB.querySelector(".dispose").click()')
+                release_after_retirement('dispose')
+                assert page.evaluate("!window.disposedB.querySelector('button:enabled')")
                 page.wait_for_function("window.disposedB.linked.life==='disposed'");assert page.evaluate('window.disposedB.linked.timer')==0
                 checks['explicit_dispose']=True
                 page.evaluate(f'window.restartA={VIEWS}[0]')

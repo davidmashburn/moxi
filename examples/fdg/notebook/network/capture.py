@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 from enum import IntEnum, StrEnum
 import hashlib
+from inspect import getsource
 import json
 import math
 from pathlib import Path
@@ -62,6 +63,31 @@ def summary(values):
         return dict(n=0)
     values = sorted(values)
     return dict(n=len(values), median=median(values), p95=values[math.ceil(len(values)*.95)-1], maximum=max(values))
+
+
+def arm_stale_replies(widget, retired):
+    """Executed in ipykernel. Precede one real Retry ACK with obsolete replies."""
+    from interactive import Kind, VERSION
+
+    original = widget._reply
+
+    def reply(message, kind, **payload):
+        if message['kind'] == Kind.HELLO and kind == Kind.ACK:
+            del widget._reply
+            current = dict(v=VERSION, session=widget.session, generation=widget.generation,
+                           view=message['view'], seq=message['seq'])
+            # Vary just one field, so another guard cannot mask a regression.
+            # One back is the timed-out request. Use two back so its real
+            # delayed ACK cannot stand in for the injected sequence check.
+            assert message['seq'] > 2
+            for change in [dict(seq=message['seq'] - 2), dict(session=retired['session']),
+                           dict(view=retired['view']), dict(generation=widget.generation - 1)]:
+                for stale_kind in (Kind.ACK, Kind.ERROR):
+                    body = payload if stale_kind == Kind.ACK else dict(detail='obsolete reply')
+                    widget.send(dict(current, **change, kind=stale_kind, **body))
+        original(message, kind, **payload)
+
+    widget._reply = reply
 
 
 def main():
@@ -138,6 +164,104 @@ def main():
 
         def resources_stopped():
             return page.evaluate(f"[...{WIDGETS}].every(e=>Object.values(e.moxi.resources).every(v=>!v))")
+
+        def identities():
+            return page.evaluate(f'[...{WIDGETS}].map(e=>e.moxi.channel.identity)')
+
+        def rerun(name):
+            # Record ordered lifecycle mutations, including the detached old view.
+            # Mutation order catches even same-task overlap that final-state polls miss.
+            page.evaluate(f"""()=>{{window.p04old={WIDGETS}[0];window.p04rerun=[];
+            window.p04rerunObserver=new MutationObserver(records=>{{
+                const changes=records.filter(r=>r.type==='attributes');
+                changes.forEach((r,i)=>{{const next=changes.slice(i+1).find(n=>n.target===r.target);
+                    window.p04rerun.push({{old_view:r.target===window.p04old,from:r.oldValue,
+                    to:next?next.oldValue:r.target.dataset.moxiLife,at:performance.now(),
+                    old_life:window.p04old.moxi.life,old_resources:window.p04old.moxi.resources}});
+                }});
+            }});
+            const options={{attributes:true,attributeOldValue:true,attributeFilter:['data-moxi-life'],subtree:true}};
+            window.p04rerunObserver.observe(window.p04old.closest('.jp-CodeCell'),options);
+            window.p04rerunObserver.observe(window.p04old,options);}}""")
+            page.evaluate("async()=>{const a=window.jupyterapp;a.shell.currentWidget.content.activeCellIndex=2;await a.commands.execute('notebook:run-cell');}")
+            page.wait_for_function(f"{WIDGETS}[0]!==window.p04old && {WIDGETS}[0].moxi.life==={json.dumps(Life.LIVE)}")
+            ordering = page.evaluate('()=>{window.p04rerunObserver.disconnect();return window.p04rerun;}')
+            record.setdefault('rerun_events', ordering)
+            disposed_at = next(i for i,e in enumerate(ordering) if e['old_view'] and Life(e['to']) is Life.DISPOSED)
+            live_at = next(i for i,e in enumerate(ordering) if not e['old_view'] and Life(e['to']) is Life.LIVE)
+            assert disposed_at < live_at, ordering
+            assert all(not v for v in ordering[disposed_at]['old_resources'].values()), ordering
+            assert ordering[live_at]['old_life'] == Life.DISPOSED and all(not v for v in ordering[live_at]['old_resources'].values()), ordering
+            scenario(name, 'Rerun graph A on the separate kernel host.',
+                     'The old view and its resources are disposed before the replacement is live.', dict(events=ordering,disposed_event=disposed_at,live_event=live_at))
+
+        def disconnect_and_retry(name, retired, prefix=''):
+            wait_ack()
+            network_identity = identities()
+            releases = [inspect(i)['releases'] for i in range(2)]
+            assert len(network_identity) == len(retired) == 2
+            for current, old in zip(network_identity, retired):
+                assert current['view'] != old['view'] and current['session'] != old['session']
+            code(getsource(arm_stale_replies) +
+                 f"\narm_stale_replies(a, {retired[0]!r})\narm_stale_replies(b, {retired[1]!r})")
+            partition(directory)
+            cut_at = time.monotonic()
+            page.wait_for_function(f"[...{WIDGETS}].every(e=>e.moxi.life==={json.dumps(Life.FAILED)})")
+            assert resources_stopped()
+            detection = time.monotonic()-cut_at
+            record.setdefault('disconnect_detection_seconds', detection)
+            # Register after the real Channel listener. Each stale envelope must
+            # leave the new hello outstanding until its genuine ACK arrives.
+            page.locator('[data-moxi-life]').evaluate_all("""widgets => {
+                window.p04probes = widgets.map(({moxi}) => {
+                    const c = moxi.channel, previous = c.sequence, samples = [];
+                    function observe(msg) {
+                        const field = ['session','view','generation'].find(k => msg[k] !== c.identity[k]);
+                        const mismatch = field || (msg.seq === previous ? 'late' :
+                            msg.seq === previous - 1 ? 'seq' : null);
+                        if (!mismatch) {
+                            c.model.off('msg:custom', observe);
+                            return;
+                        }
+                        samples.push([mismatch, msg.kind, c.flight?.seq === previous + 1,
+                                      moxi.life, moxi.owner === null]);
+                    }
+                    c.model.on('msg:custom', observe);
+                    return samples;
+                });
+            }""")
+            capture(f'{prefix}05-network-cut.png')
+            partition(directory, restore=True)
+            restored_at = time.monotonic()
+            # Retry is the first kernel-bound action after interface restoration:
+            # no execute request may warm up the upstream connection first.
+            page.locator('.moxi-retry').first.click()
+            page.locator('.moxi-retry').nth(1).click()
+            live(); wait_ack()
+            recovery = time.monotonic() - restored_at
+            assert identities() == network_identity
+            snapshots = json.loads(code('import json;print(json.dumps([a.snapshot,b.snapshot]))'))
+            assert snapshots == [inspect(0), inspect(1)], snapshots
+            assert not any(s['dragging'] for s in snapshots)
+            assert [s['releases'] for s in snapshots] == releases
+            probes = page.evaluate('window.p04probes')
+            expected = [[field, kind, True, Life.STARTING, True]
+                        for field in ('seq', 'session', 'view', 'generation') for kind in ('ack', 'error')]
+            assert len(probes) == 2
+            for samples in probes:
+                # The gateway can also deliver the timed-out ping's own ACK
+                # before the eight injected replies, even before the click.
+                assert samples[-len(expected):] == expected, samples
+                for late in samples[:-len(expected)]:
+                    assert late in (['late', 'ack', True, Life.STARTING, True],
+                                    ['late', 'ack', False, Life.FAILED, True]), late
+            scroll(); capture(f'{prefix}06-network-retry.png')
+            scenario(name, 'Remove the kernel network interface, await lease expiry, restore the same IP, click Retry.',
+                     'Both runtimes stop, ignore obsolete replies and recover on the same comm with unchanged release counts.',
+                     dict(detection_seconds=detection, stale_replies=probes, acknowledged=snapshots,
+                          recovery_seconds=recovery,
+                          warmup_execute=False,same_channel_identities=True,kernel_response=code('import socket;print(socket.gethostname())')),
+                     f'{prefix}06-network-retry.png')
 
         try:
             live()
@@ -252,6 +376,9 @@ def main():
             assert paint
             record['measurements'] = page.evaluate(f"[...{WIDGETS}].map(e=>({{phases:e.moxi.measures,comm:e.moxi.channel.metrics}}))")
             record['phase_ms'] = [{k:summary(v) for k,v in m['phases'].items()} for m in record['measurements']]
+            assert all(record['phase_ms'][0][key]['n'] for key in (
+                'layoutMs', 'sceneMs', 'svgSerializeMs', 'wasmTransferMs', 'domSubmitMs', 'inputToDomMs'))
+            assert record['measurements'][0]['comm']['roundtripMs']
             record['paint_ms'] = summary(paint)
             record['roundtrip_ms'] = summary(record['measurements'][0]['comm']['roundtripMs'])
             scenario('phase and transport metrics', 'Record Chrome trace while the actual solver is resumed.',
@@ -372,53 +499,12 @@ def main():
                      dict(clipping=clipping,targets=targets,repulsion=repulsion,shift_wheel=shifted,physical_shift_wheel_verified=False), '04-narrow-right-controls.png')
             page.set_viewport_size(record['viewport']); scroll()
 
-            # Record ordered lifecycle mutations, including the detached old view.
-            # Mutation order catches even same-task overlap that final-state polls miss.
-            page.evaluate(f"""()=>{{window.p04old={WIDGETS}[0];window.p04rerun=[];
-            window.p04rerunObserver=new MutationObserver(records=>{{
-                const changes=records.filter(r=>r.type==='attributes');
-                changes.forEach((r,i)=>{{const next=changes.slice(i+1).find(n=>n.target===r.target);
-                    window.p04rerun.push({{old_view:r.target===window.p04old,from:r.oldValue,
-                    to:next?next.oldValue:r.target.dataset.moxiLife,at:performance.now(),
-                    old_life:window.p04old.moxi.life,old_resources:window.p04old.moxi.resources}});
-                }});
-            }});
-            const options={{attributes:true,attributeOldValue:true,attributeFilter:['data-moxi-life'],subtree:true}};
-            window.p04rerunObserver.observe(window.p04old.closest('.jp-CodeCell'),options);
-            window.p04rerunObserver.observe(window.p04old,options);}}""")
-            page.evaluate("async()=>{const a=window.jupyterapp;a.shell.currentWidget.content.activeCellIndex=2;await a.commands.execute('notebook:run-cell');}")
-            page.wait_for_function(f"{WIDGETS}[0]!==window.p04old && {WIDGETS}[0].moxi.life==={json.dumps(Life.LIVE)}")
-            ordering = page.evaluate('()=>{window.p04rerunObserver.disconnect();return window.p04rerun;}')
-            record['rerun_events'] = ordering
-            disposed_at = next(i for i,e in enumerate(ordering) if e['old_view'] and Life(e['to']) is Life.DISPOSED)
-            live_at = next(i for i,e in enumerate(ordering) if not e['old_view'] and Life(e['to']) is Life.LIVE)
-            assert disposed_at < live_at, ordering
-            assert all(not v for v in ordering[disposed_at]['old_resources'].values()), ordering
-            assert ordering[live_at]['old_life'] == Life.DISPOSED and all(not v for v in ordering[live_at]['old_resources'].values()), ordering
-            scenario('rerun disposal', 'Rerun graph A on the separate kernel host.',
-                     'The old view and its resources are disposed before the replacement is live.', dict(events=ordering,disposed_event=disposed_at,live_event=live_at))
-
-            network_identity = page.evaluate(f'[...{WIDGETS}].map(e=>e.moxi.channel.identity)')
-            partition(directory)
-            cut_at = time.monotonic()
-            page.wait_for_function(f"[...{WIDGETS}].every(e=>e.moxi.life==={json.dumps(Life.FAILED)})")
-            assert resources_stopped()
-            record['disconnect_detection_seconds'] = time.monotonic()-cut_at
-            capture('05-network-cut.png')
-            partition(directory, restore=True)
-            restored_at = time.monotonic()
-            # Retry is the first kernel-bound action after interface restoration:
-            # no execute request may warm up the upstream connection first.
-            page.locator('.moxi-retry').first.click()
-            page.locator('.moxi-retry').nth(1).click()
-            live(); wait_ack()
-            assert page.evaluate(f'[...{WIDGETS}].map(e=>e.moxi.channel.identity)') == network_identity
-            scroll(); capture('06-network-retry.png')
-            scenario('network partition and explicit retry', 'Remove the kernel network interface, await lease expiry, restore the same IP, click Retry.',
-                     'Both runtimes stop resources; same widget comm recovers without replaying pointer history.',
-                     dict(detection_seconds=record['disconnect_detection_seconds'],recovery_seconds=time.monotonic()-restored_at,
-                          warmup_execute=False,same_channel_identities=True,kernel_response=code('print(socket.gethostname())')),
-                     '06-network-retry.png')
+            first_a = identities()[0]
+            rerun('rerun disposal')
+            # Both outputs see replies from a retired view, including B which
+            # stays mounted across A's replacement.
+            disconnect_and_retry('network partition and explicit retry', [first_a, first_a])
+            rerun('rerun after partition')
 
             code('a.set_backend_available(False)')
             page.wait_for_function(f"{WIDGETS}[0].moxi.life==={json.dumps(Life.FAILED)}")
@@ -428,7 +514,8 @@ def main():
             scenario('backend rejection and retry', 'Reject real Python messages in A, restore backend and Retry.',
                      'Only A stops and recovers.', dict(b_life=page.evaluate(f'{WIDGETS}[1].moxi.life')))
 
-            pid = code('print(os.getpid())')
+            retired = identities()
+            pid = int(code('print(os.getpid())'))
             page.evaluate(f'window.p04retired=[...{WIDGETS}]')
             page.evaluate('''()=>{window.p04restart=null;
             window.jupyterapp.shell.currentWidget.sessionContext.session.kernel.restart()
@@ -437,14 +524,49 @@ def main():
             assert page.evaluate('window.p04restart.ok'), page.evaluate('window.p04restart')
             page.wait_for_function("window.p04retired.every(e=>Object.values(e.moxi.resources).every(v=>!v))")
             capture('07-kernel-restart.png')
-            new_pid = code('import os;print(os.getpid())')
+            # Lab's restart resolves on WebSocket connect, before a gateway
+            # round trip is proven. Reconnect once on a silent channel. Only
+            # the read-only probe may be repeated, never a cell execution.
+            page.evaluate("""() => {
+                const kernel = window.jupyterapp.shell.currentWidget.sessionContext.session.kernel;
+                const probe = window.p04info = {done:false, reconnected:false};
+                async function ready() {
+                    const silent = new Promise(resolve => setTimeout(() => resolve(null), 5000));
+                    let reply = await Promise.race([kernel.requestKernelInfo(), silent]);
+                    if (reply === null) {
+                        probe.reconnected = true;
+                        await kernel.reconnect();
+                        reply = await kernel.requestKernelInfo();
+                    }
+                    probe.ok = reply?.content.status === 'ok';
+                }
+                ready().catch(error => probe.error = String(error)).finally(() => probe.done = true);
+            }""")
+            page.wait_for_function('window.p04info.done')
+            info = page.evaluate('window.p04info')
+            assert info.get('ok'), info
+            new_pid = int(code('import os;print(os.getpid())'))
             assert pid != new_pid
+            assert str(new_pid) in topology(directory)['hosts']['kernel']['ipykernel_processes']
             page.evaluate("window.jupyterapp.commands.execute('notebook:run-all-cells')")
-            live(); scroll(); capture('08-restarted-live.png')
+            live(); wait_ack(); scroll(); capture('08-restarted-live.png')
+            assert page.evaluate('window.p04retired.every(e=>!e.moxi.owner && !e.moxi.runtime)')
+            for i in range(2):
+                # A pointer click focuses the Mojo canvas as well as the DOM.
+                scroll(i)
+                surface = page.locator('.moxi-surface').nth(i)
+                surface.click()
+                before = inspect(i)['selected']
+                surface.press('ArrowRight')
+                assert inspect(i)['selected'] != before
+            wait_ack()
+            backend = json.loads(code('import json;print(json.dumps([a.snapshot,b.snapshot]))'))
+            assert backend == [inspect(0), inspect(1)], backend
             scenario('actual remote-namespace kernel restart', 'Restart through JupyterLab and rerun the original notebook.',
                      'Kernel PID changes on p04-kernel; old resources stop; fresh widgets work.',
-                     dict(before_pid=pid,after_pid=new_pid), '08-restarted-live.png')
+                     dict(before_pid=pid,after_pid=new_pid,kernel_info=info,acknowledged=backend), '08-restarted-live.png')
 
+            disconnect_and_retry('partition after kernel restart', retired, 'restart-')
             page.evaluate('window.jupyterapp.shell.currentWidget.context.save()')
             code('a.close();b.close()')
             from nbconvert import HTMLExporter

@@ -18,11 +18,12 @@ output{display:block;min-height:1.5em}#status{color:#823b16}table{margin-top:.65
 @media(max-width:720px){.views{grid-template-columns:1fr}main{padding:16px}th,td{padding:.25rem;font-size:.87rem}}
 </style>
 <main><h1>Accordion study</h1><p>Three two-panel repeats on a 40 mm deep strip. Pick a panel in either view to follow it across the fold.</p>
-<p class="hint" id="edit-help">Drag a circle to preview. Tab to a circle and use arrows (pitch 0.1 mm, tilt 1°), Home/End for limits. Enter applies; Escape cancels. Numeric fields edit the same patch.</p>
+<p class="hint" id="edit-help">Drag a circle to preview. Tab to a circle and use arrows (pitch 0.1 mm, tilt 1°), Home/End for limits. Enter applies; Escape cancels. All five hinges move together. Enter tilt or the shared opening (30–180° in 2° steps, 180° flat).</p>
 <div class="views"><section><h2>Flat crease pattern</h2><p class="hint">Right sheet corner: panel pitch, 10–30 mm. Tilt is visible in the folded view.</p><svg id="flat" viewBox="0 0 500 200" aria-label="Flat pattern"><g class="drawing"></g><g class="handles"></g></svg><output id="sheet"></output><button type="button" id="measure">Measure crease 3</button></section>
 <section><h2>Folded surface</h2><p class="hint">Right corner: pitch, 10–30 mm. Middle crease: tilt, 0–75°.</p><svg id="folded" viewBox="0 0 500 200" aria-label="Folded surface"><g class="drawing"></g><g class="handles"></g></svg><output id="adjacency"></output></section></div>
 <form novalidate><label>Panel pitch (mm)<input id="pitch" type="number" min="10" max="30" step="0.1"></label>
 <label>Panel tilt (°)<input id="tilt" type="number" min="0" max="75" step="1"></label>
+<label>Hinge opening (°)<input id="opening" type="number" min="30" max="180" step="2" aria-describedby="edit-help"></label>
 <label>Preview tilt<input id="sweep" type="range" min="0" max="75" step="1"></label>
 <label>Active panel<select id="pick"></select></label>
 <button>Apply edit</button><button type="button" id="cancel">Cancel edit</button><button type="button" id="undo">Undo</button></form>
@@ -87,6 +88,7 @@ function row(label, config) {
   ].map(cell=>'<td>'+cell+'</td>').join('')+'</tr>';
 }
 let preview = null;
+const openingFor = tilt => 180 - 2*tilt;
 function draw() {
   const shown = preview || current;
   const section = geometry.sections[shown.tilt];
@@ -139,18 +141,21 @@ function draw() {
   $('sheet').textContent = 'Sheet '+(count*shown.pitch).toFixed(1)+' × 40 mm · M mountain / V valley';
   const neighbors = [selected-1,selected+1].filter(i=>i>=1 && i<=count);
   $('adjacency').textContent = 'Panel '+selected+' · adjacent to '+neighbors.join(' and ')+
-    ' · hinge opening '+(180-2*shown.tilt)+'°';
+    ' · hinge opening '+openingFor(shown.tilt)+'°';
   $('comparison').innerHTML = row('Starting patch',baseline)+row(preview ? 'Preview' : 'Current',shown);
   $('undo').disabled = !historyStack.length;
 }
+function setAngles(tilt) {
+  $('tilt').value = $('sweep').value = tilt;
+  $('opening').value = openingFor(tilt);
+}
 function syncInputs() {
   preview = null;
-  $('sweep').value = current.tilt;
+  setAngles(current.tilt);
   $('pitch').value = current.pitch;
-  $('tilt').value = current.tilt;
 }
 $('sweep').oninput = () => {
-  $('tilt').value = $('sweep').value;
+  setAngles(Number($('sweep').value));
   const pitch = $('pitch').valueAsNumber;
   if (!validPitch(pitch)) {
     preview = null;
@@ -161,31 +166,43 @@ $('sweep').oninput = () => {
   }
   draw();
 };
-for (const input of [$('pitch'), $('tilt')]) {
+// Opening is an alternate coordinate for the same sampled tilt. Clear the
+// counterpart on invalid input so Apply and handle edits cannot use stale data.
+for (const input of [$('pitch'), $('tilt'), $('opening')]) {
   input.oninput = () => {
     preview = null;
-    $('status').textContent = 'Draft ready to apply.';
+    if (input === $('opening')) {
+      const angle = input.valueAsNumber;
+      const tilt = (180-angle)/2;
+      $('tilt').value = Number.isInteger(angle) && validTilt(tilt) ? tilt : '';
+    } else if (input === $('tilt')) {
+      $('opening').value = validTilt(input.valueAsNumber) ? openingFor(input.valueAsNumber) : '';
+    }
+    $('status').textContent = readDraft() ? 'Draft ready to apply.' : 'Check pitch, tilt or hinge opening.';
     draw();
   };
 }
 function validPitch(pitch) {
   return Number.isFinite(pitch) && pitch >= 10 && pitch <= 30 &&
-    Math.abs(pitch*10-Math.round(pitch*10)) < 1e-9;
+    pitch === Math.round(pitch*10)/10;
+}
+function validTilt(tilt) {
+  return Number.isInteger(tilt) && tilt >= 0 && tilt < geometry.sections.length;
 }
 function readDraft() {
   const pitch = $('pitch').valueAsNumber, tilt = $('tilt').valueAsNumber;
-  return validPitch(pitch) && Number.isInteger(tilt) && tilt>=0 && tilt<geometry.sections.length
+  return validPitch(pitch) && validTilt(tilt) && $('opening').valueAsNumber === openingFor(tilt)
     ? {pitch,tilt} : null;
 }
 function rejectDraft() {
   preview = null;
   draw();
-  $('status').textContent = 'Edit rejected. Use a pitch of 10–30 mm in tenths and a whole tilt of 0–75°. The last valid patch is displayed.';
+  $('status').textContent = 'Edit rejected. Use a pitch of 10–30 mm in tenths and either whole tilt 0–75° or even hinge opening 30–180°. The last valid patch is displayed.';
 }
 function previewEdit(config) {
   preview = config;
   $('pitch').value = config.pitch;
-  $('tilt').value = $('sweep').value = config.tilt;
+  setAngles(config.tilt);
   $('status').textContent = 'Previewing geometry. Apply to keep it, or press Escape.';
   draw();
 }
@@ -326,8 +343,7 @@ function validateDocument(data) {
     throw new Error('Expected a complete accordion document with no extra fields.');
   if (data.format !== documentFormat || data.version !== documentVersion)
     throw new Error('Expected a moxi-accordion document, version 1.');
-  if (!validPitch(data.pitch) || !Number.isInteger(data.tilt) ||
-      data.tilt < 0 || data.tilt >= geometry.sections.length ||
+  if (!validPitch(data.pitch) || !validTilt(data.tilt) ||
       !Number.isInteger(data.selectedPanel) || data.selectedPanel < 1 ||
       data.selectedPanel > count || typeof data.measuring !== 'boolean')
     throw new Error('Use pitch 10–30 mm in tenths, whole tilt 0–75°, panel 1–6 and a boolean measurement.');

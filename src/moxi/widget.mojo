@@ -1,6 +1,7 @@
 """The retained `Widget` and its declarative-node diffing helpers."""
 
 
+from .text_frame import _TextFrame
 from .accessibility import Semantics, default_semantics
 from .event import NO_ACTION
 from .geometry import Rect
@@ -78,6 +79,7 @@ struct Widget(ImplicitlyCopyable):
     var enabled: Bool
     var cursor: Int
     var selection_anchor: Int
+    var _text_frame: _TextFrame
     var composition: String
     var composition_selection_start: Int
     var composition_selection_end: Int
@@ -119,6 +121,7 @@ struct Widget(ImplicitlyCopyable):
         self.enabled = True
         self.cursor = 0
         self.selection_anchor = -1
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -161,6 +164,7 @@ struct Widget(ImplicitlyCopyable):
         self.enabled = node.enabled
         self.cursor = node.cursor
         self.selection_anchor = node.selection_anchor
+        self._text_frame = node._text_frame
         self.composition = node.composition
         self.composition_selection_start = node.composition_selection_start
         self.composition_selection_end = node.composition_selection_end
@@ -209,6 +213,7 @@ struct Widget(ImplicitlyCopyable):
             or self.enabled != node.enabled
             or self.cursor != node.cursor
             or self.selection_anchor != node.selection_anchor
+            or not self._text_frame.matches(node._text_frame)
             or self.composition != node.composition
             or self.composition_selection_start != node.composition_selection_start
             or self.composition_selection_end != node.composition_selection_end
@@ -249,6 +254,7 @@ struct Widget(ImplicitlyCopyable):
         self.enabled = node.enabled
         self.cursor = node.cursor
         self.selection_anchor = node.selection_anchor
+        self._text_frame = node._text_frame
         self.composition = node.composition
         self.composition_selection_start = node.composition_selection_start
         self.composition_selection_end = node.composition_selection_end

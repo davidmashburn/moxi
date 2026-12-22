@@ -3,7 +3,7 @@
 from std.collections import List
 
 from .geometry import Point, Rect, Transform
-from .label_font import LABEL_FONT, label_ink
+from .label_font import uses_label_ink, raster_label_ink
 from .scene import (
     SCENE_CLIP,
     SCENE_IMAGE,
@@ -20,6 +20,14 @@ from .scene import (
     SCENE_TRANSFORM,
     SceneCommand,
     SceneRenderer,
+)
+from .scene_path import (
+    SCENE_PATH_CLOSE,
+    SCENE_PATH_CUBIC_TO,
+    SCENE_PATH_LINE_TO,
+    SCENE_PATH_MOVE_TO,
+    SCENE_PATH_QUAD_TO,
+    ScenePath,
 )
 from .style import Color
 from .plot_render import (
@@ -139,8 +147,8 @@ struct SoftwareSceneRenderer(SceneRenderer):
 
     This is intentionally a compact verification backend, not a replacement
     for a GPU compositor. Rectangles, rounded rectangles, gradients, line
-    segments, and paths' declared bounds are rasterized; text and images remain
-    resource-dependent and are counted without inventing pixels.
+    segments, paths and built-in bitmap labels are rasterized. Other text
+    and images are counted without inventing resource-dependent pixels.
     """
 
     var width: Int
@@ -339,19 +347,24 @@ struct SoftwareSceneRenderer(SceneRenderer):
                 _with_opacity(command.stroke, self.opacity * command.opacity),
                 stroke_width,
             )
+        elif command.kind == SCENE_PATH and command.has_typed_path:
+            self._stroke_typed_path(
+                command.typed_path,
+                _with_opacity(command.stroke if command.stroke_width > 0.0 else command.fill,
+                              self.opacity * command.opacity),
+                command.stroke_width if command.stroke_width > 0.0 else 1.0,
+            )
         elif command.kind == SCENE_PATH:
-            # Keep the software backend a deterministic bounds oracle.
-            # Native Metal/SVG parse the full path grammar; portable software
-            # tessellation is intentionally a later backend slice.
             self.fill_rect(
                 _transformed_bounds(self.transform, command.bounds),
                 _with_opacity(command.fill, self.opacity * command.opacity),
             )
-        elif command.kind == SCENE_TEXT and command.has_text_style and command.text_style.family == LABEL_FONT:
-            for pixel in label_ink(command.text, command.bounds.x, command.bounds.y):
+        elif command.kind == SCENE_TEXT and command.has_text_style and uses_label_ink(command.text_style):
+            for pixel in raster_label_ink(command.text, command.bounds, command.text_style):
                 self.fill_rect(_transformed_bounds(self.transform, pixel), _with_opacity(command.fill, self.opacity * command.opacity))
         elif command.kind == SCENE_TEXT or command.kind == SCENE_IMAGE:
-            # Resource and glyph rasterization are deliberately not faked.
+            # Text bounds describe layout, not glyph ink. Filling the line
+            # would obscure overlays such as translucent carets.
             pass
 
     def end_scene(mut self) raises:
@@ -493,6 +506,61 @@ struct SoftwareSceneRenderer(SceneRenderer):
                         color,
                     )
                     self.rasterized_pixels += 1
+
+    def _stroke_typed_path(
+        mut self,
+        path: ScenePath,
+        color: Color,
+        width: Float32,
+    ):
+        var current = Point(0.0, 0.0)
+        var has_current = False
+        for index in range(path.command_count):
+            var segment = path.command(index)
+            if segment.kind == SCENE_PATH_MOVE_TO:
+                current = self.transform.apply(segment.point1)
+                has_current = True
+            elif segment.kind == SCENE_PATH_LINE_TO and has_current:
+                var point = self.transform.apply(segment.point1)
+                self.stroke_line(current, point, color, width)
+                current = point
+            elif segment.kind == SCENE_PATH_QUAD_TO and has_current:
+                var control = self.transform.apply(segment.point1)
+                var end = self.transform.apply(segment.point2)
+                var previous = current
+                for step in range(1, 9):
+                    var amount = Float32(step) / 8.0
+                    var inverse = 1.0 - amount
+                    var sample = Point(
+                        inverse * inverse * previous.x + 2.0 * inverse * amount * control.x + amount * amount * end.x,
+                        inverse * inverse * previous.y + 2.0 * inverse * amount * control.y + amount * amount * end.y,
+                    )
+                    self.stroke_line(current, sample, color, width)
+                    current = sample
+                current = end
+            elif segment.kind == SCENE_PATH_CUBIC_TO and has_current:
+                var control1 = self.transform.apply(segment.point1)
+                var control2 = self.transform.apply(segment.point2)
+                var end = self.transform.apply(segment.point3)
+                var previous = current
+                for step in range(1, 10):
+                    var amount = Float32(step) / 9.0
+                    var inverse = 1.0 - amount
+                    var sample = Point(
+                        inverse * inverse * inverse * previous.x
+                        + 3.0 * inverse * inverse * amount * control1.x
+                        + 3.0 * inverse * amount * amount * control2.x
+                        + amount * amount * amount * end.x,
+                        inverse * inverse * inverse * previous.y
+                        + 3.0 * inverse * inverse * amount * control1.y
+                        + 3.0 * inverse * amount * amount * control2.y
+                        + amount * amount * amount * end.y,
+                    )
+                    self.stroke_line(current, sample, color, width)
+                    current = sample
+                current = end
+            elif segment.kind == SCENE_PATH_CLOSE and has_current:
+                has_current = True
 
     def stroke_line(
         mut self,

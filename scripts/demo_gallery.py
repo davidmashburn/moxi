@@ -184,6 +184,10 @@ def evidence(entry):
 def validate(entry):
     data, frames = evidence(entry)
     if entry.format is GalleryFormat.STANDARD:
+        if "capture_sequence" in data:
+            images = [frame["image"] for frame in frames]
+            if images != data["capture_sequence"] or len(images) != len(set(images)):
+                raise ValueError("Slides do not match the declared capture sequence")
         load_manifest(entry.evidence)
     else:
         for frame in frames:

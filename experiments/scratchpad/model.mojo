@@ -34,6 +34,8 @@ comptime CHECKPOINT_INTERVAL = 32
 # The UI dispatches and follows on the main thread. Do not inherit the
 # provider's two-second lock wait for each interactive storage operation.
 comptime BUSY_MS = 25
+# Host IDs are nonnegative. Retire calculations immediately on workspace loss.
+comptime NO_SESSION = -1
 
 
 def _inputs() raises -> List[Edit]:
@@ -164,7 +166,7 @@ struct Scratchpad:
         self.workspace = 0
         self.history = 0
         self.revision = 0
-        self.session = 0
+        self.session = NO_SESSION
         self.left = Doc(HUMAN, ROOT, KIND)
         self.right = Doc(PEER, ROOT, KIND)
         self.reducer = SquareMean()
@@ -218,6 +220,7 @@ struct Scratchpad:
         # verified reopen. Drop authority to act on any outstanding review.
         self.proposer.close()
         self.pending = False
+        self.session = NO_SESSION
         self.offline = True
         self.diagnostic = UNAVAILABLE
 
@@ -280,7 +283,10 @@ struct Scratchpad:
 
     def complete(mut self, result: SquareMeanResult) -> Bool:
         # The result type fixes the evaluator and numerical settings.
-        if result.dataset_version != self.session or result.revision != self.revision:
+        if (
+            self.session == NO_SESSION or result.dataset_version != self.session
+            or result.revision != self.revision
+        ):
             return False
         self.metrics[2] = _number(result.value)
         self._record("evaluated", self.revision, self.metrics[2])
@@ -302,6 +308,8 @@ struct Scratchpad:
         self._publish(seq, history)
 
     def decide(mut self, proposal: Suggestion, approved: Bool) raises -> String:
+        if self.offline:
+            return UNAVAILABLE
         var req = Request(STREAM, SCRIPT, proposal.command, proposal.body())
         var db = self._journal()
         self._verify_history(db)
@@ -338,6 +346,8 @@ struct Scratchpad:
         return APPLIED
 
     def reply(mut self, turn: Turn, output: String) raises -> Bool:
+        if self.offline:
+            return False
         if not self.proposer.accept_reply(turn, output):
             self.diagnostic = INVALID
             return False
@@ -352,10 +362,8 @@ struct Scratchpad:
         return True
 
     def dispatch_visible(mut self, action: Int, ax: AccessibilitySnapshot) raises:
-        if self.offline and action != REOPEN:
-            return
         try:
-            if action == PROPOSE:
+            if action == PROPOSE and not self.offline:
                 var observation = self.observe(ax)
                 self.dispatch(action, observation)
             else:
@@ -366,6 +374,9 @@ struct Scratchpad:
             self._pause()
 
     def dispatch(mut self, action: Int, observation: String = "") raises:
+        # Both native controls and headless peers must explicitly reopen.
+        if self.offline and action != REOPEN:
+            return
         var before = self.revision
         try:
             self._dispatch(action, observation)

@@ -14,8 +14,19 @@ adds upstream tricontour output and records partial visual parity.
 Standalone specialized chords now use a centered square plot area and one closed
 path per positive ribbon or sector. Calendar grids reserve a month header and
 label each weekday. Sankey labels follow the real nodes as values change. The
-two label sets render in Scene and Python SVG exports. The original comparison
-notes below describe the earlier renders. See the [flow and calendar replay](../artifacts/demo-slideshows/e03-flow-calendar-followup/README.md)
+two label sets render in Scene SVG, portable Canvas and software raster output,
+and Python SVG, PNG and PDF exports. Native raster labels use the portable
+bitmap font with a seven-pixel advance. Unsupported glyphs display as `?`.
+As in Python, compact views keep the first label in a collision and fit long
+names with an ellipsis. The source table retains complete names.
+
+In the native Scene, specialized Sankey labels inside the plot use white text
+on a half-transparent black backing when the axis color is the default. This
+keeps the letters visible across band edges and leaves the flow visible through
+the backing. Right-margin labels and custom axis colors keep their original
+paint. The Python exports are unchanged.
+
+The comparison notes below describe earlier renders. See the [flow and calendar replay](../artifacts/demo-slideshows/e03-flow-calendar-followup/README.md)
 for current output, source selection checks and export coverage.
 
 ## Public contract and data

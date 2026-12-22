@@ -17,6 +17,8 @@ MoxiAndroidHost *moxi_android_host_create(
     void *context
 );
 
+/* Borrow the caller-owned callback context for the lifetime of the host. */
+void *moxi_android_host_context(MoxiAndroidHost *host);
 void moxi_android_host_destroy(MoxiAndroidHost *host);
 void moxi_android_host_set_surface(MoxiAndroidHost *host, void *surface);
 void moxi_android_host_set_size(MoxiAndroidHost *host, float width, float height, float scale);

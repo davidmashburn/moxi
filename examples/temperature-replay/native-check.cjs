@@ -43,11 +43,22 @@ perturbed[10] = String(session.samples[0].proxy + 20);
 assert.notEqual(JSON.parse(run(perturbed).stdout).svg, frame.svg);
 for (const [index, value, expected] of [[0, '2', /unsupported replay mode/], [1, '15', /eligible sample/],
   [2, 'NaN', /finite fixture/], [4, '-1', /calibration radii/], [6, '30', /y domain/],
-  [8, '1', /fixed cadence/]]) {
+  [8, '1', /fixed cadence/], [29, '70.000001', /fixed cadence/], [31, 'NaN', /finite fixture/]]) {
   const invalid = [...args]; invalid[index] = value;
   const failed = run(invalid);
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, expected);
 }
+// Repeat, swap or remove full observations at the native wire boundary.
+const triples = session.samples.map(p => [p.time, p.temperature, p.proxy].map(String));
+const reordered = [...triples];
+[reordered[7], reordered[8]] = [reordered[8], reordered[7]];
+const repeated = [...triples];
+repeated[7] = triples[6];
+for (const invalid of [repeated, reordered, triples.slice(1)]) {
+  const failed = run([...args.slice(0, 8), ...invalid.flat()]);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, invalid.length === 25 ? /fixed cadence/ : /25 time/);
+}
 assert.notEqual(run(args.slice(1)).status, 0);
-console.log('Native Moxi App canvases, sensor geometry, two-bound residual intervals, mode compatibility and seven invalid-input boundaries verified.');
+console.log('Native Moxi App canvases, sensor geometry, two-bound residual intervals, mode compatibility and invalid fixture rejection verified.');

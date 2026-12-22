@@ -7,6 +7,7 @@ from moxi.paint import SURFACE_KIND
 from moxi.frame import FramePacket
 from moxi.native_frame import NativeFrameRenderer
 from moxi.native_window import NativeWindow, NativeRenderer, NativeCanvasSceneRenderer
+from moxi.window_services import present_frame
 from layout import sample_graph
 from graph_io import load_graph
 from graph_app import GraphApp, CANVAS, dispatch_graph_event
@@ -47,7 +48,7 @@ def render[backend: Int](mut app: App[GraphApp], mut renderer: NativeRenderer[ba
     renderer.update_accessibility(app.accessibility())
     renderer.end_frame()
     # Flush the complete frame before waiting.
-    external_call["fdg_present_frame", NoneType]()
+    present_frame()
     app.clear_invalidation()
 
 def save_snapshot(mut state: GraphApp, bounds: Rect):
@@ -146,8 +147,8 @@ def run[backend: Int]() raises:
         if replay_dir != "" and frames >= 15 and frames <= 45 and frames % 10 == 5:
             capture_frame(String(replay_dir, "/phase-", (frames - 15) // 10, ".png"))
             if frames == 45:
-                external_call["fdg_close_window", NoneType]()
+                window.close()
         frames += 1
         if smoke and frames >= 15:
             print("native smoke: window, frames, scene submission, no overflow")
-            external_call["fdg_close_window", NoneType]()
+            window.close()

@@ -100,6 +100,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
     var default_commands: Bool
     var toolbar: List[CanvasBinding]
     var surface_hint: String
+    var edge_label_clearance: Float32
     var search_entries: List[String]
     var pending_command: CanvasCommand
     var publication: CanvasSnapshot
@@ -131,6 +132,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
         self.bindings = List[CanvasBinding]()
         self.default_commands = True
         self.toolbar = List[CanvasBinding]()
+        self.edge_label_clearance = 0
         self.surface_hint = "Canvas. Arrows navigate; M move; R resize; C connect; slash search; Enter edit."
         self.search_entries = List[String]()
         self.pending_command = CanvasCommand.NONE
@@ -164,6 +166,7 @@ struct CanvasView[Child: Component & Deinitable](Component):
         self.default_commands = copy.default_commands
         self.toolbar = copy.toolbar.copy()
         self.surface_hint = copy.surface_hint
+        self.edge_label_clearance = copy.edge_label_clearance
         self.search_entries = copy.search_entries.copy()
         self.pending_command = copy.pending_command
         self.geometry_cache = copy.geometry_cache
@@ -644,7 +647,14 @@ struct CanvasView[Child: Component & Deinitable](Component):
             scene.append_line(edge.id, end, Point(end.x - dx * 10 + dy * 5, end.y - dy * 10 - dx * 5), color, 2)
             scene.append_line(edge.id, end, Point(end.x - dx * 10 - dy * 5, end.y - dy * 10 + dx * 5), color, 2)
         if edge.text != "":
-            scene.append_text_styled(edge.id, edge.text, edge.label, color, SceneTextStyle("system-ui", 11))
+            var label = edge.label
+            if self.edge_label_clearance > 0:
+                # Reserve world-space clearance while keeping text at screen size.
+                # At overview zoom the fixed half-box inset can land inside a node.
+                var zoom = Float32(self.state.camera.zoom)
+                label.x += label.width * 0.5 * max(Float32(0), 1 - zoom)
+                label.y -= self.edge_label_clearance * zoom
+            scene.append_text_styled(edge.id, edge.text, label, color, SceneTextStyle("system-ui", 11))
 
     def overlay_scene(self) -> Scene:
         var scene = Scene()

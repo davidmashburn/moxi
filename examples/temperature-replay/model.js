@@ -21,7 +21,18 @@ const TemperatureReplay = (() => {
   }
 
   function align(samples) {
-    const byTime = new Map(samples.map(sample => [sample.time, sample]));
+    // Gaps are allowed, but replay order must be unambiguous before joining.
+    const byTime = new Map();
+    let lastTime = -Infinity;
+    for (const sample of samples) {
+      const {time} = sample;
+      if (!Number.isFinite(time) || time < 0 || time % cadence !== 0) {
+        throw new Error('Expected elapsed seconds on the replay cadence');
+      }
+      if (time <= lastTime) throw new Error('Replay timestamps must be strictly increasing');
+      byTime.set(time, sample);
+      lastTime = time;
+    }
     return samples.flatMap((origin) => {
       const previous = byTime.get(origin.time - cadence);
       const target = byTime.get(origin.time + horizon);

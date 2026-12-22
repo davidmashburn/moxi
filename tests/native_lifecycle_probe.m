@@ -97,3 +97,14 @@ void moxi_lifecycle_drag(void) {
         if(i==2) [capturedCanvas mouseUp:event];
     }
 }
+
+void moxi_lifecycle_set_value(int id, const char *reason) {
+    int index = moxi_accessibility_index_for_id(id);
+    assert(index >= 0);
+    MoxiAccessibilityElement *editor = (MoxiAccessibilityElement *)moxi_accessibility_elements[index];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [editor accessibilitySetValue:[NSString stringWithUTF8String:reason]
+                    forAttribute:NSAccessibilityValueAttribute];
+#pragma clang diagnostic pop
+}

@@ -1,4 +1,4 @@
-#import "../../examples/spatial-world-panel/host.m"
+#import "../../native/tests/macos_text_projection_replay.m"
 #import "../../native/spatial/api.h"
 
 static void source_field(const char *value, int clipped, NSRect clip) {
@@ -40,12 +40,12 @@ int main(void) { @autoreleasepool {
   assert(ms_objects_begin(s) && ms_objects_commit(s));
   assert(ms_viewport(s,0,0,500,300,1));
   assert(ms_camera(s,MS_PERSPECTIVE,.55,.22,6,0,0,0));
-  wp_bind_geometry(s,a,0);
-  wp_check_geometry(s,a,0);
-  wp_bind_geometry(s,a,1);
-  wp_check_geometry(s,a,1);
+  ms_panel_bind_text_geometry(s,a,0);
+  moxi_text_replay_check_projected_range(s,a,0);
+  ms_panel_bind_text_geometry(s,a,1);
+  moxi_text_replay_check_projected_range(s,a,1);
   assert(ms_clip(s,1,1,0,0,-1.9));
-  wp_check_geometry(s,a,1);
+  moxi_text_replay_check_projected_range(s,a,1);
   // The document clip cuts the interior of the 3+2 substring.
   NSTextView *editor = (NSTextView *)av.nativeTextEditor.currentEditor;
   NSRect substring = [editor firstRectForCharacterRange:NSMakeRange(3,2) actualRange:NULL];
@@ -55,12 +55,12 @@ int main(void) { @autoreleasepool {
   NSRect partial = [bv firstRectForCharacterRange:NSMakeRange(3,2) actualRange:&served];
   assert(NSEqualRects(partial,NSZeroRect) && served.location == NSNotFound);
   assert(ms_clip(s,1,1,0,0,0));
-  wp_check_geometry(s,a,0);
+  moxi_text_replay_check_projected_range(s,a,0);
   assert(ms_clip(s,0,1,0,0,0));
   assert(ms_objects_begin(s) && ms_objects_add(s,1,0,0,1,0,1,1,0,0) && ms_objects_commit(s));
-  wp_check_geometry(s,a,0);
+  moxi_text_replay_check_projected_range(s,a,0);
   assert(ms_objects_begin(s) && ms_objects_commit(s));
-  wp_check_geometry(s,a,1);
+  moxi_text_replay_check_projected_range(s,a,1);
   // The ordinary host clips the source halfway through range 3+2. AppKit
   // shortens firstRect's width but still reports the entire requested range.
   assert(moxi_window_select_instance(a));
@@ -108,7 +108,7 @@ int main(void) { @autoreleasepool {
   assert(moxi_window_select_instance(a));
   source_field("Synthetic panel",1,NSMakeRect(16,52,NSMaxX(full)+1-16,38));
   assert(moxi_window_select_instance(b));
-  wp_check_geometry(s,a,1);
+  moxi_text_replay_check_projected_range(s,a,1);
   // Empty text still has a native insertion rectangle, with its own line height.
   assert(moxi_window_select_instance(a));
   source_field("",0,NSZeroRect);
@@ -118,17 +118,17 @@ int main(void) { @autoreleasepool {
   assert(moxi_window_select_instance(a));
   source_field("Synthetic panel",0,NSZeroRect);
   assert(moxi_window_select_instance(b));
-  wp_check_geometry(s,a,1);
-  wp_bind_geometry(0,a,0);
+  moxi_text_replay_check_projected_range(s,a,1);
+  ms_panel_bind_text_geometry(0,a,0);
   retained = [bv firstRectForCharacterRange:NSMakeRange(3,2) actualRange:&served];
   assert(NSEqualRects(retained,fallback) && NSEqualRanges(served,fallbackRange));
-  wp_bind_geometry(s,a,1);
+  ms_panel_bind_text_geometry(s,a,1);
   assert(!ms_panel_render(s,b,0));
   assert(ms_panel_render(s,a,0));
   assert(moxi_canvas==bv);
   assert(!ms_mount(s,a));
   moxi_window_destroy_instance(a);
-  wp_check_geometry(s,a,0);
+  moxi_text_replay_check_projected_range(s,a,0);
   assert(!moxi_composition_snapshot(a,bytes,sizeof bytes,400,240));
   assert(!ms_panel_render(s,a,0));
   assert(av!=bv);

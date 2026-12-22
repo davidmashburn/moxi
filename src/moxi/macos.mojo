@@ -18,6 +18,19 @@ comptime MacOSCanvasPainter = NativeCanvasPainter[BACKEND_MACOS_APPKIT]
 comptime MacOSWindow = NativeWindow[BACKEND_MACOS_APPKIT, True]
 
 
+def add_menu_command(var group: String, var label: String, target: Int) raises:
+    """Register a disabled press action on the selected window until close."""
+    if not external_call["moxi_window_add_command", Int32](
+        group.as_c_string_span().ptr(), label.as_c_string_span().ptr(), Int32(target)
+    ):
+        raise Error("Menu commands require an open window and unique nonnegative targets")
+
+
+def enable_menu_command(target: Int, enabled: Bool):
+    """Update the selected window's command, including while it is inactive."""
+    external_call["moxi_window_enable_command", NoneType](Int32(target), Int32(enabled))
+
+
 struct MacOSFileWatcher:
     """Small mtime watcher for source-driven development hosts."""
 

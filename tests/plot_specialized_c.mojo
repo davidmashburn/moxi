@@ -5,6 +5,51 @@ from moxi_plot.plot_spec import plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
+from moxi_plot.plot_marks import PLOT_CALENDAR_HEATMAP, PLOT_SANKEY
+from moxi_plot.plotting import Plot
+
+
+def check_compact_labels(mut plot: Plot) raises:
+    # Offset the surface to catch local/global placement errors. Only label
+    # ink uses pure green. Keep the legend hidden independently of the labels.
+    plot.set_bounds(Rect(13, 17, 320, 240))
+    plot.set_legend_visible(False)
+    if plot.series[0].kind == PLOT_SANKEY:
+        var flow = CanvasSceneRenderer(350, 280)
+        flow.render_scene(plot.build_scene())
+        test_check(flow.error_count() == 0)
+        # A, B and C retain their bitmap origins on the three bright bands.
+        for pixel in [flow.pixel(76, 120), flow.pixel(190, 80), flow.pixel(191, 144)]:
+            test_check(pixel.red == 1 and pixel.green == 1 and pixel.blue == 1)
+        # A's counter still shows blue through the backing. D keeps axis ink.
+        var counter = flow.pixel(77, 122)
+        test_check(counter.blue > 0.48 and counter.blue < 0.52 and counter.red < 0.15)
+        var margin = flow.pixel(305, 120)
+        test_check(margin.blue > 0.8 and margin.blue < 0.85)
+    plot.axis_color = Color(0, 1, 0, 1)
+    var scene = plot.build_scene()
+    var canvas = CanvasSceneRenderer(350, 280)
+    var software = SoftwareSceneRenderer(350, 280, Color(1, 1, 1, 1))
+    canvas.render_scene(scene)
+    software.render_scene(scene)
+    test_check(canvas.error_count() == 0)
+    var count = 0
+    for y in range(280):
+        for x in range(350):
+            var c = canvas.pixel(x, y)
+            var s = software.pixel(x, y)
+            var lit = c.red == 0 and c.green == 1 and c.blue == 0
+            test_check(lit == (s.red == 0 and s.green == 1 and s.blue == 0))
+            if lit:
+                count += 1
+    # Python bitmap reference at 320x240, including first ink of Sun (end)
+    # and Jan (start), or the two outer flow nodes A and D.
+    if plot.series[0].kind == PLOT_CALENDAR_HEATMAP:
+        test_check(count == 547)
+        test_check(canvas.pixel(32, 66).green == 1 and canvas.pixel(63, 48).green == 1)
+    else:
+        test_check(count == 69)
+        test_check(canvas.pixel(76, 120).green == 1 and canvas.pixel(305, 120).green == 1)
 
 
 def check_case(name: String, document: String, data: PlotDataTable, changed: PlotDataTable, invalid: PlotDataTable, output: String) raises:
@@ -103,6 +148,8 @@ def check_case(name: String, document: String, data: PlotDataTable, changed: Plo
     var restored=CanvasSceneRenderer(640,480,Color(1,1,1,1))
     restored.render_scene(view.build_scene())
     restored.write_png(output+"/"+name+"-restored.png")
+    if plot.series[0].kind == PLOT_CALENDAR_HEATMAP or plot.series[0].kind == PLOT_SANKEY:
+        check_compact_labels(plot)
     for sample in range(7):
         var start=perf_counter()
         var checksum=0

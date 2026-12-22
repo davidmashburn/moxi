@@ -3,6 +3,13 @@
 
 #include "moxi_android_host.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
+#ifdef MOXI_ANDROID_COUNTER
+extern "C" int32_t moxi_mobile_action(int32_t value, int32_t target);
+#endif
+
 static void moxi_android_demo_event(
     void *context,
     int kind,
@@ -53,9 +60,15 @@ static void moxi_android_demo_frame(void *context) {
 }
 
 static void moxi_android_demo_action(void *context, int target, int action) {
+#ifdef MOXI_ANDROID_COUNTER
+    if (action != MOXI_HOST_ACTION_PRESS) return;
+    auto *count = static_cast<int32_t *>(context);
+    *count = moxi_mobile_action(*count, target);
+#else
     (void)context;
     (void)target;
     (void)action;
+#endif
 }
 
 static MoxiHostCallbacks moxi_android_demo_callbacks() {
@@ -72,19 +85,38 @@ static MoxiHostCallbacks moxi_android_demo_callbacks() {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_moxi_host_MoxiActivity_nativeCreate(JNIEnv *, jobject, jint width, jint height, jfloat scale) {
+    int32_t *count = nullptr;
+#ifdef MOXI_ANDROID_COUNTER
+    count = static_cast<int32_t *>(calloc(1, sizeof(int32_t)));
+    if (count == nullptr) return 0;
+#endif
     MoxiAndroidHost *host = moxi_android_host_create(
         static_cast<float>(width),
         static_cast<float>(height),
         scale,
         moxi_android_demo_callbacks(),
-        nullptr
+        count
     );
+    if (host == nullptr) free(count);
     return reinterpret_cast<jlong>(host);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_moxi_host_MoxiActivity_nativeDestroy(JNIEnv *, jobject, jlong handle) {
-    moxi_android_host_destroy(reinterpret_cast<MoxiAndroidHost *>(handle));
+    auto *host = reinterpret_cast<MoxiAndroidHost *>(handle);
+    void *context = moxi_android_host_context(host);
+    moxi_android_host_destroy(host);
+    free(context);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_moxi_host_MoxiActivity_nativeCounterText(JNIEnv *env, jobject, jlong handle) {
+    auto *host = reinterpret_cast<MoxiAndroidHost *>(handle);
+    auto *count = static_cast<int32_t *>(moxi_android_host_context(host));
+    if (count == nullptr) return nullptr;
+    char text[32];
+    snprintf(text, sizeof(text), "Count: %d", *count);
+    return env->NewStringUTF(text);
 }
 
 extern "C" JNIEXPORT void JNICALL

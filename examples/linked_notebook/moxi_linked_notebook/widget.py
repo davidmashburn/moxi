@@ -191,7 +191,10 @@ class LinkedPlot(anywidget.AnyWidget):
             view, seq = message["view"], message["seq"]
             if not isinstance(view, str) or str(uuid.UUID(view)) != view or type(seq) is not int or not 0 < seq < 2**53 or seq <= self.sequence:
                 raise ValueError("sequence/view")
-            if self.view is None and kind != Kind.HELLO or self.view is not None and view != self.view:
+            # A failed first send may leave DISPOSE as the only message.
+            # Once bound, only the owning view can retire this output.
+            if ((self.view is None and kind not in (Kind.HELLO, Kind.DISPOSE))
+                    or (self.view is not None and view != self.view)):
                 raise ValueError("hello required; one display per widget")
             state = None
             if kind == Kind.STATE:

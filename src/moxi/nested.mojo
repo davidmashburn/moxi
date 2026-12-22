@@ -1,6 +1,7 @@
 """Shared 0.5 nested-container scenario used by the demo and tests."""
 
 from .component import Component
+from .hosted_component import HostedComponentState
 from .controls_basic import ButtonControl, LabelControl
 from .controls_text import TextInputControl, TextInputState
 from .event import (
@@ -24,7 +25,7 @@ comptime FIRST_ACTION_ID = 21
 comptime SECOND_ACTION_ID = 22
 
 
-struct NestedState(Component):
+struct NestedState(HostedComponentState):
     """An editable field and actions composed from nested containers."""
 
     var input: TextInputState

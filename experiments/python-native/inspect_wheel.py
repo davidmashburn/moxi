@@ -8,6 +8,8 @@ import sys
 import tempfile
 import zipfile
 
+from deployment import check_minos, wheel_platform
+
 
 def command(*args):
     result = subprocess.run(args, text=True, capture_output=True)
@@ -30,6 +32,20 @@ def dylib_dependencies(linked: str) -> list[str]:
     return list(dict.fromkeys(dependencies))
 
 
+def check_deployment(wheel, platform_tags, build):
+    # Objects are intentionally absent from the wheel. Compare their build
+    # record with both installer-facing tags, then inspect the shipped bytes.
+    target = build.get('deployment_target')
+    if not target:
+        raise ValueError('Missing deployment target; rebuild the native objects')
+    expected = wheel_platform(target)
+    if wheel.stem.split('-')[-1] != expected or set(platform_tags) != {expected}:
+        raise ValueError(f'Wheel filename and metadata must both target {expected}')
+    if build.get('object_minos') != {'render.o': target, 'graphics.o': target}:
+        raise ValueError(f'Precompiled object minimums must match macOS {target}')
+    return target
+
+
 def inspect(wheel: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix='moxi-e04-inspect-') as temporary:
         root = Path(temporary)
@@ -41,9 +57,9 @@ def inspect(wheel: Path) -> dict:
             tags = archive.read(next(n for n in names if n.endswith('.dist-info/WHEEL'))).decode()
             platform_tags = [line.removeprefix('Tag: ').split('-')[-1]
                              for line in tags.splitlines() if line.startswith('Tag: ')]
-            assert platform_tags and all(tag.endswith('_arm64') for tag in platform_tags), tags
             build_module = ast.parse(archive.read('moxi_native/_build.py').decode())
             build = ast.literal_eval(build_module.body[0].value)
+            target = check_deployment(wheel, platform_tags, build)
             notices = build['runtime_notices']
             assert {'LICENSE', 'Third-Party-Notices'} <= notices.keys(), 'Missing installed runtime notices'
             for name, digest in notices.items():
@@ -78,13 +94,16 @@ def inspect(wheel: Path) -> dict:
                 assert resolved.is_file(), dependency
             assert all(rpath == '@loader_path/.libs' for rpath in rpaths), rpaths
             command('codesign', '--verify', str(path))
+            version = command('vtool', '-show-build', str(path)).replace(str(path), path.name)
+            minimum = check_minos(path.name, version, target, runtime=path in libs)
             binaries[str(path.relative_to(root))] = dict(
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(), dependencies=dependencies,
                 rpaths=rpaths, architectures=architectures,
                 file=command('file', str(path)).strip().replace(str(path), path.name),
-                build_version=command('vtool', '-show-build', str(path)).replace(str(path), path.name))
+                build_version=version, minos=minimum)
         return dict(wheel=wheel.name, sha256=hashlib.sha256(wheel.read_bytes()).hexdigest(),
                     bytes=wheel.stat().st_size, members=names, metadata=metadata, tags=tags,
+                    deployment_target=target, object_minos=build['object_minos'],
                     binaries=binaries, dependency_check='PASS: bundled or system only',
                     runtime_license=build['runtime_license'], runtime_notices=notices,
                     compiler_in_wheel=False, abi3=False,

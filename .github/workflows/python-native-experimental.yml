@@ -13,6 +13,8 @@ on:
       - tests/packaging/**
       - scripts/build_python_host_wheel.py
       - native/python_host_bootstrap.c
+      - native/macos_graphics_sink.c
+      - native/moxi_graphics_sink.h
       - tests/fixtures/**
       - tests/test_specialized_c.py
       - scripts/wave_b/fixtures.py
@@ -36,6 +38,8 @@ on:
       - tests/packaging/**
       - scripts/build_python_host_wheel.py
       - native/python_host_bootstrap.c
+      - native/macos_graphics_sink.c
+      - native/moxi_graphics_sink.h
       - tests/fixtures/**
       - tests/test_specialized_c.py
       - scripts/wave_b/fixtures.py
@@ -111,7 +115,7 @@ jobs:
           initial = json.loads((evidence / '01-import.json').read_text())
           package = json.loads((evidence / 'packaging.json').read_text())
           print(json.dumps({key: initial[key] for key in ('python', 'platform', 'isolated', 'mojo_on_path', 'process_audit')}, indent=2))
-          print(json.dumps({key: package[key] for key in ('wheel', 'sha256', 'dependency_check', 'abi3', 'production_gate')}, indent=2))
+          print(json.dumps({key: package[key] for key in ('wheel', 'deployment_target', 'object_minos', 'sha256', 'dependency_check', 'abi3', 'production_gate')}, indent=2))
           print(json.dumps({name: {key: row[key] for key in ('file', 'rpaths', 'build_version')} for name, row in package['binaries'].items()}, indent=2))
           print((evidence / 'native-tests.log').read_text().strip())
           print((evidence / 'facade-tests.log').read_text().strip())

@@ -444,6 +444,10 @@ struct ColumnRuntime:
             target_index = (current_index + 1) % len(focusable_ids)
         return self.set_focus(focusable_ids[target_index])
 
+    def _focused_text_frame(self) -> Bool:
+        var index = self.retained_index(self.focused_id)
+        return index >= 0 and self.widgets[index]._text_frame.active()
+
     def focused_kind(self) -> Int:
         """Return the kind of the focused node, or -1 when focus is empty."""
         for index in range(self.widget_count()):
@@ -793,6 +797,7 @@ struct ColumnRuntime:
                 widget.id == self.pressed_id,
                 widget.enabled,
             )
+            command._text_frame = widget._text_frame
             command.set_selection(widget.selection_anchor, widget.cursor)
             command.set_action(widget.action_id)
             command.set_composition(

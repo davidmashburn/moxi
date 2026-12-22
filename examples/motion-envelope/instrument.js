@@ -3,6 +3,7 @@ import {DURATION, ScoreKind, flight, gesture, knots, sample, recordHeight, editH
 const $ = id => document.getElementById(id);
 const Activity = Object.freeze({STOPPED: "stopped", PLAYING: "playing", RECORDING: "recording",
     STARTING_PLAYBACK: "starting-playback", STARTING_RECORDING: "starting-recording"});
+const AudioState = Object.freeze({RUNNING: "running", SUSPENDED: "suspended", CLOSED: "closed"});
 let authored = flight(), draft = flight(), revision = 0, checkpoint = null;
 let audio, voice, generation = 0, activity = Activity.STOPPED, session = null, coefficient = .5;
 const copy = score => structuredClone(score);
@@ -107,14 +108,12 @@ function edit(score, message) {
     render();
     $("message").textContent = message;
 }
-$("seek").oninput = () => {
-    stop();
-    session = null;
-    inspect();
-    if (draft.kind === ScoreKind.GESTURE) coefficient = sample(draft, Number($("seek").value) / 1000).height;
-    render();
-    $("message").textContent = "Inspecting stopped phrase.";
-};
+function inspectScore(score, message) {
+    // Read the recovered sample only on navigation, so a pending Height edit survives a render.
+    if (score.kind === ScoreKind.GESTURE) coefficient = sample(score, Number($("seek").value) / 1000).height;
+    edit(score, message);
+}
+$("seek").oninput = () => inspectScore(draft, "Inspecting stopped phrase.");
 const beat = $("beat");
 beat.oninput = () => edit(flight(Number(beat.value)), "Previewing the shared apex.");
 $("commit").onclick = () => {
@@ -122,7 +121,7 @@ $("commit").onclick = () => {
     revision++;
     edit(copy(authored), "Phrase committed.");
 };
-function discard() { edit(copy(authored), "Authored phrase restored."); }
+function discard() { inspectScore(copy(authored), "Authored phrase restored."); }
 $("discard").onclick = discard;
 $("save").onclick = () => {
     checkpoint = {score: copy(authored), position: $("seek").value};
@@ -133,7 +132,7 @@ $("restore").onclick = () => {
     if (JSON.stringify(authored) !== JSON.stringify(checkpoint.score)) revision++;
     authored = copy(checkpoint.score);
     $("seek").value = checkpoint.position;
-    edit(copy(authored), "Checkpoint restored.");
+    inspectScore(copy(authored), "Checkpoint restored.");
 };
 $("flight").onclick = () => edit(flight(), "Flight curve preview · commit to replace the gesture.");
 $("set-height").onclick = () => {
@@ -188,6 +187,12 @@ function schedule(ctx, source, start, score) {
     source.stop(start + DURATION);
     return {source, envelope};
 }
+function audioStateChanged({target}) {
+    if (target !== audio || isStopped() || audio.state === AudioState.RUNNING) return;
+    // A new context can still be suspended while resume() awaits permission.
+    if (!voice && audio.state === AudioState.SUSPENDED) return;
+    cancel("Audio interrupted · previous curve restored.");
+}
 async function perform(recording) {
     const before = {score: copy(draft), position: $("seek").value, height: coefficient};
     stop();
@@ -197,9 +202,13 @@ async function perform(recording) {
     render();
     $("message").textContent = "Starting audio…";
     try {
-        audio ??= new AudioContext();
+        if (!audio || audio.state === AudioState.CLOSED) {
+            audio = new AudioContext();
+            audio.addEventListener("statechange", audioStateChanged);
+        }
         await audio.resume();
         if (token !== generation) return;
+        if (audio.state !== AudioState.RUNNING) return cancel("Audio interrupted · previous curve restored.");
         if (recording) draft = gesture(heightValue());
         session.start = audio.currentTime + .05;
         const source = audio.createOscillator();
@@ -224,7 +233,13 @@ async function perform(recording) {
         };
         frame();
     } catch (error) {
-        if (token === generation) cancel("Audio unavailable · " + error.message + " · previous curve restored.");
+        if (token !== generation) return;
+        cancel("Audio unavailable · " + error.message + " · previous curve restored.");
+        // WebKit can report a running context whose destination failed to initialize.
+        if (audio?.state === AudioState.RUNNING) {
+            audio.close();
+            audio = null;
+        }
     }
 }
 $("play").onclick = () => perform(false);

@@ -14,7 +14,7 @@ function draw(p){if(p.disposed)return;const frame=p.owner.render();p.host.presen
 function notify(p){
   if(p.disposed)return;
   const status=p.adapter.state===State.pending?Status.pending:p.adapter.state===State.error?Status.error:Status.ready;
-  if(status!==p.drawnStatus || p.needsDraw){invoke(p,'moxi_status',status);draw(p);p.drawnStatus=status;p.needsDraw=false;}
+  if(status!==p.drawnStatus || p.needsDraw){invoke(p,'moxi_set_transport_status',status);draw(p);p.drawnStatus=status;p.needsDraw=false;}
   const gesture=p.gestureStart;
   if(gesture && p.adapter.displayed?.query===gesture.query && gesture.sample.freshDomMs===null){
     gesture.sample.freshDomMs=performance.now()-gesture.start;

@@ -1,6 +1,7 @@
 """Shared wrapped-text scenario used by the demo and contract test."""
 
 from .component import Component
+from .hosted_component import HostedComponentState
 from .event import Event
 from .geometry import Rect
 from .layout import ALIGN_START
@@ -12,7 +13,7 @@ comptime WRAPPED_TITLE_ID = 1
 comptime WRAPPED_BODY_ID = 2
 
 
-struct WrappedTextState(Component):
+struct WrappedTextState(HostedComponentState):
     """A small screen demonstrating opt-in wrapping and intrinsic height."""
 
     def __init__(out self):

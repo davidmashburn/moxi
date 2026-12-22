@@ -2,7 +2,7 @@
 
 
 from std.collections import List
-from std.math import exp, log, pow, sqrt
+from std.math import exp, floor, log, pow, sqrt
 
 
 from moxi.style import Color
@@ -36,6 +36,27 @@ def _symexp(value: Float32) -> Float32:
     var magnitude = value if value >= 0.0 else -value
     var transformed = Float32(exp(magnitude) - 1.0)
     return transformed if value >= 0.0 else -transformed
+
+
+def _temporal_pad2(value: Int64) -> String:
+    if value < 10:
+        return "0" + String(value)
+    return String(value)
+
+
+def _format_temporal_tick(value: Float32, domain_min: Float32, domain_max: Float32) -> String:
+    var anchor = Int64(floor(Float64(domain_min) + 0.5))
+    var secs = Int64(floor(Float64(value) + 0.5))
+    var delta = secs - anchor
+    if delta < 0:
+        delta = 0
+    var span = domain_max - domain_min
+    var hour = (delta % 86400) // 3600
+    var minute = (delta % 3600) // 60
+    if span < 86400.0:
+        return _temporal_pad2(hour) + ":" + _temporal_pad2(minute)
+    var day = delta // 86400
+    return String(day) + " " + _temporal_pad2(hour) + ":" + _temporal_pad2(minute)
 
 
 struct PlotGlyphKind(ImplicitlyCopyable):
@@ -440,6 +461,8 @@ struct PlotScale(ImplicitlyCopyable):
 
     def format(self, value: Float32) -> String:
         """Format a guide value through the current scale's portable fallback."""
+        if self.kind == SCALE_TEMPORAL:
+            return _format_temporal_tick(value, self.data_min, self.data_max)
         return String(value)
 
 

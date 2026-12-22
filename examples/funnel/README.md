@@ -26,6 +26,8 @@ PYTHONPATH=python python3 -m pytest -q tests/python/test_funnel.py
 
 The comparator reads the actual SVG vertices from all three renderers, maps each plot rectangle to unit coordinates and checks all 12 vertex pairs. It also checks the native source table, PDF vector paths and PNG signature.
 
+The current native and Python exports show ranked stage names and matching swatches below the bands. The comparator checks both against the reference order, then checks the selected and reordered native scenes. The native replay also exercises narrow and collapsed views, hidden legends and mixed series. Narrow views sample or shorten labels without dropping source rows. The recorded comparison below predates the stage legends.
+
 ## Recorded comparison
 
 [Open the four-frame visual comparison](evidence/comparison.html) for the source, upstream reference, Moxi geometry, selection and update.

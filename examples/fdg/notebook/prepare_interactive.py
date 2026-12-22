@@ -13,39 +13,61 @@ P01 = ROOT / "experiments/browser-moxi"
 
 
 def replace_once(text, old, new):
-    assert text.count(old) == 1, f"P01 source changed: {old}"
+    if text.count(old) != 1:
+        raise ValueError(f"Expected one source anchor: {old}")
     return text.replace(old, new)
 
 
 def main():
     DIST.mkdir(parents=True, exist_ok=True)
     source = (P01 / "browser.mojo").read_text()
-    # Measure real scene construction separately from SVG serialization. The
-    # event timer includes actual solver/layout dispatch and Moxi invalidation.
-    for old, new in (
-        ('    _ = dispatch_graph_event(ptr[].app, event)', '    if kind == FRAME_TICK_KIND:\n        external_call["moxi_phase", NoneType](Int32(3))\n    _ = dispatch_graph_event(ptr[].app, event)\n    if kind == FRAME_TICK_KIND:\n        external_call["moxi_phase", NoneType](Int32(4))'),
-        ('        var controls = scene_from_paint', '        external_call["moxi_phase", NoneType](Int32(0))\n        var controls = scene_from_paint'),
-        ('        var renderer = SvgSceneRenderer', '        external_call["moxi_phase", NoneType](Int32(1))\n        var renderer = SvgSceneRenderer'),
-        ('        var markup = ptr[].svg.as_c_string_span()', '        external_call["moxi_phase", NoneType](Int32(2))\n        var markup = ptr[].svg.as_c_string_span()'),
-    ):
-        source = replace_once(source, old, new)
-    (DIST / "browser.mojo").write_text(source)
+    # Time the real adapter dispatch, including invalidation, only on ticks.
+    source = replace_once(source, "    return dispatch(ptr[], event)", """    if kind == FRAME_TICK_KIND:
+        external_call["moxi_phase", NoneType](Int32(3))
+    var result = dispatch(ptr[], event)
+    if kind == FRAME_TICK_KIND:
+        external_call["moxi_phase", NoneType](Int32(4))
+    return result""")
+    for phase, statement in enumerate((
+        "var controls = project(ptr[].app)",
+        "var renderer = SvgSceneRenderer",
+        "var markup = svg.as_c_string_span()",
+    )):
+        anchor = "        " + statement
+        source = replace_once(source, anchor, f'        external_call["moxi_phase", NoneType](Int32({phase}))\n{anchor}')
+    # As in P01 build.sh, Mojo requires @export in the entry module.
+    fdg = P01 / "fdg"
+    (DIST / "browser.mojo").write_text(source + (fdg / "exports.mojo").read_text())
+
+    # Both the static Node fallback and anywidget's blob URL need self-contained
+    # modules. Inline the same graph validation/transfer and allocator as P01.
     runtime = (P01 / "runtime.mjs").read_text()
-    # anywidget receives a synchronized ESM string, not a filesystem module.
-    # Bundle P01's shared allocator too; its relative import cannot resolve in
-    # either the widget's blob URL or this example's generated dist directory.
     allocator = ROOT / "experiments/shared/memory64.mjs"
-    runtime = replace_once(runtime, "import {createMemory64Allocator, supportsMemory64} from '../shared/memory64.mjs';", allocator.read_text().replace("export ", ""))
-    runtime = replace_once(runtime, '{heapLimit = Limits.memory, memory64 = supportsMemory64()}', '{heapLimit = Limits.memory, memory64 = supportsMemory64(), observe = () => {}}')
+    runtime = replace_once(
+        runtime, "import {GraphLimits, graphTransfer, validateGraph} from './fdg/input.mjs';",
+        (fdg / "input.mjs").read_text().replace("export ", ""),
+    )
+    runtime = replace_once(runtime, " from './fdg/input.mjs';", ";")
+    runtime = replace_once(
+        runtime, "import {createMemory64Allocator, supportsMemory64} from '../shared/memory64.mjs';",
+        allocator.read_text().replace("export ", ""),
+    )
+    runtime = replace_once(runtime, 'memory64 = supportsMemory64()', 'memory64 = supportsMemory64(), observe = () => {}')
     runtime = replace_once(runtime, '  const env = {', '  const env = {\n    moxi_phase: observe,')
     (DIST / "runtime.mjs").write_text(runtime)
-    adapter = (HERE / "interactive.mjs").read_text()
-    (DIST / "widget.mjs").write_text(runtime + '\n' + adapter.replace('import {instantiateMoxi, EventKind, Control, AppField, NodeField} from "./runtime.mjs";', ''))
+    adapter = replace_once(
+        (HERE / "interactive.mjs").read_text(),
+        'import {instantiateMoxi, EventKind, Control, AppField, NodeField} from "./runtime.mjs";', '',
+    )
+    (DIST / "widget.mjs").write_text(runtime + '\n' + adapter)
     manifest = Path(os.environ.get("MOXI_PIXI_MANIFEST", ROOT / "pixi.toml"))
+    toolchain = os.environ.get("MOXI_TOOLCHAIN_BIN")
+    mojo = [str(Path(toolchain) / "mojo")] if toolchain else ["pixi", "run", "--manifest-path", str(manifest), "mojo"]
+    lld = (Path(toolchain) if toolchain else manifest.parent / ".pixi/envs/default/bin") / "lld"
     versions = {
-        "mojo": subprocess.check_output(["pixi", "run", "--manifest-path", str(manifest), "mojo", "--version"], text=True).strip(),
+        "mojo": subprocess.check_output([*mojo, "--version"], text=True).strip(),
         "clang": subprocess.check_output(["clang", "--version"], text=True).splitlines()[0],
-        "lld": subprocess.check_output([str(manifest.parent / ".pixi/envs/default/bin/lld"), "-flavor", "wasm", "--version"], text=True).strip(),
+        "lld": subprocess.check_output([str(lld), "-flavor", "wasm", "--version"], text=True).strip(),
     }
     required = {"mojo": "Mojo 1.1.0 (8189361e)", "clang": "Apple clang version 21.0.0 (clang-2100.3.34.2)", "lld": "LLD 24.0.0"}
     for tool, expected in required.items():
@@ -53,14 +75,33 @@ def main():
             raise RuntimeError(f"Unvalidated {tool}: {versions[tool]}")
     def run(*args):
         subprocess.run(list(map(str, args)), check=True, cwd=ROOT)
-    run("pixi", "run", "--manifest-path", manifest, "mojo", "build", DIST / "browser.mojo", "-I", ROOT / "src", "-I", HERE.parent / "src", "--emit", "llvm", "-o", DIST / "browser.ll")
+    run(*mojo, "build", DIST / "browser.mojo", "-I", P01, "-I", fdg, "-I", ROOT / "src", "-I", HERE.parent / "src", "--emit", "llvm", "-o", DIST / "browser.ll")
     run("python3", P01 / "retarget.py", DIST / "browser.ll")
     run("clang", "-target", "wasm64-unknown-unknown", "-c", "-O2", DIST / "browser.portable.ll", "-o", DIST / "browser.o")
-    exports = ["moxi_create", "moxi_destroy", "moxi_event", "moxi_resize", "moxi_render", "moxi_inspect", "__heap_base"]
-    run(manifest.parent / ".pixi/envs/default/bin/lld", "-flavor", "wasm", "-mwasm64", "--no-entry", *[f"--export={x}" for x in exports], "--allow-undefined", "--max-memory=67108864", DIST / "browser.o", "-o", DIST / "browser.wasm")
-    sources = [*sorted((ROOT / "src").rglob("*.mojo")), *sorted((HERE.parent / "src").glob("*.mojo")), P01 / "browser.mojo", P01 / "runtime.mjs", allocator, P01 / "retarget.py", Path(__file__), HERE / "interactive.mjs"]
-    hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
-    (DIST / "build.json").write_text(json.dumps(dict(versions=versions, source_hashes=hashes, wasm_sha256=hashlib.sha256((DIST / "browser.wasm").read_bytes()).hexdigest()), indent=2) + '\n')
+    exports = [
+        "moxi_create", "moxi_destroy", "moxi_event", "moxi_resize", "moxi_render",
+        "moxi_status", "moxi_abi_version", "moxi_capabilities", "__heap_base",
+        "moxi_set_graph_tools", "moxi_inspect",
+    ]
+    run(lld, "-flavor", "wasm", "-mwasm64", "--no-entry", *[f"--export={x}" for x in exports], "--allow-undefined", "--max-memory=67108864", DIST / "browser.o", "-o", DIST / "browser.wasm")
+    sources = [
+        *sorted((ROOT / "src").rglob("*.mojo")),
+        *sorted((HERE.parent / "src").rglob("*.mojo")),
+        P01 / "browser.mojo", P01 / "support.mojo", fdg / "adapter.mojo",
+        fdg / "exports.mojo", fdg / "input.mjs", P01 / "runtime.mjs", allocator,
+        P01 / "retarget.py", Path(__file__), HERE / "interactive.mjs",
+    ]
+
+    def sha256(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    build = dict(
+        versions=versions,
+        source_hashes={str(p.relative_to(ROOT)): sha256(p) for p in sources},
+        wasm_sha256=sha256(DIST / "browser.wasm"),
+        module_hashes={name: sha256(DIST / name) for name in ("runtime.mjs", "widget.mjs")},
+    )
+    (DIST / "build.json").write_text(json.dumps(build, indent=2) + '\n')
     print("Built instrumented real Moxi widget", flush=True)
 
 

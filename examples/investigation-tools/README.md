@@ -16,7 +16,7 @@ bash examples/investigation-tools/build.sh
 dist/investigation-tools/investigation
 ```
 
-The executable takes no arguments. Its normal entry point opens the actual
+With no arguments the executable opens the actual
 `InvestigationScreen` Moxi component, AppKit host and `moxi_plot` plots. The panel
 path initially names `panel.json` in the working directory. Change it before
 saving if needed. All data is a local eight-observation synthetic fixture; no
@@ -55,6 +55,78 @@ the two supported operations. It serializes no view IDs, live components, closur
 native handles, caches or arbitrary code. Unapplied numeric edits block saving.
 Invalid, incompatible or missing files leave the current investigation intact;
 failed atomic writes leave the existing destination intact.
+
+## Start from a Data Workbench selection
+
+This opt-in route uses the same eight observations as the investigation.
+Copy [sensors.csv](sensors.csv) to a writable directory and import that copy
+in the Data Workbench (`pixi run data-workbench`). Set the filter field to
+**reading**, enter **69** (the workbench uses strict greater-than), and
+select some visible rows. For example, sort descending and select keys
+863, 641, 530 and 318. Export the selected CSV, then run from the repo root:
+
+```sh
+dist/investigation-tools/investigation --selection /path/to/sensors.csv.selected.csv
+```
+
+Name the frozen cohort and click **Fit linear** directly. **Collect**, F2
+and switching to **live** replace the subset with all qualifying observations.
+The four example keys give 34 + 16x and signed residuals 6, −6, −6, 6 in
+sample order. Save and reopen as usual. The v1 panel resolves those keys
+against the built-in sensor fixture and needs neither CSV to refit.
+
+The public `WorkbenchData` exporter includes hidden selections in source
+order. Clear unwanted selections first. The file carries no filter history.
+[The adapter](selection.mojo) accepts an unmodified export up to 1 KiB
+with explicit keys and matching baseline sample indices and readings ≥ 70.
+It checks the tuples against sensor-curve-v1, then orders by original sample
+index. This protects the fit from reordered rows, gaps and stale values.
+It cannot identify a different export of equally valid tuples or recover
+precision already lost during workbench import.
+
+Run `python3 examples/investigation-tools/check_selection.py` on macOS
+to replay native import, invalid threshold and recovery, sorting, selection,
+export, fits, an edited coefficient, save and fresh-process reopen and refit.
+Use `--dest DIRECTORY` to retain captures, selected CSV and panel. The driver
+uses the workbench component and render function with AppKit callbacks in a
+temporary directory. It does not require the packaged app.
+
+### Relocated local app on Apple silicon
+
+Build both normal executables, then opt into a separate, ad-hoc signed bundle.
+The default Workbench bundle stays unchanged. Run from the repository root
+with the pinned Mojo environment and its installed compiler notices available.
+
+```sh
+pixi run data-workbench-build
+bash examples/investigation-tools/build.sh
+bash scripts/package_workbench_app.sh --with-investigation
+app="$PWD/dist/investigation-tools/Moxi Data Workbench.app"
+data="$(mktemp -d)"
+cp "$app/Contents/Resources/sensors.csv" "$data/"
+echo "$data/sensors.csv"
+(cd "$data" && "$app/Contents/MacOS/moxi-data-workbench")
+```
+
+Import the printed path, select and export as above, then quit Workbench.
+Keep the data directory for the saved panel. Run the bundled helper from it:
+
+```sh
+(cd "$data" && "$app/Contents/Helpers/investigation" --selection sensors.csv.selected.csv)
+# In another process, click Reopen panel and then Refit.
+(cd "$data" && "$app/Contents/Helpers/investigation")
+```
+
+The helper is a command-line entry point to the investigation window. The app
+has no new menu item or file association. Always import a writable copy since
+Workbench places exports beside its input. The bundle includes three Mojo
+runtime libraries and their installed notices for this local trial only.
+
+`python3 examples/investigation-tools/check_selection.py --packaged` builds
+offscreen AppKit replay binaries, packages them through the same script and
+moves the sealed app to a private directory before running the checks. It
+verifies the signature again after the run. This exercises replay callbacks,
+not Finder launch or physical input.
 
 ## Retaining the plots
 
@@ -96,7 +168,7 @@ checkout. To keep draft captures outside tracked source, pass `--dest /tmp/moxi-
 The check builds both executables; tests known OLS coefficients, residual signs,
 training errors, edits, live/frozen semantics, Unicode persistence and the
 inclusive boundary; checks malformed and unsupported JSON configurations; then
-launches the normal executable in five separate processes. The replay adapter
+launches the replay build in five separate processes. The replay adapter
 supplies AppKit mouse, text, key and resize callbacks. It performs no direct
 mutation of the investigation model. Interaction assertions and independent
 saved-file checks establish behavior; screenshots establish recorded appearance.

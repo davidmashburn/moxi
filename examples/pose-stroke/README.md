@@ -15,11 +15,12 @@ The host binds only to loopback, serves three named assets, and accepts two boun
 widths at `/scene`. No camera, tracker, device, external account, or remote service
 is used. The eleven numeric samples in `model.js` are authored synthetic inputs.
 
-Advance samples with the button or Tab/Enter. “Hold clutch open” overrides the
-recorded clutch until toggled again. Restart returns to sample one using the
-applied calibration. Both brushes start at 12 px and apply changes in mapped width,
-bounded to 4–28 px. Releasing the clutch or dropping below 0.70 confidence clears
-the previous target. The first valid engaged sample anchors at the held width;
+Advance samples with the button or Tab/Enter. At the last sample, Next disables
+itself and moves focus to “Hold clutch open”. Tab once more to reach Restart.
+“Hold clutch open” overrides the recorded clutch until toggled again. Restart
+returns to sample one using the applied calibration. Both brushes start at 12 px
+and apply changes in mapped width, bounded to 4–28 px. Releasing the clutch or
+dropping below 0.70 confidence clears the previous target. The first valid engaged sample anchors at the held width;
 subsequent movement changes width again.
 
 ## Moxi boundary and mapping authoring
@@ -85,11 +86,12 @@ uv pip install --offline --python .pixi/v15-verify/bin/python playwright==1.65.2
 ```
 
 The runner starts its own loopback host on an available port and uses a temporary
-Chrome context. It blocks external page requests, compares all eleven states and
+Chrome profile. It blocks external page requests, compares all eleven states and
 SVG widths to an independent table, verifies the Moxi binary hash and returned
 markup, checks keyboard/focus and 390 px layout, applies and rejects calibration
-edits, saves/reopens after reload and in a second tab, and exercises render failure
-and retry. Eleven full-page PNGs cover replay, recovery, keyboard and authoring.
+edits, saves/reopens after reload, in a second tab and in a new Chrome process
+using the same profile and origin, and exercises render failure and retry.
+Eleven full-page PNGs cover replay, recovery, keyboard and authoring.
 The resulting deck is verified offline. The linked
 [browser record](../../artifacts/demo-slideshows/v15-pose-stroke/browser-record.json)
 records source/binary hashes, revision, environment, viewports, scenario steps,
@@ -102,6 +104,6 @@ It does not establish live-camera suitability, model/licensing choice, human
 repeatability, live end-to-end latency, accidental activation, comfort,
 multi-parameter fluency, or comparison with human slider performance. Full
 Mojo/native suites, CI, other browsers and screen-reader use were not verified.
-Saved mappings were checked across reload and a new tab, not an OS/browser restart.
+The process-restart check does not cover a system reboot or profile migration.
 The shared index and ledger are intentionally untouched for the parent task to
 reconcile; this slice does not mark full V15 acceptance complete.

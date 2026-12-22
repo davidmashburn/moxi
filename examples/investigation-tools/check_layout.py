@@ -24,9 +24,9 @@ def main():
     work = dest / "work"
     work.mkdir(exist_ok=True)
     if not args.skip_build:
-        run(["bash", HERE / "build.sh"], log=logs / "build.log", timeout=900)
-    binary = ROOT / "dist/investigation-tools/investigation"
-    tests = ROOT / "dist/investigation-tools/model-tests"
+        run(["bash", HERE / "build.sh", "--replay"], log=logs / "build.log", timeout=900)
+    binary = ROOT / "dist/investigation-tools/investigation-replay"
+    tests = ROOT / "dist/investigation-tools/model-replay-tests"
     run([tests], log=logs / "domain.log")
     env = dict(os.environ, MOXI_COHORT_CAPTURE=str(dest), MOXI_I10_LAYOUT_CHECK="1")
     run([binary], cwd=work, env=dict(env, MOXI_I10_REPLAY="create"), log=logs / "create.log")
@@ -43,9 +43,9 @@ def main():
     (dest / "saved-panel.json").write_bytes(saved.read_bytes())
     run([binary], cwd=work, env=dict(env, MOXI_I10_REPLAY="reopen"), log=logs / "reopen.log")
     assert saved.read_bytes() == (dest / "saved-panel.json").read_bytes()
-    sources = sorted([*HERE.glob("*.mojo"), *HERE.glob("*.py"), HERE / "host.m", HERE / "build.sh",
+    sources = sorted([*HERE.glob("*.mojo"), *HERE.glob("*.py"), HERE / "build.sh",
                       ROOT / "examples/application-operations/cohort.mojo",
-                      ROOT / "examples/application-operations/host.m",
+                      ROOT / "native/tests/macos_window_replay.m",
                       ROOT / "native/macos_window.m", ROOT / "pixi.lock"])
     captures = {}
     for prefix in ("linear", "edited", "saved-frozen", "saved-live", "reopened"):

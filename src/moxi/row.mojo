@@ -1,6 +1,7 @@
 """Shared row scenario used by the row demo and headless tests."""
 
 from .component import Component
+from .hosted_component import HostedComponentState
 from .controls_basic import ButtonControl
 from .event import CLICK_KIND, Event
 from .geometry import Rect
@@ -12,7 +13,7 @@ comptime PREVIOUS_BUTTON_ID = 1
 comptime NEXT_BUTTON_ID = 3
 
 
-struct RowState(Component):
+struct RowState(HostedComponentState):
     """A small horizontal action bar exercising row layout and controls."""
 
     var selected: Int

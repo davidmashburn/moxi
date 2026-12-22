@@ -1,5 +1,26 @@
 import assert from 'node:assert/strict';
-import {Channel,Kind,Protocol} from '../dist/interactive/widget.mjs';
+import {readFileSync} from 'node:fs';
+
+// Like anywidget's blob URL, a data URL cannot resolve relative dependencies.
+const asset = name => readFileSync(new URL('../dist/interactive/' + name, import.meta.url));
+const {Channel,Kind,Protocol,instantiateMoxi,EventKind,Control,AppField} =
+  await import('data:text/javascript;base64,' + asset('widget.mjs').toString('base64'));
+const phases = [];
+const runtime = await instantiateMoxi(asset('browser.wasm'), {observe: phase => phases.push(phase)});
+try {
+  const owner = runtime.create({graph:{groups:[0,1],links:[[0,1,1]]}});
+  assert.equal(owner.inspect(-1,AppField.nodes),2);
+  owner.event(EventKind.action,{key:Control.fit,value:1});
+  assert.deepEqual(phases,[]);
+  owner.event(EventKind.frame);
+  assert.deepEqual(phases,[3,4], 'frame dispatch');
+  assert.match(owner.render().svg,/<svg/);
+  assert.deepEqual(phases,[3,4,0,1,2], 'scene construction and SVG serialization');
+} finally {
+  runtime.dispose();
+}
+console.log('Standalone widget: graph transfer, inspection, frame and render phases passed');
+
 let receive,now=0,acks=0,failures=0;
 const messages=[];
 const model={on:(_,fn)=>receive=fn,off:()=>receive=null,send:message=>messages.push(message)};
@@ -15,7 +36,16 @@ assert.equal(messages.length,2);assert.equal(messages[1].state.releases,99);asse
 receive({v:1,...identity,seq:2,kind:Kind.ack});assert.equal(acks,2);
 now+=Protocol.heartbeatMs;channel.tick();assert.equal(messages.at(-1).kind,Kind.ping);
 now+=Protocol.timeoutMs+1;channel.tick();assert.equal(failures,1);
+// No outstanding request means even a malformed ACK without seq is inert.
+const late=receive;
+assert.doesNotThrow(()=>late({v:1,...identity,kind:Kind.ack}));
 channel.dispose();assert.equal(receive,null);
+const count=messages.length;
+now+=Protocol.heartbeatMs;
+channel.dispose();channel.queue({});channel.tick();
+late({v:1,...identity,kind:Kind.ack,seq:messages.at(-1).seq});
+assert.equal(messages.length,count);assert.equal(channel.pending,null);
+assert.equal(acks,2);assert.equal(failures,1);
 console.log('Channel: 10,000 updates bounded to two slots; stale ack ignored; final release retained; timeout and disposal passed');
 
 const closed=new Channel({...model,send:()=>{throw Error('Cannot send');}},identity,{ack:()=>{},fail:()=>failures++,now:()=>now});

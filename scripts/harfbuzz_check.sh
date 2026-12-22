@@ -44,6 +44,8 @@ fi
 
 "${mojo_bin[@]}" build -I src "${link_flags[@]}" tests/font_collection.mojo -o dist/moxi-font-collection-test
 ./dist/moxi-font-collection-test
+"${mojo_bin[@]}" build -I src "${link_flags[@]}" tests/multi_caret_control.mojo -o dist/moxi-multi-caret-control-test
+./dist/moxi-multi-caret-control-test
 "${mojo_bin[@]}" build -I src "${link_flags[@]}" examples/text_laboratory.mojo -o dist/moxi-text-laboratory
 ./dist/moxi-text-laboratory
 python3 scripts/text_laboratory_check.py

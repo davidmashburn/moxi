@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 
-#import "MoxiDemoViewController.h"
+#import "MoxiAppViewController.h"
 
 @interface MoxiAppDelegate : UIResponder <UIApplicationDelegate>
 @end
@@ -20,8 +20,16 @@
     (void)session;
     (void)connectionOptions;
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    self.window.rootViewController = [[MoxiDemoViewController alloc] init];
+    self.window.rootViewController = [[MoxiAppViewController alloc] init];
     [self.window makeKeyAndVisible];
+}
+
+- (void)sceneDidBecomeActive:(UIScene *)scene {
+    [(MoxiAppViewController *)self.window.rootViewController setHostActive:YES];
+}
+
+- (void)sceneWillResignActive:(UIScene *)scene {
+    [(MoxiAppViewController *)self.window.rootViewController setHostActive:NO];
 }
 
 @end

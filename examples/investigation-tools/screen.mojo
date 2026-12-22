@@ -334,7 +334,7 @@ struct InvestigationScreen(Component):
                 var id = view.children[index].id
                 if id == 4 or id == 5:
                     var text = view.children[index].text
-                    var height = external_call["investigation_wrapped_height", Float32](text.as_c_string_span().ptr(), view.children[index].style.font_size, view.children[index].bounds.width)
+                    var height = external_call["moxi_window_wrapped_text_height", Float32](text.as_c_string_span().ptr(), view.children[index].style.font_size, view.children[index].bounds.width)
                     view.set_min_height(id, height)
                     view.set_max_height(id, height)
             view.layout()

@@ -57,7 +57,13 @@ def main():
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
-    sources = ["examples/lived-spaces", "native/spatial", "scripts/demo_slideshows.py"]
+    sources = [
+        "examples/lived-spaces", "native/spatial", "native/linux_window.h",
+        "native/host_controls.h", "native/macos_window.m", "native/macos_window_state.h",
+        "native/macos_*.inc", "native/macos_window_tables.def", "native/macos_paragraph.h",
+        "native/macos_composition.h", "native/button_state.h", "native/moxi_window_events.h",
+        "native/tests/macos_window_replay.m", "scripts/demo_slideshows.py",
+    ]
     if git("status", "--porcelain", "--", *sources):
         raise SystemExit("Commit the tested sources before labeling captures with a revision.")
     revision = git("log", "-1", "--format=%H", "--", *sources)

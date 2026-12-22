@@ -47,8 +47,8 @@ def alternate(current: Int, low: Int, high: Int) -> Int:
     return high if current == low else low
 
 
-def positions(uses: Uses, minimums: Uses) -> String:
-    return position(uses.gardens, minimums.gardens, "Fern") + "   /   " + position(uses.grove, minimums.grove, "Ash") + "   /   " + position(uses.play, minimums.play, "Pip")
+def positions(uses: Uses, minimums: Uses, separator: String = "   /   ") -> String:
+    return position(uses.gardens, minimums.gardens, "Fern") + separator + position(uses.grove, minimums.grove, "Ash") + separator + position(uses.play, minimums.play, "Pip")
 
 
 struct Workbench(Screen):

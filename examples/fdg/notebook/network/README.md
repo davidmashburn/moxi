@@ -56,6 +56,26 @@ investigation. It records the actual executing kernel's hostname, PID and networ
 namespace through Lab, compares that namespace with the containers, and checks
 that Lab has no ipykernel process.
 
+Each capture cuts the connection twice, once before restart and once after.
+After the first recovery it reruns A and checks disposal order again. Before
+each cut, the test arms a one-shot Python reply hook on both widgets. It sends
+eight obsolete messages over the real comm before forwarding the genuine Retry
+ACK. Each ACK/error pair changes just one field (sequence, session, view or
+generation). A listener installed after the widget handler records the mismatched
+field, message kind, whether the new hello is still outstanding, lifecycle and
+whether the runtime owner is absent. A delayed ACK for the timed-out request is
+recorded separately as `late`. Recovery requires matching Python and browser
+snapshots, no active drag and unchanged release counts.
+
+Lab's restart promise can resolve before the gateway answers. The capture requests
+kernel info before executing code. If that read-only request stays silent for five
+seconds, it reconnects the WebSocket once and requests kernel info again within
+the original 30-second wait. The restart scenario records the reconnect flag,
+checks the new PID against the gateway container and verifies that both new
+outputs acknowledge a canvas click and arrow selection. It never resubmits an
+execution on timeout. Use two fresh fixture directories and different loopback
+ports for independent replays.
+
 The busy check observes changed node coordinates, pin state and submitted SVG
 before the execution finishes, then checks release while still busy and the
 final remote ACK. Retry is the first kernel-bound operation after interface

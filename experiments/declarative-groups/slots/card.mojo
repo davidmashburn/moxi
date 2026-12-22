@@ -7,9 +7,11 @@ from surface import toolbar, detail, empty
 struct Card(Pane):
     comptime Context = Document
     var draft: Optional[Draft]
+    var draft_generation: Int
 
     def __init__(out self, draft: Optional[Draft]):
         self.draft = draft
+        self.draft_generation = 0
 
     def dirty(self, document: Document) -> Bool:
         return self.draft and self.draft.value().is_dirty(document)
@@ -31,14 +33,16 @@ struct Card(Pane):
 
     def open_draft(mut self, mut document: Document):
         if not self.draft:
+            self.draft_generation += 1
             self.draft = Draft(document.title)
 
     def render(self, mut ui: UI[Self, Document], document: Document):
-        ui.begin_scope("toolbar")
+        # Close and reopen can share one render. Retire both commands and input.
+        ui.begin_scope(String("toolbar:", self.draft_generation) if self.draft else "empty_toolbar")
         toolbar(ui, self, document)
         ui.end_scope()
         if self.draft:
-            ui.begin_scope("detail")
+            ui.begin_scope(String("detail:", self.draft_generation))
             detail(ui, self, document)
         else:
             ui.begin_scope("empty")

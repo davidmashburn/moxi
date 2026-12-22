@@ -1,6 +1,6 @@
 """Theme and component recipe showcase demonstrating Moxi's design tokens."""
 
-from moxi.component import Component
+from moxi.hosted_component import HostedComponentState
 from moxi.controls_basic import CheckboxControl, SwitchControl
 from moxi.controls_text import TextInputControl, TextInputState
 from moxi.event import (
@@ -15,7 +15,7 @@ from moxi.event import (
     TEXT_INPUT_KIND,
 )
 from moxi.geometry import Rect
-from moxi.layout import ALIGN_CENTER, JUSTIFY_START
+from moxi.layout import ALIGN_CENTER, ALIGN_START, JUSTIFY_START
 from moxi.recipes import (
     badge,
     destructive_button,
@@ -64,7 +64,7 @@ comptime ACTION_SET_EMERALD = 4
 comptime ACTION_DEMO_CLICK = 5
 
 
-struct ThemeShowcaseState(Component):
+struct ThemeShowcaseState(HostedComponentState):
     """Component demonstrating design tokens, recipes, and live theme switching."""
 
     var theme_mode: Int
@@ -96,38 +96,64 @@ struct ThemeShowcaseState(Component):
         var theme = theme_from_tokens(tokens)
         var sp = tokens.spacing
         var typography = tokens.typography
+        # Compact application viewports use touch-sized controls. Desktop
+        # widths and tiny render fixtures retain their existing arrangement.
+        var application_viewport = bounds.width >= 300.0 and bounds.height >= 240.0
+        var narrow = application_viewport and bounds.width < 640.0 and bounds.height >= bounds.width
+        var short = application_viewport and not narrow and bounds.height < 400.0
+        var responsive = narrow or short
+        var spacing: Float32 = 4.0 if short or (narrow and bounds.height < 700.0) else sp.space_md
+        var control_height: Float32 = 44.0 if responsive else 34.0
+        var section_height = Float32(20.0 if short else (24.0 if narrow else 28.0))
+        var header_height: Float32 = 32.0 if short else 36.0
+        var title_height: Float32 = 24.0 if narrow else 36.0
+        var toolbar_height: Float32 = 44.0 if responsive else 34.0
+        var palette_button_height: Float32 = 44.0 if responsive else 32.0
+        var row_height: Float32 = 44.0 if responsive else 36.0
+        var status_height = Float32(36.0 if narrow else (28.0 if short else 24.0))
 
-        var view = ColumnView(bounds, sp.space_lg, sp.space_md)
+        var view = ColumnView(bounds, sp.space_lg, spacing)
         view.set_theme(theme)
 
         # Header Row: Title & Badges
-        _ = view.add_row(1000, 0.0, 36.0, 0.0, sp.space_sm)
-        view.set_container_alignment(1000, JUSTIFY_START, ALIGN_CENTER)
-        view.add_label_to(1000, 1001, canonical_theme_title(), 36.0)
+        if narrow:
+            _ = view.add_column(1000, 52.0, 0.0, sp.space_sm)
+            view.set_container_alignment(1000, JUSTIFY_START, ALIGN_START)
+        else:
+            _ = view.add_row(1000, 0.0, header_height, 0.0, sp.space_sm)
+            view.set_container_alignment(1000, JUSTIFY_START, ALIGN_CENTER)
+        view.add_label_to(1000, 1001, canonical_theme_title(), title_height)
         var mode_name = String("Theme: ", canonical_theme_mode_name(self.theme_mode))
         var theme_badge = badge(1002, mode_name, 24.0, True, tokens)
         view.add_to(1000, theme_badge)
 
         # Theme Switcher Toolbar Row
-        _ = view.add_row(1100, 0.0, 34.0, 0.0, sp.space_sm)
-        view.add_label_to(1100, 1101, canonical_theme_selector_label(), 34.0)
+        if narrow:
+            view.add_label(1101, canonical_theme_selector_label(), 24.0)
+            _ = view.add_grid(1100, 92.0, 2, 0.0, sp.space_sm)
+        else:
+            _ = view.add_row(1100, 0.0, toolbar_height, 0.0, sp.space_sm)
+            view.add_label_to(1100, 1101, canonical_theme_selector_label(), 34.0)
         var modes = canonical_theme_modes()
         for mode in modes:
             var id = BTN_THEME_DARK + mode.mode
-            var button = secondary_button(id, mode.button_label, 32.0, mode.action_id, tokens)
+            var button = secondary_button(id, mode.button_label, palette_button_height, mode.action_id, tokens)
             if mode.mode == self.theme_mode:
-                button = primary_button(id, mode.button_label, 32.0, mode.action_id, tokens)
+                button = primary_button(id, mode.button_label, palette_button_height, mode.action_id, tokens)
                 button.set_selected(True)
             view.add_to(1100, button)
 
         # Section 1: Button Variants
-        view.add_label(2000, "Button Recipes", 28.0)
-        _ = view.add_row(2100, 0.0, 36.0, 0.0, sp.space_sm)
-        var p_btn = primary_button(BTN_PRIMARY, "Primary", 34.0, ACTION_DEMO_CLICK, tokens)
-        var s_btn = secondary_button(BTN_SECONDARY, "Secondary", 34.0, ACTION_DEMO_CLICK, tokens)
-        var d_btn = destructive_button(BTN_DESTRUCTIVE, "Destructive", 34.0, ACTION_DEMO_CLICK, tokens)
-        var o_btn = outline_button(BTN_OUTLINE, "Outline", 34.0, ACTION_DEMO_CLICK, tokens)
-        var g_btn = ghost_button(BTN_GHOST, "Ghost", 34.0, ACTION_DEMO_CLICK, tokens)
+        view.add_label(2000, "Button Recipes", section_height)
+        if narrow:
+            _ = view.add_grid(2100, 140.0, 2, 0.0, sp.space_sm)
+        else:
+            _ = view.add_row(2100, 0.0, row_height, 0.0, sp.space_sm)
+        var p_btn = primary_button(BTN_PRIMARY, "Primary", control_height, ACTION_DEMO_CLICK, tokens)
+        var s_btn = secondary_button(BTN_SECONDARY, "Secondary", control_height, ACTION_DEMO_CLICK, tokens)
+        var d_btn = destructive_button(BTN_DESTRUCTIVE, "Destructive", control_height, ACTION_DEMO_CLICK, tokens)
+        var o_btn = outline_button(BTN_OUTLINE, "Outline", control_height, ACTION_DEMO_CLICK, tokens)
+        var g_btn = ghost_button(BTN_GHOST, "Ghost", control_height, ACTION_DEMO_CLICK, tokens)
         view.add_to(2100, p_btn)
         view.add_to(2100, s_btn)
         view.add_to(2100, d_btn)
@@ -135,42 +161,50 @@ struct ThemeShowcaseState(Component):
         view.add_to(2100, g_btn)
 
         # Section 2: Form & Controls
-        view.add_label(3000, "Controls & Inputs", 28.0)
-        _ = view.add_row(3100, 0.0, 36.0, 0.0, sp.space_sm)
+        view.add_label(3000, "Controls & Inputs", section_height)
+        if narrow:
+            _ = view.add_column(3100, 92.0, 0.0, sp.space_sm)
+        else:
+            _ = view.add_row(3100, 0.0, row_height, 0.0, sp.space_sm)
         var input = TextInputControl(
             3101,
             self.input.text,
             self.input.cursor,
             self.input.anchor,
-            34.0,
+            control_height,
         )
         input.set_composition(
             self.input.composition,
             self.input.composition_selection_start,
             self.input.composition_selection_end,
         )
-        view.add_to(3100, input.node())
+        var input_node = input.node()
+        input_node.semantics.label = "Theme sample input"
+        input_node.semantics.hint = "Type to try the themed input"
+        view.add_to(3100, input_node)
+        if narrow:
+            _ = view.add_row_to(3100, 3110, 0.0, 44.0, 0.0, sp.space_sm)
         var checkbox = CheckboxControl(
             3102,
             "Checkbox option",
             self.checkbox_checked,
-            34.0,
+            control_height,
         )
-        view.add_to(3100, checkbox.node())
+        view.add_to(3110 if narrow else 3100, checkbox.node())
         var switch_node = SwitchControl(
             3103,
             "Switch toggle",
             self.switch_checked,
-            34.0,
+            control_height,
         ).node()
-        view.add_to(3100, switch_node)
+        view.add_to(3110 if narrow else 3100, switch_node)
 
         # Section 3: Status & Feedback
         view.add_separator(4000)
-        view.add_label(4001, self.status_message, 24.0)
+        view.add_label(4001, self.status_message, status_height)
 
         # Local hierarchy overrides typography; palette colors stay inherited.
-        view.set_font_size(1001, typography.text_xl)
+        view.set_font_size(1001, typography.text_lg if narrow else typography.text_xl)
         view.set_font_size(1101, typography.text_base)
         view.set_font_size(2000, typography.text_lg)
         view.set_font_size(3000, typography.text_lg)

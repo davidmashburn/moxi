@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Authoring Counter · Moxi</title>
+<link rel="stylesheet" href="../shared/demo.css">
+<main>
+  <h1>Running total</h1>
+  <p>Click Increment or focus the counter and press Enter or Space.</p>
+  <div id="counter" class="surface" style="min-width:320px;height:320px"></div>
+  <p id="failure" role="alert"></p>
+</main>
+<script type="module">
+  import {mountMoxi} from './moxi-browser.mjs';
+  const onError = error => document.querySelector('#failure').textContent = error.message;
+  try {
+    const view = await mountMoxi(document.querySelector('#counter'), {
+      module:'./dist/counter.wasm', onError,
+    });
+    addEventListener('pagehide', () => view.dispose(), {once:true});
+  } catch (error) { onError(error); }
+</script>
+</html>

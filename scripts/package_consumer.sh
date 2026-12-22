@@ -25,14 +25,15 @@ if [[ -z "$canvas_archive" ]]; then
     exit 1
 fi
 
-# moxi_plot is an installable sibling package, but it is intentionally not a
-# workspace package in the root manifest. Publish it after moxi so its regular
-# runtime dependency resolves from the same local channel. Its build and host
-# dependencies remain local source paths for the monorepo build.
-pixi publish \
-    --path "$repo_dir/packages/moxi_plot/pixi.toml" \
-    --target-channel "$package_dir"
+# Pixi can discover moxi_plot during workspace publication. Build it separately
+# only when the local channel still needs the sibling package.
 plot_archive="$(find "$package_dir" -type f -name 'moxi_plot-*.conda' -print -quit)"
+if [[ -z "$plot_archive" ]]; then
+    pixi publish \
+        --path "$repo_dir/packages/moxi_plot/pixi.toml" \
+        --target-channel "$package_dir"
+    plot_archive="$(find "$package_dir" -type f -name 'moxi_plot-*.conda' -print -quit)"
+fi
 if [[ -z "$plot_archive" ]]; then
     echo "moxi_plot package build did not produce an archive" >&2
     exit 1

@@ -63,7 +63,15 @@ struct MathCaret(ImplicitlyCopyable):
         self.position = position
         self.bounds = bounds
 
+struct _StructureHit(ImplicitlyCopyable):
+    var owner: Int
+    var bounds: Rect
+    def __init__(out self, owner: Int, bounds: Rect):
+        self.owner = owner
+        self.bounds = bounds
+
 struct MathSnapshot(ImplicitlyCopyable):
+    var _structure_hits: List[_StructureHit]
     var glyphs: List[MathGlyph]
     var rules: List[Rect]
     var regions: List[MathRegion]
@@ -78,6 +86,7 @@ struct MathSnapshot(ImplicitlyCopyable):
     def __init__(out self):
         self.glyphs = List[MathGlyph]()
         self.rules = List[Rect]()
+        self._structure_hits = List[_StructureHit]()
         self.regions = List[MathRegion]()
         self.carets = List[MathCaret]()
         self.parents = Dict[Int, Int]()
@@ -90,6 +99,7 @@ struct MathSnapshot(ImplicitlyCopyable):
     def __init__(out self, *, copy: Self):
         self.glyphs = copy.glyphs.copy()
         self.rules = copy.rules.copy()
+        self._structure_hits = copy._structure_hits.copy()
         self.regions = copy.regions.copy()
         self.carets = copy.carets.copy()
         self.parents = copy.parents.copy()
@@ -110,6 +120,12 @@ struct MathSnapshot(ImplicitlyCopyable):
                 return stop.bounds
         var box = self.bounds(position.id)
         return Rect(box.x + box.width, box.y, 1.5, box.height)
+    def structure_at(self, point: Point) -> Int:
+        """Prefer the innermost painted decoration. Drag endpoints still use hit()."""
+        for i in range(len(self._structure_hits)-1, -1, -1):
+            if self._structure_hits[i].bounds.contains(point):
+                return self._structure_hits[i].owner
+        return -1
     def hit(self, point: Point) -> MathPosition:
         var best = MathPosition()
         var distance: Float32 = 1e30
@@ -469,8 +485,28 @@ struct MathLayout(ImplicitlyCopyable):
             var placed=g
             placed.x+=x; placed.y+=y
             self.snapshot.glyphs.append(placed)
+            if len(n.children) > 0:
+                # Only the owner's own glyphs (delimiters, radical, name, operator).
+                # Child text is emitted separately and retains its caret targets.
+                var top = self.font.metric(g.id,g.size,1)
+                var ink = Rect(placed.x+self.font.metric(g.id,g.size,3), placed.y-top,
+                           self.font.metric(g.id,g.size,4), top+self.font.metric(g.id,g.size,2))
+                self.snapshot._structure_hits.append(_StructureHit(n.id,ink))
         for rule in b.rules:
-            self.snapshot.rules.append(Rect(x+rule.x,y+rule.y,rule.width,rule.height))
+            var line = Rect(x+rule.x,y+rule.y,rule.width,rule.height)
+            self.snapshot.rules.append(line)
+            # Keep thin bars clickable without widening into exterior carets.
+            var pad = max(Float32(0), (4-line.height)/2)
+            self.snapshot._structure_hits.append(_StructureHit(n.id,Rect(line.x,line.y-pad,line.width,line.height+2*pad)))
+        if n.kind==MathKind.ROOT:
+            # The radical's ink box can overlap the index or radicand.
+            # Reserve both slots through the trailing caret. Nested decorations
+            # emitted below still take precedence over these masks.
+            for slot in range(2):
+                if b.visible[slot]:
+                    var child=self.cache[self._key(doc,n.children[slot],b.sizes[slot])]
+                    self.snapshot._structure_hits.append(_StructureHit(-1,Rect(
+                        x+b.positions[slot].x,y+b.positions[slot].y,child.width+1.5,child.height)))
         if n.kind==MathKind.HOLE:
             self.snapshot.carets.append(MathCaret(MathPosition(n.id,-1),Rect(x,y,1.5,b.height)))
             self.snapshot.carets.append(MathCaret(MathPosition(n.id,0),Rect(x+b.width/2,y,1.5,b.height)))
@@ -520,8 +556,12 @@ struct MathLayout(ImplicitlyCopyable):
         for node in doc.nodes:
             ids+=String(node.id)+","
         if text==self.last_text and ids==self.last_ids and size==self.last_size:
-            self.snapshot.measured_nodes=0
-            return
+            # Hosted apps may publish before the native math font session opens;
+            # do not keep an empty glyph snapshot once the document has text.
+            if len(self.snapshot.glyphs) > 0 or text == "":
+                self.snapshot.measured_nodes=0
+                return
+            self.cache.clear()
         if len(self.cache)>40000:
             self.cache.clear()
         self.measured=0

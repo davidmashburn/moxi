@@ -6,11 +6,16 @@ Run from the repository root on macOS in a graphical session with the locked Pix
 
 ```sh
 pixi run --locked bash examples/allocation/run.sh
+pixi run --locked bash examples/allocation/run.sh oracle
 pixi run --locked bash examples/allocation/run.sh check
 pixi run --locked python examples/allocation/gallery.py
 ```
 
 Use **Review a proposal** to cycle through branches, enter a reason and promote the selected allocation. The decision freezes the branch, counts, owner minimums and reason. Further edits update the working comparison. Undo restores the immediately preceding decision and keeps subsequent working edits. Restarting opens the same synthetic fixture. The session is held in memory.
+
+The minimum content size is 420 × 360 points. Narrow windows show counts in the same gardens / grove / play order as the minimums. The accessibility labels retain the full wording. Use Tab and Shift-Tab to move between enabled controls and Enter to activate a focused button.
+
+The headless `oracle` reads all six rows of the static table and compares the counts and 18 owner outcomes with the app. It then checks promotion, edits and undo. The native `check` also resizes the content, exercises keyboard traversal and verifies focused controls against the native accessibility frames. Set `MOXI_ALLOCATION_LAYOUT_DIR` to an existing directory for separate compact captures.
 
 The native replay uses AppKit accessibility actions on the running window. It checks individual preference edits, shared inheritance, the Commons override, promotion, disagreement after a later edit, and undo. Open the [offline slideshow](../../artifacts/demo-slideshows/allocation/index.html) to inspect the captures. The [static alternatives table](static-table.md) gives a facilitator the same opening and proposal comparisons.
 

@@ -15,7 +15,7 @@ cc -std=c11 -O2 -Wall -Wextra -Werror experiments/linux-gsk/resources.c native/l
   $(pkg-config --cflags --libs gtk4 epoxy) -lm -o dist/resources
 dbus-run-session -- xvfb-run -a env MOXI_LINUX_SCENE=gsk GSK_RENDERER=ngl dist/resources
 dbus-run-session -- xvfb-run -a env MOXI_LINUX_SCENE=gsk GSK_RENDERER=ngl \
-  GDK_DEBUG=gl-disable,vulkan-disable dist/resources
+  GDK_DEBUG=gl-disable,vulkan-disable dist/resources --expect-cairo
 dbus-run-session -- xvfb-run -a -s '-screen 0 2560x1920x24' \
   bash experiments/linux-gsk/replay.sh dist/p09-run
 python3 - <<'PY'
@@ -29,6 +29,8 @@ PY
 python3 experiments/linux-gsk/compare.py dist/p09-run
 python3 experiments/linux-gsk/gallery.py dist/p09-run dist/gallery/linux-gsk
 ```
+
+The resource probe checks GTK's actual renderer on every open. It requires `GskNglRenderer` by default and `GskCairoRenderer` with `--expect-cairo`. Omitting that flag from the GL-disabled run should fail on the first cycle.
 
 The harness launches an isolated window for each backend, waits for a drawn publication, checks semantic state after each input, captures the active client window and closes it via the window manager. The scale-2 scenario uses a separate process. The failure scenario requests NGL while disabling GL and Vulkan at startup and checks the actual fallback renderer class. Neither test simulates mid-frame device loss.
 
@@ -51,7 +53,7 @@ The chart crop measured 736 × 160. Compared with the independent Mojo rasterize
 
 The recorded run above waited for the new cell's focus publication before typing. The current replay sends a zero-delay click/type sequence without that wait and checks the commit target. The Linux smoke test also pauses its own client briefly to queue input across two cells, Dataset and the splitter. It checks every text target, nontext keyboard routing and cancellation of an old editor's preedit when typing immediately into a new editor. Scrolled-cell selection excludes rows hidden beneath the frozen header.
 
-The isolated Openbox replay and CI use `scripts/linux_ui_openbox.xml`. Default Openbox client mouse bindings can hold pointer events in synchronous grabs while later keyboard events reach GTK, producing apparent previous-editor routing. With those bindings removed in the isolated test session, the compiled public `b4a400d` application passed both Cairo and GSK routing checks, including 20 additional busy-client click/type trials per backend. No native routing or IME change was justified by that comparison. Use the same configuration when running the smoke test in a fresh Xvfb/Openbox session; do not replace the desktop user's configuration. The capture still waits for nonblank client pixels because the initial GTK snapshot can precede X11 presentation. These checks do not measure presentation latency, and the historical pixel comparisons above have not been refreshed by this input investigation.
+The isolated Openbox replay and CI use `scripts/linux_ui_openbox.xml`. Default Openbox client mouse bindings can hold pointer events in synchronous grabs while later keyboard events reach GTK, producing apparent previous-editor routing. With those bindings removed in the isolated test session, the compiled public `b4a400d` application passed both Cairo and GSK routing checks, including 20 additional busy-client click/type trials per backend. No native routing or IME change was justified by that comparison. Use the same configuration when running the smoke test in a fresh Xvfb/Openbox session; do not replace the desktop user's configuration. A GTK snapshot can precede X11 presentation, leaving the previous frame visible even after a resize. After each draw, the replay moves the pointer in the empty margin and waits for the workbench to process motion before checking client size and nonblank pixels. This gives GTK time to finish the draw callback. It does not confirm physical presentation. These checks do not measure presentation latency, and the historical pixel comparisons above have not been refreshed by this input investigation.
 
 The playground uses GTK simple Unicode input. Physical input, external IME and accessibility services, Wayland, hardware performance, mid-frame device loss and other operating systems were outside the run. Promotion to a hardware-backed Linux renderer requires a repeat on an identified physical device and presentation measurements on that device.
 

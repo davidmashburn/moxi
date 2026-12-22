@@ -181,7 +181,7 @@ focus. The native check asserts the first responder and exact range `(32, 5)`.
 The formula is read-only, so this proves selection return rather than editing.
 
 Evidence: [controls](../../examples/lived-spaces/README.md),
-[native assertions](../../examples/lived-spaces/window.mm),
+[recorded native assertions](https://github.com/davidmashburn/moxi/blob/2852b7d23c729acd51819537688b2062ca903302/examples/lived-spaces/window.mm#L594-L595),
 [definition](lived-spaces/07-definition.png),
 [returned selection](lived-spaces/08-selection.png),
 [manifest](lived-spaces/manifest.json).

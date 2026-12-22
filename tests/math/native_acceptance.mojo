@@ -7,7 +7,7 @@ from moxi_math.native import present_math_frame
 from moxi_math.model import MathKind
 from moxi_math.view import MATH_SOURCE, MATH_COMMAND_BASE, MATH_SCRIPTS_MENU, MathToolPanel, prescript_base
 from moxi.event import Event, KeyEvent, POINTER_DOWN_KIND, POINTER_UP_KIND, NONE_KIND, KEY_DOWN_KIND, KEY_BACKSPACE, KEY_DELETE
-from moxi_math import MathEditor, MathEditorState, MathPosition, MathCommand, open_math_font, close_math_font, poll_math_event
+from moxi_math import MathFont, MathEditor, MathEditorState, MathPosition, MathCommand, open_math_font, close_math_font, poll_math_event
 
 def native_key(mut app: App[MathEditor], text: String, modifiers: Int = 0, key_repeat: Bool = False) raises:
     var chars=text
@@ -153,8 +153,11 @@ def delete_hold_check(mut app: App[MathEditor], mut renderer: MacOSRenderer) rai
 
 def native_mouse_position(mut app: App[MathEditor], mut window: MacOSWindow, position: MathPosition, phase: Int) raises:
     var bounds=app.component.layout.snapshot.caret(position)
-    var x=app.component.viewport.x+16+bounds.x*app.component.zoom-app.component.scroll_x
-    var y=app.component.viewport.y+16+(bounds.y+bounds.height/2)*app.component.zoom
+    native_mouse_point(app,window,Point(bounds.x,bounds.y+bounds.height/2),phase)
+
+def native_mouse_point(mut app: App[MathEditor], mut window: MacOSWindow, point: Point, phase: Int) raises:
+    var x=app.component.viewport.x+16+point.x*app.component.zoom-app.component.scroll_x
+    var y=app.component.viewport.y+16+point.y*app.component.zoom
     assert_equal(external_call["moxi_math_probe_mouse",Int32](x,y,Int32(phase)),1)
     var event=window.poll_event()
     while event.kind!=NONE_KIND:
@@ -170,6 +173,68 @@ def native_click_position(mut app: App[MathEditor], mut window: MacOSWindow, pos
     native_mouse_position(app,window,position,2)
     assert_equal(app.component.state.caret.id,position.id)
     assert_equal(app.component.state.caret.offset,position.offset)
+
+def structural_click_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+    # Use actual paint coordinates, independent of the pointer hit map.
+    var font=MathFont()
+    for source in ["frac(a, b)", "root(?, x)", 'fn("sin", x)', 'group("(", ")", x)', "sum(i, 0, n, x)", "integral(x, 0, 1, y)"]:
+        fixture(app,"frac("+source+", z)")
+        var root=app.component.state.document.root
+        var owner=app.component.state.document.nodes[root].children[0]
+        var id=app.component.state.document.nodes[owner].id
+        var revision=app.component.state.document.revision
+        var point: Point
+        if app.component.state.document.nodes[owner].kind==MathKind.FRACTION:
+            var bar=app.component.layout.snapshot.rules[1]
+            point=Point(bar.x+bar.width/2,bar.y+bar.height/2)
+        else:
+            var g=app.component.layout.snapshot.glyphs[0]
+            point=Point(g.x+font.metric(g.id,g.size,3)+font.metric(g.id,g.size,4)/2,
+                        g.y+(font.metric(g.id,g.size,2)-font.metric(g.id,g.size,1))/2)
+        native_mouse_point(app,window,point,0)
+        native_mouse_point(app,window,point,2)
+        assert_equal(app.component.state.selected,id,source)
+        assert_equal(app.component.state.document.revision,revision)
+        assert_equal(app.component.state.copy_text(),source)
+        if app.component.state.document.nodes[owner].kind==MathKind.FRACTION:
+            capture(app,renderer,"18-nested-bar-selection")
+        native_delete(app,True)
+        assert_equal(app.component.state.document.text(),"frac(?, z)")
+        native_key(app,"z",2)
+        assert_equal(app.component.state.selected,id)
+        assert_equal(app.component.state.document.text(),"frac("+source+", z)")
+    print("PASS native nested fraction bar, radical, function, delimiter, sum and integral clicks select exactly their owner")
+
+def abbreviation_check(mut app: App[MathEditor]) raises:
+    fixture(app,"abc")
+    native_key(app,chr(0xf703),1)
+    var before=selection_signature(app.component.state)
+    var revision=app.component.state.document.revision
+    native_key(app,chr(27))
+    native_key(app,"q")
+    native_key(app,chr(27))
+    assert_true(app.component.state.symbol_entry)
+    assert_equal(app.component.state.abbreviation,"q")
+    native_delete(app,True)
+    native_key(app,"/",2)
+    native_key(app,chr(0xf703))
+    native_key(app,"z",2)
+    assert_equal(app.component.state.abbreviation,"q")
+    assert_equal(app.component.state.document.revision,revision)
+    assert_equal(selection_signature(app.component.state),before)
+    native_delete(app)
+    native_key(app,chr(27))
+    assert_true(not app.component.state.symbol_entry)
+    assert_equal(selection_signature(app.component.state),before)
+    native_key(app,chr(27))
+    for letter in ["i","n","f"]:
+        native_key(app,letter)
+    native_key(app,chr(27))
+    assert_equal(app.component.state.document.text(),"∞bc")
+    native_key(app,"z",2)
+    assert_equal(app.component.state.document.text(),"abc")
+    assert_equal(selection_signature(app.component.state),before)
+    print("PASS native symbol correction, shortcut isolation, cancellation, commit and directed Undo")
 
 def cross_slot_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
     for reverse in range(2):
@@ -335,6 +400,25 @@ def no_op_and_reverse_check(mut app: App[MathEditor]) raises:
     assert_equal(len(app.component.state.redo_stack),redo)
     print("PASS native Shift reversal across anchor, no-op forward Delete and empty-root deletion preserve revision/redo")
 
+def shifted_alias_check(mut app: App[MathEditor]) raises:
+    var keys=["6","-","2","7",",","5"]
+    var aliases=["^","_","@","&","<","%"]
+    for i in range(len(keys)):
+        var source=String("root(3, x)" if keys[i]=="5" else "x")
+        fixture(app,source)
+        app.component.state.focus(app.component.state.document.root,True)
+        var start=selection_signature(app.component.state)
+        native_key(app,keys[i],3 if keys[i]=="," else 2)
+        var target=selection_signature(app.component.state)
+        var notation=app.component.state.document.text()
+        assert_true(start!=target)
+        fixture(app,source)
+        app.component.state.focus(app.component.state.document.root,True)
+        native_key(app,aliases[i],3)
+        assert_equal(app.component.state.document.text(),notation,aliases[i])
+        assert_equal(selection_signature(app.component.state),target,aliases[i])
+    print("PASS shifted native aliases match primary chords in notation and caret")
+
 def single_script_navigation_check(mut app: App[MathEditor]) raises:
     var shortcuts = ["-", "6", ",", "7"]
     for role in range(1, 5):
@@ -383,19 +467,18 @@ def authored_script_check(mut app: App[MathEditor], mut renderer: MacOSRenderer)
     var regions=len(app.component.layout.snapshot.regions)
     var width=app.component.layout.snapshot.width
     var height=app.component.layout.snapshot.height
-    native_key(app," ",2)
-    for key in [0xf702,0xf703,0xf700,0xf701,9]:
-        native_key(app,chr(key))
-        assert_equal(app.component.state.document.text(),source)
+    var saved_before=app.component.state.save_text()
+    var keys=[32,0xf702,0xf703,0xf700,0xf701,9,9,0xf703,0xf702]
+    var modifiers=[2,0,0,0,0,0,1,1,1]
+    for i in range(len(keys)):
+        native_key(app,chr(keys[i]),modifiers[i])
+        assert_equal(app.component.state.save_text(),saved_before)
         assert_equal(app.component.state.document.revision,revision)
+        for role in range(1,5):
+            assert_equal(app.component.state.document.slot_exists(root,role),role==2)
         assert_equal(len(app.component.layout.snapshot.regions),regions)
         assert_equal(app.component.layout.snapshot.width,width)
         assert_equal(app.component.layout.snapshot.height,height)
-    native_key(app,chr(9),1)
-    native_key(app,chr(0xf703),1)
-    native_key(app,chr(0xf702),1)
-    assert_equal(app.component.state.document.text(),source)
-    assert_equal(app.component.state.document.revision,revision)
     app.component.state.set_caret(app.component.state.edge_position())
     drain(app)
     var seen=False
@@ -522,6 +605,56 @@ def click_math_button(mut app: App[MathEditor], id: Int) raises:
     click_in_editor(app,Point(bounds.x+bounds.width/2,bounds.y+bounds.height/2))
     drain(app)
 
+def template_journey_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+    fixture(app,"?")
+    click_math_button(app,MathToolPanel.INSERT.id)
+    click_math_button(app,MATH_COMMAND_BASE+MathCommand.FRACTION.value)
+    native_key(app,"2")
+    native_key(app,chr(9),1)
+    native_key(app,"x")
+    native_key(app,"y")
+    assert_equal(app.component.state.document.text(),"frac(xy, 2)")
+    native_key(app,chr(0xf702),1)
+    assert_equal(app.component.state.copy_text(),"y")
+    native_key(app,"2",2)
+    assert_equal(app.component.state.document.text(),"frac(row(x, root(?, y)), 2)")
+    var radicand=app.component.state.caret.id
+    native_click_position(app,window,MathPosition(radicand,1))
+    native_key(app,"6",2)
+    native_key(app,"n")
+    var source=String("frac(row(x, root(?, scripts(y, ?, n, ?, ?))), 2)")
+    assert_equal(app.component.state.document.text(),source)
+    native_key(app," ",2)
+    native_key(app," ",2)
+    assert_true(app.component.state.document.nodes[app.component.state.index()].kind==MathKind.ROOT)
+    assert_equal(app.component.state.caret.offset,1)
+    native_key(app,".",2)
+    assert_equal(app.component.state.copy_text(),"root(?, scripts(y, ?, n, ?, ?))")
+    capture(app,renderer,"19-nested-template-selection")
+    var saved=app.component.state.save_text()
+    app.component.state.load_text(saved)
+    drain(app)
+    assert_equal(app.component.state.document.text(),source)
+    native_key(app,"a")
+    assert_equal(app.component.state.document.text(),"frac(row(ax, root(?, scripts(y, ?, n, ?, ?))), 2)")
+
+    fixture(app,"row(a, b)")
+    native_key(app,"a",2)
+    click_math_button(app,MathToolPanel.INSERT.id)
+    click_math_button(app,MATH_COMMAND_BASE+MathCommand.MATRIX.value)
+    native_key(app,chr(13),2)
+    native_key(app,"c")
+    native_key(app,chr(9))
+    native_key(app,"d")
+    assert_equal(app.component.state.document.text(),"matrix(row(a, b), row(c, d))")
+    click_math_button(app,MathToolPanel.STRUCTURE.id)
+    click_math_button(app,MATH_COMMAND_BASE+MathCommand.REMOVE_ROW.value)
+    assert_equal(app.component.state.document.text(),"matrix(row(a, b))")
+    native_key(app,"z",2)
+    assert_equal(app.component.state.document.text(),"matrix(row(a, b), row(c, d))")
+    assert_equal(app.component.state.document.nodes[app.component.state.index()].text,"d")
+    print("PASS native visible templates, nested radical and superscript, Leave and Expand, continued editing after reopen, matrix growth and removal")
+
 def left_script_chain_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
     fixture(app,"ab")
     var id=app.component.state.caret.id
@@ -557,15 +690,8 @@ def left_script_chain_check(mut app: App[MathEditor], mut window: MacOSWindow, m
     assert_equal(app.component.state.document.text(),"row(scripts(a, ?, ?, ?, ?, i, ?), b)")
     print("PASS native Scripts menu, selected right operand versus preceding operand, left mate, base cue and group selection")
 
-def typing_focus_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
-    app.component.state=MathEditorState("?")
-    app.rebuild()
-    present_math_frame(app,renderer)
-    var source=app.view.bounds_for(MATH_SOURCE)
-    click_in_editor(app,Point(source.x+4,source.y+source.height/2))
-    present_math_frame(app,renderer)
-    assert_true(app.component.state.text_mode)
-    var text=String("a")
+def source_key(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer, key: String) raises:
+    var text=key
     var ptr=text.as_c_string_span()
     assert_equal(external_call["moxi_math_probe_key",Int32](ptr.ptr(),Int32(0),Int32(1)),1)
     var event=window.poll_event()
@@ -576,6 +702,45 @@ def typing_focus_check(mut app: App[MathEditor], mut window: MacOSWindow, mut re
             _ = app.dispatch(event)
         event=window.poll_event()
     present_math_frame(app,renderer)
+
+def nested_source_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+    fixture(app,"frac(root(empty(), x), ?)")
+    var root=app.component.state.document.nodes[app.component.state.document.root].children[0]
+    var x=app.component.state.document.nodes[root].children[1]
+    app.component.state.select(x)
+    drain(app)
+    var toggle=MATH_COMMAND_BASE+MathCommand.TEXT.value
+    click_math_button(app,toggle)
+    present_math_frame(app,renderer)
+    assert_equal(app.component.state.source.selected_text(),"x")
+    source_key(app,window,renderer,"y")
+    click_math_button(app,toggle)
+    assert_true(not app.component.state.text_mode)
+    assert_equal(app.component.state.document.text(),"frac(root(empty(), y), ?)")
+    native_key(app,"z")
+    var expected=String("frac(root(empty(), yz), ?)")
+    assert_equal(app.component.state.document.text(),expected)
+    click_math_button(app,toggle)
+    present_math_frame(app,renderer)
+    assert_equal(app.component.state.source.text,expected)
+    source_key(app,window,renderer,"(")
+    assert_equal(app.component.state.source.text,"frac(root(empty(), yz(), ?)")
+    assert_true(app.component.state.document.nodes[app.component.state.document.root].kind==MathKind.ERROR)
+    source_key(app,window,renderer,chr(127))
+    click_math_button(app,toggle)
+    assert_equal(app.component.state.document.text(),expected)
+    app.component.state.document.validate()
+    print("PASS native nested source replacement, 2D edit and malformed source recovery preserve required and authored empty slots")
+
+def typing_focus_check(mut app: App[MathEditor], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+    app.component.state=MathEditorState("?")
+    app.rebuild()
+    present_math_frame(app,renderer)
+    var source=app.view.bounds_for(MATH_SOURCE)
+    click_in_editor(app,Point(source.x+4,source.y+source.height/2))
+    present_math_frame(app,renderer)
+    assert_true(app.component.state.text_mode)
+    source_key(app,window,renderer,"a")
     assert_equal(app.component.state.document.text(),"a")
     var canvas=app.component.viewport
     click_in_editor(app,Point(canvas.x+17,canvas.y+17))
@@ -634,9 +799,13 @@ def main() raises:
     native_key(app,",",2)
     assert_equal(len(app.component.state.document.nodes[app.component.state.document.nodes[app.component.state.document.root].children[0]].children),3)
     assert_true(external_call["moxi_math_probe_semantics",Int32]()>6)
+    template_journey_check(app,window,renderer)
+    abbreviation_check(app)
+    structural_click_check(app,window,renderer)
     delete_hold_check(app,renderer)
     navigation_check(app,window,renderer)
     cross_slot_check(app,window,renderer)
+    shifted_alias_check(app)
     single_script_navigation_check(app)
     left_script_chain_check(app,window,renderer)
     authored_script_check(app,renderer)
@@ -645,6 +814,7 @@ def main() raises:
     transformed_hit_check(app)
     drag_selection_check(app,window)
     source_selection_check(app,renderer)
+    nested_source_check(app,window,renderer)
     typing_focus_check(app,window,renderer)
     window.close()
     close_math_font()

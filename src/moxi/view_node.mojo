@@ -5,6 +5,7 @@ Also defines the view-kind discriminant constants that tag every
 """
 
 
+from .text_frame import _TextFrame
 from .accessibility import Semantics, default_semantics
 from .geometry import Rect, Size
 from .layout import ALIGN_STRETCH, COLUMN_AXIS, JUSTIFY_START, LAYOUT_LINEAR
@@ -251,6 +252,7 @@ struct ViewNode(ImplicitlyCopyable):
     var enabled: Bool
     var cursor: Int
     var selection_anchor: Int
+    var _text_frame: _TextFrame
     var composition: String
     var composition_selection_start: Int
     var composition_selection_end: Int
@@ -320,6 +322,7 @@ struct ViewNode(ImplicitlyCopyable):
         self.enabled = True
         self.cursor = 0
         self.selection_anchor = -1
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -389,6 +392,7 @@ struct ViewNode(ImplicitlyCopyable):
         self.enabled = True
         self.cursor = 0
         self.selection_anchor = -1
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -459,6 +463,7 @@ struct ViewNode(ImplicitlyCopyable):
         self.enabled = True
         self.cursor = cursor
         self.selection_anchor = -1
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -530,6 +535,7 @@ struct ViewNode(ImplicitlyCopyable):
         self.enabled = True
         self.cursor = cursor
         self.selection_anchor = selection_anchor
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0

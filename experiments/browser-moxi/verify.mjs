@@ -5,6 +5,7 @@ const summarize = values => { const sorted = [...values].sort((a,b)=>a-b); retur
 
 export async function verify(bytes, fixture, nativeInitial, nativeFinal) {
   const runtime = await instantiateMoxi(bytes), app = runtime.create();
+  assert(runtime.invoke('moxi_abi_version')===1 && runtime.invoke('moxi_capabilities')===15,'FDG ABI v1 and capabilities');
   let comparisons = 0, maxError = 0;
   function near(actual, expected, tolerance) {
     const error = Math.abs(actual - expected); maxError = Math.max(maxError, error); comparisons++;

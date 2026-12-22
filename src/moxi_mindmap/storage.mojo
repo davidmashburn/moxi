@@ -1,5 +1,7 @@
-"""Optional macOS local I/O adapter. Model/layout/codec remain backend neutral."""
+"""Portable document storage and optional generic system/dialog services."""
 from std.ffi import external_call
+from moxi.system_services import application_support_directory
+from moxi.window_services import choose_path, FileDialogMode
 from .model import MindMapDocument
 from .codec import encode, decode
 
@@ -9,6 +11,7 @@ struct ResultField(Equatable, ImplicitlyCopyable):
     comptime PAYLOAD = Self(0)
     comptime REPORT = Self(1)
     comptime DIGEST = Self(2)
+    comptime SNAPSHOT = Self(3)
 
 struct LocalResult:
     var handle: UInt64
@@ -32,10 +35,12 @@ struct LocalResult:
 struct LocalFile:
     var path: String
     var digest: String
+    var snapshot: String
     var report: String
     def __init__(out self, path: String = ""):
         self.path = String(path[byte=0:path.byte_length()-9]) if path.endswith(".recovery") else path
         self.digest = "absent"
+        self.snapshot = ""
         self.report = ""
     def load(mut self, recovery: Bool = False) raises -> MindMapDocument:
         var path = self.path
@@ -49,16 +54,25 @@ struct LocalFile:
         var doc = decode(result.text(ResultField.PAYLOAD))
         self.digest = result.text(ResultField.DIGEST)
         self.report = result.text(ResultField.REPORT)
+        self.snapshot = result.text(ResultField.SNAPSHOT)
         return doc^
     def save(mut self, doc: MindMapDocument, recovery: Bool = False) raises:
         doc.validate()
         var path = self.path
         var payload = encode(doc)
         var expected = self.digest
-        var result = LocalResult(external_call["moxi_mm_write", UInt64](path.as_c_string_span().ptr(), payload.as_c_string_span().ptr(), expected.as_c_string_span().ptr(), Int32(recovery)))
+        var snapshot = self.snapshot
+        var result = LocalResult(external_call["moxi_mm_write_checked", UInt64](
+            path.as_c_string_span().ptr(), payload.as_c_string_span().ptr(),
+            expected.as_c_string_span().ptr(), Int32(recovery), snapshot.as_c_string_span().ptr(),
+        ))
         result.check()
         self.digest = result.text(ResultField.DIGEST)
         self.report = result.text(ResultField.REPORT)
+        if recovery:
+            self.snapshot = result.text(ResultField.SNAPSHOT)
+        elif self.digest != expected:
+            self.snapshot = ""
 
 def import_mm(path: String) raises -> Tuple[MindMapDocument, String]:
     var owned = path
@@ -67,7 +81,8 @@ def import_mm(path: String) raises -> Tuple[MindMapDocument, String]:
     return (decode(result.text(ResultField.PAYLOAD)), result.text(ResultField.REPORT))
 
 def draft_file() raises -> LocalFile:
-    var result = LocalResult(external_call["moxi_mm_draft_path", UInt64]())
+    var directory = recovery_directory()
+    var result = LocalResult(external_call["moxi_mm_draft_path", UInt64](directory.as_c_string_span().ptr()))
     result.check()
     return LocalFile(result.text(ResultField.PAYLOAD))
 
@@ -97,6 +112,14 @@ struct LocalSession:
         self.saved_generation = generation
         self.recovered_generation = generation
 
+    def adopt_loaded(mut self, var incoming: LocalFile, generation: Int, recovery: Bool):
+        # Open and Recover already have a disk copy. The first frame must
+        # never replace a pending snapshot with the saved version.
+        self.file = incoming^
+        self.draft = LocalFile()
+        self.saved_generation = -1 if recovery else generation
+        self.recovered_generation = generation
+
     def save(mut self, doc: MindMapDocument, generation: Int) raises:
         if self.file.path == "":
             raise Error("Choose a Save As destination")
@@ -111,6 +134,7 @@ struct LocalSession:
         # guard. Save As provides an escape by choosing a different destination.
         if candidate.path == self.file.path:
             candidate.digest = self.file.digest
+            candidate.snapshot = self.file.snapshot
         candidate.save(doc)
         self.file = candidate^
         self.saved_generation = generation
@@ -136,6 +160,15 @@ struct LocalSession:
         return "" if warning == "" else warning + "; edits recovered in " + self.draft.path + ".recovery. Use Save As for another destination."
 
 def choose_file(save: Bool, recovery: Bool = False) raises -> String:
-    var result = LocalResult(external_call["moxi_mm_choose", UInt64](Int32(2 if recovery else Int(save))))
-    result.check()
-    return result.text(ResultField.PAYLOAD)
+    var directory = recovery_directory() if recovery else ""
+    var saving = save and not recovery
+    var path = choose_path(FileDialogMode.SAVE if saving else FileDialogMode.OPEN,
+                          "Save Moxi mind map" if saving else "Open local mind map or .mm",
+                          initial_directory=directory)
+    if path == "":
+        raise Error("File choice cancelled")
+    return path
+
+
+def recovery_directory() raises -> String:
+    return application_support_directory() + "/MoxiMindmap/Recovery"

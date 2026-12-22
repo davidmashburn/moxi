@@ -12,6 +12,12 @@ source:
     target_directory: native
   - path: ../../native/button_state.h
     target_directory: native
+  - path: ../../native/moxi_window_events.h
+    target_directory: native
+  - path: ../../native/host_controls.h
+    target_directory: native
+  - path: ../../native/macos_host_controls.inc
+    target_directory: native
   - path: ../../native/macos_window_state.h
     target_directory: native
   - path: ../../native/macos_window_tables.def

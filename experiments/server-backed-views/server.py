@@ -23,7 +23,8 @@ STATIC_FILES = {
     '/experiments/server-backed-views/' + name
     for name in ('index.html', 'demo.mjs', 'adapter.mjs', 'local.mjs',
                  'local-worker.mjs', 'dist/density.wasm')
-} | {'/experiments/browser-moxi/runtime.mjs', '/experiments/shared/memory64.mjs',
+} | {'/experiments/browser-moxi/runtime.mjs', '/experiments/browser-moxi/fdg/input.mjs',
+     '/experiments/shared/memory64.mjs',
      '/experiments/shared/demo.css',
      '/native/hosts/moxi_web_host.mjs'}
 
@@ -158,6 +159,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
+        if self.command == 'HEAD':
+            return
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
@@ -171,6 +174,15 @@ class Handler(SimpleHTTPRequestHandler):
             self.send(403, {'error':'loopback same-origin requests only'})
             return False
         return True
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def serve_asset(self):
+        if self.command == 'HEAD':
+            super().do_HEAD()
+        else:
+            super().do_GET()
 
     def do_GET(self):
         if not self.allowed():
@@ -186,7 +198,8 @@ class Handler(SimpleHTTPRequestHandler):
                 result = {'active':len(data.jobs), 'max_active':data.max_active, 'cancelled':data.cancellations, 'completed':data.completed, 'tombstones':len(data.cancelled)}
             self.send(200, result)
         elif route in STATIC_FILES:
-            super().do_GET()
+            self.path = route
+            self.serve_asset()
         elif route == '/':
             # Canonical directory is required for relative modules and Wasm.
             query = urlsplit(self.path).query
@@ -196,7 +209,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
         elif route == '/experiments/server-backed-views/':
             self.path = '/experiments/server-backed-views/index.html'
-            super().do_GET()
+            self.serve_asset()
         else:
             self.send(404, {'error':'outside experiment routes'})
 

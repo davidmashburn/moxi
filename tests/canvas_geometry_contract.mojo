@@ -3,6 +3,7 @@ from std.collections import List
 from moxi import Rect, Point
 from moxi_canvas import *
 from moxi_canvas.geometry import GeometryCache
+from moxi_canvas.index import SpatialIndex
 from moxi_canvas.native import clip_scene
 from moxi.scene import Scene
 from moxi.style import Color
@@ -13,7 +14,40 @@ def check(value: Bool, message: String) raises:
     if not value:
         raise Error(message)
 
+def check_cell_updates() raises:
+    var index = SpatialIndex()
+    index.update(7, Rect(-12, -4, 16, 12))
+    var writes = index.writes
+    index.update(7, Rect(-11, -3, 16, 12))
+    check(index.writes == writes + 1 and index.bounds[7].x == -11, "same cells update exact bounds once")
+    for x in [-1, 1]:
+        for y in [-1, 1]:
+            var hits = index.query(Point(Float32(x), Float32(y)))
+            check(len(hits) == 1 and hits[0] == 7, "sub-cell move preserves each membership exactly once")
+    index.update(7, Rect(1, 1, 127, 10))
+    check(len(index.query(Point(-1, -1))) == 0 and len(index.query(Point(128, 1))) == 1, "move drops old cells and includes exact far boundary")
+    index.update(7, Rect(1, 1, 126, 10))
+    check(len(index.query(Point(128, 1))) == 0, "resize can change only the far cell")
+    index.update(7, Rect(1, 1, 40000, 10))
+    index.update(7, Rect(2, 1, 40000, 10))
+    check(len(index.large) == 1 and len(index.query(Point(30000, 1))) == 1, "large paths retain one overflow entry")
+    index.update(7, Rect(2, 1, 10, 10))
+    check(len(index.large) == 0 and len(index.query(Point(30000, 1))) == 0, "shrinking a large path retires overflow")
+
+    # The same bucket can contain both the old and new narrow-phase targets.
+    var doc = CanvasDocument()
+    doc.add(CanvasObject(1, Rect(10, 10, 80, 64), "Back"))
+    doc.add(CanvasObject(2, Rect(10, 10, 80, 64), "Front"))
+    var cache = GeometryCache()
+    var camera = Camera()
+    var prior = CanvasSnapshot(doc, camera, -1, cache)
+    doc.objects[1].bounds.x += 2
+    var moved = CanvasSnapshot(doc, camera, -1, cache)
+    check(prior.hit_object(Point(11, 20)) == 2 and moved.hit_object(Point(11, 20)) == 1, "same-cell move reveals the object behind")
+    check(moved.hit_object(Point(13, 20)) == 2 and moved.hit_object(Point(91, 20)) == 2, "overlap and new extent retain front identity")
+
 def main() raises:
+    check_cell_updates()
     check_edge_hits()
     var source = Scene()
     source.push_clip(1, Rect(10, 20, 100, 100))

@@ -1,9 +1,10 @@
 """Exercise the audited IR rewrites with a separately linked Wasm fixture."""
+import os
 from pathlib import Path
 from retarget import convert, float32_hex
 
 assert float32_hex(0.56) == '0x3FE1EB8520000000'
-for bad in ['call void @llvm.x86.sse2.pause()', 'call void asm sideeffect "nop", ""()']:
+for bad in ['  call void @exit(i32 0)', 'call void @llvm.x86.sse2.pause()', 'call void asm sideeffect "nop", ""()']:
     try:
         convert(bad)
     except ValueError:
@@ -41,6 +42,12 @@ define i64 @moxi_multiply(i64 %al, i64 %ah, i64 %bl, i64 %bh, i32 %high) {
   %out = select i1 %select, i64 %hi, i64 %lo
   ret i64 %out
 }
+declare void @llvm.trap()
+declare void @exit(i64)
+define void @moxi_exit() {
+  call void @exit(i64 1)
+  ret void
+}
 define void @moxi_fail() {
   call void @KGEN_CompilerRT_GetStackTrace()
   ret void
@@ -55,5 +62,5 @@ define {ty} @moxi_{op}_{suffix}({ty} %a, {ty} %b) {{
   ret {ty} %result
 }}
 """
-Path(__file__).with_name('dist').joinpath('runtime-test.ll').write_text(convert(fixture))
+Path(os.environ.get('MOXI_DIST', Path(__file__).with_name('dist'))).joinpath('runtime-test.ll').write_text(convert(fixture))
 print('IR audit rejection checks pass; runtime-test.ll generated')

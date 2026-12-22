@@ -105,7 +105,7 @@ async function check() {
             const initial = await state();
             await dragTo(id,pitch,tilt);
             assert.match(await page.locator('#comparison').innerText(),/Preview/);
-            assert.deepEqual((await state()).inputs,[String(pitch),String(tilt),String(tilt)]);
+            assert.deepEqual((await state()).inputs,[String(pitch),String(tilt),String(180-2*tilt),String(tilt)]);
             assert.equal(await page.locator(':focus').getAttribute('id'),id);
             await cleanHistory();
             if (viewport.width === 1180 || id === 'folded-tilt')
@@ -136,6 +136,37 @@ async function check() {
           assert.deepEqual(await state(),flatEdit);
           await undo(); assert.deepEqual(await state(),initial);
           await undo(); await cleanHistory();
+        });
+      await scenario('shared hinge opening',
+        'Enter flat, intermediate and steep openings. Compare to tilt entry, measure, edit via a handle and undo.',
+        'Opening and tilt produce identical patches. Measurements, selection, previews and history stay linked.',async () => {
+          await page.locator('#pick').selectOption('4');
+          await page.locator('#measure').click();
+          const initial = await state();
+          const opening = page.locator('#opening');
+          for (const angle of [180,134,30]) {
+            const tilt = (180-angle)/2;
+            await opening.fill(String(angle));
+            assert.equal(await page.locator('#tilt').inputValue(),String(tilt));
+            assert.deepEqual((await state()).faces,initial.faces);
+            await opening.press('Enter');
+            const edited = await state();
+            assert.deepEqual(edited.faces[0],initial.faces[0]);
+            assert.notDeepEqual(edited.faces[1],initial.faces[1]);
+            assert.ok(edited.adjacency.endsWith('hinge opening '+angle+'°'));
+            await undo();
+            assert.deepEqual(await state(),initial);
+            await numeric(20,tilt);
+            assert.deepEqual(await state(),edited);
+            await undo();
+          }
+          await opening.fill('90');
+          await page.locator('#folded-tilt').press('ArrowUp');
+          assert.equal(await opening.inputValue(),'88');
+          await page.keyboard.press('Escape');
+          assert.deepEqual(await state(),initial);
+          await undo();
+          await cleanHistory();
         });
       await scenario('keyboard access, steps and limits',
         'Tab from the page through all three circles. Use arrows, Home/End and Enter; undo or Escape.',
@@ -221,7 +252,9 @@ async function check() {
         'Rejections preserve the last valid geometry, draft inputs and undo history; Escape restores the committed inputs.',async () => {
           await numeric(24.5,60);
           const valid = await state();
-          for (const [parameter,bad] of [['pitch',''],['pitch','9.9'],['pitch','30.1'],['pitch','12.34'],['tilt',''],['tilt','-1'],['tilt','76'],['tilt','2.5']]) {
+          for (const [parameter,bad] of [['pitch',''],['pitch','9.9'],['pitch','30.1'],['pitch','12.34'],
+            ['pitch','20.00000000001'],['opening',''],['opening','28'],['opening','182'],
+            ['opening','91'],['opening','30.5'],['tilt',''],['tilt','-1'],['tilt','76'],['tilt','2.5']]) {
             await page.locator('#'+parameter).fill(bad);
             await apply();
             assert.match(await page.locator('#status').innerText(),/rejected/);
@@ -230,7 +263,7 @@ async function check() {
             assert.deepEqual(await state(),valid);
           }
           for (const id of ['flat-pitch','folded-pitch','folded-tilt']) {
-            const invalid = id === 'folded-tilt' ? 'pitch' : 'tilt';
+            const invalid = id === 'folded-tilt' ? 'pitch' : id === 'flat-pitch' ? 'opening' : 'tilt';
             await page.locator('#'+invalid).fill('999');
             await dragTo(id,25,65);
             assert.match(await page.locator('#status').innerText(),/rejected/);

@@ -36,7 +36,8 @@ def main():
         if (result.returncode, result.stdout.strip()) != (code, output):
             raise RuntimeError(f"{flag}: {result!r}")
     DEST.mkdir(exist_ok=True)
-    subprocess.run([binary, "--replay"], env=dict(os.environ, MOXI_COHORT_CAPTURE=str(DEST)), check=True)
+    subprocess.run(["bash", HERE / "build.sh", "--replay"], check=True)
+    subprocess.run([binary.with_name("notebook-replay"), "--replay"], env=dict(os.environ, MOXI_COHORT_CAPTURE=str(DEST)), check=True)
     slides = []
     for name, phase, caption, action, expected in SLIDES:
         image = DEST / (name + ".png")

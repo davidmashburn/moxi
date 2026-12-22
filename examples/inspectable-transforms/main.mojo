@@ -1,6 +1,8 @@
 """I19's two bounded native consumers. No shared framework or private imports."""
 from std.ffi import external_call
 from std.sys import argv
+from std.sys.defines import get_defined_int
+from record import command_fields
 from std.math import round
 from moxi import Rect, Point
 from moxi.native_instance import MacOSWindowInstance
@@ -66,12 +68,8 @@ struct Record(ImplicitlyCopyable):
 
 
 def decode(text: String, kind: Consumer) raises -> Record:
-    var value = text
-    var operation = kind.operation()
-    var target = kind.target()
-    if external_call["it_decode", Int32](value.as_c_string_span().ptr(),operation.as_c_string_span().ptr(),target.as_c_string_span().ptr()) != 1:
-        raise Error("Unrecognized command: version, operation, target or integer fields invalid.")
-    var result = Record(Int(external_call["it_value", Int64](Int32(0))),Int(external_call["it_value", Int64](Int32(1))),Int(external_call["it_value", Int64](Int32(2))))
+    var values = command_fields(text, kind.operation(), kind.target())
+    var result = Record(values[1], values[2], values[3])
     if not kind.valid(result.before) or not kind.valid(result.after):
         raise Error("Command exceeds this consumer's X constraint.")
     return result
@@ -79,7 +77,19 @@ def decode(text: String, kind: Consumer) raises -> Record:
 
 def label(slot: Int32, text: String, x: Float32, y: Float32, w: Float32, h: Float32, size: Float32 = 13):
     var owned = text
-    external_call["it_label", NoneType](slot,owned.as_c_string_span().ptr(),x,y,w,h,size)
+    external_call["moxi_window_set_label_at", NoneType](slot,owned.as_c_string_span().ptr(),x,y,w,h,
+        Float32(0.86),Float32(0.91),Float32(0.98),Float32(1),size,Int32(1))
+
+
+def numeric_input(var text: String, focused: Bool):
+    var end = Int32(text.byte_length())
+    var empty = String()
+    external_call["moxi_window_set_text_input_at", NoneType](Int32(0),text.as_c_string_span().ptr(),
+        Float32(88),Float32(84),Float32(114),Float32(38),Float32(0.07),Float32(0.10),Float32(0.15),Float32(1),
+        Float32(0.95),Float32(0.95),Float32(1),Float32(1),Float32(4),Float32(16),Int32(0),Int32(focused),
+        end,end,end,empty.as_c_string_span().ptr(),Int32(0),Int32(0))
+    if not focused:
+        external_call["moxi_window_focus_canvas", NoneType]()
 
 
 struct Body:
@@ -275,20 +285,22 @@ struct Body:
             _ = self.spatial.set_camera(camera)
 
     def paint(mut self, slot: Int32) raises:
-        external_call["it_clip", NoneType](self.bounds.x,self.bounds.y,self.bounds.width,self.bounds.height)
+        external_call["moxi_window_set_clip", NoneType](Int32(1),self.bounds.x,self.bounds.y,self.bounds.width,self.bounds.height)
         if self.kind == Consumer.SPATIAL and not self.spatial.render(slot):
             raise Error("Native spatial frame failed to render/compose")
         if self.kind == Consumer.CANVAS:
             # Paint and hit-test the same public Moxi CanvasSnapshot publication.
             var snapshot = CanvasSnapshot(self.canvas.preview(self.doc),self.canvas.camera)
             for bounds in snapshot.bounds:
-                external_call["it_card", NoneType](bounds.x,bounds.y,bounds.width,bounds.height)
+                external_call["moxi_window_add_custom_rounded_rect", NoneType](bounds.x,bounds.y,bounds.width,bounds.height,
+                    Float32(0.09),Float32(0.40),Float32(0.39),Float32(1),Float32(0.35),Float32(0.85),Float32(0.75),Float32(1),Float32(2),Float32(12))
         else:
             for line in self.spatial.overlays(SpatialTool.AXIS_X):
-                external_call["it_line", NoneType](Float32(line.x1),Float32(line.y1),Float32(line.x2),Float32(line.y2),Float32(line.color.x),Float32(line.color.y),Float32(line.color.z),Float32(3 if line.handle else 1))
+                external_call["moxi_window_add_custom_line", NoneType](Float32(line.x1),Float32(line.y1),Float32(line.x2),Float32(line.y2),Float32(line.color.x),Float32(line.color.y),Float32(line.color.z),Float32(1),Float32(3 if line.handle else 1))
 
 
 struct Demo:
+    var buttons: List[Rect]
     var source: Body
     var copy: Body
     var numeric: String
@@ -315,11 +327,46 @@ struct Demo:
         self.scale = scale
         var title = "I19  /  Move a canvas card" if kind == Consumer.CANVAS else "I19  /  Edit a projected spatial X parameter"
         var units = "World X: whole canvas points, 0 to 360. Vertical position is fixed." if kind == Consumer.CANVAS else "World X: integer milliworld units, -1000 to 1000 (1000 = 1 world unit). Public Moxi + experimental Metal."
-        external_call["it_init", NoneType](title.as_c_string_span().ptr(),units.as_c_string_span().ptr())
+        external_call["moxi_window_bind_key", NoneType](Int32(KEY_ENTER), Int32(0))
+        external_call["moxi_window_bind_key", NoneType](Int32(KEY_ESCAPE), Int32(0))
+        external_call["moxi_window_bind_key", NoneType](Int32(ord("z")), Int32(MOD_COMMAND))
+        external_call["moxi_window_set_surface", NoneType](Float32(0.035),Float32(0.05),Float32(0.075),Float32(1))
+        external_call["moxi_window_begin_frame", NoneType]()
+        label(0,title,24,16,1100,34,25)
+        label(1,units,24,53,1100,26)
+        label(2,"SOURCE  /  drag the card or red X handle; release keeps preview",24,158,540,24,12)
+        label(3,"REPLAY COPY  /  independent document, same initial revision",644,158,530,24,12)
+        label(4,"Exact X",24,86,64,25)
+        label(5,"Enter: commit  /  Escape: cancel  /  Cmd-Z: undo  /  Left & Right: preview",24,706,1130,25)
+        label(6,"Versioned semantic command (world value, never screen coordinates)",24,572,1130,24)
+        self.buttons = List[Rect]()
+        self.button("Preview",218,90)
+        self.button("Cancel",316,90)
+        self.button("Commit",414,90)
+        self.button("Undo",512,90)
+        self.button("Reproject / resize",644,186)
+        self.button("Replay command",840,170)
+        self.button("Undo copy",1020,154)
+
+    def button(mut self, var title: String, x: Float32, width: Float32):
+        external_call["moxi_window_set_button_at", NoneType](Int32(len(self.buttons)),title.as_c_string_span().ptr(),
+            x,Float32(86),width,Float32(34),Float32(0.10),Float32(0.16),Float32(0.24),Float32(1),
+            Float32(0.94),Float32(0.96),Float32(1),Float32(1),Float32(5),Float32(13),
+            Int32(0),Int32(0),Int32(0),Int32(0),Int32(1))
+        self.buttons.append(Rect(x,86,width,34))
+
+    def hit(self, x: Float32, y: Float32) -> Int32:
+        for i in range(len(self.buttons)):
+            if self.buttons[i].contains(Point(x,y)):
+                return Int32(i)
+        return Control.NONE.value
 
     def preview(mut self):
-        var text = self.numeric
-        var value = Int(external_call["it_integer", Int64](text.as_c_string_span().ptr()))
+        var value = -9223372036854775807 - 1
+        try:
+            value = Int(self.numeric.strip())
+        except:
+            pass
         self.message = "Preview only. Enter or Commit accepts one undo unit; Escape cancels." if self.source.preview(value) else "Invalid X: use a whole value within the displayed constraint. No commit available."
 
     def apply(mut self, text: String) -> Bool:
@@ -380,7 +427,7 @@ struct Demo:
                 self.copy.layout(max(Float32(300),event.size.width-670-Float32(120 if self.changed else 0)),self.changed,self.scale)
         elif event.kind == POINTER_DOWN_KIND:
             self.focus = x >= 88 and x <= 202 and y >= 84 and y <= 122
-            self.armed = Control(external_call["it_hit", Int32](x,y))
+            self.armed = Control(self.hit(x,y))
             if self.focus:
                 self.dragging = False
             elif self.armed == Control.NONE and x < 620 and y >= 192 and y <= 522:
@@ -393,7 +440,7 @@ struct Demo:
             if self.armed != Control.NONE:
                 var control = self.armed
                 self.armed = Control.NONE
-                if control.value == external_call["it_hit", Int32](x,y):
+                if control.value == self.hit(x,y):
                     self.action(control)
             elif self.dragging:
                 self.dragging = False
@@ -420,17 +467,18 @@ struct Demo:
     def draw(mut self) raises:
         _ = self.source.spatial.poll()
         _ = self.copy.spatial.poll()
-        external_call["it_numeric", NoneType](self.numeric.as_c_string_span().ptr(),Int32(self.focus))
+        numeric_input(self.numeric,self.focus)
         label(7,String("Committed X ",self.source.value(),"  /  preview X ",self.source.value(True),"  /  revision ",self.source.revision(),"  /  undo ",self.source.depth()),24,532,585,28)
         label(8,String("Committed X ",self.copy.value(),"  /  revision ",self.copy.revision(),"  /  undo ",self.copy.depth()),644,532,530,28)
         label(9,self.record if self.record != "" else "No command yet. Commit a source preview.",24,604,1150,46,12)
         label(10,self.message,24,124,590,30,12)
         label(11,self.copy_message,644,124,530,30,12)
         label(12,"Preconditions: exact target identity, expected document revision, original world X; undo never rewinds revision.",24,662,1140,32,12)
-        external_call["it_paint_begin", NoneType]()
+        external_call["moxi_window_begin_custom_paint", NoneType]()
         self.source.paint(0)
         self.copy.paint(1)
-        external_call["it_paint_end", NoneType]()
+        external_call["moxi_window_set_clip", NoneType](Int32(0),Float32(0),Float32(0),Float32(0),Float32(0))
+        external_call["moxi_window_end_frame", NoneType]()
 
 
 def drain(mut window: MacOSWindowInstance, mut app: Demo) raises:
@@ -449,7 +497,10 @@ def require(ok: Bool, message: String) raises:
 
 
 def inject(mut window: MacOSWindowInstance, mut app: Demo, kind: Int, x: Float32 = 0, y: Float32 = 0, key: Int = 0, modifiers: Int = 0) raises:
-    external_call["it_inject", NoneType](Int32(kind),x,y,Int32(key),Int32(modifiers))
+    if kind == KEY_DOWN_KIND:
+        external_call["moxi_replay_dispatch_key", NoneType](Int32(key),Int32(modifiers))
+    else:
+        external_call["moxi_replay_inject", NoneType](Int32(kind),x,y,Int32(key),Int32(modifiers))
     drain(window,app)
 
 
@@ -461,18 +512,18 @@ def click(mut window: MacOSWindowInstance, mut app: Demo, x: Float32, y: Float32
 def input(mut window: MacOSWindowInstance, mut app: Demo, text: String) raises:
     click(window,app,140)
     var value = text
-    external_call["it_input", NoneType](value.as_c_string_span().ptr())
+    external_call["moxi_replay_replace_field_text", NoneType](value.as_c_string_span().ptr())
     drain(window,app)
 
 
 def capture(mut window: MacOSWindowInstance, mut app: Demo, directory: String, name: String) raises:
     drain(window,app)
     var path = String(directory,"/",name,".png")
-    external_call["it_capture", NoneType](path.as_c_string_span().ptr())
+    require(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()) == 1,"Capture failed")
     path = String(directory,"/",name,".json")
-    var state = String('{"window_points":[',external_call["it_extent", Float64](Int32(0)),',',external_call["it_extent", Float64](Int32(1)),
+    var state = String('{"window_points":[',external_call["moxi_window_width", Float32](),',',external_call["moxi_window_height", Float32](),
                        '],"scale":',app.scale,',"reprojected":',Int(app.changed),',"dragging":',Int(app.dragging),',"source":',app.source.observation(),',"copy":',app.copy.observation(),'}')
-    external_call["it_write", NoneType](path.as_c_string_span().ptr(),state.as_c_string_span().ptr())
+    require(external_call["moxi_file_write_utf8_atomic", Int32](path.as_c_string_span().ptr(),state.as_c_string_span().ptr()) == 1,"Write failed")
 
 
 def visible_grab(app: Demo) -> Point:
@@ -655,13 +706,13 @@ def replay(mut window: MacOSWindowInstance, mut app: Demo, directory: String) ra
     var parsed = decode(record,app.source.kind)
     require(parsed.revision == revision and parsed.before == initial and parsed.after == target,"Wrong semantic recording")
     var path = directory+"/command.json"
-    external_call["it_write", NoneType](path.as_c_string_span().ptr(),record.as_c_string_span().ptr())
+    require(external_call["moxi_file_write_utf8_atomic", Int32](path.as_c_string_span().ptr(),record.as_c_string_span().ptr()) == 1,"Write failed")
     capture(window,app,directory,"05-committed-command")
     inject(window,app,KEY_DOWN_KIND,key=122,modifiers=MOD_COMMAND)
     require(app.source.value() == initial and app.source.revision() == revision+2 and app.source.depth() == 0,"Undo rewound revision or failed to restore original X")
     capture(window,app,directory,"06-source-undo")
     click(window,app,730)
-    external_call["it_resize", NoneType](Int32(1320),Int32(800))
+    external_call["moxi_replay_resize", NoneType](Float32(1320),Float32(800))
     drain(window,app)
     require(app.changed and app.copy.value() == initial and app.copy.revision() == copy_revision and app.copy.depth() == 0,"Layout change mutated semantic document")
     click(window,app,920)
@@ -761,7 +812,10 @@ def main() raises:
     window.open(config,60,850)
     var app = Demo(kind,window.handle,Float64(external_call["moxi_window_scale_factor", Float32]()))
     if len(args) == 4 and args[2] == "--replay":
-        replay(window,app,args[3])
+        comptime if get_defined_int["MOXI_REPLAY", 0]():
+            replay(window,app,args[3])
+        else:
+            raise Error("Build with --replay to enable replay")
     else:
         while window.is_open():
             drain(window,app)

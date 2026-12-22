@@ -61,7 +61,7 @@ def main():
     dirty = bool(git("status", "--porcelain", "--", "examples/motion-model", "src/moxi", "native"))
     model_log = run_check([sys.executable, str(HERE / "run.py"), "--model-check"], OUT / "model-check.log")
     ui_log = run_check([sys.executable, str(HERE / "run.py"), "--replay", str(OUT)], OUT / "ui-check.log")
-    source_paths = sorted(HERE.glob("*.mojo")) + [HERE / "native.m", HERE / "run.py", HERE / "reproduce.py", HERE / "check_slideshow.py"]
+    source_paths = sorted(HERE.glob("*.mojo")) + [ROOT / "native/tests/macos_window_replay.m", HERE / "run.py", HERE / "reproduce.py", HERE / "check_slideshow.py"]
     source_hashes = {str(p.relative_to(ROOT)): digest(p) for p in source_paths}
     slides, captures = [], []
     for name, phase, caption, action, expected in SLIDES:

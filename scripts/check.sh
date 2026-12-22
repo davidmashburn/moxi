@@ -58,6 +58,11 @@ clang -Wall -Wextra -Werror -fobjc-arc -fmodules \
 pixi run native-text-parity
 pixi run native-paragraph-test
 pixi run native-screenshot-check
+mojo build -I src -Xlinker native/macos_metal.o \
+  -Xlinker -framework -Xlinker Metal -Xlinker -framework -Xlinker QuartzCore \
+  -Xlinker -framework -Xlinker Cocoa -Xlinker -framework -Xlinker Foundation \
+  tests/metal_scene_lesson.mojo -o dist/moxi-metal-scene-lesson
+./dist/moxi-metal-scene-lesson
 pixi run native-control-text-alignment
 pixi run native-workbench-capacity
 pixi run native-custom-rect-equivalence

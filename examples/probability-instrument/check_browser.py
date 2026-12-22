@@ -1,4 +1,4 @@
-"""Exercise the running example with Chrome. Run with PYTHONPATH=python."""
+"""Exercise the running example with Chrome or WebKit. Run with PYTHONPATH=python."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -94,15 +94,17 @@ def attachment_check(page, capture):
     expect(probe).to_contain_text("committed reference 0.2 · change 0")
     outcome.select_option("2")
 
-    # Halfway to the top vertex from the opposite edge gives P(2) = 0.5.
+    # WebKit rounds pointer coordinates down to whole pixels. Stay on the
+    # feasible side of P(2) = 0.5, then enter the exact boundary numerically.
     triangle = page.locator("#triangle")
     pt = triangle.evaluate("""svg => {
         const p = new DOMPoint(300,105).matrixTransform(svg.getScreenCTM());
-        return [p.x,p.y];
+        return [p.x,Math.ceil(p.y)];
     }""")
     page.mouse.move(*pt)
     page.mouse.down()
-    expect(page.locator("#draft td")).to_have_text(["0.5", "0", "0.5", "1"])
+    expect(apply).to_be_enabled()
+    assert .488 <= float(target.input_value()) <= .5
     page.keyboard.press("Escape")
     page.mouse.move(pt[0], pt[1] - 5)
     page.mouse.up()
@@ -110,6 +112,12 @@ def attachment_check(page, capture):
     expect(page.locator("#draft td")).to_have_text(["—"] * 4)
     page.mouse.click(*pt)
     expect(apply).to_be_enabled()
+    tail = float(target.input_value())
+    assert .488 <= tail <= .5
+    target.press("Enter")
+    expect(page.locator("#saved td")).to_have_text([f"{tail:g}", f"{1 - 2 * tail:g}", f"{tail:g}", "1"])
+    target.fill("0.5")
+    expect(page.locator("#draft td")).to_have_text(["0.5", "0", "0.5", "1"])
     target.press("Enter")
     expect(page.locator("#saved td")).to_have_text(["0.5", "0", "0.5", "1"])
     target.fill(".8")
@@ -142,6 +150,95 @@ def attachment_check(page, capture):
         expect(page.locator("#saved td")).to_have_text(["0.25", "0.5", "0.25", "1"])
 
 
+def delayed_previews(page, capture):
+    page.reload()
+    target = page.locator("#target")
+    pin = page.locator("#pin")
+    apply = page.locator("#apply")
+    attachment = page.locator("#attachment")
+    draft = page.locator("#draft td")
+    status = page.get_by_role("status")
+
+    # Hold real server replies at JSON delivery. Each release runs the waiting
+    # preview continuation before the next browser task, including stale ones.
+    page.evaluate("""() => {
+        const json = Response.prototype.json;
+        window.replies = [];
+        Response.prototype.json = async function() {
+            const data = await json.call(this);
+            if (new URL(this.url).pathname !== '/preview') return data;
+            return new Promise(resolve => replies.push(() => resolve(data)));
+        };
+    }""")
+
+    def request(value):
+        count = page.evaluate("replies.length")
+        target.fill(value)
+        page.wait_for_function("n => replies.length > n", arg=count)
+        expect(apply).to_be_disabled()
+        return count
+
+    def release(index):
+        page.evaluate("""i => new Promise(done => {
+            replies[i]();
+            setTimeout(done, 0);
+        })""", index)
+
+    def unchanged():
+        expect(apply).to_be_disabled()
+        expect(draft).to_have_text(["—"] * 4)
+        expect(page.locator("#saved td")).to_have_text(["0.25", "0.5", "0.25", "1"])
+
+    first = request(".3")
+    second = request(".4")
+    page.keyboard.press("Escape")
+    for reply in (second, first):
+        release(reply)
+        unchanged()
+        expect(status).to_have_text("Preview discarded.")
+    capture("delayed-escape")
+
+    free = request(".8")
+    attachment.select_option("geometry")
+    transferred = request(".7")
+    pin.check()
+    release(transferred)
+    unchanged()
+    expect(status).to_have_text("Current mean pinned.")
+    rejected = request(".8")
+    release(rejected)
+    expect(status).to_contain_text("possible mean is 1.6 to 1.8")
+    release(free)
+    unchanged()
+    expect(status).to_contain_text("possible mean is 1.6 to 1.8")
+    capture("delayed-pin")
+
+    stale_error = request(".9")
+    pinned = request(".4")
+    pin.uncheck()
+    release(pinned)
+    unchanged()
+    expect(status).to_have_text("Mean released.")
+
+    # A transfer preserves the current request. Release stale successes
+    # before and after it, then a stale rejection from the pinned edit.
+    oldest = request(".3")
+    superseded = request(".6")
+    current = request(".4")
+    attachment.select_option("plot")
+    release(superseded)
+    unchanged()
+    release(current)
+    expect(apply).to_be_enabled()
+    release(oldest)
+    release(stale_error)
+    expect(status).to_contain_text("Preview shown.")
+    expect(draft).to_have_text(["0.2", "0.4", "0.4", "1.2"])
+    capture("delayed-transfer")
+    apply.click()
+    expect(page.locator("#saved td")).to_have_text(["0.2", "0.4", "0.4", "1.2"])
+
+
 def fractional_layout(page, capture):
     page.reload()
     values = ["0.2222222", "0.4444444", "0.3333333", "1.111111"]
@@ -161,6 +258,7 @@ def fractional_layout(page, capture):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--browser", choices=("chrome", "webkit"), default="chrome")
     parser.add_argument("--capture", type=Path)
     parser.add_argument("--capture-state", action="append", help="Retain only this width-state PNG; repeat as needed.")
     args = parser.parse_args()
@@ -172,8 +270,8 @@ if __name__ == "__main__":
               "runs": []}
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = pw.chromium.launch(channel="chrome")
-        record["browser"] = "Chrome " + browser.version
+        browser = pw.webkit.launch() if args.browser == "webkit" else pw.chromium.launch(channel="chrome")
+        record["browser"] = ("WebKit " if args.browser == "webkit" else "Chrome ") + browser.version
         try:
             for width, height in ((1280, 800), (390, 844)):
                 page = browser.new_page(viewport={"width": width, "height": height})
@@ -210,9 +308,10 @@ if __name__ == "__main__":
                 exercise(page)
                 attachment_check(page, capture)
                 fractional_layout(page, capture)
+                delayed_previews(page, capture)
                 assert not errors, errors
                 run["outcome"] = "PASS"
-                print(f"PASS Chrome {browser.version}, {width} × {height}")
+                print(f"PASS {record['browser']}, {width} × {height}")
                 page.close()
         finally:
             record["completedAt"] = datetime.now(timezone.utc).isoformat()

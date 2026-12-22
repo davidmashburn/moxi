@@ -3,15 +3,18 @@
 from enum import Enum
 from pathlib import Path
 import hashlib
-import importlib.util
 import json
 import math
 import platform
 import struct
 import subprocess
+import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from native_gallery import staged_gallery
+
 DEST = ROOT / "artifacts/demo-slideshows/spatial-assembly"
 LOG = Path("/tmp/moxi-d07-gallery-replay.log")
 
@@ -67,21 +70,32 @@ def source_snapshot():
     paths = set()
     for directory in ("examples/spatial-assembly", "examples/spatial-explorer", "native/spatial", "src/moxi_spatial", "src/moxi", "tests/spatial"):
         paths.update(p for p in (ROOT / directory).rglob("*") if p.suffix in {".m", ".h", ".inc", ".hpp", ".cpp", ".mojo", ".sh", ".py", ".md"})
-    for name in ("native/macos_window.m", "native/macos_window_state.h", "native/macos_window_tables.def", "native/macos_composition.h", "native/macos_composition.inc", "native/macos_metal.m", "native/macos_text.m", "native/macos_paragraph.h", "scripts/demo_slideshows.py", "pixi.lock", "pixi.toml"):
+    for name in (
+        "native/tests/macos_window_replay.m", "native/macos_window.m",
+        "native/macos_window_state.h", "native/macos_window_tables.def",
+        "native/button_state.h", "native/host_controls.h", "native/moxi_window_events.h",
+        "native/macos_composition.h", "native/macos_metal.m", "native/macos_text.m",
+        "native/macos_paragraph.h", "scripts/demo_slideshows.py", "scripts/native_gallery.py", "pixi.lock", "pixi.toml",
+    ):
         paths.add(ROOT / name)
-    paths.update((ROOT / "native").glob("*.inc"))
+    paths.update((ROOT / "native").glob("macos_*.inc"))
     files = {str(p.relative_to(ROOT)): sha(p.read_bytes()) for p in sorted(paths)}
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     return revision, files
 
 
 def main():
+    with staged_gallery(DEST, ("provenance.json", "timing.json")) as stage:
+        fingerprint = capture(stage)
+    print(f"PASS: {len(STATES)} native offscreen captures; source {fingerprint}; one geometry / two targets; 60 timing pairs")
+
+
+def capture(stage):
     revision, files = source_snapshot()
-    DEST.mkdir(parents=True, exist_ok=True)
-    build_command = ["bash", "examples/spatial-assembly/build.sh"]
-    replay_command = ["./dist/spatial-assembly/assembly", "--replay", "artifacts/demo-slideshows/spatial-assembly"]
+    build_command = ["bash", "examples/spatial-assembly/build.sh", "--replay"]
+    replay_command = ["./dist/spatial-assembly/assembly-replay", "--replay", "artifacts/demo-slideshows/spatial-assembly"]
     build_seconds = run(build_command, "/tmp/moxi-d07-gallery-build.log")
-    replay_seconds = run(replay_command, LOG)
+    replay_seconds = run([*replay_command[:-1], str(stage)], LOG)
     lines = LOG.read_text().splitlines()
     samples = [list(map(float, line.split()[1:])) for line in lines if line.startswith("TIMING ")]
     if len(samples) != 120 or not any(line.startswith("PASS assembly native public replay") for line in lines):
@@ -98,7 +112,7 @@ def main():
     dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all", "--", *files], cwd=ROOT, text=True).splitlines()
     slides = []
     for name, phase, caption, action, expected in STATES:
-        data = (DEST / f"{name}.png").read_bytes()
+        data = (stage / f"{name}.png").read_bytes()
         if data[:8] != b"\x89PNG\r\n\x1a\n":
             raise ValueError(f"Invalid native PNG: {name}")
         slides.append(dict(scenario_id=name, phase=phase.value, capture_kind="offscreen-render",
@@ -111,8 +125,9 @@ def main():
                     scale=slides[0]["dimensions"][0] / 1200,
                     fixture=f"4 objects; 3 hierarchy levels; {vertices:,} shared expanded vertices; {gpu_bytes:,} GPU geometry bytes; source SHA-256 {fingerprint}; uncommitted scoped source: {bool(dirty)}",
                     reproduce="python3 examples/spatial-assembly/gallery.py", slides=slides)
-    (DEST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    executable = ROOT / "dist/spatial-assembly/assembly"
+    manifest["capture_sequence"] = [name + ".png" for name, *_ in STATES]
+    (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    executable = ROOT / "dist/spatial-assembly/assembly-replay"
     provenance = dict(base_revision=revision, uncommitted_source=bool(dirty), scoped_git_status=dirty,
                       source_sha256=fingerprint, files=files,
                       captured_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -121,9 +136,10 @@ def main():
                       sdk=subprocess.check_output(["xcrun", "--show-sdk-version"], text=True).strip(),
                       executable_sha256=sha(executable.read_bytes()), executable_bytes=executable.stat().st_size,
                       cwd=".", build_command=build_command, replay_command=replay_command,
+                      replay_output_staged=True,
                       build_wall_seconds=build_seconds, replay_wall_seconds=replay_seconds,
                       logs=["/tmp/moxi-d07-gallery-build.log", str(LOG)], replay_log_sha256=sha(LOG.read_bytes()))
-    (DEST / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
+    (stage / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     per_view = {str(view): distribution([row[1:] for row in samples if row[0] == view]) for view in (0, 1)}
     paired = [[a+b for a, b in zip(samples[i][1:], samples[i+1][1:])] for i in range(0, 120, 2)]
     timing = dict(units="milliseconds", fixture="60 consecutive iterations, both cameras changed and both targets rendered synchronously; no sustained rate/thermal or input-to-photon measurement",
@@ -133,12 +149,8 @@ def main():
                   camera_mesh_uploads=0, camera_derived_mesh_builds=0, camera_control_builds=0, idle_submissions=0, idle_seconds=.3,
                   samples=samples,
                   limits="CPU is process user+system time and can include worker activity. GPU uses command-buffer timestamps; wait includes queue/synchronization. Publication copies RGBA to owner-scoped NSImage and composes a draw slot. Total ends before AppKit end-frame/compositor/scanout. Sequential pair sums matching phases across two view calls, excluding inter-call/app overhead; it is not end-to-end frame time. Phases overlap; do not sum CPU/GPU/wait. Shared GPU bytes exclude two targets, depth textures, images and pipelines. D05 production/performance gate remains OPEN.")
-    (DEST / "timing.json").write_text(json.dumps(timing, indent=2, allow_nan=False) + "\n")
-    spec = importlib.util.spec_from_file_location("demo_slideshows", ROOT / "scripts/demo_slideshows.py")
-    gallery = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gallery)
-    (DEST / "index.html").write_text(gallery.render(gallery.load_manifest(DEST / "manifest.json")))
-    print(f"PASS: {len(slides)} native offscreen captures; source {fingerprint}; one geometry / two targets; 60 timing pairs")
+    (stage / "timing.json").write_text(json.dumps(timing, indent=2, allow_nan=False) + "\n")
+    return fingerprint
 
 
 if __name__ == "__main__":

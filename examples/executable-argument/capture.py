@@ -19,6 +19,49 @@ from demo_slideshows import load_manifest, render
 DEMO = "v05-executable-argument"
 
 
+def check_replacement(page, export):
+    """A later insertion replaces the whole snapshot, independently of saved edits."""
+    item = page.locator
+    earlier = "Earlier comparison " + "y" * 120
+    item("#note").fill(earlier)
+    item("#save").click()
+    item("#insert").click()
+    item("#riders").fill("17")
+    item("#dispatch").select_option("80")
+    note = 'Café → <b>“trip”</b> & ' + "x" * 120
+    item("#note").fill(note)
+    item("#insert").click()
+    finding = "17 riders at $80 dispatch. Vouchers $102 · Shuttle $114. Vouchers save $12 per run. " + note
+    chart = item("#chart svg").evaluate("svg => svg.outerHTML")
+    item("#reopen").click()
+    expect(item("#note")).to_have_value(earlier)
+    item("#supported").uncheck()
+    expect(item("#inserted")).to_have_text(finding + " Source: fixture T1, through-zero cost fit.")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    with page.expect_download() as download:
+        item("#export").click()
+    download.value.save_as(export)
+    page.reload()
+    expect(item("#reopen")).to_be_disabled()
+    expect(item("#export")).to_be_disabled()
+    expect(item("#saved")).to_be_empty()
+    page.goto(export.as_uri())
+    page.reload()
+    expect(item("meta[charset]")).to_have_attribute("charset", "utf-8")
+    expect(page.get_by_text(finding, exact=True)).to_be_visible()
+    expect(item("main")).to_contain_text("At $80 dispatch, costs tie at 20 riders.")
+    expect(item("main")).not_to_contain_text("Earlier comparison")
+    assert item("script,input,button,select,b").count() == 0
+    assert item("figure svg").evaluate("svg => svg.outerHTML") == chart
+    expect(item("figure svg")).to_be_visible()
+    assert item("figure svg").evaluate("""svg => {
+        const point = svg.querySelector("polyline").points.getItem(17);
+        const dot = svg.querySelector("circle");
+        return dot.cx.baseVal.value === point.x && dot.cy.baseVal.value === point.y;
+    }""")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 def capture(output):
     output.mkdir(parents=True, exist_ok=True)
     slides = []
@@ -29,6 +72,7 @@ def capture(output):
         browser = pw.chromium.launch(channel="chrome")
         version = browser.version
         page = browser.new_page(viewport=dict(width=1120, height=1220))
+        page.context.set_offline(True)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(article.as_uri())
         item = page.locator
@@ -118,6 +162,7 @@ def capture(output):
         expect(item("#result")).to_contain_text("0 to 60")
         item("#restore").click()
         expect(item("#result")).to_contain_text("Shuttle saves $40")
+        check_replacement(page, Path(tmp) / "replacement.html")
         assert not errors, errors
         browser.close()
 

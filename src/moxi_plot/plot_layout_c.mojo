@@ -715,8 +715,30 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                     var p=indices[j]
                     var q=indices[(j+1)%3]
                     if (z[p]<=level and level<z[q]) or (z[q]<=level and level<z[p]):
-                        var f=(level-z[p])/(z[q]-z[p])
-                        cx.append(x[p]+f*(x[q]-x[p]))
-                        cy.append(y[p]+f*(y[q]-y[p]))
+                        # Preserve exact vertex hits so a point contact cannot
+                        # round into a short selectable segment.
+                        if level == z[p] or level == z[q]:
+                            var vertex = p if level == z[p] else q
+                            cx.append(x[vertex])
+                            cy.append(y[vertex])
+                        else:
+                            var span = z[q] - z[p]
+                            var f: Float32
+                            if isfinite(span):
+                                f = (level - z[p]) / span
+                            else:
+                                # Widen before subtracting. Start at the nearer
+                                # end to retain small displacements.
+                                var dp = Float64(level) - Float64(z[p])
+                                var dq = Float64(level) - Float64(z[q])
+                                if abs(dq) < abs(dp):
+                                    var tmp = p
+                                    p = q
+                                    q = tmp
+                                    f = Float32(dq / (dq - dp))
+                                else:
+                                    f = Float32(dp / (dp - dq))
+                            cx.append(x[p]+f*(x[q]-x[p]))
+                            cy.append(y[p]+f*(y[q]-y[p]))
                 if len(cx)==2 and (cx[0]!=cx[1] or cy[0]!=cy[1]): _c_g(result,data,a,PlotGlyphKind.SEGMENT,String("triangle:",t//3,":level:",level),cx[0],cy[0],cx[1],cy[1],scalar_color(Float64(level),Float64(scalar_min),Float64(scalar_max)),sources=[data.key_at(a),data.key_at(b),data.key_at(c)],label=scalar_level_label(fields[0],Float64(level)))
     return result^

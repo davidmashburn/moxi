@@ -13,7 +13,11 @@ assert.equal(sent.length,2);assert.equal(sent[1].state.finals,10000);assert.equa
 receive({...sent[1],kind:Kind.ack});assert.equal(acks,2);
 now=1000;c.tick();assert.equal(sent.at(-1).kind,Kind.ping);
 now+=Protocol.timeoutMs+1;c.tick();assert.equal(failures,1);assert.equal(c.flight,null);
-c.send(Kind.hello);receive({...sent.at(-1),kind:Kind.error,detail:'failure'});assert.equal(failures,2);
+const expired={...sent.at(-1),kind:Kind.ack};
+c.send(Kind.hello);
+receive(expired);assert.equal(acks,2);assert.equal(c.flight.seq,sent.at(-1).seq);
+receive({...sent.at(-1),kind:Kind.error,detail:'failure'});assert.equal(failures,2);
 c.dispose();const count=sent.length;c.queue({});c.tick();c.send(Kind.hello);assert.equal(sent.length,count);
+receive(expired);assert.equal(acks,2);assert.equal(failures,2);
 assert(c.metrics.roundtripMs.length<=120);assert(c.metrics.bytes.every(n=>n<=4096));
 console.log(JSON.stringify({updates:10000,maxQueued:c.metrics.maxQueued,coalesced:c.metrics.coalesced,finals:10000,staleRejected:true,timeout:true,dispose:true}));

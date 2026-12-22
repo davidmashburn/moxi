@@ -6,6 +6,7 @@ import json
 import platform
 import subprocess
 import sys
+import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -78,18 +79,24 @@ def run(output):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            with sync_playwright() as driver:
-                browser = driver.chromium.launch(channel="chrome", args=["--disable-background-networking"])
-                record["browser"] = "Chrome " + browser.version
+            with tempfile.TemporaryDirectory() as profile, sync_playwright() as driver:
                 record["viewports"] = [dict(width=960, height=1000), dict(width=390, height=844)]
                 url = f"http://127.0.0.1:{server.server_port}"
                 record["url"] = url
-                context = browser.new_context(viewport=record["viewports"][0], service_workers="block")
-                page = context.new_page()
                 errors, external, scenes = [], [], []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-                context.route("**/*", lambda route: route.continue_() if urlparse(route.request.url).scheme == "file" or urlparse(route.request.url).hostname in ("127.0.0.1", "localhost")
-                              else (external.append(route.request.url), route.abort())[-1])
+
+                def launch():
+                    context = driver.chromium.launch_persistent_context(
+                        profile, channel="chrome", args=["--disable-background-networking"],
+                        viewport=record["viewports"][0], service_workers="block")
+                    page = context.pages[0]
+                    page.on("pageerror", lambda error: errors.append(str(error)))
+                    context.route("**/*", lambda route: route.continue_() if urlparse(route.request.url).scheme == "file" or urlparse(route.request.url).hostname in ("127.0.0.1", "localhost")
+                                  else (external.append(route.request.url), route.abort())[-1])
+                    return context, page
+
+                context, page = launch()
+                record["browser"] = "Chrome " + context.browser.version
                 def response_received(response):
                     if response.url == url + "/scene" and response.ok:
                         scenes.append(response.json())
@@ -105,9 +112,12 @@ def run(output):
                                        sha256=hashlib.sha256(image.read_bytes()).hexdigest()))
 
                 page.goto(url)
+                wait(page)
+                page.keyboard.press("Tab")
                 for frame, (status, direct, interp) in enumerate(FRAMES, 1):
                     if frame > 1:
-                        action(page, "#next")
+                        expect(page.locator("#next")).to_be_focused()
+                        page.keyboard.press("Enter")
                     check(page, frame, status, direct, interp)
                     if frame in PHASES:
                         capture(f"sample-{frame:02}.png", PHASES[frame], f"Moxi sample {frame} · {status}",
@@ -126,7 +136,15 @@ def run(output):
                 assert scenes[3]["svgs"] == subprocess.check_output([str(BINARY), "24", "18.25"], text=True).splitlines()
                 record["baseline_scene_responses"] = len(scenes)
 
-                action(page, "#reset")
+                expect(page.locator("#hold:focus-visible")).to_be_focused()
+                page.keyboard.press("Tab")
+                expect(page.locator("#reset")).to_be_focused()
+                page.keyboard.press("Enter")
+                check(page, 1, *FRAMES[0])
+                expect(page.locator("#reset")).to_be_focused()
+                scenario("terminal keyboard focus", "Tab to Next, press Enter ten times, Tab to Restart and press Enter.",
+                         "Focus stays on Next until disabled, then moves to Hold.",
+                         "Hold received focus at sample 11. Restart returned to sample 1 and retained focus.")
                 page.set_viewport_size(record["viewports"][1])
                 page.locator("#next").focus()
                 page.keyboard.press("Tab")
@@ -194,6 +212,24 @@ def run(output):
                 action(reopened, "#reopen", "Enter")
                 assert reopened.locator("#response").input_value() == "2"
                 reopened.close()
+
+                # Closing the persistent context terminates Chrome. Reuse only its disk profile.
+                context.close()
+                context, page = launch()
+                page.goto(url)
+                check(page, 1, *FRAMES[0])
+                assert page.locator("#curled").input_value() == "28"
+                assert page.locator("#response").input_value() == "1"
+                action(page, "#reopen", "Enter")
+                check(page, 1, *FRAMES[0])
+                assert page.locator("#curled").input_value() == "20"
+                assert page.locator("#response").input_value() == "2"
+                for _ in range(3):
+                    action(page, "#next")
+                check(page, 4, "Engaged", 20, 17.6875)
+                scenario("fresh Chrome process", "Close Chrome, relaunch with the same profile and origin, explicitly reopen.",
+                         "Defaults until reopened, then saved calibration drives both strokes.",
+                         "28/1 became 20/2. Sample 4 rendered 20.00 and 17.69 px.")
                 page.evaluate("localStorage.setItem('moxi.pose-stroke.mapping.v1', '{\"version\":99}')")
                 action(page, "#reopen", "Enter")
                 assert "not reopened" in page.locator("#notice").inner_text()
@@ -211,7 +247,8 @@ def run(output):
 
                 # A failed render cannot advance domain state or silently use the former JS renderer.
                 page.route("**/scene", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"test renderer failure"}'))
-                action(page, "#next")
+                action(page, "#next", "Enter")
+                expect(page.locator("#next")).to_be_focused()
                 assert "503" in page.locator("#notice").inner_text()
                 check(page, 8, "Engaged", 17.28, 15.2275)
                 capture("render-failure.png", Phase.RECOVERY, "Failed Moxi render retains the last state",
@@ -255,7 +292,7 @@ def run(output):
                 assert page.locator("figure:visible").get_attribute("data-slide") == str(len(slides)-1)
                 scenario("offline deck", "Disconnect network; open generated file deck; decode images and navigate with keyboard/contact sheet.",
                          "All images load offline and navigation works.", f"All {len(slides)} captures decoded; keyboard and contact sheet navigation passed.", ["index.html", "manifest.json"])
-                browser.close()
+                context.close()
         finally:
             server.shutdown()
             thread.join()

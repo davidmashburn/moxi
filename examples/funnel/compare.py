@@ -20,17 +20,32 @@ def normalized(path, tag, attribute):
     return [((x-left)/width, (y-top)/height) for band in bands for x, y in band]
 
 
+def check_legend(path, band_tag, expected):
+    root = ET.parse(path)
+    labels = [node.text for node in root.findall(".//{*}text")]
+    assert labels == expected, (path, labels)
+    swatches = [node.get("fill") for node in root.findall(".//{*}rect")
+                if node.get("width") in ("9", "9.0") and node.get("height") in ("9", "9.0")]
+    bands = [node.get("fill") for node in root.findall(f".//{{*}}{band_tag}")]
+    assert len(swatches) == len(expected) and swatches == bands, (path, swatches, bands)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     output = parser.parse_args().directory
     fixture = Path(__file__).resolve().parents[2] / "tests/fixtures/plot_catalog/funnel.svg"
     reference = normalized(fixture, "path", "d")
+    stages = [node.text for node in ET.parse(fixture).findall(".//{*}text")]
+    assert stages == list("BCA")
     for filename, tag, attr in [("native.svg", "path", "d"), ("funnel.svg", "polygon", "points")]:
+        check_legend(output / filename, tag, stages)
         vertices = normalized(output / filename, tag, attr)
         delta = max(abs(a-b) for want, got in zip(reference, vertices) for a, b in zip(want, got))
         assert delta < .003, (filename, delta)
         print(f"{filename}: 12 vertices; maximum normalized coordinate difference {delta:.6f}")
+    check_legend(output / "selected.svg", "path", stages)
+    check_legend(output / "updated.svg", "path", list("ABC"))
     with (output / "source.csv").open() as source:
         assert [(r["key"], r["stage"]) for r in csv.DictReader(source)] == [
             ("10", "A"), ("11", "B"), ("12", "C")]

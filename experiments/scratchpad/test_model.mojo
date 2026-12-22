@@ -271,10 +271,13 @@ def unavailable_workspace(dir: String) raises:
     app.dispatch(SET_SEVEN)
     app.dispatch(PROPOSE)
     var old = app.suggestion
+    var delayed = app.reducer.result()
+    var turn = app.proposer.start(app.revision, app.left.to_json())
     app.path = dir + "/missing.db"
     assert_true(app.follow_once())
     assert_true(app.offline and not app.pending)
     assert_true(not app.follow_once())
+    assert_equal(app.decide(old, True), UNAVAILABLE)
     var packet = panel.frame(app.state())
     assert_equal(packet.semantics.node_for_id(SAVE_STATUS).label, "Offline")
     assert_equal(packet.semantics.node_for_id(METRIC_BASE + 2).label, "19")
@@ -287,12 +290,23 @@ def unavailable_workspace(dir: String) raises:
     assert_equal(app.diagnostic, UNAVAILABLE)
     app.path = path
     app.dispatch_visible(RESET, packet.semantics)
+    # A returned file alone cannot resume this session. Exercise the same
+    # host entry point used by headless peers, without the panel's guard.
+    assert_true(not app.complete(delayed))
+    assert_true(not app.reply(turn, answer(turn.revision)))
+    app.dispatch(PROPOSE)
+    assert_true(not app.pending)
+    app.dispatch(RESET)
     assert_equal(Journal(path).head(), 2)
+    assert_true(app.offline and not app.pending)
+    assert_equal(app.diagnostic, UNAVAILABLE)
     app.dispatch_visible(REOPEN, packet.semantics)
     assert_true(not app.offline)
     assert_equal(app.decide(old, True), STALE)
     assert_equal(app.left.to_json(), "[1,2,7,4,5]")
-    print("PASS loss of workspace disables edits until verified reopen")
+    assert_true(not app.complete(delayed))
+    assert_true(app.complete(app.reducer.result()))
+    print("PASS offline host refuses edits and delayed work until verified reopen")
 
 
 def crossed_sessions(dir: String) raises:

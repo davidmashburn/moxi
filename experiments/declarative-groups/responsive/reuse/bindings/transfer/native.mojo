@@ -18,7 +18,7 @@ def frame(mut app: ReaderApp, mut win: MacOSWindowInstance, mut renderer: MacOSR
 
 def press(mut app: ReaderApp, mut win: MacOSWindowInstance, mut renderer: MacOSRenderer, label: String) raises:
     win.activate()
-    require(external_call["responsive_ax_press", Int32](Int32(control(app, label))) != 0, "AX press failed")
+    require(external_call["moxi_probe_press", Int32](Int32(control(app, label))) != 0, "AX press failed")
     frame(app, win, renderer)
 
 
@@ -45,17 +45,18 @@ def main() raises:
     press(b, right, renderer, FOLLOW)
     var target = editor_id(b, "Travel notes Beacon")
     require(not deliver(b, stale) and not deliver(a, stale), "stale event accepted after handoff")
-    external_call["responsive_ax_focus", NoneType](Int32(target))
+    external_call["moxi_probe_focus", NoneType](Int32(target))
     frame(b, right, renderer)
-    require(b.focus_id() == target and external_call["responsive_native_focused", Int32]() != 0, "destination editor not focused")
-    external_call["responsive_commit", NoneType]()
+    require(b.focus_id() == target and external_call["moxi_probe_editor_has_focus", Int32]() != 0, "destination editor not focused")
+    var committed_text = String("Native: committed text.")
+    external_call["moxi_probe_editor_commit", NoneType](committed_text.as_c_string_span().ptr())
     frame(b, right, renderer)
     require(lib[].books[0].beacon == "Native: committed text." and lib[].books[1].beacon == "Sketchbook Beacon." and
             lib[].books[0].atlas == "Field notes Atlas." and lib[].books[1].atlas == "Sketchbook Atlas.", "edit reached wrong page")
     var args = argv()
     if len(args) == 2:
         var path = String(args[1])
-        require(external_call["responsive_capture", Int32](path.as_c_string_span().ptr()) != 0, "capture failed")
+        require(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()) != 0, "capture failed")
     press(a, left, renderer, FOLLOW)
     require(editor_id(a, "Travel notes Beacon") != editor and not deliver(a, stale), "source reopened stale editor")
     left.close()

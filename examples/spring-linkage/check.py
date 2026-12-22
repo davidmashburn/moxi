@@ -21,18 +21,89 @@ COMMAND = "PYTHONPATH=python python3 examples/spring-linkage/check.py"
 
 
 def check_mechanics():
+    assert ANGLES == list(range(15, 76, 5))
+    assert ARMS == list(range(80, 141, 10))
+    assert ANCHORS == list(range(30, 81, 10))
+
     # Independent virtual-work check: d(stored energy)/d(angle) / tip radius.
     def energy(a, h, theta):
         length = math.sqrt((a / 2)**2 + h*h + a*h*math.sin(theta))
         return 0.06 * max(0, length - 35)**2
 
+    curves = {}
     for arm in ARMS:
         for anchor in ANCHORS:
+            samples = []
             for degrees in ANGLES:
                 theta = math.radians(degrees)
                 numerical = (energy(arm, anchor, theta + 1e-5) -
                              energy(arm, anchor, theta - 1e-5)) / (2e-5 * arm)
                 assert math.isclose(force(arm, anchor, degrees), numerical, rel_tol=1e-8)
+                samples.append(numerical)
+            curves[arm, anchor] = samples
+    return curves
+
+
+def check_sweep(browser, app, curves):
+    tolerance = 0.16
+    page = browser.new_page()
+    page.context.set_offline(True)
+    page.goto(app.as_uri())
+    targets = page.locator("#target")
+    choices = page.locator("#choices label")
+
+    def rms(curve, target):
+        return math.sqrt(math.fsum((actual - desired)**2
+                                   for actual, desired in zip(curve, target)) / len(target))
+
+    def sweep(expected):
+        page.locator("#sweep").click()
+        labels = [f"{arm} mm arm · {anchor} mm depth · {score:.3f} N RMS"
+                  for score, (arm, anchor) in expected]
+        actual = [label.strip() for label in choices.all_inner_texts()]
+        assert actual == labels, (targets.input_value(), actual, labels)
+        assert page.locator("#actions").is_visible() == bool(expected)
+        if expected:
+            assert choices.first.locator("input").is_checked()
+        else:
+            assert "Infeasible" in page.locator("#message").inner_text()
+
+    goals = {"Light assist": curves[100, 40], "Firm assist": curves[120, 60],
+             "High load": [4.8] * len(ANGLES)}
+    assert targets.locator("option").all_inner_texts() == list(goals)
+    for label, goal in goals.items():
+        scores = [(rms(values, goal), pair) for pair, values in curves.items()]
+        ranked = sorted(scores, key=lambda candidate: candidate[0])
+        targets.select_option(label=label)
+        sweep([candidate for candidate in ranked if candidate[0] <= tolerance][:3])
+
+    # Only two of thirteen samples are nonzero so the RMS can hit the cutoff
+    # exactly. Neighboring residual floats score immediately below and above.
+    cutoff = tolerance * math.sqrt(len(ANGLES) / 2)
+    below = math.nextafter(cutoff, 0)
+    above = math.nextafter(cutoff, math.inf)
+    lower_score = math.nextafter(tolerance, 0)
+    zeros = [0] * len(ANGLES)
+    for residual, score in [(below, lower_score), (cutoff, tolerance),
+                            (above, math.nextafter(tolerance, math.inf))]:
+        assert rms([residual, residual, *zeros[2:]], zeros) == score
+    page.evaluate("""residuals => {
+        for (const target of model.targets) target.values.fill(0);
+        for (const {arm, anchor, values} of model.designs) {
+            values.fill(0);
+            values[0] = values[1] = residuals[`${arm},${anchor}`] ?? 1;
+        }
+    }""", {"80,80": cutoff, "90,30": below, "100,40": above})
+    for label in goals:
+        targets.select_option(label=label)
+        sweep([(lower_score, (90, 30)), (tolerance, (80, 80))])
+
+    page.evaluate("""cutoff => {
+        const design = model.designs.find(d => d.arm === 100 && d.anchor === 40);
+        design.values[0] = design.values[1] = cutoff;
+    }""", cutoff)
+    sweep([(lower_score, (90, 30)), (tolerance, (80, 80)), (tolerance, (100, 40))])
+    page.close()
 
 
 def replay(browser, app):
@@ -103,6 +174,20 @@ def replay(browser, app):
             "The firm target, chosen geometry and previous response return exactly.")
     at("#undo").click()
     assert state() == hand
+    # Changing target during a preview keeps the committed design. Undo
+    # during the next preview must pop the target edit, never a candidate.
+    at("#sweep").click()
+    at("#choices input").nth(1).click()
+    assert state() == alternative
+    at("#target").select_option(label="Light assist")
+    assert state()[:3] == hand[:3] and state()[3] != hand[3]
+    assert at("#actions").is_hidden() and not at("#choices input").count()
+    at("#sweep").click()
+    assert state()[:3] == start[:3]
+    at("#undo").click()
+    assert state() == hand and at("#target").input_value() == "1"
+    assert at("#actions").is_hidden() and not at("#choices input").count()
+    at("#sweep").click()
     at("#arm").fill("85")
     at("#hand button").click()
     assert not at("#arm").evaluate("e => e.validity.valid") and state() == hand
@@ -115,19 +200,25 @@ def replay(browser, app):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     at("#hand button").click()
     assert state() != hand
+    at("#sweep").click()
+    at("#choices input").nth(2).click()
     at("#undo").click()
-    assert state() == hand
+    assert state() == hand and at("#anchor").input_value() == "50"
+    assert at("#actions").is_hidden() and not at("#choices input").count()
+    at("#undo").click()
+    assert state() == start and at("#undo").is_disabled()
     assert not errors, errors
     return slides
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    check_mechanics()
+    curves = check_mechanics()
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
         app = Path(temp) / "lamp.html"
         build(app)
         browser = pw.chromium.launch(channel="chrome", args=["--disable-background-networking"])
+        check_sweep(browser, app, curves)
         slides = replay(browser, app)
         revision = subprocess.check_output(
             ["git", "log", "-1", "--format=%H", "--", str(HERE / "build.py"),
@@ -148,7 +239,8 @@ def main():
         viewer.keyboard.press("ArrowRight")
         assert slides[1]["caption"] in viewer.locator("figure:visible").inner_text()
         browser.close()
-    print("PASS: 546 virtual-work checks, offline browser replay, six PNGs, offline slideshow navigation")
+    print("PASS: 546 virtual-work checks, three target rankings, tolerance boundaries, "
+          "offline browser replay, six PNGs, offline slideshow navigation")
 
 
 if __name__ == "__main__":

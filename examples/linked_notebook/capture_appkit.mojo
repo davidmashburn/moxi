@@ -1,19 +1,38 @@
 """Replay the notebook's assay scene through an AppKit PlotView."""
+from std.os import abort, getenv
+from moxi.event import (
+    DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, FOCUS_KIND, NONE_KIND,
+    POINTER_CANCEL_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND,
+)
 from std.ffi import external_call
 from std.sys import argv
 from moxi import App, PlotSelection, Point, Rect, WindowConfig
-from moxi.event import NONE_KIND
 from moxi.macos import MacOSCanvasSceneRenderer, MacOSRenderer, MacOSWindow
 from moxi_plot import PlotDataTable, PlotView, altair_plot_theme
 from linked import assay_spec, configure_assay
 
 
-def drain(mut app: App[PlotView], mut window: MacOSWindow) raises:
+def drain(mut app: App[PlotView], mut window: MacOSWindow) raises -> String:
+    var trace = String()
     window.pump()
     var event = window.poll_event()
     while event.kind != NONE_KIND:
+        # Record what actually reached dispatch, including AppKit's drag/drop.
+        if event.kind == POINTER_DOWN_KIND:
+            trace += "down "
+        elif event.kind == POINTER_UP_KIND:
+            trace += "up "
+        elif event.kind == DRAG_BEGIN_KIND:
+            trace += "begin "
+        elif event.kind == DRAG_UPDATE_KIND:
+            trace += "drag "
+        elif event.kind == DROP_KIND:
+            trace += "drop "
+        elif event.kind == POINTER_CANCEL_KIND:
+            trace += "cancel "
         _ = app.dispatch(event)
         event = window.poll_event()
+    return trace^
 
 
 @fieldwise_init
@@ -50,7 +69,8 @@ def main() raises:
     var renderer = MacOSRenderer(present_on_end_frame=False, canvas_placeholders=False)
     var canvas = MacOSCanvasSceneRenderer()
     canvas.set_clip(bounds)
-    drain(app, window)
+    _ = drain(app, window)
+    var cancel_return = getenv("MOXI_CANCEL_RETURN", "") == "1"
     var first = app.component.runtime.plot.screen_point(app.component.runtime.plot.series[0].points[3])
     var second = app.component.runtime.plot.screen_point(app.component.runtime.plot.series[0].points[4])
     var blank = Point(width / 2, height / 2)
@@ -121,27 +141,40 @@ def main() raises:
     var held = False
     var last = first
     for step in steps:
+        var trace = String()
         if held and (step.at.x != last.x or step.at.y != last.y):
-            external_call["cohort_mouse_drag", NoneType](step.at.x, step.at.y, Int32(step.shift))
-            drain(app, window)
+            external_call["moxi_replay_pointer", NoneType](Int32(DRAG_UPDATE_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(1))
+            trace += drain(app, window)
         last = step.at
         if step.down:
             held = True
-            external_call["cohort_mouse_click", NoneType](step.at.x, step.at.y, Int32(1), Int32(step.shift), Int32(step.count))
-            drain(app, window)
+            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_DOWN_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
+            trace += drain(app, window)
+        if cancel_return and step.name == "return-away":
+            # The replay host routes focus loss through windowDidResignKey.
+            # Still send the physical return and up. The host should ignore
+            # both after dispatching pointer cancellation.
+            external_call["moxi_replay_inject", NoneType](
+                Int32(FOCUS_KIND), step.at.x, step.at.y, Int32(0), Int32(0)
+            )
+            trace += drain(app, window)
         if step.up:
             held = False
-            external_call["cohort_mouse_click", NoneType](step.at.x, step.at.y, Int32(0), Int32(step.shift), Int32(step.count))
-            drain(app, window)
+            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_UP_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
+            trace += drain(app, window)
         app.render(renderer)
         canvas.render_scene(app.component.build_scene())
         window.present()
         var filename = String("moxi-", step.name, ".png")
-        external_call["cohort_snapshot", NoneType](filename.as_c_string_span().ptr())
+        var capture_dir = getenv("MOXI_COHORT_CAPTURE", "")
+        if capture_dir:
+            var destination = capture_dir + "/" + filename
+            if not external_call["moxi_replay_capture", Int32](destination.as_c_string_span().ptr()):
+                abort("Frame capture failed")
         var selection = app.component.runtime.selection()
         var keys = String("[")
         for i in range(selection.count()):
             if i:
                 keys += ","
             keys += String(selection.key_at(i))
-        print(step.name, step.at.x, step.at.y, Int(step.down), Int(step.up), Int(step.shift), step.count, keys + "]")
+        print(step.name, step.at.x, step.at.y, Int(step.down), Int(step.up), Int(step.shift), step.count, keys + "]", trace)

@@ -1,7 +1,8 @@
-"""Chrome regressions for checkpoint, selection, report and bounded playback.
+"""Browser regressions for checkpoint, selection, report and bounded playback.
 
 Run with PYTHONPATH=python:examples/oscillator. V07_EVIDENCE optionally retains
 screenshots, the offline report and a source/environment manifest outside source.
+Set V07_BROWSER=webkit to use Playwright WebKit instead of Google Chrome.
 """
 import hashlib
 import json
@@ -26,6 +27,10 @@ class QuietHandler(Handler):
 class BrowserTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        engine = os.environ.get("V07_BROWSER", "chrome")
+        if engine not in {"chrome", "webkit"}:
+            raise ValueError(f"Unsupported V07_BROWSER: {engine}")
+        cls.engine = engine
         cls.temporary = TemporaryDirectory()
         cls.out = Path(os.environ.get("V07_EVIDENCE", cls.temporary.name))
         cls.out.mkdir(parents=True, exist_ok=True)
@@ -33,9 +38,9 @@ class BrowserTest(unittest.TestCase):
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.url = f"http://127.0.0.1:{cls.server.server_port}/"
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel="chrome")
+        cls.browser = cls.pw.webkit.launch() if engine == "webkit" else cls.pw.chromium.launch(channel="chrome")
         cls.evidence = dict(captured=datetime.now(timezone.utc).isoformat(),
-                            url=cls.url, chrome=cls.browser.version,
+                            url=cls.url, browser=engine, browserVersion=cls.browser.version,
                             python=platform.python_version(), platform=platform.platform(),
                             viewport=[1000, 850], checkout=str(ROOT.parent.parent),
                             sources={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -75,11 +80,17 @@ class BrowserTest(unittest.TestCase):
 
     def press(self, name):
         target = self.field(name)
+        expect(target).to_be_enabled()
+        tab = "Tab"
+        if self.engine == "webkit" and platform.system() == "Darwin":
+            # Option includes buttons. Traverse back from the transfer answer
+            # to Restore instead of tabbing out of the document after Reveal.
+            tab = "Alt+Shift+Tab" if name == "restore" else "Alt+Tab"
         for _ in range(80):
             if target.evaluate("e => e === document.activeElement"):
                 self.page.keyboard.press("Enter")
                 return
-            self.page.keyboard.press("Tab")
+            self.page.keyboard.press(tab)
         self.fail("Keyboard could not reach " + name)
 
     def begin(self):
@@ -228,13 +239,15 @@ class BrowserTest(unittest.TestCase):
         self.page.route("**/run?*", lambda route: route.abort("failed"))
         self.field("m").fill("9")
         self.click("compare")
-        expect(self.field("error")).to_contain_text("Failed to fetch")
+        expect(self.field("error")).to_contain_text("Correct the trial and compare again.")
+        compare_error = self.field("error").inner_text()
         expect(self.field("insert")).to_be_disabled()
         expect(self.field("summary")).to_contain_text("3.142 s")
         self.click("next")
         self.field("answer").fill("A synthetic explanation")
         self.click("reveal")
-        expect(self.field("error")).to_contain_text("Failed to fetch")
+        expect(self.field("error")).not_to_have_text(compare_error)
+        expect(self.field("error")).not_to_be_empty()
         expect(self.field("reveal")).to_be_enabled()
         self.assertFalse(self.field("answer").evaluate("e => e.readOnly"))
         expect(self.field("feedback")).to_be_empty()
@@ -317,6 +330,131 @@ class BrowserTest(unittest.TestCase):
         self.page.reload()
         expect(self.field("lab")).to_be_hidden()
         expect(self.field("prediction")).to_have_value("")
+
+    def test_recorded_trial_supersedes_inflight_manual_comparison(self):
+        self.click("play")
+        self.field("m").fill("9")
+        self.page.evaluate("""() => {
+            const json = Response.prototype.json;
+            Response.prototype.json = async function() {
+                const data = await json.call(this);
+                return new Promise(resolve => window.deliver = () => resolve(data));
+            };
+        }""")
+        self.click("compare")
+        self.page.wait_for_function("() => !!window.deliver")
+        self.click("step")
+        self.page.evaluate("() => new Promise(done => { deliver(); setTimeout(done, 0); })")
+        expect(self.field("playStatus")).to_contain_text("2 of 5")
+        expect(self.field("m")).to_have_value("4")
+        expect(self.field("result")).to_be_hidden()
+
+    def test_recorded_request_failure_keeps_the_previous_boundary(self):
+        self.click("play")
+        self.click("step")
+        self.field("m").fill("9")
+        self.page.route("**/run?*", lambda route: route.abort("failed"))
+        self.click("step")
+        expect(self.field("error")).to_contain_text("Correct the trial")
+        expect(self.field("playStatus")).to_contain_text("2 of 5")
+        with self.subTest(action="compare"):
+            expect(self.field("m")).to_have_value("9", timeout=500)
+        expect(self.field("result")).to_be_hidden()
+        self.page.unroute("**/run?*")
+        self.click("step")
+        expect(self.field("playStatus")).to_contain_text("3 of 5")
+        self.click("restore")
+
+        pending = []
+        self.page.route("**/run?*", lambda route: pending.append(route))
+        with self.page.expect_request("**/run?*"):
+            self.click("step")
+        with self.subTest(action="inspect pending"):
+            expect(self.field("branch")).to_be_disabled(timeout=500)
+        pending[0].abort("failed")
+        expect(self.field("error")).to_contain_text("Correct the trial")
+        expect(self.field("playStatus")).to_contain_text("3 of 5")
+        with self.subTest(action="inspect"):
+            expect(self.field("t")).to_have_value("0", timeout=500)
+        expect(self.field("scrub")).to_have_value("0")
+        expect(self.field("point")).to_contain_text("At 0 s")
+        expect(self.field("column")).to_have_value("0")
+        self.page.unroute("**/run?*")
+        self.click("step")
+        expect(self.field("playStatus")).to_contain_text("4 of 5")
+        expect(self.field("point")).to_contain_text("At 0.5 s")
+        expect(self.field("column")).to_have_value("1")
+        self.field("m").fill("9")
+        self.click("branch")
+        expect(self.field("error")).to_have_text("Compare the pending values before checkpointing.")
+        expect(self.field("restore")).to_be_disabled()
+
+    def test_playback_recovers_from_interruptions_at_each_boundary(self):
+        def state():
+            return self.page.evaluate("""() => {
+                const field = id => document.getElementById(id);
+                const read = (ids, property) => Object.fromEntries(
+                    ids.map(id => [id, field(id)[property]]));
+                const note = field('note');
+                return [
+                    read(['prediction', 'm', 'k', 'a', 't', 'scrub', 'column', 'note', 'answer'], 'value'),
+                    read(['lab', 'result', 'transfer'], 'hidden'),
+                    read(['summary', 'point', 'basis', 'term', 'feedback', 'error'], 'textContent'),
+                    [note.selectionStart, note.selectionEnd, note.selectionDirection],
+                    field('answer').readOnly, field('reveal').disabled,
+                    document.querySelector('#recordedSteps [aria-current]').textContent,
+                ];
+            }""")
+
+        def advance(step):
+            self.click("play" if step == 1 else "step")
+            expect(self.field("playStatus")).to_contain_text(f"{step} of 5")
+
+        def select_observation():
+            self.field("note").evaluate("e => e.setSelectionRange(5, 12, 'backward')")
+
+        baseline = {}
+        for step in range(1, 6):
+            advance(step)
+            if step == 3:
+                self.click("restore")
+            if step == 5:
+                select_observation()
+            baseline[step] = state()
+
+        self.page.reload()
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        for step in range(1, 6):
+            with self.subTest(step=step):
+                advance(step)
+                if step == 1:
+                    self.assertEqual(state(), baseline[step])
+                    # A manual comparison makes exploration available before
+                    # the recording reaches its own comparison in step three.
+                    self.click("compare")
+                    expect(self.field("summary")).to_contain_text("3.142 s")
+                if step == 2:
+                    expect(self.field("m")).to_have_value("4")
+                    with self.subTest(resumed_from=1):
+                        expect(self.field("error")).to_be_empty(timeout=500)
+                if step == 5:
+                    select_observation()
+                if step >= 3:
+                    self.assertEqual(state(), baseline[step])
+                before_exploration = state()
+                if step != 3:
+                    self.click("branch")
+                self.field("m").fill("9")
+                self.click("compare")
+                expect(self.field("summary")).to_contain_text("4.712 s")
+                self.field("column").select_option("0" if step >= 4 else "1")
+                self.field("note").fill("Synthetic exploration observation")
+                self.reveal("Synthetic exploration explanation")
+                self.click("restore")
+                self.assertEqual(state(), before_exploration)
+                if step < 3:
+                    self.field("m").fill("9")
+        self.capture("recorded-interruptions-complete.png", "point")
 
 
 if __name__ == "__main__":

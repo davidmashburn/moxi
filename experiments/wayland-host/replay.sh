@@ -15,7 +15,7 @@ cleanup() {
   rm -rf "$XDG_RUNTIME_DIR"
 }
 trap cleanup EXIT
-unset DISPLAY SWAYSOCK WAYLAND_DISPLAY
+unset DISPLAY SWAYSOCK WAYLAND_DISPLAY WAYLAND_SOCKET
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
 cat >"$XDG_RUNTIME_DIR/config" <<'CONFIG'
 xwayland disable
@@ -39,4 +39,5 @@ export GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_IM_MODULE=simple
 # Keep keyboard capability on the headless seat throughout GTK startup and input.
 wtype -s 300000 &
 keyboard=$!
-dbus-run-session -- python3 experiments/wayland-host/replay.py "$out"
+export MOXI_REPLAY_RUNTIME="$XDG_RUNTIME_DIR"
+dbus-run-session -- python3 experiments/wayland-host/replay.py "$out" "${@:2}"

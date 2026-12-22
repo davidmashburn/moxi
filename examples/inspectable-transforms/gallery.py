@@ -115,8 +115,8 @@ def main():
         before = sources()
         revision = output("git", "rev-parse", "HEAD")
         started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        executable = ROOT / "dist/inspectable-transforms/transforms"
-        run(["bash", "examples/inspectable-transforms/build.sh"], "/tmp/moxi-i19-build.log")
+        executable = ROOT / "dist/inspectable-transforms/transforms-replay"
+        run(["bash", "examples/inspectable-transforms/build.sh", "--replay"], "/tmp/moxi-i19-build.log")
         slides = []
         for mode in ("canvas", "spatial"):
             directory = DEST / mode

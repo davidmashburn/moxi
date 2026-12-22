@@ -17,7 +17,7 @@ PYTHONPATH=python python3 -m unittest discover -s examples/probability-instrumen
 PYTHONPATH=python uv run --no-project --with playwright python examples/probability-instrument/check_browser.py
 ```
 
-The browser check uses an installed Google Chrome. On macOS arm64 it passed at 1280 × 800 and 390 × 844. It compares a drag to the equivalent numeric edit, checks the committed row before and after Apply, rejects an impossible tail edit, releases the mean and redistributes from a point mass. The model tests exercise 4,356 edit requests across a grid of normalized distributions, including zero-mass and pinned boundary cases.
+The browser check uses an installed Google Chrome by default. Append `--browser webkit` to run it with Playwright WebKit. It holds real preview replies at JSON delivery and releases them out of order across Escape, attachment changes and mean constraint toggles. Only a current, feasible preview may enable Apply. On macOS arm64 it passed at 1280 × 800 and 390 × 844. It compares a drag to the equivalent numeric edit, checks the committed row before and after Apply, rejects an impossible tail edit, releases the mean and redistributes from a point mass. The model tests exercise 4,356 edit requests across a grid of normalized distributions, including zero-mass and pinned boundary cases.
 
 [Open the captured slideshow](evidence/v08-probability/index.html) or [inspect its reproduction manifest](evidence/v08-probability/manifest.json). Captures show the actual local browser application using the checkout's public Python PlotSpec and Figure APIs. The PMF and mean describe a synthetic model. No measurements or sampled outcomes enter the display.
 

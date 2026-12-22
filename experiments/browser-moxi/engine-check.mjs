@@ -25,7 +25,7 @@ const sha256 = data => createHash('sha256').update(data).digest('hex');
 const nativeCheck = JSON.parse(await readFile(path.join(here,'dist/check.json'),'utf8'));
 const exportedRevision = process.env.MOXI_SOURCE_REVISION;
 if (exportedRevision) assert.match(exportedRevision,/^[0-9a-f]{40}$/,'Exported source revision must be a full commit SHA');
-const sourceInputs = ['browser.mojo','runtime.mjs','demo.mjs','index.html','retarget.py','build.sh',
+const sourceInputs = ['browser.mojo','support.mojo','fdg/adapter.mojo','fdg/exports.mojo','fdg/input.mjs','moxi-browser.mjs','runtime.mjs','demo.mjs','index.html','retarget.py','build.sh',
   'native.mojo','verify.mjs','check.mjs','runtime-check.mjs','test_retarget.py','target.mojo','serve.py',
   '../shared/memory64.mjs','../shared/demo.css','../../native/hosts/moxi_web_host.mjs','engine-check.mjs'];
 const sourceHashes = Object.fromEntries(await Promise.all(sourceInputs.map(async name =>
@@ -88,7 +88,7 @@ async function interactive() {
   let point=await nodePoint(0);
   await page.mouse.click(point.x,point.y);
   assert.equal(await inspect('a',-1,fields.app.selected),0);
-  await page.locator('#a').focus();await page.keyboard.press('ArrowRight');
+  await page.locator('#a [data-moxi-surface]').focus();await page.keyboard.press('ArrowRight');
   assert.equal(await inspect('a',-1,fields.app.selected),1);
   check('selection','Click node-0, focus A, ArrowRight','Selection changes from 0 to 1','Mojo selected=1');
   point=await nodePoint(0);
@@ -126,12 +126,22 @@ async function interactive() {
   check('resume-pause-reheat','Resume, wait 3 frames, Pause; Reheat, wait 3 frames, Pause',
     'Default animation loop advances app for both Resume and Reheat, then pauses','At least 3 draws for each, Mojo paused=1');
   await page.locator('#tools-a').selectOption({label:'Find a node'});
-  await control('search');await page.keyboard.type('node-12');await page.keyboard.press('Enter');
+  await control('search');
+  const query=()=>page.evaluate(()=>{const d=window.moxiDemo;return d.panes.get('a').lastFrame.semantics.find(n=>n.id===d.Control.search).value;});
+  assert.ok(await page.evaluate(()=>document.querySelector('#a').contains(document.activeElement)),
+    'Pointer activation must retain focus after SVG replacement');
+  await page.keyboard.type('a b');
+  assert.equal(await query(),'a b');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Backspace');
+  assert.equal(await query(),'a ');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('node-12');await page.keyboard.press('Enter');
   assert.equal(await inspect('a',-1,fields.app.selected),12);
-  assert.equal(await page.evaluate(()=>{const d=window.moxiDemo;return d.panes.get('a').lastFrame.semantics.find(n=>n.id===d.Control.search).value;}),'node-12');
+  assert.equal(await query(),'node-12');
   assert.equal(await inspect('b',-1,fields.app.selected),-1);
   assert.deepEqual(await page.evaluate(()=>{const d=window.moxiDemo,p=d.panes.get('b');return Array.from({length:36},(_,i)=>[p.owner.inspect(i,d.NodeField.x),p.owner.inspect(i,d.NodeField.y)]);}),bBefore);
-  check('text-search-isolation','Click Moxi search; type node-12, Enter','Select node-12 with semantic query; all B positions/selection unchanged','Mojo selected=12; query=node-12; B unchanged');
+  check('text-search-isolation','Click search, type a b, Shift+Left, Backspace, Ctrl+A, type node-12, Enter','Select node-12 with semantic query; all B positions/selection unchanged','Mojo selected=12; query=node-12; B unchanged');
   await capture('search-isolation');
   const handle=await page.evaluate(()=>String(window.moxiDemo.panes.get('a').owner.handle));
   await page.locator('#dispose-a').click();
@@ -146,7 +156,7 @@ async function interactive() {
   const bPoint=await nodePoint(0,'b');
   await page.mouse.click(bPoint.x,bPoint.y);
   assert.equal(await inspect('b',-1,fields.app.selected),0);
-  await page.locator('#b').press('ArrowRight');
+  await page.locator('#b [data-moxi-surface]').press('ArrowRight');
   assert.equal(await inspect('b',-1,fields.app.selected),1);
   assert.equal(await page.evaluate(()=>window.moxiDemo.failure),null);
   check('disposed-pane-isolation','Dispose A, attempt Find, click and navigate B','Only Recreate A is available for A; B accepts input','B selected node-0 and then node-1');
@@ -186,11 +196,11 @@ try {
   result.userAgent=await page.evaluate(()=>navigator.userAgent);
   result.memory64=await page.evaluate(async()=> (await import('./runtime.mjs')).supportsMemory64());
   // Match the served artifact/modules to this checkout, including the shared host.
-  for (const name of ['dist/browser.wasm','runtime.mjs','demo.mjs','verify.mjs','../shared/memory64.mjs','../../native/hosts/moxi_web_host.mjs']) {
+  for (const name of ['dist/browser.wasm','runtime.mjs','moxi-browser.mjs','fdg/input.mjs','demo.mjs','verify.mjs','../shared/memory64.mjs','../../native/hosts/moxi_web_host.mjs']) {
     const response=await context.request.get(new URL(name,origin).href);assert.equal(response.status(),200);
     assert.equal(sha256(await response.body()),sha256(await readFile(path.join(here,name))),`served ${name} differs`);
   }
-  check('source-identity','Hash loopback Wasm and runtime/host modules','Served bytes match this checkout','All six hashes match');
+  check('source-identity','Hash loopback Wasm and runtime/host modules','Served bytes match this checkout','All eight hashes match');
   if (result.memory64) {
     assert.equal(result.initialStatus,'Two live Mojo/Moxi instances',result.runtimeDiagnostic);
     await interactive();result.normalOutcome=Outcome.pass;

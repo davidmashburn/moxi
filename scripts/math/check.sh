@@ -16,8 +16,16 @@ native_link=(
   -Xlinker "$hb/lib/libharfbuzz.dylib" -Xlinker -framework -Xlinker Cocoa
   -Xlinker -framework -Xlinker CoreText
 )
-for name in geometry performance native_acceptance axis_native; do
-  pixi run --frozen mojo build -I src -I examples/math "tests/math/$name.mojo" "${native_link[@]}" -o "$work/$name" > "$work/$name-build.log" 2>&1
+for name in geometry performance native_acceptance axis_native font_session formula_axis_lesson; do
+  if [[ "$name" == formula_axis_lesson ]]; then
+    mojo_source="tests/$name.mojo"
+    clang -std=c11 -Wall -Wextra -Werror -c tests/mobile_ios_stubs.c -o "$work/ios_stubs.o" > "$work/ios_stubs-build.log" 2>&1
+    formula_link=("${native_link[@]}" -Xlinker "$work/ios_stubs.o")
+  else
+    mojo_source="tests/math/$name.mojo"
+    formula_link=("${native_link[@]}")
+  fi
+  pixi run --frozen mojo build -I src -I examples/math "$mojo_source" "${formula_link[@]}" -o "$work/$name" > "$work/$name-build.log" 2>&1
   "$work/$name" > "$work/$name-test.log" 2>&1
 done
 export PYTHONPATH="$repo/python:$repo/experiments/math-backends${PYTHONPATH:+:$PYTHONPATH}"

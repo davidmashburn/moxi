@@ -307,9 +307,13 @@ struct Studio(ImplicitlyCopyable):
             return
         if self.search.state != SolveState.READY:
             return
-        var doc = self.doc
-        doc.parameters = self.visible_parameters()
+        var selected = self.visible_parameters()
         self.search = Search()
+        if selected == self.doc.parameters:
+            self.message = "Selected fit already matches the model. History unchanged."
+            return
+        var doc = self.doc
+        doc.parameters = selected
         self.commit(doc, "Applied the selected pair as one undoable edit; target retained.")
 
     def cancel(mut self):

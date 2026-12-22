@@ -1,11 +1,12 @@
 """Wave B real Scene/Canvas, keyed interaction and atomic replacement harness."""
 from std.time import perf_counter
-from moxi import Rect, Point, Color, Event, CLICK_KIND, KEY_DOWN_KIND, KEY_RIGHT, KEY_ENTER, KEY_ESCAPE, CanvasSceneRenderer, SvgSceneRenderer, test_check
+from moxi import Rect, Point, Color, Event, CLICK_KIND, KEY_DOWN_KIND, KEY_RIGHT, KEY_ENTER, KEY_ESCAPE, SCENE_TEXT, CanvasSceneRenderer, SvgSceneRenderer, test_check
+from moxi.label_font import LABEL_FONT
 from moxi_plot.plot_spec import plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotPoint, PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_DONUT, PLOT_BEESWARM, PLOT_RIDGELINE
+from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_DONUT, PLOT_BEESWARM, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi.plot_selection import PlotSelection
@@ -18,9 +19,134 @@ def capture(mut view: PlotView, path: String) raises:
     canvas.write_png(path)
 
 
+def check_gauge_value(value: Float64, expected: String, width: Int, height: Int) raises:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_GAUGE, "gauge", "x", "measurement")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    var data = PlotDataTable()
+    _ = data.add_float64_column("measurement")
+    _ = data.append(0, 0)
+    _ = data.set_float64_field("measurement", 0, value)
+    var plot = plot_from_spec(spec, data, Rect(0, 0, Float32(width), Float32(height)))
+    test_check(len(plot.series[0].points) == 5)
+    var scene = plot.build_scene()
+    var canvas = CanvasSceneRenderer(width, height, Color(1,1,1,1))
+    canvas.render_scene(scene)
+    test_check(canvas.error_count() == 0)
+    var center = plot.screen_point(PlotPoint(0, 0))
+    test_check(canvas.pixel(Int(center.x), Int(center.y)).blue > .8)
+    var count = 0
+    for command in scene.commands:
+        if command.kind != SCENE_TEXT or not command.has_text_style or command.text_style.family != LABEL_FONT:
+            continue
+        count += 1
+        test_check(command.text == expected)
+        var box = command.bounds
+        var pivot = plot.screen_point(PlotPoint(0, 0))
+        test_check(abs(box.x + box.width / 2 - pivot.x) < .01)
+        test_check(box.y > pivot.y + box.width / 2)
+        test_check(box.y + box.height <= plot.plot_area.y + plot.plot_area.height)
+        var ink = 0
+        for y in range(Int(box.y), Int(box.y + box.height)):
+            for x in range(Int(box.x), Int(box.x + box.width)):
+                if canvas.pixel(x, y).red > .5:
+                    ink += 1
+        test_check(ink > 10)
+    test_check(count == (0 if expected == "" else 1))
+
+
+def check_radar_labels() raises:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_RADAR, "radar", "indicator", "y")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].series_fields_json = "[\"y\",\"other\"]"
+    spec.title = "Indicators"
+    var data = PlotDataTable()
+    _ = data.add_string_column("indicator")
+    _ = data.add_float_column("other")
+    var names: List[String] = ["Speed", "Range", "Weight", "Price", "Power"]
+    for i in range(len(names)):
+        _ = data.append_with_key(50 + i, 0, Float32(i))
+        _ = data.set_string_field("indicator", i, names[i])
+        _ = data.set_float_field("other", i, Float32(i * 2))
+    var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+    var selected = PlotSelection()
+    _ = selected.add(52)
+    view.runtime.set_linked_selection(selected)
+    for bounds in [Rect(7, 11, 180, 150), Rect(0, 0, 110, 104), Rect(12, 15, 320, 480), Rect(0, 0, 640, 480)]:
+        view.set_bounds(bounds)
+        test_check(view.runtime.selection().contains(52))
+        ref plot = view.runtime.plot
+        test_check(len(plot.series[0].layout_labels) == len(names))
+        var boxes = List[Rect]()
+        var scene = plot.build_scene()
+        for command in scene.commands:
+            if command.kind != SCENE_TEXT or not command.has_text_style or command.text_style.family != LABEL_FONT:
+                continue
+            var box = command.bounds
+            test_check(box.x >= bounds.x and box.x + box.width <= bounds.x + bounds.width)
+            test_check(box.y >= plot.plot_area.y and box.y + box.height <= bounds.y + bounds.height - 24)
+            for previous in boxes:
+                var overlap = previous.intersection(box)
+                test_check(overlap.width == 0 or overlap.height == 0)
+            if bounds.width >= 180:
+                test_check(command.text == names[len(boxes)])
+            boxes.append(box)
+        test_check(len(boxes) == len(names))
+
+
+def check_radial_frame() raises:
+    var data = PlotDataTable()
+    _ = data.append_with_key(91, 0, 50)
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_GAUGE, "gauge")
+    var bounds = Rect(12, 15, 640, 480)
+    var standard = plot_from_spec(spec, data, bounds)
+    test_check(standard.plot_area.height == 400)
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    var view = PlotView(spec, data, bounds)
+    # A half-scale needle is vertical. Check the shaft away from pivot and bands.
+    var canvas = CanvasSceneRenderer(680, 520, Color(1, 1, 1, 1))
+    canvas.render_scene(view.build_scene())
+    var shaft = view.runtime.plot.screen_point(PlotPoint(0, .5))
+    test_check(canvas.pixel(Int(shaft.x), Int(shaft.y)).blue > .8)
+    test_check(view.runtime.plot.plot_area.height == 416)
+    var selection = PlotSelection()
+    _ = selection.add(91)
+    view.runtime.set_linked_selection(selection)
+    for size in [Rect(7, 13, 300, 480), Rect(12, 15, 800, 400), bounds]:
+        view.set_bounds(size)
+        ref plot = view.runtime.plot
+        var center = plot.screen_point(PlotPoint(0, 0))
+        test_check(abs(center.x - (size.x + size.width / 2 + 8)) < .01)
+        test_check(abs(center.y - (size.y + size.height / 2 - 4)) < .01)
+        var radius = min(size.width - 80, size.height - 64) * .45
+        test_check(abs(plot.screen_point(PlotPoint(1, 0)).x - center.x - radius) < .01)
+        test_check(abs(center.y - plot.screen_point(PlotPoint(0, 1)).y - radius) < .01)
+        test_check(view.runtime.selection().contains(91))
+        test_check(view.runtime.hit_test(Point(center.x, center.y - radius * .6), 1).row_key == 91)
+    view.runtime.plot.set_x_domain(-2, 3)
+    view.set_bounds(Rect(0, 0, 400, 300))
+    test_check(view.runtime.plot.x_scale.data_min == -2 and view.runtime.plot.x_scale.data_max == 3)
+
+
+def check_gauge_values() raises:
+    check_radial_frame()
+    check_gauge_value(67, "67.0", 180, 150)
+    check_gauge_value(67, "", 110, 104)
+    check_gauge_value(125.25, "125.3", 320, 240)
+    check_gauge_value(-12.25, "-12.3", 320, 240)
+    check_gauge_value(-.01, "0.0", 320, 240)
+    check_gauge_value(16777217.25, "16777217.3", 640, 480)
+
+
 def check_case(name: String, document: String, data: PlotDataTable, output: String) raises:
     var spec = plot_spec_from_json(document)
     test_check(spec.validate() and spec.validate_data(data))
+    if spec.layers[0].mark == PLOT_GAUGE:
+        check_gauge_values()
+    elif spec.layers[0].mark == PLOT_RADAR:
+        check_radar_labels()
     print("spec|",name,"|",spec.to_json())
     var view = PlotView(spec,data,Rect(0,0,640,480))
     var plot = plot_from_spec(spec,data,Rect(0,0,640,480))
@@ -156,5 +282,7 @@ def check_resize_selection():
     test_check(view.runtime.selection().contains(data.key_at(0)))
 
 
-def main():
+def main() raises:
     check_resize_selection()
+    check_gauge_values()
+    check_radar_labels()

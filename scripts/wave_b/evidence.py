@@ -16,12 +16,12 @@ NOTES={
 'radialbar':'Outside-in rings, 25 percent slot gap, value/max sweep and noninteractive full tracks.',
 'beeswarm':'Pixel-rounded value sorting, neighbor-chain grouping and deterministic alternating horizontal offsets. Points retain source identities despite geometry ordering.',
 'violin':'Thirty-point Gaussian KDE, standard-deviation Silverman bandwidth and peak-normalized mirrored width. Constant groups yield zero-area silhouettes.',
-'ridgeline':'Same KDE; first group at top, 1.3-unit peak height and overlapping filled baselines. Moxi clamps the top ridge to the plot boundary; upstream overflows into the margin. The silhouette check covers only the shared plot rectangle.',
+'ridgeline':'Same KDE; first group at top, 1.3-unit peak height and overlapping filled baselines. Moxi frames the complete peak. The pinned upstream clips it. Compare complete SVG paths in the upstream category frame and treat raster overlap as descriptive.',
 'nightingale':'Equal angles with radius proportional to value: the pinned default radius mode, not area mode.',
 'streamgraph':'Declared series order, source-order categories, centered total baseline and linear segment polygons (upstream smoothing=0). Each interval retains both rows.',
 'contour':'No contour API exists at the pinned upstream revision. Moxi uses marching squares with seven interior levels; no upstream parity claim.',
 'contourf':'No contourf API exists at the pinned upstream revision. Moxi clips marching-squares regions into eight bands, with explicit boundary ownership; no upstream parity claim.'}
-COMMON='Same 640×480 canvas, 48/32/28/52 margins and source values. Canvas lacks text/legend labels. Moxi retains Cartesian axes/grid even for radial marks; upstream uses its own radial/category presentation. Palette differences, arc tessellation and antialiasing remain. No physical input, native, VoiceOver or human-performance claim.'
+COMMON='Both charts use the same source values and a 640×480 canvas. The upstream driver requests 48/32/28/52 margins. Moxi uses a 36 px bottom margin for radial charts. Canvas shows radar names and the gauge value. General text and legend coverage remains incomplete. Standalone radial marks omit the Cartesian grid. Palette differences, arc tessellation and antialiasing remain. No physical input, native, VoiceOver or human-performance claim.'
 
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def table(rows,selected=None):

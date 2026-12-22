@@ -8,8 +8,9 @@ CLI renderer, JIT, runtime compiler, Mojo import path, or retained Mojo handle
 is used by `render`.
 
 The local proof targets Mojo **1.1.0 (8189361e)** and separate CPython 3.13
-and 3.14 wheels on macOS arm64. The local wheels carry macOS 26 tags from
-their build interpreters; the actual local test host runs macOS 27.2.1.
+and 3.14 wheels on macOS arm64. Builds target the build host’s macOS major
+release. A wheel built on 27.2.1 targets 27.0 and carries a
+`macosx_27_0_arm64` tag. Only the hosts actually exercised are verified.
 These wheels are **not abi3**, universal, cross-platform, or a production
 distribution. The [dated evidence record](../../artifacts/demo-slideshows/e04-python-native/REVIEW.md)
 identifies exact tested versions, hosts, source hashes and remaining checks.
@@ -116,12 +117,18 @@ Build-time dependencies are Mojo 1.1.0, clang/Apple SDK, `install_name_tool`,
 from that compiler installation into the local experimental wheel, rewrites
 non-system dependencies to the bundled siblings, removes compiler paths, and
 ad-hoc signs the copies. It never modifies the installed compiler libraries.
-The requested minimum deployment target is 15, but the actual wheel tag and
-Mach-O minimums are inspected; the tested Homebrew CPython host gives a macOS
-26 wheel. This is not evidence of macOS 15 deployment.
+The recipe requires macOS 15 or newer. It explicitly targets the host’s
+major release (major.0) for Mojo, both C objects and the extension link.
+This matters because Mojo otherwise uses the host minor version, while the
+interpreter’s build platform can be older and pip expects major.0 tags.
+The build rejects mismatched object or extension minimums and bundled
+libraries requiring a newer OS. It records the precompiled objects’ minimums
+in the wheel so they remain inspectable after linking. The macOS 15 CI job
+builds its own wheel on that host.
 
 `check.sh` creates a new venv outside the repo, selects the wheel for its exact
-CPython ABI, installs it with the facade plus
+CPython ABI and host major, checks the filename and WHEEL tags against the
+build record and shipped Mach-O minimums, then installs it with the facade plus
 NumPy and independent test decoders (Pillow/pypdf), and runs the tests with
 `env -i`, `python -I`, no compiler PATH and no user site/import paths. It copies
 tests to the consumer directory. The proof installs an audit hook before Moxi

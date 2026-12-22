@@ -2,6 +2,7 @@
 
 from std.collections import List
 
+from .text_frame import _TextFrame
 from .accessibility import AccessibilitySnapshot, Semantics, default_semantics
 from .backend import BackendCapabilities, BACKEND_HEADLESS, backend_capabilities
 from .geometry import Rect
@@ -104,6 +105,7 @@ struct PaintCommand(ImplicitlyCopyable):
     var enabled: Bool
     var selection_start: Int
     var selection_end: Int
+    var _text_frame: _TextFrame
     var composition: String
     var composition_selection_start: Int
     var composition_selection_end: Int
@@ -135,6 +137,7 @@ struct PaintCommand(ImplicitlyCopyable):
         self.enabled = True
         self.selection_start = 0
         self.selection_end = 0
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -175,6 +178,7 @@ struct PaintCommand(ImplicitlyCopyable):
         self.enabled = True
         self.selection_start = 0
         self.selection_end = 0
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -220,6 +224,7 @@ struct PaintCommand(ImplicitlyCopyable):
         self.enabled = enabled
         self.selection_start = 0
         self.selection_end = 0
+        self._text_frame = _TextFrame()
         self.composition = ""
         self.composition_selection_start = 0
         self.composition_selection_end = 0
@@ -276,6 +281,7 @@ struct PaintCommand(ImplicitlyCopyable):
             and self.enabled == other.enabled
             and self.selection_start == other.selection_start
             and self.selection_end == other.selection_end
+            and self._text_frame.matches(other._text_frame)
             and self.composition == other.composition
             and self.composition_selection_start == other.composition_selection_start
             and self.composition_selection_end == other.composition_selection_end
@@ -580,6 +586,13 @@ def scene_from_paint(commands: PaintCommands) -> Scene:
                 )
             else:
                 scene.append_rect(command.id, command.bounds, command.style.fill)
+        elif command._text_frame.active():
+            var clip = command.bounds
+            if command.has_clip:
+                clip = clip.intersection(command.clip_bounds)
+            command._text_frame.append_to(
+                scene, command.id, command.bounds, clip, command.focused
+            )
         elif command.kind == IMAGE_KIND:
             scene.append_image(command.id, command.resource_id, command.bounds)
         elif command.kind == SEPARATOR_KIND:

@@ -89,6 +89,12 @@ Chrome hit-tests the SVG at its displayed size, including the larger selected
 circle. Dragging between circles keeps the selection. Wheel input scrolls the
 notebook and the axis domains stay fixed.
 
+For background clicks, both the press and release must hit the plot. Chrome
+decides whether the frame stroke was hit, including when the plot is scaled.
+Axis text remains selectable. On macOS, holding a press over an existing text
+selection can start a text drag. Returning to the same circle then releases
+the drag without clicking the circle.
+
 The widget paints the selected circles immediately using the paths, colors and
 opacity supplied by Mojo. It keeps the mark elements in data order across
 acknowledgments so rapid clicks and native double-clicks reach the same targets.
@@ -98,7 +104,11 @@ the confirmed marks. Keyboard focus has a separate ring. The SVG scales from a
 
 Rerun of the same slot closes the prior comm; clear output and view removal cancel
 listeners, capture, timers and the message callback. Explicit disposal does the
-same. Kernel restart closes/expires the old session; rerun creates a new one.
+same and disables the retired controls. Disposing or replacing data during a
+press drops the unfinished gesture locally. Neither operation submits another
+selection. A valid disposal can close a widget whose first hello never arrived.
+After hello, only the bound view can close it. Interrupting a running cell can
+leave the kernel and widgets live. A restart requires rerunning the cells.
 A failed backend preserves the last plot and shows Retry. A running native request
 is bounded by its deadline even if the frontend disappears before it returns.
 
@@ -110,6 +120,12 @@ Escape clears. Acknowledged redraw restores focus and the table scroll anchor to
 the same visible key. If that key disappears, the first remaining record receives
 focus and the table pane scrolls to reveal it without moving the notebook.
 Removing all records moves table focus to the plot group.
+
+After a backend failure, use Shift+Tab from a record to move back through the
+plot and Dispose to Retry. Press Enter. If the backend is still unavailable,
+focus stays on Retry. On success, focus returns to the current table button
+(or the plot for an empty table) if you stayed on Retry during the request.
+
 Selection is exposed through the table button's `aria-pressed`, textual details,
 SVG image label and live status. The selected-record details verify Moxi's actual
 selected semantic node. This is a bounded semantic projection, not a general
@@ -179,7 +195,7 @@ source-free notebook, launch from `/tmp/moxi-p05-consumer` with
 
 T3 collaborative preview is exercised first. The documented P03/P04 Playwright
 workflow supplies repeatable installed Chrome headless captures, held-pointer
-checks, DPR emulation, real kernel busy/restart and browser Paint traces. Tests
+checks, DPR emulation, real kernel interruption and restart, and browser Paint traces. Tests
 label synthetic pointer cancellation and emulated DPR; they are not physical-input
 or human acceptance. [Evidence and slideshow](../../artifacts/demo-slideshows/linked-notebook/README.md)
 record source/binary/wheel/screenshot hashes, exact versions, measured limits and
@@ -254,6 +270,13 @@ key from the selection. It also records Vega's default selection store before
 applying that rule. Read the saved state and pixel measurements separately
 when the strict screenshot check fails.
 
+Compare `range-return` and `clean-return` in the interaction results. Both
+start on the same mark and return to it after a 400 ms hold and a move to
+the plot center. The second starts after a background click clears the text
+range. The events show whether Chrome cancelled pointer input to drag text
+or delivered a click. The AppKit replay below delivers native pointer events
+and does not model Chrome's text selection.
+
 On macOS, replay the same pointer positions against an AppKit window hosting
 the Mojo assay plot and a Chrome tab running Altair. This captures the actual
 content view and compares selection keys and color-managed RGB at each step.
@@ -265,5 +288,30 @@ axis text.
 ```sh
 python examples/linked_notebook/capture_appkit.py output/altair-appkit
 ```
+
+The default run sends every native release and keeps the original timing.
+Its strict selection check can fail when Chrome starts dragging a highlighted
+axis range instead of delivering the corresponding click. Keep that result.
+Run the controlled comparison in a separate directory.
+
+```sh
+python examples/linked_notebook/capture_appkit.py --paired-returns output/altair-appkit-paired
+```
+
+This run adds a 400 ms hold before moving away on **both** returns. With
+the axis range selected, Chrome must deliver a trusted drag start, pointer
+cancellation and drag end. After a real background click clears the range,
+Chrome must deliver a release and click on the mark. A missing branch fails
+the run even when both selections agree.
+
+The paired AppKit replay uses the existing focus-loss callback at the first
+outbound move to deliver cancellation. It still sends the return movement
+and mouse up. This tests the plot's response to cancellation, not whether
+AppKit initiates a text drag. The `release-control` replay omits cancellation
+and must select key 4 on both returns. Both native runs use the same Chrome
+recording. Inspect `referenceEvents`, `referenceTextSelection`, `nativeEvents`
+and the nested `release-control` in `results.json`. The primary comparison
+requires exact selection agreement at every checkpoint. Pixel differences
+are reported separately, with no threshold applied.
 
 To apply this process to another component, use the [reference-matching skill](../../.agents/skills/match-reference-ui/SKILL.md). It includes a portable checkpoint comparison and a replay pattern for capturing both appearance and behavior.

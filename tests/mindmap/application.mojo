@@ -1,14 +1,54 @@
+from std.collections import Dict
 from moxi_mindmap.model import *
 from moxi_mindmap.application import MindMapApp, MapMode
 from moxi_mindmap.commands import MapCommand
 from moxi_mindmap.codec import encode
-from moxi import Event, Point
+from moxi import Event, Point, Rect
+from moxi.scene import SCENE_TEXT, SCENE_LINE
+from moxi_canvas.native import clip_scene
 from moxi_mindmap.fixtures import useful_map, large_map
 from moxi_mindmap.layout import MapLayout
 from moxi_canvas.geometry import overlaps
 from moxi.event import *
 
+def check_recovery_labels() raises:
+    # Recreate the two sloping routes in the D04 save/recovery view.
+    var doc = useful_map()
+    doc.topics[doc.at(2)].folded = True
+    doc.topics[doc.at(4)].side = Side.LEFT
+    doc.topics[doc.at(4)].spacing = 20
+    doc.topics[doc.at(4)].text += " · 한국어 עברית 🙂 · recovered draft"
+    doc.connect(2, 6)
+    var map = MindMapApp(doc)
+    map.select(2)
+    var subtitles = Dict[Int, String]()
+    for node in map.app.view.children:
+        subtitles[node.id] = node.text
+    if "▸ 1 child · 1 link ·" not in subtitles[map.app.component.control_id(2, 2)]:
+        raise Error("Folded topic must use singular counts")
+    if "0 children · 2 links" not in subtitles[map.app.component.control_id(6, 2)]:
+        raise Error("Count incoming links and retain plural forms")
+    for zoom in [0.5, 1.0, 2.0]:
+        map.app.component.state.camera.zoom_at(zoom, Point(600, 410))
+        map.app.rebuild_localized()
+        var scene = clip_scene(map.app.component.edge_scene(), map.app.root_bounds)
+        var found = False
+        for command in scene.commands:
+            if command.kind == SCENE_TEXT and command.text == "Related":
+                found = True
+                # 11-point AppKit label ink plus a small margin, in screen points.
+                var ink = Rect(command.bounds.x - 1, command.bounds.y, 44, 14)
+                for line in clip_scene(scene, ink).commands:
+                    if line.kind == SCENE_LINE:
+                        raise Error("Connector crosses Related")
+                for card in map.app.component.publication.bounds:
+                    if overlaps(ink, card):
+                        raise Error("Topic obscures Related")
+        if not found:
+            raise Error("Missing crosslink label")
+
 def main() raises:
+    check_recovery_labels()
     var map = MindMapApp(MindMapDocument("Root"))
     map.execute(MapCommand.CHILD)
     var event = Event()

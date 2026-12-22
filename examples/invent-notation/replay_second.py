@@ -26,6 +26,14 @@ REVERSE = ["#8  Pulse   0 → 6", "#6  Pulse   6 → 15", "#5  Pulse   15 → 21
            "#4  Pulse   21 → 24", "#7  Pulse   6 → 18"]
 
 
+# Keep the reverse tree and three ticks per beat. Slot #8 starts on beat 0,
+# the cluster on beat 1. Within it, #6, #5 and #4 start on beats 1, 2 and 3.
+STEP = ["#8  Pulse   0 → 6", "#6  Pulse   3 → 12", "#5  Pulse   6 → 12",
+        "#4  Pulse   9 → 12", "#7  Pulse   3 → 15"]
+STEP_EDIT = ["#8  Pulse   0 → 6", "#6  Pulse   3 → 18", "#5  Pulse   6 → 12",
+             "#4  Pulse   9 → 12", "#7  Pulse   3 → 15"]
+
+
 def replay(page, url, output):
     def saved():
         return json.loads(page.evaluate("key => localStorage.getItem(key)", SCORE_KEY))
@@ -125,8 +133,61 @@ def replay(page, url, output):
     assert saved() == revised
     assert page.locator("#timeline > div").all_text_contents() == REVERSE
     capture("06-rejected-reloaded")
+    serial = saved()
+    assert serial["format"] == 1 and "timing" not in serial["schema"]
+    timing = page.get_by_label("Sequence timing")
+    expect(timing).to_have_value("serial")
+    timing.select_option("step")
+    expect(page.locator("#candidate")).to_have_text("Proposed score · 15 ticks")
+    assert saved() == serial
+    expect(page.locator("#active-step")).to_be_hidden()
+    assert page.locator("#timeline > div").all_text_contents() == REVERSE
+    apply.press("Enter")
+    expect(apply).to_be_focused()
+    expect(page.locator("#summary")).to_have_text("5 motions · 15 ticks")
+    assert page.locator("#timeline > div").all_text_contents() == STEP
+    step = saved()
+    assert step == {**serial, "format": 2, "revision": serial["revision"] + 1,
+                    "schema": {**serial["schema"], "timing": "step"}}
+    capture("07-step")
+    page.locator("#undo").click()
+    expect(timing).to_have_value("serial")
+    assert saved() == serial
+    timing.select_option("step")
+    apply.click()
+    assert saved() == step
+    select(6)
+    page.locator("#beats").fill("5")
+    page.locator("#beats").press("Tab")
+    edited = saved()
+    assert edited["selected"] == 6
+    expect(page.locator("#summary")).to_have_text("5 motions · 18 ticks")
+    assert page.locator("#timeline > div").all_text_contents() == STEP_EDIT
+    # A failed switch must not partially revert the timing rule or save a draft.
+    timing.select_option("serial")
+    page.locator("[name=capacity]").fill("1")
+    expect(page.locator("#candidate")).to_contain_text("Group #2 has 2 slots")
+    apply.click()
+    expect(page.locator("#status")).to_contain_text("Edit rejected.")
+    assert saved() == edited
+    expect(page.locator("#active-step")).to_be_visible()
+    assert page.locator("#timeline > div").all_text_contents() == STEP_EDIT
+    page.reload()
+    expect(timing).to_have_value("step")
+    expect(page.locator("#beats")).to_have_value("5")
+    expect(page.locator("#slot-6")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#summary")).to_have_text("5 motions · 18 ticks")
+    assert saved() == edited
+    actual = page.locator("#timeline > div").all_text_contents()
+    assert actual == STEP_EDIT
+    capture("08-step-reopened")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    expect(page.locator("#active-step")).to_be_visible()
     return {"source": before, "revised": revised, "expected_forward": FORWARD,
-            "expected_reverse": REVERSE, "observed_reload": saved()}
+            "expected_reverse": REVERSE, "observed_reload": serial,
+            "expected_step": STEP, "expected_edit": STEP_EDIT,
+            "observed_step_reload": actual, "edited": edited}
 
 
 if __name__ == "__main__":
@@ -158,7 +219,7 @@ if __name__ == "__main__":
                           changed_files=subprocess.check_output(
                               ["git", "status", "--short", "--", "examples/invent-notation"], cwd=ROOT, text=True).splitlines())
             (args.evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-            print(f"PASS · {args.browser} {browser.version} · nested score, independent timing/IDs, compatible/rejected revision, undo, reload · no page exceptions")
+            print(f"PASS · {args.browser} {browser.version} · nested serial and step scores, independent timing/IDs, compatible/rejected revision, undo, reload · no page exceptions")
             browser.close()
     finally:
         server.terminate()

@@ -1,4 +1,6 @@
-"""Exercise automatic history through the App's public dispatch entry points."""
+"""Exercise automatic history through App and custom dispatch entry points."""
+
+from std.collections import List
 
 from moxi import (
     ACTION_KIND,
@@ -48,6 +50,10 @@ comptime UNDO = 2
 comptime REDO = 3
 comptime INCREMENT = 100
 comptime NO_OP = 101
+comptime REENTER = 102
+comptime REENTER_UNDO = 103
+comptime REENTER_UNCAUGHT = 104
+comptime COPY_DURING_DISPATCH = 105
 comptime REPLACE_MODEL = "Replace model"
 
 
@@ -359,15 +365,45 @@ def check_modes() raises:
 struct RawEditor:
     var model: Int
     var history: AutomaticHistory[Int]
+    var rejected_nested_dispatch: Bool
 
     def __init__(out self) raises:
         self.model = 0
         self.history = AutomaticHistory[Int]()
+        self.rejected_nested_dispatch = False
 
     def on_event(mut self, event: Event) raises -> Bool:
         self.model += 1
         if event.action_id == NO_OP:
             raise Error("Interrupted edit")
+        if event.action_id == REENTER or event.action_id == REENTER_UNDO:
+            var nested_action = (
+                HISTORY_UNDO_ACTION
+                if event.action_id == REENTER_UNDO
+                else INCREMENT
+            )
+            try:
+                _ = dispatch_with_history[Self, Int](
+                    self, Event(ActionEvent(nested_action)), Self.on_event
+                )
+            except:
+                self.rejected_nested_dispatch = True
+            self.model += 1
+        elif event.action_id == REENTER_UNCAUGHT:
+            _ = dispatch_with_history[Self, Int](
+                self, Event(ActionEvent(INCREMENT)), Self.on_event
+            )
+        elif event.action_id == COPY_DURING_DISPATCH:
+            var detached = Self()
+            detached.model = self.model
+            detached.history = self.history
+            _ = dispatch_with_history[Self, Int](
+                detached, Event(ActionEvent(INCREMENT)), Self.on_event
+            )
+            check(
+                detached.model == self.model + 1,
+                "A copied recorder can dispatch independently",
+            )
         return True
 
 
@@ -398,12 +434,112 @@ def check_raw_rollback() raises:
     )
 
 
+def check_raw_reentry() raises:
+    for action in [REENTER, REENTER_UNDO]:
+        var editor = RawEditor()
+        _ = dispatch_with_history[RawEditor, Int](
+            editor, Event(ActionEvent(action)), RawEditor.on_event
+        )
+        check(editor.rejected_nested_dispatch, "Nested dispatch must raise")
+        check(editor.model == 2, "The outer handler can catch the error and finish")
+        check(editor.history.undo(editor.model), "The outer event records one edit")
+        check(editor.model == 0, "Undo restores the complete outer event")
+        check(
+            editor.history.redo(editor.model), "Redo replays the complete outer event"
+        )
+        check(editor.model == 2, "Redo restores all outer mutations")
+
+    var editor = RawEditor()
+    var rejected = False
+    try:
+        _ = dispatch_with_history[RawEditor, Int](
+            editor, Event(ActionEvent(REENTER_UNCAUGHT)), RawEditor.on_event
+        )
+    except:
+        rejected = True
+    check(
+        rejected and editor.model == 0, "Uncaught reentry rolls back the outer event"
+    )
+    check(not editor.history.is_editing(), "Unwind clears the outer edit")
+    _ = dispatch_with_history[RawEditor, Int](
+        editor, Event(ActionEvent(INCREMENT)), RawEditor.on_event
+    )
+    check(editor.model == 1, "Dispatch works after unwinding")
+
+    _ = dispatch_with_history[RawEditor, Int](
+        editor, Event(ActionEvent(COPY_DURING_DISPATCH)), RawEditor.on_event
+    )
+    check(editor.model == 2, "Changing a detached recorder did not edit its source")
+
+
+struct CollectionModel(Equatable, ImplicitlyCopyable):
+    var values: List[Int]
+
+    def __init__(out self):
+        self.values = List[Int]([7])
+
+    def __init__(out self, *, copy: Self):
+        self.values = copy.values.copy()
+
+
+struct CollectionEditor:
+    var recorder: AutomaticHistory[CollectionModel]
+    var data: CollectionModel
+
+    def __init__(out self) raises:
+        self.recorder = AutomaticHistory[CollectionModel]()
+        self.data = CollectionModel()
+
+    def on_event(mut self, event: Event) -> Bool:
+        if event.kind != DRAG_UPDATE_KIND:
+            return False
+        for value in range(1024):
+            self.data.values.append(value)
+        return True
+
+    def dispatch(mut self, event: Event) raises -> Bool:
+        return dispatch_with_history[Self, CollectionModel, "data", "recorder"](
+            self, event, Self.on_event
+        )
+
+
+def check_raw_collection_gesture() raises:
+    var editor = CollectionEditor()
+    var capacity = editor.data.values.capacity()
+    var point = Point(10, 10)
+    for kind in [POINTER_DOWN_KIND, DRAG_UPDATE_KIND, POINTER_CANCEL_KIND]:
+        _ = editor.dispatch(Event(PointerEvent(kind, point)))
+    check(
+        editor.data.values.capacity() > capacity, "Drag grows the model's backing list"
+    )
+    check(
+        not editor.recorder.is_gesture_active(), "Cancel releases the pointer capture"
+    )
+    var undo = Event(ActionEvent(HISTORY_UNDO_ACTION))
+    var redo = Event(ActionEvent(HISTORY_REDO_ACTION))
+    check(
+        editor.dispatch(undo),
+        "Reallocated gesture can be undone after cancellation",
+    )
+    check(editor.data.values == List[Int]([7]), "Undo restores the pre-gesture list")
+    check(
+        editor.dispatch(redo),
+        "Reallocated gesture can be redone",
+    )
+    check(
+        len(editor.data.values) == 1025 and editor.data.values[1024] == 1023,
+        "Redo restores the grown list",
+    )
+
+
 def main() raises:
     check_commands_and_branches()
     check_gestures_and_explicit_edits()
     check_background_rebase()
     check_modes()
     check_raw_rollback()
+    check_raw_collection_gesture()
+    check_raw_reentry()
     print(
         "PASS automatic Mojo history, input routing, grouping, commands,"
         " branches and retention"

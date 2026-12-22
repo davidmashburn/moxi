@@ -16,13 +16,25 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from linux_ui_smoke import Smoke, focused, nodes, require
 
 
+POINTER_MOTION = 6
+
+
 def capture(smoke, frame, name, expected_renderer):
     draw = next(r for r in reversed(smoke.records)
                 if r["type"] == "draw" and r["frame"] == frame["frame"])
     if expected_renderer:
         require(draw["renderer"] == expected_renderer and draw["custom"] == 125,
                 f"unexpected renderer or chart command count: {draw}")
-    # GTK can snapshot a frame before the X server presents it under emulation.
+    # The draw trace fires inside GTK's snapshot, before submission. Even a
+    # correctly sized, nonblank screenshot can still show the previous layout.
+    # Wait for the UI thread to process input after the draw. Move twice in
+    # the empty margin so an unchanged pointer position still produces motion.
+    require(smoke.command("getactivewindow").stdout.strip() == smoke.window,
+            "motion would target another application")
+    since = smoke.mark()
+    smoke.command("mousemove", "--window", smoke.window, 8, 8,
+                  "mousemove", "--window", smoke.window, 10, 10)
+    smoke.wait("post-draw pointer motion", lambda: smoke.event(since, POINTER_MOTION))
     scale = int(os.getenv("GDK_SCALE", "1"))
     expected_size = (frame["width"] * scale, frame["height"] * scale)
     path = str(smoke.run / (name + ".png"))

@@ -1,7 +1,6 @@
 """Input-boundary recording for App and custom dispatch loops."""
 
 from std.collections import List, Optional
-from std.memory import Pointer
 from std.reflection import reflect
 
 from .event import (
@@ -62,6 +61,18 @@ def history_command(event: Event) -> Int:
     return NO_ACTION
 
 
+struct _DispatchGuard(ImplicitlyCopyable):
+    var active: Bool
+
+    def __init__(out self):
+        self.active = False
+
+    def __init__(out self, *, copy: Self):
+        # Reentry belongs to the recorder running the handler. Its copies can
+        # dispatch independently.
+        self.active = False
+
+
 struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
     ImplicitlyCopyable
 ):
@@ -76,6 +87,7 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
     var _pointer: Optional[Int]
     var _touch: Bool
     var _manual: Bool
+    var _dispatch_guard: _DispatchGuard
     var _event_recording: Bool
     var _event_finishes_edit: Bool
     var _excluded_before: Optional[Self.Model]
@@ -93,6 +105,7 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
         self._pointer = None
         self._touch = False
         self._manual = False
+        self._dispatch_guard = _DispatchGuard()
         self._event_recording = False
         self._event_finishes_edit = False
         self._excluded_before = None
@@ -285,6 +298,14 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
             _ = self.after_event(model)
 
 
+def _dispatch_field[
+    Owner: Deinitable,
+    Field: Deinitable,
+    index: Int,
+](ref owner: Owner) -> ref[owner] Field:
+    return rebind[Field](reflect[Owner].field_ref[index](owner))
+
+
 def dispatch_with_history[
     Owner: Deinitable,
     Model: ImplicitlyCopyable & Equatable & Deinitable,
@@ -298,7 +319,10 @@ def dispatch_with_history[
     label: String = "",
     redo_branch: Int = -1,
 ) raises -> Bool:
-    """Run one custom dispatch through typed automatic history and commands."""
+    """Run one custom dispatch through typed automatic history and commands.
+
+    Nested dispatch through the same recorder raises before handling input.
+    """
     comptime model = reflect[Owner].field_index[model_field]()
     comptime history = reflect[Owner].field_index[history_field]()
     comptime assert (
@@ -310,29 +334,44 @@ def dispatch_with_history[
     comptime assert (
         reflect[Owner].field_types()[history] == AutomaticHistory[Model]
     ), "The history field must be AutomaticHistory[Model]"
-    # Reflection types both borrows as the owner, even though the field indices
-    # are distinct. The model pointer stays in this synchronous dispatch.
-    var state = Pointer(
-        to=rebind[Model](reflect[Owner].field_ref[model](owner))
-    ).unsafe_origin_cast[MutUntrackedOrigin]()
-    var recorder = Pointer(
-        to=rebind[AutomaticHistory[Model]](
-            reflect[Owner].field_ref[history](owner)
-        )
-    )
-    var command = history_command(event)
-    if command == HISTORY_UNDO_ACTION:
-        return recorder[].undo(state[])
-    if command == HISTORY_REDO_ACTION:
-        return recorder[].redo(state[], redo_branch)
+    comptime Recorder = AutomaticHistory[Model]
+    comptime state = _dispatch_field[Owner, Model, model]
+    comptime slot = _dispatch_field[Owner, Recorder, history]
+    if slot(owner)._dispatch_guard.active:
+        raise Error("Cannot reenter automatic history dispatch")
 
-    var finalized = recorder[].before_event(state[], event)
-    recorder[].label_event(label)
+    # Reflected fields share the owner's origin. Move the recorder aside only
+    # while it needs access to the model, then return it before invoking the
+    # handler with access to the whole owner.
+    var recorder = Recorder()
+    swap(recorder, slot(owner))
+    var command = history_command(event)
+    if command == HISTORY_UNDO_ACTION or command == HISTORY_REDO_ACTION:
+        var restored = (
+            recorder.undo(state(owner))
+            if command == HISTORY_UNDO_ACTION
+            else recorder.redo(state(owner), redo_branch)
+        )
+        swap(recorder, slot(owner))
+        return restored
+
+    var finalized = recorder.before_event(state(owner), event)
+    recorder.label_event(label)
+    recorder._dispatch_guard.active = True
+    swap(recorder, slot(owner))
     var dispatched: Bool
     try:
         dispatched = handler(owner, event)
     except error:
-        recorder[].abort_event(state[])
+        swap(recorder, slot(owner))
+        recorder._dispatch_guard.active = False
+        try:
+            recorder.abort_event(state(owner))
+        finally:
+            swap(recorder, slot(owner))
         raise error
-    var recorded = recorder[].after_event(state[])
+    swap(recorder, slot(owner))
+    recorder._dispatch_guard.active = False
+    var recorded = recorder.after_event(state(owner))
+    swap(recorder, slot(owner))
     return dispatched or finalized or recorded

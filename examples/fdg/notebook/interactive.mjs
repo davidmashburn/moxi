@@ -15,12 +15,12 @@ function sample(array, value) { array.push(value); if(array.length > MAX_SAMPLES
 export class Channel {
   constructor(model, identity, {ack, fail, now=()=>performance.now()}) {
     Object.assign(this,{model,identity,ack,fail,now});
-    this.sequence=0; this.flight=null; this.pending=null; this.lastSend=-Infinity;
+    this.closed=false; this.sequence=0; this.flight=null; this.pending=null; this.lastSend=-Infinity;
     this.metrics={sent:0,coalesced:0,maxQueued:0,roundtripMs:[],serializeMs:[],bytes:[]};
     this.receive=this.receive.bind(this); model.on('msg:custom',this.receive);
   }
   send(kind, state) {
-    if(this.flight) return false;
+    if(this.closed || this.flight) return false;
     const start=this.now();
     const message={v:Protocol.version,...this.identity,seq:++this.sequence,kind};
     if(state)message.state=state;
@@ -36,6 +36,7 @@ export class Channel {
     }
   }
   queue(state) {
+    if(this.closed)return;
     if(this.pending)this.metrics.coalesced++;
     this.pending=state;this.metrics.maxQueued=Math.max(this.metrics.maxQueued,1+(this.flight?1:0));
     this.flush();
@@ -46,7 +47,7 @@ export class Channel {
     }
   }
   receive(message) {
-    if(!message || message.v!==Protocol.version || !Object.entries(this.identity).every(([k,v])=>message[k]===v) || message.seq!==this.flight?.seq)return;
+    if(this.closed || !this.flight || !message || message.v!==Protocol.version || !Object.entries(this.identity).every(([k,v])=>message[k]===v) || message.seq!==this.flight.seq)return;
     if(message.kind!==Kind.ack && message.kind!==Kind.error)return;
     const flight=this.flight;this.flight=null;
     sample(this.metrics.roundtripMs,this.now()-flight.start);
@@ -54,6 +55,7 @@ export class Channel {
     this.ack(message,flight.kind);this.flush();
   }
   tick() {
+    if(this.closed)return;
     if(this.flight && this.now()-this.flight.start>Protocol.timeoutMs) {
       this.flight=null;this.pending=null;this.fail('Kernel connection timed out. Retry after reconnect, or rerun after kernel restart.');return;
     }
@@ -61,9 +63,10 @@ export class Channel {
     if(!this.flight && this.now()-this.lastSend>=Protocol.heartbeatMs)this.send(Kind.ping);
   }
   dispose() {
+    if(this.closed)return;
     this.model.off('msg:custom',this.receive);
     // A disposal notification is bounded; outstanding acknowledgements are ignored.
-    this.flight=null;this.pending=null;this.send(Kind.dispose);this.flight=null;
+    this.flight=null;this.pending=null;this.send(Kind.dispose);this.closed=true;this.flight=null;
   }
 }
 

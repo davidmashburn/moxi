@@ -1,8 +1,11 @@
 #import <Cocoa/Cocoa.h>
 static NSMutableArray *focusNotifications;
+static NSMutableArray *valueNotifications;
 static void recordAccessibilityNotification(id element, NSAccessibilityNotificationName notification) {
     if ([notification isEqualToString:NSAccessibilityFocusedUIElementChangedNotification])
         [focusNotifications addObject:element];
+    if ([notification isEqualToString:NSAccessibilityValueChangedNotification])
+        [valueNotifications addObject:element];
 }
 #define NSAccessibilityPostNotification recordAccessibilityNotification
 #import "../native/macos_window.m"
@@ -19,6 +22,51 @@ static NSBitmapImageRep *render(MoxiCanvasView *canvas) {
     [canvas drawRect:canvas.bounds];
     [NSGraphicsContext restoreGraphicsState];
     return bitmap;
+}
+
+static void checkDenseAccessibility(MoxiCanvasView *canvas) {
+    // Publish a forward parent reference, then move the parent and drop its
+    // duplicate. Both hierarchy and focus comparison must use the first slot.
+    enum { Count = 300, ParentID = -42, ChildID = 50001 };
+    [focusNotifications removeAllObjects];
+    moxi_window_ordered_paint_begin();
+    NSAccessibilityElement *child = nil;
+    for (int frame = 0; frame < 3; ++frame) {
+        valueNotifications = [NSMutableArray array];
+        moxi_window_begin_accessibility();
+        moxi_accessibility_count = Count;
+        for (int i = 0; i < Count; ++i) {
+            moxi_accessibility_ids[i] = i + 1;
+            moxi_accessibility_roles[i] = MOXI_ROLE_LABEL;
+        }
+        int parentSlot = frame == 0 ? Count - 2 : 1;
+        moxi_accessibility_ids[parentSlot] = ParentID;
+        moxi_accessibility_roles[parentSlot] = MOXI_ROLE_CONTAINER;
+        moxi_accessibility_focused[parentSlot] = YES;
+        if (frame == 0) moxi_accessibility_ids[Count - 1] = ParentID;
+        // Select in place, then move the selected ID without changing its value.
+        int childSlot = frame == 2 ? 3 : 0;
+        if (childSlot != 0) moxi_accessibility_ids[0] = childSlot + 1;
+        moxi_accessibility_ids[childSlot] = ChildID;
+        moxi_accessibility_parent_ids[childSlot] = ParentID;
+        moxi_accessibility_selected[childSlot] = frame != 0;
+        moxi_accessibility_parent_ids[2] = INT_MAX;
+        NSRect bounds = NSMakeRect(frame == 0 ? 2 : 8, 4, 10, 10);
+        moxi_accessibility_frames[childSlot] = bounds;
+        moxi_window_end_accessibility();
+        NSAccessibilityElement *parent = moxi_accessibility_elements[parentSlot];
+        if (frame == 0) child = moxi_accessibility_elements[childSlot];
+        assert(child == moxi_accessibility_elements[childSlot]);
+        assert(valueNotifications.count == (frame == 1 ? 1 : 0));
+        if (frame == 1) assert(valueNotifications.firstObject == child);
+        assert(child.accessibilityParent == parent && parent.accessibilityChildren.count == 1);
+        assert(moxi_accessibility_elements[2].accessibilityParent == canvas);
+        assert(canvas.accessibilityFocusedUIElement == parent);
+        assert(focusNotifications.count == 0);
+        assert(NSEqualRects(child.accessibilityFrame, NSAccessibilityFrameInView(canvas, bounds)));
+        // The next identical publication must still repair a changed AppKit frame.
+        if (frame == 1) child.accessibilityFrame = NSZeroRect;
+    }
 }
 
 int main(void) {
@@ -181,6 +229,7 @@ int main(void) {
             NSColor *thumb = [[toggle colorAtX:31 y:40] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
             assert(fabs(track.redComponent - thumb.redComponent) > 0.9);
         }
+        checkDenseAccessibility(canvas);
         puts("Retained native paint, AX identity and field-editor marked-range retention passed");
     }
     return 0;

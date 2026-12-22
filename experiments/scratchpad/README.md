@@ -81,8 +81,10 @@ A new revision triggers a restore and redraw and cancels any pointer press
 that began on the previous revision. An input racing the refresh still faces the
 write-time revision check. Only saved edits cross windows. If a refresh fails,
 **Offline** leaves the last verified values on screen and disables all actions
-except **Reopen**. Wait for the lock to clear or restore the original file,
-then choose **Reopen** to resume.
+except **Reopen**. The host also refuses direct commands and discards late
+proposals and calculations while offline. Restoring the file alone does
+not resume editing. Wait for the lock to clear or restore the original
+file, then choose **Reopen** to start a fresh review session.
 A different workspace or a conflicting history cannot replace the open one.
 
 Interactive connections use a 25 ms SQLite busy timeout. This limits lock
@@ -132,8 +134,16 @@ changes, or set `YMO_ROOT` and `MOJJ_ROOT` to their absolute paths. The
 runner needs a C11 compiler, SQLite headers, library and CLI. AppKit builds
 also use Clang, Cocoa and CoreText. Run these tasks from Moxi.
 
+For a reproducible pairing, point `YMO_ROOT` at ymo revision
+`bd700c1d7f46f2d5aacbe0bd5b04c3dc3ea479ca` and `MOJJ_ROOT` at Mojj revision
+`03d924ce9773d3d02f4fa7504845734e3b8ee557`. These revisions include the
+experimental modules used by the tests. The historical base revisions below
+predate them. For example, a checkout without `ymo/simulated.mojo` cannot
+compile the shared formula trial.
+
 ```sh
 pixi run --locked scratchpad-test
+pixi run --locked scratchpad-formula
 pixi run --locked scratchpad-replay-test
 pixi run --locked scratchpad-bench
 pixi run --locked scratchpad-build

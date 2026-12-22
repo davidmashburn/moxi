@@ -37,6 +37,7 @@ const SensorForecast = (() => {
     let numerator = 0;
     let denominator = 0;
     for (const s of sessions) for (const row of temperature.align(s.samples)) {
+      if (!Number.isFinite(row.origin.proxy)) throw new Error('Missing training proxy at forecast origin');
       const x = feature(row.origin);
       numerator += x * (row.target.temperature - row.prediction);
       denominator += x * x;
@@ -58,6 +59,7 @@ const SensorForecast = (() => {
   const coefficient = fit(training);
   const quantile = errors => [...errors].sort((a, b) => a - b)[Math.ceil(0.9 * errors.length) - 1];
   const calibrated = calibration.flatMap(s => align(s.samples, coefficient));
+  if (calibrated.some(row => row.withProxy === null)) throw new Error('Missing calibration proxy at forecast origin');
   const radii = Object.freeze({without: quantile(calibrated.map(r => Math.abs(r.target.temperature - r.without))),
     withProxy: quantile(calibrated.map(r => Math.abs(r.target.temperature - r.withProxy)))});
 

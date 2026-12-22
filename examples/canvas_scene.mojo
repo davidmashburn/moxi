@@ -1,5 +1,6 @@
 """Export the canonical Moxi plot scene through canvas_mojo."""
 
+from std.os import getenv
 from moxi import (
     CanvasSceneRenderer,
     CANVAS_SCENE_PLOT,
@@ -17,8 +18,9 @@ def main() raises:
         fixture.background,
     )
     renderer.render_scene(scene)
-    renderer.write_png("/tmp/moxi-canvas-scene.png")
+    var output = getenv("MOXI_CANVAS_SCENE_OUTPUT", "/tmp/moxi-canvas-scene.png")
+    renderer.write_png(output)
     print("Moxi canvas scene commands: ", renderer.command_count)
     print("Moxi canvas scene fallbacks: ", renderer.fallback_count)
     print("Moxi canvas scene checksum: ", renderer.checksum())
-    print("Moxi canvas scene output: /tmp/moxi-canvas-scene.png")
+    print("Moxi canvas scene output: ", output)

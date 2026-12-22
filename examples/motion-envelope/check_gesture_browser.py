@@ -25,6 +25,7 @@ window.addEventListener('error', event => failures.push(event.message));
 const originalStart = OscillatorNode.prototype.start;
 const originalStop = OscillatorNode.prototype.stop;
 OscillatorNode.prototype.start = function(when) {
+    window.performanceAudio = this.context;
     const trace = {start:when, frames:[], rate:this.context.sampleRate, stops:[]};
     starts.push(trace);
     const node = this;
@@ -101,7 +102,8 @@ def drag_height(page, fraction, release=True):
 
 
 def replay(browser, url, out, width, height):
-    page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+    page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1,
+                            has_touch=True)
     page_errors = []
     page.on("pageerror", lambda error: page_errors.append(str(error)))
     page.add_init_script(OBSERVE)
@@ -150,6 +152,17 @@ def replay(browser, url, out, width, height):
     expect(page.locator("#commit")).to_be_disabled()
     page.locator("#save").click()
     saved = state(page)
+
+    def check_restored_height():
+        # Reapplying the displayed sample without moving Height must be a no-op.
+        expect(height_control).to_have_value("0.73")
+        expect(height_control).to_have_attribute("aria-valuetext", "0.73 of full height")
+        expect(page.locator("#height-value")).to_have_text("0.73")
+        before = state(page)
+        page.locator("#set-height").click()
+        assert state(page) == before
+        expect(page.locator("#commit")).to_be_disabled()
+
     images.append(capture(page, out, width, "edited-committed"))
     # Stopped inspection is a deterministic view of this same authored take.
     poses = []
@@ -249,8 +262,15 @@ def replay(browser, url, out, width, height):
     expect(status).to_contain_text("Recording ·")
     page.locator("#cancel").click()
     assert state(page) == uncommitted
+    expect(height_control).to_have_value("0.44")
     page.locator("#discard").click()
     assert state(page) == saved
+    check_restored_height()
+    height_control.fill("0.19")
+    page.locator("#set-height").click()
+    page.keyboard.press("Escape")
+    assert state(page) == saved
+    check_restored_height()
     # Retry after cancellation, discard a complete replacement, then recover checkpoint.
     height_control.press("End")
     page.locator("#record").click()
@@ -258,7 +278,7 @@ def replay(browser, url, out, width, height):
     assert points(page) != edited
     page.locator("#discard").click()
     assert points(page) == edited
-    seek(page, 750)
+    seek(page, 0)
     page.locator("#flight").click()
     page.locator("#commit").click()
     expect(page.locator("#score")).to_contain_text("Revision 2 · Authored apex 1000 ms")
@@ -266,6 +286,32 @@ def replay(browser, url, out, width, height):
     expect(page.locator("#score")).to_contain_text("Revision 3 · Authored recorded gesture")
     assert points(page) == edited and page.locator("#seek").input_value() == "750"
     images.append(capture(page, out, width, "checkpoint-restored"))
+    check_restored_height()
+    # Interrupt a replacement and then its replay. Neither may strand the editor
+    # on a frozen audio clock, and a closed context must be replaced on retry.
+    restored = state(page)
+    page.locator("#record").tap()
+    expect(status).to_contain_text("Recording ·")
+    height_control.fill("0.19")
+    page.evaluate("performanceAudio.suspend()")
+    expect(status).to_contain_text("Audio interrupted")
+    assert state(page) == restored
+    check_restored_height()
+    page.locator("#play").tap()
+    expect(status).to_contain_text("Playing ·")
+    page.evaluate("performanceAudio.close()")
+    expect(status).to_contain_text("Audio interrupted")
+    assert state(page) == restored
+    page.locator("#play").tap()
+    expect(status).to_have_text("Playback complete.", timeout=10000)
+    assert points(page) == edited and state(page)["marks"] == ends[0]
+    # A running context can still have a broken destination. Retry on a fresh one.
+    page.evaluate("() => { performanceAudio.createOscillator = () => { throw new Error('broken destination') } }")
+    page.locator("#play").tap()
+    expect(status).to_contain_text("Audio unavailable · broken destination")
+    page.locator("#play").tap()
+    expect(status).to_contain_text("Playing ·")
+    page.locator("#cancel").tap()
     assert not page.evaluate("failures")
     # This feature is session-local, like the original checkpoint; reload resets it.
     page.reload()
@@ -276,7 +322,8 @@ def replay(browser, url, out, width, height):
     return dict(viewport=[width, height], captures=images, authored_heights=heights,
                 live_replays=live, stopped_replay_identical=True, offline=offline,
                 cancellation=["button", "Escape while dragging + subsequent input", "injected pointercancel", "injected window blur"],
-                checkpoint_restores_curve_and_inspection=True, reload="fresh session", page_errors=page_errors)
+                checkpoint_restores_curve_and_inspection=True, replay_after_suspend_and_close=True,
+                reload="fresh session", page_errors=page_errors)
 
 
 def audio_failures(browser, url, out):

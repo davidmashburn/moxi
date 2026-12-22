@@ -92,7 +92,10 @@ Messages contain `v`, random `session`, increasing slot `generation`, random
 and cumulative release count. Python validates exact fields, finite ranges,
 identity, type, sequence and monotonic releases before changing its summary.
 Old output events cannot mutate a replacement; ACKs must match the outstanding
-sequence and all identities. Frames never cross the kernel comm: the owning
+sequence and all identities. A channel with no request in flight ignores replies,
+including malformed ACKs without a sequence. Disposal sends at most one close
+notification and prevents later ticks or queued gestures from sending again.
+Frames never cross the kernel comm: the owning
 runtime and render closure define their session/generation, with an epoch check
 for asynchronous compilation and measurement callbacks.
 
@@ -107,9 +110,11 @@ summary, not a resource owner. The Node channel check submits 10,000 updates whi
 an ACK is delayed and verifies the final release and two-slot bound.
 
 The kernel heartbeat is 750 ms with a 4-second outstanding-message timeout.
-Long-running kernel work beyond that interval intentionally stops the view; Retry
-is explicit. Local gestures and SVG feedback continue immediately while an ACK is
-pending. No unbounded pointer/event/frame history is buffered for later replay.
+A request that goes unanswered past that interval stops the view until Retry.
+A busy kernel may still handle comms. Interrupting a cell can leave the same
+kernel and widgets running, while a kernel restart requires rerunning the cells.
+Local gestures and SVG feedback continue immediately while an ACK is pending.
+No unbounded pointer/event/frame history is buffered for later replay.
 Hidden/background tabs may throttle timers; restart/failure detection is bounded
 by browser scheduling plus that lease, not a hard wall-clock guarantee.
 

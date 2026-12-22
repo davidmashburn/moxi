@@ -46,7 +46,7 @@ struct Controls(Component):
             self.clicks += 1
             return True
         if event.target == 3:
-            if event.kind == POINTER_DOWN_KIND or event.kind == POINTER_MOVE_KIND or event.kind == DRAG_UPDATE_KIND:
+            if event.kind == POINTER_DOWN_KIND or event.kind == DRAG_UPDATE_KIND:
                 return self.slider.set_from_position(event.position,view.bounds_for(3))
             if event.kind == KEY_DOWN_KIND:
                 return self.slider.handle_key(event.key)

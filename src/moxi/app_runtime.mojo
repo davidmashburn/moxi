@@ -979,7 +979,7 @@ struct App[ComponentType: Component & Deinitable]:
             return False
         if (
             self.runtime.focused_kind() == TEXT_INPUT_VIEW_KIND
-            and (key == KEY_LEFT or key == KEY_RIGHT)
+            and (key == KEY_LEFT or key == KEY_RIGHT or self.runtime._focused_text_frame())
         ):
             return False
         return True
