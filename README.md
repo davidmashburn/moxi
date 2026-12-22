@@ -34,6 +34,8 @@ this reconciliation does not schedule them.
 
 ## Owning plans
 
+- [Two people editing one calculation](docs/design/overnight-december-23.md) — proposed December 22–23 work on collaborative editing, installation, canvas performance and exports.
+
 - [Mojo roadmap adoption](docs/design/mojo-roadmap.md) — proposed event, callback and async experiments with host compatibility checks.
 - [Collaborative numerical scratchpad](docs/design/collaborative-scratchpad.md) — proposed integration test for peer edits, authorized suggestions, recovery and replay.
 
