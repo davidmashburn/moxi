@@ -44,8 +44,17 @@ Repeating synchronization with unchanged inputs keeps 19 visible in both
 views and preserves focus and selection. The replay then checks each
 author's single undo group and replays both redos after view teardown.
 
-Both cases use four compiled Mojj phrases and ASCII selections.
-Moxi codepoint offsets and Ymo UTF-16 offsets coincide for this alphabet.
+## Unicode editing
+
+The headless replay replaces the final letter in `a😀b` with `𝑥`, then
+replaces the emoji with an e and a combining acute accent. It checks
+forward and backward selections across synchronization, undo, redo and
+duplicate updates delivered out of order. Moxi counts code points. The
+adapter converts both ends of each edit and selection to UTF-16 units for
+Ymo and converts resolved positions back before updating the field.
+
+Evaluation still uses four compiled Mojj phrases. The Unicode case exercises
+editing without evaluating the draft.
 Only formula updates cross replicas. The headless replay uses no parser,
 native window, persistent history, network service or background thread.
 
@@ -73,8 +82,10 @@ windows out and aborts if the backend tries to use the system clipboard.
 ```
 
 Each window has its own event queue, column runtime, Ymo replica and
-request scope. The first pair exercises the duplicate out-of-order diff
-and grouped undo. In the second pair the left AppKit field editor replaces
+request scope. The first pair replaces `b` in `a😀b` with `𝑥` in one window,
+then replaces `𝑥` with `c` in the other. The second pair exercises the
+duplicate out-of-order diff and grouped undo. In the third pair the left
+AppKit field editor replaces
 `sum` with `mean`. The right canvas receives two text callbacks and six
 Shift+Left events. The selection follows `square` from (13, 7) to (14, 8)
 as the remote edit arrives. Tab moves only the left view to Evaluate.

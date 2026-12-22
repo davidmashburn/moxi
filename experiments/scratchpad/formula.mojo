@@ -17,6 +17,7 @@ from ymo.doc import (
     manager, redo, relative_from_index, stop_capturing, transact, undo,
 )
 from ymo.simulated import reconcile
+from ymo.utf16 import utf16_length
 
 comptime EDITOR = 1
 comptime OUTPUT = 2
@@ -76,6 +77,24 @@ struct Job:
         return result
 
 
+def _document_offset(text: String, index: Int) -> Int:
+    # Moxi indexes code points. Ymo indexes UTF-16 code units.
+    return utf16_length(String(text[codepoint=0:index]))
+
+
+def _field_offset(text: String, offset: Int) raises -> Int:
+    var units = 0
+    var index = 0
+    for point in text.codepoints():
+        if units == offset:
+            return index
+        units += 2 if Int(point) > 0xFFFF else 1
+        index += 1
+    if units != offset:
+        raise Error("Formula position is not a UTF-16 character boundary")
+    return index
+
+
 struct Selection:
     var anchor: RelativePosition
     var cursor: RelativePosition
@@ -85,8 +104,12 @@ struct Selection:
         # A caret stays after the preceding character on a concurrent insert.
         var anchor = field.anchor if field.has_selection() else field.cursor
         var backward = anchor > field.cursor
-        self.anchor = relative_from_index(doc, anchor, -1 if backward else 0)
-        self.cursor = relative_from_index(doc, field.cursor, 0 if backward else -1)
+        self.anchor = relative_from_index(
+            doc, _document_offset(field.text, anchor), -1 if backward else 0
+        )
+        self.cursor = relative_from_index(
+            doc, _document_offset(field.text, field.cursor), 0 if backward else -1
+        )
 
 
 struct View:
@@ -143,8 +166,8 @@ struct View:
         if not self.can_write:
             return False
         assert_equal(self.runtime.focus_id(), EDITOR)
-        var start = self.field.selection_start()
-        var count = self.field.selection_end() - start
+        var start = _document_offset(self.field.text, self.field.selection_start())
+        var count = _document_offset(self.field.text, self.field.selection_end()) - start
         assert_true(self.field.insert_text(input))
         var edits = List[Edit]()
         if count > 0:
@@ -183,10 +206,13 @@ struct View:
         if self.field.text != phrase or self.output_version != version:
             self.output = PENDING
         # Relative positions can move even when visible text is unchanged.
-        self.field.set_text(phrase)
-        self.field.cursor = absolute_index(self.doc, selection.cursor)
+        var cursor = _field_offset(phrase, absolute_index(self.doc, selection.cursor))
+        var anchor = -1
         if selected:
-            self.field.anchor = absolute_index(self.doc, selection.anchor)
+            anchor = _field_offset(phrase, absolute_index(self.doc, selection.anchor))
+        self.field.set_text(phrase)
+        self.field.cursor = cursor
+        self.field.anchor = anchor
 
     def submit(mut self, mut requests: RequestScheduler, data: Data) -> Job:
         self.output = PENDING
@@ -362,7 +388,70 @@ def check_concurrent_insert() raises:
           right.field.selected_text())
 
 
+@no_inline
+def check_unicode_edits() raises:
+    var requests = RequestScheduler()
+    var data = Data()
+    var seed = Doc(LEFT, "formula")
+    seed.insert(0, "a😀b")
+    var peer = Doc(RIGHT, "formula")
+    peer.apply_update(seed.encode_update())
+    var left = View(seed^, requests.mount_scope(LEFT))
+    var right = View(peer^, requests.mount_scope(RIGHT))
+
+    # Replace b after a two-unit character, then replace the emoji itself.
+    left.field.anchor = 2
+    assert_true(left.type_text("𝑥"))
+    assert_equal(left.field.text, "a😀𝑥")
+    stop_capturing(left.doc)
+    exchange(left, right, data)
+    assert_equal(left.field.cursor, 3)
+    right.field.anchor = 3
+    right.field.cursor = 2
+    left.field.anchor = 1
+    left.field.cursor = 2
+    assert_true(left.type_text("é"))
+    stop_capturing(left.doc)
+    exchange(left, right, data)
+    assert_equal(right.field.text, "aé𝑥")
+    assert_equal(right.field.selected_text(), "𝑥")
+    assert_equal(right.field.anchor, 4)
+    assert_equal(right.field.cursor, 3)
+    assert_true(left.history(data, forward=False))
+    exchange(left, right, data)
+    assert_equal(right.field.text, "a😀𝑥")
+    assert_equal(right.field.selected_text(), "𝑥")
+    assert_true(left.history(data, forward=True))
+    exchange(left, right, data)
+    assert_equal(right.field.text, "aé𝑥")
+    assert_equal(right.field.selected_text(), "𝑥")
+    # A forward selection follows two out-of-order inserts at the start.
+    right.field.anchor = 3
+    right.field.cursor = 4
+    left.field.cursor = 0
+    var base = left.doc.encode_state_vector()
+    assert_true(left.type_text("😀"))
+    var first = left.doc.encode_diff(base)
+    var middle = left.doc.encode_state_vector()
+    assert_true(left.type_text("b"))
+    var last = left.doc.encode_diff(middle)
+    assert_true(right.receive(left, last, data))
+    assert_true(right.receive(left, last, data))
+    assert_equal(right.field.text, "aé𝑥")
+    assert_true(right.receive(left, first, data))
+    assert_true(right.receive(left, first, data))
+    assert_equal(right.field.text, "😀baé𝑥")
+    assert_equal(right.field.anchor, 5)
+    assert_equal(right.field.cursor, 6)
+    assert_equal(right.field.selected_text(), "𝑥")
+    assert_true(equal_snapshots(snapshot(left.doc), snapshot(right.doc)))
+    assert_true(requests.unmount_scope(LEFT))
+    assert_true(requests.unmount_scope(RIGHT))
+    print("Unicode formula replay passed")
+
+
 def main() raises:
+    check_unicode_edits()
     check_concurrent_insert()
     var data = Data()
     var requests = RequestScheduler()
