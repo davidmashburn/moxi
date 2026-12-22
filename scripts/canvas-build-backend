@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The canvas_mojo entries in pixi.lock require platform-specific builds.
+# pixi-build-mojo 0.3 emits noarch packages instead.
+set -euo pipefail
+unset PIXI_BUILD_BACKEND_OVERRIDE
+exec pixi exec --spec 'pixi-build-mojo==0.2.9' -- pixi-build-mojo "$@"

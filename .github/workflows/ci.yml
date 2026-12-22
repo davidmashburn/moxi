@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+env:
+  PIXI_BUILD_BACKEND_OVERRIDE: pixi-build-mojo=${{ github.workspace }}/scripts/canvas-build-backend
+
 jobs:
   headless-linux:
     runs-on: ubuntu-24.04

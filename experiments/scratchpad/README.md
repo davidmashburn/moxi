@@ -4,6 +4,23 @@ Open the macOS app with `pixi run --locked scratchpad` from the Moxi root.
 It starts two in-process ymo replicas and a scripted proposer. One SQLite
 file holds the edits. No server, account, network access or model is needed.
 
+### Installing from a clean cache
+
+If Pixi reports no matching `canvas_mojo` output for your platform, run
+these commands from the Moxi root. Keep the override in the same shell
+for subsequent Moxi tasks. CI sets it automatically on macOS and Linux.
+
+```sh
+export PIXI_BUILD_BACKEND_OVERRIDE="pixi-build-mojo=$PWD/scripts/canvas-build-backend"
+pixi install --locked
+```
+
+The [launcher](../../scripts/canvas-build-backend) uses pixi-build-mojo
+0.2.9 to produce the platform-specific Canvas package in the lockfile.
+Version 0.3 produces a platform-independent package with a different build ID.
+This setting affects every Mojo package built from this shell. Run
+`unset PIXI_BUILD_BACKEND_OVERRIDE` when you finish with Moxi.
+
 ## Try a stale proposal
 
 Begin with a fresh database or select **Reset**. Use the buttons, Tab and

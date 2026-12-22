@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - .github/workflows/python-native-experimental.yml
+      - scripts/canvas-build-backend
       - experiments/python-native/**
       - examples/python-annotations/render.py
       - python/**
@@ -27,6 +28,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/python-native-experimental.yml
+      - scripts/canvas-build-backend
       - experiments/python-native/**
       - examples/python-annotations/render.py
       - python/**
@@ -53,6 +55,9 @@ permissions:
 concurrency:
   group: native-python-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  PIXI_BUILD_BACKEND_OVERRIDE: pixi-build-mojo=${{ github.workspace }}/scripts/canvas-build-backend
 
 jobs:
   installed-consumer:
