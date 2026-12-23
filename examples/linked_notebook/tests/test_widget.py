@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import uuid
@@ -210,3 +211,80 @@ def test_invalid_multiple_selection_preserves_frame(widget, keys):
     old = widget.frame
     deliver(widget, seq=2, kind=Kind.STATE, state=dict(state(widget), selected=keys))
     assert widget.rejected == 1 and widget.frame is old
+
+
+def test_replacement_rejects_queued_old_selection_and_preserves_failed_frame(widget, tmp_path):
+    deliver(widget)
+    old_state = dict(selected=[3, 5, 7], minimum=70, finals=2, dataVersion=1)
+    deliver(widget, seq=2, kind=Kind.STATE, state=old_state)
+    old_reply = widget.replies[-1]
+    replacement = [dict(label=f'New {i}', x=i * 11, y=90 - i * 8) for i in range(8)]
+    widget.update(replacement)
+    assert widget.frame['dataVersion'] == 2
+    assert widget.frame['selectedKeys'] == [] and widget.frame['detail'] is None
+    assert [row['label'] for row in widget.frame['rows']] == [row['label'] for row in replacement]
+    frame, initial, rows = widget.frame, widget.initial, widget.rows
+    rejected = widget.rejected
+    deliver(widget, seq=3, kind=Kind.STATE, state=old_state)
+    assert widget.rejected == rejected + 1 and widget.frame is frame
+    assert old_reply['frame']['dataVersion'] == 1  # Delayed browser reply remains distinguishable.
+    for invalid in ([dict(label='Invalid', x=-1, y=4)], []):
+        with pytest.raises(ValueError):
+            widget.update(invalid)
+        assert widget.frame is frame and widget.initial is initial and widget.rows is rows
+        assert widget.data_version == 2
+    original_binary = widget.binary
+    widget.binary = tmp_path / 'missing'
+    with pytest.raises(OSError):
+        widget.update(replacement)
+    assert widget.frame is frame and widget.initial is initial and widget.rows is rows
+    assert widget.data_version == 2
+    widget.binary = original_binary
+    deliver(widget, seq=4)  # Retry handshake converges to the replacement, without old keys.
+    assert widget.replies[-1]['frame'] is frame
+    deliver(widget, seq=5, kind=Kind.STATE,
+            state=dict(selected=[1, 3], minimum=70, finals=3, dataVersion=2))
+    assert widget.frame['selectedKeys'] == [1]
+    assert widget.frame['detail']['label'] == 'New 1'
+
+
+@pytest.mark.parametrize('minimum,selected,visible', [
+    (0, [3, 5, 7], list(range(12))),
+    (70, [3, 5, 7], [5, 7, 8, 9, 10, 11]),
+    (100, [3, 5, 7], []),
+])
+def test_current_snapshot_is_explicit_script_free_and_uses_completed_frame(widget, tmp_path, minimum, selected, visible):
+    initial = static_html(widget.initial)
+    deliver(widget)
+    deliver(widget, seq=2, kind=Kind.STATE,
+            state=dict(selected=selected, minimum=minimum, finals=1, dataVersion=1))
+    frame = widget.frame
+    snapshot = widget.snapshot().data
+    saved = widget.save_snapshot(tmp_path / 'view.html').read_text()
+    normalize = lambda value: re.sub(r'linked-[0-9a-f]+-', 'linked-ID-', value)
+    assert normalize(snapshot) in normalize(saved) and '<script' not in saved and 'charset="utf-8"' in saved
+    assert [int(key) for key in re.findall(r'<tr data-key="(\d+)">', saved)] == visible
+    assert saved.count('<td>Selected</td>') == len(set(selected).intersection(visible))
+    assert f'minimum response {minimum}' in saved
+    assert widget.session not in saved and 'dataVersion' not in saved and 'processMs' not in saved
+    assert widget.frame is frame and widget.initial['selectedKeys'] == []
+    # Ignore fresh document-scoped SVG IDs when comparing the original fallback.
+    assert normalize(static_html(widget.initial)) == normalize(initial)
+    assert ('No records match this filter.' in saved) == (not visible)
+
+
+def test_snapshot_escapes_labels(widget, tmp_path):
+    widget.update([dict(label='<script>not executable</script> & Unicode Ω', x=1, y=2)])
+    deliver(widget)
+    deliver(widget, seq=2, kind=Kind.STATE,
+            state=dict(selected=[0], minimum=0, finals=1, dataVersion=2))
+    saved = widget.save_snapshot(tmp_path / 'view.html').read_text()
+    assert '<script>' not in saved and '&lt;script&gt;' in saved and 'Ω' in saved
+
+
+def test_snapshot_preserves_close_table_values(widget):
+    widget.update([dict(label='First', x=1.000001, y=79.999999),
+                   dict(label='Second', x=1.000002, y=80.000001)])
+    table = widget.snapshot().data.split('<tbody>')[1]
+    for row in widget.frame['rows']:
+        assert f'<td>{row["x"]}</td><td>{row["y"]}</td>' in table

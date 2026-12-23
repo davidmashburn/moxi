@@ -130,7 +130,21 @@ def render(binary, rows, selected=-1, minimum=0, data_version=1):
     return frame
 
 
-def static_html(frame):
+def static_html(frame, *, current=False):
+    if current:
+        selected = set(frame["selectedKeys"])
+        rows = "".join(
+            f'<tr data-key="{r["key"]}"><td>{escape(r["label"])}</td><td>{r["x"]}</td>'
+            f'<td>{r["y"]}</td><td>{"Selected" if r["key"] in selected else ""}</td></tr>'
+            for r in frame["rows"])
+        labels = [r["label"] for r in frame["rows"] if r["key"] in selected]
+        detail = "Selected records: " + ", ".join(labels) if labels else "No record selected."
+        return ('<section><h3>Saved Moxi linked plot</h3><p>Completed snapshot · '
+                f'minimum response {frame["minimum"]}. Dose (x) and response (y), both 0–100.</p>' +
+                scope_svg(frame["svg"]) + '<p class="selection">' + escape(detail) + '</p>' +
+                '<table><caption>Visible records</caption><thead><tr><th>Sample</th><th>Dose</th>'
+                '<th>Response</th><th>Selection</th></tr></thead><tbody>' + rows +
+                '</tbody></table>' + ('<p>No records match this filter.</p>' if not frame["rows"] else '') + '</section>')
     rows = "".join(f'<tr><td>{escape(r["label"])}</td><td>{r["x"]:g}</td><td>{r["y"]:g}</td></tr>' for r in frame["rows"])
     return ('<section><h3>Saved Moxi linked plot</h3><p>Static initial snapshot; no live kernel required. '
             'Dose (x) and response (y), both 0–100.</p>' + scope_svg(frame["svg"]) +
@@ -254,6 +268,22 @@ class LinkedPlot(anywidget.AnyWidget):
         if _slots.get(self.slot, lambda: None)() is self:
             del _slots[self.slot]
         super().close()
+
+    def snapshot(self):
+        """Return script-free HTML for the latest completed kernel frame.
+
+        Pending browser gestures are excluded. The initial saved display remains
+        separate; this opt-in snapshot contains no session or transport metadata.
+        """
+        return HTML(static_html(self.frame, current=True))
+
+    def save_snapshot(self, path):
+        """Write the current completed view as a standalone offline HTML file."""
+        path = Path(path)
+        path.write_text('<!doctype html><html lang="en"><meta charset="utf-8">'
+                        '<title>Saved Moxi linked plot</title><body>' +
+                        self.snapshot().data + '</body></html>', encoding="utf-8")
+        return path
 
     def show(self):
         display(HTML('<details class="moxi-linked-static"><summary>Saved plot and table — available without the adapter</summary>' + static_html(self.frame) + '</details>'))

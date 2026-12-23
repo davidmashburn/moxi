@@ -48,6 +48,18 @@ data generation and clears selection. Titles and labels are text, never markup.
 Direct CLI inputs have independent schema/range validation before Float32
 conversion. Values are rendered with Moxi's existing Float32 precision.
 
+## Save a filtered view
+
+After selecting records or changing the filter, call
+`view.save_snapshot("assay-view.html")` before closing the widget. Open the file
+offline to see the plot, visible rows, filter threshold and selection without
+JavaScript. Use `view.snapshot()` to display the same view in a notebook cell.
+
+Both use the last frame completed by the kernel. A gesture still waiting in the
+browser is excluded. The kernel cannot tell whether the browser received its
+latest reply. Snapshots omit session and transport data and leave the initial
+saved display intact.
+
 ## Ownership and bounded work
 
 Python owns the output session, slot generation, dataset generation and applied
