@@ -15,6 +15,18 @@ The synthetic fixture has one moving rigid bar with length *L*, a pivot fixed at
 
 Moxi's public PlotSpec and plot APIs project the computed samples to SVG coordinates. All response and target curves share the same angle and force scale. The synthetic light and firm target curves come from grid designs. High load requests a flat 4.8 N. The sweep evaluates every combination of seven arm lengths (80–140 mm) and six anchor depths (30–80 mm) at 10 mm spacing, scoring the RMS difference over all thirteen poses. It shows up to three candidates within 0.16 N RMS, ordered by error. Equal scores retain grid order. Select a candidate to preview the arm, spring, trajectory and force together. Use preview commits it. Target edits and dimension commits share undo history. Editing the draft clears existing proposals.
 
+## Imported targets and residuals
+
+Open **Import a target force curve (CSV)** to paste the header `angle_deg,force_N` and exactly one row for each of the thirteen supported angles. Row order is flexible. Forces are finite values from 0 to 5 N, matching the chart bounds. **Download target CSV** provides a complete template. A successful import becomes an undoable target. A rejected import preserves the current target, preview and undo history. The existing built-in targets remain available.
+
+**Residuals at all 13 poses** shows response minus target in newtons for the current design or preview. **Download comparison CSV** saves all thirteen full-precision samples with explicit unit headers. The same 0.16 N RMS cutoff and stable grid order apply to imported targets.
+
+This command runs the CSV tests along with the existing mechanics and interaction checks.
+
+```sh
+PYTHONPATH=python python3 examples/spring-linkage/test_csv.py /tmp/spring-csv-replay
+```
+
 ## Reproducible checks
 
 With Python Playwright and Google Chrome already available locally, run the following from the repository root. Building and using the demo requires neither Playwright nor a server.

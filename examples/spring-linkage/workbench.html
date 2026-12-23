@@ -7,7 +7,7 @@ main{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}section,f
 svg{display:block;width:100%;height:auto}label{display:inline-flex;gap:6px;align-items:center;margin:4px 10px 4px 0}
 button,input,select{font:inherit;color:inherit}button,select,input[type=number]{border:1px solid #9aaea8;border-radius:4px;background:#fff;padding:5px}input[type=number]{width:5em}
 button{cursor:pointer;padding:6px 12px}#sweep,#apply{background:#135d57;color:white}button:disabled{opacity:.45}output{font-variant-numeric:tabular-nums}
-footer p{margin-top:10px}svg text{font:13px system-ui;fill:#354849}#choices label{display:block}
+textarea{display:block;width:100%;max-width:100%;font:14px monospace}details{margin-top:14px}summary{cursor:pointer}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:4px 8px;border-bottom:1px solid #e1e8e3}th:first-child,td:first-child{text-align:left}footer p{margin-top:10px}svg text{font:13px system-ui;fill:#354849}#choices label{display:block}
 @media(max-width:700px){body{padding:14px}main{grid-template-columns:1fr}}
 </style>
 <header><h1>Folding lamp</h1><p>Explore how a spring-loaded arm feels through its travel.</p></header>
@@ -31,7 +31,15 @@ footer p{margin-top:10px}svg text{font:13px system-ui;fill:#354849}#choices labe
 <label>Target curve <select id="target"></select></label><button id="sweep">Sweep 42 designs</button>
 <button id="undo">Undo</button><div id="choices"></div>
 <div id="actions" hidden><button id="apply">Use preview</button> <button id="cancel">Cancel preview</button></div>
-<p id="message" role="status"></p><small>Ideal tension spring · 0.12 N/mm · 35 mm free length · horizontal base position fixed</small></footer>
+<p id="message" role="status"></p>
+<details><summary>Import a target force curve (CSV)</summary>
+<p>Use exactly 13 poses, 15° to 75° in 5° steps, in any order. Use the header <code>angle_deg,force_N</code>. Forces must be 0–5 newtons (the chart bounds). Imports are local and undoable.</p>
+<label for="curveCsv">Target CSV</label><textarea id="curveCsv" rows="5" spellcheck="false" placeholder="angle_deg,force_N"></textarea>
+<button id="importCurve">Use CSV target</button> <button id="downloadTarget">Download target CSV</button>
+<p id="csvStatus" role="status"></p></details>
+<details><summary>Residuals at all 13 poses</summary><p>Response minus target, in newtons. The table follows the preview until it is applied or cancelled.</p>
+<button id="downloadResiduals">Download comparison CSV</button>
+<table><thead><tr><th>Angle (°)</th><th>Target (N)</th><th>Response (N)</th><th>Residual (N)</th></tr></thead><tbody id="residuals"></tbody></table></details><small>Ideal tension spring · 0.12 N/mm · 35 mm free length · horizontal base position fixed</small></footer>
 <script>
 const model = /*MODEL*/null;
 const el = id => document.getElementById(id);
@@ -45,7 +53,11 @@ function clearPreview(){
   el('choices').replaceChildren();
   el('actions').hidden = true;
 }
+function clearCsvStatus(){el('csvStatus').textContent=''}
+el('curveCsv').oninput=clearCsvStatus;
+const builtInTargetCount=model.targets.length;
 function save(next,index){
+  clearCsvStatus();
   if(next !== design || index !== targetIndex) history.push([design,targetIndex]);
   design = next; targetIndex = index; clearPreview();
 }
@@ -66,6 +78,13 @@ function draw(message){
   const [cx,cy]=d.points.split(' ')[i].split(',');
   el('cursor').setAttribute('cx',cx);el('cursor').setAttribute('cy',cy);
   el('reading').textContent=d.values[i].toFixed(2)+' N at '+angle+'° · target '+target().values[i].toFixed(2)+' N · RMS error '+error(d).toFixed(3)+' N';
+  el('residuals').replaceChildren(...model.angles.map((angle,i)=>{
+    const row=document.createElement('tr');
+    for(const value of [angle,target().values[i].toFixed(3),d.values[i].toFixed(3),(d.values[i]-target().values[i]).toFixed(3)]){
+      const cell=document.createElement('td');cell.textContent=value;row.append(cell);
+    }
+    return row;
+  }));
   el('target').value=targetIndex; el('undo').disabled=history.length===0;
   if(message!==undefined)el('message').textContent=message;
 }
@@ -77,6 +96,42 @@ for(const [x,y,t] of [[left-30,topY+5,'5 N'],[left-30,bottom,'0 N'],[left-10,bot
   const label=document.createElementNS('http://www.w3.org/2000/svg','text');
   label.setAttribute('x',x);label.setAttribute('y',y);label.textContent=t;el('ticks').append(label);
 }
+function parseCurveCsv(text){
+  const rows=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/).map(line=>line.split(',').map(value=>value.trim()));
+  if(rows[0]?.join(',')!=='angle_deg,force_N')throw new Error('Use the exact units header angle_deg,force_N.');
+  if(rows.length!==model.angles.length+1)throw new Error('Include all 13 poses, 15° to 75° in 5° steps.');
+  const values=new Map();
+  for(const row of rows.slice(1)){
+    const [angle,force]=row.map(Number);
+    if(row.length!==2 || row.some(value=>value==='') || !model.angles.includes(angle) || values.has(angle))throw new Error('Each supported pose must appear exactly once.');
+    if(!Number.isFinite(force) || force<0 || force>5)throw new Error('Forces must be finite values from 0 to 5 newtons.');
+    values.set(angle,force);
+  }
+  return model.angles.map(angle=>values.get(angle));
+}
+el('importCurve').onclick=()=>{
+  try{
+    const values=parseCurveCsv(el('curveCsv').value);
+    const points=values.map((value,i)=>`${left+(right-left)*i/(model.angles.length-1)},${bottom+(topY-bottom)*value/5}`).join(' ');
+    const label='Imported CSV '+(model.targets.length-builtInTargetCount+1), index=model.targets.length;
+    model.targets.push({label,values,points});el('target').add(new Option(label,index));
+    save(design,index);syncFields();draw('CSV target applied. Sweep to compare the 42 designs.');
+    el('csvStatus').textContent='Imported all 13 poses. Undo restores the previous target.';
+  }catch(error){el('csvStatus').textContent=error.message+' Current target and history preserved.'}
+};
+function downloadCsv(name,rows){
+  const url=URL.createObjectURL(new Blob([rows.map(row=>row.join(',')).join('\n')+'\n'],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+el('downloadTarget').onclick=()=>downloadCsv('target-force.csv',[
+  ['angle_deg','force_N'],...model.angles.map((angle,i)=>[angle,target().values[i]])]);
+el('downloadResiduals').onclick=()=>{
+  const d=preview||design;
+  downloadCsv('force-comparison.csv',[
+    ['angle_deg','target_force_N','response_force_N','residual_N'],
+    ...model.angles.map((angle,i)=>[angle,target().values[i],d.values[i],d.values[i]-target().values[i]])]);
+};
 el('pose').oninput=()=>draw();
 el('hand').oninput=()=>{
   clearPreview();
@@ -105,7 +160,7 @@ el('sweep').onclick=()=>{
 el('apply').onclick=()=>{if(preview){save(preview,targetIndex);syncFields();draw('Candidate applied.')}};
 function cancel(){clearPreview();syncFields();draw('Preview cancelled. Committed design restored.')}
 el('cancel').onclick=cancel;
-el('undo').onclick=()=>{if(history.length){[design,targetIndex]=history.pop();clearPreview();syncFields();draw('Last edit undone.')}};
+el('undo').onclick=()=>{if(history.length){[design,targetIndex]=history.pop();clearCsvStatus();clearPreview();syncFields();draw('Last edit undone.')}};
 document.onkeydown=e=>{if(e.key==='Escape')cancel()};
 syncFields();draw('Hand tune either dimension in 10 mm steps, or compare candidates against the target.');
 </script></html>
