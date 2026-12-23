@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require('playwright');
+const independentHinges = process.argv[2] === '--independent-hinges';
+const {chromium} = independentHinges ? {} : require('playwright');
 
 async function check() {
   const [html, output] = process.argv.slice(2);
@@ -202,4 +203,5 @@ async function check() {
     await browser.close();
   }
 }
-check().catch(error => { console.error(error); process.exitCode = 1; });
+if (independentHinges) require('./independent-hinges-check.cjs');
+else check().catch(error => { console.error(error); process.exitCode = 1; });
