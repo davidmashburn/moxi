@@ -513,6 +513,13 @@ static int moxi_accessibility_index_for_id(int id) {
     return moxi_accessibility_find(nil, moxi_accessibility_ids, moxi_accessibility_count, id);
 }
 
+// Numeric IDs may be reused after an element leaves the published tree.
+// Callbacks must still belong to this exact object, including after reordering.
+static int moxi_accessibility_index_for_element(MoxiAccessibilityElement *element) {
+    int index = moxi_accessibility_index_for_id(element.moxiIdentifier);
+    return index >= 0 && moxi_accessibility_elements[index] == element ? index : -1;
+}
+
 static NSAccessibilityElement *moxi_accessibility_element_for_id(int id) {
     int slot = moxi_accessibility_index_for_id(id);
     return slot < 0 ? nil : moxi_accessibility_elements[slot];
@@ -1218,13 +1225,13 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 - (BOOL)isAccessibilityFocused {
     MOXI_CALLBACK_SCOPE(return 0);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     return index >= 0 && moxi_accessibility_focused[index];
 }
 
 - (void)setAccessibilityFocused:(BOOL)focused {
     MOXI_CALLBACK_SCOPE(return);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     if (index < 0 || !moxi_accessibility_enabled[index] ||
         moxi_accessibility_roles[index] != MOXI_ROLE_TEXT_INPUT) return;
     int queuedIndex = moxi_event_queue_tail;
@@ -1287,7 +1294,7 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
         }
         return selected;
     }
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     if (index >= 0) {
         int role = moxi_accessibility_roles[index];
         if ([attribute isEqualToString:NSAccessibilityTitleAttribute]) {
@@ -1350,7 +1357,7 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 - (NSArray *)accessibilityActionNames {
     MOXI_CALLBACK_SCOPE(return 0);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     if (index < 0 || !self.accessibilityEnabled) {
         return @[];
     }
@@ -1379,7 +1386,7 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 - (BOOL)accessibilityIsAttributeSettable:(NSAccessibilityAttributeName)attribute {
     MOXI_CALLBACK_SCOPE(return 0);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     if (index >= 0 &&
         moxi_accessibility_roles[index] == MOXI_ROLE_TEXT_INPUT &&
         ([attribute isEqualToString:NSAccessibilityValueAttribute] ||
@@ -1393,7 +1400,7 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 - (void)accessibilitySetValue:(id)value
                   forAttribute:(NSAccessibilityAttributeName)attribute {
     MOXI_CALLBACK_SCOPE(return);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     // Retained accessibility clients may call an element after root reset.
     // It no longer belongs to the published tree; do not invoke superclass
     // attribute mutation for this retired target.
@@ -1425,7 +1432,7 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 - (void)accessibilityPerformAction:(NSString *)action {
     MOXI_CALLBACK_SCOPE(return);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     if (index < 0 || !self.accessibilityEnabled) {
         return;
     }
@@ -1453,7 +1460,7 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 - (BOOL)accessibilityPerformPress {
     MOXI_CALLBACK_SCOPE(return 0);
-    int index = moxi_accessibility_index_for_id(self.moxiIdentifier);
+    int index = moxi_accessibility_index_for_element(self);
     if (index >= 0 &&
         (moxi_accessibility_actions[index] & MOXI_ACTION_PRESS) != 0 &&
         self.accessibilityEnabled) {

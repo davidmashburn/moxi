@@ -50,6 +50,12 @@ current laid-out frame. The AppKit bridge provides:
   changes, plus selected-child and focused-element notifications;
 - nested hit testing that prefers the deepest control under the pointer.
 
+An accessibility object can send input only while its window publishes that
+object for its ID. Reordering a retained control preserves its identity. If a
+control disappears and a new one takes its ID, focus, value and action requests
+on the old object have no effect. This check happens when the callback runs.
+It does not cancel events already queued by a live control.
+
 The macOS SDK used by older deployments has no distinct switch role, so Moxi
 uses the interoperable checkbox role with a precise `switch` role description.
 This preserves compatibility while keeping the control distinguishable to

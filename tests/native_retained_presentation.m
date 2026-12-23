@@ -24,6 +24,73 @@ static NSBitmapImageRep *render(MoxiCanvasView *canvas) {
     return bitmap;
 }
 
+// Retained clients must not address a later object that reuses the same ID.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static void publishActionControl(int slot, const char *value) {
+    moxi_window_begin_accessibility();
+    moxi_window_set_accessibility_at(slot, 60001, -1, MOXI_ROLE_TEXT_INPUT,
+        "Lifetime editor", value, "", 0, 0, 20, 20,
+        1, 0, 0, 0, 0, 0, 0, 0, 0,
+        MOXI_ACTION_PRESS | MOXI_ACTION_INCREMENT | MOXI_ACTION_DECREMENT |
+        MOXI_ACTION_SELECT | MOXI_ACTION_EXPAND | MOXI_ACTION_COLLAPSE);
+    moxi_window_set_accessibility_at(1 - slot, 60002, -1, MOXI_ROLE_LABEL,
+        "Sibling", "", "", 20, 0, 20, 20, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    moxi_window_end_accessibility();
+    assert(moxi_window_event_queue_depth() == 0);
+}
+
+static void checkRetiredAccessibilityActions(void) {
+    publishActionControl(0, "old");
+    MoxiAccessibilityElement *retired = (MoxiAccessibilityElement *)moxi_accessibility_elements[0];
+    publishActionControl(1, "updated");
+    assert(moxi_accessibility_elements[1] == retired);
+    [retired setAccessibilityFocused:YES];
+    assert(moxi_window_poll_event() == MOXI_EVENT_FOCUS);
+    assert(moxi_window_event_target() == 60001 && moxi_window_event_key() == 1);
+    [retired accessibilitySetValue:@"next" forAttribute:NSAccessibilityValueAttribute];
+    assert(moxi_window_poll_event() == MOXI_EVENT_TEXT_INPUT);
+    assert(moxi_window_event_target() == 60001 && moxi_window_event_selection_end() == 7);
+    assert([retired accessibilityPerformPress]);
+    assert(moxi_window_poll_event() == MOXI_EVENT_ACTION);
+    assert(moxi_window_event_target() == 60001 && moxi_window_event_action() == MOXI_ACTION_PRESS);
+
+    moxi_window_begin_accessibility();
+    moxi_window_end_accessibility();
+    assert(moxi_accessibility_count == 0);
+    for (int reused = 0; reused <= 1; ++reused) {
+        MoxiAccessibilityElement *replacement = nil;
+        if (reused) {
+            publishActionControl(0, "replacement");
+            replacement = (MoxiAccessibilityElement *)moxi_accessibility_elements[0];
+            assert(replacement != retired && replacement.moxiIdentifier == retired.moxiIdentifier);
+            assert(replacement.moxiOwner == retired.moxiOwner);
+        }
+        assert(retired.accessibilityActionNames.count == 0);
+        assert(![retired accessibilityIsAttributeSettable:NSAccessibilityValueAttribute]);
+        assert(![retired accessibilityIsAttributeSettable:NSAccessibilityFocusedAttribute]);
+        [retired setAccessibilityFocused:YES];
+        [retired accessibilitySetValue:@YES forAttribute:NSAccessibilityFocusedAttribute];
+        [retired accessibilitySetValue:@"stale" forAttribute:NSAccessibilityValueAttribute];
+        for (NSString *action in @[@"AXPress", @"AXIncrement", @"AXDecrement", @"AXPick", @"AXExpand", @"AXCollapse"])
+            [retired accessibilityPerformAction:action];
+        assert(![retired accessibilityPerformPress]);
+        assert(moxi_window_poll_event() == MOXI_EVENT_NONE);
+        assert(moxi_window_event_queue_depth() == 0);
+        if (replacement) {
+            assert([replacement accessibilityPerformPress]);
+            assert(moxi_window_poll_event() == MOXI_EVENT_ACTION);
+            assert(moxi_window_event_target() == 60001);
+            [replacement setAccessibilityFocused:YES];
+            assert(moxi_window_poll_event() == MOXI_EVENT_FOCUS);
+            [replacement accessibilitySetValue:@"live" forAttribute:NSAccessibilityValueAttribute];
+            assert(moxi_window_poll_event() == MOXI_EVENT_TEXT_INPUT);
+            assert(moxi_window_event_target() == 60001 && moxi_window_event_selection_end() == 11);
+        }
+    }
+}
+#pragma clang diagnostic pop
+
 static void checkDenseAccessibility(MoxiCanvasView *canvas) {
     // Publish a forward parent reference, then move the parent and drop its
     // duplicate. Both hierarchy and focus comparison must use the first slot.
@@ -106,6 +173,7 @@ int main(void) {
         moxi_window_ordered_paint(1, 0);
         NSColor *badge = [[render(canvas) colorAtX:40 y:40] colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
         assert(badge.greenComponent > 0.9 && badge.blueComponent > 0.9);
+        checkRetiredAccessibilityActions();
         // Retained AX identity follows keys, not frame order; retired keys leave the cache.
         moxi_window_begin_accessibility();
         moxi_accessibility_count = 2;
