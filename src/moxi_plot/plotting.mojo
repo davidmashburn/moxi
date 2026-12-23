@@ -1795,7 +1795,7 @@ struct Plot:
         if (cell.x < self.bounds.x or cell.x + cell.width > self.bounds.x + self.bounds.width
             or cell.y < self.bounds.y or cell.y + cell.height > self.bounds.y + self.bounds.height):
             return
-        # Match Python's first-fit order and two-pixel separation.
+        # Keep two pixels between accepted ink cells, in caller priority order.
         for prior in occupied:
             if (cell.x < prior.x + prior.width + 2 and prior.x < cell.x + cell.width + 2
                 and cell.y < prior.y + prior.height + 2 and prior.y < cell.y + cell.height + 2):
@@ -2865,7 +2865,33 @@ struct Plot:
             self._append_radar_labels(scene)
         elif len(self.series) == 1 and self.series[0].visible:
             var occupied = List[Rect]()
-            for i in range(len(self.series[0].layout_labels)):
+            var label_order = List[Int]()
+            var label_scene = Scene()
+            var label_starts = List[Int]()
+            var label_ends = List[Int]()
+            if self.series[0].kind == PLOT_SANKEY and self.series[0].has_layout_domain:
+                # Wave C appends its node rectangles in layout-label order.
+                # Larger nodes claim scarce label space before tiny flows;
+                # pixel-height ties and original indices preserve command identities.
+                var node_start = len(self.series[0].points) - len(self.series[0].layout_labels)
+                for i in range(len(self.series[0].layout_labels)):
+                    label_order.append(i)
+                    label_starts.append(0)
+                    label_ends.append(0)
+                for rank in range(1, len(label_order)):
+                    var index = label_order[rank]
+                    var node = self.series[0].points[node_start + index]
+                    var span = round((node.y2 - node.y) * self.plot_area.height)
+                    var position = rank
+                    while position > 0:
+                        var prior = self.series[0].points[node_start + label_order[position - 1]]
+                        if round((prior.y2 - prior.y) * self.plot_area.height) >= span:
+                            break
+                        label_order[position] = label_order[position - 1]
+                        position -= 1
+                    label_order[position] = index
+            for rank in range(len(self.series[0].layout_labels)):
+                var i = label_order[rank] if len(label_order) > 0 else rank
                 var label = self.series[0].layout_labels[i]
                 var anchor = self._screen_point(PlotPoint(label.x,label.y))
                 if self.series[0].kind == PLOT_GAUGE:
@@ -2874,11 +2900,20 @@ struct Plot:
                 var bounds = Rect(anchor.x + label.dx, anchor.y + label.dy - 12, 0, 12)
                 var align = TEXT_ALIGN_END if label.align_end else TEXT_ALIGN_START
                 if self.series[0].kind == PLOT_CALENDAR_HEATMAP or self.series[0].kind == PLOT_SANKEY:
-                    self._append_flow_calendar_label(scene, occupied, 710000+i, label.text, bounds, align)
+                    if len(label_order) > 0:
+                        label_starts[i] = len(label_scene.commands)
+                        self._append_flow_calendar_label(label_scene, occupied, 710000+i, label.text, bounds, align)
+                        label_ends[i] = len(label_scene.commands)
+                    else:
+                        self._append_flow_calendar_label(scene, occupied, 710000+i, label.text, bounds, align)
                 else:
                     scene.append_text_styled(
                         710000+i, label.text, bounds, self.axis_color, SceneTextStyle("DejaVu Sans", 12, align=align),
                     )
+            # Priority controls admission only. Retain source label/backing order.
+            for i in range(len(label_order)):
+                for command_index in range(label_starts[i], label_ends[i]):
+                    scene.append(label_scene.commands[command_index])
 
         for annotation_index in range(len(self.annotation_ids)):
             var annotation_position = Point(

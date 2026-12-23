@@ -456,8 +456,8 @@ class Figure:
         """
         for text, x, y, swatch in self._wave_a_labels():
             yield _PlotLabel(text, x, y + 9, swatch=swatch)
-        from .specialized import CatalogMark, LayoutVersion
-        from .specialized_c import flow_calendar_labels
+        from .specialized import CatalogMark, LayoutVersion, layout
+        from .specialized_c import WaveCMark, flow_calendar_labels
         from .wave_b import RADIAL
         if len(self.spec.layers) != 1:
             return
@@ -495,8 +495,16 @@ class Figure:
             candidates.append(self._position_label(text, x, y, _LabelAnchor(align)))
         if layer.mark in RADIAL:
             candidates.extend(self._radial_labels(layer, left, top, width, height))
+        order = list(range(len(candidates)))
+        if layer.mark == WaveCMark.SANKEY:
+            nodes = [glyph for glyph in layout(layer, self.data).glyphs
+                     if glyph.part.startswith("node:")]
+            # Larger displayed nodes claim space first; pixel-height ties stay stable.
+            order.sort(key=lambda i: -round((nodes[i].bounds[3]-nodes[i].bounds[1])*height))
         occupied = []
-        for label in candidates:
+        accepted = []
+        for index in order:
+            label = candidates[index]
             if label is None:
                 continue
             text, x, y, swatch = label.cell
@@ -506,6 +514,9 @@ class Figure:
                    for left, top, right, bottom in occupied):
                 continue
             occupied.append(bounds)
+            accepted.append((index, label))
+        # Priority controls admission only. Preserve source order in every export.
+        for _, label in sorted(accepted, key=lambda item: item[0]):
             yield label
 
     def _layout(self) -> Tuple[float, float, float, float, float, float, float, float]:
