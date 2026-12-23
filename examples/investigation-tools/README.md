@@ -56,6 +56,33 @@ native handles, caches or arbitrary code. Unapplied numeric edits block saving.
 Invalid, incompatible or missing files leave the current investigation intact;
 failed atomic writes leave the existing destination intact.
 
+## Reuse a saved panel without the workbench screen
+
+The headless second consumer exposes the saved panel's refit and coefficient
+controls. It loads the same versioned configuration, restores the built-in
+synthetic fixture by stable identity, and keeps its frozen observation keys.
+Neither the original CSV nor the selected CSV is required after saving. It does
+not create an `InvestigationScreen` or a native window.
+
+With the pinned Mojo environment active on macOS:
+
+```sh
+bash examples/investigation-tools/build_fixed_panel.sh
+dist/investigation-tools/fixed-panel panel.json
+dist/investigation-tools/fixed-panel panel.json --refit
+dist/investigation-tools/fixed-panel panel.json --coefficients 35 16 0
+python3 examples/investigation-tools/check_fixed_panel.py --skip-build
+```
+
+The first command prints the restored configuration and SSE. Refit and valid
+coefficient edits atomically save to the supplied panel path; invalid edits leave
+its bytes unchanged. Refit keeps the saved model kind. The reusable `FixedPanel`
+consumer validates a replacement before rebinding, including its target identity.
+The focused check saves a four-key selection, removes both working CSVs, then
+exercises independent-process reopen, refit, edit/save/reopen, and rejected
+replacement. This bounded format restores only its declared built-in synthetic
+fixture; it is not a snapshot of arbitrary imported observations.
+
 ## Start from a Data Workbench selection
 
 This opt-in route uses the same eight observations as the investigation.
