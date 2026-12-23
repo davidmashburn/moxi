@@ -69,6 +69,7 @@ tests=(
   tests/plot_data.mojo
   tests/plot_spec.mojo
   tests/plot_runtime.mojo
+  tests/plot_axis_order.mojo
   tests/plot_view.mojo
   tests/plot_statistics.mojo
   tests/plot_tricontour.mojo

@@ -5,6 +5,7 @@ from std.time import perf_counter_ns
 from moxi import Rect, PlotSelection, Scene, SvgSceneRenderer
 from moxi.json import json_quote
 from moxi_plot import PlotDataTable, PlotSpec, PlotRuntime, PlotTheme, altair_plot_theme, plot_from_spec
+from moxi_plot.plot_linear_axis import LinearAxisOrder
 
 comptime SCHEMA_VERSION = 1
 comptime MAX_ROWS = 64
@@ -85,7 +86,8 @@ def main() raises:
     var state = LinkedState(data, selection, Float32(minimum))
     var layout_ns = perf_counter_ns() - start
     start = perf_counter_ns()
-    var scene = state.runtime.build_scene(closed_axis_frame=True)
+    # Axis-wide tick/label order matches the notebook's paired SVG paint order.
+    var scene = state.runtime.build_scene(closed_axis_frame=True, linear_axis_order=LinearAxisOrder.TICKS_THEN_LABELS)
     var scene_ns = perf_counter_ns() - start
     start = perf_counter_ns()
     var renderer = SvgSceneRenderer(WIDTH, HEIGHT, circle_symbol_paths=True, translate_text=True, translate_lines=True)
