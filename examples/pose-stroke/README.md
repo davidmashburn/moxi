@@ -41,14 +41,28 @@ browser profile and origin: keep the same host and port. Nothing is saved to the
 repository or server. Unsupported or malformed saved mappings are rejected.
 Every control supports Tab/Enter; Cmd/Ctrl+S saves, Cmd/Ctrl+O reopens.
 
-For each operation, `replay.js` previews the controller state and POSTs the two
-widths. `serve.py` invokes the compiled `scene.mojo`, which constructs each brush
-with Moxi `ScenePath` and `Scene.append_typed_path`, then calls
-`SvgSceneRenderer.render_scene`. The browser mounts those returned SVGs and only
-then commits the operation. It does not author path geometry or set stroke widths.
-CSS preserves round caps and non-scaling pixel widths across viewports. A failed
-render retains the previous frame and strokes; retry repeats that operation.
-If Moxi fails at startup, the brushes stay empty and Restart retries.
+For each operation, `replay.js` advances the controllers immediately and snapshots
+both widths. Synthetic samples carry authored timestamps spaced by 40 ms; the
+manual Next control advances input independently of render completion. There is
+one active render request and at most one pending snapshot, which newer inputs
+replace. Only a completion for the latest input revision can update the brushes,
+including across Restart. Every input still reaches both controllers; confidence
+and clutch transitions are never coalesced. A failed current render restores the
+active instrument to the last published frame, mapping and clutch state. Repeating
+the same failed operation retries its complete snapshot without applying input
+twice; inputs arriving during that retry build on the retried snapshot. A different
+operation continues from the last published state. Restart starts over. Mapping
+save/reopen waits for rendering to settle and failure recovery. Delayed completion
+preserves the user's chosen focus; terminal Next moves focus to Hold immediately.
+A focused Save or Reopen button uses aria-disabled while unavailable, preserving
+focus while its existing handler blocks activation. Other unavailable controls
+remain natively disabled; Restart remains available even during startup.
+
+`serve.py` invokes the compiled `scene.mojo`, which constructs each brush with
+Moxi `ScenePath` and `Scene.append_typed_path`, then calls
+`SvgSceneRenderer.render_scene`. The browser mounts those returned SVGs; it does
+not author path geometry or set stroke widths. CSS preserves round caps and
+non-scaling pixel widths across viewports.
 
 This uses the repository's real Moxi scene and SVG APIs in a native Mojo process;
 it does not run Mojo in the browser or claim native window-host integration.
@@ -56,6 +70,13 @@ Domain mapping, replay, local storage and transport remain example-owned glue.
 No shared framework API, dependency, or runtime was added.
 
 ## Reproduce checks and evidence
+
+The headless delayed-input test needs only Node and Python:
+
+```sh
+cd examples/pose-stroke
+python3 -B -m unittest test_consumer.DelayedReplayTest
+```
 
 After the build:
 
@@ -68,7 +89,7 @@ python3 -B tests/demo_slideshows_test.py
 The model check retains the original 100 exact replays per mode and seed-15
 ±0.01 perturbations: direct RMS/max 0.2271/0.8518 px; interpolated
 0.1521/0.5915 px (1,100 widths per mode). It also checks calibration validation,
-versioned save/reopen, edited response curves and no-jump recalibration. The four
+versioned save/reopen, edited response curves and no-jump recalibration. The native
 consumer tests exercise actual HTTP → Mojo → Moxi SVG, compare endpoint bytes to
 direct binary output, reject invalid requests/widths, and prove that a missing
 renderer produces a failure rather than substitute brushes.

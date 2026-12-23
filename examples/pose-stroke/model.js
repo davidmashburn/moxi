@@ -38,7 +38,8 @@ const poses = [
   [0.90, 0.10, 0.9, true], [0.80, 0.20, 1, true],
   [0.10, 0.70, 1, false], [0.10, 0.70, 1, true],
   [0.30, 0.70, 1, true],
-].map(([curl, spread, confidence, clutch]) => ({curl, spread, confidence, clutch}));
+].map(([curl, spread, confidence, clutch], index) =>
+  ({timestampMs: index * 40, curl, spread, confidence, clutch}));
 
 function mappedWidth(mode, {curl, spread}, mapping = defaultCalibration) {
   const curved = curl ** mapping[CalibrationKey.RESPONSE];
@@ -81,3 +82,35 @@ class Stroke {
 }
 if (typeof module !== "undefined") module.exports = {Mode, State, poses, mappedWidth, Stroke,
   CalibrationKey, defaultCalibration, calibration, savedMapping, reopenedMapping};
+
+// One active render and one replaceable snapshot. Input reduction is synchronous;
+// stale results (including failures) cannot publish over a newer input revision.
+class RenderSnapshots {
+  constructor(render, present, fail) {
+    this.render = render;
+    this.present = present;
+    this.fail = fail;
+    this.revision = 0;
+    this.active = null;
+    this.pending = null;
+  }
+  offer(snapshot) {
+    this.pending = {revision: ++this.revision, snapshot};
+    this.flush();
+  }
+  flush() {
+    if (this.active || !this.pending) return;
+    const job = this.pending;
+    this.pending = null;
+    this.active = job;
+    Promise.resolve().then(() => this.render(job.snapshot)).then(result => {
+      if (job.revision === this.revision) this.present(job.snapshot, result);
+    }).catch(error => {
+      if (job.revision === this.revision) this.fail(job.snapshot, error);
+    }).finally(() => {
+      this.active = null;
+      this.flush();
+    });
+  }
+}
+if (typeof module !== "undefined") module.exports.RenderSnapshots = RenderSnapshots;

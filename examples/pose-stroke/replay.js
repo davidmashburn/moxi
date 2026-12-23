@@ -9,8 +9,12 @@ const brushes = Object.values(Mode).map(mode => {
 });
 let instrument = {frame: 0, heldOpen: false, mapping: defaultCalibration,
   controllers: Object.values(Mode).map(mode => new Stroke(mode))};
+let publishedInstrument = instrument;
+let focusRevision = 0;
+document.addEventListener("focusin", () => { focusRevision++; });
 let busy = false;
 let ready = false;
+let failedSnapshot = null;
 const controls = [...document.querySelectorAll("button, input")];
 
 function fields(mapping) {
@@ -19,30 +23,91 @@ function fields(mapping) {
 function message(text) { get("notice").textContent = text; }
 function lock(value) {
   busy = value;
-  for (const control of controls) control.disabled = value || !ready;
-  get("next").disabled ||= instrument.frame === poses.length - 1;
+  const storage = [get("save"), get("reopen")];
+  for (const control of controls) {
+    const unavailable = (!ready && control !== get("reset"))
+      || (storage.includes(control) && (value || !!failedSnapshot));
+    if (storage.includes(control)) control.setAttribute("aria-disabled", unavailable);
+    // Native disabling blurs a focused button. Its handler already guards busy,
+    // startup and failure states, so retain that focus with aria-disabled.
+    control.disabled = unavailable && (!storage.includes(control) || document.activeElement !== control);
+  }
+  get("next").disabled ||= instrument.frame === poses.length - 1 && !failedSnapshot;
   // Restart can retry the initial render when Moxi was unavailable at startup.
-  get("reset").disabled = value;
+  get("reset").disabled = false;
   get("brushes").setAttribute("aria-busy", value);
 }
-function display(sample, response) {
+function display(sample, response, rendered) {
   brushes.forEach((brush, i) => {
     brush.scene.innerHTML = response.svgs[i];
-    brush.output.textContent = instrument.controllers[i].width.toFixed(2) + " px";
+    brush.output.textContent = rendered.controllers[i].width.toFixed(2) + " px";
   });
-  get("status").textContent = "Sample " + (instrument.frame + 1) + " / " + poses.length
-    + " · " + instrument.controllers[0].state;
+  get("status").textContent = "Sample " + (rendered.frame + 1) + " / " + poses.length
+    + " · " + rendered.controllers[0].state;
+  get("status").dataset.timestampMs = sample.timestampMs;
   get("features").textContent = "Curl " + sample.curl.toFixed(2) + " · Spread " + sample.spread.toFixed(2)
     + " · Confidence " + sample.confidence.toFixed(2) + " · Clutch " + (sample.clutch ? "down" : "up");
-  get("hold").setAttribute("aria-pressed", instrument.heldOpen);
+  get("hold").setAttribute("aria-pressed", rendered.heldOpen);
   get("render-state").textContent = response.renderer;
   get("render-state").dataset.binarySha256 = response.binary_sha256;
 }
-async function operate(operation, mapping) {
-  if (busy || (operation === Operation.NEXT && instrument.frame === poses.length - 1)) return;
+const renders = new RenderSnapshots(async snapshot => {
+  const response = await fetch("/scene", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({widths: snapshot.instrument.controllers.map(brush => brush.width)}),
+    signal: AbortSignal.timeout(15000)});
+  if (!response.ok) throw new Error("Moxi render unavailable (" + response.status + ").");
+  const result = await response.json();
+  if (!Array.isArray(result.svgs) || result.svgs.length !== 2
+      || result.svgs.some(svg => typeof svg !== "string" || !svg.startsWith("<svg ")))
+    throw new Error("Invalid Moxi scene response");
+  return result;
+}, (snapshot, result) => {
+  ready = true;
+  publishedInstrument = snapshot.instrument;
+  instrument = publishedInstrument;
+  failedSnapshot = null;
+  display(snapshot.sample, result, snapshot.instrument);
+  message(snapshot.operation === Operation.CALIBRATE
+    ? "Calibration applied. Widths held; control re-anchored." : "");
+  lock(false);
+}, (snapshot, error) => {
+  failedSnapshot = snapshot;
+  instrument = publishedInstrument;
+  if (!ready) get("render-state").textContent = "Moxi unavailable";
+  message(error.message + " Last rendered state retained. Retry the operation or Restart.");
+  lock(false);
+  const recovery = snapshot.focusRecovery;
+  if (recovery && recovery.revision === focusRevision
+      && document.activeElement === recovery.replacement && !recovery.original.disabled)
+    recovery.original.focus({preventScroll: true});
+});
+function queueSnapshot(snapshot) {
   const focused = document.activeElement;
+  instrument = snapshot.instrument;
+  failedSnapshot = null;
   lock(true);
+  // An enabled control keeps focus naturally. Only terminal Next requires an
+  // immediate replacement; later callbacks must not undo the user's focus moves.
+  let focusRecovery = null;
+  if (focused === get("next") && focused.disabled) {
+    const replacement = get("hold");
+    replacement.focus({preventScroll: true});
+    focusRecovery = {original: focused, replacement, revision: focusRevision};
+  }
+  renders.offer({...snapshot, focusRecovery});
+}
+function operate(operation, mapping) {
   try {
+    const applied = operation === Operation.CALIBRATE ? calibration(mapping) : null;
+    if (failedSnapshot && operation === failedSnapshot.operation
+        && (operation !== Operation.CALIBRATE || Object.values(CalibrationKey).every(
+          key => applied[key] === failedSnapshot.instrument.mapping[key]))) {
+      // A failed burst may contain many accepted transitions. Retry its exact
+      // snapshot, and let any new input build on that state while it renders.
+      queueSnapshot(failedSnapshot);
+      return;
+    }
+    if (operation === Operation.NEXT && instrument.frame === poses.length - 1) return;
     const next = {...instrument, controllers: instrument.controllers.map(brush => brush.copy())};
     switch (operation) {
       case Operation.NEXT: next.frame++; break;
@@ -53,44 +118,31 @@ async function operate(operation, mapping) {
         next.controllers = Object.values(Mode).map(mode => new Stroke(mode, next.mapping));
         break;
       case Operation.CALIBRATE:
-        next.mapping = calibration(mapping);
+        next.mapping = applied;
         for (const brush of next.controllers) brush.recalibrate(next.mapping);
         break;
       default: throw new Error("Unknown operation");
     }
     const sample = {...poses[next.frame], clutch: !next.heldOpen && poses[next.frame].clutch};
     for (const brush of next.controllers) brush.accept(sample);
-    const response = await fetch("/scene", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({widths: next.controllers.map(brush => brush.width)}), signal: AbortSignal.timeout(15000)});
-    if (!response.ok) throw new Error("Moxi render unavailable (" + response.status + "). Retry the operation.");
-    const result = await response.json();
-    if (!Array.isArray(result.svgs) || result.svgs.length !== 2
-        || result.svgs.some(svg => typeof svg !== "string" || !svg.startsWith("<svg ")))
-      throw new Error("Invalid Moxi scene response");
-    instrument = next; // Commit only after both Moxi scenes arrive.
-    ready = true;
-    display(sample, result);
-    if (operation === Operation.CALIBRATE) fields(instrument.mapping);
-    message(operation === Operation.CALIBRATE ? "Calibration applied. Widths held; control re-anchored." : "");
+    // On a current failure instrument returns to the last published snapshot.
+    // A different operation therefore cannot silently commit failed changes.
+    if (operation === Operation.CALIBRATE) fields(next.mapping);
+    queueSnapshot({instrument: next, sample, operation});
   } catch (error) {
-    if (!ready) get("render-state").textContent = "Moxi unavailable";
-    message(error.message + " Last rendered state retained. Start the local host from the README if needed.");
-  } finally {
-    lock(false);
-    // At the last sample Next stays disabled. Continue in replay tab order.
-    const target = focused === get("next") && focused.disabled ? get("hold") : focused;
-    if (target && !target.disabled) target.focus({preventScroll: true});
+    message(error.message);
   }
 }
+
 function save() {
-  if (busy || !ready) return;
+  if (busy || !ready || failedSnapshot) return;
   try {
     localStorage.setItem(SAVED_MAPPING_KEY, savedMapping(instrument.mapping));
     message("Applied mapping saved in this browser. Reopen it after reload at this address.");
   } catch (error) { message("Mapping not saved: " + error.message); }
 }
 function reopen() {
-  if (busy || !ready) return;
+  if (busy || !ready || failedSnapshot) return;
   try {
     const text = localStorage.getItem(SAVED_MAPPING_KEY);
     if (text === null) throw new Error("No saved mapping at this address");

@@ -14,6 +14,11 @@ from pathlib import Path
 from serve import BINARY, RENDERER, make_server
 
 
+class DelayedReplayTest(unittest.TestCase):
+    def test_timestamped_input_with_delayed_rendering(self):
+        subprocess.run(["node", str(Path(__file__).with_name("delayed-check.cjs"))], check=True)
+
+
 class ConsumerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -50,6 +55,18 @@ class ConsumerTest(unittest.TestCase):
         # The identical Moxi bytes are delivered to the browser, without a JS path renderer.
         direct = subprocess.check_output([str(BINARY), "24", "18.25"], text=True).splitlines()
         self.assertEqual(data["svgs"], direct)
+
+    def test_delayed_replay_terminal_scene(self):
+        report = json.loads(subprocess.check_output(
+            ["node", str(Path(__file__).with_name("delayed-check.cjs"))], text=True))
+        widths = report["delayed"]["terminal"]
+        with self.request(payload=json.dumps({"widths": widths}).encode()) as response:
+            self.assertEqual(response.status, 200)
+            data = json.load(response)
+        for svg, width in zip(data["svgs"], widths):
+            paths = ET.fromstring(svg).findall("{http://www.w3.org/2000/svg}path")
+            self.assertEqual(len(paths), 1)
+            self.assertAlmostEqual(float(paths[0].attrib["stroke-width"]), width, places=4)
 
     def test_rejected_requests(self):
         for payload in [b"{", b"[]", b'{"widths":[true,12]}', b'{"widths":[4,29]}',
