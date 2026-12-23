@@ -207,6 +207,43 @@ def replay(browser, app):
     assert at("#actions").is_hidden() and not at("#choices input").count()
     at("#undo").click()
     assert state() == start and at("#undo").is_disabled()
+
+    # Sweeping compares candidates without applying or discarding a hand edit.
+    for exit_preview in ("Escape", "Cancel"):
+        at("#arm").press("ArrowUp")
+        at("#sweep").press("Enter")
+        assert state() == best and at("#arm").input_value() == "110"
+        if exit_preview == "Escape":
+            page.keyboard.down("Escape")
+            page.keyboard.down("Escape")  # Auto-repeat must not discard the draft.
+            page.keyboard.up("Escape")
+        else:
+            at("#choices input").nth(1).click()
+            at("#cancel").press("Enter")
+        assert at("#actions").is_hidden() and at("#undo").is_disabled()
+        assert state() == start and at("#arm").input_value() == "110"
+        assert "Draft kept" in at("#message").inner_text()
+        if exit_preview == "Escape":
+            page.keyboard.press("Escape")
+            assert "discarded" in at("#message").inner_text()
+        else:
+            at("#hand button").press("Enter")
+            assert state() != start and at("#arm").input_value() == "110"
+            at("#undo").press("Enter")
+        assert state() == start and at("#arm").input_value() == "100"
+        assert at("#undo").is_disabled()
+
+    # Applying an alternate spelling also commits the displayed field value.
+    for spelling in ("0110", "110.0"):
+        at("#arm").fill(spelling)
+        at("#hand button").press("Enter")
+        assert at("#arm").input_value() == "110"
+        at("#sweep").press("Enter")
+        assert "draft" not in at("#message").inner_text()
+        at("#cancel").press("Enter")
+        assert "Committed design restored" in at("#message").inner_text()
+    at("#undo").press("Enter")
+    assert state() == start and at("#undo").is_disabled()
     assert not errors, errors
     return slides
 
