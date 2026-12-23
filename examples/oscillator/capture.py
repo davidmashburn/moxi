@@ -69,6 +69,8 @@ try:
             page.screenshot(path=out / name)
             slides.append((name, title, text))
 
+        page.keyboard.press("Tab")
+        expect(page.locator("#prediction")).to_be_focused()
         press("lock")
         expect(page.locator("#error")).to_contain_text("Enter a prediction")
         enter("prediction", "Four times the mass should double the period.")

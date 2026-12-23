@@ -78,14 +78,17 @@ class BrowserTest(unittest.TestCase):
     def click(self, name):
         self.field(name).click()
 
-    def press(self, name):
+    def tab_key(self, backwards=False):
+        tab = "Shift+Tab" if backwards else "Tab"
+        if self.engine == "webkit" and platform.system() == "Darwin":
+            # Option includes buttons in macOS WebKit.
+            tab = "Alt+" + tab
+        return tab
+
+    def press(self, name, *, backwards=False):
         target = self.field(name)
         expect(target).to_be_enabled()
-        tab = "Tab"
-        if self.engine == "webkit" and platform.system() == "Darwin":
-            # Option includes buttons. Traverse back from the transfer answer
-            # to Restore instead of tabbing out of the document after Reveal.
-            tab = "Alt+Shift+Tab" if name == "restore" else "Alt+Tab"
+        tab = self.tab_key(backwards)
         for _ in range(80):
             if target.evaluate("e => e === document.activeElement"):
                 self.page.keyboard.press("Enter")
@@ -295,14 +298,104 @@ class BrowserTest(unittest.TestCase):
         offline.screenshot(path=self.out / "report-offline.png", full_page=True)
         offline.close()
 
+    def test_prediction_first_at_both_sizes(self):
+        for width, height in [(390, 844), (1440, 900)]:
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": height})
+                self.page.goto(self.url)
+                expect(self.field("lock")).to_be_enabled()
+                for selector in ["#ref", "label[for=prediction]", "#prediction", "#lock", "#playHeading"]:
+                    expect(self.page.locator(selector)).to_be_in_viewport(ratio=1)
+                expect(self.field("play")).to_be_hidden()
+                expect(self.field("result")).to_be_hidden()
+                expect(self.field("prediction")).to_have_value("")
+                self.page.keyboard.press("Tab")
+                expect(self.field("prediction")).to_be_focused()
+                self.press("lock")
+                expect(self.field("prediction")).to_be_focused()
+                expect(self.field("error")).to_contain_text("Enter a prediction")
+                expect(self.field("error")).to_be_in_viewport(ratio=1)
+
+    def test_recorded_viewport_and_collapsed_resume(self):
+        key = self.page.keyboard.press
+        for width, height in [(390, 844), (1440, 900)]:
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": height})
+                self.page.goto(self.url)
+                expect(self.field("play")).to_be_enabled()
+                for name in ["prediction", "lock", "playHeading"]:
+                    key(self.tab_key())
+                    expect(self.field(name)).to_be_focused()
+                key("Enter")
+                key(self.tab_key())
+                expect(self.field("play")).to_be_focused()
+                key("Enter")
+                expect(self.field("step")).to_be_focused()
+                prediction = self.field("prediction")
+                expect(prediction).to_have_value("Four times the mass should double the period.")
+                self.assertTrue(prediction.evaluate("e => e.scrollHeight <= e.clientHeight"))
+                for name in ["prediction", "step", "playStatus"]:
+                    expect(self.field(name)).to_be_in_viewport(ratio=1)
+                key("Enter")
+                expect(self.field("step")).to_be_focused()
+                key("Enter")
+                expect(self.field("m")).to_be_focused()
+                expect(self.field("summary")).to_contain_text("3.142 s")
+                expect(self.field("playStatus")).to_contain_text("Restore checkpoint")
+                for name in ["m", "playStatus", "summary"]:
+                    expect(self.field(name)).to_be_in_viewport(ratio=1)
+
+                # Read the outline during exploration, then dismiss it before restoring.
+                self.press("playHeading")
+                expect(self.field("play")).to_be_visible()
+                key("Enter")
+                expect(self.field("play")).to_be_hidden()
+                self.press("restore")
+                expect(self.field("t")).to_be_focused()
+                expect(self.field("step")).to_be_enabled()
+                for name in ["step", "playStatus", "t"]:
+                    expect(self.field(name)).to_be_in_viewport(ratio=1)
+                for name in ["scrub", "step"]:
+                    key(self.tab_key(backwards=True))
+                    expect(self.field(name)).to_be_focused()
+                self.page.route("**/run?*", lambda route: route.fulfill(
+                    status=503, json={"error": "Inspection unavailable."}), times=1)
+                key("Enter")
+                expect(self.field("error")).to_contain_text("Inspection unavailable.")
+                expect(self.field("playStatus")).to_contain_text("3 of 5")
+                expect(self.field("step")).to_be_focused()
+                for name in ["error", "step"]:
+                    expect(self.field(name)).to_be_in_viewport(ratio=1)
+                key("Enter")
+                expect(self.field("playStatus")).to_contain_text("4 of 5")
+                expect(self.field("error")).to_be_empty()
+                expect(self.field("point")).to_contain_text("At 0.5 s")
+
+    def test_recorded_pause_respects_focus_moved_during_request(self):
+        self.click("playHeading")
+        self.click("play")
+        self.click("step")
+        pending = []
+        self.page.route("**/run?*", lambda route: pending.append(route))
+        with self.page.expect_request("**/run?*"):
+            self.press("step")
+        self.field("k").focus()
+        pending[0].continue_()
+        expect(self.field("playStatus")).to_contain_text("3 of 5")
+        expect(self.field("k")).to_be_focused()
+
     def test_recorded_five_steps_pause_explore_restore_and_resume(self):
+        self.press("playHeading")
         self.press("play")
         expect(self.field("playStatus")).to_contain_text("1 of 5")
+        expect(self.field("step")).to_be_focused()
         self.press("step")
         expect(self.field("playStatus")).to_contain_text("2 of 5")
+        expect(self.field("step")).to_be_focused()
         self.press("step")
         expect(self.field("playStatus")).to_contain_text("3 of 5")
         expect(self.field("step")).to_be_disabled()
+        expect(self.field("m")).to_be_focused()
         expect(self.field("restore")).to_be_enabled()
         expect(self.field("m")).to_have_value("4")
         expect(self.field("summary")).to_contain_text("3.142 s")
@@ -311,15 +404,16 @@ class BrowserTest(unittest.TestCase):
         self.click("compare")
         expect(self.field("summary")).to_contain_text("4.712 s")
         self.reveal("An exploration answer must not contaminate playback.")
-        self.press("restore")
+        self.press("restore", backwards=True)
         expect(self.field("checkpoint")).to_have_text("Checkpoint restored.")
         expect(self.field("transfer")).to_be_hidden()
         expect(self.field("feedback")).to_be_empty()
         expect(self.field("m")).to_have_value("4")
         expect(self.field("step")).to_be_enabled()
         self.page.set_viewport_size({"width": 390, "height": 844})
-        self.press("step")
+        self.press("step", backwards=True)
         expect(self.field("playStatus")).to_contain_text("4 of 5")
+        expect(self.field("step")).to_be_focused()
         expect(self.field("point")).to_contain_text("At 0.5 s")
         expect(self.field("term")).to_contain_text("−Aω")
         self.press("step")
@@ -333,6 +427,7 @@ class BrowserTest(unittest.TestCase):
         expect(self.field("prediction")).to_have_value("")
 
     def test_recorded_trial_supersedes_inflight_manual_comparison(self):
+        self.click("playHeading")
         self.click("play")
         self.field("m").fill("9")
         self.page.evaluate("""() => {
@@ -351,6 +446,7 @@ class BrowserTest(unittest.TestCase):
         expect(self.field("result")).to_be_hidden()
 
     def test_recorded_request_failure_keeps_the_previous_boundary(self):
+        self.click("playHeading")
         self.click("play")
         self.click("step")
         self.field("m").fill("9")
@@ -410,6 +506,8 @@ class BrowserTest(unittest.TestCase):
             }""")
 
         def advance(step):
+            if step == 1:
+                self.click("playHeading")
             self.click("play" if step == 1 else "step")
             expect(self.field("playStatus")).to_contain_text(f"{step} of 5")
 

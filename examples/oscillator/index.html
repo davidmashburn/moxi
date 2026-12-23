@@ -2,9 +2,6 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,"><title>Spring study · Oscillator lesson</title><link rel="stylesheet" href="/style.css">
 <main><header><small>Mechanics lab / Oscillation</small><h1>What sets the rhythm?</h1><p>An ideal spring starts at rest. Compare its motion over eight seconds.</p></header>
-<section aria-labelledby="playHeading"><h2 id="playHeading">A recorded explanation</h2>
-<p>Five fixed semantic steps, recording version 1, for the undamped spring model. Start replaces the current lesson; inserted reports stay intact. Pause after step three, explore a copy, restore, then continue.</p>
-<ol id="recordedSteps"></ol><button id="play" disabled>Start recorded example (resets lesson)</button><button id="step" disabled>Next recorded step</button><p id="playStatus" role="status">Ready to play five recorded steps.</p></section>
 <section><h2>Reference run</h2><p id="ref"></p></section>
 <section><h2>Predict the change</h2><label for="prediction">With mass raised to 4 kg and everything else held fixed, how will the period change? Why?</label>
 <textarea id="prediction" rows="2"></textarea><button id="lock">Record prediction</button></section>
@@ -14,6 +11,12 @@
 <label>Amplitude (m)<input id="a" type="number" step="any" value="0.5"></label>
 </fieldset><button id="compare">Compare runs</button>
 </section><p role="alert" id="error"></p>
+<details id="recording"><summary id="playHeading">Recorded example · 5 steps</summary>
+<p>Pause after step three, explore a copy, restore, then continue. Recording v1 uses the undamped spring model.</p>
+<ol id="recordedSteps"></ol>
+<p>Starting replaces the current lesson. Inserted reports stay intact.</p>
+<button id="play" disabled>Start recorded example (resets lesson)</button></details>
+<div id="playback" hidden><button id="step" disabled>Next recorded step</button><p id="playStatus" role="status">Ready to play five recorded steps.</p></div>
 <section id="result" hidden><h2>Compare displacement</h2><p id="summary"></p><div id="chart" role="img" aria-label="Reference in ochre, trial in teal, time probe in red"></div><p>0–8 seconds · Reference in ochre / trial in teal · red cursor spans −1 to +1 m</p>
 <label>Scrub the trajectory (0–8 s)<input id="scrub" type="range" min="0" max="8" step="0.1" value="0"></label>
 <div class="rail" aria-hidden="true"><span id="bob"></span></div>

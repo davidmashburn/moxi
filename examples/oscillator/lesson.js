@@ -78,9 +78,11 @@ function recordPrediction() {
     el("lock").disabled = true;
     el("lab").hidden = false;
     stage = LessonStage.Comparison;
-    el("m").focus();
+    return true;
 }
-el("lock").onclick = recordPrediction;
+el("lock").onclick = () => {
+    if (recordPrediction()) el("m").focus();
+};
 async function compare(p = values(), {focusSample = false, applyValues = false} = {}) {
     const request = ++revision;
     try {
@@ -155,6 +157,7 @@ el("branch").onclick = () => {
         message("Compare the pending values before checkpointing."); return;
     }
     saveCheckpoint();
+    el("m").focus();
 };
 function saveCheckpoint() {
     checkpoint = structuredClone({run: committed, note: el("note").value,
@@ -168,7 +171,6 @@ function saveCheckpoint() {
     el("restore").disabled = false;
     el("checkpoint").textContent = "Checkpoint saved. Change the working copy, then compare.";
     updatePlayback();
-    el("m").focus();
 }
 el("restore").onclick = () => {
     // Restore the saved result synchronously. In-flight exploration requests must
@@ -198,6 +200,7 @@ el("restore").onclick = () => {
     el("checkpoint").textContent = "Checkpoint restored.";
     message(checkpoint.error);
     updatePlayback();
+    if (!el("step").disabled) el("playback").scrollIntoView({block: "start"});
     el("t").focus();
 };
 el("insert").onclick = () => {
@@ -272,6 +275,7 @@ el("reveal").onclick = async () => {
 
 function updatePlayback() {
     const complete = playbackStep === recordedExplanation.steps.length;
+    el("playback").hidden = !playbackStep;
     el("step").disabled = !playbackStep || complete || exploring || stepPending;
     el("branch").disabled = exploring || stepPending;
     el("playStatus").textContent = playbackStep
@@ -338,5 +342,25 @@ async function playNext() {
         stepPending = false;
         el("play").disabled = false;
         updatePlayback();
+        // Disabling Next can leave focus on the button or move it to the body.
+        // Don't pull the visitor back if they moved to another field while waiting.
+        if (step.action === Action.Predict) {
+            el("recording").open = false;
+            el("step").focus({preventScroll: true});
+            el("playback").scrollIntoView({block: "end"});
+        } else if (document.activeElement === document.body || document.activeElement === el("step")) {
+            if (exploring) {
+                el("recording").open = false;
+                el("m").focus({preventScroll: true});
+                el("lab").scrollIntoView({block: "start"});
+            } else if (!el("step").disabled) {
+                el("step").focus();
+                // The checkpoint frames Next below the alert. Show both on a failed retry.
+                if (recordedExplanation.steps[playbackStep] === step && el("error").textContent) {
+                    el("recording").open = false;
+                    el("error").scrollIntoView({block: "center"});
+                }
+            }
+        }
     }
 }
