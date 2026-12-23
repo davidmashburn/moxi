@@ -8,6 +8,7 @@ from moxi import (
     Scene,
     ScenePath,
     SceneTextStyle,
+    Transform,
     SoftwareSceneRenderer,
     SvgSceneRenderer,
     TEXT_ALIGN_CENTER,
@@ -23,7 +24,104 @@ def has_token(value: String, token: String) -> Bool:
     return False
 
 
+def check_polygon_fill() raises:
+    # Two translucent triangles tile a rotated square. Opposite traversals
+    # of the shared diagonal must neither skip nor double-blend a center.
+    var scene = Scene()
+    scene.append_transform(1, Transform(0, 1, -1, 0, 13, 2))
+    scene.push_clip(2, Rect(3.75, 1, 9, 14))
+    scene.push_layer(3, Rect(0, 0, 16, 16), 0.5)
+    var clear = Color(0, 0, 0, 0)
+    for half in range(2):
+        var triangle = ScenePath()
+        triangle.move_to(Point(0, 0))
+        if half == 0:
+            triangle.line_to(Point(11, 0))
+        triangle.line_to(Point(11, 11))
+        if half == 1:
+            triangle.line_to(Point(0, 11))
+        triangle.close()
+        scene.append_typed_path(4 + half, triangle, Color(1, 0, 0, 0.5), clear, 0)
+        scene.commands[len(scene.commands) - 1].set_opacity(0.5)
+    scene.pop_layer()
+    scene.pop_clip()
+    scene.reset_transform()
+    var surface = SoftwareSceneRenderer(16, 16)
+    surface.render_scene(scene)
+    for y in range(16):
+        for x in range(16):
+            var covered = 4 <= x and x < 13 and 2 <= y and y < 13
+            test_check(surface.pixel(x, y).alpha == (Float32(0.125) if covered else Float32(0)))
+    test_check(surface.rasterized_pixels == 99)
+
+    # Four crossings on a row, including a repeated point and a notch.
+    var path = ScenePath()
+    path.move_to(Point(1, 1))
+    for p in [Point(9, 1), Point(9, 9), Point(7, 9), Point(7, 3),
+              Point(7, 3), Point(3, 3), Point(3, 9), Point(1, 9)]:
+        path.line_to(p)
+    path.close()
+    var shape = Scene()
+    shape.append_typed_path(1, path, Color(1, 0, 0, 1), clear, 0)
+    surface.render_scene(shape)
+    test_check(surface.rasterized_pixels == 40)
+    test_check(surface.pixel(2, 6).alpha == 1 and surface.pixel(7, 6).alpha == 1)
+    test_check(surface.pixel(5, 6).alpha == 0 and surface.pixel(5, 2).alpha == 1)
+
+
+def check_offscreen_polygon_fill() raises:
+    var red = Color(1, 0, 0, 1)
+    var clear = Color(0, 0, 0, 0)
+    # A move with no following line overflows under the transform. It must
+    # not swallow the visible second subpath, which uses stroke fallback.
+    var compound = ScenePath()
+    compound.move_to(Point(3.4e38, 1))
+    compound.move_to(Point(1, 2.5))
+    compound.line_to(Point(5, 2.5))
+    compound.line_to(Point(5, 6))
+    compound.close()
+    var fallback = Scene()
+    fallback.append_transform(1, Transform(2, 0, 0, 1, 0, 0))
+    fallback.append_typed_path(2, compound, red, clear, 0)
+    var surface = SoftwareSceneRenderer(16, 8)
+    surface.render_scene(fallback)
+    test_check(surface.pixel(3, 2).alpha == 1)
+
+    # The left edge crosses just to the left of x = y + 4. Expanding
+    # from the far endpoint used to lose the whole on-screen offset.
+    var far = Float32(1 << 60)
+    var band = ScenePath()
+    band.move_to(Point(-far, -far))
+    band.line_to(Point(16, -far))
+    band.line_to(Point(16, 8))
+    band.line_to(Point(12, 8))
+    band.close()
+    var scene = Scene()
+    scene.append_typed_path(1, band, red, clear, 0)
+    surface.render_scene(scene)
+    test_check(surface.rasterized_pixels == 68)
+    for y in range(8):
+        for x in range(16):
+            test_check((surface.pixel(x, y).alpha == 1) == (x >= y + 4))
+
+    # Both crossings at the lowest vertex must agree exactly, even
+    # when the opposite endpoint is too far away to retain the offset.
+    var tip = ScenePath()
+    tip.move_to(Point(6, 2.5))
+    tip.line_to(Point(far, 3.5))
+    tip.line_to(Point(0, 6.5))
+    tip.close()
+    var wedge = Scene()
+    wedge.append_typed_path(1, tip, red, clear, 0)
+    surface.render_scene(wedge)
+    for x in range(16):
+        test_check(surface.pixel(x, 2).alpha == 0)
+    test_check(surface.pixel(5, 3).alpha == 1)
+
+
 def main() raises:
+    check_offscreen_polygon_fill()
+    check_polygon_fill()
     var path = ScenePath()
     path.move_to(Point(3.0, 3.0))
     path.line_to(Point(21.0, 3.0))

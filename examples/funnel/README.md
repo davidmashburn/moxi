@@ -15,6 +15,7 @@ Click a band to select its source row. Click **Set A to 12** to move A from the 
 Use a fresh output directory. The native driver writes its SVGs and CSV in its working directory. The GUI replay exports the initial fixture before changing A.
 
 ```sh
+pixi run mojo run -I src tests/funnel_software.mojo
 root=$PWD
 out=$(mktemp -d)
 (cd "$out" && pixi run --manifest-path "$root/pixi.toml" mojo run -I "$root/src" "$root/examples/funnel/main.mojo")
@@ -51,4 +52,4 @@ PYTHONPATH=python:examples/funnel pixi run python -m timeit -n 100 -r 5 \
   -s 'from inspector import figure' 'figure([3,9,6]).to_svg()'
 ```
 
-The native software renderer fills polygon bounds, which produces rectangular bands. Canvas and SVG preserve the taper.
+The native software renderer now fills the two tapered stages and the rectangular final stage. Previously it drew an incomplete outline for each typed path. The bounds fallback applies to untyped paths. The [software test](../../tests/funnel_software.mojo) renders each stage in isolation and checks its fill and background at every pixel center more than one pixel from the edges. Canvas and SVG retain the same geometry.

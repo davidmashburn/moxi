@@ -73,6 +73,7 @@ tests=(
   tests/plot_view.mojo
   tests/plot_statistics.mojo
   tests/plot_tricontour.mojo
+  tests/funnel_software.mojo
   tests/plot_selection.mojo
   tests/metal_contract.mojo
   tests/text_layout.mojo
@@ -94,6 +95,7 @@ tests=(
   tests/widget_catalog.mojo
   tests/accessibility_contract.mojo
   tests/scene_renderer.mojo
+  tests/scene_typed_contract.mojo
   tests/canvas_renderer.mojo
   tests/host_scene_canvas_geometry.mojo
   tests/canvas_scene_parity.mojo

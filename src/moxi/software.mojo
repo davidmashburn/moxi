@@ -1,6 +1,7 @@
 """Small deterministic software scene renderer for headless validation."""
 
 from std.collections import List
+from std.math import ceil, isfinite
 
 from .geometry import Point, Rect, Transform
 from .label_font import uses_label_ink, raster_label_ink
@@ -35,6 +36,11 @@ from .plot_render import (
     PLOT_RENDER_LINES,
     PlotRenderPacket,
 )
+
+
+def _pixel_boundary(edge: Float64, limit: Int) -> Int:
+    """First pixel whose center is at or beyond edge, clipped to the surface."""
+    return Int(ceil(max(Float64(0), min(Float64(limit), edge - 0.5))))
 
 
 def _clamp_unit(value: Float32) -> Float32:
@@ -348,6 +354,11 @@ struct SoftwareSceneRenderer(SceneRenderer):
                 stroke_width,
             )
         elif command.kind == SCENE_PATH and command.has_typed_path:
+            if command.stroke_width == 0 and self._fill_polygon(
+                command.typed_path,
+                _with_opacity(command.fill, self.opacity * command.opacity),
+            ):
+                return
             self._stroke_typed_path(
                 command.typed_path,
                 _with_opacity(command.stroke if command.stroke_width > 0.0 else command.fill,
@@ -506,6 +517,79 @@ struct SoftwareSceneRenderer(SceneRenderer):
                         color,
                     )
                     self.rasterized_pixels += 1
+
+    def _fill_polygon(mut self, path: ScenePath, color: Color) -> Bool:
+        """Fill one closed linear contour. Other paths retain stroke fallback."""
+        var count = path.command_count - 1
+        if count < 3 or path.command(0).kind != SCENE_PATH_MOVE_TO or path.command(count).kind != SCENE_PATH_CLOSE:
+            return False
+        # Classify the whole path first. A nonfinite point in an earlier
+        # contour must not suppress a later contour handled by the fallback.
+        for i in range(1, count):
+            if path.command(i).kind != SCENE_PATH_LINE_TO:
+                return False
+        var vertices = List[Point](capacity=count)
+        var left = self.width
+        var right = 0
+        var top = self.height
+        var bottom = 0
+        for i in range(count):
+            var point = self.transform.apply(path.command(i).point1)
+            if not (isfinite(point.x) and isfinite(point.y)):
+                return True
+            vertices.append(point)
+            var x = _pixel_boundary(Float64(point.x), self.width)
+            var y = _pixel_boundary(Float64(point.y), self.height)
+            left = min(left, x)
+            right = max(right, x)
+            top = min(top, y)
+            bottom = max(bottom, y)
+        if self.has_clip:
+            left = max(left, _pixel_boundary(Float64(self.clip.x), self.width))
+            right = min(right, _pixel_boundary(Float64(self.clip.x + self.clip.width), self.width))
+            top = max(top, _pixel_boundary(Float64(self.clip.y), self.height))
+            bottom = min(bottom, _pixel_boundary(Float64(self.clip.y + self.clip.height), self.height))
+        if left >= right or top >= bottom:
+            return True
+
+        # Toggle parity at each crossing instead of sorting intersections.
+        # Fold crossings left of the clip into its first visible pixel.
+        var toggles = List[Bool]()
+        toggles.resize(right - left, fill=False)
+        for y in range(top, bottom):
+            var cy = Float64(y) + 0.5
+            for i in range(count):
+                ref a = vertices[i]
+                ref b = vertices[(i + 1) % count]
+                # Half-open edges count shared vertices once and skip horizontals.
+                if (Float64(a.y) > cy) == (Float64(b.y) > cy):
+                    continue
+                # Evaluate shared edges in the same direction in both triangles.
+                var low = a if a.y < b.y else b
+                var high = b if a.y < b.y else a
+                # At a vertex use its exact coordinate. The line equation
+                # can lose that coordinate when the other end is far away.
+                var cx = Float64(low.x)
+                if cy != Float64(low.y):
+                    var dx = Float64(high.x) - Float64(low.x)
+                    var dy = Float64(high.y) - Float64(low.y)
+                    # Float32 vertex products fit exactly in Float64. Avoid
+                    # adding a small offset to a distant endpoint.
+                    var intercept = Float64(low.x) * Float64(high.y) - Float64(high.x) * Float64(low.y)
+                    cx = (intercept + cy * dx) / dy
+                var start = max(left, _pixel_boundary(cx, right))
+                if start < right:
+                    toggles[start - left] = not toggles[start - left]
+            var inside = False
+            for x in range(left, right):
+                if toggles[x - left]:
+                    inside = not inside
+                    toggles[x - left] = False
+                if inside:
+                    var index = y * self.width + x
+                    self.pixels[index] = _over(self.pixels[index], color)
+                    self.rasterized_pixels += 1
+        return True
 
     def _stroke_typed_path(
         mut self,

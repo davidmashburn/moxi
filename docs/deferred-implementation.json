@@ -695,11 +695,11 @@
         "Native and Python parallel coordinates, bump rankings and weighted arc diagrams matched the pinned fixture geometry. Eleven native segment or edge clicks and seven browser selections identified their source rows. The three galleries contain 24 frames.",
         "NumPy Int64 extremes normalize correctly, invalid native updates retain the previous geometry, and wide arcs fit the viewport. Thirty-six collapsed and restored viewport cycles retained finite coordinates and keyed selection with zero Canvas errors. All three galleries decoded correctly over HTTP and offline.",
         "Parallel dimension names, bump stages and ranks, and arc node names render in Python PNG and vector PDF. Geometry and sampled source-row picks matched the preceding version.",
-        "Specialized Python funnels show ranked stage labels and corresponding colors in SVG, PNG and PDF. Regression checks cover narrow legends, rendered text, Int64 source identity and unchanged band geometry."
+        "Specialized Python funnels show ranked stage labels and corresponding colors in SVG, PNG and PDF. Regression checks cover narrow legends, rendered text, Int64 source identity and unchanged band geometry.",
+        "The native software renderer fills the specialized funnel's closed linear paths. tests/funnel_software.mojo checks the fill and background of each isolated stage at every pixel center more than one pixel from its boundary. Canvas PNG and native SVG exports were unchanged."
       ],
       "remaining_gates": [
-        "Funnel palette, margins and legend treatment differ from the reference. Native funnel annotations, live native-window input, cross-host interaction, family benchmarks and independent visual acceptance remain open.",
-        "The native software renderer fills polygon bounds. Canvas and SVG preserve the funnel taper."
+        "Funnel palette, margins and legend treatment differ from the reference. Native funnel annotations, live native-window input, cross-host interaction, family benchmarks and independent visual acceptance remain open."
       ],
       "slideshows": [
         "examples/funnel/evidence/comparison.html",
