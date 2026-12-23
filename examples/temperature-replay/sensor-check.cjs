@@ -88,3 +88,112 @@ assert.ok(scores[0].delta < 0 && scores[1].delta < 0, 'coupled synthetic session
 assert.ok(scores[2].delta > 0, 'reversed coupling must expose harm');
 console.log(JSON.stringify({coefficient, radii: model.radii, scores,
   checks: '8 disjoint sessions; 63 held-out origins; paired ablation; future poisoning; missing inputs; calibration-only bands; shifted failure'}, null, 2));
+
+// Session interchange pins identities, units and assignments before fitting.
+const roundTrip = model.readSessions(model.serialize());
+assert.equal(roundTrip.serialize(), model.serialize());
+assert.deepEqual(roundTrip.training, training);
+assert.deepEqual(roundTrip.calibration, calibration);
+assert.deepEqual(roundTrip.heldOut, heldOut);
+assert.equal(roundTrip.coefficient, coefficient);
+assert.deepEqual(roundTrip.radii, model.radii);
+assert.deepEqual(roundTrip.evaluation.map(s => roundTrip.summarize(s.rows)), scores.map(({id, ...score}) => score));
+assert.deepEqual(roundTrip.summarize(roundTrip.evaluation.flatMap(s => s.rows)),
+  model.summarize(evaluation.flatMap(s => s.rows)));
+
+// Exact native frame request arguments, including complete observed traces,
+// domains, predictions and both bands. This mirrors the build's wire contract.
+function framePayloads(sensor) {
+  const scenarios = [{id: 'temperature', mode: 0, samples: temperature.heldOut,
+    rows: temperature.rows.map(r => ({...r, without: r.prediction, withProxy: r.prediction})),
+    radii: {without: temperature.radius, withProxy: temperature.radius}},
+    ...sensor.evaluation.map(s => ({...s, mode: 1, radii: sensor.radii}))];
+  return scenarios.flatMap(s => {
+    const values = [...s.samples.map(p => p.temperature), ...s.rows.flatMap(r =>
+      [r.without - s.radii.without, r.without + s.radii.without,
+        r.withProxy - s.radii.withProxy, r.withProxy + s.radii.withProxy])];
+    const min = Math.floor((Math.min(...values) - .15) * 2) / 2;
+    const max = Math.ceil((Math.max(...values) + .15) * 2) / 2;
+    return s.rows.map(row => ({id: s.id, args: [s.mode, row.origin.time, row.without, row.withProxy,
+      s.radii.without, s.radii.withProxy, min, max,
+      ...s.samples.flatMap(p => [p.time, p.temperature, s.mode ? p.proxy : sensor.proxyCenter])].map(String)}));
+  });
+}
+assert.equal(framePayloads(model).length, 84);
+assert.deepEqual(framePayloads(roundTrip), framePayloads(model));
+
+const packet = () => JSON.parse(model.serialize());
+for (const change of [p => {delete p.units;}, p => {p.units.temperature = 'F';},
+    p => {p.sessions[0].split = 'train,test';}, p => {delete p.sessions[0].split;},
+    p => {p.sessions.at(-1).id = p.sessions[0].id;},
+    p => {p.sessions[0].id = ' T1';}, p => {p.sessions[0].splits = ['train', 'test'];},
+    p => {p.sessions = p.sessions.filter(s => s.split !== 'calibration');},
+    p => {p.sessions[0].samples[2].temperature = null;},
+    p => {p.sessions[0].samples[2].proxy = 1e308;},
+    p => {p.sessions[3].samples[2].temperature = 1e308;},
+    p => {p.sessions[0].samples[2].time = 10;},
+    p => {p.sessions[0].samples[2].time = 20.000001;},
+    p => {p.sessions[0].samples[2].proxy = null;},
+    p => {p.sessions[3].samples[2].proxy = null;}]) {
+  const invalid = packet(); change(invalid);
+  assert.throws(() => model.readSessions(JSON.stringify(invalid)));
+}
+const encoded = model.serialize();
+assert.throws(() => model.readSessions(encoded.replace('"split":"test"', '"split":"test","split":"train"')), /duplicate/);
+assert.throws(() => model.readSessions(encoded.replace('"split":"test"', '"split":"test","s\\u0070lit":"train"')), /duplicate/);
+const quotedRegime = packet(); quotedRegime.sessions[0].regime = 'literal "split": "train"';
+assert.equal(model.readSessions(JSON.stringify(quotedRegime)).training[0].regime, quotedRegime.sessions[0].regime);
+assert.throws(() => model.readSessions('{'));
+assert.throws(() => model.readSessions(' '.repeat(1024 * 1024 + 1)), /bounded/);
+const gapped = packet();
+for (const s of gapped.sessions) s.samples = s.samples.filter(p => [0, 10, 40].includes(p.time));
+assert.ok(model.readSessions(JSON.stringify(gapped)).evaluation.every(s => s.rows.length === 1));
+const immutable = model.readSessions(model.serialize());
+assert.ok(Object.isFrozen(immutable) && Object.isFrozen(immutable.training) &&
+  Object.isFrozen(immutable.training[0]) && Object.isFrozen(immutable.training[0].samples[0]));
+const poisonedTests = packet();
+for (const s of poisonedTests.sessions.filter(s => s.split === 'test')) {
+  for (const [i, sample] of s.samples.entries()) sample.temperature += i * i * 11;
+}
+const poisonedFit = model.readSessions(JSON.stringify(poisonedTests));
+assert.equal(poisonedFit.coefficient, model.coefficient);
+assert.deepEqual(poisonedFit.radii, model.radii);
+assert.notDeepEqual(poisonedFit.summarize(poisonedFit.evaluation.flatMap(s => s.rows)),
+  model.summarize(evaluation.flatMap(s => s.rows)));
+const changedCalibration = packet();
+changedCalibration.sessions.find(s => s.split === 'calibration').samples[7].temperature += 500;
+const recalibrated = model.readSessions(JSON.stringify(changedCalibration));
+assert.equal(recalibrated.coefficient, model.coefficient);
+assert.notDeepEqual(recalibrated.radii, model.radii);
+
+// Run the unchanged presentation consumer against a minimal headless DOM.
+// No native geometry is fabricated or validated here: frame slots are absent.
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+function consume(sensor) {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, {value: '10', min: '10', max: '210', dataset: {}, children: [],
+      setAttribute() {}, append(child) {this.children.push(child);}});
+    if (id === 'scenario' && elements.get(id).value === '10') elements.get(id).value = 'temperature';
+    return elements.get(id);
+  };
+  const context = vm.createContext({TemperatureReplay: temperature, SensorForecast: sensor,
+    document: {getElementById: get, createElement: () => ({children: [], append(c) {this.children.push(c);}})},
+    setInterval() {throw new Error('Unexpected wall clock playback');}, clearInterval() {}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'consumer.js'), 'utf8'), context);
+  const result = [];
+  for (const id of ['temperature', ...sensor.evaluation.map(s => s.id)]) {
+    get('scenario').onchange({target: {value: id}});
+    for (let time = 10; time <= 210; time += 10) {
+      get('cursor').value = String(time); get('cursor').oninput();
+      result.push(Object.fromEntries(['plot', 'route', 'details', 'verdict', 'scores'].map(k =>
+        [k, k === 'plot' ? get(k).dataset.frame : get(k).textContent])));
+    }
+  }
+  return result;
+}
+assert.equal(consume(roundTrip).length, 84);
+assert.deepEqual(consume(roundTrip), consume(model));
+console.log('PASS: timestamped session JSON; 84 exact frame payloads and headless consumer states; frozen splits; test-outcome fit/calibration isolation; invalid packet rejection.');

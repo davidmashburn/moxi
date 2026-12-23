@@ -136,3 +136,24 @@ To recapture, make a local copy of Playwright and its playwright-core dependency
 available via Node's module search path, with Chrome and Python 3 installed.
 From the repository root run `node examples/temperature-replay/capture.cjs`.
 It validates the manifest and regenerates only this example's deck.
+
+
+Offline session interchange is available through `SensorForecast.serialize()`
+and `SensorForecast.readSessions(jsonText)`. The version 1 packet contains
+`format`, explicit `units` (`s`, `degC`, `m`, `arbitrary` for time, temperature,
+position and proxy), and `sessions`. Every session names a unique `id`, one
+`split` (`train`, `calibration` or `test`), a descriptive `regime`, and timestamped
+`samples`. Imported observations use the existing elapsed ten-second cadence;
+gaps remain allowed. JSON is bounded to 1 MiB, 128 sessions and 4,096 observations
+per session. Every split needs an eligible session. Unknown fields, duplicate
+identities, unsupported units, ambiguous assignments and invalid observations
+are rejected. Missing test proxies remain unavailable paired forecasts.
+
+The reader returns a separate immutable model with frozen assignments. It fits
+only training observations, calculates bands only from calibration observations,
+and evaluates test observations afterwards. Default synthetic sessions, all 84
+native frame argument payloads and presentation states remain unchanged after a
+round trip. This is an offline ingestion boundary, not evidence of calibration
+or predictive value on physical instruments. The interchange check exercises the
+unchanged presentation consumer in a minimal Node DOM; it does not rebuild or
+validate native SVG geometry.
