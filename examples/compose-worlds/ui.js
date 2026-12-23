@@ -7,6 +7,7 @@ function initialSettings() {
 }
 let settings = initialSettings();
 let promotions = [];
+let ruleEvents = [];
 const current = () => el('active').value;
 const effective = name => settings.overrides[name] ?? settings.shared;
 let baseline = run(seed, rules[BASE].values);
@@ -75,12 +76,14 @@ function compare(trial, replay) {
   if (replay) {
     settings = structuredClone(trial.settings);
     promotions = structuredClone(trial.promotions);
+    ruleEvents = structuredClone(trial.events);
     el('active').value = trial.name;
   }
   baseline = run(seed, rules[settings.shared].values);
   el('prediction').value = trial.prediction;
   branch = run(seed, rules[trial.midpoint].values);
   const observed = outcome(baseline[SEASONS], branch[SEASONS]);
+  if (!replay) trial.observed = observed;
   el('season').disabled = false;
   el('season').value = SEASONS;
   el('status').textContent = `Season 12 · Predicted ${trial.prediction}, observed ${observed}. Prediction ${observed === trial.prediction ? 'matched' : 'missed'}.`;
@@ -94,39 +97,53 @@ function compare(trial, replay) {
   button.textContent = `Replay trial ${trials.length}`;
   button.onclick = () => compare(trial, true);
   row.append(button);
+  const inspectButton = document.createElement('button');
+  const number = trials.length;
+  inspectButton.textContent = `Inspect trial ${number}`;
+  inspectButton.onclick = () => { el('receipt').textContent = `Trial ${number} · ${describeTrial(trial)}`; };
+  row.append(inspectButton);
   el('history').append(row);
 }
 
 function editOverride(value) {
+  const before = structuredClone(settings);
   promotions = [];
   settings.overrides[current()] = value;
+  ruleEvents = recordRuleEvent(ruleEvents, value === null ? RuleEvent.inherit : RuleEvent.local, current(), before, settings);
   rewind('Branch updated. Both beds are at season zero.');
 }
 
 el('rule').oninput = () => editOverride(Number(el('rule').value));
 el('shared').oninput = () => {
+  const before = structuredClone(settings);
   settings.shared = Number(el('shared').value);
+  ruleEvents = recordRuleEvent(ruleEvents, RuleEvent.shared, 'shared', before, settings);
   promotions = [];
   rewind('Shared midpoint updated.');
 };
 el('inherit').onclick = () => editOverride(null);
 el('promote').onclick = () => {
+  const before = structuredClone(settings);
   promotions.push(structuredClone(settings));
   settings.shared = effective(current());
   settings.overrides[current()] = null;
+  ruleEvents = recordRuleEvent(ruleEvents, RuleEvent.promote, current(), before, settings);
   rewind(`${current()} midpoint promoted to shared.`);
 };
 el('undo').onclick = () => {
+  const before = structuredClone(settings);
   settings = promotions.pop();
+  ruleEvents = recordRuleEvent(ruleEvents, RuleEvent.undo, branchNames.find(name => before.overrides[name] !== settings.overrides[name]), before, settings);
   rewind('Restored the settings before promotion.');
 };
 el('active').onchange = el('prediction').onchange = () => rewind('Draft ready. Both beds are at season zero.');
 el('season').oninput = inspect;
 el('compare').onclick = () => compare({
-  midpoint: effective(current()), prediction: el('prediction').value, name: current(),
-  settings: structuredClone(settings), promotions: structuredClone(promotions)
+  seed, midpoint: effective(current()), prediction: el('prediction').value, name: current(),
+  settings: structuredClone(settings), promotions: structuredClone(promotions), events: structuredClone(ruleEvents)
 }, false);
 el('reset').onclick = () => {
+  ruleEvents = [];
   settings = initialSettings();
   promotions = [];
   el('active').selectedIndex = 0;

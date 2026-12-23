@@ -25,6 +25,6 @@ if __name__ == "__main__":
     out = ROOT / "dist/compose-worlds/index.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     page = (HERE / "template.html").read_text()
-    script = (HERE / "world.mjs").read_text() + (HERE / "ui.js").read_text()
+    script = (HERE / "world.mjs").read_text() + (HERE / "history.mjs").read_text() + (HERE / "ui.js").read_text()
     out.write_text(page.replace("/*RULES*/", json.dumps(curves())).replace("/*APP*/", script))
     print(out)

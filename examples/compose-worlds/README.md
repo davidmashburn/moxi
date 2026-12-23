@@ -66,3 +66,11 @@ Use `--capture` on committed source to regenerate the [offline slideshow](eviden
 and [capture manifest](evidence/compose-worlds/manifest.json). The automated
 checks use synthetic keyboard input. Participant comprehension, physical
 assistive technology and other browser engines remain unverified.
+
+## Historical rule receipt
+
+**Inspect trial N** explains a recorded comparison without replaying it or changing
+the current settings, season, promotion undo stack, maps or result. It shows frozen
+shared and branch knots, inheritance/local sources and rule changes, including
+promotion and undo. **Replay** retains its existing restoring behavior.
+Run `node examples/compose-worlds/history.test.mjs` for receipt checks.
