@@ -66,6 +66,15 @@ def _numeric(data: PlotDataTable, field: String) -> Bool:
     return True
 
 
+def _grid_value(data: PlotDataTable, field: String, row: Int) -> Float64:
+    # Grid interpolation and scalar labels already use Float64 internally.
+    # Read typed scalar samples before float_field_at can narrow them.
+    var index = data.column_index(field)
+    if index >= 0 and data.columns[index].kind == COLUMN_FLOAT64:
+        return data.columns[index].float64_values[row]
+    return Float64(data.float_field_at(field, row))
+
+
 def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
     if not _b_valid(layer) or data.row_count() == 0 or data.field_kind(layer.x_field) == 0:
         return False
@@ -108,6 +117,21 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
         if layer.stat_low_field != "" and data.float_field_at(layer.stat_low_field,0) >= data.float_field_at(layer.stat_high_field,0):
             return False
     if _grid(mark):
+        var low = _grid_value(data,layer.y2_field,0)
+        var high = low
+        for row in range(data.row_count()):
+            var value = _grid_value(data,layer.y2_field,row)
+            low = min(low,value)
+            high = max(high,value)
+        if high > low:
+            # Reject ranges whose eight bands cannot remain distinct even in
+            # Float64, before an eager or queued update can replace the plot.
+            var previous = low
+            for k in range(1,_CONTOUR_BANDS+1):
+                var boundary = low+(high-low)*Float64(k)/Float64(_CONTOUR_BANDS)
+                if boundary <= previous:
+                    return False
+                previous = boundary
         var xs = _unique(data, layer.x_field)
         var ys = _unique(data, layer.y_field)
         if len(xs) < 2 or len(ys) < 2 or len(xs)*len(ys) != data.row_count():
@@ -488,14 +512,14 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
     result.layout_y_min = ys[0]
     result.layout_y_max = ys[len(ys)-1]
     var grid = List[Int]()
-    var lo = Float64(data.float_field_at(layer.y2_field,0))
+    var lo = _grid_value(data,layer.y2_field,0)
     var hi = lo
     for y in ys:
         for x in xs:
             for i in range(data.row_count()):
                 if x == data.float_field_at(layer.x_field,i) and y == data.float_field_at(layer.y_field,i):
                     grid.append(i)
-                    var z = Float64(data.float_field_at(layer.y2_field,i))
+                    var z = _grid_value(data,layer.y2_field,i)
                     lo = min(lo,z)
                     hi = max(hi,z)
     if hi == lo:
@@ -508,7 +532,7 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
             var cell_hi = lo
             var center = Float64(0)
             for i in corners:
-                var z = Float64(data.float_field_at(layer.y2_field,i))
+                var z = _grid_value(data,layer.y2_field,i)
                 vertices.append(_ScalarVertex(Float64(data.float_field_at(layer.x_field,i)),Float64(data.float_field_at(layer.y_field,i)),z))
                 cell_lo = min(cell_lo,z)
                 cell_hi = max(cell_hi,z)
