@@ -120,19 +120,23 @@ int ms_renderer_frame(uint64_t handle, const void *vertices, size_t count,
     // A null vertices pointer means compose the already published snapshot.
     if (!vertices)
       return moxi_composition_compose(r.owner, r.resource, slot, x, y, w, h);
-    if (r.geometry.serial != geometrySerial) {
-      r.geometry.vertices =
+    // Keep the last complete shared geometry and targets until GPU work succeeds.
+    id<MTLBuffer> geometryVertices = r.geometry.vertices;
+    size_t geometryCount = r.geometry.count;
+    BOOL upload = r.geometry.serial != geometrySerial;
+    if (upload) {
+      geometryVertices =
           [moxi_metal_device newBufferWithBytes:vertices
                                          length:MAX(count, 1) * 32
                                         options:MTLResourceStorageModeShared];
-      r.geometry.count = count;
-      if (!r.geometry.vertices)
+      geometryCount = count;
+      if (!geometryVertices)
         return 0;
-      r.geometry.uploads++;
-      r.geometry.serial = geometrySerial;
     }
-    if (!r.color || r.color.width != (NSUInteger)width ||
-        r.color.height != (NSUInteger)height) {
+    id<MTLTexture> color = r.color, depth = r.depth;
+    if (!color || !depth || color.width != (NSUInteger)width ||
+        color.height != (NSUInteger)height || depth.width != (NSUInteger)width ||
+        depth.height != (NSUInteger)height) {
       MTLTextureDescriptor *t = [MTLTextureDescriptor
           texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB
                                        width:width
@@ -140,32 +144,35 @@ int ms_renderer_frame(uint64_t handle, const void *vertices, size_t count,
                                    mipmapped:NO];
       t.usage = MTLTextureUsageRenderTarget;
       t.storageMode = MTLStorageModeShared;
-      r.color = [moxi_metal_device newTextureWithDescriptor:t];
+      color = [moxi_metal_device newTextureWithDescriptor:t];
+      if (!color) return 0;
       t.pixelFormat = MTLPixelFormatDepth32Float;
       t.storageMode = MTLStorageModePrivate;
-      r.depth = [moxi_metal_device newTextureWithDescriptor:t];
+      depth = [moxi_metal_device newTextureWithDescriptor:t];
     }
-    if (!r.color || !r.depth || !r.geometry.vertices)
+    if (!color || !depth || !geometryVertices)
       return 0;
     MTLRenderPassDescriptor *p = [MTLRenderPassDescriptor renderPassDescriptor];
-    p.colorAttachments[0].texture = r.color;
+    p.colorAttachments[0].texture = color;
     p.colorAttachments[0].loadAction = MTLLoadActionClear;
     p.colorAttachments[0].storeAction = MTLStoreActionStore;
     p.colorAttachments[0].clearColor = MTLClearColorMake(.018, .028, .045, 1);
-    p.depthAttachment.texture = r.depth;
+    p.depthAttachment.texture = depth;
     p.depthAttachment.loadAction = MTLLoadActionClear;
     p.depthAttachment.storeAction = MTLStoreActionDontCare;
     p.depthAttachment.clearDepth = 1;
     id<MTLCommandBuffer> cmd = [moxi_metal_queue commandBuffer];
+    if (!cmd) return 0;
     id<MTLRenderCommandEncoder> e = [cmd renderCommandEncoderWithDescriptor:p];
+    if (!e) return 0;
     [e setRenderPipelineState:r.pipeline];
     [e setDepthStencilState:r.depthState];
     [e setCullMode:MTLCullModeNone];
-    [e setVertexBuffer:r.geometry.vertices offset:0 atIndex:0];
+    [e setVertexBuffer:geometryVertices offset:0 atIndex:0];
     [e setVertexBytes:matrix length:64 atIndex:1];
     [e drawPrimitives:MTLPrimitiveTypeTriangle
           vertexStart:0
-          vertexCount:r.geometry.count];
+          vertexCount:geometryCount];
     if (r.panelCount) {
       [e setRenderPipelineState:r.panelPipeline];
       [e setVertexBuffer:r.panelVertices offset:0 atIndex:0];
@@ -180,9 +187,17 @@ int ms_renderer_frame(uint64_t handle, const void *vertices, size_t count,
     r.submissions++;
     if (cmd.status != MTLCommandBufferStatusCompleted)
       return 0;
+    r.color = color;
+    r.depth = depth;
+    if (upload) {
+      r.geometry.vertices = geometryVertices;
+      r.geometry.count = geometryCount;
+      r.geometry.uploads++;
+      r.geometry.serial = geometrySerial;
+    }
     NSMutableData *data =
         [NSMutableData dataWithLength:(size_t)width * height * 4];
-    [r.color getBytes:data.mutableBytes
+    [color getBytes:data.mutableBytes
           bytesPerRow:width * 4
            fromRegion:MTLRegionMake2D(0, 0, width, height)
           mipmapLevel:0];
