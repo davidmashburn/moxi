@@ -19,6 +19,7 @@
 @property id<MTLTexture> color, depth, panelTexture;
 @property id<MTLBuffer> panelVertices;
 @property size_t panelCount;
+@property(nonatomic, strong) NSData *panelPixels;
 @property id<MTLRenderPipelineState> panelPipeline;
 @property(nonatomic) double cpu, encode, wait, gpu, readback, publication,
     total;
@@ -225,6 +226,7 @@ int ms_renderer_frame(uint64_t handle, const void *vertices, size_t count,
 int ms_renderer_panel(uint64_t handle,const void *vertices,size_t count,uint64_t source,int width,int height) {
   MSRenderer *r=lookup(handle);
   if (!r || count>9 || (count && !vertices) || width<1 || height<1 || width>1024 || height>1024) return 0;
+  @autoreleasepool {
   NSMutableData *data=[NSMutableData dataWithLength:(size_t)width*height*4];
   if (!moxi_composition_snapshot(source,data.mutableBytes,data.length,width,height)) return 0;
   if (!r.panelPipeline) {
@@ -238,16 +240,33 @@ int ms_renderer_panel(uint64_t handle,const void *vertices,size_t count,uint64_t
     if (lib) r.panelPipeline=[moxi_metal_device newRenderPipelineStateWithDescriptor:p error:&error];
     if (!r.panelPipeline) return 0;
   }
-  if (!r.panelTexture || r.panelTexture.width!=(NSUInteger)width || r.panelTexture.height!=(NSUInteger)height) {
+  // Snapshot every call: source canvases have no public content revision.
+  // Compare copied bytes, never caller pointers, before reusing GPU uploads.
+  BOOL textureChanged = !r.panelTexture || r.panelTexture.width!=(NSUInteger)width ||
+      r.panelTexture.height!=(NSUInteger)height;
+  BOOL pixelsChanged = textureChanged || ![r.panelPixels isEqualToData:data];
+  BOOL verticesChanged = r.panelCount!=count ||
+      (count && (!r.panelVertices || memcmp(r.panelVertices.contents,vertices,count*32)));
+  id<MTLTexture> texture=r.panelTexture;
+  id<MTLBuffer> buffer=r.panelVertices;
+  if (textureChanged) {
     MTLTextureDescriptor *t=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:width height:height mipmapped:NO];
     t.usage=MTLTextureUsageShaderRead; t.storageMode=MTLStorageModeShared;
-    r.panelTexture=[moxi_metal_device newTextureWithDescriptor:t];
+    texture=[moxi_metal_device newTextureWithDescriptor:t];
+    if (!texture) return 0;
   }
-  if (!r.panelTexture) return 0;
-  [r.panelTexture replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:data.bytes bytesPerRow:width*4];
-  r.panelVertices=count ? [moxi_metal_device newBufferWithBytes:vertices length:count*32 options:MTLResourceStorageModeShared] : nil;
+  if (verticesChanged) {
+    buffer=count ? [moxi_metal_device newBufferWithBytes:vertices length:count*32 options:MTLResourceStorageModeShared] : nil;
+    if (count && !buffer) return 0;
+  }
+  if (pixelsChanged)
+    [texture replaceRegion:MTLRegionMake2D(0,0,width,height) mipmapLevel:0 withBytes:data.bytes bytesPerRow:width*4];
+  r.panelTexture=texture;
+  r.panelVertices=buffer;
   r.panelCount=count;
-  return !count || r.panelVertices!=nil;
+  r.panelPixels=data;
+  return 1;
+  }
 }
 uint64_t ms_renderer_metric(uint64_t handle, int metric) {
   MSRenderer *r = lookup(handle);
