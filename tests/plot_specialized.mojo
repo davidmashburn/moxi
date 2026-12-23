@@ -74,10 +74,54 @@ def check_pyramid_chrome(spec: PlotSpec, data: PlotDataTable) raises:
     test_check(original.markup() == restored.markup())
 
 
+def check_annotation_sizes(name: String, spec: PlotSpec, data: PlotDataTable, output: String) raises:
+    # Synthetic offscreen exports; row identities and source data survive resize.
+    var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+    var original_csv = view.data_table_csv()
+    var widths: List[Int] = [640, 320]
+    for width in widths:
+        var height = width * 3 // 4
+        view.set_bounds(Rect(0, 0, Float32(width), Float32(height)))
+        test_check(view.data_table_csv() == original_csv)
+        ref plot = view.runtime.plot
+        var area = plot.plot_area
+        var size = String(width, "x", height)
+        print("annotation-area|", name, "|", size, "|", area.x, "|", area.y, "|", area.width, "|", area.height)
+        var scene = plot.build_scene()
+        var svg = SvgSceneRenderer(width, height)
+        var canvas = CanvasSceneRenderer(width, height, Color(1, 1, 1, 1))
+        svg.render_scene(scene)
+        canvas.render_scene(scene)
+        test_check(canvas.error_count() == 0)
+        var prefix = output + "/" + name + "-" + size
+        with open(prefix + "-annotations.svg", "w") as file:
+            file.write(svg.markup())
+        canvas.write_png(prefix + "-annotations.png")
+        for index in range(len(plot.series[0].points)):
+            var point = plot.series[0].points[index]
+            print("annotation-color|", name, "|", size, "|", index, "|", point.color.red, "|", point.color.green, "|", point.color.blue, "|", point.color.alpha)
+            if point.interactive:
+                point.x = (point.x + point.x2) * 0.5
+                point.y = (point.y + point.y2) * 0.5
+                var hit = view.runtime.hit_test(plot.screen_point(point), 1)
+                test_check(hit.found() and hit.row_key == point.row_key)
+        for command in scene.commands:
+            if command.has_text_style:
+                test_check(not view.runtime.hit_test(Point(command.bounds.x + 2, command.bounds.y + 3), 1).found())
+    view.set_bounds(Rect(0, 0, 640, 480))
+    var fresh = SvgSceneRenderer(640, 480)
+    var restored = SvgSceneRenderer(640, 480)
+    var wide_plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+    fresh.render_scene(wide_plot.build_scene())
+    restored.render_scene(view.runtime.plot.build_scene())
+    test_check(fresh.markup() == restored.markup())
+
+
 def check_case(name: String, document: String, data: PlotDataTable, output: String) raises:
     var spec = plot_spec_from_json(document)
     test_check(spec.validate())
     test_check(spec.validate_data(data))
+    check_annotation_sizes(name, spec, data, output)
     print("spec|", name, "|", spec.to_json())
     var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
     test_check(plot.series[0].has_layout_domain)

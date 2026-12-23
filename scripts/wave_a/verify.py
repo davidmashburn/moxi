@@ -99,6 +99,7 @@ def main():
         print(f'Nine Wave A Mojo fixture regressions passed. {output}/run.log')
         return
     from PIL import Image, ImageChops
+    from annotations import check_annotations
 
     observed = json.loads((ROOT / 'tests/fixtures/wave_a/observed.json').read_text())['cases']
     glyphs={c['id']:[] for c in CASES};bench={}
@@ -134,6 +135,7 @@ def main():
         assert ImageChops.difference(original,restored).getbbox() is None, case['id']+' restore'
         assert ImageChops.difference(original,updated).getbbox() is not None, case['id']+' update'
 
+    check_annotations(output, result.stdout, CASES)
     (output/'benchmarks.json').write_text(json.dumps(bench,indent=2))
     print(f'Nine Wave A layouts: Mojo/Python schema, glyphs, exact hit testing, Scene/software/Canvas/SVG passed. {output}/run.log')
 
