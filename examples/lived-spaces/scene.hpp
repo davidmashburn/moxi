@@ -165,9 +165,10 @@ struct Scene {
       double y = route == Path::North ? 240 : 284;
       label(route == Path::North ? "North · 14 s" : "South · 10 s", left,
             y - 25, 14);
-      for (int i = 0; i < duration(route) * 10; ++i)
-        rect(left + i * step / 10, y - 4, step / 10 + .5, 8,
-             visible(s.score, route, (i + .5) / 10) ? teal : separator);
+      for (const auto &span : visibilitySpans(s.score, route))
+        rect(left + span.begin * step, y - 4,
+             (span.end - span.begin) * step, 8,
+             span.clear ? teal : separator);
     }
     double timeX = left + step * s.time;
     line({timeX, 92}, {timeX, 295}, ink);

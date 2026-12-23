@@ -53,6 +53,36 @@ inline bool visible(Score score, Path path, double time) {
   auto hit = pick({start, unit(direction)}, partitionMesh(score));
   return !hit.id || hit.distance >= length(direction);
 }
+// Open time spans; the exact cursor keeps using visible() at boundaries.
+struct VisibilitySpan {
+  double begin, end;
+  bool clear;
+};
+inline std::vector<VisibilitySpan> visibilitySpans(Score score, Path path) {
+  const double end = duration(path);
+  const double planeTime = end * 4 / 7;
+  const double side = path == Path::North ? 2. : -2.;
+  std::vector<double> cuts{0, planeTime, end};
+  // Before reaching x=0, the eye-to-exhibit segment meets that plane at
+  // z=3*side/(7-7*time/end). Its only other changes cross a wall edge.
+  for (double edge : {score.partition - 1.5, score.partition + 1.5}) {
+    if (edge == 0)
+      continue;
+    const double time = end * (1 - 3 * side / (7 * edge));
+    if (time > 0 && time < planeTime)
+      cuts.push_back(time);
+  }
+  std::sort(cuts.begin(), cuts.end());
+  std::vector<VisibilitySpan> spans;
+  for (size_t i = 1; i < cuts.size(); ++i) {
+    const bool clear = visible(score, path, (cuts[i - 1] + cuts[i]) / 2);
+    if (!spans.empty() && spans.back().clear == clear)
+      spans.back().end = cuts[i];
+    else
+      spans.push_back({cuts[i - 1], cuts[i], clear});
+  }
+  return spans;
+}
 inline double light(Score score, double time) {
   double halfWidth = time < score.peak ? 2 : 4;
   return std::max(0., 1 - std::abs(time - score.peak) / halfWidth);
