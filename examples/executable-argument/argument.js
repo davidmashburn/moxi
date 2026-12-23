@@ -1,5 +1,5 @@
 const el = id => document.getElementById(id);
-const original = Object.freeze({riders: "40", dispatch: "120", supported: true, note: ""});
+const original = Object.freeze({riders: "40", dispatch: "120", supported: true, note: "", rangeEnabled: false, minDemand: "0", maxDemand: "60", minDispatch: "80", maxDispatch: "160"});
 let step = 0;
 let checkpoint;
 let alternative;
@@ -7,11 +7,14 @@ let insertion;
 
 function read() {
   return {riders: el("riders").value, dispatch: el("dispatch").value,
-          supported: el("supported").checked, note: el("note").value};
+          supported: el("supported").checked, note: el("note").value,
+          rangeEnabled: el("rangeEnabled").checked,
+          ...Object.fromEntries(["minDemand", "maxDemand", "minDispatch", "maxDispatch"].map(id => [id, el(id).value]))};
 }
 function apply(state) {
-  for (const key of ["riders", "dispatch", "note"]) el(key).value = state[key];
+  for (const key of ["riders", "dispatch", "note", "minDemand", "maxDemand", "minDispatch", "maxDispatch"]) el(key).value = state[key];
   el("supported").checked = state.supported;
+  el("rangeEnabled").checked = state.rangeEnabled;
   render();
 }
 function finding(delta) {
@@ -42,6 +45,37 @@ function drawSensitivity(model, riders) {
     mark("circle", {cx:pt.x, cy:pt.y, r:5, fill:"#ac4b18", stroke:"white"});
   }
 }
+const RANGE_OUTCOME = Object.freeze({DEPENDENT: "dependent", SHUTTLE: "shuttle", VOUCHERS: "vouchers", TIE: "tie"});
+function rangeSummary(state) {
+  const low = Number(state.minDemand), high = Number(state.maxDemand);
+  const dispatches = Object.keys(fixture.cases).map(Number).sort((a,b) => a-b);
+  const first = Number(state.minDispatch), last = Number(state.maxDispatch);
+  if (!state.supported) return {valid:false, summary:"Demand premise withdrawn. Range conclusion unavailable."};
+  if ([state.minDemand,state.maxDemand,state.minDispatch,state.maxDispatch].some(value => value === "") ||
+      !Number.isInteger(low) || !Number.isInteger(high) || low<0 || high>60 || low>high ||
+      !dispatches.includes(first) || !dispatches.includes(last) || first>last)
+    return {valid:false, summary:"Choose an ordered range of 0–60 whole riders and listed dispatch costs."};
+  const pairs=[];
+  for (const dispatch of dispatches.filter(value => value>=first && value<=last)) {
+    for (let riders=low; riders<=high; riders++) pairs.push({riders, dispatch, delta:fixture.cases[dispatch].rows[riders].delta});
+  }
+  const shuttle=pairs.filter(row => row.delta>0).length;
+  const vouchers=pairs.filter(row => row.delta<0).length;
+  const ties=pairs.filter(row => row.delta===0);
+  const outcome=shuttle && vouchers ? RANGE_OUTCOME.DEPENDENT : shuttle ? RANGE_OUTCOME.SHUTTLE : vouchers ? RANGE_OUTCOME.VOUCHERS : RANGE_OUTCOME.TIE;
+  const summary=outcome===RANGE_OUTCOME.DEPENDENT ? "Depends on assumptions. Each proposal wins in some cases."
+    : outcome===RANGE_OUTCOME.TIE ? "Both proposals tie throughout this range."
+    : `${outcome===RANGE_OUTCOME.SHUTTLE ? "Shuttle" : "Vouchers"} ${ties.length ? "wins or ties" : "wins"} throughout this range.`;
+  const minimum=Math.min(...pairs.map(row => row.delta)), maximum=Math.max(...pairs.map(row => row.delta));
+  const witness=row => `${row.riders} riders / $${row.dispatch} dispatch`;
+  const money=value => (value < 0 ? "−$" : "$")+Math.abs(value);
+  const witnesses=value => pairs.filter(row => row.delta===value).map(witness).join(", ");
+  return {valid:true, outcome, total:pairs.length, shuttle, vouchers, ties, minimum, maximum,
+    scope:`${low}–${high} riders and $${first}–$${last} dispatch per run (listed cases only).`, summary,
+    counts:`${pairs.length} supported pairs. Shuttle wins ${shuttle}, vouchers win ${vouchers} and ${ties.length} end in a tie.`,
+    extrema:`Shuttle savings range from ${money(minimum)} at ${witnesses(minimum)} to ${money(maximum)} at ${witnesses(maximum)}. A negative value means vouchers cost less.`,
+    tieText:ties.length ? "The proposals tie at "+ties.map(witness).join(", ")+"." : "No ties in this range."};
+}
 function render() {
   const state = read();
   const model = fixture.cases[state.dispatch];
@@ -54,14 +88,18 @@ function render() {
   el("costs").textContent = row ? `Vouchers $${row.voucher} · Shuttle $${row.shuttle}` : "";
   drawSensitivity(model, row ? Number(state.riders) : null);
   el("condition").textContent = `At $${state.dispatch} dispatch, costs tie at ${model.threshold} riders. Below that demand vouchers cost less; above it the shuttle costs less.`;
-  el("save").disabled = el("insert").disabled = !row;
+  const range=state.rangeEnabled ? rangeSummary(state) : null;
+  el("rangeBounds").hidden = el("rangeResult").hidden = !state.rangeEnabled;
+  for (const [id,key] of [["rangeScope","scope"],["rangeSummary","summary"],["rangeCounts","counts"],["rangeExtrema","extrema"],["rangeTies","tieText"]]) el(id).textContent=range?.[key] || "";
+  el("rangeSummary").classList.toggle("error", Boolean(range && !range.valid));
+  el("save").disabled = el("insert").disabled = !row || Boolean(range && !range.valid);
 }
 const [voucherRate, shuttleRate] = fixture.rates;
 el("formula").textContent = `Vouchers = $${voucherRate} × riders. Shuttle = dispatch + $${shuttleRate} × riders.`;
 el("observations").textContent = "Fixture T1 (riders, voucher $, variable shuttle $): " +
   fixture.observations.map(row => "(" + row.join(", ") + ")").join(", ") +
   ". Each unit rate is fitted through zero: sum(riders × spend) / sum(riders²). Dispatch is an assumed fixed cost.";
-for (const id of ["riders", "dispatch", "supported"]) el(id).oninput = render;
+for (const id of ["riders", "dispatch", "supported", "rangeEnabled", "minDemand", "maxDemand", "minDispatch", "maxDispatch"]) el(id).oninput = render;
 el("scrub").oninput = () => { el("riders").value = el("scrub").value; render(); };
 
 const steps = [
@@ -101,7 +139,7 @@ el("restore").onclick = () => {
 };
 el("save").onclick = () => {
   alternative = read();
-  el("saved").textContent = `Saved for this session: ${alternative.riders} riders, $${alternative.dispatch} dispatch. ${alternative.note}`;
+  el("saved").textContent = `Saved for this session: ${alternative.riders} riders, $${alternative.dispatch} dispatch. ${alternative.note}${alternative.rangeEnabled ? " Range of assumptions. "+rangeSummary(alternative).scope : ""}`;
   el("reopen").disabled = false;
 };
 el("reopen").onclick = () => apply(alternative);
@@ -109,9 +147,10 @@ el("insert").onclick = () => {
   const state = read();
   insertion = {
     text: `${state.riders} riders at $${state.dispatch} dispatch. ${el("costs").textContent}. ${el("result").textContent} ${state.note}`,
-    condition: el("condition").textContent, chart: el("chart").innerHTML
+    condition: el("condition").textContent, chart: el("chart").innerHTML,
+    range: state.rangeEnabled ? rangeSummary(state) : null
   };
-  el("inserted").textContent = insertion.text + " Source: fixture T1, through-zero cost fit.";
+  el("inserted").textContent = insertion.text + (insertion.range ? " Range of assumptions. "+insertion.range.scope+" "+insertion.range.summary : "") + " Source: fixture T1, through-zero cost fit.";
   el("export").disabled = false;
 };
 el("export").onclick = () => {
@@ -128,6 +167,11 @@ el("export").onclick = () => {
   add("h2", "Inserted comparison");
   add("p", insertion.text);
   add("p", insertion.condition);
+  if (insertion.range) {
+    add("h2", "Range of assumptions");
+    for (const key of ["scope", "summary", "counts", "extrema", "tieText"]) add("p", insertion.range[key]);
+    add("p", "Every pair counts equally. The results show how the choice changes across cases. They do not estimate probabilities.");
+  }
   const figure = main.appendChild(doc.createElement("figure"));
   figure.className = "chart";
   figure.innerHTML = insertion.chart;

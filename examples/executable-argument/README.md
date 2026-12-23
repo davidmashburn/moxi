@@ -20,6 +20,18 @@ The build uses the checkout's public `moxi.PlotSpec`, `moxi.plot` and `Figure.to
 - **I08.** Follow **Trace cost rates** and expand the observations. Save a disputed premise with a note, then withdraw demand or enter 61 riders. The point result clears and inserting or saving becomes unavailable. Reopen the alternative to recover both inputs and its note. The saved alternative lasts for this page session.
 - **I16.** Edit the exploration copy, explicitly insert its finding, then restore the original. Export the static essay and reopen it to compare the original and inserted results with their formula, figure, fit and limitation. For a static copy of the baseline, restore the original before inserting.
 
+## Range of assumptions
+
+Enable **Compare a range of demand and dispatch**, then choose inclusive whole-rider bounds and dispatch bounds. The range uses only the listed dispatch cases. The full range enumerates 183 supported pairs. It reports the winners, ties, minimum and maximum shuttle savings with their input witnesses. If each proposal wins somewhere, it says **Depends on assumptions**. The counts show how often each option wins across these cases. They do not estimate the probability of a win.
+
+Saving an alternative retains the range. Inserting a finding freezes the range bounds and summary. Later live edits do not change it. The static essay includes that frozen range, all tie inputs and the extrema. Invalid ranges and a withdrawn demand premise disable new insertions and saves while preserving the preceding snapshot.
+
+The new offline browser regression checks every supported pair independently, plus dispatch intervals, boundaries, reversals, saved ranges and frozen export.
+
+```sh
+PYTHONPATH=../../python python3 test_range.py /tmp/shuttle-range-replay
+```
+
 ## Reproduce the checks
 
 From this directory, with Google Chrome installed:
