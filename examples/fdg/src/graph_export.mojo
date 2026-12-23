@@ -20,6 +20,7 @@ struct ExportFormat:
 comptime EXPORT_OK = 0
 comptime EXPORT_IO = 1
 comptime EXPORT_DEPENDENCY = 2
+comptime EXPORT_TIMEOUT = 4
 
 def scene_svg(scene: Scene, bounds: Rect) raises -> String:
     # Explicit FDG subset: reject newly introduced primitives until their SVG
@@ -44,6 +45,8 @@ def export_graph(state: GraphApp, bounds: Rect, var path: String) raises:
     var result = external_call["fdg_write_export", Int32](c_svg.ptr(), c_path.ptr(), c_format.ptr())
     if result == EXPORT_DEPENDENCY:
         raise Error("PNG/PDF export requires rsvg-convert on PATH or MOXI_FDG_RSVG pointing to it; SVG remains available")
+    if result == EXPORT_TIMEOUT:
+        raise Error("rsvg-convert timed out; existing destination preserved; increase MOXI_FDG_EXPORT_TIMEOUT_MS for a longer conversion")
     if result == EXPORT_IO:
         raise Error("Cannot write export path; existing destination preserved")
     if result != EXPORT_OK:
