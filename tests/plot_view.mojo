@@ -30,6 +30,13 @@ from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi_plot.plot_view import PLOT_VIEW_CANVAS_ID
 
 
+def svg_has_finite_values(markup: String) -> Bool:
+    # Styled text's attribute name contains "nan"; keep checking all values,
+    # path data, and the rest of the serialized SVG for non-finite numbers.
+    var values = markup.replace(" dominant-baseline=", "=")
+    return "nan" not in values and "inf" not in values
+
+
 def check_arc_graphics(mut view: PlotView) raises -> String:
     # Keep keyed marks even when the drawable area collapses, so selection
     # remains projected onto the source and can be restored on enlargement.
@@ -51,7 +58,7 @@ def check_arc_graphics(mut view: PlotView) raises -> String:
     var svg = SvgSceneRenderer(Int(bounds.width), Int(bounds.height))
     svg.render_scene(scene)
     var markup = svg.markup()
-    test_check("nan" not in markup and "inf" not in markup)
+    test_check(svg_has_finite_values(markup))
     var canvas = CanvasSceneRenderer(Int(bounds.width), Int(bounds.height), Color(1, 1, 1, 1))
     canvas.render_scene(scene)
     test_check(canvas.error_count() == 0)
@@ -176,6 +183,14 @@ def check_scatter_selection_paint() raises:
 
 
 def main() raises:
+    test_check(svg_has_finite_values('<text dominant-baseline="alphabetic">A</text>'))
+    for invalid in [
+        '<text dominant-baseline="nan">A</text>',
+        '<text dominant-baseline="inf">A</text>',
+        '<path d="M nan 0 L 1 1"/>',
+        '<path d="M 0 0 L 1 -inf"/>',
+    ]:
+        test_check(not svg_has_finite_values(invalid))
     check_arc_collapsed_resize()
     check_scatter_selection_paint()
     var data = PlotDataTable()
