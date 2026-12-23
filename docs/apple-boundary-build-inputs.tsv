@@ -68,6 +68,6 @@ scripts/mindmap/manifest.py	loss.mm
 scripts/native_lifecycle_check.sh	tests/native_lifecycle_probe.m | tests/native_window_ownership.m
 scripts/native_lifecycle_gallery.py	tests/native_lifecycle_probe.m
 scripts/spatial_native_sanitizers.sh	native/tests/macos_window_replay.m | tests/spatial/resize_close.m
-tests/mindmap/storage_test.py	bad{i}.mm | misnested.mm | mixed.mm | tests/mindmap/fixtures/supported.mm
+tests/mindmap/storage_test.py	bad{i}.mm | misnested.mm | mixed.mm | rich-only.mm | tests/mindmap/fixtures/supported.mm
 tests/multi_caret_appkit.sh	tests/multi_caret_appkit.m
 tests/workbench_input.sh	native/tests/macos_workbench_input.m

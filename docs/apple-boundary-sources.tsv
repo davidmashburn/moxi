@@ -7,6 +7,7 @@ native/ios/MoxiAppViewController.h	backend	native/ios/main.m, native/ios/MoxiApp
 native/ios/MoxiAppViewController.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	UIKit scene presentation and generic control adapter
 native/ios/main.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	iOS application and scene lifecycle
 native/macos_composition.inc	backend	native/macos_window.m, examples/spatial-assembly/gallery.py	AppKit composed layer presentation
+native/macos_file.m	backend	examples/investigation-tools/build_fixed_panel.sh	Atomic UTF-8 file writes without creating a window
 native/macos_graphics_sink.c	backend	experiments/python-native/build_native.py	CoreGraphics bitmap and PDF sink for portable drawing commands
 native/macos_host_controls.inc	backend	native/macos_window.m	AppKit mounted buttons, slider and selectable document services
 native/macos_live_editor.inc	backend	native/macos_window.m	AppKit native live editor
@@ -36,6 +37,7 @@ native/tests/macos_queue_lifetime_probe.m	backend-test	experiments/lifetime-inte
 native/tests/macos_save_dialog_cancel.m	backend-test	examples/fdg/tests/dialog/mac_cancel.py	macos save dialog cancel
 native/tests/macos_save_dialog_replay.m	backend-test	examples/fdg/tests/dialog/mac.py	macos save dialog replay
 native/tests/macos_scratchpad_probe.m	backend-test	experiments/scratchpad/run.sh	AppKit shortcut, repeat and modifier replay for the scratchpad
+native/tests/macos_shortcut_dispatch.m	backend-test	Standalone Clang test (build command in source)	Offscreen dispatch of registered shortcuts and text input
 native/tests/macos_text_projection_replay.m	backend-test	tests/spatial/panel_native.m, examples/spatial-world-panel/build.sh	macos text projection replay
 native/tests/macos_wait_test.m	backend-test	scripts/layout_candidate_check.sh	macos wait test
 native/tests/macos_window_probe.m	backend-test	examples/fdg/notebook/verify.py	macos window probe

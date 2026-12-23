@@ -7,7 +7,7 @@ let assessmentPending = false;
 const exploredKey = "moxi-spring-explored-v1";
 const explored = new Set(JSON.parse(sessionStorage.getItem(exploredKey) || "[]"));
 const persistAssessment = () => sessionStorage.setItem(assessmentKey, JSON.stringify(assessment));
-const springKey = p => JSON.stringify([+p.m, +p.k, +p.a]);
+const springKey = ({m, k, a}) => JSON.stringify([+m, +k, +a]);
 function showAssessment() {
     if (!assessment) return;
     const r = assessment.parameters;
