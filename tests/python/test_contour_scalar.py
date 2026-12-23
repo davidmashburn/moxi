@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 from sys import float_info
+from math import nextafter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -153,3 +154,87 @@ def test_tricontour_finite_scalar_spans(triangle, low, high, level, fraction):
     assert (x, x2) == pytest.approx((fraction, fraction), abs=1e-15)
     assert sorted([y, y2]) == pytest.approx([0, 1-fraction], abs=1e-15)
     assert glyph.color[0] == pytest.approx(.18 + .80*fraction)
+
+
+@pytest.mark.parametrize('levels', [
+    [1., 1.000001, 1.000002],
+    [1., nextafter(1., 2.),
+     nextafter(nextafter(1., 2.), 2.)],
+])
+def test_close_tricontour_levels_have_distinct_numeric_labels(levels):
+    payload = dict(x='x', y='y', columns=dict(x=[0, 1, 0], y=[0, 0, 1], z=[0, 2, 2]),
+                   layout=dict(series_fields=['z'], triangles=[[0, 1, 2]], levels=levels))
+    f, _ = figure('tricontour', payload)
+    labels = [g.label for g in layout(f.spec.layers[0], f.data).glyphs]
+    assert [float(label.split(' = ')[1]) for label in labels] == levels
+    assert len(set(labels)) == len(levels)
+
+
+@pytest.mark.parametrize('family', ['contour', 'contourf'])
+def test_close_grid_scalar_labels_and_shared_band_boundaries(family):
+    payload = dict(x='x', y='y', channels=dict(y2_field='z'),
+                   columns=dict(x=[0, 1, 0, 1], y=[0, 0, 1, 1],
+                                z=[1e6, 1e6+8e-6, 1e6, 1e6+8e-6]))
+    f, _ = figure(family, payload)
+    labels = [g.label for g in layout(f.spec.layers[0], f.data).glyphs]
+    assert len(set(labels)) == (7 if family == 'contour' else 8)
+    if family == 'contour':
+        assert len({float(label.split(' = ')[1]) for label in labels}) == 7
+    else:
+        boundaries = [label.split('[', 1)[1][:-1].split(', ') for label in labels]
+        assert all(float(low) < float(high) for low, high in boundaries)
+        assert all(a[1] == b[0] for a, b in zip(boundaries, boundaries[1:]))
+        assert float(boundaries[0][0]) == 1e6
+        assert float(boundaries[-1][1]) == 1e6+8e-6
+        assert all(label.endswith(')') for label in labels[:-1])
+        assert labels[-1].endswith(']')
+
+
+@pytest.mark.parametrize('level, expected', [(-0., 'z = -0'), (0., 'z = 0'),
+                                            (1/3, 'z = 0.333333')])
+def test_scalar_labels_preserve_signed_zero_and_ordinary_precision(level, expected):
+    payload = dict(x='x', y='y', columns=dict(x=[0, 1, 0], y=[0, 0, 1], z=[-1, 2, 2]),
+                   layout=dict(series_fields=['z'], triangles=[[0, 1, 2]], levels=[level]))
+    f, _ = figure('tricontour', payload)
+    glyph, = layout(f.spec.layers[0], f.data).glyphs
+    assert glyph.label == expected
+
+
+def test_scalar_number_precision_changes_only_colliding_values():
+    from moxi._scalar import scalar_number_labels
+    assert scalar_number_labels([-0., 0., 1., 1.000001, 1/3]) == [
+        '-0', '0', '1', '1.000001', '0.333333']
+
+
+@pytest.mark.parametrize('levels', [
+    [2**60, 2**60+1, 2**60+2],
+    [2**60-1, float(2**60), 2**60+1],
+    [2**60+224, float(2**60+256), 2**60+257],
+])
+def test_colliding_integral_and_mixed_levels_keep_exact_numeric_labels(levels):
+    from decimal import Decimal
+    payload = dict(x='x', y='y', columns=dict(x=[0, 1, 0], y=[0, 0, 1],
+                                             z=[0, 2**61, 2**61]),
+                   layout=dict(series_fields=['z'], triangles=[[0, 1, 2]], levels=levels))
+    f, _ = figure('tricontour', payload)
+    glyphs = layout(f.spec.layers[0], f.data).glyphs
+    labels = [g.label for g in glyphs]
+    numbers = [Decimal(label.split(' = ')[1]) for label in labels]
+    assert numbers == [Decimal(int(value)) for value in levels]
+    assert len(set(numbers)) == len(levels)
+    titles = [e.text for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}title')]
+    assert titles == labels
+    assert [row['label'] for row in f.accessibility() if row['role'] == 'glyph'] == labels
+
+
+def test_adjacent_float_filled_band_label_includes_actual_maximum():
+    high = nextafter(1., 2.)
+    payload = dict(x='x', y='y', channels=dict(y2_field='z'),
+                   columns=dict(x=[0, 1, 0, 1], y=[0, 0, 1, 1], z=[1., high, 1., high]))
+    f, _ = figure('contourf', payload)
+    glyph, = layout(f.spec.layers[0], f.data).glyphs
+    assert glyph.part == 'band:4'
+    assert glyph.label == f'z in [1, {high!r}]'
+    titles = [e.text for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}title')]
+    assert titles == [glyph.label]
+    assert [row['label'] for row in f.accessibility() if row['role'] == 'glyph'] == [glyph.label]

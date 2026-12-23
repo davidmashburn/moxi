@@ -7,7 +7,7 @@ Regular contours use marching squares with the dataviz 0.15.0 center rule.
 from enum import Enum
 from math import cos, sin, pi, sqrt, exp, isfinite, floor
 from .specialized import Glyph, GlyphKind, Layout, PALETTE, INK
-from ._scalar import scalar_color, scalar_level_label, scalar_band_label
+from ._scalar import scalar_color, scalar_level_labels, scalar_band_labels
 
 
 class WaveBMark(str, Enum):
@@ -218,6 +218,8 @@ def layout(layer, data, width=560., height=416.):
         lookup={(a,b):i for i,(a,b) in enumerate(zip(x,y))};xd=(xs[0],xs[-1]);yd=(ys[0],ys[-1]);lo,hi=min(z),max(z)
         if lo==hi: return Layout([],xd,yd,rows)
         levels=[lo+(hi-lo)*i/CONTOUR_BANDS for i in range(CONTOUR_BANDS+1)]
+        level_labels = scalar_level_labels(layer.y2, levels)
+        band_labels = scalar_band_labels(layer.y2, levels)
         for gy in range(len(ys)-1):
             for gx in range(len(xs)-1):
                 corners=[lookup[(xs[gx],ys[gy])],lookup[(xs[gx+1],ys[gy])],lookup[(xs[gx+1],ys[gy+1])],lookup[(xs[gx],ys[gy+1])]]
@@ -231,7 +233,7 @@ def layout(layer, data, width=560., height=416.):
                                 a, b = run[0][:2], run[-1][:2]
                                 if a != b:
                                     segment(corners, 'level:'+str(k), a, b, scalar_color(level,lo,hi),
-                                            label=scalar_level_label(layer.y2,level))
+                                            label=level_labels[k])
                 else:
                     for k, (lower, upper) in enumerate(zip(levels, levels[1:])):
                         if cell_min == cell_max:
@@ -244,6 +246,6 @@ def layout(layer, data, width=560., height=416.):
                             if abs(area) > 0:
                                 poly(corners, 'band:'+str(k), [p[:2] for p in piece],
                                      scalar_color((lower+upper)/2,lo,hi),
-                                     label=scalar_band_label(layer.y2,lower,upper,k==CONTOUR_BANDS-1))
+                                     label=band_labels[k])
 
     return Layout(glyphs,xd,yd,rows)

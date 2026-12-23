@@ -8,7 +8,7 @@ from enum import Enum
 from math import cos, sin, pi, hypot, isfinite
 from datetime import date
 from .specialized import Glyph, GlyphKind, Layout, PALETTE
-from ._scalar import scalar_color, scalar_level_label
+from ._scalar import scalar_color, scalar_level_labels
 
 
 class WaveCMark(str, Enum):
@@ -302,6 +302,7 @@ def layout(layer, data):
         low, high = min(z), max(z)
         # Keep the color scale finite without changing other contour families.
         scale = 1.0 if isfinite(high - low) else 0.5
+        level_labels = scalar_level_labels(layer.series_fields[0], layer.levels)
         edge_count={}
         for ti,t in enumerate(layer.triangles):
             if max(t)>=n:raise ValueError('missing triangle vertex')
@@ -310,7 +311,7 @@ def layout(layer, data):
             for a,b in zip(t,t[1:]+t[:1]):
                 edge=tuple(sorted((a,b)));edge_count[edge]=edge_count.get(edge,0)+1
                 if edge_count[edge]>2:raise ValueError('nonmanifold triangulation')
-            for level in layer.levels:
+            for level_index, level in enumerate(layer.levels):
                 crossings=[]
                 for a,b in zip(t,t[1:]+t[:1]):
                     # Half-open level ownership: vertices exactly on a level are deterministic.
@@ -336,7 +337,7 @@ def layout(layer, data):
                 if len(crossings)==2 and crossings[0]!=crossings[1]:
                     color = scalar_color(level*scale, low*scale, high*scale)
                     seg(t[0], f'triangle:{ti}:level:{level:g}', *crossings, sources=t,
-                        color=color, label=scalar_level_label(layer.series_fields[0],level))
+                        color=color, label=level_labels[level_index])
     return Layout(glyphs,xd,yd,rows)
 
 
