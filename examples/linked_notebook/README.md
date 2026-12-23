@@ -84,10 +84,12 @@ selection/filter and cumulative final-action counter survive coalescing. Request
 are at least 50 ms apart, heartbeats 750 ms, and an outstanding request expires at
 4 seconds. Background browser scheduling can extend detection; this is not a hard
 wall-clock guarantee. An unresponsive kernel fails the lease; Retry
-reconciles the backend’s last applied state. Unsent pending input is dropped; an
-already-sent request can still apply after the lease expires. Short busy
-periods preserve final intent. IPykernel may handle comms concurrently while
-executing user code, so a long execution alone does not imply a timeout. The local
+reconciles the backend’s last applied state. The status shows the cumulative
+counter returned by the kernel, even when the browser has counted more actions.
+Unsent pending input is dropped. An already-sent request can still apply after
+the lease expires. Short busy periods preserve final intent. IPykernel may
+handle comms concurrently while executing user code, so a long execution alone
+does not imply a timeout. The local
 integration test pauses its own kernel process to exercise a genuinely
 unresponsive backend, then resumes it in `finally`. Each native invocation has a 2-second deadline;
 `subprocess.run` kills and reaps the direct child on timeout. Client messages are
@@ -111,8 +113,12 @@ The widget paints the selected circles immediately using the paths, colors and
 opacity supplied by Mojo. It keeps the mark elements in data order across
 acknowledgments so rapid clicks and native double-clicks reach the same targets.
 The table and details follow the kernel-confirmed keys. A failed request restores
-the confirmed marks. Keyboard focus has a separate ring. The SVG scales from a
-720×360 viewBox; narrow layouts stack the details beneath it.
+the confirmed marks. Selection and filter acknowledgments keep each surviving
+table button in place in the DOM. A mouse release over the same button or a
+Space release on it can still select that record. Removing the row or replacing
+the data cancels the unfinished press. Holding Space or Enter does not select
+a newly focused record on repeat. Keyboard focus has a separate ring.
+The SVG scales from a 720×360 viewBox. Narrow layouts stack the details beneath it.
 
 Rerun of the same slot closes the prior comm; clear output and view removal cancel
 listeners, capture, timers and the message callback. Explicit disposal does the

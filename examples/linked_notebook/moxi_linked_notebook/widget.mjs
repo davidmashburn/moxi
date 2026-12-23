@@ -144,19 +144,46 @@ export default {render({model,el}) {
       }
       styles=next.symbolStyles ? [...new DOMParser().parseFromString(next.symbolStyles,'image/svg+xml').querySelectorAll('path')] : [];
     }
+    // Replacing a pressed button before release loses the browser's click.
+    // Row contents are immutable within a data version, even when keys recur.
+    const newVersion=next.dataVersion!==frame.dataVersion;
+    const updateRows=!tbody.firstChild || newVersion ||
+      next.rows.length!==frame.rows.length || next.rows.some((row,i)=>row.key!==frame.rows[i].key);
     frame=next.selectedKeys ? next : {...next,selectedKeys:next.selected<0 ? [] : [next.selected]};
     paintSelection(frame.selectedKeys);
     const labels=frame.rows.filter(row=>frame.selectedKeys.includes(row.key)).map(row=>row.label);
     const description=labels.length>1 ? 'selected records '+labels.join(', ') : frame.selected<0 ? 'no selection' : 'selected record '+(frame.selected+1);
     chart.setAttribute('aria-label',frame.points.length+' assay records; '+description);
-    tbody.replaceChildren();
-    for(const row of frame.rows){const tr=document.createElement('tr');tr.classList.toggle('selected',frame.selectedKeys.includes(row.key));const td=document.createElement('td'),button=document.createElement('button');button.textContent=row.label;button.dataset.key=String(row.key);button.setAttribute('aria-pressed',String(frame.selectedKeys.includes(row.key)));button.tabIndex=row.key===(focused>=0?focused:frame.rows[0]?.key)?0:-1;td.append(button);tr.append(td);for(const k of ['x','y']){const cell=document.createElement('td');cell.textContent=String(row[k]);tr.append(cell);}tbody.append(tr);}
+    if(updateRows){
+      // Filtering preserves source order. Remove hidden rows first, then
+      // insert returning rows in the gaps without moving a surviving button.
+      if(newVersion)tbody.replaceChildren();
+      const visible=new Set(frame.rows.map(row=>String(row.key)));
+      for(const tr of [...tbody.rows]){
+        if(!visible.has(tr.querySelector('button')?.dataset.key))tr.remove();
+      }
+      for(const [i,row] of frame.rows.entries()){
+        const current=tbody.rows.item(i);
+        if(current?.querySelector('button').dataset.key===String(row.key))continue;
+        const tr=document.createElement('tr'),td=document.createElement('td'),button=document.createElement('button');
+        button.textContent=row.label;button.dataset.key=String(row.key);
+        button.tabIndex=row.key===(focused>=0?focused:frame.rows[0]?.key)?0:-1;
+        td.append(button);tr.append(td);
+        for(const k of ['x','y']){const cell=document.createElement('td');cell.textContent=String(row[k]);tr.append(cell);}
+        tbody.insertBefore(tr,current);
+      }
+      if(!frame.rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=3;td.textContent='No records match this filter.';tr.append(td);tbody.append(tr);}
+    }
+    for(const button of tbody.querySelectorAll('button')){
+      const selected=frame.selectedKeys.includes(Number(button.dataset.key));
+      button.closest('tr').classList.toggle('selected',selected);
+      button.setAttribute('aria-pressed',String(selected));
+    }
     const d=frame.detail;
     const details=$('.details');
     if(labels.length>1)details.textContent=labels.length+' records selected · '+labels.join(', ');
     else details.textContent=d?`${d.label} · Record ${d.key+1}\nDose: ${d.x}\nResponse: ${d.y}\nSelected in Moxi (${frame.selectionSemantic===1?'semantic state confirmed':'no semantic selection'}).`:'No record selected. Choose a plot mark or table record.';
     details.style.whiteSpace='pre-line';
-    if(!frame.rows.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=3;td.textContent='No records match this filter.';tr.append(td);tbody.append(tr);}
     records.scrollTop=recordsScrollTop;
     if(focusedKey!==undefined){
       const button=[...tbody.querySelectorAll('button')].find(b=>b.dataset.key===focusedKey)||tbody.querySelector('button');
@@ -176,8 +203,9 @@ export default {render({model,el}) {
     if(m.dataVersion!==model.get('initial').dataVersion)return;
     finals=Math.max(finals,m.finals);
     if(m.frame && !channel.pending){try{draw(m.frame);resetDesired();}catch(error){fail(String(error));return;}}
-    if(kind===Kind.hello)setLife(Life.live,'Ready. Moxi plot and details linked.');
-    else if(!channel.pending)status.textContent=`Ready · ${frame.points.length} records · ${finals} final actions acknowledged`;
+    const ready=`Ready · ${frame.points.length} records · ${m.finals} final actions acknowledged`;
+    if(kind===Kind.hello)setLife(Life.live,ready);
+    else if(!channel.pending)status.textContent=ready;
   }});
   function paintSelection(keys){
     if(styles.length!==2)return;
@@ -237,7 +265,11 @@ export default {render({model,el}) {
   on(tbody,'focusin',event=>{if(!event.target.matches('button'))return;focused=Number(event.target.dataset.key);for(const b of tbody.querySelectorAll('button'))b.tabIndex=b===event.target?0:-1;showPreview(focused);});
   on(tbody,'focusout',()=>showPreview(-1));
   on(tbody,'click',event=>{const button=event.target.closest('button');if(button)commit([Number(button.dataset.key)]);});
-  on(tbody,'keydown',event=>{const buttons=[...tbody.querySelectorAll('button')],i=buttons.indexOf(event.target);if(i<0)return;let next=i;if(['ArrowDown','ArrowRight'].includes(event.key))next=Math.min(i+1,buttons.length-1);else if(['ArrowUp','ArrowLeft'].includes(event.key))next=Math.max(i-1,0);else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else if(event.key==='Escape'){commit([]);event.preventDefault();return;}else return;event.preventDefault();buttons[next].focus();});
+  on(tbody,'keydown',event=>{
+    // Focus may have fallen back to a different record since keydown.
+    // Never let an auto-repeat arm Space or activate Enter on that button.
+    if(event.repeat && (event.key===' ' || event.key==='Enter')){event.preventDefault();return;}
+    const buttons=[...tbody.querySelectorAll('button')],i=buttons.indexOf(event.target);if(i<0)return;let next=i;if(['ArrowDown','ArrowRight'].includes(event.key))next=Math.min(i+1,buttons.length-1);else if(['ArrowUp','ArrowLeft'].includes(event.key))next=Math.max(i-1,0);else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else if(event.key==='Escape'){commit([]);event.preventDefault();return;}else return;event.preventDefault();buttons[next].focus();});
   on(filter,'change',()=>{desired.minimum=Number(filter.value);commit();});
   on($('.clear'),'click',()=>commit([]));on(retry,'click',()=>{if(life===Life.failed)start();});
   function dispose(){if(life===Life.disposed)return;resetPointer();clearInterval(timer);timer=0;channel.dispose();listeners.abort();model.off('change:initial',update);setLife(Life.disposed,'Output disposed. Saved plot and table remain available.');}

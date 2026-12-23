@@ -40,10 +40,15 @@ def main():
             send(m){this.sent.push(m)}, emit(k,m){for(const f of handlers.get(k)??[])f(m)},
             replace(frame){this.traits.initial=frame;this.emit('change:initial')}};
           window.cleanup=adapter.render({model,el:document.querySelector('#app')});
+          // Drive tick explicitly through the held gestures and replacement.
+          // A real heartbeat must not take the flight before the next click.
+          clearInterval(app.linked.timer);
         }''', {'source': source, 'traits': {key: getattr(widget, key) for key in ('session','generation','initial','title')}})
 
-        def receive(deliver=True):
+        def receive(deliver=True, expected_kind=None):
             messages = page.evaluate('model.sent.splice(0)')
+            if expected_kind is not None:
+                assert [m['kind'] for m in messages] == [expected_kind]
             replies.clear()
             for message in messages:
                 widget._receive(widget, message, [])
@@ -75,6 +80,35 @@ def main():
 
         receive()
         assert inspect()['life'] == 'live'
+        # Deliver the prior selection's ACK while the next button is held.
+        for keyboard in (False, True):
+            prior = widget.finals
+            page.evaluate("""() => {
+              app.linked.channel.lastSend=-Infinity;
+              app.querySelector('tbody button[data-key="0"]').click();
+            }""")
+            held = receive(deliver=False, expected_kind='state')
+            assert held[-1]['frame']['selectedKeys'] == [0]
+            target = page.locator('tbody button[data-key="1"]')
+            if keyboard:
+                target.focus()
+                page.keyboard.down('Space')
+            else:
+                target.hover()
+                page.mouse.down()
+            for reply in held:
+                page.evaluate("m=>model.emit('msg:custom',m)", reply)
+            if keyboard:
+                page.keyboard.up('Space')
+            else:
+                page.mouse.up()
+            page.evaluate('''() => {
+              const channel=app.linked.channel;
+              if(channel.pending){channel.lastSend=-Infinity;channel.flush();}
+            }''')
+            receive()
+            assert inspect()['selected'] == [1] and widget.finals == prior + 2
+            assert target.get_attribute('aria-pressed') == 'true'
         page.evaluate('''() => {
           app.linked.channel.lastSend=-Infinity;
           app.querySelector('tbody button[data-key="3"]').click();
@@ -82,20 +116,36 @@ def main():
           for(const key of [5,7])app.querySelector(`.svg [data-key="${key}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
           const filter=app.querySelector('select');filter.value='70';filter.dispatchEvent(new Event('change'));
         }''')
-        delayed = receive(deliver=False)
+        delayed = receive(deliver=False, expected_kind='state')
         assert delayed and delayed[-1]['frame']['dataVersion'] == 1
         assert page.evaluate('app.linked.channel.pending.minimum') == 70
         replacement = [dict(label=f'New {i}', x=i*11, y=90-i*8) for i in range(8)]
+        # The new version reuses key 1. A repeat must not arm its new button.
+        page.locator('tbody button[data-key="1"]').focus()
+        page.keyboard.down('Space')
         widget.update(replacement)
-        page.evaluate('frame=>model.replace(frame)', widget.initial)
+        page.evaluate('frame=>{model.replace(frame);clearInterval(app.linked.timer)}', widget.initial)
         for reply in delayed:
             page.evaluate("m=>model.emit('msg:custom',m)", reply)
-        receive()
+        receive(expected_kind='hello')
+        assert inspect()['focused'] == '1'
+        page.keyboard.down('Space')  # native auto-repeat
+        page.keyboard.up('Space')
+        page.evaluate('app.linked.channel.lastSend=-Infinity;app.linked.channel.flush()')
+        assert page.evaluate('model.sent.length === 0 && !app.linked.channel.pending')
         current = inspect()
         assert current['dataVersion'] == 2 and current['selected'] == []
         assert current['keys'] == list(range(8)) and current['marks'] == list(map(str, range(8)))
         assert current['labels'] == [row['label'] for row in replacement]
         assert 'Sample' not in current['detail'] and current['life'] == 'live'
+        # The replacement drops pending input. Heartbeats acknowledge only
+        # the cumulative count actually received by the kernel.
+        assert widget.finals == delayed[-1]['finals']
+        assert page.locator('.status').inner_text().endswith(f' {widget.finals} final actions acknowledged')
+        page.evaluate('app.linked.channel.lastSend=-Infinity;app.linked.channel.tick()')
+        heartbeat = receive(expected_kind='ping')
+        assert 'frame' not in heartbeat[-1] and heartbeat[-1]['finals'] == widget.finals
+        assert page.locator('.status').inner_text().endswith(f' {widget.finals} final actions acknowledged')
         before = widget.frame
         original_binary = widget.binary
         widget.binary = Path('/nonexistent/moxi-linked-regression')
@@ -107,6 +157,79 @@ def main():
             raise AssertionError('failed replacement accepted')
         assert widget.frame is before and inspect() == current
         widget.binary = original_binary
+        # A fresh press still selects the replacement. Exercise the real
+        # filter ACK with the interval paused, before Retry restarts it.
+        def check_activation(key):
+            page.evaluate('app.linked.channel.lastSend=-Infinity;app.linked.channel.flush()')
+            assert not page.evaluate('!!app.linked.channel.pending')
+            if key is None:
+                assert page.evaluate('model.sent.length') == 0
+            else:
+                receive(expected_kind='state')
+                assert inspect()['selected'] == [key]
+
+        page.keyboard.press('Space')
+        check_activation(1)
+        assert 'New 1' in inspect()['detail']
+
+        def set_minimum(value):
+            page.evaluate("""value => {
+              const filter=app.querySelector('select');
+              filter.value=value;
+              filter.dispatchEvent(new Event('change'));
+              app.linked.channel.lastSend=-Infinity;
+              app.linked.channel.flush();
+            }""", str(value))
+
+        for keyboard in (False, True):
+            for key in (1, 3):
+                page.locator('.clear').click()
+                flush()
+                set_minimum(70)
+                held = receive(deliver=False, expected_kind='state')
+                prior = widget.finals
+                target = page.locator(f'tbody button[data-key="{key}"]')
+                if keyboard:
+                    target.focus()
+                    page.keyboard.down('Space')
+                else:
+                    target.hover()
+                    page.mouse.down()
+                for reply in held:
+                    page.evaluate("m=>model.emit('msg:custom',m)", reply)
+                retained = key == 1
+                state = inspect()
+                assert state['keys'] == [0, 1, 2] and state['selected'] == []
+                assert state['tabstops'] == [state['focused']] == (['1'] if retained else ['0'])
+                if keyboard:
+                    if not retained:
+                        page.keyboard.down('Space')  # repeat on fallback
+                    page.keyboard.up('Space')
+                else:
+                    page.mouse.up()
+                check_activation(key if retained else None)
+                assert widget.finals == prior + int(retained)
+                set_minimum(0)
+                receive(expected_kind='state')
+                assert inspect()['labels'] == [row['label'] for row in replacement]
+
+        # Enter activates on keydown. A repeat on the fallback must not
+        # select it, but a fresh press must still work.
+        page.locator('tbody button[data-key="3"]').focus()
+        page.keyboard.down('Enter')
+        check_activation(3)
+        set_minimum(70)
+        receive(expected_kind='state')
+        assert inspect()['focused'] == '0' and inspect()['selected'] == []
+        page.keyboard.down('Enter')
+        page.keyboard.up('Enter')
+        check_activation(None)
+        page.keyboard.press('Enter')
+        check_activation(0)
+        set_minimum(0)
+        receive(expected_kind='state')
+        page.locator('.clear').click()
+        flush()
         # Real error response, then the actual Retry button and handshake.
         page.locator('tbody button[data-key="1"]').click()
         page.evaluate('app.linked.channel.lastSend=-Infinity;app.linked.channel.flush()')
@@ -117,6 +240,7 @@ def main():
         page.locator('.retry').click()
         receive()
         assert inspect()['life'] == 'live' and inspect()['selected'] == []
+        assert page.locator('.status').inner_text().endswith(f' {widget.finals} final actions acknowledged')
         page.screenshot(path=str(args.output / 'replacement.png'))
         (args.output / 'replacement.json').write_text(json.dumps(inspect(), indent=2)+'\n')
         # Save completed views, then reopen actual files with JavaScript disabled.
