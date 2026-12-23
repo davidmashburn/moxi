@@ -19,20 +19,21 @@ class QuietHandler(Handler):
 class AssessmentBrowserTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        engine = os.environ.get("V07_BROWSER", "chrome")
+        if engine not in {"chrome", "webkit"}:
+            raise ValueError(f"Unsupported V07_BROWSER: {engine}")
+        cls.pw = sync_playwright().start()
+        cls.addClassCleanup(cls.pw.stop)
+        cls.browser = (cls.pw.webkit.launch() if engine == "webkit"
+                       else cls.pw.chromium.launch(channel="chrome", headless=True))
+        cls.addClassCleanup(cls.browser.close)
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        cls.addClassCleanup(cls.server.server_close)
         cls.worker = threading.Thread(target=cls.server.serve_forever)
         cls.worker.start()
-        cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(channel="chrome", headless=True)
+        cls.addClassCleanup(cls.worker.join)
+        cls.addClassCleanup(cls.server.shutdown)
         cls.url = f"http://127.0.0.1:{cls.server.server_port}"
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.worker.join()
 
     def setUp(self):
         self.page = self.browser.new_page(viewport={"width":390,"height":844})

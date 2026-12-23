@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import platform
 import threading
 from datetime import datetime, timezone
@@ -13,20 +14,34 @@ from playwright.sync_api import expect, sync_playwright
 
 from serve import Handler, ThreadingHTTPServer
 
+# Pin only this synthetic replay. The interactive lesson keeps its seeded draw.
+CAPTURE_SEED = 7
+EXPECTED_ASSESSMENT = {"mass": 8, "stiffness": 8, "amplitude": .8}
+EXPECTED_PERIOD = 2 * math.pi * math.sqrt(8 / 8)
+EXPLANATION = ("The mass/stiffness ratio is 1, sixteen times the reference's 1/16. "
+               "The period is four times as long: 2*pi seconds. Amplitude changes displacement, not period.")
+
 parser = argparse.ArgumentParser()
 parser.add_argument("output", type=Path)
 out = parser.parse_args().output
 out.mkdir(parents=True, exist_ok=True)
 slides = []
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-threading.Thread(target=server.serve_forever, daemon=True).start()
+worker = threading.Thread(target=server.serve_forever)
+worker.start()
 try:
-    with sync_playwright() as pw, TemporaryDirectory() as temporary:
-        browser = pw.chromium.launch(channel="chrome")
+    with sync_playwright() as pw, TemporaryDirectory(dir=out, prefix=".capture-") as temporary:
+        browser = pw.chromium.launch(channel="chrome", headless=True)
         page = browser.new_page(viewport={"width": 1000, "height": 850})
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
-        page.goto(f"http://127.0.0.1:{server.server_port}/")
+        origin = f"http://127.0.0.1:{server.server_port}"
+        page.route("**/*", lambda route: route.continue_()
+                   if route.request.url.startswith(origin + "/") else route.abort())
+        draws = []
+        page.on("request", lambda request: draws.append(request.url)
+                if "/assessment" in request.url else None)
+        page.goto(f"{origin}/?seed={CAPTURE_SEED}")
         def go(key):
             target = page.locator("#" + key)
             for _ in range(60):
@@ -104,14 +119,27 @@ try:
         expect(page.locator("#point")).to_contain_text("0.270 m")
         expect(page.locator("#entry")).to_contain_text("A = 0 m")
         slide("Restore the checkpoint", "Restore the sampled trial while retaining the inserted result.", "#checkpoint")
-        press("next")
+        with page.expect_response("**/assessment") as draw_response:
+            press("next")
+        assert draw_response.value.json() == EXPECTED_ASSESSMENT
+        expected_prompt = "m = 8 kg, k = 8 N/m, A = 0.8 m"
+        expect(page.locator("#prompt")).to_have_text(expected_prompt)
         press("reveal")
         expect(page.locator("#answerError")).to_contain_text("Write an explanation")
         expect(page.locator("#feedback")).to_be_empty()
-        enter("answer", "The mass to stiffness ratio matches the reference, so the period matches.")
-        press("reveal")
-        expect(page.locator("#feedback")).to_contain_text("1.571 s")
-        slide("Unfamiliar case", "A keyboard-entered explanation precedes the model comparison.", "#feedback")
+        enter("answer", EXPLANATION)
+        with page.expect_response("**/run?*") as model_response:
+            press("reveal")
+        model = model_response.value.json()
+        assert math.isclose(model["period"], EXPECTED_PERIOD, rel_tol=0, abs_tol=1e-12)
+        assert math.isclose(model["reference"], math.pi / 2, rel_tol=0, abs_tol=1e-12)
+        expected_feedback = (f"Model period {EXPECTED_PERIOD:.3f} s. Reference {math.pi / 2:.3f} s; "
+                             "ratio 4.000×. Compare the mass/stiffness ratio m/k. "
+                             "Amplitude changes displacement but leaves the ideal period unchanged.")
+        expect(page.locator("#feedback")).to_have_text(expected_feedback)
+        expect(page.locator("#answer")).to_have_value(EXPLANATION)
+        assert page.locator("#answer").evaluate("e => e.readOnly")
+        slide("Unfamiliar case", "Seed 7 draws 8 kg / 8 N/m / 0.8 m; the explanation predicts a fourfold period and the model gives 6.283 s.", "#feedback")
         # A pointer scrub must commit the same linked sample in the actual UI.
         slider = page.locator("#scrub")
         slider.scroll_into_view_if_needed()
@@ -124,16 +152,32 @@ try:
         page.reload()
         expect(page.locator("#result")).to_be_hidden()
         expect(page.locator("#prediction")).to_have_value("")
+        # Reload resets the working lesson, retaining the independent attempt.
+        enter("prediction", "Four times the mass should double the period.")
+        press("lock")
+        press("compare")
+        expect(page.locator("#summary")).to_contain_text("trial 3.142 s")
+        press("next")
+        expect(page.locator("#prompt")).to_have_text(expected_prompt)
+        expect(page.locator("#answer")).to_have_value(EXPLANATION)
+        assert page.locator("#answer").evaluate("e => e.readOnly")
+        expect(page.locator("#feedback")).to_be_empty()
+        assert len(draws) == 1, draws
         assert not errors, errors
         info = dict(chrome=browser.version, python=platform.python_version(), platform=platform.system(),
                     viewport=[1000, 850], captured=datetime.now(timezone.utc).isoformat(),
                     sources={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in
                              sorted(Path(__file__).parent.iterdir()) if p.suffix in {".py", ".html", ".css", ".js"}},
+                    assessment=dict(seed=CAPTURE_SEED, parameters=EXPECTED_ASSESSMENT,
+                                    expectedPeriod=EXPECTED_PERIOD, actualPeriod=model["period"],
+                                    explanation=EXPLANATION, drawRequests=len(draws),
+                                    reloadRetainsAttemptWithoutFeedback=True),
                     slides=slides, pageErrors=errors)
         browser.close()
 finally:
     server.shutdown()
     server.server_close()
+    worker.join()
 (out / "manifest.json").write_text(json.dumps(info, indent=2) + "\n")
 frames = "".join(f'<figure id="s{i}"><figcaption><b>{i}. {escape(title)}</b> · {escape(text)}</figcaption>'
                  f'<img src="{name}" alt="{escape(text)}"></figure>' for i,(name,title,text) in enumerate(slides,1))
