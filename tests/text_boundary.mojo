@@ -8,9 +8,34 @@ from moxi import (
     previous_text_boundary,
 )
 from moxi.testing import test_check
+from moxi.text_boundary import is_combining_mark
+
+
+
+def check_arabic_annotation_boundaries():
+    # Exact Arabic-block Mn annotations, excluding adjacent format/symbol/letters.
+    var marks = "ۣ۪ۭۖۗۘۙۚۛۜ۟۠ۡۢۤۧۨ۫۬"
+    for mark in marks.codepoints():
+        var cluster = String("ع", String(mark))
+        var text = String(cluster, "ب")
+        test_check(is_combining_mark(ord(String(mark))))
+        test_check(next_text_boundary(text, 0) == 2)
+        test_check(previous_text_boundary(text, 2) == 0)
+        test_check(clamp_text_boundary(text, 1) == 0)
+        var input = TextInputState(text)
+        input.cursor = 0
+        test_check(input.move_right(False))
+        test_check(input.cursor == 2)
+        test_check(input.delete_backward())
+        test_check(input.text == "ب" and input.cursor == 0)
+    var excluded: List[Int] = [0x06DD, 0x06DE, 0x06E5, 0x06E6, 0x06E9, 0x06EE]
+    for codepoint in excluded:
+        test_check(not is_combining_mark(codepoint))
+    print("Arabic annotation boundaries passed: 19 marks, 6 excluded neighbours")
 
 
 def main():
+    check_arabic_annotation_boundaries()
     var text = canonical_text_combining_fixture()
     test_check(text.count_codepoints() == 6)
     test_check(next_text_boundary(text, 2) == 4)

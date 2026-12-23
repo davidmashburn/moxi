@@ -20,6 +20,7 @@ from std.math import ceil, sqrt
 
 from moxi.geometry import Point, Rect
 from moxi.scene_text import SceneTextStyle, TEXT_ALIGN_CENTER, TEXT_ALIGN_END, TEXT_ALIGN_START
+from moxi.text_boundary import previous_text_boundary
 from moxi.scene import Scene
 from moxi.scene_path import ScenePath, ScenePathStorage
 from moxi.style import Color
@@ -173,13 +174,18 @@ def _fit_label(text: String, available: Float32, style: SceneTextStyle) -> Strin
         return ""
     var low = 0
     var high = text.count_codepoints()
+    var best = 0
     while low + 1 < high:
         var middle = (low + high) // 2
-        if measure_axis_line(String(text[codepoint=0:middle], "…"), style).advance <= available:
+        # Snap down to a complete editor grapheme. Advance the numeric search
+        # interval independently, including when a whole cluster snaps to low.
+        var boundary = previous_text_boundary(text, middle + 1)
+        if measure_axis_line(String(text[codepoint=0:boundary], "…"), style).advance <= available:
+            best = max(best, boundary)
             low = middle
         else:
             high = middle
-    return String(text[codepoint=0:low], "…")
+    return String(text[codepoint=0:best], "…")
 
 
 def _append_plot_text(

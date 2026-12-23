@@ -32,6 +32,11 @@ def is_combining_mark(codepoint: Int) -> Bool:
         or (codepoint >= 0x0610 and codepoint <= 0x061A)
         or (codepoint >= 0x064B and codepoint <= 0x065F)
         or codepoint == 0x0670
+        # Arabic-block annotation marks (General_Category=Mn); keep the gaps.
+        or (codepoint >= 0x06D6 and codepoint <= 0x06DC)
+        or (codepoint >= 0x06DF and codepoint <= 0x06E4)
+        or (codepoint >= 0x06E7 and codepoint <= 0x06E8)
+        or (codepoint >= 0x06EA and codepoint <= 0x06ED)
         or codepoint == 0x093A or codepoint == 0x093B or codepoint == 0x093C
         or (codepoint >= 0x093E and codepoint <= 0x094F)
         or (codepoint >= 0x0951 and codepoint <= 0x0957)
