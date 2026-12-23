@@ -19,6 +19,9 @@ pixi run mojo --version
 pixi run demo
 ```
 
+[Make the Playground counter yours](examples/authoring/README.md#make-this-counter-yours)
+to edit and test its button action in your own directory, then build a macOS window.
+
 **Python on Apple Silicon macOS.** Run `pixi run python-component-demo` for a
 Python-owned window or `pixi run python-graphics-demo` for canvas drawing and
 an interactive plot. Edit and rerun either Python script using the same compiled

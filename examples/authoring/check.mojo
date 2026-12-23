@@ -1,27 +1,10 @@
 """Exercise the guide's promises through captured actions and targeted input."""
-from moxi import test_check
+from check_counter import check_increment, control, require
 from counter import Counter
 from editors import Workspace
 from shared import Desk
 from moxi import App, Event, Rect, TextInputEvent, BUTTON_KIND, TEXT_INPUT_VIEW_KIND
-from moxi.authoring import HandlerHost, Screen, deliver, reset_headless, update_model
-
-
-def require(condition: Bool, message: String):
-    if not condition:
-        print("FAIL:", message)
-    test_check(condition)
-
-
-def control[R: Screen & Deinitable](app: App[HandlerHost[R]], kind: Int, ordinal: Int) -> Int:
-    var seen = 0
-    for item in app.component.ui.controls:
-        if item.active and item.kind == kind:
-            if seen == ordinal:
-                return item.id
-            seen += 1
-    require(False, "expected control exists")
-    return -1
+from moxi.authoring import HandlerHost, deliver, reset_headless, update_model
 
 
 def replace_values(mut counter: Counter):
@@ -30,9 +13,7 @@ def replace_values(mut counter: Counter):
 
 def main():
     var counter = App(HandlerHost(Counter()), Rect(0, 0, 320, 200))
-    var increment = counter.component.capture(control(counter, BUTTON_KIND, 0))
-    require(deliver(counter, increment), "button invokes model method")
-    require(counter.component.root.count == 1, "increment is visible")
+    var increment = check_increment(counter)
     update_model(counter, replace_values)
     require(deliver(counter, increment), "assignment preserves lifetime")
     require(counter.component.root.count == 1, "old action uses current values")

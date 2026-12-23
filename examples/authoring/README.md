@@ -91,6 +91,45 @@ exact operation behind the automation tool's original click remains unknown;
 this is not an accessibility conformance claim. Physical IME, window resizing,
 performance, and unassisted human authoring were not evaluated in this smoke check.
 
+## Make this counter yours
+
+Start at the Moxi checkout root on Apple Silicon macOS with the
+[quick start prerequisites](../../README.md#quick-start). Use one Bash session
+with Mojo 1.1.0 on PATH (for example, enter `pixi shell` first) and no other
+Moxi installation or import overrides. The example runner `examples/authoring/counter.mojo`
+imports the demo package. Copy the [model](../../src/moxi_demo/authoring_examples/counter.mojo)
+instead, so both the check and window import your local `counter.mojo`.
+
+```bash
+repo="$PWD"
+work=$(mktemp -d "$HOME/my-counter.XXXXXX")
+echo "$work"
+mkdir "$work"/{source,lib,app}
+cp -R src/moxi "$work/source/"
+(cd "$work/source" && mojo precompile moxi -o ../lib/moxi.mojoc)
+cp src/moxi_demo/authoring_examples/counter.mojo "$work/app/"
+cp examples/authoring/{check_counter,window}.mojo "$work/app/"
+cd "$work/app"
+mojo run -I ../lib check_counter.mojo
+```
+
+Expect `PASS: Count: 1`. The check captures and delivers the Increment button
+action. In your local `counter.mojo`, change `self.count = 0` to `self.count = 10`
+and `self.count += 1` to `self.count += 2`. Rerun the last command. It should
+exit nonzero with `FAIL: increment is visible`. In `check_counter.mojo`, change
+`root.count == 1` to `root.count == 12` and rerun for `PASS: Count: 12`.
+
+Still in `$work/app`, build the same model into a window without launching it.
+Only the compiled core is on the extra Mojo import path. Compile the AppKit
+host from the matching checkout so Clang can find its headers and includes.
+
+```bash
+clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
+  -c "$repo/native/macos_window.m" -o ../lib/host.o
+mojo build -I ../lib -Xlinker ../lib/host.o -Xlinker -framework \
+  -Xlinker Cocoa window.mojo -o counter-app
+```
+
 ## Embedded page lifetime
 
 Playground remains a `Component` application. It mounts each authoring model
