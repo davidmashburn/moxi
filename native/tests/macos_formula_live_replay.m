@@ -200,3 +200,24 @@ void moxi_formula_same_text_noop(void) {
     assert(!editor.capturingExactEdit && !editor.exactBefore);
     assert([editor.string isEqualToString:@"aa"]);
 }
+
+// Native prefix deletion starts collapsed; AppKit determines the changed range.
+// Values are private to the hidden replay, not part of the window API.
+enum {
+    MOXI_PREFIX_DELETE_LINE = 0,
+    MOXI_PREFIX_DELETE_PARAGRAPH = 1,
+    MOXI_PREFIX_DELETE_WORD = 2,
+};
+void moxi_formula_prefix_delete(int command, int emoji) {
+    NSTextView *editor = (NSTextView *)moxi_canvas.nativeTextEditor.currentEditor;
+    assert(editor && editor == moxi_canvas.singleLineEditor);
+    assert([editor.string isEqualToString:emoji ? @"🚀🚀 🚀🚀" : @"aa aa"]);
+    SEL selectors[] = {@selector(deleteToBeginningOfLine:),
+        @selector(deleteToBeginningOfParagraph:), @selector(deleteWordBackward:)};
+    assert(command >= MOXI_PREFIX_DELETE_LINE && command <= MOXI_PREFIX_DELETE_WORD);
+    [editor setSelectedRange:NSMakeRange(emoji ? 5 : 3, 0)];
+    [editor doCommandBySelector:selectors[command]];
+    assert([editor.string isEqualToString:emoji ? @"🚀🚀" : @"aa"]);
+    assert(!((MoxiFieldEditor *)editor).capturingExactEdit);
+    assert(!((MoxiFieldEditor *)editor).exactBefore);
+}

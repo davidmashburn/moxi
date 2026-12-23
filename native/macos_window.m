@@ -1550,13 +1550,15 @@ static void moxi_update_surface_metrics(void);
     return accepted;
 }
 
-- (void)deleteBackward:(id)sender {
+// Capture only observed edits within these native deletion commands. Nested
+// commands preserve the enclosing scope; all existing evidence checks still apply.
+- (void)captureExactDeletion:(void (^)(void))deletion {
     BOOL previous = self.capturingExactEdit;
     NSValue *previousSelection = self.exactInsertionSelection;
     self.exactInsertionSelection = nil;
     self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
     [self clearExactEdit];
-    @try { [super deleteBackward:sender]; }
+    @try { deletion(); }
     @finally {
         self.capturingExactEdit = previous;
         self.exactInsertionSelection = previousSelection;
@@ -1564,19 +1566,38 @@ static void moxi_update_surface_metrics(void);
     }
 }
 
-- (void)deleteForward:(id)sender {
-    BOOL previous = self.capturingExactEdit;
-    NSValue *previousSelection = self.exactInsertionSelection;
-    self.exactInsertionSelection = nil;
-    self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
-    [self clearExactEdit];
-    @try { [super deleteForward:sender]; }
-    @finally {
-        self.capturingExactEdit = previous;
-        self.exactInsertionSelection = previousSelection;
-        [self clearExactEdit];
-    }
+- (void)deleteBackward:(id)sender {
+    [self captureExactDeletion:^{ [super deleteBackward:sender]; }];
 }
+
+- (void)deleteForward:(id)sender {
+    [self captureExactDeletion:^{ [super deleteForward:sender]; }];
+}
+
+- (void)deleteWordBackward:(id)sender {
+    [self captureExactDeletion:^{ [super deleteWordBackward:sender]; }];
+}
+
+- (void)deleteWordForward:(id)sender {
+    [self captureExactDeletion:^{ [super deleteWordForward:sender]; }];
+}
+
+- (void)deleteToBeginningOfLine:(id)sender {
+    [self captureExactDeletion:^{ [super deleteToBeginningOfLine:sender]; }];
+}
+
+- (void)deleteToEndOfLine:(id)sender {
+    [self captureExactDeletion:^{ [super deleteToEndOfLine:sender]; }];
+}
+
+- (void)deleteToBeginningOfParagraph:(id)sender {
+    [self captureExactDeletion:^{ [super deleteToBeginningOfParagraph:sender]; }];
+}
+
+- (void)deleteToEndOfParagraph:(id)sender {
+    [self captureExactDeletion:^{ [super deleteToEndOfParagraph:sender]; }];
+}
+
 // A custom field editor otherwise shares the window's undo stack, including
 // other controls. Keep history local to the active field session.
 - (NSUndoManager *)undoManager {

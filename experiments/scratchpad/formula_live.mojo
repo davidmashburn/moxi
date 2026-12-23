@@ -538,7 +538,7 @@ struct FormulaApp:
             self.left.dirty = True
             self.right.dirty = True
         elif action == UNDO or action == REDO:
-            var changed = False
+            var changed: Bool
             if owner == LEFT:
                 _ = self.left.capture_selection()
                 changed = self.left.view.history(self.data, forward=action == REDO)

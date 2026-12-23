@@ -916,7 +916,7 @@ def full_then_two_precise_edits() raises:
     pointer(app,RIGHT,EDITOR)
     queue_text(app,LEFT,"ab")
     var value = String("a")
-    for i in range(2):
+    for _ in range(2):
         select(app.left,0,0)
         external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
         assert_queued_text(True,"a",0,0)
@@ -1024,6 +1024,61 @@ def selected_whole_edit_regression(emoji: Bool, swapped: Bool, reverse: Bool) ra
     app.right.close(app.requests)
 
 
+@no_inline
+def prefix_delete_regression(emoji: Bool, command: Int, swapped: Bool, reverse: Bool) raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var base = String("🚀🚀 🚀🚀") if emoji else String("aa aa")
+    type_native(app,LEFT,base,True)
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var owner = RIGHT if swapped else LEFT
+    var marker = LEFT if swapped else RIGHT
+    if reverse:
+        queue_prefix_marker(app,marker,emoji)
+    if owner == LEFT:
+        app.left.window.activate()
+    else:
+        app.right.window.activate()
+    external_call["moxi_formula_prefix_delete",NoneType](Int32(command),Int32(emoji))
+    assert_queued_text(True,"",0,3)
+    if not reverse:
+        queue_prefix_marker(app,marker,emoji)
+    app.drain()
+    app.render()
+    pointer(app,LEFT,CONNECTION)
+    var expected = String("🚀X🚀") if emoji else String("aXa")
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    pointer(app,owner,UNDO)
+    var restored = String("🚀🚀 🚀X🚀") if emoji else String("aa aXa")
+    assert_equal(app.left.view.field.text,restored)
+    assert_equal(app.right.view.field.text,restored)
+    pointer(app,owner,REDO)
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
+@no_inline
+def queue_prefix_marker(mut app: FormulaApp, owner: Int, emoji: Bool) raises:
+    var utf16 = 7 if emoji else 4
+    if owner == LEFT:
+        app.left.window.activate()
+        select(app.left,utf16,utf16)
+    else:
+        app.right.window.activate()
+        select(app.right,utf16,utf16)
+    var marker = String("X")
+    external_call["moxi_formula_insert",NoneType](marker.as_c_string_span().ptr())
+    assert_queued_text(True,"X",4,4)
+
+
 def main() raises:
     assert_true(len(argv()) == 2 or len(argv()) == 3)
     external_call["moxi_formula_begin_guard", NoneType]()
@@ -1043,6 +1098,8 @@ def main() raises:
             for swapped in range(2):
                 for reverse in range(2):
                     selected_whole_edit_regression(Bool(emoji),Bool(swapped),Bool(reverse))
+                    for command in range(3):
+                        prefix_delete_regression(Bool(emoji),command,Bool(swapped),Bool(reverse))
             for operation in range(4):
                 for swapped in range(2):
                     for reverse in range(2):

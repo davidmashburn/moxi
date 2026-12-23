@@ -171,6 +171,12 @@ permits a precise edit. A mismatched base keeps the existing full-value
 reduction. Numeric and other native fields keep full-value inputs. Evidence
 is cleared when consumed, discarded, reset, or reused.
 
+Ordinary backward/forward deletion, word deletion in either direction, and
+beginning/end-of-line or paragraph deletion retain the replacement range
+observed during that command. The scope does not infer a range from the
+resulting string or opt other commands into precise editing. Deleting the
+entire field retains the existing whole-value fallback.
+
 Typing into a whole-field selection can retain precise coordinates when
 AppKit resolves the captured selection to the same replacement range.
 Explicit whole-field replacements keep the full-value reducer. Composition,
@@ -179,7 +185,8 @@ the fallback. Replacing a range with identical text leaves the document and
 its history unchanged.
 
 Hidden AppKit replay covers concurrent repeated ASCII and non-BMP insertions,
-deletions and selected-text replacements, mixed queued edits, base mismatch,
+deletions (including native prefix commands) and selected-text replacements,
+mixed queued edits, base mismatch,
 opt-out controls, and author-local undo and redo. The native selection bridge
 preserves a selected span but does not restore backward selection direction.
 Foreground keyboard delivery, arbitrary grapheme clusters, and live transport
