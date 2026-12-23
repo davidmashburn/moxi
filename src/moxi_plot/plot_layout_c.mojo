@@ -165,8 +165,10 @@ def _c_sector(mut s: PlotSeries,d: PlotDataTable,row: Int,part: String,inner: Fl
         _c_quad(s,d,row,part,0.5+inner*cos(u),0.5-inner*sin(u),0.5+outer*cos(u),0.5-outer*sin(u),0.5+outer*cos(v),0.5-outer*sin(v),0.5+inner*cos(v),0.5-inner*sin(v),color,interactive,sources)
 
 
-def _c_orient(x: List[Float32], y: List[Float32], a: Int, b: Int, c: Int) -> Float32:
-    return (x[b]-x[a])*(y[c]-y[a])-(y[b]-y[a])*(x[c]-x[a])
+def _c_orient(x: List[Float32], y: List[Float32], a: Int, b: Int, c: Int) -> Float64:
+    # Finite Float32 coordinates can overflow or underflow a Float32 area.
+    # Widen before differences and products, including translated meshes.
+    return (Float64(x[b])-Float64(x[a]))*(Float64(y[c])-Float64(y[a]))-(Float64(y[b])-Float64(y[a]))*(Float64(x[c])-Float64(x[a]))
 
 
 def _c_mesh(x: List[Float32], y: List[Float32], triangles: List[Float32]) raises:
@@ -684,6 +686,8 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
             scalar_min=min(scalar_min,z[i])
             scalar_max=max(scalar_max,z[i])
         if result.layout_x_min==result.layout_x_max or result.layout_y_min==result.layout_y_max: raise Error("degenerate triangle domain")
+        # Plot domains and screen transforms retain Float32 extents.
+        if not isfinite(result.layout_x_max-result.layout_x_min) or not isfinite(result.layout_y_max-result.layout_y_min): raise Error("triangle coordinate range overflow")
         _c_mesh(x,y,triangles)
         var edge_a=List[Int]()
         var edge_b=List[Int]()
@@ -693,7 +697,7 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
             var b=Int(triangles[t+1])
             var c=Int(triangles[t+2])
             if a>=n or b>=n or c>=n: raise Error("missing vertex")
-            if (x[b]-x[a])*(y[c]-y[a])-(y[b]-y[a])*(x[c]-x[a])==0: raise Error("zero area triangle")
+            if _c_orient(x,y,a,b,c)==0: raise Error("zero area triangle")
             var indices: List[Int]=[a,b,c]
             for j in range(3):
                 var ea=min(indices[j],indices[(j+1)%3])
