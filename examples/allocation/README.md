@@ -22,3 +22,19 @@ The native replay uses AppKit accessibility actions on the running window. It ch
 Whether participants can better explain the compromise or retain dissent compared with the static table remains open. This replay covers one local scripted session. Participant trials, VoiceOver and physical keyboard navigation require separate checks.
 
 With Playwright for Python and Google Chrome installed, run `python examples/allocation/check_slides.py` to decode the embedded captures offline and exercise keyboard, button and thumbnail navigation.
+
+## Offline session round trip
+
+`session.mojo` saves the current negotiation independently of the promoted decision
+and its previous decision. It retains supply, the Commons transfer, each owner's
+minimum, selected branch, editing page, unfinished rationale and undo state.
+Reasons retain multiline Unicode text, including objections that remain unmet.
+The detached snapshot is validated before save or replacement of a live workbench.
+A missing file leaves the workbench alone; malformed JSON, unsupported versions,
+invalid allocations and inconsistent undo state raise without replacing it.
+
+Run the headless checks with `bash examples/allocation/run.sh session` in the
+existing Mojo environment. To exercise a fresh process, set
+`MOXI_ALLOCATION_SESSION_PATH` to a local file and invoke the check once with
+`MOXI_ALLOCATION_SESSION_MODE=write` and again with `=read`.
+The normal graphical launch remains explicit and does not write a session file.
