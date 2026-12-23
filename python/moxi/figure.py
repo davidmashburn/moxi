@@ -16,6 +16,7 @@ from .spec import PlotSpec
 
 RGBA = Tuple[int, int, int, int]
 ColorValue = Tuple[float, float, float, float]
+_SHARED_CARTESIAN_MARKS = frozenset({"line", "scatter"})
 
 
 @dataclass(frozen=True)
@@ -1046,8 +1047,29 @@ class Figure:
         kind = "line" if layer.mark in {"line", "step"} else "points"
         return _Geometry(kind, _domain(x_values), _domain(y_values), points=points)
 
-    def _screen_geometry(self, layer: Any) -> _Geometry:
+    def _shared_cartesian_domains(self):
+        if len(self.spec.layers) < 2 or any(
+            peer.mark not in _SHARED_CARTESIAN_MARKS for peer in self.spec.layers
+        ):
+            return None, None
+        share_x = self.spec.shared_scales.get("x", True)
+        share_y = self.spec.shared_scales.get("y", True)
+        if not (share_x or share_y):
+            return None, None
+        # Collect unpadded values once for a render, then retain reference padding.
+        points = [point for peer in self.spec.layers
+                  for point in self._raw_geometry(peer).points]
+        return (_domain([point[0] for point in points]) if share_x else None,
+                _domain([point[1] for point in points]) if share_y else None)
+
+    def _screen_geometry(self, layer: Any, shared_domains=None) -> _Geometry:
         raw = self._raw_geometry(layer)
+        x_domain, y_domain = (self._shared_cartesian_domains()
+                              if shared_domains is None else shared_domains)
+        if x_domain is not None:
+            raw.x_domain = x_domain
+        if y_domain is not None:
+            raw.y_domain = y_domain
         left, top, plot_width, plot_height, *_ = self._layout()
 
         def project(x: float, y: float) -> Tuple[float, float]:
@@ -1080,9 +1102,10 @@ class Figure:
         from .specialized import LayoutVersion, GlyphKind, layout
         from .specialized_c import WaveCMark
         left, top, width, height, *_ = self._layout()
+        shared_domains = self._shared_cartesian_domains()
         for layer in self.spec.layers:
             if layer.layout_version != LayoutVersion.SPECIALIZED:
-                yield layer, self._screen_geometry(layer)
+                yield layer, self._screen_geometry(layer, shared_domains)
                 continue
             result = layout(layer, self.data, width, height)
             for glyph in result.glyphs:
