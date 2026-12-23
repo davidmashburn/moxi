@@ -1,6 +1,7 @@
 #pragma once
 #include "core.hpp"
 #include <cmath>
+#include <algorithm>
 namespace moxi::spatial {
 // D08 only: one rectangular affine plane per view, one pointer, no curved UI.
 enum class PanelPhase : int { Probe, Down, Move, Up, Cancel };
@@ -45,7 +46,7 @@ public:
   PanelHit mapRay(Ray ray,const Frame &f,ClipPlane clip,bool outside) const {
     if (!configured || !valid(pose) || !finite(ray.origin) || !finite(ray.direction) || std::abs(length(ray.direction)-1)>epsilon) return {};
     if (!visibleDepth(f)) return {PanelResult::Hidden};
-    auto hit = rayPlane(ray,pose.origin,cross(pose.right,pose.down));
+    auto hit = rayPlane(ray,pose.origin,unit(cross(pose.right,pose.down)));
     if (!hit) return {};
     auto delta = *hit-pose.origin;
     double a=dot(pose.right,pose.right), b=dot(pose.right,pose.down), c=dot(pose.down,pose.down);
@@ -59,7 +60,12 @@ public:
     auto obstruction=pick(ray,f.triangles);
     // Scene is drawn first with strict Less depth; equal-depth scene wins.
     if (obstruction.id && obstruction.distance <= length(*hit-ray.origin)+epsilon) return {PanelResult::Hidden};
-    if (!outside && (u<0 || u>1 || v<0 || v>1 || q.state!=AnchorState::Visible)) return {PanelResult::Outside};
+    if (!outside) {
+      if (u < -epsilon || u > 1+epsilon || v < -epsilon || v > 1+epsilon ||
+          q.state!=AnchorState::Visible) return {PanelResult::Outside};
+      // Plane inversion can put an exact edge a few ulps outside the rectangle.
+      u=std::clamp(u,0.,1.); v=std::clamp(v,0.,1.);
+    }
     return {PanelResult::Hit,u*pose.width,v*pose.height};
   }
   PanelHit route(PanelPhase phase,double x,double y,const Frame &f,ClipPlane clip) {
