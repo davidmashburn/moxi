@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 from fixtures import load_cases, figure
 from moxi.specialized import layout, GlyphKind
+from framing import SILHOUETTE_RADIAL, plot_box, framed_mask
 
 def mask(path):
     rgb=np.asarray(Image.open(path).convert('RGB')).astype(float)/255
@@ -14,13 +15,22 @@ def mask(path):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('reference',type=Path);p.add_argument('actual',type=Path);a=p.parse_args();result={}
+    provenance_path=a.reference/'provenance.json'
+    provenance=json.loads(provenance_path.read_text()) if provenance_path.exists() else {}
+    reference_boxes=provenance.get('plot_viewports',{})
     for c in load_cases():
         name=c['id'];own=mask(a.actual/(name+'-canvas.png'))
-        # Plot-only crop omits the series legend swatch and axis labels.
-        own=own[28:428,48:608];assert own.sum()>20,(name,'missing actual geometry')
+        radial=name in SILHOUETTE_RADIAL
+        own_box=plot_box(own.shape[1],own.shape[0]) if radial else (48,28,608,428)
+        own=framed_mask(own,own_box);assert own.sum()>20,(name,'missing actual geometry')
         row=dict(moxi_colored_pixels=int(own.sum()))
         if c['reference_available']:
-            ref=mask(a.reference/(name+'.png'))[28:428,48:608]
+            ref=mask(a.reference/(name+'.png'))
+            ref_box=tuple(reference_boxes.get(name,plot_box(ref.shape[1],ref.shape[0],historical=True))) if radial else (48,28,608,428)
+            ref=framed_mask(ref,ref_box)
+            assert own.shape==ref.shape,(name,'image sizes differ',own.shape,ref.shape)
+            if radial:
+                row['framing']=dict(actual_plot_box=own_box,reference_plot_box=ref_box,same_frame=own_box==ref_box,reference_frame_source='provenance' if name in reference_boxes else 'historical upstream margins',note='IoU remains in canvas coordinates; differing frames are not normalized or excused')
             row.update(reference_colored_pixels=int(ref.sum()),silhouette_iou=float((own&ref).sum()/max(1,(own|ref).sum())))
             if name not in ('radar','polar','beeswarm','ridgeline'):
                 threshold=.96 if name=='gauge' else .98
