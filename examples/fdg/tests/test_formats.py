@@ -40,7 +40,26 @@ with tempfile.TemporaryDirectory(prefix="moxi-p06-formats-") as tmp:
     result = subprocess.run([binary, fixture, "--export", target], env=env, capture_output=True, timeout=30)
     assert result.returncode != 0 and b"rsvg-convert failed" in result.stderr
     assert target.read_bytes() == b"keep-existing-destination"
-    assert not list(root.glob("*.tmp.*"))
+    # A zero exit status plus a signature does not prove conversion completed.
+    # Use real outputs cut at two points as well as signature-only impostors.
+    converter.write_text('#!/bin/sh\ncat "$0.payload" > "$8"\n')
+    payload_path = converter.with_name(converter.name + ".payload")
+    for suffix, header in [("png", b"\x89PNG\r\n\x1a\n"), ("pdf", b"%PDF-1.5\n")]:
+        valid = (root / ("space ' quote ; graph." + suffix)).read_bytes()
+        target = root / ("keep." + suffix)
+        for payload in (header, valid[:len(valid) // 2], valid[:-12]):
+            target.write_bytes(b"keep-existing-destination")
+            payload_path.write_bytes(payload)
+            result = subprocess.run([binary, fixture, "--export", target], env=env,
+                                    capture_output=True, timeout=30)
+            assert result.returncode != 0 and b"rsvg-convert failed" in result.stderr
+            assert target.read_bytes() == b"keep-existing-destination"
+            assert not list(root.glob(".tmp.*"))
+            subprocess.run([binary, fixture, "--export", target], check=True,
+                           capture_output=True, timeout=30)
+            assert target.read_bytes().startswith(header[:5])
+    target = root / "keep.png"
+    assert not list(root.glob(".tmp.*"))
     result = subprocess.run([binary, fixture, "--export", root / "unsupported.jpg"], capture_output=True, timeout=30)
     assert result.returncode != 0 and b"Unsupported export format" in result.stderr
     assert not (root / "unsupported.jpg").exists()
@@ -53,4 +72,4 @@ with tempfile.TemporaryDirectory(prefix="moxi-p06-formats-") as tmp:
         result = subprocess.run([binary,"/dev/stdin","--export",root/"limit.svg"],
                                 input=json.dumps(graph).encode(), capture_output=True, timeout=30)
         assert result.returncode != 0 and diagnostic in result.stderr, result.stderr
-print("PASS: PNG/PDF signatures, Unicode/space paths, optional exporter failure, atomic destination preservation, recovery, production caps")
+print("PASS: PNG/PDF signatures, Unicode/space paths, truncated-output rejection, optional exporter failure, atomic destination preservation, recovery, production caps")

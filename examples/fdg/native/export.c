@@ -1,5 +1,6 @@
 // Application-owned file conversion, not a second Scene renderer.
 #define _POSIX_C_SOURCE 200809L
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -22,6 +23,31 @@ static int write_all(int fd, const char *data, size_t length) {
         length -= (size_t)count;
     }
     return 0;
+}
+
+// Completion markers reject interrupted output; this is not a full decoder.
+static int converted_complete(int fd, const char *format) {
+    unsigned char magic[8], tail[12];
+    if (fd < 0) return 0;
+    ssize_t count = read(fd, magic, sizeof(magic));
+    off_t end = lseek(fd, 0, SEEK_END);
+    if (!strcmp(format, "png")) {
+        const unsigned char iend[] = {0, 0, 0, 0, 'I', 'E', 'N', 'D', 174, 66, 96, 130};
+        return count == 8 && !memcmp(magic, "\211PNG\r\n\032\n", 8) &&
+            end >= 20 && pread(fd, tail, sizeof(tail), end - 12) == 12 &&
+            !memcmp(tail, iend, sizeof(iend));
+    }
+    if (!strcmp(format, "pdf")) {
+        if (count < 5 || memcmp(magic, "%PDF-", 5)) return 0;
+        // PDF permits trailing whitespace after its final %%EOF marker.
+        unsigned char last;
+        do {
+            if (end <= 5 || pread(fd, &last, 1, --end) != 1) return 0;
+        } while (!last || isspace(last));
+        return end >= 4 && pread(fd, tail, 5, end - 4) == 5 &&
+            !memcmp(tail, "%%EOF", 5);
+    }
+    return 1;
 }
 
 // Write a sibling temporary file, then rename only after successful conversion.
@@ -69,14 +95,10 @@ int32_t fdg_write_export(const char *svg, const char *path, const char *format) 
         }
     }
     if (status == EXPORT_OK && strcmp(format, "svg")) {
-        unsigned char magic[8] = {0};
         // librsvg can atomically replace the temporary output pathname.
         int converted = open(output, O_RDONLY);
-        ssize_t count = converted < 0 ? -1 : read(converted, magic, sizeof(magic));
+        if (!converted_complete(converted, format)) status = EXPORT_CONVERSION;
         if (converted >= 0) close(converted);
-        if ((!strcmp(format, "png") && (count != 8 || memcmp(magic, "\211PNG\r\n\032\n", 8))) ||
-            (!strcmp(format, "pdf") && (count < 5 || memcmp(magic, "%PDF-", 5))))
-            status = EXPORT_CONVERSION;
     }
     if (close(out)) status = EXPORT_IO;
     if (status == EXPORT_OK && rename(output, path)) status = EXPORT_IO;
