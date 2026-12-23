@@ -273,6 +273,41 @@ python examples/linked_notebook/compare_filter.py examples/linked_notebook/dist/
 
 The overlap and filter scripts also accept `--browser firefox` or `--browser webkit` with the corresponding Playwright browser installed. They run on the same active output cell so a focus change cannot move a point between press and release.
 
+Running `compare_interactions.py` from the checkout tests the local widget
+even when you have installed the wheel. The script imports `compare_altair`
+from the example directory and adds that directory to the kernel’s `PYTHONPATH`.
+To test the **installed wheel** in both processes, copy only the two scripts and notebook
+to a temporary directory.
+
+Build the wheel and executable as described in [Run and install](#run-and-install).
+With Chrome installed, run the following from the repository root. If Python and
+the dependencies are cached, add `--offline --no-python-downloads` after each
+`uv` for offline setup.
+
+```sh
+(
+  set -eu
+  unset PYTHONPATH
+  example="$PWD/examples/linked_notebook"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  uv venv --python 3.13 "$tmp/env"
+  py="$tmp/env/bin/python"
+  uv pip install --python "$py" -r "$example/requirements-capture.txt" \
+    "$example/dist/moxi_linked_notebook_experiment-0.1.0-py3-none-any.whl" \
+    'altair==6.4.0' 'vl-convert-python==1.9.0.post1' 'Pillow==13.0.0' \
+    'numpy==2.5.5' 'ipykernel==7.4.0'
+  mkdir "$tmp/scripts"
+  cp "$example/compare_interactions.py" "$example/compare_altair.py" \
+    "$example/linked.ipynb" "$tmp/scripts/"
+  mkdir -p output
+  results=$(mktemp -d output/wheel-interactions.XXXXXX)
+  printf 'Capture directory: %s\n' "$results"
+  "$py" "$tmp/scripts/compare_interactions.py" "$example/dist/moxi-linked" \
+    "$results"
+)
+```
+
 Each gesture produces a pair of screen grabs and a result in `results.json`.
 The check compares selected marks, linked table rows, browser-highlighted text
 and RGB pixels. It also exercises a held kernel message, render failure and
