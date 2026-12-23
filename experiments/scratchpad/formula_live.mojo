@@ -5,6 +5,7 @@ from std.memory import Pointer
 from std.time import perf_counter_ns
 from moxi.column_view import ColumnView
 from moxi.controls_text import TextInputControl, TextInputState
+from moxi.text_boundary import previous_text_boundary, next_text_boundary
 from moxi.event import (
     Event, NONE_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND, CLICK_KIND,
     KEY_DOWN_KIND, TEXT_INPUT_KIND, ACTION_KIND, WINDOW_RESIZED_KIND,
@@ -96,35 +97,47 @@ def replace_field(mut field: TextInputState, event: Event) -> Bool:
 
 
 @no_inline
-def edit_formula(mut view: View, event: Event) raises -> Bool:
-    """Reduce native full-value edits before translating the range to Ymo."""
+def edit_formula(mut view: View, event: Event, precise: Bool = False) raises -> Bool:
+    """Use a validated coordinate, or reduce an ordinary full-value event."""
     if not view.can_write:
         return False
-    var previous = view.field.text
-    var replacement = TextInputState(previous)
-    replacement.cursor = view.field.cursor
-    replacement.anchor = view.field.anchor
-    _ = replace_field(replacement, event)
-    var updated = replacement.text
-    if previous == updated:
-        return False
-    var prefix = 0
-    var old_count = previous.count_codepoints()
-    var new_count = updated.count_codepoints()
-    while prefix < min(old_count, new_count):
-        if previous[codepoint=prefix:prefix+1] != updated[codepoint=prefix:prefix+1]:
-            break
-        prefix += 1
-    var suffix = 0
-    while suffix < min(old_count-prefix, new_count-prefix):
-        if previous[codepoint=old_count-suffix-1:old_count-suffix] != updated[codepoint=new_count-suffix-1:new_count-suffix]:
-            break
-        suffix += 1
-    view.field.anchor = prefix
-    view.field.cursor = old_count-suffix
+    var start = event.replacement_start
+    var end = event.replacement_end
+    var inserted = event.text
+    if precise:
+        if start < 0 or end < start or end > view.field.text.count_codepoints():
+            return False
+        if view.field.text[codepoint=start:end] == inserted:
+            return False
+    else:
+        var previous = view.field.text
+        var replacement = TextInputState(previous)
+        replacement.cursor = view.field.cursor
+        replacement.anchor = view.field.anchor
+        _ = replace_field(replacement, event)
+        var updated = replacement.text
+        if previous == updated:
+            return False
+        var prefix = 0
+        var old_count = previous.count_codepoints()
+        var new_count = updated.count_codepoints()
+        while prefix < min(old_count, new_count):
+            if previous[codepoint=prefix:prefix+1] != updated[codepoint=prefix:prefix+1]:
+                break
+            prefix += 1
+        var suffix = 0
+        while suffix < min(old_count-prefix, new_count-prefix):
+            if previous[codepoint=old_count-suffix-1:old_count-suffix] != updated[codepoint=new_count-suffix-1:new_count-suffix]:
+                break
+            suffix += 1
+        start = prefix
+        end = old_count-suffix
+        inserted = String(updated[codepoint=prefix:new_count-suffix])
+    view.field.anchor = start
+    view.field.cursor = end
     var focus = view.runtime.focus_id()
     _ = view.runtime.set_focus(EDITOR)
-    var changed = view.type_text(String(updated[codepoint=prefix:new_count-suffix]))
+    var changed = view.type_text(inserted)
     _ = view.runtime.set_focus(focus)
     return changed
 
@@ -167,6 +180,7 @@ struct LivePane:
         self.window.open(config, Float32(60 if self.owner == LEFT else 560), 850)
         self.dirty = True
         self.window.activate()
+        external_call["moxi_window_text_editor_exact_key", NoneType](Int32(EDITOR))
         external_call["moxi_window_bind_key", NoneType](Int32(KEY_Z), Int32(MOD_COMMAND))
         external_call["moxi_window_bind_key", NoneType](Int32(KEY_Z), Int32(MOD_COMMAND | MOD_SHIFT))
         external_call["moxi_window_bind_key", NoneType](Int32(KEY_Y), Int32(MOD_COMMAND))
@@ -299,14 +313,20 @@ struct LivePane:
         self.dirty = False
         self.frames += 1
 
+    def prepare_formula_event(mut self) raises -> Bool:
+        self.window.activate()
+        var current = self.view.field.text
+        return external_call["moxi_window_prepare_text_edit", Int32](
+            Int32(EDITOR), current.as_c_string_span().ptr()) != 0
+
     @no_inline
-    def event(mut self, event: Event) raises -> Int:
+    def event(mut self, event: Event, precise: Bool = False) raises -> Int:
         if event.kind == TEXT_INPUT_KIND:
             # Target identity was captured by AppKit when queuing the event;
             # current focus is used only for untargeted canvas input.
             var target = event.target if event.target >= 0 else self.view.runtime.focus_id()
             if target == EDITOR:
-                if edit_formula(self.view, event):
+                if edit_formula(self.view, event, precise):
                     self.pending += 1
                     return FORMULA_CHANGED
             elif target == VALUE:
@@ -342,13 +362,20 @@ struct LivePane:
             elif self.view.runtime.focus_id() == EDITOR:
                 if event.key == KEY_BACKSPACE or event.key == KEY_DELETE:
                     var field = self.view.field
+                    var start = field.selection_start()
+                    var end = field.selection_end()
+                    if start == end:
+                        if event.key == KEY_BACKSPACE:
+                            start = previous_text_boundary(field.text,start)
+                        else:
+                            end = next_text_boundary(field.text,end)
                     if field.handle_key(event.key, event.modifiers):
                         var replacement = Event()
                         replacement.kind = TEXT_INPUT_KIND
-                        replacement.text = field.text
-                        replacement.replacement_start = 0
-                        replacement.replacement_end = self.view.field.text.count_codepoints()
-                        if edit_formula(self.view, replacement):
+                        replacement.text = ""
+                        replacement.replacement_start = start
+                        replacement.replacement_end = end
+                        if edit_formula(self.view, replacement, True):
                             self.pending += 1
                             return FORMULA_CHANGED
                 else:
@@ -533,31 +560,35 @@ struct FormulaApp:
             self.right.dirty = True
 
     @no_inline
-    def dispatch(mut self, owner: Int, event: Event) raises:
-        var action = NO_ACTION
+    def dispatch(mut self, owner: Int, event: Event, precise: Bool = False) raises:
+        var action: Int
         if owner == LEFT:
             self.left.dirty = True
-            action = self.left.event(event)
+            action = self.left.event(event, precise)
         else:
             self.right.dirty = True
-            action = self.right.event(event)
+            action = self.right.event(event, precise)
         self.action(owner, action)
 
     @no_inline
     def drain(mut self) raises:
         if self.left.mounted:
+            var precise = self.left.prepare_formula_event()
             var event = self.left.window.poll_event()
             while event.kind != NONE_KIND:
-                self.dispatch(LEFT, event)
+                self.dispatch(LEFT, event, precise)
                 if not self.left.mounted:
                     break
+                precise = self.left.prepare_formula_event()
                 event = self.left.window.poll_event()
         if self.right.mounted:
+            var precise = self.right.prepare_formula_event()
             var event = self.right.window.poll_event()
             while event.kind != NONE_KIND:
-                self.dispatch(RIGHT, event)
+                self.dispatch(RIGHT, event, precise)
                 if not self.right.mounted:
                     break
+                precise = self.right.prepare_formula_event()
                 event = self.right.window.poll_event()
         # Capture selection-only changes even when there is no edit to flush.
         _ = self.left.capture_selection()

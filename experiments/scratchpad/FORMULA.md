@@ -160,3 +160,27 @@ This exercises direct AppKit field and canvas callbacks in hidden windows.
 It does not test foreground keyboard routing, the field editor's own undo
 stack, IME composition, VoiceOver, live transport or asynchronous timing.
 The headless replay retains the permission and state-vector checks.
+
+
+## Native edit identity
+
+The formula field retains AppKit's authoritative replacement range alongside
+its ordinary full-value queue entry. Immediately before polling, the app
+validates that entry against its current committed formula. Matching evidence
+permits a precise edit. A mismatched base keeps the existing full-value
+reduction. Numeric and other native fields keep full-value inputs. Evidence
+is cleared when consumed, discarded, reset, or reused.
+
+Typing into a whole-field selection can retain precise coordinates when
+AppKit resolves the captured selection to the same replacement range.
+Explicit whole-field replacements keep the full-value reducer. Composition,
+native history, unobserved changes, and rejected or dropped evidence also use
+the fallback. Replacing a range with identical text leaves the document and
+its history unchanged.
+
+Hidden AppKit replay covers concurrent repeated ASCII and non-BMP insertions,
+deletions and selected-text replacements, mixed queued edits, base mismatch,
+opt-out controls, and author-local undo and redo. The native selection bridge
+preserves a selected span but does not restore backward selection direction.
+Foreground keyboard delivery, arbitrary grapheme clusters, and live transport
+are outside these checks.

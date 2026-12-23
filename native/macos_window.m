@@ -36,6 +36,8 @@
 @property(nonatomic, strong) MoxiEditorClipView *nativeTextEditorClip;
 @property(nonatomic, strong) NSString *nativeTextEditorValue;
 @property(nonatomic, assign) BOOL synchronizingNativeTextEditor;
+// Private formula-editor opt-in; other native controls retain full-value events.
+@property(nonatomic, strong) NSNumber *exactTextEditorKey;
 @property(nonatomic, strong) NSScrollView *nativeMultilineScroll;
 @property(nonatomic, strong) NSTextView *nativeMultilineEditor;
 @property(nonatomic, copy) NSString *nativeMultilineValue;
@@ -119,8 +121,20 @@ typedef struct {
     int target;
     int action;
     NSString *text;
+    // Optional evidence only: the queued event itself stays a full value.
+    NSString *exactBefore;
+    NSString *exactReplacement;
+    NSRange exactRange;
+    int exactDropCount;
     uint64_t receivedAtNs;
 } MoxiQueuedEvent;
+
+static void moxi_clear_queued_text_edit(MoxiQueuedEvent *queued) {
+    queued->exactBefore = nil;
+    queued->exactReplacement = nil;
+    queued->exactRange = NSMakeRange(0, 0);
+    queued->exactDropCount = 0;
+}
 
 typedef struct {
     BOOL active;
@@ -766,6 +780,7 @@ static void moxi_reset_event_queue(void) {
         moxi_event_queue[i].target = -1;
         moxi_event_queue[i].action = -1;
         moxi_event_queue[i].text = nil;
+        moxi_clear_queued_text_edit(&moxi_event_queue[i]);
         moxi_event_queue[i].receivedAtNs = 0;
     }
     moxi_event_queue_head = 0;
@@ -811,6 +826,7 @@ static BOOL moxi_enqueue_event(
     MOXI_QUEUE_SLOT_WRITTEN(moxi_event_queue_tail);
 #endif
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
+    moxi_clear_queued_text_edit(queued);
     queued->kind = kind;
     queued->key = key;
     queued->modifiers = modifiers;
@@ -883,6 +899,7 @@ static void moxi_queue_semantic_action(int target, int action) {
     MOXI_QUEUE_SLOT_WRITTEN(moxi_event_queue_tail);
 #endif
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_tail];
+    moxi_clear_queued_text_edit(queued);
     queued->kind = MOXI_EVENT_ACTION;
     queued->key = 0;
     queued->modifiers = 0;
@@ -1480,9 +1497,86 @@ static void moxi_update_surface_metrics(void);
 @property(nonatomic, weak) MoxiCanvasView *canvas;
 @property(nonatomic, strong) NSUndoManager *fieldHistory;
 @property(nonatomic, copy) NSString *beforeMark;
+// Exists only inside an ordinary native insert/delete call. The authoritative
+// shouldChange range is accepted only if the resulting full value validates it.
+@property(nonatomic) BOOL capturingExactEdit;
+// Only NSNotFound insertion may authorize replacing the whole old selection.
+@property(nonatomic, strong) NSValue *exactInsertionSelection;
+@property(nonatomic, copy) NSString *exactBefore;
+@property(nonatomic, copy) NSString *exactAfter;
+@property(nonatomic, copy) NSString *exactReplacement;
+@property(nonatomic) NSRange exactRange;
+@property(nonatomic) int exactKey;
+- (void)clearExactEdit;
 - (NSRange)discardDraft;
 @end
 @implementation MoxiFieldEditor
+- (void)clearExactEdit {
+    self.exactBefore = nil;
+    self.exactAfter = nil;
+    self.exactReplacement = nil;
+}
+
+- (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)replacement {
+    [self clearExactEdit];
+    BOOL accepted = [super shouldChangeTextInRange:range replacementString:replacement];
+    MoxiCanvasView *canvas = self.canvas;
+    MoxiWindowState *owner = canvas.moxiOwner;
+    if (!accepted || !owner || owner->retired || !self.capturingExactEdit ||
+        self.undoManager.isUndoing || self.undoManager.isRedoing ||
+        canvas.synchronizingNativeTextEditor || self.hasMarkedText || self.beforeMark ||
+        !canvas.exactTextEditorKey || !replacement ||
+        self.window.firstResponder != self || canvas.nativeTextEditor.currentEditor != self)
+        return accepted;
+    __attribute__((cleanup(moxi_restore_context))) MoxiWindowState *previousContext = moxi_active_context;
+    moxi_active_context = owner;
+    NSString *before = canvas.nativeTextEditorValue;
+    if (canvas.exactTextEditorKey.intValue != moxi_retained_text_editor_key ||
+        !before || ![self.string isEqualToString:before] ||
+        range.location == NSNotFound || range.location > before.length ||
+        range.length > before.length - range.location ||
+        (range.location == 0 && range.length == before.length &&
+         (!self.exactInsertionSelection ||
+          !NSEqualRanges(range,self.exactInsertionSelection.rangeValue)))) return accepted;
+    int start = moxi_codepoint_index_for_utf16(before, range.location);
+    int end = moxi_codepoint_index_for_utf16(before, NSMaxRange(range));
+    if (moxi_utf16_index_for_codepoint(before,start) != range.location ||
+        moxi_utf16_index_for_codepoint(before,end) != NSMaxRange(range)) return accepted;
+    self.exactBefore = before;
+    self.exactAfter = [before stringByReplacingCharactersInRange:range withString:replacement];
+    self.exactReplacement = replacement;
+    self.exactRange = range;
+    self.exactKey = moxi_retained_text_editor_key;
+    return accepted;
+}
+
+- (void)deleteBackward:(id)sender {
+    BOOL previous = self.capturingExactEdit;
+    NSValue *previousSelection = self.exactInsertionSelection;
+    self.exactInsertionSelection = nil;
+    self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
+    [self clearExactEdit];
+    @try { [super deleteBackward:sender]; }
+    @finally {
+        self.capturingExactEdit = previous;
+        self.exactInsertionSelection = previousSelection;
+        [self clearExactEdit];
+    }
+}
+
+- (void)deleteForward:(id)sender {
+    BOOL previous = self.capturingExactEdit;
+    NSValue *previousSelection = self.exactInsertionSelection;
+    self.exactInsertionSelection = nil;
+    self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
+    [self clearExactEdit];
+    @try { [super deleteForward:sender]; }
+    @finally {
+        self.capturingExactEdit = previous;
+        self.exactInsertionSelection = previousSelection;
+        [self clearExactEdit];
+    }
+}
 // A custom field editor otherwise shares the window's undo stack, including
 // other controls. Keep history local to the active field session.
 - (NSUndoManager *)undoManager {
@@ -1570,15 +1664,27 @@ static void moxi_update_surface_metrics(void);
 
 // Record a commit as a normal replacement of the original selection.
 - (void)insertText:(id)value replacementRange:(NSRange)range {
-    if (self.hasMarkedText) {
-        NSRange mark = self.markedRange;
-        if (range.location == NSNotFound) range = mark;
-        if (range.location <= mark.location && NSMaxRange(range) >= NSMaxRange(mark)) {
-            NSRange original = [self discardDraft];
-            if (original.location != NSNotFound) range.length = range.length - mark.length + original.length;
+    BOOL previousExact = self.capturingExactEdit;
+    NSValue *previousSelection = self.exactInsertionSelection;
+    self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
+    self.exactInsertionSelection = self.capturingExactEdit && range.location == NSNotFound
+        ? [NSValue valueWithRange:self.selectedRange] : nil;
+    [self clearExactEdit];
+    @try {
+        if (self.hasMarkedText) {
+            NSRange mark = self.markedRange;
+            if (range.location == NSNotFound) range = mark;
+            if (range.location <= mark.location && NSMaxRange(range) >= NSMaxRange(mark)) {
+                NSRange original = [self discardDraft];
+                if (original.location != NSNotFound) range.length = range.length - mark.length + original.length;
+            }
         }
+        [super insertText:value replacementRange:range];
+    } @finally {
+        self.capturingExactEdit = previousExact;
+        self.exactInsertionSelection = previousSelection;
+        [self clearExactEdit];
     }
-    [super insertText:value replacementRange:range];
 }
 
 - (void)unmarkText {
@@ -1985,12 +2091,26 @@ static BOOL moxi_multiline_edit_queued(int key, NSString *value);
     if ([value isEqualToString:previous]) {
         return;
     }
+    MoxiFieldEditor *editor = (MoxiFieldEditor *)self.singleLineEditor;
+    int index = moxi_event_queue_tail;
+    BOOL room = moxi_event_queue_count < MOXI_EVENT_QUEUE_CAPACITY;
     moxi_queue_text_event_for_target(
         moxi_retained_text_editor_key, MOXI_EVENT_TEXT_INPUT,
-        value,
-        moxi_codepoint_index_for_utf16(previous, 0),
-        moxi_codepoint_index_for_utf16(previous, [previous length])
-    );
+        value, 0, moxi_codepoint_index_for_utf16(previous, previous.length));
+    if (room && self.exactTextEditorKey &&
+        self.exactTextEditorKey.intValue == moxi_retained_text_editor_key &&
+        editor.capturingExactEdit && editor.exactKey == moxi_retained_text_editor_key &&
+        self.nativeTextEditor.currentEditor == editor && editor.window == self.window &&
+        !self.nativeTextEditor.hidden && !editor.hasMarkedText && !editor.beforeMark &&
+        [editor.exactBefore isEqualToString:previous] &&
+        [editor.exactAfter isEqualToString:value]) {
+        MoxiQueuedEvent *queued = &moxi_event_queue[index];
+        queued->exactBefore = editor.exactBefore;
+        queued->exactReplacement = editor.exactReplacement;
+        queued->exactRange = editor.exactRange;
+        queued->exactDropCount = moxi_event_dropped_count;
+    }
+    [editor clearExactEdit];
     self.nativeTextEditorValue = [value copy];
 }
 
@@ -4773,6 +4893,38 @@ void moxi_window_text_editor_key(int key) {
     moxi_retained_text_editor_key = key;
 }
 
+// Private FormulaApp bridge. Call immediately before polling this instance,
+// with the actual committed model text. Normal queue users never invoke this.
+void moxi_window_text_editor_exact_key(int key) {
+    moxi_canvas.exactTextEditorKey = @(key);
+}
+int moxi_window_prepare_text_edit(int expected_key, const char *expected_text) {
+    if (![NSThread isMainThread] || !expected_text || !moxi_canvas ||
+        !moxi_canvas.exactTextEditorKey ||
+        moxi_canvas.exactTextEditorKey.intValue != expected_key ||
+        !moxi_has_pending_events()) return 0;
+    MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_head];
+    NSString *before = queued->exactBefore;
+    NSString *replacement = queued->exactReplacement;
+    NSRange range = queued->exactRange;
+    // One attempt per owning entry. Failure preserves the full payload.
+    int drops = queued->exactDropCount;
+    moxi_clear_queued_text_edit(queued);
+    if (!before || !replacement) return 0;
+    NSString *expected = [NSString stringWithUTF8String:expected_text];
+    if (queued->kind != MOXI_EVENT_TEXT_INPUT || queued->target != expected_key ||
+        ![before isEqualToString:expected] ||
+        drops != moxi_event_dropped_count ||
+        range.location > before.length || range.length > before.length-range.location ||
+        ![[before stringByReplacingCharactersInRange:range withString:replacement]
+            isEqualToString:queued->text]) return 0;
+    queued->selectionStart = moxi_codepoint_index_for_utf16(before,range.location);
+    queued->selectionEnd = moxi_codepoint_index_for_utf16(before,NSMaxRange(range));
+    queued->text = replacement;
+    queued->codepoint = moxi_first_codepoint(replacement);
+    return 1;
+}
+
 // Read the selected window's committed single-line selection without changing
 // focus or creating a field editor. Callers select a live instance first.
 enum {
@@ -5428,6 +5580,7 @@ void moxi_window_reset_input(void) {
     int clear = write;
     for (int i = retained; i < count; ++i) {
         moxi_event_queue[clear].text = nil;
+        moxi_clear_queued_text_edit(&moxi_event_queue[clear]);
         moxi_event_queue[clear].kind = MOXI_EVENT_NONE;
         moxi_event_queue[clear].receivedAtNs = 0;
         clear = (clear + 1) % MOXI_EVENT_QUEUE_CAPACITY;
@@ -5458,6 +5611,7 @@ int moxi_window_poll_event(void) {
     moxi_event_action = queued->action;
     moxi_event_text_value = queued->text == nil ? nil : [queued->text copy];
     queued->text = nil;
+    moxi_clear_queued_text_edit(queued);
     int kind = moxi_event_kind;
     queued->kind = MOXI_EVENT_NONE;
     moxi_event_queue_head =

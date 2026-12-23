@@ -6,14 +6,14 @@ from std.os import mkdir
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_true
 from moxi.event import (
-    POINTER_DOWN_KIND, POINTER_UP_KIND, KEY_TAB, KEY_ENTER, KEY_SPACE,
-    KEY_Z, MOD_COMMAND, MOD_SHIFT, POINTER_CANCEL_KIND, DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, FOCUS_KIND,
+    Event, TEXT_INPUT_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND, KEY_TAB, KEY_ENTER, KEY_SPACE,
+    KEY_Z, KEY_BACKSPACE, KEY_DELETE, MOD_COMMAND, MOD_SHIFT, POINTER_CANCEL_KIND, DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, FOCUS_KIND,
 )
 from moxi.geometry import Rect
 from ymo.doc import can_undo, snapshot, equal_snapshots, stop_capturing
 from formula import LEFT, RIGHT, EDITOR, SUM, MEAN, SUM_SQUARES, MEAN_SQUARES, PENDING
 from formula_live import (
-    FormulaApp, LivePane, VALUE, CONNECTION, UNDO, REDO, PEER,
+    FormulaApp, LivePane, edit_formula, VALUE, CONNECTION, UNDO, REDO, PEER,
     WIDTH, HEIGHT, EVALUATION_DELAY, MAX_IDLE_WAIT, INVALID, INVALID_VALUE,
     SELECTION_UNAVAILABLE, SELECTION_COMMITTED, SELECTION_MARKED, SELECTION_OUT_OF_SYNC,
 )
@@ -724,6 +724,306 @@ def queued_peer_close() raises:
     app.left.close(app.requests)
 
 
+
+# Ordinary native insert, append and both deletion selectors. These tests keep
+# X between original characters, so no same-position CRDT tie is involved.
+comptime DUPLICATE_PREPEND = 0
+comptime DUPLICATE_APPEND = 1
+comptime DUPLICATE_BACKSPACE = 2
+comptime DUPLICATE_DELETE = 3
+
+@no_inline
+def assert_queued_text(exact: Bool, text: String, start: Int, end: Int):
+    var value=text
+    external_call["moxi_formula_assert_text_event",NoneType](Int32(exact),value.as_c_string_span().ptr(),Int32(start),Int32(end))
+
+@no_inline
+def queue_duplicate(mut app: FormulaApp, owner: Int, operation: Int, emoji: Bool) raises:
+    if owner == LEFT:
+        app.left.window.activate()
+    else:
+        app.right.window.activate()
+    external_call["moxi_formula_duplicate_operation",NoneType](Int32(operation),Int32(emoji))
+    var text=String("") if operation >= DUPLICATE_BACKSPACE else (String("🚀") if emoji else String("a"))
+    var start=2 if operation == DUPLICATE_APPEND else 0
+    assert_queued_text(True,text,start,start+1 if operation >= DUPLICATE_BACKSPACE else start)
+
+@no_inline
+def queue_duplicate_marker(mut app: FormulaApp, owner: Int, emoji: Bool) raises:
+    if owner == LEFT:
+        select(app.left,2 if emoji else 1,2 if emoji else 1)
+        app.left.window.activate()
+    else:
+        select(app.right,2 if emoji else 1,2 if emoji else 1)
+        app.right.window.activate()
+    var marker=String("X")
+    external_call["moxi_formula_insert",NoneType](marker.as_c_string_span().ptr())
+    assert_queued_text(True,"X",1,1)
+
+@no_inline
+def duplicate_edit_regression(emoji: Bool, operation: Int, swapped: Bool, reverse: Bool) raises:
+    var app=FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var base=String("🚀🚀") if emoji else String("aa")
+    # Whole-value replacements intentionally retain their original reducer.
+    queue_text(app,LEFT,base)
+    assert_queued_text(False,base,0,3)
+    app.drain()
+    app.render()
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var owner=RIGHT if swapped else LEFT
+    var marker=LEFT if swapped else RIGHT
+    if reverse:
+        queue_duplicate_marker(app,marker,emoji)
+        queue_duplicate(app,owner,operation,emoji)
+    else:
+        queue_duplicate(app,owner,operation,emoji)
+        queue_duplicate_marker(app,marker,emoji)
+    # Render against the old model while native callbacks are still queued.
+    # A partial payload must receive the same protection as a queued full value.
+    app.left.dirty=True
+    app.right.dirty=True
+    app.render()
+    var local=String("🚀") if emoji else String("a")
+    if operation < DUPLICATE_BACKSPACE:
+        local=String("🚀🚀🚀") if emoji else String("aaa")
+    if owner == LEFT:
+        app.left.window.activate()
+    else:
+        app.right.window.activate()
+    external_call["moxi_formula_assert_native_text",NoneType](local.as_c_string_span().ptr())
+    app.drain()
+    app.render()
+    pointer(app,LEFT,CONNECTION)
+    var expected=String("X🚀") if emoji else String("Xa")
+    if operation == DUPLICATE_PREPEND:
+        expected=String("🚀🚀X🚀") if emoji else String("aaXa")
+    elif operation == DUPLICATE_APPEND:
+        expected=String("🚀X🚀🚀") if emoji else String("aXaa")
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    pointer(app,owner,UNDO)
+    var restored=String("🚀X🚀") if emoji else String("aXa")
+    assert_equal(app.left.view.field.text,restored)
+    assert_equal(app.right.view.field.text,restored)
+    pointer(app,owner,REDO)
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+@no_inline
+def canvas_duplicate_delete(forward: Bool, emoji: Bool) raises:
+    var app=FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    type_native(app,LEFT,String("🚀🚀") if emoji else String("aa"),True)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    select(app.left,0 if forward else (2 if emoji else 1),0 if forward else (2 if emoji else 1))
+    app.drain()
+    app.left.window.activate()
+    external_call["moxi_formula_canvas_delete",NoneType](Int32(forward))
+    app.drain()
+    app.render()
+    select(app.right,2 if emoji else 1,2 if emoji else 1)
+    type_native(app,RIGHT,"X")
+    pointer(app,LEFT,CONNECTION)
+    assert_equal(app.left.view.field.text,String("X🚀") if emoji else String("Xa"))
+    assert_equal(app.left.view.field.text,app.right.view.field.text)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
+
+@no_inline
+def exact_editor_opt_in_guards() raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,VALUE)
+    select(app.left,0,0)
+    var value = String("3")
+    external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+    assert_queued_text(False,"33",0,1)
+    app.drain()
+    app.render()
+    assert_equal(app.left.value.text,"33")
+    assert_equal(app.right.value.text,"33")
+    pointer(app,LEFT,EDITOR)
+    type_native(app,LEFT,"aa",True)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    queue_duplicate(app,LEFT,DUPLICATE_PREPEND,False)
+    # Keep a full-value fallback between two exact callbacks in one queue.
+    queue_text(app,LEFT,"ab")
+    assert_queued_text(False,"ab",0,3)
+    select(app.left,0,0)
+    value = String("Q")
+    external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+    assert_queued_text(True,"Q",0,0)
+    app.left.dirty=True
+    app.render()
+    value=String("Qab")
+    app.left.window.activate()
+    external_call["moxi_formula_assert_native_text",NoneType](value.as_c_string_span().ptr())
+    app.drain()
+    app.render()
+    assert_equal(app.left.view.field.text,"Qab")
+    assert_equal(app.right.view.field.text,"aa")
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
+@no_inline
+def endpoint_replacement() raises:
+    var app=FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    type_native(app,LEFT,"aaaa",True)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    select(app.left,0,2)
+    var value=String("a")
+    external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+    assert_queued_text(True,"a",0,2)
+    app.drain()
+    app.render()
+    pointer(app,RIGHT,EDITOR)
+    select(app.right,3,3)
+    type_native(app,RIGHT,"X")
+    pointer(app,LEFT,CONNECTION)
+    assert_equal(app.left.view.field.text,"aaXa")
+    assert_equal(app.right.view.field.text,"aaXa")
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
+@no_inline
+def full_then_two_precise_edits() raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    type_native(app,LEFT,"aa",True)
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    queue_text(app,LEFT,"ab")
+    var value = String("a")
+    for i in range(2):
+        select(app.left,0,0)
+        external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+        assert_queued_text(True,"a",0,0)
+    queue_duplicate_marker(app,RIGHT,False)
+    app.drain()
+    app.render()
+    assert_equal(app.left.view.field.text,"aaab")
+    pointer(app,LEFT,CONNECTION)
+    assert_equal(app.left.view.field.text,"aaaXb")
+    assert_equal(app.right.view.field.text,"aaaXb")
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+@no_inline
+def mismatched_native_base_falls_back() raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    type_native(app,LEFT,"aaa",True)
+    # Queue a full setter without changing native storage, as AX does. The
+    # subsequent native range is based on aaa, while committed model is aaaaa.
+    app.left.window.activate()
+    external_call["moxi_formula_queue_full",NoneType]()
+    select(app.left,0,0)
+    var value = String("a")
+    external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+    assert_queued_text(True,"a",0,0)
+    app.drain()
+    app.render()
+    # Legacy full payload aaaa replaces [0,3) of aaaaa, producing six a's.
+    assert_equal(app.left.view.field.text,"aaaaaa")
+    assert_equal(app.right.view.field.text,"aaaaaa")
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
+@no_inline
+def same_text_edit_is_noop() raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    type_native(app,LEFT,"aa",True)
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    app.left.window.activate()
+    external_call["moxi_formula_same_text_noop",NoneType]()
+    app.drain()
+    var before = snapshot(app.left.view.doc)
+    var event = Event()
+    event.kind = TEXT_INPUT_KIND
+    event.text = "a"
+    event.replacement_start = 0
+    event.replacement_end = 1
+    assert_false(edit_formula(app.left.view,event,True))
+    var after = snapshot(app.left.view.doc)
+    assert_true(equal_snapshots(before,after))
+    pointer(app,LEFT,UNDO)
+    assert_equal(app.left.view.field.text,SUM)
+    assert_equal(app.right.view.field.text,SUM)
+    pointer(app,LEFT,REDO)
+    assert_equal(app.left.view.field.text,"aa")
+    assert_equal(app.right.view.field.text,"aa")
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
+@no_inline
+def selected_whole_edit_regression(emoji: Bool, swapped: Bool, reverse: Bool) raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    type_native(app,LEFT,String("🚀🚀") if emoji else String("aa"),True)
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    pointer(app,LEFT,CONNECTION)
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var owner = RIGHT if swapped else LEFT
+    var marker = LEFT if swapped else RIGHT
+    var value = String("🚀🚀🚀") if emoji else String("aaa")
+    if reverse:
+        queue_duplicate_marker(app,marker,emoji)
+    if owner == LEFT:
+        select(app.left,0,4 if emoji else 2)
+        app.left.window.activate()
+    else:
+        select(app.right,0,4 if emoji else 2)
+        app.right.window.activate()
+    external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+    assert_queued_text(True,value,0,2)
+    if not reverse:
+        queue_duplicate_marker(app,marker,emoji)
+    app.drain()
+    app.render()
+    pointer(app,LEFT,CONNECTION)
+    var expected = String("X🚀🚀🚀") if emoji else String("Xaaa")
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    pointer(app,owner,UNDO)
+    var restored = String("🚀X🚀") if emoji else String("aXa")
+    assert_equal(app.left.view.field.text,restored)
+    assert_equal(app.right.view.field.text,restored)
+    pointer(app,owner,REDO)
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
 def main() raises:
     assert_true(len(argv()) == 2 or len(argv()) == 3)
     external_call["moxi_formula_begin_guard", NoneType]()
@@ -734,6 +1034,21 @@ def main() raises:
         selection_probe(app)
     else:
         replay(app, argv()[1])
+        exact_editor_opt_in_guards()
+        endpoint_replacement()
+        same_text_edit_is_noop()
+        full_then_two_precise_edits()
+        mismatched_native_base_falls_back()
+        for emoji in range(2):
+            for swapped in range(2):
+                for reverse in range(2):
+                    selected_whole_edit_regression(Bool(emoji),Bool(swapped),Bool(reverse))
+            for operation in range(4):
+                for swapped in range(2):
+                    for reverse in range(2):
+                        duplicate_edit_regression(Bool(emoji),operation,Bool(swapped),Bool(reverse))
+            canvas_duplicate_delete(False,Bool(emoji))
+            canvas_duplicate_delete(True,Bool(emoji))
         queued_connected(False, False)
         queued_connected(True, False)
         queued_connected(False, True)
