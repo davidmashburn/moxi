@@ -290,6 +290,45 @@ std::optional<Transform> resolve(const std::vector<Object> &objects, uint64_t id
   }
   return {};
 }
+// One clipped triangle produces at most four ordered polygon vertices.
+std::pair<std::array<Vec3,4>,size_t> clippedTriangle(Vec3 a, Vec3 b, Vec3 c, ClipPlane clip) {
+  std::array<Vec3,4> polygon{a,b,c,{}};
+  size_t count = 3;
+  if (clip.enabled) {
+    count = 0;
+    std::array<Vec3,3> input{a,b,c};
+    for (size_t edge = 0; edge < 3; ++edge) {
+      auto p = input[edge], q = input[(edge+1)%3];
+      double dp = dot(clip.normal,p)-clip.offset, dq = dot(clip.normal,q)-clip.offset;
+      if (dp >= 0) polygon[count++] = p;
+      if ((dp >= 0) != (dq >= 0)) polygon[count++] = p+(q-p)*(dp/(dp-dq));
+    }
+  }
+  return {polygon,count};
+}
+// Bound both visited source vertices and actual output, without allocating a frame.
+bool frameFits(const Mesh &mesh, const std::vector<Object> &objects, ClipPlane clip,
+               const std::optional<Gesture> &drag = {}) {
+  if (mesh.vertices.size() > maxVertices || mesh.vertices.size()%3 ||
+      objects.size() > maxObjects ||
+      (!objects.empty() && mesh.vertices.size() > maxVertices/objects.size())) return false;
+  if (!clip.enabled) return true;
+  size_t output = 0;
+  for (const auto &o : objects) {
+    auto t = resolve(objects,o.id,drag);
+    if (!t) return false;
+    for (size_t i=0; i<mesh.vertices.size(); i+=3) {
+      auto [polygon,count] = clippedTriangle(world(mesh.vertices[i],*t),
+          world(mesh.vertices[i+1],*t),world(mesh.vertices[i+2],*t),clip);
+      for (size_t j=1; j+1<count; ++j) {
+        if (length(cross(polygon[j]-polygon[0],polygon[j+1]-polygon[0])) <= epsilon) continue;
+        if (output > maxVertices-3) return false;
+        output += 3;
+      }
+    }
+  }
+  return true;
+}
 bool hierarchyValid(const std::vector<Object> &objects, const std::optional<Gesture> &drag = {}) {
   for (auto &o : objects) {
     auto t = resolve(objects, o.id, drag);
@@ -334,10 +373,10 @@ std::optional<Transform> Session::localTransform(uint64_t id) const {
 bool Session::clipping(ClipPlane plane) {
   double n = length(plane.normal);
   if (!usable() || !finite(plane.normal) || !std::isfinite(plane.offset) ||
-      n < epsilon || !std::isfinite(n) || fabs(plane.offset / n) > 40 ||
-      (plane.enabled && mesh.vertices.size() * doc.objects.size() * 2 > maxVertices)) return false;
+      n < epsilon || !std::isfinite(n) || fabs(plane.offset / n) > 40) return false;
   plane.normal = plane.normal * (1/n); plane.offset /= n;
   if (plane == doc.clip) return true;
+  if (!frameFits(mesh,doc.objects,plane)) return false;
   cancel(); auto before = doc; doc.clip = plane; history(before); changed(false);
   return true;
 }
@@ -400,16 +439,14 @@ const Object *Session::object(uint64_t id) const {
   return nullptr;
 }
 bool Session::setObjects(std::vector<Object> objects) {
-  if (!usable() || objects.size() > maxObjects ||
-      objects.size() * mesh.vertices.size() * (doc.clip.enabled ? 2 : 1) > maxVertices)
-    return false;
+  if (!usable() || objects.size() > maxObjects) return false;
   std::set<uint64_t> ids;
   for (auto &o : objects)
     if (!o.id || !ids.insert(o.id).second || !valid(o.transform) ||
         !finite(o.color) || std::min({o.color.x, o.color.y, o.color.z}) < 0 ||
         std::max({o.color.x, o.color.y, o.color.z}) > 1)
       return false;
-  if (!hierarchyValid(objects)) return false;
+  if (!hierarchyValid(objects) || !frameFits(mesh,objects,doc.clip)) return false;
   cancel();
   Document before = doc;
   doc.objects = std::move(objects);
@@ -570,7 +607,7 @@ bool Session::accept(WorkResult result) {
     return false;
   }
   if (result.failed || result.mesh.vertices.empty() ||
-      result.mesh.vertices.size() * doc.objects.size() * (doc.clip.enabled ? 2 : 1) > maxVertices) {
+      !frameFits(result.mesh,doc.objects,doc.clip)) {
     status = State::Failed;
     cancel();
     return false;
@@ -610,19 +647,7 @@ const Frame &Session::frame() {
              c = world(mesh.vertices[i + 2], t);
         Vec3 n = unit(cross(b - a, c - a));
         double shade = .40 + .60 * fabs(dot(n, unit({.4, .8, 1})));
-        std::array<Vec3, 4> polygon{a,b,c,{}};
-        size_t count = 3;
-        if (doc.clip.enabled) {
-          count = 0;
-          std::array<Vec3, 3> input{a,b,c};
-          for (size_t edge = 0; edge < 3; ++edge) {
-            auto p = input[edge], q = input[(edge+1)%3];
-            double dp = dot(doc.clip.normal,p)-doc.clip.offset;
-            double dq = dot(doc.clip.normal,q)-doc.clip.offset;
-            if (dp >= 0) polygon[count++] = p;
-            if ((dp >= 0) != (dq >= 0)) polygon[count++] = p+(q-p)*(dp/(dp-dq));
-          }
-        }
+        auto [polygon,count] = clippedTriangle(a,b,c,doc.clip);
         for (size_t j = 1; j+1 < count; ++j) {
           auto p = polygon[0], q = polygon[j], r = polygon[j+1];
           if (doc.clip.enabled && length(cross(q-p,r-p)) <= epsilon) continue;
@@ -698,7 +723,8 @@ bool Session::preview(Operation op) {
     if (!valid(local)) return false;
   }
   auto candidate = *drag; candidate.preview = *t;
-  if (!hierarchyValid(doc.objects, candidate)) return false;
+  if (!hierarchyValid(doc.objects, candidate) ||
+      !frameFits(mesh,doc.objects,doc.clip,candidate)) return false;
   drag->preview = *t;
   rev.preview++;
   return true;
@@ -790,13 +816,16 @@ bool Session::operation(Operation op) {
   drag = Gesture{op.tool, selected, transform, transform,
                  revision(), {}, transform.position, 0};
   if (!preview(op)) {
+    // A rejected immediate operation never exposed a preview revision.
+    drag.reset();
     cancel();
     return false;
   }
   return commit();
 }
 bool Session::undo() {
-  if (!usable() || undoStack.empty())
+  if (!usable() || undoStack.empty() ||
+      !frameFits(mesh,undoStack.back().objects,undoStack.back().clip))
     return false;
   cancel();
   bool geometry = undoStack.back().parameter != doc.parameter;
@@ -809,7 +838,8 @@ bool Session::undo() {
   return true;
 }
 bool Session::redo() {
-  if (!usable() || redoStack.empty())
+  if (!usable() || redoStack.empty() ||
+      !frameFits(mesh,redoStack.back().objects,redoStack.back().clip))
     return false;
   cancel();
   bool geometry = redoStack.back().parameter != doc.parameter;

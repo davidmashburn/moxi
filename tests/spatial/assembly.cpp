@@ -96,20 +96,80 @@ int main() {
   CHECK(s.document()==clipBefore); CHECK(s.undo()); CHECK(!s.document().clip.enabled); CHECK(s.redo());
   CHECK(s.clipping({true,{0,0,1},40})); CHECK(s.frame().vertices.empty()); CHECK(!s.probe(300,200));
   CHECK(s.undo()); CHECK(!s.frame().vertices.empty());
-  // The conservative two-triangle clipping budget is checked before mutation.
-  auto saved = s.document();
+  // Eleven instances fit the real output budget even though twice the source does not.
   std::vector<Object> crowded;
-  for (uint64_t id = 1; id <= maxObjects; ++id)
-    crowded.push_back({id, {}, {1,.3,.2}});
-  CHECK(!s.setObjects(crowded)); CHECK(s.document() == saved);
+  for (uint64_t id=1; id<=11; ++id) crowded.push_back({id,{}, {1,.3,.2}});
+  CHECK(s.clipping({true,{1,0,0},40}));
+  CHECK(s.setObjects(crowded));
+  CHECK(s.frame().vertices.empty());
   CHECK(s.clipping({false,{1,0,0},0}));
-  CHECK(s.setObjects(crowded)); CHECK(s.frame().vertices.size() <= maxVertices);
-  auto crowdedRevision = s.revision();
-  CHECK(!s.clipping({true,{1,0,0},0})); CHECK(s.revision() == crowdedRevision);
-  crowded.push_back({maxObjects+1, {}, {1,.3,.2}});
-  CHECK(!s.setObjects(crowded)); CHECK(s.revision() == crowdedRevision);
+  CHECK(s.frame().vertices.size()==11*4560);
+  CHECK(s.clipping({true,{1,0,0},.67}));
+  CHECK(!s.frame().vertices.empty()); CHECK(s.frame().vertices.size()<11*4560);
+  for (const auto &t:s.frame().triangles) {
+    CHECK(t.id>=1 && t.id<=11);
+    CHECK(t.a.x>=.67-1e-10 && t.b.x>=.67-1e-10 && t.c.x>=.67-1e-10);
+    CHECK(dot(cross(t.b-t.a,t.c-t.a),t.a+t.b+t.c)<0); // Retain source winding.
+  }
+  CHECK(s.clipping({true,{1,0,0},0}));
+  CHECK(!s.frame().vertices.empty()); CHECK(s.frame().vertices.size()<=maxVertices);
+  CHECK(s.clipping({true,{1,0,0},40})); CHECK(s.frame().vertices.empty());
+  CHECK(s.clipping({false,{1,0,0},0}));
+  CHECK(s.setObjects({{1,{}, {1,.3,.2}}}));
+  // Independent analytic fixture: x>=0 cuts this area-2 triangle to an area-1.5 quad.
+  Mesh cut; cut.parameter=s.displayedParameter();
+  for (int i=0;i<2000;++i) for (Vec3 p:{Vec3{-1,-1,0},Vec3{1,-1,0},Vec3{1,1,0}}) cut.vertices.push_back(p);
+  CHECK(s.accept({s.currentWork(),cut,false}));
+  CHECK(s.clipping({true,{1,0,0},40})); CHECK(s.setObjects(crowded));
+  auto saved=s.document(); auto savedRevision=s.revision();
+  auto savedUndo=s.undoCount(), savedRedo=s.redoCount();
+  CHECK(!s.clipping({true,{1,0,0},0})); // 132,000 actual output vertices.
+  CHECK(s.document()==saved && s.revision()==savedRevision);
+  CHECK(s.undoCount()==savedUndo && s.redoCount()==savedRedo);
+  CHECK(s.frame().vertices.empty());
+  crowded.resize(7); CHECK(s.setObjects(crowded));
+  CHECK(s.clipping({true,{1,0,0},0}));
+  CHECK(s.frame().vertices.size()==84000);
+  double area=0; std::array<size_t,8> perID{};
+  for (const auto &t:s.frame().triangles) {
+    CHECK(t.id>=1 && t.id<=7); ++perID[t.id];
+    auto n=cross(t.b-t.a,t.c-t.a); CHECK(n.z>0 && near(n.x,0) && near(n.y,0));
+    CHECK(t.a.x>=0 && t.b.x>=0 && t.c.x>=0); area+=n.z/2;
+  }
+  CHECK(near(area,7*2000*1.5));
+  for(size_t id=1;id<=7;++id) CHECK(perID[id]==4000);
+  saved=s.document(); savedRevision=s.revision(); savedUndo=s.undoCount(); savedRedo=s.redoCount();
+  for(uint64_t id=8;id<=11;++id) crowded.push_back({id,{}, {1,.3,.2}});
+  CHECK(!s.setObjects(crowded));
+  CHECK(s.document()==saved && s.revision()==savedRevision);
+  CHECK(s.undoCount()==savedUndo && s.redoCount()==savedRedo);
+  crowded.resize(maxObjects+1); CHECK(!s.setObjects(crowded));
+  CHECK(s.clipping({false,{1,0,0},0}));
+  CHECK(s.accept({s.currentWork(),generate(s.displayedParameter()),false}));
   CHECK(s.setObjects({{1,{}, {1,.3,.2}}}));
   CHECK(!s.setProbe(0,1,{2.01,0,0}));
+  // Budget remains an invariant through transform previews and incoming work.
+  {
+    Session bounded; CHECK(bounded.setObjects({}));
+    Mesh asymmetric;
+    for(int i=0;i<2000;++i) for(Vec3 p:{Vec3{-1,-1,0},Vec3{1,-1,0},Vec3{.5,1,0}}) asymmetric.vertices.push_back(p);
+    CHECK(bounded.accept({bounded.currentWork(),asymmetric,false}));
+    CHECK(bounded.clipping({true,{1,0,0},0}));
+    std::vector<Object> positioned;
+    for(uint64_t id=1;id<=11;++id) positioned.push_back({id,{{id<=5?0.:-.75,0,0},0,1},{1,.3,.2}});
+    CHECK(bounded.setObjects(positioned)); CHECK(bounded.frame().vertices.size()==96000);
+    CHECK(bounded.select(6)); auto before=bounded.document();
+    auto undo=bounded.undoCount(),redo=bounded.redoCount(); auto operationRevision=bounded.revision();
+    CHECK(!bounded.operation({Tool::AxisX,.75})); CHECK(!bounded.gesture());
+    CHECK(bounded.document()==before && bounded.undoCount()==undo && bounded.redoCount()==redo);
+    CHECK(bounded.revision()==operationRevision);
+    CHECK(bounded.frame().vertices.size()==96000);
+    auto revision=bounded.revision();
+    auto tooLarge=asymmetric; tooLarge.vertices.insert(tooLarge.vertices.end(),asymmetric.vertices.begin(),asymmetric.vertices.end());
+    CHECK(!bounded.accept({bounded.currentWork(),tooLarge,false}));
+    CHECK(bounded.document()==before && bounded.revision()==revision);
+    CHECK(bounded.undoCount()==undo && bounded.redoCount()==redo);
+  }
   // Stale work rejected across linked views, even when originating view is disposed.
   CHECK(s.parameter(.3,100)); auto stale=s.currentWork();
   CHECK(s.activateView(1)); CHECK(s.parameter(.4,100)); auto latest=s.currentWork();
