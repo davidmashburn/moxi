@@ -16,6 +16,16 @@ The source reads the first 1,024 signed little-endian mono PCM samples from the 
 
 Select 22,050 Hz to reject a rate mismatch before processing. Attempt WAV source → Recorder to reject a sample-to-feature wire without changing the patch. Select **Fail block 7** to interrupt RMS after seven successful blocks. The executor publishes only complete runs. Clear the fault and retry from sample zero. The preceding recording stays available throughout.
 
+A headless consumer may call `Instrument.load_source(wav_bytes, name)` or POST the
+bytes as `audio/wav` to `/source.wav`. Imported files must be complete RIFF/WAVE,
+44,100 Hz, mono signed PCM16, with 1–4,096 whole 32-sample blocks and a container
+at most 1 MiB. The default still reads the original first 1,024 samples. Each run
+retains its own source name, rate and observations; filter state starts at zero
+and carries across every block. Unsupported, ambiguous or truncated files leave
+the prior source, preview and completed recording intact. A successful source
+load clears the preview and retains completed recordings. Unequal trace lengths
+retain their own time coordinates and the probe follows the displayed block count.
+
 ## Reproducible check
 
 From the repository root, with Node 18+, Chrome and a locally available Puppeteer Core:

@@ -54,7 +54,8 @@ function probe(){
   el('probeText').textContent=row?(view.preview?'Preview':'Recorded')+' · block '+row.block+' · '+row.end_ms.toFixed(3)+' ms · '+signal+' → '+field+' = '+row[field].toFixed(6):'Run the patch to probe a block.';
 }
 async function refresh(){
-  view=await (await fetch('/view')).json();graph();probe();
+  view=await (await fetch('/view')).json();
+  el('tick').max=Math.max(0,view.rows.length-1);graph();probe();
   el('trace').innerHTML=view.svg||'Waiting for the first run.';
   el('legend').textContent=[view.recorded?'Teal · recorded α '+view.recorded_alpha:'',view.preview?'Orange · preview α '+view.preview_alpha:''].filter(Boolean).join('  /  ');
   el('save').style.display=view.recorded?'inline-block':'none';

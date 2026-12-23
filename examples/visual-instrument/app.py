@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from threading import Lock
 
-from instrument import Action, Caller, Instrument
+from instrument import Action, Caller, Instrument, MAX_WAV_BYTES
 
 
 class InstrumentServer(ThreadingHTTPServer):
@@ -42,6 +42,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, "application/json", body)
 
     def do_POST(self):
+        if self.path == "/source.wav":
+            if self.headers.get_content_type() not in ("audio/wav", "audio/x-wav"):
+                return self.send_error(415)
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= MAX_WAV_BYTES:
+                    return self.send_error(413)
+                data = self.rfile.read(size)
+                if len(data) != size:
+                    raise ValueError("Truncated request body.")
+                with self.server.instrument_lock:
+                    message = self.server.instrument.load_source(data)
+                status = 200
+            except (TypeError, ValueError, OverflowError) as exc:
+                message, status = str(exc), 400
+            return self.send(status, "application/json", json.dumps(dict(message=message)).encode())
         if self.path not in ("/panel", "/script"):
             return self.send_error(404)
         if self.headers.get_content_type() != "application/json":
