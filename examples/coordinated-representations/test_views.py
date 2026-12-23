@@ -39,6 +39,35 @@ class CoordinationTests(unittest.TestCase):
         self.assertEqual(view.delete().selected, view.selected)
         self.assertEqual(view.delete().visible()[0], second)
 
+    def test_empty_projection_keeps_selection_and_offers_recovery(self):
+        query = "deleted=S-38&deleted=S-52&deleted=S-87&selected=S-14"
+        _, hidden = snapshot(query + "&selected=S-38&filtered=1")
+        self.assertIn("S-14 (filtered)", hidden)
+        self.assertIn("S-38 (deleted)", hidden)
+        self.assertIn("Choose Show all values", hidden)
+        self.assertNotIn("select one visible ID", hidden)
+        status, target = snapshot(query + "&delete=1")
+        self.assertEqual(status, 303)
+        _, empty = snapshot(urlsplit(target).query)
+        self.assertIn("S-14 (deleted)", empty)
+        self.assertIn("Reset the collection", empty)
+        self.assertNotIn("delete=1", empty)
+
+    def test_delete_link_matches_snapshot_guard(self):
+        for query in ("", "selected=S-14&filtered=1", "selected=S-14&deleted=S-14",
+                      "selected=S-14&selected=S-38&grouped=1",
+                      "selected=S-14&selected=S-38&filtered=1"):
+            with self.subTest(query=query):
+                self.assertNotIn("delete=1", snapshot(query)[1])
+                status, page = snapshot(query + "&delete=1")
+                self.assertEqual(status, 200)
+                self.assertIn("Choose one visible source to delete.", page)
+        singleton = "selected=S-38&grouped=1&filtered=1"
+        self.assertIn("delete=1", snapshot(singleton)[1])
+        status, target = snapshot(singleton + "&delete=1")
+        self.assertEqual(status, 303)
+        self.assertEqual(parse_qs(urlsplit(target).query)["deleted"], ["S-38"])
+
     def test_malformed_snapshot_cannot_delete_a_hidden_row(self):
         query = "selected=S-14&filtered=1&delete=1"
         status, page = snapshot(query)

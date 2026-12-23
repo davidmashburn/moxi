@@ -6,7 +6,7 @@
   ["recovery", "click", "nav a:first-child", "Show all values", "S-14 reappears selected in all three views."],
   ["interaction", "click", "nav a:nth-child(2)", "Switch to group means", "Two mean marks represent four readings; the first includes S-14."],
   ["result", "click", "#plot a:first-of-type circle", "Select the first mean mark", "Both contributing sources, S-14 and S-38, are selected."],
-  ["recovery", "click", "nav a:nth-child(3)", "Try deleting the aggregate selection", "The view explains that deletion requires one visible source."],
+  ["recovery", "reload", "", "Reload the group selection", "Both sources stay selected. Delete requires one visible ID."],
   ["interaction", "click", ".canvas a:nth-child(2)", "Select S-38 on the slide canvas", "Only S-38 is selected; its group mean is highlighted."],
   ["result", "click", "nav a:nth-child(3)", "Delete S-38", "The S-38 reference reads deleted. Slide A now contains S-14 alone."],
   ["result", "reload", "", "Reload the snapshot URL", "The deletion and its source reference survive reload."],

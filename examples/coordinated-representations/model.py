@@ -109,7 +109,10 @@ class View:
         return [Mark(tuple(r.key for r in rows), mean(r.x for r in rows),
                      mean(r.y for r in rows)) for rows in groups.values()]
 
+    def can_delete(self):
+        return len(self.selected) == 1 and any(r.key == self.selected[0] for r in self.visible())
+
     def delete(self):
-        if len(self.selected) != 1 or self.selected[0] not in {r.key for r in self.visible()}:
+        if not self.can_delete():
             raise ValueError("Choose one visible source to delete.")
         return replace(self, deleted=self.deleted + self.selected)

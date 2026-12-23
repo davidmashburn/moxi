@@ -20,12 +20,17 @@ def verify(page, index):
     expect(page.locator("circle.picked")).to_have_count(int(bool(selected)))
     count = [4, 4, 4, 3, 4, 2, 2, 2, 2, 2, 2, 4, 4, 2, 2][index]
     expect(page.locator("#plot a")).to_have_count(count)
+    delete = page.get_by_role("link", name="Delete selection")
+    expect(delete).to_have_count(int(len(selected) == 1))
+    if index in (0, 11):
+        expect(page.locator(".status")).to_contain_text("Select an ID or plot mark")
     if index == 1:
         expect(page.locator("tbody a").first).to_be_focused()
     if index == 3:
         expect(page.locator(".status")).to_contain_text("S-14 (filtered)")
     if index == 7:
-        expect(page.get_by_role("alert")).to_have_text("Choose one visible source to delete.")
+        expect(page.get_by_role("button", name="Delete selection")).to_be_disabled()
+        expect(page.locator(".status")).to_contain_text("select one visible ID")
     if index in (9, 10):
         expect(page.locator(".status")).to_contain_text("S-38 (deleted)")
         expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select S-14")

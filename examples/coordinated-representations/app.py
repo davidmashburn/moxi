@@ -57,15 +57,29 @@ def render(view, message=""):
             return action(row.key, url(view, selected=(row.key,)), row.key in view.selected, style)
         rows.append(f"<tr><td>{pick()}</td><td>{row.group}</td><td>{row.x}</td><td>{row.y}</td></tr>")
         cards.append(pick(f"left:{row.left}%;top:{row.top}%"))
-    refs = " · ".join(f"{r.key} ({view.visibility(r).value})" for r in data.sources
-                      if r.key in view.selected) or "No source selected"
+    if view.selected:
+        refs = " · ".join(f"{r.key} ({view.visibility(r).value})" for r in data.sources
+                          if r.key in view.selected)
+        status = f"<b>Selected sources</b> {refs}"
+        if rows and len(view.selected) > 1:
+            status += " <span>To delete, select one visible ID.</span>"
+    elif rows:
+        status = "<b>No source selected</b> Select an ID or plot mark to trace a source."
+    else:
+        status = "<b>No visible sources</b>"
+    if not rows:
+        if view.filtered and len(view.deleted) < len(data.sources):
+            status += " <span>Choose Show all values to see the filtered sources.</span>"
+        else:
+            status += " <span>Reset the collection to see all sources.</span>"
     other = next(d for d in Domain if d != view.domain)
     mode = "Group means" if view.grouped else "Individual readings"
     controls = [
         action("Show all values" if view.filtered else f"{data.measure} ≥ {data.threshold}",
                url(view, filtered=not view.filtered), view.filtered),
         action("Individual marks" if view.grouped else "Group means", url(view, grouped=not view.grouped)),
-        action("Delete selection", url(view) + "&delete=1"),
+        (action("Delete selection", url(view) + "&delete=1") if view.can_delete()
+         else '<button class="button" disabled>Delete selection</button>'),
         action("Reset collection", url(View(view.domain))),
     ]
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
@@ -73,14 +87,14 @@ def render(view, message=""):
 <title>{data.title} · Source atlas</title><style>{STYLE}</style>
 <main><header><div>Source atlas</div>{action(COLLECTIONS[other].title, url(View(other)))}</header>
 <h1>{data.title}</h1><nav aria-label="View controls">{' '.join(controls)}</nav>
-<p class="status"><b>Selected sources</b>　{refs}</p>
+<p class="status">{status}</p>
 {f'<p role="alert">{escape(message)}</p>' if message else ''}
 <div class="panels"><section><h2>Source table</h2><table><thead><tr>
 <th>ID</th><th>Group</th><th>{data.axes.split(' × ')[0]}</th><th>{data.measure}</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></section>
 <section><h2>{mode}</h2><div id="plot">{plot(view)}</div><p>{data.axes}</p></section>
 <section><h2>{data.canvas}</h2><div class="canvas">{''.join(cards)}</div></section></div>
-<footer>Synthetic collection · Select a row, mark or location. Group marks select all contributing sources.</footer></main></html>"""
+<footer>Synthetic collection · Group marks select all contributing sources.</footer></main></html>"""
 
 
 def snapshot(query):
