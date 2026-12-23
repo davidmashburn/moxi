@@ -8,7 +8,7 @@ import subprocess
 from threading import Thread
 from http.server import ThreadingHTTPServer
 from playwright.sync_api import expect, sync_playwright
-from instrument import Handler, INITIAL, chart
+from instrument import Handler, INITIAL, chart, reachability
 
 
 def exercise(page):
@@ -239,6 +239,70 @@ def delayed_previews(page, capture):
     expect(page.locator("#saved td")).to_have_text(["0.2", "0.4", "0.4", "1.2"])
 
 
+def reachability_check(page, capture):
+    page.reload()
+    guidance = page.locator("#reachability")
+    pin, outcome, target = (page.locator("#" + name) for name in ("pin", "outcome", "target"))
+    apply = page.locator("#apply")
+    requests = []
+    page.on("request", lambda request: requests.append(request.url)
+            if request.method == "POST" else None)
+    expect(guidance).to_contain_text("Reachable P(2): 0 to 1 with the mean free")
+    pin.check()
+    expect(guidance).to_contain_text("Reachable P(2): 0 to 0.5 at committed mean 1")
+    outcome.select_option("1")
+    expect(guidance).to_contain_text("Reachable P(1): 0 to 1 at committed mean 1")
+    outcome.select_option("0")
+    expect(guidance).to_contain_text("Reachable P(0): 0 to 0.5 at committed mean 1")
+    outcome.select_option("2")
+    page.locator("#attachment").select_option("geometry")
+    assert not requests, "Guidance must be available before any edit request"
+    segment = page.locator("#fixed-mean")
+    for name, value in {"x1": "470", "y1": "185", "x2": "215", "y2": "105"}.items():
+        expect(segment).to_have_attribute(name, value)
+    capture("reachable-before-edit")
+    original = guidance.text_content()
+    target.fill(".8")
+    expect(page.get_by_role("status")).to_contain_text("possible mean is 1.6 to 1.8")
+    expect(guidance).to_have_text(original)
+    expect(apply).to_be_disabled()
+    expect(page.locator("#saved td")).to_have_text(["0.25", "0.5", "0.25", "1"])
+    capture("reachable-rejected")
+    # Both interval endpoints and its interior remain ordinary solver edits.
+    for value, expected in (("0", ["0", "1", "0", "1"]),
+                            (".25", ["0.25", "0.5", "0.25", "1"]),
+                            (".5", ["0.5", "0", "0.5", "1"])):
+        target.fill(value)
+        expect(page.locator("#draft td")).to_have_text(expected)
+        expect(guidance).to_have_text(original)
+    page.keyboard.press("Escape")
+    pin.uncheck()
+    target.fill(".8")
+    expect(apply).to_be_enabled()
+    expect(guidance).to_contain_text("0 to 1 with the mean free")
+    apply.click()
+    pin.check()
+    expect(guidance).to_contain_text("0.7333333333333334 to 0.8666666666666667 at committed mean 1.733333")
+    # Displayed bounds must round-trip through the actual numeric editor.
+    bounds = guidance.text_content().split(": ", 1)[1].split(" at ", 1)[0].split(" to ")
+    for boundary in bounds:
+        target.fill(boundary)
+        expect(apply).to_be_enabled()
+    capture("reachable-new-commit")
+    pin.uncheck()
+    target.fill("1")
+    expect(apply).to_be_enabled()
+    apply.click()
+    pin.check()
+    expect(guidance).to_contain_text("Reachable P(2): 1 to 1 at committed mean 2")
+    outcome.select_option("0")
+    expect(guidance).to_contain_text("Reachable P(0): 0 to 0 at committed mean 2")
+    target.fill(".01")
+    expect(page.get_by_role("status")).to_contain_text("possible mean")
+    expect(apply).to_be_disabled()
+    capture("reachable-collapsed")
+
+
 def fractional_layout(page, capture):
     page.reload()
     values = ["0.2222222", "0.4444444", "0.3333333", "1.111111"]
@@ -278,7 +342,11 @@ if __name__ == "__main__":
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 response = page.goto(f"http://127.0.0.1:{server.server_port}/")
-                expected_html = (here / "instrument.html").read_text().replace("<!--chart-->", chart(INITIAL)).replace("/*basis*/", (here / "triangle.json").read_text()).encode()
+                expected_html = ((here / "instrument.html").read_text()
+                                 .replace("<!--chart-->", chart(INITIAL))
+                                 .replace("/*basis*/", (here / "triangle.json").read_text())
+                                 .replace("/*reachability*/", json.dumps(reachability(INITIAL)))
+                                 .encode())
                 assert response.body() == expected_html, "Running server must serve this checkout's HTML and geometry"
                 run = {"viewport": page.viewport_size, "url": page.url, "servedHtmlSha256": hashlib.sha256(response.body()).hexdigest(),
                        "observations": [], "pageErrors": errors}
@@ -309,6 +377,7 @@ if __name__ == "__main__":
                 attachment_check(page, capture)
                 fractional_layout(page, capture)
                 delayed_previews(page, capture)
+                reachability_check(page, capture)
                 assert not errors, errors
                 run["outcome"] = "PASS"
                 print(f"PASS {record['browser']}, {width} × {height}")

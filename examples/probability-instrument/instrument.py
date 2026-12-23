@@ -43,6 +43,24 @@ def redistribute(mass, outcome, target, pinned):
     return result
 
 
+def reachability(mass):
+    """Intersect the committed mean plane with the three simplex edges."""
+    value = mean(mass)
+    endpoints = []
+    for low, high in ((0, 1), (0, 2), (1, 2)):
+        if low <= value <= high:
+            point = [0.0, 0.0, 0.0]
+            point[high] = (value - low) / (high - low)
+            point[low] = 1 - point[high]
+            if point not in endpoints:
+                endpoints.append(point)
+    if len(endpoints) == 1:
+        endpoints *= 2
+    return {"mean": value, "segment": endpoints,
+            "weights": [[min(p[k] for p in endpoints), max(p[k] for p in endpoints)]
+                        for k in range(3)]}
+
+
 def chart(mass):
     spec = PlotSpec()
     layer = spec.add_stacked_bar(y_field="mass")
@@ -73,6 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         page = Path(__file__).with_name("instrument.html").read_text()
         basis = Path(__file__).with_name("triangle.json").read_text()
         page = page.replace("<!--chart-->", chart(INITIAL)).replace("/*basis*/", basis)
+        page = page.replace("/*reachability*/", json.dumps(reachability(INITIAL)))
         self.reply(200, "text/html; charset=utf-8", page.encode())
 
     def do_POST(self):
@@ -84,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 2048:
                 raise ValueError("Invalid request size")
             mass = redistribute(**json.loads(self.rfile.read(size)))
-            payload = {"mass": mass, "svg": chart(mass)}
+            payload = {"mass": mass, "svg": chart(mass), "reachability": reachability(mass)}
         except (KeyError, TypeError, ValueError, OverflowError) as error:
             self.reply(400, "application/json", json.dumps({"error": str(error)}).encode())
             return

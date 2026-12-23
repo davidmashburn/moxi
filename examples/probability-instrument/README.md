@@ -10,6 +10,16 @@ Each column of the Moxi stacked-bar plot contains an outcome's probability and t
 
 With the mean free, the other masses retain their relative proportions. With the mean pinned, assigning probability t to outcome k leaves mass 1 − t for the two remaining outcomes a and b. The mean is attainable precisely when it lies between kt + a(1 − t) and kt + b(1 − t), for a < b. The solver allows floating-point roundoff of 1e-12 at a boundary. The table displays seven significant digits.
 
+Before editing, the reachable interval below the controls describes the selected
+weight against the committed distribution. With the mean free it spans 0–1;
+pinning the mean narrows it where necessary. In the triangle, orange shows every
+distribution at that committed mean; green shows the currently selected weight.
+Guidance refers to the committed distribution, so a preview or a delayed reply
+does not move its bounds. Endpoints use round-trip decimals that can be entered
+directly; the mean retains the seven-digit display. Endpoints are included;
+a collapsed interval permits one weight. Guidance does not clamp or suppress
+invalid requests: existing rejection and discard behavior still apply.
+
 ## Verification
 
 ```sh

@@ -27,6 +27,9 @@ rect[data-mark].selected:nth-of-type(odd){fill:#164b3d}
 #triangle text{font:17px system-ui;fill:#18382f}
 #triangle polygon{fill:#e5f0ea;stroke:#247b63;stroke-width:2;cursor:crosshair}
 #triangle line,#triangle circle{pointer-events:none}
+#reachable-track{height:8px;background:#e3e9e5;margin:8px 0}
+#reachable-band{height:100%;background:#b45320}
+#reachability{font-size:.9em}
 </style>
 <main><h1>Probability instrument</h1>
 <p>Model a single draw with outcomes 0, 1 and 2. Probabilities sum to 1.</p>
@@ -35,7 +38,7 @@ rect[data-mark].selected:nth-of-type(odd){fill:#164b3d}
 <div id="views">
 <div id="chart" aria-label="Probability bars, ordered by outcome"><!--chart--></div>
 <svg hidden id="triangle" viewBox="0 0 600 220" aria-label="Probability triangle with model point and equal-probability line">
-<polygon/><line stroke="#247b63" stroke-width="3"/><circle r="7" fill="#a23d1c"/>
+<polygon/><line id="fixed-mean" hidden stroke="#b45320" stroke-width="5"/><line id="equal-weight" stroke="#247b63" stroke-width="3"/><circle r="7" fill="#a23d1c"/>
 </svg></div>
 <p id="probe"></p>
 <table><thead><tr><th>Outcome x</th><th>0</th><th>1</th><th>2</th><th>Mean ΣxP(x)</th></tr></thead>
@@ -44,6 +47,8 @@ rect[data-mark].selected:nth-of-type(odd){fill:#164b3d}
 <label><span>Requested P(x)</span><input id="target" type="number" step="any" min="0" max="1" value="0.25" required></label>
 <button id="apply" disabled>Apply preview</button><button type="button" id="cancel" disabled>Discard</button></form>
 <label><input type="checkbox" id="pin"> Fix the committed mean</label>
+<div id="reachable-track" aria-hidden="true"><div id="reachable-band"></div></div>
+<p id="reachability"></p>
 <p id="status" role="status"></p>
 <small> Free edits preserve the ratio of the other masses, splitting equally if both were zero. Pinning the mean determines both remaining masses. The requested probability is an edit to a synthetic model. The other probabilities and mean are inferred from its constraints. No draws were observed.</small></main>
 <script>
@@ -56,6 +61,7 @@ const fmt = n => Number(n.toPrecision(7)).toString();
 const attachment = byId('attachment'), triangle = byId('triangle'), views = byId('views');
 const Attachment = Object.freeze({plot: 'plot', geometry: 'geometry'});
 const basis = /*basis*/;
+let reachable = /*reachability*/;
 const forward = new DOMMatrix(basis.forward), inverse = new DOMMatrix(basis.inverse);
 const vertices = [[0,0], [1,0], [0,1]].map(([x,y]) => forward.transformPoint({x,y}));
 triangle.querySelector('polygon').setAttribute('points', vertices.map(p => [p.x,p.y]).join(' '));
@@ -79,10 +85,29 @@ function showProbe() {
     fmt(mass[k]) + ' · change ' + fmt(p-mass[k]);
   chart.querySelectorAll('rect[data-mark]').forEach((bar,i) => bar.classList.toggle('selected', Math.floor(i/2) === k));
   const point = forward.transformPoint({x:values[1], y:values[2]});
-  const dot = triangle.querySelector('circle'), line = triangle.querySelector('line');
+  showReachability();
+  const dot = triangle.querySelector('circle'), line = byId('equal-weight');
   dot.setAttribute('cx', point.x); dot.setAttribute('cy', point.y);
   vertices.filter((_,i) => i !== k).forEach((v,i) => {
     for (const axis of ['x','y']) line.setAttribute(axis + (i+1), p*vertices[k][axis] + (1-p)*v[axis]);
+  });
+}
+function showReachability() {
+  const k = Number(outcome.value);
+  const [low, high] = pin.checked ? reachable.weights[k] : [0, 1];
+  const band = byId('reachable-band');
+  band.style.marginLeft = (100*low) + '%';
+  band.style.width = (100*(high-low)) + '%';
+  byId('reachability').textContent = 'Reachable P(' + k + '): ' + low.toString() + ' to ' + high.toString() +
+    (pin.checked ? ' at committed mean ' + fmt(reachable.mean) +
+      '. Orange marks this interval and the fixed-mean segment in the triangle; green holds the selected weight.' :
+      ' with the mean free. Fix the committed mean to see its interval and triangle segment.');
+  const segment = byId('fixed-mean');
+  segment.toggleAttribute('hidden', !pin.checked);
+  reachable.segment.forEach((values, i) => {
+    const point = forward.transformPoint({x:values[1], y:values[2]});
+    segment.setAttribute('x' + (i+1), point.x);
+    segment.setAttribute('y' + (i+1), point.y);
   });
 }
 attachment.onchange = () => { endDrag(); showProbe(); };
@@ -130,7 +155,7 @@ async function preview() {
 }
 document.querySelector('form').onsubmit = event => {
   event.preventDefault();
-  if (candidate) { mass = candidate.mass; savedSVG = candidate.svg; reset('Distribution committed.'); }
+  if (candidate) { mass = candidate.mass; savedSVG = candidate.svg; reachable = candidate.reachability; reset('Distribution committed.'); }
 };
 target.oninput = preview; outcome.onchange = () => reset('Outcome selected.');
 pin.onchange = () => reset(pin.checked ? 'Current mean pinned.' : 'Mean released.');
