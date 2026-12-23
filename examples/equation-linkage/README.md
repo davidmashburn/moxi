@@ -4,7 +4,9 @@ Edit the length or angle in equation text or structured layout, then inspect
 the linked arm and its endpoint trace. Drag the endpoint, use the range
 control, or focus the arm and press arrow keys to preview a whole-degree pose.
 Apply stores one change. Cancel or Escape restores the exact applied source.
-Undo and Redo share the document history across all three editing routes.
+On narrow screens, the arm panel keeps Apply, Cancel and current feedback
+beside the pose controls. Undo and Redo share the document history across all
+three editing routes.
 History buttons operate on applied changes, discarding any pending draft.
 
 Build the offline page from the repository root:
@@ -93,9 +95,10 @@ unsupported source, range limits, minimal scalar replacement, source and
 geometry cancellation, shared undo/redo and 273 length/angle samples.
 The normal browser replay covers text/layout switching, sibling leaf edits,
 incomplete-leaf recovery, malformed source, rejection, keyboard/slider/pointer
-previews, cancellation, commit/undo, geometry projection, narrow layout and
-session-only reload. Pointer cancellation and window blur are synthetic events;
-the other editing actions use normal browser input.
+previews, cancellation, commit/undo, geometry projection, narrow layout,
+keyboard access to narrow pose actions and session-only reload. Pointer
+cancellation and window blur are synthetic events. The other editing actions
+use normal browser input.
 
 The recorded [navigable screenshot deck](../../artifacts/demo-slideshows/i21-equation-linkage/index.html)
 and [manifest](../../artifacts/demo-slideshows/i21-equation-linkage/manifest.json)

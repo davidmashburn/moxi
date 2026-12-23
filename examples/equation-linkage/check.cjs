@@ -240,7 +240,7 @@ async function check() {
     await scenario('narrow layout and edit/undo', 'Resize to 390×844; enter and apply a text length edit; undo; inspect layout.', 'No document overflow; both representations remain operable, with exact undo.', async () => {
       await page.setViewportSize({width:390,height:844});
       await page.locator('#equation-text').fill(edited.replace('00120.2500','00110.1250'));
-      await page.getByRole('button',{name:'Apply change'}).click();
+      await page.locator('#apply').click();
       await page.getByRole('button',{name:'Undo',exact:true}).click();
       assert.equal(await source(),edited);
       await page.getByRole('button',{name:'Structured layout'}).click();
@@ -248,6 +248,64 @@ async function check() {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       return '390px layout fits and text edit/undo restores the precise layout leaf.';
     },'07-narrow.png');
+
+    await scenario('narrow pose actions by keyboard', 'Preview with the slider and arm, Tab to Cancel or Apply, then undo.', 'Pose feedback and actions are on screen; keyboard cancellation and undo restore exact source and endpoint.', async () => {
+      const before = await geometry();
+      const key = name => page.keyboard.press(name);
+      const focused = () => page.evaluate(() => document.activeElement.id);
+      const checkPreview = async () => {
+        assert.equal(await source(),edited.replace('+045.000','+046.000'));
+        assert.equal(await page.locator('#pose-status').textContent(),await page.locator('#status').textContent());
+        for (const id of ['pose-status','pose-apply','pose-cancel']) {
+          assert.ok(await page.locator('#'+id).evaluate(element => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 &&
+              rect.right <= innerWidth && rect.bottom <= innerHeight;
+          }), id + ' should be fully in view during the preview');
+        }
+      };
+      const checkReturn = async () => {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
+        assert.equal(await focused(),'mechanism');
+        await key('Tab');
+        assert.equal(await focused(),'pose');
+        await key('Shift+Tab');
+        assert.equal(await focused(),'mechanism');
+      };
+      await page.setViewportSize({width:390,height:667});
+      for (const dismiss of ['Enter', 'Escape']) {
+        await page.locator('#mechanism').focus();
+        await key('Tab');
+        assert.equal(await focused(),'pose');
+        await key('ArrowRight');
+        await checkPreview();
+        await key('Tab');
+        assert.equal(await focused(),'pose-apply');
+        await key('Tab');
+        assert.equal(await focused(),'pose-cancel');
+        await key(dismiss);
+        await checkReturn();
+        assert.equal(await source(),edited);
+        assert.deepEqual(await geometry(),before);
+      }
+
+      await page.locator('#mechanism').focus();
+      await key('ArrowRight');
+      await checkPreview();
+      await key('Tab');
+      assert.equal(await focused(),'pose');
+      await key('Tab');
+      assert.equal(await focused(),'pose-apply');
+      await key('Enter');
+      await checkReturn();
+      assert.equal(await source(),edited.replace('+045.000','+046.000'));
+      assert.notDeepEqual(await geometry(),before);
+      await key('Control+z');
+      assert.equal(await source(),edited);
+      assert.deepEqual(await geometry(),before);
+      await page.setViewportSize({width:390,height:844});
+      return 'Slider → Apply → Cancel and arm → slider → Apply; undo restored exact source and endpoint.';
+    });
 
     await scenario('session-only reload and browser errors', 'Reload the offline consumer.', 'Starter returns; no uncaught browser errors or failed requests.', async () => {
       await page.reload();

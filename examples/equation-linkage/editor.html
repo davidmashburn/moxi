@@ -13,7 +13,8 @@ textarea{width:100%;resize:vertical;min-height:210px;line-height:1.75;font:16px/
 math{font-size:1.45rem}pre{font:14px/1.7 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f2e9;padding:12px}summary{cursor:pointer;font-size:.85rem}
 #mechanism{display:block;width:100%;height:auto;background:#f1f5ee;border-radius:4px;touch-action:none;cursor:crosshair}#tip{fill:#e7a054;stroke:#7b441b;stroke-width:2}#bar{stroke:#285b52;stroke-width:6;stroke-linecap:round}
 .pose{display:grid;gap:5px;margin-top:14px}.pose input{width:100%;accent-color:#2c675a}output{display:block;line-height:1.5}.hint{color:#576f65;font-size:.86rem}.state{font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:#8c4d20}#diagnostic{font-size:.9rem;color:#8d371f;min-height:2.8em;margin:8px 0}#status{min-height:1.5em;font-size:.9rem}#coordinates{font-family:ui-monospace,monospace;font-size:.9rem;margin-top:12px}[hidden]{display:none!important}
-@media(max-width:760px){main{padding:16px}.workspace{grid-template-columns:1fr}h1{font-size:2.1rem}section{padding:16px}.equations{min-height:210px}}
+.pose-edit{display:none}
+@media(max-width:760px){main{padding:16px}.workspace{grid-template-columns:1fr}h1{font-size:2.1rem}section{padding:16px}.equations{min-height:210px}.pose-edit{display:block}}
 </style>
 <main><div class="eyebrow">Moxi · I21 · one moving bar</div><h1>Living linkage</h1>
 <p>Write the equations, edit their numbers in layout, or move the arm. Preview each change, then apply or cancel it.</p>
@@ -35,6 +36,10 @@ y = L * sin(θ)</pre><p class="hint">Length 40–140 mm; angle 0–90°. Edit ei
 <text x="334" y="345" fill="#547367" font-size="14">x / mm</text><text x="10" y="25" fill="#547367" font-size="14">y / mm</text></svg>
 <label class="pose" for="pose">Preview angle (whole degrees)<input id="pose" type="range" min="0" max="90" step="1"></label>
 <output id="phase" class="state"></output><output id="coordinates"></output>
+<div class="pose-edit">
+<div class="actions" role="group" aria-label="Pose preview actions"><button id="pose-apply">Apply change</button><button id="pose-cancel">Cancel preview</button></div>
+<div id="pose-status" class="hint"></div>
+</div>
 <p id="pose-help" class="hint">Drag the endpoint, use the slider, or focus the arm and press arrow keys (Shift: 10°). Release keeps a preview; Apply stores one change. Escape, pointer cancellation or losing window focus cancels a geometry preview. Apply or cancel equation drafts before moving the arm.</p>
 </section></div><p class="hint">Ideal rigid bar, zero thickness, no force or dynamics model. Session-only history (100 changes); reload starts fresh.</p></main>
 <script type="module">const projection = /* PROJECTION */null;

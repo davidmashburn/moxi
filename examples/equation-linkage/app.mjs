@@ -4,6 +4,8 @@ const Mode = Object.freeze({Layout: 'layout', Text: 'text'});
 const Gesture = Object.freeze({Pointer: 'pointer', Pose: 'pose'});
 const $ = id => document.getElementById(id);
 const model = new EquationLinkage();
+const applyButtons = [$('apply'), $('pose-apply')];
+const cancelButtons = [$('cancel'), $('pose-cancel')];
 let mode = Mode.Layout, gesture = null;
 const [ox, oy] = projection.origin;
 const dx = projection.maximum[0] - ox, dy = projection.maximum[1] - oy;
@@ -63,8 +65,8 @@ function sync(layout = true, message) {
   for (const input of $('layout').querySelectorAll('input'))
     input.disabled = doc.kind !== ParseKind.Ready && input !== document.activeElement;
   $('diagnostic').textContent = doc.kind === ParseKind.Invalid ? doc.message : '';
-  $('apply').disabled = !model.dirty || doc.kind !== ParseKind.Ready;
-  $('cancel').disabled = !model.dirty;
+  for (const button of applyButtons) button.disabled = !model.dirty || doc.kind !== ParseKind.Ready;
+  for (const button of cancelButtons) button.disabled = !model.dirty;
   $('undo').disabled = !model.canUndo;
   $('redo').disabled = !model.canRedo;
   const blocked = model.dirty && !gesture;
@@ -83,13 +85,20 @@ function sync(layout = true, message) {
     [ox + (x - ox) * shown.length / Limits.maxLength, oy + (y - oy) * shown.length / Limits.maxLength].join(',')).join(' '));
   $('coordinates').textContent = `L ${shown.length} mm · θ ${shown.angle}° · x ${point.x.toFixed(3)} mm · y ${point.y.toFixed(3)} mm`;
   $('phase').textContent = doc.kind === ParseKind.Invalid ? 'Invalid draft · applied geometry' : model.dirty ? 'Preview · not applied' : 'Applied configuration';
-  $('status').textContent = message || (model.dirty ? 'Draft retained. Apply to keep it, or cancel.' : 'Applied state. No pending edit.');
+  const status = message || (model.dirty ? 'Draft retained. Apply to keep it, or cancel.' : 'Applied state. No pending edit.');
+  $('status').textContent = status;
+  $('pose-status').textContent = status;
 }
 
 function cancel(message = 'Preview cancelled. Exact applied equations restored.') {
   gesture = null;
   model.cancel();
   sync(true, message);
+}
+function apply() {
+  gesture = null;
+  model.apply();
+  sync(true, 'Change applied. Undo restores its exact source and geometry.');
 }
 function pose(angle, kind) {
   if (!gesture) {
@@ -98,14 +107,27 @@ function pose(angle, kind) {
   }
   model.setDraft(angleSource(gesture.source, angle));
   sync(true, 'Angle preview. Apply stores one change; Escape cancels it.');
+  if (kind === Gesture.Pose) revealPoseStatus();
   return true;
 }
 
 $('show-text').onclick = () => { mode = Mode.Text; sync(); };
 $('show-layout').onclick = () => { mode = Mode.Layout; sync(); };
 $('equation-text').oninput = () => { gesture = null; model.setDraft($('equation-text').value); sync(false); };
-$('apply').onclick = () => { gesture = null; model.apply(); sync(true, 'Change applied. Undo restores its exact source and geometry.'); };
+function revealPoseStatus() {
+  const status = $('pose-status');
+  if (status.getClientRects().length) status.scrollIntoView({block: 'nearest'});
+}
+function finishPose(action) {
+  action();
+  // Both local buttons are now disabled. Keep keyboard navigation by the arm.
+  mechanism.focus({preventScroll: true});
+  revealPoseStatus();
+}
+$('apply').onclick = apply;
 $('cancel').onclick = () => cancel();
+$('pose-apply').onclick = () => finishPose(apply);
+$('pose-cancel').onclick = () => finishPose(cancel);
 $('undo').onclick = () => { gesture = null; model.undo(); sync(true, 'Undone. Exact equations and linked geometry restored.'); };
 $('redo').onclick = () => { gesture = null; model.redo(); sync(true, 'Redone. Exact equations and linked geometry restored.'); };
 $('pose').oninput = () => pose(Number($('pose').value), Gesture.Pose);
@@ -152,7 +174,12 @@ mechanism.onkeydown = event => {
   pose(Math.max(0, Math.min(90, Math.round(model.display.angle) + direction * (event.shiftKey ? 10 : 1))), Gesture.Pose);
 };
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') { event.preventDefault(); pointer = null; cancel(); }
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    pointer = null;
+    if (event.target === $('pose-apply') || event.target === $('pose-cancel')) finishPose(cancel);
+    else cancel();
+  }
   // Native textarea/input undo stays native. Buttons provide shared document
   // history; these shortcuts address it when focus is outside an editor leaf.
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA'].includes(event.target.tagName)) {
