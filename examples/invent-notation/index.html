@@ -12,7 +12,11 @@
 <label>Parallel group capacity <input type="number" name="capacity" min="1" max="8"></label>
 <label>Ticks per beat <input type="number" name="beat" min="1" max="8"></label>
 <p id="candidate"></p><button>Apply revision</button></form>
-</section><section><h2>Movement score</h2><p>Use ↑ and ↓ to select a slot. Add phrases inside a sequence or parallel group.</p>
+</section><section><h2>Movement score</h2>
+<p><button id="export-notation">Download notation and starter score</button></p>
+<label for="import-notation">Import notation and starter score</label>
+<input id="import-notation" type="file" accept=".json,application/json">
+<p>Use ↑ and ↓ to select a slot. Add phrases inside a sequence or parallel group.</p>
 <div id="slots" role="group" aria-label="Score slots"></div><div id="insert"></div>
 <label id="duration">Motion beats <input id="beats" type="number" min="1" max="16"></label>
 <button id="undo">Undo edit</button>

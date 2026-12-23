@@ -1,5 +1,6 @@
 import {Kind, Timing, nodes, selected, edit, append, revise, schedule, angleAt} from "./score.mjs";
 import {openScore} from "./persistence.mjs";
+import {Handoff, packNotation, unpackNotation} from "./handoff.mjs";
 
 const $ = id => document.getElementById(id);
 const fields = $("rules").elements;
@@ -7,12 +8,13 @@ const persistence = openScore();
 let doc = persistence.doc, history = [], recoveryURLs = [];
 let compiled, plotRequest = 0;
 function report(message) { $("status").textContent = message; }
-function change(fn, message) {
+function change(fn, message, reset = false) {
   try {
     const next = fn(doc);
     persistence.save(next);
     history.push(doc);
     doc = next;
+    if (reset) resetForm();
     draw();
     report(message);
   } catch (error) {
@@ -168,3 +170,20 @@ $("undo").onclick = () => {
   } catch (error) { report(error.message); }
 };
 resetForm(); draw(); report(persistence.loadFailed ? "Saved score could not be opened. Showing the starter score. Original saved source will not be replaced without a recovery copy." : "");
+
+$("export-notation").onclick = () => {
+  const url = URL.createObjectURL(new Blob([packNotation(doc)], {type:'application/json'}));
+  const link = document.createElement('a');
+  link.href = url; link.download = 'moxi-notation-starter.json'; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+};
+$("import-notation").onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  try {
+    if (file.size > Handoff.maxBytes) throw new Error('Notation bundle is too large.');
+    const next = unpackNotation(await file.text());
+    change(() => next, 'Notation and starter score imported.', true);
+  } catch (error) { report('Import rejected. ' + error.message); }
+  finally { event.target.value = ''; }
+};

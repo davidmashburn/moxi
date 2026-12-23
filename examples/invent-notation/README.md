@@ -65,3 +65,16 @@ saved tree after undo and reload. These two serial arrangements use the same gra
 | Render and recovery | Chrome decoded the Moxi SVG, rejected a malformed plot request with HTTP 400, and reopened the six-tick result at phone width without horizontal overflow. The replay recorded zero page exceptions. |
 
 Seven core tests cover schedule semantics, atomic rejection, identity, serialization, timing, sketch conversion and insertion constraints. Ten persistence tests cover exact source retention, selection/edit/reload, archive and active-write failures, earlier recovery copies and denied reads. The browser replay also checks actual recovery downloads, failed selection/edit/undo handlers and restarting the host on the same origin. The editor offers two built-in timing rules. It does not accept user-written evaluators. The second-score replay adds WebKit coverage for nested composition, revisions, undo and reload; recovery checks remain Chrome-only. Native Mojo UI, collaborative editing, free-form grammar authoring and screen-reader behavior remain unverified. Second-author completion, discoverability and prediction accuracy require a participant study.
+
+## Portable notation handoff
+
+Use **Download notation and starter score**, then open Phrase Studio in another
+profile and choose the downloaded JSON under **Import notation and starter score**.
+The bundle carries the named notation, order, timing mode, complete score tree,
+slot IDs, selected slot, next ID and sketch. Import replaces the active score and
+can be undone. Recovery archives stay in the receiving profile. The importer
+accepts version 1 bundles using this editor's phrase grammar. It rejects
+incompatible versions, invalid scores and oversized bundles before saving.
+Apply form edits before downloading to include them in the saved score.
+
+Run `node examples/invent-notation/handoff.test.mjs` to check both timing modes.

@@ -190,6 +190,70 @@ def replay(page, url, output):
             "observed_step_reload": actual, "edited": edited}
 
 
+
+def portable_handoff(browser, url, source_result, output):
+    """Move both existing replay scores between fresh, isolated browser profiles."""
+    cases = [("serial", source_result["observed_reload"], REVERSE),
+             ("step", source_result["edited"], STEP_EDIT)]
+    receipts = []
+    for mode, original, expected in cases:
+        sender = browser.new_context(accept_downloads=True)
+        receiver = browser.new_context(accept_downloads=True)
+        errors = []
+        for context in (sender, receiver):
+            context.on('page', lambda page: page.on('pageerror', lambda error: errors.append(str(error))))
+        try:
+            for context in (sender, receiver):
+                context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url) or route.request.url.startswith("blob:") else route.abort())
+            source = sender.new_page(); source.goto(url)
+            source.evaluate("([key,doc]) => localStorage.setItem(key, JSON.stringify(doc))", [SCORE_KEY, original])
+            source.reload()
+            with source.expect_download() as download:
+                source.locator("#export-notation").click()
+            bundle_path = output / f"handoff-{mode}.json"
+            download.value.save_as(bundle_path)
+            bundle = json.loads(bundle_path.read_text())
+            assert bundle["score"] == original
+            target = receiver.new_page(); target.goto(url)
+            recovery_key = SCORE_KEY + ".recovery"
+            archive = ["exact retained source Ω", "second retained source"]
+            target.evaluate("([key,value]) => localStorage.setItem(key,JSON.stringify(value))", [recovery_key, archive])
+            target.reload()
+            target.locator("[name=motion]").fill("Unapplied μ")
+            before = target.evaluate("() => ({...localStorage})")
+            summary = target.locator("#summary").inner_text()
+            for index, mutate in enumerate([lambda b:b.update(version=999), lambda b:b.update(grammar="other"), lambda b:b["score"].update(format=999), lambda b:b["score"]["schema"]["names"].update(future="New type")]):
+                bad = json.loads(bundle_path.read_text()); mutate(bad)
+                invalid_path = output / f"invalid-{mode}-{index}.json"
+                invalid_path.write_text(json.dumps(bad))
+                target.locator("#import-notation").set_input_files(invalid_path)
+                expect(target.locator("#status")).to_contain_text("Import rejected.")
+                assert target.evaluate("() => ({...localStorage})") == before
+                expect(target.locator("[name=motion]")).to_have_value("Unapplied μ")
+                assert target.locator("#summary").inner_text() == summary
+            target.locator("#import-notation").set_input_files(bundle_path)
+            expect(target.locator("#status")).to_have_text("Notation and starter score imported.")
+            assert json.loads(target.evaluate("key=>localStorage.getItem(key)", SCORE_KEY)) == original
+            assert json.loads(target.evaluate("key=>localStorage.getItem(key)", recovery_key)) == archive
+            assert target.locator("#timeline > div").all_text_contents() == expected
+            # Import undo must restore the receiving profile's preceding score.
+            target.locator("#undo").click()
+            assert target.locator("#summary").inner_text() == summary
+            expect(target.locator("[name=motion]")).to_have_value("Sweep")
+            assert json.loads(target.evaluate("key=>localStorage.getItem(key)", recovery_key)) == archive
+            target.locator("#import-notation").set_input_files(bundle_path)
+            expect(target.locator("#status")).to_have_text("Notation and starter score imported.")
+            target.reload()
+            assert json.loads(target.evaluate("key=>localStorage.getItem(key)", SCORE_KEY)) == original
+            assert target.locator("#timeline > div").all_text_contents() == expected
+            target.locator("#curve").evaluate("img => img.decode()")
+            target.screenshot(path=output / f"handoff-{mode}.png", full_page=True)
+            assert not errors, errors
+            receipts.append({"mode":mode,"doc":original,"timeline":expected,"fresh_profile":True,"reloaded":True,"rejected_bundles":4,"undo_restored_receiver":True,"draft_and_archives_unchanged_after_rejection":True})
+        finally:
+            sender.close(); receiver.close()
+    return receipts
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=["webkit", "chrome"], default="webkit")
@@ -210,6 +274,7 @@ if __name__ == "__main__":
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             result = replay(page, url, args.evidence)
+            result["portable"] = portable_handoff(browser, url, result, args.evidence)
             assert not errors, errors
             result.update(browser=args.browser, version=browser.version, url=url,
                           viewport={"width": 1280, "height": 900}, page_errors=errors,

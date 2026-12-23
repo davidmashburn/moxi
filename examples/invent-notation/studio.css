@@ -13,6 +13,7 @@ fieldset { border:1px solid #b3c3b9; margin:0 0 12px; padding:8px 12px}
 label { display:flex; justify-content:space-between; gap:8px; align-items:center; margin:8px 0}
 input,select,button { font:inherit; color:inherit}
 input,select { max-width:58%; padding:4px; border:1px solid #829a92; background:#fffef8; border-radius:4px}
+#import-notation { box-sizing:border-box; max-width:100%}
 input[type=number] { width:58px}
 button { padding:7px 11px; border:1px solid #718e83; background:#fffdf7; border-radius:5px; cursor:pointer; margin:3px}
 button:disabled { opacity:.5}
