@@ -60,6 +60,36 @@ The note is deliberately not a dependency. History retains 64 document edits.
 This small session has no save/load feature; relaunch starts the documented
 synthetic fixture.
 
+## Inspect a fit without applying it
+
+A low average error can hide a large miss at one knot. From the repository
+root, run the same search on a fresh copy of the demo model without opening
+a window. The second command sets the seven interior targets in degrees.
+
+```sh
+pixi run --locked mojo run examples/motion-model/fit_report.mojo
+pixi run --locked mojo run examples/motion-model/fit_report.mojo 0 30 52 72 57 49 35 19
+```
+
+The first argument selects a retained candidate, starting at zero. Omit the
+seven angles to use the example target, or supply seven integers from −20 to
+120. The report compares the original and proposed parameters and shows
+predicted angle minus target at each knot. In the second example the proposed
+RMS error is 3.67°, yet the arm falls 7° short at 0.75 seconds. If no candidate
+qualifies, the report gives the best error among the 117 pairs checked.
+
+## Verification
+
+Run the history checks and recompute the five example reports independently
+with Python from the repository root.
+
+```sh
+pixi run --locked mojo run examples/motion-model/receipt_check.mojo
+mkdir -p dist/motion-model
+pixi run --locked mojo build examples/motion-model/fit_report.mojo -o dist/motion-model/fit-report
+python3 examples/motion-model/verify_receipts.py dist/motion-model/fit-report dist/motion-model/reports
+```
+
 `model_check.mojo` checks independent analytic values, all 117 model pairs and
 23,517 sampled bounds, transaction ownership, proposal lifecycle and recovery.
 The normal executable's `--replay DIRECTORY` option exercises its mounted
