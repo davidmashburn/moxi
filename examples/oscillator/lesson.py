@@ -1,5 +1,6 @@
 """Fixed, undamped spring released from rest. All inputs use SI units."""
 from dataclasses import dataclass
+from random import Random
 from math import cos, isfinite, pi, sin, sqrt
 
 from xml.etree import ElementTree as ET
@@ -37,6 +38,23 @@ class Spring:
 
 BASE = Spring(1, 16, .5)
 TRANSFER = Spring(2, 32, .75)
+
+
+# Prompt parameters only. Periods are computed independently when revealed.
+ASSESSMENT_BANK = (
+    Spring(3, 12, .6), Spring(2, 72, .4), Spring(8, 8, .8),
+    Spring(9, 36, .25), Spring(1, 64, .75), Spring(3, 48, .7),
+)
+
+
+def draw_assessment(seed, explored=()):
+    """Deterministically select an unseen parameter triple, or fail closed."""
+    seen = {tuple(values) for values in explored}
+    pool = [spring for spring in ASSESSMENT_BANK
+            if (spring.mass, spring.stiffness, spring.amplitude) not in seen]
+    if not pool:
+        raise ValueError("All assessment cases have already been explored.")
+    return Random(seed).choice(pool)
 
 
 def comparison(run, time):

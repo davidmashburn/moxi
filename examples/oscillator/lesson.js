@@ -1,6 +1,26 @@
 const el = id => document.getElementById(id);
 const fields = ["m", "k", "a", "t"];
 let cases, committed, checkpoint, exploring = false, revision = 0;
+const assessmentKey = "moxi-spring-assessment-v1";
+let assessment = JSON.parse(sessionStorage.getItem(assessmentKey) || "null");
+let assessmentPending = false;
+const exploredKey = "moxi-spring-explored-v1";
+const explored = new Set(JSON.parse(sessionStorage.getItem(exploredKey) || "[]"));
+const persistAssessment = () => sessionStorage.setItem(assessmentKey, JSON.stringify(assessment));
+const springKey = p => JSON.stringify([+p.m, +p.k, +p.a]);
+function showAssessment() {
+    if (!assessment) return;
+    const r = assessment.parameters;
+    el("prompt").textContent = describe({m:r.mass, k:r.stiffness, a:r.amplitude});
+    el("answer").value = assessment.answer;
+    el("answer").readOnly = assessment.frozen;
+}
+el("answer").oninput = () => {
+    if (assessment && !assessment.frozen) {
+        assessment.answer = el("answer").value;
+        persistAssessment();
+    }
+};
 const LessonStage = Object.freeze({Prediction: "prediction", Comparison: "comparison", Explanation: "explanation", Revealed: "revealed"});
 let stage = LessonStage.Prediction, revealRevision = 0, playbackStep = 0, stepPending = false;
 const Action = Object.freeze({Predict: "predict", SetTrial: "set-trial", Compare: "compare", Inspect: "inspect", Observe: "observe"});
@@ -35,8 +55,8 @@ function requireText(id, text) {
     el(id).focus();
     return false;
 }
-async function read(url) {
-    const response = await fetch(url);
+async function read(url, options) {
+    const response = await fetch(url, options);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     return data;
@@ -78,6 +98,8 @@ async function compare(p = values(), {focusSample = false, applyValues = false} 
 }
 function displayRun(run) {
     committed = run;
+    explored.add(springKey(run.p));
+    sessionStorage.setItem(exploredKey, JSON.stringify([...explored]));
     const {p, data} = run;
     el("chart").innerHTML = data.svg;
     el("scrub").value = p.t;
@@ -163,7 +185,9 @@ el("restore").onclick = () => {
     el("transfer").hidden = stage !== LessonStage.Explanation && stage !== LessonStage.Revealed;
     el("answer").value = checkpoint.answer;
     el("definition").hidden = checkpoint.definitionHidden;
-    el("answer").readOnly = el("reveal").disabled = stage === LessonStage.Revealed;
+    // The attempt survives checkpoint rollback, but feedback follows the saved disclosure.
+    if (assessment) showAssessment();
+    el("reveal").disabled = stage === LessonStage.Revealed;
     for (const key of ["prompt", "answerError", "feedback"]) el(key).textContent = checkpoint[key];
     el("note").value = checkpoint.note;
     el("note").setSelectionRange(...checkpoint.noteSelection);
@@ -196,9 +220,26 @@ el("download").onclick = () => {
     anchor.href = url; anchor.download = "spring-report.html"; anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-el("next").onclick = () => {
-    const r = cases.transfer;
-    el("prompt").textContent = describe({m:r.mass, k:r.stiffness, a:r.amplitude});
+el("next").onclick = async () => {
+    if (assessmentPending) return;
+    if (!assessment) {
+        assessmentPending = true;
+        const request = revision;
+        el("next").disabled = true;
+        try {
+            const seed = new URLSearchParams(location.search).get("seed") || Math.floor(Math.random() * 2 ** 32);
+            const parameters = await read("/assessment", {method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({seed, explored: [...explored].map(key => JSON.parse(key))})});
+            // Edits, comparisons and restore supersede this draw before it can
+            // become a stored attempt or appear in the lesson.
+            if (request !== revision) return;
+            assessment = {seed, parameters, answer:"", frozen:false};
+            persistAssessment();
+        } catch (err) { if (request === revision) message(err.message); return; }
+        finally { assessmentPending = false; el("next").disabled = false; }
+    }
+    showAssessment();
     el("transfer").hidden = false;
     if (stage !== LessonStage.Revealed) stage = LessonStage.Explanation;
     el("answer").focus();
@@ -210,7 +251,14 @@ el("reveal").onclick = async () => {
         return;
     }
     el("answerError").textContent = "";
-    const r = cases.transfer;
+    // Freeze before starting the request, including failures and interruption.
+    if (!assessment.frozen) {
+        assessment.answer = el("answer").value;
+        assessment.frozen = true;
+        persistAssessment();
+    }
+    showAssessment();
+    const r = assessment.parameters;
     const request = ++revealRevision;
     try {
         const data = await read("/run?" + new URLSearchParams({m:r.mass, k:r.stiffness, a:r.amplitude, t:0}));
@@ -218,7 +266,7 @@ el("reveal").onclick = async () => {
         stage = LessonStage.Revealed;
         el("answer").readOnly = el("reveal").disabled = true;
         message("");
-        el("feedback").textContent = `Model period ${fmt(data.period)} s. Mass and stiffness both doubled, preserving m/k. Amplitude changes displacement but leaves the ideal period unchanged.`;
+        el("feedback").textContent = `Model period ${fmt(data.period)} s. Reference ${fmt(data.reference)} s; ratio ${fmt(data.period/data.reference)}×. Compare the mass/stiffness ratio m/k. Amplitude changes displacement but leaves the ideal period unchanged.`;
     } catch (err) { if (request === revealRevision) message(err.message); }
 };
 

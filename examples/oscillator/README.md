@@ -40,4 +40,23 @@ All lesson actions in the nine-frame capture route use Tab, editing keys and Ent
 
 ## Open gates
 
-The browser regressions exercised synthetic inputs in Chrome and Playwright WebKit on macOS. Actual learners, transfer of understanding, assistive technology, physical input and other operating systems remain untested. The fixed transfer prompt can be anticipated through free exploration. The phase matrix is constrained by the spring model, the notation inspector uses fixed expressions, and the checkpoint and report last for one page session. Teacher authoring beyond editing the fixtures and prompts is open.
+The browser regressions exercised synthetic inputs in Chrome and Playwright WebKit on macOS. Actual learners, transfer of understanding, assistive technology, physical input and other operating systems remain untested. The seeded assessment bank excludes explored parameter triples; it is a practice prompt, not a secure assessment service. The phase matrix is constrained by the spring model, the notation inspector uses fixed expressions, and the checkpoint and report last for one page session. Teacher authoring beyond editing the fixtures and prompts is open.
+
+## Seeded transfer trial
+
+Draw an unfamiliar case after comparing runs. The draw excludes parameter triples
+already explored in this tab, including comparisons made before a reload or
+checkpoint restore. History is stored independently of checkpoint rollback. A `?seed=42` URL reproduces the draw with the same
+exploration history. The server returns only prompt parameters, not the period. Draw history uses
+a POST body bounded to 64 KiB and 1000 distinct cases; excess history fails
+closed. A response superseded by a parameter edit is discarded before storage.
+Submitting an explanation freezes it before the model request, including failed
+requests. The case and explanation persist in this tab’s session storage through
+reload; checkpoints restore disclosure without replacing the attempt. A frozen
+answer can retry feedback after an interruption. Clearing tab session storage
+starts a fresh attempt. This is local practice behavior, not tamper resistance.
+
+`test_assessment_browser.py` exercises unseen selection, empty-answer gating,
+failed-request freezing, checkpoint recovery and reload in headless Chrome, using
+loopback only. Core tests check every bank period against an independent formula.
+Actual learner transfer and assistive-technology behavior remain unmeasured.

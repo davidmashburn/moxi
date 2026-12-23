@@ -2,7 +2,7 @@ import math
 import unittest
 from xml.etree import ElementTree
 
-from lesson import BASE, TRANSFER, Spring, comparison
+from lesson import BASE, TRANSFER, Spring, comparison, ASSESSMENT_BANK, draw_assessment
 
 
 class SpringTest(unittest.TestCase):
@@ -54,3 +54,24 @@ class SpringTest(unittest.TestCase):
                          ["Reference (1 kg)", "Trial (9 kg)", "Time probe"])
         self.assertEqual([line.get("stroke") for line in legend.findall("{*}line")],
                          [line.get("stroke") for line in root.findall(".//{*}polyline")])
+
+
+class AssessmentTest(unittest.TestCase):
+    def test_seeded_draw_excludes_exploration(self):
+        first = draw_assessment(42)
+        self.assertEqual(first, draw_assessment(42))
+        excluded = [(first.mass, first.stiffness, first.amplitude)]
+        self.assertNotEqual(first, draw_assessment(42, excluded))
+        with self.assertRaises(ValueError):
+            draw_assessment(42, [(s.mass, s.stiffness, s.amplitude) for s in ASSESSMENT_BANK])
+
+    def test_all_bank_periods_against_independent_formula_and_returns(self):
+        for spring in ASSESSMENT_BANK:
+            with self.subTest(spring=spring):
+                period = 2 * math.pi * math.sqrt(spring.mass / spring.stiffness)
+                self.assertAlmostEqual(spring.period, period)
+                x, velocity = spring.sample(period)
+                self.assertAlmostEqual(x, spring.amplitude)
+                self.assertAlmostEqual(velocity, 0)
+                self.assertNotEqual(spring, BASE)
+                self.assertNotEqual(spring, Spring(4, 16, .5))

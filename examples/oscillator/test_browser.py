@@ -101,9 +101,10 @@ class BrowserTest(unittest.TestCase):
 
     def reveal(self, text):
         self.click("next")
-        self.field("answer").fill(text)
+        if not self.field("answer").evaluate("e => e.readOnly"):
+            self.field("answer").fill(text)
         self.click("reveal")
-        expect(self.field("feedback")).to_contain_text("1.571 s")
+        expect(self.field("feedback")).to_contain_text("Model period ")
 
     def capture(self, name, target):
         self.field(target).scroll_into_view_if_needed()
@@ -118,34 +119,34 @@ class BrowserTest(unittest.TestCase):
         self.click("restore")
         expect(self.field("checkpoint")).to_have_text("Checkpoint restored.")
         expect(self.field("transfer")).to_be_hidden()
-        expect(self.field("answer")).to_have_value("")
-        self.assertFalse(self.field("answer").evaluate("e => e.readOnly"))
+        expect(self.field("answer")).to_have_value("Exploration explanation")
+        self.assertTrue(self.field("answer").evaluate("e => e.readOnly"))
         expect(self.field("reveal")).to_be_enabled()
         expect(self.field("feedback")).to_be_empty()
         expect(self.field("note")).to_have_value("Original observation")
         expect(self.field("prediction")).to_have_value("Four times the mass should double the period.")
         self.click("next")
         self.click("reveal")
-        expect(self.field("answerError")).to_contain_text("Write an explanation")
-        expect(self.field("feedback")).to_be_empty()
+        expect(self.field("feedback")).to_contain_text("Model period ")
         self.capture("checkpoint-unrevealed.png", "transfer")
 
-    def test_checkpoint_retains_partial_and_revealed_answers(self):
+    def test_checkpoint_retains_first_submission_and_saved_disclosure(self):
         self.begin()
         self.click("next")
         self.field("answer").fill("Unfinished explanation")
         self.click("branch")
         self.field("answer").fill("Branch explanation")
         self.click("reveal")
-        expect(self.field("feedback")).to_contain_text("1.571 s")
+        expect(self.field("feedback")).to_contain_text("Model period ")
         self.click("restore")
         expect(self.field("checkpoint")).to_have_text("Checkpoint restored.")
         expect(self.field("transfer")).to_be_visible()
-        expect(self.field("answer")).to_have_value("Unfinished explanation")
+        expect(self.field("answer")).to_have_value("Branch explanation")
+        self.assertTrue(self.field("answer").evaluate("e => e.readOnly"))
         expect(self.field("reveal")).to_be_enabled()
         expect(self.field("feedback")).to_be_empty()
         self.click("reveal")
-        expect(self.field("feedback")).to_contain_text("1.571 s")
+        expect(self.field("feedback")).to_contain_text("Model period ")
         feedback = self.field("feedback").inner_text()
         self.click("branch")
         self.click("restore")
@@ -215,7 +216,7 @@ class BrowserTest(unittest.TestCase):
         expect(self.field("summary")).to_contain_text("3.142 s")
         expect(self.field("transfer")).to_be_hidden()
         expect(self.field("feedback")).to_be_empty()
-        expect(self.field("answer")).to_have_value("")
+        expect(self.field("answer")).to_have_value("Late branch explanation")
         self.page.unroute("**/run?*")
 
     def test_restore_uses_saved_result_when_network_is_unavailable(self):
@@ -249,11 +250,11 @@ class BrowserTest(unittest.TestCase):
         expect(self.field("error")).not_to_have_text(compare_error)
         expect(self.field("error")).not_to_be_empty()
         expect(self.field("reveal")).to_be_enabled()
-        self.assertFalse(self.field("answer").evaluate("e => e.readOnly"))
+        self.assertTrue(self.field("answer").evaluate("e => e.readOnly"))
         expect(self.field("feedback")).to_be_empty()
         self.page.unroute("**/run?*")
         self.click("reveal")
-        expect(self.field("feedback")).to_contain_text("1.571 s")
+        expect(self.field("feedback")).to_contain_text("Model period ")
         self.click("compare")
         expect(self.field("summary")).to_contain_text("4.712 s")
         expect(self.field("insert")).to_be_enabled()
@@ -391,17 +392,19 @@ class BrowserTest(unittest.TestCase):
 
     def test_playback_recovers_from_interruptions_at_each_boundary(self):
         def state():
+            # Attempt text/freeze persists independently of recorded checkpoints;
+            # test_assessment_browser verifies that boundary explicitly.
             return self.page.evaluate("""() => {
                 const field = id => document.getElementById(id);
                 const read = (ids, property) => Object.fromEntries(
                     ids.map(id => [id, field(id)[property]]));
                 const note = field('note');
                 return [
-                    read(['prediction', 'm', 'k', 'a', 't', 'scrub', 'column', 'note', 'answer'], 'value'),
+                    read(['prediction', 'm', 'k', 'a', 't', 'scrub', 'column', 'note'], 'value'),
                     read(['lab', 'result', 'transfer'], 'hidden'),
                     read(['summary', 'point', 'basis', 'term', 'feedback', 'error'], 'textContent'),
                     [note.selectionStart, note.selectionEnd, note.selectionDirection],
-                    field('answer').readOnly, field('reveal').disabled,
+                    field('reveal').disabled,
                     document.querySelector('#recordedSteps [aria-current]').textContent,
                 ];
             }""")

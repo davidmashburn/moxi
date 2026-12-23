@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from lesson import BASE, TRANSFER, Spring, comparison
+from lesson import BASE, Spring, comparison, draw_assessment
 
 ROOT = Path(__file__).resolve().parent
 
@@ -24,7 +24,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.respond(200, "application/json", json.dumps(result).encode())
         elif url.path == "/cases":
-            data = {key: vars(value) for key, value in (("reference", BASE), ("transfer", TRANSFER))}
+            data = {"reference": vars(BASE)}
             self.respond(200, "application/json", json.dumps(data).encode())
         elif url.path in ("/", "/lesson.js", "/style.css"):
             file, mime = {"/": ("index.html", "text/html"), "/lesson.js": ("lesson.js", "text/javascript"),
@@ -32,6 +32,25 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200, mime, (ROOT / file).read_bytes())
         else:
             self.send_error(404)
+
+    def do_POST(self):
+        if urlsplit(self.path).path != "/assessment":
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 65536:
+                raise ValueError("Assessment history must fit within 64 KiB.")
+            query = json.loads(self.rfile.read(length))
+            seed = int(query["seed"])
+            explored = query.get("explored", [])
+            if not isinstance(explored, list) or len(explored) > 1000:
+                raise ValueError("Assessment history supports at most 1000 distinct cases.")
+            data = vars(draw_assessment(seed, explored))
+        except (KeyError, ValueError, TypeError) as exc:
+            self.respond(400, "application/json", json.dumps({"error": str(exc)}).encode())
+            return
+        self.respond(200, "application/json", json.dumps(data).encode())
 
     def respond(self, status, mime, content):
         self.send_response(status)
