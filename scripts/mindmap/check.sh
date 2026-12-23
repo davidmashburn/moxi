@@ -24,6 +24,7 @@ case "$mode" in
     build_storage -shared -fPIC -lxml2 -o dist/moxi-mindmap-storage.dylib > /tmp/moxi-d04-storage-build.log 2>&1
     python3 tests/mindmap/storage_test.py "$PWD/dist/moxi-mindmap-storage.dylib" > /tmp/moxi-d04-storage-test.log 2>&1
     cat /tmp/moxi-d04-storage-test.log
+    python3 tests/mindmap/storage_crash_test.py
     build_storage -c -o dist/mindmap-storage.o > /tmp/moxi-d04-save-session-build.log 2>&1
     clang -c -fobjc-arc -Wall -Wextra -Werror native/macos_system_services.m -o dist/mindmap-system.o >> /tmp/moxi-d04-save-session-build.log 2>&1
     mojo build -I src -Xlinker "$PWD/dist/mindmap-storage.o" -Xlinker "$PWD/dist/mindmap-system.o" -Xlinker -lc++ -Xlinker -lxml2 -Xlinker -framework -Xlinker Cocoa tests/mindmap/save_session.mojo -o dist/moxi-mindmap-save-session >> /tmp/moxi-d04-save-session-build.log 2>&1
