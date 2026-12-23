@@ -22,6 +22,7 @@ from moxi_plot import (
     altair_plot_theme,
 )
 from moxi.scene_text import SceneTextStyle, TEXT_ALIGN_CENTER, TEXT_ALIGN_END
+from moxi_plot.plotting import SelectedMarkers
 from moxi_plot.axis_text import measure_axis_line
 from std.math import ceil
 from moxi_plot.fixtures import make_plot_scenario
@@ -102,7 +103,103 @@ def check_proportional_axes() raises:
         test_check(labels == (13 if width >= 586 else 7))
 
 
+def check_fitted_projection() raises:
+    var theme = altair_plot_theme()
+    var plot = Plot(Rect(0, 0, 720, 360), theme)
+    var layer = plot.add_series("sample", theme.mark, PLOT_SCATTER)
+    plot.series[0].marker_size = theme.marker_diameter
+    _ = plot.add_point(layer, 57, 84)
+    plot.set_title("Response")
+    plot.set_legend_visible(False)
+    plot.set_x_domain(0, 100)
+    plot.set_y_domain(0, 100)
+    var center = plot.screen_point(plot.series[0].points[0])
+    # Exact interpolation on [29, 714] and [338, 27], rounded at the end.
+    test_check(center.x == Float32(419.45) and center.y == Float32(76.76))
+    var markers = SelectedMarkers()
+    for selected in range(2):
+        if selected:
+            _ = markers.add((0, 0))
+        var radius = (theme.selection_diameter if selected else theme.marker_diameter) / 2
+        var hit = plot.hit_painted_circle(center, markers)
+        test_check(hit.row_key == 0 and hit.distance_squared == 0)
+        var found = False
+        for cmd in plot.build_scene(selected_markers=markers).commands:
+            if cmd.id == 2000 + layer * 100:
+                test_check(cmd.corner_radius == radius)
+                test_check(cmd.bounds.x + radius == center.x and cmd.bounds.y + radius == center.y)
+                found = True
+        test_check(found)
+        test_check(plot.hit_painted_circle(Point(center.x + radius - 0.001, center.y), markers).row_key == 0)
+        test_check(not plot.hit_painted_circle(Point(center.x + radius + 0.001, center.y), markers).found())
+    # The same input still uses the ordinary mapper outside fitted scatter.
+    plot.fit_scatter_symbols = False
+    test_check(plot.screen_point(plot.series[0].points[0]).x == plot.x_scale.map(57))
+    plot.fit_scatter_symbols = True
+    _ = plot.add_point(layer, 100, 0)
+    plot.update_plot_area()
+    var edge = plot.screen_point(plot.series[0].points[1])
+    test_check(edge.x == plot.x_scale.pixel_max and edge.y == plot.y_scale.pixel_min)
+    plot.set_x_scale(SCALE_LINEAR, reverse=True)
+    plot.set_y_scale(SCALE_LINEAR, reverse=True)
+    _ = plot.add_point(layer, 110, -10)
+    plot.update_plot_area()
+    var outside = plot.screen_point(plot.series[0].points[2])
+    test_check(outside.x < plot.plot_area.x and outside.y < plot.plot_area.y)
+    test_check(plot.bounds.contains(outside))
+
+
+def check_fitted_margins() raises:
+    # At provisional width 400 the extrapolated x is just above 428 in
+    # Float32. Rounding it down to 428 before fitting loses a pixel of margin.
+    var theme = altair_plot_theme()
+    var plot = Plot(Rect(11, 13, 400, 260), theme)
+    var layer = plot.add_series("probe", theme.mark, PLOT_SCATTER)
+    _ = plot.add_point(layer, 107, 50)
+    _ = plot.add_point(layer, 0, 0)
+    _ = plot.add_point(layer, 43, 71)
+    plot.set_title("Calibrated")
+    plot.set_legend_visible(False)
+    plot.set_x_domain(0, 100)
+    plot.set_y_domain(0, 100)
+    test_check(plot.plot_area.width == 334)
+    var markers = SelectedMarkers()
+    test_check(plot.hit_painted_circle(Point(394.875, 145.5), markers).row_key == 0)
+    test_check(not plot.hit_painted_circle(Point(400.875, 145.5), markers).found())
+
+
+def check_fitted_packet_sampling() raises:
+    # Row 0 rounds across the boundary of the last two grid columns.
+    # Sampling must keep rows 0 and 1 while drawing at the corrected centers.
+    var theme = altair_plot_theme()
+    var plot = Plot(Rect(0, 0, 720, 360), theme)
+    var layer = plot.add_series("probe", theme.mark, PLOT_SCATTER)
+    _ = plot.add_point(layer, 83.33332824707031, 50)
+    _ = plot.add_point(layer, 91.66666412353516, 50)
+    for _ in range(16):
+        _ = plot.add_point(layer, 75, 50)
+    plot.set_title("Response")
+    plot.set_legend_visible(False)
+    plot.set_x_domain(0, 100)
+    plot.set_y_domain(0, 100)
+    plot.set_scatter_point_limit(17)
+    var indices = plot.packet_scatter_indices(layer)
+    var packet = plot.build_render_packet()
+    test_check(len(indices) == 2 and indices[0] == 0 and indices[1] == 1)
+    test_check(packet.instance_count() == 2)
+    for i in range(2):
+        var item = packet.instance(i)
+        var center = plot.screen_point(plot.series[0].points[i])
+        test_check(item.bounds.x + item.corner_radius == center.x)
+        test_check(item.bounds.y + item.corner_radius == center.y)
+        test_check(plot.hit_painted_circle(center, SelectedMarkers()).row_key == i)
+    test_check(plot.screen_point(plot.series[0].points[0]).x == Float32(599.83331298828125))
+
+
 def main() raises:
+    check_fitted_packet_sampling()
+    check_fitted_margins()
+    check_fitted_projection()
     check_proportional_axes()
     var plot = Plot(Rect(0.0, 0.0, 320.0, 240.0))
     plot.set_title("test plot")

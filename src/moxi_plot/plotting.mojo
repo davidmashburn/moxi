@@ -15,7 +15,7 @@ from .plot_theme import PlotInteractionColors, PlotTheme
 from .plot_point import PlotGlyphKind
 from moxi.label_font import LABEL_FONT, anchored_label_cell
 from std.collections import List, Set
-from std.math import ceil, sqrt, round
+from std.math import ceil, sqrt, round, isfinite
 
 
 from moxi.geometry import Point, Rect
@@ -200,6 +200,22 @@ def _append_plot_text(
 
 # Series and source-point indices identify a rendered mark even when row keys repeat.
 comptime SelectedMarkers = Set[Tuple[Int, Int]]
+
+
+def _project_fitted_symbol(scale: PlotScale, value: Float32) -> Float32:
+    """Project an unclamped mark after layout, rounding only the final pixel."""
+    var lower = Float64(scale.data_min)
+    var start = Float64(scale.pixel_min)
+    var domain = Float64(scale.data_max) - lower
+    var span = Float64(scale.pixel_max) - start
+    if (
+        scale.kind != SCALE_LINEAR or domain <= 0 or span == 0
+        or not isfinite(domain) or not isfinite(span) or not isfinite(value)
+    ):
+        return scale.map(value, False)
+    if value == scale.data_max:
+        return scale.pixel_max
+    return Float32(start + (Float64(value) - lower) / domain * span)
 
 
 def _include_selected_markers(mut indices: List[Int], series: Int, count: Int, selected: SelectedMarkers):
@@ -1062,7 +1078,7 @@ struct Plot:
         self._rebuild_facet_scales()
         self._touch()
 
-    def _screen_point(self, point: PlotPoint) -> Point:
+    def _screen_point(self, point: PlotPoint, *, for_sampling: Bool = False) -> Point:
         var x_scale = self.x_scale
         var y_scale = self.y_scale
         var facet_row_index = self._facet_index(point.facet_value)
@@ -1079,9 +1095,16 @@ struct Plot:
             x_scale = self.facet_x_scales[facet_scale_index]
         if self.independent_y_scale and facet_scale_index < len(self.facet_y_scales):
             y_scale = self.facet_y_scales[facet_scale_index]
-        var clamp = not self._fits_scatter_symbols()
-        var x = x_scale.map(point.x, clamp)
-        var y = y_scale.map(point.y, clamp)
+        var fitted = self._fits_scatter_symbols()
+        if fitted and not for_sampling:
+            # Keep _scatter_extents on the original mapper. Its overflow is
+            # rounded up to whole pixels, so even a tiny change can move the axes.
+            return Point(
+                _project_fitted_symbol(x_scale, point.x),
+                _project_fitted_symbol(y_scale, point.y),
+            )
+        var x = x_scale.map(point.x, not fitted)
+        var y = y_scale.map(point.y, not fitted)
         if self.composition == PLOT_COMPOSITION_HORIZONTAL and self.series_count() > 1:
             var panel_width = self.plot_area.width / Float32(self.series_count())
             x = self.plot_area.x + panel_width * Float32(point.panel_index) + x_scale.fraction(point.x) * panel_width
@@ -1303,7 +1326,9 @@ struct Plot:
             var point = self.series[series_index].points[index]
             if not self.point_is_renderable(point):
                 continue
-            var screen = self._screen_point(point)
+            # Keep the original cell assignments. Rounding a mark across a
+            # grid boundary can displace a different row far from the boundary.
+            var screen = self._screen_point(point, for_sampling=True)
             var column = Int((screen.x - self.plot_area.x) / width * Float32(columns))
             var row = Int((screen.y - self.plot_area.y) / height * Float32(rows))
             if column < 0:
