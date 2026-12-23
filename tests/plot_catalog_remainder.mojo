@@ -2,6 +2,8 @@
 from std.math import abs, sqrt
 from std.sys import argv
 from moxi import Rect, Point, Color, Event, CLICK_KIND, SvgSceneRenderer, CanvasSceneRenderer, test_check
+from moxi.scene import SCENE_TEXT, SCENE_LINE
+from moxi.label_font import LABEL_FONT, label_ink
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_marks import PLOT_PARALLEL, PLOT_BUMP, PLOT_ARC_DIAGRAM
 from moxi_plot.plot_point import PlotPoint
@@ -166,6 +168,125 @@ def check_fresh_wide(output: String) raises:
     export(view, output, "arc-fresh-wide")
 
 
+
+def compact_source(mark: Int) -> PlotDataTable:
+    var data = PlotDataTable()
+    _ = data.add_string_column("name")
+    _ = data.add_string_column("target")
+    for dim in range(8):
+        _ = data.add_float64_column(String("Dimension_",dim+1,"_concentration"))
+    var count = 10 if mark == PLOT_ARC_DIAGRAM else 12
+    for row in range(count):
+        _ = data.append_with_key(10+row,Float32(row),Float32(row+1))
+        _ = data.set_string_field("name",row,String("Node_",row+1,"_with_a_long_name"))
+        _ = data.set_string_field("target",row,String("Node_",(row+1)%count+1,"_with_a_long_name"))
+        for dim in range(8):
+            _ = data.set_float64_field(String("Dimension_",dim+1,"_concentration"),row,Float64((row+dim*3)%count+1))
+    return data^
+
+
+def compact_spec(mark: Int) -> PlotSpec:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(mark,"Records","name","Dimension_1_concentration",x2_field="target" if mark == PLOT_ARC_DIAGRAM else "")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    if mark != PLOT_ARC_DIAGRAM:
+        var fields = "["
+        for dim in range(1,8):
+            if dim > 1: fields += ","
+            fields += String("\"Dimension_",dim+1,"_concentration\"")
+        spec.layers[0].series_fields_json = fields+"]"
+    _ = spec.add_click_select()
+    return spec^
+
+
+def compact_export(mut view: PlotView,output: String,name: String) raises -> String:
+    var bounds = view.runtime.plot.bounds
+    var scene = view.build_scene()
+    var width = Int(bounds.x+bounds.width+17)
+    var height = Int(bounds.y+bounds.height+23)
+    var renderer = SvgSceneRenderer(width,height)
+    renderer.render_scene(scene)
+    var markup = renderer.markup()
+    with open(output+"/"+name+".svg","w") as f: f.write(markup)
+    var canvas = CanvasSceneRenderer(width,height,Color(1,1,1,1))
+    canvas.render_scene(scene)
+    require(canvas.error_count() == 0,"compact Canvas export failed")
+    canvas.write_png(output+"/"+name+".png")
+    var labels = ""
+    var leaders = ""
+    for line in scene.commands:
+        if line.kind != SCENE_LINE or line.id < 760000 or line.id >= 860000: continue
+        leaders += String(line.id,"\t",line.point_start.x,"\t",line.point_start.y,"\t",line.point_end.x,"\t",line.point_end.y,"\n")
+        for fraction in [Float32(0.25),Float32(0.5),Float32(0.75)]:
+            var probe = Point(line.point_start.x+(line.point_end.x-line.point_start.x)*fraction,
+                line.point_start.y+(line.point_end.y-line.point_start.y)*fraction)
+            var visible = False
+            var background = view.runtime.plot.background
+            for dy in range(-1,2):
+                for dx in range(-1,2):
+                    var pixel = canvas.pixel(Int(probe.x)+dx,Int(probe.y)+dy)
+                    visible = visible or abs(pixel.red-background.red)>0.05 or abs(pixel.green-background.green)>0.05 or abs(pixel.blue-background.blue)>0.05
+            require(visible,"attachment leader missing from Canvas")
+    with open(output+"/"+name+".leaders.tsv","w") as f: f.write(leaders)
+    var count = 0
+    for command in scene.commands:
+        if command.kind != SCENE_TEXT or command.id < 500000 or command.id >= 600000: continue
+        count += 1
+        var cell = command.bounds
+        labels += String(command.id,"\t",command.text,"\t",command.text_style.family,"\t",cell.x,"\t",cell.y,"\t",cell.width,"\t",cell.height,"\n")
+        if command.has_text_style and command.text_style.family == LABEL_FONT:
+            var index = command.id-500000
+            var source = view.runtime.plot.series[0].points[index]
+            if source.part != "rank":
+                var anchor = view.runtime.plot.screen_point(source)
+                var attached = False
+                for line in scene.commands:
+                    if line.kind == SCENE_LINE and line.id == 760000+index:
+                        require(abs(line.point_start.x-anchor.x)<0.0001 and abs(line.point_start.y-anchor.y)<0.0001,"leader starts at wrong source")
+                        require(abs(line.point_end.x-cell.x-cell.width/2)<0.0001 and abs(line.point_end.y-cell.y+2)<0.0001,"leader ends at wrong label")
+                        attached = True
+                require(attached,"portable horizontal label has no source attachment")
+            for pixel in label_ink(command.text,cell.x,cell.y):
+                require(pixel.x >= bounds.x and pixel.y >= bounds.y and pixel.x+1 <= bounds.x+bounds.width and pixel.y+1 <= bounds.y+bounds.height,"annotation ink escaped viewport")
+                # Canvas unit rectangles sample one pixel beyond the cell origin;
+                # the theme axis alpha composites over the opaque plot surface.
+                require(pixel.x+2 <= bounds.x+bounds.width and pixel.y+2 <= bounds.y+bounds.height,"rendered annotation ink escaped viewport")
+                var color = canvas.pixel(Int(pixel.x)+1,Int(pixel.y)+1)
+                var alpha = command.fill.alpha
+                var background = view.runtime.plot.background
+                var red = command.fill.red*alpha+background.red*(1-alpha)
+                var green = command.fill.green*alpha+background.green*(1-alpha)
+                var blue = command.fill.blue*alpha+background.blue*(1-alpha)
+                require(abs(color.red-red)<0.01 and abs(color.green-green)<0.01 and abs(color.blue-blue)<0.01,"annotation ink missing from PNG")
+    with open(output+"/"+name+".labels.tsv","w") as f: f.write(labels)
+    print("ANNOTATIONS",name,"count",count,"fallbacks",canvas.fallback_count)
+    return markup
+
+
+def check_compact(mark: Int,output: String) raises:
+    var data = compact_source(mark)
+    var spec = compact_spec(mark)
+    var wide = Rect(17,23,960,420)
+    var view = PlotView(spec,data,wide)
+    select_first(view)
+    var original_csv = view.data_table_csv()
+    var original_points = view.runtime.plot.series[0].count()
+    var initial = compact_export(view,output,String("compact-",mark,"-initial"))
+    var sizes = [Rect(17,23,320,240),Rect(17,23,240,180),Rect(17,23,80,60),wide]
+    for step in range(len(sizes)):
+        view.set_bounds(sizes[step])
+        require(view.runtime.selected.row_key == 10 and view.selected_count() == 1,"compact resize lost selection")
+        require(view.data_table_csv() == original_csv,"compact resize changed CSV")
+        require(view.runtime.plot.series[0].count() == original_points,"annotation sampling removed geometry")
+        var restored = compact_export(view,output,String("compact-",mark,"-",step))
+        if step == len(sizes)-1:
+            require(initial == restored,"restored wide export differs from original")
+            var fresh = PlotView(compact_spec(mark),compact_source(mark),wide)
+            select_first(fresh)
+            require(svg(fresh) == svg(view),"fresh versus restored wide SVG differs")
+    with open(output+String("/compact-",mark,".csv"),"w") as f: f.write(original_csv)
+
+
 def main() raises:
     var output = argv()[1] if len(argv()) > 1 else "/tmp"
     var failed = False
@@ -190,4 +311,11 @@ def main() raises:
     except e:
         print("FAIL fresh wide arc", e)
         failed = True
+    for mark in [PLOT_PARALLEL,PLOT_BUMP,PLOT_ARC_DIAGRAM]:
+        try:
+            check_compact(mark,output)
+            print("PASS compact preservation",mark)
+        except e:
+            print("FAIL compact preservation",mark,e)
+            failed = True
     test_check(not failed)

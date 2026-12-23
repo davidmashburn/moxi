@@ -15,7 +15,7 @@ from .plot_theme import PlotInteractionColors, PlotTheme
 from .plot_point import PlotGlyphKind
 from moxi.label_font import LABEL_FONT, anchored_label_cell
 from std.collections import List, Set
-from std.math import ceil, sqrt
+from std.math import ceil, sqrt, round
 
 
 from moxi.geometry import Point, Rect
@@ -1713,6 +1713,77 @@ struct Plot:
     def _is_population_pyramid(self) -> Bool:
         return len(self.series) == 1 and self.series[0].has_layout_domain and self.series[0].kind == PLOT_POPULATION_PYRAMID
 
+    def _uses_catalog_trace_labels(self) -> Bool:
+        return (len(self.series) == 1 and self.series[0].has_layout_domain
+            and (self.series[0].kind == PLOT_PARALLEL or self.series[0].kind == PLOT_BUMP
+                or self.series[0].kind == PLOT_ARC_DIAGRAM))
+
+    def _append_catalog_trace_labels(self, mut scene: Scene):
+        """Sample complete labels: endpoints first, then source order.
+
+        Labels use the portable measured font. Admission never changes points,
+        source keys or names; restoring a viewport recomputes the same sample.
+        """
+        if not self._uses_catalog_trace_labels() or not self.series[0].visible:
+            return
+        if self.plot_area.width <= 0 or self.plot_area.height <= 0:
+            return
+        var occupied = List[Rect]()
+        var accepted = Set[Int]()
+        var cells = List[Rect](length=self.series[0].count(), fill=Rect(0,0,0,0))
+        # Horizontal names claim their own bottom strip before rank numbers.
+        for ranks in [False, True]:
+            var indices = List[Int]()
+            for i in range(self.series[0].count()):
+                var source = self.series[0].points[i]
+                if source.interactive or not source.text:
+                    continue
+                if (source.part == "rank") == ranks:
+                    indices.append(i)
+            var order = List[Int]()
+            if len(indices):
+                order.append(indices[0])
+                if len(indices) > 1:
+                    order.append(indices[len(indices)-1])
+                for j in range(1, len(indices)-1):
+                    order.append(indices[j])
+            for i in order:
+                var source = self.series[0].points[i]
+                var anchor = self._screen_point(source)
+                var width = Float32(source.text.count_codepoints()*7)
+                var cell = Rect(anchor.x-width/2, self.plot_area.y+self.plot_area.height+8, width, 9)
+                if ranks:
+                    cell.x = self.plot_area.x-width-6
+                    cell.y = anchor.y-3
+                else:
+                    cell.x = max(self.bounds.x+4, min(cell.x, self.bounds.x+self.bounds.width-width-4))
+                cell.x = round(cell.x)
+                cell.y = round(cell.y)
+                if (cell.x < self.bounds.x+4 or cell.y < self.bounds.y+4
+                    or cell.x+cell.width > self.bounds.x+self.bounds.width-4
+                    or cell.y+cell.height > self.bounds.y+self.bounds.height-4):
+                    continue
+                var overlaps = False
+                for prior in occupied:
+                    overlaps = overlaps or (cell.x < prior.x+prior.width+4 and cell.x+cell.width+4 > prior.x
+                        and cell.y < prior.y+prior.height+4 and cell.y+cell.height+4 > prior.y)
+                if not overlaps:
+                    occupied.append(cell)
+                    accepted.add(i)
+                    cells[i] = cell
+        # Keep source order and command identities independent of admission order.
+        for i in range(self.series[0].count()):
+            if i in accepted:
+                var source = self.series[0].points[i]
+                if source.part != "rank":
+                    # Keep the true dimension/node endpoint visible when its
+                    # complete name is displaced to fit the viewport.
+                    var anchor = self._screen_point(source)
+                    var attachment = Point(cells[i].x+cells[i].width/2, cells[i].y-2)
+                    scene.append_line(760000+i, anchor, attachment, self.axis_color, 1.5)
+                scene.append_text_styled(500000+i, self.series[0].points[i].text,
+                    cells[i], self.axis_color, SceneTextStyle(LABEL_FONT, 11))
+
     def _append_radar_labels(self, mut scene: Scene):
         # Match the Python seven-point cells and screen-space gap. Keep names
         # outside the marks, allowing the side margins but reserving title and legend.
@@ -2539,11 +2610,11 @@ struct Plot:
                             path.close()
                             scene.append_typed_path(identity,path,point_color,Color(0,0,0,0),0)
                         elif source_point.glyph.value == PlotGlyphKind.SEGMENT.value:
-                            if source_point.part == "dimension" or source_point.part == "stage" or source_point.part == "rank":
+                            if not self._uses_catalog_trace_labels() and (source_point.part == "dimension" or source_point.part == "stage" or source_point.part == "rank"):
                                 scene.append_text(identity, source_point.text, Rect(min(point.x+2,self.plot_area.x+self.plot_area.width-24),max(self.plot_area.y,point.y-20),80,16),Color(0.85,0.87,0.9,1))
                             scene.append_line(identity, point, end, point_color, source_point.stroke_width if source_point.stroke_width>0 else self.series[series_index].line_width)
                         else:
-                            if source_point.part == "arc-node":
+                            if not self._uses_catalog_trace_labels() and source_point.part == "arc-node":
                                 scene.append_text(identity, source_point.text, Rect(min(point.x+2,self.plot_area.x+self.plot_area.width-24),point.y-20,80,16),Color(0.85,0.87,0.9,1))
                             scene.append_rounded_rect(identity, Rect(point.x-point_size*0.5, point.y-point_size*0.5, point_size, point_size), point_color, point_size*0.5)
                         var command = scene.commands[len(scene.commands)-1]
@@ -2891,6 +2962,7 @@ struct Plot:
                             line_command.set_opacity(point_opacity)
                             scene.commands[len(scene.commands) - 1] = line_command
         scene.pop_clip()
+        self._append_catalog_trace_labels(scene)
 
         if len(self.series) == 1 and self.series[0].visible and self.series[0].kind == PLOT_RADAR:
             self._append_radar_labels(scene)
