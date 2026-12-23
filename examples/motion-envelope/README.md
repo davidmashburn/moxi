@@ -68,3 +68,16 @@ The reproducible audio probe uses the editor’s scheduler with a constant unit 
 A separate probe observes the live oscillator start time and decodes elapsed time from the rendered gain marker. In four 48 kHz performances, the first frame crossing the apex landed 0.67–11.34 ms past it. The largest observed difference between SVG score time and the audio context clock at the observation callback was 5.34 ms (rounded up). The JSON retains each performance separately. These software-clock observations exclude speaker, display and physical input latency.
 
 The synchronized edit has a concrete single-step effect. Stretching this fixture’s motion apex alone from 1000 to 1800 ms would leave an independently authored gain peak 800 ms early until a second edit corrected it. This arithmetic comparison leaves the timed manual-edit comparison and artist assessment of expressive usefulness open. Physical output synchronization, screen-reader operation and checkpoint persistence across sessions were outside the run. The parent maintains the global gallery and planning ledger.
+
+## Shared and separate apex comparison
+
+Apex timing defaults to Shared. Separate enables a gain apex control: move motion
+to 800 ms while gain remains at 1000 ms, inspect the two markers, then return to
+Shared to synchronize both at the motion apex. Commit, discard and checkpoint
+include the timing mode and both apices. Recorded height gestures still share
+every sample; apex controls are disabled for them.
+
+`test_split_browser.py` checks actual offline PCM and stopped markers in headless
+Chrome. Its playback clock is silent and synthetic: it checks UI cancellation,
+not live output or acoustic synchronization. Pass `--control` a portable page
+built from the original revision to check initial PCM and marker equality.

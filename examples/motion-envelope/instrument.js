@@ -1,4 +1,4 @@
-import {DURATION, ScoreKind, flight, gesture, knots, sample, recordHeight, editHeight, scheduleGain} from "./gesture.mjs";
+import {DURATION, ScoreKind, ApexMode, Channel, flight, gesture, knots, sample, recordHeight, editHeight, scheduleGain} from "./gesture.mjs";
 
 const $ = id => document.getElementById(id);
 const Activity = Object.freeze({STOPPED: "stopped", PLAYING: "playing", RECORDING: "recording",
@@ -29,15 +29,15 @@ function place(chart, x, height) {
         chart.a.y + height * (chart.b.y - chart.a.y)];
 }
 function curve() {
-    const points = knots(draft);
     for (const chart of [path, gain]) {
+        const points = knots(draft, chart === path ? Channel.MOTION : Channel.GAIN);
         chart.line.setAttribute("points", points.map(p =>
             place(chart, chart === path ? p.x : p.time / DURATION, p.height).join(",")).join(" "));
     }
 }
 function cursor(seconds) {
-    const pose = sample(draft, seconds);
     for (const chart of [path, gain]) {
+        const pose = sample(draft, seconds, chart === path ? Channel.MOTION : Channel.GAIN);
         const [x, y] = place(chart, chart === path ? pose.x : seconds / DURATION, pose.height);
         chart.marker.setAttribute("cx", x);
         chart.marker.setAttribute("cy", y);
@@ -57,11 +57,19 @@ function heightValue() {
     return value;
 }
 function describe(score) {
-    return score.kind === ScoreKind.FLIGHT ? "apex " + score.apex + " ms" : "recorded gesture · 201 samples";
+    return score.kind === ScoreKind.FLIGHT ? "apex " + score.apex + " ms" + (score.mode === ApexMode.SPLIT ? " · gain apex " + score.gainApex + " ms · split" : " · shared") : "recorded gesture · 201 samples";
 }
 function render() {
     const recorded = draft.kind === ScoreKind.GESTURE;
-    if (!recorded) $("beat").value = draft.apex;
+    if (!recorded) {
+        $("beat").value = draft.apex;
+        $("gain-beat").value = draft.gainApex;
+        $("apex-mode").value = draft.mode;
+    }
+    $("apex-mode").disabled = !isStopped() || recorded;
+    $("gain-beat").disabled = !isStopped() || recorded || draft.mode !== ApexMode.SPLIT;
+    $("gain-value").textContent = recorded ? "recorded curve" : draft.gainApex + " ms";
+    $("gain-beat").setAttribute("aria-valuetext", $("gain-beat").value + " milliseconds");
     $("beat").disabled = !isStopped() || recorded;
     $("beat").setAttribute("aria-valuetext", $("beat").value + " milliseconds");
     $("value").textContent = recorded ? "recorded curve" : draft.apex + " ms";
@@ -90,6 +98,7 @@ function stop() {
 function cancel(message) {
     const recording = isRecording();
     cancelBeat();
+    cancelGain();
     cancelHeight();
     stop();
     if (session) {
@@ -115,7 +124,11 @@ function inspectScore(score, message) {
 }
 $("seek").oninput = () => inspectScore(draft, "Inspecting stopped phrase.");
 const beat = $("beat");
-beat.oninput = () => edit(flight(Number(beat.value)), "Previewing the shared apex.");
+beat.oninput = () => edit(flight(Number(beat.value),
+    draft.mode === ApexMode.SPLIT ? draft.gainApex : Number(beat.value), draft.mode), "Previewing motion apex.");
+$("gain-beat").oninput = () => edit(flight(draft.apex, Number($("gain-beat").value), ApexMode.SPLIT), "Previewing gain apex.");
+$("apex-mode").onchange = () => edit(flight(draft.apex,
+    $("apex-mode").value === ApexMode.SHARED ? draft.apex : draft.gainApex, $("apex-mode").value), "Apex mode changed.");
 $("commit").onclick = () => {
     authored = copy(draft);
     revision++;
@@ -154,10 +167,12 @@ function cancellableSlider(slider, onCancel) {
     return () => { cancelled ||= held; };
 }
 const cancelBeat = cancellableSlider(beat, discard);
+const cancelGain = cancellableSlider($("gain-beat"), discard);
 const cancelHeight = cancellableSlider($("height"), () => { if (isRecording()) cancel(); });
 document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
     cancelBeat();
+    cancelGain();
     cancelHeight();
     if (isStopped()) discard();
     else cancel();

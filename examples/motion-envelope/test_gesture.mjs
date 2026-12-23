@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {DURATION, PEAK_GAIN, ScoreKind, flight, gesture, knots, sample, recordHeight, editHeight, scheduleGain} from "./gesture.mjs";
+import {DURATION, PEAK_GAIN, ScoreKind, ApexMode, Channel, flight, gesture, knots, sample, recordHeight, editHeight, scheduleGain} from "./gesture.mjs";
 
 test("capture is bounded in time, count and height, with silent endpoints", () => {
     const score = gesture(.3);
@@ -67,4 +67,18 @@ test("the original editable flight keeps its three knots and shared apex", () =>
     assert.equal(knots(score).length, 3);
     assert.deepEqual(sample(score, 1.37), {height: 1, x: .35});
     assert.deepEqual(sample(score, 2), {height: 0, x: 1});
+});
+
+
+test("separate apices preserve motion while gain schedules its own peak", () => {
+    const split = flight(800, 1000, ApexMode.SPLIT);
+    assert.equal(sample(split, .8).height, 1);
+    assert.equal(sample(split, 1, Channel.GAIN).height, 1);
+    assert.equal(sample(split, .8, Channel.GAIN).height, .8);
+    const events = [];
+    scheduleGain({cancelScheduledValues() {}, setValueAtTime() {},
+        linearRampToValueAtTime: (value, time) => events.push([value, time])}, split, 4);
+    assert.deepEqual(events, [[PEAK_GAIN, 5], [0, 6]]);
+    assert.deepEqual(knots(flight()), knots(flight(), Channel.GAIN));
+    assert.equal(knots(flight(800, 1200), Channel.GAIN)[1].time, .8);
 });
