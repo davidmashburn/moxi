@@ -15,16 +15,23 @@ def read_workbench_csv(path: String) raises -> String:
 
 
 def write_workbench_export(path: String, contents: String) raises:
-    """Write all UTF-8 bytes, reporting an incomplete in-place export."""
-    with open(path, "w") as destination:
-        var bytes = contents.as_bytes()
-        var offset = 0
-        while offset < len(bytes):
-            var written = external_call["write", Int](
-                destination.handle,
-                bytes.unsafe_ptr().unsafe_offset(offset),
-                len(bytes) - offset,
-            )
-            if written <= 0:
-                raise Error("Could not write the complete export")
-            offset += written
+    """Write all UTF-8 bytes, checking writes and the final close."""
+    var destination = open(path, "w")
+    var bytes = contents.as_bytes()
+    var offset = 0
+    while offset < len(bytes):
+        var written = external_call["write", Int](
+            destination.handle,
+            bytes.unsafe_ptr().unsafe_offset(offset),
+            len(bytes) - offset,
+        )
+        if written <= 0:
+            raise Error("Could not write the complete export")
+        offset += written
+
+    # FileHandle owns cleanup on write errors. On success, disarm its
+    # destructor before close, since even a failed close may release the fd.
+    var descriptor = Int32(destination.handle)
+    destination.handle = -1
+    if external_call["close", Int32](descriptor) != 0:
+        raise Error("Could not close the export file")

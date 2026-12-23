@@ -40,9 +40,13 @@ observations.
 Export CSV writes `<CSV path>.selected.csv`; Export SVG writes
 `<CSV path>.scatter.svg`. With an empty path field, the destinations are
 `/tmp/moxi-workbench-selected.csv` and `/tmp/moxi-workbench-scatter.svg`.
-The status line displays the destination or write error. Repeating an export
-replaces that output file. SVG exports the current scatter plot; histogram,
-PDF, and print-layout export are outside this application's scope.
+SVG exports the current scatter plot. Histogram, PDF, and print-layout export
+are outside this application's scope.
+
+The status line shows **Saved** only after the workbench writes all the data
+and closes the file successfully. Each export overwrites its destination in
+place. If a write or close fails, the previous contents may already be lost.
+Resolve the error and export again before using the file.
 
 ## Source and boundaries
 
@@ -107,6 +111,10 @@ pixi run workbench-benchmark
 ```
 
 The headless tests exercise the data contract and routed application events.
+To check CSV and SVG error handling with Clang and Mojo on macOS, run
+`pixi run bash tests/workbench_export_write.sh`. It simulates short writes
+and failed closes in a temporary directory and checks that retries succeed.
+
 Native checks additionally need the visible window: select a plot point, sort
 and filter its table row, resize and scroll, replace text with the keyboard,
 copy a selected value, import malformed data, and export the result. Inspect
