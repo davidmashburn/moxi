@@ -4,6 +4,8 @@ from moxi import App, Component, Rect, Point, Event, test_check
 from moxi.event import *
 from moxi_canvas import *
 from moxi_canvas.native import canvas_accessibility
+from moxi_canvas.surface import ID_STRIDE
+from canvas_demo.nodes import RichNode
 from canvas_demo.fixtures import rich_probe, freeform_graph
 
 
@@ -58,7 +60,49 @@ def key(code: Int, modifiers: Int = 0) -> Event:
     return event
 
 
+def check_mount_ownership() raises:
+    var doc = CanvasDocument()
+    doc.add(CanvasObject(31, Rect(0, 0, 240, 320), "Hidden", hidden=True))
+    doc.add(CanvasObject(17, Rect(10, 10, 240, 320), "A"))
+    doc.add(CanvasObject(42, Rect(270, 10, 240, 320), "Group", -1, ObjectKind.GROUP))
+    doc.add(CanvasObject(8, Rect(530, 10, 240, 320), "B"))
+    var canvas = CanvasView[RichNode](doc)
+    canvas.mount(31, RichNode("Hidden"))
+    canvas.mount(8, RichNode("Second"))
+    canvas.mount(17, RichNode("First"))
+    var app = App(canvas, Rect(0, 0, 1060, 780))
+    var first = canvas.control_id(17, 1)
+    var second = canvas.control_id(8, 1)
+    var labels = List[String]()
+    for node in app.view.children:
+        if node.id == first or node.id == second:
+            labels.append(node.text)
+    check(len(labels) == 2 and labels[0] == "First" and labels[1] == "Second", "mount labels follow document owners")
+    check(app.view.bounds_for(canvas.control_id(31, 1)).width == 0, "hidden child stays unpublished")
+    check(app.view.bounds_for(canvas.control_id(42, ID_STRIDE - 1)).width > 0, "unmounted group keeps its panel")
+    check(app.view.bounds_for(canvas.control_id(42, 1)).width == 0, "unmounted group has no child")
+    var other_builds = app.component.mounts[1].builds
+    var button = app.view.bounds_for(canvas.control_id(17, 2))
+    for kind in List[Int]([POINTER_DOWN_KIND, POINTER_UP_KIND]):
+        _ = dispatch_canvas(app, pointer(kind, button.x + 10, button.y + 10))
+    check(app.component.mounts[2].child.clicks == 1 and app.component.mounts[1].child.clicks == 0, "only the displayed owner handles the button")
+    check(app.component.mounts[1].builds == other_builds, "sibling layout retained")
+    _ = invoke_canvas(app, CanvasCommand.LEAVE_CONTROLS)
+    app.component.state.select(17)
+    check(invoke_canvas(app, CanvasCommand.DELETE), "delete reordered child")
+    check(app.view.bounds_for(first).width == 0 and app.view.bounds_for(second).width > 0, "deleted mount stays unpublished")
+    check(invoke_canvas(app, CanvasCommand.UNDO), "restore reordered child")
+    check(app.component.mounts[2].child.clicks == 1 and app.view.bounds_for(first).width > 0, "undo preserves owner state")
+    app.component.state.select(17)
+    _ = invoke_canvas(app, CanvasCommand.ENTER_CONTROLS)
+    var field = app.view.bounds_for(first)
+    check(app.runtime.focus_id() == first and app.runtime.hit_test(Point(field.x + 10, field.y + 10)) == first, "restored editor owns focus and hit")
+    _ = invoke_canvas(app, CanvasCommand.LEAVE_CONTROLS)
+    check(invoke_canvas(app, CanvasCommand.REDO) and app.view.bounds_for(first).width == 0, "redo hides retained child")
+
+
 def main() raises:
+    check_mount_ownership()
     var camera = Camera(Rect(17, 83, 900, 600))
     camera.x = 999500
     camera.y = -999500

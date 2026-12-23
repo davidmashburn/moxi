@@ -276,7 +276,10 @@ struct CanvasView[Child: Component & Deinitable](Component):
         surface.semantics.label = self.surface_hint
         root.add(surface)
         ref snapshot = self.publication
-        for object in preview.objects:
+        # Mounts often follow document order. Culling must not shift the hint.
+        var aligned = True
+        for ordinal in range(len(preview.objects)):
+            ref object = preview.objects[ordinal]
             if object.id not in snapshot.visible:
                 continue
             var object_bounds = self.state.camera.rect(preview.world_bounds(object.id))
@@ -300,7 +303,11 @@ struct CanvasView[Child: Component & Deinitable](Component):
             header.style.text = Color(0.82, 0.94, 1, 1)
             header.parent_id = panel.id
             root.add(header)
-            var index = self.mount_index(object.id)
+            var index = ordinal
+            if not aligned or ordinal >= len(self.mounts) or self.mounts[ordinal].id != object.id:
+                # Sparse or reordered mounts may stay misaligned for the rest of this view.
+                aligned = False
+                index = self.mount_index(object.id)
             if index < 0:
                 continue
             for child in self.mounts[index].nodes:
