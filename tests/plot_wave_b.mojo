@@ -83,6 +83,10 @@ def check_radar_labels() raises:
         for command in scene.commands:
             if command.kind != SCENE_TEXT or not command.has_text_style or command.text_style.family != LABEL_FONT:
                 continue
+            # Legend text now shares the portable font; this loop checks the
+            # five spoke labels. Independent SVG checks cover legend entries.
+            if command.id < 710000 or command.id >= 710000 + len(names):
+                continue
             var box = command.bounds
             test_check(box.x >= bounds.x and box.x + box.width <= bounds.x + bounds.width)
             test_check(box.y >= plot.plot_area.y and box.y + box.height <= bounds.y + bounds.height - 24)
@@ -286,3 +290,39 @@ def main() raises:
     check_resize_selection()
     check_gauge_values()
     check_radar_labels()
+
+
+def capture_annotations(name: String, document: String, data: PlotDataTable, output: String, width: Int, height: Int) raises:
+    # Headless normal/compact exports keep the same semantic table and keys.
+    var spec = plot_spec_from_json(document)
+    var view = PlotView(spec, data, Rect(0, 0, Float32(width), Float32(height)))
+    var selection = PlotSelection()
+    _ = selection.add(data.key_at(0))
+    view.runtime.set_linked_selection(selection)
+    var names: List[String] = ["value", "other", "third"]
+    var colors: List[Color] = [Color(.25,.75,1,1), Color(.95,.45,.30,1), Color(.4,.85,.55,1)]
+    test_check(len(view.runtime.plot.series[0].legend_labels) == len(names))
+    for i in range(len(names)):
+        test_check(view.runtime.plot.series[0].legend_labels[i] == names[i])
+        var actual = view.runtime.plot.series[0].legend_colors[i]
+        test_check(actual.red == colors[i].red and actual.green == colors[i].green and actual.blue == colors[i].blue)
+    var original = SvgSceneRenderer(width, height)
+    original.render_scene(view.build_scene())
+    var before = view.data_table_csv()
+    var count = len(view.runtime.plot.series[0].points)
+    view.set_bounds(Rect(0, 0, 800, 500))
+    view.set_bounds(Rect(0, 0, Float32(width), Float32(height)))
+    test_check(view.runtime.selection().contains(data.key_at(0)))
+    test_check(view.data_table_csv() == before)
+    test_check(len(view.runtime.plot.series[0].points) == count)
+    var scene = view.build_scene()
+    var svg = SvgSceneRenderer(width, height)
+    svg.render_scene(scene)
+    # Restoring bounds must restore the same labels, colors and geometry.
+    test_check(svg.markup() == original.markup())
+    with open(output+"/"+name+"-scene.svg", "w") as f:
+        f.write(svg.markup())
+    var canvas = CanvasSceneRenderer(width, height, Color(1, 1, 1, 1))
+    canvas.render_scene(scene)
+    test_check(canvas.error_count() == 0)
+    canvas.write_png(output+"/"+name+"-canvas.png")

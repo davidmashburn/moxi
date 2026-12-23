@@ -1712,8 +1712,10 @@ struct Plot:
         # outside the marks, allowing the side margins but reserving title and legend.
         var style = SceneTextStyle(LABEL_FONT, 11)
         var occupied = List[Rect]()
-        var left = self.bounds.x + 2
-        var right = self.bounds.x + self.bounds.width - 2
+        # Fit the same complete seven-pixel cells as the Python reference.
+        # The ink cell is checked below; an extra inset changes ellipsis choices.
+        var left = self.bounds.x
+        var right = self.bounds.x + self.bounds.width
         var top = self.plot_area.y if self.title else self.bounds.y + 4
         var bottom = self.bounds.y + self.bounds.height - Float32(28 if self.show_legend else 4)
         var gap = max(Float32(8), self.series[0].marker_size / 2 + 5)
@@ -1843,6 +1845,29 @@ struct Plot:
             or top < area.y or top + height > area.y + area.height):
             return
         scene.append_text_styled(identity, text, Rect(anchor.x - half_width, top, line.advance, height), self.axis_color, style)
+
+    def _append_radar_legend(self, mut scene: Scene, y: Float32):
+        # One native PlotSeries contains all radar polygons. Its declared field
+        # order and palette form the legend, rather than the generic layer name.
+        var count = len(self.series[0].legend_labels)
+        if count == 0 or self.plot_area.width <= 0 or y < self.plot_area.y + self.plot_area.height + 4:
+            return
+        var capacity = max(1, Int(self.plot_area.width / 32))
+        var stride = (count + capacity - 1) // capacity
+        var slots = (count + stride - 1) // stride
+        var slot = self.plot_area.width / Float32(slots)
+        for i in range(slots):
+            var index = i * stride
+            var label = _label_text(self.series[0].legend_labels[index], slot - 18)
+            if label == "":
+                continue
+            var x = self.plot_area.x + Float32(i) * slot
+            var swatch_id = 500 + 2 * i
+            scene.append_rect(swatch_id, Rect(x, y, 9, 9), self.series[0].legend_colors[index])
+            scene.append_text_styled(
+                swatch_id + 1, label, Rect(x + 13, y, slot - 13, 9),
+                self.axis_color, SceneTextStyle(LABEL_FONT, 11),
+            )
 
     def _append_funnel_legend(self, mut scene: Scene, y: Float32):
         # The specialized layout already ranked the stages at source precision.
@@ -2965,6 +2990,9 @@ struct Plot:
             var legend_y = self.bounds.y + self.bounds.height - 24.0
             for series_index in range(len(self.series)):
                 if not self.series[series_index].visible:
+                    continue
+                if len(self.series) == 1 and self.series[0].kind == PLOT_RADAR and self.series[0].has_layout_domain:
+                    self._append_radar_legend(scene, legend_y)
                     continue
                 if len(self.series) == 1 and self.series[0].kind == PLOT_FUNNEL and self.series[0].has_layout_domain:
                     self._append_funnel_legend(scene, legend_y)

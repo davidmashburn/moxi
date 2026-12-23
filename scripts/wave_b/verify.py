@@ -3,8 +3,14 @@
 import argparse, csv, hashlib, json, subprocess, time, statistics
 from pathlib import Path
 from PIL import Image, ImageChops
-from fixtures import load_cases, figure, ROOT
+if __package__:
+    from .fixtures import load_cases, figure, ROOT
+    from .annotations import score_annotations, TYPOGRAPHY_DIFFERENCES
+else:
+    from fixtures import load_cases, figure, ROOT
+    from annotations import score_annotations, TYPOGRAPHY_DIFFERENCES
 from moxi.specialized import layout, GlyphKind
+from copy import deepcopy
 
 
 def runtime_source_hash():
@@ -16,11 +22,27 @@ def runtime_source_hash():
     return hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest()
 
 
+def annotation_probes(cases):
+    radar = deepcopy(next(c for c in cases if c['id'] == 'radar'))
+    radar['columns']['category'] = [
+        'Maximum sustainable travel velocity', 'Range with reserve capacity',
+        'Total loaded vehicle weight', 'Purchase and maintenance price',
+        'Maximum continuous power output']
+    radar['columns']['third'] = [5., 7., 4., 8., 6.]
+    radar['layout']['series_fields'] = ['value', 'other', 'third']
+    for suffix, width, height in [('normal', 640, 480), ('compact', 320, 240)]:
+        case = deepcopy(radar)
+        case.update(width=width, height=height)
+        yield 'radar-long-' + suffix, case
+
+
 def generate(cases, output):
-    lines=['from moxi_plot import PlotDataTable','from plot_wave_b import check_case','']
-    for c in cases:
-        name=c['id'];columns=c['columns']
-        lines += [f'def case_{name}() raises:','    var data = PlotDataTable()']
+    lines=['from moxi_plot import PlotDataTable','from plot_wave_b import check_case, capture_annotations','']
+    probes = list(annotation_probes(cases))
+    inputs = [(c['id'], c, False) for c in cases] + [(name, c, True) for name, c in probes]
+    for name, c, probe in inputs:
+        columns=c['columns']
+        lines += ['def case_'+name.replace('-', '_')+'() raises:','    var data = PlotDataTable()']
         for f,v in columns.items():
             method='string' if isinstance(v[0],str) else 'float'
             lines.append(f'    _ = data.add_{method}_column({json.dumps(f)})')
@@ -29,13 +51,18 @@ def generate(cases, output):
             for f,v in columns.items():
                 method='string' if isinstance(v[0],str) else 'float'
                 lines.append(f'    _ = data.set_{method}_field({json.dumps(f)},{i},{json.dumps(v[i])})')
-        lines.append(f'    check_case("{name}",{json.dumps(figure(c).spec.to_json())},data,{json.dumps(str(output))})')
-    lines+=['def main() raises:']+['    case_'+c['id']+'()' for c in cases]
+        f = figure(c)
+        if probe:
+            f.spec.title = ''
+            lines.append(f'    capture_annotations("{name}",{json.dumps(f.spec.to_json())},data,{json.dumps(str(output))},{c["width"]},{c["height"]})')
+        else:
+            lines.append(f'    check_case("{name}",{json.dumps(f.spec.to_json())},data,{json.dumps(str(output))})')
+    lines+=['def main() raises:']+['    case_'+name.replace('-', '_')+'()' for name, _, _ in inputs]
     return '\n'.join(lines)+'\n'
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('output',type=Path);a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
+    p=argparse.ArgumentParser();p.add_argument('output',type=Path);p.add_argument('--strict-annotations',action='store_true',help='Fail on independently reported annotation differences');a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
     source_hash=runtime_source_hash()
     cases=load_cases();driver=out/'driver.mojo';driver.write_text(generate(cases,out))
     r=subprocess.run(['pixi','run','mojo','run','-I','src','-I','tests',str(driver)],cwd=ROOT,capture_output=True,text=True)
@@ -82,8 +109,23 @@ def main():
             start=time.perf_counter();layout(f.spec.layers[0],f.data,560,400);samples.append(time.perf_counter()-start)
         def summary(s):return dict(n=len(s),median_seconds=statistics.median(s),min_seconds=min(s),max_seconds=max(s),stdev_seconds=statistics.stdev(s),samples_seconds=s)
         report[name]=dict(rows=c['rows'],glyphs=len(expected),vertices=sum(len(g.vertices) for g in expected),selection=dst['selection'],mojo_layout_scene=summary(dst['samples']),python_layout=summary(samples))
+    annotations = {}
+    for name, case in annotation_probes(cases):
+        f = figure(case)
+        f.spec.title = ''
+        expected_svg = f.to_svg()
+        (out/(name+'-python.svg')).write_bytes(expected_svg)
+        annotations[name] = score_annotations(expected_svg, (out/(name+'-scene.svg')).read_bytes(), case['height'])
+    (out/'annotation-results.json').write_text(json.dumps(dict(
+        pass_=all(all(row['pass_'] for row in scores.values()) for scores in annotations.values()),
+        cases=annotations, typography_differences=TYPOGRAPHY_DIFFERENCES,
+        reference='Current Python annotation contract; no fresh upstream legend comparison'), indent=2)+'\n')
     assert source_hash == runtime_source_hash(), 'Runtime inputs changed during verification; rerun before recording evidence'
     (out/'results.json').write_text(json.dumps(dict(runtime_source_sha256=source_hash,driver_sha256=hashlib.sha256(driver.read_bytes()).hexdigest(),exclusions='Compilation, Canvas rasterization, file IO, browser capture and native/GPU/human latency are excluded from timings.',cases=report),indent=2)+'\n')
+    annotations_pass = all(all(row['pass_'] for row in scores.values()) for scores in annotations.values())
+    print('Annotation contract:', 'PASS' if annotations_pass else 'FAIL (see annotation-results.json)')
+    if a.strict_annotations:
+        assert annotations_pass, 'Annotation differences: see annotation-results.json'
     print('14 Wave B contracts, vertices/source keys, Canvas/SVG, click/keyboard/linked selection, table, update/rejection/recovery passed')
 
 if __name__=='__main__':main()

@@ -308,7 +308,11 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
         var fields = _string_array(layer.series_fields_json)
         if len(fields) == 0:
             fields.append(layer.y_field)
+        # Radar polygons share one PlotSeries, but each field has its own
+        # palette identity. Carry those identities separately from hit geometry.
+        result.legend_labels = fields.copy()
         for j in range(len(fields)):
+            result.legend_colors.append(_color(j))
             var points = List[Point]()
             var ids = List[Int]()
             for i in range(n):
