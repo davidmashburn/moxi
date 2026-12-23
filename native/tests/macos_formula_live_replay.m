@@ -221,3 +221,20 @@ void moxi_formula_prefix_delete(int command, int emoji) {
     assert(!((MoxiFieldEditor *)editor).capturingExactEdit);
     assert(!((MoxiFieldEditor *)editor).exactBefore);
 }
+
+// Private hidden-replay bridges; these do not extend the window API.
+void moxi_formula_mark_text(const char *value) {
+    MoxiFieldEditor *editor = (MoxiFieldEditor *)moxi_canvas.nativeTextEditor.currentEditor;
+    assert(editor && !editor.hasMarkedText && !editor.beforeMark);
+    NSString *draft = @(value);
+    [editor setMarkedText:draft selectedRange:NSMakeRange(draft.length,0)
+        replacementRange:NSMakeRange(NSNotFound,0)];
+    assert(editor.hasMarkedText);
+}
+
+void moxi_formula_unmark_text(void) {
+    MoxiFieldEditor *editor = (MoxiFieldEditor *)moxi_canvas.nativeTextEditor.currentEditor;
+    assert(editor && editor.hasMarkedText && editor.beforeMark);
+    [editor unmarkText];
+    assert(!editor.hasMarkedText && !editor.beforeMark);
+}

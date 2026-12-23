@@ -1079,6 +1079,90 @@ def queue_prefix_marker(mut app: FormulaApp, owner: Int, emoji: Bool) raises:
     assert_queued_text(True,"X",4,4)
 
 
+comptime MARKED_INSERT = 0
+comptime MARKED_UNMARK = 1
+comptime MARKED_CANCEL = 2
+
+@no_inline
+def marked_repeated_edit_regression(emoji: Bool, selected: Bool, action: Int, swapped: Bool) raises:
+    var app = FormulaApp()
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var base = String("🚀🚀") if emoji else String("aa")
+    type_native(app,LEFT,base,True)
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    pointer(app,LEFT,CONNECTION)
+    assert_false(app.connected)
+    pointer(app,LEFT,EDITOR)
+    pointer(app,RIGHT,EDITOR)
+    var owner = RIGHT if swapped else LEFT
+    var marker = LEFT if swapped else RIGHT
+    var value = String("🚀") if emoji else String("a")
+    if selected:
+        value = String("🚀🚀") if emoji else String("aa")
+    var before_left = snapshot(app.left.view.doc)
+    var before_right = snapshot(app.right.view.doc)
+    if owner == LEFT:
+        select(app.left,0,(2 if emoji else 1) if selected else 0)
+    else:
+        select(app.right,0,(2 if emoji else 1) if selected else 0)
+    external_call["moxi_formula_mark_text",NoneType](value.as_c_string_span().ptr())
+    app.drain()
+    app.render()
+    assert_equal(app.left.view.field.text,base)
+    assert_equal(app.right.view.field.text,base)
+    assert_true(equal_snapshots(before_left,snapshot(app.left.view.doc)))
+    assert_true(equal_snapshots(before_right,snapshot(app.right.view.doc)))
+    queue_duplicate_marker(app,marker,emoji)
+    app.drain()
+    app.render()
+    if owner == LEFT:
+        assert_equal(snapshot_status(app.left,EDITOR,base),SELECTION_MARKED)
+    else:
+        assert_equal(snapshot_status(app.right,EDITOR,base),SELECTION_MARKED)
+    var before_finish_left = snapshot(app.left.view.doc)
+    var before_finish_right = snapshot(app.right.view.doc)
+    if action == MARKED_CANCEL:
+        external_call["moxi_formula_finish_marked",NoneType](Int32(False))
+    else:
+        if action == MARKED_UNMARK:
+            external_call["moxi_formula_unmark_text",NoneType]()
+        else:
+            assert_equal(action,MARKED_INSERT)
+            external_call["moxi_formula_insert",NoneType](value.as_c_string_span().ptr())
+        assert_queued_text(True,value,0,1 if selected else 0)
+    app.drain()
+    app.render()
+    if action == MARKED_CANCEL:
+        assert_true(equal_snapshots(before_finish_left,snapshot(app.left.view.doc)))
+        assert_true(equal_snapshots(before_finish_right,snapshot(app.right.view.doc)))
+    else:
+        var local = String("🚀🚀🚀") if emoji else String("aaa")
+        if owner == LEFT:
+            assert_equal(app.left.view.field.text,local)
+        else:
+            assert_equal(app.right.view.field.text,local)
+    pointer(app,LEFT,CONNECTION)
+    var restored = String("🚀X🚀") if emoji else String("aXa")
+    var expected = restored if action == MARKED_CANCEL else (String("🚀🚀X🚀") if emoji else String("aaXa"))
+    if action != MARKED_CANCEL and selected and swapped:
+        # Replacing the first item as the right author orders peer X before the new span.
+        expected = String("X🚀🚀🚀") if emoji else String("Xaaa")
+    assert_equal(app.left.view.field.text,expected)
+    assert_equal(app.right.view.field.text,expected)
+    assert_true(equal_snapshots(snapshot(app.left.view.doc),snapshot(app.right.view.doc)))
+    if action != MARKED_CANCEL:
+        pointer(app,owner,UNDO)
+        assert_equal(app.left.view.field.text,restored)
+        assert_equal(app.right.view.field.text,restored)
+        pointer(app,owner,REDO)
+        assert_equal(app.left.view.field.text,expected)
+        assert_equal(app.right.view.field.text,expected)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
 def main() raises:
     assert_true(len(argv()) == 2 or len(argv()) == 3)
     external_call["moxi_formula_begin_guard", NoneType]()
@@ -1106,6 +1190,11 @@ def main() raises:
                         duplicate_edit_regression(Bool(emoji),operation,Bool(swapped),Bool(reverse))
             canvas_duplicate_delete(False,Bool(emoji))
             canvas_duplicate_delete(True,Bool(emoji))
+        for emoji in range(2):
+            for selected in range(2):
+                for action in range(3):
+                    for swapped in range(2):
+                        marked_repeated_edit_regression(Bool(emoji),Bool(selected),action,Bool(swapped))
         queued_connected(False, False)
         queued_connected(True, False)
         queued_connected(False, True)

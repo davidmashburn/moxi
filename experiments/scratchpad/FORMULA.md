@@ -179,10 +179,12 @@ entire field retains the existing whole-value fallback.
 
 Typing into a whole-field selection can retain precise coordinates when
 AppKit resolves the captured selection to the same replacement range.
-Explicit whole-field replacements keep the full-value reducer. Composition,
-native history, unobserved changes, and rejected or dropped evidence also use
-the fallback. Replacing a range with identical text leaves the document and
-its history unchanged.
+A marked-text commit can retain the original edit range when the editor
+observes the entire draft, restores the original text, and confirms the
+final replacement at that range. Other compositions, explicit whole-field
+replacements, native history, and changes with missing or rejected evidence
+use the full-value reducer. Replacing a range with identical text leaves the
+document and its history unchanged.
 
 Hidden AppKit replay covers concurrent repeated ASCII and non-BMP insertions,
 deletions (including native prefix commands) and selected-text replacements,
@@ -191,3 +193,12 @@ opt-out controls, and author-local undo and redo. The native selection bridge
 preserves a selected span but does not restore backward selection direction.
 Foreground keyboard delivery, arbitrary grapheme clusters, and live transport
 are outside these checks.
+
+The repeated marked-commit regression creates an AppKit draft at the start of
+`aa` or `🚀🚀`, with a peer inserting X between the original characters. It
+requires `insertText` and `unmarkText` commits to retain the original range, then
+checks merge and author-local undo/redo through the formula consumer. It also
+checks selected replacement, both authors, unchanged provisional snapshots,
+and cancellation before exchange. The replay calls AppKit directly in hidden
+windows. It does not cover physical input, installed IMEs, partial mark
+replacement, stale composition, or arbitrary grapheme clusters.

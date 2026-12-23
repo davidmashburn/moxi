@@ -106,6 +106,13 @@
 
 typedef int (*MoxiLiveFrameFunction)(float, float, float, float);
 
+// Shared only by a marked native commit and the exact evidence it queues.
+@interface MoxiMarkedCommit : NSObject
+@property(nonatomic) BOOL valid;
+@end
+@implementation MoxiMarkedCommit
+@end
+
 typedef struct {
     int kind;
     int key;
@@ -124,6 +131,8 @@ typedef struct {
     // Optional evidence only: the queued event itself stays a full value.
     NSString *exactBefore;
     NSString *exactReplacement;
+    // Unready marked evidence must remain a full-value fallback at preparation.
+    MoxiMarkedCommit *markedCommit;
     NSRange exactRange;
     int exactDropCount;
     uint64_t receivedAtNs;
@@ -132,6 +141,7 @@ typedef struct {
 static void moxi_clear_queued_text_edit(MoxiQueuedEvent *queued) {
     queued->exactBefore = nil;
     queued->exactReplacement = nil;
+    queued->markedCommit = nil;
     queued->exactRange = NSMakeRange(0, 0);
     queued->exactDropCount = 0;
 }
@@ -1490,6 +1500,39 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 
 static void moxi_update_surface_metrics(void);
 
+// Evidence for one implicit-selection composition. A later stage must replace
+// the previously observed entire draft, on the same committed editor session.
+typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
+    MoxiMarkedEditIdle,
+    MoxiMarkedEditDraft,
+    MoxiMarkedEditRestoreRequested,
+    MoxiMarkedEditRestoring,
+    MoxiMarkedEditClearing,
+    MoxiMarkedEditRestoreInsertion,
+    MoxiMarkedEditReinserting,
+    MoxiMarkedEditRestored,
+    MoxiMarkedEditCommit,
+};
+@interface MoxiMarkedEdit : NSObject
+@property(nonatomic, weak) MoxiCanvasView *canvas;
+@property(nonatomic, weak) MoxiWindowState *owner;
+@property(nonatomic, copy) NSNumber *key;
+@property(nonatomic, copy) NSString *base;
+@property(nonatomic) NSRange origin;
+@property(nonatomic, copy) NSString *draft;
+@property(nonatomic) NSRange draftRange;
+@property(nonatomic) MoxiMarkedEditPhase phase;
+@property(nonatomic, copy) NSString *stageBefore;
+@property(nonatomic, copy) NSString *stageReplacement;
+@property(nonatomic) NSRange stageRange;
+@property(nonatomic) NSUInteger callbacks;
+@property(nonatomic) BOOL queued;
+@property(nonatomic) BOOL unmarking;
+@property(nonatomic, strong) MoxiMarkedCommit *commit;
+@end
+@implementation MoxiMarkedEdit
+@end
+
 // AppKit registers the deletion of a selected span on the first mark, then
 // registers the insertion on unmark. Restoring textStorage alone leaves both
 // operations in history with ranges that refer to the provisional string.
@@ -1497,6 +1540,12 @@ static void moxi_update_surface_metrics(void);
 @property(nonatomic, weak) MoxiCanvasView *canvas;
 @property(nonatomic, strong) NSUndoManager *fieldHistory;
 @property(nonatomic, copy) NSString *beforeMark;
+@property(nonatomic, strong) MoxiMarkedEdit *markedEdit;
+@property(nonatomic) BOOL markedOperationActive;
+// An ordinary nested frame uses its own live edit evidence while remembering
+// the marked ancestor, whose invalidated proof must never be recreated below it.
+@property(nonatomic) BOOL enclosingMarkedOperation;
+@property(nonatomic) BOOL markedCallbackActive;
 // Exists only inside an ordinary native insert/delete call. The authoritative
 // shouldChange range is accepted only if the resulting full value validates it.
 @property(nonatomic) BOOL capturingExactEdit;
@@ -1508,6 +1557,12 @@ static void moxi_update_surface_metrics(void);
 @property(nonatomic) NSRange exactRange;
 @property(nonatomic) int exactKey;
 - (void)clearExactEdit;
+- (void)invalidateMarkedEdit;
+- (BOOL)isCurrentMarkedEdit:(MoxiMarkedEdit *)edit;
+- (BOOL)hasCurrentMarkedOwner:(MoxiMarkedEdit *)edit;
+- (BOOL)isRestoringMarkedEdit:(MoxiMarkedEdit *)edit;
+- (BOOL)forwardRestoringText:(id)value clearing:(BOOL)clearing operation:(void (^)(void))operation;
+- (void)commitText:(id)value replacementRange:(NSRange)range unmark:(BOOL)unmark;
 - (NSRange)discardDraft;
 @end
 @implementation MoxiFieldEditor
@@ -1517,9 +1572,105 @@ static void moxi_update_surface_metrics(void);
     self.exactReplacement = nil;
 }
 
+- (void)invalidateMarkedEdit {
+    self.markedEdit = nil;
+    if (self.markedOperationActive) {
+        self.capturingExactEdit = NO;
+        [self clearExactEdit];
+    }
+}
+
+- (BOOL)hasCurrentMarkedOwner:(MoxiMarkedEdit *)edit {
+    MoxiCanvasView *canvas = self.canvas;
+    MoxiWindowState *owner = edit.owner;
+    NSString *committed = edit.queued
+        ? [edit.base stringByReplacingCharactersInRange:edit.stageRange withString:edit.stageReplacement]
+        : edit.base;
+    if (!edit || self.markedEdit != edit || !owner || owner->retired ||
+        canvas != edit.canvas || canvas.moxiOwner != owner ||
+        self.undoManager.isUndoing ||
+        self.undoManager.isRedoing || self.window != canvas.window ||
+        self.window.firstResponder != self || canvas.nativeTextEditor.hidden ||
+        canvas.nativeTextEditor.currentEditor != self ||
+        ![canvas.exactTextEditorKey isEqualToNumber:edit.key] ||
+        ![canvas.nativeTextEditorValue isEqualToString:committed]) return NO;
+    __attribute__((cleanup(moxi_restore_context))) MoxiWindowState *previousContext = moxi_active_context;
+    moxi_active_context = owner;
+    return edit.key.intValue == moxi_retained_text_editor_key;
+}
+
+- (BOOL)isCurrentMarkedEdit:(MoxiMarkedEdit *)edit {
+    return !self.canvas.synchronizingNativeTextEditor && [self hasCurrentMarkedOwner:edit];
+}
+
+- (BOOL)isRestoringMarkedEdit:(MoxiMarkedEdit *)edit {
+    return self.markedOperationActive && edit.unmarking &&
+        self.canvas.synchronizingNativeTextEditor && [self hasCurrentMarkedOwner:edit] &&
+        [self.beforeMark isEqualToString:edit.base] && !self.capturingExactEdit;
+}
+
+// AppKit's unmark clears the current mark, then inserts its saved marked span.
+// Each forwarding frame admits exactly one observed callback. A callback or
+// observer reentering either method sees an in-flight phase and invalidates it.
+- (BOOL)forwardRestoringText:(id)value clearing:(BOOL)clearing operation:(void (^)(void))operation {
+    MoxiMarkedEdit *edit = self.markedEdit;
+    if (!edit.unmarking) return NO;
+    MoxiMarkedEditPhase ready = clearing ? MoxiMarkedEditRestoring : MoxiMarkedEditRestoreInsertion;
+    if (![self isRestoringMarkedEdit:edit] || self.markedCallbackActive || edit.phase != ready ||
+        ![moxi_input_string(value) isEqualToString:edit.stageReplacement] ||
+        ![self.string isEqualToString:edit.stageBefore] ||
+        (clearing ? (!self.hasMarkedText || !NSEqualRanges(self.markedRange, edit.draftRange))
+                  : self.hasMarkedText)) {
+        [self invalidateMarkedEdit];
+        return NO;
+    }
+    NSString *after = [edit.stageBefore stringByReplacingCharactersInRange:edit.stageRange
+                                                               withString:edit.stageReplacement];
+    edit.phase = clearing ? MoxiMarkedEditClearing : MoxiMarkedEditReinserting;
+    edit.callbacks = 0;
+    [self clearExactEdit];
+    NSUndoManager *manager = clearing ? self.undoManager : nil;
+    [manager disableUndoRegistration];
+    BOOL finished = NO;
+    @try { operation(); finished = YES; }
+    @finally {
+        [manager enableUndoRegistration];
+        if (finished && [self isRestoringMarkedEdit:edit] && edit.callbacks == 1 &&
+            !self.hasMarkedText && [self.string isEqualToString:after]) {
+            if (clearing) {
+                edit.phase = MoxiMarkedEditRestoreInsertion;
+                edit.stageBefore = after;
+                edit.stageRange = NSMakeRange(edit.draftRange.location, 0);
+                edit.stageReplacement = [edit.draft substringWithRange:edit.draftRange];
+            } else edit.phase = MoxiMarkedEditRestored;
+        } else [self invalidateMarkedEdit];
+        [self clearExactEdit];
+    }
+    return YES;
+}
+
 - (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)replacement {
     [self clearExactEdit];
-    BOOL accepted = [super shouldChangeTextInRange:range replacementString:replacement];
+    MoxiMarkedEdit *edit = self.markedEdit;
+    NSString *observedBefore = edit ? [self.string copy] : nil;
+    BOOL previousCallback = self.markedCallbackActive;
+    self.markedCallbackActive = YES;
+    if (previousCallback && self.markedOperationActive) [self invalidateMarkedEdit];
+    BOOL accepted;
+    @try { accepted = [super shouldChangeTextInRange:range replacementString:replacement]; }
+    @finally { self.markedCallbackActive = previousCallback; }
+    if (edit) {
+        BOOL restoring = edit.phase == MoxiMarkedEditClearing || edit.phase == MoxiMarkedEditReinserting;
+        // A callback establishes the range; the resulting string only validates it.
+        if (!self.markedOperationActive ||
+            !(restoring ? [self isRestoringMarkedEdit:edit] : [self isCurrentMarkedEdit:edit]) ||
+            (!restoring && edit.phase != MoxiMarkedEditDraft && edit.phase != MoxiMarkedEditCommit) ||
+            !accepted || ++edit.callbacks != 1 ||
+            !NSEqualRanges(range, edit.stageRange) ||
+            ![replacement isEqualToString:edit.stageReplacement] ||
+            ![observedBefore isEqualToString:edit.stageBefore] ||
+            ![self.string isEqualToString:observedBefore]) [self invalidateMarkedEdit];
+    }
     MoxiCanvasView *canvas = self.canvas;
     MoxiWindowState *owner = canvas.moxiOwner;
     if (!accepted || !owner || owner->retired || !self.capturingExactEdit ||
@@ -1554,13 +1705,20 @@ static void moxi_update_surface_metrics(void);
 // commands preserve the enclosing scope; all existing evidence checks still apply.
 - (void)captureExactDeletion:(void (^)(void))deletion {
     BOOL previous = self.capturingExactEdit;
+    BOOL previousOperation = self.markedOperationActive;
+    BOOL previousEnclosing = self.enclosingMarkedOperation;
+    [self invalidateMarkedEdit];
+    self.enclosingMarkedOperation = previousEnclosing || previousOperation;
+    self.markedOperationActive = self.hasMarkedText || self.beforeMark != nil;
     NSValue *previousSelection = self.exactInsertionSelection;
     self.exactInsertionSelection = nil;
-    self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
+    self.capturingExactEdit = !self.markedOperationActive;
     [self clearExactEdit];
     @try { deletion(); }
     @finally {
-        self.capturingExactEdit = previous;
+        self.markedOperationActive = previousOperation;
+        self.enclosingMarkedOperation = previousEnclosing;
+        self.capturingExactEdit = !previousOperation && previous;
         self.exactInsertionSelection = previousSelection;
         [self clearExactEdit];
     }
@@ -1615,6 +1773,7 @@ static void moxi_update_surface_metrics(void);
 // AppKit empties a detached field editor's storage. Its private undo manager
 // must not replay ranges from that session against the now-empty string.
 - (void)viewDidMoveToWindow {
+    [self invalidateMarkedEdit];
     [super viewDidMoveToWindow];
     if (!self.window) {
         [_fieldHistory removeAllActions];
@@ -1622,12 +1781,19 @@ static void moxi_update_surface_metrics(void);
     }
 }
 
+- (BOOL)resignFirstResponder {
+    [self invalidateMarkedEdit];
+    return [super resignFirstResponder];
+}
+
 - (void)undo:(id)sender {
+    [self invalidateMarkedEdit];
     if (self.hasMarkedText && [self discardDraft].location == NSNotFound) return;
     [self.undoManager undo];
 }
 
 - (void)redo:(id)sender {
+    [self invalidateMarkedEdit];
     if (self.hasMarkedText && [self discardDraft].location == NSNotFound) return;
     [self.undoManager redo];
 }
@@ -1639,22 +1805,93 @@ static void moxi_update_surface_metrics(void);
 }
 
 - (void)historyChanged:(NSNotification *)notification {
+    [self invalidateMarkedEdit];
     if (self.window.firstResponder == self) [self didChangeText];
 }
 
 - (void)setMarkedText:(id)value selectedRange:(NSRange)selection replacementRange:(NSRange)replacement {
+    if ([self forwardRestoringText:value clearing:YES operation:^{
+            [super setMarkedText:value selectedRange:selection replacementRange:replacement];
+        }]) return;
+    BOOL previousOperation = self.markedOperationActive;
+    BOOL nestedOperation = previousOperation || self.enclosingMarkedOperation;
+    BOOL first = !self.hasMarkedText;
+    if (nestedOperation || first) [self invalidateMarkedEdit];
     // Capture the live field, even when the model has not polled its last edit.
-    if (!self.hasMarkedText) self.beforeMark = self.string;
+    if (first) self.beforeMark = self.string;
+    self.markedOperationActive = YES;
+    self.capturingExactEdit = NO;
+    MoxiMarkedEdit *edit = self.markedEdit;
+    if (!nestedOperation && first && replacement.location == NSNotFound &&
+        self.selectedRanges.count == 1) {
+        NSRange origin = self.selectedRange;
+        NSString *base = self.beforeMark;
+        if (origin.location != NSNotFound && origin.location <= base.length &&
+            origin.length <= base.length - origin.location &&
+            moxi_utf16_index_for_codepoint(base, moxi_codepoint_index_for_utf16(base, origin.location)) == origin.location &&
+            moxi_utf16_index_for_codepoint(base, moxi_codepoint_index_for_utf16(base, NSMaxRange(origin))) == NSMaxRange(origin)) {
+            edit = [MoxiMarkedEdit new];
+            edit.canvas = self.canvas;
+            edit.owner = self.canvas.moxiOwner;
+            edit.key = self.canvas.exactTextEditorKey;
+            edit.base = base;
+            edit.origin = origin;
+            edit.draft = base;
+            edit.draftRange = origin;
+            self.markedEdit = edit;
+        }
+    }
+    if (!nestedOperation && replacement.location == NSNotFound &&
+        [self isCurrentMarkedEdit:edit] && edit.phase == MoxiMarkedEditIdle &&
+        [self.beforeMark isEqualToString:edit.base] &&
+        [self.string isEqualToString:edit.draft] &&
+        (first || NSEqualRanges(self.markedRange, edit.draftRange))) {
+        edit.phase = MoxiMarkedEditDraft;
+        edit.stageBefore = self.string;
+        edit.stageReplacement = moxi_input_string(value);
+        edit.stageRange = edit.draftRange;
+        edit.callbacks = 0;
+    } else {
+        [self invalidateMarkedEdit];
+    }
     NSUndoManager *manager = self.undoManager;
     [manager disableUndoRegistration];
+    BOOL finished = NO;
     @try {
         [super setMarkedText:value selectedRange:selection replacementRange:replacement];
+        finished = YES;
     } @finally {
         [manager enableUndoRegistration];
+        NSRange expected = NSMakeRange(edit.origin.location, edit.stageReplacement.length);
+        if (finished && [self isCurrentMarkedEdit:edit] && edit.callbacks == 1 &&
+            self.hasMarkedText && NSEqualRanges(self.markedRange, expected) &&
+            [self.beforeMark isEqualToString:edit.base] &&
+            [self.string isEqualToString:[edit.stageBefore stringByReplacingCharactersInRange:edit.stageRange
+                                                                                   withString:edit.stageReplacement]]) {
+            edit.draft = self.string;
+            edit.draftRange = self.markedRange;
+            edit.phase = MoxiMarkedEditIdle;
+            edit.stageBefore = nil;
+            edit.stageReplacement = nil;
+        } else {
+            [self invalidateMarkedEdit];
+        }
+        self.markedOperationActive = previousOperation;
     }
 }
 
 - (NSRange)discardDraft {
+    MoxiMarkedEdit *edit = self.markedEdit;
+    if (self.markedOperationActive && [self isCurrentMarkedEdit:edit] &&
+        edit.phase == MoxiMarkedEditRestoreRequested) {
+        edit.phase = MoxiMarkedEditRestoring;
+        edit.stageBefore = edit.draft;
+        edit.stageRange = edit.draftRange;
+        edit.stageReplacement = @"";
+    } else {
+        [self invalidateMarkedEdit];
+        edit = nil;
+    }
     NSString *committed = self.beforeMark;
     NSRange mark = self.markedRange;
     NSString *draft = self.string;
@@ -1672,7 +1909,11 @@ static void moxi_update_surface_metrics(void);
     self.canvas.synchronizingNativeTextEditor = YES;
     [manager disableUndoRegistration];
     @try {
-        [super unmarkText];
+        edit.unmarking = YES;
+        @try { [super unmarkText]; }
+        @finally { edit.unmarking = NO; }
+        if (edit && (self.markedEdit != edit || edit.phase != MoxiMarkedEditRestored))
+            [self invalidateMarkedEdit];
         [self.textStorage replaceCharactersInRange:mark withString:replacement];
         [self setSelectedRange:original];
         self.beforeMark = nil;
@@ -1683,42 +1924,100 @@ static void moxi_update_surface_metrics(void);
     return original;
 }
 
-// Record a commit as a normal replacement of the original selection.
-- (void)insertText:(id)value replacementRange:(NSRange)range {
+// Both commit routes retain the old restoration/fallback behavior. Only an
+// observed, confined composition may open exact capture after restoration.
+- (void)commitText:(id)value replacementRange:(NSRange)range unmark:(BOOL)unmark {
+    if (!unmark && [self forwardRestoringText:value clearing:NO operation:^{
+            [super insertText:value replacementRange:range];
+        }]) return;
     BOOL previousExact = self.capturingExactEdit;
+    BOOL previousOperation = self.markedOperationActive;
+    BOOL previousEnclosing = self.enclosingMarkedOperation;
+    BOOL nestedOperation = previousOperation || previousEnclosing;
+    BOOL markedOperation = self.hasMarkedText || self.beforeMark != nil;
     NSValue *previousSelection = self.exactInsertionSelection;
-    self.capturingExactEdit = !self.hasMarkedText && !self.beforeMark;
-    self.exactInsertionSelection = self.capturingExactEdit && range.location == NSNotFound
+    BOOL implicit = range.location == NSNotFound;
+    MoxiMarkedEdit *edit = self.markedEdit;
+    if (nestedOperation || !markedOperation) [self invalidateMarkedEdit];
+    self.enclosingMarkedOperation = nestedOperation;
+    self.markedOperationActive = markedOperation;
+    self.capturingExactEdit = !markedOperation;
+    self.exactInsertionSelection = self.capturingExactEdit && implicit
         ? [NSValue valueWithRange:self.selectedRange] : nil;
     [self clearExactEdit];
     @try {
+        BOOL restored = NO;
         if (self.hasMarkedText) {
             NSRange mark = self.markedRange;
-            if (range.location == NSNotFound) range = mark;
+            BOOL proven = !nestedOperation && [self isCurrentMarkedEdit:edit] &&
+                edit.phase == MoxiMarkedEditIdle &&
+                [self.beforeMark isEqualToString:edit.base] &&
+                [self.string isEqualToString:edit.draft] &&
+                NSEqualRanges(mark, edit.draftRange) &&
+                (implicit || NSEqualRanges(range, mark));
+            if (proven) edit.phase = MoxiMarkedEditRestoreRequested;
+            else [self invalidateMarkedEdit];
+            if (implicit) range = mark;
             if (range.location <= mark.location && NSMaxRange(range) >= NSMaxRange(mark)) {
                 NSRange original = [self discardDraft];
-                if (original.location != NSNotFound) range.length = range.length - mark.length + original.length;
+                if (original.location != NSNotFound) {
+                    restored = YES;
+                    range.length = range.length - mark.length + original.length;
+                    if (proven && [self isCurrentMarkedEdit:edit] &&
+                        edit.phase == MoxiMarkedEditRestored &&
+                        NSEqualRanges(original, edit.origin) && NSEqualRanges(range, edit.origin) &&
+                        !self.hasMarkedText && !self.beforeMark &&
+                        [self.string isEqualToString:edit.base]) {
+                        edit.phase = MoxiMarkedEditCommit;
+                        edit.stageBefore = edit.base;
+                        edit.stageReplacement = moxi_input_string(value);
+                        edit.stageRange = original;
+                        edit.callbacks = 0;
+                        edit.queued = NO;
+                        edit.commit = [MoxiMarkedCommit new];
+                        self.capturingExactEdit = YES;
+                        // Restoration selected a synthetic range. Whole-field
+                        // permission comes only from the original implicit call.
+                        self.exactInsertionSelection = implicit
+                            ? [NSValue valueWithRange:edit.origin] : nil;
+                    } else [self invalidateMarkedEdit];
+                }
             }
         }
-        [super insertText:value replacementRange:range];
+        if (unmark && !restored) [super unmarkText];
+        else [super insertText:value replacementRange:range];
+        if ([self isCurrentMarkedEdit:edit] && edit.phase == MoxiMarkedEditCommit &&
+            edit.callbacks == 1 && edit.queued && !self.hasMarkedText && !self.beforeMark &&
+            [self.string isEqualToString:[edit.base stringByReplacingCharactersInRange:edit.stageRange
+                                                                                  withString:edit.stageReplacement]]) {
+            // Reentrant preparation sees false and consumes only the full value.
+            // An invalidated or exceptional outer call can never authorize it.
+            edit.commit.valid = YES;
+        }
     } @finally {
-        self.capturingExactEdit = previousExact;
+        if (markedOperation) [self invalidateMarkedEdit];
+        self.markedOperationActive = previousOperation;
+        self.enclosingMarkedOperation = previousEnclosing;
+        self.capturingExactEdit = !previousOperation && previousExact;
         self.exactInsertionSelection = previousSelection;
         [self clearExactEdit];
     }
 }
 
+- (void)insertText:(id)value replacementRange:(NSRange)range {
+    [self commitText:value replacementRange:range unmark:NO];
+}
+
 - (void)unmarkText {
     if (self.hasMarkedText) {
         NSString *value = [self.string substringWithRange:self.markedRange];
-        NSRange original = [self discardDraft];
-        if (original.location != NSNotFound) {
-            [super insertText:value replacementRange:original];
-            return;
-        }
+        [self commitText:value replacementRange:NSMakeRange(NSNotFound, 0) unmark:YES];
+        return;
     }
+    [self invalidateMarkedEdit];
     [super unmarkText];
 }
+
 @end
 
 @implementation MoxiWindowDelegate
@@ -1954,6 +2253,7 @@ static BOOL moxi_multiline_edit_queued(int key, NSString *value);
     if (self.nativeTextEditor == nil) {
         return;
     }
+    [(MoxiFieldEditor *)self.singleLineEditor invalidateMarkedEdit];
     if (!self.nativeTextEditor.hidden) [self.singleLineEditor.undoManager removeAllActions];
     self.nativeTextEditor.hidden = YES;
 }
@@ -2032,6 +2332,7 @@ static BOOL moxi_multiline_edit_queued(int key, NSString *value);
         return;
     }
     if (valueChanged) {
+        [(MoxiFieldEditor *)self.singleLineEditor invalidateMarkedEdit];
         self.synchronizingNativeTextEditor = YES;
         [self.singleLineEditor.undoManager removeAllActions];
         self.nativeTextEditor.stringValue = value;
@@ -2121,15 +2422,26 @@ static BOOL moxi_multiline_edit_queued(int key, NSString *value);
     if (room && self.exactTextEditorKey &&
         self.exactTextEditorKey.intValue == moxi_retained_text_editor_key &&
         editor.capturingExactEdit && editor.exactKey == moxi_retained_text_editor_key &&
+        (!editor.markedOperationActive ||
+         ([editor isCurrentMarkedEdit:editor.markedEdit] &&
+          editor.markedEdit.phase == MoxiMarkedEditCommit && editor.markedEdit.callbacks == 1)) &&
         self.nativeTextEditor.currentEditor == editor && editor.window == self.window &&
         !self.nativeTextEditor.hidden && !editor.hasMarkedText && !editor.beforeMark &&
         [editor.exactBefore isEqualToString:previous] &&
         [editor.exactAfter isEqualToString:value]) {
         MoxiQueuedEvent *queued = &moxi_event_queue[index];
-        queued->exactBefore = editor.exactBefore;
-        queued->exactReplacement = editor.exactReplacement;
-        queued->exactRange = editor.exactRange;
-        queued->exactDropCount = moxi_event_dropped_count;
+        MoxiMarkedEdit *edit = editor.markedOperationActive ? editor.markedEdit : nil;
+        if (edit.queued) [editor invalidateMarkedEdit];
+        else {
+            if (edit) {
+                edit.queued = YES;
+                queued->markedCommit = edit.commit;
+            }
+            queued->exactBefore = editor.exactBefore;
+            queued->exactReplacement = editor.exactReplacement;
+            queued->exactRange = editor.exactRange;
+            queued->exactDropCount = moxi_event_dropped_count;
+        }
     }
     [editor clearExactEdit];
     self.nativeTextEditorValue = [value copy];
@@ -4904,6 +5216,7 @@ void moxi_window_hide(void) {
 void moxi_window_text_editor_key(int key) {
     if (moxi_retained_text_editor_key == key) return;
     if (moxi_canvas != nil) {
+        [(MoxiFieldEditor *)moxi_canvas.singleLineEditor invalidateMarkedEdit];
         moxi_canvas.synchronizingNativeTextEditor = YES;
         NSText *fieldEditor = [moxi_canvas.window fieldEditor:NO forObject:moxi_canvas.nativeTextEditor];
         if ([fieldEditor respondsToSelector:@selector(unmarkText)])
@@ -4917,6 +5230,8 @@ void moxi_window_text_editor_key(int key) {
 // Private FormulaApp bridge. Call immediately before polling this instance,
 // with the actual committed model text. Normal queue users never invoke this.
 void moxi_window_text_editor_exact_key(int key) {
+    if (moxi_canvas.exactTextEditorKey.intValue != key)
+        [(MoxiFieldEditor *)moxi_canvas.singleLineEditor invalidateMarkedEdit];
     moxi_canvas.exactTextEditorKey = @(key);
 }
 int moxi_window_prepare_text_edit(int expected_key, const char *expected_text) {
@@ -4927,11 +5242,12 @@ int moxi_window_prepare_text_edit(int expected_key, const char *expected_text) {
     MoxiQueuedEvent *queued = &moxi_event_queue[moxi_event_queue_head];
     NSString *before = queued->exactBefore;
     NSString *replacement = queued->exactReplacement;
+    MoxiMarkedCommit *markedCommit = queued->markedCommit;
     NSRange range = queued->exactRange;
     // One attempt per owning entry. Failure preserves the full payload.
     int drops = queued->exactDropCount;
     moxi_clear_queued_text_edit(queued);
-    if (!before || !replacement) return 0;
+    if (!before || !replacement || (markedCommit && !markedCommit.valid)) return 0;
     NSString *expected = [NSString stringWithUTF8String:expected_text];
     if (queued->kind != MOXI_EVENT_TEXT_INPUT || queued->target != expected_key ||
         ![before isEqualToString:expected] ||
