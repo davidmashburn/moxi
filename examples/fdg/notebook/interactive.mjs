@@ -175,7 +175,9 @@ export default {render({model,el}) {
     if(life===Life.disposed)return;
     stopRuntime();channel.flight=null;channel.pending=null;
     setLife(Life.starting,'Connecting to the kernel…');
-    if(channel.send(Kind.hello))timer=setInterval(()=>channel.tick(),50);
+    // Start the lease before send: a synchronous error reply calls fail().
+    timer=setInterval(()=>channel.tick(),50);
+    channel.send(Kind.hello);
   }
   const toolbar=new AbortController();
   // Keep notebook shortcuts from stealing focus. Do not prevent the viewport's

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 
 // Like anywidget's blob URL, a data URL cannot resolve relative dependencies.
 const asset = name => readFileSync(new URL('../dist/interactive/' + name, import.meta.url));
-const {Channel,Kind,Protocol,instantiateMoxi,EventKind,Control,AppField} =
+const {default:widget,Channel,Kind,Life,Protocol,instantiateMoxi,EventKind,Control,AppField} =
   await import('data:text/javascript;base64,' + asset('widget.mjs').toString('base64'));
 const phases = [];
 const runtime = await instantiateMoxi(asset('browser.wasm'), {observe: phase => phases.push(phase)});
@@ -52,3 +52,30 @@ const closed=new Channel({...model,send:()=>{throw Error('Cannot send');}},ident
 assert.equal(closed.send(Kind.hello),false);assert.equal(failures,2);
 assert.doesNotThrow(()=>closed.dispose());assert.equal(closed.flight,null);
 console.log('Closed comm: visible failure without unhandled exception; disposal remains idempotent');
+
+// Reentrant transports can reject Hello before send returns. Exercise the
+// bundled widget so the failed view cannot start polling after teardown.
+const element={dataset:{},querySelector(){return this;},setAttribute(){},addEventListener(){}};
+const rejecting={
+  get:()=>'',
+  on:(_,handler)=>receive=handler,
+  off:()=>receive=null,
+  send(message){
+    if(message.kind===Kind.hello)receive({...message,kind:Kind.error,detail:'Hello rejected'});
+  }
+};
+const previousCancel=globalThis.cancelAnimationFrame;
+globalThis.cancelAnimationFrame=()=>{};
+try {
+  const dispose=widget.render({model:rejecting,el:element});
+  try {
+    assert.equal(element.moxi.life,Life.failed);
+    assert.equal(element.moxi.resources.timer,false,'failed view retained a heartbeat');
+  } finally {
+    dispose();
+  }
+  assert.equal(receive,null);
+} finally {
+  if(previousCancel===undefined)delete globalThis.cancelAnimationFrame;
+  else globalThis.cancelAnimationFrame=previousCancel;
+}
