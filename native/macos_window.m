@@ -916,6 +916,23 @@ static int moxi_event_modifiers_for_flags(NSEventModifierFlags flags) {
     return modifiers;
 }
 
+// AppKit function characters and the portable event ABI use different values.
+static int moxi_portable_key_for_character(unichar ch) {
+    switch (ch) {
+        case NSLeftArrowFunctionKey: return MOXI_KEY_LEFT;
+        case NSRightArrowFunctionKey: return MOXI_KEY_RIGHT;
+        case NSUpArrowFunctionKey: return MOXI_KEY_UP;
+        case NSDownArrowFunctionKey: return MOXI_KEY_DOWN;
+        case NSHomeFunctionKey: return MOXI_KEY_HOME;
+        case NSEndFunctionKey: return MOXI_KEY_END;
+        case NSF2FunctionKey: return MOXI_KEY_F2;
+        case NSPageUpFunctionKey: return MOXI_KEY_PAGE_UP;
+        case NSPageDownFunctionKey: return MOXI_KEY_PAGE_DOWN;
+        case NSF6FunctionKey: return MOXI_KEY_F6;
+        default: return ch;
+    }
+}
+
 static void moxi_reset_commands(void) {
     moxi_ordered_paint_enabled = NO;
     moxi_ordered_paint_count = 0;
@@ -3612,17 +3629,7 @@ double moxi_window_benchmark_custom_paint(int iterations) {
     NSString *logical = event.charactersIgnoringModifiers;
     if (moxi_active_text_input_index < 0 && logical.length == 1) {
         unichar ch = [logical characterAtIndex:0];
-        int key = ch;
-        if (ch == NSLeftArrowFunctionKey) key = MOXI_KEY_LEFT;
-        else if (ch == NSRightArrowFunctionKey) key = MOXI_KEY_RIGHT;
-        else if (ch == NSUpArrowFunctionKey) key = MOXI_KEY_UP;
-        else if (ch == NSDownArrowFunctionKey) key = MOXI_KEY_DOWN;
-        else if (ch == NSHomeFunctionKey) key = MOXI_KEY_HOME;
-        else if (ch == NSEndFunctionKey) key = MOXI_KEY_END;
-        else if (ch == NSF2FunctionKey) key = MOXI_KEY_F2;
-        else if (ch == NSPageUpFunctionKey) key = MOXI_KEY_PAGE_UP;
-        else if (ch == NSPageDownFunctionKey) key = MOXI_KEY_PAGE_DOWN;
-        else if (ch == NSF6FunctionKey) key = MOXI_KEY_F6;
+        int key = moxi_portable_key_for_character(ch);
         // Option-letter dead keys still belong to the input method. Only the
         // declared Option+Enter application chord bypasses text interpretation.
         if (key != ch || ch == MOXI_KEY_SPACE ||
@@ -5896,8 +5903,14 @@ void moxi_window_bind_key(int key, int modifiers) {
             if (event.window != moxi_window || text.length != 1) return event;
             int code = [text characterAtIndex:0];
             int flags = moxi_event_modifiers_for_flags(event.modifierFlags);
-            if (![owner->documentKeyBindings containsObject:@(((uint64_t)(uint32_t)flags << 32) | (uint32_t)code)])
-                return event;
+            uint64_t bindingFlags = (uint64_t)(uint32_t)flags << 32;
+            if (![owner->documentKeyBindings containsObject:@(bindingFlags | (uint32_t)code)]) {
+                // Match the canvas' portable values without changing explicit
+                // bindings to raw AppKit function characters. Never use keyCode.
+                code = moxi_portable_key_for_character((unichar)code);
+                if (![owner->documentKeyBindings containsObject:@(bindingFlags | (uint32_t)code)])
+                    return event;
+            }
             moxi_enqueue_event(MOXI_EVENT_KEY_DOWN,code,flags,0,nil,0,0,0,0,0,0);
             return nil;
         }];
