@@ -34,6 +34,7 @@ from moxi.geometry import Point, Rect
 from .plot_series import PlotHit
 from .plotting import Plot, SelectedMarkers
 from .plot_point import PlotGlyphKind
+from .plot_linear_axis import LinearAxisOrder
 from .plot_marks import PLOT_SCATTER, PLOT_DOT, PLOT_BUBBLE
 from moxi.plot_render import PlotRenderPacket
 from moxi.plot_selection import PlotSelection
@@ -937,9 +938,9 @@ struct PlotRuntime:
                     _ = result.add((index, hit.point_index))
         return result^
 
-    def build_scene(self, *, closed_axis_frame: Bool = False) -> Scene:
+    def build_scene(self, *, closed_axis_frame: Bool = False, linear_axis_order: LinearAxisOrder = LinearAxisOrder.INTERLEAVED) -> Scene:
         var markers = self._selected_markers()
-        var scene = self.plot.build_scene(selected_markers=markers, closed_axis_frame=closed_axis_frame)
+        var scene = self.plot.build_scene(selected_markers=markers, closed_axis_frame=closed_axis_frame, linear_axis_order=linear_axis_order)
         # Selected points are drawn after the plot so the state remains visible
         # even when a dense layer has painted over the original marker.
         for selection_index in range(len(self.selected_hits)):

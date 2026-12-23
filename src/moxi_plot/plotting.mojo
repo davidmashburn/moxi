@@ -8,7 +8,7 @@ overlays.
 
 
 from .plot_linear_axis import (
-    append_linear_axis, append_linear_grid, linear_layout, remember_linear_labels, AxisLayout,
+    append_linear_axis, append_linear_grid, linear_layout, remember_linear_labels, AxisLayout, LinearAxisOrder,
 )
 from .axis_text import AxisMeasurements, measure_axis_line
 from .plot_theme import PlotInteractionColors, PlotTheme
@@ -2109,7 +2109,7 @@ struct Plot:
             1.0,
         )
 
-    def build_scene(self, include_marks: Bool = True, selected_markers: SelectedMarkers = SelectedMarkers(), *, closed_axis_frame: Bool = False) -> Scene:
+    def build_scene(self, include_marks: Bool = True, selected_markers: SelectedMarkers = SelectedMarkers(), *, closed_axis_frame: Bool = False, linear_axis_order: LinearAxisOrder = LinearAxisOrder.INTERLEAVED) -> Scene:
         """Build a complete plot scene for any Moxi scene renderer.
 
         ``include_marks=False`` keeps the plot chrome while leaving the dense
@@ -2227,9 +2227,9 @@ struct Plot:
                 append_linear_grid(scene, area, self.x_scale, True, self.grid_color)
                 append_linear_grid(scene, area, self.y_scale, False, self.grid_color)
             var labels = self._axis_label_style()
-            append_linear_axis(scene, area, self.x_scale, True, self.linear_axis_rule.value(), self.axis_color, labels, self._axis_measurements)
+            append_linear_axis(scene, area, self.x_scale, True, self.linear_axis_rule.value(), self.axis_color, labels, self._axis_measurements, order=linear_axis_order)
             scene.append_line(150, bottom_left, Point(top_right.x, bottom_left.y), self.linear_axis_rule.value(), 1)
-            append_linear_axis(scene, area, self.y_scale, False, self.linear_axis_rule.value(), self.axis_color, labels, self._axis_measurements)
+            append_linear_axis(scene, area, self.y_scale, False, self.linear_axis_rule.value(), self.axis_color, labels, self._axis_measurements, order=linear_axis_order)
             scene.append_line(151, bottom_left, top_left, self.linear_axis_rule.value(), 1)
         elif cartesian:
             self._append_cartesian_axes(scene)

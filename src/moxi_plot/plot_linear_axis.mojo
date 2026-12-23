@@ -10,6 +10,16 @@ from .axis_text import AxisLine, AxisMeasurements
 from .plot_point import PlotScale, SCALE_TEMPORAL
 
 
+struct LinearAxisOrder(ImplicitlyCopyable):
+    """Paint order within one linear axis; retain interleaving by default."""
+    var value: Int
+    comptime INTERLEAVED = Self(0)
+    comptime TICKS_THEN_LABELS = Self(1)
+
+    def __init__(out self, value: Int):
+        self.value = value
+
+
 struct _LinearTicks(ImplicitlyCopyable):
     var first: Int
     var count: Int
@@ -279,12 +289,14 @@ def append_linear_grid(mut scene: Scene, area: Rect, scale: PlotScale, horizonta
 def append_linear_axis(
     mut scene: Scene, area: Rect, scale: PlotScale, horizontal: Bool,
     rule: Color, ink: Color, label_style: SceneTextStyle, measurements: AxisMeasurements,
+    *, order: LinearAxisOrder = LinearAxisOrder.INTERLEAVED,
 ):
     var length = area.width if horizontal else area.height
     var layout = linear_layout(scale, length, label_style, horizontal, measurements)
     var origin = 930000 if horizontal else 931000
     var x = area.x + 0.5
     var y = area.y + 0.5 + (area.height if horizontal else 0)
+    var labels_after_ticks = order.value == LinearAxisOrder.TICKS_THEN_LABELS.value
     for index in range(len(layout.labels)):
         ref label = layout.labels[index]
         var pixel = Float32(floor(label.offset + 0.5))
@@ -292,4 +304,8 @@ def append_linear_axis(
             scene.append_line(origin + 256 + index, Point(x + pixel, y), Point(x + pixel, y + 5), rule, 1)
         else:
             scene.append_line(origin + 256 + index, Point(x, y + pixel), Point(x - 5, y + pixel), rule, 1)
-        label.paint(scene, origin + 512 + index, Point(x, y), ink, label_style)
+        if not labels_after_ticks:
+            label.paint(scene, origin + 512 + index, Point(x, y), ink, label_style)
+    if labels_after_ticks:
+        for index in range(len(layout.labels)):
+            layout.labels[index].paint(scene, origin + 512 + index, Point(x, y), ink, label_style)
