@@ -217,6 +217,15 @@ struct Importer {
             stack.push_back(id);
             const std::set<std::string> supported{"ID", "TEXT", "POSITION", "FOLDED", "LINK"};
             for (const auto &attribute : a) if (!supported.count(attribute.first)) losses.insert("Node attribute omitted: " + attribute.first);
+        } else if (name == "richcontent" && parent == "node") {
+            skippedDepth = depth;
+            const auto type = value("TYPE");
+            if (type == "NODE")
+                losses.insert("Rich labels omitted: convert rich labels to plain text in Freeplane before importing again (richcontent TYPE=NODE)");
+            else if (type == "NOTE")
+                losses.insert("Rich notes omitted: copy their text from Freeplane into Moxi notes after import (richcontent TYPE=NOTE)");
+            else
+                losses.insert("Element omitted, never executed: richcontent");
         } else if (name == "arrowlink" && parent == "node") {
             if (arrows.size() >= MaxTopics * 2) { error = "Crosslink limit"; return; }
             arrows.push_back({stack.back(), value("DESTINATION"), value("MIDDLE_LABEL")});

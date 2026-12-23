@@ -104,6 +104,39 @@ with tempfile.TemporaryDirectory(prefix='moxi-d04-storage-') as temp:
     assert rows[4][2] == '1' and rows[4][7] == '右'
     assert rows[5] == ['L','1','4','3','λ']
     assert 'richcontent' in report and 'VSHIFT' in report
+    # Rich-only labels and separate notes need actionable loss
+    # reports. Nested markup stays inert, while ordinary labels remain intact.
+    rich = Path(temp)/'rich-only.mm'
+    rich.write_text(
+        '<map version="freeplane 1.13.3"><node ID="rich">'
+        '<richcontent TYPE="NODE"><html><body><p>  First &amp; '
+        '<b>café</b> &#x1F642;</p><p>next&#9;line</p></body></html></richcontent>'
+        '<richcontent TYPE="NOTE"><html><body><p>Separate &lt;note&gt;'
+        '&#10;  spaced</p></body></html></richcontent>'
+        '<node TEXT="Ordinary &amp; label&#10;  kept">'
+        '<richcontent TYPE="NOTE"><html><body><p>Child note</p></body></html></richcontent>'
+        '</node></node></map>'
+    )
+    before = rich.read_bytes()
+    ok, (payload, report, digest) = call('import', str(rich))
+    assert ok and rich.read_bytes() == before
+    assert digest == hashlib.sha256(before).hexdigest()
+    rows = [line.split('\t') for line in payload.splitlines()]
+    assert rows[1][7:9] == ['', '']
+    assert rows[2][7] == r'Ordinary & label\n  kept'
+    assert 'Rich labels omitted: convert rich labels to plain text in Freeplane' in report
+    assert 'Rich notes omitted: copy their text from Freeplane into Moxi notes' in report
+    assert 'richcontent TYPE=NODE' in report and 'richcontent TYPE=NOTE' in report
+    # Repeated rich nodes do not consume one bounded-report entry per topic.
+    rich.write_text('<map><node>' + ('<node><richcontent TYPE="NOTE"><html><body>n</body></html></richcontent></node>' * 130) + '</node></map>')
+    assert call('import', str(rich))[0]
+    # Native notes remain opaque text, including whitespace and entities. The
+    # storage layer must not reinterpret them as imported HTML.
+    native_note = text.replace('日本語 🙂\t\t', '日本語 🙂\t  &amp; <b>café</b>\\n\\t🙂  \t')
+    native = Path(temp)/'native-note.moxi'
+    ok, saved = call('write', str(native), native_note, 'absent', 0)
+    assert ok and call('read', str(native))[1][0] == native_note
+    assert saved[2] == hashlib.sha256(native_note.encode()).hexdigest()
     for suffix in ('.mm', '.MM', '.Mm', '.RECOVERY'):
         original = Path(temp)/('source'+suffix)
         original.write_bytes(Path('tests/mindmap/fixtures/supported.mm').read_bytes())
