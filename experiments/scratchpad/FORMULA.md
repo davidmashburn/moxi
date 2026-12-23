@@ -1,4 +1,61 @@
-# Shared formula replay
+# Shared formula
+
+## Try two authors on macOS
+
+Use the [pinned Ymo and Mojj revisions](README.md#build-and-check) and the
+[Canvas build backend](README.md#installing-from-a-clean-cache). From the
+Moxi root, run
+
+```sh
+pixi run --locked scratchpad-formula-live
+```
+
+1. Click **Disconnect replicas** in either window. In Left, select all of
+   `sum` and type `mean`. In Right, put the caret after `sum` and type
+   ` of square`, including the leading space. Each window shows its own
+   pending edits and result.
+2. Click **Reconnect replicas**. Both formulas should read `mean of square`.
+   Wait for **11**. Replace the third input, `3`, with `7`. Both results
+   should change to **19**.
+3. Click **Undo Left author's edit** in Left. Right's suffix survives.
+   Both windows now show `sum of square` and **95**. Redo in Left to get
+   **19** again. Use **Close peer view**, then **Reopen peer view**.
+   Closing both windows ends the session.
+
+Tab and Shift-Tab move focus. Return and Space activate a focused button.
+Command-Z and Shift-Command-Z operate on the current author's formula.
+Try an incomplete phrase. The old answer disappears while the draft is
+invalid. The only supported phrases are `sum`, `mean`, `sum of square` and
+`mean of square`.
+
+Both documents live in one process. Disconnect pauses formula updates
+between replicas. The five inputs stay shared. The third input accepts
+signed decimals with an optional one- or two-digit exponent. Drafts longer
+than 96 code points or with magnitude at least `1e100` hide the result.
+Evaluation runs after a short delay on the same event loop. Reopening a
+window keeps its document and history in memory. This example uses no
+journal or network service.
+
+The app processes queued edits against each author's own copy before it
+exchanges formulas. If both windows edit the **number** in the same pass,
+Right wins because its queue drains last. While an input method is composing
+a number, a peer's numeric change waits and both answers show **Pending**.
+Cancel the composition to accept the waiting change, or commit a new number
+to supersede it. Undo and redo affect the formula only. The shared number
+has no edit history.
+
+To build without opening windows or to run the same transitions with
+injected AppKit events, use
+
+```sh
+pixi run --locked scratchpad-formula-live-build
+pixi run --locked scratchpad-formula-live-test "$PWD/formula-frames"
+```
+
+The build produces `dist/scratchpad-formula-live`. Choose a new directory
+for the paired PNG captures, or omit the path to discard them after the run.
+
+## Headless replay
 
 Run from the Moxi checkout with sibling `ymo` and `mojj` checkouts.
 

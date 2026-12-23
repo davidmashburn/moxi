@@ -196,6 +196,9 @@ full runtime and reconciliation contract.
 The optional [collaborative scratchpad](experiments/scratchpad/README.md)
 combines a native Moxi panel with ymo replicas, a SQLite journal and Mojj
 reductions. Run its standalone checks with matching sibling checkouts.
+On macOS, [edit a formula in two windows](experiments/scratchpad/FORMULA.md)
+with `pixi run --locked scratchpad-formula-live`. Disconnect the authors,
+edit each copy, then reconnect and undo one author's change.
 
 Run `pixi run build` to build the project and `pixi run test` for its test suite.
 

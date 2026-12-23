@@ -4766,6 +4766,47 @@ void moxi_window_text_editor_key(int key) {
     moxi_retained_text_editor_key = key;
 }
 
+// Read the selected window's committed single-line selection without changing
+// focus or creating a field editor. Callers select a live instance first.
+enum {
+    MOXI_TEXT_SELECTION_UNAVAILABLE = 0,
+    MOXI_TEXT_SELECTION_COMMITTED = 1,
+    MOXI_TEXT_SELECTION_MARKED = 2,
+    MOXI_TEXT_SELECTION_OUT_OF_SYNC = 3,
+};
+int moxi_window_text_editor_selection(int expected_key, const char *expected_text,
+                                    int *start, int *end) {
+    if (![NSThread isMainThread] || !expected_text || !start || !end)
+        return MOXI_TEXT_SELECTION_UNAVAILABLE;
+    NSTextField *field = moxi_canvas.nativeTextEditor;
+    if (!moxi_window || !moxi_canvas || !field || field.hidden ||
+        moxi_canvas.window != moxi_window || field.window != moxi_window ||
+        moxi_retained_text_editor_key != expected_key)
+        return MOXI_TEXT_SELECTION_UNAVAILABLE;
+    NSTextView *editor = (NSTextView *)field.currentEditor;
+    if (!editor || editor != moxi_canvas.singleLineEditor ||
+        editor != moxi_window.firstResponder || ![editor isKindOfClass:NSTextView.class])
+        return MOXI_TEXT_SELECTION_UNAVAILABLE;
+    if (editor.hasMarkedText) return MOXI_TEXT_SELECTION_MARKED;
+    NSString *expected = [NSString stringWithUTF8String:expected_text];
+    NSString *actual = editor.string;
+    if (!expected || ![actual isEqualToString:expected])
+        return MOXI_TEXT_SELECTION_OUT_OF_SYNC;
+    if (editor.selectedRanges.count != 1) return MOXI_TEXT_SELECTION_UNAVAILABLE;
+    NSRange range = editor.selectedRange;
+    if (range.location == NSNotFound || range.location > actual.length ||
+        range.length > actual.length - range.location)
+        return MOXI_TEXT_SELECTION_UNAVAILABLE;
+    int first = moxi_codepoint_index_for_utf16(actual, range.location);
+    int last = moxi_codepoint_index_for_utf16(actual, NSMaxRange(range));
+    if (moxi_utf16_index_for_codepoint(actual, first) != range.location ||
+        moxi_utf16_index_for_codepoint(actual, last) != NSMaxRange(range))
+        return MOXI_TEXT_SELECTION_UNAVAILABLE;
+    *start = first;
+    *end = last;
+    return MOXI_TEXT_SELECTION_COMMITTED;
+}
+
 // Install after set_label_at: the ordinary slot owns bounds, color and clipping.
 // ARC keeps the immutable paragraph alive through deferred drawRect calls.
 void moxi_window_set_paragraph_at(int index, uintptr_t handle) {

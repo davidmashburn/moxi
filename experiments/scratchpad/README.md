@@ -195,9 +195,11 @@ as `--follow`, using a separate file. They check stale review cancellation,
 fresh approval, the displayed 95 in both windows and the return to 11
 after reset.
 
-Run `pixi run --locked scratchpad-formula` for the separate [shared formula
-trial](FORMULA.md). It checks two authors editing the same phrase, independent
-selection and focus, stale worker results, undo and redo.
+Run `pixi run --locked scratchpad-formula-live` on macOS to
+[edit a shared formula in two windows](FORMULA.md). The example uses the
+same sibling dependencies and keeps both replicas in memory. Run
+`pixi run --locked scratchpad-formula-live-test` for the hidden AppKit
+replay or `pixi run --locked scratchpad-formula` for the headless checks.
 
 ## Boundaries
 

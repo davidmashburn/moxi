@@ -12,6 +12,39 @@ if [[ $mode == formula ]]; then
   "$tmp/formula"
   exit
 fi
+case $mode in
+  formula-live|formula-live-build|formula-live-test)
+    if [[ $(uname -s) != Darwin ]]; then
+      echo "The live formula example requires macOS." >&2
+      exit 2
+    fi
+    window=native/macos_window.m
+    entrypoint="$dest/formula_live.mojo"
+    args=(-O2 -I src -I "$dest" -I "$ymo" -I "$mojj/src")
+    if [[ $mode == formula-live-test ]]; then
+      if [[ -e ${2:-$tmp/frames} || -L ${2:-$tmp/frames} ]]; then
+        echo "Choose a new directory for formula replay captures." >&2
+        exit 2
+      fi
+      window=native/tests/macos_formula_live_replay.m
+      entrypoint="$dest/formula_live_replay.mojo"
+    fi
+    clang -O2 -fobjc-arc -fmodules -c "$window" -o "$tmp/window.o"
+    clang -O2 -fobjc-arc -fmodules -c native/macos_text.m -o "$tmp/text.o"
+    mojo build "${args[@]}" -Xlinker "$tmp/window.o" -Xlinker "$tmp/text.o" \
+      -Xlinker -framework -Xlinker Cocoa -Xlinker -framework -Xlinker CoreText \
+      "$entrypoint" -o "$tmp/formula-live"
+    if [[ $mode == formula-live-build ]]; then
+      mkdir -p dist
+      mv "$tmp/formula-live" dist/scratchpad-formula-live
+    elif [[ $mode == formula-live-test ]]; then
+      "$tmp/formula-live" "${2:-$tmp/frames}"
+    else
+      "$tmp/formula-live"
+    fi
+    exit
+    ;;
+esac
 flags=(-std=c11)
 if [[ $mode == test || $mode == peers ]]; then flags+=(-DYMO_FAULT_TEST); fi
 cc "${flags[@]}" -O2 -Wall -Wextra -Werror -c "$ymo/native/journal.c" -o "$tmp/journal.o"
@@ -106,5 +139,5 @@ case $mode in
       "$tmp/pad" "$db" "${@:3}"
     fi
     ;;
-  *) echo 'expected test, peers, bench, build, native, probe, formula, replay or replay-test' >&2; exit 2 ;;
+  *) echo 'expected test, peers, bench, build, native, probe, formula, formula-live, formula-live-build, formula-live-test, replay or replay-test' >&2; exit 2 ;;
 esac

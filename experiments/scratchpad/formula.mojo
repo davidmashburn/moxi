@@ -168,11 +168,15 @@ struct View:
         assert_equal(self.runtime.focus_id(), EDITOR)
         var start = _document_offset(self.field.text, self.field.selection_start())
         var count = _document_offset(self.field.text, self.field.selection_end()) - start
-        assert_true(self.field.insert_text(input))
+        if not self.field.replace_text_range(
+            input, self.field.selection_start(), self.field.selection_end()
+        ):
+            return False
         var edits = List[Edit]()
         if count > 0:
             edits.append(delete_edit(start, count))
-        edits.append(insert_edit(start, input))
+        if input:
+            edits.append(insert_edit(start, input))
         _ = transact(self.doc, edits)
         assert_equal(self.doc.to_string(), self.field.text)
         self.output = PENDING
