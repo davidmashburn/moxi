@@ -34,6 +34,7 @@ this reconciliation does not schedule them.
 
 ## Owning plans
 
+- [Next experiments for Moxi](docs/design/next-experiments-december-23.md) — 50 comparisons for saving, recovery, editing, visualization and the product examples.
 - [Two people editing one calculation](docs/design/overnight-december-23.md) — proposed December 22–23 work on collaborative editing, installation, canvas performance and exports.
 
 - [Mojo roadmap adoption](docs/design/mojo-roadmap.md) — proposed event, callback and async experiments with host compatibility checks.
