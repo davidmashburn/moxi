@@ -1,5 +1,6 @@
 // Run the desk's actual Play handler with a native, speaker-free Web Audio graph.
-const {chromium} = require('playwright-core');
+const inputTrace = process.argv[2] === '--input-trace';
+const {chromium} = inputTrace ? {} : require('playwright-core');
 const assert = require('node:assert/strict');
 
 const url = 'http://127.0.0.1:'+(process.env.PORT || 8182)+'/';
@@ -99,4 +100,5 @@ async function check() {
     console.log('PASS — offline phrase PCM, both performance routes and sample rates');
   } finally { await browser.close(); }
 }
-check().catch(error => { console.error(error); process.exitCode = 1; });
+if (inputTrace) require('./performance-trace-check.cjs');
+else check().catch(error => { console.error(error); process.exitCode = 1; });
