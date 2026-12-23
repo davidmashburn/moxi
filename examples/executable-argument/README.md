@@ -15,7 +15,7 @@ The build uses the checkout's public `moxi.PlotSpec`, `moxi.plot` and `Figure.to
 
 ## Reader paths
 
-- **V05.** At 40 riders and $120 dispatch the shuttle saves $40. Follow **Inspect premises**, reduce demand below 30, then restore the original. At 30, both cost $180. Demand is a whole number from 0 to 60. Dispatch can be $80, $120 or $160.
+- **V05.** At 40 riders and $120 dispatch the shuttle saves $40. Follow **Inspect premises**, reduce demand below 30, then restore the original. At 30, both cost $180. On a narrow screen, **Current test** below the demand controls shows the live comparison or input error. Demand is a whole number from 0 to 60. Dispatch can be $80, $120 or $160.
 - **I07.** Tab to **Next action** and advance three times. Use the arrow keys on the demand slider to explore a reversal. **Restore step 3** returns to the tie. Continue twice to complete the explanation.
 - **I08.** Follow **Trace cost rates** and expand the observations. Save a disputed premise with a note, then withdraw demand or enter 61 riders. The point result clears and inserting or saving becomes unavailable. Reopen the alternative to recover both inputs and its note. The saved alternative lasts for this page session.
 - **I16.** Edit the exploration copy, explicitly insert its finding, then restore the original. Export the static essay and reopen it to compare the original and inserted results with their formula, figure, fit and limitation. For a static copy of the baseline, restore the original before inserting.

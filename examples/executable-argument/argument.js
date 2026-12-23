@@ -83,9 +83,11 @@ function render() {
   const row = valid && state.supported && model.rows[Number(state.riders)];
   if (valid) el("scrub").value = state.riders;
   el("result").classList.toggle("error", !row);
-  el("result").textContent = row ? finding(row.delta) : state.supported
+  const result = row ? finding(row.delta) : state.supported
     ? "Enter a whole number of riders from 0 to 60." : "Demand premise withdrawn. Conclusion unavailable.";
-  el("costs").textContent = row ? `Vouchers $${row.voucher} · Shuttle $${row.shuttle}` : "";
+  const costs = row ? `Vouchers $${row.voucher} · Shuttle $${row.shuttle}` : "";
+  if (el("result").textContent !== result) el("result").textContent = result;
+  if (el("costs").textContent !== costs) el("costs").textContent = costs;
   drawSensitivity(model, row ? Number(state.riders) : null);
   el("condition").textContent = `At $${state.dispatch} dispatch, costs tie at ${model.threshold} riders. Below that demand vouchers cost less; above it the shuttle costs less.`;
   const range=state.rangeEnabled ? rangeSummary(state) : null;
@@ -130,6 +132,8 @@ el("checkpoint").onclick = () => {
   apply(checkpoint);
   el("details").open = true;
   showStep();
+  const findingAnchor = narrowLayout.matches ? el("currentFinding") : el("conclusionHeading");
+  findingAnchor.scrollIntoView({block: "nearest"});
 };
 el("restore").onclick = () => {
   step = 0;
@@ -186,5 +190,12 @@ el("export").onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+const narrowLayout = matchMedia("(max-width: 700px)");
+function placeFinding() {
+  const anchor = narrowLayout.matches ? el("scrub") : el("conclusionHeading");
+  if (anchor.nextElementSibling !== el("currentFinding")) anchor.after(el("currentFinding"));
+}
+narrowLayout.addEventListener("change", placeFinding);
+placeFinding();
 render();
 showStep();

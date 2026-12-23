@@ -62,6 +62,34 @@ def check_replacement(page, export):
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
 
+def check_narrow_feedback(page):
+    """Keep the live result in view during the keyboard demand edit."""
+    item = page.locator
+    page.keyboard.press("Tab")
+    expect(item("#next")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(item("#riders")).to_be_focused()
+    scroll = page.evaluate("scrollY")
+    expect(page.get_by_role("status")).to_have_count(1)
+    for riders, result, costs in [
+        ("40", "Shuttle saves $40 per run.", "Vouchers $240 · Shuttle $200"),
+        ("30", "Both proposals cost the same.", "Vouchers $180 · Shuttle $180"),
+        ("29", "Vouchers save $4 per run.", "Vouchers $174 · Shuttle $178"),
+        ("61", "Enter a whole number of riders from 0 to 60.", ""),
+    ]:
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.type(riders)
+        expect(item("#riders")).to_be_focused()
+        expect(item("#riders")).to_be_in_viewport(ratio=1)
+        expect(page.get_by_role("status")).to_be_in_viewport(ratio=1)
+        expect(item("#result")).to_have_text(result)
+        expect(item("#costs")).to_have_text(costs)
+        assert page.evaluate("scrollY") == scroll
+    expect(item("#save")).to_be_disabled()
+    expect(item("#insert")).to_be_disabled()
+    assert item("#chart circle").count() == 0
+
+
 def capture(output):
     output.mkdir(parents=True, exist_ok=True)
     slides = []
@@ -158,6 +186,7 @@ def capture(output):
         assert chart["x"] >= 0 and chart["x"] + chart["width"] <= 390
         page.goto(article.as_uri())
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        check_narrow_feedback(page)
         item("#riders").fill("-1")
         expect(item("#result")).to_contain_text("0 to 60")
         item("#restore").click()
