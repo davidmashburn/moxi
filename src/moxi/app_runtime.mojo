@@ -814,15 +814,15 @@ struct App[ComponentType: Component & Deinitable]:
             # Embedded canvases get first refusal. Moving the outer portal
             # before a child sees its wheel event can make one gesture affect
             # two viewports and invalidate the child's pointer coordinates.
+            component_dispatched = True
             var localized_result = self.try_localized(routed)
             if localized_result != 0:
                 rebuilt = localized_result == 2
             else:
-                component_dispatched = True
                 retained = self.component.update_retained(routed, self.view)
                 if not retained:
                     updated = self.component.update(routed, self.view)
-            if not updated and not retained and target != -1:
+            if localized_result == 0 and not updated and not retained and target != -1:
                 var current = self.scroll_offset_for(target)
                 var delta = event.scroll_delta.y
                 if (

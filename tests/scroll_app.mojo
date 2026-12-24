@@ -16,6 +16,7 @@ from moxi import (
     Rect,
     ScrollEvent,
     Event,
+    HistoryOptions,
     ROOT_SCROLL_ID,
     SCROLLBAR_HORIZONTAL,
     SCROLL_KIND,
@@ -43,6 +44,96 @@ struct RootOverflowState(Component):
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         return False
+
+
+struct LocalScrollState(Component):
+    """Probe each owner before an overflowing root can claim a wheel."""
+
+    comptime history_options = HistoryOptions[Int]
+
+    var result: Int
+    var model: Int
+    var calls: Int
+    var retained_calls: Int
+    var updates: Int
+    var retain: Bool
+    var update_view: Bool
+
+    def __init__(out self, result: Int):
+        self.result = result
+        self.model = 0
+        self.calls = 0
+        self.retained_calls = 0
+        self.updates = 0
+        self.retain = False
+        self.update_view = False
+
+    def build(self, bounds: Rect) -> ColumnView:
+        return RootOverflowState().build(bounds)
+
+    def supports_localized_execution(self) -> Bool:
+        return True
+
+    def history_label(self, event: Event) -> String:
+        return "Scroll root" if event.target == ROOT_SCROLL_ID else "Unrouted"
+
+    def localized_dispatch(mut self, event: Event, view: ColumnView) -> Int:
+        test_check(event.kind == SCROLL_KIND and event.target == ROOT_SCROLL_ID)
+        self.calls += 1
+        if self.result == 2:
+            self.model += 1
+        return self.result
+
+    def update_retained(mut self, event: Event, view: ColumnView) -> Bool:
+        self.retained_calls += 1
+        return self.retain
+
+    def update(mut self, event: Event, view: ColumnView) -> Bool:
+        self.updates += 1
+        return self.update_view
+
+
+def check_local_scroll():
+    var bounds = Rect(0, 0, 200, 70)
+    var wheel = Event(ScrollEvent(Point(10, 10), Point(0, 12)))
+    for result in range(3):
+        var app = App(LocalScrollState(result), bounds)
+        var before = app.execution_work_counters()
+        test_check(app.dispatch(wheel) == (result != 1))
+        var after = app.execution_work_counters()
+        test_check(app.component.calls == 1)
+        test_check(app.component.retained_calls == (1 if result == 0 else 0))
+        test_check(app.component.updates == (1 if result == 0 else 0))
+        var offset = app.view.scroll_offset_for(ROOT_SCROLL_ID)
+        var expected_offset: Float32 = 12.0 if result == 0 else 0.0
+        test_check(offset == expected_offset)
+        test_check(after.parent_builds - before.parent_builds == (1 if result == 2 else 0))
+        test_check(after.root_fallbacks == before.root_fallbacks)
+        test_check(app.can_undo() == (result == 2))
+        if result == 2:
+            test_check(app.component.model == 1)
+            test_check(app.undo() and app.component.model == 0 and not app.can_undo())
+            test_check(app.redo_branches()[0] == "Scroll root")
+            test_check(app.redo() and app.component.model == 1)
+
+    # When localization declines, retained and ordinary owners still precede the portal.
+    var fallback = App(LocalScrollState(0), bounds)
+    fallback.component.retain = True
+    var start = fallback.execution_work_counters()
+    test_check(fallback.dispatch(wheel))
+    test_check(fallback.component.updates == 0)
+    test_check(fallback.view.scroll_offset_for(ROOT_SCROLL_ID) == 0.0)
+    test_check(fallback.execution_work_counters().root_fallbacks == start.root_fallbacks)
+    fallback.component.retain = False
+    fallback.component.update_view = True
+    test_check(fallback.dispatch(wheel))
+    test_check(fallback.component.calls == 2 and fallback.component.retained_calls == 2)
+    test_check(fallback.component.updates == 1)
+    test_check(fallback.execution_work_counters().root_fallbacks == start.root_fallbacks + 1)
+    test_check(fallback.view.scroll_offset_for(ROOT_SCROLL_ID) == 0.0)
+
+    fallback.component.update_view = False
+    test_check(not fallback.dispatch(Event(ScrollEvent(Point(10, 10), Point(0, -12)))))
 
 
 struct OverlayScrollState(Component):
@@ -209,6 +300,7 @@ def check_fractional_fit(nested: Bool, modern: Bool):
 
 
 def main():
+    check_local_scroll()
     check_fractional_fit(False, False)
     check_fractional_fit(True, False)
     check_fractional_fit(False, True)

@@ -101,7 +101,36 @@ def check_mount_ownership() raises:
     check(invoke_canvas(app, CanvasCommand.REDO) and app.view.bounds_for(first).width == 0, "redo hides retained child")
 
 
+def check_canvas_wheel() raises:
+    var app = App(rich_probe(), Rect(0, 0, 1060, 780))
+    var clip = app.component.interaction_clip()
+    var at = Point(clip.x + clip.width / 2, clip.y + clip.height / 2)
+    var camera = app.component.state.camera
+    var builds = app.execution_work_counters().parent_builds
+    check(dispatch_canvas(app, Event(ScrollEvent(at, Point(8, 0)))), "wheel pans")
+    var panned = app.component.state.camera
+    check(abs((camera.x - panned.x) * camera.zoom - 8) < 0.001, "one 8 px pan")
+    check(app.execution_work_counters().parent_builds == builds + 1, "one pan publication")
+
+    var zoom = Event(ScrollEvent(at, Point(0, 10)))
+    zoom.modifiers = MOD_COMMAND
+    check(dispatch_canvas(app, zoom), "Command-wheel zooms")
+    var zoomed = app.component.state.camera
+    check(abs(zoomed.zoom / panned.zoom - 1.1) < 0.000001, "one zoom step")
+    check(app.execution_work_counters().parent_builds == builds + 2, "one zoom publication")
+    var anchor = WindowPoint(at.x, at.y)
+    var old = panned.unproject(anchor)
+    var new = zoomed.unproject(anchor)
+    check(abs(old.x - new.x) < 0.001 and abs(old.y - new.y) < 0.001, "wheel zoom anchor")
+    check(app.component.state.history.cursor == 0, "camera gestures leave document history alone")
+
+    var margin = Event(ScrollEvent(Point(5, 5), Point(0, -12)))
+    check(dispatch_canvas(app, margin), "wheel outside the clip scrolls the canvas margin")
+    check(app.component.parent_scroll == 12, "margin scrolls once")
+
+
 def main() raises:
+    check_canvas_wheel()
     check_mount_ownership()
     var camera = Camera(Rect(17, 83, 900, 600))
     camera.x = 999500
