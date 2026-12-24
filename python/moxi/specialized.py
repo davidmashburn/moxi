@@ -8,8 +8,11 @@ matrix order. Glyphs retain source category rows, including decorative pieces.
 """
 from dataclasses import dataclass
 from enum import Enum, IntEnum
-from math import cos, isfinite, pi, sin
+from fractions import Fraction
+from itertools import accumulate
+from math import cos, inf, isfinite, pi, sin
 from numbers import Integral
+from sys import float_info
 from typing import Any, List, Tuple, Union
 
 
@@ -127,6 +130,27 @@ def validate_layout(layer: Any) -> None:
         raise ValueError("grouped errors must match series_fields")
     if layer.total_field and mark is not WaveAMark.WATERFALL:
         raise ValueError("total_field requires waterfall")
+
+
+def _percent_ends(values: List[Union[int, float]]) -> List[float]:
+    if min(values) < 0:
+        raise ValueError("percent stacks require nonnegative values")
+    try:
+        total = sum(values)
+        if not total:
+            return [0.] * len(values)
+        if total != inf:
+            ends = list(accumulate(v * 100 / total for v in values))
+            first = next(i for i, value in enumerate(values) if value)
+            if isfinite(ends[-1]) and ends[first] >= float_info.min:
+                return ends
+    except OverflowError:
+        # A large integer mixed with floats can overflow during conversion.
+        pass
+    # Overflow or a subnormal first share can erase a representable boundary.
+    # Round the entire percentage once, including its denominator.
+    prefix = list(accumulate(Fraction(v) for v in values))
+    return [float(end * 100 / prefix[-1]) for end in prefix]
 
 
 def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> Layout:
@@ -307,23 +331,25 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> 
             row.update(target=second[i], ranges=thresholds)
         elif mark in (WaveAMark.GROUPED, WaveAMark.STACKED):
             pos = neg = 0.
-            denominator = sum(s[i] for s in series)
-            if layer.percent and any(s[i] < 0 for s in series):
-                raise ValueError("percent stacks require nonnegative values")
+            if layer.percent:
+                ends = _percent_ends([s[i] for s in series])
             for j,s in enumerate(series):
-                value = s[i] * 100/denominator if layer.percent and denominator else (0. if layer.percent else s[i])
+                value = s[i]
                 start = 0.
                 a,b = left,right
                 if mark is WaveAMark.GROUPED:
                     a = left + .8*j/len(series)
                     b = left + .8*(j+1)/len(series)
+                elif layer.percent:
+                    start = pos
+                    pos = ends[j]
                 elif value >= 0:
                     start = pos
                     pos += value
                 else:
                     start = neg
                     neg += value
-                end = start + value
+                end = pos if layer.percent else start + value
                 emit(GlyphKind.RECT, i, layer.series_fields[j], a, start, b, end, PALETTE[j % len(PALETTE)])
                 extrema.extend((start,end))
                 if errors:

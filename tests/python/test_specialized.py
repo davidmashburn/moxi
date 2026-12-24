@@ -152,6 +152,93 @@ def test_percent_zero_column_and_horizontal_transpose():
     assert r.glyphs[5].bounds[2]==100
 
 
+@pytest.mark.parametrize("horizontal", [False, True])
+@pytest.mark.parametrize("ordinary,extreme", [
+    ((1., 2.), (1e307, 2e307)),
+    ((1., 1.), (1e308, 1e308)),
+    ((1., 2.), (10**307, 2e307)),
+], ids=["numerator-overflow", "total-overflow", "mixed-int-float"])
+def test_percent_stack_overflow_preserves_proportions_hits_and_exports(horizontal, ordinary, extreme):
+    from math import isfinite
+    from xml.etree import ElementTree as ET
+
+    case = copy.deepcopy(CASES[5])
+    case["layout"].update(percent=True, horizontal=horizontal)
+
+    def figure(values):
+        north, south = values
+        case["columns"] = {
+            "category": ["A", "B"],
+            "value": [1, 1],
+            "north": [north, south],
+            "south": [south, north],
+            "west": [0, 0],
+        }
+        return make(case)
+
+    reference = figure(ordinary)
+    scaled = figure(extreme)
+    expected = layout(reference.spec.layers[0], reference.data)
+    actual = layout(scaled.spec.layers[0], scaled.data)
+    axis = 0 if horizontal else 1
+    assert len(actual.glyphs) == len(expected.glyphs) == 6
+    for glyph, baseline in zip(actual.glyphs, expected.glyphs):
+        for bound, typical in zip(glyph.bounds, baseline.bounds):
+            assert isfinite(bound)
+            assert abs(bound - typical) <= .001
+    for row in range(2):
+        assert actual.glyphs[3 * row + 1].bounds[axis + 2] == 100.
+        assert actual.glyphs[3 * row + 2].bounds[axis::2] == (100., 100.)
+
+    for _, glyph in reference._render_geometries():
+        if glyph.part == "west":
+            continue
+        left, top, right, bottom, _ = glyph.rects[0]
+        hit = scaled.hit_test((left + right) / 2, (top + bottom) / 2, tolerance=0)
+        assert hit is not None
+        assert (hit["row_index"], hit["part"]) == (glyph.source_row, glyph.part)
+
+    root = ET.fromstring(scaled.to_svg())
+    rects = root.findall(".//{*}rect[@data-mark='stacked_bar']")
+    assert len(rects) == 6
+    for rect in rects:
+        assert all(isfinite(float(rect.attrib[key])) for key in ("x", "y", "width", "height"))
+    png = scaled.to_png()
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert png == reference.to_png()
+    pdf = scaled.to_pdf()
+    assert pdf.startswith(b"%PDF")
+    assert pdf == reference.to_pdf()
+
+
+@pytest.mark.parametrize("horizontal", [False, True])
+@pytest.mark.parametrize("north,south,west,expected", [
+    (1e-16, 1e308, 0., 1e-322),
+    (1e-16, 1e308, 1e308, 5e-323),
+    (5e-324, 100., 99.99999999999999, 5e-324),
+    (0., 3.634525717025102e-21, 1.471272389658499e305, 5e-324),
+])
+def test_percent_stack_keeps_representable_tiny_leading_share(horizontal, north, south, west, expected):
+    case = copy.deepcopy(CASES[5])
+    case["layout"].update(percent=True, horizontal=horizontal)
+    case["columns"] = {
+        "category": ["A"], "value": [1], "north": [north],
+        "south": [south], "west": [west],
+    }
+    figure = make(case)
+    result = layout(figure.spec.layers[0], figure.data)
+    endpoint = 2 if horizontal else 3
+    assert result.glyphs[0 if north else 1].bounds[endpoint] == expected
+    assert result.glyphs[-1].bounds[endpoint] == 100.
+
+
+def test_percent_stack_rejects_negative_series_values():
+    case = copy.deepcopy(CASES[5])
+    case["layout"]["percent"] = True
+    with pytest.raises(ValueError, match="percent stacks require nonnegative values"):
+        make(case)
+
+
 @pytest.mark.parametrize('name,field,value',[
     ('candlestick','low',[20,4,6,2]),
     ('bullet','fair',[20,50,75]),
