@@ -185,7 +185,10 @@ missing/duplicate grid cells, analytic scalar planes, deterministic order and
 source updates. Python tests also assert Gaussian KDE values, pie proportions,
 donut hole, clockwise polar coordinates, stream centering and filled-grid area.
 
-The native table retains its existing Float32 storage. Python computes layout
+Native x/y storage is Float32. For pie, donut and radialbar, named Float64
+weight columns are validated before narrowing. When the maximum projects below
+the smallest normal Float32, layout multiplies the original weights by
+2⁵² before computing angles to avoid subnormal rounding. Python computes layout
 with double precision; fixture bounds/vertices are compared within 2e-5. Very
 finely spaced coordinates that collapse after Float32 conversion may be rejected
 as a duplicate/degenerate native grid; this work does not change the table ABI or

@@ -86,6 +86,14 @@ def _grid_boundary(low: Float64, high: Float64, index: Int) -> Float64:
     return low+(high-low)*Float64(index)/Float64(_CONTOUR_BANDS)
 
 
+def _radial_weight_column(layer: PlotLayer, data: PlotDataTable) -> Int:
+    if layer.mark == PLOT_PIE or layer.mark == PLOT_DONUT or layer.mark == PLOT_RADIALBAR:
+        var index = data.column_index(layer.y_field)
+        if index >= 0 and data.columns[index].kind == COLUMN_FLOAT64:
+            return index
+    return -1
+
+
 def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
     if not _b_valid(layer) or data.row_count() == 0 or data.field_kind(layer.x_field) == 0:
         return False
@@ -103,11 +111,16 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
     for f in numeric:
         if not _numeric(data, f):
             return False
-    var maximum: Float32 = 0.0
+    var weights = _radial_weight_column(layer, data)
+    var maximum: Float64 = 0.0
     for i in range(data.row_count()):
         if not data.field_is_valid(layer.x_field, i):
             return False
-        var v = data.float_field_at(layer.y_field, i)
+        var v = Float64(data.float_field_at(layer.y_field, i))
+        if weights >= 0:
+            v = data.columns[weights].float64_values[i]
+            if v > 1e15:
+                return False
         maximum = max(maximum, v)
         if not _distribution(layer.mark) and not _grid(layer.mark) and layer.mark != PLOT_GAUGE and v < 0.0:
             return False
@@ -283,6 +296,18 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
         result.layout_y_min = -max(Float32(1),1/aspect)/.9
         result.layout_y_max = -result.layout_y_min
     if mark == PLOT_PIE or mark == PLOT_DONUT or mark == PLOT_POLAR_BAR or mark == PLOT_NIGHTINGALE or mark == PLOT_RADIALBAR:
+        # Preserve normal-scale layouts. A 52-bit shift brings even the
+        # least Float64 subnormal into normal range before multiplying by
+        # 2π, without rounding ratios at arc subdivision boundaries.
+        comptime MIN_NORMAL_F32 = 1.1754943508222875e-38
+        var weights = _radial_weight_column(layer, data)
+        if weights >= 0 and hi < MIN_NORMAL_F32:
+            hi = 0
+            total = 0
+            for i in range(n):
+                values[i] = data.columns[weights].float64_values[i] * Float64(1 << 52)
+                hi = max(hi, values[i])
+                total += values[i]
         var angle = pi/2
         for i in range(n):
             var v = values[i]

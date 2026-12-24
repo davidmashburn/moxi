@@ -1,4 +1,5 @@
 """Wave B real Scene/Canvas, keyed interaction and atomic replacement harness."""
+from std.memory import bitcast
 from std.time import perf_counter
 from moxi import Rect, Point, Color, Event, CLICK_KIND, KEY_DOWN_KIND, KEY_RIGHT, KEY_ENTER, KEY_ESCAPE, SCENE_TEXT, CanvasSceneRenderer, SvgSceneRenderer, test_check
 from moxi.label_font import LABEL_FONT
@@ -6,7 +7,7 @@ from moxi_plot.plot_spec import plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotPoint, PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_DONUT, PLOT_BEESWARM, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
+from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi.plot_selection import PlotSelection
@@ -97,6 +98,51 @@ def check_radar_labels() raises:
                 test_check(command.text == names[len(boxes)])
             boxes.append(box)
         test_check(len(boxes) == len(names))
+
+
+def check_radial_weights(mark: Int, first: Int, last: Int) raises:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(mark, "weights", "x", "weight")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    var data = PlotDataTable()
+    test_check(data.add_float64_column("weight"))
+    for i in range(3):
+        _ = data.append_with_key(91 - 17*i, Float32(i), 0)
+        test_check(data.set_float64_field("weight", i, 0))
+    var zeros = spec.clone()
+    test_check(not zeros.validate_data(data))
+    var least = bitcast[DType.float64](UInt64(1))
+    var rounded = Float64(bitcast[DType.float32](UInt32(1))) * .625
+    var original = String()
+    # For 1:2 the scaled pair narrows to equal Float32 weights or two zeros.
+    for unit in [Float64(1), rounded, least]:
+        test_check(data.set_float64_field("weight", 0, Float64(first)*unit))
+        test_check(data.set_float64_field("weight", 2, Float64(last)*unit))
+        test_check(spec.validate_data(data))
+        var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+        ref plot = view.runtime.plot
+        var bar = mark == PLOT_RADIALBAR
+        test_check(len(plot.series[0].points) == (5 if bar else 2))
+        # At 150 degrees clockwise the second wedge owns the hit. On the
+        # outer ring at 225 degrees only the decorative track is present.
+        var probe = PlotPoint(-.59, -.59) if bar else PlotPoint(.375, -.64952)
+        var hit = view.runtime.hit_test(plot.screen_point(probe), 0)
+        if bar:
+            test_check(not hit.found())
+            test_check(view.runtime.hit_test(plot.screen_point(PlotPoint(-.17, 0)), 0).row_key == 57)
+        else:
+            test_check(hit.found() and hit.row_key == 57)
+        var svg = SvgSceneRenderer(640, 480)
+        svg.render_scene(view.build_scene())
+        if unit == 1:
+            original = svg.markup()
+        else:
+            test_check(svg.markup() == original)
+    test_check(data.set_float64_field("weight", 0, 1))
+    for invalid in [-least, Float64(1e15)+1]:
+        var rejected = spec.clone()
+        test_check(data.set_float64_field("weight", 1, invalid))
+        test_check(not rejected.validate_data(data))
 
 
 def check_radial_frame() raises:
@@ -287,6 +333,10 @@ def check_resize_selection():
 
 
 def main() raises:
+    for mark in [PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR]:
+        check_radial_weights(mark, 1, 2)
+        # Dividing by 27 before computing angles adds a wedge subdivision.
+        check_radial_weights(mark, 5, 27)
     check_resize_selection()
     check_gauge_values()
     check_radar_labels()
