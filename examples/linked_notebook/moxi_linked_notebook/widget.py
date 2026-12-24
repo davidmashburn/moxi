@@ -130,14 +130,22 @@ def render(binary, rows, selected=-1, minimum=0, data_version=1):
     return frame
 
 
+def _record_name(row):
+    number = f'Record {row["key"] + 1}'
+    return f'{row["label"]} · {number}' if row["label"].strip() else number
+
+
 def static_html(frame, *, current=False):
+    def table_label(row):
+        return escape(row["label"] if row["label"].strip() else _record_name(row))
+
     if current:
         selected = set(frame["selectedKeys"])
         rows = "".join(
-            f'<tr data-key="{r["key"]}"><td>{escape(r["label"])}</td><td>{r["x"]}</td>'
+            f'<tr data-key="{r["key"]}"><td>{table_label(r)}</td><td>{r["x"]}</td>'
             f'<td>{r["y"]}</td><td>{"Selected" if r["key"] in selected else ""}</td></tr>'
             for r in frame["rows"])
-        labels = [r["label"] for r in frame["rows"] if r["key"] in selected]
+        labels = [_record_name(r) for r in frame["rows"] if r["key"] in selected]
         detail = "Selected records: " + ", ".join(labels) if labels else "No record selected."
         return ('<section><h3>Saved Moxi linked plot</h3><p>Completed snapshot · '
                 f'minimum response {frame["minimum"]}. Dose (x) and response (y), both 0–100.</p>' +
@@ -145,7 +153,7 @@ def static_html(frame, *, current=False):
                 '<table><caption>Visible records</caption><thead><tr><th>Sample</th><th>Dose</th>'
                 '<th>Response</th><th>Selection</th></tr></thead><tbody>' + rows +
                 '</tbody></table>' + ('<p>No records match this filter.</p>' if not frame["rows"] else '') + '</section>')
-    rows = "".join(f'<tr><td>{escape(r["label"])}</td><td>{r["x"]:g}</td><td>{r["y"]:g}</td></tr>' for r in frame["rows"])
+    rows = "".join(f'<tr><td>{table_label(r)}</td><td>{r["x"]:g}</td><td>{r["y"]:g}</td></tr>' for r in frame["rows"])
     return ('<section><h3>Saved Moxi linked plot</h3><p>Static initial snapshot; no live kernel required. '
             'Dose (x) and response (y), both 0–100.</p>' + scope_svg(frame["svg"]) +
             '<table><caption>Visible records</caption><thead><tr><th>Sample</th><th>Dose</th><th>Response</th></tr></thead>'

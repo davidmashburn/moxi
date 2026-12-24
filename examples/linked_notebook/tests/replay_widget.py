@@ -238,6 +238,8 @@ def main():
         assert inspect()['life'] == 'failed'
         widget.set_backend_available(True)
         page.locator('.retry').click()
+        # Retry starts a new heartbeat. Continue driving it explicitly.
+        page.evaluate('clearInterval(app.linked.timer)')
         receive()
         assert inspect()['life'] == 'live' and inspect()['selected'] == []
         assert page.locator('.status').inner_text().endswith(f' {widget.finals} final actions acknowledged')
@@ -254,6 +256,7 @@ def main():
         receive()
         flush()
         assert inspect()['selected'] == [0, 1] and inspect()['keys'] == [0, 1, 2]
+        assert inspect()['detail'] == '2 records selected · New 0, New 1'
         acknowledged = inspect()
         # A new browser selection remains unsent; the saved file must retain [0,1].
         page.locator('tbody button[data-key="2"]').click()
@@ -393,6 +396,51 @@ def main():
         page.evaluate('otherCleanup()')
         neighbor.close()
         print('focus: PASS (forward/reverse, empty/restore, independent widget, resize)')
+        # Filter away the first row. Record numbers must still match source keys.
+        rows = [dict(label='Low', x=10, y=10), dict(label='Dupe', x=20, y=82),
+                dict(label='Dupe', x=60, y=84), dict(label='   ', x=80, y=100)]
+        widget.update(rows)
+        page.evaluate('frame=>{model.replace(frame);clearInterval(app.linked.timer)}', widget.initial)
+        receive(expected_kind='hello')
+        host = page.locator('#app')
+        host.locator('select').select_option('70')
+        flush()
+        assert inspect()['labels'] == ['Dupe', 'Dupe', 'Record 4']
+        assert [row['label'] for row in widget.frame['rows']] == ['Dupe', 'Dupe', '   ']
+        names = ['Dupe · Record 2', 'Dupe · Record 3', 'Record 4']
+        for key, name in enumerate(names, 1):
+            button = host.get_by_role('button', name=name, exact=True)
+            assert button.get_attribute('data-key') == str(key)
+            button.press('Enter')
+            flush()
+            assert inspect()['selected'] == [key] and inspect()['detail'].splitlines()[0] == name
+        for key in (1, 2):
+            host.locator(f'.svg [data-key="{key}"]').click(modifiers=['Shift'])
+            flush()
+        summary = ', '.join(names)
+        assert sorted(inspect()['selected']) == [1, 2, 3]
+        assert inspect()['detail'] == '3 records selected · ' + summary
+        assert host.locator('.svg svg').get_attribute('aria-label') == '3 assay records; selected records ' + summary
+        assert 'Selected records: ' + summary in widget.snapshot().data
+        assert '<td>Record 4</td>' in static_html(widget.initial)
+        host.locator('select').select_option('100')
+        flush()
+        assert host.locator('option:checked').text_content() == '100'
+        assert inspect()['keys'] == inspect()['selected'] == [3]
+        assert inspect()['detail'].startswith('Record 4\n')
+        assert host.get_by_role('button', name=names[2], exact=True).get_attribute('aria-pressed') == 'true'
+        # Canonically equivalent labels need distinct names even with no blank row.
+        rows = [dict(label='Caf\u00e9', x=20, y=82), dict(label='Cafe\u0301', x=60, y=84)]
+        widget.update(rows)
+        page.evaluate('frame=>{model.replace(frame);clearInterval(app.linked.timer)}', widget.initial)
+        receive(expected_kind='hello')
+        for key in (0, 1):
+            host.locator(f'.svg [data-key="{key}"]').click(modifiers=['Shift'])
+            flush()
+        summary = 'Caf\u00e9 · Record 1, Cafe\u0301 · Record 2'
+        assert inspect()['detail'] == '2 records selected · ' + summary
+        assert host.locator('.svg svg').get_attribute('aria-label') == '2 assay records; selected records ' + summary
+        print('record names and inclusive minimum: PASS')
         page.evaluate('cleanup()')
         receive()
         context.close()

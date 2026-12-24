@@ -46,6 +46,18 @@ export class Channel {
   dispose(){if(this.closed)return;this.stop();this.send(Kind.dispose);this.closed=true;this.stop();this.model.off('msg:custom',this.receive);}
 }
 
+function recordName(row){
+  const number='Record '+(row.key+1);
+  return row.label.trim() ? row.label+' · '+number : number;
+}
+
+function selectionSummary(rows,initialRows){
+  // Use the unfiltered generation so hiding a namesake cannot change the summary.
+  const labels=initialRows.map(row=>row.label.trim().replace(/ +/g,' ').normalize('NFC'));
+  const ambiguous=labels.includes('') || new Set(labels).size!==labels.length;
+  return rows.map(row=>ambiguous ? recordName(row) : row.label).join(', ');
+}
+
 export default {render({model,el}) {
   const identity={session:model.get('session'),generation:model.get('generation'),view:crypto.randomUUID()};
   let life=Life.starting, frame=model.get('initial'), desired, finals=0, timer=0, active=null, focused=-1, inputAt=0;
@@ -61,7 +73,7 @@ export default {render({model,el}) {
 @container (max-width:600px){.moxi-linked .body{grid-template-columns:1fr}}.moxi-linked{container-type:inline-size}
 </style><h3></h3><p>Dose (x) and response (y), 0–100. Click a mark to select it. Shift-click toggles a mark. Double-click or click empty space to clear. In the table, use arrow keys to move, Enter or Space to select, and Escape to clear.</p>
 <div class="status" role="status" aria-live="polite"></div>
-<div class="tools"><label>Minimum response <select aria-label="Minimum response"><option value="0">0 — all</option><option value="40">40</option><option value="70">70</option><option value="100">100 — empty</option></select></label><button class="clear">Clear selection</button><button class="retry">Retry backend</button><button class="dispose">Dispose output</button></div>
+<div class="tools"><label>Minimum response <select aria-label="Minimum response"><option value="0">0 — all</option><option value="40">40</option><option value="70">70</option><option value="100">100</option></select></label><button class="clear">Clear selection</button><button class="retry">Retry backend</button><button class="dispose">Dispose output</button></div>
 <div class="body"><div class="surface" tabindex="0" role="group" aria-label="Assay scatter plot; choose records in the table for keyboard access"><div class="svg"></div><div class="preview"></div></div><div class="details" role="region" aria-label="Selected record" aria-live="polite"></div></div>
 <div class="records"><table><caption>Linked records — Dose and response</caption><thead><tr><th scope="col">Sample</th><th scope="col">Dose</th><th scope="col">Response</th></tr></thead><tbody></tbody></table></div></section>`;
   const $=s=>el.querySelector(s), surface=$('.surface'), status=$('.status'), tbody=$('tbody'), records=$('.records'), preview=$('.preview'), filter=$('select');
@@ -151,8 +163,9 @@ export default {render({model,el}) {
       next.rows.length!==frame.rows.length || next.rows.some((row,i)=>row.key!==frame.rows[i].key);
     frame=next.selectedKeys ? next : {...next,selectedKeys:next.selected<0 ? [] : [next.selected]};
     paintSelection(frame.selectedKeys);
-    const labels=frame.rows.filter(row=>frame.selectedKeys.includes(row.key)).map(row=>row.label);
-    const description=labels.length>1 ? 'selected records '+labels.join(', ') : frame.selected<0 ? 'no selection' : 'selected record '+(frame.selected+1);
+    const selectedRows=frame.rows.filter(row=>frame.selectedKeys.includes(row.key));
+    const summary=selectedRows.length>1 ? selectionSummary(selectedRows,model.get('initial').rows) : '';
+    const description=summary ? 'selected records '+summary : frame.selected<0 ? 'no selection' : 'selected record '+(frame.selected+1);
     chart.setAttribute('aria-label',frame.points.length+' assay records; '+description);
     if(updateRows){
       // Filtering preserves source order. Remove hidden rows first, then
@@ -166,7 +179,10 @@ export default {render({model,el}) {
         const current=tbody.rows.item(i);
         if(current?.querySelector('button').dataset.key===String(row.key))continue;
         const tr=document.createElement('tr'),td=document.createElement('td'),button=document.createElement('button');
-        button.textContent=row.label;button.dataset.key=String(row.key);
+        const name=recordName(row);
+        button.textContent=row.label.trim() ? row.label : name;
+        button.setAttribute('aria-label',name);
+        button.dataset.key=String(row.key);
         button.tabIndex=row.key===(focused>=0?focused:frame.rows[0]?.key)?0:-1;
         td.append(button);tr.append(td);
         for(const k of ['x','y']){const cell=document.createElement('td');cell.textContent=String(row[k]);tr.append(cell);}
@@ -181,8 +197,8 @@ export default {render({model,el}) {
     }
     const d=frame.detail;
     const details=$('.details');
-    if(labels.length>1)details.textContent=labels.length+' records selected · '+labels.join(', ');
-    else details.textContent=d?`${d.label} · Record ${d.key+1}\nDose: ${d.x}\nResponse: ${d.y}\nSelected in Moxi (${frame.selectionSemantic===1?'semantic state confirmed':'no semantic selection'}).`:'No record selected. Choose a plot mark or table record.';
+    if(summary)details.textContent=selectedRows.length+' records selected · '+summary;
+    else details.textContent=d?`${recordName(d)}\nDose: ${d.x}\nResponse: ${d.y}\nSelected in Moxi (${frame.selectionSemantic===1?'semantic state confirmed':'no semantic selection'}).`:'No record selected. Choose a plot mark or table record.';
     details.style.whiteSpace='pre-line';
     records.scrollTop=recordsScrollTop;
     if(focusedKey!==undefined){

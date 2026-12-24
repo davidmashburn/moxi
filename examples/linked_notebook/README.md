@@ -45,6 +45,13 @@ characters, numeric finite coordinates within [0,100]. Booleans, NaN, infinity,
 unsupported schemas, extra fields and out-of-range values are rejected. Keys are
 input row indices and survive a filter. Replacing data assigns new keys in a new
 data generation and clears selection. Titles and labels are text, never markup.
+Table buttons announce the original one-based record number alongside the label.
+A label made entirely of spaces displays as “Record N” without changing the data.
+If labels repeat or appear blank, the live selection summary includes record
+numbers. Saved selection summaries always include them. A minimum response of
+100 keeps records at 100. It leaves the sample table empty because the highest
+sample response is 97.
+
 Direct CLI inputs have independent schema/range validation before Float32
 conversion. The inclusive minimum compares the submitted response before
 rounding it to Float32 for rendering.
