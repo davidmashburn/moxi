@@ -5,6 +5,7 @@ Radial, KDE, swarm and stream algorithms adapted from dataviz_mojo v0.8.0
 Regular contours use marching squares with the dataviz 0.15.0 center rule.
 """
 from enum import Enum
+from sys import float_info
 from math import cos, sin, pi, sqrt, exp, isfinite, floor
 from .specialized import Glyph, GlyphKind, Layout, PALETTE, INK
 from ._scalar import scalar_color, scalar_level_labels, scalar_band_labels
@@ -141,11 +142,17 @@ def layout(layer, data, width=560., height=416.):
         xd=(-max(1.,aspect)/.9,max(1.,aspect)/.9);yd=(-max(1.,1/aspect)/.9,max(1.,1/aspect)/.9)
     if mark in (WaveBMark.PIE,WaveBMark.DONUT,WaveBMark.POLAR_BAR,WaveBMark.NIGHTINGALE,WaveBMark.RADIALBAR):
         if min(v)<0 or max(v)<=0: raise ValueError('radial values must be nonnegative and include a positive value')
+        proportional = mark in (WaveBMark.PIE, WaveBMark.DONUT)
+        if proportional:
+            total = sum(v)
         angle=pi/2
         for i,value in enumerate(v):
             color=PALETTE[i%len(PALETTE)]
-            if mark in (WaveBMark.PIE,WaveBMark.DONUT):
-                span=2*pi*value/sum(v);sector(i,'wedge',angle-span,angle,1.,.5 if mark is WaveBMark.DONUT else 0.,color);angle-=span
+            if proportional:
+                # For subnormal totals, multiplying first can round away part of a turn.
+                span = 2*pi*(value/total) if total < float_info.min else 2*pi*value/total
+                sector(i,'wedge',angle-span,angle,1.,.5 if mark is WaveBMark.DONUT else 0.,color)
+                angle -= span
             elif mark is WaveBMark.RADIALBAR:
                 outer=1-i/n-.125/n;inner=1-(i+1)/n+.125/n
                 sector(i,'track',pi/2-2*pi,pi/2,outer,inner,(.9,.9,.9,1.),False)

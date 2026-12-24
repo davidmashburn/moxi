@@ -66,6 +66,21 @@ def test_pie_proportions_and_donut_hole():
     assert min(math.hypot(x,y) for g in result(case('donut')).glyphs for x,y in g.vertices)==pytest.approx(.5)
 
 
+@pytest.mark.parametrize('mark', ['pie', 'donut'])
+@pytest.mark.parametrize('weight', [math.ulp(0.), 2*math.ulp(0.)])
+def test_subnormal_sectors_match_equal_halves(mark, weight):
+    c = case(mark)
+    def halves(w):
+        return figure(c, columns={c['x']: ['A']*3, c['y']: [w, 0, w]})
+
+    f = halves(weight)
+    # Either side of twelve o'clock, rounding used to leave a gap or an overlap.
+    for x, row in [(318, 2), (338, 0)]:
+        hit = f.hit_test(x, 96, 0)
+        assert hit is not None and hit['row_index'] == row and hit['source_rows'] == [row]
+    assert f.to_svg() == halves(1.).to_svg()
+
+
 def test_polar_uses_upstream_clockwise_radians():
     c=case('polar');c['columns']['angle']=[0,math.pi/2,math.pi,3*math.pi/2,0,0,0]
     r=result(c);points=[g for g in r.glyphs if g.part=='sample']
