@@ -45,6 +45,7 @@ class WorkbenchReleaseGateTests(unittest.TestCase):
             required,
             [
                 "workbench-test",
+                "workbench-export-write",
                 "native-custom-paint-cache",
                 "native-accessibility-abi",
                 "data-workbench-build",
@@ -86,6 +87,7 @@ class WorkbenchReleaseGateTests(unittest.TestCase):
                 [entry["identifier"] for entry in report["commands"]],
                 [
                     "workbench-test",
+                    "workbench-export-write",
                     "native-custom-paint-cache",
                     "native-accessibility-abi",
                     "data-workbench-build",
@@ -111,6 +113,27 @@ class WorkbenchReleaseGateTests(unittest.TestCase):
                 benchmark_call["env"]["MOXI_WORKBENCH_DIR"],
                 str(evidence.resolve() / "benchmark"),
             )
+
+    def test_failed_export_regression_blocks_release_and_keeps_other_evidence(self):
+        with tempfile.TemporaryDirectory(prefix="moxi-gate-export-") as temp:
+            root = Path(temp) / "repo"
+            root.mkdir()
+            evidence = Path(temp) / "evidence"
+            task = "workbench-export-write"
+            report = gate.run_gate(
+                repo=root,
+                output_dir=evidence,
+                runner=FakeRunner(failing_task=task),
+                now=fixed_now,
+                clock=lambda: 0.0,
+            )
+
+            self.assertEqual(report["status"], "failed")
+            commands = {entry["identifier"]: entry for entry in report["commands"]}
+            self.assertEqual(commands[task]["status"], "failed")
+            self.assertEqual(commands[task]["exit_code"], 7)
+            self.assertTrue(any(task in reason for reason in report["failure_reasons"]))
+            self.assertEqual(commands["workbench-artifact-check"]["status"], "passed")
 
     def test_failed_build_skips_artifact_validation_instead_of_using_stale_bundle(self):
         with tempfile.TemporaryDirectory(prefix="moxi-gate-failure-") as temp:

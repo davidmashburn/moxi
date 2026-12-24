@@ -16,6 +16,7 @@ The required lane is intentionally small and uses the existing task contracts:
 | Task | Evidence |
 | --- | --- |
 | `workbench-test` | Workbench data and rendering correctness tests |
+| `workbench-export-write` | Injected write and close failures, CSV and SVG error reporting, and retry |
 | `native-custom-paint-cache` | Cached/direct native pixels and conservative invalidation |
 | `native-accessibility-abi` | Native accessibility ABI probe and regression cases |
 | `data-workbench-build` | Native build and sealed `.app` packaging |

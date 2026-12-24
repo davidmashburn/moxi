@@ -46,6 +46,11 @@ REQUIRED_COMMANDS: tuple[CommandSpec, ...] = (
         "core workbench data and rendering correctness",
     ),
     CommandSpec(
+        "workbench-export-write",
+        "workbench-export-write",
+        "CSV and SVG export failures and retry after late I/O errors",
+    ),
+    CommandSpec(
         "native-custom-paint-cache",
         "native-custom-paint-cache",
         "native retained-paint cache equivalence and invalidation",

@@ -46,6 +46,7 @@ pixi run demo-walkthrough-build
 pixi run data-workbench-build
 python3 tests/workbench_artifact_check.py
 python3 tests/workbench_release_gate.py
+pixi run workbench-export-write
 bash scripts/test.sh
 bash scripts/native_window_run_check.sh
 bash scripts/canvas_benchmark.sh
