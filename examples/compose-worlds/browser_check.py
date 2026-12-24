@@ -140,6 +140,57 @@ def exercise(page, capture):
     assert pixels("branch") == origin and loc("history").locator("li").count() == 0
 
 
+def prediction_draft(page):
+    """Prediction changes must neither discard nor apply an unfinished formula."""
+    def loc(name):
+        return page.locator("#" + name)
+
+    page.reload()
+    formula = loc("formula")
+    loc("curve").press("Enter")
+    page.keyboard.insert_text("30")
+    formula.press("Shift+ArrowLeft")
+    formula.press("Shift+ArrowLeft")
+    selection = "e => [e.value, e.selectionStart, e.selectionEnd, e.selectionDirection]"
+    draft = formula.evaluate(selection)
+    assert draft == ["knots(0, 30, 100)", 9, 11, "backward"]
+    loc("prediction").select_option("fewer")
+    assert formula.is_visible() and formula.evaluate(selection) == draft
+    assert loc("season").is_disabled() and loc("rule").input_value() == "50"
+    loc("compare").press("Enter")
+    assert loc("history").locator("li").count() == 0
+    assert formula.evaluate("e => document.activeElement === e")
+    assert formula.evaluate(selection) == draft
+    assert "Apply" in loc("formulaError").inner_text()
+    loc("apply").click()
+    loc("compare").click()
+    assert "Midpoint 30% · Predicted fewer" in loc("history").inner_text()
+
+    loc("promote").click()
+    loc("curve").click()
+    formula.fill("knots(0, 33, 100)")
+    loc("apply").click()
+    loc("prediction").select_option("equal")
+    assert formula.is_visible() and formula.input_value() == "knots(0, 33, 100)"
+    assert "steps of ten" in loc("formulaError").inner_text()
+    loc("compare").click()
+    assert loc("history").locator("li").count() == 1
+    loc("discard").press("Enter")
+    assert formula.is_hidden() and loc("curve").evaluate("e => document.activeElement === e")
+    loc("compare").click()
+    assert "Shared 30% · Midpoint 30% · Predicted equal" in loc("history").inner_text()
+    loc("undo").click()
+    assert loc("shared").input_value() == "50" and loc("rule").input_value() == "30"
+    loc("curve").click()
+    formula.fill("knots(0, 70, 100)")
+    loc("active").select_option("East")
+    loc("curve").click()
+    assert formula.input_value() == "knots(0, 50, 100)"
+    page.get_by_role("button", name="Replay trial 1", exact=True).click()
+    assert formula.is_hidden() and loc("rule").input_value() == "30"
+    assert loc("prediction").input_value() == "fewer"
+
+
 def canvas_hash(page):
     pixels = page.locator("canvas").evaluate_all("nodes => nodes.map(c => c.toDataURL()).join('|')")
     return hashlib.sha256(pixels.encode()).digest()
@@ -341,6 +392,7 @@ def main():
             page.reload()
             replay_sweep(page)
             history_return(page)
+            prediction_draft(page)
             assert not errors, errors
             page.close()
             print(f"PASS offline Chrome {browser.version} at {width} × {height}")

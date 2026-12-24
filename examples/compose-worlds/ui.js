@@ -63,12 +63,16 @@ function showRule() {
 }
 
 function rewind(message) {
+  showRule();
+  resetBeds(message);
+}
+
+function resetBeds(message) {
   baseline = run(seed, rules[settings.shared].values);
   branch = baseline;
   el('season').value = 0;
   el('season').disabled = true;
   el('status').textContent = message;
-  showRule();
   inspect();
 }
 
@@ -136,12 +140,21 @@ el('undo').onclick = () => {
   ruleEvents = recordRuleEvent(ruleEvents, RuleEvent.undo, branchNames.find(name => before.overrides[name] !== settings.overrides[name]), before, settings);
   rewind('Restored the settings before promotion.');
 };
-el('active').onchange = el('prediction').onchange = () => rewind('Draft ready. Both beds are at season zero.');
+el('active').onchange = () => rewind('Draft ready. Both beds are at season zero.');
+// A prediction changes the trial, but leaves the branch and its editor intact.
+el('prediction').onchange = () => resetBeds('Prediction updated. Both beds are at season zero.');
 el('season').oninput = inspect;
-el('compare').onclick = () => compare({
-  seed, midpoint: effective(current()), prediction: el('prediction').value, name: current(),
-  settings: structuredClone(settings), promotions: structuredClone(promotions), events: structuredClone(ruleEvents)
-}, false);
+el('compare').onclick = () => {
+  if (!el('formulaPanel').hidden && formula.value !== currentFormula()) {
+    el('formulaError').textContent = 'Apply the formula or discard the draft before comparing.';
+    formula.focus();
+    return;
+  }
+  compare({
+    seed, midpoint: effective(current()), prediction: el('prediction').value, name: current(),
+    settings: structuredClone(settings), promotions: structuredClone(promotions), events: structuredClone(ruleEvents)
+  }, false);
+};
 el('reset').onclick = () => {
   ruleEvents = [];
   settings = initialSettings();
@@ -152,9 +165,15 @@ el('reset').onclick = () => {
 };
 
 const formula = el('formula');
+const currentFormula = () => `knots(0, ${effective(current())}, 100)`;
+formula.oninput = () => { el('formulaError').textContent = ''; };
+el('discard').onclick = () => {
+  el('formulaPanel').hidden = true;
+  el('curve').focus();
+};
 el('curve').onclick = () => {
   if (el('formulaPanel').hidden) {
-    formula.value = `knots(0, ${effective(current())}, 100)`;
+    formula.value = currentFormula();
     el('formulaPanel').hidden = false;
     el('formulaError').textContent = '';
     const start = formula.value.indexOf(', ') + 2;

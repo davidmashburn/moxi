@@ -12,7 +12,7 @@
 <small>Horizontal: kelp cover · Vertical: feeding strength (0–100%)</small><label for="rule">Feeding at 50% kelp cover · <output id="value"></output></label><input id="rule" type="range" min="0" max="100" step="10" value="50">
 <p id="source"></p>
 <div id="formulaPanel" hidden><label for="formula">Feeding knots (%)</label><input id="formula" spellcheck="false">
-<div class="actions"><button id="apply">Apply formula</button><button id="define">Knot definition</button></div><p id="formulaError" role="status"></p></div>
+<div class="actions"><button id="apply">Apply formula</button><button id="define">Knot definition</button><button id="discard">Discard draft</button></div><p id="formulaError" role="status"></p></div>
 <dialog id="definition"><h2>Feeding knots</h2><p>The three values give feeding strength at 0%, 50% and 100% kelp cover. Between knots the model interpolates linearly. Edit the middle value in steps of ten.</p><button id="back" autofocus>Return to formula</button></dialog>
 </section><section><h2>Compare season 12</h2><p>Both beds start from the same seed. The reference uses the shared midpoint. Each branch inherits it until you edit its midpoint.</p>
 <label for="shared">Shared midpoint · <output id="sharedValue"></output></label><input id="shared" type="range" min="0" max="100" step="10" value="50">

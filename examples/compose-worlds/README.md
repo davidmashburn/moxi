@@ -46,6 +46,11 @@ Tab past **Apply formula** to **Knot definition** and press Enter. Activate
 the draft to update the branch curve, then run a comparison. The endpoints
 are fixed. The midpoint accepts multiples of ten from 0 to 100.
 
+Changing the prediction keeps the formula draft and its selection. Use
+**Apply formula** or **Discard draft** before comparing. Changing branches,
+editing a rule outside the formula editor, resetting the beds or replaying a
+trial closes the editor and drops the unapplied draft.
+
 ## Verification
 
 From the repository root, run:
