@@ -211,6 +211,31 @@ def main() raises:
     test_check(not overflow.accepted)
     test_check(roundtrip_copy.row_count() == roundtrip.row_count())
 
+    # The tie at the overflow midpoint rounds to infinity, for either sign.
+    for sign in [String(""), String("-")]:
+        var preserved = WorkbenchData()
+        test_check(preserved.load_csv("key,value\n73,1\n").accepted)
+        test_check(preserved.select_key(73))
+        for spelling in [
+            String("34028235677973366163753939545814256844800e-2"),
+            String("3.40282356779733661637539395458142568448e38"),
+            String(".000340282356779733661637539395458142568448E+42"),
+            String("340282356779733661637539395458142568448.01"),
+        ]:
+            var midpoint = preserved.load_csv(String("key,value\n1,2\n2,", sign, spelling, "\n"))
+            test_check(not midpoint.accepted)
+            test_check(preserved.row_count() == 1)
+            test_check(preserved.is_selected_key(73))
+            test_check(preserved.value_at("value", 0) == 1.0)
+        var near = preserved.load_csv(
+            String(
+                "value\n", sign, "3.4028235e38\n",
+                sign, "340282356779733661637539395458142568447.999\n",
+            )
+        )
+        test_check(near.accepted)
+        test_check(preserved.value_at("value", 0) == preserved.value_at("value", 1))
+
     var wide = WorkbenchData()
     var wide_result = wide.load_csv(_wide_header(65))
     test_check(not wide_result.accepted)

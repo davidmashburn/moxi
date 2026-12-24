@@ -42,7 +42,7 @@ from moxi import (
 from moxi.controls_basic import ButtonControl
 from moxi_plot import PlotDataTable, PlotSpec, PlotView, PlotSelection
 
-from .workbench_data import CsvLoadResult, WorkbenchData, make_workbench_fixture
+from .workbench_data import CsvLoadResult, WorkbenchData, _parse_decimal, make_workbench_fixture
 from .workbench_files import read_workbench_csv, write_workbench_export
 
 
@@ -73,15 +73,6 @@ comptime DATA_WORKBENCH_TABLE_ROW_HEIGHT: Float32 = 28.0
 comptime DATA_WORKBENCH_HISTOGRAM_BINS = 18
 
 
-struct _ThresholdResult(ImplicitlyCopyable):
-    var valid: Bool
-    var value: Float32
-
-    def __init__(out self, valid: Bool, value: Float32 = 0.0):
-        self.valid = valid
-        self.value = value
-
-
 struct _HistogramParameters(ImplicitlyCopyable):
     """The range used by the plotting histogram's fixed bin count."""
 
@@ -95,46 +86,6 @@ struct _HistogramParameters(ImplicitlyCopyable):
         self.minimum = 0.0
         self.maximum = 0.0
         self.width = 1.0
-
-
-def _parse_threshold(text: String) -> _ThresholdResult:
-    """Parse the small decimal form used by the threshold control."""
-    var value = text
-    var length = value.count_codepoints()
-    var cursor = 0
-    if length == 0:
-        return _ThresholdResult(False)
-    var sign: Float32 = 1.0
-    var first = String(value[codepoint=0:1])
-    if first == "-":
-        sign = -1.0
-        cursor = 1
-    elif first == "+":
-        cursor = 1
-    var whole: Float32 = 0.0
-    var digits = 0
-    while cursor < length:
-        var codepoint = ord(String(value[codepoint=cursor:cursor + 1]))
-        if codepoint < 48 or codepoint > 57:
-            break
-        whole = whole * 10.0 + Float32(codepoint - 48)
-        digits += 1
-        cursor += 1
-    var fraction: Float32 = 0.0
-    var scale: Float32 = 0.1
-    if cursor < length and String(value[codepoint=cursor:cursor + 1]) == ".":
-        cursor += 1
-        while cursor < length:
-            var codepoint = ord(String(value[codepoint=cursor:cursor + 1]))
-            if codepoint < 48 or codepoint > 57:
-                break
-            fraction += Float32(codepoint - 48) * scale
-            scale *= 0.1
-            digits += 1
-            cursor += 1
-    if digits == 0 or cursor != length:
-        return _ThresholdResult(False)
-    return _ThresholdResult(True, sign * (whole + fraction))
 
 
 struct WorkbenchRowBuilder[origin: Origin](VirtualItemBuilder):
@@ -672,7 +623,9 @@ struct DataWorkbenchState(Component):
         return True
 
     def _apply_threshold(mut self) -> Bool:
-        var parsed = _parse_threshold(self.threshold_input.text)
+        # Only finite fixed decimals can replace the current threshold.
+        # Reject overflow instead of applying an infinite filter.
+        var parsed = _parse_decimal(self.threshold_input.text, allow_exponent=False)
         if not parsed.valid:
             self.status = String("Filter error: threshold must be numeric")
             return True

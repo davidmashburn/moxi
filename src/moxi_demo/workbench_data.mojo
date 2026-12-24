@@ -12,6 +12,7 @@ are committed atomically after parsing succeeds.
 """
 
 from std.collections import List, Set
+from std.math import isfinite
 
 from moxi.plot_selection import PlotSelection
 from moxi_plot.fixtures import make_plot_data_fixture
@@ -36,7 +37,8 @@ comptime WORKBENCH_MAX_DECIMAL_EXPONENT = 308
 # shortest string emitted for Float32::MAX (3.4028235e+38) is above MAX's
 # exact value but still rounds back to MAX, so comparing against MAX itself
 # would reject our own export format.
-comptime WORKBENCH_FLOAT32_OVERFLOW_MIDPOINT: Float64 = 3.4028235677973366e38
+comptime WORKBENCH_FLOAT32_OVERFLOW_MIDPOINT = "340282356779733661637539395458142568448"
+comptime WORKBENCH_FLOAT32_MAX: Float64 = 3.4028234663852886e38
 
 
 struct _FloatParseResult(ImplicitlyCopyable):
@@ -141,6 +143,40 @@ def _parse_float32(text: String) -> _FloatParseResult:
     if _contains(value, 34) or _contains(value, 44):
         return _FloatParseResult(False)
 
+    return _parse_decimal(value, allow_exponent=True)
+
+
+def _overflows_float32(value: String, start: Int, whole_digits: Int, exponent: Int) -> Bool:
+    """Compare a validated decimal magnitude to the exact overflow tie."""
+    var limit = String(WORKBENCH_FLOAT32_OVERFLOW_MIDPOINT)
+    var bytes = value.as_bytes()
+    var places = whole_digits + exponent
+    var matched = 0
+    for index in range(start, len(bytes)):
+        var digit = Int(bytes[index])
+        if digit == ord("."):
+            continue
+        if digit == ord("e") or digit == ord("E"):
+            break
+        if matched == 0:
+            if digit == ord("0"):
+                places -= 1
+                continue
+            if places != limit.byte_length():
+                return places > limit.byte_length()
+        var boundary = Int(limit.as_bytes()[matched])
+        if digit != boundary:
+            return digit > boundary
+        matched += 1
+        if matched == limit.byte_length():
+            # The tie and every larger trailing fraction round to infinity.
+            return True
+    # Missing trailing digits imply zeros. The limit ends in a nonzero digit.
+    return False
+
+
+def _parse_decimal(value: String, allow_exponent: Bool) -> _FloatParseResult:
+    """Round CSV values and filter thresholds identically, without trimming here."""
     var length = value.count_codepoints()
     var cursor = 0
     # Accumulate in Float64 so decimal text is rounded only once when the
@@ -155,6 +191,7 @@ def _parse_float32(text: String) -> _FloatParseResult:
         elif glyph == "+":
             cursor += 1
 
+    var start = cursor
     var whole: Float64 = 0.0
     var digits = 0
     while cursor < length:
@@ -166,6 +203,7 @@ def _parse_float32(text: String) -> _FloatParseResult:
         digits += 1
         cursor += 1
 
+    var whole_digits = digits
     var fraction: Float64 = 0.0
     var scale: Float64 = 0.1
     if cursor < length and String(value[codepoint=cursor:cursor + 1]) == ".":
@@ -187,7 +225,7 @@ def _parse_float32(text: String) -> _FloatParseResult:
     var exponent_sign = 1
     if cursor < length:
         var marker = String(value[codepoint=cursor:cursor + 1])
-        if marker != "e" and marker != "E":
+        if not allow_exponent or (marker != "e" and marker != "E"):
             return _FloatParseResult(False)
         cursor += 1
         if cursor < length:
@@ -228,17 +266,13 @@ def _parse_float32(text: String) -> _FloatParseResult:
     elif exponent < 0:
         for _ in range(-exponent):
             numeric *= 0.1
-    numeric *= sign
-
-    # Reject values which round to infinity.  The midpoint admits the
-    # shortest decimal representation emitted for Float32::MAX while still
-    # rejecting the first decimal values that cannot become finite Float32.
-    if (
-        numeric > WORKBENCH_FLOAT32_OVERFLOW_MIDPOINT
-        or numeric < -WORKBENCH_FLOAT32_OVERFLOW_MIDPOINT
-    ):
-        return _FloatParseResult(False)
-    return _FloatParseResult(True, Float32(numeric))
+    # Float64 accumulation can round either way at the overflow tie.
+    # Revisit the original digits only at the upper edge of the Float32 range.
+    if numeric >= WORKBENCH_FLOAT32_MAX:
+        if not isfinite(numeric) or _overflows_float32(value, start, whole_digits, exponent):
+            return _FloatParseResult(False)
+        numeric = WORKBENCH_FLOAT32_MAX
+    return _FloatParseResult(True, Float32(sign * numeric))
 
 
 def _parse_key(text: String) -> Int:

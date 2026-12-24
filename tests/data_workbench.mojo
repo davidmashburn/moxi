@@ -379,6 +379,49 @@ def _bin_point(mut app: App[DataWorkbenchState], index: Int) -> Point:
     return point
 
 
+def _check_pasted_threshold() raises:
+    # A copied decimal must equal the CSV value under a strict greater-than filter.
+    for decimal in [String("0.72"), String("0.79")]:
+        var data = WorkbenchData()
+        test_check(data.load_csv(String("key,x,y\n90,1,0.5\n2,2,", decimal, "\n7,3,1\n")).accepted)
+        var app = App[DataWorkbenchState](
+            DataWorkbenchState(data^), Rect(0.0, 0.0, 1180.0, 820.0)
+        )
+        var clipboard = MemoryClipboard()
+        _ = _click(app, DATA_WORKBENCH_FILTER_FIELD_ID)
+        test_check(app.component.filter_field == "y")
+        _ = _click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 1)
+        _ = app.dispatch_with_clipboard(Event(KeyEvent(KEY_C, MOD_COMMAND)), clipboard)
+        test_check(clipboard.text == decimal)
+        _ = _click(app, DATA_WORKBENCH_THRESHOLD_ID)
+        _ = app.dispatch(Event(KeyEvent(KEY_A, MOD_COMMAND)))
+        test_check(app.dispatch_with_clipboard(Event(KeyEvent(KEY_V, MOD_COMMAND)), clipboard))
+        test_check(app.component.threshold_input.text == decimal)
+        test_check(app.component.data.filter_threshold == app.component.data.value_at("y", 1))
+        test_check(app.component.visible_row_count() == 1)
+        test_check(app.component.data.visible_key_at(0) == 7)
+        test_check(app.component.data.is_selected_key(2))
+        test_check(app.component.hidden_selected_row_count() == 1)
+        for invalid in [
+            String("340282356779733661637539395458142568448"),
+            String("-340282356779733661637539395458142568448"),
+            String("340282356779733661637539395458142568449"),
+            String("-340282356779733661637539395458142568449"),
+            String("400000000000000000000000000000000000000"),
+            String("-400000000000000000000000000000000000000"),
+            String("1e0"),
+            String(" 1"),
+        ]:
+            _ = app.dispatch(Event(KeyEvent(KEY_A, MOD_COMMAND)))
+            clipboard.copy(invalid)
+            test_check(app.dispatch_with_clipboard(Event(KeyEvent(KEY_V, MOD_COMMAND)), clipboard))
+            test_check(app.component.status_text() == "Filter error: threshold must be numeric")
+            test_check(app.component.data.filter_threshold == app.component.data.value_at("y", 1))
+            test_check(app.component.visible_row_count() == 1)
+            test_check(app.component.data.visible_key_at(0) == 7)
+            test_check(app.component.hidden_selected_row_count() == 1)
+
+
 def _check_histogram_clicks() raises:
     var data = WorkbenchData()
     var csv = "key,x,y\n90,0,9\n41,4,2\n7,3,2\n58,5,\n33,2,0\n81,1,18\n96,6,10\n"
@@ -517,6 +560,7 @@ def main() raises:
 
 def _check_workbench(root: String) raises:
     _check_sort_dependency()
+    _check_pasted_threshold()
     _check_histogram_clicks()
     for overlap in [False, True]:
         _check_narrow_histogram(overlap, False)
