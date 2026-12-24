@@ -848,7 +848,13 @@ bool Session::operation(Operation op) {
     cancel();
     return false;
   }
-  return commit();
+  // A zero or sub-threshold delta can pass preview but fail commit.
+  // No frame observed this synchronous preview, unlike a pointer drag.
+  const auto startPreview = drag->start.preview;
+  if (commit())
+    return true;
+  rev.preview = startPreview;
+  return false;
 }
 bool Session::undo() {
   if (!usable() || undoStack.empty() ||

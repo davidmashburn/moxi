@@ -138,7 +138,31 @@ static void checkRepeatedScene() {
   s.dispose();
   CHECK(!s.setObjects(fixture()));
 }
+static void checkRejectedNumericEdits() {
+  Session s;
+  auto second = s.createView();
+  CHECK(second && s.setObjects(fixture()) && s.parameter(.4));
+  auto reduced = fixture();
+  reduced.pop_back();
+  CHECK(s.setObjects(reduced) && s.undo() && s.select(405));
+  auto work = s.currentWork();
+  auto before = s.document();
+  auto revision = s.frame().revision;
+  auto vertices = s.frame().vertices.size();
+  auto builds = s.counters().frameBuilds;
+  CHECK(s.activateView(second) && s.select(405));
+  CHECK(!s.operation({Tool::AxisX, 0}));
+  CHECK(!s.operation({Tool::Scale, 1}));
+  CHECK(!s.operation({Tool::AxisX, 1e-10}));
+  CHECK(s.activateView(1));
+  CHECK(s.frameCurrent(revision));
+  CHECK(s.frame().vertices.size() == vertices && s.counters().frameBuilds == builds);
+  CHECK(!s.gesture() && s.document() == before && s.selection() == 405);
+  CHECK(s.accept({work, generate(work.parameter), false}));
+  CHECK(s.redo() && !s.worldTransform(405));
+}
 int main() {
+  checkRejectedNumericEdits();
   checkReplayValidation();
   checkRepeatedScene();
   Session s;
