@@ -2,9 +2,40 @@ from std.testing import assert_true, assert_almost_equal, assert_equal
 from moxi import App, Rect, Point, Event, PointerEvent, ScrollEvent, SvgSceneRenderer, KeyEvent, ClickEvent
 from moxi.event import POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_CANCEL_KIND, POINTER_UP_KIND, KEY_LEFT, KEY_ENTER
 from graph_app import GraphApp, CANVAS, PAUSE, RESTART, dispatch_graph_event
-from layout import sample_graph
+from layout import Layout, sample_graph
+
+def test_close_node_drag() raises:
+    var graph = Layout()
+    graph.add_node("upper")
+    graph.add_node("lower")
+    graph.nodes[0].x = 0
+    graph.nodes[0].y = 0
+    graph.nodes[1].x = 0
+    graph.nodes[1].y = 22
+    var app = App[GraphApp](GraphApp(graph^), Rect(0, 0, 1000, 760))
+    var bounds = app.view.bounds_for(CANVAS)
+    var p = app.component.screen(0, bounds)
+    _ = app.dispatch(Event(ScrollEvent(p, Point(0, -20))))
+    # Centers are 11 px apart. The lower disc covers the overlap, but its
+    # extra hit padding must not steal the visible center of the upper disc.
+    assert_equal(app.component.screen(1, bounds).y - p.y, Float32(11))
+    assert_equal(app.component.hit(Point(p.x, p.y + 5), bounds), 1)
+    assert_equal(app.component.hit(Point(p.x, p.y - 12), bounds), 0)
+    assert_equal(app.component.hit(Point(p.x, p.y - 14), bounds), -1)
+    _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, p)))
+    assert_equal(app.component.selected, 0)
+    assert_true(app.component.graph.nodes[0].pinned and not app.component.graph.nodes[1].pinned)
+    # Selected outline extends past the usual 12 px target.
+    assert_equal(app.component.hit(Point(p.x, p.y - 12.5), bounds), 0)
+    var q = Point(p.x - 30, p.y)
+    _ = app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, q)))
+    _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, q)))
+    assert_equal(app.component.screen(0, bounds).x, q.x)
+    assert_equal(app.component.screen(1, bounds).x, p.x)
+    assert_true(not app.component.graph.nodes[0].pinned)
 
 def main() raises:
+    test_close_node_drag()
     var app = App[GraphApp](GraphApp(sample_graph()), Rect(0, 0, 1000, 760))
     var bounds = app.view.bounds_for(CANVAS)
     app.component.fit(bounds)

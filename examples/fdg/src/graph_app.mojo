@@ -26,6 +26,9 @@ comptime FIND = 21
 comptime LESS = 22
 comptime MORE = 23
 
+comptime NODE_BORDER = 2
+comptime PICK_RADIUS = 12
+
 @fieldwise_init
 struct GraphTools(Equatable, ImplicitlyCopyable):
     var value: Int
@@ -156,16 +159,25 @@ struct GraphApp(Component):
     def visible(self, index: Int) -> Bool:
         return not self.neighbors_only or self.selected < 0 or self.graph.adjacent(self.selected, index)
 
+    def _node_radius(self, index: Int) -> Float32:
+        return 11 if self.selected == index else 8
+
     def hit(self, position: Point, bounds: Rect) -> Int:
+        # Prefer painted discs in draw order over another node's hit padding.
+        var fallback = -1
         for i in range(len(self.graph.nodes) - 1, -1, -1):
             if not self.visible(i):
                 continue
             var p = self.screen(i, bounds)
             var dx = p.x - position.x
             var dy = p.y - position.y
-            if dx * dx + dy * dy <= 144:
+            var distance_sq = dx * dx + dy * dy
+            var outer = self._node_radius(i) + NODE_BORDER
+            if distance_sq <= outer * outer:
                 return i
-        return -1
+            if fallback < 0 and distance_sq <= PICK_RADIUS * PICK_RADIUS:
+                fallback = i
+        return fallback
 
     def fit(mut self, bounds: Rect):
         if len(self.graph.nodes) == 0:
@@ -326,11 +338,12 @@ struct GraphApp(Component):
             if not self.visible(i):
                 continue
             var p = self.screen(i, bounds)
-            var radius: Float32 = 8 if self.selected != i else 11
+            var radius = self._node_radius(i)
             var color = group_color(self.graph.nodes[i].group)
             if self.selected >= 0 and not self.graph.adjacent(self.selected, i):
                 color.alpha = 0.25
-            result.append_rounded_rect(10000 + i * 3, Rect(p.x - radius - 2, p.y - radius - 2, radius * 2 + 4, radius * 2 + 4), Color(1, 1, 1, 1), radius + 2)
+            var outer = radius + NODE_BORDER
+            result.append_rounded_rect(10000 + i * 3, Rect(p.x - outer, p.y - outer, outer * 2, outer * 2), Color(1, 1, 1, 1), outer)
             result.append_rounded_rect(10001 + i * 3, Rect(p.x - radius, p.y - radius, radius * 2, radius * 2), color, radius)
             if self.labels or self.selected == i:
                 result.append_text_styled(10002 + i * 3, self.graph.nodes[i].id, Rect(p.x + radius + 5, p.y - 9, 180, 20), Color(0.12, 0.18, 0.27, color.alpha), SceneTextStyle(family="sans-serif", size=14, anchored=True))
