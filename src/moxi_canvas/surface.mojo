@@ -72,6 +72,20 @@ struct MountedComponent[Child: Component & Deinitable](ImplicitlyCopyable):
         self.measurements += 1
 
 
+def _refresh_snapshot[Child: Component & Deinitable](
+    doc: CanvasDocument, camera: Camera, editor: Int,
+    mut mounts: List[MountedComponent[Child]], mut last_child_nodes: Int,
+    mut cache: GeometryCache,
+) -> CanvasSnapshot:
+    for i in range(len(mounts)):
+        var rect = doc.world_bounds(mounts[i].id)
+        if rect.width > 0 and (rect.width != mounts[i].width or rect.height != mounts[i].height):
+            mounts[i].refresh(rect)
+            last_child_nodes += len(mounts[i].nodes)
+    cache.prune(doc)
+    return CanvasSnapshot(doc, camera, editor, cache)
+
+
 struct ContentVersion[Child: Component & Deinitable](ImplicitlyCopyable):
     var before: List[MountedComponent[Self.Child]]
     var after: List[MountedComponent[Self.Child]]
@@ -232,14 +246,19 @@ struct CanvasView[Child: Component & Deinitable](Component):
         # or pointer operations always go through the ordinary publication path.
         if self.dispatching_editor_text and self.state.session == SessionKind.IDLE and self.publication.revision == self.document.revision:
             return self.build_document(bounds, self.document)
+        # Idle publications read committed geometry directly. Active sessions
+        # still need an owned preview, including consumer-proposed destinations.
+        if self.state.session == SessionKind.IDLE:
+            self.publication = _refresh_snapshot(
+                self.document, self.state.camera, self.editor,
+                self.mounts, self.last_child_nodes, self.geometry_cache,
+            )
+            return self.build_document(bounds, self.document)
         var preview = self.presentation_document()
-        for i in range(len(self.mounts)):
-            var rect = preview.world_bounds(self.mounts[i].id)
-            if rect.width > 0 and (rect.width != self.mounts[i].width or rect.height != self.mounts[i].height):
-                self.mounts[i].refresh(rect)
-                self.last_child_nodes += len(self.mounts[i].nodes)
-        self.geometry_cache.prune(preview)
-        self.publication = CanvasSnapshot(preview, self.state.camera, self.editor, self.geometry_cache)
+        self.publication = _refresh_snapshot(
+            preview, self.state.camera, self.editor,
+            self.mounts, self.last_child_nodes, self.geometry_cache,
+        )
         return self.build_document(bounds, preview)
 
     def build(self, bounds: Rect) -> ColumnView:

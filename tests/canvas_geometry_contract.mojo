@@ -7,7 +7,8 @@ from moxi_canvas.index import SpatialIndex
 from moxi_canvas.native import clip_scene
 from moxi.scene import Scene
 from moxi.style import Color
-from canvas_demo.fixtures import freeform_graph
+from canvas_demo.fixtures import freeform_graph, rich_probe
+from moxi_canvas.surface import ID_STRIDE
 from canvas_edge_hits import check_edge_hits
 
 def check(value: Bool, message: String) raises:
@@ -46,7 +47,66 @@ def check_cell_updates() raises:
     check(prior.hit_object(Point(11, 20)) == 2 and moved.hit_object(Point(11, 20)) == 1, "same-cell move reveals the object behind")
     check(moved.hit_object(Point(13, 20)) == 2 and moved.hit_object(Point(91, 20)) == 2, "overlap and new extent retain front identity")
 
+def check_localized_publication() raises:
+    var canvas = rich_probe()
+    var root = Rect(0, 0, 1000, 700)
+    _ = canvas.localized_view(root)
+    var old = canvas.snapshot()
+    var owned = canvas.presentation_document()
+    var detached = canvas.snapshot()
+    detached.bounds[0].x = 0
+    var draft = canvas.presentation_document()
+    draft.objects[0].bounds.x = 0
+    check(canvas.publication.bounds[0].x == 60 and canvas.document.world_bounds(1).x == 40, "returned values cannot mutate live canvas")
+    var hits = canvas.geometry_cache.hits
+    var builds = canvas.mounts[0].builds
+    canvas.state.select(1)
+    var view = canvas.localized_view(root)
+    check(canvas.geometry_cache.hits == hits + 1, "selection republishes unchanged edge from cache")
+    var selected = False
+    for child in view.children:
+        if child.id == canvas.control_id(1, ID_STRIDE - 1):
+            selected = child.semantics.selected and child.bounds.x == old.bounds[0].x
+    check(selected, "selection published to the projected panel")
+
+    canvas.editor = 1
+    canvas.dispatching_editor_text = True
+    _ = canvas.localized_view(root)
+    check(canvas.geometry_cache.hits == hits + 1, "same revision editor text reuses projection")
+    canvas.dispatching_editor_text = False
+    canvas.editor = -1
+    canvas.state.camera.x = 2
+    _ = canvas.localized_view(root)
+    check(canvas.publication.bounds[0].x == 58 and canvas.mounts[0].builds == builds, "idle pan projects without measuring")
+    check(old.hit_object(Point(349, 150)) == 1 and canvas.publication.hit_object(Point(349, 150)) == -1, "same-cell hit changes independently")
+
+    # Neither a revision match nor unchanged selection certifies the geometry.
+    var nodes = canvas.last_child_nodes
+    canvas.document.objects[0].bounds.width += 20
+    canvas.document.objects[0].bounds.x += 160
+    _ = canvas.localized_view(root)
+    check(canvas.publication.bounds[0].x == 218 and canvas.publication.bounds[0].width == 310, "idle publication reads current dimensions")
+    check(canvas.mounts[0].builds == builds + 1 and canvas.last_child_nodes == nodes + len(canvas.mounts[0].nodes), "resize refreshes one child")
+    canvas.document.remove_port(11)
+    canvas.dispatching_editor_text = True
+    _ = canvas.localized_view(root)
+    check(len(canvas.geometry_cache.edges) == 0 and len(canvas.publication.edges) == 0 and 11 not in canvas.publication.ports, "revision change bypasses text shortcut and prunes deleted edge")
+    check(old.revision == owned.revision and old.bounds[0].x == 60 and old.bounds[0].width == 290, "saved idle bounds stay exact")
+    check(old.hit_object(Point(61, 150)) == 1 and old.hit_port(Point(350, 245)) == 11 and old.hit_edge(Point(410, 245)) == 1, "saved indexes retain object, port and edge hits")
+    check(owned.world_bounds(1).x == 40 and 11 in owned.port_index and len(owned.edges) == 1, "saved presentation owns prior document")
+
+    canvas.dispatching_editor_text = False
+    canvas.state.begin(canvas.document, SessionKind.MOVE, Point(250, 150), 7)
+    _ = canvas.state.motion(canvas.document, Point(420, 150), 7)
+    _ = canvas.localized_view(root)
+    var drag = canvas.snapshot()
+    check(drag.bounds[0].x == 388 and canvas.document.world_bounds(1).x == 200, "drag publishes an independent preview")
+    _ = canvas.command(CanvasCommand.CANCEL)
+    _ = canvas.localized_view(root)
+    check(canvas.publication.bounds[0].x == 218 and drag.bounds[0].x == 388 and canvas.state.history.cursor == 0, "cancel restores idle geometry without changing prior preview")
+
 def main() raises:
+    check_localized_publication()
     check_cell_updates()
     check_edge_hits()
     var source = Scene()
@@ -118,6 +178,9 @@ def main() raises:
     var revision = canvas.document.revision
     check(canvas.propose_destination(proposal, "Consumer semantic destination", revision), "application destination accepted")
     _ = canvas.localized_view(Rect(0, 0, 1000, 700))
+    var destination = canvas.presentation_document()
+    check(canvas.publication.bounds[0].x == canvas.state.camera.rect(destination.world_bounds(1)).x, "published semantic destination")
+    destination.objects[0].bounds.x = 0
     check(canvas.presentation_document().world_bounds(1).x == proposal.world_bounds(1).x, "semantic destination uses published geometry")
     _ = canvas.command(CanvasCommand.CANCEL)
     check(canvas.document.world_bounds(1).x != proposal.world_bounds(1).x and canvas.state.history.cursor == 0, "semantic cancel no history")
