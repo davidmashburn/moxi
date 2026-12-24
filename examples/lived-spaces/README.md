@@ -14,7 +14,7 @@ At 7 s on North, move the partition +1 m. The north sightline turns red while th
 
 Choose **Record new** (⌘1) to start from the current visitor, elapsed time, score and undo history. Switch route, scrub to 4 s, move the partition −1 m, move the peak later, then scrub to 5 s. Choose **Finish** (⌘1). The selectable text lists the five accepted actions. A slider drag contributes one destination on release. Undo is itself recordable. Starting a new recording replaces the previous one. Recordings last for the current window session.
 
-**Step** (⌘2) starts at the recorded origin and performs one action per press. **Play steps** (⌘3) performs a step immediately and advances once per second until paused or finished. The arrow marks the last performed step. At step three choose **Explore** (⌘4) and try a different route, time or score edit. **Return** (⌘4) restores the third step with its undo history. Press ⌘2 twice to finish. Undo first reverses the lighting edit, then the partition edit. The ordinary route preview and manual checkpoint remain available in the studio.
+**Step** (⌘2) starts at the recorded origin and performs one action per press. Pressing Step during automatic playback pauses the timer and performs just the next action. **Play steps** (⌘3) performs a step immediately and advances once per second until paused or finished. The arrow marks the last performed step. At step three choose **Explore** (⌘4) and try a different route, time or score edit. **Return** (⌘4) restores the third step with its undo history. Press ⌘2 twice to finish. Undo first reverses the lighting edit, then the partition edit. The ordinary route preview and manual checkpoint remain available in the studio.
 
 ## Reproduce the checks
 

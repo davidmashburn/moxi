@@ -239,6 +239,14 @@ static void checkPerformance(Studio *v, const std::string &dir) {
   capture(v, dir, "06-undo-partition.png");
   press(v, Restore);
   require(same(v->session, original), "manual checkpoint survives performance");
+  shortcut(v, "3");
+  require(v->sequencePlaying && v->cursor == 1, "restart timed playback");
+  v->stepTime -= std::chrono::seconds(2);
+  shortcut(v, "2");
+  v->pump();
+  require(v->cursor == 2 && !v->sequencePlaying && v->enabled(Branch) &&
+              v->session.time == 4 && v->session.score == original.score,
+          "manual step pauses a due timer before the partition edit");
   puts("PASS: record five, timed replay, interrupt, explore, return, step "
        "twice, ordered undo, manual checkpoint");
 }

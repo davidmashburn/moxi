@@ -277,6 +277,7 @@ struct Studio {
       showSteps();
       break;
     case Advance:
+      sequencePlaying = false;
       advance();
       break;
     case Sequence:
