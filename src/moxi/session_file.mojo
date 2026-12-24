@@ -301,6 +301,25 @@ def _encode[T: AnyType](value: T) raises -> String:
         return result^
 
 
+trait _SessionContainer:
+    def _validate_elements(self) raises:
+        ...
+
+
+def _validate_default[T: AnyType](value: T) raises:
+    """Visit retained records without invoking custom codecs on a read."""
+    comptime if conforms_to(T, _SessionContainer):
+        rebind[downcast[T, _SessionContainer]](value)._validate_elements()
+    elif not (
+        conforms_to(T, SessionValue) or T == String or T == Bool
+        or is_session_integer[T]() or T == Float64 or T == Float32 or T == NoneType
+    ):
+        comptime for index in range(reflect[T].field_count()):
+            _validate_default(reflect[T].field_ref[index](value))
+    comptime if conforms_to(T, SessionState):
+        rebind[downcast[T, SessionState]](value).validate()
+
+
 def _decode[T: Copyable & Deinitable](source: String) raises -> T:
     var result: T
     comptime if conforms_to(T, SessionValue):
@@ -343,6 +362,8 @@ def _decode[T: Copyable & Deinitable](source: String) raises -> T:
             if name in fields:
                 comptime Field = downcast[types[index], Copyable & Deinitable]
                 rebind[Field](reflect[T].field_ref[index](result)) = _decode[Field](fields[name])
+            else:
+                _validate_default(reflect[T].field_ref[index](result))
     comptime if conforms_to(T, SessionState):
         rebind[downcast[T, SessionState]](result).validate()
     return result^
@@ -368,7 +389,11 @@ def session_decode[T: Copyable & Deinitable](source: String) raises -> T:
     return _decode[T](fragment)
 
 
-__extension List(SessionValue):
+__extension List(SessionValue, _SessionContainer):
+    def _validate_elements(self) raises:
+        for item in self:
+            _validate_default(item)
+
     def to_session_json(self) raises -> String:
         var result = String("[")
         for index in range(len(self)):
@@ -388,7 +413,11 @@ __extension List(SessionValue):
         return rebind_var[Self](result^)
 
 
-__extension Set(SessionValue):
+__extension Set(SessionValue, _SessionContainer):
+    def _validate_elements(self) raises:
+        for item in self:
+            _validate_default(item)
+
     def to_session_json(self) raises -> String:
         var result = String("[")
         var first = True
@@ -413,7 +442,11 @@ __extension Set(SessionValue):
         return rebind_var[Self](result^)
 
 
-__extension Optional(SessionValue):
+__extension Optional(SessionValue, _SessionContainer):
+    def _validate_elements(self) raises:
+        if self:
+            _validate_default(self.value())
+
     def to_session_json(self) raises -> String:
         if self:
             return _encode(self.value())

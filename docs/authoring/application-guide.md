@@ -356,9 +356,17 @@ def main() raises:
 The struct's field names become JSON keys. A missing file gives you a fresh
 model. Older files use constructor defaults for newly added fields. Implement
 `validate(self) raises` when your model has rules such as “one angle per
-shaft.” A failed restore leaves the live model intact. A successful save
-replaces the previous file atomically. When two windows use the same path,
-the last successful save wins.
+shaft.” Restore also validates nested `SessionState` records retained from
+constructor defaults, including those in lists, sets and optionals.
+
+For an omitted custom `SessionValue` field, restore keeps the default without
+calling the codec or inspecting its fields. If the custom type also implements
+`SessionState`, restore calls its `validate()` method. Check the default's
+internal fields there or in the enclosing model's validator.
+
+A failed restore leaves the live model intact. A successful save replaces the
+previous file atomically. When two windows use the same path, the last
+successful save wins.
 
 The codec handles strings, booleans, integers through 64 bits, finite
 `Float32` and `Float64` values, nested records, `List`, `Set`, and

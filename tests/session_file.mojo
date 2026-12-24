@@ -95,6 +95,31 @@ struct CustomState(SessionState, SessionValue, ImplicitlyCopyable):
         return result
 
 
+struct WrappedPoint(Defaultable, ImplicitlyCopyable):
+    var point: Point
+
+    def __init__(out self):
+        self.point = Point()
+        self.point.x = -1
+
+
+struct NestedDefaults(SessionState):
+    var custom: CustomState
+    var rows: List[Optional[WrappedPoint]]
+    var origin: Point
+    var mode: Mode
+
+    def __init__(out self):
+        self.custom = CustomState()
+        self.custom.value = -1
+        self.rows = List[Optional[WrappedPoint]]()
+        self.rows.append(Optional[WrappedPoint]())
+        self.rows.append(Optional[WrappedPoint](WrappedPoint()))
+        self.origin = Point()
+        self.origin.x = 4
+        self.mode = Mode(2)  # Cannot encode this value. Reads must still work.
+
+
 struct IntegerState(SessionState, ImplicitlyCopyable):
     var narrow: Int8
     var wide: UInt64
@@ -216,6 +241,30 @@ def _integer_contract() raises:
         except:
             rejected = True
         assert_true(rejected)
+
+
+def _nested_defaults_contract(root: String) raises:
+    var file = SessionFile[NestedDefaults](root + "/nested.json")
+    # Supplied values replace invalid defaults. Keep the enclosing record's
+    # valid defaults and ignore unknown keys without encoding the result.
+    _write(file.path, '{"custom":1,"rows":[{"point":{"x":2}}],"future":true}')
+    var live = file.load()
+    assert_equal(live.origin.x, Float64(4))
+    assert_equal(live.mode.value, 2)
+    for source in ['{"rows":[]}', '{"custom":2}', '{"custom":2,"rows":[{}]}']:
+        _write(file.path, source)
+        var message = String()
+        try:
+            _ = file.restore(live)
+        except error:
+            message = String(error)
+        if source == '{"rows":[]}':
+            assert_equal(message, String("Expected a nonnegative custom state"))
+        else:
+            assert_equal(message, String("x must be nonnegative"))
+        assert_equal(live.custom.value, 1)
+        assert_equal(live.rows[0].value().point.x, Float64(2))
+        assert_equal(_read(file.path), source)
 
 
 def _file_contract(root: String) raises:
@@ -344,6 +393,7 @@ def _large_unicode_contract(root: String) raises:
 
 
 def _check_files(root: String) raises:
+    _nested_defaults_contract(root)
     _file_contract(root)
     _large_unicode_contract(root)
 
