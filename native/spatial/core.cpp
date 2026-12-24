@@ -278,15 +278,32 @@ Vec3 inversePoint(Vec3 p, const Transform &t) {
   double c = cos(t.angle), s = sin(t.angle);
   return {c*p.x+s*p.y, -s*p.x+c*p.y, p.z};
 }
+// The gesture holds a world-space request. Convert only edited components
+// so a scale or rotation cannot perturb a valid local position at its limit.
+Transform gestureLocal(const Object &o, const Gesture &g, const Transform &parent) {
+  Transform local = o.transform;
+  if (g.preview.position != g.before.position)
+    local.position = inversePoint(g.preview.position, parent);
+  if (g.preview.angle != g.before.angle)
+    local.angle = g.preview.angle - parent.angle;
+  if (g.preview.scale != g.before.scale)
+    local.scale = g.preview.scale / parent.scale;
+  return local;
+}
 std::optional<Transform> resolve(const std::vector<Object> &objects, uint64_t id,
                                  const std::optional<Gesture> &drag, size_t depth = 0) {
   if (depth >= maxObjects) return {};
   for (auto &o : objects) if (o.id == id) {
-    if (drag && drag->id == id) return drag->preview;
-    if (!o.parent) return o.transform;
+    bool editing = drag && drag->id == id;
+    if (!o.parent) return editing ? drag->preview : o.transform;
     auto parent = resolve(objects, o.parent, drag, depth + 1);
     if (!parent) return {};
-    return compose(*parent, o.transform);
+    if (!editing) return compose(*parent, o.transform);
+    // Recompose exactly as the stored scene will, including rounding at
+    // hierarchy and clipping boundaries. Descendants inherit this result.
+    auto local = gestureLocal(o, *drag, *parent);
+    if (!valid(local)) return {};
+    return compose(*parent, local);
   }
   return {};
 }
@@ -365,10 +382,9 @@ std::optional<Transform> Session::worldTransform(uint64_t id, bool preview) cons
 }
 std::optional<Transform> Session::localTransform(uint64_t id) const {
   auto o = object(id); if (!o) return {};
-  auto t = worldTransform(id);
-  if (!o->parent) return t;
-  auto parent = *worldTransform(o->parent);
-  return Transform{inversePoint(t->position,parent),t->angle-parent.angle,t->scale/parent.scale};
+  if (!drag || drag->id != id) return o->transform;
+  if (!o->parent) return drag->preview;
+  return gestureLocal(*o, *drag, *worldTransform(o->parent, false));
 }
 bool Session::clipping(ClipPlane plane) {
   double n = length(plane.normal);
@@ -719,12 +735,6 @@ bool Session::preview(Operation op) {
     return false;
   if (*t == drag->preview)
     return true;
-  auto selectedObject = object(drag->id);
-  if (selectedObject->parent) {
-    auto parent = *worldTransform(selectedObject->parent);
-    Transform local{inversePoint(t->position,parent), t->angle-parent.angle, t->scale/parent.scale};
-    if (!valid(local)) return false;
-  }
   auto candidate = *drag; candidate.preview = *t;
   if (!hierarchyValid(doc.objects, candidate) ||
       !frameFits(mesh,doc.objects,doc.clip,candidate)) return false;
@@ -785,17 +795,14 @@ bool Session::commit() {
   bool change = length(g.preview.position - g.before.position) > 1e-8 ||
                 fabs(g.preview.angle - g.before.angle) > 1e-8 ||
                 fabs(g.preview.scale - g.before.scale) > 1e-8;
+  auto local = *localTransform(g.id);
   Document before = doc;
   drag.reset();
   v().route = Route::None;
   rev.preview++;
   if (!change)
     return false;
-  o->transform = g.preview;
-  if (o->parent) {
-    auto parent = *worldTransform(o->parent, false);
-    o->transform = {inversePoint(g.preview.position, parent), g.preview.angle-parent.angle, g.preview.scale/parent.scale};
-  }
+  o->transform = local;
   history(before);
   changed(false);
   return true;

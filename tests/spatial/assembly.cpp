@@ -14,16 +14,86 @@ static std::vector<Object> fixture() {
           {10,{{0,0,0},pi/2,1.5},{1,.3,.1}},
           {405,{{0,1,0},0,.5},{.3,1,.4},72}};
 }
-static void checkReplayValidation() {
-  Session s, fresh;
-  CHECK(s.setObjects({{1, {{}, 0, .19}, {1, 0, 0}},
-                      {2, {{}, 0, .53}, {0, 1, 0}, 1}}));
+static void checkScaleBoundary(Session &s, uint64_t leaf) {
+  // .19 * .53 * factor reaches .1, but converting to local and back
+  // produces the double just below .1. Twice the scale behaves likewise.
+  constexpr double factor = .9930486593843098;
   CHECK(s.select(2));
-  // A scale at the lower limit can round just below it when recomposed
-  // from parent and local transforms. Replay must validate like a new scene.
-  s.operation({Tool::Scale, .9930486593843098});
-  auto replay=s.document().objects;
-  CHECK(s.setObjects(replay)==fresh.setObjects(replay));
+  auto before = s.document();
+  auto history = s.undoCount();
+  auto vertices = s.frame().vertices.size();
+  auto original = s.worldTransform(2)->scale;
+  auto adjacent = std::nextafter(factor, 1.);
+  CHECK(s.operation({Tool::Scale, adjacent}));
+  CHECK(s.worldTransform(2)->scale == original * adjacent);
+  CHECK(valid(*s.worldTransform(leaf)) && s.frame().vertices.size() == vertices);
+  CHECK(s.undo() && s.document() == before);
+  auto revision = s.revision();
+  CHECK(!s.operation({Tool::Scale, factor}));
+  CHECK(!s.gesture() && s.selection() == 2 && s.revision() == revision);
+  CHECK(s.document() == before && s.undoCount() == history && s.redoCount() == 1);
+  CHECK(s.redo() && s.worldTransform(2)->scale == original * adjacent);
+  CHECK(s.undo() && s.document() == before);
+
+  auto p = project({.6,.6,0}, s.camera(), s.viewport());
+  CHECK(s.pointerDown(Tool::Scale, p.x, p.y) == Route::Manipulation);
+  CHECK(s.pointerMove(p.x + 4, p.y - 4, false));
+  // This valid request also rounds on storage. Preview the actual result.
+  constexpr double nearby = .9930486593843102;
+  CHECK(s.preview({Tool::Scale, nearby}));
+  auto local = *s.localTransform(2);
+  CHECK(local.scale == original * nearby / .19);
+  CHECK(s.worldTransform(2)->scale == .19 * local.scale);
+  CHECK(s.worldTransform(2, false)->scale == original);
+  auto world = *s.worldTransform(leaf);
+  CHECK(valid(local) && valid(world) && s.frame().vertices.size() == vertices);
+  revision = s.revision();
+  CHECK(!s.preview({Tool::Scale, factor}));
+  CHECK(s.gesture() && s.selection() == 2 && s.revision() == revision);
+  CHECK(s.document() == before && s.undoCount() == history && s.redoCount() == 1);
+  CHECK(s.localTransform(2) == local && s.worldTransform(leaf) == world);
+  CHECK(s.pointerUp() && s.undoCount() == history + 1 && !s.redoCount());
+  CHECK(s.document().objects[1].transform == local && s.worldTransform(leaf) == world);
+  CHECK(s.frame().vertices.size() == vertices);
+  Session fresh;
+  auto replay = s.document().objects;
+  CHECK(s.setObjects(replay) && fresh.setObjects(replay));
+  CHECK(s.undo() && s.document() == before && s.redo());
+  CHECK(s.document().objects == replay && s.worldTransform(leaf) == world);
+  CHECK(s.frame().vertices.size() == vertices);
+}
+static void checkReplayValidation() {
+  Session s;
+  std::vector<Object> pair{{1, {{}, 0, .19}, {1, 0, 0}},
+                           {2, {{}, 0, .53}, {0, 1, 0}, 1}};
+  CHECK(s.setObjects(pair));
+  checkScaleBoundary(s, 2);
+  pair[1].transform.scale = 1.06;
+  auto chain = pair;
+  chain.push_back({3, {{}, 0, .5}, {0, 0, 1}, 2});
+  CHECK(s.setObjects(chain));
+  checkScaleBoundary(s, 3);
+
+  // A scale edit must preserve the exact local translation at its limit.
+  CHECK(s.setObjects({{1, {{}, 0, .11}, {1, 0, 0}},
+                      {2, {{20,0,0}, 0, 1}, {0, 1, 0}, 1}}));
+  CHECK(s.select(2) && s.operation({Tool::Scale, 2}));
+  CHECK(s.localTransform(2)->position.x == 20);
+  CHECK(!s.operation({Tool::AxisX, .01}));
+
+  // Each instance emits 8,332 quads. Only the parent includes the last
+  // three triangles until a rounded child scale puts them on the clip plane.
+  // That would grow 99,993 vertices to 100,002, beyond the frame budget.
+  CHECK(s.setObjects(pair));
+  Mesh mesh;
+  for (int i=0; i<8332; ++i)
+    for (Vec3 p : {Vec3{-2,-1,0}, Vec3{1,-1,0}, Vec3{1,1,0}}) mesh.vertices.push_back(p);
+  for (int i=0; i<3; ++i)
+    for (Vec3 p : {Vec3{-1,0,0}, Vec3{-1,1,0}, Vec3{-1,0,1}}) mesh.vertices.push_back(p);
+  CHECK(s.clipping({true, {1,0,0}, -std::nextafter(.2, 0.)}));
+  CHECK(s.accept({s.currentWork(), mesh, false}));
+  CHECK(s.frame().vertices.size() == 99993);
+  checkScaleBoundary(s, 2);
 }
 static void checkRepeatedScene() {
   Session s;
