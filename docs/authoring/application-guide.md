@@ -235,11 +235,19 @@ _ = app.advance_tasks(0.0)
 ```
 
 `delay_seconds` is a deterministic completion timer; completion may be supplied
-earlier. The same target/key supersedes earlier work. Removed controls and root
-reset discard their owned scopes and queued results, while unrelated App requests
-remain current and keep their queue slots. Retirement does not enqueue cancellation
-notifications for a vanished owner. `RequestScheduler.discard_scope` implements
-this behavior; ordinary `cancel_scope` retains its cancellation-result behavior.
+earlier. When `schedule_action` replaces its own action for the same target and
+key, it retires the old timer or queued result without enqueuing a cancellation.
+If the pending queue rejects the replacement, the prior queued action stays
+eligible for delivery until a retry succeeds or its owner retires.
+Ordinary scheduler replacements still expose stale results. The ready queue
+remains bounded. If it fills, `complete_action` can accept a completion whose
+result is dropped. Check `app.requests.dropped_count()` for capacity losses.
+
+Removed controls and root reset discard their owned scopes and queued results,
+while unrelated App requests remain current and keep their queue slots.
+Retirement does not enqueue cancellation notifications for a vanished owner.
+`RequestScheduler.discard_scope` implements this behavior.
+Ordinary `cancel_scope` retains its cancellation-result behavior.
 Consumed or overflow-dropped request results release their underlying task records.
 Standalone tasks retain their explicit `forget_task` history contract.
 `App.advance_tasks` is the only result-delivery consumer. Do not pop `app.requests`

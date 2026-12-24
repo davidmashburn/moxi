@@ -592,6 +592,38 @@ struct RequestScheduler:
         self.requests.append(RequestRecord(handle))
         return handle
 
+    def _replace_owned(
+        mut self, previous: RequestHandle, label: String, delay_seconds: Float32,
+    ) -> RequestHandle:
+        """Replace one adapter-owned handle without queuing obsolete results."""
+        var scope = RequestScopeHandle(previous.scope_id)
+        if not self.scope_is_active(scope) or not self.is_current(previous):
+            return RequestHandle()
+
+        # A pending predecessor frees its own admission slot. Discard it before
+        # ordinary replacement can enqueue a cancellation. request_in_scope
+        # prunes the missing task's record but keeps the key's generation.
+        var task = TaskHandle(previous.task_id)
+        var pending = self.tasks.status(task) == TASK_PENDING
+        if pending:
+            self.tasks._discard(task)
+        var replacement = self.request_in_scope(
+            scope, previous.key, label, delay_seconds
+        )
+        if not pending:
+            if replacement.is_valid():
+                self.tasks._discard(task)
+                self._prune_records()
+            else:
+                # Ordinary replacement deactivates the old record before
+                # admission. The generation did not advance, so retain the
+                # queued action and its callback for delivery or a later retry.
+                for i in range(len(self.requests)):
+                    if self.requests[i].handle.task_id == previous.task_id:
+                        self.requests[i].active = True
+                        break
+        return replacement
+
     def cancel(mut self, handle: RequestHandle) -> Bool:
         """Invalidate one request generation and cancel it when still pending."""
         for index in range(len(self.requests)):

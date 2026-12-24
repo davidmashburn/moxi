@@ -622,7 +622,18 @@ def schedule_action[R: Screen & Deinitable](
     if not scope.is_valid():
         scope = app.create_request_scope()
         app.component._request_scopes.append(_OwnedRequestScope(target, scope))
-    var handle = app.schedule_scoped_request(scope, key, label, delay_seconds)
+    # Only a still-current callback belongs to this adapter. A caller may also
+    # have submitted ordinary scoped work using the same target's scope.
+    var previous = RequestHandle()
+    for item in app.component._pending_requests:
+        if item.handle.scope_id == scope.id and item.handle.key == key:
+            previous = item.handle
+            break
+    var handle: RequestHandle
+    if previous.is_valid():
+        handle = app.requests._replace_owned(previous, label, delay_seconds)
+    else:
+        handle = app.schedule_scoped_request(scope, key, label, delay_seconds)
     var pending = ActionRequest(handle, action)
     if handle.is_valid():
         app.component._pending_requests.append(pending)
