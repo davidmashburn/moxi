@@ -1,6 +1,8 @@
 """Contract test for the portable canvas SceneRenderer adapter."""
 
-from std.tempfile import TemporaryDirectory
+from std.testing import assert_equal, assert_true
+
+from temporary_files import check_in_temporary_directory
 from moxi import (
     CANVAS_RENDER_INVALID_BOUNDS,
     CANVAS_RENDER_UNBALANCED_CLIP,
@@ -12,11 +14,58 @@ from moxi import (
     RasterImage,
     Scene,
     Transform,
-    test_check,
 )
 
 
-def main() raises:
+def _check_bytes(data: Span[UInt8, _], expected: List[UInt8]) raises:
+    assert_equal(len(data), len(expected))
+    for i in range(len(expected)):
+        assert_equal(data[i], expected[i])
+
+
+def _check_png(data: Span[UInt8, _]) raises:
+    # Validate framing, not the compressor's choice of encoded bytes.
+    assert_true(len(data) >= 33)
+    _check_bytes(data[:8], [137, 80, 78, 71, 13, 10, 26, 10])
+    _check_bytes(data[8:16], [0, 0, 0, 13, 73, 72, 68, 82])  # IHDR
+    _check_bytes(data[16:24], [0, 0, 0, 32, 0, 0, 0, 24])
+    _check_bytes(data[24:29], [8, 2, 0, 0, 0])  # 8-bit RGB, non-interlaced
+
+    # Each chunk carries a big-endian length, type, payload and CRC.
+    var offset = 33
+    var payload = 0
+    while offset < len(data):
+        assert_true(len(data) - offset >= 12)
+        var size = 0
+        var tag = 0
+        for i in range(4):
+            size = size * 256 + Int(data[offset + i])
+            tag = tag * 256 + Int(data[offset + 4 + i])
+        assert_true(size <= len(data) - offset - 12)
+        offset += 12 + size
+        if tag == 0x49444154:  # IDAT
+            payload += size
+        elif tag == 0x49454E44:  # IEND
+            assert_true(payload > 0 and size == 0 and offset == len(data))
+            return
+    raise Error("PNG is missing IEND")
+
+
+def _check_bmp(data: Span[UInt8, _]) raises:
+    # The writer emits a 14-byte file header and a 40-byte BITMAPINFOHEADER.
+    var pixel_offset = 54
+    var row_stride = (32 * 3 + 3) // 4 * 4
+    assert_equal(len(data), pixel_offset + row_stride * 24)
+    _check_bytes(data[:2], [66, 77])
+    for i in range(4):
+        assert_equal(Int(data[2 + i]), (len(data) >> (8 * i)) & 255)
+        assert_equal(Int(data[10 + i]), (pixel_offset >> (8 * i)) & 255)
+    _check_bytes(data[14:18], [40, 0, 0, 0])
+    _check_bytes(data[18:26], [32, 0, 0, 0, 24, 0, 0, 0])
+    _check_bytes(data[26:34], [1, 0, 24, 0, 0, 0, 0, 0])  # Uncompressed RGB
+
+
+def _check_renderer(root: String) raises:
     var background = Color(0.05, 0.05, 0.05, 1.0)
     var scene = Scene()
     scene.push_clip(1, Rect(2.0, 2.0, 6.0, 6.0))
@@ -80,48 +129,55 @@ def main() raises:
 
     var renderer = CanvasSceneRenderer(32, 24, background)
     var capabilities = renderer.backend_capabilities()
-    test_check(capabilities.available)
-    test_check(capabilities.clipping)
-    test_check(renderer.width == 32)
-    test_check(renderer.height == 24)
+    assert_true(capabilities.available)
+    assert_true(capabilities.clipping)
+    assert_true(renderer.width == 32)
+    assert_true(renderer.height == 24)
     renderer.render_scene(scene)
 
-    test_check(renderer.frame_count == 1)
-    test_check(renderer.command_count == scene.count())
-    test_check(renderer.fallback_count == 4)
-    test_check(renderer.error_count() == 0)
-    test_check(renderer.checksum() > 0)
+    assert_true(renderer.frame_count == 1)
+    assert_true(renderer.command_count == scene.count())
+    assert_true(renderer.fallback_count == 4)
+    assert_true(renderer.error_count() == 0)
+    assert_true(renderer.checksum() > 0)
 
     # The red rectangle is clipped to (2, 2)-(8, 8).
-    test_check(renderer.pixel(1, 1).red < 0.2)
-    test_check(renderer.pixel(3, 3).red > 0.8)
+    assert_true(renderer.pixel(1, 1).red < 0.2)
+    assert_true(renderer.pixel(3, 3).red > 0.8)
     # The rounded rectangle, line, and gradient exercise the canvas primitives.
-    test_check(renderer.pixel(14, 5).blue > 0.8)
-    test_check(renderer.pixel(4, 12).green > 0.5)
-    test_check(renderer.pixel(21, 14).red > renderer.pixel(10, 14).red + 0.4)
+    assert_true(renderer.pixel(14, 5).blue > 0.8)
+    assert_true(renderer.pixel(4, 12).green > 0.5)
+    assert_true(renderer.pixel(21, 14).red > renderer.pixel(10, 14).red + 0.4)
     # The translated green rectangle lands at (24, 16)-(27, 19).
-    test_check(renderer.pixel(25, 17).green > 0.8)
+    assert_true(renderer.pixel(25, 17).green > 0.8)
 
     var bytes = renderer.rgba_bytes()
-    test_check(len(bytes) == 32 * 24 * 4)
-    test_check(bytes[0] > 0)
+    assert_true(len(bytes) == 32 * 24 * 4)
+    assert_true(bytes[0] > 0)
     var first_checksum = renderer.checksum()
-    with TemporaryDirectory() as root:
-        renderer.write_png(root + "/scene.png")
-        renderer.write_bmp(root + "/scene.bmp")
+    var png = root + "/scene.png"
+    var bmp = root + "/scene.bmp"
+    renderer.write_png(png)
+    renderer.write_bmp(bmp)
+    with open(png, "r") as image:
+        var data = image.read_bytes()
+        _check_png(data[:])
+    with open(bmp, "r") as image:
+        var data = image.read_bytes()
+        _check_bmp(data[:])
 
     # Re-rendering must clear canvas state and remain deterministic.
     renderer.render_scene(scene)
-    test_check(renderer.frame_count == 2)
-    test_check(renderer.checksum() == first_checksum)
+    assert_true(renderer.frame_count == 2)
+    assert_true(renderer.checksum() == first_checksum)
 
     var bad_clip = Scene()
     bad_clip.pop_clip(20)
     renderer.render_scene(bad_clip)
-    test_check(renderer.has_error())
-    test_check(renderer.error_count() == 1)
-    test_check(renderer.error_code() == CANVAS_RENDER_UNBALANCED_CLIP)
-    test_check(renderer.error_message().count_codepoints() > 0)
+    assert_true(renderer.has_error())
+    assert_true(renderer.error_count() == 1)
+    assert_true(renderer.error_code() == CANVAS_RENDER_UNBALANCED_CLIP)
+    assert_true(renderer.error_message().count_codepoints() > 0)
 
     var bad_bounds = Scene()
     bad_bounds.append_rect(
@@ -130,12 +186,16 @@ def main() raises:
         Color(1.0, 0.0, 0.0, 1.0),
     )
     renderer.render_scene(bad_bounds)
-    test_check(renderer.error_code() == CANVAS_RENDER_INVALID_BOUNDS)
+    assert_true(renderer.error_code() == CANVAS_RENDER_INVALID_BOUNDS)
 
     var bad_layer = Scene()
     bad_layer.push_layer(22, Rect(0.0, 0.0, 4.0, 4.0), 0.5)
     renderer.render_scene(bad_layer)
-    test_check(renderer.error_code() == CANVAS_RENDER_UNBALANCED_LAYER)
+    assert_true(renderer.error_code() == CANVAS_RENDER_UNBALANCED_LAYER)
 
     print("Moxi canvas-renderer checksum: ", first_checksum)
+
+
+def main() raises:
+    check_in_temporary_directory(_check_renderer)
     print("Moxi canvas-renderer test passed")
