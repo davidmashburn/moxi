@@ -107,6 +107,37 @@ def run(output):
         page.set_viewport_size(dict(width=390,height=844))
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.screenshot(path=output/'csv-mobile.png',full_page=True)
+
+        # Back can rebuild the document but silently restore the old form fields.
+        page.locator('#arm').fill('110')
+        page.locator('#anchor').fill('50')
+        page.locator('#hand button').click()
+        page.locator('#pose').press('ArrowRight')
+        page.locator('#target').select_option(label='High load')
+        page.goto('about:blank')
+        page.go_back()
+        assert page.locator('#undo').is_disabled()
+        assert page.locator('#target option:checked').inner_text() == 'Firm assist'
+        assert [page.locator('#' + key).input_value() for key in ('arm', 'anchor', 'pose')] == ['100', '40', '45']
+        fresh = state()
+        for summary in page.locator('summary').all():
+            if not summary.evaluate('node => node.parentElement.open'):
+                summary.click()
+        with page.expect_download() as event:
+            page.locator('#downloadResiduals').click()
+        with event.value.path().open() as stream:
+            restored = list(csv.DictReader(stream))
+        assert [int(row['angle_deg']) for row in restored] == ANGLES
+        for row, target, response in zip(restored, curves[120, 60], curves[100, 40]):
+            assert math.isclose(float(row['target_force_N']), target)
+            assert math.isclose(float(row['response_force_N']), response)
+            assert math.isclose(float(row['residual_N']), response-target, abs_tol=1e-12)
+        page.locator('#curveCsv').fill(good)
+        page.locator('#importCurve').click()
+        page.locator('#undo').click()
+        assert page.locator('#undo').is_disabled()
+        assert page.locator('#target option:checked').inner_text() == 'Firm assist'
+        assert state() == dict(fresh, targets=fresh['targets'] + 1)
         assert not errors, errors
         report=dict(force_checks=546,known_recoveries=42,noisy_cases=3,invalid_cases=len(invalid),
                     existing_replay=True,chrome=browser.version,offline=True,rankings=rows)

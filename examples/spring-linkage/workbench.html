@@ -18,7 +18,7 @@ textarea{display:block;width:100%;max-width:100%;font:14px monospace}details{mar
 <line id="spring" stroke="#bd6035" stroke-width="4" stroke-dasharray="5 2"/>
 <circle cx="80" cy="144" r="6" fill="#e9d7a1"/><circle id="pin" cx="80" r="5" fill="#bd6035"/>
 <text x="8" y="135">Pivot</text><text id="anchorLabel" x="93">Spring anchor</text></svg>
-<label>Pose <input id="pose" type="range" min="15" max="75" step="5" value="45"><output id="degrees"></output></label>
+<label>Pose <input id="pose" autocomplete="off" type="range" min="15" max="75" step="5" value="45"><output id="degrees"></output></label>
 <p>Fixed pivot · anchor below hinge · spring at half span</p></section>
 <section><h2>Tangential tip force</h2>
 <svg viewBox="0 0 440 225" role="img" aria-label="Response and target in newtons from 15 to 75 degrees">
@@ -26,9 +26,9 @@ textarea{display:block;width:100%;max-width:100%;font:14px monospace}details{mar
 <polyline id="goal" fill="none" stroke="#bd6035" stroke-width="3" stroke-dasharray="6 4"/>
 <polyline id="actual" fill="none" stroke="#136758" stroke-width="2.5"/><circle id="cursor" r="4" fill="#136758"/></svg>
 <p>Solid response · dashed target</p><output id="reading"></output></section></main>
-<footer><h2>Design dimensions</h2><form id="hand"><label>Arm (mm) <input id="arm" type="number" min="80" max="140" step="10" required></label>
+<footer><h2>Design dimensions</h2><form id="hand" autocomplete="off"><label>Arm (mm) <input id="arm" type="number" min="80" max="140" step="10" required></label>
 <label>Anchor depth (mm) <input id="anchor" type="number" min="30" max="80" step="10" required></label><button>Apply dimensions</button></form>
-<label>Target curve <select id="target"></select></label><button id="sweep">Sweep 42 designs</button>
+<label>Target curve <select id="target" autocomplete="off"></select></label><button id="sweep">Sweep 42 designs</button>
 <button id="undo">Undo</button><div id="choices"></div>
 <div id="actions" hidden><button id="apply">Use preview</button> <button id="cancel">Cancel preview</button></div>
 <p id="message" role="status"></p>

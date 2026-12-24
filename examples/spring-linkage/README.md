@@ -7,7 +7,7 @@ PYTHONPATH=python python3 examples/spring-linkage/build.py /tmp/folding-lamp.htm
 open /tmp/folding-lamp.html  # macOS
 ```
 
-The file works offline. The pose slider moves the arm through thirteen angles from 15° to 75°. The plot cursor follows the tip along the dashed trajectory. Edit either dimension by typing or nudging the number field and applying it. While previewing a sweep, Escape or **Cancel preview** returns to the committed linkage and keeps any dimension draft in the fields. **Use preview** replaces the draft with the selected pair. Outside a preview, Escape discards the draft. Reload starts a fresh session.
+The file works offline. The pose slider moves the arm through thirteen angles from 15° to 75°. The plot cursor follows the tip along the dashed trajectory. Edit either dimension by typing or nudging the number field and applying it. While previewing a sweep, Escape or **Cancel preview** returns to the committed linkage and keeps any dimension draft in the fields. **Use preview** replaces the draft with the selected pair. Outside a preview, Escape discards the draft. Reload starts a fresh session. If Back rebuilds the page, the workbench starts at Firm assist with a 100 mm arm, 40 mm anchor depth and 45° pose. Any restored CSV text must be applied again.
 
 ## Model and inverse search
 
