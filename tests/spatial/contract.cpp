@@ -329,6 +329,45 @@ static void clipping() {
   std::cout
       << "PASS far-plane projection/pick agreement and nonfinite routing\n";
 }
+static void clippedTie() {
+  // With the eye at z=90, the far plane is z=-10. The generated +Z
+  // equator has radius .68 * (1 + parameter). Only ID 20 is in range.
+  constexpr double radius = .68 * 1.18, delta = 4e-8;
+  const Object front{20, {{0, 0, -10 - radius + delta}, 0, 1}, {1, 0, 0}};
+  const Object back{10, {{0, 0, -10 - radius - delta}, 0, 1}, {0, 1, 0}};
+  for (auto projection : {Projection::Perspective, Projection::Orthographic}) {
+    Session s;
+    for (bool reverse : {false, true}) {
+      CHECK(s.setCamera({projection, 0, 0, 60, {0, 0, 30}}));
+      std::vector<Object> objects{front, back};
+      if (reverse)
+        std::reverse(objects.begin(), objects.end());
+      CHECK(s.setObjects(objects));
+      s.clearProbes();
+      CHECK(s.setProbe(1, back.id, {}));
+      CHECK(s.select(back.id));
+      CHECK(s.probe(320, 220));
+      CHECK(s.pointerDown(Tool::Select, 320, 220) == Route::Selection);
+      CHECK(s.selection() == front.id);
+      auto m = s.measurement();
+      CHECK(m && near(m->a.z, -10 + delta, 1e-10));
+      // Moving the selected owner must carry A alone. Undo restores it.
+      CHECK(s.operation({Tool::AxisX, .5}));
+      m = s.measurement();
+      CHECK(m && near(m->a.x, .5) && near(m->b.x, 0));
+      CHECK(s.undo());
+      m = s.measurement();
+      CHECK(m && near(m->a.x, 0) && near(m->a.z, -10 + delta, 1e-10));
+      // Bring both into range, preserving the tie. The lower ID now wins.
+      CHECK(s.setCamera({projection, 0, 0, 59, {0, 0, 30}}));
+      CHECK(s.pointerDown(Tool::Select, 320, 220) == Route::Selection);
+      CHECK(s.selection() == back.id);
+      CHECK(s.probe(320, 220));
+      m = s.measurement();
+      CHECK(m && near(m->b.z, -10 - delta, 1e-10));
+    }
+  }
+}
 static void work() {
   Session s;
   auto work = s.currentWork();
@@ -385,6 +424,7 @@ int main() {
   interactions();
   replayContracts();
   clipping();
+  clippedTie();
   work();
   std::cout << "PASS spatial-contract + spatial-interaction: " << checks
             << " assertions\n";

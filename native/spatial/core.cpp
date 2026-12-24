@@ -173,20 +173,37 @@ std::optional<double> rayAxis(Ray r, Vec3 p, Vec3 axis) {
     return {};
   return s;
 }
-Pick pick(Ray r, const std::vector<Triangle> &ts) {
+template <typename Eligible>
+static Pick pickIf(Ray r, const std::vector<Triangle> &ts, Eligible eligible) {
+  auto intersect = [&](const Triangle &t) -> std::optional<double> {
+    auto d = rayTriangle(r, t.a, t.b, t.c);
+    if (d && !eligible(r.origin + r.direction * (*d)))
+      return {};
+    return d;
+  };
   // Determine the global nearest distance before choosing a tie ID. Updating
   // the minimum to a farther tied candidate makes chained ties order-dependent.
   double nearest = std::numeric_limits<double>::infinity();
   for (auto &t : ts)
-    if (auto d = rayTriangle(r, t.a, t.b, t.c))
+    if (auto d = intersect(t))
       nearest = std::min(nearest, *d);
   Pick out;
   for (auto &t : ts) {
-    auto d = rayTriangle(r, t.a, t.b, t.c);
+    auto d = intersect(t);
     if (d && *d <= nearest + 1e-7 && (!out.id || t.id < out.id))
       out = {t.id, *d, r.origin + r.direction * (*d)};
   }
   return out;
+}
+Pick pick(Ray r, const std::vector<Triangle> &ts) {
+  return pickIf(r, ts, [](Vec3) { return true; });
+}
+static Pick pickVisible(Ray r, const Frame &frame) {
+  // A clipped hit must not win an ID tie and suppress a visible surface.
+  // Far clipping uses camera depth, not Euclidean ray distance.
+  return pickIf(r, frame.triangles, [&](Vec3 point) {
+    return project(point, frame.camera, frame.viewport).state == AnchorState::Visible;
+  });
 }
 Mesh generate(double parameter) {
   Mesh m;
@@ -413,8 +430,8 @@ bool Session::probe(double x, double y) {
   if (!usable()) return false;
   auto ray = unproject(x, y, v().camera, v().viewport);
   if (!ray) return false;
-  auto hit = pick(*ray, frame().triangles);
-  if (!hit.id || project(hit.point, v().camera, v().viewport).state != AnchorState::Visible) return false;
+  auto hit = pickVisible(*ray, frame());
+  if (!hit.id) return false;
   auto transform = *worldTransform(hit.id);
   if (!setProbe(nextProbe, hit.id, inversePoint(hit.point, transform))) return false;
   nextProbe = (nextProbe + 1) % 2;
@@ -882,10 +899,7 @@ Route Session::pointerDown(Tool t, double x, double y) {
   if (t != Tool::Select && !transformTool(t))
     return Route::Rejected;
   auto ray = unproject(x, y, v().camera, v().viewport);
-  auto hit = ray ? pick(*ray, frame().triangles) : Pick{};
-  // Far clipping is camera depth, not Euclidean ray distance.
-  if (hit.id && project(hit.point, v().camera, v().viewport).state != AnchorState::Visible)
-    hit = {};
+  auto hit = ray ? pickVisible(*ray, frame()) : Pick{};
   select(hit.id);
   v().route = Route::Selection;
   return v().route;

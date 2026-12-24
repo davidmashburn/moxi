@@ -104,9 +104,10 @@ to ±1.4, distance to [0.5,60], positions to radius 20 and scales to [0.1,5].
 The demo has a fixed 1100×760 window; the public viewport supports validated
 resizing up to 2048 device pixels per dimension.
 
-Triangle picking is two-sided, rejects degenerate/behind-ray intersections,
-selects the nearest hit, and breaks distance ties within 1e-7 of the global nearest hit by lowest stable
-ID. Projected tool handles have an 8-point hit tolerance and precedence over
+Triangle picking is two-sided and rejects degenerate and behind-ray intersections.
+Selection and surface probes exclude hits outside the camera view before
+choosing the nearest hit. Within 1e-7 of that distance, the lowest stable ID wins.
+Projected tool handles have an 8-point hit tolerance and precedence over
 scene triangles; ordinary controls/numeric focus take precedence over viewport
 routing. Outside the active handle, a transform tool still selects geometry.
 Axis constraints use closest ray/axis points; plane constraints use ray/plane
