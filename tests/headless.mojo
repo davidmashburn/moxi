@@ -8,6 +8,7 @@ from moxi import (
     ColumnRuntime,
     Event,
     FormState,
+    FocusEvent,
     KEY_A,
     KEY_C,
     KEY_END,
@@ -96,6 +97,24 @@ def main() raises:
         backend_clipboard,
     ))
     test_check(clipboard_app.component.input.text == "copy me")
+
+    # A backend can change independently of the last local Copy or Paste.
+    var field = clipboard_app.focus_id()
+    for shortcut in [KEY_C, KEY_X]:
+        _ = clipboard_app.dispatch(Event(KeyEvent(KEY_A, MOD_COMMAND)))
+        _ = clipboard_app.dispatch_with_clipboard(
+            Event(KeyEvent(KEY_C, MOD_COMMAND)), backend_clipboard
+        )
+        test_check(backend_clipboard.text == "copy me")
+        test_check(clipboard_app.dispatch(Event(FocusEvent(field, False))))
+        test_check(clipboard_app.focus_id() == -1)
+        backend_clipboard.copy("newer")
+        test_check(not clipboard_app.dispatch_with_clipboard(
+            Event(KeyEvent(shortcut, MOD_COMMAND)), backend_clipboard
+        ))
+        test_check(backend_clipboard.text == "newer")
+        test_check(clipboard_app.clipboard_text() == "copy me")
+        test_check(clipboard_app.dispatch(Event(FocusEvent(field))))
 
     var row = make_row(Rect(0.0, 0.0, 400.0, 80.0), 10.0, 5.0)
     var first = ButtonControl(1, "First", 36.0)

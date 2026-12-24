@@ -1027,6 +1027,10 @@ struct App[ComponentType: Component & Deinitable]:
             return self.dispatch(event)
         if event.key == KEY_V:
             self.set_clipboard(clipboard.paste())
+        elif self.runtime.focus_id() == -1:
+            # No Copy or Cut hook will run. The cached text may predate a
+            # newer backend value, and even a successful Copy returns False.
+            return self.dispatch(event)
         var changed = self.dispatch(event)
         if event.key == KEY_C or event.key == KEY_X:
             var copied = self.clipboard_text()
