@@ -3,9 +3,18 @@ import argparse
 import asyncio
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 from pathlib import Path
 
 from recorder import CaptureMode, MAX_BYTES, capture, inspect_episode
+
+
+def finite_number(token):
+    # Reject nonfinite tokens before a later duplicate field can hide them.
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Episode numbers must be finite")
+    return value
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -26,15 +35,17 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", -1))
             if not 0 <= size <= MAX_BYTES:
                 return self.send_error(413)
-            data = json.loads(self.rfile.read(size))
+            data = json.loads(
+                self.rfile.read(size), parse_float=finite_number, parse_constant=finite_number
+            )
             if self.path == "/capture":
                 data = asyncio.run(capture(CaptureMode(data)))
             elif self.path != "/open":
                 return self.send_error(404)
-            body = inspect_episode(data)
+            body = json.dumps(inspect_episode(data), allow_nan=False).encode()
         except (ValueError, RecursionError) as exc:
             return self.respond(400, "text/plain", str(exc).encode())
-        self.respond(200, "application/json", json.dumps(body).encode())
+        self.respond(200, "application/json", body)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,8 @@ PYTHONPATH=python python3 examples/flight-recorder/app.py
 
 Open http://127.0.0.1:8175/ and choose **Capture episode**. Inspect ticks with the slider and arrow keys. Save the JSON, reload the page, and reopen the downloaded file. Repeat with **Omit async result** selected. Edit a copy of a file to remove one sample and reopen it to see the missing tick. The server processes episodes in memory and never writes uploaded files.
 
+While a capture or file is loading, the recorder hides the previous plot, sample controls and download. If the request fails, it restores the last successful episode and selected sample. Saving a reopened episode preserves the accepted JSON text so that a file near the size limit can be opened again.
+
 ## Episode contract
 
 The version-1 synthetic probe runs 24 steps of a seeded integer generator. The deque retains the latest 12 observations. Tick 16 submits an immutable snapshot of readings 5–16 to a separate worker for a peak calculation. The recorder continues sampling and joins the worker before sealing the episode. The omission fixture drops the returned value during capture. Its request identity survives.
@@ -24,6 +26,12 @@ Run the recorder tests separately from the server:
 
 ```sh
 PYTHONPATH=python python3 -m unittest discover -v -s examples/flight-recorder
+```
+
+With Playwright for Python and Chrome installed, check delayed replacement, rejection recovery and the download size boundary in headless Chrome on loopback.
+
+```sh
+PYTHONPATH=python python3 examples/flight-recorder/check_browser.py
 ```
 
 The [capture manifest](evidence/flight-recorder/manifest.json) records the source revision, browser, fixture, actions and expected observations. All four scenarios passed in the collaborative browser on November 26, 2026 UTC. The [slideshow](evidence/flight-recorder/index.html) includes the observed states. The two JSON files under evidence are reusable reopen fixtures. Human usability, assistive technology, physical input and other browser/OS combinations have not been exercised. The source is synthetic and has no physical instrument integration.

@@ -28,13 +28,19 @@ function inspectSample() {
   const row = episode.samples[Number(el("cursor").value)];
   el("reading").textContent = row ? `Tick ${row[0]} · reading ${row[1]}` : "No recorded samples";
 }
-async function show(route, readBody, status) {
+async function show(file) {
   el("controls").disabled = true;
+  el("panel").hidden = true;
   el("status").textContent = "Reading episode…";
   try {
-    const response = await fetch(route, {method:"POST", body:await readBody()});
+    if (file && file.size > 8192) throw new Error("File exceeds the 8192-byte limit.");
+    const body = file ? await file.text() : JSON.stringify(el("omit").checked ? "omit-result" : "complete");
+    const response = await fetch(file ? "/open" : "/capture", {method:"POST", body});
     if (!response.ok) throw new Error(await response.text());
     const data = await response.json();
+    // Preserve accepted file text. Reformatting can exceed the byte limit or round metadata.
+    const json = file ? body : JSON.stringify(data.episode, null, 2);
+    const nextDownload = URL.createObjectURL(new Blob([json], {type:"application/json"}));
     episode = data.episode;
     el("source").textContent = `${episode.source} · seed ${episode.seed} · ${episode.clock}`;
     el("plot").innerHTML = data.svg;
@@ -49,26 +55,22 @@ async function show(route, readBody, status) {
       + (data.missing.length ? `Missing ticks inside the window: ${data.missing.join(", ")}. ` : "")
       + "Replay shows recorded observations only. Worker scheduling and external state are unavailable.";
     if (download) URL.revokeObjectURL(download);
-    download = URL.createObjectURL(new Blob([JSON.stringify(episode,null,2)], {type:"application/json"}));
+    download = nextDownload;
     el("save").href = download;
-    el("panel").hidden = false;
-    el("status").textContent = status;
+    el("status").textContent = file ? "Reopened " + file.name + " from recorded values." : "Captured ticks 12–23.";
   } catch (error) {
-    el("status").textContent = "Episode rejected. " + error.message;
-    el("panel").hidden = true;
+    el("status").textContent = "Episode rejected. " + error.message
+      + (episode ? " Still showing the previous episode." : "");
   } finally {
+    el("panel").hidden = !episode;
     el("controls").disabled = false;
   }
 }
 el("cursor").oninput = inspectSample;
-el("capture").onclick = () => show("/capture", () => JSON.stringify(el("omit").checked ? "omit-result" : "complete"), "Captured ticks 12–23.");
+el("capture").onclick = () => show();
 el("file").onchange = () => {
   const file = el("file").files[0];
-  if (!file) return;
   el("file").value = "";
-  show("/open", () => {
-    if (file.size > 8192) throw new Error("File exceeds the 8192-byte limit.");
-    return file.text();
-  }, "Reopened " + file.name + " from recorded values.");
+  if (file) show(file);
 };
 </script></html>
