@@ -32,7 +32,10 @@ function lock(value) {
     // startup and failure states, so retain that focus with aria-disabled.
     control.disabled = unavailable && (!storage.includes(control) || document.activeElement !== control);
   }
-  get("next").disabled ||= instrument.frame === poses.length - 1 && !failedSnapshot;
+  // A failed burst can return to the last published sample. Only a
+  // rejected Next can advance from there by retrying its saved snapshot.
+  get("next").disabled ||= instrument.frame === poses.length - 1
+    && failedSnapshot?.operation !== Operation.NEXT;
   // Restart can retry the initial render when Moxi was unavailable at startup.
   get("reset").disabled = false;
   get("brushes").setAttribute("aria-busy", value);
@@ -75,7 +78,9 @@ const renders = new RenderSnapshots(async snapshot => {
   instrument = publishedInstrument;
   if (!ready) get("render-state").textContent = "Moxi unavailable";
   message(error.message + " Last rendered state retained. Retry the operation or Restart.");
+  const onNext = document.activeElement === get("next");
   lock(false);
+  if (onNext && get("next").disabled) get("hold").focus({preventScroll: true});
   const recovery = snapshot.focusRecovery;
   if (recovery && recovery.revision === focusRevision
       && document.activeElement === recovery.replacement && !recovery.original.disabled)

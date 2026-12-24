@@ -289,6 +289,53 @@ async function chosenFocus() {
   await finish(h, h.calls[2], true);
   assert.equal(h.focused(), h.get('hold'));
 }
+async function terminalRecovery() {
+  // A failed Restart burst restores sample eleven. Next can only retry a
+  // failed Next, even if an earlier input in that burst was a Restart.
+  for (const action of ['hold', 'reset', 'calibrate', 'reset-next', 'reset-hold', 'reset-away']) {
+    const h = await start();
+    const next = h.get('next'), hold = h.get('hold');
+    for (let i = 1; i < expected.length; i++) {
+      h.next();
+      await tick();
+      await finish(h, h.calls.at(-1));
+    }
+    assert.ok(next.disabled);
+    if (action === 'calibrate') {
+      h.run('void operate(Operation.CALIBRATE, {...defaultCalibration, curled: 20})');
+    } else if (action === 'hold') {
+      hold.onclick();
+    } else {
+      h.get('reset').onclick();
+    }
+    await tick();
+    if (action.startsWith('reset-')) {
+      next.focus();
+      if (action === 'reset-next') h.key('Enter');
+      else hold.onclick();
+      if (action === 'reset-away') h.get('relaxed').focus();
+      await finish(h, h.calls.at(-1));
+    }
+    await finish(h, h.calls.at(-1), true);
+    checkState(h, expected.length - 1);
+    if (action === 'reset-next') {
+      assert.equal(next.disabled, false);
+      assert.equal(h.focused(), next);
+      h.key('Enter');
+      await tick();
+      await finish(h, h.calls.at(-1));
+      checkState(h, 1);
+    } else {
+      assert.ok(next.disabled, action);
+      assert.equal(h.focused(), action === 'reset-away' ? h.get('relaxed') : hold);
+      h.get('reset').onclick();
+      await tick();
+      await finish(h, h.calls.at(-1));
+      checkState(h, 0);
+      assert.equal(next.disabled, false);
+    }
+  }
+}
 async function failedChanges() {
   for (const action of ['reset', 'revert', 'next']) {
     const h = await start();
@@ -406,6 +453,7 @@ async function storageFocus() {
     await resetAndFailure();
     await retryOperations();
     await chosenFocus();
+    await terminalRecovery();
     await failedChanges();
     await burstRetry();
     await startupRetry();

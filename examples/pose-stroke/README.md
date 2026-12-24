@@ -54,6 +54,8 @@ twice; inputs arriving during that retry build on the retried snapshot. A differ
 operation continues from the last published state. Restart starts over. Mapping
 save/reopen waits for rendering to settle and failure recovery. Delayed completion
 preserves the user's chosen focus; terminal Next moves focus to Hold immediately.
+If a failed render returns to the last sample, Next is disabled unless it can
+retry a failed Next action. Focus moves from a disabled Next to Hold.
 A focused Save or Reopen button uses aria-disabled while unavailable, preserving
 focus while its existing handler blocks activation. Other unavailable controls
 remain natively disabled; Restart remains available even during startup.
