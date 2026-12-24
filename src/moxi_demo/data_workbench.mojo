@@ -578,14 +578,17 @@ struct DataWorkbenchState(Component):
                 self.threshold_input = input
             return changed
         elif event.kind == KEY_DOWN_KIND:
-            var changed = input.handle_key(event.key, event.modifiers)
+            var handled = input.handle_key(event.key, event.modifiers)
             if input_id == DATA_WORKBENCH_IMPORT_PATH_ID:
                 self.import_path_input = input
             else:
+                # Selection, navigation and composition can require a redraw
+                # without changing the filter, especially after Clear.
+                var edited = input.text != self.threshold_input.text
                 self.threshold_input = input
-            if input_id == DATA_WORKBENCH_THRESHOLD_ID and changed:
-                return self._apply_threshold()
-            return changed
+                if edited:
+                    return self._apply_threshold()
+            return handled
         else:
             return False
         if input_id == DATA_WORKBENCH_IMPORT_PATH_ID:
@@ -940,8 +943,8 @@ struct DataWorkbenchState(Component):
         return ""
 
     def clipboard_cut(mut self, target: Int, view: ColumnView) -> String:
-        if target == DATA_WORKBENCH_THRESHOLD_ID and self.threshold_input.has_selection():
-            _ = self.threshold_input.cut_selection()
+        if target == DATA_WORKBENCH_THRESHOLD_ID and self.threshold_input.cut_selection():
+            _ = self._apply_threshold()
             return self.threshold_input.clipboard
         if target == DATA_WORKBENCH_IMPORT_PATH_ID and self.import_path_input.has_selection():
             _ = self.import_path_input.cut_selection()

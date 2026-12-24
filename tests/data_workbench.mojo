@@ -6,12 +6,18 @@ from moxi import (
     App,
     ACTION_PRESS,
     ACTION_INCREMENT,
+    CompositionEvent,
     Event,
     FocusEvent,
     KEY_A,
+    KEY_BACKSPACE,
     KEY_C,
     KEY_ENTER,
+    KEY_ESCAPE,
+    KEY_LEFT,
     KEY_SPACE,
+    KEY_V,
+    KEY_X,
     KeyEvent,
     MemoryClipboard,
     MOD_COMMAND,
@@ -250,8 +256,118 @@ def _check_sort_dependency() raises:
     test_check(app.component.data.hidden_selected_count() == 0)
 
 
+def _check_threshold_edits(root: String) raises:
+    var path = root + "/threshold.csv"
+    var csv = "key,x,y\n"
+    for i in range(40):
+        csv += String(1000 + 3 * i, ",", i, ",", i + 1, "\n")
+    _write_file(path, csv)
+    var app = App[DataWorkbenchState](
+        DataWorkbenchState(), Rect(0.0, 0.0, 1180.0, 820.0),
+    )
+    test_check(_replace_text(app, DATA_WORKBENCH_IMPORT_PATH_ID, path, 0))
+    test_check(_click(app, DATA_WORKBENCH_IMPORT_ID))
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 5))
+    test_check(_click(app, DATA_WORKBENCH_SORT_ID))
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "20", 3))
+    test_check(app.component.visible_row_count() == 19)
+    test_check(_click(app, DATA_WORKBENCH_CLEAR_FILTER_ID))
+    var bounds = app.view.bounds_for(DATA_WORKBENCH_TABLE_PORTAL_ID)
+    var point = Point(bounds.x + 20.0, bounds.y + 20.0)
+    test_check(app.dispatch(Event(ScrollEvent(point, Point(0.0, 120.0)))))
+    var offset = app.component.table_scroll_offset()
+    test_check(offset > 0.0)
+
+    # Clear retains the draft. Editing its selection or marked text must
+    # leave the rejected import's message and the current viewport intact.
+    _write_file(path, "key,x,y\n8,1,2\n9,bad,4\n")
+    test_check(_click(app, DATA_WORKBENCH_IMPORT_ID))
+    test_check(not app.component.data.last_load_result().accepted)
+    var rejected = app.component.status_text()
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_THRESHOLD_ID)))
+    test_check(app.dispatch(Event(KeyEvent(KEY_A, MOD_COMMAND))))
+    test_check(app.component.threshold_input.selected_text() == "20")
+    test_check(app.dispatch(Event(KeyEvent(KEY_LEFT))))
+    test_check(app.component.threshold_input.cursor == 0)
+    test_check(app.dispatch(Event(CompositionEvent("3"))))
+    test_check(app.component.threshold_input.has_composition())
+    test_check(app.dispatch(Event(KeyEvent(KEY_ESCAPE))))
+    test_check(not app.component.threshold_input.has_composition())
+    test_check(app.dispatch(Event(CompositionEvent("4"))))
+    test_check(app.dispatch(Event(CompositionEvent())))
+    test_check(app.component.threshold_input.text == "20")
+    test_check(not app.component.data.filter_is_active())
+    test_check(app.component.visible_row_count() == 40)
+    test_check(app.component.table_scroll_offset() == offset)
+    test_check(app.component.status_text() == rejected)
+
+    # Path edits use the same clipboard but never apply the threshold.
+    var clipboard = MemoryClipboard()
+    var cut = Event(KeyEvent(KEY_X, MOD_COMMAND))
+    var paste = Event(KeyEvent(KEY_V, MOD_COMMAND))
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_IMPORT_PATH_ID)))
+    test_check(app.dispatch(Event(KeyEvent(KEY_A, MOD_COMMAND))))
+    test_check(app.dispatch_with_clipboard(cut, clipboard))
+    test_check(clipboard.text == path and app.component.import_path_input.text == "")
+    test_check(app.dispatch_with_clipboard(paste, clipboard))
+    test_check(app.component.import_path_input.text == path)
+    test_check(not app.component.data.filter_is_active())
+    test_check(app.component.table_scroll_offset() == offset)
+    test_check(app.component.status_text() == rejected)
+
+    # A cut must update both the table and the exported scatter. The same
+    # selected source key belongs in the CSV whether hidden or visible.
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "10", 2))
+    test_check(app.component.hidden_selected_row_count() == 1)
+    var csv_path = String(path, ".selected.csv")
+    var svg_path = String(path, ".scatter.svg")
+    test_check(_click(app, DATA_WORKBENCH_EXPORT_CSV_ID))
+    var selected = _read_file(csv_path)
+    test_check(selected == "key,x,y\n1015,5.0,6.0\n")
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_THRESHOLD_ID)))
+    test_check(app.dispatch(Event(ScrollEvent(point, Point(0.0, 120.0)))))
+    test_check(app.dispatch(Event(KeyEvent(KEY_LEFT, MOD_SHIFT))))
+    test_check(app.component.table_scroll_offset() > 0.0)
+    test_check(app.dispatch_with_clipboard(cut, clipboard))
+    test_check(app.component.table_scroll_offset() == 0.0)
+    test_check(clipboard.text == "0" and app.component.threshold_input.text == "1")
+    test_check(app.component.visible_row_count() == 38)
+    test_check(app.component.hidden_selected_row_count() == 0)
+    test_check(app.component.data.is_selected_key(1015))
+    test_check(app.component.data.visible_key_at(0) == 1117)
+    _check_histogram_projection(app.component)
+    test_check(_click(app, DATA_WORKBENCH_EXPORT_SVG_ID))
+    var cut_svg = _read_file(svg_path)
+    test_check(cut_svg.count_codepoints() > 0)
+    _write_file(csv_path, "")
+    test_check(_click(app, DATA_WORKBENCH_EXPORT_CSV_ID))
+    test_check(_read_file(csv_path) == selected)
+
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_THRESHOLD_ID)))
+    test_check(app.dispatch_with_clipboard(paste, clipboard))
+    test_check(app.component.visible_row_count() == 29)
+    test_check(_click(app, DATA_WORKBENCH_EXPORT_SVG_ID))
+    test_check(_read_file(svg_path) != cut_svg)
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "1", 2))
+    test_check(_click(app, DATA_WORKBENCH_EXPORT_SVG_ID))
+    test_check(_read_file(svg_path) == cut_svg)
+
+    # An empty threshold reports an error and preserves the last valid filter.
+    _ = app.dispatch(Event(FocusEvent(DATA_WORKBENCH_THRESHOLD_ID)))
+    test_check(app.dispatch(Event(KeyEvent(KEY_A, MOD_COMMAND))))
+    test_check(app.dispatch_with_clipboard(cut, clipboard))
+    test_check(clipboard.text == "1" and app.component.threshold_input.text == "")
+    test_check(app.component.status_text() == "Filter error: threshold must be numeric")
+    test_check(app.component.visible_row_count() == 38)
+    test_check(app.dispatch(Event(TextInputEvent("10"))))
+    test_check(app.component.visible_row_count() == 29)
+    test_check(app.dispatch(Event(KeyEvent(KEY_BACKSPACE))))
+    test_check(app.component.visible_row_count() == 38)
+
+
 def main() raises:
     with TemporaryDirectory() as root:
+        _check_threshold_edits(root)
         _check_workbench(root)
 
 
