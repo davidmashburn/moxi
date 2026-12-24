@@ -323,6 +323,37 @@ def check_gestures_and_explicit_edits() raises:
     )
 
 
+def check_no_op_preview() raises:
+    var app = App(Document(), Rect(0, 0, 240, 160))
+    _ = app.dispatch(Event(TextInputEvent("x")))
+    check(app.undo(), "Prepare a labeled redo choice")
+
+    var builds = app.execution_work_counters().root_fallbacks
+    app.begin_history_edit("Empty")
+    check(
+        not app.commit_history_edit()
+        and app.execution_work_counters().root_fallbacks == builds,
+        "An empty edit needs no rebuild",
+    )
+
+    app.begin_history_edit("Preview")
+    _ = app.dispatch_action(ActionMessage(INCREMENT))
+    check(app.view.child(0).text == "11", "Show the intermediate value")
+    app.component.model = 10
+    check(not app.commit_history_edit(), "Returning to the start records no edit")
+    check(
+        app.component.model == 10 and app.view.child(0).text == "10",
+        "The view must no longer show the intermediate value",
+    )
+    check(
+        not app.can_undo()
+        and app.redo_branches() == List[String](["Type text"])
+        and app.redo()
+        and app.component.model == 11,
+        "The preview leaves the original redo choice intact",
+    )
+
+
 def check_background_rebase() raises:
     var app = App(Document(), Rect(0, 0, 240, 160))
     var point = Point(10, 150)
@@ -535,6 +566,7 @@ def check_raw_collection_gesture() raises:
 def main() raises:
     check_commands_and_branches()
     check_gestures_and_explicit_edits()
+    check_no_op_preview()
     check_background_rebase()
     check_modes()
     check_raw_rollback()

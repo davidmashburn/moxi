@@ -111,6 +111,7 @@ struct App[ComponentType: Component & Deinitable]:
     var _history: Self._HistoryStorage
     var _undo_enabled: Bool
     var _redo_enabled: Bool
+    var _view_rebuilt_since_begin: Bool
 
     def __init__(out self, component: Self.ComponentType, bounds: Rect):
         self.component = component
@@ -146,6 +147,7 @@ struct App[ComponentType: Component & Deinitable]:
             self._history = rebind[Self._HistoryStorage](None)
         self._undo_enabled = False
         self._redo_enabled = False
+        self._view_rebuilt_since_begin = False
         self._configure_history_controls()
         self.runtime.reconcile(self.view)
 
@@ -206,6 +208,7 @@ struct App[ComponentType: Component & Deinitable]:
         """Group subsequent mutations and events into an explicit edit."""
         comptime if Self.ComponentType.history_options.enabled:
             self._history_recorder().begin(self._history_model(), label)
+            self._view_rebuilt_since_begin = False
             _ = self._refresh_history_controls()
         else:
             raise Error("The component has not enabled automatic history")
@@ -213,7 +216,9 @@ struct App[ComponentType: Component & Deinitable]:
     def commit_history_edit(mut self) raises -> Bool:
         comptime if Self.ComponentType.history_options.enabled:
             var changed = self._history_recorder().commit(self._history_model())
-            if changed:
+            # A direct mutation can return the model to its starting value
+            # after a dispatched event has already shown an intermediate one.
+            if changed or self._view_rebuilt_since_begin:
                 self.rebuild()
             else:
                 _ = self._refresh_history_controls()
@@ -1057,6 +1062,8 @@ struct App[ComponentType: Component & Deinitable]:
         _ = self.local_execution.invalidate_scope(0)
         self.view = self.component.build(self.root_bounds)
         self.apply_scroll_offsets()
+        comptime if Self.ComponentType.history_options.enabled:
+            self._view_rebuilt_since_begin = True
         self._configure_history_controls()
         self.runtime.reconcile(self.view)
         self.component.reconcile_requests(self.requests)
@@ -1078,6 +1085,8 @@ struct App[ComponentType: Component & Deinitable]:
         """Recompose the parent around retained keyed child views."""
         self.view = self.component.localized_view(self.root_bounds)
         self.apply_scroll_offsets()
+        comptime if Self.ComponentType.history_options.enabled:
+            self._view_rebuilt_since_begin = True
         self._configure_history_controls()
         self.runtime.reconcile(self.view)
         if (
