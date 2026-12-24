@@ -132,12 +132,10 @@ struct MotionEditor(Component):
         elif command == Command.APPLY:
             if self.studio.dragging:
                 self.studio.finish_drag()
-                self.pointer_drag = False
             else:
                 self.studio.apply()
         elif command == Command.CANCEL:
             self.studio.cancel()
-            self.pointer_drag = False
         elif command == Command.TARGET_DOWN or command == Command.TARGET_UP:
             if not self.studio.dragging:
                 _ = self.studio.begin_drag(self.studio.knot)
@@ -160,6 +158,8 @@ struct MotionEditor(Component):
             self.studio.redo()
         else:
             return False
+        if not self.studio.dragging:
+            self.pointer_drag = False
         return True
 
     def intercepts_pointer(self, event: Event) -> Bool:
@@ -183,17 +183,29 @@ struct MotionEditor(Component):
                 self.pointer_drag = self.studio.begin_drag(max(0, min(8, knot)))
                 return True
         if self.studio.dragging and self.pointer_drag:
-            if event.kind == POINTER_MOVE_KIND or event.kind == DRAG_UPDATE_KIND or event.kind == DRAG_BEGIN_KIND:
+            # Native drops carry the release position, even after the last update.
+            if (
+                event.kind == POINTER_MOVE_KIND
+                or event.kind == DRAG_UPDATE_KIND
+                or event.kind == DRAG_BEGIN_KIND
+                or event.kind == DROP_KIND
+            ):
                 var plot = plot_bounds(view.bounds_for(CANVAS))
                 self.studio.draft[self.studio.knot] = max(-20.0, min(120.0, 120 - Float64((event.position.y - plot.y) * 140 / plot.height)))
-                return True
-            if event.kind == POINTER_UP_KIND or event.kind == DROP_KIND:
-                self.studio.finish_drag()
-                self.pointer_drag = False
-                return True
+                if event.kind != DROP_KIND:
+                    return True
+            # App routes intercepted pointer-up as a click. Finish the draft
+            # without sampling a click that may be off-center on the handle.
+            if (
+                event.kind == POINTER_UP_KIND
+                or event.kind == DROP_KIND
+                or (event.kind == CLICK_KIND and event.target == CANVAS)
+            ):
+                if self.studio.draft[self.studio.knot] == self.studio.doc.target[self.studio.knot]:
+                    self.studio.message = "Knot selected. Drag or use Target +/- to edit."
+                return self.command(Command.APPLY)
             if event.kind == POINTER_CANCEL_KIND:
-                self.studio.cancel()
-                return True
+                return self.command(Command.CANCEL)
         if event.kind == ACTION_KIND or event.kind == CLICK_KIND:
             # Unknown control ids retain the component's unhandled behavior.
             return self.command(Command(event.target))

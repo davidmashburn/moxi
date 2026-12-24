@@ -23,6 +23,7 @@ def main():
     mojo = ["pixi", "run", "--locked", "--manifest-path", str(manifest), "mojo"]
     if args.model_check:
         subprocess.run([*mojo, "run", str(HERE / "model_check.mojo")], cwd=ROOT, check=True)
+        subprocess.run([*mojo, "run", "-I", str(ROOT / "src"), str(HERE / "input_check.mojo")], cwd=ROOT, check=True)
         return
     OUT.mkdir(parents=True, exist_ok=True)
     obj = OUT / ("replay.o" if args.replay else "native.o")

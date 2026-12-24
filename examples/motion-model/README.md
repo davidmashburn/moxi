@@ -35,8 +35,10 @@ Playback resets after two seconds. Scrub, active state, arm angle, plotted curve
 and displayed equations use this same model.
 
 Orange handles edit **desired** angle samples at nine quarter-second knots.
-Dragging shows a draft; release commits one edit, Escape cancels it. These edits
-do not change executable parameters. The first and last knots are pinned to zero.
+Click an interior handle to select it without editing. Dragging shows a draft.
+Release commits the angle at the release position as one edit. Escape cancels
+the draft. These edits leave executable parameters unchanged.
+The first and last knots are pinned to zero.
 Tab through the controls and press Space to select/nudge knots, preview candidates
 or control playback. Target +/− starts the same cancellable draft as dragging;
 **Commit target** accepts it. Arrow keys retain Moxi's focus navigation. Cmd+Z undoes;
@@ -92,6 +94,9 @@ python3 examples/motion-model/verify_receipts.py dist/motion-model/fit-report di
 
 `model_check.mojo` checks independent analytic values, all 117 model pairs and
 23,517 sampled bounds, transaction ownership, proposal lifecycle and recovery.
+The same `--model-check` command runs `input_check.mojo` through the mounted app
+without a window. It checks knot selection, keyboard nudging, hover, commit,
+history and the final drag position.
 The normal executable's `--replay DIRECTORY` option exercises its mounted
 controls through native accessibility press callbacks, native pointer/key
 callbacks and the same frame updates as interactive operation. It asserts
