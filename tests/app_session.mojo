@@ -2,7 +2,7 @@
 
 from std.collections import List
 from std.os.path import exists
-from std.tempfile import TemporaryDirectory
+from temporary_files import check_in_temporary_directory
 
 from moxi import (
     ACTION_KIND, ACTION_PRESS, App, ColumnView, Component, Event, PaintCommand,
@@ -193,8 +193,11 @@ def failures_preserve_session(root: String) raises:
     test_check(read_file(session.path) == prior)
 
 
+def _check_files(root: String) raises:
+    restored_first_frame_and_fresh_runtime(root)
+    failures_preserve_session(root)
+
+
 def main() raises:
-    with TemporaryDirectory() as root:
-        restored_first_frame_and_fresh_runtime(root)
-        failures_preserve_session(root)
+    check_in_temporary_directory(_check_files)
     print("PASS App session restored first frame, fresh runtime, normal-close save and failure preservation")

@@ -5,7 +5,7 @@ from std.ffi import external_call
 from std.math import inf
 from std.os import getuid, listdir, mkdir
 from std.os.path import exists
-from std.tempfile import TemporaryDirectory
+from temporary_files import check_in_temporary_directory
 from std.testing import assert_equal, assert_true
 
 from moxi.session_file import (
@@ -343,10 +343,13 @@ def _large_unicode_contract(root: String) raises:
     assert_equal(file.load().note.value(), text)
 
 
+def _check_files(root: String) raises:
+    _file_contract(root)
+    _large_unicode_contract(root)
+
+
 def main() raises:
     _codec_contract()
     _integer_contract()
-    with TemporaryDirectory() as root:
-        _file_contract(root)
-        _large_unicode_contract(root)
+    check_in_temporary_directory(_check_files)
     print("PASS typed sessions: reflection, codecs, defaults, validation, Unicode, atomic replacement, and I/O failures")

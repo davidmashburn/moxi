@@ -1,6 +1,6 @@
 """App-level workflow tests for the native data workbench surface."""
 
-from std.tempfile import TemporaryDirectory
+from temporary_files import check_in_temporary_directory
 from std.collections import List
 from moxi import (
     App,
@@ -365,10 +365,13 @@ def _check_threshold_edits(root: String) raises:
     test_check(app.component.visible_row_count() == 38)
 
 
+def _check_files(root: String) raises:
+    _check_threshold_edits(root)
+    _check_workbench(root)
+
+
 def main() raises:
-    with TemporaryDirectory() as root:
-        _check_threshold_edits(root)
-        _check_workbench(root)
+    check_in_temporary_directory(_check_files)
 
 
 def _check_workbench(root: String) raises:

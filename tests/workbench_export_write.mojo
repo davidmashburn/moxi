@@ -2,7 +2,7 @@
 
 from std.ffi import external_call
 from std.os import listdir, stat
-from std.tempfile import TemporaryDirectory
+from temporary_files import check_in_temporary_directory
 from moxi import (
     App, Event, Point, PointerEvent, POINTER_DOWN_KIND, POINTER_UP_KIND, Rect, test_check,
 )
@@ -102,19 +102,22 @@ def _check_action(root: String, action: Int, suffix: String, error_prefix: Strin
     print("PASS export action error and retry", suffix)
 
 
+def _check_files(root: String) raises:
+    var valid = True
+    for target in range(2):
+        var suffix = "/selected.csv" if target == 0 else "/scatter.svg"
+        for fault in range(OPEN_FAILURE, WRITE_AND_CLOSE_FAILURE + 1):
+            var result = _check_fault(root, suffix, fault)
+            valid = result and valid
+    var empty = root + "/empty.csv"
+    write_workbench_export(empty, "old")
+    write_workbench_export(empty, "")
+    test_check(_read(empty) == "")
+    test_check(valid)
+    _check_action(root, DATA_WORKBENCH_EXPORT_CSV_ID, ".selected.csv", "CSV export error:")
+    _check_action(root, DATA_WORKBENCH_EXPORT_SVG_ID, ".scatter.svg", "SVG export error:")
+    print("PASS checked export writes, descriptor cleanup, UTF-8 and retries")
+
+
 def main() raises:
-    with TemporaryDirectory() as root:
-        var valid = True
-        for target in range(2):
-            var suffix = "/selected.csv" if target == 0 else "/scatter.svg"
-            for fault in range(OPEN_FAILURE, WRITE_AND_CLOSE_FAILURE + 1):
-                var result = _check_fault(root, suffix, fault)
-                valid = result and valid
-        var empty = root + "/empty.csv"
-        write_workbench_export(empty, "old")
-        write_workbench_export(empty, "")
-        test_check(_read(empty) == "")
-        test_check(valid)
-        _check_action(root, DATA_WORKBENCH_EXPORT_CSV_ID, ".selected.csv", "CSV export error:")
-        _check_action(root, DATA_WORKBENCH_EXPORT_SVG_ID, ".scatter.svg", "SVG export error:")
-        print("PASS checked export writes, descriptor cleanup, UTF-8 and retries")
+    check_in_temporary_directory(_check_files)
