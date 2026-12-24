@@ -17,14 +17,14 @@ cp -R "$repo_dir/python" "$stage_dir/python"
 python3 -m venv "$venv_dir"
 "$venv_dir/bin/python" -m pip install --disable-pip-version-check --quiet build
 "$venv_dir/bin/python" -m build --wheel --sdist --outdir "$wheel_dir" "$stage_dir"
-python3 "$repo_dir/scripts/python_package_notices.py" "$wheel_dir"
+python3 -I "$repo_dir/scripts/python_package_notices.py" "$wheel_dir"
 wheel="$(find "$wheel_dir" -type f -name 'moxi-*.whl' -print -quit)"
 if [[ -z "$wheel" ]]; then
     echo "Python wheel build did not produce a moxi wheel" >&2
     exit 1
 fi
 "$venv_dir/bin/python" -m pip install --disable-pip-version-check --no-deps --quiet "$wheel"
-"$venv_dir/bin/python" - <<'PY'
+"$venv_dir/bin/python" -I - <<'PY'
 import moxi
 from moxi import PlotSpec
 

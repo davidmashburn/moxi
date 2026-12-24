@@ -15,7 +15,7 @@ cp "$repo_dir/docs/python.md" "$stage_dir/docs/python.md"
 cp -R "$repo_dir/python" "$stage_dir/python"
 python3 -m venv "$venv_dir"
 "$venv_dir/bin/python" -m pip install --disable-pip-version-check --no-deps --quiet "$stage_dir"
-"$venv_dir/bin/python" - <<'PY'
+"$venv_dir/bin/python" -I - <<'PY'
 import moxi
 from moxi import PlotSpec
 
