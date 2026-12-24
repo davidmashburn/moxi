@@ -241,12 +241,19 @@ class Figure:
 
     def hit_test(self, x: float, y: float, tolerance: float = 8.0) -> Optional[Dict[str, Any]]:
         """Return the nearest visible mark anchor within ``tolerance`` pixels."""
+        from .specialized import LayoutVersion, WaveAMark
+
         limit = max(0.0, float(tolerance))
         best_distance = limit * limit
         result: Optional[Dict[str, Any]] = None
         for layer, geometry in self._render_geometries():
             if not getattr(geometry, "interactive", True):
                 continue
+            bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
+            if bullet:
+                alpha = Figure._geometry_color(geometry, layer, 0)[3]
+                if alpha * Figure._geometry_opacity(geometry, layer, 0) <= 0:
+                    continue
             previous_result = result
             anchors = geometry.points
             for row_index, (px, py) in enumerate(anchors):
@@ -273,13 +280,24 @@ class Figure:
                     }
                     if hasattr(geometry, "source_rows"):
                         rectangle_hit["source_rows"] = list(geometry.source_rows)
+                    if bullet:
+                        # A later measure or target can tie the band at zero distance.
+                        best_distance = 0.0
+                        result = rectangle_hit
+                        continue
                     return rectangle_hit
             for row_index, (x0, y0, x1, y1) in enumerate(geometry.segments):
-                dx, dy = x1 - x0, y1 - y0
-                denominator = dx * dx + dy * dy
-                amount = ((float(x) - x0) * dx + (float(y) - y0) * dy) / denominator if denominator else 0.0
-                amount = max(0.0, min(1.0, amount))
-                nearest_x, nearest_y = x0 + amount * dx, y0 + amount * dy
+                if bullet:
+                    # Targets are axis-aligned. Clamp directly so an exact hit
+                    # stays at distance zero even over a filled band.
+                    nearest_x = min(max(float(x), min(x0, x1)), max(x0, x1))
+                    nearest_y = min(max(float(y), min(y0, y1)), max(y0, y1))
+                else:
+                    dx, dy = x1 - x0, y1 - y0
+                    denominator = dx * dx + dy * dy
+                    amount = ((float(x) - x0) * dx + (float(y) - y0) * dy) / denominator if denominator else 0.0
+                    amount = max(0.0, min(1.0, amount))
+                    nearest_x, nearest_y = x0 + amount * dx, y0 + amount * dy
                 distance = (nearest_x - float(x)) ** 2 + (nearest_y - float(y)) ** 2
                 if distance <= best_distance:
                     best_distance = distance

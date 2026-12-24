@@ -68,6 +68,62 @@ def test_bullet_ranges_are_disjoint_background_and_target_is_last():
     assert [g.bounds[1::2] for g in r.glyphs[:3]]==[(0,40),(40,60),(60,100)]
 
 
+@pytest.mark.parametrize("alpha, opacity, expected", [
+    (0, 1, "range:0"),
+    (5e-324, 0.25, "range:0"),  # Both positive, but their product rounds to zero.
+    (0.25, 0.5, "measure"),
+    (1, 1, "measure"),
+])
+def test_bullet_hits_ignore_fully_transparent_parts(alpha, opacity, expected):
+    case = copy.deepcopy(next(case for case in CASES if case["id"] == "bullet"))
+    case["channels"]["color"] = (0.25, 0.75, 1.0, alpha)
+    figure = make(case)
+    figure.spec.layers[0].opacity = opacity
+    parts = {(g.source_row, g.part): g for _, g in figure._render_geometries()}
+    for row in range(3):
+        a, top, b, bottom, _ = parts[row, "measure"].rects[0]
+        x, y = (a + b) / 2, (top + bottom) / 2
+        hit = figure.hit_test(x, y, 0)
+        assert (hit["row_index"], hit["part"]) == (row, expected)
+        left, target_y, right, _ = parts[row, "target"].segments[0]
+        assert figure.hit_test((left + right) / 2, target_y, 0)["part"] == "target"
+
+    invisible = make(case)
+    invisible.spec.layers[0].opacity = 0.0
+    assert invisible.hit_test(x, y) is None
+    assert invisible.hit_test(x, target_y) is None
+
+
+def test_bullet_hits_prefer_the_frontmost_part_at_equal_distance():
+    case = copy.deepcopy(next(case for case in CASES if case["id"] == "bullet"))
+    # A target above the measure, one crossing it, and one on a band seam.
+    case["columns"]["target"] = [75, 35, 50]
+    figure = make(case)
+    parts = {(g.source_row, g.part): g for _, g in figure._render_geometries()}
+    for row in range(3):
+        left, y, right, _ = parts[row, "target"].segments[0]
+        x = (left + right) / 2
+        a, top, b, bottom, _ = parts[row, "measure"].rects[0]
+        wing = (left + a) / 2
+        middle = (top + bottom) / 2
+        # Sample the whole line. Reconstructing x from a fractional distance
+        # can move the projection a fraction of a pixel off the pointer.
+        for px in (left, wing, x, right, *range(int(left) + 1, int(right) + 1)):
+            target = figure.hit_test(px, y, 0)
+            assert (target["row_index"], target["part"]) == (row, "target")
+            assert (target["x"], target["y"]) == pytest.approx((px, y))
+        measure = figure.hit_test(x, middle)
+        assert (measure["row_index"], measure["part"]) == (row, "measure")
+        assert (measure["x"], measure["y"]) == pytest.approx(((a + b) / 2, middle))
+        assert figure.hit_test(x, y + 1)["part"] == ("range:2" if row == 0 else "measure")
+        for band in range(3):
+            name = f"range:{band}"
+            _, start, _, end, _ = parts[row, name].rects[0]
+            assert figure.hit_test(wing, (start + end) / 2, 0)["part"] == name
+        assert figure.hit_test(right + 2, y, 2)["part"] == "target"
+        assert figure.hit_test(right + 2, y, 1.99) is None
+
+
 def test_stacks_have_independent_positive_negative_sums():
     r=result('stacked_bar')
     assert r.y_domain==(-5,10)
