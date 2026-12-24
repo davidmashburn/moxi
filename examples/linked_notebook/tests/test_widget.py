@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -131,6 +132,20 @@ def test_native_boundary_and_capacity():
     assert len(f['points'])==64 and f['selected']==63
     assert len(json.dumps(f).encode())<131072
     f=render(BINARY,rows,-1,100);assert not f['rows'] and not f['points']
+
+
+@pytest.mark.parametrize("minimum", [40, 70, 100])
+def test_filter_before_float32_rounding(minimum):
+    values = [minimum - 0.000001, minimum, math.nextafter(float(minimum), 0)]
+    rows = [dict(label=f"Row {i}", x=i, y=y) for i, y in enumerate(values)]
+    frame = render(BINARY, rows, [0, 1, 2], minimum)
+    assert frame["rows"] == [dict(key=1, **rows[1])]
+    assert [p["key"] for p in frame["points"]] == [1]
+    assert frame["selectedKeys"] == [1] and frame["detail"] == frame["rows"][0]
+
+    empty = render(BINARY, rows[::2], [0, 1], minimum)
+    assert not empty["rows"] and not empty["points"]
+    assert not empty["selectedKeys"] and empty["detail"] is None
 
 
 def test_process_failure_preserves_frame(widget, tmp_path):

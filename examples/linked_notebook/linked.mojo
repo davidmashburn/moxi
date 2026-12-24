@@ -81,6 +81,10 @@ def main() raises:
         var y = Float64(String(args[5 + i * 2]))
         if not isfinite(x) or not isfinite(y) or x < 0 or x > 100 or y < 0 or y > 100:
             raise Error("coordinates must be finite and in [0,100]")
+        # The declarative filter compares Float32s. Break rounded ties
+        # using the submitted response, which is also shown in the table.
+        if y < minimum and Float32(y) == Float32(minimum):
+            continue
         _ = data.append_with_key(i, Float32(x), Float32(y))
     var start = perf_counter_ns()
     var state = LinkedState(data, selection, Float32(minimum))

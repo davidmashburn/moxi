@@ -46,7 +46,8 @@ unsupported schemas, extra fields and out-of-range values are rejected. Keys are
 input row indices and survive a filter. Replacing data assigns new keys in a new
 data generation and clears selection. Titles and labels are text, never markup.
 Direct CLI inputs have independent schema/range validation before Float32
-conversion. Values are rendered with Moxi's existing Float32 precision.
+conversion. The inclusive minimum compares the submitted response before
+rounding it to Float32 for rendering.
 
 ## Save a filtered view
 
