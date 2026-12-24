@@ -30,7 +30,7 @@ async function check() {
     host:{platform:os.platform(),release:os.release(),arch:os.arch()},backend:'Offline file URL, headless Google Chrome, SVG',
     fixture:'Six rigid panels, fixed 40 mm depth; synthetic data only',device_scale_factor:1,
     fresh_browser_method:'Close the exporting Chrome process before launching importing Chrome; no shared context or storage',
-    read_failure_method:'Test-only Blob.text fault for unreadable.json; all imports use the visible button and file chooser',
+    read_failure_method:'Blob.text rejects unreadable.json and defers delayed.json. Only overlapping selections bypass the disabled button.',
     scenarios:[],screenshots:[],documents:[],errors:[],network_requests:[]};
   let browser;
   const launch = async viewport => {
@@ -44,9 +44,15 @@ async function check() {
           if (event.target.id === 'document-file') window.pickerEvents.push([type,event.isTrusted]);
         },true);
       const original = Blob.prototype.text;
-      Blob.prototype.text = function() {
+      Blob.prototype.text = async function() {
         if (this instanceof File && this.name === 'unreadable.json')
-          return Promise.reject(new DOMException('Synthetic file read failure.','NotReadableError'));
+          throw new DOMException('Synthetic file read failure.','NotReadableError');
+        if (this instanceof File && this.name === 'delayed.json') {
+          const text = await original.call(this);
+          await new Promise(resolve=>window.releaseRead = resolve);
+          delete window.releaseRead;
+          return text;
+        }
         return original.call(this);
       };
     });
@@ -77,7 +83,7 @@ async function check() {
     await page.locator('#tilt').fill(String(tilt));
     await apply(page);
   };
-  const imported = async (page,file) => {
+  const choose = async (page,file) => {
     await page.evaluate(()=>window.pickerEvents = []);
     const chooserPromise = page.waitForEvent('filechooser');
     await page.getByRole('button',{name:'Import document',exact:true}).click();
@@ -86,8 +92,19 @@ async function check() {
     assert.equal(chooser.isMultiple(),false);
     await chooser.setFiles(file);
     assert.deepEqual(await page.evaluate(()=>window.pickerEvents),[['input',true],['change',true]]);
+  };
+  const importResult = async page => {
     await page.waitForFunction(()=>!document.querySelector('#import-document').disabled);
     return page.locator('#document-status').innerText();
+  };
+  const imported = async (page,file) => {
+    await choose(page,file);
+    return importResult(page);
+  };
+  const delayImport = async (page,file) => {
+    await choose(page,file);
+    await page.waitForFunction(()=>!!window.releaseRead);
+    assert.ok(await page.isDisabled('#import-document'));
   };
   // An empty FileList can dispatch change. Ask Chrome itself to cancel the
   // chooser and verify a trusted cancel event, without opening any OS dialog.
@@ -313,6 +330,65 @@ async function check() {
           await patch(page,{...baseline,selectedPanel:2});
           assert.equal((await state(page)).undoDisabled,true);
         });
+      await scenario(page,'edits during a file read',
+        'Delay a real file, then change numeric inputs, preview a handle or attach a measurement. Retry without editing.',
+        'New work survives without an import undo step. An uncontested retry clears the earlier draft.',async () => {
+          const delayed = fixture('delayed.json',saved);
+          for (const change of [
+            async () => { await page.fill('#pitch','23.4'); await page.fill('#tilt','41'); },
+            () => page.press('#folded-tilt','ArrowUp'),
+            () => page.click('#measure'),
+            () => page.selectOption('#pick','4'),
+            async () => { await page.click('#measure'); await undo(page); }
+          ]) {
+            await page.reload();
+            await delayImport(page,delayed);
+            await change();
+            const edited = await state(page);
+            await page.evaluate(()=>window.releaseRead());
+            assert.match(await importResult(page),/^Import cancelled/);
+            assert.deepEqual(await state(page),edited);
+            if (!edited.undoDisabled) {
+              await undo(page);
+              await patch(page,baseline);
+              assert.equal((await state(page)).undoDisabled,true);
+            }
+          }
+          await delayImport(page,fixture('delayed.json','{'));
+          await page.fill('#pitch','22.5');
+          const pending = await state(page);
+          await page.evaluate(()=>window.releaseRead());
+          assert.match(await importResult(page),/^Import rejected.*Invalid JSON/);
+          assert.deepEqual(await state(page),pending);
+          fixture('delayed.json',saved);
+          await delayImport(page,delayed);
+          await page.evaluate(()=>window.releaseRead());
+          assert.match(await importResult(page),/^Document imported/);
+          await patch(page,saved);
+          await undo(page);
+          await patch(page,baseline);
+          assert.equal((await state(page)).undoDisabled,true);
+        });
+      await scenario(page,'overlapping file selections',
+        'While the first read waits, set the file input directly to a newer valid or malformed file.',
+        'Only the latest selection controls the result, status and undo history.',async () => {
+          for (const valid of [true,false]) {
+            await page.reload();
+            await delayImport(page,fixture('delayed.json',baseline));
+            // The visible Import button is disabled while reading.
+            await page.setInputFiles('#document-file',valid ? savedFile : fixture('retry.json','{'));
+            const status = await importResult(page);
+            assert.match(status,valid ? /^Document imported/ : /^Import rejected/);
+            await page.evaluate(()=>window.releaseRead());
+            assert.equal(await page.innerText('#document-status'),status);
+            await patch(page,valid ? saved : baseline);
+            if (valid) {
+              await undo(page);
+              await patch(page,baseline);
+            }
+            assert.equal((await state(page)).undoDisabled,true);
+          }
+        });
       await scenario(page,'boundary documents and measurement false',
         'Import and re-export pitch/tilt endpoints, both measurement states and panels 1/6 using version 1 JSON.',
         'Supported bounds and tenths round-trip without coercion; measured and unmeasured documents update linked views and undo cleanly.',async () => {
@@ -349,7 +425,7 @@ async function check() {
     report.finished_at = new Date().toISOString();
     fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(report,null,2)+'\n');
     // Inputs used for rejection/recovery are synthetic and regenerated on every run.
-    for (const file of ['retry.json','unreadable.json','same-geometry.json','boundary.json','boundary-export.json'])
+    for (const file of ['delayed.json','retry.json','unreadable.json','same-geometry.json','boundary.json','boundary-export.json'])
       fs.rmSync(path.join(output,file),{force:true});
   }
 }

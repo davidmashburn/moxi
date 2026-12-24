@@ -65,6 +65,9 @@ function handlePoint(handle,config) {
   return foldedPoint(config,handle.parameter === Parameter.Pitch ? count : 3);
 }
 let drag = null;
+// Track draft and committed changes even when Undo returns to the same values.
+let editRevision = 0;
+let importSequence = 0;
 for (let i=1; i<=count; i++) $('pick').add(new Option('Panel '+i, i));
 
 function panel(view, index, corners) {
@@ -76,6 +79,7 @@ function panel(view, index, corners) {
   view.append(face);
 }
 function select(index) {
+  if (selected !== index) editRevision++;
   selected = index;
   $('pick').value = index;
   draw();
@@ -155,6 +159,7 @@ function syncInputs() {
   $('pitch').value = current.pitch;
 }
 $('sweep').oninput = () => {
+  editRevision++;
   setAngles(Number($('sweep').value));
   const pitch = $('pitch').valueAsNumber;
   if (!validPitch(pitch)) {
@@ -170,6 +175,7 @@ $('sweep').oninput = () => {
 // counterpart on invalid input so Apply and handle edits cannot use stale data.
 for (const input of [$('pitch'), $('tilt'), $('opening')]) {
   input.oninput = () => {
+    editRevision++;
     preview = null;
     if (input === $('opening')) {
       const angle = input.valueAsNumber;
@@ -200,6 +206,7 @@ function rejectDraft() {
   $('status').textContent = 'Edit rejected. Use a pitch of 10–30 mm in tenths and either whole tilt 0–75° or even hinge opening 30–180°. The last valid patch is displayed.';
 }
 function previewEdit(config) {
+  editRevision++;
   preview = config;
   $('pitch').value = config.pitch;
   setAngles(config.tilt);
@@ -213,6 +220,7 @@ function stopDrag() {
     previous.node.releasePointerCapture(previous.pointerId);
 }
 function cancelEdit() {
+  editRevision++;
   stopDrag();
   syncInputs();
   draw();
@@ -225,6 +233,7 @@ function applyEdit() {
   if (config.pitch !== current.pitch || config.tilt !== current.tilt) {
     historyStack.push({kind:HistoryKind.Edit, current, measuring});
     current = config;
+    editRevision++;
   }
   syncInputs();
   $('status').textContent = 'Edit applied.';
@@ -255,6 +264,7 @@ for (const handle of handles) {
     const inverse = $(handle.view).getScreenCTM().inverse();
     drag = {node,config,inverse,start:pointerPoint(event,inverse),pointerId:event.pointerId};
     node.setPointerCapture(event.pointerId);
+    editRevision++;
   };
   node.onpointermove = event => {
     if (!drag || drag.node !== node || drag.pointerId !== event.pointerId) return;
@@ -314,6 +324,7 @@ $('cancel').onclick = cancelEdit;
 $('measure').onclick = () => {
   historyStack.push({kind:HistoryKind.Measurement, current, measuring});
   measuring = true;
+  editRevision++;
   draw();
   $('status').textContent = 'Tracking crease 3. Dashes trace its front endpoint over the tilt range.';
 };
@@ -321,6 +332,7 @@ $('undo').onclick = () => {
   stopDrag();
   if (!historyStack.length) return;
   const previous = historyStack.pop();
+  editRevision++;
   const changedPatch = previous.current !== current;
   ({current, measuring} = previous);
   if (previous.kind === HistoryKind.Import) {
@@ -373,10 +385,19 @@ $('document-file').onchange = async () => {
   // Clear the picker so the same file can be corrected and selected again.
   $('document-file').value = '';
   if (!file) return;
+  // Only the newest selection owns the result, status and busy button.
+  const request = ++importSequence;
+  const revision = editRevision;
   $('import-document').disabled = true;
   try {
     if (file.size > maxDocumentBytes) throw new Error('Document exceeds the 16 KiB limit.');
-    const data = validateDocument(JSON.parse(await file.text()));
+    const text = await file.text();
+    if (request !== importSequence) return;
+    const data = validateDocument(JSON.parse(text));
+    if (revision !== editRevision) {
+      $('document-status').textContent = 'Import cancelled. You edited the document while it was loading. Select the file again to replace your work.';
+      return;
+    }
     // Reading and validation precede every mutation, including draft cancellation.
     stopDrag();
     historyStack.push({kind:HistoryKind.Import, current, measuring, selected});
@@ -389,11 +410,12 @@ $('document-file').onchange = async () => {
     $('status').textContent = 'Imported document applied. Pending edits cleared.';
     $('document-status').textContent = 'Document imported. Undo restores the previous committed document.';
   } catch (error) {
+    if (request !== importSequence) return;
     const detail = error instanceof SyntaxError ? 'Invalid JSON.' :
       error instanceof Error ? error.message : 'Could not read this file.';
     $('document-status').textContent = 'Import rejected. '+detail+' Your work is unchanged.';
   } finally {
-    $('import-document').disabled = false;
+    if (request === importSequence) $('import-document').disabled = false;
   }
 };
 syncInputs();
