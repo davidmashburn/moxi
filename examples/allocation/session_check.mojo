@@ -1,5 +1,5 @@
 """Headless session checks, including writer/reader modes for separate processes."""
-from std.collections import List
+from std.collections import List, Optional
 from std.os import getenv
 from std.testing import assert_equal, assert_true
 from std.tempfile import TemporaryDirectory
@@ -82,6 +82,36 @@ def verify_loaded(work: Workbench) raises:
     resumed.explain("   \n\t")
     resumed.promote()
     assert_equal(resumed.decision.value().reason, work.previous.value().reason)
+
+
+def interrupted_promotion(path: String) raises:
+    var work = fixture()
+    work.switch_page()
+    var padding = String(chr(0x3000), "\t\n", chr(0xA0), chr(0x202F))
+    work.explain(padding)
+    save_workbench(work, path)
+    var reopened = Workbench()
+    assert_true(restore_workbench(reopened, path))
+    assert_equal(reopened.rationale, padding)
+    var before = fingerprint(work)
+    reopened.promote()
+    assert_true(fingerprint(reopened) == before, "Blank draft displaced promotion history")
+    var app = App(HandlerHost(reopened), Rect(0, 0, 760, 690))
+    _ = expect(app, "Promote Orchard", False)
+    reopened.undo()
+    assert_equal(reopened.decision.value().reason, work.previous.value().reason)
+
+    var reason = padding + long_reason() + padding
+    reopened.explain(reason)
+    reopened.promote()
+    save_workbench(reopened, path)
+    var next = Workbench()
+    assert_true(restore_workbench(next, path))
+    assert_equal(next.decision.value().reason, reason)
+    next.undo()
+    assert_equal(next.decision.value().reason, work.previous.value().reason)
+    assert_equal(next.rationale, reason)
+    print("PASS interrupted promotion: blank draft, previous decision and padded Unicode reason")
 
 
 def static_rows() raises:
@@ -219,17 +249,25 @@ def main() raises:
     elif mode == MODE_CHECK:
         static_rows()
         state_grid()
+        # TemporaryDirectory suppresses errors on exit in the locked runtime.
+        var failure = Optional[Error]()
         with TemporaryDirectory() as directory:
-            var file = String(directory, "/session.json")
-            var live = fixture()
-            var before = fingerprint(live)
-            assert_true(not restore_workbench(live, file))
-            assert_equal(fingerprint(live), before)
-            save_workbench(live, file)
-            var restored = Workbench()
-            assert_true(restore_workbench(restored, file))
-            verify_loaded(restored)
-            invalid_packets(file)
+            try:
+                var file = String(directory, "/session.json")
+                var live = fixture()
+                var before = fingerprint(live)
+                assert_true(not restore_workbench(live, file))
+                assert_equal(fingerprint(live), before)
+                save_workbench(live, file)
+                var restored = Workbench()
+                assert_true(restore_workbench(restored, file))
+                verify_loaded(restored)
+                invalid_packets(file)
+                interrupted_promotion(file)
+            except error:
+                failure = error^
+        if failure:
+            raise failure.take()
         print("PASS allocation sessions (headless)")
     else:
         raise Error("Unknown allocation session check mode")

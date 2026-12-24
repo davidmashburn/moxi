@@ -108,8 +108,20 @@ struct Workbench(Screen):
     def explain(mut self, value: String):
         self.rationale = value
 
+    def can_promote(self) -> Bool:
+        # Include Unicode White_Space and keep strip()'s ASCII separator behavior.
+        for point in self.rationale.codepoints():
+            var code = Int(point)
+            if (9 <= code and code <= 13) or (28 <= code and code <= 30):
+                continue
+            if code in (32, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000):
+                continue
+            if code < 0x2000 or code > 0x200A:
+                return True
+        return False
+
     def promote(mut self):
-        if not self.rationale.strip():
+        if not self.can_promote():
             return
         self.previous = self.decision
         self.decision = Decision(self.selected, self.allocation(self.selected), self.goals, self.rationale)
@@ -142,7 +154,7 @@ struct Workbench(Screen):
             ui.button("Review " + self.selected.next().name() + " next", Self.select_next)
             ui.label("Reason to promote " + self.selected.name())
             ui.text_input("Decision reason", self.rationale, Self.explain, show_label=False)
-            ui.button("Promote " + self.selected.name(), Self.promote, Bool(self.rationale.strip()))
+            ui.button("Promote " + self.selected.name(), Self.promote, self.can_promote())
             ui.button("Undo promotion", Self.undo, self.can_undo)
             ui.end_scope()
         ui.label("Decision at promotion")

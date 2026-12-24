@@ -29,6 +29,9 @@ With Playwright for Python and Google Chrome installed, run `python examples/all
 and its previous decision. It retains supply, the Commons transfer, each owner's
 minimum, selected branch, editing page, unfinished rationale and undo state.
 Reasons retain multiline Unicode text, including objections that remain unmet.
+A draft containing only whitespace, including nonbreaking or ideographic spaces,
+survives reopening but cannot be promoted. Previously saved version 1 decisions
+remain readable even if their reasons contain only Unicode spaces.
 The detached snapshot is validated before save or replacement of a live workbench.
 A missing file leaves the workbench alone; malformed JSON, unsupported versions,
 invalid allocations and inconsistent undo state raise without replacing it.
