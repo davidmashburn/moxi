@@ -70,6 +70,18 @@ def test_normal_svg_labels_preserve_pinned_anchors(name, expected):
         assert abs(float(label.get("y")) - y) <= 1.1
 
 
+@pytest.mark.parametrize("size", [(320, 240), (960, 480)])
+def test_svg_keeps_distinct_legend_spacing_in_fitted_cells(size):
+    categories = ["A   B", "A B", " C", "D "]
+    chart = plot({"category": categories, "value": [4, 2, 3, 1]},
+                 figure("pie").spec, width=size[0], height=size[1])
+    labels = svg_labels(chart)
+    space = "{http://www.w3.org/XML/1998/namespace}space"
+    assert [label.text for label in labels] == categories
+    assert [label.get(space) for label in labels] == ["preserve", None, "preserve", "preserve"]
+    assert [row["category"] for row in chart.table()] == categories
+
+
 @pytest.mark.parametrize("name", EXPECTED)
 @pytest.mark.parametrize("size", [(320, 240), (960, 480)])
 def test_shared_labels_have_real_png_and_independently_rasterized_pdf_ink(name, size):

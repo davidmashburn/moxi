@@ -1315,7 +1315,9 @@ class Figure:
             text, x, y, swatch = label.cell
             if swatch:
                 parts.append(f'<rect x="{x-13}" y="{y}" width="9" height="9" fill="{_svg_color(swatch)}"/>')
-            parts.append(f'<text x="{label.x:g}" y="{label.baseline:g}" text-anchor="{label.anchor.value}" font-family="monospace" font-size="11" fill="#24324a">{escape(text)}</text>')
+            # SVG collapses spaces by default, unlike the fitted PNG and PDF cells.
+            spacing = ' xml:space="preserve"' if text != " ".join(text.split()) else ""
+            parts.append(f'<text{spacing} x="{label.x:g}" y="{label.baseline:g}" text-anchor="{label.anchor.value}" font-family="monospace" font-size="11" fill="#24324a">{escape(text)}</text>')
         if self.spec.title:
             parts.append(f'<text x="{self.width/2:g}" y="18" text-anchor="middle" fill="#101828">{escape(self.spec.title)}</text>')
         parts.append("</g></svg>")
