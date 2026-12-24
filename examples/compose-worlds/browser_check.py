@@ -145,6 +145,42 @@ def canvas_hash(page):
     return hashlib.sha256(pixels.encode()).digest()
 
 
+def history_return(page):
+    """Back can restore native controls independently of the in-memory trial."""
+    def value(name):
+        return page.locator("#" + name).input_value()
+
+    page.reload()
+    origin = canvas_hash(page)
+    page.locator("#active").select_option("East")
+    page.locator("#prediction").select_option("fewer")
+    page.locator("#shared").press("End")
+    page.locator("#rule").press("Home")
+    page.locator("#compare").click()
+    page.locator("#season").press("ArrowLeft")
+    previous = canvas_hash(page)
+    assert previous != origin
+    page.evaluate("window.addEventListener('pageshow', e => window.resumed = e.persisted)")
+    page.goto("about:blank")
+    page.go_back()
+    page.wait_for_selector("#branchName")
+    resumed = page.evaluate("window.resumed === true")
+    assert page.locator("#history li").count() == int(resumed)
+    assert canvas_hash(page) == (previous if resumed else origin)
+    assert page.locator("#branchName").inner_text() == value("active")
+    assert page.locator("#sharedValue").inner_text() == value("shared") + "%"
+    assert page.locator("#value").inner_text() == value("rule") + "%"
+    assert page.locator("#seasonValue").inner_text() == value("season")
+    assert value("season") == ("11" if resumed else "0")
+    assert (value("shared"), value("rule")) == (("100", "0") if resumed else ("50", "50"))
+    assert page.locator("#season").is_enabled() == resumed
+    expected = (f"{value('active')} · Shared {value('shared')}% · "
+                f"Midpoint {value('rule')}% · Predicted {value('prediction')} · ")
+    page.locator("#compare").click()
+    assert page.locator("#history li").count() == 1 + int(resumed)
+    assert page.locator("#history li").last.inner_text().startswith(expected)
+
+
 def replay_sweep(page):
     """Record every season of each allowed midpoint, then reopen rows out of order."""
     rule, season = page.locator("#rule"), page.locator("#season")
@@ -304,6 +340,7 @@ def main():
             promotion_replay(page)
             page.reload()
             replay_sweep(page)
+            history_return(page)
             assert not errors, errors
             page.close()
             print(f"PASS offline Chrome {browser.version} at {width} × {height}")

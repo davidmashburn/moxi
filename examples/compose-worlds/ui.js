@@ -183,4 +183,9 @@ el('definition').onclose = () => {
   formula.focus();
   formula.setSelectionRange(...selection);
 };
-rewind('Choose a prediction and a branch rule.');
+// Back may restore individual controls without the trial or its override history.
+// Keep a resumed document intact. For a fresh one, publish the actual settings
+// after form restoration, retaining the selected branch and prediction.
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) rewind('Choose a prediction and a branch rule.');
+});
