@@ -71,6 +71,18 @@ def run(output):
             print("PASS", action)
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Filter the selected Coastal mean down to one visible contributor.
+        page.locator("nav a").first.click()
+        page.reload()
+        expect(page.locator(".status")).to_contain_text("T-02 (filtered) · T-19 (visible)")
+        expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select T-19")
+        for selector in ("tbody a.picked", ".canvas a.picked", "nav a.picked"):
+            link = page.locator(selector)
+            page.mouse.move(0, 0)
+            background = link.evaluate("el => getComputedStyle(el).backgroundColor")
+            link.hover()
+            expect(link).to_have_css("background-color", background)
+        page.locator("nav a").first.click()
         page.locator(".canvas a").last.click()
         expect(page.locator(".status")).to_contain_text("T-68 (visible)")
         assert page.goto(origin + "?domain=transit&selected=S-14").status == 400
