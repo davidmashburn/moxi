@@ -1,4 +1,5 @@
 from moxi_math import MathEditorState, MathPosition, MathCommand, MathKind, ScriptSlot
+from moxi_math.model import MAX_TOKEN_BYTES
 from moxi_math.input import MathDeleteHold
 from moxi.event import KEY_BACKSPACE, KEY_DELETE
 from std.collections import List
@@ -593,6 +594,94 @@ def check_radical_walk() raises:
     assert_history(editor, before_remove)
     assert_round_trip(editor, square)
 
+def check_rejected_replacement_history() raises:
+    var prefix = String("")
+    for _ in range(MAX_TOKEN_BYTES - 1):
+        prefix += "a"
+    for reverse in [False, True]:
+        var editor = MathEditorState(String("frac(", prefix, "b, cd)"))
+        var slots = editor.document.nodes[editor.document.root].children.copy()
+        var first = MathPosition(editor.document.nodes[slots[0]].id, MAX_TOKEN_BYTES - 1)
+        var last = MathPosition(editor.document.nodes[slots[1]].id, 1)
+        editor.set_caret(last if reverse else first)
+        editor.set_caret(first if reverse else last, True)
+        var before = editor.copy()
+        editor.delete()
+        var deleted = editor.copy()
+        editor.command(MathCommand.UNDO)
+        assert_editor_state(editor, before)
+        var rejected = False
+        try:
+            editor.insert("日")
+        except err:
+            rejected = "Math token byte limit" in String(err)
+        assert_true(rejected)
+        assert_editor_state(editor, before)
+        assert_equal(len(editor.redo_stack), 1)
+        editor.command(MathCommand.REDO)
+        assert_editor_state(editor, deleted)
+        editor.command(MathCommand.UNDO)
+        editor.insert("x")
+        assert_equal(len(editor.redo_stack), 0)
+        assert_equal(editor.document.text(), String("frac(", prefix, "x, d)"))
+
+def check_source_rejection_history() raises:
+    var editor = MathEditorState("a")
+    editor.command(MathCommand.TEXT)
+    for _ in range(100):
+        editor.insert("x")
+    assert_equal(len(editor.undo_stack), 100)
+    # At capacity a failed parse must not evict the oldest snapshot. With a
+    # pending redo it must not abandon the branch, either.
+    for pending in [False, True]:
+        if pending:
+            editor.command(MathCommand.UNDO)
+        var before = editor.copy()
+        editor.begin()
+        editor.source.set_text("a\x00b")
+        var rejected = False
+        try:
+            editor.parse_source()
+        except:
+            rejected = True
+        assert_true(rejected)
+        assert_editor_state(editor, before)
+        assert_equal(editor.source.text, before.source.text)
+        assert_equal(len(editor.undo_stack), len(before.undo_stack))
+        assert_equal(len(editor.redo_stack), len(before.redo_stack))
+    editor.command(MathCommand.REDO)
+    assert_equal(editor.source.text.count_codepoints(), 101)
+    for _ in range(100):
+        editor.command(MathCommand.UNDO)
+    assert_equal(editor.source.text, "a")
+    assert_true(editor.text_mode)
+
+def check_rejected_text_toggle() raises:
+    var editor = MathEditorState("a")
+    for _ in range(99):
+        editor.insert("x")
+    # Simulate a token accepted by the 2D editor that cannot be parsed as
+    # source. A failed mode switch must leave all 100 undo steps available.
+    editor.begin()
+    var index = editor.index()
+    editor.document.nodes[index].text = "a\x00b"
+    editor.caret.offset = 3
+    editor.commit()
+    var before = editor.copy()
+    var rejected = False
+    try:
+        editor.command(MathCommand.TEXT)
+    except err:
+        rejected = "Math text size/NUL limit" in String(err)
+    assert_true(rejected)
+    assert_editor_state(editor, before)
+    assert_equal(len(editor.undo_stack), 100)
+    assert_equal(editor.source.text, before.source.text)
+    for _ in range(100):
+        editor.command(MathCommand.UNDO)
+    assert_equal(editor.document.text(), "a")
+    assert_equal(len(editor.redo_stack), 100)
+
 def check_no_op_deletion_with_redo() raises:
     for notation in ["abc", "?"]:
         for forward in [False, True]:
@@ -818,6 +907,9 @@ def main() raises:
     check_fraction_template_persistence()
     check_radical_walk()
     check_no_op_deletion_with_redo()
+    check_rejected_replacement_history()
+    check_source_rejection_history()
+    check_rejected_text_toggle()
     check_nested_fraction_walk()
     check_single_script_navigation()
     check_matrix_deletion_table()

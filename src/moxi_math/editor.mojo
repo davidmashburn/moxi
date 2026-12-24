@@ -134,10 +134,10 @@ struct MathEditorState(ImplicitlyCopyable):
         self.source = state.source
         self.composition = ""
     def begin(mut self):
-        if len(self.undo_stack) >= 100:
-            _ = self.undo_stack.pop(0)
         self.undo_stack.append(self._snapshot())
-        self.redo_stack.clear()
+    def _rollback_edit(mut self):
+        if len(self.undo_stack) > 0:
+            self._restore(self.undo_stack.pop())
     def commit(mut self) raises:
         try:
             self.document.validate()
@@ -146,17 +146,20 @@ struct MathEditorState(ImplicitlyCopyable):
             if not self.text_mode:
                 self.source.set_text(self.document.text())
             self.status = "Edited · revision " + String(self.document.revision)
+            # A rejected edit needs its snapshot for rollback and must preserve
+            # both the redo branch and the oldest retained undo entry.
+            if len(self.undo_stack) > 100:
+                _ = self.undo_stack.pop(0)
+            self.redo_stack.clear()
         except e:
-            if len(self.undo_stack) > 0:
-                self._restore(self.undo_stack.pop())
+            self._rollback_edit()
             raise e
     def parse_source(mut self) raises:
         """Parse a text mutation after begin(), restoring the transaction on rejection."""
         try:
             self.document.edit_text(self.source.text)
         except e:
-            if len(self.undo_stack)>0:
-                self._restore(self.undo_stack.pop())
+            self._rollback_edit()
             raise e
     def index(self) -> Int:
         var i = self.document.find_id(self.caret.id)
@@ -631,7 +634,11 @@ struct MathEditorState(ImplicitlyCopyable):
             if self.text_mode:
                 var target_id=self.document.nodes[self.target()].id
                 var structural=self.selected>=0
-                self.document.edit_text(self.document.text())
+                try:
+                    self.document.edit_text(self.document.text())
+                except e:
+                    self._rollback_edit()
+                    raise e
                 self.source = TextInputState(self.document.text())
                 var target=self.document.find_id(target_id)
                 if target>=0:
