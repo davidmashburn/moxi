@@ -370,6 +370,9 @@ class BrowserTest(unittest.TestCase):
                 expect(self.field("playStatus")).to_contain_text("4 of 5")
                 expect(self.field("error")).to_be_empty()
                 expect(self.field("point")).to_contain_text("At 0.5 s")
+                expect(self.field("step")).to_be_focused()
+                for name in ["step", "summary", "point"]:
+                    expect(self.field(name)).to_be_in_viewport(ratio=1)
 
     def test_recorded_pause_respects_focus_moved_during_request(self):
         self.click("playHeading")

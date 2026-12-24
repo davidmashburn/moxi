@@ -359,6 +359,9 @@ async function playNext() {
                 if (recordedExplanation.steps[playbackStep] === step && el("error").textContent) {
                     el("recording").open = false;
                     el("error").scrollIntoView({block: "center"});
+                } else if (step.action === Action.Inspect && recordedExplanation.steps[playbackStep] !== step) {
+                    // Restore the checkpoint view after the alert has scrolled the sample away.
+                    el("playback").scrollIntoView({block: "start"});
                 }
             }
         }
