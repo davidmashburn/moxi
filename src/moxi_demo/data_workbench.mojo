@@ -6,7 +6,7 @@ table. Hosts ask the plots to refresh after rendering the retained Moxi view
 and publish their combined output when a layer changes.
 """
 
-from std.collections import Dict, List
+from std.collections import Dict, List, Optional
 from std.math import floor
 from std.memory import Pointer
 from std.origin import Origin
@@ -22,6 +22,7 @@ from moxi import (
     Event,
     KEY_DOWN_KIND,
     MOD_COMMAND,
+    MOD_SHIFT,
     POINTER_CANCEL_KIND,
     POINTER_DOWN_KIND,
     POINTER_MOVE_KIND,
@@ -446,15 +447,88 @@ struct DataWorkbenchState(Component):
     def _observations_for_histogram_selection(
         self,
         bins: PlotSelection,
+        *,
+        toggled_from: Optional[PlotSelection] = None,
     ) -> PlotSelection:
         var result = PlotSelection()
-        if bins.count() == 0:
+        if bins.count() == 0 and not toggled_from:
             return result^
         for visible_index in range(self.data.visible_count()):
             var key = self.data.visible_key_at(visible_index)
-            if bins.contains(self.histogram_bin_by_key.get(key, -1)):
+            var bin_index = self.histogram_bin_by_key.get(key, -1)
+            var selected = bins.contains(bin_index)
+            # Shift changes only the toggled bin. Other bins can be partly
+            # selected, and observations with missing Y have no bin at all.
+            if toggled_from and toggled_from.value().contains(bin_index) == selected:
+                selected = self.data.is_selected_key(key)
+            if selected:
                 _ = result.add(key)
         return result^
+
+    def _painted_histogram_bin(self, cursor: Point) -> Int:
+        # Match the renderer's one-pixel minimum and back-to-front paint
+        # order. Narrow Float32 ranges can give several bars the same X.
+        ref plot = self.histogram_view.runtime.plot
+        if not plot.plot_area.contains(cursor) or len(plot.series) == 0:
+            return -1
+        var baseline = plot.y_scale.map(0.0)
+        ref points = plot.series[0].points
+        for index in range(len(points) - 1, -1, -1):
+            var bar = points[index]
+            if not bar.has_x2 or bar.y <= 0:
+                continue
+            var anchor = plot.screen_point(bar)
+            bar.x = bar.x2
+            var edge = plot.screen_point(bar).x
+            var left = min(anchor.x, edge)
+            var width = max(abs(edge - anchor.x), Float32(1))
+            if left <= cursor.x and cursor.x < left + width and anchor.y <= cursor.y and cursor.y <= baseline:
+                return index
+        return -1
+
+    def _dispatch_histogram(mut self, event: Event) -> Bool:
+        if event.kind != CLICK_KIND:
+            return self.histogram_view.dispatch(event)
+        var before = self.histogram_view.runtime.selection()
+        var bin_index = self._painted_histogram_bin(event.position)
+        var after: PlotSelection
+        var changed = False
+        if bin_index >= 0:
+            # Keep the painted identity. Picking its anchor again can find
+            # a different bin, including an empty one at the same position.
+            after = PlotSelection()
+            if (event.modifiers & MOD_SHIFT) != 0:
+                after = before.clone()
+                _ = after.toggle(bin_index)
+            else:
+                _ = after.add(bin_index)
+        else:
+            changed = self.histogram_view.dispatch(event)
+            after = self.histogram_view.runtime.selection()
+        var bins_changed = not self._selection_equal(before, after)
+        var rows: PlotSelection
+        if (event.modifiers & MOD_SHIFT) != 0:
+            if not bins_changed:
+                return changed
+            rows = self._observations_for_histogram_selection(after, toggled_from=before^)
+        else:
+            # Even an unchanged highlight can replace a partial selection.
+            rows = self._observations_for_histogram_selection(after)
+        if rows.count() == self.data.selected_visible_count():
+            var same = True
+            for key in rows.keys:
+                if not self.data.is_selected_key(key):
+                    same = False
+                    break
+            if same:
+                if bins_changed:
+                    # A zero-count bar can have a hittable anchor but no rows.
+                    self.histogram_view.set_linked_selection(
+                        self._histogram_selection_for_observations(self.data.selected)
+                    )
+                return changed
+        self._replace_visible_selection(rows)
+        return True
 
     def _refresh_visuals(mut self):
         if not self.plot_rows.needs_projection(self.data, self.x_field, self.y_field):
@@ -836,14 +910,7 @@ struct DataWorkbenchState(Component):
             view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID),
         ):
             self.histogram_view.set_bounds(view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID))
-            var before_bins = self.histogram_view.runtime.selection()
-            var changed = self.histogram_view.dispatch(event)
-            var after_bins = self.histogram_view.runtime.selection()
-            if changed and not self._selection_equal(before_bins, after_bins):
-                self._replace_visible_selection(
-                    self._observations_for_histogram_selection(after_bins)
-                )
-            return changed
+            return self._dispatch_histogram(event)
 
         if self._is_table_scroll(event, view):
             self.table_offset += event.scroll_delta.y

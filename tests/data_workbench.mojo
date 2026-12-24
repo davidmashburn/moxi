@@ -72,10 +72,14 @@ def _click(mut app: App[DataWorkbenchState], target: Int) -> Bool:
     return pressed and released
 
 
-def _click_point(mut app: App[DataWorkbenchState], point: Point) -> Bool:
+def _click_point(mut app: App[DataWorkbenchState], point: Point, mods: Int = 0) -> Bool:
     """Send a plot click through the same pointer stream as a host window."""
-    var pressed = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, point)))
-    var released = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, point)))
+    var down = PointerEvent(POINTER_DOWN_KIND, point)
+    var up = PointerEvent(POINTER_UP_KIND, point)
+    down.set_modifiers(mods)
+    up.set_modifiers(mods)
+    var pressed = app.dispatch(Event(down))
+    var released = app.dispatch(Event(up))
     return pressed and released
 
 
@@ -365,6 +369,143 @@ def _check_threshold_edits(root: String) raises:
     test_check(app.component.visible_row_count() == 38)
 
 
+def _bin_point(mut app: App[DataWorkbenchState], index: Int) -> Point:
+    var bounds = app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    app.component.histogram_view.set_bounds(bounds)
+    var bar = app.component.histogram_view.runtime.plot.series[0].points[index]
+    var point = app.component.histogram_view.runtime.plot.screen_point(bar)
+    var hit = app.component.histogram_view.runtime.hit_test(point)
+    test_check(hit.found() and hit.row_key == index)
+    return point
+
+
+def _check_histogram_clicks() raises:
+    var data = WorkbenchData()
+    var csv = "key,x,y\n90,0,9\n41,4,2\n7,3,2\n58,5,\n33,2,0\n81,1,18\n96,6,10\n"
+    test_check(data.load_csv(csv).accepted)
+    var app = App[DataWorkbenchState](DataWorkbenchState(data), Rect(0, 0, 1180, 820))
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
+    test_check(_click(app, DATA_WORKBENCH_SORT_ID))
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "0", 4))
+    test_check(app.component.data.visible_key_at(0) == 81)
+    test_check(app.component.hidden_selected_row_count() == 1)
+    # Select one of two members of bin 2 and a row with missing Y.
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 1))
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 3))
+    var hidden = "key,x,y\n90,0.0,9.0\n"
+    var partial = hidden + "41,4.0,2.0\n58,5.0,\n"
+    var full = hidden + "41,4.0,2.0\n7,3.0,2.0\n"
+    var pair = _bin_point(app, 2)
+    var single = _bin_point(app, 10)
+    var bounds = app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    var miss = Point(bounds.x + 2, bounds.y + 2)
+    test_check(not app.component.histogram_view.runtime.hit_test(miss).found())
+    var version = app.component.data.selected.version
+    _ = app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, pair)))
+    _ = _click_point(app, miss, MOD_SHIFT)
+    var empty = _bin_point(app, 5)
+    _ = _click_point(app, empty, MOD_SHIFT)
+    test_check(app.component.data.selected.version == version)
+    test_check(app.component.data.export_selected_csv() == partial)
+    test_check(app.component.histogram_view.runtime.selection().keys == [2])
+
+    _ = _click_point(app, single, MOD_SHIFT)
+    test_check(app.component.data.export_selected_csv() == partial + "96,6.0,10.0\n")
+    _ = _click_point(app, single, MOD_SHIFT)
+    test_check(app.component.data.export_selected_csv() == partial)
+    _ = _click_point(app, pair, MOD_SHIFT)
+    test_check(app.component.data.export_selected_csv() == hidden + "58,5.0,\n")
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 1))
+    _ = _click_point(app, pair)
+    test_check(app.component.data.export_selected_csv() == full)
+    version = app.component.data.selected.version
+    _ = _click_point(app, pair)
+    test_check(app.component.data.selected.version == version)
+    _ = _click_point(app, single)
+    test_check(app.component.data.export_selected_csv() == hidden + "96,6.0,10.0\n")
+
+    # Removing the last highlighted bin leaves missing Y selected. A plain
+    # miss must clear visible rows even when no bin was highlighted.
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 3))
+    _ = _click_point(app, single, MOD_SHIFT)
+    test_check(app.component.data.export_selected_csv() == hidden + "58,5.0,\n")
+    # A click well inside the painted bar is outside the generic point hit
+    # radius. It must still select the two members, not clear visible rows.
+    var bar = app.component.histogram_view.runtime.plot.series[0].points[2]
+    bar.x = bar.x2
+    bar.y = 0
+    var corner = app.component.histogram_view.runtime.plot.screen_point(bar)
+    var inside = Point((pair.x + corner.x) / 2, pair.y + (corner.y - pair.y) / 4)
+    test_check(corner.y - pair.y > 32)
+    test_check(not app.component.histogram_view.runtime.hit_test(inside).found())
+    _ = _click_point(app, inside)
+    test_check(app.component.data.export_selected_csv() == full)
+    _ = _click_point(app, inside, MOD_SHIFT)
+    test_check(app.component.data.export_selected_csv() == hidden)
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + 3))
+    test_check(app.component.data.export_selected_csv() == hidden + "58,5.0,\n")
+    _ = _click_point(app, miss)
+    test_check(app.component.data.export_selected_csv() == hidden)
+    test_check(not app.component.load_csv_text("x,y\n1,bad\n").accepted)
+    test_check(_click(app, DATA_WORKBENCH_CLEAR_FILTER_ID))
+    test_check(app.component.hidden_selected_row_count() == 0)
+    test_check(app.component.data.export_selected_csv() == hidden)
+    # Same-size replacement moves key 7 to a different bin.
+    test_check(app.component.load_csv_text(csv.replace("7,3,2", "7,3,10")).accepted)
+    app.rebuild()
+    test_check(app.component.data.export_selected_csv() == "key,x,y\n")
+    test_check(app.component.histogram_view.runtime.selection().count() == 0)
+    test_check(app.component.scatter_view.runtime.selection().count() == 0)
+    pair = _bin_point(app, 2)
+    _ = _click_point(app, pair)
+    test_check(app.component.data.export_selected_csv() == "key,x,y\n41,4.0,2.0\n")
+    empty = _bin_point(app, 5)
+    _ = _click_point(app, empty)
+    test_check(app.component.data.export_selected_csv() == "key,x,y\n")
+    test_check(app.component.histogram_view.runtime.selection().count() == 0)
+
+
+def _check_narrow_histogram(overlap: Bool, shift: Bool) raises:
+    var csv = "key,x,y\n90,0,9\n41,4,100000008\n7,3,100000000\n81,1,100000016\n58,5,\n"
+    var index = 9
+    var expected = 41
+    if overlap:
+        csv = "key,x,y\n90,0,9\n41,4,100000016\n7,3,100000016\n96,6,100000024\n33,2,100000000\n81,1,100000088\n58,5,\n"
+        index = 4
+        expected = 96
+    var data = WorkbenchData()
+    test_check(data.load_csv(csv).accepted)
+    var app = App[DataWorkbenchState](DataWorkbenchState(data), Rect(0, 0, 1180, 820))
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
+    test_check(_click(app, DATA_WORKBENCH_SORT_ID))
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, "0", 4))
+    var missing = data.source_index_for_key(58)
+    test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE + missing))
+    test_check(app.component.data.is_selected_key(58))
+    test_check(app.component.hidden_selected_row_count() == 1)
+    var bounds = app.view.bounds_for(DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    app.component.histogram_view.set_bounds(bounds)
+    ref plot = app.component.histogram_view.runtime.plot
+    var bar = plot.series[0].points[index]
+    var top = plot.screen_point(bar)
+    bar.x = bar.x2
+    bar.y = 0
+    var edge = plot.screen_point(bar)
+    if overlap:
+        var rear = plot.series[0].points[index - 1]
+        test_check(plot.screen_point(rear).x == top.x and rear.x2 == bar.x)
+    else:
+        test_check(edge.x == top.x)
+    var inside = Point(top.x + max(Float32(1), edge.x - top.x) / 2, (top.y + edge.y) / 2)
+    _ = _click_point(app, inside, MOD_SHIFT if shift else 0)
+    test_check(data.select_key(90))
+    test_check(data.select_key(expected))
+    if shift:
+        test_check(data.select_key(58))
+    test_check(app.component.data.export_selected_csv() == data.export_selected_csv())
+    test_check(app.component.histogram_view.runtime.selection().keys == [index])
+
+
 def _check_files(root: String) raises:
     _check_threshold_edits(root)
     _check_workbench(root)
@@ -376,6 +517,10 @@ def main() raises:
 
 def _check_workbench(root: String) raises:
     _check_sort_dependency()
+    _check_histogram_clicks()
+    for overlap in [False, True]:
+        _check_narrow_histogram(overlap, False)
+        _check_narrow_histogram(overlap, True)
     # Explicit CSV keys preserve source identity across the batched plot path.
     var keyed = WorkbenchData()
     var loaded = keyed.load_csv("key,x,y\n90,1,2\n2,2,8\n400000,3,5\n7,4,1\n")
