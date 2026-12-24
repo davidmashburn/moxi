@@ -30,6 +30,8 @@ network service or external account is used.
    observed/model plot, residual plot and per-observation residuals. Residuals are
    observed minus predicted. Edit c0, c1 and c2, then **Apply coefficients**.
    Linear requires c2=0; mean requires c1=c2=0.
+   For a one-observation mean, green dots mark the prediction and residual zero.
+   When the prediction matches the reading, each green dot sits inside a blue ring.
    The equation and metrics round to three decimal places for reading; coefficient
    fields and saved values retain full precision. Successful Apply and Save use
    the round-trippable Float64 spelling, removing accepted whitespace padding.

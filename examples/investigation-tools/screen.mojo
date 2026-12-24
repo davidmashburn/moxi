@@ -354,8 +354,16 @@ struct InvestigationScreen(Component):
             _ = table.set_float_field("predicted", index, Float32(self.model.fit.predict(Float64(i))))
             _ = table.set_float_field("zero", index, 0)
         var spec = PlotSpec("Residuals / observed - predicted" if residuals else "Readings (blue) / model (green)")
-        _ = spec.add_scatter("residual" if residuals else "observed", "x", "y", Color(0.30, 0.65, 0.96, 1))
-        _ = spec.add_line("zero" if residuals else "model", "x", "zero" if residuals else "predicted", Color(0.28, 0.82, 0.58, 1))
+        var points = spec.add_scatter("residual" if residuals else "observed", "x", "y", Color(0.30, 0.65, 0.96, 1))
+        var label = "zero" if residuals else "model"
+        var field = "zero" if residuals else "predicted"
+        var green = Color(0.28, 0.82, 0.58, 1)
+        if table.row_count() == 1:
+            # A line needs two samples. Leave a blue rim when the points coincide.
+            _ = spec.set_layer_size(points, 10)
+            _ = spec.add_scatter(label, "x", field, green)
+        else:
+            _ = spec.add_line(label, "x", field, green)
         var plot = PlotView(spec, table, bounds)
         if residuals:
             var extent: Float32 = 1
