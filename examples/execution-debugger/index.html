@@ -80,13 +80,48 @@ function render(){
   select(0);
 }
 async function open(episode){
-  const next=await request(episode,Mode.LOCALIZED);current=next;other=null;render();
+  const next=await request(episode,Mode.LOCALIZED);
+  // A user can move into the still-live timeline while replay is pending.
+  const focused=[...$('actions').children].indexOf(document.activeElement);
+  const ordinal=focused>=0 && current.episode_id===next.episode_id ? current.records[focused].ordinal : null;
+  current=next;other=null;render();
+  if(focused>=0){
+    const index=next.records.findIndex(row=>row.ordinal===ordinal);
+    $('actions').children[Math.max(0,index)]?.focus();
+  }
 }
-async function operation(fn){if(loading)return;busy(true);$('error').hidden=true;try{await fn();}catch(error){fail(error);}finally{busy(false);}}
-$('open').onclick=()=>operation(async()=>open(await (await fetch('/fixture')).json()));
-$('file').onchange=()=>operation(async()=>{const file=$('file').files[0];if(!file)return;if(file.size>8192)throw Error('Episode exceeds I15’s 8192-byte limit.');await open(JSON.parse(await file.text()));});
-$('capacity').onchange=()=>{if(current)operation(()=>open(current.episode));};
-$('compare').onclick=()=>operation(async()=>{other=await request(current.episode,Mode.BROAD);showComparison();});
-$('repeat').onclick=()=>operation(async()=>{other=await request(current.episode,Mode.LOCALIZED);showComparison();});
+async function operation(event,fn){
+  if(loading)return;
+  const control=event.currentTarget;
+  // Disabling the initiating control can blur it. Yield to any later focus or click.
+  let restore=document.activeElement===control;
+  const moved=()=>{restore=false;};
+  document.addEventListener('focusin',moved);
+  document.addEventListener('pointerdown',moved);
+  busy(true);$('error').hidden=true;
+  try{await fn();}
+  catch(error){
+    if(current)$('capacity').value=current.capacity;
+    fail(error);
+  }finally{
+    busy(false);
+    document.removeEventListener('focusin',moved);
+    document.removeEventListener('pointerdown',moved);
+    if(restore && document.activeElement===document.body)control.focus({preventScroll:true});
+  }
+}
+$('open').onclick=event=>operation(event,async()=>open(await (await fetch('/fixture')).json()));
+$('file').onchange=event=>{
+  const input=event.currentTarget,file=input.files[0];
+  if(!file)return;
+  input.value=''; // Allow choosing the same file again, even if reading or replay fails.
+  operation(event,async()=>{
+    if(file.size>8192)throw Error('Episode exceeds I15’s 8192-byte limit.');
+    await open(JSON.parse(await file.text()));
+  });
+};
+$('capacity').onchange=event=>{if(current)operation(event,()=>open(current.episode));};
+$('compare').onclick=event=>operation(event,async()=>{other=await request(current.episode,Mode.BROAD);showComparison();});
+$('repeat').onclick=event=>operation(event,async()=>{other=await request(current.episode,Mode.LOCALIZED);showComparison();});
 </script>
 </html>
