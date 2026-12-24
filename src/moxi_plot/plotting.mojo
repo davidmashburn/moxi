@@ -3150,12 +3150,18 @@ struct Plot:
         for series_index in range(len(self.series)):
             if not self.series[series_index].visible:
                 continue
+            var bullet = self.series[series_index].kind == PLOT_BULLET and self.series[series_index].has_layout_domain
             for point_index in range(self.series[series_index].count()):
                 if not self.point_is_renderable(self.series[series_index].points[point_index]):
                     continue
                 var source = self.series[series_index].points[point_index]
                 if not source.interactive:
                     continue
+                if bullet:
+                    # Bands and target have their own ink even when the measure is transparent.
+                    var alpha = source.color.alpha if source.has_color else self.series[series_index].color.alpha
+                    if alpha * (self.series[series_index].opacity * source.opacity) <= 0:
+                        continue
                 var screen = self._screen_point(
                     self.series[series_index].points[point_index]
                 )
@@ -3188,7 +3194,10 @@ struct Plot:
                             distance = min(distance, (pa.x+t*vx-point.x)**2+(pa.y+t*vy-point.y)**2)
                         if closed and inside:
                             distance = 0.0
-                    elif source.glyph.value == PlotGlyphKind.RECT.value:
+                    elif source.glyph.value == PlotGlyphKind.RECT.value or (
+                        bullet and source.glyph.value == PlotGlyphKind.SEGMENT.value and screen.y == end.y
+                    ):
+                        # Clamp horizontal targets directly so exact hits tie with the underlying fill.
                         var near_x = max(min(screen.x, end.x), min(point.x, max(screen.x, end.x)))
                         var near_y = max(min(screen.y, end.y), min(point.y, max(screen.y, end.y)))
                         distance = (near_x-point.x)**2 + (near_y-point.y)**2

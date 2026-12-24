@@ -25,6 +25,71 @@ from moxi import (
 )
 from moxi_plot import PlotRuntime
 from moxi_plot.plot_point import PlotSelectionPolicy
+from moxi_plot.plot_data import PlotDataTable
+from moxi_plot.plot_marks import PLOT_BULLET
+from moxi_plot.plot_spec import PlotSpec
+from moxi_plot.plot_spec_types import PlotLayoutVersion
+from moxi_plot.plot_view import PlotView
+
+
+def _check_bullet_hits() raises:
+    # First measure overlaps its target. Second measure extends past all bands.
+    var data = PlotDataTable()
+    test_check(data.add_category_column("cat"))
+    var fields: List[String] = ["goal", "lo", "mid", "hi"]
+    for name in fields:
+        test_check(data.add_float_column(name))
+    for i in range(2):
+        test_check(data.append_with_key(41 + i, Float32(i), Float32(70 if i == 0 else 125)))
+        test_check(data.set_category_field("cat", i, "A" if i == 0 else "B"))
+        test_check(data.set_float_field("goal", i, Float32(55 if i == 0 else 110)))
+        test_check(data.set_float_field("lo", i, 40))
+        test_check(data.set_float_field("mid", i, 60))
+        test_check(data.set_float_field("hi", i, 100))
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_BULLET, "bullet", "cat", "y", Color(1, 0, 0, 1), y2_field="goal")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].range_fields_json = '["lo","mid","hi"]'
+    test_check(spec.add_click_select())
+    test_check(spec.validate_data(data))
+    var view = PlotView(spec, data, Rect(0, 0, 780, 480))
+    var t = view.runtime.plot.series[0].points[4]
+    var a = view.runtime.plot.screen_point(t)
+    t.x = t.x2
+    var b = view.runtime.plot.screen_point(t)
+    test_check(a.x == 83 and b.x == 363 and a.y == 252)
+    for x in range(83, 364):
+        var h = view.runtime.hit_test(Point(Float32(x), a.y), 0)
+        test_check(h.row_key == 41 and h.point_index == 4 and h.distance_squared == 0)
+    test_check(view.runtime.hit_test(Point(365, a.y), 2).point_index == 4)
+    test_check(not view.runtime.hit_test(Point(365, a.y), 1.99).found())
+    var event = Event()
+    event.kind = CLICK_KIND
+    event.position = Point(227, a.y)
+    test_check(view.dispatch(event))
+    test_check(view.runtime.selected.point_index == 4)
+
+    var overlap = Point(223, 254)
+    var isolated = Point(573, 44)
+    test_check(view.runtime.hit_test(overlap).point_index == 3)
+    test_check(view.runtime.hit_test(isolated).row_key == 42)
+    var invisible: List[Float32] = [0, -0.5]
+    for alpha in invisible:
+        spec.layers[0].color.alpha = alpha
+        var clear = PlotView(spec, data, Rect(0, 0, 780, 480))
+        test_check(clear.runtime.hit_test(overlap).point_index == 1)
+        test_check(clear.runtime.hit_test(a).point_index == 4)
+        test_check(not clear.runtime.hit_test(isolated).found())
+    spec.layers[0].color.alpha = 0.5
+    spec.layers[0].opacity = 0.5
+    var dim = PlotView(spec, data, Rect(0, 0, 780, 480))
+    test_check(dim.runtime.hit_test(overlap).point_index == 3)
+    test_check(dim.runtime.hit_test(isolated).row_key == 42)
+    spec.layers[0].opacity = 0
+    var hidden = PlotView(spec, data, Rect(0, 0, 780, 480))
+    test_check(not hidden.runtime.hit_test(a).found())
+    test_check(not hidden.runtime.hit_test(overlap).found())
+    test_check(not hidden.runtime.hit_test(isolated).found())
 
 
 def _check_hits(runtime: PlotRuntime, series: List[Int], points: List[Int], keys: List[Int]):
@@ -78,7 +143,8 @@ def _check_linked_selection():
     test_check(runtime.selection().count() == 0)
 
 
-def main():
+def main() raises:
+    _check_bullet_hits()
     _check_linked_selection()
     var runtime = PlotRuntime(Rect(0.0, 0.0, 320.0, 240.0))
     var series = runtime.plot.add_series("signal", Color(0.2, 0.8, 1.0, 1.0))
