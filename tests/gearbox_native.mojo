@@ -2,6 +2,7 @@
 
 from std.math import abs
 from moxi.event import Event, PointerEvent, POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_UP_KIND, POINTER_CANCEL_KIND, CLICK_KIND
+from moxi.event import DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, KeyEvent, KEY_LEFT, ScrollEvent, TextInputEvent
 from moxi.geometry import Point, Size
 from moxi.session_file import session_encode, session_decode
 from gearbox_demo.model import GearboxState, Transmission, Shaft, PI, TAU, NO_SHAFT
@@ -92,6 +93,31 @@ def grouped_drag() raises:
     check(box.state == after, "Cancelled gesture remains one undo step")
 
 
+def interrupted_turn(ignored: Event) raises:
+    var box = Gearbox()
+    _ = box.activate(CRANK_ID)
+    var cranked = box.state
+    var wheel = GearLayout(box.train_bounds(), box.state.transmission).wheels[Shaft.INPUT.value]
+    var radius = wheel.radius * 0.6
+    var middle = polar(wheel.center, radius, PI / 4)
+    var end = polar(wheel.center, radius, PI / 2)
+    pointer(box, POINTER_DOWN_KIND, polar(wheel.center, radius, 0))
+    pointer(box, DRAG_BEGIN_KIND, middle)
+    pointer(box, DRAG_UPDATE_KIND, middle)
+    _ = box.dispatch(ignored)
+    pointer(box, DRAG_UPDATE_KIND, end)
+    pointer(box, DROP_KIND, end)
+    var turned = box.state
+    near(turned.angle(Shaft.INPUT), PI, "Drag continues across ignored input")
+    _ = box.activate(SHIFT_ID)
+    _ = box.activate(UNDO_ID)
+    check(box.state == turned, "Undo shift restores the completed turn")
+    _ = box.activate(UNDO_ID)
+    check(box.state == cranked, "Undo drag preserves the preceding crank")
+    _ = box.activate(REDO_ID)
+    check(box.state == turned, "Redo restores both parts of the drag")
+
+
 def clutches_and_branches() raises:
     var box = Gearbox()
     var layout = GearLayout(box.train_bounds(), box.state.transmission)
@@ -172,6 +198,9 @@ def wire_sessions() raises:
 def main() raises:
     mechanics()
     grouped_drag()
+    interrupted_turn(Event(ScrollEvent(Point(0, 1))))
+    interrupted_turn(Event(KeyEvent(KEY_LEFT)))
+    interrupted_turn(Event(TextInputEvent("x")))
     clutches_and_branches()
     wire_sessions()
     print("PASS native Mojo gearbox mechanics, grouped drag, redo branches and portable sessions")

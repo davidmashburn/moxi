@@ -173,6 +173,17 @@ struct Gearbox:
         if control == UNDO_ID or control == REDO_ID:
             routed = Event(ActionEvent(HISTORY_UNDO_ACTION if control == UNDO_ID else HISTORY_REDO_ACTION))
         var command = history_command(routed)
+        # Ignored discrete input would end the history group while the
+        # wheel keeps taking drag updates. Keep the whole turn together.
+        if self.captured != NO_SHAFT and command == NO_ACTION:
+            if event.kind == SCROLL_KIND or event.kind == TEXT_INPUT_KIND:
+                return False
+            if (
+                event.kind == KEY_DOWN_KIND
+                and event.key != KEY_TAB and event.key != KEY_ESCAPE
+                and event.key != KEY_ENTER and event.key != KEY_SPACE
+            ):
+                return False
         var had_capture = False
         if command != NO_ACTION:
             had_capture = self.captured != NO_SHAFT or self.pressed != NO_CONTROL
