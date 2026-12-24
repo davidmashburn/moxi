@@ -396,7 +396,7 @@ struct TextInputState(ImplicitlyCopyable):
     def move_home(mut self, extend: Bool) -> Bool:
         if extend and self.anchor == -1:
             self.anchor = self.cursor
-        var changed = self.cursor != 0
+        var changed = self.cursor != 0 or (not extend and self.has_selection())
         self.cursor = 0
         if not extend:
             self.anchor = -1
@@ -406,7 +406,7 @@ struct TextInputState(ImplicitlyCopyable):
         if extend and self.anchor == -1:
             self.anchor = self.cursor
         var end = self.text.count_codepoints()
-        var changed = self.cursor != end
+        var changed = self.cursor != end or (not extend and self.has_selection())
         self.cursor = end
         if not extend:
             self.anchor = -1

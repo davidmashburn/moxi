@@ -10,10 +10,13 @@ from moxi import (
     FormState,
     KEY_A,
     KEY_C,
+    KEY_END,
+    KEY_HOME,
     KEY_LEFT,
     KEY_V,
     KEY_X,
     MOD_COMMAND,
+    MOD_SHIFT,
     MemoryClipboard,
     Point,
     PointerEvent,
@@ -49,6 +52,21 @@ def main() raises:
     test_check(editing.insert_text("Moxi"))
     test_check(editing.text == "Moxi")
     test_check(editing.cursor == 4)
+
+    # Collapsing a selection changes paint even when the caret stays put.
+    var boundary = TextInputState("aé🙂")
+    test_check(boundary.select_all())
+    test_check(not boundary.handle_key(KEY_END, MOD_SHIFT))
+    test_check(boundary.selected_text() == "aé🙂")
+    test_check(boundary.handle_key(KEY_END, 0))
+    test_check(boundary.cursor == 3 and not boundary.has_selection())
+    test_check(not boundary.handle_key(KEY_END, 0))
+    test_check(boundary.handle_key(KEY_HOME, MOD_SHIFT))
+    test_check(not boundary.handle_key(KEY_HOME, MOD_SHIFT))
+    test_check(boundary.selected_text() == "aé🙂")
+    test_check(boundary.handle_key(KEY_HOME, 0))
+    test_check(boundary.cursor == 0 and not boundary.has_selection())
+    test_check(not boundary.handle_key(KEY_HOME, 0))
 
     var clipboard_editing = TextInputState("aé🙂")
     test_check(clipboard_editing.select_all())
