@@ -36,8 +36,10 @@ the canvas owns focus.
 
 Commit makes a JSON command visible. Reproject / resize changes the copy's
 camera and viewport without changing its document. Replay command applies the
-record once to that copy. Replay again rejects the stale revision. Undo copy
-restores X but advances the revision, so the same command remains stale.
+record once to that copy. Spatial replay moves the selected object 101 by the
+difference between the recorded target and its committed world X. It works
+even when resizing clips the handle. Replay again rejects the stale revision.
+Undo copy restores X but advances the revision, so the same command remains stale.
 
 ## Contract and units
 
@@ -82,7 +84,9 @@ points with `--replay OUTPUT_DIRECTORY`. Replay inserts into the native field
 editor, dispatches keyboard NSEvents through AppKit, and invokes native pointer
 callbacks. Those paths reach the ordinary event loop and app actions. Focus,
 capture loss and cancellation fault events use the host's normal event queue.
-Only malformed/stale boundary tests call the semantic consumer directly.
+Boundary and history checks also call the semantic consumer directly. After the
+captures, a synthetic 1024-point resize checks replay from the upper endpoint
+to zero, stale rejection and undo with a 354-point copy.
 
 Each consumer has sixteen native window captures: initial state, numeric preview,
 held-pointer Escape, released pointer preview, committed command, source undo,

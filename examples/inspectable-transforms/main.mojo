@@ -256,6 +256,24 @@ struct Body:
             return False
         var before_depth = self.native_depth()
         var ok = self.canvas.commit(self.doc) if self.kind == Consumer.CANVAS else self.spatial.pointer_up()
+        return self.finish_commit(ok,before_depth)
+
+    def replay_x(mut self, value: Int) -> Bool:
+        if not self.kind.valid(value):
+            return False
+        if self.kind == Consumer.CANVAS:
+            return self.preview(value) and self.commit()
+        # The record targets object 101, even when its handle is clipped.
+        # operation acts on the selection and requires an idle native session.
+        if self.spatial.metric(SpatialMetric.SELECTED) != 101:
+            return False
+        self.cancel()
+        var before_depth = self.native_depth()
+        var delta = Float64(value)/1000-self.spatial.world_transform(101,SpatialComponent.X,False)
+        var ok = self.spatial.operation(SpatialTool.AXIS_X,delta)
+        return self.finish_commit(ok,before_depth)
+
+    def finish_commit(mut self, ok: Bool, before_depth: Int) -> Bool:
         if ok:
             self.draft = False
             # If bounded native history evicts the oldest entry, fixture setup
@@ -376,7 +394,7 @@ struct Demo:
             if command.revision != self.copy.revision() or command.before != self.copy.value():
                 self.copy_message = "Stale target. Value, revision, preview and undo history preserved."
                 return False
-            if not self.copy.preview(command.after) or not self.copy.commit():
+            if not self.copy.replay_x(command.after):
                 self.copy_message = "Native consumer rejected command."
                 return False
             self.copy_message = "Semantic replay committed one undo unit in the changed projection."
@@ -666,6 +684,39 @@ def mixed_replay(mut window: MacOSWindowInstance, mut app: Demo, directory: Stri
     require(failures == 0,"Mixed-route native regression failures")
 
 
+def narrow_replay(mut app: Demo) raises:
+    # Repeat the endpoint edit with a 1024-point content width. The spatial
+    # grab point still fits, but the projected handle tip is outside the copy.
+    if app.changed:
+        app.action(Control.REPROJECT)
+    var kind = app.copy.kind
+    var revision = app.copy.revision()
+    var depth = app.copy.depth()
+    var initial = app.copy.value()
+    var peak = kind.maximum()
+    var draft = 230 if kind == Consumer.CANVAS else 700
+    require(app.copy.preview(draft),"Pending copy preview failed")
+    var mismatch = Record(revision,initial+1,peak).encode(kind)
+    require(not app.apply(mismatch) and app.copy.draft and app.copy.value(True) == draft,"Rejected replay lost the draft")
+    var first = Record(revision,initial,peak).encode(kind)
+    require(app.apply(first) and not app.copy.draft and app.copy.value() == peak,"Valid replay did not replace draft")
+    var resize = Event()
+    resize.kind = WINDOW_RESIZED_KIND
+    resize.size.width = 1024
+    resize.size.height = 760
+    app.dispatch(resize)
+    require(app.copy.bounds.width == 354,"Unexpected narrow copy width")
+    require(not app.apply(first) and app.copy.value() == peak and app.copy.depth() == depth+1,"Stale replay changed the endpoint")
+    var second = Record(revision+1,peak,0).encode(kind)
+    require(app.apply(second) and app.copy.value() == 0 and not app.copy.draft,"Narrow replay failed")
+    require(not app.apply(second) and app.copy.revision() == revision+2 and app.copy.depth() == depth+2,"Repeated replay changed history")
+    if kind == Consumer.SPATIAL:
+        require(app.copy.spatial.metric(SpatialMetric.SELECTED) == 101 and app.copy.history_floor == 1,"Replay changed selection or fixture reservation")
+        require(abs(app.copy.spatial.world_transform(101,SpatialComponent.X,False)) < 1e-10,"Replay missed world X")
+    require(app.copy.undo() and app.copy.value() == peak and not app.apply(second),"Undo revived a stale command")
+    require(app.copy.undo() and app.copy.value() == initial and app.copy.depth() == depth and app.copy.revision() == revision+4,"Narrow replay undo mismatch")
+
+
 def replay(mut window: MacOSWindowInstance, mut app: Demo, directory: String) raises:
     drain(window,app)
     var initial = app.source.value()
@@ -797,6 +848,7 @@ def replay(mut window: MacOSWindowInstance, mut app: Demo, directory: String) ra
             require(app.source.undo(),"Retained native edit could not undo")
         require(not app.source.undo() and app.source.depth() == 0,"Undo escaped retained native history")
     mixed_replay(window,app,directory)
+    narrow_replay(app)
     print("PASS native field-editor insertion and AppKit key dispatch; numeric and pointer preview; held Escape; commit/one undo; semantic recording; resize/reproject/replay; repeat stale; undo ABA stale; identity/malformed/from rejection; invalid input; drag range/return; endpoints; later revision; capture loss; spatial history rollover")
 
 
