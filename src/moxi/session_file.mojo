@@ -449,7 +449,14 @@ __extension Optional(SessionValue, _SessionContainer):
 
     def to_session_json(self) raises -> String:
         if self:
-            return _encode(self.value())
+            var payload = _encode(self.value())
+            # Only null starts with n in JSON. Decoding it would lose presence.
+            var reader = _SessionReader(payload)
+            if reader.peek() == "n":
+                reader.skip_value()
+                reader.finish()
+                raise Error("A present Optional cannot encode its value as null")
+            return payload^
         return "null"
 
     @staticmethod

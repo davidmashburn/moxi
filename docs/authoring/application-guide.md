@@ -373,6 +373,11 @@ The codec handles strings, booleans, integers through 64 bits, finite
 `Optional`. Implement `SessionValue` to give a type its own wire format.
 The gearbox uses this for enum names so Python and Mojo can read the same file.
 
+JSON `null` means an absent `Optional`. Saving a present value that also
+encodes as `null` fails before replacing the previous file. For example,
+to distinguish an unset field, an explicit clear and a value, use a custom
+`SessionValue` with a tag for each state.
+
 The callback passed to `edit` is one undo step. If it raises, the model
 rolls back. For an edit spanning several events, call `begin` on the first
 change and `commit` once at the end.

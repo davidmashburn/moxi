@@ -267,6 +267,72 @@ def _nested_defaults_contract(root: String) raises:
         assert_equal(_read(file.path), source)
 
 
+struct NestedNote(SessionState):
+    var note: Optional[Optional[Int]]
+
+    def __init__(out self):
+        self.note = Optional[Optional[Int]](Optional[Int]())
+
+
+struct NullValue(SessionValue, ImplicitlyCopyable):
+    var malformed: Bool
+
+    def __init__(out self, malformed: Bool = False):
+        self.malformed = malformed
+
+    def to_session_json(self) raises -> String:
+        return "nullx" if self.malformed else " \r\nnull\t"
+
+    @staticmethod
+    def from_session_json(source: String) raises -> Self:
+        return Self()
+
+
+def _optional_contract(root: String) raises:
+    var file = SessionFile[NestedNote](root + "/nested/note.json")
+    var original = session_decode[NestedNote]('{"note":7}')
+    file.save(original)
+    var before = _read(file.path)
+    assert_equal(file.load().note.value().value(), 7)
+
+    # Missing uses the constructor default. Explicit null clears the outer layer.
+    var pending = session_decode[NestedNote]("{}")
+    assert_true(Bool(pending.note))
+    assert_true(not pending.note.value())
+    var rejected = False
+    try:
+        file.save(pending)
+    except error:
+        rejected = String(error).find("present Optional") >= 0
+    assert_true(rejected)
+    assert_equal(_read(file.path), before)
+    assert_equal(len(listdir(root + "/nested")), 1)
+    assert_equal(file.load().note.value().value(), 7)
+
+    var empty = session_decode[NestedNote]('{"note":null}')
+    assert_true(not empty.note)
+    file.save(empty)
+    assert_true(not file.load().note)
+    file.save(original)
+    assert_equal(file.load().note.value().value(), 7)
+
+    # The same ambiguity can arise from a custom codec, even with whitespace.
+    assert_equal(session_encode(NullValue()), " \r\nnull\t")
+    rejected = False
+    try:
+        _ = session_encode(Optional[NullValue](NullValue()))
+    except error:
+        rejected = String(error).find("present Optional") >= 0
+    assert_true(rejected)
+    rejected = False
+    try:
+        _ = session_encode(Optional[NullValue](NullValue(True)))
+    except error:
+        rejected = String(error).find("Trailing data") >= 0
+    assert_true(rejected)
+    assert_equal(session_encode(Optional[String](String("null"))), '"null"')
+
+
 def _file_contract(root: String) raises:
     var missing_parent = root + "/missing"
     var file = SessionFile[State](missing_parent + "/session.json")
@@ -394,6 +460,7 @@ def _large_unicode_contract(root: String) raises:
 
 def _check_files(root: String) raises:
     _nested_defaults_contract(root)
+    _optional_contract(root)
     _file_contract(root)
     _large_unicode_contract(root)
 
