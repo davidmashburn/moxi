@@ -141,7 +141,8 @@ def layout(layer, data, width=560., height=416.):
         aspect=max(1.,width)/max(1.,height)
         xd=(-max(1.,aspect)/.9,max(1.,aspect)/.9);yd=(-max(1.,1/aspect)/.9,max(1.,1/aspect)/.9)
     if mark in (WaveBMark.PIE,WaveBMark.DONUT,WaveBMark.POLAR_BAR,WaveBMark.NIGHTINGALE,WaveBMark.RADIALBAR):
-        if min(v)<0 or max(v)<=0: raise ValueError('radial values must be nonnegative and include a positive value')
+        maximum = max(v)
+        if min(v)<0 or maximum<=0: raise ValueError('radial values must be nonnegative and include a positive value')
         proportional = mark in (WaveBMark.PIE, WaveBMark.DONUT)
         if proportional:
             total = sum(v)
@@ -156,7 +157,8 @@ def layout(layer, data, width=560., height=416.):
             elif mark is WaveBMark.RADIALBAR:
                 outer=1-i/n-.125/n;inner=1-(i+1)/n+.125/n
                 sector(i,'track',pi/2-2*pi,pi/2,outer,inner,(.9,.9,.9,1.),False)
-                sector(i,'arc',pi/2-2*pi*value/max(v),pi/2,outer,inner,color)
+                span = 2*pi*(value/maximum) if maximum < float_info.min else 2*pi*value/maximum
+                sector(i,'arc',pi/2-span,pi/2,outer,inner,color)
             else:
                 span=2*pi/n;gap=span*.1 if mark is WaveBMark.POLAR_BAR else 0.
                 sector(i,'wedge',angle-span+gap,angle-gap,value/max(v),color=color);angle-=span

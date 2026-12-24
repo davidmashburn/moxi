@@ -81,6 +81,20 @@ def test_subnormal_sectors_match_equal_halves(mark, weight):
     assert f.to_svg() == halves(1.).to_svg()
 
 
+def test_subnormal_radialbar_matches_full_and_quarter_turns():
+    c = case('radialbar')
+    def rings(w):
+        return figure(c, columns={c['x']: ['A']*4, c['y']: [4*w, 0, w, 4*w]})
+
+    f = rings(math.ulp(0.))
+    # Just inside the clockwise ends of the full and quarter turns.
+    for x, y, row in [(325, 72, 0), (397, 233, 2)]:
+        hit = f.hit_test(x, y, 0)
+        assert hit is not None and hit['row_index'] == row and hit['source_rows'] == [row]
+    assert f.hit_test(328, 120, 0) is None  # Zero row has only a decorative track.
+    assert f.to_svg() == rings(1.).to_svg()
+
+
 def test_polar_uses_upstream_clockwise_radians():
     c=case('polar');c['columns']['angle']=[0,math.pi/2,math.pi,3*math.pi/2,0,0,0]
     r=result(c);points=[g for g in r.glyphs if g.part=='sample']
