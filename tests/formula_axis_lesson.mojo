@@ -3,7 +3,8 @@ from std.testing import assert_true, assert_equal
 from moxi import Rect
 from moxi.event import Event, CLICK_KIND, TEXT_INPUT_KIND
 from moxi.geometry import Point
-from moxi_math import open_math_font, close_math_font, MathFont
+from moxi_math import open_math_font, close_math_font, MathFont, MathEditor, MathPosition, parse_math
+from moxi_math.model import MAX_TOKEN_BYTES
 from moxi_math.editor import MathCommand
 from moxi_math.view import MATH_COMMAND_BASE, MATH_SOURCE, MathToolPanel
 from moxi_demo.formula_catalog import FormulaHostedDemo
@@ -21,9 +22,53 @@ def click(view_bounds: Rect, mut demo: FormulaHostedDemo, target: Int) raises:
     assert_true(demo.update(event, view))
 
 
+def check_ranged_input() raises:
+    var editor = MathEditor("frac(abc, d)")
+    var leaf = editor.state.caret.id
+    editor.state.set_caret(MathPosition(leaf, 2))
+    editor.state.set_caret(MathPosition(leaf, 1), True)
+    editor.state.insert("X")
+    editor.state.command(MathCommand.UNDO)
+    var revision = editor.state.document.revision
+    var event = Event()
+    event.kind = TEXT_INPUT_KIND
+    event.replacement_start = 1
+    event.replacement_end = 2
+    var large = String()
+    for _ in range(MAX_TOKEN_BYTES):
+        large += "x"
+    for invalid in ["a\x00b", large]:
+        event.text = invalid
+        assert_true(editor.route(event))
+        assert_equal(editor.state.document.text(), "frac(abc, d)")
+        assert_equal(editor.state.source.text, "frac(abc, d)")
+        # NUL is rejected before editing. An overlong result instead
+        # rolls back a transaction, which may invalidate the revision.
+        if invalid != large:
+            assert_equal(editor.state.document.revision, revision)
+        assert_equal(editor.state.selection_anchor.id, leaf)
+        assert_equal(editor.state.selection_anchor.offset, 2)
+        assert_equal(editor.state.caret.id, leaf)
+        assert_equal(editor.state.caret.offset, 1)
+        assert_equal(len(editor.state.undo_stack), 0)
+        assert_equal(len(editor.state.redo_stack), 1)
+    editor.state.command(MathCommand.REDO)
+    assert_equal(editor.state.document.text(), "frac(aXc, d)")
+    event.text = "β"
+    assert_true(editor.route(event))
+    assert_equal(editor.state.document.text(), "frac(aβc, d)")
+    assert_equal(parse_math(editor.state.source.text).text(), "frac(aβc, d)")
+    event.text = ""
+    assert_true(editor.route(event))
+    assert_equal(editor.state.document.text(), "frac(ac, d)")
+    editor.state.command(MathCommand.UNDO)
+    assert_equal(editor.state.document.text(), "frac(aβc, d)")
+
+
 def main() raises:
     open_math_font("assets/math/STIXTwoMath-Regular.otf")
     try:
+        check_ranged_input()
         var demo = FormulaHostedDemo()
         var phone = Rect(0, 0, 390, 720)
         var phone_inset = Rect(12, 62, 390, 778)

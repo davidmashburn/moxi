@@ -785,9 +785,11 @@ struct MathEditorState(ImplicitlyCopyable):
             self._wrap(MathKind.SUM if command == MathCommand.SUM else MathKind.INTEGRAL, 4, 3, 0)
         self.commit()
 
-    def insert(mut self, text: String) raises:
+    def _validate_insert(self, text: String) raises:
         if text.byte_length()>MAX_TEXT or "\x00" in text:
             raise Error("Math text size/NUL limit")
+    def insert(mut self, text: String) raises:
+        self._validate_insert(text)
         if text == "":
             return
         if self.symbol_entry:

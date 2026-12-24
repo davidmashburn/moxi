@@ -373,6 +373,7 @@ struct MathEditor(Component):
         if event.kind==TEXT_INPUT_KIND and not self.state.text_mode:
             self.state.composition=""
             if event.replacement_start>=0 and self.state.selected<0 and not self.state.symbol_entry and self.state.document.nodes[self.state.index()].kind==MathKind.TOKEN and (not self.state.has_range_selection() or self.state.has_text_selection()):
+                self.state._validate_insert(event.text)
                 var i=self.state.index()
                 var text=TextInputState(self.state.document.nodes[i].text)
                 if text.replace_text_range(event.text,event.replacement_start,event.replacement_end):
