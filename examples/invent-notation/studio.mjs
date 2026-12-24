@@ -8,10 +8,20 @@ const persistence = openScore();
 let doc = persistence.doc, history = [], recoveryURLs = [];
 let compiled, plotRequest = 0;
 function report(message) { $("status").textContent = message; }
+let pendingImport = null;
+function cancelImport() {
+  if (!pendingImport) return;
+  pendingImport = null;
+  report("Import cancelled to keep your edits. Choose the file again to import.");
+}
+for (const id of ["rules", "note", "beats", "radius"]) {
+  $(id).addEventListener("input", cancelImport);
+}
 function change(fn, message, reset = false) {
   try {
     const next = fn(doc);
     persistence.save(next);
+    cancelImport();
     history.push(doc);
     doc = next;
     if (reset) resetForm();
@@ -48,6 +58,7 @@ function selectSlot(id) {
   try {
     const next = edit(doc, d => { d.selected = id; });
     persistence.save(next);
+    cancelImport();
     doc = next;
     draw();
     $("slot-" + id).focus();
@@ -165,6 +176,7 @@ $("undo").onclick = () => {
   if (!history.length) return;
   try {
     persistence.save(history.at(-1));
+    cancelImport();
     doc = history.pop();
     resetForm(); draw(); report("Edit undone.");
   } catch (error) { report(error.message); }
@@ -180,10 +192,19 @@ $("export-notation").onclick = () => {
 $("import-notation").onchange = async event => {
   const file = event.target.files[0];
   if (!file) return;
+  event.target.value = "";
+  const request = pendingImport = {};
+  report("Reading notation…");
   try {
     if (file.size > Handoff.maxBytes) throw new Error('Notation bundle is too large.');
-    const next = unpackNotation(await file.text());
+    const source = await file.text();
+    if (pendingImport !== request) return;
+    const next = unpackNotation(source);
+    pendingImport = null;
     change(() => next, 'Notation and starter score imported.', true);
-  } catch (error) { report('Import rejected. ' + error.message); }
-  finally { event.target.value = ''; }
+  } catch (error) {
+    if (pendingImport !== request) return;
+    pendingImport = null;
+    report('Import rejected. ' + error.message);
+  }
 };

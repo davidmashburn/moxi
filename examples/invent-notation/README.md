@@ -75,6 +75,9 @@ slot IDs, selected slot, next ID and sketch. Import replaces the active score an
 can be undone. Recovery archives stay in the receiving profile. The importer
 accepts version 1 bundles using this editor's phrase grammar. It rejects
 incompatible versions, invalid scores and oversized bundles before saving.
+If you edit the score, change a draft, select a slot or undo while the file is
+being read, the editor keeps your changes and cancels the import. Choosing
+another file supersedes the first choice even if the new file is rejected.
 Apply form edits before downloading to include them in the saved score.
 
 Run `node examples/invent-notation/handoff.test.mjs` to check both timing modes.

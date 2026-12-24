@@ -191,6 +191,71 @@ def replay(page, url, output):
 
 
 
+def delayed_handoff(page, bundle_path, invalid_path):
+    """Hold a real file read until the subsequent edit or import has finished."""
+    chooser = page.locator("#import-notation")
+    status = page.locator("#status")
+    motion = page.locator("[name=motion]")
+
+    def hold(path):
+        chooser.evaluate("""input => {
+          const handle = input.onchange;
+          input.onchange = event => {
+            input.onchange = handle;
+            const file = input.files[0];
+            const read = file.text.bind(file);
+            file.text = () => new Promise(resolve => {
+              window.finishRead = () => { resolve(read()); return window.pendingRead; };
+            });
+            window.pendingRead = handle(event);
+          };
+        }""")
+        chooser.set_input_files(path)
+
+    def finish():
+        before = page.evaluate("() => ({...localStorage})")
+        message = status.inner_text()
+        page.evaluate("() => window.finishRead()")
+        assert page.evaluate("() => ({...localStorage})") == before
+        expect(status).to_have_text(message)
+
+    hold(bundle_path)
+    motion.fill("New draft μ")
+    finish()
+    expect(motion).to_have_value("New draft μ")
+    hold(bundle_path)
+    page.locator("#note").fill("Still typing")
+    finish()
+    expect(page.locator("#note")).to_have_value("Still typing")
+    page.locator("#note").press("Tab")
+    expect(status).to_have_text("Note saved.")
+
+    hold(bundle_path)
+    page.locator("#undo").click()
+    finish()
+    expect(page.locator("#undo")).to_be_disabled()
+    hold(bundle_path)
+    chooser.set_input_files(invalid_path)
+    expect(status).to_contain_text("Import rejected.")
+    finish()
+    expect(page.locator("#undo")).to_be_disabled()
+    # A delayed success cannot add a second Undo step after a retry.
+    hold(bundle_path)
+    chooser.set_input_files(bundle_path)
+    expect(status).to_have_text("Notation and starter score imported.")
+    finish()
+    page.locator("#undo").click()
+    expect(page.locator("#undo")).to_be_disabled()
+
+    hold(invalid_path)
+    chooser.set_input_files(bundle_path)
+    expect(status).to_have_text("Notation and starter score imported.")
+    finish()
+    page.locator("#undo").click()
+    expect(page.locator("#undo")).to_be_disabled()
+    expect(motion).to_have_value("Sweep")
+
+
 def portable_handoff(browser, url, source_result, output):
     """Move both existing replay scores between fresh, isolated browser profiles."""
     cases = [("serial", source_result["observed_reload"], REVERSE),
@@ -231,6 +296,7 @@ def portable_handoff(browser, url, source_result, output):
                 assert target.evaluate("() => ({...localStorage})") == before
                 expect(target.locator("[name=motion]")).to_have_value("Unapplied μ")
                 assert target.locator("#summary").inner_text() == summary
+            delayed_handoff(target, bundle_path, invalid_path)
             target.locator("#import-notation").set_input_files(bundle_path)
             expect(target.locator("#status")).to_have_text("Notation and starter score imported.")
             assert json.loads(target.evaluate("key=>localStorage.getItem(key)", SCORE_KEY)) == original
