@@ -182,6 +182,9 @@ struct SvgSceneRenderer(SceneRenderer):
                     "rtl" if command.text_style.direction == 3 else "ltr",
                     "\"",
                 )
+            # SVG normally trims and collapses spaces that the scene measured.
+            if command.text.startswith(" ") or command.text.endswith(" ") or "  " in command.text:
+                style += " xml:space=\"preserve\""
             var x = command.bounds.x
             var y = command.bounds.y + command.bounds.height
             # At a translated origin, Chromium rounds native text selection

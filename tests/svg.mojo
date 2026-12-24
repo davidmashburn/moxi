@@ -34,8 +34,22 @@ def test_clip_ids() raises:
         test_check("moxi-clip-5" not in renderer.markup())
 
 
+def test_text_spacing() raises:
+    var labels = ["A B", "A   B", " C", "D ", "  ", "A  <&>", "α  β"]
+    for i in range(len(labels)):
+        var scene = Scene()
+        scene.append_text(1, labels[i], Rect(4, 2, 80, 12), Color(0, 0, 0, 1))
+        var renderer = SvgSceneRenderer(100, 20, translate_text=i % 2 == 0)
+        renderer.render_scene(scene)
+        var markup = renderer.markup()
+        test_check(("xml:space=\"preserve\"" in markup) == (i != 0))
+        var escaped = "A  &lt;&amp;&gt;" if i == 5 else labels[i]
+        test_check(String(">", escaped, "</text>") in markup)
+
+
 def main() raises:
     test_clip_ids()
+    test_text_spacing()
     var symbols = Scene()
     symbols.append_rounded_rect(1, Rect(2, 4, 6, 6), Color(1, 0, 0, 0.5), 3)
     symbols.append_rounded_rect(2, Rect(12, 4, 8, 6), Color(1, 0, 0, 1), 3)
