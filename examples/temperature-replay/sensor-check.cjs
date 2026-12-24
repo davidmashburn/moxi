@@ -166,7 +166,7 @@ const recalibrated = model.readSessions(JSON.stringify(changedCalibration));
 assert.equal(recalibrated.coefficient, model.coefficient);
 assert.notDeepEqual(recalibrated.radii, model.radii);
 
-// Run the unchanged presentation consumer against a minimal headless DOM.
+// Run the presentation consumer against a minimal headless DOM.
 // No native geometry is fabricated or validated here: frame slots are absent.
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -179,13 +179,29 @@ function consume(sensor) {
     if (id === 'scenario' && elements.get(id).value === '10') elements.get(id).value = 'temperature';
     return elements.get(id);
   };
+  const events = new EventTarget();
   const context = vm.createContext({TemperatureReplay: temperature, SensorForecast: sensor,
+    addEventListener: events.addEventListener.bind(events),
     document: {getElementById: get, createElement: () => ({children: [], append(c) {this.children.push(c);}})},
     setInterval() {throw new Error('Unexpected wall clock playback');}, clearInterval() {}});
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'consumer.js'), 'utf8'), context);
+  // History traversal can restore form values without input or change events.
+  get('scenario').value = 'D';
+  get('cursor').value = '130';
+  events.dispatchEvent(new Event('pageshow'));
+  assert.equal(get('plot').dataset.frame, 'D:130');
+  assert.match(get('scenario-title').textContent, /session D/);
+  assert.match(get('route').textContent, /130–160 s/);
+  assert.match(get('details').textContent, /845\.82 arbitrary units/);
+  assert.equal(get('plot-error').hidden, false);
+  get('cursor').value = '140';
+  get('cursor').oninput();
+  assert.equal(get('plot').dataset.frame, 'D:140');
+
   const result = [];
   for (const id of ['temperature', ...sensor.evaluation.map(s => s.id)]) {
-    get('scenario').onchange({target: {value: id}});
+    get('scenario').value = id;
+    get('scenario').onchange({target: get('scenario')});
     for (let time = 10; time <= 210; time += 10) {
       get('cursor').value = String(time); get('cursor').oninput();
       result.push(Object.fromEntries(['plot', 'route', 'details', 'verdict', 'scores'].map(k =>

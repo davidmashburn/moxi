@@ -48,15 +48,21 @@ function select(time) { pause(); cursor.value = time; draw(); }
 cursor.oninput = () => select(cursor.value);
 get('reset').onclick = () => select(cursor.min);
 get('inspect').onclick = () => select(TemperatureReplay.driftTime);
-get('scenario').onchange = event => {
-  selected = event.target.value;
+function selectSession(id, time) {
+  selected = id;
   const legacy = selected === ReplaySession.TEMPERATURE;
   get('scenario-title').textContent = legacy ? 'Original temperature replay' : `Held-out proxy session ${selected}`;
   get('inspect').textContent = legacy ? 'Inspect reversal' : 'Inspect 120 s';
   get('context').textContent = legacy ? 'Original held-out session B and calibration session A are unchanged. Full trace is shown retrospectively.' :
     `Artificial indoor CO2 proxy · ${current().regime} construction. Forecasts use previous/current temperature and proxy at origin only. Full future traces are visible for retrospective inspection.`;
-  select(cursor.min);
-};
+  select(time);
+}
+get('scenario').onchange = event => selectSession(event.target.value, cursor.min);
+// History traversal can restore both controls after initialization without events.
+globalThis.addEventListener('pageshow', () => {
+  const id = get('scenario').value;
+  if (get('plot').dataset.frame !== id + ':' + cursor.value) selectSession(id, cursor.value);
+});
 get('play').onclick = () => {
   if (timer) return pause();
   if (cursor.value === cursor.max) select(cursor.min);
@@ -79,4 +85,4 @@ for (const score of resultRows) {
   get('results').append(tr);
 }
 get('provenance').textContent = frames ? `${frames.manifest.consumer}. ${frames.manifest.frameCount} offline frames; browser controls replay these exported scenes. Source ${frames.manifest.revision.slice(0, 7)}; ${frames.manifest.compiler}.` : 'Moxi build unavailable.';
-get('scenario').onchange({target: get('scenario')});
+selectSession(get('scenario').value, cursor.value);
