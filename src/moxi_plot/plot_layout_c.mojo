@@ -612,12 +612,16 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
             days.append(ordinal)
             low=min(low,values[i])
             high=max(high,values[i])
+        # Only halve overflowing spans so tiny finite ranges retain their precision.
+        var scale = Float32(1) if isfinite(high-low) else Float32(0.5)
+        low *= scale
+        high *= scale
         result.layout_x_max=Float32(weeks)
         result.layout_y_max=7
         for i in range(n):
             var week=Float32(days[i]//7)
             var dow=Float32(days[i]%7)
-            var v=(values[i]-low)/(high-low) if high>low else Float32(0.5)
+            var v=(values[i]*scale-low)/(high-low) if high>low else Float32(0.5)
             _c_g(result,data,i,PlotGlyphKind.RECT,"day",week,6-dow,week+1,7-dow,Color(0.9-0.7*v,0.95-0.4*v,1-0.2*v,1))
     elif m == PLOT_BARBS:
         var x = _c_column(data,layer.x_field)

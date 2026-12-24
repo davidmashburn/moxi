@@ -79,6 +79,51 @@ def check_sankey_label_priority() raises:
     test_check(tied_labels == 5)
 
 
+def check_calendar_colors(low: Float32, high: Float32, fraction: Float32) raises:
+    # Preserve source order across the leap day even when the finite span overflows.
+    var data = PlotDataTable()
+    _ = data.add_string_column("date")
+    _ = data.add_float_column("value")
+    var dates: List[String] = ["2024-02-29", "2024-03-01", "2024-02-28"]
+    var values = [low if low == high else Float32(0), high, low]
+    var day_y: List[Float32] = [2, 1, 3]
+    var expected: List[Float32] = [fraction, 1, 0]
+    for i in range(3):
+        _ = data.append_with_key(71 - i * 13, 0, 0)
+        _ = data.set_string_field("date", i, dates[i])
+        _ = data.set_float_field("value", i, values[i])
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_CALENDAR_HEATMAP, "Calendar", "date", "value")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    test_check(spec.add_click_select())
+    test_check(spec.validate_data(data))
+    var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+    test_check(len(view.runtime.plot.series[0].points) == 3)
+    for i in range(3):
+        var p = view.runtime.plot.series[0].points[i]
+        test_check(p.x == 8 and p.y == day_y[i])
+        var key = data.key_at(i)
+        test_check(p.row_key == key and len(p.source_keys) == 1 and p.source_keys[0] == key)
+        var v = expected[i] if high > low else Float32(0.5)
+        test_check(abs(p.color.red - (0.9 - 0.7*v)) < 1e-6)
+        test_check(abs(p.color.green - (0.95 - 0.4*v)) < 1e-6)
+        test_check(abs(p.color.blue - (1 - 0.2*v)) < 1e-6)
+        p.x = (p.x + p.x2) * 0.5
+        p.y = (p.y + p.y2) * 0.5
+        var click = Event()
+        click.kind = CLICK_KIND
+        click.position = view.runtime.plot.screen_point(p)
+        test_check(view.dispatch(click))
+        test_check(view.selected_count() == 1 and view.runtime.selection().contains(key))
+    for date in ["2024-02-29", "2024-02-30"]:
+        var invalid = data.clone()
+        _ = invalid.set_string_field("date", 1, date)
+        test_check(not spec.validate_data(invalid))
+        test_check(not view.replace_data(invalid) and not view.request_data(invalid))
+        test_check(not view.pending_data_valid and view.data_table_csv() == data.csv())
+        test_check(view.selected_count() == 1 and view.runtime.selection().contains(data.key_at(2)))
+
+
 def check_compact_labels(mut plot: Plot) raises:
     # Offset the surface to catch local/global placement errors. Only label
     # ink uses pure green. Keep the legend hidden independently of the labels.
@@ -130,6 +175,13 @@ def check_case(name: String, document: String, data: PlotDataTable, changed: Plo
     test_check(spec.validate_data(data))
     print("spec|",name,"|",spec.to_json())
     var plot=plot_from_spec(spec,data,Rect(0,0,640,480))
+    if plot.series[0].kind == PLOT_CALENDAR_HEATMAP:
+        var big = Float32(3.4028234e38)
+        check_calendar_colors(-1, 1, 0.5)
+        check_calendar_colors(-big, big, 0.5)
+        check_calendar_colors(-big, big/2, Float32(2)/3)
+        check_calendar_colors(-big/2, big, Float32(1)/3)
+        check_calendar_colors(big, big, 0.5)
     test_check(plot.series[0].has_layout_domain)
     test_check(plot.build_render_packet().fallback_required)
     var accessible = plot.accessibility()

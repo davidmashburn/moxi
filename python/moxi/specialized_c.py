@@ -272,9 +272,14 @@ def layout(layer, data):
         year=dates[0].year
         if any(d.year!=year or d.isoformat()!=s for d,s in zip(dates,raw)) or len(set(raw))!=n:raise ValueError('calendar needs unique ISO dates in one year')
         jan=date(year,1,1);offset=(jan.weekday()+1)%7;weeks=((date(year,12,31)-jan).days+offset)//7+1;xd,yd=(0.,float(weeks)),(0.,7.)
-        low,high=min(values),max(values)
+        low, high = min(values), max(values)
+        # Only halve overflowing spans so tiny finite ranges retain their precision.
+        scale = 1.0 if isfinite(high - low) else 0.5
+        low, high = low * scale, high * scale
+        span = high - low
         for i,d in enumerate(dates):
-            day=(d-jan).days+offset;week,dow=divmod(day,7);v=(values[i]-low)/(high-low) if high>low else .5
+            day=(d-jan).days+offset;week,dow=divmod(day,7)
+            v = (values[i] * scale - low) / span if span > 0 else .5
             rect(i,'day',(week,6-dow),(week+1,7-dow),color=(.9-.7*v,.95-.4*v,1.-.2*v,1.))
     elif mark is WaveCMark.BARBS:
         x=col(layer.x);y=col(layer.y);u=col(layer.series_fields[0]);v=col(layer.series_fields[1])

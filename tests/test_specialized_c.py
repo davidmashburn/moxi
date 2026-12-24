@@ -112,3 +112,87 @@ def test_calendar_and_flow_svg_annotations_are_outside_source_table():
     texts = [el.text for el in ET.fromstring(f.to_svg()).findall('.//{*}text')]
     assert texts.count('<A&>') == 1
     assert len(f.table()) == len(columns['source'])
+
+
+@pytest.mark.parametrize(
+    "values, reference, channel_tolerance",
+    [
+        pytest.param((1e308, -1e308, 0), (1, -1, 0), 0, id="large"),
+        pytest.param((sys.float_info.max, -sys.float_info.max, 0), (1, -1, 0), 0, id="max"),
+        pytest.param(
+            (sys.float_info.max / 2, -sys.float_info.max, 0), (1, -2, 0), 1, id="asymmetric",
+        ),
+        pytest.param(
+            (sys.float_info.max, -sys.float_info.max / 2, 0), (2, -1, 0), 1, id="asymmetric-positive",
+        ),
+        pytest.param((5e-324, -5e-324, 0), (1, -1, 0), 0, id="subnormal"),
+    ],
+)
+def test_calendar_normalization_preserves_colors_and_source_rows(values, reference, channel_tolerance):
+    from xml.etree import ElementTree as ET
+
+    case = next(c for c in CASES if c['id'] == 'calendar_heatmap')
+    # Use nonchronological input spanning leap day.
+    dates = ('2024-03-01', '2024-02-28', '2024-02-29')
+    f = figure(case, {'date': dates, 'value': values})
+    usual = figure(case, {'date': dates, 'value': reference})
+    actual = layout(f.spec.layers[0], f.data)
+    expected = layout(usual.spec.layers[0], usual.data)
+    assert expected.glyphs[0].color == pytest.approx((.2, .55, .8, 1))
+    assert expected.glyphs[1].color == pytest.approx((.9, .95, 1, 1))
+    v = -reference[1] / (reference[0] - reference[1])
+    assert expected.glyphs[2].color == pytest.approx((.9 - .7*v, .95 - .4*v, 1 - .2*v, 1))
+    bounds = [(8, 1, 9, 2), (8, 3, 9, 4), (8, 2, 9, 3)]
+    assert [g.bounds for g in actual.glyphs] == bounds
+    for row, (glyph, control) in enumerate(zip(actual.glyphs, expected.glyphs)):
+        assert glyph.color == pytest.approx(control.color, abs=1e-14, rel=0)
+        assert (glyph.row, glyph.source_rows) == (row, (row,))
+    assert [(r['row_index'], r['date'], r['value']) for r in f.table()] == [
+        (row, date, value) for row, (date, value) in enumerate(zip(dates, values))
+    ]
+
+    svg, png = f.to_svg(), f.to_png()
+    if channel_tolerance == 0:
+        assert (svg, png) == (usual.to_svg(), usual.to_png())
+    rgba = f.to_rgba()
+    control_rgba = usual.to_rgba()
+    rects = ET.fromstring(svg).findall(".//{*}rect[@data-mark='calendar_heatmap']")
+    assert len(rects) == len(dates)
+    for row, rect in enumerate(rects):
+        x = float(rect.get('x')) + float(rect.get('width')) / 2
+        y = float(rect.get('y')) + float(rect.get('height')) / 2
+        hit = f.hit_test(x, y, tolerance=0)
+        assert hit is not None
+        assert (hit['mark'], hit['part'], hit['row_index'], hit['source_rows']) == (
+            case['id'], 'day', row, [row],
+        )
+        pixel = 4 * (round(y) * f.width + round(x))
+        red, green, blue, alpha = rgba[pixel:pixel + 4]
+        assert alpha == 255
+        assert rect.get('fill') == f'rgba({red},{green},{blue},1)'
+        # Asymmetric rounding at a half-channel boundary can shift one byte by one.
+        assert rgba[pixel:pixel + 4] == pytest.approx(
+            tuple(control_rgba[pixel:pixel + 4]), abs=channel_tolerance, rel=0,
+        )
+
+
+def test_calendar_constant_uses_midpoint_color():
+    case = next(c for c in CASES if c['id'] == 'calendar_heatmap')
+    columns = {'date': ['2024-02-28', '2024-02-29'], 'value': [sys.float_info.max] * 2}
+    f = figure(case, columns)
+    colors = [g.color for g in layout(f.spec.layers[0], f.data).glyphs]
+    assert colors == [pytest.approx((.55, .75, .9, 1))] * 2
+
+
+@pytest.mark.parametrize(
+    "dates, values, reason",
+    [
+        pytest.param(('2024-02-29', '2024-02-29'), (1, 2), 'unique ISO', id="duplicate"),
+        pytest.param(('2024-02-28', '2024-02-29'), (1, math.inf), 'finite numeric', id="infinity"),
+        pytest.param(('2024-02-28', '2024-02-29'), (1, math.nan), 'finite numeric', id="nan"),
+    ],
+)
+def test_calendar_rejects_duplicate_dates_and_nonfinite_values(dates, values, reason):
+    case = next(c for c in CASES if c['id'] == 'calendar_heatmap')
+    with pytest.raises(ValueError, match=reason):
+        figure(case, {'date': dates, 'value': values})
