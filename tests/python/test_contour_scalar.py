@@ -238,3 +238,23 @@ def test_adjacent_float_filled_band_label_includes_actual_maximum():
     titles = [e.text for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}title')]
     assert titles == [glyph.label]
     assert [row['label'] for row in f.accessibility() if row['role'] == 'glyph'] == [glyph.label]
+
+
+@pytest.mark.parametrize('low,high', [
+    (-1e15, .01), (-1e15, .1), (1., nextafter(1., 2.)),
+])
+def test_maximum_plateau_owns_one_closed_band_and_its_hit(low, high):
+    payload = dict(x='x', y='y', channels=dict(y2_field='z'),
+                   columns=dict(x=[0, 1, 2]*2, y=[0]*3 + [1]*3, z=[low, high, high]*2))
+    f, _ = figure('contourf', payload)
+    glyphs = layout(f.spec.layers[0], f.data).glyphs
+    plateau, = [g for g in glyphs if g.row == 1]
+    assert plateau.bounds == (1., 0., 2., 1.)
+    assert plateau.label.endswith(f', {high!r}]')
+    assert plateau.part == ('band:4' if low == 1. else 'band:7')
+    assert list(plateau.source_rows) == [1, 2, 5, 4]
+    titles = [e.text for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}title')]
+    assert titles[-1] == plateau.label
+    # Click the center of the right-hand cell in the default 640 × 480 view.
+    hit = f.hit_test(468., 236., 1.)
+    assert hit and hit['row_index'] == 1 and hit['source_rows'] == [1, 2, 5, 4]

@@ -1,12 +1,13 @@
 """Native typed-scalar precision, affine geometry, labels and atomic updates."""
 from std.math import isfinite
 from moxi import Rect, Color, test_check, CanvasSceneRenderer
-from moxi_plot.plot_data import PlotDataTable
+from moxi_plot.plot_data import PlotDataTable, COLUMN_INT64, COLUMN_TIMESTAMP, COLUMN_DURATION
 from moxi_plot.plot_wave_b import _b_series
 from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_view import PlotView
+from moxi_plot.plot_point import PlotPoint
 
 
 def grid(base: Float64, step: Float64, wide: Bool=True) raises -> PlotDataTable:
@@ -83,7 +84,54 @@ def check_rejected(name: String, data: PlotDataTable) raises:
         print("rejected|",name,"|mark|",mark,"|old_plot_preserved|true")
 
 
+def check_maximum_plateau(high: Float64) raises:
+    var data = PlotDataTable()
+    _ = data.add_float64_column("z")
+    for i in range(6):
+        _ = data.append_with_key(200+7*i, Float32(i%3), Float32(i//3))
+        _ = data.set_float64_field("z", i, Float64(-1e15) if i%3 == 0 else high)
+    var spec = spec_for(PLOT_CONTOURF)
+    test_check(spec.validate_data(data))
+    var view = PlotView(spec, data, Rect(0,0,640,480))
+    ref series = view.runtime.plot.series[0]
+    test_check(series.count() == 9)
+    ref plateau = series.points[8]
+    test_check(plateau.part == "band:7" and plateau.source_keys_text() == "207,214,235,228")
+    test_check(plateau.text.endswith(String(", ", high, "]")))
+    var center = view.runtime.plot.screen_point(PlotPoint(1.5,0.5))
+    var hit = view.runtime.hit_test(center,1)
+    test_check(hit.found() and hit.row_key == 207)
+
+
+def check_integer_grid_limits() raises:
+    for kind in [COLUMN_INT64, COLUMN_TIMESTAMP, COLUMN_DURATION]:
+        for sign in [-1, 1]:
+            var data = PlotDataTable()
+            test_check(data.add_column("z",kind))
+            var limit = Int64(sign) * 1000000000000000
+            for i in range(4):
+                _ = data.append_with_key(200+7*i,Float32(i%2),Float32(i//2))
+                test_check(data.set_int_field("z",i,0))
+            test_check(data.set_int_field("z",0,limit+Int64(sign)))
+            check_rejected("integer-outside",data)
+            for i in range(4):
+                test_check(data.set_int_field("z",i,limit if i%2 == 0 else limit-Int64(sign)*8))
+            for mark in [PLOT_CONTOUR,PLOT_CONTOURF]:
+                var spec = spec_for(mark)
+                test_check(spec.validate_data(data))
+                # A range of eight at the cap must not collapse to a flat grid.
+                var view = PlotView(spec,data,Rect(0,0,640,480))
+                test_check(view.runtime.plot.series[0].count()==(7 if mark==PLOT_CONTOUR else 8))
+
+
 def main() raises:
+    check_integer_grid_limits()
+    check_maximum_plateau(0.01)
+    check_maximum_plateau(0.1)
+    for sign in [-1, 1]:
+        var outside = grid(-2,4)
+        _ = outside.set_float64_field("z",0,Float64(sign)*(Float64(1e15)+0.125))
+        check_rejected("one-ulp-outside",outside)
     check_ramp("ordinary-f32",-2,4,False)
     check_ramp("ordinary-f64",-2,4)
     check_ramp("decimal-f64",0.1,0.2)

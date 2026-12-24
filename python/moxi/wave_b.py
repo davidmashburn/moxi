@@ -217,7 +217,8 @@ def layout(layer, data, width=560., height=416.):
         if len(xs)<2 or len(ys)<2 or len(xs)*len(ys)!=n or len(set(zip(x,y)))!=n:raise ValueError('contour requires a complete unique rectangular grid of at least 2×2')
         lookup={(a,b):i for i,(a,b) in enumerate(zip(x,y))};xd=(xs[0],xs[-1]);yd=(ys[0],ys[-1]);lo,hi=min(z),max(z)
         if lo==hi: return Layout([],xd,yd,rows)
-        levels=[lo+(hi-lo)*i/CONTOUR_BANDS for i in range(CONTOUR_BANDS+1)]
+        # Reconstructing the last boundary from the span can lose the maximum.
+        levels = [lo] + [lo+(hi-lo)*i/CONTOUR_BANDS for i in range(1, CONTOUR_BANDS)] + [hi]
         level_labels = scalar_level_labels(layer.y2, levels)
         band_labels = scalar_band_labels(layer.y2, levels)
         for gy in range(len(ys)-1):
@@ -237,7 +238,10 @@ def layout(layer, data, width=560., height=416.):
                 else:
                     for k, (lower, upper) in enumerate(zip(levels, levels[1:])):
                         if cell_min == cell_max:
-                            pieces = [pts] if lower <= center < upper or center == upper == hi else []
+                            # Rounded boundaries can coincide on an adjacent-float grid.
+                            if lower == upper:
+                                continue
+                            pieces = [pts] if lower <= cell_min < upper or cell_min == upper == hi else []
                         else:
                             above = [pts] if k == 0 else _regions(pts, lower, True, center)
                             pieces = [piece for region in above for piece in _regions(region, upper, False, center)]

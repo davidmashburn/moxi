@@ -10,7 +10,7 @@ from moxi.geometry import Point
 from moxi.style import Color
 from .plot_point import PlotPoint, PlotGlyphKind, PlotSelectionPolicy
 from .plot_series import PlotSeries, PlotLayoutLabel
-from .plot_data import PlotDataTable, COLUMN_STRING, COLUMN_CATEGORY, COLUMN_BOOL, COLUMN_FLOAT64, COLUMN_FLOAT32
+from .plot_data import PlotDataTable, COLUMN_STRING, COLUMN_CATEGORY, COLUMN_BOOL, COLUMN_FLOAT64, COLUMN_FLOAT32, COLUMN_INT64, COLUMN_TIMESTAMP, COLUMN_DURATION
 from .plot_spec_types import PlotLayer
 from .plot_spec_json import _string_array
 from .plot_scalar import scalar_color, scalar_level_label, scalar_band_label
@@ -70,9 +70,20 @@ def _grid_value(data: PlotDataTable, field: String, row: Int) -> Float64:
     # Grid interpolation and scalar labels already use Float64 internally.
     # Read typed scalar samples before float_field_at can narrow them.
     var index = data.column_index(field)
-    if index >= 0 and data.columns[index].kind == COLUMN_FLOAT64:
-        return data.columns[index].float64_values[row]
+    if index >= 0:
+        var kind = data.columns[index].kind
+        if kind == COLUMN_FLOAT64:
+            return data.columns[index].float64_values[row]
+        if kind == COLUMN_INT64 or kind == COLUMN_TIMESTAMP or kind == COLUMN_DURATION:
+            return Float64(data.int_field_at(field, row))
     return Float64(data.float_field_at(field, row))
+
+
+def _grid_boundary(low: Float64, high: Float64, index: Int) -> Float64:
+    # Adding the span back to low can round away the actual maximum.
+    if index == _CONTOUR_BANDS:
+        return high
+    return low+(high-low)*Float64(index)/Float64(_CONTOUR_BANDS)
 
 
 def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
@@ -121,6 +132,9 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
         var high = low
         for row in range(data.row_count()):
             var value = _grid_value(data,layer.y2_field,row)
+            # The generic numeric check uses Float32 and can round into range.
+            if abs(value) > Float64(1e15):
+                return False
             low = min(low,value)
             high = max(high,value)
         if high > low:
@@ -128,7 +142,7 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
             # Float64, before an eager or queued update can replace the plot.
             var previous = low
             for k in range(1,_CONTOUR_BANDS+1):
-                var boundary = low+(high-low)*Float64(k)/Float64(_CONTOUR_BANDS)
+                var boundary = _grid_boundary(low,high,k)
                 if boundary <= previous:
                     return False
                 previous = boundary
@@ -543,7 +557,7 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
                 center += z/4
             if layer.mark == PLOT_CONTOUR:
                 for k in range(1,_CONTOUR_BANDS):
-                    var level = lo+(hi-lo)*Float64(k)/Float64(_CONTOUR_BANDS)
+                    var level = _grid_boundary(lo,hi,k)
                     if cell_lo <= level and level < cell_hi:
                         for run in _regions(vertices,level,center <= level,center):
                             var a = run[0]
@@ -553,8 +567,8 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
                                 _emit(result,layer,data,corners,PlotGlyphKind.SEGMENT,String("level:",k),points,scalar_color(level,lo,hi),label=scalar_level_label(layer.y2_field,level))
             else:
                 for k in range(_CONTOUR_BANDS):
-                    var lower = lo+(hi-lo)*Float64(k)/Float64(_CONTOUR_BANDS)
-                    var upper = lo+(hi-lo)*Float64(k+1)/Float64(_CONTOUR_BANDS)
+                    var lower = _grid_boundary(lo,hi,k)
+                    var upper = _grid_boundary(lo,hi,k+1)
                     var above = List[List[_ScalarVertex]]()
                     if cell_lo == cell_hi:
                         if cell_lo < lower or cell_lo > upper or (cell_lo == upper and k < _CONTOUR_BANDS-1):
