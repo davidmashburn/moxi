@@ -36,7 +36,7 @@ class PortableConsumerTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "Bash recipes use a POSIX venv")
     def test_smoke_commands_check_the_venv_payload(self):
         prefix = self.root / "venv"
-        venv.EnvBuilder(with_pip=False).create(prefix)
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(prefix)
         site = subprocess.check_output([
             prefix / "bin/python", "-I", "-c",
             "import sysconfig; print(sysconfig.get_path('purelib'))",
