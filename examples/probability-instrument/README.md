@@ -8,6 +8,8 @@ PYTHONPATH=python python3 examples/probability-instrument/instrument.py
 
 Each column of the Moxi stacked-bar plot contains an outcome's probability and the space remaining up to 1. Edit any outcome directly on the plot or through the numeric field. Apply commits the preview in the current tab. Escape discards it. Reload starts a new experiment.
 
+Keyboard activation of Apply or Discard returns focus to Requested P(x), as does Escape during a drag. If a preview request is interrupted, press Enter in that field to retry the same value. The retry only previews. Apply or press Enter again to commit.
+
 With the mean free, the other masses retain their relative proportions. With the mean pinned, assigning probability t to outcome k leaves mass 1 − t for the two remaining outcomes a and b. The mean is attainable precisely when it lies between kt + a(1 − t) and kt + b(1 − t), for a < b. The solver allows floating-point roundoff of 1e-12 at a boundary. The table displays seven significant digits.
 
 Before editing, the reachable interval below the controls describes the selected

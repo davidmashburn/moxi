@@ -19,7 +19,7 @@ td,th{padding:5px;border-bottom:1px solid #d8e3dc}th:first-child{text-align:left
 }
 form{display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin:20px 0 10px}
 button,select,input{font:inherit}select,input[type=number],button{padding:.4em .65em}
-input[type=number]{width:8em}label span{display:block;font-size:.85em}
+input[type=number]{width:8em;scroll-margin-block:4px}label span{display:block;font-size:.85em}
 button{background:#135d49;color:white;border:0;border-radius:4px}button:disabled{background:#dbe2dd;color:#56645d}
 #status{min-height:2.8em}#status.error{color:#902c17}
 [hidden]{display:none!important}
@@ -46,17 +46,17 @@ rect[data-mark].selected:nth-of-type(odd){fill:#164b3d}
 <form><label><span>Outcome</span><select id="outcome"><option>0</option><option>1</option><option selected>2</option></select></label>
 <label><span>Requested P(x)</span><input id="target" type="number" step="any" min="0" max="1" value="0.25" required></label>
 <button id="apply" disabled>Apply preview</button><button type="button" id="cancel" disabled>Discard</button></form>
+<p id="status" role="status"></p>
 <label><input type="checkbox" id="pin"> Fix the committed mean</label>
 <div id="reachable-track" aria-hidden="true"><div id="reachable-band"></div></div>
 <p id="reachability"></p>
-<p id="status" role="status"></p>
 <small> Free edits preserve the ratio of the other masses, splitting equally if both were zero. Pinning the mean determines both remaining masses. The requested probability is an edit to a synthetic model. The other probabilities and mean are inferred from its constraints. No draws were observed.</small></main>
 <script>
 const byId = id => document.getElementById(id);
 const chart = byId('chart'), target = byId('target'), outcome = byId('outcome'), pin = byId('pin');
 const apply = byId('apply'), cancel = byId('cancel'), statusLine = byId('status');
 let mass = [.25,.5,.25], savedSVG = chart.innerHTML, candidate = null, revision = 0;
-let drag = null;
+let drag = null, retryable = false;
 const fmt = n => Number(n.toPrecision(7)).toString();
 const attachment = byId('attachment'), triangle = byId('triangle'), views = byId('views');
 const Attachment = Object.freeze({plot: 'plot', geometry: 'geometry'});
@@ -126,33 +126,51 @@ function endDrag() {
 }
 function reset(message) {
   endDrag();
-  revision++; candidate = null; chart.innerHTML = savedSVG;
+  revision++; retryable = false; candidate = null; chart.innerHTML = savedSVG;
   target.value = mass[Number(outcome.value)];
+  if (document.activeElement === apply || document.activeElement === cancel) target.focus();
   row('saved',mass); row('draft',null); apply.disabled = cancel.disabled = true;
   showProbe(); statusLine.className = ''; statusLine.textContent = message;
 }
+function previewError(message) {
+  statusLine.className = 'error';
+  statusLine.textContent = message + ' Committed distribution retained.';
+  if (retryable && document.activeElement === target) {
+    statusLine.scrollIntoView({block:'nearest'});
+    // Keep the editor visible even if both controls and guidance cannot fit.
+    target.scrollIntoView({block:'nearest'});
+  }
+}
 async function preview() {
   const serial = ++revision;
+  retryable = false;
   apply.disabled = true; cancel.disabled = false; candidate = null;
   chart.innerHTML = savedSVG; showProbe();
   row('draft',null); statusLine.className = '';
+  if (!target.validity.valid) return previewError('Enter a probability between 0 and 1.');
+  statusLine.textContent = 'Computing preview…';
+  let response, data;
   try {
-    if (!target.validity.valid) throw Error('Enter a probability between 0 and 1.');
-    statusLine.textContent = 'Computing preview…';
-    const response = await fetch('/preview',{method:'POST',body:JSON.stringify({
+    response = await fetch('/preview',{method:'POST',body:JSON.stringify({
       mass, outcome:Number(outcome.value), target:target.valueAsNumber, pinned:pin.checked
     })});
-    const data = await response.json();
+    data = await response.json();
+  } catch {
     if (revision !== serial) return;
-    if (!response.ok) throw Error(data.error);
-    candidate = data; chart.innerHTML = data.svg; row('draft',data.mass); showProbe();
-    apply.disabled = false; statusLine.textContent = 'Preview shown. Apply to commit this distribution.';
-  } catch (error) {
-    if (revision !== serial) return;
-    chart.innerHTML = savedSVG; showProbe(); statusLine.className = 'error';
-    statusLine.textContent = error.message + ' Committed distribution retained.';
+    retryable = true;
+    return previewError('Preview unavailable. Press Enter in Requested P(x) to retry.');
   }
+  if (revision !== serial) return;
+  if (!response.ok) return previewError(data.error);
+  candidate = data; chart.innerHTML = data.svg; row('draft',data.mass); showProbe();
+  apply.disabled = false; statusLine.textContent = 'Preview shown. Apply to commit this distribution.';
 }
+target.onkeydown = event => {
+  if (event.key !== 'Enter') return;
+  // Holding Enter through a fast retry must not also commit it.
+  if (event.repeat || retryable) event.preventDefault();
+  if (!event.repeat && retryable) preview();
+};
 document.querySelector('form').onsubmit = event => {
   event.preventDefault();
   if (candidate) { mass = candidate.mass; savedSVG = candidate.svg; reachable = candidate.reachability; reset('Distribution committed.'); }
@@ -160,7 +178,15 @@ document.querySelector('form').onsubmit = event => {
 target.oninput = preview; outcome.onchange = () => reset('Outcome selected.');
 pin.onchange = () => reset(pin.checked ? 'Current mean pinned.' : 'Mean released.');
 cancel.onclick = () => reset('Preview discarded.');
-document.onkeydown = e => { if (e.key === 'Escape') reset('Preview discarded.'); };
+document.onkeydown = e => {
+  if (e.key !== 'Escape') return;
+  const wasDragging = !!drag;
+  reset('Preview discarded.');
+  if (wasDragging) {
+    target.focus();
+    target.scrollIntoView({block:'nearest'});
+  }
+};
 function move(e) {
   if (!drag || drag.id !== e.pointerId) return;
   let value;

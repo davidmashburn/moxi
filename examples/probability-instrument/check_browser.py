@@ -5,10 +5,121 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 from threading import Thread
 from http.server import ThreadingHTTPServer
 from playwright.sync_api import expect, sync_playwright
 from instrument import Handler, INITIAL, chart, reachability
+
+
+def expect_plot(page, values):
+    # Use the stack boundary, since even a zero-height mark gets a 1px hit area.
+    masses = page.locator("#chart svg").evaluate("""svg => {
+        const axis = svg.querySelectorAll('line')[1];
+        const {y: top, height} = axis.getBBox();
+        return [...svg.querySelectorAll('rect[data-mark]')].filter((_, i) => i % 2 === 0)
+            .map(bar => (top + height - bar.y.baseVal.value) / height);
+    }""")
+    assert len(masses) == 3
+    assert all(abs(m - float(v)) < 1e-6 for m, v in zip(masses, values)), (masses, values)
+
+
+def keyboard_recovery(page, browser):
+    # macOS WebKit uses Option-Tab to include buttons in keyboard navigation.
+    tab = "Alt+Tab" if browser == "webkit" and sys.platform == "darwin" else "Tab"
+    key = page.keyboard
+    target, apply = page.locator("#target"), page.locator("#apply")
+    saved, draft = page.locator("#saved td"), page.locator("#draft td")
+    committed = ["0.2", "0.4", "0.4", "1.2"]
+
+    def edit(value):
+        expect(target).to_be_focused()
+        expect(target).to_be_in_viewport(ratio=1)
+        key.press("ControlOrMeta+a")
+        key.type(value)
+
+    for _ in range(3):
+        key.press(tab)
+    edit(".4")
+    expect(draft).to_have_text(committed)
+    key.press(tab)
+    expect(apply).to_be_focused()
+    key.press("Enter")
+    expect(saved).to_have_text(committed)
+    edit(".1")
+    expect(draft).to_have_text(["0.3", "0.6", "0.1", "0.8"])
+    key.press(tab)
+    key.press(tab)
+    expect(page.locator("#cancel")).to_be_focused()
+    key.press("Enter")
+    expect(draft).to_have_text(["—"] * 4)
+    expect_plot(page, committed)
+
+    page.route("**/preview", lambda route: route.abort(), times=1)
+    edit("1")
+    expect(page.get_by_role("status")).to_contain_text("retry")
+    expect(page.get_by_role("status")).to_be_in_viewport(ratio=0.99)
+    expect(target).to_be_in_viewport(ratio=1)
+    expect(apply).to_be_disabled()
+    expect(draft).to_have_text(["—"] * 4)
+    expect_plot(page, committed)
+    expect(target).to_be_focused()
+    key.down("Enter")
+    recovered = ["0", "0", "1", "2"]
+    expect(draft).to_have_text(recovered)
+    expect_plot(page, recovered)
+    key.down("Enter")  # Auto-repeat while the retry key is still held.
+    key.up("Enter")
+    expect(saved).to_have_text(committed)
+    expect(apply).to_be_enabled()
+    key.press("Enter")
+    expect(saved).to_have_text(recovered)
+    expect(target).to_be_in_viewport(ratio=1)
+
+
+def short_viewport_retry(page):
+    page.set_viewport_size({"width": 390, "height": 200})
+    page.goto(page.url)
+    page.locator("#pin").check()
+    target = page.locator("#target")
+    bar = page.locator("rect[data-mark]").nth(4)
+    bar.scroll_into_view_if_needed()
+    bounds = bar.bounding_box()
+    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] - bounds["height"] / 4)
+    # Cancel while the preview is still in flight, before typing can scroll the field.
+    pending = []
+    page.route("**/preview", lambda route: pending.append(route), times=1)
+    with page.expect_request("**/preview"):
+        page.mouse.down()
+    page.keyboard.press("Escape")
+    page.mouse.move(bounds["x"] + bounds["width"] / 2, bounds["y"] - bounds["height"])
+    page.mouse.up()
+    pending[0].abort()
+    box = target.bounding_box()
+    assert 0 <= box["y"] <= page.viewport_size["height"] - box["height"], box
+    expect(target).to_be_focused()
+    expect(target).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role("status")).to_have_text("Preview discarded.")
+    expect(page.locator("#draft td")).to_have_text(["—"] * 4)
+
+    page.route("**/preview", lambda route: route.fulfill(
+        status=200, content_type="application/json", body='{"mass":'), times=1)
+    target.fill(".4")
+    status = page.get_by_role("status")
+    expect(status).to_contain_text("retry")
+    expect(status).to_be_in_viewport(ratio=0.99)
+    expected = ["0.4", "0.2", "0.4", "1"]
+    for row in ("draft", "saved"):
+        expect(target).to_be_focused()
+        expect(target).to_be_in_viewport(ratio=1)
+        page.keyboard.press("Enter")
+        expect(page.locator(f"#{row} td")).to_have_text(expected)
+    expect(target).to_be_focused()
+    expect(target).to_be_in_viewport(ratio=1)
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type(".3")
+    expect(page.locator("#draft td")).to_have_text(["0.3", "0.4", "0.3", "1"])
+    expect(target).to_be_in_viewport(ratio=1)
 
 
 def exercise(page):
@@ -34,6 +145,8 @@ def exercise(page):
     expect(page.get_by_role("status")).to_have_text("Preview discarded.")
     expect(draft).to_have_text(["—"] * 4)
     expect(saved).to_have_text(initial)
+    expect_plot(page, initial)
+    expect(target).to_be_focused()
     expect(apply).to_be_disabled()
 
     page.mouse.move(x, bar["y"])
@@ -378,6 +491,10 @@ if __name__ == "__main__":
                 fractional_layout(page, capture)
                 delayed_previews(page, capture)
                 reachability_check(page, capture)
+                page.goto(page.url)
+                keyboard_recovery(page, args.browser)
+                if width == 390:
+                    short_viewport_retry(page)
                 assert not errors, errors
                 run["outcome"] = "PASS"
                 print(f"PASS {record['browser']}, {width} × {height}")
