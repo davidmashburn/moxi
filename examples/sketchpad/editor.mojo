@@ -1,6 +1,7 @@
+from std.memory import ArcPointer
 from moxi import Component, ColumnView, Event, Rect, Point, Style, Color
 from moxi.event import *
-from geometry import Geometry, Hit, HitKind
+from geometry import Geometry, Hit, HitKind, Point as VertexPoint
 
 comptime CANVAS = 50
 comptime ARROW = 101
@@ -22,6 +23,7 @@ struct Sketch(Component):
     var start: Point
     var current: Point
     var target: Hit
+    var press_points: ArcPointer[List[VertexPoint]]
 
     def __init__(out self):
         self.geo = Geometry()
@@ -32,6 +34,7 @@ struct Sketch(Component):
         self.start = Point(0, 0)
         self.current = self.start
         self.target = Hit(HitKind.NONE, -1)
+        self.press_points = ArcPointer(List[VertexPoint]())
 
     def build(self, bounds: Rect) -> ColumnView:
         var view = ColumnView(bounds, 8, 4)
@@ -90,7 +93,8 @@ struct Sketch(Component):
             if not self.moved and not self.geo.is_selected(self.target):
                 self.geo.select(self.target)
             _ = self.geo.translate_selection(
-                p.x - self.current.x, p.y - self.current.y, rebase=not self.moved
+                p.x - self.current.x, p.y - self.current.y,
+                rebase=not self.moved, origins=self.press_points[],
             )
         self.moved = True
         self.current = p
@@ -116,6 +120,10 @@ struct Sketch(Component):
             if not self.awaiting_endpoint:
                 self.start = p
                 self.target = self.geo.hit_test(p.x, p.y)
+                # A resize can clamp vertices before the first drag sample.
+                # Anchor that sample to the points visible at press time.
+                if self.tool == ARROW and self.target.kind != HitKind.NONE:
+                    self.press_points = ArcPointer(self.geo.positions())
             return True
         if self.awaiting_endpoint and event.kind == POINTER_MOVE_KIND:
             self.current = p

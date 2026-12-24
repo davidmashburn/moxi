@@ -302,7 +302,15 @@ struct Geometry(ImplicitlyCopyable):
     def point_label(self, index: Int) -> String:
         return self.vertices[index].label
 
-    def translate_selection(mut self, dx: Float32, dy: Float32, *, rebase: Bool = False) -> Bool:
+    def positions(self) -> List[Point]:
+        var result = List[Point]()
+        for i in range(len(self.vertices)):
+            result.append(self.point(i))
+        return result^
+
+    def translate_selection(
+        mut self, dx: Float32, dy: Float32, *, rebase: Bool = False, origins: List[Point] = []
+    ) -> Bool:
         # A vertex shared by several selected edges moves exactly once.
         var free = Set[Int]()
         for item in self.selection:
@@ -321,7 +329,9 @@ struct Geometry(ImplicitlyCopyable):
         for index in free:
             var previous = self.vertices[index].target
             if rebase:
-                self.vertices[index].target = self.vertices[index].point
+                self.vertices[index].target = (
+                    origins[index] if index < len(origins) else self.vertices[index].point
+                )
             self.vertices[index].target.x += dx
             self.vertices[index].target.y += dy
             changed = changed or self.vertices[index].target != previous

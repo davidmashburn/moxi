@@ -33,7 +33,7 @@ Compare `07-inner.png` with `12-restored.png` after reversal. The trace records 
 
 To reuse another checkout’s locked Pixi environment, set `MOXI_PIXI_MANIFEST` to its absolute `pixi.toml` path. The launcher checks that the lockfiles match, skips installation in the other environment and builds this checkout’s sources. The Kiwi build fetches its pinned headers from GitHub.
 
-Each vertex has a stable key in Moxi’s Kiwi-backed `ConstraintRegion`. Each midpoint has two required linear equalities, one per axis. A free vertex has a preferred position and the canvas supplies the required bounds. Shrinking the window can move a vertex to the edge. Widening the window restores its preferred position unless the user has moved it. The scene and the hit test both read the published coordinates.
+Each vertex has a stable key in Moxi’s Kiwi-backed `ConstraintRegion`. Each midpoint has two required linear equalities, one per axis. A free vertex has a preferred position and the canvas supplies the required bounds. Shrinking the window can move a vertex to the edge. Widening the window restores its preferred position unless the user has moved it. An Arrow drag starts from the positions visible when you press, even if the window shrinks before the first movement. The scene and the hit test both read the published coordinates.
 
 The replay checks midpoint coordinates against arithmetic during a held drag, outside the window, and after a resize. A captured corner follows movement along the edge, follows the pointer back inside, and stops on mouse-up even when released outside. The trace includes solver build counts and timings from synthetic pointer dispatch through frame publication.
 

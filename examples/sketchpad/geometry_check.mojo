@@ -1,7 +1,12 @@
 """Scoped geometry contracts, independent of the native host and renderer."""
 from std.testing import assert_equal, assert_true
+from moxi import App, Event, Point as WindowPoint, Rect
+from moxi.event import (
+    POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_UP_KIND, PointerEvent, ResizeEvent,
+)
 from moxi.constraint_layout import ConstraintRegion
 from moxi.geometry import Size
+from editor import CANVAS, Sketch
 from geometry import Geometry, Point, Hit, HitKind, VertexKind
 
 
@@ -273,6 +278,47 @@ def test_solver_against_arithmetic_oracle() raises:
             assert_true(geometry.point(i) == expected[i])
 
 
+def dispatch_and_solve(mut app: App[Sketch], mut region: ConstraintRegion, event: Event) raises:
+    _ = app.dispatch(event)
+    var bounds = app.view.bounds_for(CANVAS)
+    app.component.geo.solve(region, Size(bounds.width, bounds.height))
+
+
+def test_resize_before_first_motion() raises:
+    # A drag must agree with one that received an extra move before resize.
+    for early_move in range(2):
+        var app = App[Sketch](Sketch(), Rect(0, 0, 820, 560))
+        var region = ConstraintRegion()
+        ref g = app.component.geo
+        _ = g.add_point(80, 80)
+        _ = g.add_point(620, 80)
+        select_edge(g, g.add_edge(0, 1))
+        assert_true(g.midpoint())
+        var wide = app.view.bounds_for(CANVAS)
+        g.solve(region, Size(wide.width, wide.height))
+        dispatch_and_solve(app, region, Event(PointerEvent(
+            POINTER_DOWN_KIND, WindowPoint(wide.x + 620, wide.y + 80)
+        )))
+        if early_move:
+            dispatch_and_solve(app, region, Event(PointerEvent(
+                POINTER_MOVE_KIND, WindowPoint(wide.x + 615, wide.y + 80)
+            )))
+        dispatch_and_solve(app, region, Event(ResizeEvent(Size(560, 400))))
+        var narrow = app.view.bounds_for(CANVAS)
+        assert_true(app.component.held and narrow.width < 510)
+        assert_equal(g.point(1).x, narrow.width)
+        dispatch_and_solve(app, region, Event(PointerEvent(
+            POINTER_UP_KIND, WindowPoint(narrow.x + 510, narrow.y + 120)
+        )))
+        assert_true(not app.component.held)
+        assert_equal(g.point(1).x, narrow.width)
+        assert_equal(g.point(2).x, (80 + narrow.width) / 2)
+        dispatch_and_solve(app, region, Event(ResizeEvent(Size(820, 560))))
+        assert_true(g.point(0) == Point(80, 80))
+        assert_true(g.point(1) == Point(510, 120))
+        assert_true(g.point(2) == Point(295, 100))
+
+
 def main() raises:
     test_ordered_selection_and_compatibility()
     test_connections_share_indices()
@@ -281,4 +327,5 @@ def main() raises:
     test_hit_priority_and_copy()
     test_constraint_bounds_and_drag_targets()
     test_solver_against_arithmetic_oracle()
-    print("sketchpad geometry: 7 contract checks passed (256 bounded solver states)")
+    test_resize_before_first_motion()
+    print("sketchpad geometry: 8 contract checks passed (256 bounded solver states)")
