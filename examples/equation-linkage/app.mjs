@@ -7,6 +7,7 @@ const model = new EquationLinkage();
 const applyButtons = [$('apply'), $('pose-apply')];
 const cancelButtons = [$('cancel'), $('pose-cancel')];
 let mode = Mode.Layout, gesture = null;
+let pointer = null, pointerStart = null;
 const [ox, oy] = projection.origin;
 const dx = projection.maximum[0] - ox, dy = projection.maximum[1] - oy;
 const project = ({x, y}) => [ox + x / Limits.maxLength * dx, oy + y / Limits.maxLength * dy];
@@ -43,7 +44,7 @@ function renderLayout() {
     input.onfocus = () => { if (model.parsed.kind === ParseKind.Ready) basis = model.draft; };
     input.oninput = () => {
       model.setDraft(replaceScalar(basis, field, input.value));
-      gesture = null;
+      endGesture();
       sync(false);
     };
     row.append(lhs, input, suffix);
@@ -90,13 +91,20 @@ function sync(layout = true, message) {
   $('pose-status').textContent = status;
 }
 
+// A history change or an edit from another control supersedes a held drag.
+// Retire its saved source as well as the preview before any later pointer move.
+function endGesture() {
+  const held = pointer;
+  pointer = pointerStart = gesture = null;
+  if (held !== null && mechanism.hasPointerCapture(held)) mechanism.releasePointerCapture(held);
+}
 function cancel(message = 'Preview cancelled. Exact applied equations restored.') {
-  gesture = null;
+  endGesture();
   model.cancel();
   sync(true, message);
 }
 function apply() {
-  gesture = null;
+  endGesture();
   model.apply();
   sync(true, 'Change applied. Undo restores its exact source and geometry.');
 }
@@ -113,7 +121,7 @@ function pose(angle, kind) {
 
 $('show-text').onclick = () => { mode = Mode.Text; sync(); };
 $('show-layout').onclick = () => { mode = Mode.Layout; sync(); };
-$('equation-text').oninput = () => { gesture = null; model.setDraft($('equation-text').value); sync(false); };
+$('equation-text').oninput = () => { endGesture(); model.setDraft($('equation-text').value); sync(false); };
 function revealPoseStatus() {
   const status = $('pose-status');
   if (status.getClientRects().length) status.scrollIntoView({block: 'nearest'});
@@ -128,12 +136,11 @@ $('apply').onclick = apply;
 $('cancel').onclick = () => cancel();
 $('pose-apply').onclick = () => finishPose(apply);
 $('pose-cancel').onclick = () => finishPose(cancel);
-$('undo').onclick = () => { gesture = null; model.undo(); sync(true, 'Undone. Exact equations and linked geometry restored.'); };
-$('redo').onclick = () => { gesture = null; model.redo(); sync(true, 'Redone. Exact equations and linked geometry restored.'); };
+$('undo').onclick = () => { endGesture(); model.undo(); sync(true, 'Undone. Exact equations and linked geometry restored.'); };
+$('redo').onclick = () => { endGesture(); model.redo(); sync(true, 'Redone. Exact equations and linked geometry restored.'); };
 $('pose').oninput = () => pose(Number($('pose').value), Gesture.Pose);
 
 const mechanism = $('mechanism');
-let pointer = null, pointerStart = null;
 function pointerAngle(event) {
   const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(mechanism.getScreenCTM().inverse());
   const x = (point.x - ox) / dx, y = (point.y - oy) / dy;
@@ -165,8 +172,13 @@ mechanism.onpointermove = event => {
   if (angle !== null) pose(angle, Gesture.Pointer);
 };
 mechanism.onpointerup = event => { if (pointer === event.pointerId) { pointer = null; pointerStart = null; } };
-mechanism.onpointercancel = () => { pointer = null; pointerStart = null; if (gesture) cancel(); };
-mechanism.onlostpointercapture = () => { if (pointer !== null) { pointer = null; if (gesture) cancel(); } };
+function interruptPointer(event) {
+  // A retired touch can lose capture after another finger has started a drag.
+  if (event.pointerId !== pointer) return;
+  if (gesture) cancel();
+  else endGesture();
+}
+mechanism.onpointercancel = mechanism.onlostpointercapture = interruptPointer;
 mechanism.onkeydown = event => {
   const direction = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1}[event.key];
   if (!direction) return;
@@ -176,17 +188,16 @@ mechanism.onkeydown = event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     event.preventDefault();
-    pointer = null;
     if (event.target === $('pose-apply') || event.target === $('pose-cancel')) finishPose(cancel);
     else cancel();
   }
   // Native textarea/input undo stays native. Buttons provide shared document
   // history; these shortcuts address it when focus is outside an editor leaf.
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA'].includes(event.target.tagName)) {
-    event.preventDefault(); gesture = null;
+    event.preventDefault(); endGesture();
     if (event.shiftKey) model.redo(); else model.undo();
     sync();
   }
 });
-window.addEventListener('blur', () => { if (gesture) { pointer = null; cancel('Window focus lost. Geometry preview cancelled.'); } });
+window.addEventListener('blur', () => { if (gesture) cancel('Window focus lost. Geometry preview cancelled.'); });
 sync();

@@ -199,11 +199,53 @@ async function check() {
       return 'Normal mouse drag previewed 60°, applied once, and undid to exact text/geometry.';
     });
 
+    await scenario('history while holding the endpoint', 'Drag, invoke Redo or Undo before release, then move back to the starting point and away.', 'The interrupted pointer cannot replace the restored equations or geometry.', async () => {
+      for (const [shortcut, expected] of [['Control+Shift+z', edited.replace('+045.000','+060.000')], ['Control+z', edited]]) {
+        const start = await pointAt(null), preview = await pointAt(75);
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(preview.x, preview.y);
+        assert.equal(await page.locator('#apply').isEnabled(), true);
+        await page.keyboard.press(shortcut);
+        assert.equal(await source(), expected);
+        const restored = await geometry();
+        await page.mouse.move(start.x, start.y);
+        assert.equal(await source(), expected);
+        await page.mouse.move(preview.x, preview.y);
+        await page.mouse.up();
+        assert.equal(await source(), expected);
+        assert.deepEqual(await geometry(), restored);
+        assert.equal(await page.locator('#apply').isDisabled(), true);
+      }
+      return 'Undo and Redo ended the drag and left no pending preview.';
+    });
+
     await scenario('pointer interruption, focus loss and no-op', 'Preview a pose; deliver pointercancel and window blur separately; click the unchanged endpoint.', 'Both interruption routes restore exact equations; a no-op cannot add a history entry.', async () => {
-      await page.locator('#mechanism').focus(); await page.keyboard.press('ArrowUp');
-      await page.locator('#mechanism').dispatchEvent('pointercancel');
-      assert.equal(await source(),edited);
-      await page.locator('#mechanism').focus(); await page.keyboard.press('ArrowUp');
+      const arm = page.locator('#mechanism');
+      const start = await pointAt(null), preview = await pointAt(75), next = await pointAt(65);
+      await arm.evaluate(el => el.addEventListener('pointerdown', event => {
+        el.dataset.testPointer = event.pointerId;
+      }, {once: true}));
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      const pointerId = Number(await arm.getAttribute('data-test-pointer'));
+      await page.mouse.move(preview.x, preview.y);
+      const held = await source();
+      assert.notEqual(held, edited);
+      for (const type of ['lostpointercapture', 'pointercancel']) {
+        await arm.dispatchEvent(type, {pointerId: pointerId + 1});
+        assert.equal(await source(), held, type + ' from another pointer changed the preview');
+      }
+      await page.mouse.move(next.x, next.y);
+      assert.equal(await source(), edited.replace('+045.000', '+065.000'));
+      await arm.dispatchEvent('pointercancel', {pointerId});
+      await page.mouse.up();
+      assert.equal(await source(), edited);
+      await arm.focus(); await page.keyboard.press('ArrowUp');
+      const keyboardPreview = await source();
+      assert.notEqual(keyboardPreview, edited);
+      await arm.dispatchEvent('pointercancel', {pointerId});
+      assert.equal(await source(), keyboardPreview);
       await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
       assert.equal(await source(),edited);
       const unchanged=await pointAt(null); await page.mouse.click(unchanged.x,unchanged.y);
