@@ -14,7 +14,63 @@ static std::vector<Object> fixture() {
           {10,{{0,0,0},pi/2,1.5},{1,.3,.1}},
           {405,{{0,1,0},0,.5},{.3,1,.4},72}};
 }
+static void checkReplayValidation() {
+  Session s, fresh;
+  CHECK(s.setObjects({{1, {{}, 0, .19}, {1, 0, 0}},
+                      {2, {{}, 0, .53}, {0, 1, 0}, 1}}));
+  CHECK(s.select(2));
+  // A scale at the lower limit can round just below it when recomposed
+  // from parent and local transforms. Replay must validate like a new scene.
+  s.operation({Tool::Scale, .9930486593843098});
+  auto replay=s.document().objects;
+  CHECK(s.setObjects(replay)==fresh.setObjects(replay));
+}
+static void checkRepeatedScene() {
+  Session s;
+  CHECK(s.setObjects(fixture()));
+  auto second=s.createView();
+  CHECK(second && s.select(0));
+  auto revision=s.frame().revision;
+  auto builds=s.counters().frameBuilds;
+  auto history=s.undoCount();
+  for (int i=0;i<10;++i) {
+    CHECK(s.activateView(i%2 ? 1 : second));
+    CHECK(s.setObjects(fixture()));
+    CHECK(!s.frame().vertices.empty());
+  }
+  CHECK(s.selection()==0 && s.revision()==revision);
+  CHECK(s.counters().frameBuilds==builds && s.undoCount()==history);
+
+  CHECK(s.select(10));
+  auto p=project({.6,0,0},s.camera(),s.viewport());
+  CHECK(s.begin(Tool::AxisX,p.x,p.y));
+  CHECK(s.preview({Tool::AxisX,.5}));
+  auto preview=s.worldTransform(405);
+  CHECK(s.activateView(second) && s.setObjects(fixture()));
+  CHECK(s.gesture() && s.worldTransform(405)==preview);
+  CHECK(s.activateView(1) && s.commit() && s.undo());
+  CHECK(s.setObjects(fixture()) && s.redoCount()==1);
+
+  CHECK(s.parameter(.26));
+  auto work=s.currentWork();
+  CHECK(s.setObjects(fixture()));
+  CHECK(s.accept({work,generate(work.parameter),false}));
+  // Equality includes order and appearance. Real edits still invalidate.
+  auto changed=fixture();
+  changed[0].color.y=.4;
+  auto before=s.revision();
+  CHECK(s.setObjects(changed));
+  CHECK(s.revision().document==before.document+1);
+  CHECK(s.document().objects==changed);
+  std::swap(changed[0],changed[1]);
+  CHECK(s.setObjects(changed) && s.document().objects==changed);
+  CHECK(s.undo() && s.undo() && s.document().objects==fixture());
+  s.dispose();
+  CHECK(!s.setObjects(fixture()));
+}
 int main() {
+  checkReplayValidation();
+  checkRepeatedScene();
   Session s;
   CHECK(s.setObjects(fixture()));
   CHECK(s.worldTransform(72)->position == (Vec3{world({1,0,0},s.document().objects[1].transform)}));

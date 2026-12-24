@@ -447,6 +447,9 @@ bool Session::setObjects(std::vector<Object> objects) {
         std::max({o.color.x, o.color.y, o.color.z}) > 1)
       return false;
   if (!hierarchyValid(objects) || !frameFits(mesh,objects,doc.clip)) return false;
+  // Replaying the committed scene from a linked view is not a new edit.
+  // Keep the current gesture, selection, frame and in-flight mesh work.
+  if (objects == doc.objects) return true;
   cancel();
   Document before = doc;
   doc.objects = std::move(objects);
