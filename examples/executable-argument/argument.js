@@ -197,5 +197,8 @@ function placeFinding() {
 }
 narrowLayout.addEventListener("change", placeFinding);
 placeFinding();
+// History navigation can restore the premise controls silently after load.
+// Recalculate the finding before it can be inserted into the static essay.
+window.addEventListener("pageshow", render);
 render();
 showStep();

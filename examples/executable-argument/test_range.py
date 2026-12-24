@@ -22,6 +22,32 @@ def oracle(low, high, first, last):
                 minimum=min(row['delta'] for row in pairs),maximum=max(row['delta'] for row in pairs))
 
 
+def check_history(page, app, away):
+    # Chrome can restore form values after the first render, without input events.
+    page.goto(app.as_uri())
+    page.locator('#riders').fill('29')
+    page.locator('#dispatch').select_option('160')
+    page.locator('#rangeEnabled').check()
+    page.locator('#minDemand').fill('20')
+    page.goto(away.as_uri())
+    page.go_back()
+    assert page.locator('#riders').input_value()=='29'
+    assert page.locator('#dispatch').input_value()=='160'
+    assert page.locator('#costs').inner_text()=='Vouchers $174 · Shuttle $218'
+    assert page.locator('#scrub').input_value()=='29'
+    assert page.locator('#rangeBounds').is_visible()
+    assert '123 supported pairs' in page.locator('#rangeCounts').inner_text()
+    page.locator('#insert').click()
+    assert '29 riders at $160 dispatch. Vouchers $174 · Shuttle $218. Vouchers save $44 per run.' in page.locator('#inserted').inner_text()
+
+    page.locator('#riders').fill('61')
+    page.goto(away.as_uri())
+    page.go_back()
+    assert page.locator('#riders').input_value()=='61'
+    assert page.locator('#save').is_disabled() and page.locator('#insert').is_disabled()
+    assert page.locator('#costs').inner_text()==''
+
+
 def run(output):
     output.mkdir(parents=True,exist_ok=True)
     suite=unittest.defaultTestLoader.loadTestsFromModule(test_model)
@@ -126,6 +152,7 @@ def run(output):
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.set_viewport_size(dict(width=1120,height=1220))
         page.screenshot(path=output/'range-frozen.png',full_page=True)
+        check_history(page,app,static)
         assert not errors,errors
         (output/'results.json').write_text(json.dumps(dict(
             supported_pairs=183,singleton_cases=183,dispatch_interval_cases=183,
