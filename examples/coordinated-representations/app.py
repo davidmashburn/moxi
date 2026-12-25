@@ -3,6 +3,8 @@ import argparse
 from dataclasses import replace
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import combinations
+from math import dist
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 from xml.etree import ElementTree as ET
@@ -29,19 +31,37 @@ def plot(view, marks=None):
         return "<p>No visible marks.</p>"
     spec = PlotSpec()
     spec.add_scatter("Visible sources", color=(0.03, 0.42, 0.43, 1))
-    figure = Figure([dict(x=m.x, y=m.y) for m in marks], spec, width=360, height=220)
+    width, radius = 360, 9
+    figure = Figure([dict(x=m.x, y=m.y) for m in marks], spec, width=width, height=220)
     tree = ET.fromstring(figure.to_svg())
+    # An edited fixture can put two IDs under one pointer. Check the actual
+    # SVG centers, including any rounding performed by the renderer.
+    centers = [(float(c.get("cx")), float(c.get("cy"))) for c in tree.iter(SVG + "circle")]
+    if any(dist(a, b) < 2 * radius for a, b in combinations(centers, 2)):
+        return "<p>Plot marks overlap. Select an ID in the source table or change the readings.</p>"
+
+    groups = {row.key: row.group for row in view.collection.sources}
     for group in tree.iter(SVG + "g"):
         for circle in group.findall(SVG + "circle"):
-            hit = figure.hit_test(float(circle.get("cx")), float(circle.get("cy")))
+            x, y = float(circle.get("cx")), float(circle.get("cy"))
+            hit = figure.hit_test(x, y)
             mark = marks[hit["row_index"]]
-            label = "Select " + ", ".join(mark.members)
+            key = mark.members[0]
+            name = groups[key] if view.grouped else key
+            label = f"Select {name}"
+            if view.grouped:
+                label += " (" + ", ".join(mark.members) + ")"
             link = ET.SubElement(group, SVG + "a", href=url(view, selected=mark.members),
                                  attrib={"aria-label": label})
             ET.SubElement(link, SVG + "title").text = label
             group.remove(circle)
             link.append(circle)
-            circle.set("r", "9")
+            circle.set("r", str(radius))
+            # Point short fixture labels inward at the edges of the plot.
+            left = x < width / 2
+            ET.SubElement(link, SVG + "text", x=str(x + 15 if left else x - 15),
+                          y=str(y), attrib={"dominant-baseline": "central",
+                                            "text-anchor": "start" if left else "end"}).text = name
             if set(view.selected).intersection(mark.members):
                 circle.set("class", "picked")
     return ET.tostring(tree, encoding="unicode")
@@ -108,7 +128,8 @@ def render(view, message=""):
     controls = [
         action("Show all values" if view.filtered else f"{data.measure} ≥ {data.threshold}",
                url(view, filtered=not view.filtered), view.filtered),
-        action("Individual marks" if view.grouped else "Group means", url(view, grouped=not view.grouped)),
+        action("Individual marks" if view.grouped else "Group means",
+               url(view, grouped=not view.grouped) + ("#chart" if not view.grouped else "")),
         (action("Delete selection", url(view) + "&delete=1") if view.can_delete()
          else '<button class="button" disabled>Delete selection</button>'),
         action("Reset collection", url(View(view.domain))),
@@ -123,7 +144,7 @@ def render(view, message=""):
 <div class="panels"><section><h2>Source table</h2><table><thead><tr>
 <th>ID</th><th>Group</th><th>{data.axes.split(' × ')[0]}</th><th>{data.measure}</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></section>
-<section><h2>{mode}</h2><div id="plot">{plot(view, marks)}</div><p>{data.axes} · Axes rescale to visible marks.</p>
+<section id="chart"><h2>{mode}</h2><div id="plot">{plot(view, marks)}</div><p>{data.axes} · Axes rescale to visible marks.</p>
 {mean_links(view, marks)}</section>
 <section><h2>{data.canvas}</h2><div class="canvas">{''.join(cards)}</div></section></div>
 <footer>Synthetic collection · Group marks select all contributing sources.</footer></main></html>"""

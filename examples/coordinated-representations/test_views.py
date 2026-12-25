@@ -25,7 +25,11 @@ class CoordinationTests(unittest.TestCase):
                                    ] if grouped else [[r.key] for r in projected]
                         marks = view.marks()
                         self.assertEqual([list(m.members) for m in marks], members)
-                        hrefs = [a.get("href") for a in ET.fromstring(plot(view, marks)).iter(SVG + "a")]
+                        links = list(ET.fromstring(plot(view, marks)).iter(SVG + "a"))
+                        hrefs = [a.get("href") for a in links]
+                        names = [r.group if grouped else r.key for r in projected]
+                        self.assertEqual([a.findtext(SVG + "text") for a in links],
+                                         list(dict.fromkeys(names)))
                         self.assertEqual([parse_qs(urlsplit(href).query)["selected"]
                                           for href in hrefs], members)
                         readout = mean_links(view, marks)
@@ -34,6 +38,23 @@ class CoordinationTests(unittest.TestCase):
                                              hrefs)
                         else:
                             self.assertEqual(readout, "")
+
+    def test_edited_points_cannot_steal_each_others_clicks(self):
+        data = COLLECTIONS[Domain.SPECIMEN]
+        first, second, *rest = data.sources
+        # Check both coincident centers and distinct centers closer than one radius.
+        for y in (second.y, second.y - 1):
+            close = replace(first, x=second.x, y=y)
+            edited = replace(data, sources=(close, second, *rest))
+            with self.subTest(y=y), patch.dict(COLLECTIONS, {Domain.SPECIMEN: edited}):
+                _, page = snapshot("")
+                self.assertIn("Plot marks overlap", page)
+                self.assertNotIn("<circle", page)
+                self.assertIn(">S-14</a>", page)
+                self.assertIn(">S-38</a>", page)
+                _, recovered = snapshot("deleted=S-14")
+                self.assertIn("<circle", recovered)
+                self.assertNotIn("Plot marks overlap", recovered)
 
     def test_group_readout_tracks_edited_measurements(self):
         data = COLLECTIONS[Domain.SPECIMEN]

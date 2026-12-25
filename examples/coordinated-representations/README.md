@@ -65,8 +65,10 @@ still give **76**? Both 32 and 44 fall below the cutoff.
 [model.py](model.py) groups visible rows and averages each axis separately.
 For transit, it sums each stop's hourly boardings before averaging across stops
 on a route. [app.py](app.py) uses Moxi's `Figure.to_svg()` to draw the plot and
-`Figure.hit_test()` to map each circle to its source IDs. The example assumes
-distinct point centers. The table and spatial diagram use ordinary HTML links
+`Figure.hit_test()` to map each circle to its source IDs. Labels are placed for these
+short IDs and group names. If you edit the data so two circles overlap, the
+plot gives directions to the table instead of guessing which ID you meant.
+The table and spatial diagram use ordinary HTML links
 and CSS. For a Mojo-backed plot in Jupyter, see the
 [linked notebook](../linked_notebook/README.md).
 

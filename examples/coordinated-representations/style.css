@@ -18,6 +18,8 @@ section{background:white;border:1px solid #c3cfc5;border-radius:.5rem;padding:1.
 table{width:100%;border-collapse:collapse;font-size:.88rem}
 th,td{text-align:left;padding:.45rem .15rem;border-bottom:1px solid #dce3df}
 svg{width:100%;height:auto}
+#plot text{font:600 16px system-ui,sans-serif;fill:#18483f}
+#plot a:hover text,#plot a:focus-visible text{text-decoration:underline}
 circle.picked{fill:#f4bd57;stroke:#18483f;stroke-width:3}
 .canvas{height:220px;position:relative;background-color:#e5efea;background-image:radial-gradient(#9ab6ab 1px,transparent 1px);background-size:12px 12px}
 td a,.canvas a{white-space:nowrap}

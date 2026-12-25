@@ -33,7 +33,7 @@ def verify(page, index):
         expect(page.locator(".status")).to_contain_text("select one visible ID")
     if index in (9, 10):
         expect(page.locator(".status")).to_contain_text("S-38 (deleted)")
-        expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select S-14")
+        expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select Slide A (S-14)")
 
 
 def trace_mean(page, origin):
@@ -45,7 +45,13 @@ def trace_mean(page, origin):
     expect(slide).to_contain_text("1 of 2 selected")
     expect(slide).to_contain_text("(32 + 76) ÷ 2 = 54")
     expect(slide).to_have_attribute("href", page.locator("#plot a").first.get_attribute("href"))
-    slide.press("Enter")
+    # Entering group mode jumps to the chart. Both plot links precede the readout.
+    expect(slide).to_be_in_viewport()
+    for target in (page.locator("#plot a").first, page.locator("#plot a").last, slide):
+        page.keyboard.press("Tab")
+        expect(target).to_be_focused()
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
     expect(page.locator("tbody a.picked")).to_have_text(["S-14", "S-38"])
     page.get_by_role("link", name="Intensity ≥ 50").press("Enter")
     page.reload()
@@ -99,7 +105,7 @@ def run(output):
         page.locator("nav a").first.click()
         page.reload()
         expect(page.locator(".status")).to_contain_text("T-02 (filtered) · T-19 (visible)")
-        expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select T-19")
+        expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select Coastal (T-19)")
         for selector in ("tbody a.picked", ".canvas a.picked", "nav a.picked"):
             link = page.locator(selector)
             page.mouse.move(0, 0)
