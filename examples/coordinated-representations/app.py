@@ -146,7 +146,7 @@ def experiment(view):
     if view.filtered:
         row = view.collection.sources[0]
         state = "included" if view.visibility(row) is Visibility.VISIBLE else "excluded"
-        prompt += f'<span>Filter ≥ {data.threshold} · {escape(row.key)} {state}</span>'
+        prompt += f'<span>Filter ≥ {data.threshold} · Current value {row.y} {state}</span>'
     controls = []
     for trial in ("", *data.trial_values()):
         label = trial or f"Original {first.y}"

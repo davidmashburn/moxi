@@ -65,11 +65,13 @@ def trace_mean(page, origin):
     choices.get_by_text("49", exact=True).press("Enter")
     expect(slide).to_contain_text("Intensity 76")
     expect(page.locator(".comparison")).to_contain_text("62.5")
-    expect(choices).to_contain_text("Filter ≥ 50 · S-14 excluded")
+    expect(choices.get_by_text("50", exact=True)).to_have_accessible_description(
+        "Try S-14 intensity Filter ≥ 50 · Current value 49 excluded"
+    )
     choices.get_by_text("50", exact=True).press("Enter")
     page.reload()
     expect(slide).to_contain_text("(50 + 76) ÷ 2 = 63")
-    expect(choices).to_contain_text("Filter ≥ 50 · S-14 included")
+    expect(choices).to_contain_text("Filter ≥ 50 · Current value 50 included")
     expect(page.locator("tbody a.picked")).to_have_text(["S-14", "S-38"])
     expect(page.locator(".comparison")).to_have_count(0)
     page.go_back()
