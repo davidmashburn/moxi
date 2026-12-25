@@ -22,6 +22,11 @@ pixi run demo
 [Make the Playground counter yours](examples/authoring/README.md#make-this-counter-yours)
 to edit and test its button action in your own directory, then build a macOS window.
 
+**Linked plots with Python.** [Run Source Atlas](examples/coordinated-representations/README.md)
+with Python 3.12 and this checkout. Select a group mean to see which rows
+contribute to it, then change one reading and check your prediction. No
+package installation or Mojo build is needed.
+
 **Python on Apple Silicon macOS.** Run `pixi run python-component-demo` for a
 Python-owned window or `pixi run python-graphics-demo` for canvas drawing and
 an interactive plot. Edit and rerun either Python script using the same compiled

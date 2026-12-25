@@ -36,6 +36,30 @@ def verify(page, index):
         expect(page.locator("#plot a").first).to_have_attribute("aria-label", "Select S-14")
 
 
+def trace_mean(page, origin):
+    """Follow the README exercise by keyboard, including a hidden contributor."""
+    page.goto(origin)
+    page.locator("tbody a").first.press("Enter")
+    page.get_by_role("link", name="Group means").press("Enter")
+    slide = page.locator(".means a").filter(has_text="Slide A")
+    expect(slide).to_contain_text("1 of 2 selected")
+    expect(slide).to_contain_text("(32 + 76) ÷ 2 = 54")
+    expect(slide).to_have_attribute("href", page.locator("#plot a").first.get_attribute("href"))
+    slide.press("Enter")
+    expect(page.locator("tbody a.picked")).to_have_text(["S-14", "S-38"])
+    page.get_by_role("link", name="Intensity ≥ 50").press("Enter")
+    page.reload()
+    expect(page.locator(".status")).to_contain_text("S-14 (filtered) · S-38 (visible)")
+    expect(slide).to_contain_text("Intensity 76")
+    expect(slide).not_to_contain_text("S-14")
+    expect(page.locator(".canvas a.picked")).to_have_text(["S-38"])
+    page.get_by_role("link", name="Show all values").press("Enter")
+    expect(slide).to_contain_text("2 of 2 selected")
+    expect(slide).to_contain_text("(32 + 76) ÷ 2 = 54")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    print("PASS keyboard selection, filtered contributors and restored mean")
+
+
 def run(output):
     if output:
         output.mkdir(parents=True, exist_ok=True)
@@ -85,6 +109,7 @@ def run(output):
         page.locator("nav a").first.click()
         page.locator(".canvas a").last.click()
         expect(page.locator(".status")).to_contain_text("T-68 (visible)")
+        trace_mean(page, origin)
         assert page.goto(origin + "?domain=transit&selected=S-14").status == 400
         for suffix in ("filtered=1", "selected=", "grouped=2"):
             response = page.goto(origin + "?selected=S-14&filtered=1&delete=1&" + suffix)

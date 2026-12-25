@@ -1,5 +1,10 @@
 # Python support
 
+To try interactive plotting directly from a checkout, start with
+[Source Atlas](../examples/coordinated-representations/README.md).
+It uses `Figure.to_svg()` and `Figure.hit_test()` to link a scatter plot to
+a table and a map. The example runs without installing the package.
+
 From the repository root, install the Python package in a Python 3.9+ virtual
 environment with `python -m pip install .`. To use `Figure.to_numpy()`, install
 `python -m pip install '.[numpy]'` instead. Importing `moxi` requires neither a

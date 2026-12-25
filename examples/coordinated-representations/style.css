@@ -1,9 +1,9 @@
 *{box-sizing:border-box}
 body{margin:0;background:#f2f2ed;color:#173932;font:16px Inter,system-ui,sans-serif}
-main{max-width:1440px;margin:auto;padding:4vw}
+main{max-width:1440px;margin:auto;padding:1.5rem 4vw}
 header,nav{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 header{justify-content:space-between;border-bottom:1px solid #a8b9b0;padding-bottom:1rem;font-weight:600}
-h1{font:normal clamp(2.6rem,6vw,5rem) Georgia,serif;margin:.45em 0}
+h1{font:normal clamp(2.2rem,4vw,3.5rem) Georgia,serif;margin:.35em 0}
 h2{font:normal 1.6rem Georgia,serif;margin:0 0 1rem}
 .button{display:inline-block;color:inherit;background:white;text-decoration:none;padding:.45rem .7rem;border:1px solid #9eb6ad;border-radius:.35rem}
 a.button:not(.picked):hover{background:#dcebe3}
@@ -20,6 +20,16 @@ th,td{text-align:left;padding:.45rem .15rem;border-bottom:1px solid #dce3df}
 svg{width:100%;height:auto}
 circle.picked{fill:#f4bd57;stroke:#18483f;stroke-width:3}
 .canvas{height:220px;position:relative;background-color:#e5efea;background-image:radial-gradient(#9ab6ab 1px,transparent 1px);background-size:12px 12px}
+td a,.canvas a{white-space:nowrap}
 .canvas a{position:absolute;transform:translate(-50%,-50%)}
-footer,section p{font-size:.9rem;color:#476456;margin:1.25rem 0}
+footer,section p{font-size:.9rem;color:#476456;margin:.65rem 0}
 @media(max-width:950px){.panels{grid-template-columns:1fr}}
+.means{display:grid;gap:.5rem;margin:0;padding:0;list-style:none;font-size:.9rem;font-variant-numeric:tabular-nums}
+.means a{display:grid;gap:.15rem;color:inherit;text-decoration:none;border:1px solid #9eb6ad;border-radius:.35rem;padding:.45rem .7rem}
+.means strong{text-decoration:underline;text-underline-offset:.15em;margin-right:.4rem}
+.means a.picked{border-color:#18483f;background:#fff4d9}
+.means a:not(.picked):hover{border-color:#18483f;background:#dcebe3}
+@media(max-width:360px){
+ section{padding:.75rem}
+ td .button,.canvas .button{padding-inline:.4rem}
+}

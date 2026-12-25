@@ -1,9 +1,10 @@
 import unittest
 from dataclasses import replace
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 from xml.etree import ElementTree as ET
 
-from app import plot, snapshot, SVG
+from app import mean_links, plot, snapshot, SVG
 from model import COLLECTIONS, Domain, View, Visibility
 
 
@@ -22,10 +23,36 @@ class CoordinationTests(unittest.TestCase):
                         members = [[r.key for r in projected if r.group == group]
                                    for group in dict.fromkeys(r.group for r in projected)
                                    ] if grouped else [[r.key] for r in projected]
-                        self.assertEqual([list(m.members) for m in view.marks()], members)
-                        links = ET.fromstring(plot(view)).iter(SVG + "a")
-                        self.assertEqual([parse_qs(urlsplit(a.get("href")).query)["selected"]
-                                          for a in links], members)
+                        marks = view.marks()
+                        self.assertEqual([list(m.members) for m in marks], members)
+                        hrefs = [a.get("href") for a in ET.fromstring(plot(view, marks)).iter(SVG + "a")]
+                        self.assertEqual([parse_qs(urlsplit(href).query)["selected"]
+                                          for href in hrefs], members)
+                        readout = mean_links(view, marks)
+                        if grouped and marks:
+                            self.assertEqual([a.get("href") for a in ET.fromstring(readout).iter("a")],
+                                             hrefs)
+                        else:
+                            self.assertEqual(readout, "")
+
+    def test_group_readout_tracks_edited_measurements(self):
+        data = COLLECTIONS[Domain.SPECIMEN]
+        first, *rest = data.sources
+        modified = replace(data, sources=(replace(first, y=44), *rest))
+        with patch.dict(COLLECTIONS, {Domain.SPECIMEN: modified}):
+            _, page = snapshot("grouped=1&selected=S-14")
+            self.assertIn("Intensity (44 + 76) ÷ 2 = <b>60</b>", page)
+            self.assertIn("Depth (mm) 4.5", page)
+            self.assertIn("1 of 2 selected", page)
+            _, filtered = snapshot("grouped=1&selected=S-14&filtered=1")
+            self.assertIn("S-14 (filtered)", filtered)
+            self.assertIn("Intensity <b>76</b>", filtered)
+            self.assertNotIn("1 of 2 selected", filtered)
+
+    def test_transit_readout_uses_station_totals(self):
+        _, page = snapshot("domain=transit&grouped=1")
+        self.assertIn("Boardings (18 + 46) ÷ 2 = <b>32</b>", page)
+        self.assertIn("Distance (km) 3", page)
 
     def test_hidden_deleted_and_ambiguous(self):
         first, second, *_ = COLLECTIONS[Domain.SPECIMEN].sources

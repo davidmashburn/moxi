@@ -1,42 +1,91 @@
-# Source atlas
+# Source Atlas
 
-A loopback Moxi Python consumer for I18. Select an ID on the source table, a
-scatter mark, or a spatial card. Group means use the arithmetic mean on each
-axis over visible members. Selecting a mean selects its contributing IDs.
-Selecting one member highlights its group without selecting its peers.
+Which readings went into a point on the plot? Follow the same IDs through a
+table, a scatter plot and a slide diagram. Then change a reading and predict
+which averages will move.
 
-Filtering preserves the selection. Delete accepts one visible source and
-leaves its ID available as a tombstone. The URL records the collection,
-source references, exclusions, and projection controls. Reload restores the
-snapshot, Back restores the preceding view, and Reset starts over. Switching
-collections opens a fresh view. All data is synthetic.
+## Run locally
 
-The specimen fixture contains depths, intensities and slide positions. The
-transit adapter projects route-owned stops, hourly boarding counts and schematic
-positions into the same local view model. The scatter plot uses Moxi Figure
-geometry and its hit test to translate each visible point to the corresponding
-mark's source IDs. This adapter assumes distinct projected anchors within each
-fixture. The browser renders the semantic table and positioned links on a CSS
-canvas. No shared library or renderer changes are required.
+From the repository root in a macOS or Linux shell, use Python 3.12 and the
+code in this checkout. You don't need to install packages or build Mojo.
 
-From the repository root, using Python 3.12 and an isolated environment:
+```sh
+PYTHONPATH="$PWD/python" python3 examples/coordinated-representations/app.py --port 0
+```
+
+Open the printed address in a browser. Port `0` asks the OS for a free port.
+The server listens only on your computer. Press Ctrl+C to stop it.
+
+## Trace a mean
+
+1. Select **S-14** in the table with a click or Tab and Enter. Find it in
+   **Slide positions** and look for the highlighted point.
+2. Choose **Group means**. Slide A is highlighted because it contains S-14.
+   Choose the **Slide A** readout below the plot to select both
+   contributors, S-14 and S-38. Their mean depth is 4.5 mm and their mean
+   intensity is (32 + 76) / 2 = **54**.
+3. Choose **Intensity ≥ 50**. S-14 stays selected but is marked **filtered**.
+   Only S-38 now contributes to Slide A, so the mean intensity is **76**.
+   **Show all values** brings back S-14 and the mean of **54**.
+4. Select **S-14** alone in the table and choose **Delete selection**. Its
+   ID now reads **deleted**. Removing a filter cannot bring it back. Use
+   Back to undo the deletion or **Reset collection** to start over.
+
+The URL stores the collection, selected and deleted IDs, filter and grouping.
+Reload restores that view. Switching to **Transit stops** starts a fresh view.
+All data is synthetic. Deleting a row changes only the URL, never the source file.
+
+## Change a reading in a copy
+
+Stop the server. From the same repository root, make a temporary copy and
+print the path to the file you'll edit.
+
+```sh
+example=examples/coordinated-representations
+atlas=$(mktemp -d "${TMPDIR:-/tmp}/atlas.XXXXXX") &&
+  cp "$example/app.py" "$example/model.py" "$example/style.css" "$atlas/" &&
+  echo "$atlas/model.py"
+```
+
+In that copy, change `Source("S-14", "Slide A", 2, 32, 20, 30)` to
+`Source("S-14", "Slide A", 2, 44, 20, 30)`. Save the file and run the copy
+in the same shell.
+
+```sh
+PYTHONPATH="$PWD/python" python3 "$atlas/app.py" --port 0
+```
+
+Open the new address and choose **Group means**. Slide A should now read
+(44 + 76) / 2 = **60**. The plot rescales its axes, so the point can stay in
+the same place. Check the numbers in the Slide A readout. Why does **Intensity ≥ 50**
+still give **76**? Both 32 and 44 fall below the cutoff.
+
+## How the views connect
+
+[model.py](model.py) groups visible rows and averages each axis separately.
+For transit, it sums each stop's hourly boardings before averaging across stops
+on a route. [app.py](app.py) uses Moxi's `Figure.to_svg()` to draw the plot and
+`Figure.hit_test()` to map each circle to its source IDs. The example assumes
+distinct point centers. The table and spatial diagram use ordinary HTML links
+and CSS. For a Mojo-backed plot in Jupyter, see the
+[linked notebook](../linked_notebook/README.md).
+
+## Verify the original example
+
+From the repository root, run the standard-library tests over both collections,
+including every combination of filtering, grouping and deleted rows.
+
+```sh
+PYTHONPATH="$PWD/python" python3 -m unittest discover -s examples/coordinated-representations -v
+```
+
+For the optional browser replay, use uv and an isolated environment. The replay
+starts its own local server and checks the storyboard, narrow layout and
+invalid references.
 
 ```sh
 uv venv --python 3.12 .pixi/i18
-export PYTHONPATH="$PWD/python"
-.pixi/i18/bin/python examples/coordinated-representations/app.py --port 8118
-```
-
-Open the printed loopback URL. In another shell at the repository root:
-
-```sh
-export PYTHONPATH="$PWD/python"
-.pixi/i18/bin/python -m unittest discover -s examples/coordinated-representations -v
 uv pip install --python .pixi/i18/bin/python playwright==1.58.0
 .pixi/i18/bin/python -m playwright install chromium
-.pixi/i18/bin/python examples/coordinated-representations/replay.py --output dist/i18-replay
+PYTHONPATH="$PWD/python" .pixi/i18/bin/python examples/coordinated-representations/replay.py --output dist/i18-replay
 ```
-
-The replay starts its own ephemeral loopback server and browser context. It
-checks the storyboard, narrow layout and an invalid reference. Core tests cover
-every filter, grouping and deletion subset in each fixture.

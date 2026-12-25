@@ -22,8 +22,9 @@ def url(view, **changes):
                                 grouped=int(state.grouped)), doseq=True)
 
 
-def plot(view):
-    marks = view.marks()
+def plot(view, marks=None):
+    if marks is None:
+        marks = view.marks()
     if not marks:
         return "<p>No visible marks.</p>"
     spec = PlotSpec()
@@ -46,8 +47,38 @@ def plot(view):
     return ET.tostring(tree, encoding="unicode")
 
 
+def mean_links(view, marks):
+    """Use the plot's exact source sets, even when a filter removes a member."""
+    if not view.grouped or not marks:
+        return ""
+    data = view.collection
+    sources = {row.key: row for row in data.sources}
+    x_axis = data.axes.split(" × ")[0]
+    links = []
+    for mark in marks:
+        rows = [sources[key] for key in mark.members]
+        count = len(rows)
+        selected = sum(key in view.selected for key in mark.members)
+        selection = f" · {selected} of {count} selected" if selected else ""
+        calculation = ""
+        if count > 1:
+            terms = " + ".join(str(row.y) for row in rows)
+            calculation = f"({terms}) ÷ {count} = "
+        href = url(view, selected=mark.members)
+        style = ' class="picked"' if selected else ""
+        links.append(
+            f'<li><a href="{escape(href)}"{style}>'
+            f'<span><strong>{escape(rows[0].group)}</strong> {escape(", ".join(mark.members))}</span> '
+            f'<span>{escape(x_axis)} {mark.x}{selection}</span> '
+            f'<span>{escape(data.measure)} {calculation}<b>{mark.y}</b></span></a></li>'
+        )
+    return '<ul class="means" aria-label="Select contributing sources">' + "".join(links) + "</ul>"
+
+
 def render(view, message=""):
     data = view.collection
+    marks = view.marks()
+
     def action(label, href, active=False, style=""):
         return (f'<a class="button {"picked" if active else ""}" style="{style}" '
                 f'href="{escape(href, quote=True)}">{escape(label)}</a>')
@@ -92,7 +123,8 @@ def render(view, message=""):
 <div class="panels"><section><h2>Source table</h2><table><thead><tr>
 <th>ID</th><th>Group</th><th>{data.axes.split(' × ')[0]}</th><th>{data.measure}</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></section>
-<section><h2>{mode}</h2><div id="plot">{plot(view)}</div><p>{data.axes}</p></section>
+<section><h2>{mode}</h2><div id="plot">{plot(view, marks)}</div><p>{data.axes} · Axes rescale to visible marks.</p>
+{mean_links(view, marks)}</section>
 <section><h2>{data.canvas}</h2><div class="canvas">{''.join(cards)}</div></section></div>
 <footer>Synthetic collection · Group marks select all contributing sources.</footer></main></html>"""
 
