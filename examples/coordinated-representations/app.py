@@ -24,6 +24,27 @@ def url(view, **changes):
                                 grouped=int(state.grouped)), doseq=True)
 
 
+def add_label(link, name, x, y, width, occupied):
+    """Prefer the inward side, then the other side, then just the named dot."""
+    # Reserve a conservative box for the short fixture names at 16px.
+    extent = 12 * len(name)
+    top, bottom = y - 11, y + 11
+    inward = 1 if x < width / 2 else -1
+    for direction in (inward, -inward):
+        anchor = x + direction * 15
+        left, right = sorted((anchor, anchor + direction * extent))
+        if left < 0 or right > width:
+            continue
+        if any(left < x1 and right > x0 and top < y1 and bottom > y0
+               for x0, y0, x1, y1 in occupied):
+            continue
+        occupied.append((left, top, right, bottom))
+        ET.SubElement(link, SVG + "text", x=str(anchor), y=str(y),
+                      attrib={"dominant-baseline": "central",
+                              "text-anchor": "start" if direction > 0 else "end"}).text = name
+        return
+
+
 def plot(view, marks=None):
     if marks is None:
         marks = view.marks()
@@ -40,6 +61,8 @@ def plot(view, marks=None):
     if any(dist(a, b) < 2 * radius for a, b in combinations(centers, 2)):
         return "<p>Plot marks overlap. Select an ID in the source table or change the readings.</p>"
 
+    # Reserve every circle before placing the short fixture labels.
+    occupied = [(x - 11, y - 11, x + 11, y + 11) for x, y in centers]
     groups = {row.key: row.group for row in view.collection.sources}
     for group in tree.iter(SVG + "g"):
         for circle in group.findall(SVG + "circle"):
@@ -57,11 +80,7 @@ def plot(view, marks=None):
             group.remove(circle)
             link.append(circle)
             circle.set("r", str(radius))
-            # Point short fixture labels inward at the edges of the plot.
-            left = x < width / 2
-            ET.SubElement(link, SVG + "text", x=str(x + 15 if left else x - 15),
-                          y=str(y), attrib={"dominant-baseline": "central",
-                                            "text-anchor": "start" if left else "end"}).text = name
+            add_label(link, name, x, y, width, occupied)
             if set(view.selected).intersection(mark.members):
                 circle.set("class", "picked")
     return ET.tostring(tree, encoding="unicode")
@@ -125,10 +144,10 @@ def render(view, message=""):
     for row in view.visible():
         def pick(style=""):
             return action(row.key, url(view, selected=(row.key,)), row.key in view.selected, style)
-        rows.append(f"<tr><td>{pick()}</td><td>{row.group}</td><td>{row.x}</td><td>{row.y}</td></tr>")
+        rows.append(f"<tr><td>{pick()}</td><td>{escape(row.group)}</td><td>{row.x}</td><td>{row.y}</td></tr>")
         cards.append(pick(f"left:{row.left}%;top:{row.top}%"))
     if view.selected:
-        refs = " · ".join(f"{r.key} ({view.visibility(r).value})" for r in data.sources
+        refs = " · ".join(f"{escape(r.key)} ({view.visibility(r).value})" for r in data.sources
                           if r.key in view.selected)
         status = f"<b>Selected sources</b> {refs}"
         if rows and len(view.selected) > 1:

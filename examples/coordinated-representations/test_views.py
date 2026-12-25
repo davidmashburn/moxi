@@ -9,6 +9,30 @@ from model import COLLECTIONS, Domain, View, Visibility
 
 
 class CoordinationTests(unittest.TestCase):
+    def test_collection_rejects_ambiguous_source_ids(self):
+        data = COLLECTIONS[Domain.SPECIMEN]
+        first, *rest = data.sources
+        for key in ("", " ", None, rest[0].key):
+            message = "unique ID" if key == rest[0].key else "nonblank text ID"
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                replace(data, sources=(replace(first, key=key), *rest))
+
+    def test_literal_source_names_survive_selection_and_deletion(self):
+        data = COLLECTIONS[Domain.SPECIMEN]
+        first, *rest = data.sources
+        key, group = 'K&copy;<b>"', "A<B>&copy;"
+        edited = replace(data, sources=(replace(first, key=key, group=group), *rest))
+        with patch.dict(COLLECTIONS, {Domain.SPECIMEN: edited}):
+            link = ET.fromstring(plot(View())).find(".//" + SVG + "a")
+            self.assertEqual(link.findtext(SVG + "text"), key)
+            query = urlsplit(link.get("href")).query
+            _, page = snapshot(query)
+            self.assertIn("K&amp;copy;&lt;b&gt;&quot; (visible)", page)
+            self.assertIn("<td>A&lt;B&gt;&amp;copy;</td>", page)
+            status, target = snapshot(query + "&delete=1")
+            self.assertEqual(status, 303)
+            self.assertEqual(parse_qs(urlsplit(target).query)["deleted"], [key])
+
     def test_each_projection_keeps_exact_source_set(self):
         for domain, collection in COLLECTIONS.items():
             rows = collection.sources
@@ -55,6 +79,18 @@ class CoordinationTests(unittest.TestCase):
                 _, recovered = snapshot("deleted=S-14")
                 self.assertIn("<circle", recovered)
                 self.assertNotIn("Plot marks overlap", recovered)
+
+    def test_adjacent_point_labels_face_away_from_each_other(self):
+        data = COLLECTIONS[Domain.SPECIMEN]
+        first, *rest = data.sources
+        edited = replace(data, sources=(replace(first, x=6, y=76), *rest))
+        with patch.dict(COLLECTIONS, {Domain.SPECIMEN: edited}):
+            links = list(ET.fromstring(plot(View())).iter(SVG + "a"))
+        # The circles fit, but neither label fits between their centers.
+        self.assertEqual(len(links), 4)
+        for link, key, side in ((links[0], "S-14", "end"), (links[1], "S-38", "start")):
+            self.assertEqual(link.get("aria-label"), f"Select {key}")
+            self.assertEqual(link.find(SVG + "text").get("text-anchor"), side)
 
     def test_group_readout_tracks_edited_measurements(self):
         data = COLLECTIONS[Domain.SPECIMEN]

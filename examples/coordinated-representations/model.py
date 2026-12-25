@@ -34,6 +34,15 @@ class Collection:
     threshold: int
     sources: tuple[Source, ...]
 
+    def __post_init__(self):
+        seen = set()
+        for row in self.sources:
+            if not isinstance(row.key, str) or not row.key.strip():
+                raise ValueError(f"{self.title} needs a nonblank text ID for each source.")
+            if row.key in seen:
+                raise ValueError(f"{self.title} repeats ID {row.key!r}. Give each source a unique ID.")
+            seen.add(row.key)
+
 
 @dataclass(frozen=True)
 class Stop:
