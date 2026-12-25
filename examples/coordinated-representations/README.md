@@ -81,9 +81,11 @@ out of the calculation, leaving **46**. Compare the two Coastal stops in
 `Figure.hit_test()` to map each circle to its source IDs. The labels fit
 these short IDs and group names. If you edit the data so two circles overlap, the
 plot gives directions to the table instead of guessing which ID you meant.
-The table and spatial diagram use ordinary HTML links and CSS. For a
-Mojo-backed plot in Jupyter, see the
-[linked notebook](../linked_notebook/README.md).
+The table and spatial diagram use ordinary HTML links and CSS.
+
+For a Mojo-backed plot in Jupyter, try the [linked notebook](../linked_notebook/README.md).
+Watch what happens when you clear a filter. Source Atlas keeps hidden rows
+selected. The notebook drops them from the selection, so they return unselected.
 
 ## Verify the original example
 
