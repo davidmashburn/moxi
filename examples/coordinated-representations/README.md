@@ -19,13 +19,15 @@ The server listens only on your computer. Press Ctrl+C to stop it.
 ## Trace a mean
 
 1. Select **S-14** in the table with a click or Tab and Enter. Find it in
-   **Slide positions** and look for the highlighted point.
+   **Slide positions** and look for the highlighted point. If Tab skips
+   links on a Mac, try Option+Tab.
 2. Choose **Group means**. Slide A is highlighted because it contains S-14.
    Choose the **Slide A** readout below the plot to select both
    contributors, S-14 and S-38. Their mean depth is 4.5 mm and their mean
    intensity is (32 + 76) / 2 = **54**.
 3. Choose **Intensity ≥ 50**. S-14 stays selected but is marked **filtered**.
-   Only S-38 now contributes to Slide A, so the mean intensity is **76**.
+   Compare the unfiltered mean above the readout with the current value.
+   Only S-38 contributes now, so the mean intensity is **76**.
    **Show all values** brings back S-14 and the mean of **54**.
 4. Select **S-14** alone in the table and choose **Delete selection**. Its
    ID now reads **deleted**. Removing a filter cannot bring it back. Use
@@ -60,16 +62,27 @@ Open the new address and choose **Group means**. Slide A should now read
 the same place. Check the numbers in the Slide A readout. Why does **Intensity ≥ 50**
 still give **76**? Both 32 and 44 fall below the cutoff.
 
+## Try the same question with transit stops
+
+Choose **Transit stops**, then **Group means**. Coastal has two stops.
+T-02 recorded 7 and 11 boardings in two hours. T-19 recorded 14 and 32.
+Will the plot average the four hourly counts (**16**) or the two stop
+totals (**32**)?
+
+The table sums the boardings at each stop first. The Coastal point averages
+**18** and **46** to get **32**. Select it and choose **Boardings ≥ 30**. T-02 drops
+out of the calculation, leaving **46**. Compare the two Coastal stops in
+[model.py](model.py) with the readings you edited above.
+
 ## How the views connect
 
 [model.py](model.py) groups visible rows and averages each axis separately.
-For transit, it sums each stop's hourly boardings before averaging across stops
-on a route. [app.py](app.py) uses Moxi's `Figure.to_svg()` to draw the plot and
-`Figure.hit_test()` to map each circle to its source IDs. Labels are placed for these
-short IDs and group names. If you edit the data so two circles overlap, the
+[app.py](app.py) uses Moxi's `Figure.to_svg()` to draw the plot and
+`Figure.hit_test()` to map each circle to its source IDs. The labels fit
+these short IDs and group names. If you edit the data so two circles overlap, the
 plot gives directions to the table instead of guessing which ID you meant.
-The table and spatial diagram use ordinary HTML links
-and CSS. For a Mojo-backed plot in Jupyter, see the
+The table and spatial diagram use ordinary HTML links and CSS. For a
+Mojo-backed plot in Jupyter, see the
 [linked notebook](../linked_notebook/README.md).
 
 ## Verify the original example

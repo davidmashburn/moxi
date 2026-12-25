@@ -68,12 +68,25 @@ class CoordinationTests(unittest.TestCase):
             _, filtered = snapshot("grouped=1&selected=S-14&filtered=1")
             self.assertIn("S-14 (filtered)", filtered)
             self.assertIn("Intensity <b>76</b>", filtered)
+            self.assertIn("Mean intensity 60 before hiding S-14.", filtered)
             self.assertNotIn("1 of 2 selected", filtered)
 
     def test_transit_readout_uses_station_totals(self):
         _, page = snapshot("domain=transit&grouped=1")
         self.assertIn("Boardings (18 + 46) ÷ 2 = <b>32</b>", page)
         self.assertIn("Distance (km) 3", page)
+
+    def test_filter_note_respects_deletions_and_hidden_groups(self):
+        query = "grouped=1&filtered=1"
+        _, filtered = snapshot(query)
+        self.assertIn("Slide A · Mean intensity 54 before hiding S-14.", filtered)
+        self.assertNotIn("Slide B · Mean intensity", filtered)
+        _, transit = snapshot(query + "&domain=transit")
+        self.assertIn("Coastal · Mean boardings 32 before hiding T-02.", transit)
+        _, missing = snapshot(query + "&deleted=S-38")
+        self.assertIn("intensity 32 before hiding S-14. No contributors remain.", missing)
+        _, deleted = snapshot(query + "&deleted=S-14")
+        self.assertNotIn('class="comparison"', deleted)
 
     def test_hidden_deleted_and_ambiguous(self):
         first, second, *_ = COLLECTIONS[Domain.SPECIMEN].sources

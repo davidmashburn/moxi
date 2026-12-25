@@ -67,6 +67,25 @@ def plot(view, marks=None):
     return ET.tostring(tree, encoding="unicode")
 
 
+def filter_note(view, marks):
+    """Compare with the same collection and deletions, with just the filter lifted."""
+    if not (view.grouped and view.filtered):
+        return ""
+    visible = {key for mark in marks for key in mark.members}
+    groups = {row.key: row.group for row in view.collection.sources}
+    notes = []
+    for mark in replace(view, filtered=False).marks():
+        hidden = [key for key in mark.members if key not in visible]
+        if hidden:
+            group = groups[mark.members[0]]
+            measure = view.collection.measure.lower()
+            text = f"{group} · Mean {measure} {mark.y} before hiding {', '.join(hidden)}."
+            if len(hidden) == len(mark.members):
+                text += " No contributors remain."
+            notes.append(f'<p class="comparison">{escape(text)}</p>')
+    return "".join(notes)
+
+
 def mean_links(view, marks):
     """Use the plot's exact source sets, even when a filter removes a member."""
     if not view.grouped or not marks:
@@ -113,7 +132,7 @@ def render(view, message=""):
                           if r.key in view.selected)
         status = f"<b>Selected sources</b> {refs}"
         if rows and len(view.selected) > 1:
-            status += " <span>To delete, select one visible ID.</span>"
+            status += " <span>To delete, select one visible ID in the table.</span>"
     elif rows:
         status = "<b>No source selected</b> Select an ID or plot mark to trace a source."
     else:
@@ -136,8 +155,8 @@ def render(view, message=""):
     ]
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{data.title} · Source atlas</title><style>{STYLE}</style>
-<main><header><div>Source atlas</div>{action(COLLECTIONS[other].title, url(View(other)))}</header>
+<title>{data.title} · Source Atlas</title><style>{STYLE}</style>
+<main><header><div>Source Atlas</div>{action(COLLECTIONS[other].title, url(View(other)))}</header>
 <h1>{data.title}</h1><nav aria-label="View controls">{' '.join(controls)}</nav>
 <p class="status">{status}</p>
 {f'<p role="alert">{escape(message)}</p>' if message else ''}
@@ -145,7 +164,7 @@ def render(view, message=""):
 <th>ID</th><th>Group</th><th>{data.axes.split(' × ')[0]}</th><th>{data.measure}</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></section>
 <section id="chart"><h2>{mode}</h2><div id="plot">{plot(view, marks)}</div><p>{data.axes} · Axes rescale to visible marks.</p>
-{mean_links(view, marks)}</section>
+{filter_note(view, marks)}{mean_links(view, marks)}</section>
 <section><h2>{data.canvas}</h2><div class="canvas">{''.join(cards)}</div></section></div>
 <footer>Synthetic collection · Group marks select all contributing sources.</footer></main></html>"""
 
