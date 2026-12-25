@@ -137,5 +137,6 @@ moxi	WindowBackend	set_history
 moxi	WindowBackend	size
 moxi	WindowBackend	supports_input_reset
 moxi	WindowBackend	wait_for_work
+moxi	_SessionContainer	_validate_elements
 moxi.authoring	Pane	render
 moxi.authoring	Screen	render
