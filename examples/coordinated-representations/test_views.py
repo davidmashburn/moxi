@@ -92,6 +92,40 @@ class CoordinationTests(unittest.TestCase):
             self.assertEqual(link.get("aria-label"), f"Select {key}")
             self.assertEqual(link.find(SVG + "text").get("text-anchor"), side)
 
+    def test_threshold_trials_change_contributors_without_changing_selection(self):
+        for domain, below, at, single, combined in (
+            (Domain.SPECIMEN, "49", "50", 76, 63),
+            (Domain.TRANSIT, "29", "30", 46, 38),
+        ):
+            with self.subTest(domain=domain):
+                data = COLLECTIONS[domain]
+                keys = tuple(row.key for row in data.sources[:2])
+                original = View(domain, keys, filtered=True, grouped=True)
+                low = replace(original, trial=below)
+                high = replace(low, trial=at)
+                self.assertEqual(low.marks()[0].members, keys[1:])
+                self.assertEqual(low.marks()[0].y, single)
+                self.assertEqual(high.marks()[0].members, keys)
+                self.assertEqual(high.marks()[0].y, combined)
+                self.assertEqual(low.selected, high.selected)
+                self.assertIs(replace(high, trial="").collection, data)
+                self.assertEqual(original.marks()[0].y, single)
+
+    def test_deletion_only_retires_the_trial_for_its_own_source(self):
+        for key in ("S-14", "S-38"):
+            status, target = snapshot(f"selected={key}&trial=50&filtered=1&delete=1")
+            self.assertEqual(status, 303)
+            params = parse_qs(urlsplit(target).query)
+            self.assertEqual(params["deleted"], [key])
+            self.assertEqual(params.get("trial"), None if key == "S-14" else ["50"])
+            self.assertEqual(snapshot(urlsplit(target).query)[0], 200)
+
+    def test_trial_requires_one_available_value_in_the_current_collection(self):
+        for query in ("trial=", "trial=50&trial=49", "trial=050", "trial=48",
+                      "domain=transit&trial=50", "deleted=S-14&trial=49"):
+            with self.subTest(query=query), self.assertRaises(ValueError):
+                snapshot(query)
+
     def test_group_readout_tracks_edited_measurements(self):
         data = COLLECTIONS[Domain.SPECIMEN]
         first, *rest = data.sources
@@ -100,6 +134,7 @@ class CoordinationTests(unittest.TestCase):
             _, page = snapshot("grouped=1&selected=S-14")
             self.assertIn("Intensity (44 + 76) ÷ 2 = <b>60</b>", page)
             self.assertIn("Depth (mm) 4.5", page)
+            self.assertIn("Original 44", snapshot("grouped=1&trial=50")[1])
             self.assertIn("1 of 2 selected", page)
             _, filtered = snapshot("grouped=1&selected=S-14&filtered=1")
             self.assertIn("S-14 (filtered)", filtered)

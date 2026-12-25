@@ -28,14 +28,18 @@ The server listens only on your computer. Press Ctrl+C to stop it.
 3. Choose **Intensity ≥ 50**. S-14 stays selected but is marked **filtered**.
    Compare the unfiltered mean above the readout with the current value.
    Only S-38 contributes now, so the mean intensity is **76**.
-   **Show all values** brings back S-14 and the mean of **54**.
-4. Select **S-14** alone in the table and choose **Delete selection**. Its
+4. Keep the filter on. Under **Try S-14 intensity**, choose **49**.
+   The mean stays at **76**. Predict what happens when you choose **50**.
+   The mean *drops* to (50 + 76) / 2 = **63**. Both IDs stayed selected,
+   but S-14 only starts contributing when it reaches the cutoff.
+   Choose **Original 32**, then **Show all values** to restore **54**.
+5. Select **S-14** alone in the table and choose **Delete selection**. Its
    ID now reads **deleted**. Removing a filter cannot bring it back. Use
    Back to undo the deletion or **Reset collection** to start over.
 
-The URL stores the collection, selected and deleted IDs, filter and grouping.
-Reload restores that view. Switching to **Transit stops** starts a fresh view.
-All data is synthetic. Deleting a row changes only the URL, never the source file.
+The URL records the collection, selected and deleted IDs, filter, grouping
+and trial value. Reload restores that view. Switching collections starts a
+fresh view. All data is synthetic. Browser actions leave the source file alone.
 
 ## Change a reading in a copy
 
@@ -60,7 +64,8 @@ PYTHONPATH="$PWD/python" python3 "$atlas/app.py" --port 0
 Open the new address and choose **Group means**. Slide A should now read
 (44 + 76) / 2 = **60**. The plot rescales its axes, so the point can stay in
 the same place. Check the numbers in the Slide A readout. Why does **Intensity ≥ 50**
-still give **76**? Both 32 and 44 fall below the cutoff.
+still give **76**? Both 32 and 44 fall below the cutoff. Try **50** again.
+This time **Original 44** restores the reading from your copy.
 
 ## Try the same question with transit stops
 
@@ -71,16 +76,18 @@ totals (**32**)?
 
 The table sums the boardings at each stop first. The Coastal point averages
 **18** and **46** to get **32**. Select it and choose **Boardings ≥ 30**. T-02 drops
-out of the calculation, leaving **46**. Compare the two Coastal stops in
-[model.py](model.py) with the readings you edited above.
+out of the calculation, leaving **46**. Under **Try T-02 boardings**, change
+the stop total from **29** to **30**. The mean falls from **46** to **38**.
+Choose **Original 18** to restore the sum of the two hourly counts.
 
 ## How the views connect
 
 [model.py](model.py) groups visible rows and averages each axis separately.
 [app.py](app.py) uses Moxi's `Figure.to_svg()` to draw the plot and
-`Figure.hit_test()` to map each circle to its source IDs. The labels fit
-these short IDs and group names. If you edit the data so two circles overlap, the
-plot gives directions to the table instead of guessing which ID you meant.
+`Figure.hit_test()` to map each circle to its source IDs. Give each source a
+unique, nonblank text ID within its collection. Keep IDs and group names short.
+A point keeps its accessible name even if its label cannot fit beside it.
+If circles overlap, use the table to select the source you meant.
 The table and spatial diagram use ordinary HTML links and CSS.
 
 For a Mojo-backed plot in Jupyter, try the [linked notebook](../linked_notebook/README.md).

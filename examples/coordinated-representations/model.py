@@ -1,6 +1,7 @@
 """Source references and projections for two small, synthetic collections."""
 from dataclasses import dataclass, replace
 from enum import Enum
+from functools import cached_property
 from statistics import mean
 
 
@@ -42,6 +43,9 @@ class Collection:
             if row.key in seen:
                 raise ValueError(f"{self.title} repeats ID {row.key!r}. Give each source a unique ID.")
             seen.add(row.key)
+
+    def trial_values(self):
+        return tuple(str(y) for y in (self.threshold - 1, self.threshold) if y != self.sources[0].y)
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,7 @@ class View:
     deleted: tuple[str, ...] = ()
     filtered: bool = False
     grouped: bool = False
+    trial: str = ""
 
     def __post_init__(self):
         keys = {row.key for row in self.collection.sources}
@@ -97,9 +102,17 @@ class View:
             if set(refs) - keys or len(refs) != len(set(refs)):
                 raise ValueError("Invalid source references for this collection.")
 
-    @property
+    @cached_property
     def collection(self):
-        return COLLECTIONS[self.domain]
+        data = COLLECTIONS[self.domain]
+        if not self.trial:
+            return data
+        if not data.sources:
+            raise ValueError("No trial source.")
+        first, *rest = data.sources
+        if first.key in self.deleted or self.trial not in data.trial_values():
+            raise ValueError("Invalid trial for this collection.")
+        return replace(data, sources=(replace(first, y=int(self.trial)), *rest))
 
     def visibility(self, row):
         if row.key in self.deleted:
@@ -124,4 +137,5 @@ class View:
     def delete(self):
         if not self.can_delete():
             raise ValueError("Choose one visible source to delete.")
-        return replace(self, deleted=self.deleted + self.selected)
+        trial = "" if self.collection.sources[0].key in self.selected else self.trial
+        return replace(self, deleted=self.deleted + self.selected, trial=trial)

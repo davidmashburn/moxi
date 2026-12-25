@@ -42,3 +42,8 @@ nav a.button:nth-child(n+3){text-decoration:underline;text-underline-offset:.15e
  #chart{grid-column:2;grid-row:1 / span 2}
 }
 @media(min-width:740px){#chart{scroll-margin-top:9rem}}
+
+.trial{font-size:.9rem;margin-top:.75rem;display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .65rem}
+.trial span{display:block;font-weight:400;color:#476456}
+.trial a,.trial strong{display:inline-block;padding:.35rem .5rem;border-radius:.35rem;color:#18483f;background:#e5efea}
+.trial strong{background:#18483f;color:white}

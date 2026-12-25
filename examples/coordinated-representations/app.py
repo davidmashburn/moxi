@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from xml.etree import ElementTree as ET
 
 from moxi import Figure, PlotSpec
-from model import COLLECTIONS, Domain, View
+from model import COLLECTIONS, Domain, View, Visibility
 
 SVG = "{http://www.w3.org/2000/svg}"
 ET.register_namespace("", SVG[1:-1])
@@ -19,9 +19,11 @@ STYLE = Path(__file__).with_name("style.css").read_text()
 
 def url(view, **changes):
     state = replace(view, **changes)
-    return "?" + urlencode(dict(domain=state.domain.value, selected=state.selected,
-                                deleted=state.deleted, filtered=int(state.filtered),
-                                grouped=int(state.grouped)), doseq=True)
+    params = dict(domain=state.domain.value, selected=state.selected, deleted=state.deleted,
+                  filtered=int(state.filtered), grouped=int(state.grouped))
+    if state.trial:
+        params["trial"] = state.trial
+    return "?" + urlencode(params, doseq=True)
 
 
 def add_label(link, name, x, y, width, occupied):
@@ -133,6 +135,30 @@ def mean_links(view, marks):
     return '<ul class="means" aria-label="Select contributing sources">' + "".join(links) + "</ul>"
 
 
+def experiment(view):
+    data = COLLECTIONS[view.domain]
+    if not data.sources:
+        return ""
+    first = data.sources[0]
+    if first.key in view.deleted or not (view.grouped or view.trial):
+        return ""
+    prompt = f"Try {escape(first.key)} {escape(data.measure.lower())}"
+    if view.filtered:
+        row = view.collection.sources[0]
+        state = "included" if view.visibility(row) is Visibility.VISIBLE else "excluded"
+        prompt += f'<span>Filter ≥ {data.threshold} · {escape(row.key)} {state}</span>'
+    controls = []
+    for trial in ("", *data.trial_values()):
+        label = trial or f"Original {first.y}"
+        if trial == view.trial:
+            controls.append(f'<strong aria-current="true">{label}</strong>')
+        else:
+            href = escape(url(view, trial=trial))
+            controls.append(f'<a href="{href}#chart" aria-describedby="trial-prompt">{label}</a>')
+    return (f'<div class="trial"><b id="trial-prompt">{prompt}</b>'
+            f'<div>{" ".join(controls)}</div></div>')
+
+
 def render(view, message=""):
     data = view.collection
     marks = view.marks()
@@ -183,7 +209,7 @@ def render(view, message=""):
 <th>ID</th><th>Group</th><th>{data.axes.split(' × ')[0]}</th><th>{data.measure}</th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></section>
 <section id="chart"><h2>{mode}</h2><div id="plot">{plot(view, marks)}</div><p>{data.axes} · Axes rescale to visible marks.</p>
-{filter_note(view, marks)}{mean_links(view, marks)}</section>
+{filter_note(view, marks)}{mean_links(view, marks)}{experiment(view)}</section>
 <section><h2>{data.canvas}</h2><div class="canvas">{''.join(cards)}</div></section></div>
 <footer>Synthetic collection · Group marks select all contributing sources.</footer></main></html>"""
 
@@ -195,9 +221,12 @@ def snapshot(query):
             raise ValueError(f"Invalid {field} flag.")
     if len(params.get("domain", [])) > 1:
         raise ValueError("Choose one collection.")
+    if "trial" in params and (len(params["trial"]) != 1 or not params["trial"][0]):
+        raise ValueError("Choose one trial.")
     view = View(Domain(params.get("domain", [Domain.SPECIMEN.value])[0]),
                 tuple(params.get("selected", [])), tuple(params.get("deleted", [])),
-                params.get("filtered") == ["1"], params.get("grouped") == ["1"])
+                params.get("filtered") == ["1"], params.get("grouped") == ["1"],
+                params.get("trial", [""])[0])
     if params.get("delete") == ["1"]:
         try:
             return 303, url(view.delete())

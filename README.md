@@ -23,9 +23,9 @@ pixi run demo
 to edit and test its button action in your own directory, then build a macOS window.
 
 **Linked plots with Python.** [Run Source Atlas](examples/coordinated-representations/README.md)
-with Python 3.12 and this checkout. Select a group mean to see which rows
-contribute to it, then change one reading and check your prediction. No
-package installation or Mojo build is needed.
+with Python 3.12 and this checkout. Can raising one reading lower the group
+average? Trace the points back to their rows and try it in your browser.
+No package installation or Mojo build is needed.
 
 **Python on Apple Silicon macOS.** Run `pixi run python-component-demo` for a
 Python-owned window or `pixi run python-graphics-demo` for canvas drawing and
