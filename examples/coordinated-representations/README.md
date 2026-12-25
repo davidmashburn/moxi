@@ -94,6 +94,28 @@ For a Mojo-backed plot in Jupyter, try the [linked notebook](../linked_notebook/
 Watch what happens when you clear a filter. Source Atlas keeps hidden rows
 selected. The notebook drops them from the selection, so they return unselected.
 
+## Check your edit
+
+After stopping the copy with Ctrl+C, you can check its model in the same
+shell. The three numbers are the mean with all readings, the filtered mean,
+and the filtered mean after trying **50**. An unchanged copy gives **54**
+instead of **60** for the first number.
+
+```sh
+(cd "$atlas" && python3 - <<'PYTHON'
+from model import View
+
+def slide_a(**options):
+    return View(grouped=True, **options).marks()[0].y
+
+means = [slide_a(), slide_a(filtered=True), slide_a(filtered=True, trial="50")]
+print(means)
+if means != [60, 76, 63]:
+    raise SystemExit("Check the S-14 edit in this copy.")
+PYTHON
+)
+```
+
 ## Verify the original example
 
 From the repository root, run the standard-library tests over both collections,
