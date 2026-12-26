@@ -132,6 +132,7 @@ class _Geometry:
     sizes: List[float] = dataclass_field(default_factory=list)
     empty_share: bool = False
     rect_min_size: float = 1.0
+    point_rows: Tuple[int, ...] = ()
 
 
 def _pdf_extent(value: float) -> str:
@@ -304,13 +305,14 @@ class Figure:
                     distance = 0.0
                 if distance <= best_distance:
                     # Only resolve marker styles for anchors that could win.
-                    if geometry.kind == "points" and not self._geometry_visible(geometry, layer, row_index):
+                    if geometry.kind in {"points", "errors"} and not self._geometry_visible(geometry, layer, row_index):
                         continue
                     best_distance = distance
                     result = {
                         "layer": layer.id,
                         "mark": layer.mark,
-                        "row_index": getattr(geometry, "source_row", row_index),
+                        "row_index": (geometry.point_rows[row_index] if geometry.point_rows
+                                      else getattr(geometry, "source_row", row_index)),
                         "part": getattr(geometry, "part", "mark"),
                         "x": px,
                         "y": py,
@@ -815,7 +817,9 @@ class Figure:
             errors.append((x_values[index], lower, upper))
             centers.append((x, y))
         all_y = [value for _, lower, upper in errors for value in (lower, upper)]
-        return _Geometry("errors", _domain([x for _, x, _ in rows]), _domain(all_y), points=centers, errors=errors)
+        # Missing observations leave gaps in the input, but not in the geometry.
+        return _Geometry("errors", _domain([x for _, x, _ in rows]), _domain(all_y),
+                         points=centers, errors=errors, point_rows=tuple(i for i, _, _ in rows))
 
     def _row_style(self, layer: Any, row_index: int) -> Tuple[ColorValue, float, float]:
         """Resolve the portable per-row visual channels used by catalog marks."""
@@ -1170,6 +1174,7 @@ class Figure:
 
         result = _Geometry(raw.kind, raw.x_domain, raw.y_domain)
         result.points = [project(x, y) for x, y in raw.points]
+        result.point_rows = raw.point_rows
         result.colors = list(raw.colors)
         result.opacities = list(raw.opacities)
         result.sizes = list(raw.sizes)
