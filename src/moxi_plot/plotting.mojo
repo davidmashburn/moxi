@@ -3222,8 +3222,16 @@ struct Plot:
                             and (screen.x == end.x or screen.y == end.y)):
                             continue
                         # Clamp horizontal targets directly so exact hits tie with the underlying fill.
-                        var near_x = max(min(screen.x, end.x), min(point.x, max(screen.x, end.x)))
-                        var near_y = max(min(screen.y, end.y), min(point.y, max(screen.y, end.y)))
+                        var left = min(screen.x, end.x)
+                        var top = min(screen.y, end.y)
+                        var right = max(screen.x, end.x)
+                        var bottom = max(screen.y, end.y)
+                        if self.series[series_index].kind == PLOT_CANDLESTICK:
+                            # Match the minimum rectangle drawn for a narrow or flat body.
+                            right = max(right, left+1)
+                            bottom = max(bottom, top+1)
+                        var near_x = max(left, min(point.x, right))
+                        var near_y = max(top, min(point.y, bottom))
                         distance = (near_x-point.x)**2 + (near_y-point.y)**2
                     elif source.glyph.value == PlotGlyphKind.TRIANGLE.value:
                         endpoint.x = source.x3

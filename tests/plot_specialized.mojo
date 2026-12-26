@@ -279,6 +279,19 @@ def check_case(name: String, document: String, data: PlotDataTable, output: Stri
         var hit = runtime.hit_test(plot.screen_point(center), 1.0)
         test_check(hit.found())
         test_check(hit.row_key == p.row_key)
+        if name == "candlestick" and p.part == "body" and p.y == p.y2:
+            # The one-pixel doji body is selectable away from its central wick.
+            var a = plot.screen_point(p)
+            var other = p
+            other.x = p.x2
+            var b = plot.screen_point(other)
+            var x = a.x + (b.x-a.x)*0.25
+            var inside = Point(x, a.y+0.75)
+            var direct = plot.hit_test(inside, 0)
+            test_check(direct.found() and direct.row_key == p.row_key)
+            var routed = runtime.hit_test(inside, 0)
+            test_check(routed.found() and routed.row_key == p.row_key)
+            test_check(not plot.hit_test(Point(x, a.y+1.25), 0).found())
     var software = SoftwareSceneRenderer(640, 480, Color(1,1,1,1))
     var canvas = CanvasSceneRenderer(640, 480, Color(1,1,1,1))
     var svg = SvgSceneRenderer(640,480)
