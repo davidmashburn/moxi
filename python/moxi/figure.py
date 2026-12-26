@@ -6,6 +6,7 @@ import math
 import struct
 import zlib
 from dataclasses import dataclass, field as dataclass_field
+from decimal import Decimal
 from enum import Enum
 from html import escape
 from pathlib import Path
@@ -108,6 +109,13 @@ class _Geometry:
     opacities: List[float] = dataclass_field(default_factory=list)
     sizes: List[float] = dataclass_field(default_factory=list)
     empty_share: bool = False
+    rect_min_size: float = 1.0
+
+
+def _pdf_extent(value: float) -> str:
+    # PDF real numbers do not allow exponent notation.
+    operand = f"{value:g}"
+    return format(Decimal(operand), "f") if "e" in operand else operand
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:
@@ -1160,6 +1168,9 @@ class Figure:
                     # A true zero is distinct from a positive share whose
                     # projected endpoints rounded to the same pixel.
                     g.empty_share = layer.percent and not glyph.interactive
+                    # Marimekko encodes proportions in both dimensions.
+                    if g.empty_share or layer.mark == WaveCMark.MARIMEKKO:
+                        g.rect_min_size = 0.0
                     g.rects = [(min(x0,x1), min(y0,y1), max(x0,x1), max(y0,y1), 1.)]
                 elif glyph.kind is GlyphKind.TRIANGLE:
                     vx, vy = glyph.vertices[0]
@@ -1292,7 +1303,7 @@ class Figure:
                 for x0, y0, x1, y1, weight in geometry.rects:
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(1.0, x1-x0):g}" height="{max(1.0, y1-y0):g}" fill="{color}" opacity="{max(0.05, min(1.0, weight)):g}" data-mark="{layer.mark}"/>')
             elif geometry.rects:
-                minimum = 0.0 if geometry.empty_share else 1.0
+                minimum = geometry.rect_min_size
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(minimum, x1-x0):g}" height="{max(minimum, y1-y0):g}" fill="{self._svg_style(geometry, layer, index)}" data-mark="{layer.mark}"/>')
             elif layer.mark in {"bar", "column", "histogram"}:
@@ -1373,7 +1384,10 @@ class Figure:
                 if geometry.empty_share:
                     continue
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
-                    raster.rect(x0, y0, max(1.0, x1 - x0), max(1.0, y1 - y0), self._rgba_style(geometry, layer, index))
+                    # Outward pixel rounding would fill a collapsed fractional cell.
+                    if geometry.rect_min_size == 0 and (x0 == x1 or y0 == y1):
+                        continue
+                    raster.rect(x0, y0, max(geometry.rect_min_size, x1 - x0), max(geometry.rect_min_size, y1 - y0), self._rgba_style(geometry, layer, index))
             elif layer.mark in {"bar", "column", "histogram"}:
                 baseline = top + plot_height
                 width = max(2.0, plot_width / max(1, len(points)) * 0.7)
@@ -1469,7 +1483,9 @@ class Figure:
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
                     rect_color = self._geometry_color(geometry, layer, index)
                     fill = f"{rect_color[0]:g} {rect_color[1]:g} {rect_color[2]:g} rg"
-                    commands.append(f"{fill} {x0:g} {self.height-y1:g} {max(1.0, x1-x0):g} {max(1.0, y1-y0):g} re f")
+                    width = _pdf_extent(max(geometry.rect_min_size, x1-x0))
+                    height = _pdf_extent(max(geometry.rect_min_size, y1-y0))
+                    commands.append(f"{fill} {x0:g} {self.height-y1:g} {width} {height} re f")
             elif layer.mark in {"bar", "column", "histogram"}:
                 baseline = top + plot_height
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
