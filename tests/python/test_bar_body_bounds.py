@@ -80,3 +80,18 @@ def test_dense_grouped_bar_overlap_picks_last_visible_body(width, groups, front_
     assert left < front < right < third
     assert figure.hit_test((left + front) / 2, y, 0)["row_index"] == 0
     assert figure.hit_test((front + right) / 2, y, 0)["row_index"] == (1 if front_alpha else 0)
+
+
+@pytest.mark.parametrize("mark", ["stacked_bar", "waterfall"])
+@pytest.mark.parametrize("amount", [0, 1e-8])
+@pytest.mark.parametrize("front_alpha", [0.0, 0.25, 1.0])
+def test_minimum_height_overlap_picks_last_visible_body(mark, amount, front_alpha):
+    spec = PlotSpec("Overlapping bodies")
+    spec.add_catalog_mark(mark, opacity_field="alpha")
+    data = dict(x=["A", "A", "B"], y=[1, amount, 1], alpha=[1, front_alpha, 1])
+    figure = plot(data, spec, width=320, height=240)
+    rects = ET.fromstring(figure.to_svg()).findall(f".//{{*}}rect[@data-mark='{mark}']")
+    x, y, w, h = (float(rects[1].attrib[k]) for k in ("x", "y", "width", "height"))
+    assert h == 1
+    assert figure.hit_test(x + w / 2, y + h / 2, 0)["row_index"] == (1 if front_alpha else 0)
+    assert figure.hit_test(x + w / 2, y + 2, 0)["row_index"] == 0

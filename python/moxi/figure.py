@@ -282,7 +282,6 @@ class Figure:
             if not getattr(geometry, "interactive", True):
                 continue
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
-            reverse_bodies = layer.mark in (WaveAMark.CANDLESTICK, WaveAMark.GROUPED)
             tree = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveCMark.TREE
             check_row_style = layer.mark in _MINIMUM_RECT_HIT_MARKS
             if (bullet or tree) and not self._geometry_visible(geometry, layer, 0):
@@ -307,9 +306,9 @@ class Figure:
                         "x": px,
                         "y": py,
                     }
-            # Minimum-width grouped bars and candles can overlap. Later bodies paint on top.
+            # Minimum-size bars and candles can overlap. Later bodies paint on top.
             rows = range(len(geometry.rects))
-            for row_index in reversed(rows) if reverse_bodies else rows:
+            for row_index in reversed(rows) if layer.mark in _BODY_MARKS else rows:
                 if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 left, top, right, bottom, _ = geometry.rects[row_index]
