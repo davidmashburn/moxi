@@ -534,6 +534,8 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                 var a = es[e]
                 var b = et[e]
                 var i = er[e]
+                # Keep zero-edge topology and incident keys without a ribbon/hit target.
+                if values[i] == 0: continue
                 var ah = values[i]/totals[a]*(high[a]-low[a]) if totals[a]>0 else Float32(0)
                 var bh = values[i]/totals[b]*(high[b]-low[b]) if totals[b]>0 else Float32(0)
                 _c_quad(result,data,i,"flow",xs[a]+0.04,1-out[a],xs[a]+0.04,1-out[a]-ah,xs[b],1-inc[b]-bh,xs[b],1-inc[b],_c_palette(src[i]))
