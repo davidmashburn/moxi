@@ -107,6 +107,7 @@ class _Geometry:
     colors: List[ColorValue] = dataclass_field(default_factory=list)
     opacities: List[float] = dataclass_field(default_factory=list)
     sizes: List[float] = dataclass_field(default_factory=list)
+    empty_share: bool = False
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:
@@ -1156,6 +1157,9 @@ class Figure:
                 elif glyph.kind is GlyphKind.POLYGON:
                     g.polygons = [[(left + _scale(x, *result.x_domain, width), top + _scale(y, *result.y_domain, height, invert=True)) for x,y in glyph.vertices]]
                 elif glyph.kind is GlyphKind.RECT:
+                    # A true zero is distinct from a positive share whose
+                    # projected endpoints rounded to the same pixel.
+                    g.empty_share = layer.percent and not glyph.interactive
                     g.rects = [(min(x0,x1), min(y0,y1), max(x0,x1), max(y0,y1), 1.)]
                 elif glyph.kind is GlyphKind.TRIANGLE:
                     vx, vy = glyph.vertices[0]
@@ -1288,8 +1292,9 @@ class Figure:
                 for x0, y0, x1, y1, weight in geometry.rects:
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(1.0, x1-x0):g}" height="{max(1.0, y1-y0):g}" fill="{color}" opacity="{max(0.05, min(1.0, weight)):g}" data-mark="{layer.mark}"/>')
             elif geometry.rects:
+                minimum = 0.0 if geometry.empty_share else 1.0
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
-                    parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(1.0, x1-x0):g}" height="{max(1.0, y1-y0):g}" fill="{self._svg_style(geometry, layer, index)}" data-mark="{layer.mark}"/>')
+                    parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(minimum, x1-x0):g}" height="{max(minimum, y1-y0):g}" fill="{self._svg_style(geometry, layer, index)}" data-mark="{layer.mark}"/>')
             elif layer.mark in {"bar", "column", "histogram"}:
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 baseline = top + plot_height
@@ -1365,6 +1370,8 @@ class Figure:
                     rgba = (color[0], color[1], color[2], max(8, int(color[3] * max(0.05, min(1.0, weight)))))
                     raster.rect(x0, y0, max(1.0, x1 - x0), max(1.0, y1 - y0), rgba)
             elif geometry.rects:
+                if geometry.empty_share:
+                    continue
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
                     raster.rect(x0, y0, max(1.0, x1 - x0), max(1.0, y1 - y0), self._rgba_style(geometry, layer, index))
             elif layer.mark in {"bar", "column", "histogram"}:
@@ -1457,6 +1464,8 @@ class Figure:
                     stroke_color = f"{segment_color[0]:g} {segment_color[1]:g} {segment_color[2]:g} RG"
                     commands.append(f"{stroke_color} {getattr(geometry,'stroke_width',layer.line_width):g} w {x0:g} {self.height-y0:g} m {x1:g} {self.height-y1:g} l S")
             elif geometry.rects:
+                if geometry.empty_share:
+                    continue
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
                     rect_color = self._geometry_color(geometry, layer, index)
                     fill = f"{rect_color[0]:g} {rect_color[1]:g} {rect_color[2]:g} rg"

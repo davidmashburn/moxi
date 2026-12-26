@@ -130,6 +130,73 @@ def test_stacks_have_independent_positive_negative_sums():
     assert [g.bounds[1::2] for g in r.glyphs[:3]]==[(0,6),(6,10),(0,-2)]
 
 
+@pytest.mark.parametrize("horizontal", [False, True])
+def test_zero_percent_shares_keep_source_rows_without_paint_or_hits(horizontal, monkeypatch):
+    from xml.etree import ElementTree as ET
+
+    case = copy.deepcopy(CASES[5])
+    case["layout"].update(percent=True, horizontal=horizontal)
+    case["columns"] = {
+        "category": ["empty", "single", "split"],
+        "value": [0, 1, 2],
+        "north": [0, 0, 1],
+        "south": [0, 1, 0],
+        "west": [0, 0, 2],
+    }
+    figure = make(case)
+    rows = figure.table()
+    assert rows[0]["series"] == {"north": 0, "south": 0, "west": 0}
+    assert len([r for r in figure.accessibility() if r["role"] == "row"]) == 3
+    geometries = list(figure._render_geometries())
+    root = ET.fromstring(figure.to_svg())
+    rects = root.findall(".//{*}rect[@data-mark='stacked_bar']")
+    assert len(rects) == len(geometries) == 9
+    visible = []
+    for (layer, g), rect in zip(geometries, rects):
+        x, y, right, bottom, _ = g.rects[0]
+        midpoint = ((x + right) / 2, (y + bottom) / 2)
+        hit = figure.hit_test(*midpoint, tolerance=0)
+        value = rows[g.source_row]["series"][g.part]
+        span = float(rect.attrib["width" if horizontal else "height"])
+        if value:
+            assert span > 0
+            assert (hit["row_index"], hit["part"]) == (g.source_row, g.part)
+            visible.append((layer, g))
+        else:
+            assert span == 0
+            if g.source_row == 0:
+                assert hit is None
+            else:
+                assert hit["row_index"] == g.source_row
+                assert rows[g.source_row]["series"][hit["part"]] > 0
+
+    # Removing just the zero shares must not change any ink, even where
+    # the shared edge falls between pixel centers.
+    rgba, pdf = figure.to_rgba(), figure.to_pdf()
+    monkeypatch.setattr(figure, "_render_geometries", lambda: iter(visible))
+    assert figure.to_rgba() == rgba
+    assert figure.to_pdf() == pdf
+
+
+def test_nonzero_percent_source_below_float_range_keeps_minimum_extent():
+    from decimal import Decimal
+    from fractions import Fraction
+    from xml.etree import ElementTree as ET
+
+    case = copy.deepcopy(CASES[5])
+    case["layout"].update(percent=True, horizontal=False)
+    case["columns"] = dict(category=["a", "b"], value=[1, 1],
+                           north=[Decimal("1e-400"), Fraction(1, 10**400)],
+                           south=[1, 1], west=[0, 0])
+    figure = make(case)
+    glyphs = layout(figure.spec.layers[0], figure.data).glyphs
+    rects = ET.fromstring(figure.to_svg()).findall(".//{*}rect[@data-mark='stacked_bar']")
+    assert len(rects) == len(glyphs) == 6
+    for glyph, rect in zip(glyphs, rects):
+        assert glyph.interactive == (glyph.part != "west")
+        assert (float(rect.attrib["height"]) > 0) == glyph.interactive
+
+
 def test_gantt_and_span_are_distinct_and_reversed_intervals_are_sorted():
     gantt=result('gantt');span=result('span_chart')
     assert gantt.glyphs[-1].bounds==(8,-.4,10,.4)

@@ -350,7 +350,12 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> 
                     start = neg
                     neg += value
                 end = pos if layer.percent else start + value
-                emit(GlyphKind.RECT, i, layer.series_fields[j], a, start, b, end, PALETTE[j % len(PALETTE)])
+                # A nonzero source can round to zero during float conversion.
+                # Only an actual zero share loses its minimum screen extent.
+                field = layer.series_fields[j]
+                empty = layer.percent and value == 0 and bool(data.columns[field][i] == 0)
+                emit(GlyphKind.RECT, i, field, a, start, b, end,
+                     PALETTE[j % len(PALETTE)], interactive=not empty)
                 extrema.extend((start,end))
                 if errors:
                     error = errors[j][i]
