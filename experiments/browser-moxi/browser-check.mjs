@@ -127,6 +127,36 @@ try {
   const directTarget={exitStatus:Number(await readFile(path.join(here,'dist/direct-target.status'),'utf8')),diagnostic:(await readFile(path.join(here,'dist/direct-target.log'),'utf8')).split('error: ').at(-1).trim()};
   const runtimeChecks=JSON.parse(await readFile(path.join(here,'dist/runtime-check.json'),'utf8'));
   const evidence={...metadata,sourceInputs,toolchain,directTarget,runtimeChecks,verification,paint:{source:'Chrome devtools.timeline Paint events; CPU paint work, not GPU/display latency; per-event statistics, not per-frame',count:paints.length,totalMs:paints.reduce((a,b)=>a+b,0),medianMs:sortedPaints[Math.floor(paints.length/2)],p95Ms:sortedPaints[Math.floor(paints.length*.95)]},interaction:'real mouse, keyboard, wheel and DOM button inputs',errors};
+  // A release can be lost while the app is hidden or its window is inactive.
+  await page.goto(origin);
+  await page.waitForFunction(()=>window.moxiDemo?.panes.size===2);
+  await page.evaluate(()=>window.moxiDemo.setAnimate(false));
+  async function hidePane(hidden){
+    await page.locator('#a').evaluate((pane,hidden)=>{
+      pane.style.display=hidden?'none':'';
+      return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    },hidden);
+  }
+  for(const hide of [true,false]){
+    const point=await nodePoint('a',0);
+    await page.mouse.move(point.x,point.y);
+    await page.mouse.down();
+    await page.mouse.move(point.x+12,point.y+8);
+    assert.equal(await inspect('a',0,fields.node.pinned),1);
+    if(hide){
+      await hidePane(true);
+      await page.mouse.up();
+      await hidePane(false);
+    }else{
+      await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+    }
+    assert.equal(await inspect('a',0,fields.node.pinned),0);
+    const released=await inspect('a',0,fields.node.x);
+    await page.mouse.move(point.x+100,point.y+50);
+    assert.equal(await inspect('a',0,fields.node.x),released);
+    if(!hide) await page.mouse.up();
+  }
+  assert.deepEqual(errors,[]);
   await page.goto(`${origin}?unsupported`);
   await page.waitForFunction(()=>document.getElementById('failure').textContent.includes('memory64'));
   assert.equal(await page.locator('.svg svg').count(),0);

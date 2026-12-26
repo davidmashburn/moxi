@@ -117,7 +117,10 @@ function attach(target, runtime, {
   function layout() {
     const rect = surface.getBoundingClientRect();
     visible = rect.width > 0 && rect.height > 0;
-    if (!active()) return;
+    if (!active()) {
+      cancelPointer();
+      return;
+    }
     if ([rect.width,rect.height].some(n=>n<320 || n>Limits.dimension))
       throw new RangeError(`Moxi surface requires 320–${Limits.dimension} CSS pixels per side`);
     // SVG viewBox dimensions are integer CSS pixels. Match them at every DPR.
@@ -130,6 +133,12 @@ function attach(target, runtime, {
       setup?.(owner);
     } else if (changed) owner.resize(width,height);
     publish(changed);
+  }
+  function cancelPointer() {
+    if (!owner || !host?.capturedPointers.size) return;
+    // Cancellation updates application state even when painting is suspended.
+    owner.event(EventKind.cancel);
+    publish();
   }
   function send(fn, event) {
     if (!active() || !owner) return;
@@ -175,11 +184,15 @@ function attach(target, runtime, {
     listen(surface,'keydown',key,{capture:true});
     if (runtime.capabilities & Capability.wheel) listen(surface,'wheel',wheel,{passive:false});
     listen(document,'visibilitychange',layout);
+    listen(window,'blur',cancelPointer);
     listen(surface,'pointerdown',event=>{
       if (event.button === 0) surface.focus({preventScroll:true});
     });
     listen(surface,'lostpointercapture',event=>{
-      if (host.capturedPointers.delete(event.pointerId)) send(()=>owner.event(EventKind.cancel));
+      if (host.capturedPointers.has(event.pointerId)) {
+        cancelPointer();
+        host.capturedPointers.delete(event.pointerId);
+      }
     });
     host = new MoxiWebHost(surface, {
       resize:guard(layout),
