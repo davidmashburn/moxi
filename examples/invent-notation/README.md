@@ -2,6 +2,8 @@
 
 Build a movement score from motions, ordered sequences and parallel groups. Rename the three types, change sequence order and timing, set a group capacity and scale motion beats into ticks. The editor previews candidate duration and checks every existing slot before replacing the schema. The browser stores the active schema, score, cursor and sketch together. Undo history lasts for the current page session. Use one tab per score.
 
+Returning to a retained browser page preserves drafts and Undo when its active save is unchanged. If a later visit changed the saved score, the editor reopens that save and clears the older page's drafts and Undo history before further edits or pending imports can replace it.
+
 From the repository root, run the loopback host and open its printed URL.
 
 ```sh

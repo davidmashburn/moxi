@@ -182,9 +182,17 @@ $("undo").onclick = () => {
   } catch (error) { report(error.message); }
 };
 // A fresh Back navigation can restore browser form values after module startup.
-// Reopen from the active document, as on reload; preserve retained-page drafts.
+// Reopen from the active document, as on reload. A retained page can also be
+// stale when a later visit in the same tab changed the active save.
 window.addEventListener("pageshow", event => {
-  if (event.persisted || performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+  if (event.persisted) {
+    if (!persistence.isCurrent()) {
+      pendingImport = null;
+      location.reload();
+    }
+    return;
+  }
+  if (performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
   resetForm();
   draw();
 });

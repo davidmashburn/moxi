@@ -12,6 +12,43 @@ function memory(entries = []) {
   };
 }
 
+test("a retained editor detects a later active save while accepting its own saves", () => {
+  const raw = JSON.stringify(initial(), null, 2);
+  const storage = memory([[scoreKey, raw]]);
+  const first = openScore(() => storage);
+  assert.equal(first.isCurrent(), true);
+  const second = openScore(() => storage);
+  const newer = append(second.doc, Kind.motion);
+  second.save(newer);
+  assert.equal(first.isCurrent(), false);
+  assert.throws(() => first.save(initial()), /saved score changed/);
+  assert.deepEqual(storage.writes, [scoreKey]);
+  assert.equal(second.isCurrent(), true);
+  const reopened = openScore(() => storage);
+  assert.deepEqual(reopened.doc, newer);
+  assert.equal(reopened.isCurrent(), true);
+  reopened.save(edit(newer, d => { d.sketch.note = "New visit edit"; }));
+  assert.equal(reopened.isCurrent(), true);
+  assert.equal(second.isCurrent(), false);
+});
+
+test("freshness checks preserve source identity and fail closed when storage is unreadable", () => {
+  const storage = memory();
+  const empty = openScore(() => storage);
+  assert.equal(empty.isCurrent(), true);
+  storage.setItem(scoreKey, "unreadable external source");
+  assert.equal(empty.isCurrent(), false);
+  const failed = openScore(() => storage);
+  assert.equal(failed.isCurrent(), true);
+  const read = storage.getItem;
+  storage.getItem = () => { throw Error("Read denied"); };
+  assert.equal(failed.isCurrent(), false);
+  const denied = openScore(() => storage);
+  storage.getItem = read;
+  assert.equal(failed.isCurrent(), true);
+  assert.equal(denied.isCurrent(), false);
+});
+
 const unsupported = {...initial(), format: 99};
 let incompatible = append(initial(), Kind.group);
 incompatible = edit(incompatible, d => { d.selected = 2; });
