@@ -69,13 +69,22 @@ def _extent(values):
 
 
 def _density(values):
-    mean = sum(values)/len(values)
-    std = sqrt(sum((v-mean)**2 for v in values)/len(values))
-    bandwidth = .9*std*len(values)**(-.2) if std > 0 else 1.
     lo, hi = min(values), max(values)
-    samples = [lo+(hi-lo)*i/(KDE_SAMPLES-1) for i in range(KDE_SAMPLES)]
-    density = [sum(exp(-.5*((x-v)/bandwidth)**2)/sqrt(2*pi) for v in values)/(len(values)*bandwidth) for x in samples]
-    return samples, [d/max(density) for d in density]
+    if lo == hi:
+        return [lo]*KDE_SAMPLES, [1.]*KDE_SAMPLES
+    # KDE shape is affine-invariant. Center and scale before computing its
+    # variance so large origins and tiny units cannot erase the dispersion.
+    span = hi-lo
+    unit_values = [(v-lo)/span for v in values]
+    mean = fsum(unit_values)/len(values)
+    std = sqrt(fsum((v-mean)**2 for v in unit_values)/len(values))
+    bandwidth = .9*std*len(values)**(-.2)
+    fractions = [i/(KDE_SAMPLES-1) for i in range(KDE_SAMPLES)]
+    samples = [lo+span*t for t in fractions]
+    # The common Gaussian normalization cancels when normalizing the peak.
+    density = [fsum(exp(-.5*((t-v)/bandwidth)**2) for v in unit_values) for t in fractions]
+    peak = max(density)
+    return samples, [d/peak for d in density]
 
 
 def _center_above(pts, level, cell_min, cell_max, center):
