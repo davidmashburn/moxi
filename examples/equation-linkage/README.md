@@ -108,6 +108,18 @@ failed for the missing equation model; the existing public V11 browser
 consumer failed the equation-surface check. These establish a missing feature,
 not a regression in V11.
 
+The navigation regression replay uses the exact browser source with a synthetic
+projection, so it does not require a product build:
+
+```sh
+node examples/equation-linkage/navigation-check.cjs output/linkage-navigation
+```
+
+It checks fresh and genuinely cached Chrome returns, fresh WebKit returns,
+valid and invalid drafts, geometry, controls, and subsequent Apply/Undo/Redo.
+Pass `chrome`, `chrome-no-cache`, or `webkit` after the output directory to
+select engines. Set `PLAYWRIGHT_EXECUTABLE_PATH` for an existing WebKit binary.
+
 ## Limits
 
 No arbitrary equations, joint graph, alternative branches, CAD/physics,

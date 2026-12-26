@@ -200,4 +200,9 @@ document.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('blur', () => { if (gesture) cancel('Window focus lost. Geometry preview cancelled.'); });
+// Fresh history navigation can restore controls after module startup.
+// Reconcile them with the new session while preserving cached-page drafts.
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) sync();
+});
 sync();
