@@ -7,6 +7,7 @@ Columns remain the data boundary; wide series/range columns preserve upstream
 matrix order. Glyphs retain source category rows, including decorative pieces.
 """
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum, IntEnum
 from fractions import Fraction
 from itertools import accumulate
@@ -252,7 +253,19 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> 
         if min(values) < 0 or largest <= 0:
             raise ValueError("funnel needs nonnegative values and at least one positive stage")
         measures = data.column(layer.y)
-        order = sorted(range(n), key=measures.__getitem__, reverse=True)
+
+        def stage_order_value(row):
+            value = measures[row]
+            # Decimal compares exactly without materializing a huge power of ten.
+            if isinstance(value, (Decimal, Fraction)):
+                return value
+            if isinstance(value, Integral):
+                return int(value)
+            # Mixed NumPy scalars can round an adjacent integer during comparison.
+            ratio = getattr(value, "as_integer_ratio", None)
+            return Fraction(*ratio()) if ratio is not None else float(value)
+
+        order = sorted(range(n), key=stage_order_value, reverse=True)
         bands = []
         rows = [{"row_index": i, "category": categories[i], "value": measures[i],
                  "mark": mark.value} for i in range(n)]

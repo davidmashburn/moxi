@@ -136,6 +136,34 @@ def test_numpy_int64_stage_legends_follow_exact_ranks_near_signed_limit():
         assert hit["source_rows"] == list(geometry.source_rows)
 
 
+@pytest.mark.parametrize("scalar_kind", ["float32", "float64", "int64"])
+@pytest.mark.parametrize("source_order", [(0, 1, 2, 3), (1, 0, 2, 3), (2, 3, 0, 1)])
+def test_mixed_numpy_and_python_values_keep_exact_order(scalar_kind, source_order):
+    np = pytest.importorskip("numpy")
+    low, high = float(2**53), 2**53 + 1
+    if scalar_kind == "int64":
+        high = np.int64(high)
+    else:
+        low = getattr(np, scalar_kind)(low)
+    original = [low, high, low, 0]
+    values = [original[i] for i in source_order]
+    expected = sorted(range(4), key=lambda row: int(values[row]), reverse=True)
+    chart = labeled_funnel(list("ABCD"), values, (640, 420))
+    assert [g.source_rows for g in layout(chart.spec.layers[0], chart.data).glyphs] == [(row,) for row in expected]
+    assert [r["rank"] for r in chart.table()] == [expected.index(row) + 1 for row in range(4)]
+    assert [label.text for label in chart._plot_labels()] == ["ABCD"[row] for row in expected]
+    assert all(type(row["value"]) is type(value) and int(row["value"]) == int(value)
+               for row, value in zip(chart.table(), values))
+    for _, geometry in chart._render_geometries():
+        if not geometry.interactive:
+            continue
+        vertices = geometry.polygons[0]
+        hit = chart.hit_test(sum(x for x, _ in vertices) / 4,
+                             sum(y for _, y in vertices) / 4, tolerance=0)
+        assert hit["row_index"] == geometry.source_row
+        assert hit["source_rows"] == list(geometry.source_rows)
+
+
 @pytest.mark.parametrize("size", [(1, 1), (64, 48)])
 def test_omit_legend_when_the_existing_margin_cannot_fit_text(size):
     chart = labeled_funnel(list("ABC"), [3, 9, 6], size)
@@ -159,3 +187,14 @@ def test_narrow_long_stage_labels_fit_and_sample_without_losing_source_rows(coun
         assert 0 <= y < y + 9 <= chart.height
         previous_right = x + len(text) * 7
     assert [r["category"] for r in chart.table()] == stages
+
+
+def test_compact_decimal_stage_does_not_expand_its_exponent():
+    from decimal import Decimal
+
+    class CompactDecimal(Decimal):
+        def as_integer_ratio(self):
+            raise AssertionError("sorting would expand the power of ten")
+
+    chart = labeled_funnel(list("ABCD"), [0, CompactDecimal("1e-1000000"), 1., 1], (640, 420))
+    assert [row["rank"] for row in chart.table()] == [4, 3, 1, 2]
