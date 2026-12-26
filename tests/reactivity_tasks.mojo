@@ -1,6 +1,7 @@
 """Contract tests for lenses, invalidation, actions, and task scheduling."""
 
 from moxi import (
+    ACTION_KIND,
     ActionMessage,
     ActionQueue,
     App,
@@ -69,7 +70,74 @@ struct TaskState(Component):
         return False
 
 
+comptime EDITOR = 1
+comptime NEIGHBOR = 2
+comptime TOGGLE_EDITOR = 3
+
+
+struct PreviewPanel(Component):
+    var enabled: Bool
+    var results: String
+
+    def __init__(out self):
+        self.enabled = True
+        self.results = ""
+
+    def build(self, bounds: Rect) -> ColumnView:
+        var view = ColumnView(bounds, 0, 0)
+        view.add_text_input(EDITOR, "Draft", 30)
+        view.set_enabled(EDITOR, self.enabled)
+        view.add_button(NEIGHBOR, "Next", 30)
+        view.layout()
+        return view^
+
+    def supports_localized_execution(self) -> Bool:
+        return True
+
+    def localized_dispatch(mut self, event: Event, view: ColumnView) -> Int:
+        if event.kind == ACTION_KIND and event.action_id == TOGGLE_EDITOR:
+            self.enabled = not self.enabled
+            return 2
+        if event.kind == TASK_RESULT_KIND:
+            self.results += event.text
+            return 1
+        return 0
+
+    def reconcile_requests(mut self, mut requests: RequestScheduler):
+        if not self.enabled:
+            _ = requests.discard_scope(requests.scope_for_owner(EDITOR))
+
+
+def localized_preview_lifetime():
+    var app = App(PreviewPanel(), Rect(0, 0, 200, 100))
+    var editor = app.mount_request_scope(EDITOR)
+    var neighbor = app.mount_request_scope(NEIGHBOR)
+    var queued = app.schedule_scoped_request(editor, 1, "preview", 60)
+    var pending = app.schedule_scoped_request(editor, 2, "pending", 60)
+    var sibling = app.schedule_scoped_request(neighbor, 1, "sibling", 60)
+    test_check(app.request_is_current(pending))
+    test_check(app.complete_request(queued, TASK_COMPLETED, "old"))
+    test_check(app.complete_request(sibling, TASK_COMPLETED, "sibling"))
+
+    # Both publications precede the drain. At drain time the editor looks live again.
+    test_check(app.dispatch_action(ActionMessage(TOGGLE_EDITOR)))
+    test_check(not app.request_scope_is_active(editor))
+    test_check(app.requests.ready_count() == 1)
+    test_check(not app.request_is_current(pending) and app.request_is_current(sibling))
+    test_check(app.dispatch_action(ActionMessage(TOGGLE_EDITOR)))
+    test_check(not app.complete_request(pending, TASK_COMPLETED, "late"))
+    var fresh = app.mount_request_scope(EDITOR)
+    test_check(fresh.id != editor.id)
+    _ = app.schedule_scoped_request(fresh, 1, "preview", 0, "fresh")
+    _ = app.advance_tasks(0)
+    test_check(app.component.results == "siblingfresh")
+    var work = app.execution_work_counters()
+    test_check(work.child_builds() == 2 and work.parent_builds == 2)
+    test_check(work.root_fallbacks == 0)
+
+
 def main():
+    localized_preview_lifetime()
     var version = StateVersion()
     var prior = version
     version.advance()

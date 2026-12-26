@@ -1089,6 +1089,7 @@ struct App[ComponentType: Component & Deinitable]:
             self._view_rebuilt_since_begin = True
         self._configure_history_controls()
         self.runtime.reconcile(self.view)
+        self.component.reconcile_requests(self.requests)
         if (
             self.scrollbar_pointer_id >= 0
             and self.view.scroll_max_offset(self.scrollbar_target_id) <= 0.0
