@@ -77,9 +77,11 @@ def test_tiny_marimekko_pdf_uses_decimal_operands():
 
 
 def test_collapsed_fractional_cell_does_not_overpaint_its_neighbor():
+    # Exact integer totals keep the final 1/6 + 4/6 + 1/6 boundary just below
+    # one with both sequential and compensated implementations of sum().
     spec = _skewed("width").spec
     columns = {"category": ["one", "two", "three", "thin"],
-               "a": [.1, .2, .3, 0.], "b": [0., 0., 0., 1e-300]}
+               "a": [1., 4., 1., 0.], "b": [0., 0., 0., 1e-300]}
     figure = plot(columns, spec, width=640, height=480)
     control = plot(dict(columns, b=[0.] * 4), spec, width=640, height=480)
     cell = list(figure._render_geometries())[-1][1]
