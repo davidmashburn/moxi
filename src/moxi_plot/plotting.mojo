@@ -1164,6 +1164,9 @@ struct Plot:
         var kind = self.series[series_index].kind
         if not (
             kind == PLOT_GROUPED_BAR or kind == PLOT_STACKED_BAR or kind == PLOT_CANDLESTICK
+            or kind == PLOT_RECT or kind == PLOT_HEATMAP or kind == PLOT_HEXBIN
+            or kind == PLOT_RULE or kind == PLOT_TEXT
+            or kind == PLOT_BAR or kind == PLOT_COLUMN or kind == PLOT_HISTOGRAM
             or kind == PLOT_ERROR_BAR or kind == PLOT_INTERVAL
             or kind == PLOT_LOLLIPOP or kind == PLOT_TICK
             or kind == PLOT_SCATTER or kind == PLOT_DOT or kind == PLOT_BUBBLE

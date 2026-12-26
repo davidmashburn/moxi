@@ -29,6 +29,8 @@ from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_marks import PLOT_BULLET, PLOT_CANDLESTICK, PLOT_GROUPED_BAR, PLOT_STACKED_BAR
 from moxi_plot.plot_marks import PLOT_ERROR_BAR, PLOT_INTERVAL, PLOT_LOLLIPOP, PLOT_TICK
 from moxi_plot.plot_marks import PLOT_SCATTER, PLOT_DOT, PLOT_BUBBLE
+from moxi_plot.plot_marks import PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM
+from moxi_plot.plot_marks import PLOT_RECT, PLOT_HEATMAP, PLOT_HEXBIN, PLOT_RULE, PLOT_TEXT
 from moxi_plot.plotting import SelectedMarkers
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
@@ -40,6 +42,8 @@ def _check_row_anchor_visibility():
         PLOT_GROUPED_BAR, PLOT_STACKED_BAR, PLOT_CANDLESTICK,
         PLOT_ERROR_BAR, PLOT_INTERVAL, PLOT_LOLLIPOP, PLOT_TICK,
         PLOT_SCATTER, PLOT_DOT, PLOT_BUBBLE,
+        PLOT_RECT, PLOT_HEATMAP, PLOT_HEXBIN, PLOT_RULE, PLOT_TEXT,
+        PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM,
     ]:
         var runtime = PlotRuntime(Rect(0, 0, 400, 320))
         var back = runtime.plot.add_series("back", Color(1, 0, 0, 1), kind)
