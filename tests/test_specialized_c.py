@@ -84,6 +84,19 @@ def test_zero_cell_is_not_a_hit_target():
     assert not geometry('punchcard').glyphs[2].interactive
 
 
+@pytest.mark.parametrize("values", [[1.], [4., 2., 1.], [4., 0., 3.]])
+def test_graph_finite_edge_widths_at_large_weights(values):
+    graph = next(c for c in CASES if c["id"] == "graph")
+    count = len(values)
+    columns = dict(source=list("ABC"[:count]), target=list("BCA"[:count]))
+    ordinary = figure(graph, dict(columns, value=values))
+    scale = math.ldexp(1., 1024 - int(sum(values)).bit_length())
+    large = figure(graph, dict(columns, value=[v * scale for v in values]))
+    assert large.to_svg() == ordinary.to_svg()
+    assert large.to_png() == ordinary.to_png()
+    assert large.to_pdf() == ordinary.to_pdf()
+
+
 def test_punchcard_size_six_is_data_not_style_default():
     case=next(c for c in CASES if c['id']=='punchcard')
     cols={**case['columns'],'count':[30,50,0,90,35]}

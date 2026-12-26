@@ -191,8 +191,12 @@ def layout(layer, data):
         for i in range(n):rows[i].update(object_id=f'edge:{i}',source=starts[i],target=ends[i])
         if mark is WaveCMark.GRAPH:
             points=[polar(.45,-pi/2+2*pi*j/count) for j in range(count)]
+            maximum = max(values)
             for i in range(n):
-                if src[i]!=dst[i]:seg(i,'edge',points[src[i]],points[dst[i]],color=PALETTE[src[i]%4],stroke_width=layer.line_width*(1+2*values[i]/max(values)) if max(values)>0 else layer.line_width)
+                if src[i] != dst[i]:
+                    fraction = values[i] / maximum if maximum else 0.
+                    seg(i, 'edge', points[src[i]], points[dst[i]], color=PALETTE[src[i]%4],
+                        stroke_width=layer.line_width * (1 + 2 * fraction))
             for j,p in enumerate(points):emit(GlyphKind.POINT,incident[j][0],'node:'+nodes[j],(*p,*p),sources=incident[j],interactive=False,color=PALETTE[j%4])
         elif mark is WaveCMark.CHORD:
             total = sum(values)
