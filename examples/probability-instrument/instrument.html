@@ -221,5 +221,9 @@ views.onpointerup = e => { if (drag?.id === e.pointerId) { move(e); drag = null;
 views.onpointercancel = views.onlostpointercapture = e => {
   if (drag?.id === e.pointerId) reset('Gesture cancelled.');
 };
-reset('Drag a bar or enter a probability to preview.');
+// Fresh history loads restore form controls after the script has run.
+// Cached documents retain their complete preview and retry state.
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) reset('Drag a bar or enter a probability to preview.');
+});
 </script></html>

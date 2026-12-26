@@ -9,7 +9,7 @@ import sys
 from threading import Thread
 from http.server import ThreadingHTTPServer
 from playwright.sync_api import expect, sync_playwright
-from instrument import Handler, INITIAL, chart, reachability
+from instrument import Handler, INITIAL, chart, reachability, redistribute
 
 
 def expect_plot(page, values):
@@ -433,6 +433,52 @@ def fractional_layout(page, capture):
     capture("fractional-committed")
 
 
+def history_return(page):
+    """Fresh Back may restore controls after the document's inline script."""
+    page.reload()
+    page.locator("#outcome").select_option("1")
+    page.locator("#target").fill(".4")
+    expect(page.locator("#apply")).to_be_enabled()
+    page.locator("#apply").click()
+    page.locator("#attachment").select_option("geometry")
+    page.locator("#pin").check()
+    url = page.url
+    page.evaluate("window.historyDocument = true")
+    page.route("**/history-away", lambda route: route.fulfill(
+        status=200, content_type="text/html", body="<!doctype html><title>Away</title>"))
+    try:
+        page.goto(url + "history-away")
+        page.go_back(wait_until="commit")
+        expect(page.locator("#saved td")).to_have_count(4)
+        cached = page.evaluate("window.historyDocument === true")
+        expected = ["0.3", "0.4", "0.3", "1"] if cached else ["0.25", "0.5", "0.25", "1"]
+        expect(page.locator("#saved td")).to_have_text(expected)
+        expect(page.locator("#draft td")).to_have_text(["—"] * 4)
+        k = int(page.locator("#outcome").input_value())
+        expect(page.locator("#target")).to_have_value(expected[k])
+        expect(page.locator("#probe")).to_contain_text(f"P({k}) = {expected[k]} probability")
+        geometry = page.locator("#attachment").input_value() == "geometry"
+        assert page.locator("#chart").is_hidden() == geometry
+        assert page.locator("#triangle").is_hidden() != geometry
+        pinned = page.locator("#pin").is_checked()
+        assert page.locator("#fixed-mean").is_hidden() != pinned
+        expect(page.locator("#reachability")).to_contain_text(
+            "at committed mean" if pinned else "with the mean free")
+        expect(page.locator("#apply")).to_be_disabled()
+        page.locator("#target").fill(".2")
+        # All three restored selectors must govern the next transaction.
+        base = [float(v) for v in expected[:3]]
+        values = redistribute(base, k, .2, pinned)
+        wanted = [format(v, ".7g") for v in [*values, values[1] + 2 * values[2]]]
+        expect(page.locator("#draft td")).to_have_text(wanted)
+        page.locator("#apply").click()
+        expect(page.locator("#saved td")).to_have_text(wanted)
+        page.locator("#attachment").select_option("plot")
+        expect_plot(page, values)
+    finally:
+        page.unroute("**/history-away")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", choices=("chrome", "webkit"), default="chrome")
@@ -495,6 +541,7 @@ if __name__ == "__main__":
                 keyboard_recovery(page, args.browser)
                 if width == 390:
                     short_viewport_retry(page)
+                history_return(page)
                 assert not errors, errors
                 run["outcome"] = "PASS"
                 print(f"PASS {record['browser']}, {width} × {height}")
