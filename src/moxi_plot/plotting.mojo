@@ -1190,6 +1190,19 @@ struct Plot:
                 ink = self.series[0].color
             return ink.alpha * (self.series[series_index].opacity * point.opacity) > 0
         var kind = self.series[series_index].kind
+        if kind == PLOT_RECT or kind == PLOT_HEATMAP or kind == PLOT_HEXBIN:
+            # Explicit extents can collapse under domain clamping or pan/zoom.
+            # Match the rectangle emitted by build_scene before accepting its anchor.
+            var end = point
+            if point.has_x2:
+                end.x = point.x2
+            if point.has_y2:
+                end.y = point.y2
+            var start_screen = self._screen_point(point)
+            var end_screen = self._screen_point(end)
+            if (point.has_x2 and start_screen.x == end_screen.x
+                or point.has_y2 and start_screen.y == end_screen.y):
+                return False
         if kind == PLOT_AREA or kind == PLOT_BAND:
             # The shared path uses series ink and the first vertex's opacity.
             if self.series[series_index].count() == 0:

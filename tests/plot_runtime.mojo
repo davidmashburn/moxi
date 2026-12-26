@@ -277,7 +277,34 @@ def _check_linked_selection():
     test_check(runtime.selection().count() == 0)
 
 
+def _check_collapsed_rect_extent_hits():
+    for kind in [PLOT_RECT, PLOT_HEATMAP, PLOT_HEXBIN]:
+        for axis in range(2):
+            for shift in [-250, 0, 100, 250]:
+                var runtime = PlotRuntime(Rect(0, 0, 320, 240))
+                var back = runtime.plot.add_series("back", Color(1, 0, 0, 1), PLOT_SCATTER)
+                var front = runtime.plot.add_series("front", Color(0, 1, 0, 1), kind)
+                test_check(runtime.plot.add_point_with_key(back, 0.2, 0.5, 101))
+                test_check(runtime.plot.add_point_with_key(front, 0.2, 0.5, 201))
+                runtime.plot.series[1].points[0].set_extent(0.4, 0.7, True, True)
+                runtime.plot.set_x_domain(0, 1)
+                runtime.plot.set_y_domain(0, 1)
+                runtime.plot.pan(Point(Float32(shift if axis == 0 else 0), Float32(shift if axis == 1 else 0)))
+                var anchor = runtime.plot.screen_point(runtime.plot.series[1].points[0])
+                var expected = 101 if abs(shift) == 250 else 201
+                test_check(runtime.plot.hit_test(anchor, 0).row_key == expected)
+                test_check(runtime.hit_test(anchor, 0).row_key == expected)
+                _ = runtime.dispatch(Event(ClickEvent(anchor, 0)))
+                test_check(runtime.selected.row_key == expected)
+                # An implicit extent keeps its visible point-size fallback.
+                runtime.plot.series[1].points[0].has_x2 = False
+                runtime.plot.series[1].points[0].has_y2 = False
+                test_check(runtime.plot.hit_test(anchor, 0).row_key == 201)
+                test_check(runtime.hit_test(anchor, 0).row_key == 201)
+
+
 def main() raises:
+    _check_collapsed_rect_extent_hits()
     _check_line_anchor_visibility()
     _check_fill_anchor_visibility()
     _check_row_anchor_visibility()
