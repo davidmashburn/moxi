@@ -1052,7 +1052,12 @@ Projected Session::annotation(Vec3 point, AnchorPolicy policy) {
   auto p = project(point, v().camera, v().viewport);
   if (p.state != AnchorState::Visible || policy == AnchorPolicy::AlwaysVisible)
     return p;
-  if (doc.clip.enabled && dot(doc.clip.normal, point) < doc.clip.offset) { p.state = AnchorState::Occluded; return p; }
+  // Reconstructing a picked point can round a cut-edge hit just outside
+  // the normalized clip plane. Use the geometry tolerance at the boundary.
+  if (doc.clip.enabled && dot(doc.clip.normal, point) < doc.clip.offset - epsilon) {
+    p.state = AnchorState::Occluded;
+    return p;
+  }
   auto ray = unproject(p.x, p.y, v().camera, v().viewport);
   auto hit = pick(*ray, frame().triangles);
   double distance = length(point - ray->origin);

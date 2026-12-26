@@ -329,6 +329,48 @@ static void clipping() {
   std::cout
       << "PASS far-plane projection/pick agreement and nonfinite routing\n";
 }
+static void clippedProbeAnnotations() {
+  Session s;
+  CHECK(s.setObjects({{1, {}, {1, 0, 0}}}));
+  constexpr double cut = .1;
+  CHECK(s.clipping({true, {1, 0, 0}, cut}));
+  for (auto projection : {Projection::Perspective, Projection::Orthographic}) {
+    CHECK(s.setCamera({projection, 0, 0, 7, {}}));
+    // Probe the projected cut edges of the generated mesh. Only a front
+    // surface returned by the picker is expected to be visible.
+    int onCut = 0;
+    const auto triangles = s.frame().triangles;
+    for (const auto &t : triangles) {
+      for (auto edge : {std::pair{t.a, t.b}, std::pair{t.b, t.c},
+                        std::pair{t.c, t.a}}) {
+        if (!near(edge.first.x, cut, 1e-12) ||
+            !near(edge.second.x, cut, 1e-12))
+          continue;
+        auto screen = project((edge.first + edge.second) * .5, s.camera(),
+                              s.viewport());
+        s.clearProbes();
+        CHECK(s.setProbe(1, 1, {}));
+        if (!s.probe(screen.x, screen.y))
+          continue;
+        auto m = s.measurement();
+        CHECK(m);
+        if (!near(m->a.x, cut, 1e-12))
+          continue;
+        ++onCut;
+        CHECK(s.annotation(m->a, AnchorPolicy::HideOccluded).state ==
+              AnchorState::Visible);
+        auto outside = m->a;
+        outside.x -= 1e-7;
+        CHECK(s.annotation(outside, AnchorPolicy::HideOccluded).state ==
+              AnchorState::Occluded);
+        CHECK(s.annotation(outside, AnchorPolicy::AlwaysVisible).state ==
+              AnchorState::Visible);
+      }
+    }
+    CHECK(onCut > 0);
+  }
+  std::cout << "PASS cut-edge probe annotation visibility\n";
+}
 static void clippedTie() {
   // With the eye at z=90, the far plane is z=-10. The generated +Z
   // equator has radius .68 * (1 + parameter). Only ID 20 is in range.
@@ -425,6 +467,7 @@ int main() {
   replayContracts();
   clipping();
   clippedTie();
+  clippedProbeAnnotations();
   work();
   std::cout << "PASS spatial-contract + spatial-interaction: " << checks
             << " assertions\n";
