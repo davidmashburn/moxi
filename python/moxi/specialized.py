@@ -394,6 +394,8 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> 
             row.update(left=abs(v), right=abs(second[i]))
         rows.append(row)
     domain = (min(extrema), max(extrema))
+    if not all(map(isfinite, domain)):
+        raise ValueError("specialized layout endpoints must be finite")
     if domain[0] == domain[1]:
         domain = (domain[0], domain[0]+1.)
     categorical = (-.5, n-.5)
@@ -403,7 +405,10 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> 
     if layer.percent:
         domain = (0.,100.)
     if mark is WaveAMark.LOLLIPOP:
-        padding = (domain[1]-domain[0])*.05
-        domain = (domain[0]-padding, domain[1]+padding)
+        span = domain[1] - domain[0]
+        padding = (domain[1] * .05 - domain[0] * .05
+                   if span > float_info.max else span * .05)
+        domain = (max(-float_info.max, domain[0] - padding),
+                  min(float_info.max, domain[1] + padding))
     horizontal = layer.horizontal or mark in (WaveAMark.GANTT, WaveAMark.PYRAMID)
     return Layout(glyphs, domain if horizontal else categorical, categorical if horizontal else domain, rows)

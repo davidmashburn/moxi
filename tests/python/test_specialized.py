@@ -409,3 +409,72 @@ def test_dense_category_axis_samples_labels_and_preserves_rows():
     labels = ET.fromstring(f.to_svg()).findall(".//{*}text[@font-family]")
     assert 1 < len(labels) < len(f.table()) == 26
     assert all(int(b.get("x")) - int(a.get("x")) >= 7 for a, b in zip(labels, labels[1:]))
+
+
+@pytest.mark.parametrize("mark", ["waterfall", "gantt", "span_chart", "population_pyramid",
+                                  "candlestick", "lollipop"])
+@pytest.mark.parametrize("factor", [1e308, 10**308])
+def test_signed_extremes_preserve_positions_and_hits(mark, factor):
+    import math
+
+    case = copy.deepcopy(next(c for c in CASES if c["id"] == mark))
+    columns = case["columns"]
+    n = len(columns["value"])
+    columns["value"] = [1, -1, -1, 1][:n]
+    for key in ("open", "end", "right"):
+        if key in columns:
+            columns[key] = [-v for v in columns["value"]]
+    if mark == "candlestick":
+        columns.update(low=[-1] * n, high=[1] * n)
+    ordinary = make(copy.deepcopy(case))
+    for key, values in list(columns.items()):
+        if key not in ("category", "total"):
+            columns[key] = [v * factor for v in values]
+    large = make(case)
+    baseline = list(ordinary._render_geometries())
+    scaled = list(large._render_geometries())
+    assert len(scaled) == len(baseline) > 0
+    for (_, ref), (_, actual) in zip(baseline, scaled):
+        assert (ref.source_row, ref.part) == (actual.source_row, actual.part)
+        for group in ("points", "segments", "rects"):
+            assert len(getattr(ref, group)) == len(getattr(actual, group))
+            for first, second in zip(getattr(ref, group), getattr(actual, group)):
+                assert all(math.isfinite(v) for v in second[:4])
+                assert second[:4] == pytest.approx(first[:4])
+                if actual.interactive:
+                    x, y = second[:2]
+                    if len(second) >= 4:
+                        x, y = (x + second[2]) / 2, (y + second[3]) / 2
+                    hit = large.hit_test(x, y, 1)
+                    assert hit is not None and hit["row_index"] == ref.source_row
+    assert large.to_svg() == ordinary.to_svg()
+    assert large.to_png() == ordinary.to_png()
+    assert large.to_pdf() == ordinary.to_pdf()
+
+
+@pytest.mark.parametrize("mark,fields", [
+    ("waterfall", ("value",)),
+    ("stacked_bar", ("north", "south")),
+    ("grouped_bar", ("north", "north_error")),
+])
+def test_unrepresentable_wave_a_endpoints_are_rejected(mark, fields):
+    case = copy.deepcopy(next(c for c in CASES if c["id"] == mark))
+    for key in fields:
+        case["columns"][key][:2] = [1e308, 1e308]
+    with pytest.raises(ValueError, match="finite"):
+        make(case).table()
+
+
+def test_lollipop_padding_stays_finite_at_float_limit():
+    import sys
+
+    case = copy.deepcopy(next(c for c in CASES if c["id"] == "lollipop"))
+    limit = sys.float_info.max
+    case["columns"]["value"] = [-limit, 0., limit / 2, limit]
+    figure = make(case)
+    result = layout(figure.spec.layers[0], figure.data)
+    assert result.y_domain == (-limit, limit)
+    heads = [g.points[0] for _, g in figure._render_geometries() if g.part == "head"]
+    assert len(heads) == 4
+    assert all(figure.hit_test(x, y, 1)["row_index"] == i for i, (x, y) in enumerate(heads))
+    assert heads[0][1] > heads[1][1] > heads[2][1] > heads[3][1]

@@ -10,6 +10,7 @@ from decimal import Decimal
 from enum import Enum
 from html import escape
 from pathlib import Path
+from sys import float_info
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .data import DataTable
@@ -62,7 +63,12 @@ def _domain(values: Sequence[float]) -> Tuple[float, float]:
 
 
 def _scale(value: float, low: float, high: float, pixels: float, invert: bool = False) -> float:
-    ratio = 0.5 if high == low else (value - low) / (high - low)
+    span = high - low
+    if abs(span) > float_info.max and math.isfinite(low) and math.isfinite(high):
+        # The span can overflow even when both endpoints are finite.
+        ratio = (value * .5 - low * .5) / (high * .5 - low * .5)
+    else:
+        ratio = 0.5 if high == low else (value - low) / span
     if invert:
         ratio = 1.0 - ratio
     return ratio * pixels
