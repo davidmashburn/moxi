@@ -63,6 +63,8 @@ def _domain(values: Sequence[float]) -> Tuple[float, float]:
 
 
 _BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
+_INTERVAL_MARKS = frozenset({"gantt", "span_chart"})
+_MINIMUM_RECT_HIT_MARKS = _BODY_MARKS | _INTERVAL_MARKS
 
 
 def _body_domain(
@@ -282,12 +284,13 @@ class Figure:
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
             candle = layer.mark == WaveAMark.CANDLESTICK
             tree = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveCMark.TREE
+            check_row_style = candle or layer.mark in _INTERVAL_MARKS
             if (bullet or tree) and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
             anchors = geometry.points
             for row_index, (px, py) in enumerate(anchors):
-                if candle and not self._geometry_visible(geometry, layer, row_index):
+                if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 distance = (px - float(x)) ** 2 + (py - float(y)) ** 2
                 if tree and any(distance <= radius * radius
@@ -307,10 +310,10 @@ class Figure:
             # Candle bodies paint over wicks and earlier bodies in row order.
             rows = range(len(geometry.rects))
             for row_index in reversed(rows) if candle else rows:
-                if candle and not self._geometry_visible(geometry, layer, row_index):
+                if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 left, top, right, bottom, _ = geometry.rects[row_index]
-                if layer.mark in _BODY_MARKS:
+                if layer.mark in _MINIMUM_RECT_HIT_MARKS:
                     # Match minimum body extents used by the exporters.
                     right = max(right, left + geometry.rect_min_size)
                     bottom = max(bottom, top + geometry.rect_min_size)
@@ -979,7 +982,7 @@ class Figure:
             x_domain = _body_domain(x_values, rects)
             return _Geometry("candlestick", x_domain, _domain(extrema), points=points, rects=rects, segments=segments, colors=colors, opacities=opacities, sizes=sizes)
 
-        if mark in {"gantt", "span_chart"}:
+        if mark in _INTERVAL_MARKS:
             y_step = self._step(y_values, fallback=1.0)
             x_step = self._step(x_values + x2_values[:count], fallback=1.0)
             rects, points = [], []
