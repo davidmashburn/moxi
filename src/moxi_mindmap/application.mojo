@@ -887,6 +887,14 @@ struct MindMapApp:
                 self.app.component.dispatching_editor_text = event.kind == TEXT_INPUT_KIND
                 var editor_changed = dispatch_canvas(self.app, event)
                 self.app.component.dispatching_editor_text = False
+                if self.app.component.editor >= 0 and self.app.component.editor != self.edit_id:
+                    # Canvas routing transferred ordinary-control ownership.
+                    # Finish the old transaction before the new owner gets text.
+                    var owner = self.app.component.editor
+                    self.finish_edit()
+                    self.select(owner)
+                    self.begin_edit()
+                    return True
                 self.refresh_editor()
                 return editor_changed
         if self.app.component.searching:
