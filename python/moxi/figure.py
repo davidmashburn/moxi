@@ -284,6 +284,10 @@ class Figure:
                         "y": py,
                     }
             for row_index, (left, top, right, bottom, _) in enumerate(geometry.rects):
+                if layer.mark == WaveAMark.CANDLESTICK:
+                    # Exports retain a one-pixel body for doji and tiny candles.
+                    right = max(right, left + geometry.rect_min_size)
+                    bottom = max(bottom, top + geometry.rect_min_size)
                 if left <= x <= right and top <= y <= bottom:
                     rectangle_hit = {
                         "layer": layer.id,
