@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 from threading import Thread
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -87,6 +88,96 @@ def trace_mean(page, origin):
     print("PASS keyboard selection, filtered contributors and restored mean")
 
 
+def trace_transit(page, origin):
+    """Check Coastal contributors and the selection retained across history."""
+    both = ["T-02", "T-19"]
+    history = []
+
+    def enter(target):
+        for _ in range(page.locator("a").count() + 1):
+            page.keyboard.press("Tab")
+            if target.evaluate("el => el === document.activeElement"):
+                break
+        expect(target).to_be_focused()
+        with page.expect_navigation():
+            page.keyboard.press("Enter")
+
+    def check(calculation, members, *, filtered=True, trial="", selected=both, deleted=False):
+        params = dict(domain=["transit"], grouped=["1"], filtered=[str(int(filtered))],
+                      selected=selected)
+        if trial:
+            params["trial"] = [trial]
+        if deleted:
+            params["deleted"] = ["T-02"]
+        assert parse_qs(urlsplit(page.url).query, keep_blank_values=True) == params, page.url
+        state = "deleted" if deleted else "visible" if "T-02" in members else "filtered"
+        status = f"T-02 ({state})" + (" · T-19 (visible)" if selected == both else "")
+        expect(page.locator(".status")).to_contain_text(status)
+        picked = [key for key in members if key in selected]
+
+        def check_target(link, keys):
+            href = link.get_attribute("href")
+            assert href
+            target = urlsplit(urljoin(page.url, href))
+            assert target._replace(query="", fragment="").geturl() == origin, href
+            assert parse_qs(target.query, keep_blank_values=True) == dict(params, selected=keys), href
+
+        visible = members + ["T-31", "T-68"]
+        rows = {"T-02": ["Coastal", "1", trial or "18"], "T-19": ["Coastal", "5", "46"],
+                "T-31": ["Upland", "3", "35"], "T-68": ["Upland", "8", "72"]}
+        expect(page.locator("tbody td")).to_have_text(
+            [cell for key in visible for cell in [key, *rows[key]]])
+        for selector in ("tbody", ".canvas"):
+            links = page.locator(selector + " a")
+            expect(links).to_have_text(visible)
+            for index, key in enumerate(visible):
+                link = links.nth(index)
+                expect(link).to_have_accessible_name(key)
+                check_target(link, [key])
+            assert page.locator(selector + " a.picked").all_text_contents() == picked
+        names = ", ".join(members)
+        point = page.locator("#plot a").first
+        expect(point).to_have_accessible_name(f"Select Coastal ({names})")
+        check_target(point, members)
+        expect(point.locator("circle.picked")).to_have_count(int(bool(picked)))
+        mean = page.locator(".means a").first
+        distance = 3 if members == both else 5
+        count = f" · {len(picked)} of {len(members)} selected" if picked else ""
+        readout = f"Coastal {names} Distance (km) {distance}{count} Boardings {calculation}"
+        expect(mean).to_have_text(readout)
+        expect(mean).to_have_accessible_name(readout)
+        expect(mean).to_have_attribute("href", point.get_attribute("href"))
+        if deleted:
+            expect(page.locator(".trial")).to_have_count(0)
+        else:
+            expect(page.locator(".trial strong")).to_have_text(trial or "Original 18")
+
+    def visit(target, calculation, members, **options):
+        enter(target)
+        check(calculation, members, **options)
+        history.append((page.url, calculation, members, options))
+
+    page.goto(origin)
+    for name in ("Transit stops", "Group means"):
+        enter(page.get_by_role("link", name=name, exact=True))
+    visit(page.get_by_role("link", name="Select Coastal (T-02, T-19)"),
+          "(18 + 46) ÷ 2 = 32", both, filtered=False)
+    visit(page.get_by_role("link", name="Boardings ≥ 30"), "46", ["T-19"])
+    choices = page.locator(".trial")
+    visit(choices.get_by_text("29", exact=True), "46", ["T-19"], trial="29")
+    visit(choices.get_by_text("30", exact=True), "(30 + 46) ÷ 2 = 38", both, trial="30")
+    visit(page.locator("tbody").get_by_text("T-02", exact=True),
+          "(30 + 46) ÷ 2 = 38", both, trial="30", selected=["T-02"])
+    enter(page.get_by_role("link", name="Delete selection"))
+    check("46", ["T-19"], selected=["T-02"], deleted=True)
+    for url, calculation, members, options in reversed(history):
+        for navigate in (page.go_back, page.reload):
+            navigate()
+            expect(page).to_have_url(url)
+            check(calculation, members, **options)
+    print("PASS transit keyboard, deletion, Back and reload", page.viewport_size)
+
+
 def run(output):
     if output:
         output.mkdir(parents=True, exist_ok=True)
@@ -145,6 +236,9 @@ def run(output):
         for suffix in ("filtered=1", "selected=", "grouped=2"):
             response = page.goto(origin + "?selected=S-14&filtered=1&delete=1&" + suffix)
             assert response.status == 400
+        for width, height in ((390, 844), (1280, 800)):
+            page.set_viewport_size({"width": width, "height": height})
+            trace_transit(page, origin)
         assert not errors, errors
         browser.close()
         server.shutdown()
