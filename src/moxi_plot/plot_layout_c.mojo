@@ -8,7 +8,7 @@ from std.collections import List
 from std.math import sin, cos, sqrt, isfinite
 from moxi.geometry import Point
 from moxi.style import Color
-from .plot_data import PlotDataTable, COLUMN_STRING, COLUMN_CATEGORY, COLUMN_BOOL
+from .plot_data import PlotDataTable, COLUMN_STRING, COLUMN_CATEGORY, COLUMN_BOOL, COLUMN_FLOAT64
 from .plot_point import PlotPoint, PlotGlyphKind
 from .plot_series import PlotSeries, PlotLayoutLabel
 from .plot_spec_types import PlotLayer
@@ -102,17 +102,33 @@ def _c_validate(layer: PlotLayer) raises:
                 if matches == 3: raise Error("duplicate triangle")
 
 
-def _c_column(data: PlotDataTable, name: String, numeric: Bool = True) raises -> List[Float32]:
+def _c_column(data: PlotDataTable, name: String, numeric: Bool = True, relative_rows: List[Int] = List[Int]()) raises -> List[Float32]:
     var result = List[Float32]()
+    var wide_values = List[Float64]()
     var kind = data.field_kind(name)
+    var column = data.column_index(name)
     if kind == 0: raise Error("missing field")
     if numeric and (kind == COLUMN_STRING or kind == COLUMN_CATEGORY or kind == COLUMN_BOOL): raise Error("numeric field required")
     if not numeric and kind != COLUMN_STRING and kind != COLUMN_CATEGORY: raise Error("string identity required")
     for i in range(data.row_count()):
         if not data.field_is_valid(name,i): raise Error("null source")
-        var v = data.float_field_at(name,i) if numeric else Float32(0)
+        var wide = Float64(data.float_field_at(name,i)) if numeric else Float64(0)
+        if numeric and kind == COLUMN_FLOAT64:
+            wide = data.columns[column].float64_values[i]
+        var v = Float32(wide)
+        # Preserve the existing Float32 finite range even for relative weights.
         if not isfinite(v): raise Error("nonfinite source")
+        if len(relative_rows) > 0:
+            if wide < 0: raise Error("negative relative weight")
+            wide_values.append(wide)
         result.append(v)
+    if len(relative_rows) > 0:
+        var maximum: Float64 = 0
+        for row in relative_rows: maximum = max(maximum,wide_values[row])
+        # Below Float32's minimum normal, conversion loses relative precision or
+        # erases the weights. Divide in Float64 before the geometry conversion.
+        if maximum > 0 and maximum < Float64(1.1754943508222875e-38):
+            for row in relative_rows: result[row] = Float32(wide_values[row]/maximum)
     return result^
 
 
@@ -230,13 +246,12 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
     if m == PLOT_TREEMAP or m == PLOT_SUNBURST or m == PLOT_TREE:
         _ = _c_column(data,layer.x_field,False)
         _ = _c_column(data,layer.y2_field,False)
-        var totals = _c_column(data,layer.y_field)
         var ids = List[String]()
         var children = List[List[Int]]()
         var parent = List[Int]()
         for i in range(n):
             var name = data.string_field_at(layer.x_field,i)
-            if name == "" or _c_find(ids,name) >= 0 or totals[i] < 0: raise Error("invalid hierarchy identity/value")
+            if name == "" or _c_find(ids,name) >= 0: raise Error("invalid hierarchy identity/value")
             ids.append(name)
             children.append(List[Int]())
         var root = -1
@@ -269,6 +284,13 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                 order.append(c)
                 if len(order)>n: raise Error("cycle")
         if len(order)!=n: raise Error("cycle/disconnected hierarchy")
+        var relative_rows = List[Int]()
+        if m == PLOT_SUNBURST:
+            for row in range(n):
+                if len(children[row]) == 0: relative_rows.append(row)
+        var totals = _c_column(data,layer.y_field,relative_rows=relative_rows)
+        for value in totals:
+            if value < 0: raise Error("invalid hierarchy identity/value")
         for j in range(n-1,-1,-1):
             var node = order[j]
             if len(children[node]) > 0:
@@ -337,7 +359,10 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
     elif m == PLOT_SANKEY or m == PLOT_CHORD or m == PLOT_GRAPH:
         _ = _c_column(data,layer.x_field,False)
         _ = _c_column(data,layer.y2_field,False)
-        var values = _c_column(data,layer.y_field)
+        var relative_rows = List[Int]()
+        if m == PLOT_CHORD:
+            for row in range(n): relative_rows.append(row)
+        var values = _c_column(data,layer.y_field,relative_rows=relative_rows)
         var nodes = List[String]()
         var src = List[Int]()
         var dst = List[Int]()

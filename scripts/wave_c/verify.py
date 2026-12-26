@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Real Mojo/Python contracts, geometry, identity, rendering, events and recovery."""
-import argparse, copy, csv, hashlib, json, statistics, subprocess
+import argparse, copy, csv, hashlib, json, re, statistics, subprocess
+from xml.etree import ElementTree
 from pathlib import Path
 from PIL import Image, ImageChops
 from fixtures import CASES,ROOT,figure
 from moxi.specialized import layout,GlyphKind
+
+ARC_WEIGHT_SCALES=(('normal',1e-37,False),('subnormal',1e-40,False),
+                   ('underflow',1e-50,False),('deep',1e-300,False),
+                   ('zero',1e-300,True))
 
 def runtime_source_hash():
     paths = sorted(p for folder in ('src/moxi', 'src/moxi_plot', 'python/moxi', 'scripts/wave_c')
@@ -32,21 +37,21 @@ def invalid(case):
     if name in ('corrplot','marimekko','punchcard','barbs','tricontour'):field=case['layout']['series_fields'][0]
     c[field][0]=float('inf');return c
 
-def table(lines,var,columns):
+def table(lines,var,columns,numeric_kind='float'):
     lines.append(f'    var {var}=PlotDataTable()')
     for f,vs in columns.items():
-        kind='string' if vs and isinstance(vs[0],str) else 'float'
+        kind='string' if vs and isinstance(vs[0],str) else numeric_kind
         lines.append(f'    _ = {var}.add_{kind}_column({json.dumps(f)})')
     for i in range(len(next(iter(columns.values())))):
         lines.append(f'    _ = {var}.append_with_key({100+i*7},0,0)')
         for f,vs in columns.items():
-            kind='string' if isinstance(vs[i],str) else 'float'
+            kind='string' if isinstance(vs[i],str) else numeric_kind
             value=json.dumps(vs[i],ensure_ascii=False)
             if value in ('Infinity','-Infinity','NaN'):value='Float32(1)/Float32(0)' if value=='Infinity' else 'Float32(0)/Float32(0)'
             lines.append(f'    _ = {var}.set_{kind}_field({json.dumps(f)},{i},{value})')
 
 def generate(output):
-    lines=['from moxi_plot.plot_data import PlotDataTable','from plot_specialized_c import check_case, check_rejection, check_positive','']
+    lines=['from moxi_plot.plot_data import PlotDataTable','from plot_specialized_c import check_case, check_rejection, check_positive, check_arc_weight_scale','']
     for case in CASES:
         lines.append('def case_'+case['id']+'() raises:')
         table(lines,'data',case['columns']);table(lines,'changed',changed(case));table(lines,'invalid',invalid(case))
@@ -65,8 +70,76 @@ def generate(output):
         f=figure(case,columns);g=layout(f.spec.layers[0],f.data)
         doc=json.loads(f.spec.to_json());doc['layers'][0].update(opacity=.5,size=12,line_width=3)
         lines.append('    check_positive('+json.dumps(json.dumps(doc,separators=(",",":")))+',data,'+str(len(g.glyphs))+')')
-    lines+=['def main() raises:']+['    case_'+c['id']+'()' for c in CASES]+[f'    negative_{i}()' for i,_ in enumerate(negatives())]+[f'    positive_{i}()' for i,_ in enumerate(positives())]
+    arc_calls=[]
+    for name in ('sunburst','chord'):
+        case=next(c for c in CASES if c['id']==name)
+        for suffix,scale,zero in ARC_WEIGHT_SCALES:
+            label=name+'-'+suffix;func='arc_'+name+'_'+suffix
+            arc_calls.append(func+'()')
+            columns=copy.deepcopy(case['columns'])
+            if zero:columns[case['y']][-1]=0
+            scaled=copy.deepcopy(columns)
+            scaled[case['y']]=[value*scale for value in columns[case['y']]]
+            if name=='sunburst':
+                # Branch values are validated but never enter leaf weighting.
+                parents=set(columns[case['channels']['y2_field']])
+                for i,node in enumerate(columns[case['x']]):
+                    if node in parents:scaled[case['y']][i]=3.4028234e38
+            lines.append('def '+func+'() raises:')
+            table(lines,'data',columns,'float64');table(lines,'scaled',scaled,'float64')
+            lines.append('    check_arc_weight_scale('+json.dumps(figure(case).spec.to_json())+',data,scaled,'+
+                         json.dumps(str(output))+','+json.dumps(label)+')')
+        for suffix,row,value in [('negative',3 if name=='sunburst' else 0,-1e-300),
+                                 ('upper',0,1e39),('zero',-1,0)]+(
+                                 [('negative_branch',0,-1e-300)] if name=='sunburst' else []):
+            func='arc_reject_'+name+'_'+suffix;arc_calls.append(func+'()')
+            columns=copy.deepcopy(case['columns'])
+            if row<0:columns[case['y']]=[0]*len(columns[case['y']])
+            else:columns[case['y']][row]=value
+            lines.append('def '+func+'():')
+            lines.append('    print("arc-rejection|'+name+'-'+suffix+'")')
+            table(lines,'data',columns,'float64')
+            lines.append('    check_rejection('+json.dumps(figure(case).spec.to_json())+',data)')
+    lines+=['def main() raises:']+['    case_'+c['id']+'()' for c in CASES]+[f'    negative_{i}()' for i,_ in enumerate(negatives())]+[f'    positive_{i}()' for i,_ in enumerate(positives())]+['    '+call for call in arc_calls]
     return '\n'.join(lines)+'\n'
+
+
+def verify_arc_exports(out):
+    """Compare renderer outputs within the native 2e-5 geometry contract."""
+    reports={}
+    number=r'([-+]?(?:[0-9]*\.[0-9]+|[0-9]+\.?)(?:[eE][-+]?[0-9]+)?)'
+    for name in ('sunburst','chord'):
+        for suffix,_,_ in ARC_WEIGHT_SCALES:
+            label=name+'-'+suffix;report={}
+            for extension in ('png','ppm'):
+                paths=[out/('arc-'+label+'-'+variant+'.'+extension) for variant in ('ordinary','tiny')]
+                images=[Image.open(path).convert('RGB') for path in paths]
+                assert images[0].size==images[1].size==(640,480)
+                diff=ImageChops.difference(*images).tobytes()
+                changed=sum(any(diff[i:i+3]) for i in range(0,len(diff),3))
+                error=sum(diff)/(len(diff)*255)
+                # Subpixel boundary movement can affect raster edge pixels.
+                assert error<=1e-4,(label,extension,changed,error)
+                report[extension]=dict(changed_pixels=changed,normalized_l1_error=error)
+            paths=[out/('arc-'+label+'-'+variant+'.svg') for variant in ('ordinary','tiny')]
+            nodes=[list(ElementTree.parse(path).iter()) for path in paths]
+            assert len(nodes[0])==len(nodes[1]),label
+            maximum=0.0
+            for a,b in zip(*nodes):
+                assert a.tag==b.tag and a.text==b.text and a.attrib.keys()==b.attrib.keys(),label
+                for key,value in a.attrib.items():
+                    other=b.attrib[key]
+                    if key in ('d','points','x','y','x1','y1','x2','y2','width','height','cx','cy','r','rx'):
+                        left=re.split(number,value);right=re.split(number,other)
+                        assert len(left)==len(right) and left[::2]==right[::2],(label,key)
+                        maximum=max(maximum,max((abs(float(x)-float(y)) for x,y in zip(left[1::2],right[1::2])),default=0))
+                    else:assert value==other,(label,key)
+            # 2e-5 data-space units correspond to at most 0.008 pixels here.
+            assert maximum<=.01,(label,maximum)
+            report['svg']=dict(maximum_coordinate_error_pixels=maximum)
+            reports[label]=report
+    return reports
+
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('output',type=Path);a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
@@ -118,11 +191,12 @@ def main():
             restore_matches_original_pixels=True,
             artifact_sha256={suffix:hashlib.sha256((out/(name+'-'+suffix+'.png')).read_bytes()).hexdigest()
                 for suffix in ('canvas','updated','rejected','request-rejected','restored')})
+    (out/'arc-weight-exports.json').write_text(json.dumps(verify_arc_exports(out),indent=2)+'\n')
     summary={k:dict(samples_seconds=v,n=len(v),iterations=10,median=statistics.median(v),stdev=statistics.stdev(v),excludes='Compilation, rasterization, PNG/SVG export, browser, native input') for k,v in bench.items()}
     (out/'benchmarks.json').write_text(json.dumps(summary,indent=2));(out/'selections.json').write_text(json.dumps(selections,indent=2))
     (out/'recovery.json').write_text(json.dumps(recovery,indent=2)+'\n')
     assert source_hash == runtime_source_hash(), 'Runtime inputs changed during verification; rerun before recording evidence'
     (out/'results.json').write_text(json.dumps(dict(runtime_source_sha256=source_hash,
         driver_sha256=hashlib.sha256(driver.read_bytes()).hexdigest(), case_count=len(CASES)),indent=2)+'\n')
-    print('12 Wave C geometry/source-key/contract/Scene/Canvas/event/update/recovery cases passed; '+str(out/'run.log'))
+    print('12 Wave C cases and 10 arc weight scale/export cases passed; '+str(out/'run.log'))
 if __name__=='__main__':main()

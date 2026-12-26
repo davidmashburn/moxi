@@ -283,6 +283,66 @@ def check_case(name: String, document: String, data: PlotDataTable, changed: Plo
         print("benchmark|",name,"|",sample,"|",perf_counter()-start,"|",checksum)
 
 
+def check_arc_weight_scale(document: String, data: PlotDataTable, scaled: PlotDataTable, output: String, name: String) raises:
+    # Relative weights must survive named Float64 -> Float32 layout conversion.
+    print("arc-scale|",name)
+    var spec = plot_spec_from_json(document)
+    test_check(spec.validate_data(data) and spec.validate_data(scaled))
+    var original = plot_from_spec(spec,data,Rect(0,0,640,480))
+    var tiny = plot_from_spec(spec,scaled,Rect(0,0,640,480))
+    test_check(original.series[0].count() == tiny.series[0].count())
+    var hits = 0
+    var click = Event()
+    click.kind = CLICK_KIND
+    for i in range(original.series[0].count()):
+        var a = original.series[0].points[i]
+        var b = tiny.series[0].points[i]
+        test_check(a.glyph.value == b.glyph.value and a.part == b.part)
+        test_check(a.row_key == b.row_key and a.source_keys == b.source_keys)
+        test_check(a.selection_keys() == b.selection_keys() and a.interactive == b.interactive)
+        test_check(abs(a.x-b.x)<2e-5 and abs(a.y-b.y)<2e-5)
+        test_check(abs(a.x2-b.x2)<2e-5 and abs(a.y2-b.y2)<2e-5)
+        test_check(abs(a.x3-b.x3)<2e-5 and abs(a.y3-b.y3)<2e-5)
+        test_check(len(a.vertices) == len(b.vertices))
+        for j in range(len(a.vertices)):
+            test_check(abs(a.vertices[j].x-b.vertices[j].x)<2e-5)
+            test_check(abs(a.vertices[j].y-b.vertices[j].y)<2e-5)
+        if not a.interactive: continue
+        var center = a
+        if a.glyph.value == PlotGlyphKind.TRIANGLE.value:
+            # An inner radius of zero emits collapsed triangles with no interior.
+            if (a.x2-a.x)*(a.y3-a.y)-(a.y2-a.y)*(a.x3-a.x) == 0: continue
+            center.x = (a.x+a.x2+a.x3)/3
+            center.y = (a.y+a.y2+a.y3)/3
+        else:
+            center.x = a.vertices[16].x*0.99+0.005
+            center.y = a.vertices[16].y*0.99+0.005
+        var screen = original.screen_point(center)
+        var before = original.hit_test(screen,0.1)
+        if before.found() and before.row_key == a.row_key:
+            var after = tiny.hit_test(screen,0.1)
+            test_check(after.found() and after.row_key == before.row_key)
+            click.position = screen
+            hits += 1
+    test_check(hits > 0)
+    var view = PlotView(spec,scaled,Rect(0,0,640,480))
+    test_check(view.dispatch(click) and view.selected_count() == 1)
+    for variant in range(2):
+        var scene = original.build_scene() if variant == 0 else tiny.build_scene()
+        var stem = output+"/arc-"+name+("-ordinary" if variant == 0 else "-tiny")
+        var canvas = CanvasSceneRenderer(640,480,Color(1,1,1,1))
+        canvas.render_scene(scene)
+        test_check(canvas.error_count() == 0)
+        canvas.write_png(stem+".png")
+        var svg = SvgSceneRenderer(640,480)
+        svg.render_scene(scene)
+        with open(stem+".svg","w") as f: f.write(svg.markup())
+        var software = SoftwareSceneRenderer(640,480,Color(1,1,1,1))
+        software.render_scene(scene)
+        with open(stem+".ppm","w") as f: f.write(software.ppm())
+    print("arc-scale-passed|",name,"|glyphs|",original.series[0].count(),"|hits|",hits)
+
+
 def check_rejection(document: String, data: PlotDataTable):
     var spec=plot_spec_from_json(document)
     test_check(not spec.validate() or not spec.validate_data(data))
