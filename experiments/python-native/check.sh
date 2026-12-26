@@ -36,10 +36,11 @@ cp -R "$root/tests/python" "$consumer/tests/python"
 mkdir -p "$consumer/tests/fixtures" "$consumer/scripts/wave_b" "$consumer/scripts/wave_c" "$consumer/src/moxi" "$consumer/docs"
 cp -R "$root/tests/fixtures/wave_a" "$root/tests/fixtures/wave_b" "$root/tests/fixtures/wave_c" "$consumer/tests/fixtures/"
 cp "$root/tests/test_specialized_c.py" "$consumer/tests/"
-# Copy the fixture loaders and their data dependencies, never the facade source.
+# Copy the fixture and comparison helpers used by the tests. Keep the facade wheel-only.
 for wave in wave_b wave_c; do
   cp "$root/scripts/$wave/fixtures.py" "$root/scripts/$wave/boundaries.py" "$consumer/scripts/$wave/"
 done
+cp "$root/scripts/wave_b/"{annotations,framing,verify}.py "$consumer/scripts/wave_b/"
 mkdir -p "$consumer/examples/python-annotations"
 cp "$root/examples/gearbox.py" "$consumer/examples/"
 cp "$root/examples/python-annotations/render.py" "$consumer/examples/python-annotations/"
