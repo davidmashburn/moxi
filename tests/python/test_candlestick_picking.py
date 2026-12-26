@@ -91,3 +91,25 @@ def test_subpixel_candle_has_pickable_width_and_height(specialized, delta):
     assert hit is not None and hit["row_index"] == 2
     assert figure.hit_test(left + 1.01, y, 0) is None
     assert figure.hit_test(x, top + 1.01, 0) is None
+
+
+@pytest.mark.parametrize("opacity,expected", [(1.0, 1), (.25, 1), (0.0, 0)])
+def test_overlapping_candle_bodies_pick_last_visible_row(opacity, expected):
+    data = dict(category=[0, 1, 10000], open=[3, 6, 5], close=[7, 2, 6],
+                low=[1, 1, 3], high=[8, 8, 7], alpha=[1, opacity, 0])
+    spec = PlotSpec("overlap")
+    spec.add_catalog_mark("candlestick", x_field="category", y_field="close",
+                          y2_field="open", stat_low_field="low", stat_high_field="high",
+                          opacity_field="alpha")
+    figure = plot(data, spec, width=640)
+    bodies = ET.fromstring(figure.to_svg()).findall('.//{*}rect[@data-mark="candlestick"]')
+    x = float(bodies[1].get("x")) + float(bodies[1].get("width")) / 2
+    y = float(bodies[1].get("y")) + float(bodies[1].get("height")) / 2
+    assert float(bodies[0].get("x")) < x < float(bodies[0].get("x")) + float(bodies[0].get("width"))
+    assert figure.hit_test(x, y, tolerance=0)["row_index"] == expected
+
+    # An isolated invisible row must not win through its anchor or wick either.
+    _, geometry = next(iter(figure._render_geometries()))
+    assert figure.hit_test(*geometry.points[2]) is None
+    x0, y0, _, _ = geometry.segments[2]
+    assert figure.hit_test(x0, y0) is None

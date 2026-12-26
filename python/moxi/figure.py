@@ -279,13 +279,14 @@ class Figure:
             if not getattr(geometry, "interactive", True):
                 continue
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
-            if bullet:
-                alpha = Figure._geometry_color(geometry, layer, 0)[3]
-                if alpha * Figure._geometry_opacity(geometry, layer, 0) <= 0:
-                    continue
+            if bullet and not self._geometry_visible(geometry, layer, 0):
+                continue
+            candle = layer.mark == WaveAMark.CANDLESTICK
             previous_result = result
             anchors = geometry.points
             for row_index, (px, py) in enumerate(anchors):
+                if candle and not self._geometry_visible(geometry, layer, row_index):
+                    continue
                 distance = (px - float(x)) ** 2 + (py - float(y)) ** 2
                 if distance <= best_distance:
                     best_distance = distance
@@ -297,7 +298,12 @@ class Figure:
                         "x": px,
                         "y": py,
                     }
-            for row_index, (left, top, right, bottom, _) in enumerate(geometry.rects):
+            # Candle bodies paint over wicks and earlier bodies in row order.
+            rows = range(len(geometry.rects))
+            for row_index in reversed(rows) if candle else rows:
+                if candle and not self._geometry_visible(geometry, layer, row_index):
+                    continue
+                left, top, right, bottom, _ = geometry.rects[row_index]
                 if layer.mark in _BODY_MARKS:
                     # Match minimum body extents used by the exporters.
                     right = max(right, left + geometry.rect_min_size)
@@ -320,6 +326,8 @@ class Figure:
                         continue
                     return rectangle_hit
             for row_index, (x0, y0, x1, y1) in enumerate(geometry.segments):
+                if candle and not self._geometry_visible(geometry, layer, row_index):
+                    continue
                 if bullet:
                     # Targets are axis-aligned. Clamp directly so an exact hit
                     # stays at distance zero even over a filled band.
@@ -1248,6 +1256,11 @@ class Figure:
     def _geometry_opacity(geometry: _Geometry, layer: Any, index: int) -> float:
         channel_opacity = geometry.opacities[index] if index < len(geometry.opacities) else 1.0
         return max(0.0, min(1.0, float(layer.opacity) * channel_opacity))
+
+    @classmethod
+    def _geometry_visible(cls, geometry: _Geometry, layer: Any, index: int) -> bool:
+        alpha = cls._geometry_color(geometry, layer, index)[3]
+        return alpha * cls._geometry_opacity(geometry, layer, index) > 0
 
     @classmethod
     def _svg_style(cls, geometry: _Geometry, layer: Any, index: int) -> str:
