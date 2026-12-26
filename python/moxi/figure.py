@@ -11,7 +11,7 @@ from enum import Enum
 from html import escape
 from pathlib import Path
 from sys import float_info
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union
 
 from .data import DataTable
 from .spec import PlotSpec
@@ -60,6 +60,36 @@ def _domain(values: Sequence[float]) -> Tuple[float, float]:
         return low - padding, high + padding
     padding = (high - low) * 0.05
     return low - padding, high + padding
+
+
+class _RelativeDomain(NamedTuple):
+    """Unpadded source bounds for axes whose margins need plot units."""
+
+    low: float
+    high: float
+
+
+def _point_domain(values: Sequence[float]) -> Tuple[float, float]:
+    if not values:
+        return 0.0, 1.0
+    low, high = min(values), max(values)
+    padded = _domain((low, high))
+    if not (math.isfinite(low) and math.isfinite(high)):
+        return padded
+    # Project the margins separately when adding them in source units
+    # overflows, or their precision is limited by the endpoint spacing.
+    span = high - low
+    if (not all(map(math.isfinite, padded)) or not math.isfinite(span)
+            or 0.0 < span <= (2 ** 26) * max(math.ulp(low), math.ulp(high))):
+        return _RelativeDomain(low, high)
+    return padded
+
+
+def _point_scale(value: float, domain: Tuple[float, float], pixels: float, invert: bool = False) -> float:
+    if isinstance(domain, _RelativeDomain):
+        ratio = _scale(value, *domain, 1.0)
+        return _scale(ratio, -0.05, 1.05, pixels, invert)
+    return _scale(value, *domain, pixels, invert)
 
 
 def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, List[int]]:
@@ -702,7 +732,7 @@ class Figure:
         if not values:
             return _Geometry("line", (0.0, 1.0), (0.0, 1.0))
         points = [(value, (index + 1) / float(len(values))) for index, value in enumerate(values)]
-        return _Geometry("line", _domain(values), (0.0, 1.0), points=points)
+        return _Geometry("line", _point_domain(values), (0.0, 1.0), points=points)
 
     def _regression_geometry(self, transform: Any) -> _Geometry:
         x_values = self.data.column(transform.field)
@@ -1157,7 +1187,7 @@ class Figure:
         y_values = _numeric_or_categories(self.data.column(layer.y))
         points = list(zip(x_values, y_values))
         kind = "line" if layer.mark in {"line", "step"} else "points"
-        return _Geometry(kind, _domain(x_values), _domain(y_values), points=points)
+        return _Geometry(kind, _point_domain(x_values), _point_domain(y_values), points=points)
 
     def _shared_cartesian_domains(self):
         if len(self.spec.layers) < 2 or any(
@@ -1171,8 +1201,8 @@ class Figure:
         # Collect unpadded values once for a render, then retain reference padding.
         points = [point for peer in self.spec.layers
                   for point in self._raw_geometry(peer).points]
-        return (_domain([point[0] for point in points]) if share_x else None,
-                _domain([point[1] for point in points]) if share_y else None)
+        return (_point_domain([point[0] for point in points]) if share_x else None,
+                _point_domain([point[1] for point in points]) if share_y else None)
 
     def _screen_geometry(self, layer: Any, shared_domains=None) -> _Geometry:
         raw = self._raw_geometry(layer)
@@ -1185,7 +1215,7 @@ class Figure:
         left, top, plot_width, plot_height, *_ = self._layout()
 
         def project(x: float, y: float) -> Tuple[float, float]:
-            return (left + _scale(x, raw.x_domain[0], raw.x_domain[1], plot_width), top + _scale(y, raw.y_domain[0], raw.y_domain[1], plot_height, True))
+            return (left + _point_scale(x, raw.x_domain, plot_width), top + _point_scale(y, raw.y_domain, plot_height, True))
 
         result = _Geometry(raw.kind, raw.x_domain, raw.y_domain)
         result.points = [project(x, y) for x, y in raw.points]
