@@ -297,5 +297,10 @@ async function start() {
   previewCurves = started === revision ? curves : null;
   syncEditor(); render(); $('status').textContent = issues.join(' ');
 }
+// A fresh history entry may restore individual form values without the
+// matching graph. Repaint the actual draft before the next Save.
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) { syncEditor(); render(); }
+});
 start();
 </script></html>

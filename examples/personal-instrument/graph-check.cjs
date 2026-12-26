@@ -317,6 +317,25 @@ async function check() {
       assert.deepEqual(record.pageErrors,[]);
       return {viewport:{width:390,height:844},namedNotes:8,selectedNotes:1,capture:'narrow-graph.png'};
     });
+    await scenario('Save after a fresh Back','Displayed calculation, transition and input agree with the reopened desk and the next Save.',async () => {
+      await restoreFixture({mapping:null,score:null});
+      await el('midpoint').fill('37');
+      await el('step-action').selectOption(StepAction.KEEP);
+      await el('input').press('End');
+      await page.evaluate(() => { window.priorDesk = true; });
+      await page.goto('about:blank');
+      await page.goBack(); await ready();
+      assert.equal(await page.evaluate(() => !!window.priorDesk),false,'Exercise a fresh document');
+      const displayed = Number(await el('midpoint').inputValue());
+      const action = await el('step-action').inputValue();
+      assert.equal(await el('amount').textContent(),await el('input').inputValue()+'%');
+      await el('save').click(); await status('Mapping saved.');
+      const node = JSON.parse((await saved()).mapping).modes[0];
+      assert.equal(node.calculation.midpoint,displayed);
+      assert.equal(node.next.step,action);
+      assert.equal((await saved()).score,null);
+      return {displayed,action};
+    });
     console.log('PASS — '+record.scenarios.length+' graph scenarios. '+record.browser);
   } finally {
     record.completedAt = new Date().toISOString();
