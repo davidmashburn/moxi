@@ -182,7 +182,7 @@ def specialized_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
             if data.float_field_at(name, i) < 0.0:
                 return False
         for name in series:
-            if layer.percent and data.float_field_at(name, i) < 0.0:
+            if layer.percent and _stage_value(data, name, i) < 0.0:
                 return False
         if layer.mark == PLOT_CANDLESTICK:
             var opened = data.float_field_at(layer.y2_field, i)
@@ -204,7 +204,7 @@ def _palette(index: Int) -> Color:
     return Color(0.65, 0.45, 0.95, 1.0)
 
 
-def _glyph(mut series: PlotSeries, layer: PlotLayer, data: PlotDataTable, row: Int, kind: PlotGlyphKind, part: String, x: Float32, y: Float32, x2: Float32, y2: Float32, color: Color, interactive: Bool = True):
+def _glyph(mut series: PlotSeries, layer: PlotLayer, data: PlotDataTable, row: Int, kind: PlotGlyphKind, part: String, x: Float32, y: Float32, x2: Float32, y2: Float32, color: Color, interactive: Bool = True, *, empty_share: Bool = False):
     var point = PlotPoint(x, y, data.key_at(row))
     point.set_extent(x2, y2)
     if layer.horizontal:
@@ -215,6 +215,7 @@ def _glyph(mut series: PlotSeries, layer: PlotLayer, data: PlotDataTable, row: I
     point.glyph = kind
     point.part = part
     point.interactive = interactive
+    point.empty_share = empty_share
     point.text = data.string_field_at(layer.x_field, row)
     point.tooltip = String(point.text, ": ", layer.y_field, "=", data.string_field_at(layer.y_field, row))
     for column_index in range(len(data.columns)):
@@ -228,17 +229,24 @@ def _glyph(mut series: PlotSeries, layer: PlotLayer, data: PlotDataTable, row: I
 
 
 def _leading_percent(
-    data: PlotDataTable, fields: List[String], row: Int, first: Float32
+    data: PlotDataTable, fields: List[String], row: Int, first: Float64, wide: Bool
 ) -> Float32:
     # Called only at the zero/minimum-subnormal boundary. Compare the exact
     # total with 200*first/minimum. Equality rounds to zero (ties to even).
     var minimum = bitcast[DType.float32](Int32(1))
-    var parts: List[Float64] = [-200 * Float64(first) / Float64(minimum)]
-    for field in fields:
-        var x = Float64(data.float_field_at(field, row))
+    # Split the factor 200 into powers of two so multiplying a Float64
+    # numerator does not round before the exact comparison.
+    var scaled = first / Float64(minimum)
+    var parts: List[Float64] = []
+    for k in range(len(fields) + 3):
+        var x: Float64
+        if k < 3:
+            x = -scaled * Float64(128 if k == 0 else (64 if k == 1 else 8))
+        else:
+            ref field = fields[k-3]
+            x = _stage_value(data, field, row) if wide else Float64(data.float_field_at(field, row))
         var count = 0
         # FastTwoSum retains each rounding error in increasing magnitude.
-        # All terms are multiples of 2^-149, well within Float64 range.
         for j in range(len(parts)):
             var y = parts[j]
             if abs(x) < abs(y):
@@ -465,28 +473,41 @@ def specialized_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Fl
             var denominator: Float32 = 0.0
             var wide_total: Float64 = 0.0
             var first = -1
+            var tiny_source = False
             if layer.percent:
                 var largest: Float32 = 0.0
                 for j in range(len(fields)):
                     var value = data.float_field_at(fields[j], i)
+                    # A named Float64 weight can lose most or all of its
+                    # significant bits before the percentage is calculated.
+                    if value < bitcast[DType.float32](Int32(0x00800000)) and data.field_kind(fields[j]) == COLUMN_FLOAT64:
+                        if _stage_value(data, fields[j], i) > 0:
+                            tiny_source = True
+                            if first < 0:
+                                first = j
                     if first < 0 and value > 0:
                         first = j
                     largest = max(largest, value)
                     denominator += value
                 # Preserve ordinary Float32 geometry and export rounding.
-                if not isfinite(denominator) or not isfinite(largest * 100):
+                if tiny_source or not isfinite(denominator) or not isfinite(largest * 100):
                     for field in fields:
-                        wide_total += Float64(data.float_field_at(field, i))
+                        wide_total += _stage_value(data, field, i) if tiny_source else Float64(data.float_field_at(field, i))
             for j in range(len(fields)):
                 var v = data.float_field_at(fields[j], i)
+                var empty_share = layer.percent and v == 0
                 if layer.percent:
-                    var raw = v
-                    if wide_total > 0:
+                    var raw = Float64(v)
+                    if tiny_source:
+                        raw = _stage_value(data, fields[j], i)
+                        empty_share = raw == 0
+                        v = Float32(raw * 100 / wide_total)
+                    elif wide_total > 0:
                         v = Float32(Float64(v) * 100 / wide_total)
                     elif denominator > 0:
                         v = v * 100.0 / denominator
                     if j == first and v <= bitcast[DType.float32](Int32(1)):
-                        v = _leading_percent(data, fields, i, raw)
+                        v = _leading_percent(data, fields, i, raw, tiny_source)
                 var a = left
                 var b = right
                 var start: Float32 = 0.0
@@ -500,7 +521,7 @@ def specialized_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Fl
                     start = neg
                     neg += v
                 var end = start + v
-                _glyph(result, layer, data, i, PlotGlyphKind.RECT, fields[j], a, start, b, end, _palette(j))
+                _glyph(result, layer, data, i, PlotGlyphKind.RECT, fields[j], a, start, b, end, _palette(j), empty_share=empty_share)
                 if len(errors) > 0:
                     var error = data.float_field_at(errors[j], i)
                     var center = (a+b)*0.5

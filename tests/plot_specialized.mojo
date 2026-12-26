@@ -118,14 +118,90 @@ def check_annotation_sizes(name: String, spec: PlotSpec, data: PlotDataTable, ou
     test_check(fresh.markup() == restored.markup())
 
 
+def check_empty_percent_shares(mut spec: PlotSpec, mut data: PlotDataTable) raises:
+    # Empty, single nonzero, and split rows. Preserve all three row identities.
+    test_check(data.set_float_field("north", 1, 0))
+    test_check(data.set_float_field("west", 1, 0))
+    test_check(data.set_float_field("south", 2, 0))
+    for h in range(2):
+        spec.layers[0].horizontal = h == 1
+        var view = PlotView(spec, data, Rect(0,0,640,480))
+        var scene = view.runtime.plot.build_scene()
+        var semantics = view.runtime.plot.accessibility()
+        test_check(len(view.runtime.plot.series[0].points) == 9)
+        for index in range(9):
+            var p = view.runtime.plot.series[0].points[index]
+            var row = index // 3
+            test_check(p.row_key == data.key_at(row))
+            if index % 3 == 0:
+                test_check(semantics.node_for_id(500000+index).value == p.tooltip)
+            var painted = False
+            for command in scene.commands:
+                if command.id == 500000+index:
+                    painted = True
+            var positive = data.float_field_at(p.part, row) > 0
+            p.x = (p.x + p.x2) * 0.5
+            p.y = (p.y + p.y2) * 0.5
+            var position = view.runtime.plot.screen_point(p)
+            var hit = view.runtime.hit_test(position, 0)
+            var direct = view.runtime.plot.hit_test(position, 0)
+            test_check(hit.found() == (row != 0))
+            test_check(direct.found() == hit.found())
+            test_check(painted == positive)
+            if hit.found():
+                test_check(hit.row_key == p.row_key and direct.row_key == p.row_key)
+                test_check(direct.point_index == hit.point_index)
+                var owner = view.runtime.plot.series[0].points[hit.point_index]
+                test_check(data.float_field_at(owner.part, row) > 0)
+                if positive:
+                    test_check(hit.point_index == index)
+        var key = Event()
+        key.kind = KEY_DOWN_KIND
+        key.key = KEY_RIGHT
+        for row in range(3):
+            test_check(view.dispatch(key))
+            test_check(view.runtime.hovered.row_key == data.key_at(row))
+
+
+def check_tiny_percent_shares(mut spec: PlotSpec, mut data: PlotDataTable) raises:
+    spec.layers[0].series_fields_json = '["small","none","large"]'
+    for field in ["small", "none", "large"]:
+        test_check(data.add_float64_column(field))
+    for row in range(3):
+        var unit: Float64 = 1e-50 if row == 0 else (1e-44 if row == 1 else 1e-300)
+        test_check(data.set_float64_field("small", row, unit))
+        test_check(data.set_float64_field("none", row, 0))
+        test_check(data.set_float64_field("large", row, 3*unit))
+    for h in range(2):
+        spec.layers[0].horizontal = h == 1
+        test_check(spec.validate_data(data))
+        var view = PlotView(spec, data, Rect(0,0,640,480))
+        for j in range(9):
+            var point = view.runtime.plot.series[0].points[j]
+            var end = point.x2 if h else point.y2
+            test_check(end == Float32(100 if j % 3 == 2 else 25))
+            if j % 3 != 1:
+                point.x = (point.x + point.x2) * 0.5
+                point.y = (point.y + point.y2) * 0.5
+                var hit = view.runtime.hit_test(view.runtime.plot.screen_point(point), 0)
+                test_check(hit.found() and hit.point_index == j)
+                test_check(hit.row_key == data.key_at(j // 3))
+    test_check(data.set_float64_field("small", 0, -1e-50))
+    test_check(not spec.validate_data(data))
+
+
 def check_percent_extremes(mut spec: PlotSpec, mut data: PlotDataTable):
     # Each pair straddles half the minimum subnormal. Incrementing the
     # last field by one ULP changes the correct first endpoint from 1 to 0
     # in Float32 bits. The two pairs catch opposite rounding errors.
     for field in ["z1", "z2", "tail"]:
         test_check(data.add_float_column(field))
-    for pair in range(2):
+    test_check(data.add_float64_column("tiny"))
+    for variant in range(4):
+        var pair = variant % 2
+        var mixed = variant >= 2
         for row in range(3):
+            test_check(data.set_float64_field("tiny", row, 1e-300))
             var a = bitcast[DType.float32](Int32(0x00fffff0 if pair == 0 else 0x00800000))
             var b = bitcast[DType.float32](Int32(0x4f47fff3 if pair == 0 else 0x4ec7ffff))
             var c = bitcast[DType.float32](Int32(0x42ffffff))
@@ -147,13 +223,18 @@ def check_percent_extremes(mut spec: PlotSpec, mut data: PlotDataTable):
                 '["z1","z2","north","south","west","tail"]'
                 if pad else '["north","south","west","tail"]'
             )
+            if mixed:
+                spec.layers[0].series_fields_json = (
+                    '["z1","z2","north","south","west","tail","tiny"]'
+                    if pad else '["north","south","west","tail","tiny"]'
+                )
             for h in range(2):
                 spec.layers[0].horizontal = h == 1
                 test_check(spec.validate_data(data))
                 var plot = plot_from_spec(spec, data, Rect(0,0,640,480))
                 ref points = plot.series[0].points
                 for row in range(3):
-                    var offset = row * (4 + 2*pad)
+                    var offset = row * (4 + 2*pad + Int(mixed))
                     var first = offset + 2*pad
                     for j in range(offset, first):
                         test_check((points[j].x2 if h else points[j].y2) == 0)
@@ -335,6 +416,12 @@ def check_case(name: String, document: String, data: PlotDataTable, output: Stri
                 _ = positive.set_float_field(field, row, Float32(0.0) if row == 0 else Float32(2.0))
         test_check(percent.validate_data(positive))
         var normalized = plot_from_spec(percent, positive, Rect(0,0,640,480))
+        var shares = positive.clone()
+        var share_spec = percent.clone()
+        var tiny = positive.clone()
+        var tiny_spec = percent.clone()
+        check_tiny_percent_shares(tiny_spec, tiny)
+        check_empty_percent_shares(share_spec, shares)
         check_percent_extremes(percent, positive)
         for point in normalized.series[0].points:
             test_check(point.y >= 0.0 and point.y2 <= 100.0001)

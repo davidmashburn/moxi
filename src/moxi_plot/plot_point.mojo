@@ -92,6 +92,8 @@ struct PlotPoint(ImplicitlyCopyable):
     var selection_policy: PlotSelectionPolicy
     var glyph: PlotGlyphKind
     var interactive: Bool
+    # A true zero share keeps its source row and keyboard stop, but has no ink.
+    var empty_share: Bool
     var part: String
     var stroke_width: Float32
     var x3: Float32
@@ -123,6 +125,7 @@ struct PlotPoint(ImplicitlyCopyable):
         self.selection_policy = PlotSelectionPolicy.PRIMARY
         self.glyph = PlotGlyphKind.ROW
         self.interactive = True
+        self.empty_share = False
         self.part = ""
         self.stroke_width = 0
         self.x3 = x
@@ -154,6 +157,7 @@ struct PlotPoint(ImplicitlyCopyable):
         self.selection_policy = copy.selection_policy
         self.glyph = copy.glyph
         self.interactive = copy.interactive
+        self.empty_share = copy.empty_share
         self.part = copy.part
         self.stroke_width = copy.stroke_width
         self.x3 = copy.x3

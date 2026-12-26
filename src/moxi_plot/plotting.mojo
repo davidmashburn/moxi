@@ -1137,7 +1137,9 @@ struct Plot:
         return self._screen_point(point)
 
     def point_is_renderable(self, point: PlotPoint) -> Bool:
-        """Return whether a point has a valid value for the active scales."""
+        """Return whether a point has visible geometry on the active scales."""
+        if point.empty_share:
+            return False
         if self.x_scale.kind == SCALE_LOG and point.x <= 0.0:
             return False
         if self.y_scale.kind == SCALE_LOG and point.y <= 0.0:
@@ -2632,6 +2634,8 @@ struct Plot:
                             )
                             continue
                         elif source_point.glyph.value == PlotGlyphKind.RECT.value:
+                            if source_point.empty_share:
+                                continue
                             scene.append_rect(identity, Rect(min(point.x, end.x), min(point.y, end.y), max(Float32(1.0), abs(end.x-point.x)), max(Float32(1.0), abs(end.y-point.y))), point_color)
                         elif source_point.glyph.value == PlotGlyphKind.TRIANGLE.value:
                             endpoint.x = source_point.x3
