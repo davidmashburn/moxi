@@ -1147,9 +1147,13 @@ struct Plot:
         return True
 
     def point_style_allows_hit(self, series_index: Int, point: PlotPoint) -> Bool:
-        """Ignore invisible bar/candle styles while retaining row-anchor queries."""
+        """Skip invisible row marks that use the point or series color."""
         var kind = self.series[series_index].kind
-        if kind != PLOT_GROUPED_BAR and kind != PLOT_STACKED_BAR and kind != PLOT_CANDLESTICK:
+        if not (
+            kind == PLOT_GROUPED_BAR or kind == PLOT_STACKED_BAR or kind == PLOT_CANDLESTICK
+            or kind == PLOT_ERROR_BAR or kind == PLOT_INTERVAL
+            or kind == PLOT_LOLLIPOP or kind == PLOT_TICK
+        ):
             return True
         var alpha = point.color.alpha if point.has_color else self.series[series_index].color.alpha
         return alpha * (self.series[series_index].opacity * point.opacity) > 0

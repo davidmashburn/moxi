@@ -27,13 +27,17 @@ from moxi_plot import PlotRuntime
 from moxi_plot.plot_point import PlotSelectionPolicy
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_marks import PLOT_BULLET, PLOT_CANDLESTICK, PLOT_GROUPED_BAR, PLOT_STACKED_BAR
+from moxi_plot.plot_marks import PLOT_ERROR_BAR, PLOT_INTERVAL, PLOT_LOLLIPOP, PLOT_TICK
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi_plot.plot_view import PlotView
 
 
-def _check_body_anchor_visibility():
-    for kind in [PLOT_GROUPED_BAR, PLOT_STACKED_BAR, PLOT_CANDLESTICK]:
+def _check_row_anchor_visibility():
+    for kind in [
+        PLOT_GROUPED_BAR, PLOT_STACKED_BAR, PLOT_CANDLESTICK,
+        PLOT_ERROR_BAR, PLOT_INTERVAL, PLOT_LOLLIPOP, PLOT_TICK,
+    ]:
         var runtime = PlotRuntime(Rect(0, 0, 400, 320))
         var back = runtime.plot.add_series("back", Color(1, 0, 0, 1), kind)
         var front = runtime.plot.add_series("front", Color(0, 1, 0, 0), kind)
@@ -168,7 +172,7 @@ def _check_linked_selection():
 
 
 def main() raises:
-    _check_body_anchor_visibility()
+    _check_row_anchor_visibility()
     _check_bullet_hits()
     _check_linked_selection()
     var runtime = PlotRuntime(Rect(0.0, 0.0, 320.0, 240.0))
