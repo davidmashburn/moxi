@@ -73,6 +73,8 @@ tests=(
   tests/plot_view.mojo
   tests/plot_statistics.mojo
   tests/plot_tricontour.mojo
+  tests/plot_contour_precision.mojo
+  tests/plot_wave_b.mojo
   tests/funnel_software.mojo
   tests/plot_selection.mojo
   tests/metal_contract.mojo
