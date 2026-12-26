@@ -41,6 +41,25 @@ def test_wire_exports_keys_and_repeated_order(c):
         assert hit is not None and hit['row_index'] in hit['source_rows']
 
 
+@pytest.mark.parametrize("c", CASES, ids=lambda c: c["id"])
+def test_transparent_glyphs_do_not_capture_hits(c):
+    f = figure(c)
+    glyph = next(g for _, g in f._render_geometries() if g.interactive)
+    if glyph.polygons:
+        anchor = glyph.polygons[0][0]
+    elif glyph.segments:
+        x0, y0, x1, y1 = glyph.segments[0]
+        anchor = ((x0 + x1) / 2, (y0 + y1) / 2)
+    else:
+        anchor = glyph.points[0]
+    hit = f.hit_test(*anchor, 1)
+    assert hit is not None and hit["row_index"] in hit["source_rows"]
+    f.spec.layers[0].opacity = 0
+    assert f.hit_test(*anchor, 1) is None
+    f.spec.layers[0].opacity = 0.25
+    assert f.hit_test(*anchor, 1) == hit
+
+
 def test_inventory_is_exactly_authoritative_wave_b():
     assert {c['id'] for c in CASES}=={m.value for m in WaveBMark}
     text=(Path(__file__).parents[2]/'docs/dataviz-capabilities.tsv').read_text()

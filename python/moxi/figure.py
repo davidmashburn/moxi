@@ -286,12 +286,13 @@ class Figure:
                 continue
             if not getattr(geometry, "interactive", True):
                 continue
-            bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
-            tree = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveCMark.TREE
+            specialized = layer.layout_version == LayoutVersion.SPECIALIZED
+            bullet = specialized and layer.mark == WaveAMark.BULLET
+            tree = specialized and layer.mark == WaveCMark.TREE
             check_row_style = layer.mark in _MINIMUM_RECT_HIT_MARKS
-            # A polyline paints every anchor with the first stroke style.
+            # Each specialized glyph has a single style, as does a polyline stroke.
             stroke = geometry.kind in {"line", "polyline"}
-            if (bullet or tree or stroke) and not self._geometry_visible(geometry, layer, 0):
+            if (specialized or stroke) and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
             anchors = geometry.points if body_hit is None else ()
