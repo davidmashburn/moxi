@@ -99,11 +99,11 @@ std::string sha(const std::string &input) {
     return digest;
 }
 struct FileData { bool present = false; std::string bytes; };
-FileData readBounded(const std::string &path, std::string &error, bool absentOK) {
+FileData readBounded(const std::string &path, std::string &error, bool absentOK, size_t byteLimit = MaxBytes) {
     int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (fd < 0) { if (!(absentOK && errno == ENOENT)) error = "Cannot read regular local file"; return {}; }
     struct stat st{};
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0 || st.st_size > static_cast<off_t>(MaxBytes)) {
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0 || st.st_size > static_cast<off_t>(byteLimit)) {
         close(fd); error = "File type/byte limit rejected"; return {};
     }
     FileData data{true, std::string(static_cast<size_t>(st.st_size), '\0')};
@@ -121,8 +121,8 @@ FileData readBounded(const std::string &path, std::string &error, bool absentOK)
     return data;
 }
 std::string revision(const FileData &data) { return data.present ? sha(data.bytes) : Absent; }
-bool atomicWrite(const std::string &path, const std::string &bytes, std::string &error) {
-    if (bytes.size() > MaxBytes) { error = "Output byte limit"; return false; }
+bool atomicWrite(const std::string &path, const std::string &bytes, std::string &error, size_t byteLimit = MaxBytes) {
+    if (bytes.size() > byteLimit) { error = "Output byte limit"; return false; }
     std::string sibling = path + ".tmp.XXXXXX";
     int fd = mkstemp(sibling.data());
     if (fd < 0) { error = "Cannot create temporary sibling"; return false; }
@@ -168,10 +168,17 @@ std::string envelope(const std::string &digest) { return "MOXI-RECOVERY\t1\t" + 
 // cannot be recovered against this base. Only protect a distinct current one.
 bool pendingRecovery(const std::string &path, const FileData &base, const std::string &digest,
                      const char *owned, std::string &error) {
-    auto snapshot = readBounded(path + ".recovery", error, true);
-    if (!snapshot.present) return false;
     auto prefix = envelope(digest);
-    if (!startsWith(snapshot.bytes, prefix) || snapshot.bytes.compare(prefix.size(), std::string::npos, base.bytes) == 0)
+    // A removed base may leave a stale snapshot with a longer SHA-256
+    // revision than "absent". Inspect either header before charging the payload.
+    static const size_t maxHeader = envelope(std::string(64, '0')).size();
+    auto snapshot = readBounded(path + ".recovery", error, true, MaxBytes + maxHeader);
+    if (!snapshot.present || !startsWith(snapshot.bytes, prefix)) return false;
+    if (snapshot.bytes.size() - prefix.size() > MaxBytes) {
+        error = "File type/byte limit rejected";
+        return false;
+    }
+    if (snapshot.bytes.compare(prefix.size(), std::string::npos, base.bytes) == 0)
         return false;
     return !owned || !*owned || sha(snapshot.bytes) != owned;
 }
@@ -491,8 +498,10 @@ extern "C" uint64_t moxi_mm_write_checked(const char *path, const char *text, co
     // Serialize the sidecar check with both kinds of write. A competing
     // explicit save would invalidate the pending snapshot's base digest.
     if (error.empty() && pendingRecovery(file, prior, digest, snapshot, error)) error = Pending;
-    std::string bytes = recovery ? envelope(digest) + text : std::string(text);
-    bool ok = error.empty() && atomicWrite(recovery ? file + ".recovery" : file, bytes, error);
+    // Only the exact recovery header is outside the native document budget.
+    auto prefix = recovery ? envelope(digest) : std::string();
+    std::string bytes = prefix + text;
+    bool ok = error.empty() && atomicWrite(recovery ? file + ".recovery" : file, bytes, error, MaxBytes + prefix.size());
     flock(lock, LOCK_UN); close(lock); // Keep the lock inode stable for cooperating writers.
     if (!ok) return fail(error);
     if (error.empty()) error = recovery ? "Recovery snapshot written; saved file unchanged" : "Atomically saved";
@@ -503,10 +512,10 @@ extern "C" uint64_t moxi_mm_recover(const char *path) {
     if (!validPath(path)) return fail("Cannot read regular local file");
     std::string error; auto base = readBounded(path, error, true);
     if (!error.empty()) return fail(error);
-    auto recovery = readBounded(std::string(path) + ".recovery", error, false);
+    auto prefix = envelope(revision(base));
+    auto recovery = readBounded(std::string(path) + ".recovery", error, false, MaxBytes + prefix.size());
     if (error.empty() && !decodeUTF8(recovery.bytes)) error = "UTF-8 required; NUL rejected";
     if (!error.empty()) return fail(error);
-    auto prefix = envelope(revision(base));
     if (!startsWith(recovery.bytes, prefix)) return fail("Recovery is interrupted, malformed or belongs to a different saved revision");
     return result(true, recovery.bytes.substr(prefix.size()), "Recovered in memory; saved file remains unchanged", revision(base), sha(recovery.bytes));
 }
