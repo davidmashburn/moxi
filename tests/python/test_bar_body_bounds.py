@@ -62,3 +62,21 @@ def test_bar_picking_uses_the_painted_rows_opacity(mark, alpha):
             assert hit is not None and hit["row_index"] == row
         else:
             assert hit is None
+
+
+@pytest.mark.parametrize("width,groups", [(320, 128), (640, 280)])
+@pytest.mark.parametrize("front_alpha", [0.0, 0.25, 1.0])
+def test_dense_grouped_bar_overlap_picks_last_visible_body(width, groups, front_alpha):
+    data = dict(x=[x for x in ("A", "B", "C") for _ in range(groups)],
+                group=list(range(groups)) * 3, y=[1] * (groups * 3),
+                alpha=[1, front_alpha] + [1] * (groups * 3 - 2))
+    spec = PlotSpec("Dense groups")
+    spec.add_catalog_mark("grouped_bar", color_field="group", opacity_field="alpha")
+    figure = plot(data, spec, width=width, height=240)
+    rects = ET.fromstring(figure.to_svg()).findall(".//{*}rect[@data-mark='grouped_bar']")
+    left, front, third = (float(rect.attrib["x"]) for rect in rects[:3])
+    right = left + float(rects[0].attrib["width"])
+    y = float(rects[0].attrib["y"]) + float(rects[0].attrib["height"]) / 2
+    assert left < front < right < third
+    assert figure.hit_test((left + front) / 2, y, 0)["row_index"] == 0
+    assert figure.hit_test((front + right) / 2, y, 0)["row_index"] == (1 if front_alpha else 0)
