@@ -9,7 +9,7 @@ from moxi.specialized import layout,GlyphKind
 
 ARC_WEIGHT_SCALES=(('normal',1e-37,False),('subnormal',1e-40,False),
                    ('underflow',1e-50,False),('deep',1e-300,False),
-                   ('zero',1e-300,True))
+                   ('zero',1e-300,True),('large',1.8e37,False))
 
 def runtime_source_hash():
     paths = sorted(p for folder in ('src/moxi', 'src/moxi_plot', 'python/moxi', 'scripts/wave_c')
@@ -100,6 +100,26 @@ def generate(output):
             lines.append('    print("arc-rejection|'+name+'-'+suffix+'")')
             table(lines,'data',columns,'float64')
             lines.append('    check_rejection('+json.dumps(figure(case).spec.to_json())+',data)')
+    # Dominant graph weights overflow 2*w; chord self-loops can overflow their
+    # incident sum while the global edge total remains valid.
+    for name,columns,scale in (
+        ('graph',dict(source=['A','A','B','C','A'],target=['B','C','D','D','D'],value=[9,1,1,1,1]),2.4e37),
+        ('chord',dict(source=['A'],target=['A'],value=[1]),2e38)):
+        case=next(c for c in CASES if c['id']==name)
+        label=name+'-dominant';func='weight_'+name+'_dominant';arc_calls.append(func+'()')
+        scaled=copy.deepcopy(columns);scaled[case['y']]=[value*scale for value in columns[case['y']]]
+        lines.append('def '+func+'() raises:')
+        table(lines,'data',columns,'float64');table(lines,'scaled',scaled,'float64')
+        lines.append('    check_arc_weight_scale('+json.dumps(figure(case).spec.to_json())+',data,scaled,'+
+                     json.dumps(str(output))+','+json.dumps(label)+')')
+    for name in ('graph','chord','sunburst'):
+        case=next(c for c in CASES if c['id']==name)
+        columns=copy.deepcopy(case['columns']);columns[case['y']]=[1e38]*len(columns[case['y']])
+        func='weight_reject_'+name;arc_calls.append(func+'()')
+        lines.append('def '+func+'():')
+        table(lines,'data',columns,'float64')
+        lines.append('    print("weight-total-rejection|'+name+'")')
+        lines.append('    check_rejection('+json.dumps(figure(case).spec.to_json())+',data)')
     lines+=['def main() raises:']+['    case_'+c['id']+'()' for c in CASES]+[f'    negative_{i}()' for i,_ in enumerate(negatives())]+[f'    positive_{i}()' for i,_ in enumerate(positives())]+['    '+call for call in arc_calls]
     return '\n'.join(lines)+'\n'
 
@@ -108,8 +128,8 @@ def verify_arc_exports(out):
     """Compare renderer outputs within the native 2e-5 geometry contract."""
     reports={}
     number=r'([-+]?(?:[0-9]*\.[0-9]+|[0-9]+\.?)(?:[eE][-+]?[0-9]+)?)'
-    for name in ('sunburst','chord'):
-        for suffix,_,_ in ARC_WEIGHT_SCALES:
+    for name in ('sunburst','chord','graph'):
+        for suffix in (['dominant'] if name=='graph' else [entry[0] for entry in ARC_WEIGHT_SCALES]+(['dominant'] if name=='chord' else [])):
             label=name+'-'+suffix;report={}
             for extension in ('png','ppm'):
                 paths=[out/('arc-'+label+'-'+variant+'.'+extension) for variant in ('ordinary','tiny')]
@@ -198,5 +218,5 @@ def main():
     assert source_hash == runtime_source_hash(), 'Runtime inputs changed during verification; rerun before recording evidence'
     (out/'results.json').write_text(json.dumps(dict(runtime_source_sha256=source_hash,
         driver_sha256=hashlib.sha256(driver.read_bytes()).hexdigest(), case_count=len(CASES)),indent=2)+'\n')
-    print('12 Wave C cases and 10 arc weight scale/export cases passed; '+str(out/'run.log'))
+    print('12 Wave C cases and 14 weight scale/export cases passed; '+str(out/'run.log'))
 if __name__=='__main__':main()

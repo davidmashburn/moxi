@@ -132,6 +132,12 @@ def _c_column(data: PlotDataTable, name: String, numeric: Bool = True, relative_
     return result^
 
 
+def _c_weighted_span(span: Float32, value: Float32, total: Float32) -> Float32:
+    # Keep ordinary rounding; divide first only when multiplication overflows.
+    var product = span*value
+    return product/total if isfinite(product) else span*(value/total)
+
+
 def _c_zeros(n: Int) -> List[Float32]:
     var result = List[Float32]()
     for _ in range(n): result.append(0)
@@ -329,7 +335,7 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                 if node != root and totals[node]>0: _c_sector(result,data,node,"sector",0.45*(depth[node]-1)/maxdepth,0.45*depth[node]/maxdepth,x0[node],x1[node],_c_palette(Int(branch[node])))
                 var cursor = x0[node]
                 for c in children[node]:
-                    var end = cursor+(x1[node]-x0[node])*totals[c]/totals[node] if totals[node]>0 else cursor
+                    var end = cursor+_c_weighted_span(x1[node]-x0[node],totals[c],totals[node]) if totals[node]>0 else cursor
                     x0[c] = cursor
                     x1[c] = end
                     cursor = end
@@ -402,7 +408,7 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                 x[j] = 0.5+0.45*cos(a)
                 y[j] = 0.5-0.45*sin(a)
             for i in range(n):
-                if src[i]!=dst[i]: _c_g(result,data,i,PlotGlyphKind.SEGMENT,"edge",x[src[i]],y[src[i]],x[dst[i]],y[dst[i]],_c_palette(src[i]),stroke_width=layer.line_width*(1+2*values[i]/maximum) if maximum>0 else layer.line_width)
+                if src[i]!=dst[i]: _c_g(result,data,i,PlotGlyphKind.SEGMENT,"edge",x[src[i]],y[src[i]],x[dst[i]],y[dst[i]],_c_palette(src[i]),stroke_width=layer.line_width*(1+_c_weighted_span(2,values[i],maximum)) if maximum>0 else layer.line_width)
             for j in range(count): _c_g(result,data,representative[j],PlotGlyphKind.POINT,String("node:",nodes[j]),x[j],y[j],x[j],y[j],_c_palette(j),False,sources=incidents[j])
         elif m == PLOT_CHORD:
             if total<=0: raise Error("positive chord total required")
@@ -410,17 +416,28 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
             for i in range(n):
                 totals[src[i]] += values[i]
                 totals[dst[i]] += values[i]
+            var sweeps = _c_zeros(count)
             var cursor = -pi/2
             for j in range(count):
                 x[j] = cursor
                 y[j] = cursor
-                cursor += pi*totals[j]/total
+                if isfinite(totals[j]):
+                    sweeps[j] = _c_weighted_span(pi,totals[j],total)
+                else:
+                    # A self-loop contributes twice; its incident sum can exceed
+                    # Float32 even though the validated edge total is finite.
+                    var fraction: Float32 = 0
+                    for i in range(n):
+                        if src[i] == j: fraction += values[i]/total
+                        if dst[i] == j: fraction += values[i]/total
+                    sweeps[j] = pi*fraction
+                cursor += sweeps[j]
             for i in range(n):
                 var a = y[src[i]]
-                var b = a+pi*values[i]/total
+                var b = a+_c_weighted_span(pi,values[i],total)
                 y[src[i]] = b
                 var c = y[dst[i]]
-                var d = c+pi*values[i]/total
+                var d = c+_c_weighted_span(pi,values[i],total)
                 y[dst[i]] = d
                 if values[i] == 0: continue
                 var vertices = List[Point]()
@@ -437,7 +454,7 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                         vertices.append(Point((1-t)**2*p.x+t*t*q.x+t*(1-t), (1-t)**2*p.y+t*t*q.y+t*(1-t)))
                 _c_g(result,data,i,PlotGlyphKind.POLYGON,"ribbon",vertices[0].x,vertices[0].y,vertices[32].x,vertices[32].y,_c_palette(src[i]),vertices=vertices)
             for j in range(count):
-                var sweep = pi*totals[j]/total
+                var sweep = sweeps[j]
                 if sweep == 0: continue
                 var steps = max(1,Int(sweep*64/pi)+1)
                 var vertices = List[Point]()

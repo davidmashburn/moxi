@@ -298,6 +298,7 @@ def check_arc_weight_scale(document: String, data: PlotDataTable, scaled: PlotDa
         var a = original.series[0].points[i]
         var b = tiny.series[0].points[i]
         test_check(a.glyph.value == b.glyph.value and a.part == b.part)
+        test_check(abs(a.stroke_width-b.stroke_width)<2e-5)
         test_check(a.row_key == b.row_key and a.source_keys == b.source_keys)
         test_check(a.selection_keys() == b.selection_keys() and a.interactive == b.interactive)
         test_check(abs(a.x-b.x)<2e-5 and abs(a.y-b.y)<2e-5)
@@ -314,6 +315,9 @@ def check_arc_weight_scale(document: String, data: PlotDataTable, scaled: PlotDa
             if (a.x2-a.x)*(a.y3-a.y)-(a.y2-a.y)*(a.x3-a.x) == 0: continue
             center.x = (a.x+a.x2+a.x3)/3
             center.y = (a.y+a.y2+a.y3)/3
+        elif a.glyph.value == PlotGlyphKind.SEGMENT.value:
+            center.x = (a.x+a.x2)/2
+            center.y = (a.y+a.y2)/2
         else:
             center.x = a.vertices[16].x*0.99+0.005
             center.y = a.vertices[16].y*0.99+0.005
