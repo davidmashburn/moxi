@@ -1,5 +1,6 @@
 """Wave A fixture harness, called by scripts/wave_a/verify.py's generated driver."""
 from std.time import perf_counter
+from std.memory import bitcast
 from moxi import Rect, Point, Color, Event, CLICK_KIND, KEY_DOWN_KIND, KEY_RIGHT, KEY_ENTER, KEY_ESCAPE, SCENE_TEXT, SoftwareSceneRenderer, CanvasSceneRenderer, SvgSceneRenderer, test_check
 from moxi_plot.plot_spec import PlotSpec, plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotGlyphKind
@@ -115,6 +116,56 @@ def check_annotation_sizes(name: String, spec: PlotSpec, data: PlotDataTable, ou
     fresh.render_scene(wide_plot.build_scene())
     restored.render_scene(view.runtime.plot.build_scene())
     test_check(fresh.markup() == restored.markup())
+
+
+def check_percent_extremes(mut spec: PlotSpec, mut data: PlotDataTable):
+    # Each pair straddles half the minimum subnormal. Incrementing the
+    # last field by one ULP changes the correct first endpoint from 1 to 0
+    # in Float32 bits. The two pairs catch opposite rounding errors.
+    for field in ["z1", "z2", "tail"]:
+        test_check(data.add_float_column(field))
+    for pair in range(2):
+        for row in range(3):
+            var a = bitcast[DType.float32](Int32(0x00fffff0 if pair == 0 else 0x00800000))
+            var b = bitcast[DType.float32](Int32(0x4f47fff3 if pair == 0 else 0x4ec7ffff))
+            var c = bitcast[DType.float32](Int32(0x42ffffff))
+            var tail = bitcast[DType.float32](Int32(0x36ffffff + row))
+            if row == 2:
+                # Overflow in the product alone, then also in the sum.
+                a = 1e37 if pair == 0 else 2e38
+                b = 2e37 if pair == 0 else 2e38
+                c = 0
+                tail = 0
+            test_check(data.set_float_field("z1", row, 0))
+            test_check(data.set_float_field("z2", row, 0))
+            test_check(data.set_float_field("north", row, a))
+            test_check(data.set_float_field("south", row, b))
+            test_check(data.set_float_field("west", row, c))
+            test_check(data.set_float_field("tail", row, tail))
+        for pad in range(2):
+            spec.layers[0].series_fields_json = (
+                '["z1","z2","north","south","west","tail"]'
+                if pad else '["north","south","west","tail"]'
+            )
+            for h in range(2):
+                spec.layers[0].horizontal = h == 1
+                test_check(spec.validate_data(data))
+                var plot = plot_from_spec(spec, data, Rect(0,0,640,480))
+                ref points = plot.series[0].points
+                for row in range(3):
+                    var offset = row * (4 + 2*pad)
+                    var first = offset + 2*pad
+                    for j in range(offset, first):
+                        test_check((points[j].x2 if h else points[j].y2) == 0)
+                    var end = points[first].x2 if h else points[first].y2
+                    var start = points[first+1].x if h else points[first+1].y
+                    test_check(start == end)
+                    if row < 2:
+                        test_check(bitcast[DType.int32](end) == Int32(1-row))
+                    else:
+                        var split: Float32 = 100.0/3.0 if pair == 0 else 50.0
+                        test_check(abs(end - split) < 0.001)
+                        test_check((points[first+1].x2 if h else points[first+1].y2) == 100)
 
 
 def check_case(name: String, document: String, data: PlotDataTable, output: String) raises:
@@ -284,6 +335,7 @@ def check_case(name: String, document: String, data: PlotDataTable, output: Stri
                 _ = positive.set_float_field(field, row, Float32(0.0) if row == 0 else Float32(2.0))
         test_check(percent.validate_data(positive))
         var normalized = plot_from_spec(percent, positive, Rect(0,0,640,480))
+        check_percent_extremes(percent, positive)
         for point in normalized.series[0].points:
             test_check(point.y >= 0.0 and point.y2 <= 100.0001)
             if point.row_key == data.key_at(0):

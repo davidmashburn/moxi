@@ -6,6 +6,7 @@ Wide named columns correspond to upstream series/range matrices, in declared ord
 """
 from .plot_layout_c import _wave_c, _c_validate, _c_layout
 from std.collections import Dict, List
+from std.memory import bitcast
 from .plot_wave_b import _wave_b, _b_valid, _b_series, _emit
 from std.math import cos, isfinite, pi, sin
 from moxi.geometry import Point
@@ -226,6 +227,35 @@ def _glyph(mut series: PlotSeries, layer: PlotLayer, data: PlotDataTable, row: I
     series.append(point)
 
 
+def _leading_percent(
+    data: PlotDataTable, fields: List[String], row: Int, first: Float32
+) -> Float32:
+    # Called only at the zero/minimum-subnormal boundary. Compare the exact
+    # total with 200*first/minimum. Equality rounds to zero (ties to even).
+    var minimum = bitcast[DType.float32](Int32(1))
+    var parts: List[Float64] = [-200 * Float64(first) / Float64(minimum)]
+    for field in fields:
+        var x = Float64(data.float_field_at(field, row))
+        var count = 0
+        # FastTwoSum retains each rounding error in increasing magnitude.
+        # All terms are multiples of 2^-149, well within Float64 range.
+        for j in range(len(parts)):
+            var y = parts[j]
+            if abs(x) < abs(y):
+                x, y = y, x
+            var high = x + y
+            var low = y - (high - x)
+            if low != 0:
+                parts[count] = low
+                count += 1
+            x = high
+        while len(parts) > count:
+            _ = parts.pop()
+        if x != 0:
+            parts.append(x)
+    return minimum if len(parts) > 0 and parts[len(parts)-1] < 0 else 0.0
+
+
 def specialized_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32 = 560, height: Float32 = 416) -> PlotSeries:
     if _wave_b(layer.mark):
         return _b_series(layer,data,id,width,height)
@@ -433,12 +463,30 @@ def specialized_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Fl
             var pos: Float32 = 0.0
             var neg: Float32 = 0.0
             var denominator: Float32 = 0.0
-            for field in fields:
-                denominator += data.float_field_at(field, i)
+            var wide_total: Float64 = 0.0
+            var first = -1
+            if layer.percent:
+                var largest: Float32 = 0.0
+                for j in range(len(fields)):
+                    var value = data.float_field_at(fields[j], i)
+                    if first < 0 and value > 0:
+                        first = j
+                    largest = max(largest, value)
+                    denominator += value
+                # Preserve ordinary Float32 geometry and export rounding.
+                if not isfinite(denominator) or not isfinite(largest * 100):
+                    for field in fields:
+                        wide_total += Float64(data.float_field_at(field, i))
             for j in range(len(fields)):
                 var v = data.float_field_at(fields[j], i)
                 if layer.percent:
-                    v = v * 100.0 / denominator if denominator != 0.0 else 0.0
+                    var raw = v
+                    if wide_total > 0:
+                        v = Float32(Float64(v) * 100 / wide_total)
+                    elif denominator > 0:
+                        v = v * 100.0 / denominator
+                    if j == first and v <= bitcast[DType.float32](Int32(1)):
+                        v = _leading_percent(data, fields, i, raw)
                 var a = left
                 var b = right
                 var start: Float32 = 0.0
