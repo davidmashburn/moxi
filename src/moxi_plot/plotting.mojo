@@ -1162,6 +1162,12 @@ struct Plot:
                 ink = self.series[0].color
             return ink.alpha * (self.series[series_index].opacity * point.opacity) > 0
         var kind = self.series[series_index].kind
+        if kind == PLOT_AREA or kind == PLOT_BAND:
+            # The shared path uses series ink and the first vertex's opacity.
+            if self.series[series_index].count() == 0:
+                return False
+            var opacity = self.series[series_index].opacity * self.series[series_index].points[0].opacity
+            return self.series[series_index].color.alpha * opacity > 0
         if not (
             kind == PLOT_GROUPED_BAR or kind == PLOT_STACKED_BAR or kind == PLOT_CANDLESTICK
             or kind == PLOT_RECT or kind == PLOT_HEATMAP or kind == PLOT_HEXBIN

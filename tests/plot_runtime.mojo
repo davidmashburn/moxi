@@ -31,10 +31,40 @@ from moxi_plot.plot_marks import PLOT_ERROR_BAR, PLOT_INTERVAL, PLOT_LOLLIPOP, P
 from moxi_plot.plot_marks import PLOT_SCATTER, PLOT_DOT, PLOT_BUBBLE
 from moxi_plot.plot_marks import PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM
 from moxi_plot.plot_marks import PLOT_RECT, PLOT_HEATMAP, PLOT_HEXBIN, PLOT_RULE, PLOT_TEXT
+from moxi_plot.plot_marks import PLOT_AREA, PLOT_BAND
 from moxi_plot.plotting import SelectedMarkers
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi_plot.plot_view import PlotView
+
+
+def _check_fill_anchor_visibility():
+    for kind in [PLOT_AREA, PLOT_BAND]:
+        var runtime = PlotRuntime(Rect(0, 0, 640, 480))
+        var back = runtime.plot.add_series("back", Color(1, 0, 0, 1), kind)
+        var front = runtime.plot.add_series("front", Color(0, 1, 0, 1), kind)
+        for i in range(3):
+            var y = Float32(2 if i == 1 else 1)
+            test_check(runtime.plot.add_point_with_key(back, Float32(i + 1), y, 101 + i))
+            test_check(runtime.plot.add_point_with_key(front, Float32(i + 1), y, 201 + i))
+        runtime.plot.fit_to_data()
+        var anchor = runtime.plot.screen_point(runtime.plot.series[0].points[1])
+        # An area has one fill. Row overrides cannot hide or revive it.
+        test_check(runtime.plot.set_point_color(front, 1, Color(0, 1, 0, 0)))
+        test_check(runtime.plot.hit_test(anchor, 0).row_key == 202)
+        test_check(runtime.hit_test(anchor, 0).row_key == 202)
+        runtime.plot.series[1].points[0].opacity = 0
+        test_check(runtime.plot.hit_test(anchor, 0).row_key == 102)
+        test_check(runtime.hit_test(anchor, 0).row_key == 102)
+        runtime.plot.series[1].points[0].opacity = 0.25
+        test_check(runtime.hit_test(anchor, 0).row_key == 202)
+        test_check(runtime.plot.set_series_opacity(front, 0))
+        test_check(runtime.hit_test(anchor, 0).row_key == 102)
+        test_check(runtime.plot.set_series_opacity(front, 1))
+        runtime.plot.series[1].color = Color(0, 1, 0, 0)
+        test_check(runtime.plot.set_point_color(front, 1, Color(0, 1, 0, 1)))
+        test_check(runtime.plot.hit_test(anchor, 0).row_key == 102)
+        test_check(runtime.hit_test(anchor, 0).row_key == 102)
 
 
 def _check_row_anchor_visibility():
@@ -205,6 +235,7 @@ def _check_linked_selection():
 
 
 def main() raises:
+    _check_fill_anchor_visibility()
     _check_row_anchor_visibility()
     _check_painted_marker_visibility()
     _check_bullet_hits()
