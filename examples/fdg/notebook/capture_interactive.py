@@ -72,6 +72,30 @@ def main():
                 def nodes(i):return page.evaluate(f"i=>[{WIDGETS}[i].moxi.owner.inspect(-1,6),{WIDGETS}[i].moxi.owner.inspect(-1,7)]",i)
                 assert nodes(0)==[77,254] and nodes(1)==[256,1024]
                 scroll();capture('01-initial.png');before_b=inspect(1)
+                # Hiding a notebook output can interrupt a captured drag before pointerup.
+                surface=page.locator('.moxi-surface').first
+                for hide_on_release in (False,True):
+                    prior=inspect()['releases']
+                    p=point(0,0);page.mouse.move(**p);page.mouse.down()
+                    assert pinned(0,0)==1
+                    try:
+                        if hide_on_release:
+                            # Lose layout synchronously, before ResizeObserver runs.
+                            surface.evaluate("""s=>s.addEventListener('pointerup',()=>{
+                                s.style.display='none'
+                            },{capture:true,once:true})""")
+                            page.mouse.up()
+                            assert not surface.is_visible()
+                        else:
+                            surface.evaluate("s=>s.style.display='none'")
+                        page.wait_for_function(f"!{WIDGETS}[0].moxi.snapshot().dragging",timeout=3000)
+                        assert pinned(0,0)==0
+                    finally:
+                        if not hide_on_release:page.mouse.up()
+                        surface.evaluate("s=>s.style.removeProperty('display')")
+                    wait_ack()
+                    assert inspect()['releases']==prior+1
+                    assert json.loads(code('import json; print(json.dumps(a.snapshot))'))['releases']==prior+1
                 p=point(0,0);page.mouse.move(**p);page.mouse.down();page.mouse.move(p['x']+90,p['y']+40,steps=12)
                 assert inspect()['selected']==0 and pinned(0,0)==1
                 capture('02-drag.png');page.mouse.up();assert pinned(0,0)==0

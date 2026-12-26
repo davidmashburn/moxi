@@ -113,12 +113,17 @@ export default {render({model,el}) {
     cancelAnimationFrame(inputRaf);
     inputRaf=requestAnimationFrame(()=>{inputRaf=0;if(epoch===current)sample(measures.inputToNextRafMs,performance.now()-start);});
   }
-  function point(event){const rect=surface.getBoundingClientRect();return {x:(event.clientX-rect.left)*width/rect.width,y:(event.clientY-rect.top)*height/rect.height};}
+  function point(event){const rect=surface.getBoundingClientRect();if(!rect.width || !rect.height)return null;return {x:(event.clientX-rect.left)*width/rect.width,y:(event.clientY-rect.top)*height/rect.height};}
   function finish(event,kind){
     if(active!==event.pointerId)return;
     // Consume the last coalesced position before the terminal event.
     const move=pendingMove;pendingMove=null;
-    gesture(()=>{if(move)owner.event(EventKind.move,move);owner.event(kind,point(event));releaseCount++;releaseCapture();});
+    const p=kind===EventKind.cancel?null:point(event);
+    gesture(()=>{
+      if(move)owner.event(EventKind.move,move);
+      if(p)owner.event(kind,p);else owner.event(EventKind.cancel);
+      releaseCount++;releaseCapture();
+    });
   }
   function frame(now){
     if(life!==Life.live)return;
@@ -150,19 +155,26 @@ export default {render({model,el}) {
       controller=new AbortController();const options={signal:controller.signal};
       surface.addEventListener('pointerdown',guarded(event=>{
         if(active!==null || event.button!==0)return;event.preventDefault();surface.focus();
-        const p=point(event), bounds=semantics.find(n=>n.id===Control.export)?.bounds;
+        const p=point(event);if(!p)return;
+        const bounds=semantics.find(n=>n.id===Control.export)?.bounds;
         if(bounds && p.x>=bounds.x && p.x<=bounds.x+bounds.width && p.y>=bounds.y && p.y<=bounds.y+bounds.height){exportSVG();return;}
         active=event.pointerId;surface.setPointerCapture(active);
-        gesture(()=>owner.event(EventKind.down,point(event)));
+        gesture(()=>owner.event(EventKind.down,p));
       }),options);
-      surface.addEventListener('pointermove',guarded(event=>{if(event.pointerId===active)pendingMove={...point(event),started:performance.now()};}),options);
+      surface.addEventListener('pointermove',guarded(event=>{
+        if(event.pointerId!==active)return;
+        const p=point(event);
+        if(!p){finish(event,EventKind.cancel);return;}
+        pendingMove={...p,started:performance.now()};
+      }),options);
       surface.addEventListener('pointerup',guarded(event=>finish(event,EventKind.up)),options);
       surface.addEventListener('pointercancel',guarded(event=>finish(event,EventKind.cancel)),options);
       surface.addEventListener('lostpointercapture',guarded(event=>finish(event,EventKind.cancel)),options);
       surface.addEventListener('wheel',guarded(event=>{
         // Let the outer viewport scroll horizontally; vertical wheel zoom stays local.
         if(event.shiftKey || Math.abs(event.deltaX)>Math.abs(event.deltaY))return;
-        event.preventDefault();gesture(()=>owner.event(EventKind.scroll,{...point(event),value:Math.max(-16,Math.min(16,-event.deltaY/40))}));}),{...options,passive:false});
+        const p=point(event);if(!p)return;
+        event.preventDefault();gesture(()=>owner.event(EventKind.scroll,{...p,value:Math.max(-16,Math.min(16,-event.deltaY/40))}));}),{...options,passive:false});
       surface.addEventListener('keydown',guarded(event=>{
         if(event.key==='Escape' && active!==null){finish({pointerId:active,clientX:0,clientY:0},EventKind.cancel);event.preventDefault();return;}
         const keys={ArrowLeft:1000,ArrowRight:1001,ArrowUp:1002,ArrowDown:1003};
@@ -171,7 +183,9 @@ export default {render({model,el}) {
       }),options);
       window.addEventListener('blur',guarded(()=>{if(active!==null)finish({pointerId:active,clientX:0,clientY:0},EventKind.cancel);}),options);
       observer=new ResizeObserver(guarded(()=>{
-        const r=surface.getBoundingClientRect();width=Math.max(MIN_SURFACE_WIDTH,Math.min(4096,r.width));height=Math.max(320,Math.min(4096,r.height));
+        const r=surface.getBoundingClientRect();
+        if(r.width<=0 || r.height<=0){if(active!==null)finish({pointerId:active},EventKind.cancel);return;}
+        width=Math.max(MIN_SURFACE_WIDTH,Math.min(4096,r.width));height=Math.max(320,Math.min(4096,r.height));
         owner.resize(width,height);draw();
       }));observer.observe(surface);
       draw();channel.queue(snapshot());
