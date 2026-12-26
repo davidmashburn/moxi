@@ -1,5 +1,6 @@
 """Wave B real Scene/Canvas, keyed interaction and atomic replacement harness."""
 from std.memory import bitcast
+from std.math import isfinite
 from std.time import perf_counter
 from moxi import Rect, Point, Color, Event, CLICK_KIND, KEY_DOWN_KIND, KEY_RIGHT, KEY_ENTER, KEY_ESCAPE, SCENE_TEXT, CanvasSceneRenderer, SvgSceneRenderer, test_check
 from moxi.label_font import LABEL_FONT
@@ -7,7 +8,7 @@ from moxi_plot.plot_spec import plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotPoint, PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
+from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi.plot_selection import PlotSelection
@@ -339,7 +340,41 @@ def check_resize_selection():
     test_check(view.runtime.selection().contains(data.key_at(0)))
 
 
+def check_distribution_projection() raises:
+    # Constants and Float64 ranges that collapse in native Float32 storage must
+    # still produce finite projected zero-area silhouettes.
+    for mark in [PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_BEESWARM]:
+        for origin in [Float64(0), Float64(33554432), Float64(-33554432), Float64(1e14), Float64(-1e14)]:
+            for step in [Float64(0), Float64(1)]:
+                var spec = PlotSpec()
+                _ = spec.add_catalog_mark(mark, "distribution", "group", "value")
+                spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+                var data = PlotDataTable()
+                _ = data.add_string_column("group")
+                _ = data.add_float64_column("value")
+                for i in range(3):
+                    _ = data.append_with_key(600+i, 0, 0)
+                    _ = data.set_string_field("group", i, "A")
+                    _ = data.set_float64_field("value", i, origin+Float64(i)*step)
+                test_check(spec.validate_data(data))
+                var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+                test_check(plot.x_scale.domain_is_valid())
+                test_check(plot.y_scale.domain_is_valid())
+                test_check(len(plot.series[0].points) == (3 if mark == PLOT_BEESWARM else 1))
+                for point in plot.series[0].points:
+                    var screen = plot.screen_point(point)
+                    test_check(isfinite(screen.x) and isfinite(screen.y))
+                    test_check(len(point.source_keys) == (1 if mark == PLOT_BEESWARM else 3))
+                    for vertex in point.vertices:
+                        screen = plot.screen_point(PlotPoint(vertex.x, vertex.y))
+                        test_check(isfinite(screen.x) and isfinite(screen.y))
+                var canvas = CanvasSceneRenderer(640, 480, Color(1,1,1,1))
+                canvas.render_scene(plot.build_scene())
+                test_check(canvas.error_count() == 0)
+
+
 def main() raises:
+    check_distribution_projection()
     for mark in [PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR]:
         check_radial_weights(mark, 1, 2)
         # Dividing by 27 before computing angles adds a wedge subdivision.

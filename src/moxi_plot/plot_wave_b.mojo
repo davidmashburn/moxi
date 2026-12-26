@@ -284,6 +284,11 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
         hi = max(hi,v)
         total += v
     var pad = (hi-lo)*.05 if hi>lo else 1.0
+    if _distribution(mark) and Float32(lo-pad) == Float32(hi+pad):
+        # At large constant origins even the +/-1 fallback rounds away. Keep
+        # the native domain finite after projection by spanning a Float32 step.
+        comptime FLOAT32_RELATIVE_STEP = 1.1920928955078125e-7
+        pad = max(pad, abs(lo)*Float64(FLOAT32_RELATIVE_STEP))
     result.has_layout_domain = True
     result.layout_x_min = -.5
     result.layout_x_max = Float32(n)-.5
