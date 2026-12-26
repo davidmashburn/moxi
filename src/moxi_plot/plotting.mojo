@@ -1153,6 +1153,34 @@ struct Plot:
         var surface = _gauge_luma(self.background)
         return abs(_gauge_luma(self.series[0].color) - surface) > abs(_gauge_luma(ink) - surface)
 
+    def source_style_allows_hit(self, series_index: Int, index: Int) -> Bool:
+        # Check the ink at a source anchor before comparing hit distances.
+        ref series = self.series[series_index]
+        ref point = series.points[index]
+        var kind = series.kind
+        if point.glyph.value != PlotGlyphKind.ROW.value or not (
+            kind == PLOT_LINE or kind == PLOT_STEP or kind == PLOT_ECDF
+            or kind == PLOT_DENSITY or kind == PLOT_REGRESSION
+        ):
+            return self.point_style_allows_hit(series_index, point)
+
+        # Reduction only changes drawing. Pick against the original source segments.
+        var alpha = point.color.alpha if point.has_color else series.color.alpha
+        var own_style = alpha * (series.opacity * point.opacity) > 0
+        if index > 0:
+            ref previous = series.points[index - 1]
+            if previous.facet_value == point.facet_value and previous.facet_column_value == point.facet_column_value:
+                if own_style:
+                    return True
+        if index + 1 < series.count():
+            ref following = series.points[index + 1]
+            if following.facet_value == point.facet_value and following.facet_column_value == point.facet_column_value:
+                # The outgoing segment takes its style from its destination.
+                var next_alpha = following.color.alpha if following.has_color else series.color.alpha
+                return next_alpha * (series.opacity * following.opacity) > 0
+        # Preserve isolated source anchors as well as incoming segment ends.
+        return own_style
+
     def point_style_allows_hit(self, series_index: Int, point: PlotPoint, *, selected_marker: Bool = False) -> Bool:
         """Skip invisible layout glyphs and row marks that use the point or series color."""
         if point.glyph.value != PlotGlyphKind.ROW.value:
@@ -3214,7 +3242,7 @@ struct Plot:
                 var source = self.series[series_index].points[point_index]
                 if not source.interactive:
                     continue
-                if not self.point_style_allows_hit(series_index, source):
+                if not self.source_style_allows_hit(series_index, point_index):
                     continue
                 var screen = self._screen_point(
                     self.series[series_index].points[point_index]
