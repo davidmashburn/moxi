@@ -48,6 +48,10 @@ def positives():
     out=[]
     for name,changes in [('treemap',{'value':[99,0,0,6,2,0,0]}),('sunburst',{'value':[99,0,0,6,2,0,0]}),('sankey',{'value':[0,3,5,3,2]}),('chord',{'value':[0,3,5,3,2]}),('graph',{'value':[0]*5}),('marimekko',{'north':[0,2,3],'south':[0,4,1]}),('tricontour',{'z':[1]*5})]:
         c=next(c for c in CASES if c['id']==name);out.append((c,{**c['columns'],**changes}))
+    # Empty cells retain their table rows without creating hit targets.
+    corr = next(c for c in CASES if c['id'] == 'corrplot')
+    out.append((corr, corr['columns']))
+    out.append((corr, {**corr['columns'], **{field: [0, 0, 0] for field in corr['layout']['series_fields']}}))
     for name in ('treemap','sunburst','tree'):
         c=next(c for c in CASES if c['id']==name);out.append((c,{'id':['root'],'parent':[''],'value':[1]}))
     return out

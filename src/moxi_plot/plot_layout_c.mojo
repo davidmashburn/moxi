@@ -563,6 +563,7 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                 for j in range(n):
                     var v = matrix[j][i]
                     if abs(v)>1: raise Error("correlation outside [-1,1]")
+                    if v == 0: continue
                     var r = 0.4*abs(v)
                     var color = Color(0.2+0.7*max(v,Float32(0)),0.35,0.2+0.7*max(-v,Float32(0)),1)
                     for k in range(32):

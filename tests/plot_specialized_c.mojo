@@ -175,6 +175,17 @@ def check_case(name: String, document: String, data: PlotDataTable, changed: Plo
     test_check(spec.validate_data(data))
     print("spec|",name,"|",spec.to_json())
     var plot=plot_from_spec(spec,data,Rect(0,0,640,480))
+    if name == "corrplot":
+        # Zero entries B/C and C/B have no area. Their diagonal neighbors
+        # still belong to the original, non-contiguous table keys.
+        var cell = plot.series[0].points[0]
+        for i in range(1, 3):
+            cell.y = Float32(2 - i)
+            cell.x = Float32(3 - i)
+            test_check(not plot.hit_test(plot.screen_point(cell), 0.1).found())
+            cell.x = Float32(i)
+            var diagonal = plot.hit_test(plot.screen_point(cell), 0.1)
+            test_check(diagonal.found() and diagonal.row_key == 100 + 7 * i)
     if plot.series[0].kind == PLOT_CALENDAR_HEATMAP:
         var big = Float32(3.4028234e38)
         check_calendar_colors(-1, 1, 0.5)
