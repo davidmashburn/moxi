@@ -259,6 +259,9 @@ def layout(layer, data):
                 for j in members:low[j]=cursor;cursor+=totals[j]/total if total else 0.;high[j]=cursor
             out=low[:];inc=low[:]
             for a,b,i in edges:
+                # Preserve zero-edge topology and source identity without a ribbon.
+                if values[i] == 0:
+                    continue
                 ah=values[i]/totals[a]*(high[a]-low[a]) if totals[a] else 0.;bh=values[i]/totals[b]*(high[b]-low[b]) if totals[b] else 0.
                 quad(i,'flow',(xs[a]+.04,1-out[a]),(xs[a]+.04,1-out[a]-ah),(xs[b],1-inc[b]-bh),(xs[b],1-inc[b]),color=PALETTE[src[i]%4]);out[a]+=ah;inc[b]+=bh
             for j in range(count):rect(incident[j][0],'node:'+nodes[j],(xs[j],1-high[j]),(xs[j]+.04,1-low[j]),sources=incident[j],interactive=False,color=PALETTE[j%4])
