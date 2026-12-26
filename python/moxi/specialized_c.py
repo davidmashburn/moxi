@@ -245,7 +245,9 @@ def layout(layer, data):
             xd,yd=(-.5,n-.5),(-.5,n-.5)
             for i in range(n):
                 for j in range(n):
-                    v=matrix[j][i];r=.4*abs(v)
+                    v=matrix[j][i]
+                    if v == 0: continue
+                    r=.4*abs(v)
                     # Data-space circles tessellated, preserving cell radius on both axes.
                     for k in range(32):tri(i,'cell:'+layer.series_fields[j],(j,n-1-i),(j+r*cos(k*pi/16),n-1-i+r*sin(k*pi/16)),(j+r*cos((k+1)*pi/16),n-1-i+r*sin((k+1)*pi/16)),color=(.2+.7*max(v,0),.35,.2+.7*max(-v,0),1.))
         else:
