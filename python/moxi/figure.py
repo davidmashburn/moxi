@@ -278,7 +278,11 @@ class Figure:
         limit = max(0.0, float(tolerance))
         best_distance = limit * limit
         result: Optional[Dict[str, Any]] = None
+        body_hit = None
         for layer, geometry in self._render_geometries():
+            # Once inside a body, only another painted body can supersede it.
+            if body_hit is not None and layer.mark not in _BODY_MARKS:
+                continue
             if not getattr(geometry, "interactive", True):
                 continue
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
@@ -287,7 +291,7 @@ class Figure:
             if (bullet or tree) and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
-            anchors = geometry.points
+            anchors = geometry.points if body_hit is None else ()
             for row_index, (px, py) in enumerate(anchors):
                 if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
@@ -332,7 +336,12 @@ class Figure:
                         best_distance = 0.0
                         result = rectangle_hit
                         continue
+                    if layer.mark in _BODY_MARKS and len(self.spec.layers) > 1:
+                        body_hit = rectangle_hit
+                        break
                     return rectangle_hit
+            if body_hit is not None:
+                continue
             for row_index, (x0, y0, x1, y1) in enumerate(geometry.segments):
                 if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
@@ -375,7 +384,7 @@ class Figure:
                 result['source_rows'] = list(getattr(geometry,'source_rows', (result['row_index'],)))
                 if getattr(geometry, 'label', ''):
                     result['label'] = geometry.label
-        return result
+        return body_hit if body_hit is not None else result
 
     def accessibility(self) -> List[Dict[str, Any]]:
         """Return a stable tabular summary for headless accessibility clients."""

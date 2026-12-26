@@ -95,3 +95,39 @@ def test_minimum_height_overlap_picks_last_visible_body(mark, amount, front_alph
     assert h == 1
     assert figure.hit_test(x + w / 2, y + h / 2, 0)["row_index"] == (1 if front_alpha else 0)
     assert figure.hit_test(x + w / 2, y + 2, 0)["row_index"] == 0
+
+
+@pytest.mark.parametrize("alpha", [0, 0.25, 1])
+@pytest.mark.parametrize("width", [320, 640])
+@pytest.mark.parametrize("overlay", [None, "line", "scatter"])
+def test_stacked_layers_pick_the_visible_source(alpha, width, overlay):
+    spec = PlotSpec("Layered totals")
+    back = spec.add_catalog_mark("stacked_bar", y_field="back")
+    if overlay:
+        (spec.add_line if overlay == "line" else spec.add_scatter)("context", "index", "back")
+    front = spec.add_catalog_mark("stacked_bar", y_field="front", opacity_field="alpha")
+    data = dict(index=[0, 1, 2], x=["A", "A", "B"], back=[2, 1, 3], front=[1, 2, 3], alpha=[1, alpha, 1])
+    figure = plot(data, spec, width=width, height=240)
+    rects = ET.fromstring(figure.to_svg()).findall(".//{*}rect[@data-mark='stacked_bar']")
+    assert len(rects) == 6
+    x, y, w, h = (float(rects[0].attrib[k]) for k in ("x", "y", "width", "height"))
+    # The lower rear bar overlaps two distinct front rows.
+    for fraction, expected in [(0.25, (front, 1) if alpha else (back, 0)), (0.75, (front, 0))]:
+        for tolerance in (0, 8):
+            hit = figure.hit_test(x + w / 2, y + h * fraction, tolerance)
+            assert (hit["layer"], hit["row_index"]) == expected
+
+
+def test_later_candle_body_but_not_wick_replaces_bar_hit():
+    spec = PlotSpec("Layers")
+    back = spec.add_catalog_mark("stacked_bar", y_field="bar")
+    front = spec.add_catalog_mark("candlestick", y_field="close", y2_field="open",
+                                  stat_low_field="low", stat_high_field="high")
+    data = dict(x=["A", "B"], bar=[10, 10], open=[6, 6], close=[7, 7], low=[0, 0], high=[10, 10])
+    figure = plot(data, spec, width=640, height=480)
+    # Use the exact wick coordinate. SVG rounds it, which can hide a distance-zero tie.
+    _, candle = list(figure._render_geometries())[-1]
+    x, bottom, _, top = candle.segments[0]
+    for value, expected in [(2, back), (6.5, front)]:
+        hit = figure.hit_test(x, bottom + (top - bottom) * value / 10, 0)
+        assert (hit["layer"], hit["row_index"]) == (expected, 0)
