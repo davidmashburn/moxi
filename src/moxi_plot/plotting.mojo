@@ -1146,16 +1146,19 @@ struct Plot:
             return False
         return True
 
-    def point_style_allows_hit(self, series_index: Int, point: PlotPoint) -> Bool:
+    def point_style_allows_hit(self, series_index: Int, point: PlotPoint, *, selected_marker: Bool = False) -> Bool:
         """Skip invisible row marks that use the point or series color."""
         var kind = self.series[series_index].kind
         if not (
             kind == PLOT_GROUPED_BAR or kind == PLOT_STACKED_BAR or kind == PLOT_CANDLESTICK
             or kind == PLOT_ERROR_BAR or kind == PLOT_INTERVAL
             or kind == PLOT_LOLLIPOP or kind == PLOT_TICK
+            or kind == PLOT_SCATTER or kind == PLOT_DOT or kind == PLOT_BUBBLE
         ):
             return True
         var alpha = point.color.alpha if point.has_color else self.series[series_index].color.alpha
+        if selected_marker:
+            alpha = self.interaction_colors.selection.alpha
         return alpha * (self.series[series_index].opacity * point.opacity) > 0
 
     def _line_indices_for_limit(self, series_id: Int, limit: Int) -> List[Int]:
@@ -1289,8 +1292,11 @@ struct Plot:
                 var dx = cursor.x - center.x
                 var dy = cursor.y - center.y
                 var distance = dx * dx + dy * dy
-                var diameter = self.selection_diameter if (layer, index) in selected else series.point_size(index)
+                var restyled = (layer, index) in selected
+                var diameter = self.selection_diameter if restyled else series.point_size(index)
                 if diameter > 0 and distance <= diameter * diameter / 4:
+                    if not self.point_style_allows_hit(layer, source, selected_marker=restyled):
+                        continue
                     hit.series_id = series.id
                     hit.point_index = index
                     hit.row_key = source.row_key
