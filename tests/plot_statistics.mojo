@@ -1,5 +1,9 @@
 """Statistical plot recipes and derived-table contract tests."""
 
+from std.math import isfinite
+from moxi_plot import PlotScale
+from moxi_plot.plot_point import SCALE_LOG, SCALE_SYMLOG
+
 from moxi import (
     Color,
     Rect,
@@ -12,7 +16,61 @@ from moxi_plot import (
 )
 
 
+def check_constant_magnitudes():
+    var values: List[Float32] = [0.0, 100000000.0, -100000000.0, 1e38, -1e38, 3.4028234663852886e38, -3.4028234663852886e38]
+    for value in values:
+        if value != 0.0:
+            for kind in [SCALE_LOG, SCALE_SYMLOG]:
+                if kind == SCALE_LOG and value < 0.0:
+                    continue
+                var axis = PlotScale(value, value, 0, 100)
+                axis.set_kind(kind)
+                test_check(axis.map(axis.data_min) == 0)
+                test_check(axis.map(axis.data_max) == 100)
+                test_check(axis.inverse(axis.map(value)) == value)
+        var source = PlotDataTable()
+        for row in range(4):
+            _ = source.append_with_key(101+row, value, value)
+        var histogram = source.histogram("x",4)
+        var density = source.density("x",4)
+        var heatmap = source.heatmap("x","y",4,4)
+        var area: Float32 = 0
+        var total: Float32 = 0
+        for row in range(4):
+            var width = histogram.float_field_at("x2",row)-histogram.x_at(row)
+            test_check(isfinite(width) and width > 0)
+            area += width*density.y_at(row)
+            total += histogram.y_at(row)
+            test_check(histogram.key_at(row) == row)
+        test_check(total == 4 and abs(area-1) < 0.0001)
+        total = 0
+        for row in range(16):
+            test_check(heatmap.float_field_at("x2",row)>heatmap.x_at(row))
+            test_check(heatmap.float_field_at("y2",row)>heatmap.y_at(row))
+            total += heatmap.float_field_at("count",row)
+        test_check(total == 4)
+        var scale = PlotScale(value,value,0,100)
+        test_check(scale.domain_is_valid())
+        test_check(isfinite(scale.map(value)))
+    # A translated boundary must be identical from either adjacent cell.
+    var translated = PlotDataTable()
+    for row in range(4):
+        _ = translated.append(100000000.0 + Float32(row)*16, 100000000.0 + Float32(row)*16)
+    var bins = translated.histogram("x",4)
+    var cells = translated.heatmap("x","y",4,4)
+    for row in range(3):
+        test_check(bins.float_field_at("x2",row) == bins.x_at(row+1))
+        test_check(cells.float_field_at("x2",row) == cells.x_at(row+1))
+        test_check(cells.float_field_at("y2",row*4) == cells.y_at((row+1)*4))
+    var small = PlotDataTable()
+    for row in range(4): _ = small.append(Float32(row)*1e-30, Float32(row))
+    var density = small.density("x",4)
+    var scale = PlotScale(density.y_at(0),density.y_at(0),0,100)
+    test_check(scale.domain_is_valid() and isfinite(scale.map(density.y_at(0))))
+
+
 def main() raises:
+    check_constant_magnitudes()
     var data = PlotDataTable()
     _ = data.add_category_column("group")
     var values = [

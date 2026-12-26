@@ -2,7 +2,7 @@
 
 
 from std.collections import List
-from std.math import exp, floor, log, pow, sqrt
+from std.math import exp, floor, isfinite, log, pow, sqrt
 
 
 from moxi.style import Color
@@ -24,6 +24,11 @@ comptime SCALE_QUANTIZE = 12
 comptime SCALE_SEQUENTIAL = 13
 comptime SCALE_DIVERGING = 14
 comptime SCALE_CATEGORICAL = 15
+
+
+def _wide_symlog(value: Float32) -> Float64:
+    var transformed = log(1.0 + abs(Float64(value)))
+    return transformed if value >= 0.0 else -transformed
 
 
 def _symlog(value: Float32) -> Float32:
@@ -334,8 +339,16 @@ struct PlotScale(ImplicitlyCopyable):
             if upper <= lower:
                 upper = lower * 10.0
         if lower == upper:
-            lower -= 0.5
-            upper += 0.5
+            # A half-unit pad can round away on finite translated domains.
+            var padding = abs(lower) * 0.00000011920928955078125
+            if padding < 0.5:
+                padding = 0.5
+            var padded_lower = lower - padding
+            var padded_upper = upper + padding
+            if isfinite(padded_lower):
+                lower = padded_lower
+            if isfinite(padded_upper):
+                upper = padded_upper
         self.data_min = lower
         self.data_max = upper
 
@@ -349,14 +362,28 @@ struct PlotScale(ImplicitlyCopyable):
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
             var safe_value = value if value > 0.0 else lower
             var upper = self.data_max if self.data_max > lower else lower * 10.0
-            amount = Float32(
-                (log(safe_value) - log(lower))
-                / (log(upper) - log(lower))
-            )
+            # Narrow translated domains can occupy a fraction of one
+            # Float32 log step. Evaluate both directions at wider precision.
+            if log(upper) - log(lower) < 0.00001:
+                var lo = log(Float64(lower))
+                amount = Float32(
+                    (log(Float64(safe_value)) - lo) / (log(Float64(upper)) - lo)
+                )
+            else:
+                amount = Float32(
+                    (log(safe_value) - log(lower))
+                    / (log(upper) - log(lower))
+                )
         elif self.kind == SCALE_SYMLOG:
             var lower = _symlog(self.data_min)
             var upper = _symlog(self.data_max)
-            amount = (_symlog(value) - lower) / (upper - lower)
+            if upper - lower < 0.00001:
+                var lo = _wide_symlog(self.data_min)
+                var hi = _wide_symlog(self.data_max)
+                if hi != lo:
+                    amount = Float32((_wide_symlog(value) - lo) / (hi - lo))
+            else:
+                amount = (_symlog(value) - lower) / (upper - lower)
         elif self.kind == SCALE_POWER:
             var safe_amount = amount if amount > 0.0 else 0.0
             amount = Float32(pow(safe_amount, self.power))
@@ -395,10 +422,21 @@ struct PlotScale(ImplicitlyCopyable):
         if self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
             var upper = self.data_max if self.data_max > lower else lower * 10.0
+            if log(upper) - log(lower) < 0.00001:
+                var lo = log(Float64(lower))
+                return Float32(exp(lo + Float64(amount) * (log(Float64(upper)) - lo)))
             return exp(log(lower) + amount * (log(upper) - log(lower)))
         if self.kind == SCALE_SYMLOG:
             var lower = _symlog(self.data_min)
             var upper = _symlog(self.data_max)
+            if upper - lower < 0.00001:
+                var lo = _wide_symlog(self.data_min)
+                var hi = _wide_symlog(self.data_max)
+                if hi == lo:
+                    return self.data_min + amount * (self.data_max - self.data_min)
+                var result = lo + Float64(amount) * (hi - lo)
+                var magnitude = Float32(exp(abs(result)) - 1.0)
+                return magnitude if result >= 0.0 else -magnitude
             return _symexp(lower + amount * (upper - lower))
         if self.kind == SCALE_POWER:
             var safe_power = self.power if self.power > 0.0 else 1.0

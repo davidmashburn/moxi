@@ -9,7 +9,7 @@ still materialize a new table when they change rows or column values.
 
 from std.collections import List, Set
 from std.memory import Pointer
-from std.math import floor
+from std.math import floor, isfinite
 from std.origin import Origin
 
 from moxi.plot_selection import PlotSelection
@@ -928,8 +928,17 @@ struct PlotDataTable(ImplicitlyCopyable):
         if not found:
             return result^
         if maximum == minimum:
-            minimum -= 0.5
-            maximum += 0.5
+            # Keep every requested bin wider than Float32 spacing at the
+            # constant value. The historical half-unit pad remains the floor.
+            var padding = abs(minimum) * (Float32(safe_bins) * 0.00000011920928955078125)
+            if padding < 0.5:
+                padding = 0.5
+            var lower = minimum - padding
+            var upper = maximum + padding
+            if isfinite(lower):
+                minimum = lower
+            if isfinite(upper):
+                maximum = upper
         var width = (maximum - minimum) / Float32(safe_bins)
         if width <= 0.0:
             width = 1.0
@@ -947,7 +956,7 @@ struct PlotDataTable(ImplicitlyCopyable):
             counts[bin_index] += 1
         for bin_index in range(safe_bins):
             var lower = minimum + Float32(bin_index) * width
-            var upper = lower + width
+            var upper = minimum + Float32(bin_index + 1) * width
             if bin_index == safe_bins - 1:
                 upper = maximum
             _ = result.append_with_key(
@@ -1129,11 +1138,25 @@ struct PlotDataTable(ImplicitlyCopyable):
         if not found:
             return result^
         if minimum_x == maximum_x:
-            minimum_x -= 0.5
-            maximum_x += 0.5
+            var padding = abs(minimum_x) * (Float32(safe_x_bins) * 0.00000011920928955078125)
+            if padding < 0.5:
+                padding = 0.5
+            var lower = minimum_x - padding
+            var upper = maximum_x + padding
+            if isfinite(lower):
+                minimum_x = lower
+            if isfinite(upper):
+                maximum_x = upper
         if minimum_y == maximum_y:
-            minimum_y -= 0.5
-            maximum_y += 0.5
+            var padding = abs(minimum_y) * (Float32(safe_y_bins) * 0.00000011920928955078125)
+            if padding < 0.5:
+                padding = 0.5
+            var lower = minimum_y - padding
+            var upper = maximum_y + padding
+            if isfinite(lower):
+                minimum_y = lower
+            if isfinite(upper):
+                maximum_y = upper
         var x_width = (maximum_x - minimum_x) / Float32(safe_x_bins)
         var y_width = (maximum_y - minimum_y) / Float32(safe_y_bins)
         if x_width <= 0.0:
@@ -1167,8 +1190,8 @@ struct PlotDataTable(ImplicitlyCopyable):
                     lower_x,
                     lower_y,
                 )
-                _ = result.set_float_field("x2", cell_key, lower_x + x_width)
-                _ = result.set_float_field("y2", cell_key, lower_y + y_width)
+                _ = result.set_float_field("x2", cell_key, minimum_x + Float32(x_index + 1) * x_width)
+                _ = result.set_float_field("y2", cell_key, minimum_y + Float32(y_index + 1) * y_width)
                 _ = result.set_float_field(
                     "count",
                     cell_key,
