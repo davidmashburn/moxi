@@ -157,17 +157,19 @@ def _numeric_or_categories(values: Sequence[Any]) -> List[float]:
         return [float(categories.index(value)) for value in values]
 
 
-def _finite_values(values: Sequence[Any]) -> List[float]:
-    """Convert a column to finite numeric values, dropping null/non-finite rows."""
-    result: List[float] = []
-    for value in values:
+def _finite_rows(values: Sequence[Any]) -> Iterable[Tuple[int, float]]:
+    """Retain source positions when dropping null or non-finite observations."""
+    for row, value in enumerate(values):
         try:
             number = float(value)
         except (TypeError, ValueError):
             continue
         if math.isfinite(number):
-            result.append(number)
-    return result
+            yield row, number
+
+
+def _finite_values(values: Sequence[Any]) -> List[float]:
+    return [value for _, value in _finite_rows(values)]
 
 
 @dataclass
@@ -728,11 +730,13 @@ class Figure:
         return _Geometry("bars", (minimum, maximum), (0.0, float(maximum_y) if maximum_y > 0 else 1.0), rects=rects)
 
     def _ecdf_geometry(self, transform: Any) -> _Geometry:
-        values = sorted(_finite_values(self.data.column(transform.field)))
+        rows = sorted(_finite_rows(self.data.column(transform.field)), key=lambda item: item[1])
+        values = [value for _, value in rows]
         if not values:
             return _Geometry("line", (0.0, 1.0), (0.0, 1.0))
         points = [(value, (index + 1) / float(len(values))) for index, value in enumerate(values)]
-        return _Geometry("line", _point_domain(values), (0.0, 1.0), points=points)
+        return _Geometry("line", _point_domain(values), (0.0, 1.0), points=points,
+                         point_rows=tuple(row for row, _ in rows))
 
     def _regression_geometry(self, transform: Any) -> _Geometry:
         x_values = self.data.column(transform.field)
