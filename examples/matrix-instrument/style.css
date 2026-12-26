@@ -32,7 +32,7 @@ button{border:1px solid #b7c6bc;background:white;border-radius:8px;color:var(--i
 button:hover:not(:disabled){background:#eaf0e9}
 button.primary{background:var(--u);color:white;border-color:var(--u)}
 button.primary:hover:not(:disabled){background:#04594f}
-button:disabled{opacity:.42;cursor:default}
+button:disabled,button[aria-disabled=true]{opacity:.42;cursor:default}
 button:focus-visible,input:focus-visible{outline:3px solid #254fac;outline-offset:3px}
 .error{font-size:13px;color:#a53123;min-height:1.5em;margin:15px 0}
 .history{border-top:1px solid var(--line);padding-top:20px;margin-top:18px}

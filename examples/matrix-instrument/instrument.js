@@ -61,12 +61,17 @@ function commit(next, label, nextSelection = selection) {
 }
 function restore(state) {matrix = [...state.matrix]; selection = {...state.selection}; syncFields(); error(); draw();}
 
-async function draw() {
+const retry = byId("retry");
+function retryBusy() { return retry.getAttribute("aria-disabled") === "true"; }
+
+async function draw(retrying = false) {
   const current = ++revision, requested = [...matrix];
   if (controller) controller.abort();
   controller = new AbortController();
   byId("plot").hidden = true; byId("metrics").hidden = true;
-  byId("retry-wrap").hidden = true; byId("render-state").hidden = false;
+  byId("retry-wrap").hidden = !retrying;
+  retry.setAttribute("aria-disabled", String(retrying));
+  byId("render-state").hidden = false;
   byId("render-state").textContent = "Drawing current matrix…";
   byId("plot").setAttribute("aria-busy", "true");
   try {
@@ -90,9 +95,12 @@ async function draw() {
     syncSelection();
     byId("plot").hidden = false; byId("metrics").hidden = false;
     byId("render-state").hidden = true;
+    if (document.activeElement === retry) byId(`basis-${selection.basis}`).focus();
+    byId("retry-wrap").hidden = true;
   } catch (failure) {
     if (current !== revision || failure.name === "AbortError") return;
     byId("render-state").textContent = "Drawing unavailable. Your matrix and undo history are retained. Retry, or keep editing.";
+    retry.setAttribute("aria-disabled", "false");
     byId("retry-wrap").hidden = false;
   } finally {
     if (current === revision) byId("plot").setAttribute("aria-busy", "false");
@@ -126,7 +134,7 @@ byId("discard").addEventListener("click", () => {syncFields(); error();});
 for (const basis of Object.values(Basis)) {
   const control = byId(`basis-${basis}`);
   control.addEventListener("focus", () => select(basis));
-  control.addEventListener("click", () => select(basis));
+  control.addEventListener("click", () => control.focus());
   control.addEventListener("keydown", event => {
     const directions = {ArrowLeft: [Coordinate.X, -1], ArrowRight: [Coordinate.X, 1], ArrowDown: [Coordinate.Y, -1], ArrowUp: [Coordinate.Y, 1]};
     const direction = directions[event.key];
@@ -152,5 +160,29 @@ byId("redo").addEventListener("click", () => {
   const entry = future.pop(); past.push(entry); restore(entry.after); historyText(`Redid: ${entry.label}`);
 });
 byId("identity").addEventListener("click", () => commit([1000, 0, 0, 1000], "Set identity"));
-byId("retry").addEventListener("click", draw);
+// A release can follow a failed draw, even one started by Enter during
+// the press. Only a press on the current, available retry may activate it.
+let retryPressRevision = null;
+retry.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  retryPressRevision = retryBusy() ? null : revision;
+  if (retryPressRevision === null) event.preventDefault();
+});
+let retrySpaceRevision = null;
+retry.addEventListener("keydown", event => {
+  if (event.key !== " " && event.key !== "Enter") return;
+  if (event.key === " " && !event.repeat) retrySpaceRevision = retryBusy() ? null : revision;
+  if (event.repeat || retryBusy()) event.preventDefault();
+});
+retry.addEventListener("keyup", event => {
+  if (event.key !== " ") return;
+  // A held pointer can keep the button active despite a cancelled keydown.
+  if (retrySpaceRevision !== revision) event.preventDefault();
+  retrySpaceRevision = null;
+});
+retry.addEventListener("click", event => {
+  if (retryBusy() || (event.detail && retryPressRevision !== revision)) return;
+  retry.focus();
+  draw(true);
+});
 syncFields(); draw();

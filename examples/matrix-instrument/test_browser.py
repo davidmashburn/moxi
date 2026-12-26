@@ -296,6 +296,101 @@ class BrowserTest(unittest.TestCase):
         self.ready("4")
         self.values((2, 0, 0, 2))
 
+    def test_held_retry_requires_a_fresh_press(self):
+        """Hold a press through each 503, then recover and continue moving v without refocusing."""
+        page = self.page
+        retry = page.locator("#retry")
+        # Gate failures at fetch so even a short-lived duplicate is counted
+        # synchronously, before the next press. Recovery uses the real service.
+        page.evaluate("""() => {
+            const send = window.fetch;
+            window.attempts = [];
+            window.fetch = (url, options) => {
+                attempts.push(JSON.parse(options.body).matrix);
+                return new Promise(resolve => {
+                    window.failDraw = () => resolve(new Response(null, {status: 503}));
+                });
+            };
+            window.recover = () => { window.fetch = send; };
+        }""")
+        page.locator("#basis-v").focus()
+        page.keyboard.press("ArrowUp")
+        page.evaluate("failDraw()")
+        expect(retry).to_be_visible()
+        retry.focus()
+
+        for count, key in enumerate(("Space", "Enter", None), start=2):
+            page.keyboard.press("Enter")
+            expect(retry).to_be_focused()
+            expect(retry).to_be_disabled()
+            if key:
+                page.keyboard.down(key)
+            else:
+                retry.hover()
+                page.mouse.down()
+            self.assertEqual(page.evaluate("attempts.length"), count)
+            page.evaluate("failDraw()")
+            expect(retry).to_be_enabled()
+            expect(retry).to_be_focused()
+            if key:
+                if key == "Enter":
+                    page.keyboard.down(key)  # Auto-repeat before keyup.
+                page.keyboard.up(key)
+            else:
+                page.mouse.up()
+            self.assertEqual(page.evaluate("attempts"), [[2000, 0, 0, 2100]] * count)
+
+        # A keyboard retry can also start *after* an enabled pointer press.
+        # WebKit blurs the button on mouse-down, so restore focus for Enter.
+        retry.hover()
+        page.mouse.down()
+        retry.focus()
+        page.keyboard.press("Enter")
+        expect(retry).to_be_disabled()
+        self.assertEqual(page.evaluate("attempts.length"), 5)
+        page.evaluate("failDraw()")
+        expect(retry).to_be_enabled()
+        page.mouse.up()
+        self.assertEqual(page.evaluate("attempts.length"), 5)
+        retry.click()
+        self.assertEqual(page.evaluate("attempts"), [[2000, 0, 0, 2100]] * 6)
+        page.evaluate("failDraw()")
+        expect(retry).to_be_enabled()
+        expect(retry).to_be_focused()
+
+        # A held mouse can leave the button active even when the busy
+        # Space keydown was cancelled. Neither release may retry the draw.
+        for space_first in (True, False):
+            page.keyboard.press("Enter")
+            expect(retry).to_be_disabled()
+            count = page.evaluate("attempts.length")
+            retry.hover()
+            page.mouse.down()
+            page.keyboard.down("Space")
+            page.evaluate("failDraw()")
+            expect(retry).to_be_enabled()
+            if space_first:
+                page.keyboard.up("Space")
+                page.mouse.up()
+            else:
+                page.mouse.up()
+                page.keyboard.up("Space")
+            self.assertEqual(page.evaluate("attempts.length"), count)
+            expect(retry).to_be_focused()
+
+        page.evaluate("recover()")
+        page.keyboard.press("Space")
+        self.ready("4.2")
+        self.selected("v")
+        expect(page.locator("#basis-v")).to_be_focused()
+        page.keyboard.press("ArrowUp")
+        self.ready("4.4")
+        page.locator("#undo").click()
+        self.ready("4.2")
+        page.locator("#undo").click()
+        self.ready("4")
+        expect(page.locator("#undo")).to_be_disabled()
+
     def test_mismatched_response_rejected(self):
         """A response for another matrix cannot replace current geometry; retry renders the requested revision."""
         wrong = json.dumps(Matrix((0, 0, 0, 0)).render())

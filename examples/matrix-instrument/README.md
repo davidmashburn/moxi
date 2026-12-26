@@ -48,6 +48,9 @@ and label annotations use Moxi's projected coordinates. Persistent HTML vector
 buttons preserve focus when the SVG is replaced and remain usable at zero.
 During a render or after a request failure, stale geometry and metrics are
 hidden. The current entries and history survive; **Retry drawing** redraws them.
+Retry keeps focus while drawing. After another failure, release any held
+button or key and press again to retry. On success, focus returns to the
+selected vector for arrow keys unless you moved focus elsewhere.
 Aborted/old or mismatched responses cannot replace the latest matrix.
 
 ## Verification and captures
