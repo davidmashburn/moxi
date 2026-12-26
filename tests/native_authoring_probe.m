@@ -5,6 +5,20 @@
 static MoxiAccessibilityElement *probe_button;
 static MoxiAccessibilityElement *probe_editor;
 
+static MoxiAccessibilityElement *moxi_probe_published_ax(int target, int role) {
+    int index = moxi_accessibility_index_for_id(target);
+    assert(index >= 0 && moxi_accessibility_roles[index] == role);
+    MoxiAccessibilityElement *element = (MoxiAccessibilityElement *)moxi_accessibility_elements[index];
+    assert(element != nil && element.moxiIdentifier == target);
+    assert(element.moxiOwner == moxi_current_context());
+    return element;
+}
+
+static void moxi_probe_retain_published_ax(int button, int editor) {
+    probe_button = moxi_probe_published_ax(button, MOXI_ROLE_BUTTON);
+    probe_editor = moxi_probe_published_ax(editor, MOXI_ROLE_TEXT_INPUT);
+}
+
 void moxi_probe_capture_ax(int button, int editor) {
     // Publish actual native snapshot entries, then retain the callback objects.
     moxi_window_begin_accessibility();
@@ -14,12 +28,8 @@ void moxi_probe_capture_ax(int button, int editor) {
     moxi_window_set_accessibility_at(1, editor, -1, MOXI_ROLE_TEXT_INPUT,
         "Editor", "fresh", "", 0, 30, 100, 30,
         1, 1, 0, 0, 0, 0, 0, 0, 0, 0);
-    probe_button = [[MoxiAccessibilityElement alloc] init];
-    probe_button.moxiIdentifier = button;
-    probe_button.accessibilityEnabled = YES;
-    probe_editor = [[MoxiAccessibilityElement alloc] init];
-    probe_editor.moxiIdentifier = editor;
-    probe_editor.accessibilityEnabled = YES;
+    moxi_window_end_accessibility();
+    moxi_probe_retain_published_ax(button, editor);
 }
 
 void moxi_probe_late_ax_callbacks(void) {
@@ -85,8 +95,8 @@ int moxi_probe_open_requested(void) {
 
 // Invoke the same modern/legacy focus setters used by accessibility clients.
 void moxi_probe_ax_focus(int target, int focused, int legacy) {
-    MoxiAccessibilityElement *element = [[MoxiAccessibilityElement alloc] init];
-    element.moxiIdentifier = target;
+    MoxiAccessibilityElement *element = moxi_probe_published_ax(target, MOXI_ROLE_TEXT_INPUT);
+    assert(moxi_accessibility_enabled[moxi_accessibility_index_for_id(target)]);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     if (legacy) {
@@ -100,9 +110,22 @@ void moxi_probe_ax_focus(int target, int focused, int legacy) {
 void moxi_probe_ax_focus_contract(void) {
     moxi_reset_event_queue();
     moxi_probe_capture_ax(101, 102);
+    assert(!moxi_ordered_paint_enabled);
+    MoxiAccessibilityElement *previous_editor = probe_editor;
     moxi_accessibility_focused[1] = NO;
     moxi_accessibility_build_elements();
+    moxi_probe_retain_published_ax(101, 102);
     assert(moxi_event_queue_count == 0); // Publication is not input.
+    assert(probe_editor != previous_editor);
+    assert(probe_editor.moxiIdentifier == previous_editor.moxiIdentifier);
+    assert(probe_editor.moxiOwner == previous_editor.moxiOwner);
+    [previous_editor setAccessibilityFocused:YES];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    [previous_editor accessibilitySetValue:@YES forAttribute:NSAccessibilityFocusedAttribute];
+    [previous_editor accessibilitySetValue:@"retired fallback" forAttribute:NSAccessibilityValueAttribute];
+#pragma clang diagnostic pop
+    assert(moxi_event_queue_count == 0); // A replaced fallback object is retired.
     assert(![probe_editor accessibilityPerformPress]);
     assert(moxi_event_queue_count == 0); // Fields are not pressable buttons.
 #pragma clang diagnostic push
@@ -120,6 +143,7 @@ void moxi_probe_ax_focus_contract(void) {
     assert(moxi_event_target == 102 && moxi_event_key == 0);
     moxi_accessibility_focused[1] = YES;
     moxi_accessibility_build_elements();
+    moxi_probe_retain_published_ax(101, 102);
     assert([probe_editor isAccessibilityFocused] && moxi_event_queue_count == 0);
     moxi_accessibility_enabled[1] = NO;
     assert(![probe_editor accessibilityIsAttributeSettable:NSAccessibilityFocusedAttribute]);
@@ -128,6 +152,9 @@ void moxi_probe_ax_focus_contract(void) {
     [probe_editor accessibilitySetValue:@"ignored" forAttribute:NSAccessibilityValueAttribute];
     assert(moxi_event_queue_count == 0);
     moxi_window_begin_accessibility(); // Retire both captured objects.
+    moxi_window_end_accessibility();
+    assert(moxi_accessibility_count == 0);
+    assert(moxi_accessibility_element_for_id(101) == nil && moxi_accessibility_element_for_id(102) == nil);
     [probe_editor setAccessibilityFocused:YES];
     [probe_editor accessibilitySetValue:@YES forAttribute:NSAccessibilityFocusedAttribute];
     assert(![probe_editor isAccessibilityFocused] && moxi_event_queue_count == 0);

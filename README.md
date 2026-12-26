@@ -14,9 +14,16 @@ and Xcode or Command Line Tools 16+. Install [Pixi](https://pixi.sh), then run
 these commands from the repository root to open the Playground. See the
 [Mojo system requirements](https://mojolang.org/docs/requirements/) for prerequisites.
 
+The lockfile expects platform-specific Canvas packages. Use the same
+[build backend as CI](scripts/canvas-build-backend) in each new shell.
+The override affects all Mojo builds in that shell. Run
+`unset PIXI_BUILD_BACKEND_OVERRIDE` when you leave Moxi.
+
 ```sh
-pixi run mojo --version
-pixi run demo
+export PIXI_BUILD_BACKEND_OVERRIDE="pixi-build-mojo=$PWD/scripts/canvas-build-backend"
+pixi install --locked
+pixi run --locked mojo --version
+pixi run --locked demo
 ```
 
 [Make the Playground counter yours](examples/authoring/README.md#make-this-counter-yours)
@@ -50,6 +57,8 @@ Undo a crank, shift ratio instead, and undo again to explore both
 provisional native workbench from the repository root.
 
 ```sh
+export PIXI_BUILD_BACKEND_OVERRIDE="pixi-build-mojo=$PWD/scripts/canvas-build-backend"
+pixi install --locked
 pixi run --locked linux-layout-check
 pixi run --locked linux-layout-workbench
 ```
@@ -195,6 +204,9 @@ full runtime and reconciliation contract.
 The optional [collaborative scratchpad](experiments/scratchpad/README.md)
 combines a native Moxi panel with ymo replicas, a SQLite journal and Mojj
 reductions. Run its standalone checks with matching sibling checkouts.
+On macOS, [edit a formula in two windows](experiments/scratchpad/FORMULA.md)
+with `pixi run --locked scratchpad-formula-live`. Disconnect the authors,
+edit each copy, then reconnect and undo one author's change.
 
 Run `pixi run build` to build the project and `pixi run test` for its test suite.
 

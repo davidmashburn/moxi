@@ -10,6 +10,7 @@ from moxi.tasks import (
     RequestHandle, RequestResult, RequestScheduler, RequestScopeHandle,
     TASK_CANCELLED, TASK_COMPLETED,
 )
+from moxi.text_boundary import clamp_text_boundary
 from ymo.binary import bytes_equal
 from ymo.doc import (
     Doc, Edit, RelativePosition, absolute_index, delete_edit, insert_edit,
@@ -17,6 +18,7 @@ from ymo.doc import (
     manager, redo, relative_from_index, stop_capturing, transact, undo,
 )
 from ymo.simulated import reconcile
+from ymo.utf16 import utf16_length
 
 comptime EDITOR = 1
 comptime OUTPUT = 2
@@ -76,6 +78,24 @@ struct Job:
         return result
 
 
+def _document_offset(text: String, index: Int) -> Int:
+    # Moxi indexes code points. Ymo indexes UTF-16 code units.
+    return utf16_length(String(text[codepoint=0:index]))
+
+
+def _field_offset(text: String, offset: Int) raises -> Int:
+    var units = 0
+    var index = 0
+    for point in text.codepoints():
+        if units == offset:
+            break
+        units += 2 if Int(point) > 0xFFFF else 1
+        index += 1
+    if units != offset:
+        raise Error("Formula position is not a UTF-16 character boundary")
+    return clamp_text_boundary(text, index)
+
+
 struct Selection:
     var anchor: RelativePosition
     var cursor: RelativePosition
@@ -85,8 +105,12 @@ struct Selection:
         # A caret stays after the preceding character on a concurrent insert.
         var anchor = field.anchor if field.has_selection() else field.cursor
         var backward = anchor > field.cursor
-        self.anchor = relative_from_index(doc, anchor, -1 if backward else 0)
-        self.cursor = relative_from_index(doc, field.cursor, 0 if backward else -1)
+        self.anchor = relative_from_index(
+            doc, _document_offset(field.text, anchor), -1 if backward else 0
+        )
+        self.cursor = relative_from_index(
+            doc, _document_offset(field.text, field.cursor), 0 if backward else -1
+        )
 
 
 struct View:
@@ -143,13 +167,19 @@ struct View:
         if not self.can_write:
             return False
         assert_equal(self.runtime.focus_id(), EDITOR)
-        var start = self.field.selection_start()
-        var count = self.field.selection_end() - start
-        assert_true(self.field.insert_text(input))
+        var start = _document_offset(self.field.text, self.field.selection_start())
+        var count = _document_offset(self.field.text, self.field.selection_end()) - start
+        if not self.field.replace_text_range(
+            input, self.field.selection_start(), self.field.selection_end()
+        ):
+            return False
+        # Insertions and deletions can join clusters across the edit.
+        self.field.cursor = clamp_text_boundary(self.field.text, self.field.cursor)
         var edits = List[Edit]()
         if count > 0:
             edits.append(delete_edit(start, count))
-        edits.append(insert_edit(start, input))
+        if input:
+            edits.append(insert_edit(start, input))
         _ = transact(self.doc, edits)
         assert_equal(self.doc.to_string(), self.field.text)
         self.output = PENDING
@@ -183,10 +213,13 @@ struct View:
         if self.field.text != phrase or self.output_version != version:
             self.output = PENDING
         # Relative positions can move even when visible text is unchanged.
-        self.field.set_text(phrase)
-        self.field.cursor = absolute_index(self.doc, selection.cursor)
+        var cursor = _field_offset(phrase, absolute_index(self.doc, selection.cursor))
+        var anchor = -1
         if selected:
-            self.field.anchor = absolute_index(self.doc, selection.anchor)
+            anchor = _field_offset(phrase, absolute_index(self.doc, selection.anchor))
+        self.field.set_text(phrase)
+        self.field.cursor = cursor
+        self.field.anchor = anchor
 
     def submit(mut self, mut requests: RequestScheduler, data: Data) -> Job:
         self.output = PENDING
@@ -362,7 +395,171 @@ def check_concurrent_insert() raises:
           right.field.selected_text())
 
 
+@no_inline
+def check_unicode_edits() raises:
+    var requests = RequestScheduler()
+    var data = Data()
+    var seed = Doc(LEFT, "formula")
+    seed.insert(0, "a😀b")
+    var peer = Doc(RIGHT, "formula")
+    peer.apply_update(seed.encode_update())
+    var left = View(seed^, requests.mount_scope(LEFT))
+    var right = View(peer^, requests.mount_scope(RIGHT))
+
+    # Replace b after a two-unit character, then replace the emoji itself.
+    left.field.anchor = 2
+    assert_true(left.type_text("𝑥"))
+    assert_equal(left.field.text, "a😀𝑥")
+    stop_capturing(left.doc)
+    exchange(left, right, data)
+    assert_equal(left.field.cursor, 3)
+    right.field.anchor = 3
+    right.field.cursor = 2
+    left.field.anchor = 1
+    left.field.cursor = 2
+    assert_true(left.type_text("é"))
+    stop_capturing(left.doc)
+    exchange(left, right, data)
+    assert_equal(right.field.text, "aé𝑥")
+    assert_equal(right.field.selected_text(), "𝑥")
+    assert_equal(right.field.anchor, 4)
+    assert_equal(right.field.cursor, 3)
+    assert_true(left.history(data, forward=False))
+    exchange(left, right, data)
+    assert_equal(right.field.text, "a😀𝑥")
+    assert_equal(right.field.selected_text(), "𝑥")
+    assert_true(left.history(data, forward=True))
+    exchange(left, right, data)
+    assert_equal(right.field.text, "aé𝑥")
+    assert_equal(right.field.selected_text(), "𝑥")
+    # A forward selection follows two out-of-order inserts at the start.
+    right.field.anchor = 3
+    right.field.cursor = 4
+    left.field.cursor = 0
+    var base = left.doc.encode_state_vector()
+    assert_true(left.type_text("😀"))
+    var first = left.doc.encode_diff(base)
+    var middle = left.doc.encode_state_vector()
+    assert_true(left.type_text("b"))
+    var last = left.doc.encode_diff(middle)
+    assert_true(right.receive(left, last, data))
+    assert_true(right.receive(left, last, data))
+    assert_equal(right.field.text, "aé𝑥")
+    assert_true(right.receive(left, first, data))
+    assert_true(right.receive(left, first, data))
+    assert_equal(right.field.text, "😀baé𝑥")
+    assert_equal(right.field.anchor, 5)
+    assert_equal(right.field.cursor, 6)
+    assert_equal(right.field.selected_text(), "𝑥")
+    assert_true(equal_snapshots(snapshot(left.doc), snapshot(right.doc)))
+    assert_true(requests.unmount_scope(LEFT))
+    assert_true(requests.unmount_scope(RIGHT))
+    print("Unicode formula replay passed")
+
+
+@no_inline
+def check_unicode_selection(
+    mut view: View, prefix: String, backward: Bool,
+) raises:
+    view.check_frame(prefix + "a🌍éb🌱cd", PENDING)
+    var start = prefix.count_codepoints() + 4
+    assert_equal(view.field.anchor, start + (3 if backward else 0))
+    assert_equal(view.field.cursor, start + (0 if backward else 3))
+    assert_equal(view.field.selected_text(), "b🌱c")
+
+
+@no_inline
+def check_unicode_history(backward: Bool) raises:
+    var requests = RequestScheduler()
+    var data = Data()
+    var seed = Doc(LEFT, "formula")
+    seed.insert(0, "a🌍éb🌱cd")
+    var peer = Doc(RIGHT, "formula")
+    peer.apply_update(seed.encode_update())
+    var left = View(seed^, requests.mount_scope(LEFT))
+    var right = View(peer^, requests.mount_scope(RIGHT))
+    right.field.anchor = 7 if backward else 4
+    right.field.cursor = 4 if backward else 7
+
+    # The second insertion follows an astral scalar and a decomposed accent.
+    left.field.cursor = 0
+    var base = left.doc.encode_state_vector()
+    assert_true(left.type_text("🧪é"))
+    var first = left.doc.encode_diff(base)
+    var middle = left.doc.encode_state_vector()
+    assert_true(left.type_text("🚀"))
+    var last = left.doc.encode_diff(middle)
+    stop_capturing(left.doc)
+    var prefix = String("🧪é🚀")
+    assert_equal(left.field.cursor, 4)
+
+    var before = snapshot(right.doc)
+    for _ in range(2):
+        assert_true(right.receive(left, last, data))
+        assert_true(equal_snapshots(before, snapshot(right.doc)))
+        check_unicode_selection(right, "", backward)
+    assert_true(right.receive(left, first, data))
+    check_unicode_selection(right, prefix, backward)
+    var integrated = snapshot(right.doc)
+    assert_true(right.receive(left, last, data))
+    assert_true(equal_snapshots(integrated, snapshot(right.doc)))
+    check_unicode_selection(right, prefix, backward)
+
+    # The selected three codepoints occupy four UTF-16 units.
+    assert_true(right.type_text("🌿"))
+    stop_capturing(right.doc)
+    exchange(left, right, data)
+    right.check_frame(prefix + "a🌍é🌿d", PENDING)
+    assert_equal(right.field.cursor, 9)
+    assert_equal(right.field.anchor, -1)
+    assert_true(left.history(data, forward=False))
+    exchange(left, right, data)
+    right.check_frame("a🌍é🌿d", PENDING)
+    assert_equal(right.field.cursor, 5)
+    assert_false(left.history(data, forward=False))
+    assert_true(right.history(data, forward=False))
+    exchange(left, right, data)
+    right.check_frame("a🌍éb🌱cd", PENDING)
+    assert_true(left.history(data, forward=True))
+    exchange(left, right, data)
+    left.check_frame(prefix + "a🌍éb🌱cd", PENDING)
+    assert_true(right.history(data, forward=True))
+    exchange(left, right, data)
+    right.check_frame(prefix + "a🌍é🌿d", PENDING)
+
+
+@no_inline
+def check_joined_clusters() raises:
+    var requests = RequestScheduler()
+    var data = Data()
+    var seed = Doc(LEFT, "formula")
+    seed.insert(0, "🏽e")
+    var peer = Doc(RIGHT, "formula")
+    peer.apply_update(seed.encode_update())
+    var left = View(seed^, requests.mount_scope(LEFT))
+    var right = View(peer^, requests.mount_scope(RIGHT))
+
+    # A local insertion joins the modifier. A remote accent then joins the
+    # final e at the other view's caret. Moxi breaks boundary ties leftward.
+    left.field.cursor = 0
+    assert_true(left.type_text("👍"))
+    assert_equal(left.field.cursor, 0)
+    exchange(left, right, data)
+    assert_equal(right.field.cursor, 3)
+    left.field.cursor = 3
+    assert_true(left.type_text("\u0301"))
+    exchange(left, right, data)
+    right.check_frame("👍🏽é", PENDING)
+    assert_equal(right.field.cursor, 2)
+    assert_equal(left.field.cursor, 4)
+
+
 def main() raises:
+    check_unicode_edits()
+    for backward in [False, True]:
+        check_unicode_history(backward)
+    check_joined_clusters()
+    print("Unicode selection, history and joined cluster replay passed")
     check_concurrent_insert()
     var data = Data()
     var requests = RequestScheduler()

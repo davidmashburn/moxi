@@ -41,7 +41,7 @@ experiments/lifetime-integration/run.py	native/tests/macos_queue_lifetime_probe.
 experiments/math-backends/run-demo.sh	native/tests/macos_window_replay.m
 experiments/not-implemented-capture/manifest.py	native/tests/macos_bitmap_capture.m
 experiments/not-implemented-capture/run.sh	$repo/native/tests/macos_bitmap_capture.m
-experiments/scratchpad/run.sh	native/tests/macos_scratchpad_probe.m
+experiments/scratchpad/run.sh	native/tests/macos_formula_live_replay.m | native/tests/macos_scratchpad_probe.m
 experiments/spatial-probe/build.sh	native/tests/macos_window_replay.m
 experiments/spatial-probe/gallery.py	native/tests/macos_window_replay.m
 experiments/workbench-selection/native-draw.sh	native/tests/macos_input_metrics.m

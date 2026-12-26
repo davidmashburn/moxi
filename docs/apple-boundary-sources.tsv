@@ -29,6 +29,7 @@ native/tests/macos_bitmap_benchmark.m	backend-test	scripts/layout_workbench_benc
 native/tests/macos_bitmap_capture.m	backend-test	experiments/not-implemented-capture/run.sh, experiments/not-implemented-capture/manifest.py	macos bitmap capture
 native/tests/macos_clipboard_test.m	backend-test	scripts/layout_candidate_check.sh	macos clipboard test
 native/tests/macos_field_editor_probe.m	backend-test	experiments/declarative-groups/editors-lesson/check.sh, experiments/declarative-groups/responsive/check-native.sh	macos field editor probe
+native/tests/macos_formula_live_replay.m	backend-test	experiments/scratchpad/run.sh	AppKit two-window editing and reconnect replay for the shared formula
 native/tests/macos_frame_metrics.m	backend-test	native/tests/build_timing_probe.sh	macos frame metrics
 native/tests/macos_frame_probe.m	backend-test	examples/fdg/scripts/check-native-frame.sh	macos frame probe
 native/tests/macos_frame_test.m	backend-test	scripts/layout_candidate_check.sh	macos frame test

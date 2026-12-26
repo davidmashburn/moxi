@@ -227,9 +227,37 @@ def concurrent_insert() raises:
     right.close(requests)
 
 
+@no_inline
+def unicode_replacement() raises:
+    var data = Data()
+    var requests = RequestScheduler()
+    var seed = Doc(LEFT, "formula")
+    seed.insert(0, "a😀b")
+    var peer = Doc(RIGHT, "formula")
+    peer.apply_update(seed.encode_update())
+    var left = Pane(LEFT, seed^, requests)
+    var right = Pane(RIGHT, peer^, requests)
+    left.key(data, KEY_LEFT, MOD_SHIFT)
+    assert_equal(left.view.field.selected_text(), "b")
+    left.edit("𝑥")
+    exchange(left.view, right.view, data)
+    # The peer's caret stays before the replacement of its deleted neighbor.
+    assert_equal(right.view.field.cursor, 2)
+    right.capture("unicode-peer", "a😀𝑥", PENDING, EDITOR)
+    right.key(data, KEY_RIGHT)
+    right.key(data, KEY_LEFT, MOD_SHIFT)
+    assert_equal(right.view.field.selected_text(), "𝑥")
+    right.edit("c")
+    exchange(left.view, right.view, data)
+    left.capture("unicode-return", "a😀c", PENDING, EDITOR)
+    left.close(requests)
+    right.close(requests)
+
+
 def main() raises:
     assert_equal(len(argv()), 2)
     mkdir(argv()[1])
+    unicode_replacement()
     concurrent_insert()
     var data = Data()
     var requests = RequestScheduler()
