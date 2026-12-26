@@ -32,6 +32,25 @@ def test_hierarchy_weights_and_depth():
     assert {p.source_rows for p in t.glyphs if p.part=='parent-edge'}=={(0,1),(0,2),(1,3),(1,4),(2,5),(2,6)}
     s=geometry('sunburst');assert {p.row for p in s.glyphs}==set(range(1,7))
 
+@pytest.mark.parametrize("scale", [math.ulp(0.), math.ldexp(1., 1020)])
+def test_sunburst_sector_weights_preserve_nested_angles_and_hits(scale):
+    case = next(c for c in CASES if c["id"] == "sunburst")
+    columns = dict(case["columns"])
+    # Only leaves contribute. A has 8/12 of the first ring, and its first
+    # child owns 6/8 of A, hence exactly half of the second ring.
+    columns["value"] = [0, 0, 0, 6 * scale, 2 * scale, 3 * scale, scale]
+    f = figure(case, columns)
+    assert f.to_svg() == figure(case).to_svg()
+    assert f.table()[0]["subtree_value"] == 12 * scale
+    left, top, width, height, *_ = f._layout()
+    for radius, turn, row in ((.15, .66, 1), (.15, .67, 2), (.38, .49, 3),
+                              (.38, .51, 4), (.38, .90, 5), (.38, .95, 6)):
+        angle = 2 * math.pi * turn - math.pi / 2
+        x = left + width * (.5 + radius * math.cos(angle))
+        y = top + height * (.5 + radius * math.sin(angle))
+        hit = f.hit_test(x, y, tolerance=0)
+        assert hit and hit["row_index"] == row
+
 def test_flow_skip_links_and_node_identity():
     s=geometry('sankey');flows=[p for p in s.glyphs if p.part=='flow']
     assert len(flows)==12 # 5 edges, one spans an extra column, each quad two triangles

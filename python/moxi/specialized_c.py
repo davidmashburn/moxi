@@ -5,7 +5,8 @@ interaction. Triangular contours are Moxi marching-triangle segments: the pinned
 upstream has no tricontour implementation. No runtime dependency on dataviz.
 """
 from enum import Enum
-from math import cos, sin, pi, hypot, isfinite
+from math import cos, sin, pi, hypot, isfinite, frexp, ldexp
+from sys import float_info
 from datetime import date
 from .specialized import Glyph, GlyphKind, Layout, PALETTE
 from ._scalar import scalar_color, scalar_level_labels
@@ -84,6 +85,18 @@ def _validate_mesh(x,y,triangles):
                     elif not {a,b}&{c,d}:
                         if orient(a,b,c)*orient(a,b,d)<=0 and orient(c,d,a)*orient(c,d,b)<=0 and max(min(x[a],x[b]),min(x[c],x[d]))<=min(max(x[a],x[b]),max(x[c],x[d])) and max(min(y[a],y[b]),min(y[c],y[d]))<=min(max(y[a],y[b]),max(y[c],y[d])):raise ValueError('crossing mesh edges')
 
+def _sector_span(span, weight, total):
+    if not weight:
+        return 0.
+    product = span * weight
+    if float_info.min <= product <= float_info.max:
+        return product / total
+    # Shift both weights by the same power of two so multiplication
+    # does not overflow or round a small sector to the wrong angle.
+    fraction, exponent = frexp(total)
+    return span * ldexp(weight, -exponent) / fraction
+
+
 def layout(layer, data):
     validate(layer)
     mark=WaveCMark(layer.mark)
@@ -154,7 +167,7 @@ def layout(layer, data):
                 if i!=root and totals[i]>0:sector(i,'sector',.45*(depth[i]-1)/maxdepth,.45*depth[i]/maxdepth,a,b,color=PALETTE[branch[i]%4])
                 cursor=a
                 for c in children[i]:
-                    end=cursor+(b-a)*totals[c]/totals[i] if totals[i] else cursor
+                    end = cursor + _sector_span(b - a, totals[c], totals[i])
                     angles[c]=(cursor,end);cursor=end
         else:
             # DFS leaf order, mean child position; exactly the upstream algorithm.
