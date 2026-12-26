@@ -24,6 +24,32 @@ def rejected(mut session: LocalSession, doc: MindMapDocument, generation: Int, v
 comptime INTERRUPT = "--interrupt"
 comptime OPEN = "--open"
 comptime RECOVER = "--recover"
+comptime SYNC_FAILURE = "--sync-failure"
+comptime DURABILITY_WARNING = "Saved, directory durability could not be confirmed"
+
+
+def check_recovery_warning(root: String) raises:
+    var doc = MindMapDocument("Unsaved changes")
+    var session = LocalSession()
+    session.file = LocalFile(root + "/warning.moxi")
+    var warning = session.recover(doc, 1)
+    require(DURABILITY_WARNING in warning, "Lost the adjacent snapshot warning")
+    var adjacent = LocalFile(session.file.path)
+    require(encode(adjacent.load(True)) == encode(doc), "Could not reopen adjacent snapshot")
+    session.file = LocalFile()
+    session.draft = LocalFile(root + "/warning-draft.moxi")
+    warning = session.recover(doc, 2)
+    require(DURABILITY_WARNING in warning, "Lost the private snapshot warning")
+    session.file = LocalFile(root + "/missing/warning.moxi")
+    warning = session.recover(doc, 3)
+    require(DURABILITY_WARNING in warning and session.draft.path + ".recovery" in warning,
+            "Lost the warning or recovery location after fallback")
+    require(session.recovered_generation == 3 and session.saved_generation == 0,
+            "Recovery warning changed save ownership")
+    var draft = LocalFile(session.draft.path)
+    require(encode(draft.load(True)) == encode(doc), "Could not reopen private snapshot")
+    print("PASS directory sync warnings after recovery")
+
 
 
 def journey(root: String, phase: String) raises:
@@ -122,13 +148,16 @@ def journey(root: String, phase: String) raises:
 
 def main() raises:
     var root = argv()[1]
+    if len(argv()) == 3 and argv()[2] == SYNC_FAILURE:
+        check_recovery_warning(root)
+        return
     if len(argv()) == 3:
         journey(root, argv()[2])
         return
     var session = LocalSession()
     session.draft = LocalFile(root + "/draft.moxi")
     var doc = MindMapDocument("First edit")
-    _ = session.recover(doc, 1)
+    require(session.recover(doc, 1) == "", "Ordinary recovery should be quiet")
     var draft_path = session.draft.path
     var draft_digest = session.draft.digest
     rejected(session, doc, 1, destination_file(root + "/missing/map.moxi"))

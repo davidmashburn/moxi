@@ -26,13 +26,14 @@ case "$mode" in
     cat /tmp/moxi-d04-storage-test.log
     python3 -I tests/mindmap/recovery_bounds_test.py "$PWD/dist/moxi-mindmap-storage.dylib"
     python3 tests/mindmap/storage_crash_test.py
-    build_storage -c -o dist/mindmap-storage.o > /tmp/moxi-d04-save-session-build.log 2>&1
+    build_storage -include tests/mindmap/directory_sync_fault.h -c -o dist/mindmap-session-storage.o > /tmp/moxi-d04-save-session-build.log 2>&1
     clang -c -fobjc-arc -Wall -Wextra -Werror native/macos_system_services.m -o dist/mindmap-system.o >> /tmp/moxi-d04-save-session-build.log 2>&1
-    mojo build -I src -Xlinker "$PWD/dist/mindmap-storage.o" -Xlinker "$PWD/dist/mindmap-system.o" -Xlinker -lc++ -Xlinker -lxml2 -Xlinker -framework -Xlinker Cocoa tests/mindmap/save_session.mojo -o dist/moxi-mindmap-save-session >> /tmp/moxi-d04-save-session-build.log 2>&1
+    mojo build -I src -Xlinker "$PWD/dist/mindmap-session-storage.o" -Xlinker "$PWD/dist/mindmap-system.o" -Xlinker -lc++ -Xlinker -lxml2 -Xlinker -framework -Xlinker Cocoa tests/mindmap/save_session.mojo -o dist/moxi-mindmap-save-session >> /tmp/moxi-d04-save-session-build.log 2>&1
     session_dir=$(mktemp -d /tmp/moxi-d04-save-session.XXXXXX)
     trap 'rm -rf "$session_dir"' EXIT
     ./dist/moxi-mindmap-save-session "$session_dir" > /tmp/moxi-d04-save-session.log 2>&1
     cat /tmp/moxi-d04-save-session.log
+    MOXI_TEST_DIRECTORY_SYNC_FAILURE=1 ./dist/moxi-mindmap-save-session "$session_dir" --sync-failure
     cp tests/mindmap/fixtures/supported.mm "$session_dir/original.MM"
     for phase in --interrupt --open --recover; do
       ./dist/moxi-mindmap-save-session "$session_dir" "$phase"

@@ -32,6 +32,10 @@ struct LocalResult:
         if external_call["moxi_mm_result_ok", Int32](self.handle) == 0:
             raise Error(self.text(ResultField.REPORT))
 
+# The ordinary recovery report is quiet in the editor. Successful writes
+# can also return warnings, which must reach the user just like Save warnings.
+comptime RECOVERY_OK = "Recovery snapshot written; saved file unchanged"
+
 struct LocalFile:
     var path: String
     var digest: String
@@ -73,6 +77,17 @@ struct LocalFile:
             self.snapshot = result.text(ResultField.SNAPSHOT)
         elif self.digest != expected:
             self.snapshot = ""
+
+    def recovery_notice(self, failure: String = "") -> String:
+        var notice = String()
+        if self.report != RECOVERY_OK and self.report != "":
+            notice = "Recovery snapshot only: " + self.report
+        if failure == "":
+            return notice^
+        var fallback = failure + "; edits recovered in " + self.path + ".recovery. Use Save As for another destination."
+        if notice != "":
+            fallback += " " + notice
+        return fallback^
 
 def import_mm(path: String) raises -> Tuple[MindMapDocument, String]:
     var owned = path
@@ -148,7 +163,7 @@ struct LocalSession:
             try:
                 self.file.save(doc, True)
                 self.recovered_generation = generation
-                return ""
+                return self.file.recovery_notice()
             except error:
                 warning = String(error)
         # A failed destination or changed open file must not strand new edits.
@@ -157,7 +172,7 @@ struct LocalSession:
             self.draft = draft_file()
         self.draft.save(doc, True)
         self.recovered_generation = generation
-        return "" if warning == "" else warning + "; edits recovered in " + self.draft.path + ".recovery. Use Save As for another destination."
+        return self.draft.recovery_notice(warning)
 
 def choose_file(save: Bool, recovery: Bool = False) raises -> String:
     var directory = recovery_directory() if recovery else ""
