@@ -3,12 +3,17 @@ from moxi import Rect, test_check, SCENE_RECT
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_spec import plot_spec_from_json,plot_from_spec
 
-def check_cells(data: PlotDataTable, expected_keys: List[Int], collapsed_height: Int = -1):
+def check_cells(
+    data: PlotDataTable, expected_keys: List[Int],
+    collapsed_height: Int = -1, zoomed_out: Bool = False,
+):
     var document = String("{\"version\":1,\"title\":\"Wave C: marimekko\",\"composition\":\"layer\",\"facet\":{\"row\":\"\",\"column\":\"\"},\"shared_scales\":{\"x\":true,\"y\":true},\"layers\":[{\"id\":1,\"mark\":\"marimekko\",\"label\":\"marimekko\",\"x\":\"category\",\"y\":\"north\",\"x2\":\"\",\"y2\":\"\",\"color_field\":\"\",\"fill_field\":\"\",\"stroke_field\":\"\",\"size_field\":\"\",\"opacity_field\":\"\",\"text_field\":\"\",\"stat_low_field\":\"\",\"stat_high_field\":\"\",\"median_field\":\"\",\"line_width\":2.0,\"size\":6.0,\"opacity\":1.0,\"tooltip\":\"\",\"color\":[0.25,0.75,1.0,1.0],\"layout_version\":1,\"series_fields\":[\"north\",\"south\"],\"range_fields\":[],\"error_fields\":[],\"total_field\":\"\",\"horizontal\":false,\"percent\":false,\"triangles\":[],\"levels\":[]}],\"encodings\":[{\"layer\":1,\"channel\":\"x\",\"field\":\"category\",\"type\":\"quantitative\",\"literal\":\"\",\"has_literal\":false},{\"layer\":1,\"channel\":\"y\",\"field\":\"north\",\"type\":\"quantitative\",\"literal\":\"\",\"has_literal\":false}],\"transforms\":[],\"scales\":[],\"interactions\":[{\"kind\":\"hover\",\"x_only\":false,\"y_only\":false,\"crosshair\":true,\"tooltip\":true,\"additive\":false},{\"kind\":\"click_select\",\"x_only\":false,\"y_only\":false,\"crosshair\":false,\"tooltip\":false,\"additive\":true},{\"kind\":\"keyboard\",\"x_only\":false,\"y_only\":false,\"crosshair\":false,\"tooltip\":false,\"additive\":false}],\"annotations\":[]}")
     var spec = plot_spec_from_json(document)
     test_check(spec.validate_data(data))
     var plot = plot_from_spec(spec,data,Rect(0,0,640,480))
     plot.set_legend_visible(False)
+    if zoomed_out:
+        plot.set_y_domain(0, 100)
     var scene = plot.build_scene()
     test_check(plot.series[0].count() == len(expected_keys))
     for i in range(plot.series[0].count()):
@@ -156,7 +161,18 @@ def collapsed_first_share():
     # Both cells exist, but only the second has a representable height on screen.
     check_cells(data, [100, 100], 0)
 
+def collapsed_last_share():
+    var data = table()
+    _ = data.append_with_key(100,0,0)
+    _ = data.set_string_field("category",0,"A")
+    _ = data.set_float64_field("north",0,1.0)
+    _ = data.set_float64_field("south",0,1e-7)
+    # The last share still exists in data space. Zooming out leaves only
+    # the first share visible, even at the edge shared with the second.
+    check_cells(data, [100, 100], 1, True)
+
 def main():
+    collapsed_last_share()
     regression_0()
     regression_1()
     regression_2()
