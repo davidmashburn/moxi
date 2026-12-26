@@ -182,7 +182,104 @@ def check_scatter_selection_paint() raises:
     test_check(packet.instance_count() == 1 and packet.instance(0).color.red == theme.mark.red)
 
 
+def bin_source(size: Int, named: Bool) -> PlotDataTable:
+    var data = PlotDataTable()
+    if named:
+        _ = data.add_float_column("value")
+    for i in range(size):
+        _ = data.append_with_key(101 + i, Float32(i), Float32(i))
+        if named:
+            _ = data.set_float_field("value", i, Float32(i))
+    return data^
+
+
+def check_bin_replacement(spec: PlotSpec) raises:
+    var original = bin_source(4, True)
+    var next_data = bin_source(6, True)
+    var incomplete = bin_source(3, False)
+    var view = PlotView(spec, original, Rect(0, 0, 640, 480))
+    var points = view.runtime.plot.point_count(1)
+    test_check(points > 0)
+    var selection = PlotSelection()
+    _ = selection.add(0)
+    view.set_linked_selection(selection)
+    var selected = view.selected_count()
+    test_check(selected > 0)
+    test_check(not view.replace_data(incomplete))
+    test_check(not view.request_data(incomplete))
+    test_check(not view.request_spec(spec, incomplete))
+    view.replace_spec(spec, incomplete)
+    test_check(not view.reactive_dirty())
+    test_check(view.runtime.plot.point_count(1) == points)
+    test_check(view.selected_count() == selected and view.data_table_csv() == original.csv())
+
+    # None of these rejected calls may evict a valid pending snapshot.
+    test_check(view.request_data(next_data))
+    test_check(not view.request_data(incomplete))
+    test_check(not view.replace_data(incomplete))
+    test_check(not view.request_spec(spec, incomplete))
+    view.replace_spec(spec, incomplete)
+    test_check(view.rebuild_if_dirty() and view.data_table_csv() == next_data.csv())
+    test_check(not view.rebuild_if_dirty())
+    test_check(view.replace_data(original))
+
+    # Validate data against the queued specification, even when the
+    # currently displayed specification does not require this column.
+    var plain = PlotSpec()
+    _ = plain.add_histogram("plain", "x", 4)
+    view.replace_spec(plain, incomplete)
+    test_check(view.request_spec(spec, next_data))
+    test_check(not view.request_data(bin_source(5, False)))
+    test_check(view.rebuild_if_dirty() and view.data_table_csv() == next_data.csv())
+
+
+def check_bin_sources() raises:
+    var histogram = PlotSpec()
+    _ = histogram.add_histogram("frequency", "value", 4)
+    check_bin_replacement(histogram)
+    var density = PlotSpec()
+    _ = density.add_density("distribution", "value", 4)
+    check_bin_replacement(density)
+    var heat = PlotSpec()
+    _ = heat.add_heatmap("grid", "x", "value", 4, 4)
+    check_bin_replacement(heat)
+    var hexagons = PlotSpec()
+    _ = hexagons.add_hexbin("grid", "value", "y", 4, 4)
+    check_bin_replacement(hexagons)
+
+    # The histogram cannot supply its own missing input. An earlier
+    # transform can supply it, but a later transform cannot.
+    var data = bin_source(4, False)
+    var missing = PlotSpec()
+    _ = missing.add_histogram("frequency", "count", 4)
+    test_check(not missing.validate_data(data))
+    var derived = PlotSpec()
+    derived.add_rolling_mean("y", "value", 2)
+    _ = derived.add_histogram("frequency", "value", 4)
+    test_check(derived.validate_data(data))
+    var late = PlotSpec()
+    _ = late.add_histogram("frequency", "value", 4)
+    late.add_calculate_constant("value", 1)
+    test_check(not late.validate_data(data))
+
+    # Density retains the histogram's bin counts and upper edges.
+    var chain = PlotSpec()
+    _ = chain.add_density("distribution", "y", 4)
+    _ = chain.add_histogram("frequency", "count", 4)
+    test_check(chain.validate_data(data))
+    var view = PlotView(chain, data, Rect(0, 0, 640, 480))
+    test_check(view.replace_data(bin_source(6, False)))
+    test_check(view.runtime.plot.point_count(2) == 4)
+    var grid = PlotSpec()
+    _ = grid.add_density("distribution", "y", 4)
+    _ = grid.add_heatmap("grid", "x2", "count", 2, 2)
+    test_check(view.request_spec(grid, data))
+    test_check(view.rebuild_if_dirty())
+    test_check(view.runtime.plot.point_count(2) > 0)
+
+
 def main() raises:
+    check_bin_sources()
     test_check(svg_has_finite_values('<text dominant-baseline="alphabetic">A</text>'))
     for invalid in [
         '<text dominant-baseline="nan">A</text>',

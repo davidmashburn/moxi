@@ -1027,9 +1027,9 @@ struct PlotSpec:
             okay = False
         for transform_index in range(len(self.transforms)):
             var transform = self.transforms[transform_index]
-            if transform.field.count_codepoints() > 0 and data.field_kind(transform.field) == 0 and not _derived_field_available(self.transforms, transform.field):
+            if transform.field.count_codepoints() > 0 and data.field_kind(transform.field) == 0 and not _derived_field_available(self.transforms, transform.field, transform_index):
                 okay = False
-            if transform.second_field.count_codepoints() > 0 and data.field_kind(transform.second_field) == 0 and not _derived_field_available(self.transforms, transform.second_field):
+            if transform.second_field.count_codepoints() > 0 and data.field_kind(transform.second_field) == 0 and not _derived_field_available(self.transforms, transform.second_field, transform_index):
                 okay = False
         self.valid = okay
         return okay

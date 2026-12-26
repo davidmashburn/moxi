@@ -89,16 +89,17 @@ struct PlotTransform(ImplicitlyCopyable):
 def _derived_field_available(
     transforms: List[PlotTransform],
     field: String,
+    before: Int = -1,
 ) -> Bool:
-    """Return whether a recipe transform materializes a named output field."""
-    for index in range(len(transforms)):
+    """Check for an output available before a transform or at the final layer."""
+    for index in range(before if before >= 0 else len(transforms)):
         var transform = transforms[index]
         if transform.output_field == field:
             return True
-        if transform.kind == TRANSFORM_HISTOGRAM:
+        if transform.kind == TRANSFORM_HISTOGRAM or transform.kind == TRANSFORM_DENSITY:
             if field == "x" or field == "y" or field == "x2" or field == "count":
                 return True
-        elif transform.kind == TRANSFORM_DENSITY or transform.kind == TRANSFORM_ECDF:
+        elif transform.kind == TRANSFORM_ECDF:
             if field == "x" or field == "y":
                 return True
         elif transform.kind == TRANSFORM_BOX:
