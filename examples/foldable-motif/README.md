@@ -46,13 +46,14 @@ All six fields are required; extra fields and other formats/versions are rejecte
 
 ## Repeat the check
 
-With Node, Playwright and Google Chrome already present locally, run the following from the repository root. If Playwright lives outside the normal Node lookup path, set `NODE_PATH` to the installed package's parent directory. The browser context runs offline.
+With Node, Playwright and Google Chrome already present locally, run the following from the repository root. If Playwright lives outside the normal Node lookup path, set `NODE_PATH` to the installed package's parent directory. The first three checks use an offline browser context. The navigation check also serves the supplied HTML on loopback to exercise browser caching; it makes no external requests.
 
 ```sh
 examples/foldable-motif/build.sh /tmp/accordion.html
 node examples/foldable-motif/check.cjs /tmp/accordion.html /tmp/accordion-frames
 node examples/foldable-motif/editing-check.cjs /tmp/accordion.html /tmp/accordion-editing
 node examples/foldable-motif/document-check.cjs /tmp/accordion.html /tmp/accordion-documents
+node examples/foldable-motif/navigation-check.cjs /tmp/accordion.html /tmp/accordion-navigation chrome
 ```
 
 The check compares all 76 geometry samples with the analytic camera and unit-length constraints, exercises both picking directions, keyboard traversal, preview/cancel, edit/undo, range endpoints and invalid inputs, and checks the stacked layout at 390 CSS pixels. Regressions cover measurement attachment/undo during numeric drafts and slider previews, explicit cancellation without an implicit commit, and a pointer click at the center of the neighboring folded panel at 10 mm pitch and 75° tilt. The optional last argument writes six walkthrough screenshots plus four regression screenshots. Open the [offline slideshow](../../artifacts/demo-slideshows/v11-foldable-motif/index.html) for the recorded walkthrough.
@@ -60,6 +61,8 @@ The check compares all 76 geometry samples with the analytic camera and unit-len
 `editing-check.cjs` checks shared opening against tilt entry, direct pointer/numeric parity for all three circles, real Tab traversal, arrow steps and endpoints, in-flight cancellation and limits, rejected drafts, every panel's centroid in each view at pitch/tilt bounds, and measurement interleaved with flat/folded edits and undo. It repeats these at 1180 × 900 and 390 × 844 CSS pixels, then checks the original offline deck's images and navigation. Its required output directory receives screenshots and a scenario record with source/build hashes. See the separate [current editing evidence](../../artifacts/demo-slideshows/v11-foldable-motif/flat-folded-editing/README.md); the original deck and captures retain their historical baseline.
 
 `document-check.cjs` exports through the visible button and imports the actual download through the file chooser in a newly launched Chrome process. At 1180, 390 and 320 CSS pixels it checks committed-only exports with valid previews and invalid drafts, imported geometry/selection/measurement, reload/reimport, atomic undo and prior history, identical-geometry imports, schema/type/range/size rejection, synthetic file-read failure, cancellation, same-file correction, delayed reads during edits, overlapping file selections and boundary documents. The check verifies trusted input and change events for file selection. It uses Chrome DevTools Protocol chooser interception with cancellation enabled to verify a trusted cancel event. This requires Chrome support for that option and does not exercise the OS picker. It records exact sources/build hashes, scenarios, exported JSON and screenshots in its required output directory. See [saved-document evidence](../../artifacts/demo-slideshows/v11-foldable-motif/saved-document/README.md). Use temporary output directories to preserve historical captures.
+
+`navigation-check.cjs` compares form controls, active panels, geometry readouts and actual exported JSON after Back and reload, then exercises the next panel selection and handle edit. It covers numeric drafts, handle previews and invalid drafts. Fresh documents restart the fixture; genuine cached documents retain their model, pending edits and history. Chrome must produce a real `pageshow.persisted` return on loopback for the check to pass. Pass `webkit` instead of `chrome` to run the same scenarios there; the evidence reports when that engine does not supply a cached return. Set `PLAYWRIGHT_EXECUTABLE_PATH` only when using an existing browser outside Playwright's default location. The output directory must not already exist; choose a distinct path for each build, engine and repetition. It receives results with the built HTML hash, exports and screenshots.
 
 ## Evidence limits
 

@@ -418,6 +418,14 @@ $('document-file').onchange = async () => {
     if (request === importSequence) $('import-document').disabled = false;
   }
 };
+// Fresh history navigation can restore form controls after script startup.
+// Reconcile them with this model; cached documents retain drafts and previews.
+window.addEventListener('pageshow', event => {
+  if (event.persisted) return;
+  syncInputs();
+  $('pick').value = selected;
+  draw();
+});
 syncInputs();
 draw();
 </script></html>
