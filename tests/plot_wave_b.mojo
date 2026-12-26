@@ -8,7 +8,7 @@ from moxi_plot.plot_spec import plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotPoint, PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_marks import PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
+from moxi_plot.plot_marks import PLOT_POLAR, PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi.plot_selection import PlotSelection
@@ -251,6 +251,23 @@ def check_case(name: String, document: String, data: PlotDataTable, output: Stri
             found = True
     test_check(found)
     var hit = view.runtime.hit_test(hit_position,1)
+    var ink_spec = plot_spec_from_json(document)
+    ink_spec.layers[0].color = Color(1, 1, 1, 0)
+    test_check(ink_spec.validate() and ink_spec.validate_data(data))
+    var ink_view = PlotView(ink_spec,data,Rect(0,0,640,480))
+    var ink_hit = ink_view.runtime.hit_test(hit_position,1)
+    if spec.layers[0].mark == PLOT_GAUGE:
+        # The dark dial draws the transparent accent. The light dial chooses opaque ink.
+        test_check(not ink_hit.found())
+        ink_view.runtime.plot.background = Color(1, 1, 1, 1)
+        test_check(ink_view.runtime.hit_test(hit_position,1).row_key == hit.row_key)
+    elif (
+        spec.layers[0].mark == PLOT_POLAR or spec.layers[0].mark == PLOT_BEESWARM
+        or spec.layers[0].mark == PLOT_VIOLIN or spec.layers[0].mark == PLOT_RIDGELINE
+    ):
+        test_check(not ink_hit.found())
+    else:
+        test_check(ink_hit.found() and ink_hit.row_key == hit.row_key)
     var layer_id = view.runtime.plot.series[0].id
     var initial_opacity = view.runtime.plot.series[0].opacity
     test_check(view.runtime.plot.set_series_opacity(layer_id, 0))

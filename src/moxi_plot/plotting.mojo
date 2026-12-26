@@ -1146,10 +1146,21 @@ struct Plot:
             return False
         return True
 
+    def _gauge_uses_accent(self, ink: Color) -> Bool:
+        """Choose the higher contrast needle and pivot color on a single dial."""
+        if len(self.series) != 1 or self.series[0].kind != PLOT_GAUGE or not self.series[0].has_layout_domain:
+            return False
+        var surface = _gauge_luma(self.background)
+        return abs(_gauge_luma(self.series[0].color) - surface) > abs(_gauge_luma(ink) - surface)
+
     def point_style_allows_hit(self, series_index: Int, point: PlotPoint, *, selected_marker: Bool = False) -> Bool:
         """Skip invisible layout glyphs and row marks that use the point or series color."""
-        if point.glyph.value != PlotGlyphKind.ROW.value and self.series[series_index].opacity * point.opacity <= 0:
-            return False
+        if point.glyph.value != PlotGlyphKind.ROW.value:
+            # Individual bands, samples and decorations can override the layer color.
+            var ink = point.color if point.has_color else self.series[series_index].color
+            if point.interactive and self._gauge_uses_accent(ink):
+                ink = self.series[0].color
+            return ink.alpha * (self.series[series_index].opacity * point.opacity) > 0
         var kind = self.series[series_index].kind
         if not (
             kind == PLOT_GROUPED_BAR or kind == PLOT_STACKED_BAR or kind == PLOT_CANDLESTICK
@@ -2617,17 +2628,13 @@ struct Plot:
                         endpoint.y = source_point.y2
                         var end = self._screen_point(endpoint)
                         var identity = 500000 + series_index * 100000 + point_index
-                        if (len(self.series) == 1 and self.series[0].kind == PLOT_GAUGE
-                            and self.series[0].has_layout_domain and source_point.interactive):
-                            # Prefer the layer accent on dark dials and Python ink on
-                            # light ones. A thin ink edge separates matching bands.
+                        if source_point.interactive and self._gauge_uses_accent(point_color):
                             var accent = self.series[0].color
-                            var surface = _gauge_luma(self.background)
-                            if abs(_gauge_luma(accent) - surface) > abs(_gauge_luma(point_color) - surface):
-                                if source_point.glyph.value == PlotGlyphKind.SEGMENT.value:
-                                    scene.append_line(700000, point, end, point_color, self.series[0].line_width + 2)
-                                    scene.commands[len(scene.commands) - 1].set_opacity(point_opacity * accent.alpha)
-                                point_color = accent
+                            if source_point.glyph.value == PlotGlyphKind.SEGMENT.value:
+                                # A thin ink edge separates matching bands.
+                                scene.append_line(700000, point, end, point_color, self.series[0].line_width + 2)
+                                scene.commands[len(scene.commands) - 1].set_opacity(point_opacity * accent.alpha)
+                            point_color = accent
                         if source_point.glyph.value == PlotGlyphKind.POLYLINE.value:
                             var path = ScenePath(ScenePathStorage.EXTENDED)
                             for j in range(len(source_point.vertices)):
@@ -3200,11 +3207,6 @@ struct Plot:
                     continue
                 if not self.point_style_allows_hit(series_index, source):
                     continue
-                if bullet:
-                    # Bands and target have their own ink even when the measure is transparent.
-                    var alpha = source.color.alpha if source.has_color else self.series[series_index].color.alpha
-                    if alpha * (self.series[series_index].opacity * source.opacity) <= 0:
-                        continue
                 var screen = self._screen_point(
                     self.series[series_index].points[point_index]
                 )
