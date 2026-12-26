@@ -6,7 +6,7 @@ Regular contours use marching squares with the dataviz 0.15.0 center rule.
 """
 from enum import Enum
 from sys import float_info
-from math import cos, sin, pi, sqrt, exp, isfinite, floor, fsum
+from math import cos, sin, pi, sqrt, exp, isfinite, floor, fsum, ulp
 from .specialized import Glyph, GlyphKind, Layout, PALETTE, INK
 from ._scalar import scalar_color, scalar_level_labels, scalar_band_labels
 
@@ -68,10 +68,14 @@ def _extent(values):
     return lo-pad, hi+pad
 
 
-def _density(values):
+def _density(values, axis=None):
     lo, hi = min(values), max(values)
+    start, end = lo, hi
+    if axis is not None:
+        origin, extent = axis
+        start, end = (lo-origin)/extent, (hi-origin)/extent
     if lo == hi:
-        return [lo]*KDE_SAMPLES, [1.]*KDE_SAMPLES
+        return [start]*KDE_SAMPLES, [1.]*KDE_SAMPLES
     # KDE shape is affine-invariant. Center and scale before computing its
     # variance so large origins and tiny units cannot erase the dispersion.
     span = hi-lo
@@ -80,7 +84,7 @@ def _density(values):
     std = sqrt(fsum((v-mean)**2 for v in unit_values)/len(values))
     bandwidth = .9*std*len(values)**(-.2)
     fractions = [i/(KDE_SAMPLES-1) for i in range(KDE_SAMPLES)]
-    samples = [lo+span*t for t in fractions]
+    samples = [start+(end-start)*t for t in fractions]
     # The common Gaussian normalization cancels when normalizing the peak.
     density = [fsum(exp(-.5*((t-v)/bandwidth)**2) for v in unit_values) for t in fractions]
     peak = max(density)
@@ -123,7 +127,7 @@ def _regions(vertices, level, above, center_above):
     return runs
 
 
-def layout(layer, data, width=560., height=416.):
+def layout(layer, data, width=560., height=416., *, for_render=False):
     validate(layer)
     mark = WaveBMark(layer.mark)
     cats = list(data.column(layer.x)); n = len(cats)
@@ -208,6 +212,16 @@ def layout(layer, data, width=560., height=416.):
             for i,p in enumerate(pts):point(i,'indicator:'+str(j),p,color)
     elif mark in DISTRIBUTIONS:
         groups=list(dict.fromkeys(cats));xd=(-.5,len(groups)-.5)
+        axis = None
+        if for_render and mark in (WaveBMark.VIOLIN, WaveBMark.RIDGELINE):
+            # When adjacent input floats are a pixel apart, interpolating in
+            # source units can collapse the sample grid. Project each group's
+            # endpoints onto one shared axis before interpolating its curve.
+            low, high = min(v), max(v)
+            pixels = height if mark is WaveBMark.VIOLIN else width
+            if low < high and high-low <= max(ulp(low), ulp(high))*max(pixels, KDE_SAMPLES):
+                axis = low, high-low
+                yd = _extent((0., 1.))
         for g,category in enumerate(groups):
             ids=[i for i,c in enumerate(cats) if c==category];values=[v[i] for i in ids]
             if mark is WaveBMark.BEESWARM:
@@ -221,7 +235,7 @@ def layout(layer, data, width=560., height=416.):
                             point(ids[j],'sample',(g+offset*len(groups)/max(1.,width),values[j]))
                         start=end
             else:
-                samples,density=_density(values)
+                samples,density=_density(values, axis)
                 if mark is WaveBMark.VIOLIN:
                     pts=[(g+.32*d,x) for x,d in zip(samples,density)]+[(g-.32*d,x) for x,d in reversed(list(zip(samples,density)))]
                 else:
@@ -229,7 +243,7 @@ def layout(layer, data, width=560., height=416.):
                     pts=[(samples[0],base)]+[(x,base+RIDGELINE_PEAK_HEIGHT*d) for x,d in zip(samples,density)]+[(samples[-1],base)]
                 poly(ids,'density',pts)
         if mark is WaveBMark.RIDGELINE:
-            xd,yd=_extent(v),(0.,float(len(groups)-1)+RIDGELINE_PEAK_HEIGHT)
+            xd,yd=yd,(0.,float(len(groups)-1)+RIDGELINE_PEAK_HEIGHT)
     elif mark is WaveBMark.STREAMGRAPH:
         if n<2 or any(x<0 for s in series for x in s):raise ValueError('streamgraph needs two categories and nonnegative series')
         totals=[sum(s[i] for s in series) for i in range(n)];running=[-t/2 for t in totals]

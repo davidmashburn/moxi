@@ -1189,7 +1189,7 @@ class Figure:
             if layer.layout_version != LayoutVersion.SPECIALIZED:
                 yield layer, self._screen_geometry(layer, shared_domains)
                 continue
-            result = layout(layer, self.data, width, height)
+            result = layout(layer, self.data, width, height, for_render=True)
             for glyph in result.glyphs:
                 if glyph.kind is GlyphKind.POINT and glyph.size <= 0:
                     # A positive punchcard count can underflow when converted

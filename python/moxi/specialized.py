@@ -154,11 +154,11 @@ def _percent_ends(values: List[Union[int, float]]) -> List[float]:
     return [float(end * 100 / prefix[-1]) for end in prefix]
 
 
-def layout(layer: Any, data: Any, width: float = 560., height: float = 416.) -> Layout:
+def layout(layer: Any, data: Any, width: float = 560., height: float = 416., *, for_render: bool = False) -> Layout:
     validate_layout(layer)
     from .wave_b import WaveBMark, layout as wave_b_layout
     if layer.mark in WaveBMark._value2member_map_:
-        return wave_b_layout(layer, data, width, height)
+        return wave_b_layout(layer, data, width, height, for_render=for_render)
     from .specialized_c import WaveCMark, layout as wave_c_layout
     if layer.mark in WaveCMark._value2member_map_:
         return wave_c_layout(layer, data)
