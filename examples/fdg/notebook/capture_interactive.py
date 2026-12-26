@@ -126,6 +126,18 @@ def main():
                 page.wait_for_function(f"{WIDGETS}[0].moxi.life==='failed'")
                 assert page.evaluate(f"Object.values({WIDGETS}[0].moxi.resources).every(v=>!v)")
                 assert inspect(1)==before_b;capture('07-failure.png')
+                # The failed output still shows the last selection and layout.
+                with page.expect_download() as stopped:
+                    page.locator('.moxi-export').first.click()
+                assert page.locator('.moxi-svg svg').first.evaluate("""(visible, text) => {
+                    const wrapper = document.createElement('div');
+                    wrapper.innerHTML = text;
+                    const saved = wrapper.querySelector('svg');
+                    // Inline display normalizes the outer viewport for responsive sizing.
+                    for (const attr of ['viewBox', 'width', 'height', 'preserveAspectRatio'])
+                        saved.setAttribute(attr, visible.getAttribute(attr));
+                    return saved.isEqualNode(visible);
+                }""", stopped.value.path().read_text(encoding='utf-8')), 'Stopped output exported a different graph'
                 code('a.set_backend_available(True)');page.locator('.moxi-retry').first.click()
                 page.wait_for_function(f"{WIDGETS}[0].moxi.life==='live'");capture('08-recovery.png')
                 with page.expect_download() as downloaded:page.locator('.moxi-export').first.click()

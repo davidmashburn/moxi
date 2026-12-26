@@ -80,14 +80,16 @@ export default {render({model,el}) {
   el.innerHTML=`<section class="moxi-inline" style="box-sizing:border-box;max-width:100%;min-width:0;border:1px solid #9aabba;border-radius:8px;padding:12px;background:#f4f7fa;color:#182e43"><h3 style="margin:0 0 8px;overflow-wrap:anywhere"></h3><div role="status" class="moxi-status" style="overflow-wrap:anywhere"></div><div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0"><button class="moxi-retry">Retry backend</button><button class="moxi-export">Export current SVG</button><button class="moxi-close">Dispose output</button></div><p style="margin:4px 0;font-size:12px">At narrow widths, scroll the graph horizontally to reach all controls.</p><div class="moxi-viewport" role="region" aria-label="Scrollable graph viewport" tabindex="0" style="max-width:100%;overflow-x:auto"><div class="moxi-surface" tabindex="0" role="application" aria-label="Moxi force-directed graph" style="position:relative;width:100%;min-width:${MIN_SURFACE_WIDTH}px;height:620px;touch-action:none;outline-offset:2px"><div class="moxi-svg" style="width:100%;height:100%"></div></div></div></section>`;
   const status=el.querySelector('.moxi-status'), surface=el.querySelector('.moxi-surface'), svg=el.querySelector('.moxi-svg');
   el.querySelector('h3').textContent=model.get('title');
-  svg.innerHTML=model.get('fallback');
+  // Keep the displayed frame available after a stopped backend releases its owner.
+  let displayedSVG=model.get('fallback');
+  svg.innerHTML=displayedSVG;
   function normalizeSVG() { const s=svg.querySelector('svg');if(s){s.setAttribute('viewBox',`0 0 ${width} ${height}`);s.setAttribute('width','100%');s.setAttribute('height','100%');s.setAttribute('preserveAspectRatio','none');} }
   normalizeSVG();
   function setLife(value,text){life=value;el.dataset.moxiLife=value;status.textContent=text;}
   function snapshot(){return {selected:owner.inspect(-1,AppField.selected),paused:!!owner.inspect(-1,AppField.paused),panX:owner.inspect(-1,AppField.panX),panY:owner.inspect(-1,AppField.panY),zoom:owner.inspect(-1,AppField.zoom),releases:releaseCount,dragging:active!==null};}
   function draw(){
     const frame=owner.render();semantics=frame.semantics;sample(measures.wasmTransferMs,frame.transferMs);
-    const start=performance.now();svg.innerHTML=frame.svg;normalizeSVG();sample(measures.domSubmitMs,performance.now()-start);
+    const start=performance.now();svg.innerHTML=frame.svg;displayedSVG=frame.svg;normalizeSVG();sample(measures.domSubmitMs,performance.now()-start);
   }
   function releaseCapture(){if(active!==null){const pointer=active;active=null;try{surface.releasePointerCapture(pointer);}catch{}}}
   function stopRuntime(){
@@ -193,12 +195,11 @@ export default {render({model,el}) {
   el.querySelector('.moxi-retry').addEventListener('click',connect,{signal:toolbar.signal});
   el.querySelector('.moxi-close').addEventListener('click',()=>dispose(),{signal:toolbar.signal});
   function exportSVG(){
-    const content=owner?owner.render().svg:model.get('fallback');
-    const url=URL.createObjectURL(new Blob([content],{type:'image/svg+xml'}));
+    const url=URL.createObjectURL(new Blob([displayedSVG],{type:'image/svg+xml'}));
     const a=document.createElement('a');a.href=url;a.download='moxi-graph.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),0);
   }
   el.querySelector('.moxi-export').addEventListener('click',exportSVG,{signal:toolbar.signal});
-  function dispose(){if(life===Life.disposed)return;stopRuntime();channel.dispose();toolbar.abort();setLife(Life.disposed,'Disposed · animation, pointers, observers and comm listener released');}
+  function dispose(){if(life===Life.disposed)return;stopRuntime();channel.dispose();toolbar.abort();displayedSVG='';setLife(Life.disposed,'Disposed · animation, pointers, observers and comm listener released');}
   // Read-only app inspection and bounded metrics for the real-browser checks.
   el.moxi={get life(){return life;},get owner(){return owner;},get runtime(){return runtime;},get channel(){return channel;},get measures(){return measures;},get resources(){return {raf:!!raf,inputRaf:!!inputRaf,timer:!!timer,observer:!!observer,listeners:!!controller};},snapshot,dimensions:()=>({width,height}),dispose};
   connect();
