@@ -62,6 +62,20 @@ def _domain(values: Sequence[float]) -> Tuple[float, float]:
     return low - padding, high + padding
 
 
+_BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
+
+
+def _body_domain(
+    values: Sequence[float],
+    rects: Sequence[Tuple[float, float, float, float, float]],
+) -> Tuple[float, float]:
+    """Fit complete bodies while retaining existing padding when sufficient."""
+    low, high = _domain(values)
+    for left, _, right, _, _ in rects:
+        low, high = min(low, left), max(high, right)
+    return low, high
+
+
 def _scale(value: float, low: float, high: float, pixels: float, invert: bool = False) -> float:
     span = high - low
     if abs(span) > float_info.max and math.isfinite(low) and math.isfinite(high):
@@ -284,8 +298,8 @@ class Figure:
                         "y": py,
                     }
             for row_index, (left, top, right, bottom, _) in enumerate(geometry.rects):
-                if layer.mark == WaveAMark.CANDLESTICK:
-                    # Exports retain a one-pixel body for doji and tiny candles.
+                if layer.mark in _BODY_MARKS:
+                    # Match minimum body extents used by the exporters.
                     right = max(right, left + geometry.rect_min_size)
                     bottom = max(bottom, top + geometry.rect_min_size)
                 if left <= x <= right and top <= y <= bottom:
@@ -912,7 +926,7 @@ class Figure:
             stacked_extrema = list(y_values[:count])
             stacked_extrema.extend(positive.values())
             stacked_extrema.extend(negative.values())
-            return _Geometry("bars", _domain(x_values), _domain([0.0] + stacked_extrema), points=points, rects=rects, colors=colors, opacities=opacities, sizes=sizes)
+            return _Geometry("bars", _body_domain(x_values, rects), _domain([0.0] + stacked_extrema), points=points, rects=rects, colors=colors, opacities=opacities, sizes=sizes)
 
         if mark == "waterfall":
             width = self._step(x_values, fallback=1.0) * 0.72
@@ -927,7 +941,7 @@ class Figure:
                 points.append((x_values[index], (bottom + top) * 0.5))
                 extrema.extend((bottom, top))
                 style(index)
-            return _Geometry("bars", _domain(x_values), _domain(extrema), points=points, rects=rects, colors=colors, opacities=opacities, sizes=sizes)
+            return _Geometry("bars", _body_domain(x_values, rects), _domain(extrema), points=points, rects=rects, colors=colors, opacities=opacities, sizes=sizes)
 
         if mark == "candlestick":
             width = self._step(x_values, fallback=1.0) * 0.62
@@ -948,7 +962,8 @@ class Figure:
                 points.append((x_values[index], closed))
                 extrema.extend((low, high))
                 style(index)
-            return _Geometry("candlestick", _domain(x_values), _domain(extrema), points=points, rects=rects, segments=segments, colors=colors, opacities=opacities, sizes=sizes)
+            x_domain = _body_domain(x_values, rects)
+            return _Geometry("candlestick", x_domain, _domain(extrema), points=points, rects=rects, segments=segments, colors=colors, opacities=opacities, sizes=sizes)
 
         if mark in {"gantt", "span_chart"}:
             y_step = self._step(y_values, fallback=1.0)
@@ -1130,7 +1145,12 @@ class Figure:
         result.sizes = list(raw.sizes)
         for x0, y0, x1, y1, weight in raw.rects:
             first, second = project(x0, y0), project(x1, y1)
-            result.rects.append((min(first[0], second[0]), min(first[1], second[1]), max(first[0], second[0]), max(first[1], second[1]), weight))
+            x_min, x_max = sorted((first[0], second[0]))
+            if layer.mark in _BODY_MARKS:
+                # Leave room for the one-pixel painted body at the right edge.
+                if x_min + result.rect_min_size > left + plot_width:
+                    x_min = left + plot_width - result.rect_min_size
+            result.rects.append((x_min, min(first[1], second[1]), x_max, max(first[1], second[1]), weight))
         result.polygons = [[project(x, y) for x, y in polygon] for polygon in raw.polygons]
         result.segments = []
         for x0, y0, x1, y1 in raw.segments:
