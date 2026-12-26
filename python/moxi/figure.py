@@ -62,6 +62,31 @@ def _domain(values: Sequence[float]) -> Tuple[float, float]:
     return low - padding, high + padding
 
 
+def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, List[int]]:
+    """Assign samples before projecting any unrepresentable bin edges."""
+    low, high = min(values), max(values)
+    if low == high:
+        low, high = low - 0.5, high + 0.5
+        if high == low or high - low != 1.0:
+            return 0.0, 1.0, 1.0 / bins, [bins // 2] * len(values)
+    width = (high - low) / bins
+    # A finite axis can have an infinite span or a bin narrower than the
+    # spacing of its coordinates. If even half the precision of the bin
+    # width is lost in an edge, compute these indices exactly and draw
+    # in bin units so even an interior edge between adjacent floats survives.
+    if (not math.isfinite(width) or width < float_info.min
+            or width * math.sqrt(float_info.epsilon) <= max(math.ulp(low), math.ulp(high))
+            or not math.isfinite(low + (bins - 1) * width + width)):
+        from fractions import Fraction
+
+        origin = Fraction(low)
+        scale = bins / (Fraction(high) - origin)
+        indices = [min(bins - 1, int((Fraction(value) - origin) * scale)) for value in values]
+        return 0.0, float(bins), 1.0, indices
+    indices = [max(0, min(bins - 1, math.floor((value - low) / width))) for value in values]
+    return low, high, width, indices
+
+
 _HEAT_MARKS = frozenset({"heatmap", "hexbin"})
 _BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
 _INTERVAL_MARKS = frozenset({"gantt", "span_chart"})
@@ -648,23 +673,20 @@ class Figure:
         bins = max(1, int(transform.limit))
         if not values:
             return _Geometry("line" if density else "bars", (0.0, 1.0), (0.0, 1.0))
-        minimum, maximum = min(values), max(values)
-        if minimum == maximum:
-            minimum -= 0.5
-            maximum += 0.5
-        width = (maximum - minimum) / float(bins)
-        if width <= 0.0:
-            width = 1.0
+        minimum, maximum, width, indices = _bin_axis(values, bins)
         counts = [0] * bins
-        for value in values:
-            index = int(math.floor((value - minimum) / width))
-            index = max(0, min(bins - 1, index))
+        for index in indices:
             counts[index] += 1
         if density:
+            # Density uses its own vertical scale. Keep the same proportions
+            # in count units if the normalizing factor or peak overflows.
+            divisor = len(values) * width
+            if not math.isfinite(divisor) or not math.isfinite(max(counts) / divisor):
+                divisor = 1.0
             points = []
             for index, count in enumerate(counts):
                 lower = minimum + index * width
-                points.append((lower, count / (len(values) * width)))
+                points.append((lower, count / divisor))
             maximum_y = max((point[1] for point in points), default=1.0)
             return _Geometry("line", (minimum, maximum), (0.0, maximum_y if maximum_y > 0.0 else 1.0), points=points)
         rects = []
@@ -762,20 +784,10 @@ class Figure:
         bins_x, bins_y = max(1, int(transform.limit)), max(1, int(transform.window))
         if not pairs:
             return _Geometry(kind, (0.0, 1.0), (0.0, 1.0))
-        minimum_x, maximum_x = min(x for x, _ in pairs), max(x for x, _ in pairs)
-        minimum_y, maximum_y = min(y for _, y in pairs), max(y for _, y in pairs)
-        if minimum_x == maximum_x:
-            minimum_x -= 0.5
-            maximum_x += 0.5
-        if minimum_y == maximum_y:
-            minimum_y -= 0.5
-            maximum_y += 0.5
-        width_x = (maximum_x - minimum_x) / float(bins_x)
-        width_y = (maximum_y - minimum_y) / float(bins_y)
+        minimum_x, maximum_x, width_x, x_bins = _bin_axis([x for x, _ in pairs], bins_x)
+        minimum_y, maximum_y, width_y, y_bins = _bin_axis([y for _, y in pairs], bins_y)
         counts = [0] * (bins_x * bins_y)
-        for x, y in pairs:
-            index_x = max(0, min(bins_x - 1, int(math.floor((x - minimum_x) / width_x))))
-            index_y = max(0, min(bins_y - 1, int(math.floor((y - minimum_y) / width_y))))
+        for index_x, index_y in zip(x_bins, y_bins):
             counts[index_y * bins_x + index_x] += 1
         maximum_count = max(counts, default=1)
         rects = []
