@@ -516,7 +516,31 @@ def _interpolate(a: _ScalarVertex, b: _ScalarVertex, level: Float64) -> _ScalarV
     return _ScalarVertex(a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),level)
 
 
-def _regions(vertices: List[_ScalarVertex], level: Float64, above: Bool, center: Float64) -> List[List[_ScalarVertex]]:
+def _center_above(corners: List[_ScalarVertex], level: Float64) -> Bool:
+    # Grow an exact expansion of sum(z) - 4*level. Each FastTwoSum keeps
+    # the rounding error in a lower lane, from smallest to largest.
+    var errors = SIMD[DType.float64, 4](0)
+    var total = -4*level
+    for i in range(4):
+        var x = corners[i].z
+        for j in range(i+1):
+            var y = total if j == i else errors[j]
+            if abs(x) < abs(y):
+                x, y = y, x
+            var high = x + y
+            errors[j] = y - (high - x)
+            x = high
+        total = x
+    # The most significant nonzero component determines the sign.
+    if total != 0:
+        return total > 0
+    for i in range(4):
+        if errors[3-i] != 0:
+            return errors[3-i] > 0
+    return False
+
+
+def _regions(vertices: List[_ScalarVertex], level: Float64, above: Bool, center_above: Bool) -> List[List[_ScalarVertex]]:
     # Start outside so each retained boundary run has two crossing endpoints.
     var runs = List[List[_ScalarVertex]]()
     var start = -1
@@ -538,7 +562,7 @@ def _regions(vertices: List[_ScalarVertex], level: Float64, above: Bool, center:
             runs[len(runs)-1].append(_interpolate(a,b,level))
         if inside:
             runs[len(runs)-1].append(b)
-    if len(runs) > 1 and (center > level) == above:
+    if len(runs) > 1 and center_above == above:
         var joined = List[_ScalarVertex]()
         for run in runs:
             joined.extend(run.copy())
@@ -584,13 +608,25 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
                 for k in range(1,_CONTOUR_BANDS):
                     var level = _grid_boundary(lo,hi,k)
                     if cell_lo <= level and level < cell_hi:
-                        for run in _regions(vertices,level,center <= level,center):
+                        # Only an interior saddle needs a topology decision.
+                        # Preserve endpoint order and the walk at local minima.
+                        var center_above = center > level
+                        var a_high = vertices[0].z > level
+                        var b_high = vertices[1].z > level
+                        if (cell_lo < level and a_high != b_high
+                            and a_high == (vertices[2].z > level)
+                            and b_high == (vertices[3].z > level)):
+                            center_above = _center_above(vertices,level)
+                        for run in _regions(vertices,level,not center_above,center_above):
                             var a = run[0]
                             var b = run[len(run)-1]
                             var points: List[Point] = [Point(Float32(a.x),Float32(a.y)),Point(Float32(b.x),Float32(b.y))]
                             if points[0].x != points[1].x or points[0].y != points[1].y:
                                 _emit(result,layer,data,corners,PlotGlyphKind.SEGMENT,String("level:",k),points,scalar_color(level,lo,hi),label=scalar_level_label(layer.y2_field,level))
             else:
+                # Both cuts use the original corners. Reuse the upper cut's
+                # decision for the next band, even after clipping.
+                var center_above = True
                 for k in range(_CONTOUR_BANDS):
                     var lower = _grid_boundary(lo,hi,k)
                     var upper = _grid_boundary(lo,hi,k+1)
@@ -602,9 +638,14 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
                     elif k == 0:
                         above.append(vertices.copy())
                     else:
-                        above = _regions(vertices,lower,True,center)
+                        above = _regions(vertices,lower,True,center_above)
+                    # Keep the rounded walk at local extrema, including
+                    # adjacent values embedded in a wider accepted grid.
+                    center_above = center > upper
+                    if cell_lo < upper and upper < cell_hi:
+                        center_above = _center_above(vertices,upper)
                     for region in above:
-                        for piece in _regions(region,upper,False,center):
+                        for piece in _regions(region,upper,False,center_above):
                             var points = List[Point]()
                             var area = Float64(0)
                             for i in range(len(piece)):
@@ -613,4 +654,6 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
                                 area += a.x*b.y-b.x*a.y
                                 points.append(Point(Float32(a.x),Float32(a.y)))
                             if abs(area) > 0:
-                                _emit(result,layer,data,corners,PlotGlyphKind.POLYGON,String("band:",k),points,scalar_color((lower+upper)/2,lo,hi),label=scalar_band_label(layer.y2_field,lower,upper,k==_CONTOUR_BANDS-1))
+                                # Normalize before averaging close, possibly uneven bounds.
+                                var fraction = ((lower-lo)/(hi-lo) + (upper-lo)/(hi-lo))/2
+                                _emit(result,layer,data,corners,PlotGlyphKind.POLYGON,String("band:",k),points,scalar_color(fraction,0,1),label=scalar_band_label(layer.y2_field,lower,upper,k==_CONTOUR_BANDS-1))

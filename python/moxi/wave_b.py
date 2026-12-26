@@ -6,7 +6,7 @@ Regular contours use marching squares with the dataviz 0.15.0 center rule.
 """
 from enum import Enum
 from sys import float_info
-from math import cos, sin, pi, sqrt, exp, isfinite, floor
+from math import cos, sin, pi, sqrt, exp, isfinite, floor, fsum
 from .specialized import Glyph, GlyphKind, Layout, PALETTE, INK
 from ._scalar import scalar_color, scalar_level_labels, scalar_band_labels
 
@@ -78,7 +78,16 @@ def _density(values):
     return samples, [d/max(density) for d in density]
 
 
-def _regions(vertices, level, above, center):
+def _center_above(pts, level, cell_min, cell_max, center):
+    # At local extrema keep the original walk, including adjacent-float
+    # checkerboards embedded in a grid with distinct global boundaries.
+    if not cell_min < level < cell_max:
+        return center > level
+    # Compare before rounding the mean. A true tie disconnects the highs.
+    return fsum((pts[0][2], pts[1][2], pts[2][2], pts[3][2], -4*level)) > 0
+
+
+def _regions(vertices, level, above, center_above):
     """Walk CCW from outside so each retained run starts/ends on a crossing."""
     inside = [(p[2] > level) == above for p in vertices]
     if all(inside):
@@ -100,7 +109,7 @@ def _regions(vertices, level, above, center):
                 runs[-1].append(crossing)
         if inside[j]:
             runs[-1].append(vertices[j])
-    if len(runs) > 1 and (center > level) == above:
+    if len(runs) > 1 and center_above == above:
         return [[point for run in runs for point in run]]
     return runs
 
@@ -230,6 +239,10 @@ def layout(layer, data, width=560., height=416.):
         levels = [lo] + [lo+(hi-lo)*i/CONTOUR_BANDS for i in range(1, CONTOUR_BANDS)] + [hi]
         level_labels = scalar_level_labels(layer.y2, levels)
         band_labels = scalar_band_labels(layer.y2, levels)
+        if mark is WaveBMark.CONTOURF:
+            # Average in ramp space so a tight midpoint cannot round to an endpoint.
+            positions = [(level-lo)/(hi-lo) for level in levels]
+            band_colors = [scalar_color((a+b)/2, 0., 1.) for a,b in zip(positions, positions[1:])]
         for gy in range(len(ys)-1):
             for gx in range(len(xs)-1):
                 corners=[lookup[(xs[gx],ys[gy])],lookup[(xs[gx+1],ys[gy])],lookup[(xs[gx+1],ys[gy+1])],lookup[(xs[gx],ys[gy+1])]]
@@ -239,12 +252,20 @@ def layout(layer, data, width=560., height=416.):
                 if mark is WaveBMark.CONTOUR:
                     for k, level in enumerate(levels[1:-1], 1):
                         if cell_min <= level < cell_max:
-                            for run in _regions(pts, level, center <= level, center):
+                            # Only saddles need a topology decision. Else preserve
+                            # the existing endpoint order, even for a rounded tie.
+                            a, b, c, d = (p[2] > level for p in pts)
+                            saddle = a == c and b == d and a != b
+                            connected = (_center_above(pts, level, cell_min, cell_max, center)
+                                         if saddle else center > level)
+                            for run in _regions(pts, level, not connected, connected):
                                 a, b = run[0][:2], run[-1][:2]
                                 if a != b:
                                     segment(corners, 'level:'+str(k), a, b, scalar_color(level,lo,hi),
                                             label=level_labels[k])
                 else:
+                    # Reuse the decision on the original cell for both sides of a cut.
+                    connected = True
                     for k, (lower, upper) in enumerate(zip(levels, levels[1:])):
                         if cell_min == cell_max:
                             # Rounded boundaries can coincide on an adjacent-float grid.
@@ -252,13 +273,14 @@ def layout(layer, data, width=560., height=416.):
                                 continue
                             pieces = [pts] if lower <= cell_min < upper or cell_min == upper == hi else []
                         else:
-                            above = [pts] if k == 0 else _regions(pts, lower, True, center)
-                            pieces = [piece for region in above for piece in _regions(region, upper, False, center)]
+                            above = [pts] if k == 0 else _regions(pts, lower, True, connected)
+                            connected = _center_above(pts, upper, cell_min, cell_max, center)
+                            pieces = [piece for region in above for piece in _regions(region, upper, False, connected)]
                         for piece in pieces:
                             area = sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(piece,piece[1:]+piece[:1]))
                             if abs(area) > 0:
                                 poly(corners, 'band:'+str(k), [p[:2] for p in piece],
-                                     scalar_color((lower+upper)/2,lo,hi),
+                                     band_colors[k],
                                      label=band_labels[k])
 
     return Layout(glyphs,xd,yd,rows)

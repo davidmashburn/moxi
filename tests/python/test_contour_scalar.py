@@ -258,3 +258,137 @@ def test_maximum_plateau_owns_one_closed_band_and_its_hit(low, high):
     # Click the center of the right-hand cell in the default 640 × 480 view.
     hit = f.hit_test(468., 236., 1.)
     assert hit and hit['row_index'] == 1 and hit['source_rows'] == [1, 2, 5, 4]
+
+
+def grid_figure(mark, z):
+    width = len(z)//2
+    columns = dict(x=list(range(width))*2, y=[0]*width+[1]*width, z=z)
+    f, _ = figure(mark, dict(x='x', y='y', channels=dict(y2_field='z'), columns=columns))
+    return f, layout(f.spec.layers[0], f.data).glyphs
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+@pytest.mark.parametrize('base,span,last,area,band', [
+    (2.**49, 8, 1, 307/392, 4),
+    (-2.**49-1, 8, 1, 307/392, 4),
+    (2.**49, 8, 0, 1/4, 3),  # Exact tie leaves the highs disconnected.
+    (2.**49+.125, 4, 1, 59/72, 4),  # Other boundaries coincide.
+    (2.**49, 4, 1, 59/72, 5),  # The interior cut itself repeats.
+])
+def test_translated_saddle_pairing_area_and_hit(mirror, base, span, last, area, band):
+    offsets = [span, 0, last, span] if mirror else [0, span, span, last]
+    z = [base + v/8 for v in offsets]
+    _, lines = grid_figure('contour', z)
+    # Traverse the preceding edge to the following edge of each isolated
+    # corner. A strict high center isolates lows, a tie isolates highs.
+    t = (span / 2) / (span - last)
+    bottom, left = (.5, 0.), (0., .5 if not mirror else t)
+    right, top = (1., .5 if mirror else t), (1-t if mirror else t, 1.)
+    if mirror == bool(last):
+        expected = [(bottom, right), (top, left)]
+    else:
+        expected = [(right, top), (left, bottom)]
+    segments = [g.vertices for g in lines if g.part == 'level:4']
+    assert len(segments) == 2
+    for (start, end), (a, b) in zip(segments, expected):
+        assert start == pytest.approx(a)
+        assert end == pytest.approx(b)
+
+    f, fills = grid_figure('contourf', z)
+    above = [g.vertices for g in fills if int(g.part.split(':')[1]) >= 4]
+    actual = sum(abs(sum(x*v-y*u for (x,y),(u,v) in zip(p,p[1:]+p[:1])))/2 for p in above)
+    assert actual == pytest.approx(area)
+    hit = f.hit_test(328., 236., 1.)
+    assert hit['part'] == f'band:{band}' and hit['source_rows'] == [0, 1, 3, 2]
+    assert hit['row_index'] == 0
+    bounds = [base + span*i/64 for i in range(9)]
+    entries = [r for r in f.accessibility() if r['role'] == 'glyph']
+    titles = [e.text for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}title')]
+    assert titles == [r['label'] for r in entries] == [g.label for g in fills]
+    for g, entry in zip(fills, entries):
+        k = int(g.part.split(':')[1])
+        assert entry['part'] == g.part and entry['source_rows'] == [0, 1, 3, 2]
+        assert g.label.startswith('z in [')
+        assert list(map(float, g.label[6:-1].split(', '))) == bounds[k:k+2]
+        assert g.label.endswith(']' if bounds[k+1] == bounds[-1] else ')')
+    assert hit['label'] == next(g.label for g in fills if g.part == hit['part'])
+
+
+def test_decimal_saddle_uses_the_represented_values():
+    # The binary values of .1 and .9 sum to slightly more than one.
+    f, _ = grid_figure('contourf', [.1, .9, .9, .1])
+    assert f.hit_test(328., 236., 1.)['part'] == 'band:4'
+    _, lines = grid_figure('contour', [.1, .9, .9, .1])
+    assert [g.vertices for g in lines if g.part == 'level:4'] == [
+        ((1., .5), (.5, 1.)), ((0., .5), (.5, 0.))]
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+def test_adjacent_odd_lower_keeps_collapsed_lines_and_fill_hit(mirror):
+    low = nextafter(1., 2.)
+    high = nextafter(low, 2.)
+    z = [high, low, low, high] if mirror else [low, high, high, low]
+    # At the local minimum the legacy mean rounds up. Both lines collapse.
+    f, lines = grid_figure('contour', z)
+    assert not lines and f.hit_test(328., 236., 1.) is None
+    fill, _ = grid_figure('contourf', z)
+    assert fill.hit_test(328., 236., 1.)['part'] == 'band:3'
+
+
+@pytest.mark.parametrize('mirror', [False, True])
+@pytest.mark.parametrize('embedded', [False, True])
+def test_adjacent_checkerboard_keeps_both_directed_lines_and_hit(mirror, embedded):
+    if embedded:
+        offsets = [3, 2, 0, 2, 3, 8] if mirror else [2, 3, 0, 3, 2, 8]
+        z = [2.**49 + v/8 for v in offsets]
+        rows, part, x, count = [0, 1, 4, 3], 'level:2', 188., 9
+    else:
+        high = nextafter(1., 2.)
+        z = [high, 1., 1., high] if mirror else [1., high, high, 1.]
+        rows, part, x, count = [0, 1, 3, 2], 'level:4', 328., 8
+    f, lines = grid_figure('contour', z)
+    diagonal = ((1, 0), (0, 1)) if mirror else ((0, 0), (1, 1))
+    assert [g.vertices for g in lines if g.row == 0 and g.part == part] == [
+        diagonal, diagonal[::-1]]
+    entries = [r for r in f.accessibility() if r['role'] == 'glyph']
+    titles = [e.text for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}title')]
+    assert len(lines) == len(entries) == count
+    assert titles == [r['label'] for r in entries] == [g.label for g in lines]
+    assert sum(r['part'] == part and r['source_rows'] == rows for r in entries) == 2
+    hit = f.hit_test(x, 236., 1.)
+    assert hit['part'] == part and hit['source_rows'] == rows
+
+    fill, bands = grid_figure('contourf', z)
+    band = 'band:2' if embedded else 'band:4'
+    assert [g.part for g in bands if g.row == 0] == [band, band]
+    hit = fill.hit_test(x, 236., 1.)
+    assert hit['part'] == band and hit['source_rows'] == rows
+    assert hit['row_index'] == 0
+    entries = [r for r in fill.accessibility() if r['role'] == 'glyph']
+    titles = [e.text for e in ET.fromstring(fill.to_svg()).iter() if e.tag.endswith('}title')]
+    assert titles == [r['label'] for r in entries] == [g.label for g in bands]
+    for g in bands:
+        if g.row == 0:
+            assert hit['label'] == g.label
+            assert g.label.startswith('z in [')
+            assert list(map(float, g.label[6:-1].split(', '))) == sorted(z[:2])
+            assert g.label.endswith(')' if embedded else ']')
+
+
+def test_translated_non_saddle_keeps_endpoint_order():
+    _, lines = grid_figure('contour', [2.**49 + v/8 for v in (0, 8, 1, 8)])
+    line, = [g for g in lines if g.part == 'level:4']
+    assert line.vertices == ((.5, 0.), (1-4/7, 1.))
+
+
+@pytest.mark.parametrize('low,step,span', [
+    (2.**49, .125, 8), (-1e15, .125, 8), (0., nextafter(0., 1.), 8),
+    (2.**49, .125, 10),
+])
+def test_tight_band_colors_use_represented_boundaries(low, step, span):
+    f, fills = grid_figure('contourf', [low, low+span*step]*2)
+    bounds = range(9) if span == 8 else [0, 1, 2, 4, 5, 6, 8, 9, 10]
+    expected = [.18+.80*(a+b)/(2*span) for a,b in zip(bounds, bounds[1:])]
+    assert [g.color[0] for g in fills] == pytest.approx(expected)
+    colors = {e.get('fill') for e in ET.fromstring(f.to_svg()).iter() if e.tag.endswith('}polygon')}
+    assert len(colors) == 8
