@@ -61,6 +61,7 @@ struct PlotAxisEditors:
         if self.active == axis:
             return
         self.editor.sync_source_selection()
+        self.editor.withdraw_math_input()
         var previous = self.editor.state^
         self.editor.state = self.inactive^
         self.inactive = previous^

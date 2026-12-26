@@ -10,7 +10,7 @@ from .commands import MathKeymap
 from moxi.controls_text import TextInputState
 from .layout import MathLayout, MathSnapshot
 from .model import MathKind, ScriptSlot
-from .input import MathDeleteHold
+from .input import MathDeleteHold, MATH_INPUT_CLIENT
 
 comptime FRAGMENT_TYPE = "org.moxi.math.fragment.v1"
 comptime FRAGMENT_PREFIX = "moxi-math/1\n"
@@ -47,6 +47,31 @@ struct MathToolPanel(ImplicitlyCopyable):
     comptime COMPUTE = Self(2104)
 
 comptime MATH_IDLE_BACKEND = "Computation is optional · editing remains available without it"
+
+struct _MathInputTarget(ImplicitlyCopyable):
+    """A queued marked range belongs to one revision and directed selection."""
+    var revision: Int
+    var caret: MathPosition
+    var anchor: MathPosition
+    var selected: Int
+    var symbol_entry: Bool
+
+    def __init__(out self, state: MathEditorState):
+        self.revision = state.document.revision
+        self.caret = state.caret
+        self.anchor = state.selection_anchor
+        self.selected = state.selected
+        self.symbol_entry = state.symbol_entry
+
+    def matches(self, state: MathEditorState) -> Bool:
+        return (
+            state.focused and not state.text_mode
+            and self.revision == state.document.revision
+            and self.caret.id == state.caret.id and self.caret.offset == state.caret.offset
+            and self.anchor.id == state.selection_anchor.id and self.anchor.offset == state.selection_anchor.offset
+            and self.selected == state.selected and self.symbol_entry == state.symbol_entry
+        )
+
 
 struct MathEditor(Component):
     var keymap: MathKeymap
@@ -217,6 +242,7 @@ struct MathEditor(Component):
                 self.scripts_menu_open=False
             if event.target==MATH_SEARCH:
                 if event.kind==POINTER_DOWN_KIND:
+                    self.withdraw_math_input()
                     self.state.focused=False
                     return True
                 if event.kind==TEXT_INPUT_KIND:
@@ -238,13 +264,16 @@ struct MathEditor(Component):
                     var names: List[String]=["alpha","beta","gamma","delta","theta","pi","infinity","times","le","ge"]
                     self.state.focused=True
                     self.panel = MathToolPanel.CLOSED
+                    var before = _MathInputTarget(self.state)
                     self.state.insert(symbol_for(names[event.target-MATH_SYMBOL_BASE]))
+                    self._reconcile_math_input(before)
                     return True
                 if event.target>=MATH_COMMAND_BASE+1 and event.target<=MATH_COMMAND_BASE+MathCommand.LEFT_SUPER.value:
                     self.sync_source_selection()
                     self.state.focused=True
                     self.panel = MathToolPanel.CLOSED
-                    self.state.command(MathCommand(event.target-MATH_COMMAND_BASE))
+                    var command = MathCommand(event.target-MATH_COMMAND_BASE)
+                    self._editor_command(command)
                     return True
                 if event.target>=MATH_SAVE and event.target<=MATH_SUBSTITUTE:
                     self.state.focused=True
@@ -253,7 +282,7 @@ struct MathEditor(Component):
                     return True
             if event.target==MATH_SOURCE and event.kind==POINTER_DOWN_KIND:
                 if not self.state.text_mode:
-                    self.state.command(MathCommand.TEXT)
+                    self._editor_command(MathCommand.TEXT)
                 if self.state.document.nodes[self.state.document.root].kind!=MathKind.HOLE:
                     external_call["moxi_math_source_click",NoneType](event.position.x,event.position.y)
                 self.state.focused=True
@@ -267,7 +296,7 @@ struct MathEditor(Component):
                     return True
                 if event.kind==KEY_DOWN_KIND:
                     if event.modifiers & MOD_COMMAND and event.key==122:
-                        self.state.command(MathCommand.REDO if event.modifiers & MOD_SHIFT else MathCommand.UNDO)
+                        self._editor_command(MathCommand.REDO if event.modifiers & MOD_SHIFT else MathCommand.UNDO)
                         return True
                     var before=self.state.source
                     var changed=self.state.source.handle_key(event.key,event.modifiers)
@@ -297,10 +326,58 @@ struct MathEditor(Component):
     def route(mut self, event: Event) raises -> Bool:
         """Call before outer App dispatch; errors preserve the committed document."""
         try:
+            var dragging = self.pointer_down and (
+                event.kind == POINTER_MOVE_KIND or event.kind == DRAG_BEGIN_KIND
+                or event.kind == DRAG_UPDATE_KIND or event.kind == DROP_KIND
+                or event.kind == POINTER_UP_KIND
+            )
+            # Later marks in the same FIFO belong after this key. A window
+            # shortcut, by contrast, can overtake a queued replacement.
+            var window_key = event.kind == KEY_DOWN_KIND and event.target != MATH_INPUT_CLIENT
+            var native_edit = event.target == MATH_INPUT_CLIENT or event.kind == TEXT_INPUT_KIND
+            if self.state.focused and not self.state.text_mode and (window_key or dragging or native_edit):
+                var before = _MathInputTarget(self.state)
+                var handled = self._route(event)
+                if window_key or dragging:
+                    self._reconcile_math_input(before)
+                elif (
+                    before.caret.id != self.state.caret.id
+                    or before.revision != self.state.document.revision
+                    or before.symbol_entry != self.state.symbol_entry
+                    or self.state.text_mode or not self.state.focused
+                ):
+                    # Ranges refer to the published leaf, independent of a FIFO
+                    # selection change within it. Implicit typing still belongs
+                    # at the caret reached by the preceding FIFO events.
+                    external_call["moxi_math_discard_addressed_input", NoneType]()
+                return handled
             return self._route(event)
         except e:
             self.state.status=String(e)
             return True
+    def _editor_command(mut self, command: MathCommand) raises:
+        if self.state.text_mode:
+            self.state.command(command)
+            return
+        var before = _MathInputTarget(self.state)
+        self.state.command(command)
+        self._reconcile_math_input(before)
+
+    def _reconcile_math_input(mut self, before: _MathInputTarget):
+        if not before.matches(self.state):
+            self.withdraw_math_input()
+            if self.state.focused and not self.state.text_mode:
+                _publish_math_input(self.layout.snapshot, self.state)
+
+    def withdraw_math_input(mut self):
+        """Retire 2D preedit before a different owner can reuse this snapshot."""
+        self.state.composition = ""
+        var empty = String("")
+        external_call["moxi_math_input_state", NoneType](
+            empty.as_c_string_span().ptr(), Int32(0), Int32(0), Int32(0),
+            Float32(0), Float32(0), Float32(0), Float32(0),
+        )
+
     def sync_source_selection(mut self):
         if self.state.text_mode and self.state.focused:
             var source=self.state.source.text.as_c_string_span()
@@ -320,9 +397,11 @@ struct MathEditor(Component):
             return True
         if event.kind==POINTER_DOWN_KIND and self.viewport.contains(event.position):
             self.scripts_menu_open=False
+            # The first mark may still be queued when the pointer moves the caret.
+            self.withdraw_math_input()
             self.state.focused=True
             if self.state.text_mode:
-                self.state.command(MathCommand.TEXT)
+                self._editor_command(MathCommand.TEXT)
             var point=self.local_point(event.position)
             var owner=-1
             if (event.modifiers & MOD_SHIFT)==0:
@@ -335,6 +414,7 @@ struct MathEditor(Component):
                 self.state.select(owner)
             else:
                 self.state.set_caret(self.layout.snapshot.hit(point),(event.modifiers & MOD_SHIFT)!=0)
+            _publish_math_input(self.layout.snapshot, self.state)
             self.pointer_down=True
             self.preferred_x = -1
             return True
@@ -372,7 +452,10 @@ struct MathEditor(Component):
             return True
         if event.kind==TEXT_INPUT_KIND and not self.state.text_mode:
             self.state.composition=""
-            if event.replacement_start>=0 and self.state.selected<0 and not self.state.symbol_entry and self.state.document.nodes[self.state.index()].kind==MathKind.TOKEN and (not self.state.has_range_selection() or self.state.has_text_selection()):
+            var kind = self.state.document.nodes[self.state.index()].kind
+            # An explicit range addresses the published leaf. The selection
+            # governs implicit insertion; retain it in the Undo snapshot below.
+            if event.replacement_start>=0 and not self.state.symbol_entry and (kind==MathKind.TOKEN or kind==MathKind.ERROR):
                 self.state._validate_insert(event.text)
                 var i=self.state.index()
                 var text=TextInputState(self.state.document.nodes[i].text)
@@ -527,13 +610,17 @@ def begin_math_scene(
         viewport.x, viewport.y, viewport.width, viewport.height, ox, oy, zoom,
     )
 
-def end_math_scene(snapshot: MathSnapshot, state: MathEditorState):
+def _publish_math_input(snapshot: MathSnapshot, state: MathEditorState):
     var caret=snapshot.caret(state.caret)
     var node=state.document.nodes[state.index()]
     var token=node.kind==MathKind.TOKEN or node.kind==MathKind.ERROR
     var leaf=node.text if token else String("")
     var leaf_ptr=leaf.as_c_string_span()
     external_call["moxi_math_input_state",NoneType](leaf_ptr.ptr(),Int32(state.selection_start() if token else 0),Int32(state.selection_end() if token else 0),Int32(state.focused and not state.text_mode),caret.x,caret.y,caret.width,caret.height)
+
+
+def end_math_scene(snapshot: MathSnapshot, state: MathEditorState):
+    _publish_math_input(snapshot, state)
     external_call["moxi_math_scene_end",NoneType]()
     external_call["moxi_math_track_source_selection",NoneType](Int32(state.focused and state.text_mode))
 

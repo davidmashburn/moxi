@@ -16,7 +16,7 @@ native_link=(
   -Xlinker "$hb/lib/libharfbuzz.dylib" -Xlinker -framework -Xlinker Cocoa
   -Xlinker -framework -Xlinker CoreText
 )
-for name in geometry performance native_acceptance axis_native font_session formula_axis_lesson; do
+for name in geometry performance native_acceptance axis_native marked_input font_session formula_axis_lesson; do
   if [[ "$name" == formula_axis_lesson ]]; then
     mojo_source="tests/$name.mojo"
     clang -std=c11 -Wall -Wextra -Werror -c tests/mobile_ios_stubs.c -o "$work/ios_stubs.o" > "$work/ios_stubs-build.log" 2>&1

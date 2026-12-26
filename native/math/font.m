@@ -26,6 +26,20 @@ static int32_t paste_index=-1, input_index=-1;
 static NSDictionary *current_event;
 static NSString *leaf_text=@"", *marked_text=@"";
 static NSRange leaf_selection, marked_selection;
+// Coordinates in the committed leaf. Later callbacks address the draft.
+static NSRange marked_replacement;
+static BOOL discarding_mark;
+static BOOL scalar_boundary(NSString *text, NSUInteger offset) {
+    return offset==0 || offset==text.length ||
+        !CFStringIsSurrogateLowCharacter([text characterAtIndex:offset]);
+}
+static BOOL valid_range(NSString *text, NSRange range) {
+    return range.location<=text.length && range.length<=text.length-range.location &&
+        scalar_boundary(text,range.location) && scalar_boundary(text,NSMaxRange(range));
+}
+static NSRange marked_target(void) {
+    return marked_replacement.location==NSNotFound?leaf_selection:marked_replacement;
+}
 static NSRect caret_rect;
 static BOOL math_focused;
 static int input_modifiers;
@@ -59,10 +73,15 @@ static int shortcut_key(NSString *characters) {
     return key >= 'A' && key <= 'Z' ? key + ('a' - 'A') : key;
 }
 static void input_push(int kind,int key,NSString *text,NSRange replacement) {
+    if (discarding_mark) return;
     if (!input_events) input_events=[NSMutableArray array];
     // AppKit can reuse its text buffer as soon as the input callback returns.
     NSString *snapshot=[text copy] ?: @"";
-    [input_events addObject:@{@"kind":@(kind),@"key":@(key),@"modifiers":@(input_modifiers),@"repeat":@(input_repeat),@"text":snapshot,@"start":@(replacement.location==NSNotFound?-1:codepoints_to(leaf_text,replacement.location)),@"end":@(replacement.location==NSNotFound?-1:codepoints_to(leaf_text,NSMaxRange(replacement)))}];
+    // Explicit coordinates name the published leaf, even when a key ahead
+    // of this callback in the FIFO has not reached the editor yet.
+    BOOL addressed=replacement.location!=NSNotFound ||
+        (kind!=2 && marked_text.length && marked_replacement.location!=NSNotFound);
+    [input_events addObject:@{@"addressed":@(addressed),@"preedit":@(marked_text.length>0),@"kind":@(kind),@"key":@(key),@"modifiers":@(input_modifiers),@"repeat":@(input_repeat),@"text":snapshot,@"start":@(replacement.location==NSNotFound?-1:codepoints_to(leaf_text,replacement.location)),@"end":@(replacement.location==NSNotFound?-1:codepoints_to(leaf_text,NSMaxRange(replacement)))}];
 }
 @interface MoxiMathLayer : NSView <NSTextInputClient>
 @property(nonatomic, weak) NSTextView *sourceEditor;
@@ -72,7 +91,32 @@ static void input_push(int kind,int key,NSString *text,NSRange replacement) {
 - (void)rememberSourceSelection:(NSNotification *)notification;
 @end
 static MoxiMathLayer *layer;
+// A different document can publish identical text, selection and geometry.
+// Withdraw its pending marked callbacks before exposing the next owner.
+static void discard_mark(BOOL withdraw) {
+    if (withdraw) {
+        for (NSUInteger i=input_events.count;i>0;i--)
+            if ([input_events[i-1][@"preedit"] boolValue] || [input_events[i-1][@"addressed"] boolValue])
+                [input_events removeObjectAtIndex:i-1];
+    }
+    if (!marked_text.length) return;
+    if (!withdraw) input_push(9,0,nil,NSMakeRange(NSNotFound,0));
+    marked_text=@"";
+    discarding_mark=YES;
+    [layer.inputContext discardMarkedText];
+    discarding_mark=NO;
+}
+void moxi_math_discard_addressed_input(void) {
+    for (NSUInteger i=input_events.count;i>0;i--)
+        if ([input_events[i-1][@"addressed"] boolValue]) [input_events removeObjectAtIndex:i-1];
+    if (marked_text.length && marked_replacement.location!=NSNotFound) discard_mark(NO);
+}
 @implementation MoxiMathLayer
+- (BOOL)resignFirstResponder {
+    if (![super resignFirstResponder]) return NO;
+    discard_mark(NO);
+    return YES;
+}
 - (void)rememberSourceSelection:(NSNotification *)notification {
     NSTextView *editor=notification.object;
     if (editor && self.window.firstResponder==editor) {
@@ -109,27 +153,37 @@ static MoxiMathLayer *layer;
     return NO;
 }
 - (void)insertText:(id)string replacementRange:(NSRange)range {
+    if (discarding_mark || !math_focused) return;
     NSString *text=[string isKindOfClass:NSAttributedString.class]?[string string]:string;
-    // A preedit range refers to marked text, not persisted leaf contents.
-    if(marked_text.length) range=NSMakeRange(NSNotFound,0);
-    marked_text=@"";
+    if (marked_text.length) range=marked_replacement;
     input_push(9,0,nil,NSMakeRange(NSNotFound,0));
     input_push(3,0,text,range);
+    marked_text=@"";
 }
 - (void)setMarkedText:(id)string selectedRange:(NSRange)selection replacementRange:(NSRange)range {
-    (void)range;
+    if (discarding_mark || !math_focused) return;
     NSString *text=[string isKindOfClass:NSAttributedString.class]?[string string]:string;
+    if (!text.length) { [self unmarkText]; return; }
+    if (!marked_text.length) {
+        if (range.location!=NSNotFound && !valid_range(leaf_text,range)) return;
+        marked_replacement=range;
+    }
     marked_text=[text copy];
-    marked_selection=selection;
+    marked_selection=valid_range(marked_text,selection)?selection:NSMakeRange(marked_text.length,0);
     input_push(8,0,marked_text,NSMakeRange(NSNotFound,0));
 }
-- (void)unmarkText { marked_text=@""; input_push(9,0,nil,NSMakeRange(NSNotFound,0)); }
+- (void)unmarkText {
+    input_push(9,0,nil,NSMakeRange(NSNotFound,0));
+    marked_text=@"";
+}
 - (BOOL)hasMarkedText { return marked_text.length>0; }
-- (NSRange)markedRange { return marked_text.length?NSMakeRange(leaf_selection.location,marked_text.length):NSMakeRange(NSNotFound,0); }
-- (NSRange)selectedRange { return marked_text.length?NSMakeRange(leaf_selection.location+marked_selection.location,marked_selection.length):leaf_selection; }
+- (NSRange)markedRange { return marked_text.length?NSMakeRange(marked_target().location,marked_text.length):NSMakeRange(NSNotFound,0); }
+- (NSRange)selectedRange { return marked_text.length?NSMakeRange(marked_target().location+marked_selection.location,marked_selection.length):leaf_selection; }
 - (NSArray<NSAttributedStringKey> *)validAttributesForMarkedText { return @[]; }
 - (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual {
-    NSString *text=leaf_text;
+    NSString *text=marked_text.length
+        ? [leaf_text stringByReplacingCharactersInRange:marked_target() withString:marked_text]
+        : leaf_text;
     if (range.location==NSNotFound) return nil;
     range.location=MIN(range.location,text.length);
     range.length=MIN(range.length,text.length-range.location);
@@ -138,14 +192,14 @@ static MoxiMathLayer *layer;
 }
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual {
     (void)range;
-    if(actual) *actual=leaf_selection;
+    if(actual) *actual=self.selectedRange;
     NSRect r=caret_rect;
     r.origin.x=editor_origin_x+r.origin.x*editor_scale;
     r.origin.y=editor_origin_y+r.origin.y*editor_scale;
     r.size.width*=editor_scale; r.size.height*=editor_scale;
     return [self.window convertRectToScreen:[self convertRect:r toView:nil]];
 }
-- (NSUInteger)characterIndexForPoint:(NSPoint)point { (void)point; return leaf_selection.location; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { (void)point; return self.selectedRange.location; }
 - (void)doCommandBySelector:(SEL)selector {
     int key=0;
     if(selector==@selector(moveLeft:)||selector==@selector(moveLeftAndModifySelection:)) key=1000;
@@ -272,6 +326,7 @@ int32_t moxi_math_font_open(const char *path) {
 static hb_buffer_t *shape_buffer;
 void moxi_math_font_close(void) {
     if (shape_buffer) { hb_buffer_destroy(shape_buffer); shape_buffer=NULL; }
+    discard_mark(YES);
     [layer removeFromSuperview]; layer=nil;
     commands=nil; semantics=nil; scene_regions=nil; input_events=nil; current_event=nil; bound_keys=nil; clipboard_text=nil;
     leaf_text=@""; marked_text=@""; math_focused=NO;
@@ -480,9 +535,16 @@ int32_t moxi_math_source_endpoint(const char *source,int32_t end) {
     return codepoints_to(text,end?NSMaxRange(range):range.location);
 }
 void moxi_math_input_state(const char *text,int32_t start,int32_t end,int32_t focused,float x,float y,float w,float h) {
-    leaf_text=[NSString stringWithUTF8String:text];
-    NSUInteger first=utf16_at(leaf_text,MAX(0,start));
-    leaf_selection=NSMakeRange(first,utf16_at(leaf_text,MAX(start,end))-first);
+    NSString *next=[NSString stringWithUTF8String:text];
+    NSUInteger first=utf16_at(next,MAX(0,start));
+    NSRange selection=NSMakeRange(first,utf16_at(next,MAX(start,end))-first);
+    // An implicit mark follows the caret reached by earlier FIFO input.
+    // Owner changes withdraw explicitly, even for identical snapshots.
+    if (!focused || (marked_text.length && marked_replacement.location!=NSNotFound &&
+                     ![leaf_text isEqualToString:next]))
+        discard_mark(!focused);
+    leaf_text=next;
+    leaf_selection=selection;
     math_focused=focused!=0;
     caret_rect=NSMakeRect(x,y,w,h);
     [layer.inputContext invalidateCharacterCoordinates];

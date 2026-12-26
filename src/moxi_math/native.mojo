@@ -21,6 +21,7 @@ def _local_action(mut editor: MathEditor) raises:
             else:
                 with open("/tmp/moxi-math-consumer.moxi","r") as file:
                     editor.state.load_text(file.read())
+                    editor.withdraw_math_input()
         except e:
             editor.state.status=String(e)
 

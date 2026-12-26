@@ -130,8 +130,11 @@ def process_actions(mut editor: MathEditor, mut blocks: List[MathEditorState], m
     var action=editor.pending_action
     editor.pending_action = -1
     if action==MATH_MAIN or action==MATH_SCRATCH or action==MATH_RESULT:
+        var destination = 0 if action==MATH_MAIN else 1 if action==MATH_SCRATCH else 2
+        if destination != active:
+            editor.withdraw_math_input()
         blocks[active]=editor.state
-        active=0 if action==MATH_MAIN else 1 if action==MATH_SCRATCH else 2
+        active=destination
         editor.state=blocks[active]
         editor.block_label = "Expression" if action == MATH_MAIN else "Scratch" if action == MATH_SCRATCH else "Result"
         editor.scroll_x=0
@@ -146,6 +149,7 @@ def process_actions(mut editor: MathEditor, mut blocks: List[MathEditorState], m
         try:
             with open(SAVE_PATH,"r") as file:
                 editor.state.load_text(file.read())
+                editor.withdraw_math_input()
         except e:
             editor.state.status=String(e)
     elif action==MATH_EXPAND or action==MATH_DIFFERENTIATE or action==MATH_EVALUATE or action==MATH_SUBSTITUTE:
@@ -170,7 +174,8 @@ def process_actions(mut editor: MathEditor, mut blocks: List[MathEditorState], m
         editor.backend_status=engine.message()
     elif action==MATH_APPLY:
         if active==target_block:
-            _ = engine.apply(editor.state,blocks[2].document.text())
+            if engine.apply(editor.state,blocks[2].document.text()):
+                editor.withdraw_math_input()
         else:
             editor.state.status="Return to the source block before Apply"
     var revision=editor.state.document.revision if active==target_block else blocks[target_block].document.revision
@@ -180,6 +185,7 @@ def process_actions(mut editor: MathEditor, mut blocks: List[MathEditorState], m
         if result!="" and engine.has_new_result():
             blocks[2]=MathEditorState(result)
             if active==2:
+                editor.withdraw_math_input()
                 editor.state=blocks[2]
 
 def main() raises:

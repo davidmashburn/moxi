@@ -1,14 +1,20 @@
 """Events from the math-local NSTextInputClient, preserving native IME ownership."""
 from std.ffi import external_call
-from moxi.event import Event, KEY_DELETE
+from moxi.event import Event, KEY_DELETE, KEY_DOWN_KIND
 from .editor import MathEditorState
 from .model import MathKind
+
+# The native 2D input client has its own queue, separate from window keys.
+# This negative routing target cannot name a mounted control.
+comptime MATH_INPUT_CLIENT = -3
 
 def poll_math_event() -> Event:
     var event=Event()
     event.kind=Int(external_call["moxi_math_input_poll",Int32]())
     if event.kind==0:
         return event
+    if event.kind == KEY_DOWN_KIND:
+        event.target = MATH_INPUT_CLIENT
     event.key=Int(external_call["moxi_math_input_field",Int32](Int32(0)))
     event.modifiers=Int(external_call["moxi_math_input_field",Int32](Int32(1)))
     event.key_repeat=external_call["moxi_math_input_field",Int32](Int32(4))!=0

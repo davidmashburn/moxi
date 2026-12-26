@@ -170,3 +170,54 @@ int32_t moxi_math_probe_resize(float width, float height) {
     [window setContentSize:NSMakeSize(width, height)];
     return 1;
 }
+
+// Unattached client. Only synthetic callbacks, no keyboard input or window.
+static NSView<NSTextInputClient> *client;
+static NSRange probe_range(int start,int length) {
+    return NSMakeRange(start<0?NSNotFound:(NSUInteger)start,length);
+}
+void moxi_math_probe_mark(const char *value,int32_t start,int32_t length) {
+    if (!client) client=[[NSClassFromString(@"MoxiMathLayer") alloc] initWithFrame:NSZeroRect];
+    NSString *text=@(value);
+    [client setMarkedText:text selectedRange:NSMakeRange(text.length,0)
+         replacementRange:probe_range(start,length)];
+}
+void moxi_math_probe_commit(const char *value) {
+    [client insertText:@(value) replacementRange:NSMakeRange(NSNotFound,0)];
+}
+void moxi_math_probe_cancel(void) { [client doCommandBySelector:@selector(cancelOperation:)]; }
+int32_t moxi_math_probe_queries(const char *value,int32_t start,int32_t length,int32_t cursor) {
+    NSRange actual,rect;
+    NSString *text=[client attributedSubstringForProposedRange:NSMakeRange(0,100)
+                                                   actualRange:&actual].string;
+    [client firstRectForCharacterRange:client.selectedRange actualRange:&rect];
+    NSRange selection=NSMakeRange(cursor,0);
+    return [text isEqualToString:@(value)] && NSEqualRanges(actual,NSMakeRange(0,text.length))
+        && client.hasMarkedText==(start>=0) && NSEqualRanges(client.markedRange,probe_range(start,length))
+        && NSEqualRanges(client.selectedRange,selection) && NSEqualRanges(rect,selection)
+        && [client characterIndexForPoint:NSZeroPoint]==(NSUInteger)cursor;
+}
+
+void moxi_math_probe_arrow_pair(void) {
+    if (!client) client=[[NSClassFromString(@"MoxiMathLayer") alloc] initWithFrame:NSZeroRect];
+    [client doCommandBySelector:@selector(moveLeft:)];
+    [client doCommandBySelector:@selector(moveRight:)];
+}
+
+void moxi_math_probe_right(void) {
+    if (!client) client=[[NSClassFromString(@"MoxiMathLayer") alloc] initWithFrame:NSZeroRect];
+    [client doCommandBySelector:@selector(moveRight:)];
+}
+
+void moxi_math_probe_left(void) {
+    if (!client) client=[[NSClassFromString(@"MoxiMathLayer") alloc] initWithFrame:NSZeroRect];
+    [client doCommandBySelector:@selector(moveLeft:)];
+}
+
+void moxi_math_probe_select_all(void) {
+    if (!client) client=[[NSClassFromString(@"MoxiMathLayer") alloc] initWithFrame:NSZeroRect];
+    NSEvent *event=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:NSEventModifierFlagCommand timestamp:0 windowNumber:0 context:nil
+        characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:NO keyCode:0];
+    [client keyDown:event];
+}

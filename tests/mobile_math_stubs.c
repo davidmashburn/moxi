@@ -112,6 +112,7 @@ int32_t moxi_math_source_endpoint(const char *source, int32_t end) {
     (void)end;
     return -1;
 }
+void moxi_math_discard_addressed_input(void) {}
 void moxi_math_input_state(const char *text, int32_t start, int32_t end, int32_t focused, float x,
                            float y, float w, float h) {
     (void)text;
