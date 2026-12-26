@@ -62,6 +62,7 @@ def _domain(values: Sequence[float]) -> Tuple[float, float]:
     return low - padding, high + padding
 
 
+_HEAT_MARKS = frozenset({"heatmap", "hexbin"})
 _BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
 _INTERVAL_MARKS = frozenset({"gantt", "span_chart"})
 _MINIMUM_RECT_HIT_MARKS = _BODY_MARKS | _INTERVAL_MARKS
@@ -290,9 +291,10 @@ class Figure:
             bullet = specialized and layer.mark == WaveAMark.BULLET
             tree = specialized and layer.mark == WaveCMark.TREE
             check_row_style = layer.mark in _MINIMUM_RECT_HIT_MARKS
-            # Each specialized glyph has a single style, as does a polyline stroke.
+            # Specialized glyphs, strokes and heat layers each have a single style.
             stroke = geometry.kind in {"line", "polyline"}
-            if (specialized or stroke) and not self._geometry_visible(geometry, layer, 0):
+            uniform = specialized or stroke or layer.mark in _HEAT_MARKS
+            if uniform and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
             anchors = geometry.points if body_hit is None else ()
@@ -1125,7 +1127,7 @@ class Figure:
                 return self._regression_geometry(transform)
             if layer.mark == "box":
                 return self._box_geometry(transform)
-            if layer.mark in {"heatmap", "hexbin"}:
+            if layer.mark in _HEAT_MARKS:
                 return self._heatmap_geometry(transform, layer.mark)
         if layer.mark == "error_bar":
             return self._error_geometry(layer)
@@ -1373,7 +1375,7 @@ class Figure:
                 stroke_width = getattr(geometry, "stroke_width", layer.line_width)
                 for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
                     parts.append(f'<line x1="{x0:g}" y1="{y0:g}" x2="{x1:g}" y2="{y1:g}" stroke="{self._svg_style(geometry, layer, index)}" stroke-width="{stroke_width:g}" data-mark="{layer.mark}"/>')
-            elif geometry.rects and layer.mark in {"heatmap", "hexbin"}:
+            elif geometry.rects and layer.mark in _HEAT_MARKS:
                 for x0, y0, x1, y1, weight in geometry.rects:
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(1.0, x1-x0):g}" height="{max(1.0, y1-y0):g}" fill="{color}" opacity="{max(0.05, min(1.0, weight)):g}" data-mark="{layer.mark}"/>')
             elif geometry.rects:
@@ -1421,6 +1423,8 @@ class Figure:
             raster.line((left, top + plot_height), (left + plot_width, top + plot_height), 1.0, axis)
             raster.line((left, top), (left, top + plot_height), 1.0, axis)
         for layer, geometry in self._render_geometries():
+            if layer.mark in _HEAT_MARKS and not self._geometry_visible(geometry, layer, 0):
+                continue
             points = geometry.points
             color = _rgba(layer.color, layer.opacity)
             if geometry.kind == "line":
@@ -1450,7 +1454,7 @@ class Figure:
             elif geometry.segments:
                 for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
                     raster.line((x0, y0), (x1, y1), getattr(geometry,"stroke_width",layer.line_width), self._rgba_style(geometry, layer, index))
-            elif geometry.rects and layer.mark in {"heatmap", "hexbin"}:
+            elif geometry.rects and layer.mark in _HEAT_MARKS:
                 for x0, y0, x1, y1, weight in geometry.rects:
                     rgba = (color[0], color[1], color[2], max(8, int(color[3] * max(0.05, min(1.0, weight)))))
                     raster.rect(x0, y0, max(1.0, x1 - x0), max(1.0, y1 - y0), rgba)
@@ -1511,6 +1515,8 @@ class Figure:
             commands.append(f"0.4 0.44 0.52 RG 1 w {left:g} {baseline:g} m {left+plot_width:g} {baseline:g} l S")
             commands.append(f"0.4 0.44 0.52 RG 1 w {left:g} {self.height-top:g} m {left:g} {baseline:g} l S")
         for layer, geometry in self._render_geometries():
+            if layer.mark in _HEAT_MARKS and not self._geometry_visible(geometry, layer, 0):
+                continue
             points = geometry.points
             red, green, blue, alpha = layer.color
             color = f"{red:g} {green:g} {blue:g} rg"
