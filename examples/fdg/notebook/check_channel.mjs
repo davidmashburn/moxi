@@ -21,6 +21,78 @@ try {
 }
 console.log('Standalone widget: graph transfer, inspection, frame and render phases passed');
 
+// Exercise teardown inside queue(), while the calling widget handler is still
+// on the stack. Drive the bundled runtime with a manual animation clock.
+async function checkInterruptedSend(during) {
+  const frames=new Map(), elements=new Map();
+  let id=0, receive, failNext=during==='startup';
+  class Element extends EventTarget {
+    dataset={};
+    querySelector(key) {
+      if(!elements.has(key))elements.set(key,new Element());
+      return elements.get(key);
+    }
+    getBoundingClientRect(){return {left:0,top:0,width:1000,height:620};}
+    setAttribute(){} focus(){} setPointerCapture(){} releasePointerCapture(){}
+  }
+  const el=new Element(), surface=el.querySelector('.moxi-surface');
+  const values={graph:{groups:[0,1],links:[[0,1,1]]},wasm:asset('browser.wasm').toString('base64')};
+  const model={
+    get:key=>values[key], on:(_,fn)=>receive=fn, off:()=>receive=null,
+    send(message){
+      if(message.kind===Kind.dispose)return;
+      if(message.kind===Kind.state && failNext)throw Error('Disconnected during '+during);
+      receive({...message,kind:Kind.ack});
+    }
+  };
+  const pointer=type=>surface.dispatchEvent(Object.assign(new Event(type),{
+    pointerId:1,button:0,clientX:400,clientY:300
+  }));
+  const mocks={
+    window:new EventTarget(),
+    ResizeObserver:class {observe(){} disconnect(){}},
+    requestAnimationFrame:fn=>{frames.set(++id,fn);return id;},
+    cancelAnimationFrame:key=>frames.delete(key)
+  };
+  const saved=Object.getOwnPropertyDescriptors(globalThis);
+  Object.assign(globalThis,mocks);
+  let dispose;
+  try {
+    dispose=widget.render({el,model});
+    const view=el.moxi;
+    // Make each tested send eligible immediately, independent of Wasm startup time.
+    view.channel.lastSend=-Infinity;
+    const deadline=performance.now()+5000;
+    while(view.life===Life.starting && performance.now()<deadline)await new Promise(setImmediate);
+    if(during!=='startup'){
+      assert.equal(view.life,Life.live);
+      view.channel.lastSend=-Infinity;
+      pointer('pointerdown');
+      assert.equal(view.snapshot().dragging,true);
+      failNext=true;
+      view.channel.lastSend=-Infinity;
+      if(during==='release')pointer('pointerup');
+      else {
+        pointer('pointermove');
+        for(const [key,fn] of [...frames])if(frames.delete(key))fn(performance.now()+50);
+      }
+    }
+    assert.equal(view.life,Life.failed);
+    assert.ok(el.querySelector('.moxi-status').textContent.includes('Disconnected during '+during));
+    assert.equal(view.owner,null);
+    assert.equal(frames.size,0,'frame retained after '+during+' failure');
+    assert.ok(Object.values(view.resources).every(active=>!active));
+  } finally {
+    dispose?.();
+    for(const key of Object.keys(mocks)){
+      if(saved[key])Object.defineProperty(globalThis,key,saved[key]);
+      else delete globalThis[key];
+    }
+  }
+}
+for(const phase of ['startup','move','release'])await checkInterruptedSend(phase);
+console.log('Interrupted sends: startup, queued move and release retained no callbacks');
+
 let receive,now=0,acks=0,failures=0;
 const messages=[];
 const model={on:(_,fn)=>receive=fn,off:()=>receive=null,send:message=>messages.push(message)};

@@ -103,7 +103,10 @@ export default {render({model,el}) {
   });
   function guarded(fn){return (...args)=>{if(life!==Life.live)return;try{fn(...args);}catch(error){fail(error);}};}
   function gesture(fn, start=performance.now()){
-    fn();draw();channel.queue(snapshot());sample(measures.inputToDomMs,performance.now()-start);
+    fn();draw();channel.queue(snapshot());
+    // A synchronous comm failure tears down the runtime inside queue().
+    if(life!==Life.live)return;
+    sample(measures.inputToDomMs,performance.now()-start);
     const current=epoch;
     cancelAnimationFrame(inputRaf);
     inputRaf=requestAnimationFrame(()=>{inputRaf=0;if(epoch===current)sample(measures.inputToNextRafMs,performance.now()-start);});
@@ -119,6 +122,7 @@ export default {render({model,el}) {
     if(life!==Life.live)return;
     try {
       if(pendingMove){const move=pendingMove;pendingMove=null;gesture(()=>owner.event(EventKind.move,move),move.started);}
+      if(life!==Life.live)return;
       if(now-lastFrame>=33 && !owner.inspect(-1,AppField.paused) && owner.inspect(-1,AppField.alpha)>.001){owner.event(EventKind.frame);draw();lastFrame=now;}
       raf=requestAnimationFrame(frame);
     }catch(error){fail(error);}
@@ -168,7 +172,8 @@ export default {render({model,el}) {
         const r=surface.getBoundingClientRect();width=Math.max(MIN_SURFACE_WIDTH,Math.min(4096,r.width));height=Math.max(320,Math.min(4096,r.height));
         owner.resize(width,height);draw();
       }));observer.observe(surface);
-      draw();channel.queue(snapshot());raf=requestAnimationFrame(frame);
+      draw();channel.queue(snapshot());
+      if(life===Life.live)raf=requestAnimationFrame(frame);
     }catch(error){fail(error);}
   }
   function connect(){
