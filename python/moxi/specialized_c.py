@@ -195,15 +195,23 @@ def layout(layer, data):
                 if src[i]!=dst[i]:seg(i,'edge',points[src[i]],points[dst[i]],color=PALETTE[src[i]%4],stroke_width=layer.line_width*(1+2*values[i]/max(values)) if max(values)>0 else layer.line_width)
             for j,p in enumerate(points):emit(GlyphKind.POINT,incident[j][0],'node:'+nodes[j],(*p,*p),sources=incident[j],interactive=False,color=PALETTE[j%4])
         elif mark is WaveCMark.CHORD:
-            if sum(values)<=0:raise ValueError('chord needs positive total')
-            totals=[sum(values[i]*((src[i]==j)+(dst[i]==j)) for i in range(n)) for j in range(count)];grand=sum(totals)
+            total = sum(values)
+            if total <= 0:
+                raise ValueError('chord needs positive total')
+            # Every edge contributes at both ends, including a self-loop.
+            # Keep both the doubled total and its angular products in range.
+            weights = values
+            if total < float_info.min or total > float_info.max / (4 * pi):
+                exponent = frexp(total)[1]
+                weights = [ldexp(v, -exponent) for v in values]
+            totals=[sum(weights[i]*((src[i]==j)+(dst[i]==j)) for i in range(n)) for j in range(count)];grand=sum(totals)
             angles=[];cursor=-pi/2
             for value in totals:angles.append(cursor);cursor+=2*pi*value/grand
             cursors=angles[:]
-            for i,v in enumerate(values):
+            for i,v in enumerate(weights):
                 a=cursors[src[i]];b=a+2*pi*v/grand;cursors[src[i]]=b
                 c=cursors[dst[i]];d=c+2*pi*v/grand;cursors[dst[i]]=d
-                if v == 0:
+                if values[i] == 0:
                     continue
                 vertices = []
                 for start, end, target in ((a, b, c), (c, d, a)):

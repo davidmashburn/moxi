@@ -92,6 +92,28 @@ def test_punchcard_size_six_is_data_not_style_default():
     assert next(f._render_geometries())[1].sizes==[6]
 
 
+@pytest.mark.parametrize("large", [False, True])
+@pytest.mark.parametrize("source,target,values", [
+    (["A"], ["A"], [1]),
+    (["A", "B", "C", "A"], ["B", "C", "A", "A"], [1, 2, 0, 3]),
+    (["A", "A", "B", "C", "A"], ["B", "C", "D", "D", "D"], [5, 3, 5, 3, 2]),
+])
+def test_chord_scale_preserves_ribbons_nodes_and_hits(large, source, target, values):
+    case = next(c for c in CASES if c['id'] == 'chord')
+    original = figure(case, dict(source=source, target=target, value=values))
+    scale = math.ldexp(1., 1024 - sum(values).bit_length()) if large else math.ulp(0.)
+    weights = [scale * v for v in values]
+    scaled = figure(case, dict(source=source, target=target, value=weights))
+    assert scaled.to_svg() == original.to_svg()
+    assert list(scaled.data.columns["value"]) == weights
+    left, top, side, *_ = original._layout()
+    for _, g in original._render_geometries():
+        if g.interactive:
+            x, y = g.polygons[0][16]
+            hit = scaled.hit_test(.99*x+.01*(left+side/2), .99*y+.01*(top+side/2), tolerance=0)
+            assert hit is not None and hit['source_rows'] == [g.source_row]
+
+
 @pytest.mark.parametrize("width,height", [(640,480), (400,700)])
 def test_chord_single_path_per_object_and_screen_selection(width, height):
     case = next(c for c in CASES if c['id'] == 'chord')
