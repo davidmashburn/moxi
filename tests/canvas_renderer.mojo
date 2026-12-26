@@ -196,6 +196,42 @@ def _check_renderer(root: String) raises:
     print("Moxi canvas-renderer checksum: ", first_checksum)
 
 
+def _check_inherited_clips() raises:
+    var scene = Scene()
+    var full = Rect(0, 0, 32, 32)
+    scene.push_clip(1, Rect(8, 8, 8, 8))
+    scene.push_layer(2, full, 0.5, True)
+    scene.append_rect(3, full, Color(1, 0, 0, 1))
+    scene.push_clip(4, Rect(8, 8, 4, 4))
+    scene.push_layer(5, full, 1, True)
+    scene.append_rect(6, full, Color(0, 1, 0, 1))
+    scene.pop_layer()
+    scene.pop_clip()
+    scene.pop_layer()
+    scene.append_rect(7, Rect(0, 14, 32, 2), Color(0, 0, 1, 1))
+    scene.pop_clip()
+    scene.append_rect(8, Rect(2, 2, 2, 2), Color(1, 1, 1, 1))
+
+    var renderer = CanvasSceneRenderer(32, 32, Color(0, 0, 0, 1))
+    for _ in range(2):
+        renderer.render_scene(scene)
+        assert_equal(renderer.error_count(), 0)
+        # Both layers respect the outer clip, including after compositing.
+        assert_true(renderer.pixel(4, 10).green < 0.01)
+        assert_true(renderer.pixel(4, 10).red < 0.01)
+        assert_true(renderer.pixel(4, 15).blue < 0.01)
+        assert_true(renderer.pixel(10, 15).blue > 0.99)
+        # The inner green fill leaves the red area beside it untouched.
+        var inner = renderer.pixel(10, 10)
+        var outer = renderer.pixel(13, 10)
+        assert_true(inner.green > 0.49 and inner.green < 0.51)
+        assert_true(inner.red < 0.01)
+        assert_true(outer.red > 0.49 and outer.red < 0.51)
+        assert_true(outer.green < 0.01)
+        assert_true(renderer.pixel(3, 3).red > 0.99)
+
+
 def main() raises:
+    _check_inherited_clips()
     check_in_temporary_directory(_check_renderer)
     print("Moxi canvas-renderer test passed")

@@ -278,12 +278,9 @@ struct CanvasSceneRenderer(SceneRenderer):
             self.layer_pixel_stack.append(byte)
         self.layer_opacity_stack.append(opacity)
         self.layer_transform_stack.append(self.canvas.current_transform())
-        self.canvas = Canvas(
-            self.width,
-            self.height,
-            CanvasColor(0, 0, 0, 0),
-        )
-        self.canvas.set_transform(self.layer_transform_stack[len(self.layer_transform_stack) - 1])
+        # Replace only the pixels. The layer inherits the active clip stack.
+        for index in range(len(self.canvas.pixels)):
+            self.canvas.pixels[index] = 0
         self.opacity_stack.append(self.opacity)
         self.opacity = 1.0
 
@@ -317,7 +314,6 @@ struct CanvasSceneRenderer(SceneRenderer):
                 parent[offset + 1] = UInt8(Float32(self.canvas.pixels[offset + 1]) * source_factor + Float32(parent[offset + 1]) * destination_factor + 0.5)
                 parent[offset + 2] = UInt8(Float32(self.canvas.pixels[offset + 2]) * source_factor + Float32(parent[offset + 2]) * destination_factor + 0.5)
                 parent[offset + 3] = UInt8(output_alpha * 255.0 + 0.5)
-        self.canvas = Canvas(self.width, self.height, CanvasColor(0, 0, 0, 0))
         self.canvas.pixels = parent^
         self.canvas.set_transform(transform)
         _ = self.layer_pixel_offsets.pop()
