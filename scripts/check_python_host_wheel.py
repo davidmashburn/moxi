@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -81,19 +82,103 @@ def inspect_wheel(wheel: Path) -> dict:
             "binaries": inspections, "runtime_notices": manifest["runtime_notices"]}
 
 
-def run_logged(args: list[str], *, log: Path, **kwargs) -> None:
-    result = subprocess.run(args, capture_output=True, text=True, **kwargs)
-    with log.open("a") as stream:
-        stream.write(result.stdout + result.stderr)
+def run_logged(args: list[str], *, log: Path, phase: str = "Consumer command", **kwargs) -> bytes:
+    result = subprocess.run(args, capture_output=True, **kwargs)
+    # Escape arbitrary diagnostics for display, never for machine-readable evidence.
+    with log.open("a", encoding="utf-8") as stream:
+        for data in (result.stdout, result.stderr):
+            stream.write(data.decode("utf-8", errors="backslashreplace"))
     if result.returncode:
-        raise RuntimeError(f"Consumer command failed ({result.returncode}); see {log}")
+        raise RuntimeError(f"{phase} failed ({result.returncode}); see {log}")
+    return result.stdout
 
 
-def check_consumer(wheel: Path, artifacts: Path, facade_wheel: Path) -> dict:
+def _import_evidence(data: bytes, variant: str) -> dict:
+    evidence = json.loads(data.decode("utf-8"))
+    fields = ("native_module", "facade_version", "companion_version", "python")
+    if not (
+        isinstance(evidence, dict)
+        and evidence.get("isolated_import") == "passed"
+        and evidence.get("compiler_in_path") is False
+        and evidence.get("caller_environment_preserved") is True
+        and all(isinstance(evidence.get(key), str) and evidence[key].strip() for key in fields)
+    ):
+        raise ValueError(f"Invalid isolated import evidence ({variant})")
+    return evidence
+
+
+class WheelSelectionError(ValueError):
+    pass
+
+
+def _select_wheels(wheel: Path | None, facade_wheel: Path | None) -> tuple[Path, Path]:
+    if wheel is None:
+        python = f"cp{sys.version_info.major}{sys.version_info.minor}"
+        wheels = list((ROOT / "dist/python-host/wheels").glob(f"{DISTRIBUTION}-*-{python}-{python}-*.whl"))
+        if len(wheels) != 1:
+            raise WheelSelectionError("Pass a wheel path; expected exactly one wheel for this CPython version")
+        wheel, = wheels
+    if facade_wheel is None:
+        parts = wheel.name.split("-")
+        if len(parts) < 2 or not parts[1]:
+            raise WheelSelectionError(f"Expected a versioned host wheel filename: {wheel}")
+        facade_wheel = wheel.with_name(f"moxi-{parts[1]}-py3-none-any.whl")
+    return _resolve_wheel(wheel, "host"), _resolve_wheel(facade_wheel, "facade")
+
+
+def _resolve_wheel(path: Path, role: str) -> Path:
+    try:
+        resolved = path.resolve(strict=True)
+        mode = resolved.stat().st_mode
+    except (OSError, RuntimeError) as error:
+        raise WheelSelectionError(f"Cannot access {role} wheel {path}: {error}") from error
+    if not stat.S_ISREG(mode):
+        raise WheelSelectionError(f"Expected a regular file for the {role} wheel: {path}")
+    return resolved
+
+
+def _print_diagnostic(message: str) -> None:
+    if sys.stderr is None:
+        return
+    try:
+        print(message, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        # A second flush at CLI shutdown would replace the selection status with 120.
+        if __name__ == "__main__":
+            sys.stderr = None
+
+
+def check_consumer(wheel: Path | None, artifacts: Path, facade_wheel: Path | None) -> dict:
+    # With both inputs present as files, creating directories cannot turn a
+    # missing input into an output parent, regardless of its filesystem alias.
+    host, facade = _select_wheels(wheel, facade_wheel)
+    artifacts = artifacts.resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
+    attempt = Path(tempfile.mkdtemp(prefix="attempt-", dir=artifacts))
+    log = attempt / "consumer.log"
+    try:
+        report = _run_consumer(host, log, facade)
+        _publish_report(report, attempt / "consumer.json")
+    except Exception as error:
+        try:
+            with log.open("a", encoding="utf-8", errors="backslashreplace") as stream:
+                stream.write(f"\n{type(error).__name__}: {error}\n")
+                # EnvBuilder captures ensurepip output on the exception.
+                if isinstance(error, subprocess.CalledProcessError):
+                    for detail in (error.stdout, error.stderr):
+                        if isinstance(detail, bytes):
+                            detail = detail.decode("utf-8", errors="backslashreplace")
+                        if detail:
+                            stream.write(detail + "\n")
+        except OSError:
+            pass
+        _print_diagnostic(f"Failed host wheel attempt: {attempt}")
+        raise
+    return report
+
+
+def _run_consumer(wheel: Path, log: Path, facade_wheel: Path) -> dict:
     report = inspect_wheel(wheel)
-    log = artifacts / "consumer.log"
-    log.write_text("")
     with tempfile.TemporaryDirectory(prefix="moxi-host-consumer-") as temporary:
         consumer = Path(temporary)
         environment = consumer / "venv"
@@ -139,39 +224,52 @@ print(json.dumps({'native_module': Path(_moxi_host.__file__).name,
             ("unset", {}),
             ("custom", {"MOJO_PYTHON_LIBRARY": "/synthetic/caller/libpython.dylib", "PYTHONPATH": "/synthetic/caller"}),
         ):
-            result = subprocess.run([str(python), "-I", "-c", code], cwd=consumer,
-                                    env={**isolated, **additions}, capture_output=True, text=True)
-            with log.open("a") as stream:
-                stream.write(result.stdout + result.stderr)
-            if result.returncode:
-                raise RuntimeError(f"Isolated native import failed ({name}, {result.returncode}); see {log}")
+            data = run_logged(
+                [str(python), "-I", "-c", code], log=log, cwd=consumer,
+                env={**isolated, **additions}, phase=f"Isolated native import ({name})",
+            )
+            evidence = _import_evidence(data, name)
             if name == "unset":
-                report["consumer"] = json.loads(result.stdout)
+                report["consumer"] = evidence
+            elif evidence != report["consumer"]:
+                raise ValueError("Isolated imports reported inconsistent results")
         report["consumer_environment_variants"] = ["unset", "custom"]
     report["unchecked"] = ["AppKit window interaction (covered by the separate host UI check)",
                            "other CPython/macOS versions", "runtime redistribution approval"]
-    (artifacts / "consumer.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({"wheel": report["wheel"], "consumer": report["consumer"],
-                      "evidence": str(artifacts / "consumer.json")}, indent=2))
     return report
 
 
+def _publish_report(report: dict, evidence: Path) -> None:
+    pending = evidence.with_suffix(".tmp")
+    try:
+        pending.write_text(json.dumps(report, indent=2) + "\n")
+        pending.replace(evidence)
+        if sys.stdout is None:
+            raise OSError("Cannot print host wheel evidence: stdout is unavailable")
+        print(json.dumps({"wheel": report["wheel"], "consumer": report["consumer"],
+                          "evidence": str(evidence)}, indent=2), flush=True)
+    except BaseException:
+        pending.unlink(missing_ok=True)
+        evidence.unlink(missing_ok=True)
+        raise
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Wheel selection errors exit with status 2 before creating output. "
+               "After selection, each attempt has its own log and only successful checks publish a report.",
+    )
     parser.add_argument("wheel", nargs="?", type=Path)
     parser.add_argument("--facade-wheel", type=Path, help="Override the matching portable wheel beside the host wheel")
-    parser.add_argument("--artifacts", type=Path, default=ROOT / "dist/python-host/evidence")
+    parser.add_argument("--artifacts", type=Path, default=ROOT / "dist/python-host/evidence",
+                        help="Parent of per-attempt directories. Use the evidence path printed on success.")
     args = parser.parse_args()
-    wheel = args.wheel
-    if wheel is None:
-        python = f"cp{sys.version_info.major}{sys.version_info.minor}"
-        wheels = list((ROOT / "dist/python-host/wheels").glob(f"{DISTRIBUTION}-*-{python}-{python}-*.whl"))
-        if len(wheels) != 1:
-            parser.error("Pass a wheel path; expected exactly one wheel for this CPython version")
-        wheel, = wheels
-    version = wheel.name.split("-")[1]
-    facade_wheel = args.facade_wheel or wheel.with_name(f"moxi-{version}-py3-none-any.whl")
-    check_consumer(wheel.resolve(), args.artifacts.resolve(), facade_wheel.resolve())
+    try:
+        check_consumer(args.wheel, args.artifacts, args.facade_wheel)
+    except WheelSelectionError as error:
+        _print_diagnostic(f"{parser.prog}: {error}")
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

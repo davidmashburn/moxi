@@ -22,6 +22,13 @@ builder = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(builder)
 
 
+def test_host_builder_can_load_runtime_recipe_without_experiment_imports(tmp_path):
+    # The host builder loads the recipe by path, outside the experiment directory.
+    with patch.dict(sys.modules, {"deployment": None}):
+        with pytest.raises(RuntimeError, match="one installed mojo-compiler"):
+            builder.copy_runtime_notices(tmp_path, tmp_path / "notices")
+
+
 def test_deployment_floor_and_relocation_fields_are_read_from_macho():
     info = builder.parse_load_commands("""
 Load command 1

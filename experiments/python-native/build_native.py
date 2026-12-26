@@ -7,8 +7,6 @@ import shutil
 import subprocess
 import sys
 
-from deployment import check_file, host_target
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RUNTIMES = ('libKGENCompilerRTShared.dylib', 'libMSupportGlobals.dylib', 'libAsyncRTRuntimeGlobals.dylib')
@@ -37,6 +35,9 @@ def copy_runtime_notices(prefix, destination):
                                for p in sorted(destination.rglob('*')) if p.is_file()}
 
 def main():
+    # The host wheel builder also loads copy_runtime_notices by file path.
+    from deployment import check_file, host_target
+
     if sys.platform != 'darwin' or run('uname', '-m') != 'arm64':
         raise SystemExit('This experimental packaging recipe supports macOS arm64 only')
     target_os = host_target()
