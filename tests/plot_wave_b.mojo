@@ -251,6 +251,15 @@ def check_case(name: String, document: String, data: PlotDataTable, output: Stri
             found = True
     test_check(found)
     var hit = view.runtime.hit_test(hit_position,1)
+    var layer_id = view.runtime.plot.series[0].id
+    var initial_opacity = view.runtime.plot.series[0].opacity
+    test_check(view.runtime.plot.set_series_opacity(layer_id, 0))
+    var hidden = view.runtime.hit_test(hit_position,1)
+    test_check(view.runtime.plot.set_series_opacity(layer_id, 0.25))
+    var translucent = view.runtime.hit_test(hit_position,1)
+    test_check(not hidden.found())
+    test_check(translucent.found() and translucent.row_key == hit.row_key)
+    test_check(view.runtime.plot.set_series_opacity(layer_id, initial_opacity))
     var member = False
     for key in identities:
         member = member or key == hit.row_key

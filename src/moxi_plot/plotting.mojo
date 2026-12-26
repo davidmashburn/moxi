@@ -1147,7 +1147,9 @@ struct Plot:
         return True
 
     def point_style_allows_hit(self, series_index: Int, point: PlotPoint, *, selected_marker: Bool = False) -> Bool:
-        """Skip invisible row marks that use the point or series color."""
+        """Skip invisible layout glyphs and row marks that use the point or series color."""
+        if point.glyph.value != PlotGlyphKind.ROW.value and self.series[series_index].opacity * point.opacity <= 0:
+            return False
         var kind = self.series[series_index].kind
         if not (
             kind == PLOT_GROUPED_BAR or kind == PLOT_STACKED_BAR or kind == PLOT_CANDLESTICK
