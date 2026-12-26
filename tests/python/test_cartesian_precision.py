@@ -14,7 +14,10 @@ _BASIC = [0.0, 1.0, 2.0, 4.0]
 def _figure(mark, coordinates):
     spec = PlotSpec("")
     data = {"x": coordinates, "y": coordinates[::-1]}
-    if mark == "ecdf":
+    if mark == "box":
+        data["group"] = ["A", "B", "B", "A"]
+        spec.add_box("a", "x", "group")
+    elif mark == "ecdf":
         spec.add_ecdf("a", "x")
     elif mark.startswith("shared"):
         spec.add_scatter("a", "x", "y")
@@ -27,7 +30,7 @@ def _figure(mark, coordinates):
     return Figure(data, spec, 314, 173)
 
 
-@pytest.mark.parametrize("mark", ["line", "scatter", "step", "ecdf", "shared", "shared-x", "shared-y"])
+@pytest.mark.parametrize("mark", ["line", "scatter", "step", "ecdf", "shared", "shared-x", "shared-y", "box"])
 @pytest.mark.parametrize("values,reference", [
     ([_MAX] * 4, [0.0] * 4),
     ([-_MAX] * 4, [0.0] * 4),
@@ -36,10 +39,17 @@ def _figure(mark, coordinates):
     ([v * _TINY for v in _BASIC], _BASIC),
     ([1e20 + v * math.ulp(1e20) for v in _BASIC], _BASIC),
 ])
-def test_point_projection_preserves_proportions(mark, values, reference):
+def test_projection_preserves_proportions(mark, values, reference):
     actual = _figure(mark, values)
     expected = _figure(mark, reference)
     for layer in actual.spec.layers:
+        if mark == "box":
+            boxes = actual._screen_geometry(layer).boxes
+            reference_boxes = expected._screen_geometry(layer).boxes
+            assert len(boxes) == len(reference_boxes) == 2
+            for box, other in zip(boxes, reference_boxes):
+                assert box == pytest.approx(other, abs=1e-9)
+            continue
         points = actual._screen_geometry(layer).points
         control = expected._screen_geometry(layer).points
         assert len(points) == len(control) > 0

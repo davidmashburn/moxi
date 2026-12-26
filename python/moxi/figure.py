@@ -802,7 +802,7 @@ class Figure:
             all_extrema.extend((low, high))
         if not boxes:
             return _Geometry("box", (0.0, 1.0), (0.0, 1.0))
-        return _Geometry("box", (-0.2, max(1.0, float(len(boxes)) - 0.2)), _domain(all_extrema), boxes=boxes)
+        return _Geometry("box", (-0.2, max(1.0, float(len(boxes)) - 0.2)), _point_domain(all_extrema), boxes=boxes)
 
     def _heatmap_geometry(self, transform: Any, kind: str) -> _Geometry:
         x_values = self.data.column(transform.field)
