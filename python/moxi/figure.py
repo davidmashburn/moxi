@@ -183,8 +183,8 @@ class _Raster:
     def circle(self, x: float, y: float, radius: float, color: RGBA) -> None:
         left, right = int(math.floor(x - radius)), int(math.ceil(x + radius))
         top, bottom = int(math.floor(y - radius)), int(math.ceil(y + radius))
-        for py in range(top, bottom + 1):
-            for px in range(left, right + 1):
+        for py in range(max(0, top), min(self.height, bottom + 1)):
+            for px in range(max(0, left), min(self.width, right + 1)):
                 if (px + 0.5 - x) ** 2 + (py + 0.5 - y) ** 2 <= radius * radius:
                     self.blend(px, py, color)
 
@@ -1148,7 +1148,10 @@ class Figure:
             result = layout(layer, self.data, width, height)
             for glyph in result.glyphs:
                 if glyph.kind is GlyphKind.POINT and glyph.size <= 0:
-                    continue
+                    # A positive punchcard count can underflow when converted
+                    # to diameter. Only true zeros lack an interactive marker.
+                    if layer.mark != WaveCMark.PUNCHCARD or not glyph.interactive:
+                        continue
                 x0, y0, x1, y1 = glyph.bounds
                 x0 = left + _scale(x0, *result.x_domain, width)
                 x1 = left + _scale(x1, *result.x_domain, width)
