@@ -75,6 +75,7 @@ tests=(
   tests/plot_tricontour.mojo
   tests/plot_contour_precision.mojo
   tests/plot_wave_b.mojo
+  tests/marimekko_extents.mojo
   tests/funnel_software.mojo
   tests/plot_selection.mojo
   tests/metal_contract.mojo

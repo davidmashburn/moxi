@@ -2636,7 +2636,15 @@ struct Plot:
                         elif source_point.glyph.value == PlotGlyphKind.RECT.value:
                             if source_point.empty_share:
                                 continue
-                            scene.append_rect(identity, Rect(min(point.x, end.x), min(point.y, end.y), max(Float32(1.0), abs(end.x-point.x)), max(Float32(1.0), abs(end.y-point.y))), point_color)
+                            var width = abs(end.x-point.x)
+                            var height = abs(end.y-point.y)
+                            if self.series[series_index].kind == PLOT_MARIMEKKO:
+                                # Matrix cells retain their computed pixel extents.
+                                if width <= 0 or height <= 0: continue
+                            else:
+                                width = max(Float32(1), width)
+                                height = max(Float32(1), height)
+                            scene.append_rect(identity, Rect(min(point.x, end.x), min(point.y, end.y), width, height), point_color)
                         elif source_point.glyph.value == PlotGlyphKind.TRIANGLE.value:
                             endpoint.x = source_point.x3
                             endpoint.y = source_point.y3
@@ -3210,6 +3218,9 @@ struct Plot:
                     elif source.glyph.value == PlotGlyphKind.RECT.value or (
                         bullet and source.glyph.value == PlotGlyphKind.SEGMENT.value and screen.y == end.y
                     ):
+                        if (self.series[series_index].kind == PLOT_MARIMEKKO
+                            and (screen.x == end.x or screen.y == end.y)):
+                            continue
                         # Clamp horizontal targets directly so exact hits tie with the underlying fill.
                         var near_x = max(min(screen.x, end.x), min(point.x, max(screen.x, end.x)))
                         var near_y = max(min(screen.y, end.y), min(point.y, max(screen.y, end.y)))
