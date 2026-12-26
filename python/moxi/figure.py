@@ -284,7 +284,7 @@ class Figure:
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
             candle = layer.mark == WaveAMark.CANDLESTICK
             tree = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveCMark.TREE
-            check_row_style = candle or layer.mark in _INTERVAL_MARKS
+            check_row_style = layer.mark in _MINIMUM_RECT_HIT_MARKS
             if (bullet or tree) and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
@@ -335,7 +335,7 @@ class Figure:
                         continue
                     return rectangle_hit
             for row_index, (x0, y0, x1, y1) in enumerate(geometry.segments):
-                if candle and not self._geometry_visible(geometry, layer, row_index):
+                if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 if bullet:
                     # Targets are axis-aligned. Clamp directly so an exact hit

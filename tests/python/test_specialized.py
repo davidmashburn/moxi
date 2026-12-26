@@ -478,3 +478,20 @@ def test_lollipop_padding_stays_finite_at_float_limit():
     assert len(heads) == 4
     assert all(figure.hit_test(x, y, 1)["row_index"] == i for i, (x, y) in enumerate(heads))
     assert heads[0][1] > heads[1][1] > heads[2][1] > heads[3][1]
+
+
+@pytest.mark.parametrize("mark", ["grouped_bar", "stacked_bar", "waterfall"])
+def test_transparent_bar_layer_does_not_capture_hits(mark):
+    figure = make(next(case for case in CASES if case["id"] == mark))
+    centers = []
+    for _, geometry in figure._render_geometries():
+        if not geometry.interactive:
+            continue
+        for left, top, right, bottom, _ in geometry.rects:
+            centers.append(((left + right) / 2, (top + bottom) / 2))
+        for x0, y0, x1, y1 in geometry.segments:
+            centers.append(((x0 + x1) / 2, (y0 + y1) / 2))
+    assert centers
+    assert all(figure.hit_test(*point, .01) is not None for point in centers)
+    figure.spec.layers[0].opacity = 0.
+    assert all(figure.hit_test(*point, .01) is None for point in centers)

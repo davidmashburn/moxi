@@ -43,3 +43,22 @@ def test_minimum_width_grouped_bars_keep_their_painted_edges(width, groups):
         assert w == 1 and x + w <= width - 18
         hit = figure.hit_test(x + .98 * w, y + h / 2, 0)
         assert hit is not None and hit["row_index"] == index
+
+
+@pytest.mark.parametrize("mark", ["grouped_bar", "stacked_bar", "waterfall"])
+@pytest.mark.parametrize("alpha", [[0., .25], [.25, 0.]])
+def test_bar_picking_uses_the_painted_rows_opacity(mark, alpha):
+    spec = PlotSpec("Row opacity")
+    spec.add_catalog_mark(mark, color_field="group" if mark != "waterfall" else "",
+                          opacity_field="alpha")
+    data = dict(x=["A", "B"], group=["a", "b"], y=[1, 2], alpha=alpha)
+    figure = plot(data, spec)
+    rects = ET.fromstring(figure.to_svg()).findall(f".//{{*}}rect[@data-mark='{mark}']")
+    assert len(rects) == 2
+    for row, rect in enumerate(rects):
+        x, y, w, h = (float(rect.attrib[k]) for k in ("x", "y", "width", "height"))
+        hit = figure.hit_test(x + w / 2, y + h / 2, 0)
+        if alpha[row]:
+            assert hit is not None and hit["row_index"] == row
+        else:
+            assert hit is None
