@@ -1163,6 +1163,39 @@ def marked_repeated_edit_regression(emoji: Bool, selected: Bool, action: Int, sw
     app.right.close(app.requests)
 
 
+@no_inline
+def cancel_partial_mark() raises:
+    var app = FormulaApp()
+    pointer(app, LEFT, EDITOR)
+    pointer(app, RIGHT, EDITOR)
+    select(app.left, 1, 2)
+    var draft = String("ab")
+    external_call["moxi_formula_mark_text", NoneType](draft.as_c_string_span().ptr())
+    select(app.right, 0, 0)
+    type_native(app, RIGHT, "P")
+    assert_true(app.reconcile_pending)
+    assert_equal(snapshot_status(app.left, EDITOR, SUM), SELECTION_MARKED)
+    external_call["moxi_formula_narrow_mark", NoneType]()
+    app.drain()
+    app.render()
+    assert_equal(app.left.view.field.text, SUM)
+    assert_equal(app.right.view.field.text, "Psum")
+    assert_equal(snapshot_status(app.left, EDITOR, SUM), SELECTION_MARKED)
+    external_call["moxi_formula_finish_marked", NoneType](Int32(0))
+    app.drain()
+    app.render()
+    assert_false(app.reconcile_pending)
+    assert_equal(snapshot_status(app.left, EDITOR, "Psum"), SELECTION_COMMITTED)
+    assert_equal(app.left.view.field.text, "Psum")
+    assert_equal(app.right.view.field.text, "Psum")
+    assert_false(can_undo(app.left.view.doc))
+    pointer(app, RIGHT, UNDO)
+    assert_equal(app.left.view.field.text, SUM)
+    assert_equal(app.right.view.field.text, SUM)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
 def main() raises:
     assert_true(len(argv()) == 2 or len(argv()) == 3)
     external_call["moxi_formula_begin_guard", NoneType]()
@@ -1207,6 +1240,7 @@ def main() raises:
         selection_case(True, False, False)
         selection_case(False, True, True)
         selection_guards()
+        cancel_partial_mark()
         marked_peer_update(False)
         marked_peer_update(True)
         marked_numeric_peer_update(False)

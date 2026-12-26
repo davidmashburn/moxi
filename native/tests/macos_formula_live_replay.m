@@ -238,3 +238,13 @@ void moxi_formula_unmark_text(void) {
     [editor unmarkText];
     assert(!editor.hasMarkedText && !editor.beforeMark);
 }
+
+// The explicit edit narrows AppKit's mark to Z. The leading a is still
+// provisional, so cancelling must discard both characters.
+void moxi_formula_narrow_mark(void) {
+    MoxiFieldEditor *editor = (MoxiFieldEditor *)moxi_canvas.nativeTextEditor.currentEditor;
+    assert(editor.hasMarkedText && NSEqualRanges(editor.markedRange, NSMakeRange(1, 2)));
+    [editor setMarkedText:@"Z" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(2, 1)];
+    assert([editor.string isEqualToString:@"saZm"]);
+    assert(editor.hasMarkedText && NSEqualRanges(editor.markedRange, NSMakeRange(2, 1)));
+}

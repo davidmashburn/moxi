@@ -1518,7 +1518,8 @@ static NSString * const MoxiAccessibilityChildrenInNavigationOrderAttribute =
 static void moxi_update_surface_metrics(void);
 
 // Evidence for one implicit-selection composition. A later stage must replace
-// the previously observed entire draft, on the same committed editor session.
+// the entire draft to authorize exact commit. A confined partial update can
+// still establish the extent to discard on cancellation in the same session.
 typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
     MoxiMarkedEditIdle,
     MoxiMarkedEditDraft,
@@ -1538,6 +1539,7 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
 @property(nonatomic) NSRange origin;
 @property(nonatomic, copy) NSString *draft;
 @property(nonatomic) NSRange draftRange;
+@property(nonatomic) BOOL cancellationOnly;
 @property(nonatomic) MoxiMarkedEditPhase phase;
 @property(nonatomic, copy) NSString *stageBefore;
 @property(nonatomic, copy) NSString *stageReplacement;
@@ -1858,7 +1860,12 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
             self.markedEdit = edit;
         }
     }
-    if (!nestedOperation && replacement.location == NSNotFound &&
+    BOOL implicit = replacement.location == NSNotFound;
+    BOOL confined = !first && !implicit && replacement.location >= edit.draftRange.location &&
+        replacement.location < NSMaxRange(edit.draftRange) && replacement.length > 0 &&
+        replacement.length < edit.draftRange.length &&
+        replacement.length <= NSMaxRange(edit.draftRange) - replacement.location;
+    if (!nestedOperation && (implicit || confined) &&
         [self isCurrentMarkedEdit:edit] && edit.phase == MoxiMarkedEditIdle &&
         [self.beforeMark isEqualToString:edit.base] &&
         [self.string isEqualToString:edit.draft] &&
@@ -1866,7 +1873,8 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
         edit.phase = MoxiMarkedEditDraft;
         edit.stageBefore = self.string;
         edit.stageReplacement = moxi_input_string(value);
-        edit.stageRange = edit.draftRange;
+        edit.stageRange = implicit ? edit.draftRange : replacement;
+        if (confined) edit.cancellationOnly = YES;
         edit.callbacks = 0;
     } else {
         [self invalidateMarkedEdit];
@@ -1879,7 +1887,7 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
         finished = YES;
     } @finally {
         [manager enableUndoRegistration];
-        NSRange expected = NSMakeRange(edit.origin.location, edit.stageReplacement.length);
+        NSRange expected = NSMakeRange(edit.stageRange.location, edit.stageReplacement.length);
         if (finished && [self isCurrentMarkedEdit:edit] && edit.callbacks == 1 &&
             self.hasMarkedText && NSEqualRanges(self.markedRange, expected) &&
             [self.beforeMark isEqualToString:edit.base] &&
@@ -1899,6 +1907,14 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
 
 - (NSRange)discardDraft {
     MoxiMarkedEdit *edit = self.markedEdit;
+    // AppKit narrows markedRange to the last partial update. The rest of
+    // the observed draft is still provisional. Restore the original span
+    // only for cancellation, never for a commit through this same helper.
+    BOOL partial = !self.markedOperationActive && edit.cancellationOnly &&
+        [self isCurrentMarkedEdit:edit] && edit.phase == MoxiMarkedEditIdle &&
+        [self.beforeMark isEqualToString:edit.base] && [self.string isEqualToString:edit.draft] &&
+        NSEqualRanges(self.markedRange, edit.draftRange);
+    NSRange origin = edit.origin;
     if (self.markedOperationActive && [self isCurrentMarkedEdit:edit] &&
         edit.phase == MoxiMarkedEditRestoreRequested) {
         edit.phase = MoxiMarkedEditRestoring;
@@ -1914,6 +1930,11 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
     NSString *draft = self.string;
     NSRange missing = NSMakeRange(NSNotFound, 0);
     if (!self.hasMarkedText || !committed || NSMaxRange(mark) > draft.length) return missing;
+    if (partial) {
+        NSUInteger unchanged = committed.length - origin.length;
+        if (draft.length < unchanged) return missing;
+        mark = NSMakeRange(origin.location, draft.length - unchanged);
+    }
     NSUInteger suffix = draft.length - NSMaxRange(mark);
     if (committed.length < mark.location + suffix) return missing;
     NSRange original = NSMakeRange(mark.location, committed.length - mark.location - suffix);
@@ -1966,7 +1987,7 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
         BOOL restored = NO;
         if (self.hasMarkedText) {
             NSRange mark = self.markedRange;
-            BOOL proven = !nestedOperation && [self isCurrentMarkedEdit:edit] &&
+            BOOL proven = !nestedOperation && !edit.cancellationOnly && [self isCurrentMarkedEdit:edit] &&
                 edit.phase == MoxiMarkedEditIdle &&
                 [self.beforeMark isEqualToString:edit.base] &&
                 [self.string isEqualToString:edit.draft] &&
