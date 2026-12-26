@@ -271,6 +271,7 @@ class Figure:
     def hit_test(self, x: float, y: float, tolerance: float = 8.0) -> Optional[Dict[str, Any]]:
         """Return the nearest visible mark anchor within ``tolerance`` pixels."""
         from .specialized import LayoutVersion, WaveAMark
+        from .specialized_c import WaveCMark
 
         limit = max(0.0, float(tolerance))
         best_distance = limit * limit
@@ -279,15 +280,20 @@ class Figure:
             if not getattr(geometry, "interactive", True):
                 continue
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
-            if bullet and not self._geometry_visible(geometry, layer, 0):
-                continue
             candle = layer.mark == WaveAMark.CANDLESTICK
+            tree = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveCMark.TREE
+            if (bullet or tree) and not self._geometry_visible(geometry, layer, 0):
+                continue
             previous_result = result
             anchors = geometry.points
             for row_index, (px, py) in enumerate(anchors):
                 if candle and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 distance = (px - float(x)) ** 2 + (py - float(y)) ** 2
+                if tree and any(distance <= radius * radius
+                                for radius, _ in self._marker_discs(geometry, layer, row_index)):
+                    # Tree nodes are painted above their incident edges.
+                    distance = 0.0
                 if distance <= best_distance:
                     best_distance = distance
                     result = {
