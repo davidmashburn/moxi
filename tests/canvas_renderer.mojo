@@ -13,6 +13,7 @@ from moxi import (
     Rect,
     RasterImage,
     Scene,
+    ScenePath,
     Transform,
 )
 
@@ -231,7 +232,34 @@ def _check_inherited_clips() raises:
         assert_true(renderer.pixel(3, 3).red > 0.99)
 
 
+def _check_fill_sampling() raises:
+    # An integer edge divides two pixels. In center-sampling mode it
+    # covers exactly one of them, even under a non-unit scene transform.
+    var scene = Scene()
+    scene.append_transform(1, Transform(2, 0, 0, 2, 0, 0))
+    var path = ScenePath()
+    path.move_to(Point(1, 1))
+    path.line_to(Point(4, 1))
+    path.line_to(Point(4, 5))
+    path.line_to(Point(1, 5))
+    path.close()
+    scene.append_typed_path(2, path, Color(1, 1, 1, 1), Color(0, 0, 0, 0), 0)
+    scene.reset_transform()
+    var renderer = CanvasSceneRenderer(16, 16, Color(0, 0, 0, 1))
+    renderer.render_scene(scene)
+    var ordinary = renderer.checksum()
+    assert_true(renderer.pixel(8, 5).red > 0)
+    scene.commands[1].center_sample_fill = True
+    renderer.render_scene(scene)
+    assert_equal(renderer.pixel(7, 5).red, Float32(1))
+    assert_equal(renderer.pixel(8, 5).red, Float32(0))
+    scene.commands[1].center_sample_fill = False
+    renderer.render_scene(scene)
+    assert_equal(renderer.checksum(), ordinary)
+
+
 def main() raises:
+    _check_fill_sampling()
     _check_inherited_clips()
     check_in_temporary_directory(_check_renderer)
     print("Moxi canvas-renderer test passed")

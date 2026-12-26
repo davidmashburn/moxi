@@ -47,6 +47,9 @@ struct SceneCommand(ImplicitlyCopyable):
     var text_style: SceneTextStyle
     var has_text_style: Bool
     var offscreen: Bool
+    # Typed fills can request sampling at device pixel centers. This affects
+    # raster coverage only, leaving vector geometry and strokes unchanged.
+    var center_sample_fill: Bool
     var gradient_start: Point
     var gradient_end: Point
     var gradient_start_color: Color
@@ -73,6 +76,7 @@ struct SceneCommand(ImplicitlyCopyable):
         self.text_style = SceneTextStyle()
         self.has_text_style = False
         self.offscreen = False
+        self.center_sample_fill = False
         self.gradient_start = Point(0.0, 0.0)
         self.gradient_end = Point(0.0, 0.0)
         self.gradient_start_color = fill

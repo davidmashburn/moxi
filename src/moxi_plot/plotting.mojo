@@ -108,7 +108,10 @@ def _uses_radial_frame(kind: Int) -> Bool:
     )
 
 
-def _append_polygon(mut scene: Scene, identity: Int, vertices: List[Point], color: Color, opacity: Float32):
+def _append_polygon(
+    mut scene: Scene, identity: Int, vertices: List[Point], color: Color,
+    opacity: Float32, center_sample_fill: Bool,
+):
     var path = ScenePath(ScenePathStorage.EXTENDED)
     for i in range(len(vertices)):
         if i == 0:
@@ -119,6 +122,7 @@ def _append_polygon(mut scene: Scene, identity: Int, vertices: List[Point], colo
     scene.append_typed_path(identity,path,color,Color(0,0,0,0),0)
     var command = scene.commands[len(scene.commands)-1]
     command.set_opacity(opacity)
+    command.center_sample_fill = center_sample_fill
     scene.commands[len(scene.commands)-1] = command
 
 
@@ -2620,7 +2624,12 @@ struct Plot:
                             var vertices = List[Point]()
                             for vertex in source_point.vertices:
                                 vertices.append(self._screen_point(PlotPoint(vertex.x,vertex.y)))
-                            _append_polygon(scene, identity, vertices, point_color, point_opacity)
+                            # Sample the ring and its track at the same pixel
+                            # centers used by the reference polygon renderer.
+                            _append_polygon(
+                                scene, identity, vertices, point_color, point_opacity,
+                                self.series[series_index].kind == PLOT_RADIALBAR,
+                            )
                             continue
                         elif source_point.glyph.value == PlotGlyphKind.RECT.value:
                             scene.append_rect(identity, Rect(min(point.x, end.x), min(point.y, end.y), max(Float32(1.0), abs(end.x-point.x)), max(Float32(1.0), abs(end.y-point.y))), point_color)

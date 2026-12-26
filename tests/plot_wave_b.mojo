@@ -132,8 +132,15 @@ def check_radial_weights(mark: Int, first: Int, last: Int) raises:
             test_check(view.runtime.hit_test(plot.screen_point(PlotPoint(-.17, 0)), 0).row_key == 57)
         else:
             test_check(hit.found() and hit.row_key == 57)
+        var scene = view.build_scene()
+        var centered = 0
+        for command in scene.commands:
+            if command.center_sample_fill:
+                test_check(command.has_typed_path)
+                centered += 1
+        test_check(centered == (5 if bar else 0))
         var svg = SvgSceneRenderer(640, 480)
-        svg.render_scene(view.build_scene())
+        svg.render_scene(scene)
         if unit == 1:
             original = svg.markup()
         else:

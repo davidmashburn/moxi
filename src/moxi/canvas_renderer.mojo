@@ -463,12 +463,19 @@ struct CanvasSceneRenderer(SceneRenderer):
                 )
         elif command.kind == SCENE_PATH and command.has_typed_path:
             var path = _canvas_scene_path(command.typed_path)
+            var original = self.canvas.current_transform()
+            if command.center_sample_fill:
+                # Canvas centers path coverage on integer coordinates. Offset
+                # in device space, after any scene scaling or rotation.
+                self.canvas.set_transform(original.then(Matrix2D.translation(-0.5, -0.5)))
             fill_path_aa(
                 self.canvas,
                 path,
                 _canvas_color(command.fill, self.opacity * command.opacity),
                 FillRule.EVEN_ODD,
             )
+            if command.center_sample_fill:
+                self.canvas.set_transform(original)
             if command.stroke_width > 0.0 and command.stroke.alpha > 0.0:
                 stroke_path_aa(
                     self.canvas,
