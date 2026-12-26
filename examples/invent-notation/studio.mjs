@@ -181,6 +181,13 @@ $("undo").onclick = () => {
     resetForm(); draw(); report("Edit undone.");
   } catch (error) { report(error.message); }
 };
+// A fresh Back navigation can restore browser form values after module startup.
+// Reopen from the active document, as on reload; preserve retained-page drafts.
+window.addEventListener("pageshow", event => {
+  if (event.persisted || performance.getEntriesByType("navigation")[0]?.type !== "back_forward") return;
+  resetForm();
+  draw();
+});
 resetForm(); draw(); report(persistence.loadFailed ? "Saved score could not be opened. Showing the starter score. Original saved source will not be replaced without a recovery copy." : "");
 
 $("export-notation").onclick = () => {

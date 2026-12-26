@@ -80,6 +80,19 @@ def replay(page, url, output):
     expect(page.locator("#summary")).to_have_text("3 motions · 6 ticks")
     assert page.request.post(url + "/curve", data="{}").status == 400
 
+    # Fresh history navigation reopens the saved score, including the rule form.
+    beat = page.get_by_label("Ticks per beat")
+    beat.fill("6")
+    expect(page.locator("#candidate")).to_have_text("Proposed score · 12 ticks")
+    page.goto("about:blank")
+    page.go_back()
+    expect(beat).to_have_value(str(after["schema"]["beat"]))
+    expect(page.locator("#candidate")).to_have_text("Proposed score · 6 ticks")
+    assert saved() == after
+    apply.click()
+    expect(page.locator("#summary")).to_have_text("3 motions · 6 ticks")
+    assert saved()["schema"] == after["schema"]
+
 
 def recovery_replay(page, output):
     def stored(key=SCORE_KEY):
