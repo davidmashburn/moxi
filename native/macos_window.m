@@ -1806,14 +1806,14 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
 }
 
 - (void)undo:(id)sender {
-    [self invalidateMarkedEdit];
     if (self.hasMarkedText && [self discardDraft].location == NSNotFound) return;
+    [self invalidateMarkedEdit];
     [self.undoManager undo];
 }
 
 - (void)redo:(id)sender {
-    [self invalidateMarkedEdit];
     if (self.hasMarkedText && [self discardDraft].location == NSNotFound) return;
+    [self invalidateMarkedEdit];
     [self.undoManager redo];
 }
 
@@ -1865,7 +1865,11 @@ typedef NS_ENUM(NSUInteger, MoxiMarkedEditPhase) {
         replacement.location < NSMaxRange(edit.draftRange) && replacement.length > 0 &&
         replacement.length < edit.draftRange.length &&
         replacement.length <= NSMaxRange(edit.draftRange) - replacement.location;
-    if (!nestedOperation && (implicit || confined) &&
+    // A full explicit refresh may preserve an already narrowed draft's
+    // cancellation proof. It must never promote it to an exact commit.
+    BOOL refresh = !first && !implicit && edit.cancellationOnly &&
+        NSEqualRanges(replacement, edit.draftRange);
+    if (!nestedOperation && (implicit || confined || refresh) &&
         [self isCurrentMarkedEdit:edit] && edit.phase == MoxiMarkedEditIdle &&
         [self.beforeMark isEqualToString:edit.base] &&
         [self.string isEqualToString:edit.draft] &&

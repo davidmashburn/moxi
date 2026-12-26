@@ -10,7 +10,7 @@ from moxi.event import (
     KEY_Z, KEY_BACKSPACE, KEY_DELETE, MOD_COMMAND, MOD_SHIFT, POINTER_CANCEL_KIND, DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, FOCUS_KIND,
 )
 from moxi.geometry import Rect
-from ymo.doc import can_undo, snapshot, equal_snapshots, stop_capturing
+from ymo.doc import can_undo, can_redo, snapshot, equal_snapshots, stop_capturing
 from formula import LEFT, RIGHT, EDITOR, SUM, MEAN, SUM_SQUARES, MEAN_SQUARES, PENDING
 from formula_live import (
     FormulaApp, LivePane, edit_formula, VALUE, CONNECTION, UNDO, REDO, PEER,
@@ -1196,6 +1196,117 @@ def cancel_partial_mark() raises:
     app.right.close(app.requests)
 
 
+
+# Values match MOXI_PARTIAL_* in the native callback fixture.
+comptime PARTIAL_UNDO = 0
+comptime PARTIAL_REDO = 1
+comptime PARTIAL_REFRESH_CANCEL = 2
+comptime PARTIAL_REFRESH_UNMARK = 3
+comptime PARTIAL_REFRESH_INSERT = 4
+
+@no_inline
+def partial_mark_recovery(actor: Int, action: Int) raises:
+    var app = FormulaApp()
+    var peer = RIGHT if actor == LEFT else LEFT
+    pointer(app, LEFT, EDITOR)
+    pointer(app, RIGHT, EDITOR)
+    if actor == LEFT:
+        app.left.window.activate()
+    else:
+        app.right.window.activate()
+    if action <= PARTIAL_REDO:
+        external_call["moxi_formula_seed_partial_history", NoneType](Int32(action == PARTIAL_REDO))
+        app.drain()
+        app.render()
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    if actor == LEFT:
+        select(app.left, 1, 2)
+    else:
+        select(app.right, 1, 2)
+    var draft = String("ab")
+    external_call["moxi_formula_mark_text", NoneType](draft.as_c_string_span().ptr())
+    if peer == LEFT:
+        select(app.left, 0, 0)
+    else:
+        select(app.right, 0, 0)
+    type_native(app, peer, "P")
+    assert_true(app.reconcile_pending)
+    if actor == LEFT:
+        assert_equal(snapshot_status(app.left, EDITOR, SUM), SELECTION_MARKED)
+    else:
+        assert_equal(snapshot_status(app.right, EDITOR, SUM), SELECTION_MARKED)
+    external_call["moxi_formula_narrow_mark", NoneType]()
+    var before_left = snapshot(app.left.view.doc)
+    var before_right = snapshot(app.right.view.doc)
+    assert_equal(external_call["moxi_formula_finish_partial", Int32](Int32(action)), 1)
+    var cancel = action == PARTIAL_REFRESH_CANCEL
+    var local = String("sumQ") if action <= PARTIAL_REDO else String("saYm")
+    if not cancel:
+        # History and a cancellation-only draft both retain full-value fallback.
+        assert_queued_text(False, local, 0, 3)
+    assert_true(equal_snapshots(before_left, snapshot(app.left.view.doc)))
+    assert_true(equal_snapshots(before_right, snapshot(app.right.view.doc)))
+    app.drain()
+    app.render()
+    assert_false(app.reconcile_pending)
+    var expected = String("Psum") if cancel else String("P", local)
+    assert_equal(app.left.view.field.text, expected)
+    assert_equal(app.right.view.field.text, expected)
+    assert_true(equal_snapshots(snapshot(app.left.view.doc), snapshot(app.right.view.doc)))
+    if cancel:
+        if actor == LEFT:
+            assert_false(can_undo(app.left.view.doc))
+        else:
+            assert_false(can_undo(app.right.view.doc))
+    else:
+        pointer(app, actor, UNDO)
+        if actor == LEFT:
+            assert_true(can_redo(app.left.view.doc))
+        else:
+            assert_true(can_redo(app.right.view.doc))
+        assert_equal(app.left.view.field.text, "Psum")
+        assert_equal(app.right.view.field.text, "Psum")
+        pointer(app, actor, REDO)
+        assert_equal(app.left.view.field.text, expected)
+        assert_equal(app.right.view.field.text, expected)
+        pointer(app, actor, UNDO)
+    # A cancelled/replayed mark must not poison the next ordinary exact edit.
+    pointer(app, actor, EDITOR)
+    if actor == LEFT:
+        select(app.left, 4, 4)
+    else:
+        select(app.right, 4, 4)
+    stop_capturing(app.left.view.doc)
+    stop_capturing(app.right.view.doc)
+    draft = "!"
+    external_call["moxi_formula_insert", NoneType](draft.as_c_string_span().ptr())
+    if action <= PARTIAL_REFRESH_CANCEL:
+        assert_queued_text(True, "!", 4, 4)
+    else:
+        assert_queued_text(False, "Psum!", 0, 4)
+    app.drain()
+    app.render()
+    assert_equal(app.left.view.field.text, "Psum!")
+    assert_equal(app.right.view.field.text, "Psum!")
+    pointer(app, actor, UNDO)
+    assert_equal(app.left.view.field.text, "Psum")
+    assert_equal(app.right.view.field.text, "Psum")
+    pointer(app, actor, REDO)
+    assert_equal(app.left.view.field.text, "Psum!")
+    assert_equal(app.right.view.field.text, "Psum!")
+    pointer(app, actor, UNDO)
+    pointer(app, peer, UNDO)
+    assert_equal(app.left.view.field.text, SUM)
+    assert_equal(app.right.view.field.text, SUM)
+    pointer(app, peer, REDO)
+    assert_equal(app.left.view.field.text, "Psum")
+    assert_equal(app.right.view.field.text, "Psum")
+    print("PASS partial recovery", actor, action)
+    app.left.close(app.requests)
+    app.right.close(app.requests)
+
+
 def main() raises:
     assert_true(len(argv()) == 2 or len(argv()) == 3)
     external_call["moxi_formula_begin_guard", NoneType]()
@@ -1241,6 +1352,9 @@ def main() raises:
         selection_case(False, True, True)
         selection_guards()
         cancel_partial_mark()
+        for actor in [LEFT, RIGHT]:
+            for action in range(5):
+                partial_mark_recovery(actor, action)
         marked_peer_update(False)
         marked_peer_update(True)
         marked_numeric_peer_update(False)

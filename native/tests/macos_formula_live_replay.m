@@ -248,3 +248,67 @@ void moxi_formula_narrow_mark(void) {
     assert([editor.string isEqualToString:@"saZm"]);
     assert(editor.hasMarkedText && NSEqualRanges(editor.markedRange, NSMakeRange(2, 1)));
 }
+
+// Values match PARTIAL_* in formula_live_replay.mojo.
+enum {
+    MOXI_PARTIAL_UNDO = 0,
+    MOXI_PARTIAL_REDO = 1,
+    MOXI_PARTIAL_REFRESH_CANCEL = 2,
+    MOXI_PARTIAL_REFRESH_UNMARK = 3,
+    MOXI_PARTIAL_REFRESH_INSERT = 4,
+};
+
+// Leave the real field-editor history ready to reinsert Q into sum. Each
+// native operation has its own group, independent of the replay's run loop.
+void moxi_formula_seed_partial_history(int redo) {
+    MoxiFieldEditor *editor = (MoxiFieldEditor *)moxi_canvas.nativeTextEditor.currentEditor;
+    assert(editor && !editor.hasMarkedText && [editor.string isEqualToString:@"sum"]);
+    NSUndoManager *manager = editor.undoManager;
+    [manager removeAllActions];
+    BOOL groupsByEvent = manager.groupsByEvent;
+    manager.groupsByEvent = NO;
+    [manager beginUndoGrouping];
+    [editor setSelectedRange:NSMakeRange(editor.string.length, 0)];
+    [editor insertText:@"Q" replacementRange:NSMakeRange(NSNotFound, 0)];
+    [editor breakUndoCoalescing];
+    [manager endUndoGrouping];
+    if (redo) [editor undo:nil];
+    else {
+        [manager beginUndoGrouping];
+        [editor deleteBackward:nil];
+        [editor breakUndoCoalescing];
+        [manager endUndoGrouping];
+    }
+    assert([editor.string isEqualToString:@"sum"]);
+    assert(redo ? manager.canRedo : manager.canUndo);
+    manager.groupsByEvent = groupsByEvent;
+}
+
+int moxi_formula_finish_partial(int action) {
+    MoxiFieldEditor *editor = (MoxiFieldEditor *)moxi_canvas.nativeTextEditor.currentEditor;
+    assert(editor && editor.hasMarkedText && [editor.string isEqualToString:@"saZm"]);
+    if (action == MOXI_PARTIAL_UNDO) [editor undo:nil];
+    else if (action == MOXI_PARTIAL_REDO) [editor redo:nil];
+    else {
+        assert(action >= MOXI_PARTIAL_REFRESH_CANCEL && action <= MOXI_PARTIAL_REFRESH_INSERT);
+        [editor setMarkedText:@"Y" selectedRange:NSMakeRange(1, 0)
+             replacementRange:editor.markedRange];
+        assert(editor.hasMarkedText && [editor.string isEqualToString:@"saYm"]);
+        if (action == MOXI_PARTIAL_REFRESH_CANCEL)
+            [editor doCommandBySelector:@selector(cancelOperation:)];
+        else if (action == MOXI_PARTIAL_REFRESH_UNMARK) [editor unmarkText];
+        else [editor insertText:@"Y" replacementRange:NSMakeRange(NSNotFound, 0)];
+    }
+    NSString *expected = action <= MOXI_PARTIAL_REDO ? @"sumQ" :
+        (action == MOXI_PARTIAL_REFRESH_CANCEL ? @"sum" : @"saYm");
+    int textEvents = 0;
+    for (int i = 0; i < moxi_event_queue_count; ++i)
+        textEvents += moxi_event_queue[(moxi_event_queue_head + i) % MOXI_EVENT_QUEUE_CAPACITY].kind == MOXI_EVENT_TEXT_INPUT;
+    BOOL success = !editor.hasMarkedText &&
+        (action > MOXI_PARTIAL_REFRESH_CANCEL || !editor.beforeMark) &&
+        [editor.string isEqualToString:expected] &&
+        textEvents == (action == MOXI_PARTIAL_REFRESH_CANCEL ? 0 : 1);
+    fprintf(stderr, "partial recovery action=%d text=%s marked=%d events=%d success=%d\n",
+        action, editor.string.UTF8String, editor.hasMarkedText, textEvents, success);
+    return success;
+}
