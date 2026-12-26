@@ -288,7 +288,9 @@ class Figure:
             bullet = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveAMark.BULLET
             tree = layer.layout_version == LayoutVersion.SPECIALIZED and layer.mark == WaveCMark.TREE
             check_row_style = layer.mark in _MINIMUM_RECT_HIT_MARKS
-            if (bullet or tree) and not self._geometry_visible(geometry, layer, 0):
+            # A polyline paints every anchor with the first stroke style.
+            stroke = geometry.kind in {"line", "polyline"}
+            if (bullet or tree or stroke) and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
             anchors = geometry.points if body_hit is None else ()
@@ -301,6 +303,9 @@ class Figure:
                     # Tree nodes are painted above their incident edges.
                     distance = 0.0
                 if distance <= best_distance:
+                    # Only resolve marker styles for anchors that could win.
+                    if geometry.kind == "points" and not self._geometry_visible(geometry, layer, row_index):
+                        continue
                     best_distance = distance
                     result = {
                         "layer": layer.id,
