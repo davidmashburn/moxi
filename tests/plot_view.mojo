@@ -278,7 +278,63 @@ def check_bin_sources() raises:
     test_check(view.runtime.plot.point_count(2) > 0)
 
 
+def check_snapshot_identity() raises:
+    var spec = PlotSpec("Local table versions")
+    _ = spec.add_line("line", "x", "y", Color(0.2, 0.8, 1.0, 1.0))
+    var a = PlotDataTable()
+    var b = PlotDataTable()
+    for i in range(2):
+        _ = a.append(Float32(i), Float32(i))
+        _ = b.append(Float32(i), Float32(i + 10))
+    test_check(a.version == b.version)
+    var view = PlotView(spec, a, Rect(0, 0, 320, 240))
+    test_check(view.replace_data(b))
+    test_check(view.data.table.y_at(0) == 10)
+    test_check(not view.replace_data(b.clone()))
+    test_check(view.request_data(a))
+    test_check(view.data.table.y_at(0) == 10)
+    var initial_builds = view.execution.build_count(view.reactive_component_id)
+    test_check(view.rebuild_if_dirty())
+    test_check(view.execution.build_count(view.reactive_component_id) == initial_builds + 1)
+    test_check(view.data.table.y_at(0) == 0)
+    test_check(not view.request_data(a.clone()))
+
+    # Returning to the active data supersedes a deferred replacement.
+    var component = view.reactive_component_id
+    var builds = view.execution.build_count(component)
+    test_check(view.request_data(b))
+    test_check(view.request_data(a))
+    test_check(not view.rebuild_if_dirty())
+    test_check(view.execution.build_count(component) == builds)
+    test_check(view.request_data(b))
+    test_check(not view.replace_data(a))
+    test_check(view.execution.build_count(component) == builds)
+    test_check(not view.reactive_dirty())
+    test_check(view.data.table.y_at(0) == 0)
+
+    test_check(a.add_float64_column("weight"))
+    var branch = a.clone()
+    test_check(a.set_float64_field("weight", 0, 0.0))
+    test_check(branch.set_float64_field("weight", 0, -0.0))
+    test_check(view.replace_data(a))
+    test_check(view.request_data(branch))
+    test_check(branch.set_float64_field("weight", 0, 42.0))
+    test_check(view.rebuild_if_dirty())
+    test_check(not view.replace_data(view.data.table.clone()))
+    test_check(view.replace_data(a))
+
+    test_check(a.add_category_column("category"))
+    var other = a.clone()
+    test_check(a.set_category_field("category", 0, "first"))
+    test_check(other.set_category_field("category", 0, "second"))
+    test_check(view.replace_data(a))
+    test_check(view.replace_data(other))
+    test_check(view.data.table.category_value_at("category", 0) == "second")
+    test_check(not view.request_data(other.clone()))
+
+
 def main() raises:
+    check_snapshot_identity()
     check_bin_sources()
     test_check(svg_has_finite_values('<text dominant-baseline="alphabetic">A</text>'))
     for invalid in [

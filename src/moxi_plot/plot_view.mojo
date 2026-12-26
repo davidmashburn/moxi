@@ -388,7 +388,7 @@ struct PlotView(Component):
             for layer in pending.layers:
                 if layer.layout_version.value == PlotLayoutVersion.SPECIALIZED.value and _wave_c(layer.mark):
                     if not pending.validate_data(data): return False
-        if self.data.version() == data.version and not self.pending_spec_valid:
+        if not self.pending_data_valid and self.data.table._matches(data):
             return False
         var candidate = self.pending_spec.clone() if self.pending_spec_valid else self.spec.clone()
         if _validate_replacement(candidate) and not candidate.validate_data(data):
@@ -399,21 +399,19 @@ struct PlotView(Component):
 
     def rebuild_if_dirty(mut self) -> Bool:
         """Consume this plot's dirty token and commit any queued snapshots."""
-        if not self.execution.take_dirty(self.reactive_component_id):
+        if not self.reactive_dirty():
             return False
 
-        var changed = False
-        if self.pending_spec_valid:
-            var next_spec = self.pending_spec.clone()
+        var changed = self.pending_spec_valid or (
+            self.pending_data_valid and not self.data.table._matches(self.pending_data.table)
+        )
+        if changed:
+            _ = self.execution.take_dirty(self.reactive_component_id)
+            var next_spec = self.pending_spec.clone() if self.pending_spec_valid else self.spec.clone()
             var next_data = self.pending_data.table
             self._replace_compiled(next_spec, next_data)
-            changed = True
-        elif self.pending_data_valid:
-            if self.pending_data.version() != self.data.version():
-                var next_spec = self.spec.clone()
-                var next_data = self.pending_data.table
-                self._replace_compiled(next_spec, next_data)
-                changed = True
+        else:
+            _ = self.execution.discard_dirty(self.reactive_component_id)
 
         self._clear_pending()
         _ = self.execution.clear_scope(self.reactive_scope_id)
@@ -422,7 +420,11 @@ struct PlotView(Component):
     def replace_data(mut self, data: PlotDataTable) -> Bool:
         """Eagerly commit changed data without retaining a pending copy."""
         if not self._source_is_valid(data): return False
-        if self.data.version() == data.version:
+        if self.data.table._matches(data):
+            if self.pending_data_valid and not self.pending_spec_valid:
+                self._clear_pending()
+                _ = self.execution.discard_dirty(self.reactive_component_id)
+                _ = self.execution.clear_scope(self.reactive_scope_id)
             return False
         if _validate_replacement(self.spec):
             var candidate = self.spec.clone()

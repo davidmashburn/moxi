@@ -8,7 +8,7 @@ still materialize a new table when they change rows or column values.
 """
 
 from std.collections import List, Set
-from std.memory import Pointer
+from std.memory import Pointer, bitcast
 from std.math import floor, isfinite
 from std.origin import Origin
 
@@ -55,6 +55,20 @@ def column_kind_name(kind: Int) -> String:
     return "float32"
 
 
+def _same_values[dtype: DType](a: List[Scalar[dtype]], b: List[Scalar[dtype]]) -> Bool:
+    """Compare stored bits so signed zeros differ and identical NaNs match."""
+    if len(a) != len(b):
+        return False
+    for i in range(len(a)):
+        comptime if dtype == DType.float32:
+            if bitcast[DType.uint32](a[i]) != bitcast[DType.uint32](b[i]):
+                return False
+        else:
+            if bitcast[DType.uint64](a[i]) != bitcast[DType.uint64](b[i]):
+                return False
+    return True
+
+
 struct PlotColumn:
     """One typed nullable column in a plot table."""
 
@@ -92,6 +106,19 @@ struct PlotColumn:
         result.category_values = self.category_values.copy()
         result.valid = self.valid.copy()
         return result^
+
+    def _matches(self, other: PlotColumn) -> Bool:
+        return (
+            self.name == other.name and self.kind == other.kind
+            and self.valid == other.valid
+            and _same_values(self.float_values, other.float_values)
+            and _same_values(self.float64_values, other.float64_values)
+            and self.int_values == other.int_values
+            and self.bool_values == other.bool_values
+            and self.string_values == other.string_values
+            and self.category_indices == other.category_indices
+            and self.category_values == other.category_values
+        )
 
     def append_default(mut self):
         if self.kind == COLUMN_INT64 or self.kind == COLUMN_TIMESTAMP or self.kind == COLUMN_DURATION:
@@ -282,6 +309,21 @@ struct PlotDataTable(ImplicitlyCopyable):
         result.next_key = self.next_key
         result.version = self.version
         return result^
+
+    def _matches(self, other: PlotDataTable) -> Bool:
+        """Versions are local to a table. Independent snapshots can share one."""
+        if (
+            self.version != other.version or self.next_key != other.next_key
+            or len(self.columns) != len(other.columns) or self.keys != other.keys
+            or self.x_valid != other.x_valid or self.y_valid != other.y_valid
+            or not _same_values(self.x_values, other.x_values)
+            or not _same_values(self.y_values, other.y_values)
+        ):
+            return False
+        for i in range(len(self.columns)):
+            if not self.columns[i]._matches(other.columns[i]):
+                return False
+        return True
 
     def row_count(self) -> Int:
         return len(self.keys)
