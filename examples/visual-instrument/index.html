@@ -11,18 +11,19 @@ button,.download{cursor:pointer}button.primary{background:#1a585c;color:white}.p
 svg{max-width:100%;height:auto;display:block}.download{display:inline-block;margin:8px 0}p{margin:8px 0}output{display:block;padding:10px;background:#e1eee5}output.error{background:#ffdfc9;color:#793917}
 #probeText{font-family:monospace;line-height:1.7}#trace{min-height:145px;display:grid;align-items:center}.muted{color:#536b70}kbd{font:12px monospace}
 @media(max-width:740px){.panels{display:block}main{padding:12px}h1{font-size:36px}}
+[hidden]{display:none}
 </style>
 <main><h1>Pulse instrument</h1><p class="muted">Signal Playground · 04-pulse.wav · 44,100 samples/s · 32 blocks × 32 samples</p>
-<section><h2>Patch</h2><svg id="graph" role="img" aria-label="Signal path" viewBox="0 0 900 86"></svg>
+<section hidden><h2>Patch</h2><svg id="graph" role="img" aria-label="Signal path" viewBox="0 0 900 86"></svg>
 <div class="controls"><label>Output<select id="src"></select></label><label>Input<select id="dst"></select></label>
 <button data-action="wire">Connect</button><button data-action="patch">Load wired example</button></div></section>
-<section><h2>Run controls</h2><div class="controls"><label>Low-pass coefficient<input id="alpha" type="number" min=".01" max="1" step=".01" value=".25"></label>
+<section hidden><h2>Run controls</h2><div class="controls"><label>Low-pass coefficient<input id="alpha" type="number" min=".01" max="1" step=".01" value=".25"></label>
 <label>Low-pass sample rate<select id="rate"><option>44100</option><option>22050</option></select></label>
 <label><span>RMS test fault</span><span><input type="checkbox" id="fault"> Fail block 7</span></label>
 <button class="primary" data-action="preview">Preview <kbd>P</kbd></button><button data-action="record">Record</button>
 <button data-action="cancel">Cancel <kbd>Esc</kbd></button><button data-action="undo">Undo record</button></div></section>
-<output id="status" role="status">Connect ports or load the wired example.</output>
-<div class="panels"><section><h2>RMS trace</h2><div id="trace"></div><p id="legend"></p><p class="muted">Block end time (ms) · normalized RMS amplitude</p></section>
+<output id="status" role="status">Loading instrument…</output>
+<div class="panels" hidden><section><h2>RMS trace</h2><div id="trace"></div><p id="legend"></p><p class="muted">Block end time (ms) · normalized RMS amplitude</p></section>
 <section><h2>Wire probe</h2><label>Probe output<select id="probe"></select></label><label>Block<input id="tick" type="range" min="0" max="31" value="0"></label>
 <p id="probeText"></p><a id="save" class="download" href="/recording.json" download="pulse-recording.json">Save recorded run</a></section></div></main>
 <script>
@@ -36,7 +37,7 @@ function options(id,names){
 }
 options('src',nodes.slice(0,3));options('dst',nodes.slice(1));options('probe',nodes.slice(0,3));
 const positions=[[60,43],[260,43],[468,43],[720,21],[720,66]];
-let view,busy=false;
+let view,busy=true;
 function graph(){
   const boxes=nodes.map((n,i)=>{const [x,y]=positions[i];return '<rect x="'+(x-56)+'" y="'+(y-16)+'" width="112" height="32" rx="6" fill="#e1eee5"/><text x="'+x+'" y="'+(y+5)+'" text-anchor="middle">'+n+'</text>'});
   const lines=Object.entries(view.wires).map(([dst,src])=>{
@@ -54,11 +55,18 @@ function probe(){
   el('probeText').textContent=row?(view.preview?'Preview':'Recorded')+' · block '+row.block+' · '+row.end_ms.toFixed(3)+' ms · '+signal+' → '+field+' = '+row[field].toFixed(6):'Run the patch to probe a block.';
 }
 async function refresh(){
-  view=await (await fetch('/view')).json();
+  const response=await fetch('/view');
+  if(!response.ok)throw new Error('View unavailable ('+response.status+')');
+  view=await response.json();
   el('tick').max=Math.max(0,view.rows.length-1);graph();probe();
   el('trace').innerHTML=view.svg||'Waiting for the first run.';
   el('legend').textContent=[view.recorded?'Teal · recorded α '+view.recorded_alpha:'',view.preview?'Orange · preview α '+view.preview_alpha:''].filter(Boolean).join('  /  ');
   el('save').style.display=view.recorded?'inline-block':'none';
+}
+function restoreControls(){
+  el('alpha').value=view.preview?view.preview_alpha:view.recorded_alpha;
+  el('rate').selectedIndex=0;
+  el('fault').checked=false;
 }
 async function act(action){
   if(busy)return;busy=true;
@@ -67,16 +75,43 @@ async function act(action){
     el('status').textContent=(await response.json()).message;el('status').className=response.ok?'':'error';
     await refresh();
     if(response.ok&&['cancel','undo'].includes(action)){
-      el('alpha').value=view.recorded_alpha;el('rate').selectedIndex=0;el('fault').checked=false;
+      restoreControls();
     }
   }catch(error){el('status').textContent=String(error);el('status').className='error'}finally{busy=false}
 }
-document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>act(b.dataset.action));
+// Chrome can retarget a touch begun during loading to a newly visible
+// button. Require a matching press for pointer clicks, leaving keyboard and
+// assistive clicks (detail zero) available without a pointer.
+let pressed;
+document.addEventListener('pointerdown',e=>{
+  pressed=!busy&&e.isPrimary&&e.button===0?{button:e.target.closest('[data-action]'),id:e.pointerId}:null;
+});
+// WebKit can give the compatibility mouse click a different ID from the
+// touch. Match the ID on release and the action on click instead.
+document.addEventListener('pointerup',e=>{
+  if(pressed?.id===e.pointerId)pressed.released=e.target.closest('[data-action]')===pressed.button;
+});
+document.addEventListener('pointercancel',()=>{pressed=null});
+window.addEventListener('pagehide',()=>{pressed=null});
+document.querySelectorAll('[data-action]').forEach(b=>b.onclick=e=>{
+  const startedHere=pressed?.button===b&&pressed.released;
+  pressed=null;
+  if(e.detail===0||startedHere)act(b.dataset.action);
+});
 document.addEventListener('keydown',e=>{
+  if(e.repeat&&['Enter',' '].includes(e.key)&&e.target.closest('[data-action]'))e.preventDefault();
   if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
   if(e.key==='Escape'){e.preventDefault();act('cancel')}
   else if(e.key.toLowerCase()==='p'&&!['INPUT','SELECT'].includes(e.target.tagName)){e.preventDefault();act('preview')}
 });
 el('probe').onchange=probe;el('tick').oninput=probe;
-refresh().then(()=>{el('alpha').value=view.preview?view.preview_alpha:view.recorded_alpha});
+refresh().then(()=>{
+  restoreControls();
+  el('status').textContent=view.preview?'Showing preview.':view.recorded?'Showing recorded run.':'Connect ports or load the wired example.';
+  document.querySelectorAll('main > [hidden]').forEach(group=>group.hidden=false);
+  busy=false;
+}).catch(error=>{
+  el('status').textContent=error+'. Reload to reconnect.';
+  el('status').className='error';
+});
 </script></html>

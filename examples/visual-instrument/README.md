@@ -10,6 +10,8 @@ Select an output and input, then press **Connect**. Wire WAV source → Low-pass
 
 **Record** retains one run. Adjust the low-pass coefficient and choose **Preview** (or press P with focus on a button) to compare the traces. Select a probe and scrub the block index to read the last sample, filter memory, or RMS and its logical timestamp. Escape discards the preview and restores the recorded controls. Record again to accept an edit, or **Undo record** to restore the preceding run and wiring. **Save recorded run** downloads its patch, coefficient, timing, and all 32 observation rows. Reloading the page reconnects to the same single instrument. Stopping the server clears its memory.
 
+On a new page, wait for the controls to appear. They start from the displayed preview or recording with the standard rate and fault off. A rejected edit stays available for correction. Back can resume that same page, including its rejected edit, or load a new page from the instrument. If the initial view fails, reload to reconnect.
+
 ## Execution and failure
 
 The source reads the first 1,024 signed little-endian mono PCM samples from the existing synthetic capture at 44,100 Hz. Every run starts with filter memory zero. For each sample the filter adds α × (sample − memory) to its memory. State carries across 32-sample blocks. Block RMS reduces the selected upstream samples to one normalized amplitude. Block end time comes from the sample count. Browser redraws and wire inspection consume the last completed result without advancing the source clock.

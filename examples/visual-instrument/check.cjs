@@ -123,6 +123,53 @@ async function main() {
     assert.equal(await page.$$eval('#trace polyline',p=>p.length),2);
     assert.notDeepEqual((await read('/view')).rows,saved.rows);
     await snapshot('03-preview');
+    // A trusted touch may start before the first view and click the newly
+    // rendered Record on release. Delay that view without replacing its data.
+    const record='[data-action=record]';
+    const point=await page.$eval(record,b=>{
+      const r=b.getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2};
+    });
+    const previewRows=(await read('/view')).rows;
+    const touch=await page.createCDPSession();
+    await touch.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+    await page.setRequestInterception(true);
+    let held;
+    const posts=[];
+    const intercept=req=>{
+      if(req.url()===url+'/panel')posts.push(req.postData());
+      if(req.url()===url+'/view'&&!held)held=req;
+      else req.continue();
+    };
+    page.on('request',intercept);
+    const pending=page.waitForRequest(url+'/view');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await pending;
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await held.continue();
+    await page.waitForFunction(()=>!busy);
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.waitForNetworkIdle();
+    assert.equal(posts.length,0,'touch begun during startup submitted a panel action');
+    assert.deepEqual(await read('/recording.json'),saved);
+    assert.equal((await read('/view')).preview,true);
+    await command(()=>page.tap(record),'Recorded 32 blocks');
+    assert.equal(posts.length,1);
+    assert.deepEqual((await read('/recording.json')).rows,previewRows);
+    page.off('request',intercept);
+    await page.setRequestInterception(false);
+    await touch.send('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await touch.detach();
+    await click('undo','Restored previous recording');
+    assert.deepEqual(await read('/recording.json'),saved);
+    await page.$eval('#alpha',e=>e.value=.04);
+    // WebKit synthesizes a mouse click with a new ID after a touch.
+    await command(()=>page.$eval('[data-action=preview] kbd',target=>{
+      const touch={bubbles:true,isPrimary:true,pointerType:'touch',pointerId:0};
+      target.dispatchEvent(new PointerEvent('pointerdown',touch));
+      target.dispatchEvent(new PointerEvent('pointerup',touch));
+      target.dispatchEvent(new PointerEvent('click',{bubbles:true,detail:1,pointerType:'mouse',pointerId:1}));
+    }),'Preview complete');
     await key('Escape','Preview cancelled');
     assert.equal(await page.$eval('#alpha',e=>e.value),'0.25');
     assert.deepEqual((await read('/view')).rows,saved.rows);
