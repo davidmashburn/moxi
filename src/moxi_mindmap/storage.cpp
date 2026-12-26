@@ -13,6 +13,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,6 +21,7 @@
 
 namespace {
 constexpr size_t MaxBytes = 8388608, MaxTopics = 10000, MaxDepth = 256, MaxText = 65536;
+constexpr size_t MaxReportCategories = 128, MaxReportedName = 64, MaxRichSubtreeCategories = 8;
 constexpr const char *Absent = "absent";
 struct Result { bool ok; std::array<std::u16string, 4> fields; };
 
@@ -173,9 +175,64 @@ bool pendingRecovery(const std::string &path, const FileData &base, const std::s
         return false;
     return !owned || !*owned || sha(snapshot.bytes) != owned;
 }
-struct Topic { size_t id; int parent, side; bool folded; std::string text, link, icons; };
+struct Topic { size_t id; int parent, side; bool folded; std::string text, note, link, icons; };
 struct Arrow { size_t source; std::string target, label; };
 using Attributes = std::map<std::string, std::string>;
+std::string reportedName(const std::string &name) {
+    return name.size() <= MaxReportedName ? name : "(long name)";
+}
+// libxml2 normalizes both source indentation and &#10; to LF. Track just
+// the origin of text LFs in the original UTF-8, DTD-free input. The cursor
+// advances once, including through skipped content. It never supplies text,
+// changes parser input, decides validity or interprets element names.
+struct TextBreaks {
+    std::string_view rest;
+    bool inDocument = false;
+
+    bool nextIsReference() {
+        while (!rest.empty()) {
+            if (rest.front() == '<') {
+                // Ignore comments, CDATA (already literal), PIs and tags,
+                // including quoted attributes containing '>' or references.
+                std::string_view terminator;
+                if (rest.substr(0, 4) == "<!--") terminator = "-->";
+                else if (rest.substr(0, 9) == "<![CDATA[") terminator = "]]>";
+                else if (rest.substr(0, 2) == "<?") terminator = "?>";
+                if (!terminator.empty()) {
+                    auto end = rest.find(terminator);
+                    rest.remove_prefix(end == rest.npos ? rest.size() : end + terminator.size());
+                } else {
+                    inDocument = true;
+                    char quote = 0;
+                    while (!rest.empty()) {
+                        char c = rest.front();
+                        rest.remove_prefix(1);
+                        if (quote) { if (c == quote) quote = 0; }
+                        else if (c == '"' || c == '\'') quote = c;
+                        else if (c == '>') break;
+                    }
+                }
+                continue;
+            }
+            char c = rest.front();
+            rest.remove_prefix(1);
+            if (!inDocument) continue;
+            if (c == '\r' || c == '\n') {
+                if (c == '\r' && !rest.empty() && rest.front() == '\n') rest.remove_prefix(1);
+                return false;
+            }
+            if (c != '&' || rest.empty() || rest.front() != '#') continue;
+            rest.remove_prefix(1);
+            bool hex = !rest.empty() && rest.front() == 'x';
+            if (hex) rest.remove_prefix(1);
+            while (!rest.empty() && rest.front() == '0') rest.remove_prefix(1);
+            if (hex ? rest.substr(0, 2) == "a;" || rest.substr(0, 2) == "A;"
+                    : rest.substr(0, 3) == "10;") return true;
+        }
+        return false;
+    }
+};
+
 struct Importer {
     std::vector<Topic> topics;
     std::vector<size_t> stack;
@@ -186,7 +243,125 @@ struct Importer {
     std::string error;
     size_t skippedDepth = 0, roots = 0;
     bool sawMap = false;
-    void start(const std::string &name, const Attributes &a) {
+    struct Occurrences {
+        size_t count = 0, first = 0;
+        void add(size_t topic) {
+            if (!count) first = topic;
+            ++count;
+        }
+        std::string describe(const std::string &message) const {
+            auto where = first ? "topic " + std::to_string(first) : "map";
+            return "Count " + std::to_string(count) + ", first at " + where + ": " + message;
+        }
+    };
+    std::map<std::string, Occurrences> omissions, richWarnings;
+    Occurrences richTotal;
+    // Every discarded field consumed more than MaxText bytes of the bounded
+    // input. Retain its topic even when the ordinary warning list fills.
+    struct FieldDrops {
+        Occurrences events;
+        std::string topics;
+        void add(size_t topic) {
+            if (events.count) topics += ", ";
+            topics += std::to_string(topic);
+            events.add(topic);
+        }
+    };
+    std::map<std::string, FieldDrops> drops;
+    size_t richSubtreeCategories = 0;
+    void recordRich(const std::string &message) {
+        richWarnings[message].add(stack.back());
+        richTotal.add(stack.back());
+    }
+    void omitRichSubtree(const std::string &name) {
+        // Only subtree names are input-dependent. Keep counting known names
+        // after the detail budget fills, including across different topics.
+        const std::string prefix = rich == Rich::Label ? "Rich label" : "Rich note";
+        auto message = prefix + " omitted unsupported subtree: " + reportedName(name);
+        if (!richWarnings.count(message)) {
+            if (richSubtreeCategories < MaxRichSubtreeCategories) ++richSubtreeCategories;
+            else message = "Additional unsupported rich subtrees omitted";
+        }
+        recordRich(message);
+    }
+
+    // While collecting one field no descendant can enter the topic parser.
+    enum class Rich { None, Label, Note };
+    Rich rich = Rich::None;
+    size_t richDepth = 0, paragraphs = 0;
+    bool paragraphEnded = false, hasContent = false;
+    std::string pendingSpace;
+    std::string &field() {
+        auto &topic = topics[stack.back() - 1];
+        return rich == Rich::Label ? topic.text : topic.note;
+    }
+    void appendRich(std::string_view text) {
+        auto &out = field();
+        // A standalone break contributes one newline. It does not start
+        // another paragraph or force a separator at the edge of a field.
+        bool onlyBreaks = text.find_first_not_of("\r\n") == text.npos;
+        bool separator = paragraphEnded && !onlyBreaks;
+        if (out.size() + separator + pendingSpace.size() + text.size() > MaxText) {
+            // Discard this field only. The reader still validates every element.
+            out.clear();
+            pendingSpace.clear();
+            drops[rich == Rich::Label ? "Rich label omitted: byte limit" : "Rich note omitted: byte limit"].add(stack.back());
+            skippedDepth = richDepth;
+            rich = Rich::None;
+            return;
+        }
+        if (separator) out += '\n';
+        if (!onlyBreaks) {
+            paragraphEnded = false;
+            hasContent = true;
+        }
+        out += pendingSpace;
+        pendingSpace.clear();
+        out += text;
+    }
+    static bool isWrapper(const std::string &name) {
+        return name == "html" || name == "richcontent" || name == "body";
+    }
+    void characters(std::string_view text, bool literal) {
+        if (rich == Rich::None || skippedDepth || text.empty()) return;
+        // Inline markup can split a run at any byte boundary between
+        // characters. Delay the entire trailing whitespace run outside
+        // paragraphs, including the suffix of a mixed text event.
+        if (literal || paragraphs) {
+            appendRich(text);
+            return;
+        }
+        auto end = text.find_last_not_of(" \t\n");
+        if (end != text.npos) {
+            appendRich(text.substr(0, end + 1));
+            if (rich == Rich::None) return;
+            text.remove_prefix(end + 1);
+        }
+        // One byte past the cap is enough to detect overflow on flush.
+        pendingSpace += text.substr(0, MaxText + 1 - pendingSpace.size());
+    }
+    void startRichElement(const std::string &name, size_t depth, bool supportedNamespace) {
+        static const std::set<std::string> inlineTags{
+            "span", "b", "strong", "i", "em", "u", "s", "strike", "sub", "sup", "font", "code", "a"};
+        if (!supportedNamespace ||
+            (name != "html" && name != "body" && name != "p" && name != "br" && !inlineTags.count(name))) {
+            skippedDepth = depth;
+            omitRichSubtree(name);
+        } else if (name == "p") {
+            ++paragraphs;
+            pendingSpace.clear();
+            // Emit the separator here even if the next paragraph is empty.
+            if (paragraphEnded || hasContent) {
+                paragraphEnded = false;
+                appendRich("\n");
+            }
+        } else if (name == "br") {
+            appendRich("\n");
+        } else if (name == "html" || name == "body") {
+            pendingSpace.clear();
+        }
+    }
+    void start(const std::string &name, const Attributes &a, bool supportedNamespace) {
         std::string parent = elements.empty() ? "" : elements.back();
         elements.push_back(name);
         size_t depth = elements.size();
@@ -194,12 +369,19 @@ struct Importer {
         for (const auto &attribute : a) if (attribute.second.size() > MaxText) { error = "Attribute text limit"; return; }
         if (skippedDepth) return;
         auto value = [&](const std::string &key) { auto found = a.find(key); return found == a.end() ? std::string() : found->second; };
-        if (name == "map") {
+        if (rich != Rich::None) {
+            startRichElement(name, depth, supportedNamespace);
+        } else if (!supportedNamespace && name != "richcontent") {
+            skippedDepth = depth;
+            omissions["Namespaced element omitted: " + reportedName(name)].add(stack.empty() ? 0 : stack.back());
+        } else if (name == "map") {
             if (sawMap || depth != 1) { error = "One map document required"; return; }
             sawMap = true;
             auto version = value("version");
-            if (version != "freeplane 1.13.3" && version != "1.0.1" && version != "freeplane 1.9.8") losses.insert("Unrecognized map version: imported bounded structural subset only");
-            for (const auto &attribute : a) if (attribute.first != "version") losses.insert("Map attribute omitted: " + attribute.first);
+            if (version != "freeplane 1.13.3" && version != "freeplane 1.12.15" &&
+                version != "1.0.1" && version != "freeplane 1.9.8")
+                losses.insert("Unrecognized map version: imported bounded structural subset only");
+            for (const auto &attribute : a) if (attribute.first != "version") losses.insert("Map attribute omitted: " + reportedName(attribute.first));
         } else if (name == "node") {
             if (parent != "node" && parent != "map") { error = "Topic must be a direct map or topic child"; return; }
             if (!sawMap || stack.size() > MaxDepth || topics.size() >= MaxTopics) { error = "Topic/depth limit"; return; }
@@ -213,23 +395,38 @@ struct Importer {
             if (!link.empty() && !startsWith(link, "https://") && !startsWith(link, "http://") && !startsWith(link, "mailto:") && !startsWith(link, "#")) {
                 link.clear(); losses.insert("Unsafe/local/executable hyperlink omitted (links are never launched)");
             }
-            topics.push_back({id, stack.empty() ? -1 : static_cast<int>(stack.back()), value("POSITION") == "left" ? -1 : 1, value("FOLDED") == "true", value("TEXT"), link, {}});
+            topics.push_back({id, stack.empty() ? -1 : static_cast<int>(stack.back()), value("POSITION") == "left" ? -1 : 1, value("FOLDED") == "true", value("TEXT"), {}, link, {}});
             stack.push_back(id);
             const std::set<std::string> supported{"ID", "TEXT", "POSITION", "FOLDED", "LINK"};
-            for (const auto &attribute : a) if (!supported.count(attribute.first)) losses.insert("Node attribute omitted: " + attribute.first);
+            for (const auto &attribute : a) if (!supported.count(attribute.first)) losses.insert("Node attribute omitted: " + reportedName(attribute.first));
         } else if (name == "richcontent" && parent == "node") {
-            skippedDepth = depth;
+            if (!supportedNamespace) {
+                skippedDepth = depth;
+                recordRich("Namespaced richcontent wrapper omitted");
+                return;
+            }
             const auto type = value("TYPE");
-            if (type == "NODE")
-                losses.insert("Rich labels omitted: convert rich labels to plain text in Freeplane before importing again (richcontent TYPE=NODE)");
-            else if (type == "NOTE")
-                losses.insert("Rich notes omitted: copy their text from Freeplane into Moxi notes after import (richcontent TYPE=NOTE)");
-            else
-                losses.insert("Element omitted, never executed: richcontent");
+            if (type == "NODE") rich = Rich::Label;
+            else if (type == "NOTE") rich = Rich::Note;
+            if (rich == Rich::None) {
+                skippedDepth = depth;
+                // Never echo arbitrary attribute values into the line-based report.
+                recordRich(type == "DETAILS" ? "Unsupported richcontent TYPE=DETAILS omitted"
+                                             : "Unknown or missing richcontent TYPE omitted");
+            } else if (!field().empty()) {
+                skippedDepth = depth;
+                rich = Rich::None;
+                recordRich("Kept existing text, skipped additional richcontent TYPE=" + type);
+            } else {
+                richDepth = depth;
+                paragraphs = 0;
+                paragraphEnded = hasContent = false;
+                recordRich("richcontent TYPE=" + type + " lost formatting and attributes");
+            }
         } else if (name == "arrowlink" && parent == "node") {
             if (arrows.size() >= MaxTopics * 2) { error = "Crosslink limit"; return; }
             arrows.push_back({stack.back(), value("DESTINATION"), value("MIDDLE_LABEL")});
-            for (const auto &attribute : a) if (attribute.first != "DESTINATION" && attribute.first != "MIDDLE_LABEL") losses.insert("Connector attribute omitted: " + attribute.first);
+            for (const auto &attribute : a) if (attribute.first != "DESTINATION" && attribute.first != "MIDDLE_LABEL") losses.insert("Connector attribute omitted: " + reportedName(attribute.first));
         } else if (name == "icon" && parent == "node") {
             auto &icons = topics[stack.back() - 1].icons;
             if (!icons.empty()) icons += ',';
@@ -237,17 +434,28 @@ struct Importer {
             std::u16string units; decodeUTF8(icons, &units);
             if (units.size() > MaxText) { error = "Icon limit"; return; }
             losses.insert("Icons retained as inert names; original artwork not imported");
-            for (const auto &attribute : a) if (attribute.first != "BUILTIN") losses.insert("Icon attribute omitted: " + attribute.first);
+            for (const auto &attribute : a) if (attribute.first != "BUILTIN") losses.insert("Icon attribute omitted: " + reportedName(attribute.first));
         } else {
             skippedDepth = depth;
-            losses.insert("Element omitted, never executed: " + name);
+            omissions["Element omitted, never executed: " + reportedName(name)].add(stack.empty() ? 0 : stack.back());
         }
-        if (losses.size() > 128) error = "Unsupported feature report limit";
+        if (losses.size() + omissions.size() > MaxReportCategories) error = "Unsupported feature report limit";
     }
-    void end(const std::string &name) {
+    void end() {
+        const auto &name = elements.back();
+        // Preserve trailing whitespace after inline text. A flush can itself
+        // overflow the field, so check skippedDepth after it, even at wrapper end.
+        bool wrapper = isWrapper(name);
+        if (!skippedDepth && rich != Rich::None && wrapper && !pendingSpace.empty() &&
+            !paragraphEnded && !field().empty()) appendRich("");
         if (skippedDepth == elements.size()) skippedDepth = 0;
-        else if (!skippedDepth && name == "node" && !stack.empty()) stack.pop_back();
-        if (!elements.empty()) elements.pop_back();
+        else if (!skippedDepth && rich != Rich::None) {
+            // Defer the break so the last paragraph adds no trailing newline.
+            if (name == "p") { --paragraphs; paragraphEnded = true; }
+            if (wrapper) pendingSpace.clear();
+            if (elements.size() == richDepth) rich = Rich::None;
+        } else if (!skippedDepth && name == "node" && !stack.empty()) stack.pop_back();
+        elements.pop_back();
     }
 };
 } // namespace
@@ -312,17 +520,33 @@ extern "C" uint64_t moxi_mm_import(const char *path) {
     if (upper.find("<!DOCTYPE") != std::string::npos || upper.find("<!ENTITY") != std::string::npos) return fail("DTD/entity declarations forbidden");
     // HUGE lifts libxml's smaller generic nesting cap; the app imposes its own
     // byte, depth, attribute, topic and crosslink limits during every element.
-    std::unique_ptr<_xmlTextReader, decltype(&xmlFreeTextReader)> reader(xmlReaderForMemory(data.bytes.data(), static_cast<int>(data.bytes.size()), nullptr, "UTF-8", XML_PARSE_NONET | XML_PARSE_HUGE | XML_PARSE_NOERROR | XML_PARSE_NOWARNING), xmlFreeTextReader);
+    bool xmlError = false;
+    std::unique_ptr<_xmlTextReader, decltype(&xmlFreeTextReader)> reader(xmlReaderForMemory(data.bytes.data(), static_cast<int>(data.bytes.size()), nullptr, "UTF-8", XML_PARSE_NONET | XML_PARSE_HUGE), xmlFreeTextReader);
     if (!reader) return fail("Malformed XML or missing root");
+    // Namespace errors can leave xmlTextReaderRead returning success,
+    // including inside a subtree whose contents we ignore.
+    xmlTextReaderSetErrorHandler(reader.get(), [](void *flag, const char *, xmlParserSeverities severity,
+                                                xmlTextReaderLocatorPtr) {
+        if (severity == XML_PARSER_SEVERITY_ERROR || severity == XML_PARSER_SEVERITY_VALIDITY_ERROR)
+            *static_cast<bool *>(flag) = true;
+    }, &xmlError);
     xmlTextReaderSetParserProp(reader.get(), XML_PARSER_LOADDTD, 0);
     xmlTextReaderSetParserProp(reader.get(), XML_PARSER_SUBST_ENTITIES, 0);
     Importer importer;
+    TextBreaks breaks{data.bytes};
     int status;
-    while ((status = xmlTextReaderRead(reader.get())) == 1 && importer.error.empty()) {
+    while ((status = xmlTextReaderRead(reader.get())) == 1 && !xmlError && importer.error.empty()) {
         int type = xmlTextReaderNodeType(reader.get());
-        auto rawName = xmlTextReaderConstName(reader.get());
-        std::string name = rawName ? reinterpret_cast<const char *>(rawName) : "";
         if (type == XML_READER_TYPE_ELEMENT) {
+            // XHTML is a content vocabulary, never a Freeplane wrapper.
+            bool inRich = importer.rich != Importer::Rich::None;
+            auto local = xmlTextReaderConstLocalName(reader.get());
+            auto rawName = inRich || xmlStrEqual(local, BAD_CAST "richcontent")
+                ? local : xmlTextReaderConstName(reader.get());
+            std::string name = rawName ? reinterpret_cast<const char *>(rawName) : "";
+            auto uri = xmlTextReaderConstNamespaceUri(reader.get());
+            bool supportedNamespace = !uri || !*uri ||
+                (inRich && xmlStrEqual(uri, BAD_CAST "http://www.w3.org/1999/xhtml"));
             bool empty = xmlTextReaderIsEmptyElement(reader.get()) == 1;
             Attributes attributes;
             if (xmlTextReaderMoveToFirstAttribute(reader.get()) == 1) {
@@ -332,20 +556,61 @@ extern "C" uint64_t moxi_mm_import(const char *path) {
                 } while (xmlTextReaderMoveToNextAttribute(reader.get()) == 1);
                 xmlTextReaderMoveToElement(reader.get());
             }
-            importer.start(name, attributes);
-            if (empty) importer.end(name);
-        } else if (type == XML_READER_TYPE_END_ELEMENT) importer.end(name);
+            importer.start(name, attributes, supportedNamespace);
+            if (empty) importer.end();
+        } else if (type == XML_READER_TYPE_END_ELEMENT) importer.end();
+        else if (type == XML_READER_TYPE_TEXT || type == XML_READER_TYPE_CDATA ||
+                 type == XML_READER_TYPE_WHITESPACE || type == XML_READER_TYPE_SIGNIFICANT_WHITESPACE) {
+            auto value = xmlTextReaderConstValue(reader.get());
+            if (!value) continue;
+            std::string_view text(reinterpret_cast<const char *>(value));
+            // libxml2 can coalesce adjacent CDATA. Split literal breaks
+            // consistently without advancing the normal text's LF cursor.
+            const bool literal = type == XML_READER_TYPE_CDATA;
+            size_t start = 0;
+            // Outside CDATA, XML normalizes raw CR and CRLF to LF.
+            // A remaining CR is a reference and consumes no source LF.
+            for (auto i = text.find_first_of("\r\n"); i != text.npos; i = text.find_first_of("\r\n", i + 1)) {
+                if (!literal && text[i] == '\n' && !breaks.nextIsReference()) continue;
+                importer.characters(text.substr(start, i - start), literal);
+                importer.characters(text.substr(i, 1), true);
+                start = i + 1;
+            }
+            importer.characters(text.substr(start), literal);
+        }
     }
-    if (status < 0 || !importer.error.empty() || importer.roots != 1) return fail(importer.error.empty() ? "Malformed XML or missing root" : importer.error);
+    if (status < 0 || xmlError || !importer.error.empty() || importer.roots != 1) return fail(importer.error.empty() ? "Malformed XML or missing root" : importer.error);
     std::string output = "MOXI-MINDMAP\t1\t1\t" + std::to_string(importer.topics.size() + 1) + "\t0\n";
-    for (const auto &n : importer.topics) output += "T\t" + std::to_string(n.id) + "\t" + std::to_string(n.parent) + "\t" + std::to_string(n.side) + "\t0\t0\t" + (n.folded ? "1" : "0") + "\t" + escape(n.text) + "\t\t" + escape(n.link) + "\t\t" + escape(n.icons) + "\n";
+    for (const auto &n : importer.topics) output += "T\t" + std::to_string(n.id) + "\t" + std::to_string(n.parent) + "\t" + std::to_string(n.side) + "\t0\t0\t" + (n.folded ? "1" : "0") + "\t" + escape(n.text) + "\t" + escape(n.note) + "\t" + escape(n.link) + "\t\t" + escape(n.icons) + "\n";
     size_t edges = 0;
+    bool dangling = false;
     for (const auto &arrow : importer.arrows) {
         auto found = importer.ids.find(arrow.target);
-        if (found == importer.ids.end() || found->second == arrow.source) { importer.losses.insert("Dangling/self connector omitted"); continue; }
+        if (found == importer.ids.end() || found->second == arrow.source) { dangling = true; continue; }
         output += "L\t" + std::to_string(++edges) + "\t" + std::to_string(arrow.source) + "\t" + std::to_string(found->second) + "\t" + escape(arrow.label) + "\n";
     }
-    std::string report = "Imported " + std::to_string(importer.topics.size()) + " topics, " + std::to_string(edges) + " connectors. Source unchanged.\n";
+    if (output.size() > MaxBytes) return fail("Imported document byte limit");
+    // Ordinary categories take priority regardless of parse order. The base
+    // resolves connectors after its category check. Keep that late warning
+    // even at capacity, without growing the list beyond 128 entries.
+    std::string report = "Imported " + std::to_string(importer.topics.size()) + " topics, " + std::to_string(edges) + " connectors. Source unchanged.";
+    for (const auto &[message, entry] : importer.omissions) importer.losses.insert(entry.describe(message));
+    auto addSummary = [&](const std::string &message) {
+        if (importer.losses.size() < MaxReportCategories) importer.losses.insert(message);
+        else report += " " + message + ".";
+    };
+    if (dangling) addSummary("Dangling/self connector omitted");
+    for (const auto &[message, drop] : importer.drops) {
+        auto detail = drop.events.describe(message);
+        if (drop.events.count > 1) detail += " (topics: " + drop.topics + ")";
+        addSummary(detail);
+    }
+    if (importer.losses.size() + importer.richWarnings.size() > MaxReportCategories) {
+        addSummary(importer.richTotal.describe("Rich content warnings (formatting, conflicts or omissions)"));
+    } else {
+        for (const auto &[message, entry] : importer.richWarnings) importer.losses.insert(entry.describe(message));
+    }
+    report += '\n';
     if (importer.losses.empty()) report += "No unsupported features encountered in the supported subset.";
     else for (auto it = importer.losses.begin(); it != importer.losses.end(); ++it) { if (it != importer.losses.begin()) report += '\n'; report += *it; }
     return result(true, output, report, sha(data.bytes));
