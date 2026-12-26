@@ -1146,6 +1146,14 @@ struct Plot:
             return False
         return True
 
+    def point_style_allows_hit(self, series_index: Int, point: PlotPoint) -> Bool:
+        """Ignore invisible bar/candle styles while retaining row-anchor queries."""
+        var kind = self.series[series_index].kind
+        if kind != PLOT_GROUPED_BAR and kind != PLOT_STACKED_BAR and kind != PLOT_CANDLESTICK:
+            return True
+        var alpha = point.color.alpha if point.has_color else self.series[series_index].color.alpha
+        return alpha * (self.series[series_index].opacity * point.opacity) > 0
+
     def _line_indices_for_limit(self, series_id: Int, limit: Int) -> List[Int]:
         """Return bounded line indices while preserving per-bucket extrema."""
         var result = List[Int]()
@@ -3177,6 +3185,8 @@ struct Plot:
                     continue
                 var source = self.series[series_index].points[point_index]
                 if not source.interactive:
+                    continue
+                if not self.point_style_allows_hit(series_index, source):
                     continue
                 if bullet:
                     # Bands and target have their own ink even when the measure is transparent.

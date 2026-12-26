@@ -398,6 +398,8 @@ struct PlotRuntime:
             ]
             if not self.plot.point_is_renderable(source_point):
                 continue
+            if not self.plot.point_style_allows_hit(candidate.series_index, source_point):
+                continue
             var screen = self.plot.screen_point(source_point)
             var dx = point.x - screen.x
             var dy = point.y - screen.y

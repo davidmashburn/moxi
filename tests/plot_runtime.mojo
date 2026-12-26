@@ -26,10 +26,34 @@ from moxi import (
 from moxi_plot import PlotRuntime
 from moxi_plot.plot_point import PlotSelectionPolicy
 from moxi_plot.plot_data import PlotDataTable
-from moxi_plot.plot_marks import PLOT_BULLET
+from moxi_plot.plot_marks import PLOT_BULLET, PLOT_CANDLESTICK, PLOT_GROUPED_BAR, PLOT_STACKED_BAR
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi_plot.plot_view import PlotView
+
+
+def _check_body_anchor_visibility():
+    for kind in [PLOT_GROUPED_BAR, PLOT_STACKED_BAR, PLOT_CANDLESTICK]:
+        var runtime = PlotRuntime(Rect(0, 0, 400, 320))
+        var back = runtime.plot.add_series("back", Color(1, 0, 0, 1), kind)
+        var front = runtime.plot.add_series("front", Color(0, 1, 0, 0), kind)
+        test_check(runtime.plot.add_point_with_key(back, 1, 2, 101))
+        test_check(runtime.plot.add_point_with_key(front, 1, 2, 202))
+        runtime.plot.fit_to_data()
+        var anchor = runtime.plot.screen_point(runtime.plot.series[0].points[0])
+        test_check(runtime.plot.hit_test(anchor, 0).row_key == 101)
+        test_check(runtime.hit_test(anchor, 0).row_key == 101)
+
+        # The point override wins over the transparent series color.
+        test_check(runtime.plot.set_point_color(front, 0, Color(0, 1, 0, 0.5)))
+        test_check(runtime.plot.hit_test(anchor, 0).row_key == 202)
+        test_check(runtime.hit_test(anchor, 0).row_key == 202)
+        test_check(runtime.plot.set_series_opacity(front, 0))
+        test_check(runtime.plot.hit_test(anchor, 0).row_key == 101)
+        test_check(runtime.hit_test(anchor, 0).row_key == 101)
+        test_check(runtime.plot.set_series_visible(back, False))
+        test_check(not runtime.plot.hit_test(anchor, 0).found())
+        test_check(not runtime.hit_test(anchor, 0).found())
 
 
 def _check_bullet_hits() raises:
@@ -144,6 +168,7 @@ def _check_linked_selection():
 
 
 def main() raises:
+    _check_body_anchor_visibility()
     _check_bullet_hits()
     _check_linked_selection()
     var runtime = PlotRuntime(Rect(0.0, 0.0, 320.0, 240.0))
