@@ -534,12 +534,18 @@ def _check_narrow_histogram(overlap: Bool, shift: Bool) raises:
     bar.x = bar.x2
     bar.y = 0
     var edge = plot.screen_point(bar)
+    var width = max(Float32(1), edge.x - top.x)
     if overlap:
         var rear = plot.series[0].points[index - 1]
-        test_check(plot.screen_point(rear).x == top.x and rear.x2 == bar.x)
+        var rear_top = plot.screen_point(rear)
+        test_check(rear_top.x == top.x and rear.y >= plot.series[0].points[index].y)
+        # A collapsed bin still paints one pixel. Click inside both bars
+        # even when the front bin extends beyond that shared pixel.
+        rear.x = rear.x2
+        width = min(width, max(Float32(1), plot.screen_point(rear).x - rear_top.x))
     else:
         test_check(edge.x == top.x)
-    var inside = Point(top.x + max(Float32(1), edge.x - top.x) / 2, (top.y + edge.y) / 2)
+    var inside = Point(top.x + width / 2, (top.y + edge.y) / 2)
     _ = _click_point(app, inside, MOD_SHIFT if shift else 0)
     test_check(data.select_key(90))
     test_check(data.select_key(expected))
