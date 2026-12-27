@@ -245,6 +245,10 @@ class _PlotLabel:
         return self.text, round(x), round(self.baseline - 9), self.swatch
 
 
+def _area_outline(points: Sequence[Tuple[float, float]], baseline: float) -> List[Tuple[float, float]]:
+    return [*points, (points[-1][0], baseline), (points[0][0], baseline)]
+
+
 class _Raster:
     def __init__(self, width: int, height: int) -> None:
         self.width = width
@@ -283,6 +287,34 @@ class _Raster:
         for index in range(distance + 1):
             amount = index / distance
             self.circle(x0 + (x1 - x0) * amount, y0 + (y1 - y0) * amount, radius, color)
+
+    def area(self, points: Sequence[Tuple[float, float]], color: RGBA) -> None:
+        # Match SVG's nonzero fill rule. Folded paths can visit an interval
+        # more than once, but the layer's opacity applies only once per pixel.
+        if color[3] == 0:
+            return
+        edges = []
+        start = points[-1]
+        for end in points:
+            if start[1] < end[1]:
+                edges.append((start, end, 1))
+            elif start[1] > end[1]:
+                edges.append((end, start, -1))
+            start = end
+        for py in range(self.height):
+            y = py + 0.5
+            crossings = sorted(
+                (x0 + (x1 - x0) * ((y - y0) / (y1 - y0)), direction)
+                for (x0, y0), (x1, y1), direction in edges if y0 <= y < y1
+            )
+            winding = left = 0
+            for x, direction in crossings:
+                right = max(0, min(self.width, math.ceil(x - 0.5)))
+                if winding:
+                    for px in range(left, right):
+                        self.blend(px, py, color)
+                winding += direction
+                left = right
 
     def polygon(self, points: Sequence[Tuple[float, float]], color: RGBA) -> None:
         """Fill a polygon with the same deterministic software raster path."""
@@ -1467,7 +1499,8 @@ class Figure:
                 points_text = " ".join(f"{x:g},{y:g}" for x, y in points)
                 parts.append(f'<polyline points="{points_text}" fill="none" stroke="{self._svg_style(geometry, layer, 0)}" stroke-width="{layer.line_width:g}" data-mark="{layer.mark}"/>')
             elif layer.mark == "area" and points:
-                path = "M " + " L ".join(f"{x:g} {y:g}" for x, y in points) + f" L {points[-1][0]:g} {top+plot_height:g} L {points[0][0]:g} {top+plot_height:g} Z"
+                outline = _area_outline(points, top + plot_height)
+                path = "M " + " L ".join(f"{x:g} {y:g}" for x, y in outline) + " Z"
                 parts.append(f'<path d="{path}" fill="{color}" stroke="none" data-mark="area"/>')
             elif geometry.kind == "errors":
                 for index, (x, lower, upper) in enumerate(geometry.errors):
@@ -1592,11 +1625,7 @@ class Figure:
                 for x, y in points:
                     raster.rect(x - width / 2, min(y, baseline), width, abs(baseline - y), color)
             elif layer.mark == "area" and points:
-                baseline = top + plot_height
-                for start, end in zip(points, points[1:]):
-                    raster.line(start, end, layer.line_width, color)
-                    raster.line((start[0], baseline), start, 1.0, color)
-                    raster.line((end[0], baseline), end, 1.0, color)
+                raster.area(_area_outline(points, top + plot_height), color)
             elif layer.mark == "box":
                 for x, y in points:
                     raster.rect(x - 7, y - 5, 14, 10, color)
@@ -1629,6 +1658,7 @@ class Figure:
         # than being a blank transport envelope.
         left, top, plot_width, plot_height, *_ = self._layout()
         stroke_opacities = {}
+        fill_opacities = {}
         commands = ["q 1 1 1 rg 0 0 %g %g re f Q" % (self.width, self.height)]
         if self._uses_cartesian_axes():
             baseline = self.height - top - plot_height
@@ -1646,6 +1676,14 @@ class Figure:
                 line_color = self._geometry_color(geometry, layer, 0)
                 line_stroke = f"{line_color[0]:g} {line_color[1]:g} {line_color[2]:g} RG"
                 commands.append(f"{line_stroke} {layer.line_width:g} w {path} S")
+            elif layer.mark == "area" and points:
+                outline = _area_outline(points, top + plot_height)
+                x0, y0 = outline[0]
+                path = " ".join(f"{x:g} {self.height-y:g} l" for x, y in outline[1:])
+                opacity = max(0.0, min(1.0, alpha * layer.opacity))
+                state = fill_opacities.setdefault(opacity, f"Fill{len(fill_opacities)}")
+                fill = " ".join(_pdf_extent(channel) for channel in (red, green, blue))
+                commands.append(f"q /{state} gs {fill} rg {x0:g} {self.height-y0:g} m {path} h f Q")
             elif geometry.kind == "errors":
                 for x, lower, upper in geometry.errors:
                     commands.append(f"{stroke} {layer.line_width:g} w {x:g} {self.height-lower:g} m {x:g} {self.height-upper:g} l S")
@@ -1718,8 +1756,10 @@ class Figure:
         entries = []
         if labels:
             entries.append("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >> >>")
-        if stroke_opacities:
-            states = " ".join(f"/{name} << /CA {alpha:g} >>" for alpha, name in stroke_opacities.items())
+        if stroke_opacities or fill_opacities:
+            entries_by_state = [f"/{name} << /CA {alpha:g} >>" for alpha, name in stroke_opacities.items()]
+            entries_by_state.extend(f"/{name} << /ca {_pdf_extent(alpha)} >>" for alpha, name in fill_opacities.items())
+            states = " ".join(entries_by_state)
             entries.append(f"/ExtGState << {states} >>")
         resources = " /Resources << " + " ".join(entries) + " >>" if entries else ""
         objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {self.width} {self.height}] /Contents 4 0 R{resources} >>".encode(), f"<< /Length {len(content.encode())} >>\nstream\n{content}endstream".encode()]
