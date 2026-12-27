@@ -810,9 +810,18 @@ struct MindMapApp:
                 self.status("Structured branch copied; outbound crosslinks omitted")
                 return
             candidate.erase(self.selected())
-        elif command == MapCommand.PASTE or command == MapCommand.DUPLICATE:
-            var text = self.clipboard if command == MapCommand.PASTE else copy_forest(self.doc, self.selected())
-            _ = paste_forest(candidate, id if command == MapCommand.PASTE or id == self.doc.root else topic.parent, text)
+        elif command == MapCommand.PASTE:
+            _ = paste_forest(candidate, id, self.clipboard)
+        elif command == MapCommand.DUPLICATE:
+            # A selected ancestor absorbs its descendants in the copied forest.
+            # Place the copy beside the branch that contains the focus.
+            var selected = self.selected()
+            var branch = id
+            for choice in selected:
+                if self.doc.descendant(branch, choice):
+                    branch = choice
+            var parent = self.doc.root if branch == self.doc.root else self.doc.topics[self.doc.at(branch)].parent
+            _ = paste_forest(candidate, parent, copy_forest(self.doc, selected))
         elif command == MapCommand.SIDE:
             var branch = id
             while candidate.topics[candidate.at(branch)].parent != candidate.root and branch != candidate.root:

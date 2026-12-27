@@ -47,7 +47,35 @@ def check_recovery_labels() raises:
         if not found:
             raise Error("Missing crosslink label")
 
+def check_duplicate_branch() raises:
+    var doc = MindMapDocument("Root")
+    var a = doc.create(doc.root, 0, "A")
+    var child = doc.create(a, 0, "B")
+    var map = MindMapApp(doc)
+    map.select(a)
+    map.select(child, True)
+    if map.focus() != child or len(map.selected()) != 2:
+        raise Error("Expected a branch and its focused child")
+    map.execute(MapCommand.DUPLICATE)
+    var siblings = map.doc.children(doc.root)
+    if len(siblings) != 2 or len(map.doc.children(a)) != 1:
+        raise Error("Duplicate must create a sibling of the selected branch")
+    var copied = siblings[1]
+    var children = map.doc.children(copied)
+    if copied == a or len(children) != 1 or children[0] == child or map.doc.topics[map.doc.at(children[0])].text != "B":
+        raise Error("Duplicate must copy the child once with a new identity")
+    var duplicated = encode(map.doc)
+    # History keeps allocated IDs reserved after Undo.
+    doc.next_id = map.doc.next_id
+    map.execute(MapCommand.UNDO)
+    if encode(map.doc) != encode(doc):
+        raise Error("One Undo must remove the entire duplicate")
+    map.execute(MapCommand.REDO)
+    if encode(map.doc) != duplicated:
+        raise Error("Redo must restore the same duplicate")
+
 def main() raises:
+    check_duplicate_branch()
     check_recovery_labels()
     var map = MindMapApp(MindMapDocument("Root"))
     map.execute(MapCommand.CHILD)
