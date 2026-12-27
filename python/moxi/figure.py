@@ -1684,8 +1684,10 @@ class Figure:
             if geometry.kind == "line" and len(points) > 1:
                 path = f"{points[0][0]:g} {self.height-points[0][1]:g} m " + " ".join(f"{x:g} {self.height-y:g} l" for x, y in points[1:])
                 line_color = self._geometry_color(geometry, layer, 0)
-                line_stroke = f"{line_color[0]:g} {line_color[1]:g} {line_color[2]:g} RG"
-                commands.append(f"{line_stroke} {layer.line_width:g} w {path} S")
+                line_stroke = " ".join(_pdf_extent(value) for value in line_color[:3])
+                state = stroke_state(line_color[3] * self._geometry_opacity(geometry, layer, 0))
+                # Keep joins and self-intersections in one stroke, with SVG's miter limit.
+                commands.append(f"q /{state} gs {line_stroke} RG {_pdf_extent(layer.line_width)} w 4 M {path} S Q")
             elif layer.mark == "area" and points:
                 outline = _area_outline(points, top + plot_height)
                 x0, y0 = outline[0]
