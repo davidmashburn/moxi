@@ -1439,8 +1439,8 @@ class Figure:
                     # A true zero is distinct from a positive share whose
                     # projected endpoints rounded to the same pixel.
                     g.empty_share = layer.percent and not glyph.interactive
-                    # Marimekko encodes proportions in both dimensions.
-                    if g.empty_share or layer.mark == WaveCMark.MARIMEKKO:
+                    # Treemap and Marimekko encode proportional rectangle areas.
+                    if g.empty_share or layer.mark in (WaveCMark.TREEMAP, WaveCMark.MARIMEKKO):
                         g.rect_min_size = 0.0
                     g.rects = [(min(x0,x1), min(y0,y1), max(x0,x1), max(y0,y1), 1.)]
                 elif glyph.kind is GlyphKind.TRIANGLE:
@@ -1806,6 +1806,9 @@ class Figure:
                 if geometry.empty_share:
                     continue
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
+                    # Some PDF readers paint a hairline for a zero-area fill.
+                    if geometry.rect_min_size == 0 and (x0 == x1 or y0 == y1):
+                        continue
                     commands.append(rectangle(
                         x0, y0, max(geometry.rect_min_size, x1 - x0), max(geometry.rect_min_size, y1 - y0),
                         self._geometry_color(geometry, layer, index), self._geometry_opacity(geometry, layer, index),
