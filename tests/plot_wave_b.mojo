@@ -536,9 +536,22 @@ def check_radar_weights() raises:
             var data = radar_data(unit)
             test_check(spec.validate_data(data))
             var view = PlotView(spec, data, Rect(0, 0, 640, 480))
-            # The east spoke stays half full in the first series.
-            test_check(view.runtime.plot.series[0].points[6].x == .5)
-            test_check(view.runtime.plot.series[0].points[15].x == 1)
+            # The first series lies inside the second polygon. Each indicator
+            # still owns its exact hit and identifies just one source row.
+            ref plot = view.runtime.plot
+            var count = 0
+            for p in plot.series[0].points:
+                if p.glyph.value != PlotGlyphKind.POINT.value:
+                    continue
+                var hit = plot.hit_test(plot.screen_point(p), 0)
+                test_check(hit.found() and hit.row_key == p.row_key)
+                ref owner = plot.series[0].points[hit.point_index]
+                test_check(owner.part == p.part and len(owner.source_keys) == 1)
+                test_check(owner.source_keys[0] == p.row_key)
+                if p.row_key == 102:
+                    test_check(p.x == Float32(.5 if p.part == "indicator:0" else 1.0))
+                count += 1
+            test_check(count == 8)
         var fields: List[String] = ["weight", "other"]
         if supplied:
             fields.append("maximum")
@@ -551,7 +564,12 @@ def check_radar_weights() raises:
                 test_check(not current.replace_data(bad))
                 test_check(not current.request_data(bad))
                 test_check(not current.pending_data_valid)
-                test_check(current.runtime.plot.series[0].points[6].x == .5)
+                var found_east = False
+                for p in current.runtime.plot.series[0].points:
+                    if p.part == "indicator:0" and p.row_key == 102:
+                        test_check(p.x == .5)
+                        found_east = True
+                test_check(found_east)
 
 
 def polar_spec(mark: Int) -> PlotSpec:

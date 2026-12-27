@@ -372,6 +372,7 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
         # Radar polygons share one PlotSeries, but each field has its own
         # palette identity. Carry those identities separately from hit geometry.
         result.legend_labels = fields.copy()
+        var indicators = List[List[Point]]()
         for j in range(len(fields)):
             result.legend_colors.append(_color(j))
             var points = List[Point]()
@@ -399,8 +400,12 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
             _emit(result,layer,data,ids,PlotGlyphKind.POLYGON,String("series:",j),points,fill)
             for i in range(n):
                 _emit(result,layer,data,[i,(i+1)%n],PlotGlyphKind.SEGMENT,String("edge:",j),[points[i],points[(i+1)%n]],color)
+            indicators.append(points^)
+        # Keep indicators above all fills and edges. The last exact hit wins,
+        # so a later polygon must not take ownership of an earlier spoke.
+        for j in range(len(indicators)):
             for i in range(n):
-                _emit(result,layer,data,[i],PlotGlyphKind.POINT,String("indicator:",j),[points[i]],color)
+                _emit(result,layer,data,[i],PlotGlyphKind.POINT,String("indicator:",j),[indicators[j][i]],_color(j))
     elif _distribution(mark):
         _distributions(result,layer,data,width,height,lo-pad,hi+pad,origin,unit)
     elif mark == PLOT_STREAMGRAPH:
