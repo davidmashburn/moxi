@@ -673,6 +673,8 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
         var y = _c_column(data,layer.y_field)
         var u = _c_column(data,fields[0])
         var v = _c_column(data,fields[1])
+        var u_column = data.column_index(fields[0])
+        var v_column = data.column_index(fields[1])
         var xmin=x[0]
         var xmax=x[0]
         var ymin=y[0]
@@ -690,7 +692,15 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
         result.layout_y_max=ymax+0.2*yp
         var length=0.08*max(result.layout_x_max-result.layout_x_min,result.layout_y_max-result.layout_y_min)
         for i in range(n):
-            var speed=sqrt(u[i]*u[i]+v[i]*v[i])
+            # Classify at source precision. Rounding the components to plot
+            # coordinates first can change a tick or admit an over-limit vector.
+            var du = Float64(u[i])
+            var dv = Float64(v[i])
+            if u_column >= 0 and data.columns[u_column].kind == COLUMN_FLOAT64:
+                du = data.columns[u_column].float64_values[i]
+            if v_column >= 0 and data.columns[v_column].kind == COLUMN_FLOAT64:
+                dv = data.columns[v_column].float64_values[i]
+            var speed = sqrt(du*du + dv*dv)
             if not isfinite(speed) or speed>50000: raise Error("barb flag limit")
             var rounded=Int(speed/5+0.5)*5
             var flags=rounded//50
@@ -702,8 +712,9 @@ def _c_layout(layer: PlotLayer,data: PlotDataTable,id: Int) raises -> PlotSeries
                     var b=Float32(k+1)*pi/16
                     _c_g(result,data,i,PlotGlyphKind.SEGMENT,"calm",x[i]+length*0.15*cos(a),y[i]+length*0.15*sin(a),x[i]+length*0.15*cos(b),y[i]+length*0.15*sin(b),_c_palette(i))
                 continue
-            var ux=-length*u[i]/speed
-            var uy=-length*v[i]/speed
+            var direction_scale = sqrt(u[i]*u[i] + v[i]*v[i])
+            var ux=-length*u[i]/direction_scale
+            var uy=-length*v[i]/direction_scale
             _c_g(result,data,i,PlotGlyphKind.SEGMENT,"staff",x[i],y[i],x[i]+ux,y[i]+uy,_c_palette(i))
             var cursor: Float32=1
             for _ in range(flags):

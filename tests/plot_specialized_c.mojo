@@ -7,7 +7,7 @@ from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi_plot.plot_point import PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_marks import PLOT_CALENDAR_HEATMAP, PLOT_SANKEY
+from moxi_plot.plot_marks import PLOT_CALENDAR_HEATMAP, PLOT_SANKEY, PLOT_BARBS
 from moxi_plot.plotting import Plot
 
 
@@ -169,12 +169,69 @@ def check_compact_labels(mut plot: Plot) raises:
         test_check(canvas.pixel(76, 120).green == 1 and canvas.pixel(305, 120).green == 1)
 
 
+def check_barb_thresholds() raises:
+    # Classify the supplied components before narrowing plot coordinates.
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_BARBS, "Wind", "x", "y")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].series_fields_json = "[\"u\",\"v\"]"
+    var data = PlotDataTable()
+    _ = data.add_float64_column("u")
+    _ = data.add_float64_column("v")
+    _ = data.append_with_key(71, 0, 0)
+    var us: List[Float64] = [2.1, 0, 0, 2.4999999999999996, 30000, -50000]
+    var vs: List[Float64] = [7.2, 7.499999999999999, 7.5, 0, 40000, 0]
+    var parts: List[String] = ["full", "half", "full", "calm", "flag", "flag"]
+    var counts: List[Int] = [2, 2, 2, 32, 1001, 1001]
+    for i in range(len(us)):
+        test_check(data.set_float64_field("u", 0, us[i]))
+        test_check(data.set_float64_field("v", 0, vs[i]))
+        test_check(spec.validate_data(data))
+        var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+        test_check(len(plot.series[0].points) == counts[i])
+        var last = plot.series[0].points[counts[i] - 1]
+        test_check(last.part == parts[i] and last.row_key == 71)
+    test_check(data.set_float64_field("u", 0, 10))
+    var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+    for sign in [-1, 1]:
+        test_check(data.set_float64_field("u", 0, Float64(sign) * 50000.001))
+        var invalid_u = spec.clone()
+        test_check(not invalid_u.validate_data(data))
+        test_check(not view.replace_data(data) and not view.request_data(data))
+        test_check(data.set_float64_field("u", 0, 0))
+        test_check(data.set_float64_field("v", 0, Float64(sign) * 50000.001))
+        var invalid_v = spec.clone()
+        test_check(not invalid_v.validate_data(data))
+        test_check(not view.replace_data(data) and not view.request_data(data))
+        test_check(data.set_float64_field("v", 0, 0))
+        test_check(view.runtime.plot.series[0].points[1].part == "full")
+    test_check(view.replace_data(data))
+    test_check(view.runtime.plot.series[0].points[0].part == "calm")
+
+    # The built-in coordinates have no named column storage.
+    var coordinates = PlotDataTable()
+    _ = coordinates.append_with_key(72, 3, 4)
+    spec.layers[0].series_fields_json = "[\"x\",\"y\"]"
+    test_check(spec.validate_data(coordinates))
+    var axes = plot_from_spec(spec, coordinates, Rect(0, 0, 640, 480))
+    test_check(axes.series[0].points[1].part == "half")
+    test_check(axes.series[0].points[1].row_key == 72)
+    _ = coordinates.add_float64_column("component")
+    test_check(coordinates.set_float64_field("component", 0, 7.25))
+    for fields in ["[\"x\",\"component\"]", "[\"component\",\"y\"]"]:
+        spec.layers[0].series_fields_json = fields
+        test_check(spec.validate_data(coordinates))
+        var mixed = plot_from_spec(spec, coordinates, Rect(0, 0, 640, 480))
+        test_check(mixed.series[0].points[1].part == "full")
+
+
 def check_case(name: String, document: String, data: PlotDataTable, changed: PlotDataTable, invalid: PlotDataTable, output: String) raises:
     var spec=plot_spec_from_json(document)
     test_check(spec.validate())
     test_check(spec.validate_data(data))
     print("spec|",name,"|",spec.to_json())
     var plot=plot_from_spec(spec,data,Rect(0,0,640,480))
+    if name == "barbs": check_barb_thresholds()
     if name == "corrplot":
         # Zero entries B/C and C/B have no area. Their diagonal neighbors
         # still belong to the original, non-contiguous table keys.
