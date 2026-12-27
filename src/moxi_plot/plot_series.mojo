@@ -41,6 +41,10 @@ struct PlotSeries:
     var layout_x_max: Float32
     var layout_y_min: Float32
     var layout_y_max: Float32
+    # Project narrow numeric ranges in local coordinates. Ticks retain source units.
+    var layout_x_origin: Float64
+    var layout_x_unit: Float64
+    var layout_y_origin: Float64
     var layout_y_unit: Float64
 
     def __init__(
@@ -69,6 +73,9 @@ struct PlotSeries:
         self.layout_x_max = 1.0
         self.layout_y_min = 0.0
         self.layout_y_max = 1.0
+        self.layout_x_origin = 0.0
+        self.layout_x_unit = 1.0
+        self.layout_y_origin = 0.0
         self.layout_y_unit = 1.0
 
     def append(mut self, point: PlotPoint):

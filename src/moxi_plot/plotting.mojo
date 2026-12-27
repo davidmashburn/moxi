@@ -443,7 +443,7 @@ struct Plot:
                     bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
                 elif self.label_style:
                     for i in range(6):
-                        self._axis_measurements.remember(self.x_scale.format(self.x_scale.tick(i, 5)))
+                        self._axis_measurements.remember(self._x_tick_label(i))
                     var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
                     bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
             if self.label_style:
@@ -2135,10 +2135,20 @@ struct Plot:
             return SceneTextStyle("sans-serif", 10, anchored=True)
         return SceneTextStyle(LABEL_FONT, 11)
 
+    def _x_tick_label(self, index: Int) -> String:
+        var value = self.x_scale.tick(index, 5)
+        if len(self.series) == 1:
+            ref series = self.series[0]
+            if series.layout_x_unit != 1 or series.layout_x_origin != 0:
+                return String(series.layout_x_origin + Float64(value) * series.layout_x_unit)
+        return self.x_scale.format(value)
+
     def _y_tick_label(self, index: Int) -> String:
         var value = self.y_scale.tick(index, 5)
-        if len(self.series) == 1 and self.series[0].layout_y_unit != 1:
-            return String(Float64(value) * self.series[0].layout_y_unit)
+        if len(self.series) == 1:
+            ref series = self.series[0]
+            if series.layout_y_unit != 1 or series.layout_y_origin != 0:
+                return String(series.layout_y_origin + Float64(value) * series.layout_y_unit)
         return String(value)
 
     def _six_tick_layout(self, scale: PlotScale, length: Float32, horizontal: Bool, style: SceneTextStyle) -> AxisLayout:
@@ -2147,8 +2157,12 @@ struct Plot:
             var fraction = Float32(index) / 5
             var offset = length * (fraction if horizontal else 1 - fraction)
             var text = scale.format(scale.tick(index, 5))
-            if not horizontal and len(self.series) == 1 and self.series[0].layout_y_unit != 1:
-                text = self._y_tick_label(index)
+            if len(self.series) == 1:
+                ref series = self.series[0]
+                if horizontal and (series.layout_x_unit != 1 or series.layout_x_origin != 0):
+                    text = self._x_tick_label(index)
+                elif not horizontal and (series.layout_y_unit != 1 or series.layout_y_origin != 0):
+                    text = self._y_tick_label(index)
             var align = TEXT_ALIGN_END
             if horizontal:
                 align = TEXT_ALIGN_START if index == 0 else (TEXT_ALIGN_END if index == 5 else TEXT_ALIGN_CENTER)
@@ -2295,7 +2309,7 @@ struct Plot:
                     else:
                         scene.append_text(
                             700 + index,
-                            self.x_scale.format(self.x_scale.tick(index, 5)),
+                            self._x_tick_label(index),
                             Rect(x - 24, axis_y + 6, 48, 16),
                             self.axis_color,
                         )

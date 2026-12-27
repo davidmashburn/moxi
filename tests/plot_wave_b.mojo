@@ -367,11 +367,11 @@ def check_resize_selection():
 
 
 def check_distribution_projection() raises:
-    # Constants and Float64 ranges that collapse in native Float32 storage must
-    # still produce finite projected zero-area silhouettes.
+    # Constant groups stay flat. Distinct samples span the padded domain
+    # even when projecting the raw coordinates to Float32 would erase them.
     for mark in [PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_BEESWARM]:
         for origin in [Float64(0), Float64(33554432), Float64(-33554432), Float64(1e14), Float64(-1e14)]:
-            for step in [Float64(0), Float64(1)]:
+            for step in [Float64(0), Float64(1), bitcast[DType.float64](UInt64(1))]:
                 var spec = PlotSpec()
                 _ = spec.add_catalog_mark(mark, "distribution", "group", "value")
                 spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
@@ -387,13 +387,28 @@ def check_distribution_projection() raises:
                 test_check(plot.x_scale.domain_is_valid())
                 test_check(plot.y_scale.domain_is_valid())
                 test_check(len(plot.series[0].points) == (3 if mark == PLOT_BEESWARM else 1))
+                var low = Float32(1e30)
+                var high = Float32(-1e30)
                 for point in plot.series[0].points:
+                    if mark == PLOT_BEESWARM:
+                        low = min(low, point.y)
+                        high = max(high, point.y)
                     var screen = plot.screen_point(point)
                     test_check(isfinite(screen.x) and isfinite(screen.y))
                     test_check(len(point.source_keys) == (1 if mark == PLOT_BEESWARM else 3))
                     for vertex in point.vertices:
+                        var coordinate = vertex.x if mark == PLOT_RIDGELINE else vertex.y
+                        low = min(low, coordinate)
+                        high = max(high, coordinate)
                         screen = plot.screen_point(PlotPoint(vertex.x, vertex.y))
                         test_check(isfinite(screen.x) and isfinite(screen.y))
+                if origin + 2 * step != origin:
+                    var span = plot.y_scale.data_max - plot.y_scale.data_min
+                    if mark == PLOT_RIDGELINE:
+                        span = plot.x_scale.data_max - plot.x_scale.data_min
+                    test_check(abs((high - low) / span - 1 / Float32(1.1)) < .001)
+                else:
+                    test_check(high == low)
                 var canvas = CanvasSceneRenderer(640, 480, Color(1,1,1,1))
                 canvas.render_scene(plot.build_scene())
                 test_check(canvas.error_count() == 0)

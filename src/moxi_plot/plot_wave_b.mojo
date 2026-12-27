@@ -270,8 +270,8 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     var mark = layer.mark
     var n = data.row_count()
     var values = List[Float64]()
-    # Preserve polar radii and gauge offsets until projection.
-    var typed = mark == PLOT_POLAR or mark == PLOT_GAUGE
+    # Keep source precision until the projection domain is known.
+    var typed = mark == PLOT_POLAR or mark == PLOT_GAUGE or _distribution(mark)
     var lo = _scalar_value(data, layer.y_field, 0) if typed else Float64(data.float_field_at(layer.y_field,0))
     var hi = lo
     var total = Float64(0.0)
@@ -281,6 +281,27 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
         lo = min(lo,v)
         hi = max(hi,v)
         total += v
+    var origin = Float64(0)
+    var unit = Float64(1)
+    if _distribution(mark) and hi > lo:
+        # Translate before narrowing when a KDE sample step would disappear,
+        # or when subnormal values could erase a nonconstant group.
+        var step = (hi - lo) / Float64(_KDE_SAMPLES - 1)
+        if Float32(lo + step) == Float32(lo) or Float32(hi - step) == Float32(hi) or step < 1.1754943508222875e-38:
+            origin = lo
+            unit = hi - lo
+            lo = 0
+            hi = 1
+            if mark == PLOT_RIDGELINE:
+                result.layout_x_origin = origin
+                result.layout_x_unit = unit
+            else:
+                result.layout_y_origin = origin
+                result.layout_y_unit = unit
+    if _distribution(mark) and origin == 0 and unit == 1:
+        # Ordinary projections use the same rounded endpoints as their samples.
+        lo = Float64(Float32(lo))
+        hi = Float64(Float32(hi))
     var pad = (hi-lo)*.05 if hi>lo else 1.0
     if _distribution(mark) and Float32(lo-pad) == Float32(hi+pad):
         # At large constant origins even the +/-1 fallback rounds away. Keep
@@ -383,7 +404,7 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
             for i in range(n):
                 _emit(result,layer,data,[i],PlotGlyphKind.POINT,String("indicator:",j),[points[i]],color)
     elif _distribution(mark):
-        _distributions(result,layer,data,width,height,lo-pad,hi+pad)
+        _distributions(result,layer,data,width,height,lo-pad,hi+pad,origin,unit)
     elif mark == PLOT_STREAMGRAPH:
         _stream(result,layer,data)
     elif _grid(mark):
@@ -391,7 +412,7 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     return result^
 
 
-def _distributions(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable, width: Float32, height: Float32, low: Float64, high: Float64):
+def _distributions(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable, width: Float32, height: Float32, low: Float64, high: Float64, origin: Float64, unit: Float64):
     var groups = List[String]()
     for i in range(data.row_count()):
         var category = data.string_field_at(layer.x_field,i)
@@ -408,7 +429,10 @@ def _distributions(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable
         for i in range(data.row_count()):
             if data.string_field_at(layer.x_field,i) == groups[g]:
                 ids.append(i)
-                values.append(Float64(data.float_field_at(layer.y_field,i)))
+                if origin != 0 or unit != 1:
+                    values.append((_scalar_value(data, layer.y_field, i) - origin) / unit)
+                else:
+                    values.append(Float64(data.float_field_at(layer.y_field,i)))
         var n = len(ids)
         if layer.mark == PLOT_BEESWARM:
             var pixels = List[Int]()
