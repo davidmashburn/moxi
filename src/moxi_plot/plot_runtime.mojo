@@ -759,8 +759,13 @@ struct PlotRuntime:
     def dispatch(mut self, event: Event) -> Bool:
         """Apply one pointer/scroll/key event and report visible state change."""
         if event.kind == POINTER_CANCEL_KIND:
+            var changed = self.dragging or self.brushing or self.lassoing
             self._pressed_mark = None
-            return False
+            self.dragging = False
+            self.brushing = False
+            self.lassoing = False
+            self.lasso_points.clear()
+            return changed
         if (
             event.kind == POINTER_DOWN_KIND
             and self.click_select_enabled and self.click_painted_circles

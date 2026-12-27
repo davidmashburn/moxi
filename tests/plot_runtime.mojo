@@ -12,7 +12,9 @@ from moxi import (
     KEY_ENTER,
     KEY_LEFT,
     KeyEvent,
+    MOD_OPTION,
     MOD_SHIFT,
+    POINTER_CANCEL_KIND,
     POINTER_DOWN_KIND,
     POINTER_MOVE_KIND,
     POINTER_UP_KIND,
@@ -303,7 +305,52 @@ def _check_collapsed_rect_extent_hits():
                 test_check(runtime.hit_test(anchor, 0).row_key == 201)
 
 
+def _check_pointer_cancel():
+    var data = PlotDataTable()
+    _ = data.append_with_key(41, 0, 0)
+    _ = data.append_with_key(42, 10, 10)
+    var spec = PlotSpec("Cancel")
+    _ = spec.add_scatter("points", "x", "y", Color(0.2, 0.8, 1.0, 1.0))
+    _ = spec.add_brush()
+    _ = spec.add_lasso()
+    _ = spec.add_pan_zoom()
+    var bounds = Rect(0, 0, 640, 420)
+    for modifiers in [MOD_SHIFT, MOD_OPTION, 0]:
+        var view = PlotView(spec, data, bounds)
+        var selection = PlotSelection()
+        _ = selection.add(41)
+        view.set_linked_selection(selection)
+        var center = view.runtime.plot.screen_point(view.runtime.plot.series[0].points[1])
+        var start = Point(center.x - 12, center.y - 12)
+        var down = Event(PointerEvent(POINTER_DOWN_KIND, start))
+        down.modifiers = modifiers
+        test_check(view.dispatch(down))
+        for dy in [-12, 12]:
+            var point = Point(center.x + 12, center.y + Float32(dy))
+            _ = view.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, point)))
+        var xmin = view.runtime.plot.x_scale.data_min
+        var ymin = view.runtime.plot.y_scale.data_min
+        test_check(view.refresh_scene(bounds))
+        test_check(not view.refresh_scene(bounds))
+        var cancel = Event(PointerEvent(POINTER_CANCEL_KIND, Point(-100, -100)))
+        test_check(view.dispatch(cancel))
+        test_check(view.refresh_scene(bounds))
+        test_check(not view.dispatch(cancel))
+        test_check(not view.runtime.brushing and not view.runtime.lassoing)
+        test_check(not view.runtime.dragging and len(view.runtime.lasso_points) == 0)
+        # Stray movement and release must not finish a cancelled selection or pan.
+        var last = Point(center.x - 12, center.y + 12)
+        _ = view.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, last)))
+        _ = view.dispatch(Event(PointerEvent(POINTER_UP_KIND, start)))
+        test_check(view.runtime.selected_count() == 1)
+        test_check(view.runtime.selection().contains(41))
+        test_check(view.runtime.plot.x_scale.data_min == xmin)
+        test_check(view.runtime.plot.y_scale.data_min == ymin)
+        test_check(view.dispatch(down))
+
+
 def main() raises:
+    _check_pointer_cancel()
     _check_collapsed_rect_extent_hits()
     _check_line_anchor_visibility()
     _check_fill_anchor_visibility()
