@@ -92,6 +92,14 @@ def _point_scale(value: float, domain: Tuple[float, float], pixels: float, inver
     return _scale(value, *domain, pixels, invert)
 
 
+def _bar_baseline(domain: Tuple[float, float], top: float, height: float) -> float:
+    """Project zero on the same axis as the row, clamped to the plot."""
+    if domain[0] == domain[1] and domain[0] != 0:
+        return top + height if domain[0] > 0 else top
+    offset = _point_scale(0.0, domain, height, True)
+    return top + max(0.0, min(height, offset))
+
+
 def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, List[int]]:
     """Assign samples before projecting any unrepresentable bin edges."""
     low, high = min(values), max(values)
@@ -1570,7 +1578,7 @@ class Figure:
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(minimum, x1-x0):g}" height="{max(minimum, y1-y0):g}" fill="{self._svg_style(geometry, layer, index)}" data-mark="{layer.mark}"/>')
             elif layer.mark in {"bar", "column", "histogram"}:
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
-                baseline = top + plot_height
+                baseline = _bar_baseline(geometry.y_domain, top, plot_height)
                 for x, y in points:
                     parts.append(f'<rect x="{x-bar_width/2:g}" y="{min(y, baseline):g}" width="{bar_width:g}" height="{abs(baseline-y):g}" fill="{color}" data-mark="{layer.mark}"/>')
             elif layer.mark == "box":
@@ -1648,10 +1656,11 @@ class Figure:
                         continue
                     raster.rect(x0, y0, max(geometry.rect_min_size, x1 - x0), max(geometry.rect_min_size, y1 - y0), self._rgba_style(geometry, layer, index))
             elif layer.mark in {"bar", "column", "histogram"}:
-                baseline = top + plot_height
+                baseline = _bar_baseline(geometry.y_domain, top, plot_height)
                 width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
-                    raster.rect(x - width / 2, min(y, baseline), width, abs(baseline - y), color)
+                    if baseline != y:
+                        raster.rect(x - width / 2, min(y, baseline), width, abs(baseline - y), color)
             elif layer.mark == "area" and points:
                 raster.area(_area_outline(points, top + plot_height), color)
             elif layer.mark == "box":
@@ -1789,7 +1798,7 @@ class Figure:
                         self._geometry_color(geometry, layer, index), self._geometry_opacity(geometry, layer, index),
                     ))
             elif layer.mark in {"bar", "column", "histogram"}:
-                baseline = top + plot_height
+                baseline = _bar_baseline(geometry.y_domain, top, plot_height)
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     commands.append(rectangle(
