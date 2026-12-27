@@ -1019,9 +1019,13 @@ struct PlotSpec:
                 okay = False
             if layer.median_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.median_field, data.field_kind(layer.median_field) != 0):
                 okay = False
-        if self.facet_row.count_codepoints() > 0 and data.field_kind(self.facet_row) == 0:
+        if self.facet_row.count_codepoints() > 0 and not _field_available(
+            self.transforms, self.facet_row, data.field_kind(self.facet_row) != 0
+        ):
             okay = False
-        if self.facet_column.count_codepoints() > 0 and data.field_kind(self.facet_column) == 0:
+        if self.facet_column.count_codepoints() > 0 and not _field_available(
+            self.transforms, self.facet_column, data.field_kind(self.facet_column) != 0
+        ):
             okay = False
         for transform_index in range(len(self.transforms)):
             var transform = self.transforms[transform_index]

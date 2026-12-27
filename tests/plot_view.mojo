@@ -389,7 +389,51 @@ def check_transform_replacement() raises:
     test_check(view.rebuild_if_dirty() and view.data_table_csv() == data.csv())
 
 
+def check_transformed_facets() raises:
+    var data = bin_source(4, False)
+    test_check(data.add_category_column("region"))
+    test_check(data.add_category_column("cohort"))
+    for i in range(4):
+        test_check(data.set_category_field("region", i, "A" if i < 2 else "B"))
+        test_check(data.set_category_field("cohort", i, "L" if i % 2 == 0 else "R"))
+
+    var plain = PlotSpec()
+    _ = plain.add_scatter("source", "x", "y")
+    plain.set_facet("region", "cohort")
+    var view = PlotView(plain, data, Rect(0, 0, 640, 480))
+    test_check(view.runtime.plot.facet_count() == 2)
+    test_check(view.runtime.plot.facet_column_count() == 2)
+
+    # A missing facet must not silently collapse an aggregate into fewer panels.
+    var grouped = PlotSpec()
+    _ = grouped.add_scatter("sums", "region", "total")
+    grouped.add_aggregate("region", "y", "total")
+    grouped.set_facet("region")
+    test_check(view.request_spec(grouped, data))
+    grouped.set_facet("region", "cohort")
+    test_check(not view.request_spec(grouped, data))
+    grouped.set_facet("cohort", "region")
+    view.replace_spec(grouped, data)
+    test_check(view.runtime.plot.facet_column_count() == 2)
+    test_check(view.rebuild_if_dirty() and view.runtime.plot.point_count(1) == 2)
+    test_check(view.runtime.plot.facet_count() == 2)
+    test_check(view.runtime.plot.facet_column_count() == 0)
+
+    var histogram = PlotSpec()
+    _ = histogram.add_histogram("frequency", "x", 2)
+    histogram.set_facet("region")
+    test_check(not view.request_spec(histogram, data))
+    test_check(not view.reactive_dirty())
+    # A generated field really is present on each transformed row.
+    histogram.set_facet("x", "count")
+    test_check(view.request_spec(histogram, data))
+    test_check(view.rebuild_if_dirty())
+    test_check(view.runtime.plot.facet_count() == 2)
+    test_check(view.runtime.plot.facet_column_count() == 1)
+
+
 def main() raises:
+    check_transformed_facets()
     check_transform_replacement()
     check_snapshot_identity()
     check_bin_sources()
