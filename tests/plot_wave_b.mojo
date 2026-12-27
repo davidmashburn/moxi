@@ -8,7 +8,7 @@ from moxi_plot.plot_spec import plot_spec_from_json, plot_from_spec
 from moxi_plot.plot_point import PlotPoint, PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_marks import PLOT_POLAR, PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
+from moxi_plot.plot_marks import PLOT_POLAR, PLOT_POLAR_BAR, PLOT_NIGHTINGALE, PLOT_CONTOUR, PLOT_CONTOURF, PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR, PLOT_BEESWARM, PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_GAUGE, PLOT_RADAR
 from moxi_plot.plot_spec import PlotSpec
 from moxi_plot.plot_spec_types import PlotLayoutVersion
 from moxi.plot_selection import PlotSelection
@@ -496,7 +496,75 @@ def check_radar_weights() raises:
                 test_check(current.runtime.plot.series[0].points[6].x == .5)
 
 
+def polar_spec(mark: Int) -> PlotSpec:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(mark, "polar", "angle", "radius")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    return spec^
+
+
+def polar_data(unit: Float64) -> PlotDataTable:
+    var data = PlotDataTable()
+    _ = data.add_float64_column("angle")
+    _ = data.add_float64_column("radius")
+    for i in range(2):
+        _ = data.append_with_key(101 + i, Float32(i), 0)
+        _ = data.set_float64_field("angle", i, Float64(i))
+        _ = data.set_float64_field("radius", i, Float64(i + 1) * unit)
+    return data^
+
+
+def same_polar_geometry(left: PlotView, right: PlotView) -> Bool:
+    ref a = left.runtime.plot.series[0].points
+    ref b = right.runtime.plot.series[0].points
+    if len(a) != len(b):
+        return False
+    for i in range(len(a)):
+        if (a[i].glyph.value != b[i].glyph.value or a[i].row_key != b[i].row_key
+            or a[i].x != b[i].x or a[i].y != b[i].y
+            or a[i].x2 != b[i].x2 or a[i].y2 != b[i].y2
+            or len(a[i].vertices) != len(b[i].vertices)):
+            return False
+        for j in range(len(a[i].vertices)):
+            if (a[i].vertices[j].x != b[i].vertices[j].x
+                or a[i].vertices[j].y != b[i].vertices[j].y):
+                return False
+    return True
+
+
+def check_polar_weights() raises:
+    var least = bitcast[DType.float64](UInt64(1))
+    for mark in [PLOT_POLAR, PLOT_POLAR_BAR, PLOT_NIGHTINGALE]:
+        var spec = polar_spec(mark)
+        var ordinary = polar_data(1)
+        var baseline = PlotView(spec, ordinary, Rect(0, 0, 640, 480))
+        test_check(len(baseline.runtime.plot.series[0].points) > 0)
+        for unit in [Float64(1e-45), Float64(1e-50), least]:
+            var data = polar_data(unit)
+            test_check(spec.validate_data(data))
+            var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+            test_check(same_polar_geometry(baseline, view))
+        var bad = ordinary.clone()
+        _ = bad.set_float64_field("radius", 0, -least)
+        test_check(not baseline.replace_data(bad))
+        for value in [Float64(1e15) + 1, -Float64(1e15) - 1]:
+            bad = ordinary.clone()
+            _ = bad.set_float64_field("angle", 0, value)
+            test_check(not baseline.request_data(bad))
+    var angles = polar_data(1)
+    _ = angles.set_float64_field("radius", 1, 1)
+    _ = angles.set_float64_field("angle", 0, 100000000)
+    _ = angles.set_float64_field("angle", 1, 100000001)
+    var polar = PlotView(polar_spec(PLOT_POLAR), angles, Rect(0, 0, 640, 480))
+    ref points = polar.runtime.plot.series[0].points
+    var dx = points[2].x - points[1].x
+    var dy = points[2].y - points[1].y
+    # Squared chord for two points one radian apart on the unit circle.
+    test_check(abs(dx * dx + dy * dy - .9193954) < 1e-5)
+
+
 def main() raises:
+    check_polar_weights()
     check_radar_weights()
     check_stream_scales()
     check_distribution_projection()

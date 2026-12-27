@@ -60,7 +60,7 @@ def _numeric(data: PlotDataTable, field: String) -> Bool:
     if kind == 0 or kind == COLUMN_STRING or kind == COLUMN_CATEGORY or kind == COLUMN_BOOL:
         return False
     for i in range(data.row_count()):
-        var v = data.float_field_at(field, i)
+        var v = _scalar_value(data, field, i)
         if not data.field_is_valid(field, i) or not isfinite(v) or abs(v) > 1e15:
             return False
     return True
@@ -86,7 +86,9 @@ def _grid_boundary(low: Float64, high: Float64, index: Int) -> Float64:
 
 
 def _radial_weight_column(layer: PlotLayer, data: PlotDataTable) -> Int:
-    if layer.mark == PLOT_PIE or layer.mark == PLOT_DONUT or layer.mark == PLOT_RADIALBAR:
+    if (layer.mark == PLOT_PIE or layer.mark == PLOT_DONUT
+        or layer.mark == PLOT_RADIALBAR or layer.mark == PLOT_POLAR_BAR
+        or layer.mark == PLOT_NIGHTINGALE):
         var index = data.column_index(layer.y_field)
         if index >= 0 and data.columns[index].kind == COLUMN_FLOAT64:
             return index
@@ -110,31 +112,22 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
     for f in numeric:
         if not _numeric(data, f):
             return False
-    var weights = _radial_weight_column(layer, data)
     var maximum: Float64 = 0.0
     for i in range(data.row_count()):
         if not data.field_is_valid(layer.x_field, i):
             return False
-        var v = Float64(data.float_field_at(layer.y_field, i))
-        if layer.mark == PLOT_STREAMGRAPH or layer.mark == PLOT_RADAR:
-            v = _scalar_value(data, layer.y_field, i)
-            if v > 1e15:
-                return False
-        if weights >= 0:
-            v = data.columns[weights].float64_values[i]
-            if v > 1e15:
-                return False
+        var v = _scalar_value(data, layer.y_field, i)
         maximum = max(maximum, v)
         if not _distribution(layer.mark) and not _grid(layer.mark) and layer.mark != PLOT_GAUGE and v < 0.0:
             return False
         if layer.mark == PLOT_RADAR or layer.mark == PLOT_STREAMGRAPH:
             for f in fields:
                 var sample = _scalar_value(data, f, i)
-                if sample < 0 or sample > 1e15:
+                if sample < 0:
                     return False
             if layer.mark == PLOT_RADAR and layer.y2_field != "":
                 var bound = _scalar_value(data, layer.y2_field, i)
-                if bound < 0 or bound > 1e15:
+                if bound < 0:
                     return False
     var mark = layer.mark
     if (mark == PLOT_PIE or mark == PLOT_DONUT or mark == PLOT_POLAR_BAR or mark == PLOT_NIGHTINGALE or mark == PLOT_RADIALBAR or mark == PLOT_POLAR) and maximum <= 0.0:
@@ -151,9 +144,6 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
         var high = low
         for row in range(data.row_count()):
             var value = _scalar_value(data,layer.y2_field,row)
-            # The generic numeric check uses Float32 and can round into range.
-            if abs(value) > Float64(1e15):
-                return False
             low = min(low,value)
             high = max(high,value)
         if high > low:
@@ -280,11 +270,13 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     var mark = layer.mark
     var n = data.row_count()
     var values = List[Float64]()
-    var lo = Float64(data.float_field_at(layer.y_field,0))
+    # Preserve the radius ratio before projecting into scene coordinates.
+    var typed = mark == PLOT_POLAR
+    var lo = _scalar_value(data, layer.y_field, 0) if typed else Float64(data.float_field_at(layer.y_field,0))
     var hi = lo
     var total = Float64(0.0)
     for i in range(n):
-        var v = Float64(data.float_field_at(layer.y_field,i))
+        var v = _scalar_value(data, layer.y_field, i) if typed else Float64(data.float_field_at(layer.y_field,i))
         values.append(v)
         lo = min(lo,v)
         hi = max(hi,v)
@@ -349,7 +341,7 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     elif mark == PLOT_POLAR:
         var points = List[Point]()
         for i in range(n):
-            points.append(_polar(-Float64(data.float_field_at(layer.x_field,i)),values[i]/hi))
+            points.append(_polar(-_scalar_value(data, layer.x_field, i), values[i]/hi))
             if i > 0:
                 _emit(result,layer,data,[i-1,i],PlotGlyphKind.SEGMENT,"line",[points[i-1],points[i]],layer.color)
         for i in range(n):
