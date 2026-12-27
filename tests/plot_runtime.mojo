@@ -11,6 +11,7 @@ from moxi import (
     Event,
     KEY_ENTER,
     KEY_LEFT,
+    KEY_SPACE,
     KeyEvent,
     MOD_OPTION,
     MOD_SHIFT,
@@ -279,6 +280,61 @@ def _check_linked_selection():
     test_check(runtime.selection().count() == 0)
 
 
+def _check_linked_toggle():
+    # A row can have several visible markers, even in the same series.
+    var runtime = PlotRuntime(Rect(0, 0, 640, 480))
+    var a = runtime.plot.add_series("a", Color(1, 0, 0, 1))
+    var b = runtime.plot.add_series("b", Color(0, 1, 0, 1))
+    _ = runtime.plot.add_point_with_key(a, 1, 1, 90)
+    _ = runtime.plot.add_point_with_key(a, 2, 2, 7)
+    _ = runtime.plot.add_point_with_key(a, 3, 3, 90)
+    _ = runtime.plot.add_point_with_key(b, 2, 1, 90)
+    _ = runtime.plot.add_point_with_key(b, 3, 2, 8)
+    runtime.plot.fit_to_data()
+    var selection = PlotSelection()
+    for key in [7, 90, 8, 21]:
+        _ = selection.add(key)
+    var first = runtime.plot.screen_point(runtime.plot.series[0].points[0])
+    var second = runtime.plot.screen_point(runtime.plot.series[1].points[0])
+    for target in [first, second]:
+        runtime.set_linked_selection(selection)
+        _check_hits(runtime, [a, a, a, b, b], [0, 1, 2, 0, 1], [90, 7, 90, 90, 8])
+        test_check(runtime.dispatch(Event(ClickEvent(target, MOD_SHIFT))))
+        test_check(not runtime.selection().contains(90))
+        test_check(runtime.selection().contains(21))
+        _check_hits(runtime, [a, b], [1, 1], [7, 8])
+    # An ordinary click anchors one hit. Shift on another marker of
+    # the same row should remove the key, not create a second selection.
+    test_check(runtime.dispatch(Event(ClickEvent(first, 0))))
+    test_check(runtime.dispatch(Event(ClickEvent(second, MOD_SHIFT))))
+    test_check(runtime.selection().count() == 0)
+    test_check(not runtime.selected.found())
+    test_check(runtime.selected_count() == 0)
+    test_check(runtime.dispatch(Event(ClickEvent(first, 0))))
+    runtime.hovered = runtime.selected
+    runtime.plot.series[0].visible = False
+    runtime.plot.series[1].visible = False
+    var hidden = PlotSelection()
+    _ = hidden.add(90)
+    runtime.set_linked_selection(hidden)
+    test_check(runtime.selected_count() == 0)
+    test_check(runtime.dispatch(Event(KeyEvent(KEY_SPACE))))
+    test_check(runtime.selection().count() == 0)
+    test_check(runtime.selected_count() == 0)
+    runtime.plot.series[0].visible = True
+    runtime.plot.series[1].visible = True
+    _ = runtime.plot.add_point_with_key(a, 1.5, 1.5, -2)
+    _ = runtime.plot.add_point_with_key(b, 2.5, 1.5, -2)
+    var local_a = runtime.plot.screen_point(runtime.plot.series[0].points[3])
+    var local_b = runtime.plot.screen_point(runtime.plot.series[1].points[2])
+    test_check(runtime.dispatch(Event(ClickEvent(local_a))))
+    test_check(runtime.dispatch(Event(ClickEvent(local_b, MOD_SHIFT))))
+    _check_hits(runtime, [a, b], [3, 2], [-2, -2])
+    test_check(runtime.dispatch(Event(ClickEvent(local_a, MOD_SHIFT))))
+    _check_hits(runtime, [b], [2], [-2])
+    test_check(runtime.selection().count() == 0)
+
+
 def _check_collapsed_rect_extent_hits():
     for kind in [PLOT_RECT, PLOT_HEATMAP, PLOT_HEXBIN]:
         for axis in range(2):
@@ -352,6 +408,7 @@ def _check_pointer_cancel():
 def main() raises:
     _check_pointer_cancel()
     _check_collapsed_rect_extent_hits()
+    _check_linked_toggle()
     _check_line_anchor_visibility()
     _check_fill_anchor_visibility()
     _check_row_anchor_visibility()

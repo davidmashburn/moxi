@@ -440,16 +440,28 @@ struct PlotRuntime:
     def _toggle_selection(mut self, hit: PlotHit):
         if not hit.found():
             return
-        for index in range(len(self.selected_hits)):
-            var selected = self.selected_hits[index]
-            if selected.series_id == hit.series_id and selected.row_key == hit.row_key:
-                _ = self.selected_hits.pop(index)
-                _ = self.linked_selection.remove(hit.row_key)
-                if len(self.selected_hits) == 0:
-                    self.selected = PlotHit()
-                else:
-                    self.selected = self.selected_hits[len(self.selected_hits) - 1]
-                return
+        var removed = self.linked_selection.remove(hit.row_key)
+        if removed:
+            # Shift toggles a stable row, including every projected marker.
+            var retained = List[PlotHit]()
+            for selected in self.selected_hits:
+                if selected.row_key != hit.row_key:
+                    retained.append(selected)
+            self.selected_hits = retained^
+        elif hit.row_key < 0:
+            # Local points without a linked key toggle within their series.
+            for index in range(len(self.selected_hits)):
+                var point = self.selected_hits[index]
+                if point.series_id == hit.series_id and point.row_key == hit.row_key:
+                    _ = self.selected_hits.pop(index)
+                    removed = True
+                    break
+        if removed:
+            if len(self.selected_hits) == 0:
+                self.selected = PlotHit()
+            else:
+                self.selected = self.selected_hits[len(self.selected_hits) - 1]
+            return
         self.selected_hits.append(hit)
         _ = self.linked_selection.add(hit.row_key)
         self.selected = hit
@@ -934,9 +946,10 @@ struct PlotRuntime:
                 return changed
             if event.key == KEY_SPACE:
                 var before = len(self.selected_hits)
+                var previous_keys = self.linked_selection.count()
                 var focus_hit = self.hovered
                 self._toggle_selection(focus_hit)
-                return before != len(self.selected_hits)
+                return before != len(self.selected_hits) or previous_keys != self.linked_selection.count()
         return False
 
     def _selected_markers(self) -> SelectedMarkers:
