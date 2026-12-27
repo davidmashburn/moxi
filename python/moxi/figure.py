@@ -1659,6 +1659,11 @@ class Figure:
         left, top, plot_width, plot_height, *_ = self._layout()
         stroke_opacities = {}
         fill_opacities = {}
+
+        def fill_state(alpha: float) -> str:
+            opacity = max(0.0, min(1.0, alpha))
+            return fill_opacities.setdefault(opacity, f"Fill{len(fill_opacities)}")
+
         commands = ["q 1 1 1 rg 0 0 %g %g re f Q" % (self.width, self.height)]
         if self._uses_cartesian_axes():
             baseline = self.height - top - plot_height
@@ -1680,19 +1685,21 @@ class Figure:
                 outline = _area_outline(points, top + plot_height)
                 x0, y0 = outline[0]
                 path = " ".join(f"{x:g} {self.height-y:g} l" for x, y in outline[1:])
-                opacity = max(0.0, min(1.0, alpha * layer.opacity))
-                state = fill_opacities.setdefault(opacity, f"Fill{len(fill_opacities)}")
+                state = fill_state(alpha * layer.opacity)
                 fill = " ".join(_pdf_extent(channel) for channel in (red, green, blue))
                 commands.append(f"q /{state} gs {fill} rg {x0:g} {self.height-y0:g} m {path} h f Q")
             elif geometry.kind == "errors":
                 for x, lower, upper in geometry.errors:
                     commands.append(f"{stroke} {layer.line_width:g} w {x:g} {self.height-lower:g} m {x:g} {self.height-upper:g} l S")
             elif geometry.kind == "box" and geometry.boxes:
+                box_fill = " ".join(_pdf_extent(value) for value in (red, green, blue))
+                box_stroke = " ".join(_pdf_extent(value / 255) for value in (36, 50, 74))
+                state = fill_state(alpha * layer.opacity)
                 for x0, x1, q1, q3, low, high, median in geometry.boxes:
                     center = (x0 + x1) / 2.0
-                    commands.append(f"{stroke} 1 w {center:g} {self.height-low:g} m {center:g} {self.height-high:g} l S")
-                    commands.append(f"{color} {x0:g} {self.height-max(q1, q3):g} {max(1.0, x1-x0):g} {abs(q3-q1):g} re f")
-                    commands.append(f"{stroke} 1 w {x0:g} {self.height-median:g} m {x1:g} {self.height-median:g} l S")
+                    commands.append(f"{box_stroke} RG 1 w {center:g} {self.height-low:g} m {center:g} {self.height-high:g} l S")
+                    commands.append(f"q /{state} gs {box_fill} rg {x0:g} {self.height-max(q1, q3):g} {max(1.0, x1-x0):g} {_pdf_extent(abs(q3-q1))} re f Q")
+                    commands.append(f"{box_stroke} RG 1 w {x0:g} {self.height-median:g} m {x1:g} {self.height-median:g} l S")
             elif geometry.polygons:
                 for index, polygon in enumerate(geometry.polygons):
                     if len(polygon) < 3:
