@@ -1662,6 +1662,10 @@ class Figure:
         stroke_opacities = {}
         fill_opacities = {}
 
+        def stroke_state(alpha: float) -> str:
+            opacity = max(0.0, min(1.0, alpha))
+            return stroke_opacities.setdefault(opacity, f"GS{len(stroke_opacities)}")
+
         def fill_state(alpha: float) -> str:
             opacity = max(0.0, min(1.0, alpha))
             return fill_opacities.setdefault(opacity, f"Fill{len(fill_opacities)}")
@@ -1677,7 +1681,6 @@ class Figure:
             points = geometry.points
             red, green, blue, alpha = layer.color
             color = f"{red:g} {green:g} {blue:g} rg"
-            stroke = f"{red:g} {green:g} {blue:g} RG"
             if geometry.kind == "line" and len(points) > 1:
                 path = f"{points[0][0]:g} {self.height-points[0][1]:g} m " + " ".join(f"{x:g} {self.height-y:g} l" for x, y in points[1:])
                 line_color = self._geometry_color(geometry, layer, 0)
@@ -1691,8 +1694,16 @@ class Figure:
                 fill = " ".join(_pdf_extent(channel) for channel in (red, green, blue))
                 commands.append(f"q /{state} gs {fill} rg {x0:g} {self.height-y0:g} m {path} h f Q")
             elif geometry.kind == "errors":
-                for x, lower, upper in geometry.errors:
-                    commands.append(f"{stroke} {layer.line_width:g} w {x:g} {self.height-lower:g} m {x:g} {self.height-upper:g} l S")
+                for index, (x, lower, upper) in enumerate(geometry.errors):
+                    red, green, blue, alpha = self._geometry_color(geometry, layer, index)
+                    state = stroke_state(alpha * self._geometry_opacity(geometry, layer, index))
+                    ink = " ".join(_pdf_extent(value) for value in (red, green, blue))
+                    bottom, top_y = self.height - lower, self.height - upper
+                    # Stroke each cap separately, as in SVG, so translucent overlaps blend.
+                    commands.append(f"q /{state} gs {ink} RG {_pdf_extent(layer.line_width)} w "
+                                    f"{x:g} {bottom:g} m {x:g} {top_y:g} l S "
+                                    f"{x-4:g} {bottom:g} m {x+4:g} {bottom:g} l S "
+                                    f"{x-4:g} {top_y:g} m {x+4:g} {top_y:g} l S Q")
             elif geometry.kind == "box" and geometry.boxes:
                 box_fill = " ".join(_pdf_extent(value) for value in (red, green, blue))
                 box_stroke = " ".join(_pdf_extent(value / 255) for value in (36, 50, 74))
@@ -1747,8 +1758,7 @@ class Figure:
                         # A filled, round-capped zero-length stroke is a vector circle.
                         y_pdf = self.height - y
                         for disc_radius, disc_color in self._marker_discs(geometry, layer, index):
-                            alpha = max(0.0, min(1.0, disc_color[3] * self._geometry_opacity(geometry, layer, index)))
-                            state = stroke_opacities.setdefault(alpha, f"GS{len(stroke_opacities)}")
+                            state = stroke_state(disc_color[3] * self._geometry_opacity(geometry, layer, index))
                             commands.append(f"q /{state} gs {disc_color[0]:g} {disc_color[1]:g} {disc_color[2]:g} RG "
                                             f"1 J {2*disc_radius:g} w {x:g} {y_pdf:g} m {x:g} {y_pdf:g} l S Q")
                         continue
@@ -1766,7 +1776,7 @@ class Figure:
         if labels:
             entries.append("/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >> >>")
         if stroke_opacities or fill_opacities:
-            entries_by_state = [f"/{name} << /CA {alpha:g} >>" for alpha, name in stroke_opacities.items()]
+            entries_by_state = [f"/{name} << /CA {_pdf_extent(alpha)} >>" for alpha, name in stroke_opacities.items()]
             entries_by_state.extend(f"/{name} << /ca {_pdf_extent(alpha)} >>" for alpha, name in fill_opacities.items())
             states = " ".join(entries_by_state)
             entries.append(f"/ExtGState << {states} >>")
