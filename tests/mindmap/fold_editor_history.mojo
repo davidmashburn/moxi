@@ -73,7 +73,53 @@ def check_fold(map: MindMapApp, folded: Bool, count: Int) raises:
     require(map.focus() == 2 and 2 in map.layout.boxes, "Fold left hidden focus")
 
 
+def check_remembered_child() raises:
+    var doc = MindMapDocument("Root")
+    var branch = doc.create(doc.root, 0, "Branch")
+    var first = doc.create(branch, 0, "First")
+    var last = doc.create(branch, 1, "Last")
+    var other = doc.create(doc.root, 1, "Other")
+    var map = MindMapApp(doc)
+    map.select(last)
+    map.execute(MapCommand.LEFT)
+    map.execute(MapCommand.RIGHT)
+    require(map.focus() == last, "Lost the remembered second child")
+    map.begin_move()
+    map.close_search()
+    map.propose(other, 0)
+    map.finish_move()
+    require(map.doc.topics[map.doc.at(last)].parent == other, "Move did not commit")
+    map.select(other)
+    map.execute(MapCommand.FOLD)
+    require(last not in map.layout.boxes, "Moved child should be hidden")
+    map.select(branch)
+    map.execute(MapCommand.SELECT_RIGHT)
+    require(map.focus() == first and branch in map.app.component.state.selected,
+            "Extended navigation selected a former child")
+    map.execute(MapCommand.UNDO)
+    map.select(branch)
+    map.execute(MapCommand.RIGHT)
+    require(map.focus() == last, "Undo lost remembered navigation")
+    map.execute(MapCommand.REDO)
+    map.select(branch)
+    map.execute(MapCommand.RIGHT)
+    require(map.focus() == first, "Redo followed the moved child")
+    map.execute(MapCommand.DELETE)
+    require(map.doc.contains(last) and not map.doc.contains(first),
+            "Delete affected another branch")
+
+    var deleted = MindMapApp(doc)
+    deleted.select(last)
+    deleted.execute(MapCommand.LEFT)
+    deleted.execute(MapCommand.RIGHT)
+    deleted.execute(MapCommand.DELETE)
+    deleted.select(branch)
+    deleted.execute(MapCommand.RIGHT)
+    require(deleted.focus() == first, "Deleted child blocked navigation")
+
+
 def main() raises:
+    check_remembered_child()
     var doc = MindMapDocument("Root")
     _ = doc.create(1, 0, "Branch")
     _ = doc.create(2, 0, "Descendant")

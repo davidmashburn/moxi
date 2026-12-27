@@ -762,7 +762,10 @@ struct MindMapApp:
             elif outward and len(topic.children):
                 self.doc.topics[self.doc.at(id)].folded = False
                 self.sync()
-                self.select(self.last_children.get(id, topic.children[0]), extend)
+                # Moves and deletions can invalidate the remembered edge.
+                # Keep the preference for Undo, but follow only a current child.
+                var remembered = self.last_children.get(id, topic.children[0])
+                self.select(remembered if remembered in topic.children else topic.children[0], extend)
             elif not outward:
                 self.last_children[topic.parent] = id
                 self.select(topic.parent, extend)
