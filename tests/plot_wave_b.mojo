@@ -366,7 +366,50 @@ def check_resize_selection():
     test_check(view.runtime.selection().contains(data.key_at(0)))
 
 
+def _check_grouped_density(mark: Int, origin: Float64) raises:
+    # The distant constant group keeps the global sample step representable
+    # even when the two interleaved groups collapse after Float32 conversion.
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(mark, "distribution", "group", "value")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    var data = PlotDataTable()
+    _ = data.add_string_column("group")
+    test_check(data.add_int_column("value"))
+    for i in range(18):
+        var group = "C" if i >= 16 else ("A" if i % 2 == 0 else "B")
+        var value = Float64(300) if i >= 16 else Float64((i // 8) * 2 + (0 if i % 2 == 0 else 6))
+        test_check(data.append_with_key(1700 + 37 * i, 0, 0))
+        test_check(data.set_string_field("group", i, group))
+        test_check(data.set_int_field("value", i, Int64(origin + 1000000 * value)))
+    test_check(spec.validate_data(data))
+    var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+    test_check(plot.x_scale.domain_is_valid() and plot.y_scale.domain_is_valid())
+    ref series = plot.series[0]
+    test_check(len(series.points) == 3)
+    for g in range(3):
+        ref point = series.points[g]
+        var count = 2 if g == 2 else 8
+        test_check(len(point.source_keys) == count)
+        for i in range(count):
+            var row = 16 + i if g == 2 else 2 * i + g
+            test_check(point.source_keys[i] == 1700 + 37 * row)
+        test_check(point.row_key == point.source_keys[0])
+        test_check(len(point.vertices) == (60 if mark == PLOT_VIOLIN else 32))
+        var low = Float64(1e30)
+        var high = Float64(-1e30)
+        for vertex in point.vertices:
+            var pos = Float64(vertex.y) if mark == PLOT_VIOLIN else Float64(vertex.x)
+            low = min(low, pos)
+            high = max(high, pos)
+        test_check((high > low) == (g != 2))
+    var target = Point(141, 408.7) if mark == PLOT_VIOLIN else Point(75, 160)
+    test_check(plot.hit_test(target, 0).row_key == 1700)
+
+
 def check_distribution_projection() raises:
+    for density in [PLOT_VIOLIN, PLOT_RIDGELINE]:
+        for offset in [Float64(0), Float64(1e14), Float64(-1e14)]:
+            _check_grouped_density(density, offset)
     # Constant groups stay flat. Distinct samples span the padded domain
     # even when projecting the raw coordinates to Float32 would erase them.
     for mark in [PLOT_VIOLIN, PLOT_RIDGELINE, PLOT_BEESWARM]:

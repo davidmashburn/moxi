@@ -284,10 +284,8 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     var origin = Float64(0)
     var unit = Float64(1)
     if _distribution(mark) and hi > lo:
-        # Translate before narrowing when a KDE sample step would disappear,
-        # or when subnormal values could erase a nonconstant group.
-        var step = (hi - lo) / Float64(_KDE_SAMPLES - 1)
-        if Float32(lo + step) == Float32(lo) or Float32(hi - step) == Float32(hi) or step < 1.1754943508222875e-38:
+        # A distant group can mask a narrow distribution in the global span.
+        if _loses_density_step(lo, hi) or (mark != PLOT_BEESWARM and _loses_group_density_step(layer, data, values)):
             origin = lo
             unit = hi - lo
             lo = 0
@@ -410,6 +408,33 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     elif _grid(mark):
         _contour(result,layer,data)
     return result^
+
+
+def _loses_density_step(lo: Float64, hi: Float64) -> Bool:
+    if hi <= lo:
+        return False
+    var step = (hi - lo) / Float64(_KDE_SAMPLES - 1)
+    return Float32(lo + step) == Float32(lo) or Float32(hi - step) == Float32(hi) or step < 1.1754943508222875e-38
+
+
+def _loses_group_density_step(layer: PlotLayer, data: PlotDataTable, values: List[Float64]) -> Bool:
+    var indices = Dict[String, Int]()
+    var lows = List[Float64]()
+    var highs = List[Float64]()
+    for i in range(len(values)):
+        var name = data.string_field_at(layer.x_field, i)
+        var g = indices.get(name, -1)
+        if g < 0:
+            indices[name] = len(lows)
+            lows.append(values[i])
+            highs.append(values[i])
+        else:
+            lows[g] = min(lows[g], values[i])
+            highs[g] = max(highs[g], values[i])
+    for i in range(len(lows)):
+        if _loses_density_step(lows[i], highs[i]):
+            return True
+    return False
 
 
 def _distributions(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable, width: Float32, height: Float32, low: Float64, high: Float64, origin: Float64, unit: Float64):
