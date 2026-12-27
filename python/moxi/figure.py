@@ -505,6 +505,9 @@ class Figure:
                     # Match minimum body extents used by the exporters.
                     right = max(right, left + geometry.rect_min_size)
                     bottom = max(bottom, top + geometry.rect_min_size)
+                # A collapsed proportional cell has no fill to own a shared edge.
+                if geometry.rect_min_size == 0 and (left == right or top == bottom):
+                    continue
                 if left <= x <= right and top <= y <= bottom:
                     rectangle_hit = {
                         "layer": layer.id,
