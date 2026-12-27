@@ -7,6 +7,7 @@ on:
       - .github/workflows/python-native-experimental.yml
       - scripts/canvas-build-backend
       - experiments/python-native/**
+      - examples/gearbox.py
       - examples/python-annotations/render.py
       - python/**
       - tests/python/**
@@ -19,6 +20,9 @@ on:
       - tests/test_specialized_c.py
       - scripts/wave_b/fixtures.py
       - scripts/wave_b/boundaries.py
+      - scripts/wave_b/annotations.py
+      - scripts/wave_b/framing.py
+      - scripts/wave_b/verify.py
       - scripts/wave_c/fixtures.py
       - scripts/wave_c/boundaries.py
       - docs/dataviz-capabilities.tsv
@@ -32,6 +36,7 @@ on:
       - .github/workflows/python-native-experimental.yml
       - scripts/canvas-build-backend
       - experiments/python-native/**
+      - examples/gearbox.py
       - examples/python-annotations/render.py
       - python/**
       - tests/python/**
@@ -44,6 +49,9 @@ on:
       - tests/test_specialized_c.py
       - scripts/wave_b/fixtures.py
       - scripts/wave_b/boundaries.py
+      - scripts/wave_b/annotations.py
+      - scripts/wave_b/framing.py
+      - scripts/wave_b/verify.py
       - scripts/wave_c/fixtures.py
       - scripts/wave_c/boundaries.py
       - docs/dataviz-capabilities.tsv
