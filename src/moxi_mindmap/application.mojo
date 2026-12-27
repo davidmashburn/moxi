@@ -863,7 +863,12 @@ struct MindMapApp:
         if event.kind == POINTER_CANCEL_KIND or (event.kind == FOCUS_KIND and not event.focused and event.target < 0):
             if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
                 self.cancel()
-            return dispatch_canvas(self.app, event)
+            var changed = dispatch_canvas(self.app, event)
+            if event.kind == POINTER_CANCEL_KIND and self.mode == MapMode.EDIT:
+                self.app.component.editor = self.edit_id
+                self.app.rebuild_localized()
+                _ = self.app.runtime.set_focus(self.app.component.control_id(self.edit_id, 1))
+            return changed
         if self.mode == MapMode.EDIT:
             var index = self.app.component.mount_index(self.edit_id)
             var composing = self.app.component.mounts[index].child.input.has_composition()
@@ -887,10 +892,32 @@ struct MindMapApp:
                 self.app.component.dispatching_editor_text = event.kind == TEXT_INPUT_KIND
                 var editor_changed = dispatch_canvas(self.app, event)
                 self.app.component.dispatching_editor_text = False
+                if event.kind == POINTER_UP_KIND or event.kind == CLICK_KIND:
+                    for i in range(len(self.app.component.mounts)):
+                        if self.app.component.mounts[i].child.fold_requested:
+                            self.app.component.mounts[i].child.fold_requested = False
+                            var owner = self.app.component.mounts[i].id
+                            self.finish_edit()
+                            self.select(owner)
+                            self.execute(MapCommand.FOLD)
+                            return True
+                var owner = self.app.component.editor
+                if event.kind == POINTER_UP_KIND or event.kind == DROP_KIND:
+                    # An abandoned fold press must return focus to the draft,
+                    # including when the button and field share a topic.
+                    var input_id = self.app.component.control_id(self.edit_id, 1)
+                    if owner != self.edit_id or self.app.runtime.focus_id() != input_id:
+                        self.app.component.editor = self.edit_id
+                        self.app.rebuild_localized()
+                        _ = self.app.runtime.set_focus(input_id)
+                        return editor_changed
                 if self.app.component.editor >= 0 and self.app.component.editor != self.edit_id:
+                    # Only transfer editing when the press targets a field.
+                    # Opening an editor over a fold button moves its release region.
+                    if (event.kind != POINTER_DOWN_KIND and event.kind != CLICK_KIND) or self.app.component.control_at(event.position, self.app.view) != self.app.component.control_id(owner, 1):
+                        return editor_changed
                     # Canvas routing transferred ordinary-control ownership.
                     # Finish the old transaction before the new owner gets text.
-                    var owner = self.app.component.editor
                     self.finish_edit()
                     self.select(owner)
                     self.begin_edit()
@@ -1051,8 +1078,10 @@ struct MindMapApp:
                 if self.mode == MapMode.MOVE:
                     self.mode = MapMode.SPACING
             elif self.app.component.editor >= 0:
-                self.select(self.app.component.editor)
-                self.begin_edit()
+                var owner = self.app.component.editor
+                self.select(owner)
+                if self.app.component.control_at(event.position, self.app.view) == self.app.component.control_id(owner, 1):
+                    self.begin_edit()
         for i in range(len(self.app.component.mounts)):
             if self.app.component.mounts[i].child.fold_requested:
                 self.app.component.mounts[i].child.fold_requested = False
