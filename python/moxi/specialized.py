@@ -290,7 +290,7 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416., *, 
         raise ValueError("waterfall totals must be boolean or 0/1")
     glyphs: List[Glyph] = []
     rows = []
-    running = 0.0
+    running = 0  # Preserve integer balances until screen projection.
     previous_right = 0.0
     color = tuple(layer.color)
     extrema = [0.0]
@@ -310,6 +310,12 @@ def layout(layer: Any, data: Any, width: float = 560., height: float = 416., *, 
         elif mark is WaveAMark.WATERFALL:
             before = running
             running += v
+            try:
+                finite = isfinite(running)
+            except OverflowError:
+                finite = False
+            if not finite:
+                raise ValueError("specialized layout endpoints must be finite")
             total = bool(totals[i]) if totals else False
             start = 0. if total else before
             half = .4 if total or not totals else .24
