@@ -1592,10 +1592,12 @@ class Figure:
                     raster.line((x - 4, upper), (x + 4, upper), layer.line_width, error_color)
             elif geometry.kind == "box" and geometry.boxes:
                 for x0, x1, q1, q3, low, high, median in geometry.boxes:
-                    center = (x0 + x1) / 2.0
+                    # Center each 1px bitmap stroke on one pixel row or column.
+                    center = math.floor((x0 + x1) / 2.0) + 0.5
+                    median_y = math.floor(median) + 0.5
                     raster.line((center, low), (center, high), 1.0, (36, 50, 74, 255))
                     raster.rect(x0, min(q1, q3), max(1.0, x1 - x0), abs(q3 - q1), color)
-                    raster.line((x0, median), (x1, median), 1.0, (36, 50, 74, 255))
+                    raster.line((x0, median_y), (x1, median_y), 1.0, (36, 50, 74, 255))
             elif geometry.polygons:
                 for index, polygon in enumerate(geometry.polygons):
                     raster.polygon(polygon, self._rgba_style(geometry, layer, index))
