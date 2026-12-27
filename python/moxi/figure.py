@@ -271,22 +271,38 @@ class _Raster:
             for px in range(max(0, int(math.floor(x))), min(self.width, int(math.ceil(x + width)))):
                 self.blend(px, py, color)
 
-    def circle(self, x: float, y: float, radius: float, color: RGBA) -> None:
+    def circle(self, x: float, y: float, radius: float, color: RGBA,
+               coverage: Optional[bytearray] = None) -> None:
         left, right = int(math.floor(x - radius)), int(math.ceil(x + radius))
         top, bottom = int(math.floor(y - radius)), int(math.ceil(y + radius))
         for py in range(max(0, top), min(self.height, bottom + 1)):
             for px in range(max(0, left), min(self.width, right + 1)):
                 if (px + 0.5 - x) ** 2 + (py + 0.5 - y) ** 2 <= radius * radius:
+                    if coverage is not None:
+                        index = py * self.width + px
+                        if coverage[index]:
+                            continue
+                        coverage[index] = 1
                     self.blend(px, py, color)
 
-    def line(self, start: Tuple[float, float], end: Tuple[float, float], width: float, color: RGBA) -> None:
+    def line(self, start: Tuple[float, float], end: Tuple[float, float], width: float, color: RGBA,
+               coverage: Optional[bytearray] = None) -> None:
         x0, y0 = start
         x1, y1 = end
         distance = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) * 2)))
         radius = max(0.5, width / 2.0)
         for index in range(distance + 1):
             amount = index / distance
-            self.circle(x0 + (x1 - x0) * amount, y0 + (y1 - y0) * amount, radius, color)
+            self.circle(x0 + (x1 - x0) * amount, y0 + (y1 - y0) * amount, radius, color, coverage)
+
+    def polyline(self, points: Sequence[Tuple[float, float]], width: float, color: RGBA) -> None:
+        if not color[3]:
+            return
+        # The discs along a stroke overlap at joins and on retraced segments.
+        # Blend once per pixel for this path, then start fresh for the next.
+        coverage = bytearray(self.width * self.height) if color[3] < 255 else None
+        for start, end in zip(points, points[1:]):
+            self.line(start, end, width, color, coverage)
 
     def area(self, points: Sequence[Tuple[float, float]], color: RGBA) -> None:
         # Match SVG's nonzero fill rule. Folded paths can visit an interval
@@ -1580,10 +1596,8 @@ class Figure:
                 continue
             points = geometry.points
             color = _rgba(layer.color, layer.opacity)
-            if geometry.kind == "line":
-                line_color = self._rgba_style(geometry, layer, 0)
-                for start, end in zip(points, points[1:]):
-                    raster.line(start, end, layer.line_width, line_color)
+            if geometry.kind == "line" and len(points) > 1:
+                raster.polyline(points, layer.line_width, self._rgba_style(geometry, layer, 0))
             elif geometry.kind == "errors":
                 for index, (x, lower, upper) in enumerate(geometry.errors):
                     error_color = self._rgba_style(geometry, layer, index)
