@@ -399,7 +399,53 @@ def check_distribution_projection() raises:
                 test_check(canvas.error_count() == 0)
 
 
+from moxi_plot.plot_marks import PLOT_STREAMGRAPH
+
+
+def check_stream_scales() raises:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_STREAMGRAPH, "stream", "x", "a")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].series_fields_json = "[\"a\",\"b\"]"
+    var least = bitcast[DType.float64](UInt64(1))
+    var single = Float64(bitcast[DType.float32](UInt32(1)))
+    for unit in [Float64(1), single * .625, Float64(1e-200), least, single]:
+        var data = PlotDataTable()
+        test_check(data.add_float64_column("a"))
+        test_check(data.add_float64_column("b"))
+        for i in range(3):
+            _ = data.append_with_key(50 + i, Float32(i), 0)
+            test_check(data.set_float64_field("a", i, unit * Float64(i + 1)))
+            test_check(data.set_float64_field("b", i, unit * Float64(i + 2)))
+        test_check(spec.validate_data(data))
+        var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+        var area = view.runtime.plot.plot_area
+        # The first band occupies 1/7, 2/7 and 3/7 of the peak stack.
+        ref polygon = view.runtime.plot.series[0].points[0].vertices
+        test_check(abs((polygon[0].y - polygon[3].y) / view.runtime.plot.series[0].layout_y_max - Float32(1) / 3.85) < .00001)
+        for column in range(2):
+            for row in range(2):
+                var x = area.x + area.width * Float32(.30 if column == 0 else .60)
+                var y = area.y + area.height * Float32(.34 if row == 0 else .61)
+                test_check(view.runtime.hit_test(Point(x, y), 0).row_key == 50 + column)
+        var scene = view.build_scene()
+        var ticks = 0
+        for command in scene.commands:
+            if command.kind == SCENE_TEXT and command.id >= 720 and command.id < 726:
+                if unit == 1e-200:
+                    test_check("e-20" in command.text)
+                ticks += 1
+        test_check(ticks == 6)
+        var names: List[String] = ["a", "b"]
+        for field in names:
+            var bad = data.clone()
+            test_check(bad.set_float64_field(field, 0, -unit))
+            test_check(not view.replace_data(bad))
+            test_check(view.runtime.hit_test(Point(area.x + area.width * .30, area.y + area.height * .34), 0).row_key == 50)
+
+
 def main() raises:
+    check_stream_scales()
     check_distribution_projection()
     for mark in [PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR]:
         check_radial_weights(mark, 1, 2)

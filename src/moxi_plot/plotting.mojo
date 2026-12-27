@@ -449,7 +449,7 @@ struct Plot:
             if self.label_style:
                 if not categories_on_y and not len(self.y_labels):
                     for i in range(6):
-                        self._axis_measurements.remember(String(self.y_scale.tick(i, 5)))
+                        self._axis_measurements.remember(self._y_tick_label(i))
                     var axis = self._six_tick_layout(self.y_scale, self.bounds.height, False, style)
                     left_margin = max(left_margin, ceil(axis.left) + 5)
             # Compact facet captions share the margin with measured axis labels.
@@ -2135,12 +2135,20 @@ struct Plot:
             return SceneTextStyle("sans-serif", 10, anchored=True)
         return SceneTextStyle(LABEL_FONT, 11)
 
+    def _y_tick_label(self, index: Int) -> String:
+        var value = self.y_scale.tick(index, 5)
+        if len(self.series) == 1 and self.series[0].layout_y_unit != 1:
+            return String(Float64(value) * self.series[0].layout_y_unit)
+        return String(value)
+
     def _six_tick_layout(self, scale: PlotScale, length: Float32, horizontal: Bool, style: SceneTextStyle) -> AxisLayout:
         var layout = AxisLayout()
         for index in range(6):
             var fraction = Float32(index) / 5
             var offset = length * (fraction if horizontal else 1 - fraction)
             var text = scale.format(scale.tick(index, 5))
+            if not horizontal and len(self.series) == 1 and self.series[0].layout_y_unit != 1:
+                text = self._y_tick_label(index)
             var align = TEXT_ALIGN_END
             if horizontal:
                 align = TEXT_ALIGN_START if index == 0 else (TEXT_ALIGN_END if index == 5 else TEXT_ALIGN_CENTER)
@@ -2307,7 +2315,7 @@ struct Plot:
                         scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style
                     )
                 else:
-                    scene.append_text(720 + index, String(self.y_scale.tick(index, 5)),
+                    scene.append_text(720 + index, self._y_tick_label(index),
                         Rect(self.bounds.x + 2, horizontal_y - 8, 42, 16), self.axis_color)
         if categorical:
             self._append_category_axis(scene, self.series[0].category_labels, not categories_on_y, 900)

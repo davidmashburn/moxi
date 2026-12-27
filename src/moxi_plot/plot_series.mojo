@@ -41,6 +41,7 @@ struct PlotSeries:
     var layout_x_max: Float32
     var layout_y_min: Float32
     var layout_y_max: Float32
+    var layout_y_unit: Float64
 
     def __init__(
         out self,
@@ -68,6 +69,7 @@ struct PlotSeries:
         self.layout_x_max = 1.0
         self.layout_y_min = 0.0
         self.layout_y_max = 1.0
+        self.layout_y_unit = 1.0
 
     def append(mut self, point: PlotPoint):
         self.points.append(point)

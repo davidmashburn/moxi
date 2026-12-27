@@ -66,8 +66,7 @@ def _numeric(data: PlotDataTable, field: String) -> Bool:
     return True
 
 
-def _grid_value(data: PlotDataTable, field: String, row: Int) -> Float64:
-    # Grid interpolation and scalar labels already use Float64 internally.
+def _scalar_value(data: PlotDataTable, field: String, row: Int) -> Float64:
     # Read typed scalar samples before float_field_at can narrow them.
     var index = data.column_index(field)
     if index >= 0:
@@ -117,6 +116,10 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
         if not data.field_is_valid(layer.x_field, i):
             return False
         var v = Float64(data.float_field_at(layer.y_field, i))
+        if layer.mark == PLOT_STREAMGRAPH:
+            v = _scalar_value(data, layer.y_field, i)
+            if v > 1e15:
+                return False
         if weights >= 0:
             v = data.columns[weights].float64_values[i]
             if v > 1e15:
@@ -126,7 +129,8 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
             return False
         if layer.mark == PLOT_RADAR or layer.mark == PLOT_STREAMGRAPH:
             for f in fields:
-                if data.float_field_at(f, i) < 0.0:
+                var sample = _scalar_value(data, f, i) if layer.mark == PLOT_STREAMGRAPH else Float64(data.float_field_at(f, i))
+                if sample < 0 or sample > 1e15:
                     return False
             if layer.mark == PLOT_RADAR and layer.y2_field != "" and data.float_field_at(layer.y2_field,i) < 0.0:
                 return False
@@ -141,10 +145,10 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
         if layer.stat_low_field != "" and data.float_field_at(layer.stat_low_field,0) >= data.float_field_at(layer.stat_high_field,0):
             return False
     if _grid(mark):
-        var low = _grid_value(data,layer.y2_field,0)
+        var low = _scalar_value(data,layer.y2_field,0)
         var high = low
         for row in range(data.row_count()):
-            var value = _grid_value(data,layer.y2_field,row)
+            var value = _scalar_value(data,layer.y2_field,row)
             # The generic numeric check uses Float32 and can round into range.
             if abs(value) > Float64(1e15):
                 return False
@@ -482,15 +486,31 @@ def _distributions(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable
         result.layout_y_max = Float32(len(groups)-1)+Float32(_RIDGELINE_PEAK_HEIGHT)
 
 
+def _stream_sample(data: PlotDataTable, field: String, row: Int, unit: Float64) -> Float64:
+    if unit == 1:
+        return Float64(data.float_field_at(field, row))
+    return _scalar_value(data, field, row) / unit
+
+
 def _stream(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
     var fields = _string_array(layer.series_fields_json)
     var n = data.row_count()
+    # A subnormal Float32 stack can lose entire bands before projection.
+    # Keep the unit for axis text and divide directly, even at Float64.MIN.
+    var peak = Float64(0)
+    for field in fields:
+        for row in range(n):
+            peak = max(peak, _scalar_value(data, field, row))
+    # Below twice the smallest normal Float32, even half a peak can be subnormal.
+    if peak > 0 and peak < 2.350988701644575e-38:
+        result.layout_y_unit = peak
+    var unit = result.layout_y_unit
     var running = List[Float64]()
     var maximum = Float64(0)
     for i in range(n):
         var total = Float64(0)
         for f in fields:
-            total += Float64(data.float_field_at(f,i))
+            total += _stream_sample(data, f, i, unit)
         maximum = max(maximum,total)
         running.append(-total/2)
     var bound = maximum*.55 if maximum > 0 else 1.0
@@ -499,7 +519,7 @@ def _stream(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
     for j in range(len(fields)):
         var top = List[Float64]()
         for i in range(n):
-            top.append(running[i]+Float64(data.float_field_at(fields[j],i)))
+            top.append(running[i]+_stream_sample(data, fields[j], i, unit))
         for i in range(n-1):
             var vertices: List[Point] = [Point(Float32(i),Float32(top[i])),Point(Float32(i+1),Float32(top[i+1])),Point(Float32(i+1),Float32(running[i+1])),Point(Float32(i),Float32(running[i]))]
             _emit(result,layer,data,[i,i+1],PlotGlyphKind.POLYGON,fields[j],vertices,_color(j))
@@ -584,14 +604,14 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
     result.layout_y_min = ys[0]
     result.layout_y_max = ys[len(ys)-1]
     var grid = List[Int]()
-    var lo = _grid_value(data,layer.y2_field,0)
+    var lo = _scalar_value(data,layer.y2_field,0)
     var hi = lo
     for y in ys:
         for x in xs:
             for i in range(data.row_count()):
                 if x == data.float_field_at(layer.x_field,i) and y == data.float_field_at(layer.y_field,i):
                     grid.append(i)
-                    var z = _grid_value(data,layer.y2_field,i)
+                    var z = _scalar_value(data,layer.y2_field,i)
                     lo = min(lo,z)
                     hi = max(hi,z)
     if hi == lo:
@@ -604,7 +624,7 @@ def _contour(mut result: PlotSeries, layer: PlotLayer, data: PlotDataTable):
             var cell_hi = lo
             var center = Float64(0)
             for i in corners:
-                var z = _grid_value(data,layer.y2_field,i)
+                var z = _scalar_value(data,layer.y2_field,i)
                 vertices.append(_ScalarVertex(Float64(data.float_field_at(layer.x_field,i)),Float64(data.float_field_at(layer.y_field,i)),z))
                 cell_lo = min(cell_lo,z)
                 cell_hi = max(cell_hi,z)
