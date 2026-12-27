@@ -87,6 +87,7 @@ struct PlotRuntime:
     var hovered: PlotHit
     var selected: PlotHit
     var dragging: Bool
+    var _pan_moved: Bool
     var brushing: Bool
     var brush_additive: Bool
     var lassoing: Bool
@@ -133,6 +134,7 @@ struct PlotRuntime:
         self.hovered = PlotHit()
         self.selected = PlotHit()
         self.dragging = False
+        self._pan_moved = False
         self.brushing = False
         self.brush_additive = False
         self.lassoing = False
@@ -796,6 +798,7 @@ struct PlotRuntime:
                 (event.modifiers & MOD_COMMAND) != 0
                 or (event.modifiers & MOD_CONTROL) != 0
             )
+            self._pan_moved = False
             self.dragging = self.pan_zoom_enabled and not self.brushing and not self.lassoing
             if self.brushing or self.lassoing:
                 self._pressed_mark = None
@@ -826,6 +829,8 @@ struct PlotRuntime:
                     event.position.x - self.last_pointer.x,
                     event.position.y - self.last_pointer.y,
                 )
+                if delta.x != 0 or delta.y != 0:
+                    self._pan_moved = True
                 if self.pan_x_only:
                     delta.y = 0.0
                 if self.pan_y_only:
@@ -890,7 +895,8 @@ struct PlotRuntime:
                 # the pan gesture, so distinguish a stationary release from
                 # a real drag before suppressing point selection.
                 var stationary = (
-                    self.last_pointer.x == event.position.x
+                    not self._pan_moved
+                    and self.last_pointer.x == event.position.x
                     and self.last_pointer.y == event.position.y
                 )
                 self.dragging = False

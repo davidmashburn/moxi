@@ -9,7 +9,9 @@ from moxi import (
     Event,
     Point,
     PlotSelection,
+    POINTER_DOWN_KIND,
     POINTER_MOVE_KIND,
+    POINTER_UP_KIND,
     PointerEvent,
     Rect,
     SvgSceneRenderer,
@@ -461,7 +463,62 @@ def check_transformed_facets() raises:
     test_check(view.runtime.plot.facet_column_count() == 1)
 
 
+def check_pan_release():
+    var data = PlotDataTable()
+    _ = data.append_with_key(10, 0, 0)
+    _ = data.append_with_key(20, 5, 5)
+    _ = data.append_with_key(30, 10, 10)
+    var spec = PlotSpec("Pan selection")
+    _ = spec.add_scatter("points", "x", "y", Color(0, 0, 1, 1))
+    _ = spec.add_click_select()
+    _ = spec.add_pan_zoom()
+    var bounds = Rect(0, 0, 640, 420)
+    comptime click = 0
+    comptime stationary_move = 1
+    comptime pan = 2
+    comptime round_trip = 3
+    comptime release_only = 4
+    comptime blank_pan = 5
+    for path in [click, stationary_move, pan, round_trip, release_only, blank_pan]:
+        for previous in [False, True]:
+            var app = App[PlotView](PlotView(spec, data, bounds), bounds)
+            var center = app.component.runtime.plot.screen_point(app.component.runtime.plot.series[0].points[1])
+            var other = app.component.runtime.plot.screen_point(app.component.runtime.plot.series[0].points[0])
+            if previous:
+                _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, other)))
+                _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, other)))
+            var start = center
+            if path == blank_pan:
+                start.x += 65
+            var end = Point(start.x + 20, start.y + 20)
+            var release = end
+            if path == click or path == stationary_move or path == round_trip:
+                release = start
+            _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, start)))
+            if path == stationary_move:
+                _ = app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, start)))
+            if path == pan or path == round_trip or path == blank_pan:
+                _ = app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, end)))
+            if path == round_trip:
+                _ = app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, start)))
+            _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, release)))
+            test_check(not app.component.runtime.dragging)
+            # A stationary move is still a click. Any excursion, even back
+            # to the starting point, must leave the old selection alone.
+            if path == click or path == stationary_move:
+                test_check(app.component.runtime.selected.row_key == 20)
+            elif previous:
+                test_check(app.component.runtime.selected.row_key == 10)
+            else:
+                test_check(app.component.runtime.selected_count() == 0)
+            var next = app.component.runtime.plot.screen_point(app.component.runtime.plot.series[0].points[1])
+            _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, next)))
+            _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, next)))
+            test_check(app.component.runtime.selected.row_key == 20)
+
+
 def main() raises:
+    check_pan_release()
     check_transformed_facets()
     check_transform_replacement()
     check_snapshot_identity()
