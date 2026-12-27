@@ -317,8 +317,9 @@ def layout(layer, data):
         xd=(xmin-.2*(xmax-xmin or 1),xmax+.2*(xmax-xmin or 1));yd=(ymin-.2*(ymax-ymin or 1),ymax+.2*(ymax-ymin or 1))
         length=.08*max(xd[1]-xd[0],yd[1]-yd[0])
         for i in range(n):
-            speed=hypot(u[i],v[i]);rounded=int(speed/5+.5)*5;flags,rest=divmod(rounded,50);full,half=divmod(rest,10)
+            speed=hypot(u[i],v[i])
             if not isfinite(speed) or speed>50000:raise ValueError('barb glyph exceeds bounded flag count')
+            rounded=int(speed/5+.5)*5;flags,rest=divmod(rounded,50);full,half=divmod(rest,10)
             if not rounded:
                 for k in range(32):seg(i,'calm',(x[i]+length*.15*cos(k*pi/16),y[i]+length*.15*sin(k*pi/16)),(x[i]+length*.15*cos((k+1)*pi/16),y[i]+length*.15*sin((k+1)*pi/16)))
                 continue

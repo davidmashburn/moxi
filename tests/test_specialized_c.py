@@ -250,3 +250,66 @@ def test_calendar_rejects_duplicate_dates_and_nonfinite_values(dates, values, re
     case = next(c for c in CASES if c['id'] == 'calendar_heatmap')
     with pytest.raises(ValueError, match=reason):
         figure(case, {'date': dates, 'value': values})
+
+
+@pytest.mark.parametrize("threshold, below, at_or_above", [
+    (2.5, ["calm"] * 32, ["staff", "half"]),
+    (7.5, ["staff", "half"], ["staff", "full"]),
+    (47.5, ["staff"] + ["full"] * 4 + ["half"], ["staff", "flag"]),
+    (52.5, ["staff", "flag"], ["staff", "flag", "half"]),
+])
+def test_barbs_nearest_five_half_step_boundaries(threshold, below, at_or_above):
+    for speed, expected in ((math.nextafter(threshold, -math.inf), below),
+                            (threshold, at_or_above),
+                            (math.nextafter(threshold, math.inf), at_or_above)):
+        g = geometry("barbs", dict(x=[0.], y=[0.], u=[speed], v=[0.]))
+        assert [p.part for p in g.glyphs] == expected
+        assert all(p.row == 0 and p.source_rows == (0,) for p in g.glyphs)
+
+
+def test_barbs_calm_and_half_ticks_keep_source_hits():
+    case = next(c for c in CASES if c["id"] == "barbs")
+    f = figure(case, dict(x=[0., 1.], y=[0., 1.], u=[2.1, 7.2], v=[0., 0.]))
+    g = layout(f.spec.layers[0], f.data)
+    assert [p.part for p in g.glyphs if p.row == 0] == ["calm"] * 32
+    assert [p.part for p in g.glyphs if p.row == 1] == ["staff", "half"]
+    shapes = [shape for _, shape in f._render_geometries()]
+    for row, part in ((0, "calm"), (1, "half")):
+        shape = next(s for s in shapes if s.source_row == row and s.part == part)
+        x0, y0, x1, y1 = shape.segments[0]
+        hit = f.hit_test((x0 + x1) / 2, (y0 + y1) / 2, tolerance=1e-6)
+        assert hit and (hit["row_index"], hit["source_rows"], hit["part"]) == (row, [row], part)
+    assert [(row["row_index"], row["u"]) for row in f.table()] == [(0, 2.1), (1, 7.2)]
+
+
+def test_barbs_inclusive_speed_limit_has_bounded_finite_geometry():
+    g = geometry("barbs", dict(x=[0., 1.], y=[0., 1.],
+                               u=[50000., 30000.], v=[0., 40000.]))
+    for row in range(2):
+        glyphs = [p for p in g.glyphs if p.row == row]
+        assert [p.part for p in glyphs] == ["staff"] + ["flag"] * 1000
+        assert all(p.source_rows == (row,) for p in glyphs)
+        assert all(math.isfinite(value) for p in glyphs
+                   for point in (p.bounds, *p.vertices) for value in point)
+
+
+@pytest.mark.parametrize("u,v", [
+    (math.nextafter(50000., math.inf), 0.),
+    (50000., 50000.),
+    (1e308, 1e308),
+    (sys.float_info.max, 0.),
+    (sys.float_info.max, sys.float_info.max),
+    (-sys.float_info.max, sys.float_info.max),
+])
+def test_barbs_invalid_speed_rejects_before_conversion_and_after_data_replacement(u, v):
+    case = next(c for c in CASES if c["id"] == "barbs")
+    columns = dict(x=[0.], y=[0.], u=[u], v=[v])
+    with pytest.raises(ValueError, match="barb glyph exceeds bounded flag count"):
+        figure(case, columns)
+    f = figure(case, dict(x=[0.], y=[0.], u=[5.], v=[0.]))
+    f.data = type(f.data)(columns)
+    operations = (lambda: layout(f.spec.layers[0], f.data), f.table, f.to_svg,
+                  f.to_png, f.to_pdf, lambda: f.hit_test(0., 0.))
+    for operation in operations:
+        with pytest.raises(ValueError, match="barb glyph exceeds bounded flag count"):
+            operation()
