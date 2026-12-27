@@ -404,6 +404,35 @@ def check_transformed_facets() raises:
     test_check(view.runtime.plot.facet_count() == 2)
     test_check(view.runtime.plot.facet_column_count() == 2)
 
+    # Source replacement must not collapse existing panels when a field is
+    # missing, even if the layers read the original table without transforms.
+    var partial = bin_source(4, False)
+    test_check(partial.add_category_column("region"))
+    for i in range(4):
+        test_check(partial.set_category_field("region", i, "C"))
+    test_check(not view.replace_data(partial))
+    test_check(not view.request_data(partial))
+    test_check(not view.request_spec(plain, partial))
+    view.replace_spec(plain, partial)
+    test_check(not view.reactive_dirty())
+    test_check(view.runtime.plot.facet_count() == 2)
+    test_check(view.runtime.plot.facet_column_count() == 2)
+
+    var rows = plain.clone()
+    rows.set_facet("region")
+    test_check(view.request_spec(rows, partial))
+    var missing = bin_source(4, False)
+    test_check(not view.request_data(missing))
+    view.replace_spec(rows, missing)
+    test_check(view.rebuild_if_dirty())
+    test_check(view.runtime.plot.facet_count() == 1)
+    test_check(view.runtime.plot.facet_column_count() == 0)
+    test_check(not view.replace_data(missing))
+    test_check(view.replace_data(data))
+    test_check(view.runtime.plot.facet_count() == 2)
+    view.replace_spec(plain, data)
+    test_check(view.runtime.plot.facet_column_count() == 2)
+
     # A missing facet must not silently collapse an aggregate into fewer panels.
     var grouped = PlotSpec()
     _ = grouped.add_scatter("sums", "region", "total")

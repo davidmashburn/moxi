@@ -51,7 +51,13 @@ def _catalog_trace_spec(spec: PlotSpec) -> Bool:
 
 def _validate_replacement(spec: PlotSpec) -> Bool:
     """Whether this recipe needs source validation before replacing snapshots."""
-    return spec.transform_count() > 0 or _wave_b_spec(spec) or _catalog_trace_spec(spec)
+    return (
+        spec.transform_count() > 0
+        or spec.facet_row != ""
+        or spec.facet_column != ""
+        or _wave_b_spec(spec)
+        or _catalog_trace_spec(spec)
+    )
 
 
 struct PlotView(Component):
