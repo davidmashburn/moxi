@@ -12,6 +12,38 @@ from playwright.sync_api import sync_playwright
 from moxi_linked_notebook.widget import HERE, LinkedPlot, static_html
 
 
+def check_dispose_completed_view(page, host, widget):
+    """Freezing drops unsent filter/selection previews and keeps the saved view."""
+    completed = page.evaluate('''() => ({
+      selected:app.linked.frame.selectedKeys,minimum:app.linked.frame.minimum,
+      marks:[...app.querySelectorAll('.svg [data-key]')].map(m=>['d','fill','opacity'].map(k=>m.getAttribute(k))),
+      details:app.querySelector('.details').textContent,
+      label:app.querySelector('.svg svg').getAttribute('aria-label')})''')
+    assert completed['selected'] and completed['minimum'] != 100
+    frame = widget.frame
+    # Paused heartbeats and an infinite throttle hold both actions off the wire.
+    page.evaluate('app.linked.channel.lastSend=Infinity')
+    host.locator('.clear').click()
+    host.locator('select').select_option('100')
+    assert page.evaluate('app.linked.channel.pending.selected') == []
+    assert page.evaluate('app.linked.channel.pending.minimum') == 100
+    assert page.evaluate('model.sent.length') == 0
+    host.locator('.dispose').click()
+    assert page.evaluate('app.linked.life') == 'disposed'
+    assert page.evaluate('model.sent.map(m=>m.kind)') == ['dispose']
+    assert host.locator('select').input_value() == str(completed['minimum'])
+    assert host.locator('.svg [data-key]').evaluate_all("marks=>marks.map(m=>['d','fill','opacity'].map(k=>m.getAttribute(k)))") == completed['marks']
+    assert host.locator('tbody button[aria-pressed="true"]').evaluate_all('buttons=>buttons.map(b=>Number(b.dataset.key))') == completed['selected']
+    assert host.locator('.details').text_content() == completed['details']
+    assert host.locator('.svg svg').get_attribute('aria-label') == completed['label']
+    assert host.locator('button:enabled, select:enabled').count() == 0
+    assert widget.frame is frame
+    snapshot = widget.snapshot().data
+    assert f'minimum response {completed["minimum"]}.' in snapshot
+    assert snapshot.count('<td>Selected</td>') == len(completed['selected'])
+    print('disposal: PASS (completed plot, filter, selection and accessible details)')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
@@ -441,6 +473,7 @@ def main():
         assert inspect()['detail'] == '2 records selected · ' + summary
         assert host.locator('.svg svg').get_attribute('aria-label') == '2 assay records; selected records ' + summary
         print('record names and inclusive minimum: PASS')
+        check_dispose_completed_view(page, host, widget)
         page.evaluate('cleanup()')
         receive()
         context.close()

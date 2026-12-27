@@ -288,7 +288,7 @@ export default {render({model,el}) {
     const buttons=[...tbody.querySelectorAll('button')],i=buttons.indexOf(event.target);if(i<0)return;let next=i;if(['ArrowDown','ArrowRight'].includes(event.key))next=Math.min(i+1,buttons.length-1);else if(['ArrowUp','ArrowLeft'].includes(event.key))next=Math.max(i-1,0);else if(event.key==='Home')next=0;else if(event.key==='End')next=buttons.length-1;else if(event.key==='Escape'){commit([]);event.preventDefault();return;}else return;event.preventDefault();buttons[next].focus();});
   on(filter,'change',()=>{desired.minimum=Number(filter.value);commit();});
   on($('.clear'),'click',()=>commit([]));on(retry,'click',()=>{if(life===Life.failed)start();});
-  function dispose(){if(life===Life.disposed)return;resetPointer();clearInterval(timer);timer=0;channel.dispose();listeners.abort();model.off('change:initial',update);setLife(Life.disposed,'Output disposed. Saved plot and table remain available.');}
+  function dispose(){if(life===Life.disposed)return;paintSelection(frame.selectedKeys);resetDesired();resetPointer();clearInterval(timer);timer=0;channel.dispose();listeners.abort();model.off('change:initial',update);setLife(Life.disposed,'Output disposed. Saved plot and table remain available.');}
   on($('.dispose'),'click',dispose);
   function update(){if(life===Life.disposed)return;resetPointer();channel.stop();draw(model.get('initial'));resetDesired();start();}
   model.on('change:initial',update);
