@@ -153,6 +153,29 @@ def test_analytic_plane_contours_and_band_area():
         assert [g.source_rows for g in r.glyphs]!=[g.source_rows for g in rr.glyphs]
 
 
+@pytest.mark.parametrize('explicit_maxima', [False, True])
+@pytest.mark.parametrize('units', [[1., 1., 1.], [math.ulp(0.), 2.**-1022, 1e14]])
+def test_radar_series_fills_preserve_other_series_anchors(explicit_maxima, units):
+    c = case('radar')
+    c['columns'] = {
+        'category': ['A', 'B', 'C'],
+        'value': list(units),
+        'other': [2*u for u in units],
+        'maximum': [m*u for m, u in zip([2, 4, 8], units)],
+    }
+    if not explicit_maxima:
+        c['channels'] = {}
+    f = figure(c)
+    anchors = [glyph for _, glyph in f._render_geometries() if glyph.points]
+    assert len(anchors) == 6
+    for glyph in anchors:
+        hit = f.hit_test(*glyph.points[0], 0)
+        assert hit is not None
+        assert hit['source_rows'] == list(glyph.source_rows)
+    fill_hit = f.hit_test(328, 236, 0)
+    assert fill_hit is not None and fill_hit['source_rows'] == [0, 1, 2]
+
+
 def test_radar_rejects_more_vertices_than_extended_scene_path():
     c=case('radar');c['columns']={k:([v[0]]*4096) for k,v in c['columns'].items()}
     with pytest.raises(ValueError,match='4095'):result(c)

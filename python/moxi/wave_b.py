@@ -210,6 +210,8 @@ def layout(layer, data, width=560., height=416., *, for_render=False):
             poly(list(range(n)),'series:'+str(j),pts,(*color[:3],.25))
             for i,p in enumerate(pts):segment([i,(i+1)%n],'edge:'+str(j),p,pts[(i+1)%n],color)
             for i,p in enumerate(pts):point(i,'indicator:'+str(j),p,color)
+        # Keep all indicators above fills so exact anchor hits stay row-specific.
+        glyphs.sort(key=lambda glyph: glyph.kind is GlyphKind.POINT)
     elif mark in DISTRIBUTIONS:
         groups=list(dict.fromkeys(cats));xd=(-.5,len(groups)-.5)
         axis = None
