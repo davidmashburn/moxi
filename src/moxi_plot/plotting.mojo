@@ -2737,8 +2737,9 @@ struct Plot:
                                 continue
                             var width = abs(end.x-point.x)
                             var height = abs(end.y-point.y)
-                            if self.series[series_index].kind == PLOT_MARIMEKKO:
-                                # Matrix cells retain their computed pixel extents.
+                            if (self.series[series_index].kind == PLOT_MARIMEKKO
+                                or self.series[series_index].kind == PLOT_TREEMAP):
+                                # Preserve the exact extents of adjoining cells.
                                 if width <= 0 or height <= 0: continue
                             else:
                                 width = max(Float32(1), width)
@@ -3314,7 +3315,8 @@ struct Plot:
                     elif source.glyph.value == PlotGlyphKind.RECT.value or (
                         bullet and source.glyph.value == PlotGlyphKind.SEGMENT.value and screen.y == end.y
                     ):
-                        if (self.series[series_index].kind == PLOT_MARIMEKKO
+                        if ((self.series[series_index].kind == PLOT_MARIMEKKO
+                             or self.series[series_index].kind == PLOT_TREEMAP)
                             and (screen.x == end.x or screen.y == end.y)):
                             continue
                         # Clamp horizontal targets directly so exact hits tie with the underlying fill.
