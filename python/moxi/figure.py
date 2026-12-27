@@ -120,7 +120,7 @@ def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, 
 _HEAT_MARKS = frozenset({"heatmap", "hexbin"})
 _BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
 _BINNED_RECT_MARKS = _HEAT_MARKS | {"histogram"}
-_FILLED_HIT_MARKS = _BODY_MARKS | _BINNED_RECT_MARKS
+_FILLED_HIT_MARKS = _BODY_MARKS | _BINNED_RECT_MARKS | {"box"}
 _INTERVAL_MARKS = frozenset({"gantt", "span_chart"})
 _MINIMUM_RECT_HIT_MARKS = _BODY_MARKS | _INTERVAL_MARKS
 
@@ -195,7 +195,7 @@ class _Geometry:
     point_rows: Tuple[int, ...] = ()
     # All sampled anchors of one summary share a single contributor set.
     summary_rows: Tuple[int, ...] = ()
-    # One contributor group per point or rectangle; an empty bin has no row target.
+    # One contributor group per point, rectangle, or box; an empty bin has no row target.
     source_groups: Tuple[Tuple[int, ...], ...] = ()
 
 
@@ -358,6 +358,38 @@ class Figure:
             stroke = geometry.kind in {"line", "polyline"}
             uniform = specialized or stroke or layer.mark in _BINNED_RECT_MARKS
             if uniform and not self._geometry_visible(geometry, layer, 0):
+                continue
+            if geometry.boxes:
+                def box_hit(index, px, py):
+                    source_rows = geometry.source_groups[index]
+                    return {"layer": layer.id, "mark": layer.mark,
+                            "row_index": source_rows[0], "part": "mark",
+                            "x": px, "y": py, "source_rows": list(source_rows)}
+
+                # Match the exported fill, including its minimum one-pixel width.
+                for index in reversed(range(len(geometry.boxes))):
+                    if not self._geometry_visible(geometry, layer, index):
+                        continue
+                    x0, x1, q1, q3, *_ = geometry.boxes[index]
+                    right = max(x1, x0 + 1.0)
+                    top, bottom = sorted((q1, q3))
+                    if bottom > top and x0 <= x <= right and top <= y <= bottom:
+                        body_hit = box_hit(index, (x0 + right) / 2, (top + bottom) / 2)
+                        break
+                if body_hit is not None:
+                    continue
+                for index, (x0, x1, q1, q3, low, high, median) in enumerate(geometry.boxes):
+                    center = (x0 + x1) / 2
+                    # The exporters paint these dark strokes independently of fill alpha.
+                    for ax, ay, bx, by in ((center, low, center, high),
+                                           (x0, median, x1, median)):
+                        # Axis-aligned clamps retain exact endpoints at zero tolerance.
+                        nearest_x = min(max(x, min(ax, bx)), max(ax, bx))
+                        nearest_y = min(max(y, min(ay, by)), max(ay, by))
+                        distance = (nearest_x - x) ** 2 + (nearest_y - y) ** 2
+                        if distance <= best_distance:
+                            best_distance = distance
+                            result = box_hit(index, nearest_x, nearest_y)
                 continue
             previous_result = result
             anchors = geometry.points if body_hit is None else ()
@@ -804,6 +836,7 @@ class Figure:
         group_field = transform.second_field
         groups: List[Any] = []
         grouped: Dict[Any, List[float]] = {}
+        group_rows: Dict[Any, List[int]] = {}
         group_values = self.data.columns.get(group_field, []) if group_field else []
         for index, value in enumerate(values):
             try:
@@ -816,7 +849,9 @@ class Figure:
             if group not in grouped:
                 groups.append(group)
                 grouped[group] = []
+                group_rows[group] = []
             grouped[group].append(number)
+            group_rows[group].append(index)
         boxes = []
         all_extrema: List[float] = []
         for group_index, group in enumerate(groups):
@@ -831,7 +866,8 @@ class Figure:
             all_extrema.extend((low, high))
         if not boxes:
             return _Geometry("box", (0.0, 1.0), (0.0, 1.0))
-        return _Geometry("box", (-0.2, max(1.0, float(len(boxes)) - 0.2)), _point_domain(all_extrema), boxes=boxes)
+        return _Geometry("box", (-0.2, max(1.0, float(len(boxes)) - 0.2)), _point_domain(all_extrema),
+                         boxes=boxes, source_groups=tuple(tuple(group_rows[group]) for group in groups))
 
     def _heatmap_geometry(self, transform: Any, kind: str) -> _Geometry:
         x_values = self.data.column(transform.field)

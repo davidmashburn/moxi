@@ -62,6 +62,15 @@ Regression hits report the input rows with finite x/y pairs in `source_rows`,
 in input order, and use the first contributor as `row_index`. `sample_index`
 identifies the generated fit sample independently of input row identity.
 
+Standard `add_box` hits report the finite input rows contributing to the selected
+group in `source_rows`, in input order, with the first contributor as `row_index`.
+The filled interquartile body uses inclusive bounds; whisker and median strokes
+use the requested hit tolerance. Repeated values remain selectable through their
+median stroke. Filled bodies take priority over nearby anchors and strokes, and
+the last painted filled body wins when bodies overlap. Transparent fills do not
+intercept their interiors; the existing dark whisker and median strokes remain
+painted and selectable independently of fill alpha.
+
 Every catalog name has validation, static export geometry, row anchors, and a
 shared parity/benchmark scenario. The optional `x2_field`, `y2_field`,
 `size_field`, `color_field`/`fill_field`, `opacity_field`, `text_field`, and
