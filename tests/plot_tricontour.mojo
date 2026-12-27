@@ -123,12 +123,37 @@ def check_triangle_precision() raises:
                 test_check(renderer.error_count()==0)
                 var before = view.data_table_csv()
                 var revision = view.runtime.plot.revision
+                var valid = data.clone()
                 # A true zero-area mesh retains distinct vertices and both axes.
                 _ = data.set_float_field("x",2,tx+2*scale)
                 for i in range(3):
                     _ = data.set_float_field("y",i,data.float_field_at("x",i))
                 test_check(not view.replace_data(data) and not view.request_data(data))
                 test_check(view.data_table_csv()==before and view.runtime.plot.revision==revision)
+                test_check(not view.request_spec(spec, data))
+                test_check(not view.reactive_dirty())
+                view.replace_spec(spec, data)
+                test_check(view.data_table_csv() == before and view.runtime.plot.revision == revision)
+                # A view can start with an empty series from an invalid mesh.
+                # Replaying that mesh must leave its queued repair intact.
+                var broken = PlotView(spec, data, Rect(0, 0, 640, 480))
+                test_check(broken.request_data(valid))
+                test_check(not broken.replace_data(data.clone()))
+                test_check(broken.reactive_dirty() and broken.pending_data_valid)
+                test_check(broken.rebuild_if_dirty())
+                test_check(broken.data_table_csv() == before)
+                test_check(broken.runtime.plot.series[0].count() == 1)
+                # A rejected proposal must also leave an accepted update queued.
+                var queued = spec.clone()
+                queued.title = "Accepted mesh"
+                test_check(view.request_spec(queued, valid))
+                test_check(not view.request_spec(spec, data))
+                view.replace_spec(spec, data)
+                test_check(not view.request_data(data))
+                test_check(view.rebuild_if_dirty())
+                test_check(view.spec.title == "Accepted mesh")
+                test_check(view.data_table_csv() == before and view.runtime.plot.series[0].count() == 1)
+                revision = view.runtime.plot.revision
                 # Restore the third vertex for the opposite winding.
                 _ = data.set_float_field("x",2,tx)
                 _ = data.set_float_field("y",0,ty)
@@ -146,6 +171,10 @@ def check_triangle_precision() raises:
                 test_check(overflow_rejected)
                 test_check(not view.replace_data(data) and not view.request_data(data))
                 test_check(view.data_table_csv()==before and view.runtime.plot.revision==revision)
+                test_check(not view.request_spec(spec, data))
+                test_check(not view.reactive_dirty())
+                view.replace_spec(spec, data)
+                test_check(view.data_table_csv() == before and view.runtime.plot.revision == revision)
                 _ = data.set_float_field("x",0,tx)
                 _ = data.set_float_field("x",1,tx+scale)
                 _ = data.set_float_field("x",2,tx)

@@ -51,6 +51,10 @@ def _catalog_trace_spec(spec: PlotSpec) -> Bool:
 
 def _validate_replacement(spec: PlotSpec) -> Bool:
     """Whether this recipe needs source validation before replacing snapshots."""
+    # Wave C recipes validate the whole source, including mesh topology.
+    for layer in spec.layers:
+        if layer.layout_version.value == PlotLayoutVersion.SPECIALIZED.value and _wave_c(layer.mark):
+            return True
     return (
         spec.transform_count() > 0
         or spec.facet_row != ""
@@ -271,14 +275,6 @@ struct PlotView(Component):
                 snapshot.append(row)
         return snapshot^
 
-    def _source_is_valid(self, data: PlotDataTable) -> Bool:
-        # Wave C geometry is rebuilt atomically from the complete source object.
-        var spec=self.spec.clone()
-        for layer in spec.layers:
-            if layer.layout_version.value == PlotLayoutVersion.SPECIALIZED.value and _wave_c(layer.mark):
-                return spec.validate_data(data)
-        return True
-
     def set_bounds(mut self, bounds: Rect):
         if (
             self.runtime.plot.bounds.x == bounds.x
@@ -372,12 +368,6 @@ struct PlotView(Component):
 
     def request_data(mut self, data: PlotDataTable) -> Bool:
         """Queue changed data and invalidate without compiling immediately."""
-        if not self.pending_spec_valid and not self._source_is_valid(data): return False
-        if self.pending_spec_valid:
-            var pending=self.pending_spec.clone()
-            for layer in pending.layers:
-                if layer.layout_version.value == PlotLayoutVersion.SPECIALIZED.value and _wave_c(layer.mark):
-                    if not pending.validate_data(data): return False
         if not self.pending_data_valid and self.data.table._matches(data):
             return False
         var candidate = self.pending_spec.clone() if self.pending_spec_valid else self.spec.clone()
@@ -409,17 +399,20 @@ struct PlotView(Component):
 
     def replace_data(mut self, data: PlotDataTable) -> Bool:
         """Eagerly commit changed data without retaining a pending copy."""
-        if not self._source_is_valid(data): return False
-        if self.data.table._matches(data):
-            if self.pending_data_valid and not self.pending_spec_valid:
-                self._clear_pending()
-                _ = self.execution.discard_dirty(self.reactive_component_id)
-                _ = self.execution.clear_scope(self.reactive_scope_id)
+        # Reapplying the current source can cancel a queued data change.
+        # Validate that operation too, even if the original mesh was invalid.
+        var same = self.data.table._matches(data)
+        if same and (not self.pending_data_valid or self.pending_spec_valid):
             return False
         if _validate_replacement(self.spec):
             var candidate = self.spec.clone()
             if not candidate.validate_data(data):
                 return False
+        if same:
+            self._clear_pending()
+            _ = self.execution.discard_dirty(self.reactive_component_id)
+            _ = self.execution.clear_scope(self.reactive_scope_id)
+            return False
         self._clear_pending()
         _ = self.invalidate_reactive()
         _ = self.execution.take_dirty(self.reactive_component_id)
