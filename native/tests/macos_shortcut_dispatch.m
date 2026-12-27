@@ -51,6 +51,167 @@ static BOOL keyOnce(int key, int m) {
         moxi_window_event_modifiers()==m;
     return ok && moxi_window_poll_event()==0;
 }
+enum { MultilineKey = 43 };
+
+static int multiline_codepoints(NSString *text) {
+    return (int)([text lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding] / 4);
+}
+
+static NSString *multiline_apply_text(NSString *model) {
+    int kind;
+    while ((kind = moxi_window_poll_event()) != MOXI_EVENT_NONE) {
+        BOOL fullValue = kind == MOXI_EVENT_TEXT_INPUT &&
+            moxi_window_event_target() == MultilineKey &&
+            moxi_window_event_selection_start() == 0 &&
+            moxi_window_event_selection_end() == multiline_codepoints(model) &&
+            moxi_event_text_value != nil;
+        check(fullValue, "multiline TEXT_INPUT replaces the previously delivered model in codepoints");
+        if (fullValue) model = [moxi_event_text_value copy];
+    }
+    return model;
+}
+
+static MoxiMultilineTextView *multiline_echo(NSString *model) {
+    int end = multiline_codepoints(model);
+    moxi_window_begin_frame();
+    moxi_window_text_editor_key(MultilineKey);
+    moxi_window_set_text_input_at(0, model.UTF8String, 10, 10, 260, 100,
+        1, 1, 1, 1, 0, 0, 0, 1, 0, 14, 1, 1, end, end, end, "", 0, 0);
+    moxi_window_end_frame();
+    return (MoxiMultilineTextView *)moxi_canvas.nativeMultilineEditor;
+}
+
+static void multiline_deliver_after_capture(NSEvent *event, NSMenu *menu,
+                                       MoxiMultilineTextView *editor) {
+    NSEvent *out = captured(event);
+    if (out && ![menu performKeyEquivalent:out]) [editor keyDown:out];
+}
+
+static void check_multiline_shortcuts(void) {
+    moxi_window_bind_unmarked_key('s', MOXI_MOD_COMMAND);
+    moxi_window_bind_unmarked_key('s', MOXI_MOD_COMMAND | MOXI_MOD_SHIFT);
+    check(installs == 1, "Save bindings share the existing captured monitor");
+    NSString *model = @"A😀\nB";
+    MoxiMultilineTextView *editor = multiline_echo(model);
+    // First-responder changes may queue focus events; no text has been edited.
+    drain();
+    check(moxi_window.firstResponder == editor && !moxi_canvas.nativeMultilineScroll.hidden,
+          "real native wrapped editor owns focus");
+    check(!NSApp.active && !moxi_window.visible &&
+          NSApp.activationPolicy == NSApplicationActivationPolicyProhibited,
+          "multiline shortcut replay remains hidden and inactive");
+
+    // Native edit first, then an intentionally stale frame before its event is
+    // consumed. The frame must defer; the event must describe the old model.
+    NSString *oldModel = model;
+    NSEvent *plain = ev(@"q", @"q", 12, 0, NO);
+    NSEvent *out = captured(plain);
+    check(out == plain, "unbound wrapped-editor input passes monitor");
+    if (out) [editor keyDown:out];
+    NSString *edited = [oldModel stringByAppendingString:@"q"];
+    check([editor.string isEqualToString:edited], "unbound native multiline key inserts text");
+    check(moxi_window_event_queue_depth() > 0, "native multiline edit queues model evidence");
+    (void)multiline_echo(oldModel);
+    check([editor.string isEqualToString:edited], "stale frame preserves queued native edit");
+    model = multiline_apply_text(model);
+    check([model isEqualToString:edited], "native multiline model consumes its full-value event");
+    (void)multiline_echo(model);
+    check([editor.string isEqualToString:model] && !moxi_window_event_queue_depth(),
+          "accepted native edit echoes without a second text event");
+
+    TrialTarget *saveTarget = [TrialTarget new];
+    NSMenu *saveMenu = [[NSMenu alloc] initWithTitle:@"Save priority"];
+    saveMenu.autoenablesItems = NO;
+    NSMenuItem *save = [saveMenu addItemWithTitle:@"Save" action:@selector(hit:) keyEquivalent:@"s"];
+    save.target = saveTarget;
+    NSMenuItem *saveAs = [saveMenu addItemWithTitle:@"Save As" action:@selector(hit:) keyEquivalent:@"S"];
+    saveAs.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    saveAs.target = saveTarget;
+    int saveModifiers[] = {MOXI_MOD_COMMAND, MOXI_MOD_COMMAND | MOXI_MOD_SHIFT};
+    for (int i = 0; i < 2; i++) for (int repeat = 0; repeat < 2; repeat++) {
+        // A native selection must also survive the monitor.
+        editor.selectedRange = NSMakeRange(1, 2); // One non-BMP codepoint.
+        NSString *before = [editor.string copy];
+        NSRange selected = editor.selectedRange;
+        multiline_deliver_after_capture(ev(i ? @"S" : @"s", i ? @"S" : @"s", 1,
+                                     saveModifiers[i], repeat), saveMenu, editor);
+        check(keyOnce('s', saveModifiers[i]) && saveTarget.count == 0 &&
+              [editor.string isEqualToString:before] && NSEqualRanges(editor.selectedRange, selected),
+              "unmarked Save chord captures before menu and native editor exactly once");
+    }
+    // Neither a hardware S nor an extra modifier may match the two registrations.
+    NSEvent *different = ev(@"s", @"q", 1, MOXI_MOD_COMMAND, NO);
+    check(captured(different) == different && !moxi_window_event_queue_depth(),
+          "Save binding uses logical character instead of hardware code");
+    different = ev(@"s", @"s", 1, MOXI_MOD_COMMAND | MOXI_MOD_OPTION, NO);
+    check(captured(different) == different && !moxi_window_event_queue_depth(),
+          "Save binding requires its exact modifier combination");
+
+    editor.selectedRange = NSMakeRange(editor.string.length, 0);
+    NSString *beforeMark = [editor.string copy];
+    [editor setMarkedText:@"仮😀" selectedRange:NSMakeRange(3, 0)
+        replacementRange:NSMakeRange(NSNotFound, 0)];
+    check(editor.hasMarkedText, "native multiline mark is active");
+    // Consume whatever TEXT_INPUT notifications AppKit actually emitted. Marked
+    // callbacks may expose a preedit full value, rather than portable composition.
+    model = multiline_apply_text(model);
+    NSString *marked = [editor.string copy];
+    NSRange mark = editor.markedRange, selected = editor.selectedRange;
+    (void)multiline_echo(model);
+    for (int i = 0; i < 2; i++) {
+        multiline_deliver_after_capture(ev(i ? @"S" : @"s", @"s", 1,
+                                     saveModifiers[i], NO), saveMenu, editor);
+        check(!moxi_window_event_queue_depth() && saveTarget.count == 0 && editor.hasMarkedText &&
+              [editor.string isEqualToString:marked] && NSEqualRanges(editor.markedRange, mark) &&
+              NSEqualRanges(editor.selectedRange, selected),
+              "marked Save chord is consumed without key, text, menu action, or composition change");
+    }
+    plain = ev(@"q", @"q", 12, 0, NO);
+    check(captured(plain) == plain && !moxi_window_event_queue_depth(),
+          "marked state does not capture unbound input");
+
+    moxi_window_bind_key('j', MOXI_MOD_COMMAND);
+    check(!captured(ev(@"j", @"j", 38, MOXI_MOD_COMMAND, NO)) &&
+          keyOnce('j', MOXI_MOD_COMMAND) && editor.hasMarkedText,
+          "ordinary document bindings stay available during composition");
+
+    // Deterministic NSTextInputClient cancellation, not a physical IME claim.
+    // The mark was inserted at the end, so deleting only its range restores the
+    // exact prior value. This does not assert platform Escape interpretation.
+    [editor insertText:@"" replacementRange:editor.markedRange];
+    model = multiline_apply_text(model);
+    check(!editor.hasMarkedText && [editor.string isEqualToString:beforeMark] &&
+          [model isEqualToString:beforeMark], "synthetic marked cancellation restores native and delivered model");
+    (void)multiline_echo(model);
+    for (int i = 0; i < 2; i++) {
+        multiline_deliver_after_capture(ev(@"s", @"s", 1, saveModifiers[i], NO), saveMenu, editor);
+        check(keyOnce('s', saveModifiers[i]) && [editor.string isEqualToString:model],
+              "both Save chords resume after cancellation");
+    }
+
+    editor.selectedRange = NSMakeRange(editor.string.length, 0);
+    [editor setMarkedText:@"候" selectedRange:NSMakeRange(1, 0)
+        replacementRange:NSMakeRange(NSNotFound, 0)];
+    model = multiline_apply_text(model);
+    [editor insertText:@"語😀" replacementRange:editor.markedRange];
+    model = multiline_apply_text(model);
+    NSString *committed = [beforeMark stringByAppendingString:@"語😀"];
+    check(!editor.hasMarkedText && [editor.string isEqualToString:committed] &&
+          [model isEqualToString:committed], "native marked commit updates delivered model before Save");
+    (void)multiline_echo(model);
+    for (int i = 0; i < 2; i++) {
+        multiline_deliver_after_capture(ev(@"s", @"s", 1, saveModifiers[i], NO), saveMenu, editor);
+        check(keyOnce('s', saveModifiers[i]) && [editor.string isEqualToString:model],
+              "both Save chords resume after native marked commit");
+    }
+    check(!NSApp.active && !moxi_window.visible && !moxi_window_event_dropped_count(),
+          "multiline replay remains hidden with no dropped event evidence");
+    [moxi_canvas hideNativeTextEditor];
+    moxi_active_text_input_index = -1;
+    [moxi_window makeFirstResponder:moxi_canvas];
+    drain();
+}
+
 int main(void) { @autoreleasepool {
     moxi_window_open("Trial 22 hidden",320,140,0,0,0,0,0,0);
     assert(!NSApp.active && !moxi_window.visible && NSApp.activationPolicy==NSApplicationActivationPolicyProhibited);
@@ -102,6 +263,7 @@ int main(void) { @autoreleasepool {
     check([native.string isEqualToString:@"aqc"] && keyOnce('z',0),"bound Moxi field event emits one key without text mutation");
     [moxi_canvas hideNativeTextEditor]; moxi_active_text_input_index=-1;
     [moxi_window makeFirstResponder:moxi_canvas]; drain();
+    check_multiline_shortcuts();
     NSEvent *windowless=[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"z" charactersIgnoringModifiers:@"z" isARepeat:NO keyCode:6];
     check(captured(windowless)==windowless && !moxi_window_event_queue_depth(),"windowless event passes through");
     MoxiWindowState *owner=moxi_current_context(); owner->retired=YES;

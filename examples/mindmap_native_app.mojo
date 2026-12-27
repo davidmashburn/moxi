@@ -288,6 +288,10 @@ def main() raises:
     var map = MindMapApp(useful_map())
     var window = MacOSWindowInstance()
     window.open(WindowConfig("Moxi · Mind map", 1180, 820), 80, 80)
+    # Native text views retain first response while editing a wrapped field.
+    var save_key = Int32(ord("s"))
+    external_call["moxi_window_bind_unmarked_key", NoneType](save_key, Int32(MOD_COMMAND))
+    external_call["moxi_window_bind_unmarked_key", NoneType](save_key, Int32(MOD_COMMAND | MOD_SHIFT))
     var paint = MacOSRenderer()
     var graph = MacOSCanvasSceneRenderer()
     var args = argv()

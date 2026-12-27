@@ -6451,10 +6451,10 @@ void moxi_window_set_editor_scrollable(int enabled) {
 #include "macos_host_controls.inc"
 
 // Register a window-scoped command that remains available in native field editors.
-void moxi_window_bind_key(int key, int modifiers) {
+static void moxi_register_document_key(int key, int modifiers, BOOL requireUnmarked) {
     MoxiWindowState *state = moxi_current_context();
-    if (!state->documentKeyBindings) state->documentKeyBindings = [NSMutableSet new];
-    [state->documentKeyBindings addObject:@(((uint64_t)(uint32_t)modifiers << 32) | (uint32_t)key)];
+    if (!state->documentKeyBindings) state->documentKeyBindings = [NSMutableDictionary new];
+    state->documentKeyBindings[@(((uint64_t)(uint32_t)modifiers << 32) | (uint32_t)key)] = @(requireUnmarked);
     if (state->documentKeyMonitor) return;
     __weak MoxiWindowState *weakOwner = state;
     state->documentKeyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
@@ -6468,16 +6468,30 @@ void moxi_window_bind_key(int key, int modifiers) {
             int code = [text characterAtIndex:0];
             int flags = moxi_event_modifiers_for_flags(event.modifierFlags);
             uint64_t bindingFlags = (uint64_t)(uint32_t)flags << 32;
-            if (![owner->documentKeyBindings containsObject:@(bindingFlags | (uint32_t)code)]) {
+            NSNumber *unmarkedOnly = owner->documentKeyBindings[@(bindingFlags | (uint32_t)code)];
+            if (!unmarkedOnly) {
                 // Match the canvas' portable values without changing explicit
                 // bindings to raw AppKit function characters. Never use keyCode.
                 code = moxi_portable_key_for_character((unichar)code);
-                if (![owner->documentKeyBindings containsObject:@(bindingFlags | (uint32_t)code)])
-                    return event;
+                unmarkedOnly = owner->documentKeyBindings[@(bindingFlags | (uint32_t)code)];
+                if (!unmarkedOnly) return event;
             }
+            // Multiline editors can publish the marked value before committing it.
+            // Consume the shortcut without dispatching a document command or menu action.
+            if (unmarkedOnly.boolValue && moxi_window.firstResponder == moxi_canvas.nativeMultilineEditor &&
+                !moxi_canvas.nativeMultilineScroll.hidden && moxi_canvas.nativeMultilineEditor.hasMarkedText)
+                return nil;
             moxi_enqueue_event(MOXI_EVENT_KEY_DOWN,code,flags,0,nil,0,0,0,0,0,0);
             return nil;
         }];
+}
+
+void moxi_window_bind_key(int key, int modifiers) {
+    moxi_register_document_key(key, modifiers, NO);
+}
+
+void moxi_window_bind_unmarked_key(int key, int modifiers) {
+    moxi_register_document_key(key, modifiers, YES);
 }
 
 void moxi_window_focus_canvas(void) {

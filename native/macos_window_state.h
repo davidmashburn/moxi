@@ -65,7 +65,7 @@ enum { MoxiBaselineTableCapacity = 1024 };
 #undef MOXI_TABLE_COLOR
 #undef MOXI_TABLE_ORDER
     id documentKeyMonitor;
-    NSMutableSet<NSNumber *> *documentKeyBindings;
+    NSMutableDictionary<NSNumber *, NSNumber *> *documentKeyBindings;
     NSMenu *menu;
     NSInteger menuResult;
     NSAlert *dialog;
