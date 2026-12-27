@@ -119,6 +119,8 @@ def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, 
 
 _HEAT_MARKS = frozenset({"heatmap", "hexbin"})
 _BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
+_BINNED_RECT_MARKS = _HEAT_MARKS | {"histogram"}
+_FILLED_HIT_MARKS = _BODY_MARKS | _BINNED_RECT_MARKS
 _INTERVAL_MARKS = frozenset({"gantt", "span_chart"})
 _MINIMUM_RECT_HIT_MARKS = _BODY_MARKS | _INTERVAL_MARKS
 
@@ -191,6 +193,8 @@ class _Geometry:
     empty_share: bool = False
     rect_min_size: float = 1.0
     point_rows: Tuple[int, ...] = ()
+    # All sampled anchors of one summary share a single contributor set.
+    summary_rows: Tuple[int, ...] = ()
     # One contributor group per point or rectangle; an empty bin has no row target.
     source_groups: Tuple[Tuple[int, ...], ...] = ()
 
@@ -341,8 +345,8 @@ class Figure:
         result: Optional[Dict[str, Any]] = None
         body_hit = None
         for layer, geometry in self._render_geometries():
-            # Once inside a body, only another painted body can supersede it.
-            if body_hit is not None and layer.mark not in _BODY_MARKS:
+            # Once inside a filled body, only another painted body supersedes it.
+            if body_hit is not None and layer.mark not in _FILLED_HIT_MARKS:
                 continue
             if not getattr(geometry, "interactive", True):
                 continue
@@ -350,15 +354,16 @@ class Figure:
             bullet = specialized and layer.mark == WaveAMark.BULLET
             tree = specialized and layer.mark == WaveCMark.TREE
             check_row_style = layer.mark in _MINIMUM_RECT_HIT_MARKS
-            # Specialized glyphs, strokes and heat layers each have a single style.
+            # Specialized glyphs, strokes and binned layers each have a single style.
             stroke = geometry.kind in {"line", "polyline"}
-            uniform = specialized or stroke or layer.mark in _HEAT_MARKS
+            uniform = specialized or stroke or layer.mark in _BINNED_RECT_MARKS
             if uniform and not self._geometry_visible(geometry, layer, 0):
                 continue
             previous_result = result
             anchors = geometry.points if body_hit is None else ()
             for row_index, (px, py) in enumerate(anchors):
-                source_rows = geometry.source_groups[row_index] if geometry.source_groups else ()
+                source_rows = (geometry.source_groups[row_index] if geometry.source_groups
+                               else geometry.summary_rows)
                 if geometry.source_groups and not source_rows:
                     continue
                 if check_row_style and not self._geometry_visible(geometry, layer, row_index):
@@ -383,7 +388,9 @@ class Figure:
                         "x": px,
                         "y": py,
                     }
-                    if source_rows:
+                    if geometry.summary_rows:
+                        result["sample_index"] = row_index
+                    elif source_rows:
                         result["source_rows"] = list(source_rows)
             # Minimum-size bars and candles can overlap. Later bodies paint on top.
             rows = range(len(geometry.rects))
@@ -416,7 +423,7 @@ class Figure:
                         best_distance = 0.0
                         result = rectangle_hit
                         continue
-                    if layer.mark in _BODY_MARKS and len(self.spec.layers) > 1:
+                    if layer.mark in _FILLED_HIT_MARKS and len(self.spec.layers) > 1:
                         body_hit = rectangle_hit
                         break
                     return rectangle_hit
@@ -460,6 +467,9 @@ class Figure:
                 if distance <= best_distance:
                     best_distance=distance
                     result=dict(layer=layer.id, mark=layer.mark, row_index=getattr(geometry,'source_row',0), part=getattr(geometry,'part','mark'), x=x, y=y)
+            # Copy fit contributors once, even when many sampled points tie.
+            if result is not previous_result and result is not None and geometry.summary_rows:
+                result["source_rows"] = list(geometry.summary_rows)
             if result is not None and result is not previous_result and hasattr(geometry, 'source_rows'):
                 result['source_rows'] = list(getattr(geometry,'source_rows', (result['row_index'],)))
                 if getattr(geometry, 'label', ''):
@@ -758,13 +768,15 @@ class Figure:
         x_values = self.data.column(transform.field)
         y_values = self.data.column(transform.second_field)
         pairs = []
-        for x_value, y_value in zip(x_values, y_values):
+        source_rows = []
+        for row, (x_value, y_value) in enumerate(zip(x_values, y_values)):
             try:
                 x, y = float(x_value), float(y_value)
             except (TypeError, ValueError):
                 continue
             if math.isfinite(x) and math.isfinite(y):
                 pairs.append((x, y))
+                source_rows.append(row)
         if not pairs:
             return _Geometry("line", (0.0, 1.0), (0.0, 1.0))
         sum_x = sum(x for x, _ in pairs)
@@ -784,7 +796,8 @@ class Figure:
             fraction = index / float(samples - 1)
             x = minimum + fraction * (maximum - minimum)
             points.append((x, intercept + slope * x))
-        return _Geometry("line", _domain([x for x, _ in pairs]), _domain([y for _, y in points]), points=points)
+        return _Geometry("line", _domain([x for x, _ in pairs]), _domain([y for _, y in points]),
+                         points=points, summary_rows=tuple(source_rows))
 
     def _box_geometry(self, transform: Any) -> _Geometry:
         values = self.data.column(transform.field)
@@ -1247,6 +1260,7 @@ class Figure:
         result = _Geometry(raw.kind, raw.x_domain, raw.y_domain)
         result.points = [project(x, y) for x, y in raw.points]
         result.point_rows = raw.point_rows
+        result.summary_rows = raw.summary_rows
         result.source_groups = raw.source_groups
         result.colors = list(raw.colors)
         result.opacities = list(raw.opacities)

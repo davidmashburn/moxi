@@ -53,6 +53,10 @@ For histogram, density, heatmap and hexbin hits, `source_rows` lists the
 zero-based input rows contributing to the bin in input order. `row_index`
 is the first of those rows. Empty bins have no selection target.
 
+Regression hits report the input rows with finite x/y pairs in `source_rows`,
+in input order, and use the first contributor as `row_index`. `sample_index`
+identifies the generated fit sample independently of input row identity.
+
 Every catalog name has validation, static export geometry, row anchors, and a
 shared parity/benchmark scenario. The optional `x2_field`, `y2_field`,
 `size_field`, `color_field`/`fill_field`, `opacity_field`, `text_field`, and
