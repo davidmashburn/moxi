@@ -246,7 +246,13 @@ def layout(layer, data, width=560., height=416., *, for_render=False):
             xd,yd=yd,(0.,float(len(groups)-1)+RIDGELINE_PEAK_HEIGHT)
     elif mark is WaveBMark.STREAMGRAPH:
         if n<2 or any(x<0 for s in series for x in s):raise ValueError('streamgraph needs two categories and nonnegative series')
-        totals=[sum(s[i] for s in series) for i in range(n)];running=[-t/2 for t in totals]
+        totals = [sum(s[i] for s in series) for i in range(n)]
+        if for_render and 0 < max(totals) < 2 * float_info.min:
+            # Centering and padding a subnormal stack can move an edge by
+            # whole pixels. Scale by a common power of two in display space.
+            series = [[value / float_info.min for value in s] for s in series]
+            totals = [sum(s[i] for s in series) for i in range(n)]
+        running = [-t / 2 for t in totals]
         bound=max(totals)*.55 if max(totals)>0 else 1.;yd=(-bound,bound)
         for j,s in enumerate(series):
             top=[running[i]+s[i] for i in range(n)]
