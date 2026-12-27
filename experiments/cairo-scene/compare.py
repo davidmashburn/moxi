@@ -33,16 +33,41 @@ def feature_checks(img, scale=1):
         return img.getpixel((x * scale, y * scale))
 
     black, white = (0,) * 3, (255,) * 3
+
+    def rectangle(left, right, x, width):
+        # Both filled rectangles are integer-aligned with a white surround.
+        actual = img.crop((left * scale, 0, right * scale, 24 * scale))
+        expected = Image.new("RGB", actual.size, white)
+        expected.paste(
+            black,
+            ((x - left) * scale, 4 * scale, (x + width - left) * scale, 16 * scale),
+        )
+        return ImageChops.difference(actual, expected).getbbox() is None
+
+    ink = img.crop((65 * scale, 2 * scale, 82 * scale, 20 * scale))
+    red, green, blue = ink.split()
+    brightest = ImageChops.lighter(ImageChops.lighter(red, green), blue)
     return {
         "triangle": pixel(4, 16) == black and pixel(16, 4) == white,
-        "clip": pixel(30, 8) == black and pixel(36, 8) == white,
-        "translation": pixel(54, 8) == black and pixel(40, 8) == white,
-        "text_ink": img.crop(
-            (65 * scale, 2 * scale, 82 * scale, 20 * scale)
-        ).getextrema()[0][0]
-        < 100,
+        "clip": rectangle(22, 38, 26, 9),
+        "translation": rectangle(38, 64, 50, 10),
+        "text_ink": brightest.getextrema()[0] < 100,
         "bitmap": pixel(87, 8) == (255, 0, 0) and pixel(97, 8) == (0, 0, 255),
     }
+
+
+def check_png_marks(name, img):
+    # Whole-image RGB averages can miss a vanished mark or transparent page.
+    if name == CELLS:
+        assert img.getchannel("A").getextrema() == (255, 255), name
+    elif name == "portable-primitives":
+        # Translated green square on the dark background.
+        r, g, b, a = img.getpixel((32, 7))
+        assert g > 180 and r < 80 and b < 100 and a == 255, name
+    elif name == "plot-gallery":
+        # Interior of the second orange point, clear of the clip edge.
+        r, g, b, a = img.getpixel((99, 177))
+        assert r > 230 and 90 < g < 140 and b < 90 and a == 255, name
 
 
 def check_vector_triangle(page):
@@ -83,7 +108,10 @@ def main():
         subprocess.run(
             ["rsvg-convert", name + ".svg", "-o", name + "-svg.png"], check=True
         )
-        probe = rgb(name + "-cairo.png")
+        with Image.open(name + "-cairo.png") as png:
+            rgba = png.convert("RGBA")
+            check_png_marks(name, rgba)
+            probe = rgba.convert("RGB")
         refs = [
             rgb(name + suffix)
             for suffix in ("-software.ppm", "-canvas.png", "-svg.png")

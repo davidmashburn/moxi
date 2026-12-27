@@ -23,14 +23,18 @@ The retained [comparison](evidence/comparison.png), [feature PDF](evidence/featu
 | Light theme | 7 | 10.109 | 16.610 | 11.896 |
 | Plot gallery | 67 | 3.300 | 4.164 | 1.922 |
 
-The error averages absolute per-channel differences over the entire image on a 0–255 scale. It excludes alpha. The replay checks dimensions, command/fallback counts and both checksums against the repository's parity table. The canonical software-error ceiling of 25 is a regression guard calibrated on this run. In a negative control, replacing the feature stream’s transform with a reset made the replay exit nonzero on translation alone.
+The error averages absolute per-channel differences over the entire image on a 0–255 scale. It excludes alpha. The replay checks dimensions, command/fallback counts and both checksums against the repository's parity table. The canonical software-error ceiling of 25 is a smoke check. Even erasing the entire plot can stay below it. The replay also checks the color and opacity inside the translated green square and one orange plot point in the Cairo PNGs. In a negative control, replacing the feature stream’s transform with a reset made the replay exit nonzero on translation alone.
 
 | Backend | Triangle | Clip | Translation | Text ink | Owned RGBA |
 |---|---|---|---|---|---|
 | Software | Bounds fill | Pass | Pass | Blank | Blank |
-| Canvas | Pass | Pass | Pass | Blank | Blank |
+| Canvas | Pass | Pass | Offset | Blank | Blank |
 | SVG via librsvg | Pass | Pass | Miss | Pass | Blank |
 | Cairo PNG and PDF at 4× | Pass | Pass | Pass | Pass | Pass |
+
+The original spot checks in the retained JSON reported a translation pass for Canvas. In both the retained comparison image and a fresh run, the rectangle starts at (51, 5) instead of (50, 4). The full mask detects the one-pixel offset on both axes.
+
+The feature checks compare the complete clipped and translated rectangles and their white surrounds against integer-aligned masks. The text cell must contain a pixel dark in all three channels. The Cairo feature PNG must be fully opaque.
 
 The PDF check uses MuPDF to extract drawings, text and an image, rasterize at four pixels per point and repeat the cell checks. It also compares diagonal edge detail against nearest-neighbor enlargement of the PNG. Resource ID 17 has no supplied pixels. Cairo reports that ID and leaves its cell blank. Text ink tests basic placement and visibility only. Font choice, multilingual shaping and text layout remain open.
 
