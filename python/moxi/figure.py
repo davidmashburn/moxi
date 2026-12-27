@@ -191,6 +191,8 @@ class _Geometry:
     empty_share: bool = False
     rect_min_size: float = 1.0
     point_rows: Tuple[int, ...] = ()
+    # One contributor group per point or rectangle; an empty bin has no row target.
+    source_groups: Tuple[Tuple[int, ...], ...] = ()
 
 
 def _pdf_extent(value: float) -> str:
@@ -356,6 +358,9 @@ class Figure:
             previous_result = result
             anchors = geometry.points if body_hit is None else ()
             for row_index, (px, py) in enumerate(anchors):
+                source_rows = geometry.source_groups[row_index] if geometry.source_groups else ()
+                if geometry.source_groups and not source_rows:
+                    continue
                 if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 distance = (px - float(x)) ** 2 + (py - float(y)) ** 2
@@ -371,15 +376,21 @@ class Figure:
                     result = {
                         "layer": layer.id,
                         "mark": layer.mark,
-                        "row_index": (geometry.point_rows[row_index] if geometry.point_rows
+                        "row_index": (source_rows[0] if source_rows else
+                                      geometry.point_rows[row_index] if geometry.point_rows
                                       else getattr(geometry, "source_row", row_index)),
                         "part": getattr(geometry, "part", "mark"),
                         "x": px,
                         "y": py,
                     }
+                    if source_rows:
+                        result["source_rows"] = list(source_rows)
             # Minimum-size bars and candles can overlap. Later bodies paint on top.
             rows = range(len(geometry.rects))
             for row_index in reversed(rows) if layer.mark in _BODY_MARKS else rows:
+                source_rows = geometry.source_groups[row_index] if geometry.source_groups else ()
+                if geometry.source_groups and not source_rows:
+                    continue
                 if check_row_style and not self._geometry_visible(geometry, layer, row_index):
                     continue
                 left, top, right, bottom, _ = geometry.rects[row_index]
@@ -391,12 +402,14 @@ class Figure:
                     rectangle_hit = {
                         "layer": layer.id,
                         "mark": layer.mark,
-                        "row_index": getattr(geometry, "source_row", row_index),
+                        "row_index": source_rows[0] if source_rows else getattr(geometry, "source_row", row_index),
                         "part": getattr(geometry, "part", "mark"),
                         "x": (left + right) / 2.0,
                         "y": (top + bottom) / 2.0,
                     }
-                    if hasattr(geometry, "source_rows"):
+                    if source_rows:
+                        rectangle_hit["source_rows"] = list(source_rows)
+                    elif hasattr(geometry, "source_rows"):
                         rectangle_hit["source_rows"] = list(geometry.source_rows)
                     if bullet:
                         # A later measure or target can tie the band at zero distance.
@@ -701,14 +714,17 @@ class Figure:
         return matches[min(max(occurrence - 1, 0), len(matches) - 1)]
 
     def _histogram_geometry(self, transform: Any, density: bool = False) -> _Geometry:
-        values = _finite_values(self.data.column(transform.field))
+        rows = list(_finite_rows(self.data.column(transform.field)))
+        values = [value for _, value in rows]
         bins = max(1, int(transform.limit))
         if not values:
             return _Geometry("line" if density else "bars", (0.0, 1.0), (0.0, 1.0))
         minimum, maximum, width, indices = _bin_axis(values, bins)
-        counts = [0] * bins
-        for index in indices:
-            counts[index] += 1
+        source_groups: List[List[int]] = [[] for _ in range(bins)]
+        for (row, _), index in zip(rows, indices):
+            source_groups[index].append(row)
+        counts = [len(group) for group in source_groups]
+        contributors = tuple(tuple(group) for group in source_groups)
         if density:
             # Density uses its own vertical scale. Keep the same proportions
             # in count units if the normalizing factor or peak overflows.
@@ -720,14 +736,14 @@ class Figure:
                 lower = minimum + index * width
                 points.append((lower, count / divisor))
             maximum_y = max((point[1] for point in points), default=1.0)
-            return _Geometry("line", (minimum, maximum), (0.0, maximum_y if maximum_y > 0.0 else 1.0), points=points)
+            return _Geometry("line", (minimum, maximum), (0.0, maximum_y if maximum_y > 0.0 else 1.0), points=points, source_groups=contributors)
         rects = []
         for index, count in enumerate(counts):
             lower = minimum + index * width
             upper = maximum if index == bins - 1 else lower + width
             rects.append((lower, 0.0, upper, float(count), float(count)))
         maximum_y = max(counts, default=1)
-        return _Geometry("bars", (minimum, maximum), (0.0, float(maximum_y) if maximum_y > 0 else 1.0), rects=rects)
+        return _Geometry("bars", (minimum, maximum), (0.0, float(maximum_y) if maximum_y > 0 else 1.0), rects=rects, source_groups=contributors)
 
     def _ecdf_geometry(self, transform: Any) -> _Geometry:
         rows = sorted(_finite_rows(self.data.column(transform.field)), key=lambda item: item[1])
@@ -808,23 +824,29 @@ class Figure:
         x_values = self.data.column(transform.field)
         y_values = self.data.column(transform.second_field)
         pairs = []
-        for x_value, y_value in zip(x_values, y_values):
+        source_rows = []
+        for row, (x_value, y_value) in enumerate(zip(x_values, y_values)):
             try:
                 x, y = float(x_value), float(y_value)
             except (TypeError, ValueError):
                 continue
             if math.isfinite(x) and math.isfinite(y):
                 pairs.append((x, y))
+                source_rows.append(row)
         bins_x, bins_y = max(1, int(transform.limit)), max(1, int(transform.window))
         if not pairs:
             return _Geometry(kind, (0.0, 1.0), (0.0, 1.0))
         minimum_x, maximum_x, width_x, x_bins = _bin_axis([x for x, _ in pairs], bins_x)
         minimum_y, maximum_y, width_y, y_bins = _bin_axis([y for _, y in pairs], bins_y)
         counts = [0] * (bins_x * bins_y)
-        for index_x, index_y in zip(x_bins, y_bins):
-            counts[index_y * bins_x + index_x] += 1
+        source_groups: Dict[int, List[int]] = {}
+        for row, index_x, index_y in zip(source_rows, x_bins, y_bins):
+            index = index_y * bins_x + index_x
+            counts[index] += 1
+            source_groups.setdefault(index, []).append(row)
         maximum_count = max(counts, default=1)
         rects = []
+        contributors = []
         for index_y in range(bins_y):
             for index_x in range(bins_x):
                 count = counts[index_y * bins_x + index_x]
@@ -833,7 +855,8 @@ class Figure:
                 lower_x = minimum_x + index_x * width_x
                 lower_y = minimum_y + index_y * width_y
                 rects.append((lower_x, lower_y, lower_x + width_x, lower_y + width_y, float(count) / maximum_count))
-        return _Geometry(kind, (minimum_x, maximum_x), (minimum_y, maximum_y), rects=rects)
+                contributors.append(tuple(source_groups[index_y * bins_x + index_x]))
+        return _Geometry(kind, (minimum_x, maximum_x), (minimum_y, maximum_y), rects=rects, source_groups=tuple(contributors))
 
     def _error_geometry(self, layer: Any) -> _Geometry:
         x_values = _numeric_or_categories(self.data.column(layer.x))
@@ -1224,6 +1247,7 @@ class Figure:
         result = _Geometry(raw.kind, raw.x_domain, raw.y_domain)
         result.points = [project(x, y) for x, y in raw.points]
         result.point_rows = raw.point_rows
+        result.source_groups = raw.source_groups
         result.colors = list(raw.colors)
         result.opacities = list(raw.opacities)
         result.sizes = list(raw.sizes)

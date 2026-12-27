@@ -49,6 +49,10 @@ figure.hit_test(120, 80)       # stable mark/layer/row anchor, or None
 figure.accessibility()         # chart plus tabular mark summaries
 ```
 
+For histogram, density, heatmap and hexbin hits, `source_rows` lists the
+zero-based input rows contributing to the bin in input order. `row_index`
+is the first of those rows. Empty bins have no selection target.
+
 Every catalog name has validation, static export geometry, row anchors, and a
 shared parity/benchmark scenario. The optional `x2_field`, `y2_field`,
 `size_field`, `color_field`/`fill_field`, `opacity_field`, `text_field`, and

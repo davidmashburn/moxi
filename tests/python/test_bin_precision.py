@@ -38,4 +38,7 @@ def test_bins_preserve_scaled_samples_and_picks(mark, low, step, span):
             if expected is None:
                 assert hit is None
             else:
-                assert hit == pytest.approx(expected, abs=1e-10)
+                assert hit is not None
+                for coordinate in ("x", "y"):
+                    assert hit.pop(coordinate) == pytest.approx(expected.pop(coordinate), abs=1e-10)
+                assert hit == expected
