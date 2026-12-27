@@ -206,6 +206,13 @@ class _Geometry:
     # One contributor group per point, rectangle, or box; an empty bin has no row target.
     source_groups: Tuple[Tuple[int, ...], ...] = ()
 
+    def paint_points(self) -> List[Tuple[float, float]]:
+        # Polyline vertices belong to one stroke. Keep the individual segments
+        # for picking without introducing independent point targets.
+        if self.kind == "polyline" and self.segments:
+            return [(x, y) for x, y, _, _ in self.segments] + [self.segments[-1][2:]]
+        return self.points
+
 
 def _pdf_extent(value: float) -> str:
     # PDF real numbers do not allow exponent notation.
@@ -1526,15 +1533,13 @@ class Figure:
             parts.append(f'<line x1="{left:g}" y1="{top+plot_height:g}" x2="{left+plot_width:g}" y2="{top+plot_height:g}" stroke="#667085"/>')
             parts.append(f'<line x1="{left:g}" y1="{top:g}" x2="{left:g}" y2="{top+plot_height:g}" stroke="#667085"/>')
         for layer, geometry in self._render_geometries():
-            points = geometry.points
+            points = geometry.paint_points()
             color = _svg_color(layer.color, layer.opacity)
             label = getattr(geometry, 'label', '')
             if label:
                 parts.append(f'<g role="img" aria-label="{escape(label, quote=True)}"><title>{escape(label)}</title>')
             if geometry.kind == "polyline":
-                trace = [(x, y) for x,y,_,_ in geometry.segments]
-                trace.append(geometry.segments[-1][2:])
-                coords = " ".join(f"{x:g},{y:g}" for x,y in trace)
+                coords = " ".join(f"{x:g},{y:g}" for x, y in points)
                 parts.append(f'<polyline points="{coords}" fill="none" stroke="{self._svg_style(geometry, layer, 0)}" stroke-width="{geometry.stroke_width:g}" data-mark="{layer.mark}"/>')
             elif geometry.kind == "line" and len(points) > 1:
                 points_text = " ".join(f"{x:g},{y:g}" for x, y in points)
@@ -1615,10 +1620,11 @@ class Figure:
         for layer, geometry in self._render_geometries():
             if layer.mark in _HEAT_MARKS and not self._geometry_visible(geometry, layer, 0):
                 continue
-            points = geometry.points
+            points = geometry.paint_points()
             color = _rgba(layer.color, layer.opacity)
-            if geometry.kind == "line" and len(points) > 1:
-                raster.polyline(points, layer.line_width, self._rgba_style(geometry, layer, 0))
+            if geometry.kind in {"line", "polyline"} and len(points) > 1:
+                width = geometry.stroke_width if geometry.kind == "polyline" else layer.line_width
+                raster.polyline(points, width, self._rgba_style(geometry, layer, 0))
             elif geometry.kind == "errors":
                 for index, (x, lower, upper) in enumerate(geometry.errors):
                     error_color = self._rgba_style(geometry, layer, index)
@@ -1720,15 +1726,19 @@ class Figure:
         for layer, geometry in self._render_geometries():
             if layer.mark in _HEAT_MARKS and not self._geometry_visible(geometry, layer, 0):
                 continue
-            points = geometry.points
+            points = geometry.paint_points()
             red, green, blue, alpha = layer.color
-            if geometry.kind == "line" and len(points) > 1:
-                path = f"{points[0][0]:g} {self.height-points[0][1]:g} m " + " ".join(f"{x:g} {self.height-y:g} l" for x, y in points[1:])
+            if geometry.kind in {"line", "polyline"} and len(points) > 1:
+                width = geometry.stroke_width if geometry.kind == "polyline" else layer.line_width
+                x0, y0 = points[0]
+                path = f"{_pdf_extent(x0)} {_pdf_extent(self.height - y0)} m " + " ".join(
+                    f"{_pdf_extent(x)} {_pdf_extent(self.height - y)} l" for x, y in points[1:]
+                )
                 line_color = self._geometry_color(geometry, layer, 0)
                 line_stroke = " ".join(_pdf_extent(value) for value in line_color[:3])
                 state = stroke_state(line_color[3] * self._geometry_opacity(geometry, layer, 0))
                 # Keep joins and self-intersections in one stroke, with SVG's miter limit.
-                commands.append(f"q /{state} gs {line_stroke} RG {_pdf_extent(layer.line_width)} w 4 M {path} S Q")
+                commands.append(f"q /{state} gs {line_stroke} RG {_pdf_extent(width)} w 4 M {path} S Q")
             elif layer.mark == "area" and points:
                 outline = _area_outline(points, top + plot_height)
                 x0, y0 = outline[0]
