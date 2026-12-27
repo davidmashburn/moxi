@@ -327,17 +327,24 @@ struct MindMapApp:
                 if candidate.links[i].source == id or candidate.links[i].target == id:
                     candidate.links[i].label = text
                     break
+        # Validate and record the candidate before dismantling the editor.
+        # A rejected field must remain available for correction or Escape.
+        var resolved = self.prior
+        var changed = False
+        if not cancel:
+            changed = self.history.commit(resolved, candidate, self.expected)
         self.mode = MapMode.IDLE
         self.app.component.content_dirty = False
         self.app.component.editor = -1
         _ = invoke_canvas(self.app, CanvasCommand.LEAVE_CONTROLS)
-        self.doc = self.prior
+        self.doc = resolved^
         var restored_text = String()
         if self.prior.contains(id):
             restored_text = self.prior.topics[self.prior.at(id)].text
         self.app.component.mounts[index].child = TopicControl(restored_text)
         if not cancel:
-            _ = self.commit(candidate, "Topic committed")
+            self.app.component.state.status = "Topic committed" if changed else "No change; history unchanged"
+            self.sync()
         else:
             self.history.highwater = max(self.history.highwater, candidate.next_id)
             self.doc.next_id = max(self.doc.next_id, candidate.next_id)
@@ -884,6 +891,19 @@ struct MindMapApp:
         if self.mode == MapMode.EDIT:
             var index = self.app.component.mount_index(self.edit_id)
             var composing = self.app.component.mounts[index].child.input.has_composition()
+            if event.kind == KEY_DOWN_KIND:
+                var binding = self.app.component.application_command(event, HostPlatform.MACOS)
+                var command = MapCommand(binding.value)
+                if command == MapCommand.SAVE or command == MapCommand.SAVE_AS:
+                    # Resolve the edit before handing storage a document, even
+                    # when Shift+Tab has moved keyboard focus to the canvas.
+                    if composing:
+                        return True
+                    if self.expected != self.history.generation:
+                        self.finish_edit()
+                    else:
+                        self.execute(command)
+                    return True
             if event.kind == KEY_DOWN_KIND and not composing:
                 if event.key == KEY_ESCAPE:
                     self.finish_edit(True)

@@ -8,10 +8,11 @@ from moxi_mindmap.codec import encode, decode
 from moxi_mindmap.topic_control import EditorField
 
 
-def key(mut map: MindMapApp, code: Int) raises:
+def key(mut map: MindMapApp, code: Int, modifiers: Int = 0) raises:
     var event = Event()
     event.kind = KEY_DOWN_KIND
     event.key = code
+    event.modifiers = modifiers
     _ = map.dispatch(event)
 
 
@@ -88,10 +89,65 @@ def check_controls(doc: MindMapDocument) raises:
     print("PASS same-owner, cancel/follow-up, metadata and provisional creation controls")
 
 
+def check_save(doc: MindMapDocument, field: EditorField, tab_out: Bool, save_as: Bool) raises:
+    var map = MindMapApp(doc)
+    map.select(2)
+    map.begin_edit(field)
+    type_text(map, "-draft")
+    if tab_out:
+        key(map, KEY_TAB, MOD_SHIFT)
+    key(map, 115, MOD_COMMAND | MOD_SHIFT if save_as else MOD_COMMAND)
+    var expected = MapCommand.SAVE_AS if save_as else MapCommand.SAVE
+    if map.pending != expected or map.mode != MapMode.IDLE or map.history.cursor != 1:
+        raise Error("Save shortcut failed to publish the active field before requesting storage")
+    var reopened = decode(encode(map.doc))
+    var topic = reopened.topics[reopened.at(2)]
+    if (topic.text != "A-draft" if field == EditorField.LABEL else topic.note != "-draft"):
+        raise Error("Save request contains the old field value")
+    key(map, KEY_DOWN)
+    if map.pending != expected:
+        raise Error("Navigation displaced Save before the host drained it")
+    map.pending = MapCommand.NONE
+    map.execute(MapCommand.UNDO)
+    if encode(map.doc) != encode(doc):
+        raise Error("Editing then saving should make one undo step")
+
+
+def check_save_guards(doc: MindMapDocument, retry: Bool) raises:
+    var map = MindMapApp(doc)
+    map.select(2)
+    map.begin_edit()
+    var index = map.app.component.mount_index(2)
+    map.app.component.mounts[index].child.input.set_composition("候", 0, 1)
+    key(map, 115, MOD_COMMAND)
+    if map.mode != MapMode.EDIT or map.pending != MapCommand.NONE or not map.app.component.mounts[index].child.input.has_composition():
+        raise Error("Save must not commit or discard marked text")
+    map.app.component.mounts[index].child.input.clear_composition()
+    map.app.component.mounts[index].child.input.text = "invalid\x00draft"
+    key(map, 115, MOD_COMMAND)
+    if map.mode != MapMode.EDIT or map.pending != MapCommand.NONE or map.editor_text(index) != "invalid\x00draft" or map.history.cursor != 0:
+        raise Error("A rejected Save must keep the draft available for correction")
+    if retry:
+        map.app.component.mounts[index].child.input.text = "Corrected"
+        key(map, 115, MOD_COMMAND)
+        if map.pending != MapCommand.SAVE or labels(map) != "Corrected / B" or map.history.cursor != 1:
+            raise Error("Correcting the draft must allow one successful Save")
+        return
+    key(map, KEY_ESCAPE)
+    if labels(map) != "A / B" or map.history.cursor != 0:
+        raise Error("A rejected draft must still cancel cleanly")
+
+
 def main() raises:
     var doc = MindMapDocument("Root")
     _ = doc.create(doc.root, 0, "A")
     _ = doc.create(doc.root, 1, "B")
+    for field in List[EditorField]([EditorField.LABEL, EditorField.NOTE]):
+        for tab_out in List[Bool]([True, False]):
+            for save_as in List[Bool]([True, False]):
+                check_save(doc, field, tab_out, save_as)
+    check_save_guards(doc, True)
+    check_save_guards(doc, False)
     var map = MindMapApp(doc)
     map.select(2)
     key(map, KEY_F2)
