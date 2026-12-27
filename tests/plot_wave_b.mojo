@@ -563,7 +563,75 @@ def check_polar_weights() raises:
     test_check(abs(dx * dx + dy * dy - .9193954) < 1e-5)
 
 
+def gauge_spec() -> PlotSpec:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_GAUGE, "gauge", "x", "measurement")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].stat_low_field = "minimum"
+    spec.layers[0].stat_high_field = "maximum"
+    return spec^
+
+
+def gauge_data(low: Float64, high: Float64, value: Float64, integer: Bool = False) -> PlotDataTable:
+    var data = PlotDataTable()
+    for field in [String("minimum"), String("maximum"), String("measurement")]:
+        if integer:
+            _ = data.add_int_column(field)
+        else:
+            _ = data.add_float64_column(field)
+    _ = data.append_with_key(701, 0, 0)
+    if integer:
+        _ = data.set_int_field("minimum", 0, Int64(low))
+        _ = data.set_int_field("maximum", 0, Int64(high))
+        _ = data.set_int_field("measurement", 0, Int64(value))
+    else:
+        _ = data.set_float64_field("minimum", 0, low)
+        _ = data.set_float64_field("maximum", 0, high)
+        _ = data.set_float64_field("measurement", 0, value)
+    return data^
+
+
+def needle_equal(left: PlotView, right: PlotView) -> Bool:
+    if len(left.runtime.plot.series) == 0 or len(right.runtime.plot.series) == 0:
+        return False
+    ref a = left.runtime.plot.series[0].points
+    ref b = right.runtime.plot.series[0].points
+    if len(a) != 5 or len(b) != 5:
+        return False
+    for i in range(len(a)):
+        if a[i].part == "needle":
+            return (b[i].part == "needle" and abs(a[i].x - b[i].x) < 1e-6
+                    and abs(a[i].y - b[i].y) < 1e-6
+                    and abs(a[i].x2 - b[i].x2) < 1e-6
+                    and abs(a[i].y2 - b[i].y2) < 1e-6)
+    return False
+
+
+def check_gauge_precision() raises:
+    var least = bitcast[DType.float64](UInt64(1))
+    var spec = gauge_spec()
+    var frame = Rect(0, 0, 640, 480)
+    var ordinary = PlotView(spec, gauge_data(0, 1, .25), frame)
+    for data in [
+        gauge_data(1e8, 1e8 + 16, 1e8 + 4),
+        gauge_data(1e9, 1e9 + 16, 1e9 + 4, True),
+        gauge_data(0, 4 * least, least),
+    ]:
+        test_check(spec.validate_data(data))
+        var view = PlotView(spec, data, frame)
+        test_check(needle_equal(ordinary, view))
+    for bad in [
+        gauge_data(1e9 + 1, 1e9, 1e9),
+        gauge_data(-1e15 - 1, 0, 0),
+        gauge_data(0, 1e15 + 1, 0),
+    ]:
+        test_check(not spec.validate_data(bad))
+        test_check(not ordinary.replace_data(bad))
+        test_check(not ordinary.request_data(bad))
+
+
 def main() raises:
+    check_gauge_precision()
     check_polar_weights()
     check_radar_weights()
     check_stream_scales()

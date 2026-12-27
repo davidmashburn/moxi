@@ -137,7 +137,7 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
     if mark == PLOT_GAUGE:
         if data.row_count() != 1:
             return False
-        if layer.stat_low_field != "" and data.float_field_at(layer.stat_low_field,0) >= data.float_field_at(layer.stat_high_field,0):
+        if layer.stat_low_field != "" and _scalar_value(data, layer.stat_low_field, 0) >= _scalar_value(data, layer.stat_high_field, 0):
             return False
     if _grid(mark):
         var low = _scalar_value(data,layer.y2_field,0)
@@ -270,8 +270,8 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
     var mark = layer.mark
     var n = data.row_count()
     var values = List[Float64]()
-    # Preserve the radius ratio before projecting into scene coordinates.
-    var typed = mark == PLOT_POLAR
+    # Preserve polar radii and gauge offsets until projection.
+    var typed = mark == PLOT_POLAR or mark == PLOT_GAUGE
     var lo = _scalar_value(data, layer.y_field, 0) if typed else Float64(data.float_field_at(layer.y_field,0))
     var hi = lo
     var total = Float64(0.0)
@@ -330,8 +330,8 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
                 angle -= span
     elif mark == PLOT_GAUGE:
         result.layout_labels.append(PlotLayoutLabel(_gauge_value(data, layer.y_field), 0, -.35, 0, 0, False))
-        var minimum = Float64(data.float_field_at(layer.stat_low_field,0)) if layer.stat_low_field != "" else 0.0
-        var maximum = Float64(data.float_field_at(layer.stat_high_field,0)) if layer.stat_high_field != "" else 100.0
+        var minimum = _scalar_value(data, layer.stat_low_field, 0) if layer.stat_low_field != "" else 0.0
+        var maximum = _scalar_value(data, layer.stat_high_field, 0) if layer.stat_high_field != "" else 100.0
         var breaks: List[Float64] = [0,.2,.8,1]
         for j in range(3):
             _sector(result,layer,data,0,String("band:",j),-3*pi/4-3*pi/2*breaks[j+1],-3*pi/4-3*pi/2*breaks[j],1,.7,_color(j),False)
