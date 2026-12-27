@@ -1656,8 +1656,10 @@ class Figure:
                 raster.area(_area_outline(points, top + plot_height), color)
             elif layer.mark == "box":
                 for x, y in points:
-                    raster.rect(x - 7, y - 5, 14, 10, color)
-                    raster.line((x - 9, y), (x + 9, y), 1.0, (36, 50, 74, 255))
+                    height = max(4.0, plot_height / 12.0)
+                    raster.rect(x - 7, y - height / 2, 14, height, color)
+                    median_y = math.floor(y) + 0.5
+                    raster.line((x - 9, median_y), (x + 9, median_y), 1.0, (36, 50, 74, 255))
             else:
                 for index, (x, y) in enumerate(points):
                     opacity = self._geometry_opacity(geometry, layer, index)
@@ -1778,11 +1780,14 @@ class Figure:
                 for x, y in points:
                     commands.append(f"{color} {x-bar_width/2:g} {self.height-max(y, baseline):g} {bar_width:g} {abs(baseline-y):g} re f")
             elif layer.mark == "box":
-                for index, (x, y) in enumerate(points):
-                    radius = max(1.0, self._geometry_size(geometry, layer, index) / 2.0)
-                    point_color = self._geometry_color(geometry, layer, index)
-                    fill = f"{point_color[0]:g} {point_color[1]:g} {point_color[2]:g} rg"
-                    commands.append(f"{fill} {x-radius:g} {self.height-y-radius:g} {radius*2:g} {radius*2:g} re f")
+                box_fill = " ".join(_pdf_extent(value) for value in (red, green, blue))
+                box_stroke = " ".join(_pdf_extent(value / 255) for value in (36, 50, 74))
+                state = fill_state(alpha * layer.opacity)
+                height = max(4.0, plot_height / 12.0)
+                for x, y in points:
+                    median = self.height - y
+                    commands.append(f"q /{state} gs {box_fill} rg {x-7:g} {median-height/2:g} 14 {height:g} re f Q")
+                    commands.append(f"{box_stroke} RG 1 w {x-9:g} {median:g} m {x+9:g} {median:g} l S")
             else:
                 for index, (x, y) in enumerate(points):
                     # A round-capped zero-length stroke is a vector circle.
