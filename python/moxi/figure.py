@@ -1693,6 +1693,16 @@ class Figure:
             opacity = max(0.0, min(1.0, alpha))
             return fill_opacities.setdefault(opacity, f"Fill{len(fill_opacities)}")
 
+        def rectangle(x: float, top_y: float, width: float, height: float, ink: ColorValue, opacity: float) -> str:
+            rgb = " ".join(_pdf_extent(value) for value in ink[:3])
+            # Anchor the painted height at the SVG top, including minimum-size bins.
+            bounds = " ".join(_pdf_extent(value) for value in (x, self.height - top_y - height, width, height))
+            command = f"{rgb} rg {bounds} re f"
+            alpha = ink[3] * opacity
+            if alpha >= 1.0:
+                return command
+            return f"q /{fill_state(alpha)} gs {command} Q"
+
         commands = ["q 1 1 1 rg 0 0 %g %g re f Q" % (self.width, self.height)]
         if self._uses_cartesian_axes():
             baseline = self.height - top - plot_height
@@ -1703,7 +1713,6 @@ class Figure:
                 continue
             points = geometry.points
             red, green, blue, alpha = layer.color
-            color = f"{red:g} {green:g} {blue:g} rg"
             if geometry.kind == "line" and len(points) > 1:
                 path = f"{points[0][0]:g} {self.height-points[0][1]:g} m " + " ".join(f"{x:g} {self.height-y:g} l" for x, y in points[1:])
                 line_color = self._geometry_color(geometry, layer, 0)
@@ -1775,16 +1784,17 @@ class Figure:
                 if geometry.empty_share:
                     continue
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
-                    rect_color = self._geometry_color(geometry, layer, index)
-                    fill = f"{rect_color[0]:g} {rect_color[1]:g} {rect_color[2]:g} rg"
-                    width = _pdf_extent(max(geometry.rect_min_size, x1-x0))
-                    height = _pdf_extent(max(geometry.rect_min_size, y1-y0))
-                    commands.append(f"{fill} {x0:g} {self.height-y1:g} {width} {height} re f")
+                    commands.append(rectangle(
+                        x0, y0, max(geometry.rect_min_size, x1 - x0), max(geometry.rect_min_size, y1 - y0),
+                        self._geometry_color(geometry, layer, index), self._geometry_opacity(geometry, layer, index),
+                    ))
             elif layer.mark in {"bar", "column", "histogram"}:
                 baseline = top + plot_height
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
-                    commands.append(f"{color} {x-bar_width/2:g} {self.height-max(y, baseline):g} {bar_width:g} {abs(baseline-y):g} re f")
+                    commands.append(rectangle(
+                        x - bar_width / 2, min(y, baseline), bar_width, abs(baseline - y), layer.color, layer.opacity,
+                    ))
             elif layer.mark == "box":
                 box_fill = " ".join(_pdf_extent(value) for value in (red, green, blue))
                 box_stroke = " ".join(_pdf_extent(value / 255) for value in (36, 50, 74))
