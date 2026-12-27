@@ -146,6 +146,40 @@ def journey(root: String, phase: String) raises:
     print("PASS fresh recovery, subsequent edit and explicit save")
 
 
+def check_provisional_recovery(root: String, command: MapCommand) raises:
+    var doc = MindMapDocument("Recovery")
+    var branch = doc.create(doc.root, 0, "Existing branch")
+    var map = MindMapApp(doc)
+    var session = LocalSession(map.history.generation)
+    var path = root + "/insertion-" + String(command.value) + ".moxi"
+    session.draft = LocalFile(path)
+    map.select(branch)
+    map.execute(MapCommand.STYLE)
+    var generation = map.history.generation
+    var committed = encode(map.doc)
+    require(generation == 1, "Expected an edit awaiting recovery")
+    map.execute(command)
+    require(map.provisional and encode(map.doc) != committed, "Missing insertion preview")
+    _ = session.recover(map.committed_document(), map.history.generation)
+    var draft = LocalFile(path)
+    require(encode(draft.load(True)) == committed, "Provisional insertion leaked into recovery")
+    var cancelled = map.committed_document()
+    # Escape still reserves the provisional ID for the live history.
+    cancelled.next_id = map.doc.next_id
+    map.finish_edit(cancel=True)
+    require(map.history.generation == generation and encode(map.doc) == encode(cancelled), "Cancel changed committed state")
+    _ = session.recover(map.committed_document(), map.history.generation)
+    require(encode(draft.load(True)) == committed, "Cancelled insertion survived recovery")
+
+    map.select(branch)
+    map.execute(command)
+    var created = map.edit_id
+    map.finish_edit()
+    _ = session.recover(map.committed_document(), map.history.generation)
+    require(map.history.generation == generation + 1 and map.doc.contains(created), "Insertion did not commit")
+    require(encode(draft.load(True)) == encode(map.doc), "Committed insertion missing from recovery")
+
+
 def main() raises:
     var root = argv()[1]
     if len(argv()) == 3 and argv()[2] == SYNC_FAILURE:
@@ -154,6 +188,10 @@ def main() raises:
     if len(argv()) == 3:
         journey(root, argv()[2])
         return
+    check_provisional_recovery(root, MapCommand.CHILD)
+    check_provisional_recovery(root, MapCommand.SIBLING)
+    check_provisional_recovery(root, MapCommand.PREVIOUS)
+    check_provisional_recovery(root, MapCommand.PARENT)
     var session = LocalSession()
     session.draft = LocalFile(root + "/draft.moxi")
     var doc = MindMapDocument("First edit")

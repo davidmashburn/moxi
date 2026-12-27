@@ -321,6 +321,10 @@ def main() raises:
             changed = map.dispatch(event) or changed
             if editing and map.app.is_clipboard_command(event) and (event.key == KEY_C or event.key == KEY_X):
                 clipboard.copy(map.app.clipboard_text())
+            # Handle a file command against the document that requested it.
+            # Later queued input belongs to the next pass through the loop.
+            if map.pending != MapCommand.NONE:
+                break
             event = window.poll_event()
         var pending = map.pending
         map.pending = MapCommand.NONE
@@ -358,7 +362,7 @@ def main() raises:
             changed = True
         # Recovery still runs after a cancelled chooser or failed explicit save.
         try:
-            var warning = storage.recover(map.doc, map.history.generation)
+            var warning = storage.recover(map.committed_document(), map.history.generation)
             if warning != "":
                 map.status(warning)
                 changed = True

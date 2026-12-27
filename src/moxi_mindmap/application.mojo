@@ -295,6 +295,13 @@ struct MindMapApp:
     def editor_text(self, index: Int) -> String:
         return self.app.component.mounts[index].child.input.text
 
+    def committed_document(self) -> ref[origin_of(self.doc, self.prior)] MindMapDocument:
+        # Insertion previews can already have moved a subtree. Recovery belongs
+        # to the last committed generation, even when a previous write is retried.
+        if self.mode == MapMode.EDIT and self.provisional and self.expected == self.history.generation:
+            return self.prior
+        return self.doc
+
     def finish_edit(mut self, cancel: Bool = False) raises:
         if self.mode != MapMode.EDIT:
             return
