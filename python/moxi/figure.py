@@ -254,6 +254,8 @@ class _Raster:
         self.width = width
         self.height = height
         self.pixels = bytearray([255, 255, 255, 255] * (width * height))
+        self._coverage = bytearray()
+        self._stroke_id = 0
 
     def blend(self, x: int, y: int, color: RGBA) -> None:
         if x < 0 or y < 0 or x >= self.width or y >= self.height:
@@ -272,37 +274,40 @@ class _Raster:
                 self.blend(px, py, color)
 
     def circle(self, x: float, y: float, radius: float, color: RGBA,
-               coverage: Optional[bytearray] = None) -> None:
+               stroke_id: int = 0) -> None:
         left, right = int(math.floor(x - radius)), int(math.ceil(x + radius))
         top, bottom = int(math.floor(y - radius)), int(math.ceil(y + radius))
         for py in range(max(0, top), min(self.height, bottom + 1)):
             for px in range(max(0, left), min(self.width, right + 1)):
                 if (px + 0.5 - x) ** 2 + (py + 0.5 - y) ** 2 <= radius * radius:
-                    if coverage is not None:
+                    if stroke_id:
                         index = py * self.width + px
-                        if coverage[index]:
+                        if self._coverage[index] == stroke_id:
                             continue
-                        coverage[index] = 1
+                        self._coverage[index] = stroke_id
                     self.blend(px, py, color)
 
-    def line(self, start: Tuple[float, float], end: Tuple[float, float], width: float, color: RGBA,
-               coverage: Optional[bytearray] = None) -> None:
-        x0, y0 = start
-        x1, y1 = end
-        distance = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) * 2)))
-        radius = max(0.5, width / 2.0)
-        for index in range(distance + 1):
-            amount = index / distance
-            self.circle(x0 + (x1 - x0) * amount, y0 + (y1 - y0) * amount, radius, color, coverage)
+    def line(self, start: Tuple[float, float], end: Tuple[float, float], width: float, color: RGBA) -> None:
+        self.polyline((start, end), width, color)
 
     def polyline(self, points: Sequence[Tuple[float, float]], width: float, color: RGBA) -> None:
         if not color[3]:
             return
-        # The discs along a stroke overlap at joins and on retraced segments.
-        # Blend once per pixel for this path, then start fresh for the next.
-        coverage = bytearray(self.width * self.height) if color[3] < 255 else None
-        for start, end in zip(points, points[1:]):
-            self.line(start, end, width, color, coverage)
+        # Overlapping discs in one stroke blend only once. Reuse the coverage
+        # buffer for separate strokes, clearing it before any byte ID repeats.
+        stroke_id = 0
+        if color[3] < 255:
+            if self._stroke_id == 255 or not self._coverage:
+                self._coverage = bytearray(self.width * self.height)
+                self._stroke_id = 0
+            self._stroke_id += 1
+            stroke_id = self._stroke_id
+        radius = max(0.5, width / 2.0)
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            distance = max(1, int(math.ceil(math.hypot(x1 - x0, y1 - y0) * 2)))
+            for index in range(distance + 1):
+                amount = index / distance
+                self.circle(x0 + (x1 - x0) * amount, y0 + (y1 - y0) * amount, radius, color, stroke_id)
 
     def area(self, points: Sequence[Tuple[float, float]], color: RGBA) -> None:
         # Match SVG's nonzero fill rule. Folded paths can visit an interval
