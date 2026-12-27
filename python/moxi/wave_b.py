@@ -6,7 +6,7 @@ Regular contours use marching squares with the dataviz 0.15.0 center rule.
 """
 from enum import Enum
 from sys import float_info
-from math import cos, sin, pi, sqrt, exp, isfinite, floor, fsum, ulp
+from math import cos, sin, pi, sqrt, exp, isfinite, floor, fsum
 from .specialized import Glyph, GlyphKind, Layout, PALETTE, INK
 from ._scalar import scalar_color, scalar_level_labels, scalar_band_labels
 
@@ -214,18 +214,18 @@ def layout(layer, data, width=560., height=416., *, for_render=False):
         glyphs.sort(key=lambda glyph: glyph.kind is GlyphKind.POINT)
     elif mark in DISTRIBUTIONS:
         groups=list(dict.fromkeys(cats));xd=(-.5,len(groups)-.5)
+        group_rows = [[i for i,c in enumerate(cats) if c==category] for category in groups]
         axis = None
         if for_render and mark in (WaveBMark.VIOLIN, WaveBMark.RIDGELINE):
-            # When adjacent input floats are a pixel apart, interpolating in
-            # source units can collapse the sample grid. Project each group's
-            # endpoints onto one shared axis before interpolating its curve.
+            # Interpolate on a shared unit axis. Rounding each sample back
+            # to a source float can distort even a distinct sample grid when
+            # a narrow group shares its axis with distant observations.
             low, high = min(v), max(v)
-            pixels = height if mark is WaveBMark.VIOLIN else width
-            if low < high and high-low <= max(ulp(low), ulp(high))*max(pixels, KDE_SAMPLES):
+            if low < high:
                 axis = low, high-low
                 yd = _extent((0., 1.))
-        for g,category in enumerate(groups):
-            ids=[i for i,c in enumerate(cats) if c==category];values=[v[i] for i in ids]
+        for g,ids in enumerate(group_rows):
+            values=[v[i] for i in ids]
             if mark is WaveBMark.BEESWARM:
                 pixels=[floor((yd[1]-value)/(yd[1]-yd[0])*height+.5) for value in values]
                 order=sorted(range(len(ids)),key=lambda j:(pixels[j],j));start=0
