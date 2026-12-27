@@ -444,7 +444,60 @@ def check_stream_scales() raises:
             test_check(view.runtime.hit_test(Point(area.x + area.width * .30, area.y + area.height * .34), 0).row_key == 50)
 
 
+def radar_spec(supplied: Bool) -> PlotSpec:
+    var spec = PlotSpec()
+    _ = spec.add_catalog_mark(PLOT_RADAR, "radar", "indicator", "weight")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].series_fields_json = "[\"weight\",\"other\"]"
+    if supplied:
+        spec.layers[0].y2_field = "maximum"
+    return spec^
+
+
+def radar_data(unit: Float64) -> PlotDataTable:
+    var data = PlotDataTable()
+    _ = data.add_string_column("indicator")
+    _ = data.add_float64_column("weight")
+    _ = data.add_float64_column("other")
+    _ = data.add_float64_column("maximum")
+    for i in range(4):
+        _ = data.append_with_key(101 + i, Float32(i), 0)
+        _ = data.set_string_field("indicator", i, String("indicator-", i))
+        _ = data.set_float64_field("weight", i, unit)
+        _ = data.set_float64_field("other", i, 2 * unit)
+        _ = data.set_float64_field("maximum", i, 2 * unit)
+    return data^
+
+
+def check_radar_weights() raises:
+    var least = bitcast[DType.float64](UInt64(1))
+    var rounded = Float64(bitcast[DType.float32](UInt32(1))) * .625
+    for supplied in [False, True]:
+        var spec = radar_spec(supplied)
+        for unit in [Float64(1), rounded, least]:
+            var data = radar_data(unit)
+            test_check(spec.validate_data(data))
+            var view = PlotView(spec, data, Rect(0, 0, 640, 480))
+            # The east spoke stays half full in the first series.
+            test_check(view.runtime.plot.series[0].points[6].x == .5)
+            test_check(view.runtime.plot.series[0].points[15].x == 1)
+        var fields: List[String] = ["weight", "other"]
+        if supplied:
+            fields.append("maximum")
+        var good = radar_data(1)
+        var current = PlotView(spec, good, Rect(0, 0, 640, 480))
+        for field in fields:
+            for value in [-least, Float64(1e15) + 1]:
+                var bad = good.clone()
+                _ = bad.set_float64_field(field, 0, value)
+                test_check(not current.replace_data(bad))
+                test_check(not current.request_data(bad))
+                test_check(not current.pending_data_valid)
+                test_check(current.runtime.plot.series[0].points[6].x == .5)
+
+
 def main() raises:
+    check_radar_weights()
     check_stream_scales()
     check_distribution_projection()
     for mark in [PLOT_PIE, PLOT_DONUT, PLOT_RADIALBAR]:

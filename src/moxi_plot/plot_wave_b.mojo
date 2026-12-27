@@ -116,7 +116,7 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
         if not data.field_is_valid(layer.x_field, i):
             return False
         var v = Float64(data.float_field_at(layer.y_field, i))
-        if layer.mark == PLOT_STREAMGRAPH:
+        if layer.mark == PLOT_STREAMGRAPH or layer.mark == PLOT_RADAR:
             v = _scalar_value(data, layer.y_field, i)
             if v > 1e15:
                 return False
@@ -129,11 +129,13 @@ def _b_valid(layer: PlotLayer, data: PlotDataTable) -> Bool:
             return False
         if layer.mark == PLOT_RADAR or layer.mark == PLOT_STREAMGRAPH:
             for f in fields:
-                var sample = _scalar_value(data, f, i) if layer.mark == PLOT_STREAMGRAPH else Float64(data.float_field_at(f, i))
+                var sample = _scalar_value(data, f, i)
                 if sample < 0 or sample > 1e15:
                     return False
-            if layer.mark == PLOT_RADAR and layer.y2_field != "" and data.float_field_at(layer.y2_field,i) < 0.0:
-                return False
+            if layer.mark == PLOT_RADAR and layer.y2_field != "":
+                var bound = _scalar_value(data, layer.y2_field, i)
+                if bound < 0 or bound > 1e15:
+                    return False
     var mark = layer.mark
     if (mark == PLOT_PIE or mark == PLOT_DONUT or mark == PLOT_POLAR_BAR or mark == PLOT_NIGHTINGALE or mark == PLOT_RADIALBAR or mark == PLOT_POLAR) and maximum <= 0.0:
         return False
@@ -366,11 +368,11 @@ def _b_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Float32, he
             for i in range(n):
                 var maximum = Float64(0)
                 if layer.y2_field != "":
-                    maximum = Float64(data.float_field_at(layer.y2_field,i))
+                    maximum = _scalar_value(data, layer.y2_field, i)
                 else:
                     for f in fields:
-                        maximum = max(maximum,Float64(data.float_field_at(f,i)))
-                var frac = Float64(data.float_field_at(fields[j],i))/maximum if maximum > 0 else 0.0
+                        maximum = max(maximum,_scalar_value(data, f, i))
+                var frac = _scalar_value(data, fields[j], i)/maximum if maximum > 0 else 0.0
                 var angle = pi/2-2*pi*Float64(i)/Float64(n)
                 if j == 0:
                     # One name per spoke, even when a series is zero at this row.
