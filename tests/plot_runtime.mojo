@@ -243,6 +243,61 @@ def _check_hits(runtime: PlotRuntime, series: List[Int], points: List[Int], keys
         test_check(not runtime.selected.found())
 
 
+def _check_hidden_selection_changes():
+    var runtime = PlotRuntime(Rect(0, 0, 640, 480))
+    var a = runtime.plot.add_series("rows", Color(1, 0, 0, 1))
+    _ = runtime.plot.add_point_with_key(a, 1, 1, 7)
+    _ = runtime.plot.add_point_with_key(a, 2, 2, 8)
+    runtime.plot.fit_to_data()
+    var target = runtime.plot.screen_point(runtime.plot.series[0].points[0])
+    var click = Event(ClickEvent(target))
+    var blank = Event(ClickEvent(Point(300, 200)))
+    var selection = PlotSelection()
+    _ = selection.add(90)
+    runtime.set_linked_selection(selection)
+    test_check(runtime.selected_count() == 0)
+    # The linked view needs a refresh even if no local marker changes.
+    test_check(runtime.dispatch(blank))
+    test_check(runtime.selection().count() == 0)
+    test_check(not runtime.dispatch(blank))
+    runtime.set_linked_selection(selection)
+    runtime.clear_on_double_click = True
+    var clear = Event(ClickEvent(target))
+    clear.click_count = 2
+    test_check(runtime.dispatch(clear))
+    test_check(runtime.selection().count() == 0)
+    test_check(not runtime.dispatch(clear))
+    _ = selection.add(7)
+    runtime.set_linked_selection(selection)
+    test_check(runtime.selected_count() == 1)
+    test_check(runtime.dispatch(click))
+    test_check(runtime.selection().keys == [7])
+    test_check(not runtime.dispatch(click))
+    runtime.set_linked_selection(selection)
+    runtime.hovered = runtime.selected
+    var enter = Event(KeyEvent(KEY_ENTER))
+    test_check(runtime.dispatch(enter))
+    test_check(runtime.selection().keys == [7])
+    test_check(not runtime.dispatch(enter))
+    # Negative imperative keys identify local hits only.
+    _ = runtime.plot.add_point_with_key(a, 1.5, 1.5, -1)
+    var local = runtime.plot.screen_point(runtime.plot.series[0].points[2])
+    test_check(runtime.dispatch(Event(ClickEvent(local))))
+    test_check(runtime.selected.found() and runtime.selection().count() == 0)
+    runtime.hovered = runtime.selected
+    test_check(not runtime.dispatch(enter))
+    test_check(runtime.dispatch(clear))
+    test_check(not runtime.selected.found())
+    _ = selection.remove(7)
+    runtime.set_linked_selection(selection)
+    test_check(runtime.dispatch(Event(ClickEvent(local, MOD_SHIFT))))
+    test_check(runtime.selection().keys == [90])
+    runtime.hovered = runtime.selected
+    test_check(runtime.dispatch(enter))
+    test_check(runtime.selection().count() == 0)
+    test_check(not runtime.dispatch(enter))
+
+
 def _check_linked_selection():
     var runtime = PlotRuntime(Rect(0, 0, 320, 240))
     var color = Color(0, 0, 0, 1)
@@ -415,6 +470,7 @@ def main() raises:
     _check_painted_marker_visibility()
     _check_bullet_hits()
     _check_linked_selection()
+    _check_hidden_selection_changes()
     var runtime = PlotRuntime(Rect(0.0, 0.0, 320.0, 240.0))
     var series = runtime.plot.add_series("signal", Color(0.2, 0.8, 1.0, 1.0))
     _ = runtime.plot.add_point(series, 0.0, 0.0)

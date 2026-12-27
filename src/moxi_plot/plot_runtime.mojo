@@ -742,10 +742,11 @@ struct PlotRuntime:
         if not self.click_select_enabled:
             return False
         if self.clear_on_double_click and event.click_count == 2:
-            var changed = self.selected_count() > 0
+            var changed = self.selected_count() > 0 or self.linked_selection.count() > 0
             self.clear_selection()
             return changed
         var previous_selected = self.selected
+        var previous_keys = self.linked_selection.count()
         var next_selected: PlotHit
         if self.click_painted_circles:
             next_selected = self.plot.hit_painted_circle(event.position, self._selected_markers())
@@ -767,8 +768,11 @@ struct PlotRuntime:
             self._toggle_selection(next_selected)
         else:
             self._replace_selection(next_selected)
-        var changed = self._hit_changed(previous_selected, next_selected) or before != len(self.selected_hits)
-        return changed
+        return (
+            self._hit_changed(previous_selected, next_selected)
+            or before != len(self.selected_hits)
+            or previous_keys != self.linked_selection.count()
+        )
 
     def dispatch(mut self, event: Event) -> Bool:
         """Apply one pointer/scroll/key event and report visible state change."""
@@ -940,10 +944,11 @@ struct PlotRuntime:
             if event.key == KEY_LEFT or event.key == KEY_RIGHT or event.key == KEY_UP or event.key == KEY_DOWN:
                 return self._move_focus(event.key)
             if event.key == KEY_ENTER:
+                var previous_keys = self.linked_selection.count()
                 var next_selected = self.hovered
                 var changed = self._hit_changed(self.selected, next_selected) or len(self.selected_hits) != 1
                 self._replace_selection(next_selected)
-                return changed
+                return changed or previous_keys != self.linked_selection.count()
             if event.key == KEY_SPACE:
                 var before = len(self.selected_hits)
                 var previous_keys = self.linked_selection.count()
