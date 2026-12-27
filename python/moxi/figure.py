@@ -392,9 +392,9 @@ class Figure:
                         result["sample_index"] = row_index
                     elif source_rows:
                         result["source_rows"] = list(source_rows)
-            # Minimum-size bars and candles can overlap. Later bodies paint on top.
+            # Filled rectangles can overlap or share edges. Later bodies paint on top.
             rows = range(len(geometry.rects))
-            for row_index in reversed(rows) if layer.mark in _BODY_MARKS else rows:
+            for row_index in reversed(rows) if layer.mark in _FILLED_HIT_MARKS else rows:
                 source_rows = geometry.source_groups[row_index] if geometry.source_groups else ()
                 if geometry.source_groups and not source_rows:
                     continue

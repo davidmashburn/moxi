@@ -53,6 +53,11 @@ For histogram, density, heatmap and hexbin hits, `source_rows` lists the
 zero-based input rows contributing to the bin in input order. `row_index`
 is the first of those rows. Empty bins have no selection target.
 
+Histogram, heatmap and hexbin hits use inclusive bin rectangle bounds.
+If several visible occupied bin rectangles contain a point, the one painted last
+wins, both within a layer and across layers. Hit tolerance does not expand
+these bounds. Empty neighboring bins do not suppress occupied edge hits.
+
 Regression hits report the input rows with finite x/y pairs in `source_rows`,
 in input order, and use the first contributor as `row_index`. `sample_index`
 identifies the generated fit sample independently of input row identity.
