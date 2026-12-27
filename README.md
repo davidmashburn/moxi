@@ -34,6 +34,7 @@ this reconciliation does not schedule them.
 
 ## Owning plans
 
+- [Native vector editor](docs/design/native-vector-editor.md) — Pencil-first iPad drawing, million-object documents, bounded memory and disk use, Illustrator-style tools and Inkscape-compatible SVG editing.
 - [Next experiments for Moxi](docs/design/next-experiments-december-23.md) — 50 comparisons for saving, recovery, editing, visualization and the product examples.
 - [Two people editing one calculation](docs/design/overnight-december-23.md) — proposed December 22–23 work on collaborative editing, installation, canvas performance and exports.
 
