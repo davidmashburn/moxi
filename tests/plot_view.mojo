@@ -277,6 +277,35 @@ def check_bin_sources() raises:
     test_check(view.rebuild_if_dirty())
     test_check(view.runtime.plot.point_count(2) > 0)
 
+    # A summarizing transform drops both original and calculated fields.
+    # Neither a rejected eager change nor a queued one can retire valid work.
+    var named = bin_source(5, True)
+    test_check(view.request_data(named))
+    var discarded = PlotSpec()
+    discarded.add_rolling_mean("y", "value", 2)
+    _ = discarded.add_density("distribution", "y", 4)
+    _ = discarded.add_histogram("missing", "value", 4)
+    test_check(not discarded.validate_data(data))
+    view.replace_spec(discarded, data)
+    test_check(not view.request_spec(discarded, data))
+    var other_axis = PlotSpec()
+    _ = other_axis.add_density("distribution", "y", 4)
+    _ = other_axis.add_heatmap("missing", "x", "value", 2, 2)
+    test_check(not other_axis.validate_data(named))
+    var bound = PlotSpec()
+    _ = bound.add_density("distribution", "y", 4)
+    _ = bound.add_line("missing", "x", "value", Color(0.2, 0.8, 1, 1))
+    test_check(not bound.validate_data(named))
+    test_check(view.rebuild_if_dirty() and view.data_table_csv() == named.csv())
+    test_check(view.spec.to_json() == grid.to_json())
+
+    var recreated = PlotSpec()
+    _ = recreated.add_density("distribution", "y", 4)
+    recreated.add_rolling_mean("y", "value", 2)
+    _ = recreated.add_histogram("frequency", "value", 4)
+    test_check(view.request_spec(recreated, data))
+    test_check(view.rebuild_if_dirty() and view.runtime.plot.point_count(2) == 4)
+
 
 def check_snapshot_identity() raises:
     var spec = PlotSpec("Local table versions")
@@ -333,7 +362,35 @@ def check_snapshot_identity() raises:
     test_check(not view.request_data(other.clone()))
 
 
+def check_transform_replacement() raises:
+    var data = bin_source(4, True)
+    var incomplete = bin_source(5, False)
+    var valid = PlotSpec()
+    _ = valid.add_ecdf("distribution", "value")
+    var view = PlotView(valid, data, Rect(0, 0, 640, 480))
+    var next_data = bin_source(6, True)
+    test_check(view.request_data(next_data))
+    test_check(not view.replace_data(incomplete))
+    test_check(not view.request_data(incomplete))
+
+    var lost = PlotSpec()
+    _ = lost.add_ecdf("distribution", "x")
+    lost.add_sort("value")
+    test_check(not lost.validate_data(data))
+    test_check(not view.request_spec(lost, data))
+    view.replace_spec(lost, data)
+    test_check(view.rebuild_if_dirty() and view.runtime.plot.point_count(1) == 6)
+
+    var grouped = PlotSpec()
+    grouped.add_group("value")
+    _ = grouped.add_scatter("totals", "value", "count")
+    test_check(view.request_spec(grouped, data))
+    test_check(not view.request_data(incomplete))
+    test_check(view.rebuild_if_dirty() and view.data_table_csv() == data.csv())
+
+
 def main() raises:
+    check_transform_replacement()
     check_snapshot_identity()
     check_bin_sources()
     test_check(svg_has_finite_values('<text dominant-baseline="alphabetic">A</text>'))

@@ -10,6 +10,12 @@ from .plot_point import SCALE_LINEAR
 from .plot_spec_names import (
     TYPE_QUANTITATIVE,
     INTERACTION_HOVER,
+    TRANSFORM_AGGREGATE,
+    TRANSFORM_BIN,
+    TRANSFORM_CALCULATE,
+    TRANSFORM_GROUP,
+    TRANSFORM_ROLLING_MEAN,
+    TRANSFORM_STACK,
     TRANSFORM_BOX,
     TRANSFORM_DENSITY,
     TRANSFORM_ECDF,
@@ -86,41 +92,44 @@ struct PlotTransform(ImplicitlyCopyable):
         self.mean = False
 
 
-def _derived_field_available(
+def _field_available(
     transforms: List[PlotTransform],
     field: String,
+    initially_available: Bool,
     before: Int = -1,
 ) -> Bool:
-    """Check for an output available before a transform or at the final layer."""
+    """Track a field through the actual schema before an input or final layer."""
+    var available = initially_available
     for index in range(before if before >= 0 else len(transforms)):
         var transform = transforms[index]
-        if transform.output_field == field:
-            return True
-        if transform.kind == TRANSFORM_HISTOGRAM or transform.kind == TRANSFORM_DENSITY:
-            if field == "x" or field == "y" or field == "x2" or field == "count":
-                return True
-        elif transform.kind == TRANSFORM_ECDF:
-            if field == "x" or field == "y":
-                return True
+        if transform.kind == TRANSFORM_AGGREGATE or transform.kind == TRANSFORM_GROUP:
+            available = (
+                field == "x" or field == "y"
+                or field == transform.field or field == transform.output_field
+            )
+        elif transform.kind == TRANSFORM_HISTOGRAM or transform.kind == TRANSFORM_DENSITY:
+            available = field == "x" or field == "y" or field == "x2" or field == "count"
+        elif transform.kind == TRANSFORM_ECDF or transform.kind == TRANSFORM_REGRESSION:
+            available = field == "x" or field == "y"
         elif transform.kind == TRANSFORM_BOX:
-            if (
-                field == "group"
-                or field == "x"
-                or field == "y"
-                or field == "y2"
-                or field == "low"
-                or field == "high"
-                or field == "median"
-                or field == "count"
-            ):
-                return True
+            available = (
+                field == "group" or field == "x" or field == "y"
+                or field == "x2" or field == "y2" or field == "low"
+                or field == "high" or field == "median" or field == "count"
+            )
         elif transform.kind == TRANSFORM_HEATMAP or transform.kind == TRANSFORM_HEXBIN:
-            if field == "x" or field == "y" or field == "x2" or field == "y2" or field == "count":
-                return True
-        elif transform.kind == TRANSFORM_REGRESSION:
-            if field == "x" or field == "y":
-                return True
-    return False
+            available = (
+                field == "x" or field == "y" or field == "x2"
+                or field == "y2" or field == "count"
+            )
+        elif (
+            transform.kind == TRANSFORM_CALCULATE
+            or transform.kind == TRANSFORM_BIN
+            or transform.kind == TRANSFORM_ROLLING_MEAN
+            or transform.kind == TRANSFORM_STACK
+        ) and transform.output_field == field:
+            available = True
+    return available
 
 
 struct PlotScaleSpec(ImplicitlyCopyable):

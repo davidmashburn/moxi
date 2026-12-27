@@ -30,12 +30,6 @@ from .plot_spec import PlotSpec, plot_from_spec
 from .plot_marks import PLOT_PARALLEL, PLOT_BUMP, PLOT_ARC_DIAGRAM
 from .plot_wave_b import _wave_b
 from .plot_spec_types import PlotLayoutVersion
-from .plot_spec_names import (
-    TRANSFORM_DENSITY,
-    TRANSFORM_HEATMAP,
-    TRANSFORM_HEXBIN,
-    TRANSFORM_HISTOGRAM,
-)
 from .plot_layout_c import _wave_c
 from .plot_data import COLUMN_STRING, COLUMN_CATEGORY
 from moxi.scene import Scene
@@ -57,17 +51,7 @@ def _catalog_trace_spec(spec: PlotSpec) -> Bool:
 
 def _validate_replacement(spec: PlotSpec) -> Bool:
     """Whether this recipe needs source validation before replacing snapshots."""
-    if _wave_b_spec(spec) or _catalog_trace_spec(spec):
-        return True
-    for transform in spec.transforms:
-        if (
-            transform.kind == TRANSFORM_HISTOGRAM
-            or transform.kind == TRANSFORM_DENSITY
-            or transform.kind == TRANSFORM_HEATMAP
-            or transform.kind == TRANSFORM_HEXBIN
-        ):
-            return True
-    return False
+    return spec.transform_count() > 0 or _wave_b_spec(spec) or _catalog_trace_spec(spec)
 
 
 struct PlotView(Component):
@@ -326,7 +310,7 @@ struct PlotView(Component):
             self.runtime.plot.set_bounds(bounds)
 
     def replace_spec(mut self, spec: PlotSpec, data: PlotDataTable):
-        """Eagerly replace the source; invalid traces and bin inputs preserve state."""
+        """Eagerly replace the source; invalid traces and transform inputs preserve state."""
         if _validate_replacement(spec):
             var candidate = spec.clone()
             if not candidate.validate_data(data):

@@ -117,7 +117,7 @@ from .plot_spec_types import (
     PlotEncoding,
     PlotLayoutVersion,
     PlotTransform,
-    _derived_field_available,
+    _field_available,
     PlotScaleSpec,
     PlotAnnotation,
     PlotInteraction,
@@ -992,34 +992,32 @@ struct PlotSpec:
             if not specialized_valid(layer, data):
                 okay = False
             if (
-                data.field_kind(layer.x_field) == 0
-                and not _derived_field_available(self.transforms, layer.x_field)
+                not _field_available(self.transforms, layer.x_field, data.field_kind(layer.x_field) != 0)
             ) or (
-                data.field_kind(layer.y_field) == 0
-                and not _derived_field_available(self.transforms, layer.y_field)
+                not _field_available(self.transforms, layer.y_field, data.field_kind(layer.y_field) != 0)
             ):
                 okay = False
-            if layer.x2_field.count_codepoints() > 0 and data.field_kind(layer.x2_field) == 0 and not _derived_field_available(self.transforms, layer.x2_field):
+            if layer.x2_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.x2_field, data.field_kind(layer.x2_field) != 0):
                 okay = False
-            if layer.y2_field.count_codepoints() > 0 and data.field_kind(layer.y2_field) == 0 and not _derived_field_available(self.transforms, layer.y2_field):
+            if layer.y2_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.y2_field, data.field_kind(layer.y2_field) != 0):
                 okay = False
-            if layer.color_field.count_codepoints() > 0 and data.field_kind(layer.color_field) == 0 and not _derived_field_available(self.transforms, layer.color_field):
+            if layer.color_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.color_field, data.field_kind(layer.color_field) != 0):
                 okay = False
-            if layer.fill_field.count_codepoints() > 0 and data.field_kind(layer.fill_field) == 0 and not _derived_field_available(self.transforms, layer.fill_field):
+            if layer.fill_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.fill_field, data.field_kind(layer.fill_field) != 0):
                 okay = False
-            if layer.stroke_field.count_codepoints() > 0 and data.field_kind(layer.stroke_field) == 0 and not _derived_field_available(self.transforms, layer.stroke_field):
+            if layer.stroke_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.stroke_field, data.field_kind(layer.stroke_field) != 0):
                 okay = False
-            if layer.size_field.count_codepoints() > 0 and data.field_kind(layer.size_field) == 0 and not _derived_field_available(self.transforms, layer.size_field):
+            if layer.size_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.size_field, data.field_kind(layer.size_field) != 0):
                 okay = False
-            if layer.opacity_field.count_codepoints() > 0 and data.field_kind(layer.opacity_field) == 0 and not _derived_field_available(self.transforms, layer.opacity_field):
+            if layer.opacity_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.opacity_field, data.field_kind(layer.opacity_field) != 0):
                 okay = False
-            if layer.text_field.count_codepoints() > 0 and data.field_kind(layer.text_field) == 0 and not _derived_field_available(self.transforms, layer.text_field):
+            if layer.text_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.text_field, data.field_kind(layer.text_field) != 0):
                 okay = False
-            if layer.stat_low_field.count_codepoints() > 0 and data.field_kind(layer.stat_low_field) == 0 and not _derived_field_available(self.transforms, layer.stat_low_field):
+            if layer.stat_low_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.stat_low_field, data.field_kind(layer.stat_low_field) != 0):
                 okay = False
-            if layer.stat_high_field.count_codepoints() > 0 and data.field_kind(layer.stat_high_field) == 0 and not _derived_field_available(self.transforms, layer.stat_high_field):
+            if layer.stat_high_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.stat_high_field, data.field_kind(layer.stat_high_field) != 0):
                 okay = False
-            if layer.median_field.count_codepoints() > 0 and data.field_kind(layer.median_field) == 0 and not _derived_field_available(self.transforms, layer.median_field):
+            if layer.median_field.count_codepoints() > 0 and not _field_available(self.transforms, layer.median_field, data.field_kind(layer.median_field) != 0):
                 okay = False
         if self.facet_row.count_codepoints() > 0 and data.field_kind(self.facet_row) == 0:
             okay = False
@@ -1027,9 +1025,9 @@ struct PlotSpec:
             okay = False
         for transform_index in range(len(self.transforms)):
             var transform = self.transforms[transform_index]
-            if transform.field.count_codepoints() > 0 and data.field_kind(transform.field) == 0 and not _derived_field_available(self.transforms, transform.field, transform_index):
+            if transform.field.count_codepoints() > 0 and not _field_available(self.transforms, transform.field, data.field_kind(transform.field) != 0, transform_index):
                 okay = False
-            if transform.second_field.count_codepoints() > 0 and data.field_kind(transform.second_field) == 0 and not _derived_field_available(self.transforms, transform.second_field, transform_index):
+            if transform.second_field.count_codepoints() > 0 and not _field_available(self.transforms, transform.second_field, data.field_kind(transform.second_field) != 0, transform_index):
                 okay = False
         self.valid = okay
         return okay
