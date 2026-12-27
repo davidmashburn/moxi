@@ -427,6 +427,9 @@ def specialized_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Fl
     for i in range(len(result.legend_labels)):
         result.legend_colors.append(_palette(i))
     var running: Float32 = 0.0
+    var integer_sum = Int128(0)
+    var float_sum: Float64 = 0
+    var value_kind = data.field_kind(layer.y_field) if mark == PLOT_WATERFALL else 0
     var previous_right: Float32 = 0.0
     var low: Float32 = 0.0
     var high: Float32 = 0.0
@@ -443,7 +446,15 @@ def specialized_series(layer: PlotLayer, data: PlotDataTable, id: Int, width: Fl
             _glyph(result, layer, data, i, PlotGlyphKind.POINT, "head", x, value, x, value, layer.color)
         elif mark == PLOT_WATERFALL:
             var before = running
-            running += value
+            # Round the plotted endpoint, not the balance used by the next row.
+            if value_kind == COLUMN_INT64 or value_kind == COLUMN_TIMESTAMP or value_kind == COLUMN_DURATION:
+                integer_sum += Int128(data.int_field_at(layer.y_field, i))
+                running = Float32(integer_sum)
+            elif value_kind == COLUMN_FLOAT64:
+                float_sum += _stage_value(data, layer.y_field, i)
+                running = Float32(float_sum)
+            else:
+                running += value
             var total = layer.total_field != "" and data.float_field_at(layer.total_field, i) != 0.0
             var start = 0.0 if total else before
             var half: Float32 = 0.4 if total or layer.total_field == "" else 0.24

@@ -7,9 +7,9 @@ from moxi_plot.plot_point import PlotGlyphKind
 from moxi_plot.plot_data import PlotDataTable
 from moxi_plot.plot_runtime import PlotRuntime
 from moxi_plot.plot_view import PlotView
-from moxi_plot.plot_data import COLUMN_STRING, COLUMN_CATEGORY
+from moxi_plot.plot_data import COLUMN_STRING, COLUMN_CATEGORY, COLUMN_INT64, COLUMN_FLOAT64
 from moxi_plot.plot_spec_types import PlotLayoutVersion
-from moxi_plot.plot_marks import PLOT_LOLLIPOP, PLOT_GROUPED_BAR, PLOT_STACKED_BAR, PLOT_POPULATION_PYRAMID
+from moxi_plot.plot_marks import PLOT_WATERFALL, PLOT_LOLLIPOP, PLOT_GROUPED_BAR, PLOT_STACKED_BAR, PLOT_POPULATION_PYRAMID
 from moxi_plot.plot_spec_json import _string_array
 
 
@@ -249,6 +249,35 @@ def check_percent_extremes(mut spec: PlotSpec, mut data: PlotDataTable):
                         test_check((points[first+1].x2 if h else points[first+1].y2) == 100)
 
 
+def check_waterfall_balance(kind: Int, large: Int64, unit: Int64) raises:
+    var data = PlotDataTable()
+    test_check(data.add_string_column("category"))
+    test_check(data.add_column("value", kind))
+    test_check(data.add_bool_column("total"))
+    var values: List[Int64] = [large, unit, -large, 0]
+    for row in range(len(values)):
+        _ = data.append(Float32(row), 0)
+        test_check(data.set_string_field("category", row, String(row)))
+        test_check(data.set_bool_field("total", row, row == 3))
+        if kind == COLUMN_INT64:
+            test_check(data.set_int_field("value", row, values[row]))
+        else:
+            test_check(data.set_float64_field("value", row, Float64(values[row])))
+    var spec = PlotSpec("Balance")
+    _ = spec.add_catalog_mark(PLOT_WATERFALL, "Change", "category", "value")
+    spec.layers[0].layout_version = PlotLayoutVersion.SPECIALIZED
+    spec.layers[0].total_field = "total"
+    test_check(spec.validate_data(data))
+    var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+    var points = plot.series[0].points.copy()
+    test_check(len(points) == 7)
+    test_check(points[4].y2 == Float32(unit))
+    test_check(points[5].part == "connector" and not points[5].interactive)
+    test_check(points[5].y == Float32(unit) and points[5].y2 == Float32(unit))
+    test_check(points[6].part == "total" and data.row_index(points[6].row_key) == 3)
+    test_check(points[6].y == 0 and points[6].y2 == Float32(unit))
+
+
 def check_case(name: String, document: String, data: PlotDataTable, output: String) raises:
     var spec = plot_spec_from_json(document)
     test_check(spec.validate())
@@ -376,6 +405,10 @@ def check_case(name: String, document: String, data: PlotDataTable, output: Stri
     var invalid_data_spec = spec.clone()
     test_check(not invalid_data_spec.validate_data(malformed))
     var mark = spec.layers[0].mark
+    if mark == PLOT_WATERFALL:
+        check_waterfall_balance(COLUMN_FLOAT64, 16777216, 1)
+        check_waterfall_balance(COLUMN_FLOAT64, -16777216, -1)
+        check_waterfall_balance(COLUMN_INT64, 9223372036854775807, 1)
     if mark == PLOT_POPULATION_PYRAMID:
         check_pyramid_chrome(spec, data)
         var small = plot_from_spec(spec, data, Rect(0, 0, 180, 150))
