@@ -1770,20 +1770,23 @@ class Figure:
                     if alpha < 1.0:
                         command = f"q /{fill_state(alpha)} gs {command} Q"
                     commands.append(command)
-            elif geometry.segments and geometry.rects:
-                for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
-                    segment_color = self._geometry_color(geometry, layer, index)
-                    stroke_color = f"{segment_color[0]:g} {segment_color[1]:g} {segment_color[2]:g} RG"
-                    commands.append(f"{stroke_color} {getattr(geometry,'stroke_width',layer.line_width):g} w {x0:g} {self.height-y0:g} m {x1:g} {self.height-y1:g} l S")
-                for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
-                    rect_color = self._geometry_color(geometry, layer, index)
-                    fill = f"{rect_color[0]:g} {rect_color[1]:g} {rect_color[2]:g} rg"
-                    commands.append(f"{fill} {x0:g} {self.height-y1:g} {max(1.0, x1-x0):g} {max(1.0, y1-y0):g} re f")
             elif geometry.segments:
-                for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
-                    segment_color = self._geometry_color(geometry, layer, index)
-                    stroke_color = f"{segment_color[0]:g} {segment_color[1]:g} {segment_color[2]:g} RG"
-                    commands.append(f"{stroke_color} {getattr(geometry,'stroke_width',layer.line_width):g} w {x0:g} {self.height-y0:g} m {x1:g} {self.height-y1:g} l S")
+                width = layer.line_width if geometry.rects else getattr(geometry, "stroke_width", layer.line_width)
+                for index, segment in enumerate(geometry.segments):
+                    ink = self._geometry_color(geometry, layer, index)
+                    alpha = ink[3] * self._geometry_opacity(geometry, layer, index)
+                    stroke = " ".join(_pdf_extent(value) for value in ink[:3])
+                    x0, y0, x1, y1 = segment
+                    path = f"{_pdf_extent(x0)} {_pdf_extent(self.height-y0)} m {_pdf_extent(x1)} {_pdf_extent(self.height-y1)} l"
+                    command = f"{stroke} RG {_pdf_extent(width)} w {path} S"
+                    if alpha < 1.0:
+                        command = f"q /{stroke_state(alpha)} gs {command} Q"
+                    commands.append(command)
+                for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
+                    commands.append(rectangle(
+                        x0, y0, max(1.0, x1 - x0), max(1.0, y1 - y0),
+                        self._geometry_color(geometry, layer, index), self._geometry_opacity(geometry, layer, index),
+                    ))
             elif layer.mark == "heatmap" or (geometry.rects and layer.mark in _HEAT_MARKS):
                 heat_fill = " ".join(_pdf_extent(value) for value in (red, green, blue))
                 for x, y, width, height, weight in self._heat_cells(geometry, plot_width):
