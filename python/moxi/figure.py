@@ -1372,6 +1372,18 @@ class Figure:
                 result.errors.append((sx, project(x, lower)[1], project(x, upper)[1]))
         return result
 
+    @staticmethod
+    def _heat_cells(geometry: _Geometry, plot_width: float) -> Iterable[Tuple[float, float, float, float, float]]:
+        """Yield each cell's screen rectangle and relative intensity in paint order."""
+        if geometry.rects:
+            for x0, y0, x1, y1, weight in geometry.rects:
+                yield x0, y0, max(1.0, x1-x0), max(1.0, y1-y0), max(0.05, min(1.0, weight))
+        else:
+            count = len(geometry.points)
+            size = max(3.0, min(18.0, plot_width / max(1, count)))
+            for index, (x, y) in enumerate(geometry.points):
+                yield x-size/2, y-size/2, size, size, max(0.2, (index+1)/count)
+
     def _render_geometries(self):
         from .specialized import LayoutVersion, GlyphKind, layout
         from .specialized_c import WaveCMark
@@ -1544,9 +1556,9 @@ class Figure:
                 stroke_width = getattr(geometry, "stroke_width", layer.line_width)
                 for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
                     parts.append(f'<line x1="{x0:g}" y1="{y0:g}" x2="{x1:g}" y2="{y1:g}" stroke="{self._svg_style(geometry, layer, index)}" stroke-width="{stroke_width:g}" data-mark="{layer.mark}"/>')
-            elif geometry.rects and layer.mark in _HEAT_MARKS:
-                for x0, y0, x1, y1, weight in geometry.rects:
-                    parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(1.0, x1-x0):g}" height="{max(1.0, y1-y0):g}" fill="{color}" opacity="{max(0.05, min(1.0, weight)):g}" data-mark="{layer.mark}"/>')
+            elif layer.mark == "heatmap" or (geometry.rects and layer.mark in _HEAT_MARKS):
+                for x, y, width, height, weight in self._heat_cells(geometry, plot_width):
+                    parts.append(f'<rect x="{x:g}" y="{y:g}" width="{width:g}" height="{height:g}" fill="{color}" opacity="{weight:g}" data-mark="{layer.mark}"/>')
             elif geometry.rects:
                 minimum = geometry.rect_min_size
                 for index, (x0, y0, x1, y1, _) in enumerate(geometry.rects):
@@ -1561,10 +1573,6 @@ class Figure:
                     height = max(4.0, plot_height / 12.0)
                     parts.append(f'<rect x="{x-7:g}" y="{y-height/2:g}" width="14" height="{height:g}" fill="{color}" data-mark="box"/>')
                     parts.append(f'<line x1="{x-9:g}" y1="{y:g}" x2="{x+9:g}" y2="{y:g}" stroke="#24324a"/>')
-            elif layer.mark == "heatmap":
-                for index, (x, y) in enumerate(points):
-                    cell = max(3.0, min(18.0, plot_width / max(1, len(points))))
-                    parts.append(f'<rect x="{x-cell/2:g}" y="{y-cell/2:g}" width="{cell:g}" height="{cell:g}" fill="{color}" opacity="{max(0.2, min(1.0, (index+1)/max(1,len(points)))):g}" data-mark="heatmap"/>')
             else:
                 for index, (x, y) in enumerate(points):
                     opacity = self._geometry_opacity(geometry, layer, index)
@@ -1623,10 +1631,9 @@ class Figure:
             elif geometry.segments:
                 for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
                     raster.line((x0, y0), (x1, y1), getattr(geometry,"stroke_width",layer.line_width), self._rgba_style(geometry, layer, index))
-            elif geometry.rects and layer.mark in _HEAT_MARKS:
-                for x0, y0, x1, y1, weight in geometry.rects:
-                    rgba = (color[0], color[1], color[2], max(8, int(color[3] * max(0.05, min(1.0, weight)))))
-                    raster.rect(x0, y0, max(1.0, x1 - x0), max(1.0, y1 - y0), rgba)
+            elif layer.mark == "heatmap" or (geometry.rects and layer.mark in _HEAT_MARKS):
+                for x, y, width, height, weight in self._heat_cells(geometry, plot_width):
+                    raster.rect(x, y, width, height, _rgba(layer.color, layer.opacity * weight))
             elif geometry.rects:
                 if geometry.empty_share:
                     continue
@@ -1646,11 +1653,6 @@ class Figure:
                 for x, y in points:
                     raster.rect(x - 7, y - 5, 14, 10, color)
                     raster.line((x - 9, y), (x + 9, y), 1.0, (36, 50, 74, 255))
-            elif layer.mark == "heatmap":
-                for index, (x, y) in enumerate(points):
-                    cell = max(3.0, min(18.0, plot_width / max(1, len(points))))
-                    rgba = (color[0], color[1], color[2], max(50, int(color[3] * (index + 1) / max(1, len(points)))))
-                    raster.rect(x - cell / 2, y - cell / 2, cell, cell, rgba)
             else:
                 for index, (x, y) in enumerate(points):
                     opacity = self._geometry_opacity(geometry, layer, index)
@@ -1751,6 +1753,11 @@ class Figure:
                     segment_color = self._geometry_color(geometry, layer, index)
                     stroke_color = f"{segment_color[0]:g} {segment_color[1]:g} {segment_color[2]:g} RG"
                     commands.append(f"{stroke_color} {getattr(geometry,'stroke_width',layer.line_width):g} w {x0:g} {self.height-y0:g} m {x1:g} {self.height-y1:g} l S")
+            elif layer.mark == "heatmap" or (geometry.rects and layer.mark in _HEAT_MARKS):
+                heat_fill = " ".join(_pdf_extent(value) for value in (red, green, blue))
+                for x, y, width, height, weight in self._heat_cells(geometry, plot_width):
+                    state = fill_state(alpha * layer.opacity * weight)
+                    commands.append(f"q /{state} gs {heat_fill} rg {x:g} {self.height-y-height:g} {width:g} {height:g} re f Q")
             elif geometry.rects:
                 if geometry.empty_share:
                     continue
@@ -1765,7 +1772,7 @@ class Figure:
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     commands.append(f"{color} {x-bar_width/2:g} {self.height-max(y, baseline):g} {bar_width:g} {abs(baseline-y):g} re f")
-            elif layer.mark in {"box", "heatmap"}:
+            elif layer.mark == "box":
                 for index, (x, y) in enumerate(points):
                     radius = max(1.0, self._geometry_size(geometry, layer, index) / 2.0)
                     point_color = self._geometry_color(geometry, layer, index)
