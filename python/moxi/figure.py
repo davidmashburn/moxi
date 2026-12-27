@@ -1743,9 +1743,15 @@ class Figure:
                     if len(polygon) < 3:
                         continue
                     polygon_color = self._geometry_color(geometry, layer, index)
-                    fill = f"{polygon_color[0]:g} {polygon_color[1]:g} {polygon_color[2]:g} rg"
-                    path = f"{polygon[0][0]:g} {self.height-polygon[0][1]:g} m " + " ".join(f"{x:g} {self.height-y:g} l" for x, y in polygon[1:]) + " h"
-                    commands.append(f"{fill} {path} f")
+                    rgb = " ".join(_pdf_extent(value) for value in polygon_color[:3])
+                    x0, y0 = polygon[0]
+                    start = f"{_pdf_extent(x0)} {_pdf_extent(self.height-y0)} m"
+                    edges = " ".join(f"{_pdf_extent(x)} {_pdf_extent(self.height-y)} l" for x, y in polygon[1:])
+                    command = f"{rgb} rg {start} {edges} h f"
+                    alpha = polygon_color[3] * self._geometry_opacity(geometry, layer, index)
+                    if alpha < 1.0:
+                        command = f"q /{fill_state(alpha)} gs {command} Q"
+                    commands.append(command)
             elif geometry.segments and geometry.rects:
                 for index, (x0, y0, x1, y1) in enumerate(geometry.segments):
                     segment_color = self._geometry_color(geometry, layer, index)
