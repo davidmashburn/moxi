@@ -422,6 +422,79 @@ def _check_pasted_threshold() raises:
             test_check(app.component.hidden_selected_row_count() == 1)
 
 
+def _check_import_during_brush(accepted: Bool) raises:
+    var data = WorkbenchData()
+    test_check(data.load_csv_text("key,x,y\n11,1,10\n22,2,20\n").accepted)
+    var app = App[DataWorkbenchState](
+        DataWorkbenchState(data^), Rect(0.0, 0.0, 1180.0, 820.0),
+    )
+    var bounds = app.view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID)
+    var start = Point(bounds.x + 2.0, bounds.y + 2.0)
+    var end = Point(bounds.x + bounds.width + 2.0, bounds.y + bounds.height + 2.0)
+    var down = PointerEvent(POINTER_DOWN_KIND, start)
+    down.set_modifiers(MOD_SHIFT)
+    _ = app.dispatch(Event(down))
+    test_check(app.component.scatter_view.runtime.brushing)
+    var csv = String("key,x,y\n101,3,30\n202,4,40\n")
+    if not accepted:
+        csv = "key,x,y\n11,3,30\n11,4,40\n"
+    test_check(app.component.load_csv_text(csv).accepted == accepted)
+    app.rebuild()
+    _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, end)))
+    test_check(not app.component.scatter_view.runtime.brushing)
+    test_check(app.component.selected_row_count() == (0 if accepted else 2))
+    if accepted:
+        _ = app.dispatch(Event(down))
+        _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, end)))
+        test_check(app.component.selected_row_count() == 2)
+
+
+def _check_import_during_press(target: Int, accepted: Bool, reuse: Bool) raises:
+    var data = WorkbenchData()
+    test_check(data.load_csv_text("key,x,y\n11,1,10\n22,2,20\n").accepted)
+    var app = App[DataWorkbenchState](
+        DataWorkbenchState(data^), Rect(0.0, 0.0, 1180.0, 820.0),
+    )
+    var bounds = app.view.bounds_for(target)
+    var point = Point(bounds.x + 2.0, bounds.y + 2.0)
+    if target == DATA_WORKBENCH_SCATTER_CANVAS_ID:
+        app.component.scatter_view.set_bounds(bounds)
+        var first = app.component.scatter_view.runtime.plot.series[0].points[0]
+        point = app.component.scatter_view.runtime.plot.screen_point(first)
+    elif target == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID:
+        point = _bin_point(app, 0)
+    test_check(app.hit_test(point) == target)
+    _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, point)))
+    var csv = String("key,x,y\n101,3,30\n202,4,40\n")
+    if reuse:
+        csv = "key,x,y\n11,3,30\n22,4,40\n"
+    if not accepted:
+        csv = "key,x,y\n11,3,30\n11,4,40\n"
+    test_check(app.component.load_csv_text(csv).accepted == accepted)
+    app.rebuild()
+    _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, point)))
+    if accepted:
+        test_check(app.component.selected_row_count() == 0)
+        test_check(app.component.scatter_view.selected_count() == 0)
+        test_check(app.component.histogram_view.selected_count() == 0)
+        _ = _click_point(app, point)
+    test_check(app.component.selected_row_count() == 1)
+    test_check(app.component.data.is_selected_key(11 if reuse or not accepted else 101))
+
+
+def _check_import_during_presses() raises:
+    _check_import_during_brush(True)
+    _check_import_during_brush(False)
+    for target in [
+        DATA_WORKBENCH_TABLE_ROW_BASE,
+        DATA_WORKBENCH_SCATTER_CANVAS_ID,
+        DATA_WORKBENCH_HISTOGRAM_CANVAS_ID,
+    ]:
+        _check_import_during_press(target, True, False)
+        _check_import_during_press(target, True, True)
+        _check_import_during_press(target, False, False)
+
+
 def _check_histogram_clicks() raises:
     var data = WorkbenchData()
     var csv = "key,x,y\n90,0,9\n41,4,2\n7,3,2\n58,5,\n33,2,0\n81,1,18\n96,6,10\n"
@@ -567,6 +640,7 @@ def main() raises:
 def _check_workbench(root: String) raises:
     _check_sort_dependency()
     _check_pasted_threshold()
+    _check_import_during_presses()
     _check_histogram_clicks()
     for overlap in [False, True]:
         _check_narrow_histogram(overlap, False)

@@ -224,6 +224,8 @@ struct DataWorkbenchState(Component):
     var svg_markup: String
     var status: String
     var histogram_bin_by_key: Dict[Int, Int]
+    var _selection_press: Int
+    var _press_retired: Bool
 
     def __init__(out self, *, copy: Self):
         """Copy component state without requiring WorkbenchData to be copyable."""
@@ -242,6 +244,8 @@ struct DataWorkbenchState(Component):
         self.svg_markup = copy.svg_markup
         self.status = copy.status
         self.histogram_bin_by_key = copy.histogram_bin_by_key.copy()
+        self._selection_press = copy._selection_press
+        self._press_retired = copy._press_retired
 
     def __init__(out self, fixture: WorkbenchData):
         """Create a workbench around caller-owned data for tests and hosts."""
@@ -255,6 +259,8 @@ struct DataWorkbenchState(Component):
         self.import_path_input = TextInputState()
         self.table_offset = 0.0
         self.sort_descending = False
+        self._selection_press = -1
+        self._press_retired = False
         self.plot_rows = WorkbenchPlotRows(WorkbenchRowOrder.SOURCE)
         self.selected_csv = ""
         self.svg_markup = ""
@@ -835,6 +841,26 @@ struct DataWorkbenchState(Component):
         )
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
+        # App turns a captured release into a click when the same control ID
+        # survives. A new dataset can reuse both the control and the row key.
+        if event.kind == POINTER_DOWN_KIND:
+            self._selection_press = -1
+            self._press_retired = False
+            if (
+                event.target >= DATA_WORKBENCH_TABLE_ROW_BASE
+                or event.target == DATA_WORKBENCH_SCATTER_CANVAS_ID
+                or event.target == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID
+            ):
+                self._selection_press = event.target
+        elif event.kind == POINTER_CANCEL_KIND or event.kind == POINTER_UP_KIND:
+            self._selection_press = -1
+            self._press_retired = False
+        elif event.kind == CLICK_KIND and event.target == self._selection_press:
+            self._selection_press = -1
+            if self._press_retired:
+                self._press_retired = False
+                return False
+
         if self._handle_text_input(event, DATA_WORKBENCH_THRESHOLD_ID):
             if event.kind == TEXT_INPUT_KIND:
                 return self._apply_threshold()
@@ -993,6 +1019,9 @@ struct DataWorkbenchState(Component):
     def load_csv_text(mut self, contents: String) -> CsvLoadResult:
         var result = self.data.load_csv_text(contents)
         if result.accepted:
+            self._press_retired = self._selection_press != -1
+            # A captured release outside the scatter remains a pointer-up.
+            self.scatter_view.runtime.brushing = False
             self.x_field = self.data.field_name(0)
             self.y_field = self.data.field_name(1) if self.data.field_count() > 1 else self.x_field
             self.filter_field = self.data.field_name(0)
