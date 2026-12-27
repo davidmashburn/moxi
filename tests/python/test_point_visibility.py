@@ -52,3 +52,18 @@ def test_catalog_polyline_uses_one_stroke_for_all_anchors(first, second):
         assert hit["row_index"] == 1
     else:
         assert hit is None
+
+
+@pytest.mark.parametrize("mark", ["scatter", "line"])
+@pytest.mark.parametrize("alpha,opacity", [(0., 1.), (1., 0.), (.8, .5), (1., 1.)])
+def test_pdf_point_uses_round_marker_and_effective_opacity(mark, alpha, opacity):
+    spec = PlotSpec("")
+    spec.add_layer(mark, color=(1e-5, .5, 1., alpha))
+    layer = spec.layers[0]
+    layer.size, layer.opacity = 15., opacity
+    figure = plot(dict(x=[1], y=[2]), spec)
+    pdf = figure.to_pdf().decode("latin1")
+    x, y = figure._points(layer)[0]
+    point = f"{x:g} {figure.height-y:g}"
+    assert f"/GS0 << /CA {alpha*opacity:g} >>" in pdf
+    assert f"q /GS0 gs 0.00001 0.5 1 RG 1 J 15 w {point} m {point} l S Q" in pdf

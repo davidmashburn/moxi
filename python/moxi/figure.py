@@ -1749,20 +1749,21 @@ class Figure:
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     commands.append(f"{color} {x-bar_width/2:g} {self.height-max(y, baseline):g} {bar_width:g} {abs(baseline-y):g} re f")
-            else:
+            elif layer.mark in {"box", "heatmap"}:
                 for index, (x, y) in enumerate(points):
                     radius = max(1.0, self._geometry_size(geometry, layer, index) / 2.0)
                     point_color = self._geometry_color(geometry, layer, index)
                     fill = f"{point_color[0]:g} {point_color[1]:g} {point_color[2]:g} rg"
-                    if layer.mark == "effect_scatter":
-                        # A filled, round-capped zero-length stroke is a vector circle.
-                        y_pdf = self.height - y
-                        for disc_radius, disc_color in self._marker_discs(geometry, layer, index):
-                            state = stroke_state(disc_color[3] * self._geometry_opacity(geometry, layer, index))
-                            commands.append(f"q /{state} gs {disc_color[0]:g} {disc_color[1]:g} {disc_color[2]:g} RG "
-                                            f"1 J {2*disc_radius:g} w {x:g} {y_pdf:g} m {x:g} {y_pdf:g} l S Q")
-                        continue
                     commands.append(f"{fill} {x-radius:g} {self.height-y-radius:g} {radius*2:g} {radius*2:g} re f")
+            else:
+                for index, (x, y) in enumerate(points):
+                    # A round-capped zero-length stroke is a vector circle.
+                    y_pdf = self.height - y
+                    for radius, disc_color in self._marker_discs(geometry, layer, index):
+                        state = stroke_state(disc_color[3] * self._geometry_opacity(geometry, layer, index))
+                        ink = " ".join(_pdf_extent(value) for value in disc_color[:3])
+                        commands.append(f"q /{state} gs {ink} RG 1 J {_pdf_extent(2*radius)} w "
+                                        f"{x:g} {y_pdf:g} m {x:g} {y_pdf:g} l S Q")
         labels = list(self._plot_labels())
         for label in labels:
             text, x, y, swatch = label.cell
