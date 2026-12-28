@@ -507,6 +507,44 @@ def _check_import_during_press(target: Int, accepted: Bool, reuse: Bool) raises:
     test_check(app.component.data.is_selected_key(11 if reuse or not accepted else 101))
 
 
+def _check_histogram_filter_during_press(accepted: Bool, mods: Int) raises:
+    var data = WorkbenchData()
+    test_check(data.load_csv_text("key,x,y\n11,1,0\n22,2,10\n33,3,20\n").accepted)
+    var app = App[DataWorkbenchState](
+        DataWorkbenchState(data^), Rect(0, 0, 1180, 820)
+    )
+    if accepted:
+        test_check(_click(app, DATA_WORKBENCH_TABLE_ROW_BASE))
+    var anchor = _bin_point(app, 0)
+    var bar = app.component.histogram_view.runtime.plot.series[0].points[0]
+    bar.x = bar.x2
+    bar.y = 0
+    var corner = app.component.histogram_view.runtime.plot.screen_point(bar)
+    var point = Point((anchor.x + corner.x) / 2, (anchor.y + corner.y) / 2)
+    test_check(app.hit_test(point) == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    test_check(app.component._painted_histogram_bin(point) == 0)
+    test_check(app.component.histogram_bin_by_key.get(11, -1) == 0)
+    var down = PointerEvent(POINTER_DOWN_KIND, point)
+    var up = PointerEvent(POINTER_UP_KIND, point)
+    down.set_modifiers(mods)
+    up.set_modifiers(mods)
+    _ = app.dispatch(Event(down))
+    var text = String("1.5" if accepted else "invalid")
+    test_check(_replace_text(app, DATA_WORKBENCH_THRESHOLD_ID, text, 4))
+    test_check(app.component._painted_histogram_bin(point) == 0)
+    if accepted:
+        test_check(app.component.histogram_bin_by_key.get(22, -1) == 0)
+        test_check(app.component.data.hidden_selected_count() == 1)
+    else:
+        test_check(app.component.selected_row_count() == 0)
+    _ = app.dispatch(Event(up))
+    var first = String("key,x,y\n11,1.0,0.0\n")
+    test_check(app.component.data.export_selected_csv() == first)
+    if accepted:
+        _ = _click_point(app, point, mods)
+        test_check(app.component.data.export_selected_csv() == first + "22,2.0,10.0\n")
+
+
 def _check_import_during_presses() raises:
     for native_drag in [False, True]:
         _check_import_during_brush(True, native_drag)
@@ -667,6 +705,9 @@ def _check_workbench(root: String) raises:
     _check_sort_dependency()
     _check_pasted_threshold()
     _check_import_during_presses()
+    for mods in [0, MOD_SHIFT]:
+        _check_histogram_filter_during_press(True, mods)
+        _check_histogram_filter_during_press(False, mods)
     _check_histogram_clicks()
     for overlap in [False, True]:
         _check_narrow_histogram(overlap, False)

@@ -167,12 +167,11 @@ struct WorkbenchPlotRows(ImplicitlyCopyable):
             return data.ordered_revision
         return data.filtered_revision
 
+    def needs_histogram_projection(self, data: WorkbenchData, y_field: String) -> Bool:
+        return self._revision != self._source_revision(data) or self._y_field != y_field
+
     def needs_projection(self, data: WorkbenchData, x_field: String, y_field: String) -> Bool:
-        return (
-            self._revision != self._source_revision(data)
-            or self._x_field != x_field
-            or self._y_field != y_field
-        )
+        return self.needs_histogram_projection(data, y_field) or self._x_field != x_field
 
     def project(mut self, data: WorkbenchData, x_field: String, y_field: String) -> PlotDataTable:
         var source_order = self._order.value == WorkbenchRowOrder.SOURCE.value
@@ -493,6 +492,13 @@ struct DataWorkbenchState(Component):
     def _refresh_visuals(mut self):
         if not self.plot_rows.needs_projection(self.data, self.x_field, self.y_field):
             return
+        # Painted bars bypass the plot's click handler. A filter or Y change
+        # can give the same bin index to a different group of observations.
+        if (
+            self._selection_press == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID
+            and self.plot_rows.needs_histogram_projection(self.data, self.y_field)
+        ):
+            self._press_retired = True
         var table = self.plot_rows.project(self.data, self.x_field, self.y_field)
         self.scatter_view.replace_spec(self._scatter_spec(), table)
         self.histogram_view.replace_spec(self._histogram_spec(), table)
