@@ -60,6 +60,7 @@ struct MindMapApp:
     var last_children: Dict[Int, Int]
     var move_pointer: Int
     var pointer_start: Point
+    var pointer_last: Point
     var hover: Int
     var dwell: Float32
     var reflow: NeighborReflow
@@ -112,6 +113,7 @@ struct MindMapApp:
         self.last_children = Dict[Int, Int]()
         self.move_pointer = -1
         self.pointer_start = Point(0, 0)
+        self.pointer_last = self.pointer_start
         self.hover = -1
         self.dwell = 0
         self.reflow = NeighborReflow()
@@ -433,6 +435,7 @@ struct MindMapApp:
         self.prior_reveal = self.reveal.copy()
         self.choosing = not pointer
         self.move_pointer = pointer_id if pointer else -1
+        self.pointer_last = self.pointer_start
         self.hover = -1
         self.dwell = 0
         if self.app.component.state.session == SessionKind.IDLE:
@@ -543,6 +546,52 @@ struct MindMapApp:
     @no_inline
     def moving_ids(self) -> List[Int]:
         return self.app.component.state.selected.copy()
+
+    @no_inline
+    def preview_move(mut self, position: Point) raises:
+        self.pointer_last = position
+        var hit = -1
+        for object in self.app.component.document.objects:
+            if not object.hidden and self.app.component.state.camera.rect(object.bounds).contains(position):
+                hit = object.id
+                break
+        if self.mode == MapMode.SPACING:
+            var candidate = self.prior
+            var id = self.selection[0]
+            candidate.topics[candidate.at(id)].spacing = min(400, max(-400, self.prior.topics[self.prior.at(id)].spacing + Int((position.x - self.pointer_start.x) / Float32(self.app.component.state.camera.zoom))))
+            self.proposed = candidate
+            self.destination = candidate.topics[candidate.at(id)].parent
+            self.publish_proposal(candidate)
+            self.status(String("Spacing preview: ", candidate.topics[candidate.at(id)].spacing, " · release commits; Escape cancels"))
+        elif hit >= 0:
+            var parent = hit
+            var slot = self.destination_count(hit)
+            var bounds = self.app.component.state.camera.rect(self.app.component.document.world_bounds(hit))
+            if hit != self.doc.root and (position.y < bounds.y + bounds.height * 0.25 or position.y > bounds.y + bounds.height * 0.75):
+                parent = self.doc.topics[self.doc.at(hit)].parent
+                var siblings = self.doc.children(parent)
+                slot = 0
+                for sibling in siblings:
+                    if sibling == hit:
+                        break
+                    var moving = False
+                    for id in self.selection:
+                        moving = moving or id == sibling
+                    slot += Int(not moving)
+                slot += Int(position.y > bounds.y + bounds.height * 0.75)
+            if hit != self.hover:
+                self.hover = hit
+                self.dwell = 0
+            self.propose(parent, slot)
+            if self.destination == self.doc.root:
+                self.proposed.topics[self.proposed.at(self.selection[0])].side = Side.LEFT if position.x < (self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).x + self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).width / 2) else Side.RIGHT
+                var preview = self.proposed
+                self.publish_proposal(preview)
+        else:
+            self.destination = -1
+            self.app.component.has_destination = False
+            self.hover = -1
+            self.dwell = 0
 
     @no_inline
     def finish_move(mut self) raises:
@@ -1048,52 +1097,23 @@ struct MindMapApp:
                     self.propose(self.destination, min(count, max(0, self.slot + (-1 if event.key == KEY_LEFT else 1))))
                 return True
             if event.kind == POINTER_UP_KIND or event.kind == DROP_KIND:
-                self.finish_move()
+                # A release may be the only sample at the final position. Keep
+                # any keyboard slot adjustment when the pointer stayed put.
+                if event.position.x != self.pointer_last.x or event.position.y != self.pointer_last.y:
+                    try:
+                        self.preview_move(event.position)
+                    except e:
+                        self.cancel()
+                        self.status(String("Rejected: ", e))
+                        return True
+                if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
+                    self.finish_move()
                 return True
             if event.kind == POINTER_MOVE_KIND or event.kind == DRAG_UPDATE_KIND:
                 # Shared canvas capture/autopan owns pointer mechanics. Semantic
                 # hit regions remain the committed layout, never preview reflow.
                 _ = dispatch_canvas(self.app, event)
-                var hit = -1
-                for object in self.app.component.document.objects:
-                    if not object.hidden and self.app.component.state.camera.rect(object.bounds).contains(event.position):
-                        hit = object.id
-                        break
-                if self.mode == MapMode.SPACING:
-                    var candidate = self.prior
-                    var id = self.selection[0]
-                    candidate.topics[candidate.at(id)].spacing = min(400, max(-400, self.prior.topics[self.prior.at(id)].spacing + Int((event.position.x - self.pointer_start.x) / Float32(self.app.component.state.camera.zoom))))
-                    self.proposed = candidate
-                    self.destination = candidate.topics[candidate.at(id)].parent
-                    self.publish_proposal(candidate)
-                    self.status(String("Spacing preview: ", candidate.topics[candidate.at(id)].spacing, " · release commits; Escape cancels"))
-                elif hit >= 0:
-                    var parent = hit
-                    var slot = self.destination_count(hit)
-                    var bounds = self.app.component.state.camera.rect(self.app.component.document.world_bounds(hit))
-                    if hit != self.doc.root and (event.position.y < bounds.y + bounds.height * 0.25 or event.position.y > bounds.y + bounds.height * 0.75):
-                        parent = self.doc.topics[self.doc.at(hit)].parent
-                        var siblings = self.doc.children(parent)
-                        slot = 0
-                        for sibling in siblings:
-                            if sibling == hit:
-                                break
-                            var moving = False
-                            for id in self.selection:
-                                moving = moving or id == sibling
-                            slot += Int(not moving)
-                        slot += Int(event.position.y > bounds.y + bounds.height * 0.75)
-                    if hit != self.hover:
-                        self.hover = hit
-                        self.dwell = 0
-                    self.propose(parent, slot)
-                    if parent == self.doc.root:
-                        self.proposed.topics[self.proposed.at(self.selection[0])].side = Side.LEFT if event.position.x < (self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).x + self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).width / 2) else Side.RIGHT
-                        var preview = self.proposed
-                        self.publish_proposal(preview)
-                else:
-                    self.destination = -1
-                    self.app.component.has_destination = False
+                self.preview_move(event.position)
                 return True
             if event.kind == FRAME_TICK_KIND:
                 self.dwell += event.delta_seconds

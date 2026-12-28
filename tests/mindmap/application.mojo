@@ -183,7 +183,51 @@ def check_move_owner() raises:
             raise Error("Undo must restore the original branch")
 
 
+def check_move_release() raises:
+    for terminal in [POINTER_UP_KIND, DROP_KIND]:
+        for release in range(5):
+            var map = MindMapApp(useful_map())
+            map.select(5)
+            var event = Event()
+            event.pointer_id = 9
+            var camera = map.app.component.state.camera
+            var source = camera.rect(map.app.component.document.world_bounds(5))
+            event.kind = POINTER_DOWN_KIND
+            event.position = Point(source.x + 25, source.y + 5)
+            event.buttons = 1
+            _ = map.dispatch(event)
+            if map.mode != MapMode.MOVE:
+                raise Error("Missing branch capture")
+            if release != 2 and release != 4:
+                var preview = camera.rect(map.app.component.document.world_bounds(6))
+                event.kind = POINTER_MOVE_KIND
+                event.position = Point(preview.x + preview.width / 2, preview.y + preview.height / 2)
+                _ = map.dispatch(event)
+                if map.destination != 6:
+                    raise Error("Missing initial branch preview")
+            event.kind = terminal
+            event.buttons = 0
+            if release == 0 or release == 2:
+                var parent = camera.rect(map.app.component.document.world_bounds(2))
+                event.position = Point(parent.x + parent.width / 2, parent.y + parent.height / 2)
+            elif release == 1:
+                event.position = Point(-40, -40)
+            elif release == 3:
+                event.position = Point(source.x + source.width / 2, source.y + source.height / 2)
+            _ = map.dispatch(event)
+            var changed = release == 0 or release == 2
+            if map.mode != MapMode.IDLE or map.history.generation != Int(changed):
+                raise Error("Release must end the session and only commit valid moves")
+            if map.doc.topics[map.doc.at(5)].parent != (2 if changed else 4):
+                raise Error("Branch move ignored the release position")
+            if changed:
+                map.execute(MapCommand.UNDO)
+                if map.doc.topics[map.doc.at(5)].parent != 4:
+                    raise Error("Release must commit one reversible branch move")
+
+
 def main() raises:
+    check_move_release()
     check_move_owner()
     check_visible_navigation()
     check_duplicate_branch()
