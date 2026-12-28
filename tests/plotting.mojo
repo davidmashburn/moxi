@@ -18,6 +18,8 @@ from moxi_plot import (
     PlotScale,
     SCALE_BAND,
     SCALE_LINEAR,
+    SCALE_POWER,
+    SCALE_SQRT,
     SCALE_SYMLOG,
     altair_plot_theme,
 )
@@ -211,6 +213,25 @@ def check_fitted_packet_sampling() raises:
     test_check(plot.screen_point(plot.series[0].points[0]).x == Float32(599.83331298828125))
 
 
+def check_wide_power_scale():
+    var edge: Float32 = 3e38
+    for kind in [SCALE_POWER, SCALE_SQRT]:
+        var scale = PlotScale(-edge, edge, 16, 272)
+        scale.set_kind(kind)
+        scale.set_power(2)
+        for direction in range(2):
+            var middle: Float32 = 0 if kind == SCALE_POWER else -edge / 2
+            var step = 1 if kind == SCALE_POWER else 2
+            var pixel = Float32(16 + 64 * (step if direction == 0 else 4 - step))
+            test_check(scale.map(middle) == pixel)
+            test_check(scale.inverse(pixel) == middle)
+            test_check(scale.tick(step, 4) == middle)
+            scale.set_range(272, 16)
+        scale.set_domain(-edge, 1)
+        test_check(scale.inverse(16) == 1 and scale.tick(4, 4) == 1)
+        test_check(scale.inverse(272) == -edge and scale.tick(0, 4) == -edge)
+
+
 def check_wide_linear_scale():
     var edge: Float32 = 1.7014118346046923e38
     var scale = PlotScale(-edge, edge, 16, 272)
@@ -365,6 +386,7 @@ def main() raises:
     check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_linear_navigation()
+    check_wide_power_scale()
     check_wide_linear_scale()
     check_fitted_packet_sampling()
     check_fitted_margins()

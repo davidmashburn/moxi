@@ -362,10 +362,12 @@ struct PlotScale(ImplicitlyCopyable):
         var amount = offset / span
         # Finite endpoints can span more than Float32 can represent.
         # Keep the original rounding for ordinary projections.
-        if self.kind == SCALE_LINEAR and (not isfinite(span) or not isfinite(offset)):
+        if (
+            self.kind == SCALE_LINEAR or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
+        ) and (not isfinite(span) or not isfinite(offset)):
             var lo = Float64(self.data_min)
             amount = Float32((Float64(value) - lo) / (Float64(self.data_max) - lo))
-        elif self.kind == SCALE_LOG:
+        if self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
             var safe_value = value if value > 0.0 else lower
             var upper = self.data_max if self.data_max > lower else lower * 10.0
@@ -420,13 +422,23 @@ struct PlotScale(ImplicitlyCopyable):
     def range_is_valid(self) -> Bool:
         return self.pixel_max != self.pixel_min
 
+    def _interpolate_power_domain(self, fraction: Float32) -> Float32:
+        var offset = fraction * (self.data_max - self.data_min)
+        if not isfinite(offset):
+            var lo = Float64(self.data_min)
+            return Float32(lo + Float64(fraction) * (Float64(self.data_max) - lo))
+        return self.data_min + offset
+
     def inverse(self, pixel: Float32) -> Float32:
         """Map a pixel coordinate back into the unclamped data domain."""
         var pixel_span = self.pixel_max - self.pixel_min
         if pixel_span == 0.0:
             return self.data_min
         # An asymmetric span can lose the smaller endpoint even in Float64.
-        if self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG:
+        if (
+            self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG
+            or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
+        ):
             if pixel == self.pixel_min:
                 return self.data_min
             if pixel == self.pixel_max:
@@ -456,10 +468,10 @@ struct PlotScale(ImplicitlyCopyable):
             var sign: Float32 = 1.0 if amount >= 0.0 else -1.0
             var magnitude = amount if amount >= 0.0 else -amount
             var powered = Float32(pow(magnitude, 1.0 / safe_power))
-            return self.data_min + powered * sign * (self.data_max - self.data_min)
+            return self._interpolate_power_domain(powered * sign)
         if self.kind == SCALE_SQRT:
             var safe_amount = amount if amount >= 0.0 else 0.0
-            return self.data_min + safe_amount * safe_amount * (self.data_max - self.data_min)
+            return self._interpolate_power_domain(safe_amount * safe_amount)
         var offset = amount * (self.data_max - self.data_min)
         if self.kind == SCALE_LINEAR and not isfinite(offset):
             # An extrapolated offset can overflow even when adding the
@@ -539,7 +551,10 @@ struct PlotScale(ImplicitlyCopyable):
             safe_index = 0
         if safe_index > safe_count:
             safe_index = safe_count
-        if self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG:
+        if (
+            self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG
+            or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
+        ):
             if safe_index == 0:
                 return self.data_min
             if safe_index == safe_count:
@@ -558,9 +573,9 @@ struct PlotScale(ImplicitlyCopyable):
             var upper = self.data_max if self.data_max > lower else lower * 10.0
             return Float32(exp(log(lower) + fraction * (log(upper) - log(lower))))
         if self.kind == SCALE_POWER:
-            return self.data_min + Float32(pow(fraction, 1.0 / self.power)) * (self.data_max - self.data_min)
+            return self._interpolate_power_domain(Float32(pow(fraction, 1.0 / self.power)))
         if self.kind == SCALE_SQRT:
-            return self.data_min + fraction * fraction * (self.data_max - self.data_min)
+            return self._interpolate_power_domain(fraction * fraction)
         # Round once at the output so ticks such as 3/5 of 100 print as 60.
         var span = Float64(self.data_max) - Float64(self.data_min)
         return Float32(Float64(self.data_min) + span * Float64(safe_index) / Float64(safe_count))
