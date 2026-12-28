@@ -1805,6 +1805,8 @@ struct Plot:
 
             if kind == PLOT_RULE:
                 var source_point = self.series[series_index].points[0]
+                if self.y_scale.kind == SCALE_LOG and source_point.y <= 0.0:
+                    continue
                 var screen = self._screen_point(source_point)
                 var rule_color = self.series[series_index].color
                 if source_point.has_color:
@@ -2849,6 +2851,8 @@ struct Plot:
                     scene.commands[len(scene.commands) - 1] = bar_command
             elif self.series[series_index].kind == PLOT_RULE:
                 var point = self.series[series_index].points[0]
+                if self.y_scale.kind == SCALE_LOG and point.y <= 0.0:
+                    continue
                 var screen = self._screen_point(point)
                 var rule_color = self.series[series_index].color
                 if point.has_color:

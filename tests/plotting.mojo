@@ -658,6 +658,30 @@ def check_panel_baselines() raises:
                     test_check(found)
 
 
+def check_log_rules() raises:
+    # Horizontal rules span the panel and use only the Y coordinate.
+    for kind in [SCALE_LOG, SCALE_SYMLOG]:
+        for y in [Float32(-1), Float32(0), Float32(0.5), Float32(3)]:
+            var data = PlotDataTable()
+            test_check(data.append_with_key(38, -5, y))
+            var spec = PlotSpec()
+            _ = spec.add_rule("threshold")
+            var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+            plot.set_x_scale(SCALE_LOG)
+            plot.set_y_scale(kind, reverse=True)
+            plot.set_x_domain(1, 10)
+            plot.set_y_domain(1, 10)
+            var packet = plot.build_render_packet()
+            var scene = plot.build_scene()
+            var seen = 0
+            for command in scene.commands:
+                if command.id == 1100 + plot.series[0].id:
+                    seen += 1
+            var expected = 0 if kind == SCALE_LOG and y <= 0 else 1
+            test_check(seen == expected and packet.line_count() == expected)
+            test_check(packet.emitted_point_count == expected)
+
+
 def check_log_ticks_and_text() raises:
     for x_axis in [True, False]:
         var data = PlotDataTable()
@@ -1041,6 +1065,7 @@ def main() raises:
     check_area_pixels()
     check_log_line_breaks()
     check_interleaved_paths()
+    check_log_rules()
     check_log_ticks_and_text()
     check_log_bars()
     check_mixed_bar_widths()
