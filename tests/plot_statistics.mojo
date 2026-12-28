@@ -69,7 +69,66 @@ def check_constant_magnitudes():
     test_check(scale.domain_is_valid() and isfinite(scale.map(density.y_at(0))))
 
 
+def _check_finite_regression():
+    var high: Float32 = 1.2676506002282294e30
+    var low: Float32 = 7.888609052210118e-31
+    var wide: Float32 = 1.7014118346046923e38
+    for scale_x in [low, high, wide]:
+        for scale_y in [low, high]:
+            var data = PlotDataTable()
+            for i in range(-1, 2):
+                _ = data.append(Float32(i) * scale_x, Float32(i) * scale_y)
+            _ = data.append_with_key(103, wide, wide, False, True)
+            var fit = data.regression("x", "y", 3)
+            test_check(fit.row_count() == 3)
+            for row in range(3):
+                test_check(fit.key_at(row) == row)
+                test_check(fit.x_at(row) == Float32(row - 1) * scale_x)
+                test_check(fit.y_at(row) == Float32(row - 1) * scale_y)
+
+    # Widening the raw second moments still loses this narrow interval.
+    var translated = PlotDataTable()
+    for _ in range(17):
+        _ = translated.append(16777216.0, 0.0)
+    _ = translated.append(16777218.0, 2.0)
+    var narrow = translated.regression("x", "y", 3)
+    test_check(narrow.x_at(0) == 16777216.0 and narrow.x_at(1) == 16777216.0)
+    test_check(narrow.y_at(0) == 0.0 and narrow.y_at(1) == 0.0)
+    test_check(narrow.x_at(2) == 16777218.0 and narrow.y_at(2) == 2.0)
+
+    # Very different y magnitudes must not erase a small fitted endpoint.
+    var pair = PlotDataTable()
+    _ = pair.append(0, high)
+    _ = pair.append(1, 1)
+    var ends = pair.regression("x", "y", 2)
+    test_check(ends.y_at(0) == high and ends.y_at(1) == 1)
+
+    var triple = PlotDataTable()
+    _ = triple.append(0, 1)
+    _ = triple.append(1, high)
+    _ = triple.append(2, 2 * high)
+    var mixed = triple.regression("x", "y", 3)
+    test_check(mixed.y_at(0) == Float32(5.0 / 6.0))
+
+    var identity = PlotDataTable()
+    _ = identity.append(1, 1)
+    _ = identity.append(high, high)
+    var diagonal = identity.regression("x", "y", 3)
+    for i in range(3):
+        test_check(diagonal.x_at(i) == diagonal.y_at(i))
+
+    var constant = PlotDataTable()
+    _ = constant.append(5.0, high)
+    _ = constant.append(5.0, 3.0)
+    _ = constant.append(5.0, -high)
+    var flat = constant.regression("x", "y", 1)
+    test_check(flat.row_count() == 2)
+    test_check(flat.x_at(0) == 4.5 and flat.x_at(1) == 5.5)
+    test_check(flat.y_at(0) == 1.0 and flat.y_at(1) == 1.0)
+
+
 def main() raises:
+    _check_finite_regression()
     check_constant_magnitudes()
     var data = PlotDataTable()
     _ = data.add_category_column("group")

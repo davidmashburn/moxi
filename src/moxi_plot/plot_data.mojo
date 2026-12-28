@@ -9,7 +9,7 @@ still materialize a new table when they change rows or column values.
 
 from std.collections import List, Set
 from std.memory import Pointer, bitcast
-from std.math import floor, isfinite
+from std.math import floor, fma, isfinite
 from std.origin import Origin
 
 from moxi.plot_selection import PlotSelection
@@ -23,6 +23,50 @@ comptime COLUMN_TIMESTAMP = 5
 comptime COLUMN_DURATION = 6
 comptime COLUMN_FLOAT64 = 7
 comptime COLUMN_CATEGORY = 8
+
+
+struct _FitSum(Copyable, Movable):
+    """Nonoverlapping components for the normal equations of a Float32 fit."""
+
+    var parts: List[Float64]
+
+    def __init__(out self):
+        self.parts = []
+
+    def add(mut self, value: Float64):
+        # FastTwoSum keeps the low bits available for later cancellation.
+        var x = value
+        var count = 0
+        for i in range(len(self.parts)):
+            var y = self.parts[i]
+            if abs(x) < abs(y):
+                x, y = y, x
+            var high = x + y
+            var low = y - (high - x)
+            if low != 0:
+                self.parts[count] = low
+                count += 1
+            x = high
+        while len(self.parts) > count:
+            _ = self.parts.pop()
+        if x != 0:
+            self.parts.append(x)
+
+    def add_scaled(mut self, other: _FitSum, factor: Float64):
+        for part in other.parts:
+            var high = part * factor
+            self.add(fma(part, factor, -high))
+            self.add(high)
+
+    def add_product(mut self, a: _FitSum, b: _FitSum, sign: Float64):
+        for part in b.parts:
+            self.add_scaled(a, sign * part)
+
+    def value(self) -> Float64:
+        var result: Float64 = 0
+        for part in self.parts:
+            result += part
+        return result
 
 
 def _csv_text(value: String) -> String:
@@ -1249,10 +1293,10 @@ struct PlotDataTable(ImplicitlyCopyable):
     ) -> PlotDataTable:
         """Fit an ordinary least-squares line and sample it into a table."""
         var count = 0
-        var sum_x: Float32 = 0.0
-        var sum_y: Float32 = 0.0
-        var sum_xx: Float32 = 0.0
-        var sum_xy: Float32 = 0.0
+        var sum_x = _FitSum()
+        var sum_y = _FitSum()
+        var sum_xx = _FitSum()
+        var sum_xy = _FitSum()
         var minimum_x: Float32 = 0.0
         var maximum_x: Float32 = 0.0
         for row in range(self.row_count()):
@@ -1269,26 +1313,49 @@ struct PlotDataTable(ImplicitlyCopyable):
                 if x > maximum_x:
                     maximum_x = x
             count += 1
-            sum_x += x
-            sum_y += y
-            sum_xx += x * x
-            sum_xy += x * y
+            sum_x.add(Float64(x))
+            sum_y.add(Float64(y))
+            # The products of two Float32 observations fit exactly in Float64.
+            sum_xx.add(Float64(x) * Float64(x))
+            sum_xy.add(Float64(x) * Float64(y))
         var result = PlotDataTable()
         if count == 0:
             return result^
-        var denominator = Float32(count) * sum_xx - sum_x * sum_x
-        var slope: Float32 = 0.0
-        if denominator != 0.0:
-            slope = (Float32(count) * sum_xy - sum_x * sum_y) / denominator
-        var intercept = (sum_y - slope * sum_x) / Float32(count)
+        # Keep a common denominator until after evaluating at the emitted
+        # coordinate. Rounding even a centered slope or mean first can erase
+        # the smaller endpoint of a line through (0, 2**100) and (1, 1).
+        var size = Float64(count)
+        var slope = _FitSum()
+        var intercept = _FitSum()
+        var denominator = size
+        if minimum_x == maximum_x:
+            intercept = sum_y^
+        else:
+            var variance = _FitSum()
+            variance.add_scaled(sum_xx, size)
+            variance.add_product(sum_x, sum_x, -1)
+            denominator = variance.value()
+            slope.add_scaled(sum_xy, size)
+            slope.add_product(sum_x, sum_y, -1)
+            intercept.add_product(sum_y, sum_xx, 1)
+            intercept.add_product(sum_x, sum_xy, -1)
         var safe_samples = samples if samples > 1 else 2
         if minimum_x == maximum_x:
             minimum_x -= 0.5
             maximum_x += 0.5
+        var steps = Float64(safe_samples - 1)
         for sample in range(safe_samples):
-            var fraction = Float32(sample) / Float32(safe_samples - 1)
-            var x = minimum_x + fraction * (maximum_x - minimum_x)
-            _ = result.append_with_key(sample, x, intercept + slope * x)
+            var x = Float32(
+                (
+                    Float64(safe_samples - 1 - sample) * Float64(minimum_x)
+                    + Float64(sample) * Float64(maximum_x)
+                ) / steps
+            )
+            # The result table stores Float32. Equal emitted x values
+            # must carry the same prediction even on a very narrow range.
+            var numerator = intercept.copy()
+            numerator.add_scaled(slope, Float64(x))
+            _ = result.append_with_key(sample, x, Float32(numerator.value() / denominator))
         return result^
 
     def append(mut self, x: Float32, y: Float32) -> Int:
