@@ -9,7 +9,7 @@ from moxi.paint import SURFACE_KIND
 comptime NATIVE_LINE_CAPACITY = 32768
 comptime NATIVE_TEXT_CAPACITY = 256
 from moxi.accessibility import AccessibilitySnapshot
-from moxi.macos import MacOSRenderer, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopRenderer, DesktopCanvasSceneRenderer
 from moxi.view_node import TEXT_INPUT_VIEW_KIND, SLIDER_KIND
 from .surface import CanvasView, CONTROL_BASE, ID_STRIDE, SEARCH_PANEL_ID, SEARCH_LABEL_ID
 from .model import ObjectKind
@@ -98,7 +98,7 @@ def canvas_accessibility[Child: Component & Deinitable](app: App[CanvasView[Chil
     return snapshot^
 
 
-def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]], mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer) raises:
+def render_canvas[Child: Component & Deinitable](mut app: App[CanvasView[Child]], mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer) raises:
     var commands = app.paint()
     # Ask the linked adapter rather than duplicating its bounded slot ceiling.
     var capacity = Int(external_call["moxi_window_command_capacity", Int32]())

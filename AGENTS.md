@@ -16,5 +16,6 @@ rule applies to every application, example, demo and app-specific package.
   app bridge into a shared directory does not satisfy this rule.
 - Exercise the contract with a recording or alternate backend and test the
   affected native adapter. Run `python3 scripts/check_app_boundary.py` for
-  hosted apps. Its checks supplement review. Keep backend fixtures and
+  application changes. It checks Mojo examples, catalog lessons, portable
+  vector code and embedded native files. Its checks supplement review. Keep backend fixtures and
   platform probes in test infrastructure, outside application sources.

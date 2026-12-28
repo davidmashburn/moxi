@@ -7,7 +7,7 @@ import java.nio.ByteOrder;
 /** Native display-list playback and incremental transparent layer caches. */
 final class Painter {
     private static final int RECT=0, OVAL=1, LINE=2, CLIP=3, RESTORE=4, OPACITY=5,
-        PATH=6, MOVE=7, SEGMENT=8, CUBIC=9, CLOSE=10, PAINT=11;
+        PATH=6, MOVE=7, SEGMENT=8, CUBIC=9, CLOSE=10, PAINT=11, QUAD=12;
     private static final class Layer {
         Bitmap bitmap;
         Canvas canvas;
@@ -42,6 +42,8 @@ final class Painter {
     // The next invalidation must not immediately undo a memory-trim request.
     // Draw directly until normal frame traffic reaches the retry deadline.
     void trim() {
+        image = null;
+        row = null;
         release();
         retryAfter = android.os.SystemClock.uptimeMillis() + CACHE_RETRY_MS;
     }
@@ -161,6 +163,7 @@ final class Painter {
                 case PATH: path.rewind(); break;
                 case MOVE: path.moveTo(x,y); break;
                 case SEGMENT: path.lineTo(x,y); break;
+                case QUAD: path.quadTo(x,y,w,h); break;
                 case CUBIC: path.cubicTo(x,y,w,h,r,s); break;
                 case CLOSE: path.close(); break;
                 case PAINT:
@@ -172,6 +175,31 @@ final class Painter {
         }
     }
 
+    void gradient(float x,float y,float w,float h,float sx,float sy,float ex,float ey,
+                  int a,int b,float opacity) {
+        style(0xffffffff,0,opacity);
+        if (sx == ex && sy == ey) style(a,0,opacity);
+        else paint.setShader(new LinearGradient(sx,sy,ex,ey,argb(a),argb(b),Shader.TileMode.CLAMP));
+        canvas.drawRect(x,y,x+w,y+h,paint);
+        paint.setShader(null);
+    }
+    private Bitmap image;
+    private int[] row;
+    void bitmap(ByteBuffer data,int pw,int ph,float x,float y,float w,float h,float opacity) {
+        if ((long)pw*ph > 16*1024*1024) return;
+        if (image == null || image.getWidth() != pw || image.getHeight() != ph) {
+            image = Bitmap.createBitmap(pw,ph,Bitmap.Config.ARGB_8888);
+            row = new int[pw];
+        }
+        // Source is straight RGBA8. setPixels handles native layout and premultiplication.
+        data.order(ByteOrder.BIG_ENDIAN);
+        for (int j=0;j<ph;j++) {
+            for (int i=0;i<pw;i++) row[i] = argb(data.getInt());
+            image.setPixels(row,0,pw,0,j,pw,1);
+        }
+        style(0xffffffff,0,opacity);
+        canvas.drawBitmap(image,null,new RectF(x,y,x+w,y+h),paint);
+    }
     void text(float x,float y,float w,float h,String value,float size,int face,int bold,int align,int rgba) {
         style(rgba,0,1);
         Typeface family = face == 1 ? Typeface.SERIF : face == 2 ? Typeface.MONOSPACE : Typeface.DEFAULT;

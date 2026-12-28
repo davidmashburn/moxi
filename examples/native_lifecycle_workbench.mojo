@@ -1,21 +1,21 @@
 """Two production Moxi/AppKit windows with independently retained models."""
 from std.collections import List
 from moxi.lifecycle_workbench import LifecycleWorkbench, DIALOG_RESULT_ID
-from moxi.native_instance import MacOSWindowInstance
+from moxi.desktop import reset_input
+from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig
 from moxi.event import NONE_KIND
-from std.ffi import external_call
 
 
-def open_window(mut window: MacOSWindowInstance, name: String, x: Float32) raises:
+def open_window(mut window: DesktopWindowInstance, name: String, x: Float32) raises:
     var config = WindowConfig(String("Moxi lifecycle · ", name),560,640)
     config.resizable = False
     window.open(config,x,850)
 
 
-def step(mut window: MacOSWindowInstance, mut model: LifecycleWorkbench) raises:
+def step(mut window: DesktopWindowInstance, mut model: LifecycleWorkbench) raises:
     if not window.is_open():
-        if window.handle != 0:
+        if window.is_created():
             window.close()
             model.retire_native()
         return
@@ -28,7 +28,7 @@ def step(mut window: MacOSWindowInstance, mut model: LifecycleWorkbench) raises:
         dirty = model.dispatch(event) or dirty
         if model.input_reset:
             window.activate()
-            external_call["moxi_window_reset_input", NoneType]()
+            reset_input()
             model.input_reset = False
     if model.menu_requested:
         model.menu_requested = False
@@ -37,7 +37,7 @@ def step(mut window: MacOSWindowInstance, mut model: LifecycleWorkbench) raises:
         model.menu_result(chosen)
         if model.input_reset:
             window.activate()
-            external_call["moxi_window_reset_input", NoneType]()
+            reset_input()
             model.input_reset = False
         dirty = True
     if model.dialog_requested:
@@ -49,8 +49,8 @@ def step(mut window: MacOSWindowInstance, mut model: LifecycleWorkbench) raises:
 
 
 def main() raises:
-    var a = MacOSWindowInstance()
-    var b = MacOSWindowInstance()
+    var a = DesktopWindowInstance()
+    var b = DesktopWindowInstance()
     var left = LifecycleWorkbench("A")
     var right = LifecycleWorkbench("B")
     open_window(a,"A",40)

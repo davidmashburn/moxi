@@ -1,8 +1,7 @@
-"""GTK acceptance screen using the shared Mojo layout workbench."""
+"""Launch the shared layout workbench with the active desktop host."""
 
-from moxi.backend import BACKEND_LINUX
 from native_layout_workbench import run_layout_workbench
 
 
 def main() raises:
-    run_layout_workbench[BACKEND_LINUX]()
+    run_layout_workbench()

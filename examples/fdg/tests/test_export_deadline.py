@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-NATIVE = Path(__file__).resolve().parents[1] / 'native/export.c'
+NATIVE = Path(__file__).resolve().parents[3] / 'native/svg_export.c'
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDn8AAAAASUVORK5CYII=')
 SENTINEL = b'keep-existing-destination'
 
@@ -37,7 +37,7 @@ static int private_mkstemp(char *pattern) {
 #undef mkstemp
 int main(int argc, char **argv) {
     if (argc != 3) return 99;
-    int status = fdg_write_export("<svg xmlns=\"http://www.w3.org/2000/svg\"/>", argv[1], argv[2]);
+    int status = moxi_write_svg_export("<svg xmlns=\"http://www.w3.org/2000/svg\"/>", argv[1], argv[2]);
     int result = 0;
     errno = 0;
     pid_t leftover = waitpid(-1, &result, WNOHANG);

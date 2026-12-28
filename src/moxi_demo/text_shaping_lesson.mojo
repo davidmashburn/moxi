@@ -15,9 +15,8 @@ def harfbuzz_lesson_sample() -> String:
 
 def format_coretext_lesson_summary(result: ShapedText, engine_available: Bool) -> String:
     if not engine_available:
-        return String(
-            "CoreText unavailable on this host (link native CoreText shaping adapter)",
-        )
+        return String("CoreText unavailable · portable estimate: ", result.glyph_count(),
+                      " glyphs · width ", result.measurement.size.width)
     return String(
         "CoreText glyphs: ",
         result.glyph_count(),
@@ -30,9 +29,8 @@ def format_coretext_lesson_summary(result: ShapedText, engine_available: Bool) -
 
 def format_harfbuzz_lesson_summary(result: ShapedText, engine_available: Bool) -> String:
     if not engine_available:
-        return String(
-            "HarfBuzz unavailable on this host (ordered FontCollection + host-linked HarfBuzz)",
-        )
+        return String("HarfBuzz unavailable · portable estimate: ", result.glyph_count(),
+                      " glyphs · width ", result.measurement.size.width)
     return String(
         "HarfBuzz glyphs: ",
         result.glyph_count(),
@@ -57,7 +55,7 @@ def harfbuzz_lesson_status_host_label(engine_available: Bool) -> String:
 
 def validate_lesson_shaped_text(result: ShapedText, engine_available: Bool, text: String) -> Bool:
     if not engine_available:
-        return result.glyph_count() == 0 and result.approximate
+        return result.approximate and (not text or result.measurement.size.width > 0)
     if result.glyph_count() <= 0:
         return False
     if result.approximate:

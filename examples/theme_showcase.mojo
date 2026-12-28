@@ -1,13 +1,13 @@
 """Interactive theme and component recipe showcase."""
 
 from moxi import App, Rect, WindowConfig
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 from moxi_demo import ThemeShowcaseState
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi Theme Showcase", 780.0, 480.0))
     var size = window.size()
     # The standalone host supplies the window and renderer; the reusable

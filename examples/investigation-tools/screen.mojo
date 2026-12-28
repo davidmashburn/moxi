@@ -1,6 +1,6 @@
 """An actual Moxi component: investigation workbench and its fixed saved panel."""
 from std.math import round
-from std.ffi import external_call
+from moxi import desktop_frame
 from moxi import ColumnView, Component, Event, Rect, Color, Scene, TextInputControl, TextInputState
 from moxi.event import TEXT_INPUT_KIND, KEY_DOWN_KIND, COMPOSITION_UPDATE_KIND, COMPOSITION_END_KIND, KEY_F2
 from moxi.scene import SCENE_TEXT
@@ -334,7 +334,7 @@ struct InvestigationScreen(Component):
                 var id = view.children[index].id
                 if id == 4 or id == 5:
                     var text = view.children[index].text
-                    var height = external_call["moxi_window_wrapped_text_height", Float32](text.as_c_string_span().ptr(), view.children[index].style.font_size, view.children[index].bounds.width)
+                    var height = desktop_frame.wrapped_text_height(text, view.children[index].style.font_size, view.children[index].bounds.width)
                     view.set_min_height(id, height)
                     view.set_max_height(id, height)
             view.layout()

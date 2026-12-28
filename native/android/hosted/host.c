@@ -23,7 +23,7 @@ typedef struct {
 } Transfer;
 
 // Fixed-size native-order commands. See Painter.java for the decoder.
-enum { RECT, OVAL, LINE, CLIP, RESTORE, OPACITY, PATH, MOVE, SEGMENT, CUBIC, CLOSE, PAINT };
+enum { RECT, OVAL, LINE, CLIP, RESTORE, OPACITY, PATH, MOVE, SEGMENT, CUBIC, CLOSE, PAINT, QUAD };
 typedef struct { int op; uint32_t color, stroke; float p[6]; } Command;
 _Static_assert(sizeof(Command) == 36, "unexpected command alignment");
 enum { CAPACITY = 1024 };
@@ -32,6 +32,7 @@ typedef struct {
     JNIEnv *env;
     jobject view, buffer;
     jmethodID batch, text, control, controlState, service;
+    jmethodID gradient, bitmap, extent, field, clearHints, describe, offer, decode;
     Command commands[CAPACITY];
     int used, shortcuts;
     Storage *storage;
@@ -62,6 +63,14 @@ jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
     h->env = env;
     h->view = (*env)->NewGlobalRef(env, view);
     jclass cls = (*env)->GetObjectClass(env, view);
+    h->gradient = (*env)->GetMethodID(env, cls, "gradient", "(FFFFFFFFIIF)V");
+    h->bitmap = (*env)->GetMethodID(env, cls, "bitmap", "(Ljava/nio/ByteBuffer;IIFFFFF)V");
+    h->extent = (*env)->GetMethodID(env, cls, "extent", "(FF)V");
+    h->field = (*env)->GetMethodID(env, cls, "field", "(IFFFFLjava/lang/String;Ljava/lang/String;Ljava/lang/String;FIIIFI)V");
+    h->clearHints = (*env)->GetMethodID(env, cls, "clearHints", "()V");
+    h->describe = (*env)->GetMethodID(env, cls, "describe", "(ILjava/lang/String;Ljava/lang/String;II)V");
+    h->offer = (*env)->GetMethodID(env, cls, "offer", "(Ljava/lang/String;Ljava/lang/String;Ljava/nio/ByteBuffer;)I");
+    h->decode = (*env)->GetMethodID(env, cls, "decode", "(Ljava/nio/ByteBuffer;)Ljava/lang/String;");
     h->batch = (*env)->GetMethodID(env, cls, "batch", "(Ljava/nio/ByteBuffer;I)V");
     h->service = (*env)->GetMethodID(env, cls, "service", "(IIJJJ)J");
     h->text = (*env)->GetMethodID(env, cls, "text", "(IFFFFLjava/lang/String;FIIII)V");
@@ -149,11 +158,25 @@ void moxi_host_path_paint(uint32_t fill,float alpha,uint32_t stroke,float width,
     emit((Command){PAINT,fill,stroke,{alpha,width,opacity}});
 }
 
+// JNI's NewStringUTF expects modified UTF-8. Decode supplementary characters
+// using the same standard UTF-8 as Mojo and the text input callback.
+static jstring utf8(const char *s) {
+    JNIEnv *env = host->env;
+    if (!s || !*s) return (*env)->NewStringUTF(env,"");
+    const unsigned char *p=(const unsigned char *)s;
+    while (*p && *p < 0xf0) ++p;
+    if (!*p) return (*env)->NewStringUTF(env,s);
+    jobject buf=(*env)->NewDirectByteBuffer(env,(void *)s,strlen(s));
+    jstring value=(*env)->CallObjectMethod(env,host->view,host->decode,buf);
+    (*env)->DeleteLocalRef(env,buf);
+    return value;
+}
+
 void moxi_host_text(int32_t id,float x,float y,float w,float h,const char *text,float size,
                     int32_t face,int32_t bold,int32_t align,uint32_t color) {
     flush();
     JNIEnv *env = host->env;
-    jstring value = (*env)->NewStringUTF(env, text);
+    jstring value = utf8(text);
     (*env)->CallVoidMethod(env,host->view,host->text,id,x,y,w,h,value,size,face,bold,align,color);
     (*env)->DeleteLocalRef(env,value);
 }
@@ -161,8 +184,8 @@ void moxi_host_control(int32_t kind,int32_t id,float x,float y,float w,float h,c
                        const char *glyph,float radius,float value,float low,float high,int32_t style,
                        uint32_t fill,uint32_t fg) {
     JNIEnv *env = host->env;
-    jstring title = (*env)->NewStringUTF(env,label);
-    jstring icon = (*env)->NewStringUTF(env,glyph ? glyph : "");
+    jstring title = utf8(label);
+    jstring icon = utf8(glyph);
     (*env)->CallVoidMethod(env,host->view,host->control,kind,id,x,y,w,h,title,icon,radius,value,low,high,style,fill,fg);
     (*env)->DeleteLocalRef(env,title);
     (*env)->DeleteLocalRef(env,icon);
@@ -314,4 +337,74 @@ jboolean Java_org_moxi_host_Svg_path(JNIEnv *env,jclass cls,jlong ctx,jbyteArray
     int ok = t->path(t->stage,(uint8_t *)p,n,rgba,filled,width,1,0,0,1,0,0);
     (*env)->ReleaseByteArrayElements(env,data,p,JNI_ABORT);
     return ok;
+}
+
+void JNI(edit)(JNIEnv *env,jobject view,jlong handle,jint id,jbyteArray data) {
+    SELECT();
+    jbyte *bytes = (*env)->GetByteArrayElements(env,data,NULL);
+    if (!bytes) return;
+    moxi_app_text_input(id,(const char *)bytes);
+    (*env)->ReleaseByteArrayElements(env,data,bytes,JNI_ABORT);
+}
+
+void moxi_host_path_quad(float cx,float cy,float x,float y) {
+    emit((Command){QUAD,0,0,{cx,cy,x,y}});
+}
+void moxi_host_linear_gradient(float x,float y,float w,float h,float sx,float sy,
+                               float ex,float ey,uint32_t a,uint32_t b,float opacity) {
+    flush();
+    JNIEnv *env = host->env;
+    (*env)->CallVoidMethod(env,host->view,host->gradient,x,y,w,h,sx,sy,ex,ey,a,b,opacity);
+}
+void moxi_host_bitmap(const uint8_t *data,int32_t n,int32_t pw,int32_t ph,
+                      float x,float y,float w,float h,float opacity) {
+    if (!data || pw <= 0 || ph <= 0 || n < 0 || (int64_t)pw*ph > n/4) return;
+    flush();
+    JNIEnv *env = host->env;
+    jobject bytes = (*env)->NewDirectByteBuffer(env,(void *)data,n);
+    (*env)->CallVoidMethod(env,host->view,host->bitmap,bytes,pw,ph,x,y,w,h,opacity);
+    (*env)->DeleteLocalRef(env,bytes);
+}
+void moxi_host_set_content_extent(float w,float h) {
+    JNIEnv *env = host->env;
+    (*env)->CallVoidMethod(env,host->view,host->extent,w,h);
+}
+void moxi_host_text_field(int32_t id,float x,float y,float w,float h,const char *value,
+                          const char *placeholder,const char *label,float size,uint32_t fill,
+                          uint32_t fg,uint32_t border,float radius,int32_t multi) {
+    JNIEnv *env = host->env;
+    jstring text=utf8(value), hint=utf8(placeholder), title=utf8(label);
+    (*env)->CallVoidMethod(env,host->view,host->field,id,x,y,w,h,text,hint,title,size,fill,fg,border,radius,multi);
+    (*env)->DeleteLocalRef(env,text);
+    (*env)->DeleteLocalRef(env,hint);
+    (*env)->DeleteLocalRef(env,title);
+}
+// Native controls supply roles, actions, ranges, and focus. Merge the portable
+// descriptions before HostView prunes untouched children at the end of the frame.
+void moxi_host_begin_accessibility(void) {
+    JNIEnv *env = host->env;
+    (*env)->CallVoidMethod(env,host->view,host->clearHints);
+}
+void moxi_host_set_accessibility_node(int index,int id,int parent,int role,const char *label,
+    const char *value,const char *hint,float x,float y,float w,float h,int enabled,int focused,
+    int selected,int checked,int expanded,int range,float min,float max,float now,int actions) {
+    (void)index; (void)parent; (void)role; (void)value; (void)x; (void)y; (void)w; (void)h;
+    (void)focused; (void)checked; (void)expanded; (void)range; (void)min; (void)max; (void)now; (void)actions;
+    JNIEnv *env = host->env;
+    jstring name=utf8(label), description=utf8(hint);
+    (*env)->CallVoidMethod(env,host->view,host->describe,id,name,description,enabled,selected);
+    (*env)->DeleteLocalRef(env,name);
+    (*env)->DeleteLocalRef(env,description);
+}
+void moxi_host_end_accessibility(void) {}
+int32_t moxi_host_offer_file_export(const char *filename,const char *mime,const char *data,int32_t n) {
+    if (!data || n < 0 || n > (64<<20)) return 1;
+    JNIEnv *env = host->env;
+    jobject bytes=(*env)->NewDirectByteBuffer(env,(void *)data,n);
+    jstring name=utf8(filename), type=utf8(mime);
+    int result=(*env)->CallIntMethod(env,host->view,host->offer,name,type,bytes);
+    (*env)->DeleteLocalRef(env,name);
+    (*env)->DeleteLocalRef(env,type);
+    (*env)->DeleteLocalRef(env,bytes);
+    return result;
 }

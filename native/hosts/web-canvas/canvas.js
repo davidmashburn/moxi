@@ -17,19 +17,33 @@ const icons = {
   'rounded-rectangle':'▢', transform:'⤢', 'rotate-left':'↺', 'rotate-right':'↻',
   target:'⊙', layers:'▧', shapes:'△', star:'☆', delete:'⌫', cancel:'×',
 };
-function createControls(api, read, invalidate) {
+function createControls(api, heap, read, invalidate) {
   const items = new Map();
   const ACTION = 20, SLIDER = 2, SWITCH = 3, SWATCH = 3, TOOL = 4, WELL = 5;
   function place(id, type, label, x, y, w, h) {
     let node = items.get(id);
     if (node && node.dataset.type !== type) { node.remove(); node = null; }
     if (!node) {
-      node = document.createElement(['range','color','checkbox'].includes(type) ? 'input' : type);
+      node = document.createElement(['range','color','checkbox','text'].includes(type) ? 'input' : type);
       if (node instanceof HTMLInputElement) node.type = type;
       node.dataset.type = type;
       items.set(id, node);
       overlay.append(node);
       const send = value => { api.moxi_app_input(ACTION, id, value, 0); invalidate(); };
+      if (type === 'text' || type === 'textarea') {
+        const commit = () => {
+          const data = new TextEncoder().encode(node.value+'\0');
+          const ptr = heap.alloc(1,data.length);
+          try {
+            new Uint8Array(api.memory.buffer,Number(ptr),data.length).set(data);
+            api.moxi_app_text_input(id,ptr);
+          } finally { heap.free(ptr); }
+          invalidate();
+        };
+        node.oncompositionstart = () => { node.composing = true; };
+        node.oncompositionend = () => { node.composing = false; commit(); };
+        node.oninput = e => { if (!e.isComposing && !node.composing) commit(); };
+      }
       if (type === 'button') node.onclick = () => send(0);
       if (type === 'range') node.oninput = () => send(node.valueAsNumber);
       if (type === 'color') node.onchange = () => send(parseInt(node.value.slice(1), 16));
@@ -42,6 +56,35 @@ function createControls(api, read, invalidate) {
     return node;
   }
   return {
+    text_field(id,x,y,w,h,value,hint,label,size,fill,fg,border,r,multi) {
+      const node = place(id,multi ? 'textarea' : 'text',read(label),x,y,w,h);
+      const text = read(value);
+      if (!node.composing && node.value !== text) {
+        const {selectionStart,selectionEnd} = node;
+        node.value = text;
+        node.setSelectionRange(selectionStart,selectionEnd);
+      }
+      node.placeholder = read(hint);
+      node.disabled = false;
+      Object.assign(node.style,{boxSizing:'border-box',padding:'5px',resize:'none',
+        background:color(fill),color:color(fg),border:'1px solid '+color(border),
+        borderRadius:r+'px',fontSize:size+'px',whiteSpace:multi?'pre-wrap':'nowrap',userSelect:'text'});
+    },
+    begin_accessibility() {
+      for (const node of items.values()) node.removeAttribute('aria-description');
+    },
+    set_accessibility_node(index,id,parent,role,label,value,hint,x,y,w,h,enabled,focused,selected,checked,expanded,range,min,max,now,actions) {
+      const node = items.get(id);
+      if (!node) return;
+      if (read(label)) node.setAttribute('aria-label',read(label));
+      if (read(hint)) node.setAttribute('aria-description',read(hint));
+      node.disabled = !enabled;
+      if (node.type === 'range' && range) node.setAttribute('aria-valuenow',now);
+    },
+    end_accessibility() {
+      // Native controls already implement activation, editing and focus.
+      for (const node of items.values()) if (node.used) node.tabIndex = node.disabled || node.tagName === 'SPAN' ? -1 : 0;
+    },
     control(kind,id,x,y,w,h,label,glyph,r,value,min,max,style,fill,fg) {
       const type = kind === SLIDER ? 'range' : kind === SWITCH ? 'checkbox' :
         style === WELL ? 'color' : 'button';
@@ -55,7 +98,7 @@ function createControls(api, read, invalidate) {
       if (type === 'button') {
         el.className = style === TOOL ? 'icon' : '';
         const symbol = icon.startsWith('tool:') ? icons[icon.slice(5)] : icon;
-        const text = style === SWATCH ? '' : (symbol || title);
+        const text = style === SWATCH ? '' : (style === TOOL ? symbol || title : [symbol,title].filter(Boolean).join(' '));
         if (el.textContent !== text) el.textContent = text;
         el.style.fontSize = text.length > 2 ? Math.min(14, (w-6)/(text.length*.57))+'px' : '';
       }
@@ -81,7 +124,7 @@ function createControls(api, read, invalidate) {
   };
 }
 
-function createPainter(controls,read) {
+function createPainter(controls,read,api) {
   const root = canvas.getContext('2d');
   const layers = [{}, {}, {}], stack = [];
   let ctx = root, scale = 1;
@@ -135,7 +178,27 @@ function createPainter(controls,read) {
     ctx.globalAlpha = 1;
   }
   const groups = [];
-  return {push,pop,surface,
+  function linear_gradient(x,y,w,h,x1,y1,x2,y2,a,b,opacity) {
+    const gradient = ctx.createLinearGradient(x1,y1,x2,y2);
+    gradient.addColorStop(0,color(a)); gradient.addColorStop(1,color(b));
+    ctx.save(); ctx.globalAlpha = opacity; ctx.fillStyle = gradient;
+    ctx.fillRect(x,y,w,h); ctx.restore();
+  }
+  let raster;
+  return {push,pop,surface,linear_gradient,
+    vertical_gradient: (x,y,w,h,a,b) => linear_gradient(x,y,w,h,x,y,x,y+h,a,b,1),
+    bitmap(ptr,count,pw,ph,x,y,w,h,opacity) {
+      if (pw<=0 || ph<=0 || count!==pw*ph*4 || count>64*1024*1024) return;
+      if (!raster || raster.canvas.width!==pw || raster.canvas.height!==ph) raster=surface(pw,ph);
+      const pixels=new Uint8ClampedArray(api.memory.buffer,Number(ptr),count);
+      raster.putImageData(new ImageData(pixels,pw,ph),0,0);
+      ctx.save(); ctx.globalAlpha=opacity; ctx.drawImage(raster.canvas,x,y,w,h); ctx.restore();
+    },
+    set_content_extent(width,height) {
+      document.body.style.height = Math.max(innerHeight,height)+'px';
+      document.body.style.overflowY = height>innerHeight ? 'auto' : 'hidden';
+      if (height>innerHeight && !canvas.dataset.capture) canvas.style.touchAction='pan-y';
+    },
     begin(bg) {
       // Keep the three backing stores and the visible surface within 96 MiB.
       const next = Math.min(devicePixelRatio, Math.sqrt(6*1024*1024/(innerWidth*innerHeight)));
@@ -146,6 +209,7 @@ function createPainter(controls,read) {
       }
       ctx.setTransform(scale,0,0,scale,0,0);
       ctx.fillStyle = color(bg); ctx.fillRect(0,0,innerWidth,innerHeight);
+      ctx.translate(0,-scrollY);
     },
     begin_ink_layer: (e,n) => beginLayer(0,e,n),
     begin_active_ink_layer: (e,n) => beginLayer(1,e,n),
@@ -180,6 +244,7 @@ function createPainter(controls,read) {
     path_begin: () => ctx.beginPath(),
     path_move: (x,y) => ctx.moveTo(x,y),
     path_line: (x,y) => ctx.lineTo(x,y),
+    path_quad: (...args) => ctx.quadraticCurveTo(...args),
     path_cubic: (...args) => ctx.bezierCurveTo(...args),
     path_close: () => ctx.closePath(),
     path_paint: paint,
@@ -215,8 +280,12 @@ async function run() {
     return decoder.decode(bytes.subarray(Number(p),bytes.indexOf(0,Number(p))));
   }
   const module = await WebAssembly.compile(Uint8Array.from(atob(source), c => c.charCodeAt(0)));
-  const env = {...compilerImports(heap), sin: Math.sin, cos: Math.cos, tan: Math.tan,
-    fma: (a,b,c) => a*b+c, clock_gettime_nsec_np: () => BigInt(Math.round(performance.now()*1e6))};
+  const env = {...compilerImports(heap),
+    // Caught parser errors also request a trace. There are no native frames.
+    KGEN_CompilerRT_GetStackTrace: () => 0n,
+    __floattidf: (lo,hi) => Number((hi << 64n) | BigInt.asUintN(64,lo)), sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    sinf: Math.sin, cosf: Math.cos, log10: Math.log10, log10f: Math.log10, pow: Math.pow, powf: Math.pow,
+    fma: (a,b,c) => a*b+c, fmaf: (a,b,c) => Math.fround(a*b+c), clock_gettime_nsec_np: () => BigInt(Math.round(performance.now()*1e6))};
   const host = {};
   for (const {name} of WebAssembly.Module.imports(module)) {
     if (name.startsWith('moxi_host_')) env[name] = (...args) => host[name.slice(10)](...args);
@@ -225,15 +294,17 @@ async function run() {
   api = (await WebAssembly.instantiate(module, {env})).exports;
   heap.initialize(api.__heap_base.value);
   const state = heap.alloc(16,16384);
-  const controls = createControls(api,read,invalidate);
-  const painter = createPainter(controls,read);
-  const documents = await createDocuments(api,heap,painter,invalidate);
+  const controls = createControls(api,heap,read,invalidate);
+  const painter = createPainter(controls,read,api);
+  const documents = WebAssembly.Module.imports(module).some(i => i.name === 'moxi_host_open_library')
+    ? await createDocuments(api,heap,painter,invalidate) : createExport(api,read,invalidate);
   Object.assign(host, {app_state: () => state}, controls, painter, documents,
     connectInput(canvas,api,heap,invalidate));
   for (const {name} of WebAssembly.Module.imports(module))
     if (name.startsWith('moxi_host_') && !host[name.slice(10)]) throw Error('Missing service '+name);
   api.moxi_app_reset();
   window.addEventListener('resize',invalidate);
+  window.addEventListener('scroll',invalidate);
   invalidate();
 }
 run().catch(error => { report(error); console.error(error); });

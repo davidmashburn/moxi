@@ -8,8 +8,14 @@ if [[ -z ${JAVA_HOME:-} && -d /opt/homebrew/opt/openjdk@17 ]]; then
   export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 fi
 export PATH="${JAVA_HOME:?Set JAVA_HOME to JDK 17}/bin:$sdk/build-tools/36.0.0:$sdk/platform-tools:$PATH"
-out="$PWD/output/vector/android"
-apk="$out/MoxiInk.apk"
+source scripts/hosted_app.sh
+mode=run
+if [[ ${1:-} == --package-only ]]; then mode=package; shift; fi
+hosted_app "${1:-}"
+out="$PWD/$output/android"
+apk="$out/$artifact.apk"
+runner=AndroidCatalog
+if [[ "$id" == vector-editor ]]; then runner=AndroidPen; fi
 apksigner verify "$apk"
 zipalign -c -P 16 4 "$apk"
 python3 - "$apk" <<'PY'
@@ -23,7 +29,7 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert all(b'Landroid/webkit/' not in apk.read(n) for n in apk.namelist() if n.endswith('.dex'))
 print('Verified signed ARM64 native host, Mojo entry points and no Android WebKit or web payload')
 PY
-if [[ ${1:-} == --package-only ]]; then exit 0; fi
+if [[ $mode == package ]]; then exit 0; fi
 tmp=$(mktemp -d)
 package=org.moxi.host.verification
 installed=0
@@ -35,12 +41,13 @@ trap cleanup EXIT
 mkdir "$tmp/classes" "$tmp/assets" "$tmp/test"
 cp examples/vector_editor/fixtures/moth.svg "$tmp/assets/"
 unzip -q "$apk" classes.dex 'lib/*' -d "$tmp"
-sed -e "s/package=\"org.moxi.ink\"/package=\"$package\"/" \
+sed -e "s/package=\"@PACKAGE@\"/package=\"$package\"/" \
+    -e "s/@TITLE@/Host verification/g" \
     -e "/<application/i\\
-    <instrumentation android:name=\"org.moxi.host.AndroidPen\" android:targetPackage=\"$package\"/>
+    <instrumentation android:name=\"org.moxi.host.$runner\" android:targetPackage=\"$package\"/>
 " native/android/hosted/AndroidManifest.xml > "$tmp/AndroidManifest.xml"
-javac --release 11 -classpath "$jar" -d "$tmp/classes" native/android/hosted/*.java tests/AndroidPen.java
-d8 --lib "$jar" --min-api 30 --output "$tmp/test" "$tmp/classes/org/moxi/host/AndroidPen.class"
+javac --release 11 -classpath "$jar" -d "$tmp/classes" native/android/hosted/*.java "tests/$runner.java"
+d8 --lib "$jar" --min-api 30 --output "$tmp/test" "$tmp/classes/org/moxi/host/$runner.class"
 mv "$tmp/test/classes.dex" "$tmp/classes2.dex"
 aapt2 link -I "$jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 30 \
   --target-sdk-version 36 -A "$tmp/assets" -o "$tmp/test.apk"
@@ -50,5 +57,5 @@ apksigner sign --ks "$out/debug.jks" --ks-pass pass:android --out "$tmp/signed.a
 # Never replace or uninstall a pre-existing app.
 adb install --no-incremental -R "$tmp/signed.apk"
 installed=1
-adb shell am instrument -w "$package/org.moxi.host.AndroidPen" | tee "$tmp/result"
+adb shell am instrument -w -e demo "$id" "$package/org.moxi.host.$runner" | tee "$tmp/result"
 grep -q 'result=PASS Android native' "$tmp/result"

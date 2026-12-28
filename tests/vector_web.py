@@ -94,6 +94,9 @@ def exercise(page):
         menu()
         expect(page.get_by_text("272 marks",exact=False)).to_be_visible()
         button("Files and export").click()
+        # WebKit may cancel outstanding transactions during a reload, even
+        # with a beforeunload handler. Wait for the journal to acknowledge.
+        expect(page.locator("canvas")).to_have_attribute("aria-busy", "false", timeout=30000)
         page.reload()
         expect(button("Undo")).to_be_enabled()
         for y,ink in [(260,True),(350,False),(390,True),(460,False)]:

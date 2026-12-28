@@ -1,3 +1,26 @@
+// A simple download needs neither an origin database nor a drawing library.
+function createExport(api,read,invalidate) {
+  const IDLE=0,PENDING=1,SAVED=2,FAILED=4;
+  let status=IDLE;
+  return {
+    offer_file_export(name,type,ptr,count) {
+      if (status!==IDLE || count<0 || count>64*1024*1024) return 1;
+      const blob=new Blob([new Uint8Array(api.memory.buffer,Number(ptr),count)],{type:read(type)});
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob); a.download=read(name);
+      status=PENDING;
+      queueMicrotask(() => {
+        try { a.click(); status=SAVED; } catch { status=FAILED; }
+        setTimeout(() => URL.revokeObjectURL(a.href),30000);
+        invalidate();
+      });
+      return 0;
+    },
+    file_export_status: () => status,
+    ack_file_export() { status=IDLE; },
+  };
+}
+
 // One record per key. A cursor releases each replay batch before fetching the next.
 // add (never put) makes competing tabs fail visibly instead of overwriting history.
 async function createDocuments(api,heap,painter,invalidate) {
@@ -164,9 +187,16 @@ async function createDocuments(api,heap,painter,invalidate) {
       try {
         const tx = db.transaction('records','readwrite');
         tx.objectStore('records').add(heap.range(p,n).slice(),[doc,seq++]);
+        if (!pending) canvas.setAttribute('aria-busy','true');
         pending += n; used += n; queued++;
         tx.onabort = fail;
-        tx.oncomplete = () => { pending -= n; queued--; if (!pending) invalidate(); };
+        tx.oncomplete = () => {
+          pending -= n; queued--;
+          if (!pending && !failed) {
+            canvas.setAttribute('aria-busy','false');
+            invalidate();
+          }
+        };
         return 1;
       } catch { fail(); return 0; }
     },

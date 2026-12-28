@@ -3,7 +3,7 @@ from std.math import sin
 from moxi.box_layout import BoxLayoutContext
 from moxi.native_paragraph import NativeParagraph, draw_box_snapshot
 from moxi.geometry import Point, Rect
-from moxi.macos import MacOSRenderer, MacOSWindow, MacOSCanvasPainter
+from moxi.desktop import DesktopRenderer, DesktopWindow, DesktopCanvasPainter
 from moxi.window import WindowConfig
 from moxi.style import Color
 from moxi.event import NONE_KIND, WINDOW_RESIZED_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND, POINTER_CANCEL_KIND, DRAG_BEGIN_KIND, TEXT_INPUT_KIND, KEY_DOWN_KIND, KEY_SPACE
@@ -18,9 +18,9 @@ def main() raises:
     context.set_paragraph(3, summary_text, 16)
     context.set_box(4, "Temperature chart. Click to toggle summary.", 160)
     var policy = ParagraphFormLayout()
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
-    var painter = MacOSCanvasPainter()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
+    var painter = DesktopCanvasPainter()
     var config = WindowConfig("Moxi · Native paragraph layout", 760, 560)
     config.set_min_size(360, 360)
     window.open(config)

@@ -1,13 +1,13 @@
 """Interactive 0.5 nested-container demo."""
 
 from moxi import App, NestedState, Rect, WindowConfig
-from moxi.macos import MacOSClipboard, MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
-    var clipboard = MacOSClipboard()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
+    var clipboard = DesktopClipboard()
     window.open(WindowConfig("Moxi Nested", 560.0, 340.0))
     var size = window.size()
     var app = App[NestedState](

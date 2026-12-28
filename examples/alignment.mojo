@@ -1,12 +1,12 @@
 """Interactive 0.5 alignment demo."""
 
 from moxi import AlignmentState, App, Rect, WindowConfig
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi Alignment", 560.0, 320.0))
     var size = window.size()
     var app = App[AlignmentState](

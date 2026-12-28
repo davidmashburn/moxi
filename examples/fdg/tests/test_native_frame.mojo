@@ -1,16 +1,16 @@
 from std.ffi import external_call
 from std.testing import assert_equal, assert_true
 from moxi import App, Rect, Point, Event, ClickEvent, WindowConfig
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer
 from graph_app import GraphApp, CANVAS, PAUSE
 from layout import sample_graph
 from main import render
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     window.open(WindowConfig("FDG complete-frame regression", 900, 650))
-    var renderer = MacOSRenderer()
-    var canvas = MacOSCanvasSceneRenderer()
+    var renderer = DesktopRenderer()
+    var canvas = DesktopCanvasSceneRenderer()
     var app = App[GraphApp](GraphApp(sample_graph()), Rect(0, 0, 900, 650))
     app.component.fit(app.view.bounds_for(CANVAS))
     external_call["moxi_draw_probe_install", NoneType](Int32(1), Int32(1))

@@ -6,6 +6,7 @@ import android.util.*;
 import android.view.*;
 import java.io.File;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 
 /** One portable app instance and its native view hierarchy, confined to the UI thread. */
 final class HostView extends ViewGroup {
@@ -14,6 +15,7 @@ final class HostView extends ViewGroup {
     private native void destroy(long handle);
     private native boolean frame(long handle,float w,float h,float dt);
     private native void input(long handle,int kind,int id,float x,float y);
+    private native void edit(long handle,int id,byte[] text);
     private native void pen(long handle,long sequence,long ms,int id,int phase,
                             float x,float y,float pressure,float altitude,float azimuth,int flags);
     private native int copy(long handle,String file,boolean first);
@@ -38,6 +40,8 @@ final class HostView extends ViewGroup {
     private final SparseArray<Contact> contacts = new SparseArray<>();
     private final SparseIntArray keys = new SparseIntArray();
     private final SparseArray<Control> controls = new SparseArray<>();
+    private final SparseArray<Field> fields = new SparseArray<>();
+    private int contentHeight;
     private final CanvasActivity activity;
     private final Painter painter = new Painter();
     private final float scale;
@@ -71,8 +75,20 @@ final class HostView extends ViewGroup {
         }
     }
 
+    @Override protected void onMeasure(int widthSpec,int heightSpec) {
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec),
+                Math.max(contentHeight,MeasureSpec.getSize(heightSpec)));
+    }
+    private void extent(float width,float height) {
+        int next = Math.max(0,Math.round(height*scale));
+        if (next != contentHeight) {
+            contentHeight = next;
+            post(this::requestLayout);
+        }
+    }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
         for (int i=0;i<controls.size();i++) controls.valueAt(i).place();
+        for (int i=0;i<fields.size();i++) fields.valueAt(i).place();
     }
     @Override protected void onDraw(Canvas canvas) {
         if (handle == 0) return;
@@ -81,8 +97,18 @@ final class HostView extends ViewGroup {
         lastFrame = now;
         painter.attach(canvas,getWidth(),getHeight(),scale);
         for (int i=0;i<controls.size();i++) controls.valueAt(i).used = false;
-        if (frame(handle,getWidth()/scale,getHeight()/scale,dt)) postInvalidateOnAnimation();
+        for (int i=0;i<fields.size();i++) fields.valueAt(i).used = false;
+        float viewport = ((View)getParent()).getHeight()/scale;
+        if (frame(handle,getWidth()/scale,viewport,dt)) postInvalidateOnAnimation();
         painter.detach();
+        for (int i=fields.size()-1;i>=0;i--) {
+            Field f = fields.valueAt(i);
+            if (f.used) f.place();
+            else {
+                removeViewInLayout(f);
+                fields.removeAt(i);
+            }
+        }
         for (int i=controls.size()-1;i>=0;i--) {
             Control c = controls.valueAt(i);
             if (!c.used) {
@@ -92,6 +118,47 @@ final class HostView extends ViewGroup {
         }
     }
 
+    private String decode(ByteBuffer buffer) { return StandardCharsets.UTF_8.decode(buffer).toString(); }
+    private void gradient(float x,float y,float w,float h,float sx,float sy,float ex,float ey,
+                          int a,int b,float alpha) {
+        painter.gradient(x,y,w,h,sx,sy,ex,ey,a,b,alpha);
+    }
+    private void bitmap(ByteBuffer data,int pw,int ph,float x,float y,float w,float h,float alpha) {
+        painter.bitmap(data,pw,ph,x,y,w,h,alpha);
+    }
+    private int offer(String name,String mime,ByteBuffer bytes) {
+        return activity.export(name,mime,bytes);
+    }
+    void edited(int id,String value) {
+        if (handle == 0) return;
+        edit(handle,id,(value+"\0").getBytes(StandardCharsets.UTF_8));
+        invalidate();
+    }
+    private void field(int id,float x,float y,float w,float h,String value,String hint,String label,
+                       float size,int fill,int fg,int border,float radius,int multi) {
+        Field f = fields.get(id);
+        if (f == null || f.isSingleLine() != (multi == 0)) {
+            if (f != null) removeViewInLayout(f);
+            f = new Field(this,id,multi != 0);
+            fields.put(id,f);
+            addViewInLayout(f,-1,new LayoutParams(0,0),true);
+        }
+        f.bounds.set(Math.round(x*scale),Math.round(y*scale),Math.round((x+w)*scale),Math.round((y+h)*scale));
+        f.update(value,hint,label,size,fill,fg,border,radius,scale);
+    }
+    private void clearHints() {
+        for (int i=0;i<controls.size();i++) controls.valueAt(i).setTooltipText(null);
+        for (int i=0;i<fields.size();i++) fields.valueAt(i).setTooltipText(null);
+    }
+    private void describe(int id,String name,String hint,int enabled,int selected) {
+        Control c = controls.get(id);
+        View node = c == null ? fields.get(id) : c;
+        if (node == null) return;
+        if (!name.isEmpty()) node.setContentDescription(name);
+        if (!hint.isEmpty()) node.setTooltipText(hint);
+        if (c != null) c.state(enabled != 0,selected != 0);
+        else node.setEnabled(enabled != 0);
+    }
     private void batch(ByteBuffer bytes,int count) { painter.batch(bytes,count); }
     private void text(int id,float x,float y,float w,float h,String value,float size,
                       int face,int bold,int align,int rgba) {

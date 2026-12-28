@@ -1,13 +1,13 @@
 """Interactive wxPython-style teaching demo for Moxi."""
 
 from moxi import App, Rect, ResourceStore, WindowConfig, WxStyleState
-from moxi.macos import MacOSClipboard, MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
-    var clipboard = MacOSClipboard()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
+    var clipboard = DesktopClipboard()
     window.open(WindowConfig("Moxi wxPython-style demo", 560.0, 1100.0))
     var resources = ResourceStore()
     var app_icon = resources.register_image(

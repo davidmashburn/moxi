@@ -1,7 +1,7 @@
 from model import Branch, Workbench, positions
 from moxi import App, ColumnView, Component, Event, LABEL_KIND, Rect, WindowConfig
 from moxi.authoring import HandlerHost
-from moxi.macos import MacOSWindow, MacOSRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer
 
 
 @fieldwise_init
@@ -54,7 +54,7 @@ struct AllocationWindow(Component):
 comptime AllocationApp = App[AllocationWindow]
 
 
-def open_window(mut window: MacOSWindow) raises -> AllocationApp:
+def open_window(mut window: DesktopWindow) raises -> AllocationApp:
     var config = WindowConfig("Orchard Commons | Plot allocation", 760, 690)
     config.set_min_size(420, 360)
     window.open(config)
@@ -63,7 +63,7 @@ def open_window(mut window: MacOSWindow) raises -> AllocationApp:
 
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var app = open_window(window)
-    var renderer = MacOSRenderer()
+    var renderer = DesktopRenderer()
     app.run(window, renderer)

@@ -16,7 +16,7 @@ clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
   -c "$moxi_dir/native/macos_window.m" -o "$app_dir/dist/macos_window.o"
 clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
   -c "$moxi_dir/native/macos_services.m" -o "$app_dir/dist/save_panel.o"
-clang -O3 -Wall -Wextra -Werror -c "$app_dir/native/export.c" -o "$app_dir/dist/export.o"
+clang -O3 -Wall -Wextra -Werror -c "$moxi_dir/native/svg_export.c" -o "$app_dir/dist/export.o"
 mojo build \
   --target-triple "arm64-apple-macosx$MACOSX_DEPLOYMENT_TARGET" \
   -I "$moxi_dir/src" -I "$app_dir/src" "$app_dir/src/main.mojo" \

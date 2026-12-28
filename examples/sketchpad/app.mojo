@@ -1,9 +1,9 @@
-from moxi.macos import MacOSWindow
+from moxi.desktop import DesktopWindow
 from host import Host
 
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var host = Host(window)
     host.render(window)
     while window.is_open():

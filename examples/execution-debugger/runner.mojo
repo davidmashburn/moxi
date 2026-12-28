@@ -5,7 +5,7 @@ work accounting, retained frame rendering, and the bounded trace buffer.
 """
 
 from std.collections import List
-from std.ffi import external_call
+from moxi import frame_timing
 from std.sys import argv
 from moxi import (
     ACTION_KIND, ActionEvent, ColumnView, Component, Event,
@@ -18,7 +18,7 @@ comptime RESULT_ACTION = 102
 
 
 def clock_ns() -> Int64:
-    return external_call["moxi_benchmark_time_ns", Int64]()
+    return frame_timing.monotonic_ns()
 
 
 def quote(value: String) -> String:

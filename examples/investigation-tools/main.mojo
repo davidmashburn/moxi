@@ -3,7 +3,7 @@ from std.os import getenv
 from std.sys import argv
 from std.sys.defines import get_defined_int
 from moxi import App, Rect, WindowConfig
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer, MacOSClipboard
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer, DesktopClipboard
 from screen import InvestigationScreen
 from selection import load_selection, SELECTION_OPTION
 from runtime import render, dispatch_pending
@@ -26,13 +26,13 @@ def main() raises:
         screen.status = "Frozen workbench selection. Name and fit it directly. Collect or Live replaces these IDs."
     var config = WindowConfig("Moxi | Investigation tools", 1140, 860)
     config.set_min_size(980, 800)
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     window.open(config)
     var size = window.size()
     var app = App(screen^, Rect(0, 0, size.width, size.height))
-    var renderer = MacOSRenderer(present_on_end_frame=False)
-    var plots = MacOSCanvasSceneRenderer()
-    var clipboard = MacOSClipboard()
+    var renderer = DesktopRenderer(present_on_end_frame=False)
+    var plots = DesktopCanvasSceneRenderer()
+    var clipboard = DesktopClipboard()
     _ = render(app, window, renderer, plots)
     comptime if get_defined_int["MOXI_REPLAY", 0]():
         var selection = getenv("MOXI_I10_REPLAY", "")

@@ -1,7 +1,7 @@
 """Native-window showcase for Moxi's collection interaction primitives."""
 
 from moxi import App, NONE_KIND, Rect, WindowConfig
-from moxi.macos import MacOSCanvasSceneRenderer, MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopCanvasSceneRenderer, DesktopRenderer, DesktopWindow
 from moxi_demo import (
     INTERACTION_SHOWCASE_CANVAS_ID,
     InteractionShowcaseState,
@@ -10,8 +10,8 @@ from moxi_demo import (
 
 def render_frame(
     mut app: App[InteractionShowcaseState],
-    mut renderer: MacOSRenderer,
-    mut scene_renderer: MacOSCanvasSceneRenderer,
+    mut renderer: DesktopRenderer,
+    mut scene_renderer: DesktopCanvasSceneRenderer,
 ) raises:
     app.render(renderer)
     var surface = app.view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)
@@ -20,15 +20,15 @@ def render_frame(
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi · Collection Interaction Lab", 900.0, 760.0))
     var size = window.size()
     var app = App[InteractionShowcaseState](
         InteractionShowcaseState(),
         Rect(0.0, 0.0, size.width, size.height),
     )
-    var scene_renderer = MacOSCanvasSceneRenderer()
+    var scene_renderer = DesktopCanvasSceneRenderer()
     render_frame(app, renderer, scene_renderer)
     while window.is_open():
         window.wait_for_work(1.0 / 60.0)

@@ -1,6 +1,7 @@
 """Backend-neutral transport for Moxi's native window C ABI."""
 
 from std.ffi import external_call
+from . import desktop_frame
 from .backend import (
     BACKEND_MACOS_APPKIT,
     BackendCapabilities,
@@ -196,16 +197,7 @@ struct NativeRenderer[backend_kind: Int](Renderer):
 
     def set_clip(self, command: PaintCommand) raises:
         """Pass a per-command clip to the native slot retained for deferred painting."""
-        var enabled = 0
-        if command.has_clip:
-            enabled = 1
-        external_call["moxi_window_set_clip", NoneType](
-            enabled,
-            command.clip_bounds.x,
-            command.clip_bounds.y,
-            command.clip_bounds.width,
-            command.clip_bounds.height,
-        )
+        desktop_frame.clip(Int32(command.has_clip), command.clip_bounds)
 
     def draw(mut self, command: PaintCommand) raises:
         self.set_clip(command)
@@ -285,24 +277,9 @@ struct NativeRenderer[backend_kind: Int](Renderer):
         )
 
     def draw_label(mut self, command: PaintCommand) raises:
-        var text = command.text
-        var c_text = text.as_c_string_span()
-        var wrap_text = 0
-        if command.wrap_text:
-            wrap_text = 1
-        external_call["moxi_window_set_label_at", NoneType](
-            Int32(command.slot),
-            c_text.ptr(),
-            command.bounds.x,
-            command.bounds.y,
-            command.bounds.width,
-            command.bounds.height,
-            command.style.text.red,
-            command.style.text.green,
-            command.style.text.blue,
-            command.style.text.alpha,
-            command.style.font_size,
-            wrap_text,
+        desktop_frame.label(
+            Int32(command.slot), command.text, command.bounds, command.style.text,
+            command.style.font_size, Int32(command.wrap_text),
         )
         if command.style.fill.alpha > 0.0:
             var color = command.style.fill
@@ -356,45 +333,11 @@ struct NativeRenderer[backend_kind: Int](Renderer):
         )
 
     def draw_button(mut self, command: PaintCommand) raises:
-        var text = command.text
-        var c_text = text.as_c_string_span()
-        var focused = 0
-        var hovered = 0
-        var pressed = 0
-        var enabled = 0
-        if command.focused:
-            focused = 1
-        if command.hovered:
-            hovered = 1
-        if command.pressed:
-            pressed = 1
-        if command.enabled:
-            enabled = 1
-        var wrap_text = 0
-        if command.wrap_text:
-            wrap_text = 1
-        external_call["moxi_window_set_button_at", NoneType](
-            Int32(command.slot),
-            c_text.ptr(),
-            command.bounds.x,
-            command.bounds.y,
-            command.bounds.width,
-            command.bounds.height,
-            command.style.fill.red,
-            command.style.fill.green,
-            command.style.fill.blue,
-            command.style.fill.alpha,
-            command.style.text.red,
-            command.style.text.green,
-            command.style.text.blue,
-            command.style.text.alpha,
-            command.style.corner_radius,
-            command.style.font_size,
-            wrap_text,
-            focused,
-            hovered,
-            pressed,
-            enabled,
+        desktop_frame.button(
+            Int32(command.slot), command.text, command.bounds, command.style.fill,
+            command.style.text, command.style.corner_radius, command.style.font_size,
+            Int32(command.wrap_text), Int32(command.focused), Int32(command.hovered),
+            Int32(command.pressed), Int32(command.enabled),
         )
         if command.style.border_width > 0.0:
             var color = command.style.border
@@ -404,41 +347,12 @@ struct NativeRenderer[backend_kind: Int](Renderer):
             )
 
     def draw_text_input(mut self, command: PaintCommand) raises:
-        var text = command.text
-        var c_text = text.as_c_string_span()
-        var composition = command.composition
-        var c_composition = composition.as_c_string_span()
-        var focused = 0
-        if command.focused:
-            focused = 1
-        var wrap_text = 0
-        if command.wrap_text:
-            wrap_text = 1
-        external_call["moxi_window_set_text_input_at", NoneType](
-            Int32(command.slot),
-            c_text.ptr(),
-            command.bounds.x,
-            command.bounds.y,
-            command.bounds.width,
-            command.bounds.height,
-            command.style.fill.red,
-            command.style.fill.green,
-            command.style.fill.blue,
-            command.style.fill.alpha,
-            command.style.text.red,
-            command.style.text.green,
-            command.style.text.blue,
-            command.style.text.alpha,
-            command.style.corner_radius,
-            command.style.font_size,
-            wrap_text,
-            focused,
-            Int32(command.cursor),
-            Int32(command.selection_start),
-            Int32(command.selection_end),
-            c_composition.ptr(),
-            Int32(command.composition_selection_start),
-            Int32(command.composition_selection_end),
+        desktop_frame.field(
+            Int32(command.slot), command.text, command.bounds, command.style.fill,
+            command.style.text, command.style.corner_radius, command.style.font_size,
+            Int32(command.wrap_text), Int32(command.focused), Int32(command.cursor),
+            Int32(command.selection_start), Int32(command.selection_end), command.composition,
+            Int32(command.composition_selection_start), Int32(command.composition_selection_end),
         )
 
     def draw_checkbox(mut self, command: PaintCommand) raises:
@@ -737,12 +651,12 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
                 elif self.clip_enabled:
                     bounds = bounds.intersection(self.clip)
                 self.scene_clips.append(bounds)
-                self._set_scene_clip(bounds)
+                self.apply_viewport_clip(bounds)
                 return
             if command.kind == SCENE_POP_CLIP:
                 if self.scene_clips:
                     _ = self.scene_clips.pop()
-                    self._set_scene_clip(self.scene_clips[len(self.scene_clips) - 1] if self.scene_clips else self.clip)
+                    self.apply_viewport_clip(self.scene_clips[len(self.scene_clips) - 1] if self.scene_clips else self.clip)
                 return
             if self.scene_clips:
                 var active_clip = self.scene_clips[len(self.scene_clips) - 1]
@@ -752,7 +666,7 @@ struct NativeCanvasSceneRenderer[backend_kind: Int](SceneRenderer):
         comptime if Self.backend_kind == BACKEND_MACOS_APPKIT:
             external_call["moxi_window_seal_custom_paint", NoneType]()
 
-    def _set_scene_clip(self, bounds: Rect) raises:
+    def apply_viewport_clip(self, bounds: Rect) raises:
         external_call["moxi_window_set_custom_clip", NoneType](bounds.x, bounds.y, bounds.width, bounds.height)
 
     def _append_scene_command(mut self, command: SceneCommand) raises:

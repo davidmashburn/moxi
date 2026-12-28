@@ -1,13 +1,5 @@
 // Replays the actual mounted controls in the test build.
-extern "C" {
-int moxi_replay_capture(const char *);
-int moxi_replay_mounted_press(void *, int);
-int moxi_replay_mounted_seek(void *, int, double);
-int moxi_replay_mounted_continuous(void *, int);
-int moxi_replay_mounted_selection(void *, int, int, int);
-int moxi_replay_mounted_text(void *, int, const char *);
-int moxi_replay_window_shortcut(const char *);
-}
+#include "../../native/tests/mounted_replay.h"
 static void require(bool ok, const char *claim) {
   if (!ok) {
     std::fprintf(stderr, "FAIL: %s\n", claim);

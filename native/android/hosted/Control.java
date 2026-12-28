@@ -174,7 +174,7 @@ final class Control extends View {
     }
 
     private String icon(String glyph,String label) {
-        if (!glyph.startsWith("tool:")) return glyph.isEmpty() ? label : glyph;
+        if (!glyph.startsWith("tool:")) return glyph.isEmpty() || glyph.equals(label) ? label : glyph+" "+label;
         String mark;
         switch (glyph.substring(5)) {
             case "restore": mark = "⤾"; break;

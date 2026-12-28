@@ -1,13 +1,8 @@
 """Standalone native application and deterministic file export entry point."""
 from std.sys import argv
-from std.ffi import external_call
 from moxi import App, Rect, WindowConfig, NONE_KIND
-from moxi.backend import BACKEND_MACOS_APPKIT, BACKEND_LINUX
-from moxi.paint import SURFACE_KIND
-from moxi.frame import FramePacket
-from moxi.native_frame import NativeFrameRenderer
-from moxi.native_window import NativeWindow, NativeRenderer, NativeCanvasSceneRenderer
-from moxi.window_services import present_frame
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer
+from moxi import desktop_scene
 from layout import sample_graph
 from graph_io import load_graph
 from graph_app import GraphApp, CANVAS, dispatch_graph_event
@@ -15,41 +10,10 @@ from save_panel import choose_export_path
 from graph_export import export_graph
 from replay import replay_action, capture_frame
 
-def render[backend: Int](mut app: App[GraphApp], mut renderer: NativeRenderer[backend], mut canvas: NativeCanvasSceneRenderer[backend]) raises:
-    # Submit controls and graph together before the
-    # single presentation boundary so AppKit never displays a cleared canvas.
-    var commands = app.paint()
-    var bounds = app.view.bounds_for(CANVAS)
-    var scene = app.component.scene(bounds)
-    comptime if backend == BACKEND_LINUX:
-        # Linux uses the existing ordered frame presenter. Its legacy canvas
-        # widget entrypoint deliberately rejects calls; FrameRenderer lowers
-        # the canvas to a panel and inserts the graph at that layer.
-        var packet = FramePacket()
-        for index in range(commands.count()):
-            var command = commands.command(index)
-            if command.kind == SURFACE_KIND:
-                # Legacy App paint carries the host clear color as a command;
-                # it is not an ordered retained widget slot.
-                renderer.draw_surface(command)
-            else:
-                packet.commands.append(command)
-        packet.scene = scene^
-        packet.scene_clip = bounds
-        packet.custom_layer = CANVAS
-        var frame_renderer = NativeFrameRenderer[backend]()
-        frame_renderer.render(packet)
-    else:
-        renderer.begin_frame()
-        for index in range(commands.count()):
-            renderer.draw(commands.command(index))
-        canvas.set_clip(bounds)
-        canvas.render_scene(scene)
-    renderer.update_accessibility(app.accessibility())
-    renderer.end_frame()
-    # Flush the complete frame before waiting.
-    present_frame()
-    app.clear_invalidation()
+def render(mut app: App[GraphApp], mut renderer: DesktopRenderer, mut canvas: DesktopCanvasSceneRenderer) raises:
+    var scene = app.component.scene(app.view.bounds_for(CANVAS))
+    desktop_scene.present(app, renderer, canvas, CANVAS, scene^)
+
 
 def save_snapshot(mut state: GraphApp, bounds: Rect):
     state.export_requested = False
@@ -63,7 +27,7 @@ def save_snapshot(mut state: GraphApp, bounds: Rect):
     except error:
         state.message = String("Export failed: ", String(error))
 
-def run[backend: Int]() raises:
+def run() raises:
     var args = argv()
     var input = String("")
     var output = String("")
@@ -110,9 +74,9 @@ def run[backend: Int]() raises:
     # Start with a fully framed graph; Reheat animates further exploration.
     for _ in range(400):
         _ = state.graph.step()
-    var window = NativeWindow[backend, backend == BACKEND_MACOS_APPKIT]()
-    var renderer = NativeRenderer[backend]()
-    var canvas = NativeCanvasSceneRenderer[backend]()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
+    var canvas = DesktopCanvasSceneRenderer()
     var config = WindowConfig("Moxi Force Graph", 1100, 800)
     config.set_min_size(800, 500)
     window.open(config)
@@ -122,10 +86,7 @@ def run[backend: Int]() raises:
     render(app, renderer, canvas)
     var frames = 0
     while window.is_open():
-        # AppKit's pump waits; GTK separates waiting from event pumping.
-        comptime if backend == BACKEND_LINUX:
-            window.wait_for_work(1.0 / 60.0)
-        window.pump()
+        desktop_scene.pump(window, 1.0 / 60.0)
         if not window.is_open():
             break
         var changed = app.tick(1.0 / 60.0)

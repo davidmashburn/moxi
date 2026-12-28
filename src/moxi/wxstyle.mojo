@@ -20,7 +20,8 @@ from .control_state import (
 )
 from .app import CounterState
 from .conversation import ConversationContext
-from .backend import BACKEND_IOS, BACKEND_MACOS_APPKIT, backend_capabilities
+from .backend import BACKEND_IOS, BACKEND_MACOS_APPKIT, BACKEND_ANDROID, BACKEND_WEB, backend_capabilities
+from .host_capabilities import CANVAS_ONLY
 from .capability_types import (
     CALLER_AGENT,
     CALLER_UI,
@@ -117,13 +118,21 @@ comptime WX_RESET_ACTION = 203
 comptime WX_AGENT_RESET_ACTION = 204
 comptime WX_APPROVE_RESET_ACTION = 205
 
-comptime WX_SHOWCASE_BACKEND = BACKEND_MACOS_APPKIT + get_defined_int[
+comptime WX_NATIVE_BACKEND = BACKEND_MACOS_APPKIT + get_defined_int[
     "MOXI_PORTABLE_HOST",
     0,
 ]() * (BACKEND_IOS - BACKEND_MACOS_APPKIT)
 
 
+comptime WX_CANVAS_BACKEND = BACKEND_ANDROID + get_defined_int["MOXI_WEB_HOST", 0]() * (
+    BACKEND_WEB - BACKEND_ANDROID
+)
+comptime WX_SHOWCASE_BACKEND = WX_NATIVE_BACKEND + Int(CANVAS_ONLY) * (WX_CANVAS_BACKEND - WX_NATIVE_BACKEND)
+
+
 def wx_text_layout_line() -> String:
+    comptime if CANVAS_ONLY:
+        return "Text layout: host canvas + native fields"
     comptime if get_defined_int["MOXI_PORTABLE_HOST", 0]():
         return "Text layout: CoreText shaping + bidi"
     else:

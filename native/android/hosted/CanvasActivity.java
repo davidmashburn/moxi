@@ -57,8 +57,11 @@ public final class CanvasActivity extends Activity {
         current = file;
         prefs.edit().putString(SELECTED,file.getName()).apply();
         view = new HostView(this,file);
-        view.setOnApplyWindowInsetsListener((v,insets) -> {
-            Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(view);
+        scroll.setOnApplyWindowInsetsListener((v,insets) -> {
+            Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
             ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams)v.getLayoutParams();
             if (params.leftMargin != i.left || params.topMargin != i.top ||
                 params.rightMargin != i.right || params.bottomMargin != i.bottom) {
@@ -67,7 +70,7 @@ public final class CanvasActivity extends Activity {
             }
             return insets;
         });
-        setContentView(view);
+        setContentView(scroll);
         view.requestFocus();
     }
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -178,7 +181,7 @@ public final class CanvasActivity extends Activity {
         }
     }
     void svgStatus(int result) {
-        if (result == SAVED) view.post(() -> offer("image/svg+xml","svg"));
+        if (result == SAVED) view.post(() -> offer("image/svg+xml","Drawing.svg"));
         else status = result;
     }
     void savePng(Bitmap bitmap) {
@@ -189,15 +192,32 @@ public final class CanvasActivity extends Activity {
                 runOnUiThread(() -> finishExport(FAILED));
                 return;
             } finally { bitmap.recycle(); }
-            runOnUiThread(() -> offer("image/png","png"));
+            runOnUiThread(() -> offer("image/png","Drawing.png"));
         });
     }
-    private void offer(String mime,String extension) {
+    int export(String name,String mime,java.nio.ByteBuffer data) {
+        if (status == PENDING || isDestroyed() || isFinishing()) return 1;
+        // The producer owns the native buffer only until this call returns.
+        byte[] payload = new byte[data.remaining()];
+        data.get(payload);
+        status = PENDING;
+        io.execute(() -> {
+            try (FileOutputStream out = new FileOutputStream(output)) {
+                out.write(payload);
+            } catch (IOException e) {
+                runOnUiThread(() -> finishExport(FAILED));
+                return;
+            }
+            runOnUiThread(() -> offer(mime,new File(name).getName()));
+        });
+        return 0;
+    }
+    private void offer(String mime,String name) {
         if (isDestroyed() || isFinishing()) return;
         try {
             startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
-                .putExtra(Intent.EXTRA_TITLE,"Drawing."+extension),SAVE);
+                .putExtra(Intent.EXTRA_TITLE,name),SAVE);
         } catch (ActivityNotFoundException e) { finishExport(FAILED); }
     }
     void finishExport(int result) {

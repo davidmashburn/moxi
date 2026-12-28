@@ -6,6 +6,7 @@ from std.memory import Pointer
 from std.math import ceil
 
 from . import app_host
+from .host_capabilities import CANVAS_ONLY
 from .geometry import Rect
 from .metal import MacOSMetalRenderer
 from .scene import Scene
@@ -16,7 +17,7 @@ from .style import Color
 struct HostedMetalCanvasPresenter:
     """Reuses one Metal renderer; readbacks RGBA once per canvas layout size."""
 
-    var renderer: MacOSMetalRenderer
+    var renderer: Optional[MacOSMetalRenderer]
     var live: Bool
     var cache_width: Int
     var cache_height: Int
@@ -26,7 +27,7 @@ struct HostedMetalCanvasPresenter:
     var last_vertex_count: Int
 
     def __init__(out self):
-        self.renderer = MacOSMetalRenderer(1, 1)
+        self.renderer = None
         self.live = False
         self.cache_width = 0
         self.cache_height = 0
@@ -39,7 +40,9 @@ struct HostedMetalCanvasPresenter:
         return external_call["moxi_metal_available", Int32]() != 0
 
     def metrics(self) -> Tuple[Int, Int, Int, Int]:
-        if not self.live or not self.renderer.is_ready():
+        comptime if CANVAS_ONLY:
+            return (0, 0, 0, 0)
+        if not self.live or not self.renderer.value().is_ready():
             return (0, self.last_frame_count, self.last_vertex_count, self.last_checksum)
         return (
             1,
@@ -49,7 +52,9 @@ struct HostedMetalCanvasPresenter:
         )
 
     def present(mut self, scene: Scene, bounds: Rect, background: Color) raises:
-        _ = background
+        comptime if CANVAS_ONLY:
+            present_scene_in_rect(scene, bounds, background)
+            return
         if bounds.width <= 1.0 or bounds.height <= 1.0 or scene.count() == 0:
             return
         var pixel_width = Int(ceil(Float64(bounds.width)))
@@ -69,20 +74,20 @@ struct HostedMetalCanvasPresenter:
 
         if not self.live:
             self.renderer = MacOSMetalRenderer(pixel_width, pixel_height)
-            self.live = self.renderer.is_ready()
+            self.live = self.renderer.value().is_ready()
 
         if not self.live:
             present_scene_in_rect(scene, bounds, background)
             return
 
-        if self.renderer.width != pixel_width or self.renderer.height != pixel_height:
-            _ = self.renderer.resize(pixel_width, pixel_height)
+        if self.renderer.value().width != pixel_width or self.renderer.value().height != pixel_height:
+            _ = self.renderer.value().resize(pixel_width, pixel_height)
 
         if self.cache_width != pixel_width or self.cache_height != pixel_height or len(self.cache_rgba) == 0:
-            self.renderer.render_scene(scene)
-            self.last_frame_count = self.renderer.frame_count()
-            self.last_vertex_count = self.renderer.vertex_count()
-            self.last_checksum = self.renderer.checksum()
+            self.renderer.value().render_scene(scene)
+            self.last_frame_count = self.renderer.value().frame_count()
+            self.last_vertex_count = self.renderer.value().vertex_count()
+            self.last_checksum = self.renderer.value().checksum()
             var needed = pixel_width * pixel_height * 4
             if len(self.cache_rgba) < needed:
                 self.cache_rgba = List[UInt8]()
@@ -116,8 +121,10 @@ struct HostedMetalCanvasPresenter:
         )
 
     def shutdown(mut self):
+        comptime if CANVAS_ONLY:
+            return
         if self.live:
-            self.renderer.shutdown()
+            self.renderer.value().shutdown()
             self.live = False
         self.cache_rgba = List[UInt8]()
         self.cache_width = 0

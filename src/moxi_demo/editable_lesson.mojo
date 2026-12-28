@@ -17,9 +17,7 @@ def editable_desktop_body() -> String:
 def editable_portable_body() -> String:
     return (
         "Scene geometry is shared with the desktop Playground lesson. "
-        "Edit src/moxi_demo/editable_lesson.mojo, then rebuild this simulator app "
-        "(pixi run ios-build editable-showcase simulator). "
-        "Live draft compile is macOS Playground only."
+        "Edit the shared lesson and rebuild this app to see changes."
     )
 
 
@@ -48,7 +46,7 @@ def build_editable_column(bounds: Rect, body: String) -> ColumnView:
     return root^
 
 
-def editable_showcase_scene(bounds: Rect, banner: String) -> Scene:
+def editable_showcase_scene(bounds: Rect, banner: String, lines: Int = 22) -> Scene:
     var scene = Scene()
     scene.append_rounded_rect(
         1,
@@ -62,7 +60,7 @@ def editable_showcase_scene(bounds: Rect, banner: String) -> Scene:
         Rect(bounds.x + 24.0, bounds.y + 22.0, bounds.width - 48.0, 28.0),
         Color(0.80, 0.94, 1.0, 1.0),
     )
-    for index in range(22):
+    for index in range(lines):
         var x = bounds.x + 28.0 + Float32(index) * 12.0
         var y = bounds.y + bounds.height - 34.0 - Float32(index % 6) * 24.0
         scene.append_line(

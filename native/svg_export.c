@@ -117,7 +117,7 @@ static int converted_complete(int fd, const char *format) {
 
 // Write a sibling temporary file, then rename only after successful conversion.
 // No shell expansion; paths, Unicode labels and metacharacters remain data.
-int32_t fdg_write_export(const char *svg, const char *path, const char *format) {
+int32_t moxi_write_svg_export(const char *svg, const char *path, const char *format) {
     // A valid destination basename can already occupy all of NAME_MAX.
     const char *slash = strrchr(path, '/');
     size_t directory = slash ? (size_t)(slash + 1 - path) : 0;
@@ -132,7 +132,7 @@ int32_t fdg_write_export(const char *svg, const char *path, const char *format) 
     if (!strcmp(format, "svg")) {
         if (write_all(out, svg, strlen(svg))) status = EXPORT_IO;
     } else {
-        char input[] = "/tmp/moxi-fdg-export-XXXXXX";
+        char input[] = "/tmp/moxi-svg-export-XXXXXX";
         int in = mkstemp(input);
         if (in < 0) status = EXPORT_IO;
         else {

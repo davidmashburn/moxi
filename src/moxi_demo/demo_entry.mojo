@@ -252,7 +252,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "live-script-demo",
             DEMO_PAGE_LIVE_SCRIPT,
             True,
-            "struct EditableShowcase(Component):\n    def build(self, bounds: Rect) -> ColumnView:\n        var root = ColumnView(bounds, 22.0, 10.0)\n        root.add_label(1, \"Editable component\", 34.0)\n        root.add_canvas(3, \"Editable scene canvas\", bounds.height - 120.0)\n        root.layout()\n        return root^\n\n@export\ndef moxi_live_frame(x, y, width, height) abi(\"C\") -> Int32:",
+            "struct EditableShowcase(Component):\n    def build(self, bounds: Rect) -> ColumnView:\n        var root = ColumnView(bounds, 22.0, 10.0)\n        root.add_label(1, \"Editable component\", 34.0)\n        root.add_canvas(3, \"Editable scene canvas\", bounds.height - 120.0)\n        root.layout()\n        return root^\n\ndef live_scene(bounds: Rect) -> Scene:\n    return EditableShowcase().scene(bounds)",
         ))
         self.entries.append(DemoEntry(
             DEMO_CAPABILITY_WALKTHROUGH_ID,
@@ -395,7 +395,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "text-demo",
             DEMO_PAGE_SHOWCASE,
             True,
-            "var shaper = MacOSTextShaper()\nvar result = shaper.shape(\"Moxi • שלום • 🙂\", style, 0.0, 1)",
+            "var inspection = inspect_system_text(\"Moxi • שלום • 🙂\", style, 0.0, 1)",
         ))
         self.entries.append(DemoEntry(
             DEMO_HARFBUZZ_ID,

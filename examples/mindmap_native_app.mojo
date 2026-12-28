@@ -1,14 +1,15 @@
 """Real AppKit input loop and deterministic replay through the same public controller."""
-from std.ffi import external_call
+from moxi import desktop_replay
 from std.collections import List
 from std.sys import argv
 from std.sys.defines import get_defined_int
 from std.time import perf_counter_ns
 from moxi import Event, WindowConfig, Point, Rect
 from moxi.event import *
-from moxi.macos import MacOSRenderer, MacOSCanvasSceneRenderer, MacOSClipboard
-from moxi.native_instance import MacOSWindowInstance
-from moxi_canvas.native import render_canvas, clip_scene
+from moxi.desktop import reduced_motion
+from moxi.desktop import DesktopRenderer, DesktopCanvasSceneRenderer, DesktopClipboard
+from moxi.desktop import DesktopWindowInstance
+from moxi_canvas import render_canvas, clip_scene
 from moxi_canvas.geometry import overlaps
 from moxi_mindmap.application import MindMapApp, MapMode
 from moxi_mindmap.reflow import MotionPolicy
@@ -45,12 +46,12 @@ def keyboard_destination(mut map: MindMapApp) raises:
     if map.mode != MapMode.MOVE or map.destination != 2:
         raise Error("Keyboard searchable destination unavailable")
 
-def capture(mut map: MindMapApp, mut window: MacOSWindowInstance, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, path: String) raises:
+def capture(mut map: MindMapApp, mut window: DesktopWindowInstance, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, path: String) raises:
     window.activate()
     render_canvas(map.app, paint, graph)
     window.pump()
     var file = path
-    if external_call["moxi_replay_capture", Int32](file.as_c_string_span().ptr()) != 1:
+    if not desktop_replay.capture(file):
         raise Error("AppKit content-view capture failed")
     print("offscreen-render", file, "ordinary_commands", map.app.paint().count(), "visible_topics", map.layout.visible)
 
@@ -70,7 +71,7 @@ def terminal_midpoint(map: MindMapApp, id: Int) raises -> Point:
             return Point((edge.points[last - 1].x + edge.points[last].x) / 2, edge.points[last].y)
     raise Error("Dense terminal is missing from publication")
 
-def replay_dense_hits(mut map: MindMapApp, mut window: MacOSWindowInstance, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, path: String) raises:
+def replay_dense_hits(mut map: MindMapApp, mut window: DesktopWindowInstance, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, path: String) raises:
     var failures = 0
     var slide = 14
     for zoom in List[Float64]([1.0, 0.5]):
@@ -92,7 +93,7 @@ def replay_dense_hits(mut map: MindMapApp, mut window: MacOSWindowInstance, mut 
             # Construct AppKit mouse events, traverse the native view handlers and
             # drain the same native event queue used by the ordinary main loop.
             for kind in [POINTER_DOWN_KIND, POINTER_UP_KIND]:
-                external_call["moxi_replay_pointer", NoneType](Int32(kind),point.x,point.y,Int32(0),Int32(1))
+                desktop_replay.pointer(Int32(kind),point.x,point.y,Int32(0),Int32(1))
             var event = window.poll_event()
             var downs = 0
             var ups = 0
@@ -113,11 +114,11 @@ def replay_dense_hits(mut map: MindMapApp, mut window: MacOSWindowInstance, mut 
         raise Error(String("Native dense terminal selection failures: ", failures))
     print("PASS native dense terminal selection on both sides at zoom 1/0.5")
 
-def replay(mut map: MindMapApp, mut window: MacOSWindowInstance, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, path: String) raises:
+def replay(mut map: MindMapApp, mut window: DesktopWindowInstance, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, path: String) raises:
     capture(map, window, paint, graph, path + "/01-initial.png")
     map.select(4)
     # Traverse the real AppKit keyDown -> native event queue boundary for F2.
-    external_call["moxi_replay_key", NoneType](Int32(KEY_F2), Int32(0))
+    desktop_replay.key(Int32(KEY_F2), Int32(0))
     var event = window.poll_event()
     while event.kind != NONE_KIND:
         _ = map.dispatch(event)
@@ -239,7 +240,7 @@ def replay(mut map: MindMapApp, mut window: MacOSWindowInstance, mut paint: MacO
     replay_dense_hits(map, window, paint, graph, path)
     print("PASS native AppKit F2 queue + public input replay, semantic cancel/undo, disk recovery and bounded import")
 
-def benchmark_input(mut window: MacOSWindowInstance, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer) raises:
+def benchmark_input(mut window: DesktopWindowInstance, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer) raises:
     var doc = large_map(1000)
     for id in range(2, 1000, 40):
         doc.connect(id, id + 1, "Related")
@@ -255,10 +256,10 @@ def benchmark_input(mut window: MacOSWindowInstance, mut paint: MacOSRenderer, m
         render_canvas(map.app, paint, graph)
         window.pump()
         var start = perf_counter_ns()
-        var cpu_start = external_call["moxi_replay_thread_cpu_ns", UInt64]()
+        var cpu_start = desktop_replay.thread_cpu_ns()
         text(map, "語")
         render_canvas(map.app, paint, graph)
-        var cpu_elapsed = external_call["moxi_replay_thread_cpu_ns", UInt64]() - cpu_start
+        var cpu_elapsed = desktop_replay.thread_cpu_ns() - cpu_start
         var elapsed = Float64(perf_counter_ns() - start) / 1e6
         if trial >= 4:
             samples.append(elapsed)
@@ -286,10 +287,10 @@ def report_samples(label: String, mut samples: List[Float64]):
 
 def main() raises:
     var map = MindMapApp(useful_map())
-    var window = MacOSWindowInstance()
+    var window = DesktopWindowInstance()
     window.open(WindowConfig("Moxi · Mind map", 1180, 820), 80, 80)
-    var paint = MacOSRenderer()
-    var graph = MacOSCanvasSceneRenderer()
+    var paint = DesktopRenderer()
+    var graph = DesktopCanvasSceneRenderer()
     var args = argv()
     comptime if get_defined_int["MOXI_REPLAY", 0]():
         if len(args) == 2 and args[1] == "--benchmark-input":
@@ -303,14 +304,14 @@ def main() raises:
     if len(args) != 1:
         raise Error("Use the replay build for --capture and --benchmark-input")
     var storage = LocalSession(map.history.generation)
-    var clipboard = MacOSClipboard()
+    var clipboard = DesktopClipboard()
     window.activate()
     render_canvas(map.app, paint, graph)
-    map.set_motion_policy(MotionPolicy.REDUCED if external_call["moxi_system_reduced_motion", Int32]() else MotionPolicy.NEIGHBORS)
+    map.set_motion_policy(MotionPolicy.REDUCED if reduced_motion() else MotionPolicy.NEIGHBORS)
     var prior_tick = perf_counter_ns()
     while window.is_open():
         window.pump()
-        var motion = MotionPolicy.REDUCED if external_call["moxi_system_reduced_motion", Int32]() else MotionPolicy.NEIGHBORS
+        var motion = MotionPolicy.REDUCED if reduced_motion() else MotionPolicy.NEIGHBORS
         var changed = motion != map.reflow.policy
         map.set_motion_policy(motion)
         var event = window.poll_event()

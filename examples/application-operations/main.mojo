@@ -1,13 +1,13 @@
 from std.os import abort, getenv
 from moxi.event import POINTER_DOWN_KIND, POINTER_UP_KIND, KEY_F2
 from std.sys.defines import get_defined_int
-from std.ffi import external_call
+from moxi import desktop_replay
 from std.sys import argv
 from cohort import CohortScreen
 from moxi import App, Point, Rect, WindowConfig
 from moxi.capability_types import CALLER_AGENT, CALLER_SYSTEM, CAPABILITY_DISABLED
 from moxi.event import NONE_KIND
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 
 
 def check(condition: Bool, message: String) raises:
@@ -20,11 +20,11 @@ def snapshot(name: String):
     var capture_dir = getenv("MOXI_COHORT_CAPTURE", "")
     if capture_dir:
         var destination = capture_dir + "/" + filename
-        if not external_call["moxi_replay_capture", Int32](destination.as_c_string_span().ptr()):
+        if not desktop_replay.capture(destination):
             abort("Frame capture failed")
 
 
-def drain(mut app: App[CohortScreen], mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+def drain(mut app: App[CohortScreen], mut window: DesktopWindow, mut renderer: DesktopRenderer) raises:
     var event = window.poll_event()
     while event.kind != NONE_KIND:
         _ = app.dispatch(event)
@@ -42,12 +42,12 @@ def main() raises:
         var result = screen.collect(caller, "Script" if caller == CALLER_SYSTEM else "Agent")
         if not result.completed():
             print(result.recovery_hint)
-            external_call["exit", NoneType](Int32(1))
+            raise Error(result.recovery_hint)
         print(result.output)
         return
     check(len(args) == 1 or mode == "--replay", "Usage: notebook [--script|--agent|--replay]")
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi | Field notebook", 460, 342))
     var size = window.size()
     var app = App(screen, Rect(0, 0, size.width, size.height))
@@ -63,12 +63,12 @@ def main() raises:
             var x = button.x + button.width / 2
             var y = button.y + button.height / 2
             check(app.hit_test(Point(x, y)) == id, "Button hit target")
-            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_DOWN_KIND), x, y, Int32(0), Int32(1))
+            desktop_replay.pointer(Int32(POINTER_DOWN_KIND), x, y, Int32(0), Int32(1))
             drain(app, window, renderer)
             if i == 0:
                 check(app.pressed_id() == id, "Pointer down")
                 snapshot("02-pressed.png")
-            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_UP_KIND), x, y, Int32(0), Int32(1))
+            desktop_replay.pointer(Int32(POINTER_UP_KIND), x, y, Int32(0), Int32(1))
             drain(app, window, renderer)
             check(app.component.button_id() != id and app.component.notebook.writes == i+1, "Rebuilt target")
             check(app.component.notebook.member_ids() == "[104,318]" and app.component.status == "Button / Saved cohort", "Mouse result")
@@ -77,7 +77,7 @@ def main() raises:
         # Use a fresh model so a previous success cannot mask a broken input route.
         app = App(CohortScreen(), app.root_bounds)
         app.render(renderer)
-        external_call["moxi_replay_key", NoneType](Int32(KEY_F2), Int32(0))
+        desktop_replay.key(Int32(KEY_F2), Int32(0))
         drain(app, window, renderer)
         check(app.component.notebook.writes == 1 and app.component.status == "Keyboard / Saved cohort", "Shortcut result")
         var expected = app.component.notebook.member_ids()

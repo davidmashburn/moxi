@@ -114,7 +114,8 @@ public final class AndroidPen extends Instrumentation {
             waitForIdleSync();
             runOnMainSync(() -> {
                 try {
-                    view = (HostView)((ViewGroup)activity.findViewById(android.R.id.content)).getChildAt(0);
+                    ViewGroup scroll = (ViewGroup)((ViewGroup)activity.findViewById(android.R.id.content)).getChildAt(0);
+                    view = (HostView)scroll.getChildAt(0);
                     verify();
                 } catch (Throwable t) { failure = t; }
             });

@@ -1,12 +1,13 @@
 """Plot axis label demo: native math editing with a live plot preview. No Python."""
-from std.ffi import external_call
+from std.time import sleep
+from moxi_math.host import capture_math_scene
 from std.sys import argv
 from moxi import App, Color, Rect, WindowConfig, Event, ColumnView
 from moxi_plot import Plot
 from moxi.component import Component
 from moxi.geometry import Point
 from moxi.event import NONE_KIND, KEY_DOWN_KIND, TEXT_INPUT_KIND, CLICK_KIND, MOD_COMMAND
-from moxi.macos import MacOSRenderer, MacOSWindow, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopRenderer, DesktopWindow, DesktopCanvasSceneRenderer
 from moxi_math.input import poll_math_event
 from moxi_math import MathEditor, MathEditorState, open_math_font, close_math_font
 from moxi_math.editor import MathCommand
@@ -67,7 +68,7 @@ def _preview_plot(canvas: Rect, preview: AxisPreview) -> Plot:
     return preview_plot(canvas, preview)
 
 
-def pump_axis_events(mut app: App[PlotAxisLabelDemo], mut window: MacOSWindow) raises:
+def pump_axis_events(mut app: App[PlotAxisLabelDemo], mut window: DesktopWindow) raises:
     window.pump()
     var math_event = poll_math_event()
     while math_event.kind != NONE_KIND:
@@ -88,8 +89,8 @@ def pump_axis_events(mut app: App[PlotAxisLabelDemo], mut window: MacOSWindow) r
 
 def present_axis_editor_frame(
     mut app: App[PlotAxisLabelDemo],
-    mut renderer: MacOSRenderer,
-    mut graph: MacOSCanvasSceneRenderer,
+    mut renderer: DesktopRenderer,
+    mut graph: DesktopCanvasSceneRenderer,
     mut preview: AxisPreview,
 ) raises:
     if not app.needs_frame():
@@ -240,9 +241,9 @@ def main() raises:
     try:
         var app = App(PlotAxisLabelDemo(), Rect(0, 0, window_width, window_height))
         app.rebuild()
-        var window = MacOSWindow()
-        var renderer = MacOSRenderer()
-        var graph = MacOSCanvasSceneRenderer()
+        var window = DesktopWindow()
+        var renderer = DesktopRenderer()
+        var graph = DesktopCanvasSceneRenderer()
         var preview = AxisPreview()
         window.open(WindowConfig("Moxi Math · Plot axis label", window_width, window_height))
         var step = 0
@@ -257,9 +258,7 @@ def main() raises:
             present_axis_editor_frame(app, renderer, graph, preview)
             if capture_dir != "" and frame == capture_frame:
                 var path = capture_path(capture_dir, step + 1)
-                var ptr = path.as_c_string_span()
-                if external_call["moxi_math_capture", Int32](ptr.ptr()) == 0:
-                    raise Error("Live native capture failed")
+                capture_math_scene(path)
                 step += 1
                 capture_frame = -1
                 if step >= 3:
@@ -269,6 +268,6 @@ def main() raises:
                         print("PASS 3 plot-axis capture states")
                     break
             frame += 1
-            _ = external_call["usleep", Int32](UInt32(16000))
+            sleep(0.016)
     finally:
         close_math_font()

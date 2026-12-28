@@ -48,6 +48,9 @@ struct MacOSWindowInstance:
         self.activate()
         external_call["moxi_window_hide", NoneType]()
 
+    def is_created(self) -> Bool:
+        return self.handle != 0
+
     def is_open(self) raises -> Bool:
         if self.handle == 0:
             return False

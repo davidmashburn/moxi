@@ -7,6 +7,9 @@ cd "$repo_dir"
 # shellcheck source=ios_app_registry.sh
 source "$(dirname "$0")/ios_app_registry.sh"
 
+python3 scripts/check_app_boundary.py
+python3 -m unittest discover -s tests -p test_app_boundary.py
+
 # Inspect the actual registry, including nested/shared model source paths.
 python3 - <<'PY'
 from pathlib import Path

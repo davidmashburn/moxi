@@ -1,13 +1,14 @@
 """Interactive line-fractal explorer, ported from Xilem's paint example."""
 
-from moxi import App, MacOSMetalCanvasPainter, NONE_KIND, Rect, WindowConfig
+from moxi.desktop import AcceleratedCanvasPainter
+from moxi import App, NONE_KIND, Rect, WindowConfig
 from moxi_fractal import (
     FRACTAL_CANVAS_ID,
     FRACTAL_SCROLL_ID,
     FractalCanvasPainter,
     FractalState,
 )
-from moxi.macos import MacOSCanvasPainter, MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopCanvasPainter, DesktopRenderer, DesktopWindow
 
 
 def repaint[Painter: FractalCanvasPainter](
@@ -23,8 +24,8 @@ def repaint[Painter: FractalCanvasPainter](
 
 def run_loop[Painter: FractalCanvasPainter](
     mut app: App[FractalState],
-    mut window: MacOSWindow,
-    mut renderer: MacOSRenderer,
+    mut window: DesktopWindow,
+    mut renderer: DesktopRenderer,
     mut painter: Painter,
 ) raises:
     """Run the shared interactive scenario with either canvas backend."""
@@ -52,8 +53,8 @@ def run_loop[Painter: FractalCanvasPainter](
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer(present_on_end_frame=False)
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer(present_on_end_frame=False)
     window.open(WindowConfig("Moxi Interactive Line Fractal", 1180.0, 900.0))
     var size = window.size()
     var app = App[FractalState](
@@ -63,7 +64,7 @@ def main() raises:
 
     # Prefer Metal for the dense canvas while leaving controls, accessibility,
     # and the no-GPU fallback on the established AppKit host.
-    var metal_painter = MacOSMetalCanvasPainter()
+    var metal_painter = AcceleratedCanvasPainter()
     var initial_canvas = app.view.bounds_for(FRACTAL_CANVAS_ID)
     if metal_painter.is_ready() and metal_painter.attach_to_window(initial_canvas):
         run_loop(app, window, renderer, metal_painter)
@@ -71,5 +72,5 @@ def main() raises:
         return
 
     metal_painter.shutdown()
-    var fallback_painter = MacOSCanvasPainter()
+    var fallback_painter = DesktopCanvasPainter()
     run_loop(app, window, renderer, fallback_painter)

@@ -16,7 +16,12 @@ void KGEN_CompilerRT_AlignedFree(void *pointer) {
     free(pointer);
 }
 
-void KGEN_CompilerRT_GetStackTrace(void) {}
+// Recoverable Mojo errors request a trace too. Zero frames means unavailable.
+int64_t KGEN_CompilerRT_GetStackTrace(void **frames, int64_t skip) {
+    (void)skip;
+    *frames = NULL;
+    return 0;
+}
 
 int KGEN_CompilerRT_fprintf(uintptr_t stream, const char *format, ...) {
     va_list args;

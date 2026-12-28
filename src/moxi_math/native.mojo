@@ -3,7 +3,7 @@ from moxi_math.input import poll_math_event
 from std.ffi import external_call
 from moxi import App, Rect, WindowConfig
 from moxi.event import NONE_KIND
-from moxi.macos import MacOSWindow, MacOSRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer
 from .font import open_math_font, close_math_font
 from .view import MathEditor, MATH_SOURCE, MATH_SAVE, MATH_OPEN, MATH_ZOOM_IN, MATH_ZOOM_OUT
 
@@ -24,7 +24,7 @@ def _local_action(mut editor: MathEditor) raises:
         except e:
             editor.state.status=String(e)
 
-def present_math_frame(mut app: App[MathEditor], mut renderer: MacOSRenderer) raises:
+def present_math_frame(mut app: App[MathEditor], mut renderer: DesktopRenderer) raises:
     if app.needs_frame():
         if app.component.state.focused:
             _ = app.runtime.set_focus(MATH_SOURCE if app.component.state.text_mode else -1)
@@ -38,8 +38,8 @@ def run_math_editor(title: String, text: String, font_path: String) raises:
         var editor=MathEditor(text)
         editor.title=title
         var app=App(editor,Rect(0,0,1100,760))
-        var window=MacOSWindow()
-        var renderer=MacOSRenderer()
+        var window=DesktopWindow()
+        var renderer=DesktopRenderer()
         window.open(WindowConfig(title,1100,760))
         while window.is_open():
             window.pump()

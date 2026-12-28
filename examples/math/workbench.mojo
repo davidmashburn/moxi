@@ -1,10 +1,11 @@
 """Real Moxi App/host, optional persistent worker, and executable capture replay."""
 from moxi_math.input import poll_math_event
-from moxi_math.native import present_math_frame
-from std.ffi import external_call
+from moxi_math import present_math_frame
+from std.time import sleep
+from moxi_math.host import capture_math_scene
 from std.python import Python
 from moxi import App, Rect, WindowConfig
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 from moxi.event import Event, NONE_KIND, KEY_DOWN_KIND, TEXT_INPUT_KIND, MOD_COMMAND
 from moxi_math import MathEditor, MathEditorState, MathCommand, open_math_font, close_math_font
 from moxi_math.computation import MathComputation, MathOperation
@@ -195,8 +196,8 @@ def main() raises:
     var blocks: List[MathEditorState]=[MathEditorState(),MathEditorState(),MathEditorState()]
     var active=0
     var target_block=0
-    var window=MacOSWindow()
-    var renderer=MacOSRenderer()
+    var window=DesktopWindow()
+    var renderer=DesktopRenderer()
     window.open(WindowConfig("Moxi Math · D02 native workbench",1180,820))
     var step=0
     var frame=0
@@ -230,9 +231,7 @@ def main() raises:
             present_math_frame(app,renderer)
             if capturing and frame==capture_frame:
                 var path=String(capture.path(step))
-                var ptr=path.as_c_string_span()
-                if external_call["moxi_math_capture",Int32](ptr.ptr())==0:
-                    raise Error("Live native capture failed")
+                capture_math_scene(path)
                 var state=app.component.state
                 capture.record(step,state.document.text(),state.document.revision,state.selected,state.caret.id,app.component.layout.snapshot.generation,app.component.layout.snapshot.measured_nodes,state.status+" | "+app.component.backend_status,window.size().width,window.size().height)
                 step+=1; capture_frame = -1
@@ -243,7 +242,7 @@ def main() raises:
             if capturing and window.clock_nanoseconds()-started>60000000000:
                 raise Error("Capture deadline exceeded; inspect worker status")
             frame+=1
-            external_call["usleep",Int32](UInt32(16000))
+            sleep(0.016)
     finally:
         engine.close()
         close_math_font()

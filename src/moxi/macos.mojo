@@ -151,6 +151,28 @@ struct MacOSLiveEditor:
 
     def start(mut self, source: String) -> Bool:
         var text = source
+        if "def live_scene(" in source:
+            text += '''
+from moxi.desktop import DesktopCanvasSceneRenderer
+
+@export
+def moxi_live_frame(
+    x: Float32,
+    y: Float32,
+    width: Float32,
+    height: Float32,
+) abi("C") -> Int32:
+    """Render one edited component scene into the host-owned canvas."""
+    var bounds = Rect(x, y, width, height)
+    var scene = live_scene(bounds)
+    var renderer = DesktopCanvasSceneRenderer()
+    renderer.set_clip(bounds)
+    try:
+        renderer.render_scene(scene)
+    except:
+        return -1
+    return Int32(scene.count())
+'''
         if "\x00" in text:
             return False
         var utf8 = text.as_c_string_span()

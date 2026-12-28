@@ -39,6 +39,13 @@ define internal {ty} {wrapper}({ty} %a, {ty} %b) alwaysinline {{
 
 
 def convert(source, *, host_math=False):
+    # LLVM 24 prints canonical special floats symbolically. LLVM 21 accepts
+    # their exact binary64 spellings for both float and double operands.
+    special = {'+qnan':'0x7FF8000000000000', '-qnan':'0xFFF8000000000000',
+               '+inf':'0x7FF0000000000000', '-inf':'0xFFF0000000000000'}
+    # Leave quoted IR (including application strings) and comments intact.
+    source = re.sub(r'"[^"\n]*"|;[^\n]*|(?<= )[+-](?:qnan|inf)(?=[, \n])',
+                    lambda match: special.get(match.group(), match.group()), source)
     # HandlerHost._require terminates on invariant failure. Preserve fail-stop
     # semantics locally without granting a host exit import or allowing return.
     if '@exit(' in source:

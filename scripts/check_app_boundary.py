@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catch platform dependencies in hosted applications and portable vector code."""
+"""Catch platform dependencies in demo applications and portable vector code."""
 import io
 import re
 import sys
@@ -7,16 +7,33 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PORTABLE = ("examples/mobile", "src/moxi_vector")
+PORTABLE = ("examples", "src/moxi_demo", "src/moxi_vector")
+# These executable fixtures measure native behavior (file descriptors, clocks,
+# focus or presentation). Never grant an exception to a whole demo directory.
+PROBES = {
+    "examples/allocation/check.mojo", "examples/fdg/tests/test_native_frame.mojo",
+    *{f"examples/vector_editor/{case}_check.mojo" for case in (
+        "bezier", "drawing_svg", "fill", "lasso", "radial", "shapes", "smooth",
+        "snap", "svg_import", "svg_stream", "transform", "visibility",
+    )},
+}
+# Two existing C++ examples consume Moxi's shared C interfaces.
+CPP = {"examples/foldable-motif/project.cpp"} | {
+    f"examples/lived-spaces/{name}" for name in (
+        "preview.hpp", "preview_check.cpp", "replay.hpp", "scene.hpp", "score.hpp", "window.cpp",
+    )
+}
 NATIVE = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".m", ".mm", ".swift",
           ".metal", ".java", ".kt", ".rs", ".dll", ".dylib", ".so", ".a"}
-HOST = re.compile(r"moxi_(?:app|host|ios|macos|android|win32)_\w+")
+HOST = re.compile(r"moxi_(?:app|host|ios|macos|android|win32|window|replay)_\w+")
 FORBIDDEN = re.compile(
     r"\b(?:ffi|external_call|DLHandle|CompilationTarget|UnsafePointer|MutUntrackedOrigin|ImmutUntrackedOrigin|"
+    r"MacOS\w+|BACKEND_(?:LINUX|MACOS_APPKIT|WINDOWS|ANDROID|IOS|WEB)|MOXI_(?:WEB|PORTABLE|CANVAS)_HOST|"
     r"UIKit|AppKit|Cocoa|SwiftUI|Foundation|CoreGraphics|MetalKit|Win32|JNIEnv|"
     r"is_(?:macos|darwin|apple|ios|windows|linux|android)|target_os|os_is_\w+)\b"
+    r"|\b(?:window|source|view)\s*\.\s*_?handle\b"
     r"|@\s*export\b|\babi\s*\("
-    r"|\b(?:import|from)\s+(?:\w+\s*\.\s*)*(?:native|platform|syscall|darwin|macos|ios|android|win32|posix)\b"
+    r"|\b(?:import|from)\s+(?:\w+\s*\.\s*)*(?:native|platform|syscall|darwin|macos|ios|android|win32|posix|linux|windows|apple_bundle|coretext|metal|native_instance|native_window|native_frame|native_clipboard)\b"
 )
 
 
@@ -52,15 +69,20 @@ def check(root):
     # Only dotted names are distinctive. Simple words such as "star" are
     # also legitimate document content and labels.
     symbols = {name for _, name in mapping if "." in name}
-    for directory in PORTABLE:
-        for path in sorted((root / directory).rglob("*")):
-            if not path.is_file():
-                continue
-            relative = path.relative_to(root)
-            if path.suffix.lower() in NATIVE:
-                yield f"{relative}: move native source or libraries into a shared backend"
-            elif path.suffix in {".mojo", ".🔥"}:
-                yield from source_issues(relative, path.read_text(), symbols)
+    paths = {path for directory in PORTABLE for path in (root / directory).rglob("*")}
+    for path in sorted(paths):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root)
+        if relative.as_posix() in PROBES:
+            continue
+        if relative.as_posix() in CPP:
+            if re.search(r'__APPLE__|_WIN32|__linux__|extern "C"|#include.*(?:linux_window|AppKit|windows\.h|gtk/)', path.read_text()):
+                yield f"{relative}: keep platform and ABI definitions in Moxi"
+        elif path.suffix.lower() in NATIVE:
+            yield f"{relative}: move native source or libraries into a shared backend"
+        elif path.suffix in {".mojo", ".🔥"}:
+            yield from source_issues(relative, path.read_text(), symbols)
 
 
 if __name__ == "__main__":

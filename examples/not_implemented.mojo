@@ -1,13 +1,13 @@
 """Native, runnable demonstration of the inert NotImplemented pattern."""
 
 from moxi import App, Rect, WindowConfig
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 from moxi_demo.not_implemented_demo import NotImplementedDemo
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi Not Implemented Pattern", 600.0, 620.0))
     var size = window.size()
     var app = App[NotImplementedDemo](

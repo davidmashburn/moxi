@@ -2,6 +2,7 @@
 from std.ffi import external_call
 from std.math import round
 from std.sys.info import CompilationTarget
+from moxi.host_capabilities import CANVAS_ONLY
 from moxi.scene_text import SceneTextStyle
 from moxi.label_font import LABEL_FONT
 
@@ -22,7 +23,7 @@ def measure_axis_line(text: String, style: SceneTextStyle) -> AxisLine:
         # label_ink draws a seven-point fixed cell independently of size.
         var width = Float32(text.count_codepoints() * 7)
         return AxisLine(width, 7, 2, 0, max(Float32(0), width - 2), 7, 0)
-    comptime if CompilationTarget.is_macos():
+    comptime if CompilationTarget.is_macos() and not CANVAS_ONLY:
         # RTLD_DEFAULT on Darwin. Standalone SVG executables omit the host.
         var address = external_call["dlsym", UInt](Int(-2), "moxi_window_measure_axis_line".as_c_string_span().ptr())
         if address:

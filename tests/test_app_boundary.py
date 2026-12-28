@@ -14,6 +14,10 @@ class ApplicationBoundary(unittest.TestCase):
             "from moxi.macos import window", "import " + "UIKit",
             "from std.sys.info import CompilationTarget", 'path = "/System/Library/Fonts"',
             "comptime if is_ios():", "def callback() abi('C'):",
+            "var w = MacOSWindow()", "from moxi.metal import run_metal_window",
+            "comptime if backend == BACKEND_LINUX:", "from moxi.apple_bundle import path",
+            'test = "moxi_window_scale_factor"', "comptime if MOXI_CANVAS_HOST:",
+            "view.mount(window.handle)", "view._handle", "source.handle",
             "@export", 'var symbol = "moxi_host_write"',
             'h.button("arrow.uturn.backward")',
         ]:
@@ -41,5 +45,11 @@ class ApplicationBoundary(unittest.TestCase):
             put("examples/mobile/new/adapter.swift", "")
             put("src/moxi_vector/helper.mojo", "import std.ffi")
             self.assertEqual(len(list(check(root))), 3)
+            put("examples/simple.mojo", "from moxi.macos import window")
+            put("examples/math/panel.mojo", "import std.ffi")
+            put("src/moxi_demo/lesson.mojo", "var w = MacOSWindow()")
+            put("src/moxi_demo/demo_entry.mojo", 'source = "examples/next/entry.mojo"')
+            put("examples/next/entry.mojo", "import std.ffi")
+            self.assertEqual(len(list(check(root))), 7)
             put(host, "")
             self.assertIn("disagree", next(check(root)))
