@@ -734,6 +734,40 @@ def check_interleaved_paths() raises:
                 test_check(plot.series[0].points[i].row_key == 4100 + i)
 
 
+def check_log_line_breaks() raises:
+    for kind in [PLOT_LINE, PLOT_STEP]:
+        var plot = Plot(Rect(0, 0, 640, 480))
+        plot.set_facet("row")
+        var series = plot.add_series("paths", Color(1, 0, 0, 1), kind)
+        for i in range(3):
+            var x = Float32(i + 1)
+            test_check(plot.add_point_with_key(series, x, Float32(0 if i == 1 else 10), 10 + i, "A"))
+            test_check(plot.add_point_with_key(series, x, 20, 20 + i, "B"))
+        plot.set_x_domain(0, 4)
+        plot.set_y_scale(SCALE_LOG)
+        plot.set_y_domain(1, 100)
+        var unit = 2 if kind == PLOT_STEP else 1
+        # With four representatives the invalid middle row is omitted.
+        # Only B may connect its two endpoints across that gap.
+        for limit in [0, 4]:
+            plot.set_line_point_limit(limit)
+            var expected = unit if limit else 2 * unit
+            var packet = plot.build_render_packet()
+            test_check(packet.source_point_count == 6 and packet.line_count() == expected)
+            var scene = plot.build_scene()
+            var count = 0
+            for command in scene.commands:
+                if command.kind == SCENE_LINE and 3000 <= command.id < 4000:
+                    count += 1
+            test_check(count == expected)
+        plot.series[0].points[0].opacity = 0
+        test_check(not plot.source_style_allows_hit(0, 0))
+        plot.set_y_scale(SCALE_LINEAR)
+        plot.set_y_domain(0, 100)
+        test_check(plot.source_style_allows_hit(0, 0))
+        test_check(plot.build_render_packet().line_count() == 2 * unit)
+
+
 def check_area_pixels() raises:
     var white = Color(1, 1, 1, 1)
     for kind in [PLOT_AREA, PLOT_BAND]:
@@ -785,6 +819,7 @@ def check_area_pixels() raises:
 
 def main() raises:
     check_area_pixels()
+    check_log_line_breaks()
     check_interleaved_paths()
     check_mixed_bar_widths()
     check_panel_baselines()

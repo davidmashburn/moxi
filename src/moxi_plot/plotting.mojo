@@ -1264,6 +1264,26 @@ struct Plot:
             return False
         return True
 
+    def _line_rows_connect(self, series_index: Int, start: Int, end: Int, reduced: Bool) -> Bool:
+        ref points = self.series[series_index].points
+        ref first = points[start]
+        ref last = points[end]
+        if first.facet_value != last.facet_value or first.facet_column_value != last.facet_column_value:
+            return False
+        if self.x_scale.kind != SCALE_LOG and self.y_scale.kind != SCALE_LOG:
+            return True
+        if not self.point_is_renderable(first) or not self.point_is_renderable(last):
+            return False
+        # Reduction can omit an invalid row. Preserve the break in its own
+        # panel without disconnecting an interleaved series in another panel.
+        if reduced:
+            for index in range(start + 1, end):
+                ref row = points[index]
+                if (not self.point_is_renderable(row) and row.facet_value == first.facet_value
+                    and row.facet_column_value == first.facet_column_value):
+                    return False
+        return True
+
     def _gauge_uses_accent(self, ink: Color) -> Bool:
         """Choose the higher contrast needle and pivot color on a single dial."""
         if len(self.series) != 1 or self.series[0].kind != PLOT_GAUGE or not self.series[0].has_layout_domain:
@@ -1289,10 +1309,14 @@ struct Plot:
             for before in range(index - 1, -1, -1):
                 ref previous = series.points[before]
                 if previous.facet_value == point.facet_value and previous.facet_column_value == point.facet_column_value:
-                    return True
+                    if self.point_is_renderable(previous):
+                        return True
+                    break
         for after in range(index + 1, series.count()):
             ref following = series.points[after]
             if following.facet_value == point.facet_value and following.facet_column_value == point.facet_column_value:
+                if not self.point_is_renderable(following):
+                    break
                 # The outgoing segment takes its style from its destination.
                 var next_alpha = following.color.alpha if following.has_color else series.color.alpha
                 return next_alpha * (series.opacity * following.opacity) > 0
@@ -1930,10 +1954,7 @@ struct Plot:
                 if is_line and rendered_index > 0:
                     var previous_index = indices[rendered_index - 1]
                     var previous_source = self.series[series_index].points[previous_index]
-                    if (
-                        previous_source.facet_value == source_point.facet_value
-                        and previous_source.facet_column_value == source_point.facet_column_value
-                    ):
+                    if self._line_rows_connect(series_index, previous_index, point_index, len(indices) < series_count):
                         var previous = self._screen_point(previous_source)
                         if kind == PLOT_STEP or kind == PLOT_ECDF:
                             packet.append_line(
@@ -3288,10 +3309,10 @@ struct Plot:
                             or self.series[series_index].kind == PLOT_REGRESSION
                         )
                         and rendered_index > 0
-                        and self.series[series_index].points[line_indices[rendered_index - 1]].facet_value
-                            == self.series[series_index].points[point_index].facet_value
-                        and self.series[series_index].points[line_indices[rendered_index - 1]].facet_column_value
-                            == self.series[series_index].points[point_index].facet_column_value
+                        and self._line_rows_connect(
+                            series_index, line_indices[rendered_index - 1], point_index,
+                            len(line_indices) < self.series[series_index].count(),
+                        )
                     ):
                         var previous_index = line_indices[rendered_index - 1]
                         var previous = self._screen_point(
