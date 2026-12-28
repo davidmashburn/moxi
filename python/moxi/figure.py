@@ -93,14 +93,6 @@ def _point_scale(value: float, domain: Tuple[float, float], pixels: float, inver
     return _scale(value, *domain, pixels, invert)
 
 
-def _bar_baseline(domain: Tuple[float, float], top: float, height: float) -> float:
-    """Project zero on the same axis as the row, clamped to the plot."""
-    if domain[0] == domain[1] and domain[0] != 0:
-        return top + height if domain[0] > 0 else top
-    offset = _point_scale(0.0, domain, height, True)
-    return top + max(0.0, min(height, offset))
-
-
 def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, List[int]]:
     """Assign samples before projecting any unrepresentable bin edges."""
     low, high = min(values), max(values)
@@ -206,6 +198,19 @@ class _Geometry:
     summary_rows: Tuple[int, ...] = ()
     # One contributor group per point, rectangle, or box; an empty bin has no row target.
     source_groups: Tuple[Tuple[int, ...], ...] = ()
+
+    reverse_y: bool = False
+
+    def bar_baseline(self, top: float, height: float) -> float:
+        """Project zero on the same axis as the row, clamped to the plot."""
+        low, high = self.y_domain
+        if low == high and low != 0:
+            return top + height if (low > 0) != self.reverse_y else top
+        offset = _point_scale(0.0, self.y_domain, height, not self.reverse_y)
+        return top + max(0.0, min(height, offset))
+
+    def area_baseline(self, top: float, height: float) -> float:
+        return top if self.reverse_y else top + height
 
     def paint_points(self) -> List[Tuple[float, float]]:
         # Polyline vertices belong to one stroke. Keep the individual segments
@@ -1476,6 +1481,14 @@ class Figure:
         return (_point_domain([point[0] for point in points]) if share_x else None,
                 _point_domain([point[1] for point in points]) if share_y else None)
 
+    def _linear_reversed(self, channel: str) -> bool:
+        # JSON may contain several settings for an axis. Like the native
+        # setter, the last one replaces the earlier ones.
+        for scale in reversed(self.spec.scales):
+            if isinstance(scale, Mapping) and scale.get("channel") == channel:
+                return scale.get("kind", "linear") == "linear" and scale.get("reverse") is True
+        return False
+
     def _screen_geometry(self, layer: Any, shared_domains=None) -> _Geometry:
         raw = self._raw_geometry(layer)
         x_domain, y_domain = (self._shared_cartesian_domains()
@@ -1486,10 +1499,14 @@ class Figure:
             raw.y_domain = y_domain
         left, top, plot_width, plot_height, *_ = self._layout()
 
-        def project(x: float, y: float) -> Tuple[float, float]:
-            return (left + _point_scale(x, raw.x_domain, plot_width), top + _point_scale(y, raw.y_domain, plot_height, True))
+        reverse_x = self._linear_reversed("x")
+        reverse_y = self._linear_reversed("y")
 
-        result = _Geometry(raw.kind, raw.x_domain, raw.y_domain)
+        def project(x: float, y: float) -> Tuple[float, float]:
+            return (left + _point_scale(x, raw.x_domain, plot_width, reverse_x),
+                    top + _point_scale(y, raw.y_domain, plot_height, not reverse_y))
+
+        result = _Geometry(raw.kind, raw.x_domain, raw.y_domain, reverse_y=reverse_y)
         result.points = [project(x, y) for x, y in raw.points]
         result.point_rows = raw.point_rows
         result.summary_rows = raw.summary_rows
@@ -1511,8 +1528,7 @@ class Figure:
             start, end = project(x0, y0), project(x1, y1)
             result.segments.append((start[0], start[1], end[0], end[1]))
         for x0, x1, q1, q3, low, high, median in raw.boxes:
-            sx0 = project(x0, q1)[0]
-            sx1 = project(x1, q3)[0]
+            sx0, sx1 = sorted((project(x0, q1)[0], project(x1, q3)[0]))
             result.boxes.append((sx0, sx1, project(x0, q1)[1], project(x1, q3)[1], project(x0, low)[1], project(x0, high)[1], project(x0, median)[1]))
         if raw.kind == "errors":
             for x, lower, upper in raw.errors:
@@ -1673,7 +1689,7 @@ class Figure:
                 points_text = " ".join(f"{x:g},{y:g}" for x, y in points)
                 parts.append(f'<polyline points="{points_text}" fill="none" stroke="{self._svg_style(geometry, layer, 0)}" stroke-width="{layer.line_width:g}" data-mark="{layer.mark}"/>')
             elif layer.mark == "area" and points:
-                outline = _area_outline(points, top + plot_height)
+                outline = _area_outline(points, geometry.area_baseline(top, plot_height))
                 path = "M " + " L ".join(f"{x:g} {y:g}" for x, y in outline) + " Z"
                 parts.append(f'<path d="{path}" fill="{color}" stroke="none" data-mark="area"/>')
             elif geometry.kind == "errors":
@@ -1711,7 +1727,7 @@ class Figure:
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(minimum, x1-x0):g}" height="{max(minimum, y1-y0):g}" fill="{self._svg_style(geometry, layer, index)}" data-mark="{layer.mark}"/>')
             elif layer.mark in {"bar", "column", "histogram"}:
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
-                baseline = _bar_baseline(geometry.y_domain, top, plot_height)
+                baseline = geometry.bar_baseline(top, plot_height)
                 for x, y in points:
                     parts.append(f'<rect x="{x-bar_width/2:g}" y="{min(y, baseline):g}" width="{bar_width:g}" height="{abs(baseline-y):g}" fill="{color}" data-mark="{layer.mark}"/>')
             elif layer.mark == "box":
@@ -1790,13 +1806,13 @@ class Figure:
                         continue
                     raster.rect(x0, y0, max(geometry.rect_min_size, x1 - x0), max(geometry.rect_min_size, y1 - y0), self._rgba_style(geometry, layer, index))
             elif layer.mark in {"bar", "column", "histogram"}:
-                baseline = _bar_baseline(geometry.y_domain, top, plot_height)
+                baseline = geometry.bar_baseline(top, plot_height)
                 width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     if baseline != y:
                         raster.rect(x - width / 2, min(y, baseline), width, abs(baseline - y), color)
             elif layer.mark == "area" and points:
-                raster.area(_area_outline(points, top + plot_height), color)
+                raster.area(_area_outline(points, geometry.area_baseline(top, plot_height)), color)
             elif layer.mark == "box":
                 for x, y in points:
                     height = max(4.0, plot_height / 12.0)
@@ -1868,7 +1884,7 @@ class Figure:
                 # Keep joins and self-intersections in one stroke, with SVG's miter limit.
                 commands.append(f"q /{state} gs {line_stroke} RG {_pdf_extent(width)} w 4 M {path} S Q")
             elif layer.mark == "area" and points:
-                outline = _area_outline(points, top + plot_height)
+                outline = _area_outline(points, geometry.area_baseline(top, plot_height))
                 x0, y0 = outline[0]
                 path = " ".join(f"{x:g} {self.height-y:g} l" for x, y in outline[1:])
                 state = fill_state(alpha * layer.opacity)
@@ -1942,7 +1958,7 @@ class Figure:
                         self._geometry_color(geometry, layer, index), self._geometry_opacity(geometry, layer, index),
                     ))
             elif layer.mark in {"bar", "column", "histogram"}:
-                baseline = _bar_baseline(geometry.y_domain, top, plot_height)
+                baseline = geometry.bar_baseline(top, plot_height)
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     commands.append(rectangle(
