@@ -910,3 +910,23 @@ The clipped-layer experiment has 4,608 green paths, one merged fill and six pen 
 214. Exercise all consumers. Preserve loops when a nib is flattened, mirrored, drawn behind, merged with a matching shape, used as an eraser or used for an individual dash. Keep earlier journal records readable. Account for the possibility that a dash is itself compound.
 215. Draw and reopen a loop, look through its center, select the rim and merge a crossing stroke. Convert a pressure loop with Outline. Compare expected paint at independent samples. Include a near pinch, too few knots, pressure variation and a two-hole stroke. Check that a rejected outline can still keep the original freehand ink.
 216. Measure long loop construction independently of document size. Keep the worst-case cap on pair comparisons and check distant artwork with a large layer. Update the guide so artists know which contacts can still force fallback.
+
+## 217–221. Carve several holes without leaving the canvas
+
+[Illustrator’s Eraser](https://helpx.adobe.com/illustrator/using/tool-techniques/eraser-tool.html) lets the artist target a shape and drag across it. Ink can cut a second hole now, but doing that requires applying the first and reopening Knife. An artist drawing small windows or highlights should be able to stay with the same tool. Preserve Ink’s ability to redraw a proposed gesture before keeping it.
+
+217. In Knife → Erase, offer **Next cut** after a successful contact. Freeze the proposed contour as the source for the next tap or sweep. Another stroke without Next cut still replaces just the latest preview. Diameter, pressure and direction changes affect only that latest stroke. Compare against the original object, including its prior holes and its gradient.
+218. Add **Undo cut** for stepping back within the draft. Preserve earlier work on pen cancellation, a missed stroke and invalid geometry. Prevent Apply when the current stroke failed. Show what remains on screen under a fresh contact. Cancel and Escape must discard the batch and leave document history untouched.
+219. Bound the batch to 16 successful cuts. Retain only the intermediate contours needed to step back, the active samples and the last adjustable gesture. Keep the existing per-cut input limits. A contour too large for another cut can still be applied. Use the existing replacement record for the final shape and charge a single undo entry.
+220. Test multiple holes, a through cut, replacement without Next cut, invalid input and retry, changing diameter, pen cancellation, undoing individual cuts and reverting the batch. Replay on a narrow canvas. Check that document Undo and Redo exchange exactly one object, including after editable reopen.
+221. Reuse the cached images on either side of the edited object throughout. Measure memory for retained geometry, timing with a large background and work in a clipped layer. Describe when Apply is available and how to recover from a missed cut.
+
+## 222–226. Erase with a chisel tip
+
+[Illustrator’s Eraser options](https://helpx.adobe.com/illustrator/using/tool-techniques/eraser-tool.html) include angle, roundness and size. Ink’s Blob brush already holds an elliptical nib, but the fill eraser still carves circles. A calligrapher should be able to remove the same slanted shapes they can paint.
+
+222. Reuse the fixed nib geometry for Erase, including orientation, the 5–100% minor axis and pressure. Make round the default and keep the existing round operation exact. Borrow the Blob controls without changing the drawing brush or adding a platform-specific input path.
+223. Expose a tip editor inside the existing panel footprint. Show an impression, angle and roundness with a one-tap reset. Allow drawing while tuning the tip. Preserve the settings for the next cut within that draft, including after Undo cut, and leave all previously kept cuts untouched.
+224. Paint the live contact with the same basis as the actual cut. Check an angled tap, a long sweep both parallel and transverse to the tip, an oblique stroke with varying pressure, a straightened gesture and a loop. Guard against cancellation and work outside the geometry limits.
+225. Verify that the final contour remains editable after Undo, Redo, recovery and SVG reopen. Compare a known elliptical hole against an independent Inkscape rendering. Exercise the controls at 360 points and the live contact in Chrome and WebKit.
+226. Repeat the clipped-layer cache check and the million-mark test. Report knot storage and processing time separately from draw or device latency. Keep all tip preferences ephemeral. Only the resulting replacement should use journal space.
