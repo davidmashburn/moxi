@@ -74,6 +74,36 @@ def check_reversed_panels() raises:
                 test_check(plot.hit_test(expected, 1).row_key == 100 * panel + 2)
 
 
+def check_shared_panel_gestures() raises:
+    for composition in [PLOT_COMPOSITION_LAYER, PLOT_COMPOSITION_HORIZONTAL, PLOT_COMPOSITION_VERTICAL]:
+        var plot = Plot(Rect(17, 23, 640, 480))
+        var faceted = composition == PLOT_COMPOSITION_LAYER
+        if faceted:
+            plot.set_facet("row", "column")
+        else:
+            plot.set_composition(composition)
+        for panel in range(3):
+            var series = plot.add_series(String(panel), Color(1, 0, 0, 1), PLOT_SCATTER)
+            var group = String(panel) if faceted else String("")
+            _ = plot.add_point_with_key(series, 4, 6, 100 + panel, group, group)
+        for reverse in [False, True]:
+            plot.set_x_scale(SCALE_LINEAR, reverse=reverse)
+            plot.set_y_scale(SCALE_LINEAR, reverse=not reverse)
+            for panel in range(3):
+                plot.set_x_domain(0, 10)
+                plot.set_y_domain(0, 10)
+                var point = plot.series[panel].points[0]
+                var anchor = plot.screen_point(point)
+                plot.zoom(2, anchor)
+                var zoomed = plot.screen_point(point)
+                test_check(abs(zoomed.x - anchor.x) < 0.001 and abs(zoomed.y - anchor.y) < 0.001)
+                test_check(plot.hit_test(anchor, 1).row_key == 100 + panel)
+                plot.pan(Point(12, -9))
+                var moved = plot.screen_point(point)
+                test_check(abs(moved.x - anchor.x - 12) < 0.001 and abs(moved.y - anchor.y + 9) < 0.001)
+                test_check(plot.hit_test(moved, 1).row_key == 100 + panel)
+
+
 def check_proportional_axes() raises:
     var theme = altair_plot_theme()
     var font = theme.label_style.value()
@@ -517,6 +547,7 @@ def check_narrow_tick_labels() raises:
 
 def main() raises:
     check_reversed_panels()
+    check_shared_panel_gestures()
     check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_log_navigation()

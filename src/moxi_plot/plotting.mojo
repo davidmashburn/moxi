@@ -234,6 +234,18 @@ def _linear_tick_text(scale: PlotScale, index: Int, value: Float32) -> String:
     return String(value)
 
 
+def _panel_anchor(pixel: Float32, start: Float32, span: Float32, count: Int) -> Float32:
+    """Expand the pointer's local panel coordinate to the shared scale range."""
+    if count <= 1 or span <= 0:
+        return pixel
+    var position = (Float64(pixel) - Float64(start)) * Float64(count) / Float64(span)
+    if not isfinite(position):
+        return pixel
+    # Interior seams start a panel. The outer edge ends the final panel.
+    var panel = Int(max(Float64(0), min(position, Float64(count - 1))))
+    return Float32(Float64(start) + (position - Float64(panel)) * Float64(span))
+
+
 def _panel_fraction(scale: PlotScale, value: Float32, reverse: Bool) -> Float32:
     # fraction() divides by the signed pixel span. Panel coordinates have
     # their own fixed direction, so apply the requested axis order here.
@@ -608,18 +620,33 @@ struct Plot:
         self.scatter_point_limit = limit if limit > 0 else 0
         self._touch()
 
+    def _panel_columns(self) -> Int:
+        if self.facet_count() > 0:
+            return max(1, self.facet_column_count())
+        if self.composition == PLOT_COMPOSITION_HORIZONTAL:
+            return max(1, self.series_count())
+        return 1
+
+    def _panel_rows(self) -> Int:
+        if self.facet_count() > 0:
+            return self.facet_count()
+        if self.composition == PLOT_COMPOSITION_VERTICAL:
+            return max(1, self.series_count())
+        return 1
+
     def pan(mut self, delta: Point):
         var precise_y = _linear_ticks_collide(self.y_scale)
-        self.x_scale.pan_pixels(delta.x)
-        self.y_scale.pan_pixels(delta.y)
+        self.x_scale.pan_pixels(delta.x * Float32(self._panel_columns()))
+        self.y_scale.pan_pixels(delta.y * Float32(self._panel_rows()))
         if precise_y or _linear_ticks_collide(self.y_scale):
             self.update_plot_area()
         self._touch()
 
     def zoom(mut self, factor: Float32, anchor: Point):
         var precise_y = _linear_ticks_collide(self.y_scale)
-        self.x_scale.zoom_at(factor, anchor.x)
-        self.y_scale.zoom_at(factor, anchor.y)
+        var area = self.plot_area
+        self.x_scale.zoom_at(factor, _panel_anchor(anchor.x, area.x, area.width, self._panel_columns()))
+        self.y_scale.zoom_at(factor, _panel_anchor(anchor.y, area.y, area.height, self._panel_rows()))
         if precise_y or _linear_ticks_collide(self.y_scale):
             self.update_plot_area()
         self._touch()
