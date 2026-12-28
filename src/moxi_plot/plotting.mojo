@@ -1108,6 +1108,26 @@ struct Plot:
         if index == -1:
             return False
         self.series[index].points = List[PlotPoint]()
+        if self.facet_count() or self.facet_column_count():
+            # Keep the original order of surviving panels, including ones
+            # belonging to a temporarily hidden series.
+            var rows = Set[String]()
+            var columns = Set[String]()
+            for series_index in range(len(self.series)):
+                for point in self.series[series_index].points:
+                    _ = rows.add(point.facet_value)
+                    _ = columns.add(point.facet_column_value)
+            var kept_rows = List[String]()
+            var kept_columns = List[String]()
+            for row in self.facet_values:
+                if row in rows:
+                    kept_rows.append(row)
+            for column in self.facet_column_values:
+                if column in columns:
+                    kept_columns.append(column)
+            self.facet_values = kept_rows^
+            self.facet_column_values = kept_columns^
+            self._rebuild_facet_scales()
         self._touch()
         return True
 

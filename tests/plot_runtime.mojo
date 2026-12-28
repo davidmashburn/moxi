@@ -460,7 +460,34 @@ def _check_pointer_cancel():
         test_check(view.dispatch(down))
 
 
+def _check_facet_replacement():
+    var runtime = PlotRuntime(Rect(0, 0, 640, 480))
+    ref plot = runtime.plot
+    plot.set_facet("region", "year")
+    var first = plot.add_series("first", Color(1, 0, 0, 1), PLOT_SCATTER)
+    var second = plot.add_series("second", Color(0, 0, 1, 1), PLOT_SCATTER)
+    test_check(plot.add_point_with_key(first, 1, 2, 1, "west", "new"))
+    test_check(plot.add_point_with_key(first, 3, 4, 2, "north", "old"))
+    test_check(plot.add_point_with_key(second, 2, 3, 3, "east", "prior"))
+    test_check(plot.add_point_with_key(second, 4, 5, 4, "west", "new"))
+    plot.set_facet_scale_resolution(True, True)
+    test_check(plot.set_series_visible(second, False))
+    test_check(plot.clear_series(first))
+    test_check(plot.facet_count() == 2 and plot.facet_column_count() == 2)
+    test_check(plot.facet_values[0] == "west" and plot.facet_values[1] == "east")
+    test_check(plot.facet_column_values[0] == "new" and plot.facet_column_values[1] == "prior")
+    test_check(len(plot.facet_x_scales) == 4 and len(plot.facet_y_scales) == 4)
+    test_check(plot.clear_series(second))
+    test_check(plot.facet_count() == 0 and plot.facet_column_count() == 0)
+    test_check(len(plot.facet_x_scales) == 0 and len(plot.facet_y_scales) == 0)
+    test_check(plot.add_point_with_key(first, 2, 3, 5, "south", "today"))
+    plot.fit_to_data()
+    test_check(plot.facet_count() == 1 and plot.facet_column_count() == 1)
+    test_check(plot.facet_values[0] == "south" and plot.facet_column_values[0] == "today")
+
+
 def main() raises:
+    _check_facet_replacement()
     _check_pointer_cancel()
     _check_collapsed_rect_extent_hits()
     _check_linked_toggle()
