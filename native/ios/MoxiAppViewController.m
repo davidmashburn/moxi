@@ -1,7 +1,12 @@
 #import "MoxiAppViewController.h"
+#import "MoxiDrawings.h"
+#import "MoxiExportStream.h"
+#import "MoxiInkCommands.h"
+#import "MoxiRasterExport.h"
 #import "../hosts/moxi_app.h"
 #import "../hosts/moxi_host.h"
 #import "../hosts/moxi_ios_host.h"
+#import "../hosts/moxi_ink_cache.h"
 #import "../math/math_scene_paint.h"
 #import <math.h>
 #import <QuartzCore/QuartzCore.h>
@@ -11,6 +16,7 @@ static __weak MoxiAppViewController *currentApp;
 
 @interface MoxiButton : UIButton
 @property(nonatomic) int32_t appStyle;
+@property(nonatomic, copy) NSString *appSymbol;
 @end
 @implementation MoxiButton
 - (void)updateConfiguration {
@@ -22,6 +28,9 @@ static __weak MoxiAppViewController *currentApp;
     UIColor *foreground = config.baseForegroundColor;
     if (!self.enabled && foreground) {
         UIColor *disabledForeground = [foreground colorWithAlphaComponent:0.6];
+        if (config.image) {
+            config.imageColorTransformer = ^UIColor *(UIColor *color) { return disabledForeground; };
+        }
         config.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(
             NSDictionary<NSAttributedStringKey, id> *attributes) {
             NSMutableDictionary *result = [attributes mutableCopy];
@@ -30,6 +39,7 @@ static __weak MoxiAppViewController *currentApp;
         };
     } else {
         config.titleTextAttributesTransformer = nil;
+        config.imageColorTransformer = nil;
     }
     self.configuration = config;
 }
@@ -116,8 +126,9 @@ static __weak MoxiAppViewController *currentApp;
 @end
 
 @interface MoxiAppViewController () <UITextFieldDelegate, UITextViewDelegate,
-    UIGestureRecognizerDelegate, UIDocumentPickerDelegate> {
+    UIGestureRecognizerDelegate, UIDocumentPickerDelegate, MoxiInkCommandTarget> {
     _Alignas(MOXI_APP_STATE_ALIGNMENT) unsigned char _appState[MOXI_APP_STATE_BYTES];
+    MoxiInkSurfaces _inkSurfaces;
 }
 @property(nonatomic) void *host;
 @property(nonatomic, strong) UIScrollView *viewport;
@@ -128,7 +139,17 @@ static __weak MoxiAppViewController *currentApp;
 @property(nonatomic, strong) NSMutableSet<NSNumber *> *visibleIDs;
 @property(nonatomic) CFTimeInterval lastFrame;
 @property(nonatomic) BOOL hostActive;
+@property(nonatomic) MoxiInkSampleFn inkCallback;
+@property(nonatomic) void *inkContext;
+@property(nonatomic, readonly) MoxiInkSurfaces *inkSurfaces;
+@property(nonatomic) MoxiInkCache *openInkCache;
+@property(nonatomic) BOOL trimAfterInk;
+@property(nonatomic, strong) MoxiDrawings *drawings;
+@property(nonatomic, strong) MoxiInkCommands *inkCommands;
+@property(nonatomic) BOOL inkContextPushed;
 @property(nonatomic) CGFloat contentHeight;
+@property(nonatomic, strong) MoxiExportStream *svgStream;
+@property(nonatomic, strong) MoxiRasterExport *rasterExport;
 @property(nonatomic, strong) NSData *pendingExportData;
 @property(nonatomic, copy) NSString *pendingExportFilename;
 @property(nonatomic, copy) NSString *pendingExportMIME;
@@ -155,6 +176,13 @@ static __weak MoxiAppViewController *currentApp;
 // references during deallocation, while Mojo still needs to destroy its value.
 static void *currentAppState;
 
+extern void moxi_app_ink_input(const MoxiInkSample *sample) __attribute__((weak_import));
+
+static void forwardAppInk(void *context, const MoxiInkSample *sample) {
+    (void)context;
+    if (moxi_app_ink_input) moxi_app_ink_input(sample);
+}
+
 static void raiseVisibleHostControls(MoxiAppViewController *app);
 
 static void forwardTouch(void *context, int kind, int pointer, float x, float y,
@@ -163,11 +191,34 @@ static void forwardTouch(void *context, int kind, int pointer, float x, float y,
     (void)modifiers;
     MoxiAppViewController *controller = (__bridge MoxiAppViewController *)context;
     UIView *host = (__bridge UIView *)controller.host;
+    if (controller.inkCommands && (kind == MOXI_HOST_TOUCH_BEGIN || kind == MOXI_HOST_POINTER_DOWN))
+        [host becomeFirstResponder];
     CGPoint point = CGPointMake(x, y);
     if (host) {
         point = [controller.viewport convertPoint:point fromView:host];
     }
     [controller sendInput:kind identifier:pointer x:(float)point.x y:(float)point.y];
+}
+
+static void forwardInk(void *context, const MoxiInkSample *source) {
+    __unsafe_unretained MoxiAppViewController *controller = (__bridge MoxiAppViewController *)context;
+    if (!controller.inkCallback || controller.drawings.busy) return;
+    MoxiInkSample sample = *source;
+    if (sample.phase != MOXI_INK_PREDICTIONS_CLEAR) {
+        UIView *host = (__bridge UIView *)controller.host;
+        if (controller.inkCommands && sample.phase == MOXI_INK_BEGIN) [host becomeFirstResponder];
+        CGPoint point = [controller.viewport convertPoint:CGPointMake(sample.x, sample.y) fromView:host];
+        sample.x = (float)point.x;
+        sample.y = (float)point.y;
+    }
+    MoxiAppViewController *previous = currentApp;
+    void *previousState = currentAppState;
+    currentApp = controller;
+    currentAppState = [controller appState];
+    controller.inkCallback(controller.inkContext, &sample);
+    currentApp = previous;
+    currentAppState = previousState;
+    [controller.canvas setNeedsDisplay];
 }
 
 static void forwardAccessibilityAction(void *context, int target, int action) {
@@ -194,7 +245,24 @@ static void requestFrame(void *context) {
 @end
 
 @implementation MoxiAppViewController
+
+- (MoxiInkSurfaces *)inkSurfaces { return &_inkSurfaces; }
 - (void *)appState { return _appState; }
+
+- (NSArray<UIKeyCommand *> *)keyCommands {
+    NSArray<UIKeyCommand *> *existing = [super keyCommands];
+    return self.inkCommands ? [self.inkCommands commandsAppendingTo:existing] : existing;
+}
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
+    if (action == @selector(moxiPerformInkCommand:))
+        return !self.presentedViewController && [self.inkCommands canPerformCommand:sender];
+    return [super canPerformAction:action withSender:sender];
+}
+
+- (void)moxiPerformInkCommand:(id)sender {
+    if (!self.presentedViewController) [self.inkCommands performCommand:sender];
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -259,6 +327,7 @@ static void requestFrame(void *context) {
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [self setHostActive:YES];
+    if (self.inkCommands && !self.focusedTextField) [(__bridge UIView *)self.host becomeFirstResponder];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -329,6 +398,7 @@ static void requestFrame(void *context) {
 }
 
 - (void)sendInput:(int)kind identifier:(int)identifier x:(float)x y:(float)y {
+    if (self.drawings.busy) return;
     MoxiAppViewController *previous = currentApp;
     void *previousState = currentAppState;
     currentApp = self;
@@ -341,6 +411,16 @@ static void requestFrame(void *context) {
 
 - (void)controlChanged:(UIControl *)sender {
     float value = [sender isKindOfClass:UISlider.class] ? ((UISlider *)sender).value : 0;
+    if ([sender isKindOfClass:UIColorWell.class]) {
+        UIColor *selected = ((UIColorWell *)sender).selectedColor;
+        CGFloat r, g, b;
+        if (![selected getRed:&r green:&g blue:&b alpha:NULL]) return;
+        // Limit extended sRGB to the drawing format's opaque 8-bit channels.
+        unsigned red = (unsigned)lround(fmin(1, fmax(0, r)) * 255);
+        unsigned green = (unsigned)lround(fmin(1, fmax(0, g)) * 255);
+        unsigned blue = (unsigned)lround(fmin(1, fmax(0, b)) * 255);
+        value = (float)((red << 16) | (green << 8) | blue);
+    }
     if ([sender isKindOfClass:UISwitch.class]) value = ((UISwitch *)sender).on;
     if ([sender isKindOfClass:MoxiSwitchRow.class]) value = !((MoxiSwitchRow *)sender).toggle.on;
     [self sendInput:MOXI_APP_ACTION identifier:(int)sender.tag x:value y:0];
@@ -529,7 +609,7 @@ static void requestFrame(void *context) {
             view.autocapitalizationType = UITextAutocapitalizationTypeNone;
             view.autocorrectionType = UITextAutocorrectionTypeNo;
         } else if ([element isKindOfClass:UIControl.class]) {
-            UIControlEvents event = type == UISlider.class ? UIControlEventValueChanged : UIControlEventTouchUpInside;
+            UIControlEvents event = (type == UISlider.class || type == UIColorWell.class) ? UIControlEventValueChanged : UIControlEventTouchUpInside;
             [(UIControl *)element addTarget:self action:@selector(controlChanged:) forControlEvents:event];
         }
         self.elements[key] = element;
@@ -541,29 +621,40 @@ static void requestFrame(void *context) {
 }
 
 - (void)clearPendingExportTempFile {
+    if (self.rasterExport) {
+        [self.rasterExport cancel];
+        self.rasterExport = nil;
+        self.pendingExportTempURL = nil;
+        return;
+    }
+    if (self.svgStream) {
+        self.svgStream = nil;
+        self.pendingExportTempURL = nil;
+        return;
+    }
     if (self.pendingExportTempURL == nil) return;
     [[NSFileManager defaultManager] removeItemAtURL:self.pendingExportTempURL error:NULL];
     self.pendingExportTempURL = nil;
 }
 
 - (void)beginPendingFileExportIfNeeded {
-    if (self.exportPickerVisible || self.pendingExportData == nil ||
-        self.fileExportStatus != MOXI_FILE_EXPORT_PENDING) {
-        return;
+    if (self.exportPickerVisible || self.fileExportStatus != MOXI_FILE_EXPORT_PENDING) return;
+    NSURL *url = self.pendingExportTempURL;
+    if (!url) {
+        if (!self.pendingExportData) return;
+        NSString *name = self.pendingExportFilename.length ? self.pendingExportFilename : @"export.bin";
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+        url = [NSURL fileURLWithPath:path];
+        if (![self.pendingExportData writeToURL:url options:NSDataWritingAtomic error:nil]) {
+            self.fileExportStatus = MOXI_FILE_EXPORT_FAILED;
+            self.pendingExportData = nil;
+            self.pendingExportFilename = nil;
+            self.pendingExportMIME = nil;
+            [self clearPendingExportTempFile];
+            return;
+        }
+        self.pendingExportTempURL = url;
     }
-    NSString *name = self.pendingExportFilename.length ? self.pendingExportFilename : @"export.bin";
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
-    NSURL *url = [NSURL fileURLWithPath:path];
-    NSError *error = nil;
-    if (![self.pendingExportData writeToURL:url options:NSDataWritingAtomic error:&error]) {
-        self.fileExportStatus = MOXI_FILE_EXPORT_FAILED;
-        self.pendingExportData = nil;
-        self.pendingExportFilename = nil;
-        self.pendingExportMIME = nil;
-        [self clearPendingExportTempFile];
-        return;
-    }
-    self.pendingExportTempURL = url;
     UIDocumentPickerViewController *picker =
         [[UIDocumentPickerViewController alloc] initForExportingURLs:@[url] asCopy:YES];
     picker.delegate = self;
@@ -595,8 +686,28 @@ static void requestFrame(void *context) {
     [self.canvas setNeedsDisplay];
 }
 
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    if (self.openInkCache) self.trimAfterInk = YES;
+    else moxi_ink_surfaces_pressure(&_inkSurfaces);
+    // Avoid an immediate redraw that would allocate the discarded bitmaps.
+    if (self.host && !self.drawings.busy && !currentApp) {
+        void *previousState = currentAppState;
+        currentApp = self;
+        currentAppState = _appState;
+        moxi_app_input(MOXI_APP_MEMORY_PRESSURE, 0, 0, 0);
+        currentAppState = previousState;
+        currentApp = nil;
+    }
+}
+
 - (void)dealloc {
+    moxi_ink_surfaces_destroy(&_inkSurfaces);
     [self clearPendingExportTempFile];
+    // The app value is destroyed below; avoid reentering a deallocating presenter
+    // when host destruction cancels its last active Pencil contact.
+    _inkCallback = NULL;
+    _inkContext = NULL;
     moxi_ios_host_destroy(_host);
     void *previousState = currentAppState;
     currentAppState = _appState;
@@ -852,6 +963,53 @@ void moxi_host_text_field(int32_t identifier, float x, float y, float w, float h
     if (!field.markedTextRange && ![field.text isEqualToString:text]) field.text = text;
 }
 
+// Tool identifiers are portable. Unavailable artwork uses the control label.
+static NSString *toolSymbol(NSString *token) {
+    static NSDictionary<NSString *, NSString *> *symbols;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        symbols = @{
+            @"tool:restore": @"arrow.down.right.and.arrow.up.left",
+            @"tool:mirror-horizontally": @"arrow.left.and.right",
+            @"tool:mirror-vertically": @"arrow.up.and.down",
+            @"tool:expand": @"arrow.up.left.and.arrow.down.right",
+            @"tool:undo": @"arrow.uturn.backward",
+            @"tool:redo": @"arrow.uturn.forward",
+            @"tool:constrain": @"aspectratio",
+            @"tool:confirm": @"checkmark",
+            @"tool:outline": @"circle.dashed",
+            @"tool:filled": @"circle.fill",
+            @"tool:documents": @"doc.badge.ellipsis",
+            @"tool:erase": @"eraser",
+            @"tool:sample-color": @"eyedropper",
+            @"tool:free-select": @"lasso",
+            @"tool:decrease": @"minus",
+            @"tool:ellipse": @"oval",
+            @"tool:fill": @"paintbrush.fill",
+            @"tool:brush": @"paintbrush.pointed",
+            @"tool:trace": @"pencil.and.outline",
+            @"tool:pen": @"pencil.tip",
+            @"tool:increase": @"plus",
+            @"tool:insert": @"plus.circle",
+            @"tool:duplicate": @"plus.square.on.square",
+            @"tool:edit-nodes": @"point.topleft.down.curvedto.point.bottomright.up",
+            @"tool:rectangle": @"rectangle",
+            @"tool:box-select": @"rectangle.dashed",
+            @"tool:rounded-rectangle": @"rectangle.roundedtop",
+            @"tool:transform": @"rotate.3d",
+            @"tool:rotate-left": @"rotate.left",
+            @"tool:rotate-right": @"rotate.right",
+            @"tool:target": @"scope",
+            @"tool:layers": @"square.3.layers.3d",
+            @"tool:shapes": @"square.on.circle",
+            @"tool:star": @"star",
+            @"tool:delete": @"trash",
+            @"tool:cancel": @"xmark",
+        };
+    });
+    return token.length ? symbols[token] : nil;
+}
+
 void moxi_host_control(int32_t kind, int32_t identifier, float x, float y, float w, float h,
                        const char *label, const char *glyph, float radius, float value, float minimum, float maximum,
                        int32_t style, uint32_t fill, uint32_t foreground) {
@@ -874,22 +1032,49 @@ void moxi_host_control(int32_t kind, int32_t identifier, float x, float y, float
         slider.minimumValue = minimum;
         slider.maximumValue = maximum;
         if (slider.value != value) slider.value = value;
+    } else if (kind == MOXI_APP_CONTROL_BUTTON && style == MOXI_APP_STYLE_COLOR_WELL) {
+        UIColorWell *well = (UIColorWell *)[currentApp element:identifier type:UIColorWell.class];
+        well.frame = frame;
+        well.supportsAlpha = NO;
+        well.title = title;
+        well.accessibilityLabel = title;
+        UIColor *ink = appColor(fill);
+        if (![well.selectedColor isEqual:ink]) well.selectedColor = ink;
     } else if (kind == MOXI_APP_CONTROL_BUTTON) {
         MoxiButton *button = (MoxiButton *)[currentApp element:identifier type:MoxiButton.class];
         button.frame = frame;
         UIButtonConfiguration *existing = button.configuration;
         NSString *symbol = glyph ? [NSString stringWithUTF8String:glyph] : nil;
-        NSString *displayTitle = symbol.length ? [NSString stringWithFormat:@"%@  %@", symbol, title] : title;
+        BOOL swatch = style == MOXI_APP_STYLE_SWATCH;
+        // A tool can request a native symbol while retaining its spoken label.
+        BOOL tool = style == MOXI_APP_STYLE_TOOL;
+        NSString *icon = tool ? (toolSymbol(symbol) ?: @"") : @"";
+        NSString *displayTitle = (swatch || icon.length) ? @"" : !tool && symbol.length ? [NSString stringWithFormat:@"%@  %@", symbol, title] : title;
         UIColor *bg = appColor(fill), *fg = appColor(foreground);
-        if (existing == nil || button.appStyle != style ||
+        if (existing == nil || button.appStyle != style || ![button.appSymbol isEqualToString:icon] ||
             existing.background.cornerRadius != radius || ![existing.title isEqualToString:displayTitle] ||
             ![existing.background.backgroundColor isEqual:bg] ||
             ![existing.baseForegroundColor isEqual:fg]) {
-            UIButtonConfiguration *config = style == MOXI_APP_STYLE_PRIMARY ?
+            UIButtonConfiguration *config = style == MOXI_APP_STYLE_PRIMARY || swatch ?
                 UIButtonConfiguration.filledButtonConfiguration : UIButtonConfiguration.tintedButtonConfiguration;
             config.cornerStyle = UIButtonConfigurationCornerStyleFixed;
             config.background.cornerRadius = radius;
             config.background.backgroundColor = bg;
+            if (swatch) {
+                config.contentInsets = NSDirectionalEdgeInsetsZero;
+                config.background.backgroundInsets = NSDirectionalEdgeInsetsMake(6, 6, 6, 6);
+            }
+            if (style == MOXI_APP_STYLE_TOOL) {
+                config.contentInsets = NSDirectionalEdgeInsetsMake(0, 2, 0, 2);
+                config.titleLineBreakMode = NSLineBreakByTruncatingTail;
+                button.titleLabel.adjustsFontSizeToFitWidth = YES;
+                button.titleLabel.minimumScaleFactor = 0.75;
+            }
+            if (icon.length) {
+                config.image = [UIImage systemImageNamed:icon];
+                if (!config.image) displayTitle = title;
+            }
+            button.appSymbol = icon;
             config.title = displayTitle;
             config.baseBackgroundColor = bg;
             config.baseForegroundColor = fg;
@@ -943,6 +1128,145 @@ void moxi_host_set_canvas_captures_pan(int32_t enabled) {
     }
 }
 
+void moxi_host_set_ink_input(MoxiInkSampleFn callback, void *context) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || (app.inkCallback == callback && app.inkContext == context)) return;
+    // Cancel through the old recipient before replacing its context.
+    moxi_ios_host_set_ink_callback(app.host, NULL, NULL);
+    app.inkCallback = callback;
+    app.inkContext = context;
+    moxi_ios_host_set_ink_callback(app.host, callback ? forwardInk : NULL,
+                                 callback ? (__bridge void *)app : NULL);
+}
+
+void moxi_host_set_ink_high_frame_rate(int enabled) {
+    moxi_ios_host_set_ink_high_frame_rate(currentApp.host, enabled);
+}
+
+// The editable path and SVG projection both use round strokes. UIKit and
+// bitmap contexts start with butt caps and miter joins unless configured.
+static void configureInkStroke(CGContextRef context) {
+    if (!context) return;
+    CGContextSetLineCap(context, kCGLineCapRound);
+    CGContextSetLineJoin(context, kCGLineJoinRound);
+}
+
+void moxi_host_enable_ink(int32_t enabled) {
+    if (enabled) configureInkStroke(UIGraphicsGetCurrentContext());
+    moxi_host_set_ink_input(enabled && moxi_app_ink_input ? forwardAppInk : NULL, NULL);
+}
+
+int32_t moxi_host_needs_shortcuts(void) {
+    return currentApp && currentApp.host && !currentApp.inkCommands;
+}
+
+void moxi_host_shortcut(int32_t slot, int32_t key, int32_t modifiers, const char *title) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || !app.host) return;
+    if (!app.inkCommands) {
+        __weak MoxiAppViewController *owner = app;
+        UIView *host = (__bridge UIView *)app.host;
+        app.inkCommands = [[MoxiInkCommands alloc] initWithCanvas:host handler:^(MoxiInkCommand key) {
+            [owner sendInput:MOXI_APP_SHORTCUT identifier:key x:0 y:0];
+        }];
+    }
+    if (title) [app.inkCommands addBinding:(MoxiInkBinding){key, modifiers, slot}
+                                    title:[NSString stringWithUTF8String:title]];
+}
+
+void moxi_host_enable_shortcuts(uint32_t enabled) {
+    MoxiAppViewController *app = currentApp;
+    if (!app.inkCommands) return;
+    if (app.inkCommands.enabledMask != enabled) {
+        app.inkCommands.enabledMask = enabled;
+        [UIMenuSystem.mainSystem setNeedsRevalidate];
+    }
+}
+
+// Redirect portable drawing commands only during the missing committed range.
+// The target keeps its outer page clip when the cached layer is composited.
+static int64_t beginInkCache(uint64_t epoch, uint64_t count, MoxiInkSurface role) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || app.openInkCache) return -1;
+    CGSize size = app.viewport.bounds.size;
+    MoxiInkCache *cache = moxi_ink_surface(app.inkSurfaces, role, size.width, size.height,
+        app.canvas.contentScaleFactor, epoch);
+    if (!cache) return -1;
+    MoxiInkCacheUpdate update;
+    MoxiInkCacheResult result = moxi_ink_cache_begin(cache, UIGraphicsGetCurrentContext(),
+        size.width, size.height, app.canvas.contentScaleFactor, epoch, count, &update);
+    if (result == MOXI_INK_CACHE_INVALID) return -1;
+    if (result == MOXI_INK_CACHE_BYPASS) {
+        moxi_ink_cache_end(cache);
+        return -1;
+    }
+    app.openInkCache = cache;
+    app.inkContextPushed = update.count && update.context != UIGraphicsGetCurrentContext();
+    if (app.inkContextPushed) {
+        configureInkStroke(update.context);
+        UIGraphicsPushContext(update.context);
+    }
+    return (int64_t)(count - update.count);
+}
+
+static int32_t endInkCache(uint64_t completed) {
+    MoxiAppViewController *app = currentApp;
+    MoxiInkCache *cache = app.openInkCache;
+    if (!cache) return 0;
+    if (app.inkContextPushed) UIGraphicsPopContext();
+    app.inkContextPushed = NO;
+    MoxiInkCacheResult result = moxi_ink_cache_end_prefix(cache, completed);
+    app.openInkCache = NULL;
+    if (app.trimAfterInk) {
+        app.trimAfterInk = NO;
+        moxi_ink_surfaces_pressure(app.inkSurfaces);
+    }
+    return result != MOXI_INK_CACHE_INVALID;
+}
+
+int64_t moxi_host_begin_upper_ink_layer(uint64_t epoch, uint64_t count) {
+    return beginInkCache(epoch, count, MOXI_INK_OVERLAY);
+}
+
+int32_t moxi_host_end_upper_ink_layer(uint64_t completed) {
+    return endInkCache(completed);
+}
+
+int64_t moxi_host_begin_ink_layer(uint64_t epoch, uint64_t count) {
+    return beginInkCache(epoch, count, MOXI_INK_PRIMARY);
+}
+
+int32_t moxi_host_end_ink_layer(uint64_t completed) {
+    return endInkCache(completed);
+}
+
+int32_t moxi_host_relabel_ink_layer(int32_t image, uint64_t epoch, uint64_t expected, uint64_t logical) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || app.openInkCache || (image != MOXI_INK_PRIMARY && image != MOXI_INK_AUXILIARY)) return 0;
+    return moxi_ink_cache_relabel(app.inkSurfaces->slots[image], epoch, expected, logical);
+}
+
+int64_t moxi_host_begin_active_ink_layer(uint64_t epoch, uint64_t count) {
+    return beginInkCache(epoch, count, MOXI_INK_AUXILIARY);
+}
+
+int32_t moxi_host_end_active_ink_layer(uint64_t completed) {
+    return endInkCache(completed);
+}
+
+void moxi_host_begin_ink_opacity(int32_t percent) {
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(context);
+    CGContextSetAlpha(context, percent / 100.0);
+    CGContextBeginTransparencyLayer(context, NULL);
+}
+
+void moxi_host_end_ink_opacity(void) {
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGContextEndTransparencyLayer(context);
+    CGContextRestoreGState(context);
+}
+
 void moxi_host_set_content_extent(float width, float height) {
     (void)width;
     MoxiAppViewController *app = currentApp;
@@ -971,6 +1295,80 @@ void moxi_host_end(void) {
   if (input) [app.viewport insertSubview:app.canvas aboveSubview:input];
   raiseVisibleHostControls(app);
 }
+
+#ifndef MOXI_NO_DOCUMENT_SERVICES
+int32_t moxi_host_png_begin(int32_t width, int32_t height) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || app.fileExportStatus != MOXI_FILE_EXPORT_IDLE || app.exportPickerVisible ||
+        app.rasterExport || width <= 0 || height <= 0) return 0;
+    __weak MoxiAppViewController *weakApp = app;
+    app.rasterExport = [[MoxiRasterExport alloc] initWithWidth:(uint32_t)width height:(uint32_t)height
+        refresh:^(MoxiRasterExport *job, NSURL *file, BOOL failed) {
+            MoxiAppViewController *owner = weakApp;
+            if (!owner || owner.rasterExport != job) return;
+            if (failed) {
+                [job cancel];
+                owner.rasterExport = nil;
+                owner.fileExportStatus = MOXI_FILE_EXPORT_FAILED;
+            } else if (file) {
+                owner.pendingExportTempURL = file;
+            }
+            [owner.canvas setNeedsDisplay];
+        }];
+    if (!app.rasterExport) return 0;
+    app.fileExportStatus = MOXI_FILE_EXPORT_PENDING;
+    return 1;
+}
+int32_t moxi_host_png_acquire(int32_t expected_row) {
+    MoxiRasterExport *job = currentApp.rasterExport;
+    return job ? [job acquire:expected_row] : -1;
+}
+int32_t moxi_host_png_submit(void) { return [currentApp.rasterExport submit]; }
+void moxi_host_png_cancel(void) {
+    MoxiAppViewController *app = currentApp;
+    if (!app.rasterExport || app.exportPickerVisible) return;
+    [app.rasterExport cancel];
+    app.rasterExport = nil;
+    app.pendingExportTempURL = nil;
+    app.fileExportStatus = MOXI_FILE_EXPORT_CANCELLED;
+    [app.canvas setNeedsDisplay];
+}
+
+int32_t moxi_host_svg_begin(int32_t editable) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || app.exportPickerVisible || app.svgStream ||
+        app.fileExportStatus != MOXI_FILE_EXPORT_IDLE) return 0;
+    __weak MoxiAppViewController *weakApp = app;
+    app.svgStream = [[MoxiExportStream alloc] initEditable:editable != 0 refresh:^{ [weakApp.canvas setNeedsDisplay]; }];
+    if (!app.svgStream) return 0;
+    app.fileExportStatus = MOXI_FILE_EXPORT_PENDING;
+    return 1;
+}
+
+int32_t moxi_host_svg_ready(void) { return currentApp.svgStream.ready; }
+
+intptr_t moxi_svg_sink_write(intptr_t context, const uint8_t *bytes, intptr_t count) {
+    (void)context;
+    return count > 0 && [currentApp.svgStream append:bytes length:(NSUInteger)count] ? count : -1;
+}
+
+void moxi_host_svg_finish(int32_t result) {
+    __weak MoxiAppViewController *weakApp = currentApp;
+    [currentApp.svgStream finish:result == MOXI_FILE_EXPORT_SAVED completion:^(NSURL *file) {
+        MoxiAppViewController *app = weakApp;
+        if (!app) return;
+        if (file) {
+            app.pendingExportTempURL = file;
+        } else {
+            app.svgStream = nil;
+            app.fileExportStatus = result == MOXI_FILE_EXPORT_CANCELLED ?
+                MOXI_FILE_EXPORT_CANCELLED : MOXI_FILE_EXPORT_FAILED;
+        }
+        [app.canvas setNeedsDisplay];
+    }];
+}
+
+#endif
 
 int32_t moxi_host_offer_file_export(const char *filename, const char *content_type,
                                     const char *bytes, int32_t byte_count) {
@@ -1049,3 +1447,67 @@ void moxi_host_end_accessibility(void) {
     if (!currentApp || !currentApp.host) return;
     moxi_ios_host_end_accessibility(currentApp.host);
 }
+
+#ifndef MOXI_NO_DOCUMENT_SERVICES
+extern int32_t moxi_app_drawing_copy(intptr_t, int32_t) __attribute__((weak_import));
+
+void moxi_host_drawings(int32_t action) {
+    if (!currentApp || currentApp.fileExportStatus == MOXI_FILE_EXPORT_PENDING) return;
+    if (action == MOXI_DRAWINGS_COPY) {
+        __weak MoxiAppViewController *weakApp = currentApp;
+        [currentApp.drawings saveCopyWithReader:^int32_t(intptr_t context, BOOL first) {
+            MoxiAppViewController *owner = weakApp;
+            if (!owner || !moxi_app_drawing_copy) return MOXI_COPY_FAILED;
+            MoxiAppViewController *previous = currentApp;
+            void *previousState = currentAppState;
+            currentApp = owner;
+            currentAppState = [owner appState];
+            int32_t status = moxi_app_drawing_copy(context, first);
+            currentApp = previous;
+            currentAppState = previousState;
+            return status;
+        }];
+    } else if (action == MOXI_DRAWINGS_LIST || action == MOXI_DRAWINGS_IMPORT) {
+        [currentApp.drawings showLibraryOrImport:action == MOXI_DRAWINGS_IMPORT];
+    }
+}
+
+void moxi_host_open_library(int64_t limit, int32_t restore, int32_t create) {
+    MoxiAppViewController *app = currentApp;
+    if (!app || limit <= 0) return;
+    if (!app.drawings) {
+        __weak MoxiAppViewController *weakApp = app;
+        app.drawings = [[MoxiDrawings alloc] initWithOwner:app limit:(uint64_t)limit
+            restore:restore != 0 create:create != 0 refresh:^{
+            [weakApp.canvas setNeedsDisplay];
+        } reset:^{
+            MoxiAppViewController *owner = weakApp;
+            if (!owner) return;
+            moxi_ink_surfaces_purge(owner.inkSurfaces);
+            MoxiAppViewController *previous = currentApp;
+            void *previousState = currentAppState;
+            currentApp = owner;
+            currentAppState = [owner appState];
+            moxi_app_reset();
+            currentApp = previous;
+            currentAppState = previousState;
+        }];
+    }
+}
+
+int32_t moxi_host_recovery_next(void) {
+    return currentApp.drawings ? [currentApp.drawings nextSize] : MoxiRecoveryFailed;
+}
+int32_t moxi_host_recovery_read(void *bytes, int32_t size) {
+    return [currentApp.drawings.log consume:bytes length:size];
+}
+int32_t moxi_host_recovery_admit(int32_t size, int32_t header) {
+    return [currentApp.drawings.log admissionForLength:size headerBytes:header];
+}
+int64_t moxi_host_recovery_remaining(void) {
+    return (int64_t)currentApp.drawings.log.remainingBytes;
+}
+int32_t moxi_host_recovery_write(const void *bytes, int32_t size) {
+    return [currentApp.drawings.log append:bytes length:size];
+}
+#endif

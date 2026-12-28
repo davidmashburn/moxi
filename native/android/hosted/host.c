@@ -1,0 +1,317 @@
+// Native hosted-app ABI. Only the UI thread may enter a live editor instance.
+// A separate import worker can use the stateless transfer entry points.
+#include "moxi_app.h"
+#include "moxi_ink_input.h"
+#include "moxi_ink_journal.h"
+#include "mojo_posix_runtime.h"
+#include "storage.h"
+#include <jni.h>
+#include <string.h>
+
+#define JNI(name) JNIEXPORT JNICALL Java_org_moxi_host_HostView_##name
+extern void moxi_app_ink_input(const MoxiInkSample *);
+
+typedef struct {
+    JNIEnv *env;
+    jstring source;
+    FILE *input;
+    MoxiInkJournal *output;
+    uint64_t limit;
+    void *stage;
+    MoxiSvgPage page;
+    MoxiSvgPath path;
+} Transfer;
+
+// Fixed-size native-order commands. See Painter.java for the decoder.
+enum { RECT, OVAL, LINE, CLIP, RESTORE, OPACITY, PATH, MOVE, SEGMENT, CUBIC, CLOSE, PAINT };
+typedef struct { int op; uint32_t color, stroke; float p[6]; } Command;
+_Static_assert(sizeof(Command) == 36, "unexpected command alignment");
+enum { CAPACITY = 1024 };
+typedef struct {
+    _Alignas(MOXI_APP_STATE_ALIGNMENT) unsigned char state[MOXI_APP_STATE_BYTES];
+    JNIEnv *env;
+    jobject view, buffer;
+    jmethodID batch, text, control, controlState, service;
+    Command commands[CAPACITY];
+    int used, shortcuts;
+    Storage *storage;
+    char *export_path;
+    FILE *svg;
+    Transfer copy;
+} Host;
+
+static _Thread_local Host *host;
+Storage *current_storage(void) { return host->storage; }
+void *moxi_host_app_state(void) { return host->state; }
+
+jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
+    Host *h = calloc(1, sizeof(*h));
+    if (!h) return 0;
+    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
+    h->storage = storage_create(file);
+    (*env)->ReleaseStringUTFChars(env, path, file);
+    file = (*env)->GetStringUTFChars(env, output, NULL);
+    h->export_path = strdup(file);
+    (*env)->ReleaseStringUTFChars(env, output, file);
+    if (!h->storage || !h->export_path) {
+        storage_close(h->storage);
+        free(h->export_path);
+        free(h);
+        return 0;
+    }
+    h->env = env;
+    h->view = (*env)->NewGlobalRef(env, view);
+    jclass cls = (*env)->GetObjectClass(env, view);
+    h->batch = (*env)->GetMethodID(env, cls, "batch", "(Ljava/nio/ByteBuffer;I)V");
+    h->service = (*env)->GetMethodID(env, cls, "service", "(IIJJJ)J");
+    h->text = (*env)->GetMethodID(env, cls, "text", "(IFFFFLjava/lang/String;FIIII)V");
+    h->control = (*env)->GetMethodID(env, cls, "control", "(IIFFFFLjava/lang/String;Ljava/lang/String;FFFFIII)V");
+    h->controlState = (*env)->GetMethodID(env, cls, "controlState", "(III)V");
+    jobject bytes = (*env)->NewDirectByteBuffer(env, h->commands, sizeof(h->commands));
+    h->buffer = (*env)->NewGlobalRef(env, bytes);
+    host = h;
+    moxi_app_reset();
+    return (jlong)h;
+}
+
+void JNI(destroy)(JNIEnv *env, jobject view, jlong handle) {
+    (void)view;
+    host = (Host *)handle;
+    moxi_app_destroy();
+    storage_close(host->storage);
+    if (host->svg) fclose(host->svg);
+    moxi_ink_journal_close(host->copy.output);
+    free(host->export_path);
+    (*env)->DeleteGlobalRef(env, host->buffer);
+    (*env)->DeleteGlobalRef(env, host->view);
+    free(host);
+    host = NULL;
+}
+
+#define SELECT() do { (void)env; (void)view; host = (Host *)handle; } while (0)
+jboolean JNI(frame)(JNIEnv *env, jobject view, jlong handle, jfloat w, jfloat h, jfloat dt) {
+    SELECT();
+    int more = moxi_app_frame(w, h, 0, 0, dt);
+    return more || storage_refresh(host->storage);
+}
+void JNI(input)(JNIEnv *env, jobject view, jlong handle, jint kind, jint id, jfloat x, jfloat y) {
+    SELECT();
+    moxi_app_input(kind, id, x, y);
+}
+void JNI(pen)(JNIEnv *env, jobject view, jlong handle, jlong seq, jlong ms, jint id, jint phase,
+              jfloat x, jfloat y, jfloat pressure, jfloat altitude, jfloat azimuth, jint flags) {
+    SELECT();
+    MoxiInkSample sample = {seq, ms / 1000.0, id, phase, x, y, pressure, altitude, azimuth, flags};
+    moxi_app_ink_input(&sample);
+}
+
+static void flush(void) {
+    if (!host->used) return;
+    JNIEnv *env = host->env;
+    (*env)->CallVoidMethod(env, host->view, host->batch, host->buffer, host->used);
+    host->used = 0;
+}
+
+static void emit(Command cmd) {
+    host->commands[host->used++] = cmd;
+    if (host->used == CAPACITY) flush();
+}
+
+void moxi_host_rect(float x,float y,float w,float h,float r,uint32_t c) {
+    emit((Command){RECT,c,0,{x,y,w,h,r,0}});
+}
+void moxi_host_stroke_rounded_rect(float x,float y,float w,float h,float r,float s,uint32_t c) {
+    emit((Command){RECT,c,0,{x,y,w,h,r,s}});
+}
+void moxi_host_ellipse(float x,float y,float w,float h,uint32_t c) {
+    emit((Command){OVAL,c,0,{x,y,w,h}});
+}
+void moxi_host_stroke_ellipse(float x,float y,float w,float h,float s,uint32_t c) {
+    emit((Command){OVAL,c,0,{x,y,w,h,0,s}});
+}
+void moxi_host_line(float x,float y,float a,float b,float s,uint32_t c) {
+    emit((Command){LINE,c,0,{x,y,a,b,0,s}});
+}
+void moxi_host_clip(float x,float y,float w,float h,float r) {
+    emit((Command){CLIP,0,0,{x,y,w,h,r}});
+}
+void moxi_host_pop_clip(void) { emit((Command){.op=RESTORE}); }
+void moxi_host_begin_ink_opacity(int32_t percent) { emit((Command){OPACITY,0,0,{percent}}); }
+void moxi_host_end_ink_opacity(void) { moxi_host_pop_clip(); }
+void moxi_host_path_begin(void) { emit((Command){.op=PATH}); }
+void moxi_host_path_move(float x,float y) { emit((Command){MOVE,0,0,{x,y}}); }
+void moxi_host_path_line(float x,float y) { emit((Command){SEGMENT,0,0,{x,y}}); }
+void moxi_host_path_cubic(float a,float b,float c,float d,float x,float y) {
+    emit((Command){CUBIC,0,0,{a,b,c,d,x,y}});
+}
+void moxi_host_path_close(void) { emit((Command){.op=CLOSE}); }
+void moxi_host_path_paint(uint32_t fill,float alpha,uint32_t stroke,float width,float opacity) {
+    emit((Command){PAINT,fill,stroke,{alpha,width,opacity}});
+}
+
+void moxi_host_text(int32_t id,float x,float y,float w,float h,const char *text,float size,
+                    int32_t face,int32_t bold,int32_t align,uint32_t color) {
+    flush();
+    JNIEnv *env = host->env;
+    jstring value = (*env)->NewStringUTF(env, text);
+    (*env)->CallVoidMethod(env,host->view,host->text,id,x,y,w,h,value,size,face,bold,align,color);
+    (*env)->DeleteLocalRef(env,value);
+}
+void moxi_host_control(int32_t kind,int32_t id,float x,float y,float w,float h,const char *label,
+                       const char *glyph,float radius,float value,float low,float high,int32_t style,
+                       uint32_t fill,uint32_t fg) {
+    JNIEnv *env = host->env;
+    jstring title = (*env)->NewStringUTF(env,label);
+    jstring icon = (*env)->NewStringUTF(env,glyph ? glyph : "");
+    (*env)->CallVoidMethod(env,host->view,host->control,kind,id,x,y,w,h,title,icon,radius,value,low,high,style,fill,fg);
+    (*env)->DeleteLocalRef(env,title);
+    (*env)->DeleteLocalRef(env,icon);
+}
+void moxi_host_control_state(int32_t id,int32_t enabled,int32_t selected) {
+    JNIEnv *env = host->env;
+    (*env)->CallVoidMethod(env,host->view,host->controlState,id,enabled,selected);
+}
+
+// Small non-geometry calls. Keep service identifiers in sync with HostView.
+enum { BEGIN, LAYER, COMPOSITE, RELABEL, INK, CAPTURE, RATE, KEY, MASK, DRAWINGS,
+       EXPORT_STATUS, EXPORT_SET, PNG_BEGIN, PNG_ACQUIRE, PNG_SUBMIT, PNG_CANCEL };
+static jlong service(int op, int arg, jlong a, jlong b, jlong c) {
+    flush();
+    JNIEnv *env = host->env;
+    return (*env)->CallLongMethod(env,host->view,host->service,op,arg,a,b,c);
+}
+void moxi_host_begin(uint32_t color) { service(BEGIN,color,0,0,0); }
+void moxi_host_end(void) { flush(); }
+#define LAYER_CALLBACKS(prefix,slot) \
+int64_t moxi_host_begin_##prefix##ink_layer(uint64_t epoch,uint64_t count) { \
+    return service(LAYER,slot,epoch,count,0); \
+} \
+int32_t moxi_host_end_##prefix##ink_layer(uint64_t done) { return service(COMPOSITE,slot,done,0,0); }
+LAYER_CALLBACKS(,0)
+LAYER_CALLBACKS(active_,1)
+LAYER_CALLBACKS(upper_,2)
+int32_t moxi_host_relabel_ink_layer(int32_t i,uint64_t e,uint64_t n,uint64_t m) {
+    return service(RELABEL,i,e,n,m);
+}
+void moxi_host_enable_ink(int32_t enabled) { service(INK,enabled,0,0,0); }
+void moxi_host_set_canvas_captures_pan(int32_t enabled) { service(CAPTURE,enabled,0,0,0); }
+void moxi_host_set_ink_high_frame_rate(int enabled) { service(RATE,enabled,0,0,0); }
+int32_t moxi_host_needs_shortcuts(void) { return !host->shortcuts; }
+void moxi_host_shortcut(int32_t id,int32_t key,int32_t mods,const char *title) {
+    (void)title;
+    host->shortcuts = 1;
+    service(KEY,id,key,mods,0);
+}
+void moxi_host_enable_shortcuts(uint32_t mask) { service(MASK,mask,0,0,0); }
+void moxi_host_drawings(int32_t action) { service(DRAWINGS,action,0,0,0); }
+int32_t moxi_host_file_export_status(void) { return service(EXPORT_STATUS,0,0,0,0); }
+void moxi_host_ack_file_export(void) { service(EXPORT_SET,MOXI_FILE_EXPORT_IDLE,0,0,0); }
+int32_t moxi_host_png_begin(int32_t w,int32_t h) { return service(PNG_BEGIN,w,h,0,0); }
+int32_t moxi_host_png_acquire(int32_t row) { return service(PNG_ACQUIRE,row,0,0,0); }
+int32_t moxi_host_png_margin(void) { return 0; }
+int32_t moxi_host_png_submit(void) { return service(PNG_SUBMIT,0,0,0,0); }
+void moxi_host_png_cancel(void) { service(PNG_CANCEL,0,0,0,0); }
+int32_t moxi_host_svg_begin(int32_t editable) {
+    (void)editable;
+    if (host->svg) return 0;
+    host->svg = fopen(host->export_path,"wb");
+    if (host->svg) service(EXPORT_SET,MOXI_FILE_EXPORT_PENDING,0,0,0);
+    return host->svg != NULL;
+}
+int32_t moxi_host_svg_ready(void) { return host->svg != NULL; }
+intptr_t moxi_svg_sink_write(intptr_t context,const uint8_t *data,intptr_t count) {
+    (void)context;
+    return host->svg && count > 0 ? (intptr_t)fwrite(data,1,count,host->svg) : 0;
+}
+void moxi_host_svg_finish(int32_t result) {
+    if (!host->svg || fclose(host->svg)) result = MOXI_FILE_EXPORT_FAILED;
+    host->svg = NULL;
+    service(EXPORT_SET,result,0,0,0);
+}
+
+intptr_t moxi_host_drawing_read(intptr_t ctx,void *data,intptr_t size) {
+    FILE *input = ((Transfer *)ctx)->input;
+    if (!input || size < 0) return -1;
+    size_t n = fread(data,1,size,input);
+    return ferror(input) ? -1 : (intptr_t)n;
+}
+int32_t moxi_host_drawing_write(intptr_t ctx,const void *data,int32_t size) {
+    Transfer *t = (Transfer *)ctx;
+    return size > 0 && moxi_ink_journal_append_limited(t->output,data,size,t->limit) == MOXI_INK_JOURNAL_OK;
+}
+
+static int stage(JNIEnv *env,Transfer *t,jstring path,uint64_t limit) {
+    t->limit = limit;
+    const char *file = (*env)->GetStringUTFChars(env,path,NULL);
+    int result = moxi_ink_journal_open(file,MAX_RECORD,&t->output);
+    (*env)->ReleaseStringUTFChars(env,path,file);
+    return result == MOXI_INK_JOURNAL_OK;
+}
+
+jint JNI(copy)(JNIEnv *env,jobject view,jlong handle,jstring path,jboolean first) {
+    SELECT();
+    Transfer *t = &host->copy;
+    if (first && !stage(env,t,path,storage_limit(host->storage))) return MOXI_COPY_FAILED;
+    int result = moxi_app_drawing_copy((intptr_t)t,first);
+    if (result != MOXI_COPY_MORE) {
+        moxi_ink_journal_close(t->output);
+        t->output = NULL;
+    }
+    return result;
+}
+
+jlong JNI(limit)(JNIEnv *env,jobject view,jlong handle) {
+    SELECT();
+    return storage_limit(host->storage);
+}
+
+jboolean JNI(load)(JNIEnv *env,jclass cls,jstring source,jstring target,jlong limit) {
+    (void)cls;
+    Transfer t = {.env=env,.source=source};
+    const char *file = (*env)->GetStringUTFChars(env,source,NULL);
+    t.input = fopen(file,"rb");
+    (*env)->ReleaseStringUTFChars(env,source,file);
+    if (!t.input) return 0;
+    int ok = 0;
+    if (stage(env,&t,target,limit)) {
+        uint8_t prefix[256];
+        fseek(t.input,0,SEEK_END);
+        long size = ftell(t.input);
+        rewind(t.input);
+        size_t n = fread(prefix,1,sizeof(prefix),t.input);
+        rewind(t.input);
+        int kind = moxi_app_import_kind(prefix,n,size);
+        if (kind == MOXI_IMPORT_EDITABLE) ok = moxi_app_import_drawing((intptr_t)&t);
+        if (kind == MOXI_IMPORT_PATHS) ok = moxi_app_import_paths((intptr_t)&t);
+        moxi_ink_journal_close(t.output);
+    }
+    fclose(t.input);
+    return ok;
+}
+
+int32_t moxi_host_svg_parse(intptr_t ctx,void *object,MoxiSvgPage page,MoxiSvgPath path) {
+    Transfer *t = (Transfer *)ctx;
+    t->stage = object;
+    t->page = page;
+    t->path = path;
+    JNIEnv *env = t->env;
+    jclass svg = (*env)->FindClass(env,"org/moxi/host/Svg");
+    jmethodID parse = (*env)->GetStaticMethodID(env,svg,"parse","(Ljava/lang/String;J)Z");
+    return (*env)->CallStaticBooleanMethod(env,svg,parse,t->source,(jlong)t);
+}
+jboolean Java_org_moxi_host_Svg_page(JNIEnv *env,jclass cls,jlong ctx,jdouble w,jdouble h) {
+    (void)env; (void)cls;
+    Transfer *t = (Transfer *)ctx;
+    return t->page(t->stage,w,h);
+}
+jboolean Java_org_moxi_host_Svg_path(JNIEnv *env,jclass cls,jlong ctx,jbyteArray data,jint rgba,
+                                      jboolean filled,jdouble width) {
+    (void)cls;
+    Transfer *t = (Transfer *)ctx;
+    jsize n = (*env)->GetArrayLength(env,data);
+    jbyte *p = (*env)->GetByteArrayElements(env,data,NULL);
+    if (!p) return 0;
+    int ok = t->path(t->stage,(uint8_t *)p,n,rgba,filled,width,1,0,0,1,0,0);
+    (*env)->ReleaseByteArrayElements(env,data,p,JNI_ABORT);
+    return ok;
+}

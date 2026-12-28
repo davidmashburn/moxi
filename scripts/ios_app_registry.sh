@@ -2,7 +2,11 @@
 # Single source of portable iOS app ids, bundle metadata, and output subdirs.
 ios_app_resolve_metadata() {
   local app=${1:?}
+  MOXI_IOS_DOCUMENT_SERVICES=0
+  MOXI_IOS_ROTATABLE_TABLET=0
   case "$app" in
+    vector-editor)    MOXI_IOS_DISPLAY_NAME='Moxi Ink';            MOXI_IOS_BUNDLE_ID=org.moxi.vector-editor; MOXI_IOS_SUBDIR=/vector-editor
+                      MOXI_IOS_DOCUMENT_SERVICES=1; MOXI_IOS_ROTATABLE_TABLET=1 ;;
     spring)           MOXI_IOS_DISPLAY_NAME='Spring Study';        MOXI_IOS_BUNDLE_ID=org.moxi.host-demo;      MOXI_IOS_SUBDIR="" ;;
     counter)          MOXI_IOS_DISPLAY_NAME=Counter;               MOXI_IOS_BUNDLE_ID=org.moxi.counter;       MOXI_IOS_SUBDIR=/counter ;;
     ripple)           MOXI_IOS_DISPLAY_NAME='Ripple Tank';         MOXI_IOS_BUNDLE_ID=org.moxi.ripple;        MOXI_IOS_SUBDIR=/ripple ;;
@@ -41,7 +45,7 @@ ios_app_resolve_metadata() {
 }
 
 ios_app_usage_suffix() {
-  echo 'spring|counter|ripple|theme|form|hello-window|hello-component|alignment|row|wrapped|nested|editors|shared|workspace|composed|wx-style|interaction|capability-walkthrough|not-implemented|animation|coretext|harfbuzz|plot-scene|plot-gallery|plot-svg|fractal|metal-scene|authoring-counter|editable-showcase|formula-editor'
+  echo 'spring|counter|ripple|theme|form|hello-window|hello-component|alignment|row|wrapped|nested|editors|shared|workspace|composed|wx-style|interaction|capability-walkthrough|not-implemented|animation|coretext|harfbuzz|plot-scene|plot-gallery|plot-svg|fractal|metal-scene|authoring-counter|editable-showcase|formula-editor|vector-editor'
 }
 
 # Portable app ids for shell iteration (stable order, space-separated).
@@ -90,5 +94,5 @@ ios_app_id_for_catalog_task() {
 
 # Legacy portable demos without a desktop catalog row.
 ios_app_legacy_only_ids() {
-  echo 'spring counter'
+  echo 'spring counter vector-editor'
 }

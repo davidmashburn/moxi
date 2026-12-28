@@ -1,0 +1,239 @@
+const canvas = document.querySelector('canvas');
+const overlay = document.querySelector('#overlay');
+const notice = document.querySelector('#notice');
+function report(error) {
+  notice.textContent = String(error);
+  notice.hidden = false;
+}
+window.addEventListener('error', e => report(e.message));
+window.addEventListener('unhandledrejection', e => report(e.reason));
+const color = c => '#' + (c >>> 0).toString(16).padStart(8, '0');
+const icons = {
+  restore:'⤾', 'mirror-horizontally':'↔', 'mirror-vertically':'↕', expand:'⛶',
+  undo:'↶', redo:'↷', constrain:'∠', confirm:'✓', outline:'○', filled:'●',
+  documents:'▤', erase:'▱', 'sample-color':'◉', 'free-select':'∿', decrease:'−',
+  ellipse:'◯', fill:'◒', brush:'✎', trace:'≋', pen:'✒', increase:'+', insert:'⊕',
+  duplicate:'⧉', 'edit-nodes':'⌘', rectangle:'□', 'box-select':'⬚',
+  'rounded-rectangle':'▢', transform:'⤢', 'rotate-left':'↺', 'rotate-right':'↻',
+  target:'⊙', layers:'▧', shapes:'△', star:'☆', delete:'⌫', cancel:'×',
+};
+function createControls(api, read, invalidate) {
+  const items = new Map();
+  const ACTION = 20, SLIDER = 2, SWITCH = 3, SWATCH = 3, TOOL = 4, WELL = 5;
+  function place(id, type, label, x, y, w, h) {
+    let node = items.get(id);
+    if (node && node.dataset.type !== type) { node.remove(); node = null; }
+    if (!node) {
+      node = document.createElement(['range','color','checkbox'].includes(type) ? 'input' : type);
+      if (node instanceof HTMLInputElement) node.type = type;
+      node.dataset.type = type;
+      items.set(id, node);
+      overlay.append(node);
+      const send = value => { api.moxi_app_input(ACTION, id, value, 0); invalidate(); };
+      if (type === 'button') node.onclick = () => send(0);
+      if (type === 'range') node.oninput = () => send(node.valueAsNumber);
+      if (type === 'color') node.onchange = () => send(parseInt(node.value.slice(1), 16));
+      if (type === 'checkbox') node.onchange = () => send(+node.checked);
+    }
+    node.used = true;
+    Object.assign(node.style, {left:x+'px', top:y+'px', width:w+'px', height:h+'px'});
+    node.setAttribute('aria-label', label);
+    node.title = label;
+    return node;
+  }
+  return {
+    control(kind,id,x,y,w,h,label,glyph,r,value,min,max,style,fill,fg) {
+      const type = kind === SLIDER ? 'range' : kind === SWITCH ? 'checkbox' :
+        style === WELL ? 'color' : 'button';
+      const title = read(label), icon = read(glyph);
+      const el = place(id,type,title,x,y,w,h);
+      Object.assign(el.style,{background:color(fill),color:color(fg),borderRadius:r+'px',
+        accentColor:color(fill)});
+      if (type === 'color') el.value = color(fill).slice(0,7);
+      if (type === 'range') Object.assign(el,{min,max,step:'any',value});
+      if (type === 'checkbox') el.checked = !!value;
+      if (type === 'button') {
+        el.className = style === TOOL ? 'icon' : '';
+        const symbol = icon.startsWith('tool:') ? icons[icon.slice(5)] : icon;
+        const text = style === SWATCH ? '' : (symbol || title);
+        if (el.textContent !== text) el.textContent = text;
+        el.style.fontSize = text.length > 2 ? Math.min(14, (w-6)/(text.length*.57))+'px' : '';
+      }
+      el.disabled = false;
+      el.removeAttribute('aria-pressed');
+    },
+    control_state(id,enabled,selected) {
+      const node = items.get(id);
+      if (!node) return;
+      node.disabled = !enabled;
+      node.setAttribute('aria-pressed',String(!!selected));
+    },
+    label(id,text,...rect) {
+      const el = place('label'+id,'span',text,...rect);
+      if (el.textContent !== text) el.textContent = text;
+    },
+    end() {
+      for (const [key,node] of items) {
+        if (!node.used) { node.remove(); items.delete(key); }
+        node.used = false;
+      }
+    },
+  };
+}
+
+function createPainter(controls,read) {
+  const root = canvas.getContext('2d');
+  const layers = [{}, {}, {}], stack = [];
+  let ctx = root, scale = 1;
+  function surface(w,h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c.getContext('2d');
+  }
+  function push(next) { stack.push(ctx); ctx = next; }
+  function pop() { ctx = stack.pop(); }
+  function composite(image,alpha = 1) {
+    ctx.save();
+    ctx.resetTransform();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(image,0,0);
+    ctx.restore();
+  }
+  function beginLayer(slot,epoch,count) {
+    const layer = layers[slot];
+    if (!layer.ctx) layer.ctx = surface(canvas.width,canvas.height);
+    if (layer.epoch !== epoch || count < layer.count) {
+      layer.ctx.clearRect(0,0,canvas.width,canvas.height);
+      layer.epoch = epoch; layer.count = 0n;
+    }
+    push(layer.ctx);
+    ctx.setTransform(scale,0,0,scale,0,0);
+    return layer.count;
+  }
+  function endLayer(slot,done) {
+    layers[slot].count = done;
+    pop();
+    composite(layers[slot].ctx.canvas);
+    return 1;
+  }
+  function rounded(x,y,w,h,r) {
+    ctx.beginPath();
+    ctx.roundRect(x,y,w,h,Math.max(0,r));
+  }
+  function oval(x,y,w,h) {
+    ctx.beginPath();
+    ctx.ellipse(x+w/2,y+h/2,Math.abs(w/2),Math.abs(h/2),0,0,Math.PI*2);
+  }
+  function paint(fill,opacity,stroke,width,alpha) {
+    if (opacity > 0) {
+      ctx.fillStyle = color(fill); ctx.globalAlpha = opacity; ctx.fill();
+    }
+    if (width > 0 && alpha > 0) {
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.strokeStyle = color(stroke); ctx.globalAlpha = alpha; ctx.lineWidth = width; ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  const groups = [];
+  return {push,pop,surface,
+    begin(bg) {
+      // Keep the three backing stores and the visible surface within 96 MiB.
+      const next = Math.min(devicePixelRatio, Math.sqrt(6*1024*1024/(innerWidth*innerHeight)));
+      const w = Math.round(innerWidth*next), h = Math.round(innerHeight*next);
+      if (canvas.width !== w || canvas.height !== h || next !== scale) {
+        scale = next; canvas.width = w; canvas.height = h;
+        for (const l of layers) { l.ctx = null; l.epoch = null; }
+      }
+      ctx.setTransform(scale,0,0,scale,0,0);
+      ctx.fillStyle = color(bg); ctx.fillRect(0,0,innerWidth,innerHeight);
+    },
+    begin_ink_layer: (e,n) => beginLayer(0,e,n),
+    begin_active_ink_layer: (e,n) => beginLayer(1,e,n),
+    begin_upper_ink_layer: (e,n) => beginLayer(2,e,n),
+    end_ink_layer: n => endLayer(0,n),
+    end_active_ink_layer: n => endLayer(1,n),
+    end_upper_ink_layer: n => endLayer(2,n),
+    relabel_ink_layer(i,epoch,expected,logical) {
+      const l = layers[i];
+      if (!l || l.epoch !== epoch || l.count !== expected) return 0;
+      l.count = logical;
+      return 1;
+    },
+    begin_ink_opacity(percent) {
+      groups.push(percent/100);
+      const layer = surface(ctx.canvas.width,ctx.canvas.height);
+      layer.setTransform(ctx.getTransform());
+      push(layer);
+    },
+    end_ink_opacity() {
+      const image = ctx.canvas;
+      pop(); composite(image,groups.pop());
+      image.width = 0;
+    },
+    clip(...args) { ctx.save(); rounded(...args); ctx.clip(); },
+    pop_clip() { ctx.restore(); },
+    rect(x,y,w,h,r,c) { rounded(x,y,w,h,r); paint(c,1); },
+    stroke_rounded_rect(x,y,w,h,r,s,c) { rounded(x,y,w,h,r); paint(0,0,c,s,1); },
+    ellipse(x,y,w,h,c) { oval(x,y,w,h); paint(c,1); },
+    stroke_ellipse(x,y,w,h,s,c) { oval(x,y,w,h); paint(0,0,c,s,1); },
+    line(x,y,a,b,s,c) { ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(a,b); paint(0,0,c,s,1); },
+    path_begin: () => ctx.beginPath(),
+    path_move: (x,y) => ctx.moveTo(x,y),
+    path_line: (x,y) => ctx.lineTo(x,y),
+    path_cubic: (...args) => ctx.bezierCurveTo(...args),
+    path_close: () => ctx.closePath(),
+    path_paint: paint,
+    text(id,x,y,w,h,ptr,size,face,bold,align,c) {
+      const text = read(ptr);
+      if (id) controls.label(id,text,x,y,w,h);
+      ctx.font = (bold?'bold ':'') + size+'px '+['system-ui','serif','monospace'][face];
+      ctx.textAlign = ['left','center','right'][align];
+      ctx.textBaseline = 'middle'; ctx.fillStyle = color(c);
+      ctx.fillText(text,x+w*align/2,y+h/2,w);
+    },
+  };
+}
+
+async function run() {
+  if (!supportsMemory64()) throw Error('This browser needs WebAssembly memory64 support.');
+  let api, queued = false, last = performance.now();
+  function invalidate() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(time => {
+      queued = false;
+      const dt = Math.min(.1, (time-last)/1000);
+      last = time;
+      if (api.moxi_app_frame(innerWidth,innerHeight,0,0,dt)) invalidate();
+    });
+  }
+  const heap = createMemory64Allocator({memory: () => api.memory, heapLimit: 512*1024*1024});
+  const decoder = new TextDecoder();
+  function read(p) {
+    if (!p) return '';
+    const bytes = new Uint8Array(api.memory.buffer);
+    return decoder.decode(bytes.subarray(Number(p),bytes.indexOf(0,Number(p))));
+  }
+  const module = await WebAssembly.compile(Uint8Array.from(atob(source), c => c.charCodeAt(0)));
+  const env = {...compilerImports(heap), sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    fma: (a,b,c) => a*b+c, clock_gettime_nsec_np: () => BigInt(Math.round(performance.now()*1e6))};
+  const host = {};
+  for (const {name} of WebAssembly.Module.imports(module)) {
+    if (name.startsWith('moxi_host_')) env[name] = (...args) => host[name.slice(10)](...args);
+  }
+  env.moxi_svg_sink_write = (...args) => host.svg_write(...args);
+  api = (await WebAssembly.instantiate(module, {env})).exports;
+  heap.initialize(api.__heap_base.value);
+  const state = heap.alloc(16,16384);
+  const controls = createControls(api,read,invalidate);
+  const painter = createPainter(controls,read);
+  const documents = await createDocuments(api,heap,painter,invalidate);
+  Object.assign(host, {app_state: () => state}, controls, painter, documents,
+    connectInput(canvas,api,heap,invalidate));
+  for (const {name} of WebAssembly.Module.imports(module))
+    if (name.startsWith('moxi_host_') && !host[name.slice(10)]) throw Error('Missing service '+name);
+  api.moxi_app_reset();
+  window.addEventListener('resize',invalidate);
+  invalidate();
+}
+run().catch(error => { report(error); console.error(error); });

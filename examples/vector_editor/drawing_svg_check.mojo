@@ -1,0 +1,534 @@
+"""Bounded whole-document SVG round-trip and failure-injection checks."""
+from std.collections import List
+from std.testing import assert_true, assert_equal
+from std.memory import bitcast
+from std.math import sin
+from std.ffi import external_call
+from std.sys import argv
+from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
+from moxi_vector.svg_editable import encode_editable_ink
+from moxi_vector.ink import InkVertex
+from moxi_vector.studio import Studio, Mark, LayerStyle, plain_svg
+from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
+from moxi_vector.drawing_svg import DrawingSvgSource, DrawingSvgLimits, DrawingSvgEncoder, DrawingSvgDecoder, DrawingSvgProjection, DrawingSvgPhase, DrawingSvgDocument
+
+struct MemorySink(SvgByteSink):
+    var text: String
+    var short_limit: Int
+    def __init__(out self, short_limit: Int = 17):
+        self.text = String()
+        self.short_limit = short_limit
+    def write(mut self, data: Span[UInt8, _]) raises -> Int:
+        var n = min(len(data),self.short_limit)
+        self.text += String(from_utf8_lossy=data[:n])
+        return n
+
+struct MemorySource(DrawingSvgSource):
+    var text: String
+    var position: Int
+    var short_limit: Int
+    def __init__(out self, var text: String, short_limit: Int = 7):
+        self.text = text^
+        self.position = 0
+        self.short_limit = short_limit
+    def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
+        var bytes = self.text.as_bytes()
+        var n = min(len(data),min(self.short_limit,len(bytes)-self.position))
+        for i in range(n):
+            data[i] = bytes[self.position+i]
+        self.position += n
+        return n
+
+def minimal() raises:
+    var studio = Studio()
+    var points: List[InkVertex] = [InkVertex(10.25,20,4),InkVertex(40,60,5),InkVertex(70,20,8)]
+    studio.append_mark(Mark(points^,0x12345680))
+    var stream = SvgStream[MemorySink](MemorySink(),chunk_bytes=64)
+    var writer = DrawingSvgEncoder(studio,128,128)
+    while not writer.advance(stream,studio,2,1):
+        assert_true(writer.last_points<=2)
+        assert_true(writer.last_marks<=1)
+    var source = MemorySource(String(stream.sink.text))
+    var reader = DrawingSvgDecoder[MemorySource](source^)
+    while not reader.advance(2,1):
+        assert_true(reader.last_points<=2)
+        assert_true(reader.last_marks<=1)
+    var result = reader.take()
+    assert_equal(len(result.studio.marks),1)
+    assert_equal(result.studio.marks[0].color,UInt32(0x12345680))
+    for i in range(3):
+        assert_equal(bitcast[DType.uint64](result.studio.marks[0].points[i].x),bitcast[DType.uint64](studio.marks[0].points[i].x))
+        assert_equal(bitcast[DType.uint64](result.studio.marks[0].points[i].y),bitcast[DType.uint64](studio.marks[0].points[i].y))
+        assert_equal(bitcast[DType.uint64](result.studio.marks[0].points[i].width),bitcast[DType.uint64](studio.marks[0].points[i].width))
+    print("minimal roundtrip PASS",stream.sink.text.byte_length())
+
+struct CountSink(SvgByteSink):
+    var bytes: Int
+    var calls: Int
+    var largest: Int
+    var fail_after: Int
+    def __init__(out self, fail_after: Int = -1):
+        self.bytes = 0
+        self.calls = 0
+        self.largest = 0
+        self.fail_after = fail_after
+    def write(mut self, data: Span[UInt8, _]) raises -> Int:
+        self.calls += 1
+        self.largest = max(self.largest,len(data))
+        if self.fail_after>=0 and self.bytes+len(data)>self.fail_after:
+            return -1
+        self.bytes += len(data)
+        return len(data)
+
+struct FileSink(SvgByteSink):
+    var fd: Int32
+    def __init__(out self, var path: String) raises:
+        self.fd = external_call["creat",Int32](path.as_c_string_span().ptr(),UInt32(384))
+        if self.fd<0:
+            raise Error("test output open failed")
+    def __deinit__(deinit self):
+        if self.fd>=0:
+            _ = external_call["close",Int32](self.fd)
+    def write(mut self, data: Span[UInt8, _]) raises -> Int:
+        return external_call["write",Int](Int(self.fd),data.unsafe_ptr(),len(data))
+    def close(mut self) raises:
+        if self.fd>=0:
+            var result = external_call["close",Int32](self.fd)
+            self.fd = -1
+            if result != 0:
+                raise Error("test close failed")
+
+struct FileSource(DrawingSvgSource):
+    var fd: Int32
+    var short_limit: Int
+    var calls: Int
+    def __init__(out self, var path: String, short_limit: Int = 8192) raises:
+        self.fd = external_call["open",Int32](path.as_c_string_span().ptr(),Int32(0))
+        if self.fd<0:
+            raise Error("test input open failed")
+        self.short_limit = short_limit
+        self.calls = 0
+    def __deinit__(deinit self):
+        if self.fd>=0:
+            _ = external_call["close",Int32](self.fd)
+    def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
+        self.calls += 1
+        return external_call["read",Int](Int(self.fd),data.unsafe_ptr(),min(self.short_limit,len(data)))
+
+struct BadSource(DrawingSvgSource):
+    var mode: Int
+    def __init__(out self, mode: Int):
+        self.mode = mode
+    def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
+        if self.mode == 0:
+            return -1
+        if self.mode == 1:
+            return len(data)+1
+        raise Error("test read exception")
+
+def cpu() -> Int:
+    return external_call["clock",Int]()
+
+def vertices(n: Int, pressure: Bool = False, shift: Float64 = 0) -> List[InkVertex]:
+    var result = List[InkVertex](capacity=n)
+    for i in range(n):
+        result.append(InkVertex(12+Float64(i)*0.004+shift,60+sin(Float64(i)*0.08)*20,
+                               1+Float64(i%17)*0.25 if pressure else Float64(5)))
+    return result^
+
+def encoded(studio: Studio, max_points: Int = 256, max_marks: Int = 64) raises -> String:
+    var stream = SvgStream[MemorySink](MemorySink(31),chunk_bytes=127)
+    var writer = DrawingSvgEncoder(studio,256,192)
+    while not writer.advance(stream,studio,max_points,max_marks):
+        assert_true(writer.last_points<=max_points and writer.last_marks<=max_marks)
+    assert_true(writer.last_points<=max_points and writer.last_marks<=max_marks)
+    assert_equal(stream.delivered,stream.accepted)
+    assert_true(stream.max_buffered<=127)
+    return String(stream.sink.text)
+
+def decoded(text: String, short_limit: Int = 7) raises -> DrawingSvgDocument:
+    var reader = DrawingSvgDecoder[MemorySource](MemorySource(String(text),short_limit))
+    while not reader.advance(19,3):
+        assert_true(reader.last_points<=19 and reader.last_marks<=3)
+    assert_true(reader.last_points<=19 and reader.last_marks<=3)
+    return reader.take()
+
+def plain(studio: Studio) raises -> String:
+    var stream = SvgStream[MemorySink](MemorySink(127),exact=True,compact_integrals=True)
+    stream.begin_page(256,192)
+    # Independent host-style projection loop, rather than the new cursor.
+    for layer in range(len(studio.layers)):
+        var style = studio.layers[layer].style
+        if not style.visible:
+            continue
+        stream.begin_layer(layer,style.opacity)
+        for slot in studio.layers[layer].slots:
+            ref mark = studio.marks[slot]
+            if mark.hidden:
+                continue
+            var offset = studio.offset(slot)
+            var cursor = SvgMarkCursor(len(mark.points),mark.color,offset.x,offset.y,mark.filled)
+            while not cursor.advance(stream,mark.points,256):
+                pass
+        stream.end_layer()
+    stream.finish_page()
+    return String(stream.sink.text)
+
+def index_of(text: String, needle: String) -> Int:
+    var a = text.as_bytes()
+    var b = needle.as_bytes()
+    for i in range(len(a)-len(b)+1):
+        var good = True
+        for j in range(len(b)):
+            if a[i+j] != b[j]:
+                good = False
+                break
+        if good:
+            return i
+    return -1
+
+def replace_once(text: String, old: String, replacement: String) raises -> String:
+    var i = index_of(text,old)
+    if i<0:
+        raise Error("test replacement missing")
+    var bytes = text.as_bytes()
+    return String(String(from_utf8_lossy=bytes[:i]),replacement,
+                  String(from_utf8_lossy=bytes[i+old.byte_length():]))
+
+def rejected(text: String, limits: DrawingSvgLimits = DrawingSvgLimits()) raises:
+    var reader = DrawingSvgDecoder[MemorySource](MemorySource(String(text)),limits)
+    var caught = False
+    try:
+        while not reader.advance(32,4):
+            pass
+    except:
+        caught = True
+    assert_true(caught,"invalid SVG accepted")
+    assert_true(reader.phase == DrawingSvgPhase.FAILED)
+    var exposed = False
+    try:
+        var document = reader.take()
+        exposed = True
+    except:
+        pass
+    assert_true(not exposed,"failed staged document was exposed")
+    assert_equal(len(reader._document.studio.marks),0)
+
+def fixture() raises -> Studio:
+    var studio = Studio()
+    var fill: List[InkVertex] = [InkVertex(20,20,0),InkVertex(180,20,9),InkVertex(180,70,1),
+                               InkVertex(85,70,2),InkVertex(85,150,4),InkVertex(20,150,0)]
+    studio.append_mark(Mark(fill^,0x20b070c0,0,True))
+    studio.append_mark(Mark(vertices(51,True,30),0xff008080))
+    var tap: List[InkVertex] = [InkVertex(210,150,17)]
+    studio.append_mark(Mark(tap^,0xffffffff))
+    var selected: List[Int] = [1]
+    assert_true(studio.move_marks(selected,5.125,-3.5))
+    studio.marks[2].hidden = True
+    var erased: List[Int] = [2]
+    studio.finish_erase(erased)
+    assert_true(studio.change_layer(0,LayerStyle(True,True,73)))
+    assert_true(studio.change_layer(1,LayerStyle(False,True,25)))
+    var hidden: List[InkVertex] = [InkVertex(0,0,500)]
+    studio.append_mark(Mark(hidden^,0xff00ffff,1))
+    assert_true(studio.change_layer(2,LayerStyle(True,False,49)))
+    var cusp: List[InkVertex] = [InkVertex(120,110,7),InkVertex(200,150,7),
+                               InkVertex(120,110,7),InkVertex(120,110,20),InkVertex(30,170,2)]
+    studio.append_mark(Mark(cusp^,0x001040ff,2))
+    var crossing: List[InkVertex] = [InkVertex(150,80,0),InkVertex(240,160,0),
+                                   InkVertex(150,160,0),InkVertex(240,80,0)]
+    studio.append_mark(Mark(crossing^,0xb06000a0,2,True))
+    studio.append_mark(Mark(vertices(2),0x01020304,2))
+    studio.undo()
+    return studio^
+
+def sized_exports() raises:
+    var studio = fixture()
+    var expected = encoded(studio)
+    var exact = expected.byte_length()
+    for cap in [exact-1, exact, 256*1024*1024]:
+        var output = SvgStream[MemorySink](MemorySink(23), max_bytes=cap)
+        var plan = SizedDrawingSvg(studio, 256, 192, cap)
+        var failed = False
+        var counted = False
+        try:
+            while not plan.advance(output, studio, 7, 1):
+                if plan.measuring():
+                    assert_equal(output.accepted, 0)
+                if plan.phase == SizePhase.COUNT:
+                    counted = True
+                    assert_true(plan.counter.value().max_buffered <= 4096)
+        except:
+            failed = True
+        assert_equal(counted, cap <= exact)
+        assert_equal(failed, cap < exact)
+        if failed:
+            assert_true(plan.phase == SizePhase.FAILED)
+            assert_equal(output.accepted, 0)
+            assert_equal(output.sink.text.byte_length(), 0)
+        else:
+            assert_equal(output.sink.text, expected)
+            assert_equal(plan.expected_bytes, exact if counted else -1)
+    var output = SvgStream[MemorySink](MemorySink(), max_bytes=exact)
+    for budget in [0, 4097]:
+        var invalid = SizedDrawingSvg(studio, 256, 192, exact)
+        var refused = False
+        try:
+            _ = invalid.advance(output, studio, budget)
+        except:
+            refused = True
+        assert_true(refused and invalid.phase == SizePhase.FAILED and output.accepted == 0)
+    var job = SizedDrawingSvg(studio, 256, 192, exact)
+    while job.phase != SizePhase.COUNT:
+        assert_true(not job.advance(output, studio))
+    studio.revision += 1
+    var rejected = False
+    try:
+        _ = job.advance(output, studio)
+    except:
+        rejected = True
+    assert_true(rejected and job.phase == SizePhase.FAILED and output.accepted == 0)
+    print("PASS bounded SVG measurement, exact/one-short caps, small job bypass, stale revision")
+
+
+def roundtrips() raises:
+    var studio = fixture()
+    var text = encoded(studio,7,2)
+    var result = decoded(text,1)
+    assert_equal(result.width,Float64(256))
+    assert_equal(result.height,Float64(192))
+    assert_equal(len(result.studio.layers),3)
+    assert_equal(result.studio.current_layer,studio.current_layer)
+    assert_equal(len(result.studio.history),0)
+    assert_equal(len(result.studio.undone),0)
+    assert_equal(len(result.studio.marks),5)
+    assert_true(not result.studio.active)
+    var dst = 0
+    for src in range(len(studio.marks)):
+        if studio.marks[src].hidden:
+            continue
+        ref a = studio.marks[src]
+        ref b = result.studio.marks[dst]
+        assert_equal(a.color,b.color)
+        assert_equal(a.filled,b.filled)
+        assert_equal(a.layer,b.layer)
+        assert_true(studio.offset(src) == result.studio.offset(dst))
+        assert_equal(len(a.points),len(b.points))
+        for i in range(len(a.points)):
+            assert_equal(bitcast[DType.uint64](a.points[i].x),bitcast[DType.uint64](b.points[i].x))
+            assert_equal(bitcast[DType.uint64](a.points[i].y),bitcast[DType.uint64](b.points[i].y))
+            assert_equal(bitcast[DType.uint64](a.points[i].width),bitcast[DType.uint64](b.points[i].width))
+        dst += 1
+    for i in range(3):
+        assert_true(studio.layers[i].style == result.studio.layers[i].style)
+        assert_equal(result.studio.layers[i].visibility.count(),0)
+    assert_equal(plain(studio),plain(result.studio))
+    assert_equal(encoded(result.studio),text)
+    assert_true(index_of(text,'<metadata id="moxi-drawing-v1">')>=0)
+    assert_true(index_of(plain(studio),'id="layer2"')<0)
+    var output = FileSink("moxi-drawing-editable.svg")
+    _ = output.write(text.as_bytes())
+    output.close()
+    var reference = plain(studio)
+    var plain_output = FileSink("moxi-drawing-plain.svg")
+    _ = plain_output.write(reference.as_bytes())
+    plain_output.close()
+    for i in range(len(studio.marks)):
+        studio.marks[i].color |= UInt32(255)
+    var legacy = plain_svg(studio,256,192)
+    var legacy_output = FileSink("moxi-drawing-legacy.svg")
+    _ = legacy_output.write(legacy.as_bytes())
+    legacy_output.close()
+    var opaque = encoded(studio)
+    var opaque_output = FileSink("moxi-drawing-opaque.svg")
+    _ = opaque_output.write(opaque.as_bytes())
+    opaque_output.close()
+    var empty = Studio()
+    var empty_result = decoded(encoded(empty))
+    assert_equal(len(empty_result.studio.marks),0)
+    print("layered roundtrip PASS",text.byte_length(),"plain",reference.byte_length())
+
+    rejected(replace_once(text,'rgb(32,176,112)','rgb(31,176,112)'))
+    rejected(replace_once(text,'opacity="0.73"','opacity="0.74"'))
+    rejected(replace_once(text,'<g xmlns:inkscape=','<g transform="translate(1,0)" xmlns:inkscape='))
+    rejected(replace_once(text,'</metadata>','</metadata><image href="https://example.invalid/a"/>'))
+    rejected(replace_once(text,'viewBox="0 0 256.0','viewBox="0 0 257.0'))
+    rejected(String(text,"x"))
+    var bytes = text.as_bytes()
+    for i in range(0,text.byte_length(),max(1,text.byte_length()//100)):
+        rejected(String(from_utf8_lossy=bytes[:i]))
+    for i in range(max(0,text.byte_length()-20),text.byte_length()):
+        rejected(String(from_utf8_lossy=bytes[:i]))
+    var metadata_start = index_of(text,'moxi-drawing-v1">\n')+18
+    for i in range(metadata_start,metadata_start+30):
+        var copy = List[UInt8](capacity=len(bytes))
+        for j in range(len(bytes)):
+            copy.append(UInt8(65) if j == i and bytes[j] != 65 else (UInt8(66) if j == i else bytes[j]))
+        rejected(String(from_utf8_lossy=Span(copy)))
+    rejected(text,DrawingSvgLimits(max_archive_bytes=100))
+    rejected(text,DrawingSvgLimits(max_layers=2))
+    rejected(text,DrawingSvgLimits(max_points_per_mark=50))
+    rejected(text,DrawingSvgLimits(max_marks=4))
+    rejected(text,DrawingSvgLimits(max_file_bytes=text.byte_length()-1))
+    print("projection/caps/truncation/metadata rejection PASS")
+
+
+def failures() raises:
+    for mode in range(3):
+        var reader = DrawingSvgDecoder[BadSource](BadSource(mode))
+        var caught = False
+        try:
+            _ = reader.advance()
+        except:
+            caught = True
+        assert_true(caught)
+        assert_true(reader.phase == DrawingSvgPhase.FAILED)
+    var studio = fixture()
+    var writer = DrawingSvgEncoder(studio,256,192)
+    var stream = SvgStream[CountSink](CountSink(100),chunk_bytes=64)
+    var caught = False
+    try:
+        while not writer.advance(stream,studio):
+            pass
+    except:
+        caught = True
+    assert_true(caught)
+    assert_true(writer.phase == DrawingSvgPhase.FAILED)
+    var changed = DrawingSvgEncoder(studio,256,192)
+    var target = SvgStream[CountSink](CountSink())
+    studio.revision += 1
+    caught = False
+    try:
+        _ = changed.advance(target,studio)
+    except:
+        caught = True
+    assert_true(caught)
+    # Invalid upper limits remain invalid even when the source is tiny.
+    for mode in range(3):
+        var limits = DrawingSvgLimits()
+        if mode == 0:
+            limits.max_layers = 65
+        elif mode == 1:
+            limits.max_points_per_mark = 600001
+        else:
+            limits.max_archive_bytes = 110*1024*1024+1
+        caught = False
+        try:
+            var invalid = DrawingSvgEncoder(studio,256,192,limits)
+        except:
+            caught = True
+        assert_true(caught)
+    var capped = DrawingSvgEncoder(studio,256,192,DrawingSvgLimits(max_file_bytes=128))
+    var capped_stream = SvgStream[CountSink](CountSink(),chunk_bytes=64)
+    caught = False
+    try:
+        while not capped.advance(capped_stream,studio):
+            pass
+    except:
+        caught = True
+    assert_true(caught)
+    assert_true(capped_stream.accepted<=128)
+    var oversized = Studio()
+    oversized.append_mark(Mark(vertices(600001),0xffffffff))
+    var oversize_writer = DrawingSvgEncoder(oversized,256,192)
+    var oversize_stream = SvgStream[CountSink](CountSink())
+    caught = False
+    try:
+        _ = oversize_writer.advance(oversize_stream,oversized)
+    except:
+        caught = True
+    assert_true(caught)
+    assert_equal(oversize_stream.accepted,0)
+    print("source/sink/revision/hard caps/failure propagation PASS")
+
+
+def benchmark(mark_count: Int, points_per_mark: Int, pressure: Bool) raises:
+    var studio = Studio()
+    for i in range(mark_count):
+        studio.append_mark(Mark(vertices(points_per_mark,pressure,Float64(i%100)),UInt32(0x45678980)))
+    var start = cpu()
+    var stream = SvgStream[FileSink](FileSink("moxi-drawing-large.svg"),chunk_bytes=8192)
+    var writer = DrawingSvgEncoder(studio,512,256)
+    var bursts = List[Int]()
+    while True:
+        var before = cpu()
+        var done = writer.advance(stream,studio,256,64)
+        bursts.append(cpu()-before)
+        assert_true(writer.last_points<=256 and writer.last_marks<=64)
+        if done:
+            break
+    stream.sink.close()
+    var encoded_us = cpu()-start
+    start = cpu()
+    var reader = DrawingSvgDecoder[FileSource](FileSource("moxi-drawing-large.svg",1031))
+    while not reader.advance(256,64):
+        assert_true(reader.last_points<=256 and reader.last_marks<=64)
+    var reads = reader.verifier.sink.reader.source.calls
+    var result = reader.take()
+    var decoded_us = cpu()-start
+    assert_equal(len(result.studio.marks),mark_count)
+    assert_equal(len(result.studio.marks[0].points),points_per_mark)
+    assert_equal(bitcast[DType.uint64](result.studio.marks[mark_count-1].points[points_per_mark-1].width),
+                 bitcast[DType.uint64](studio.marks[mark_count-1].points[points_per_mark-1].width))
+    var plain_stream = SvgStream[CountSink](CountSink(),chunk_bytes=8192,exact=True,compact_integrals=True)
+    plain_stream.begin_page(512,256)
+    var projection = DrawingSvgProjection()
+    start = cpu()
+    while not projection.advance(plain_stream,studio,256,64):
+        pass
+    var plain_us = cpu()-start
+    for i in range(1,len(bursts)):
+        var value = bursts[i]
+        var j = i
+        while j>0 and bursts[j-1]>value:
+            bursts[j] = bursts[j-1]
+            j -= 1
+        bursts[j] = value
+    print("BENCH marks",mark_count,"points",points_per_mark,"pressure",pressure,
+          "file",stream.accepted,"model",writer.archive_bytes,"plain",plain_stream.accepted,
+          "encode_us",encoded_us,"decode_us",decoded_us,"plain_us",plain_us,
+          "burst_med/p95/max_us",bursts[len(bursts)//2],bursts[len(bursts)*95//100],bursts[len(bursts)-1],
+          "reader_calls",reads,"buffers",stream.max_buffered,reader.verifier.max_buffered)
+
+
+def compare_buffered() raises:
+    var studio = Studio()
+    for i in range(1000):
+        studio.append_mark(Mark(vertices(100,False,Float64(i%100)),0x45678980))
+    var start = cpu()
+    var buffered = plain(studio)
+    var buffered_us = cpu()-start
+    start = cpu()
+    var per_mark = String('<svg xmlns="http://www.w3.org/2000/svg">\n')
+    for i in range(len(studio.marks)):
+        var mark = encode_editable_ink(studio.marks[i].points,studio.marks[i].color)
+        per_mark += mark.fragment(i)
+    per_mark += '</svg>\n'
+    print("COMPARE buffered canonical",buffered.byte_length(),"cpu_us",buffered_us,
+          "previous per-mark editable",per_mark.byte_length(),"cpu_us",cpu()-start)
+
+
+def main() raises:
+    var args = argv()
+    if len(args)>1 and args[1] == "--compare":
+        compare_buffered()
+        return
+    if len(args)>2 and args[1] == "--load":
+        var reader = DrawingSvgDecoder[FileSource](FileSource(args[2],97))
+        while not reader.advance():
+            pass
+        var document = reader.take()
+        print("loaded",len(document.studio.marks))
+        return
+    if len(args)>1 and args[1] == "--bench":
+        benchmark(1000,100,False)
+        benchmark(1000,100,True)
+        benchmark(1,600000,False)
+        benchmark(1,100000,True)
+        benchmark(100000,1,False)
+        return
+    minimal()
+    sized_exports()
+    roundtrips()
+    failures()
+    print("drawing_svg checks PASS")

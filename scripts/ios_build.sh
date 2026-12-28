@@ -13,13 +13,20 @@ destination=${2:-simulator}
 layout=${3:-touch}
 # shellcheck source=ios_app_registry.sh
 source "$(dirname "$0")/ios_app_registry.sh"
-usage="Usage: $0 [$(ios_app_usage_suffix)] [simulator|mac] [touch|desktop (ripple only)]"
+usage="Usage: $0 [$(ios_app_usage_suffix)] [simulator|device|mac] [touch|desktop (ripple only)]"
 case "$destination" in
   simulator)
     xcode_destination='generic/platform=iOS Simulator'
     default_build=output/ios-host-sim
     MOXI_IOS_NATIVE_PLATFORM=simulator
     native_sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+    ;;
+  device)
+    # Compile the iPhone/iPad binary without provisioning or installing it.
+    xcode_destination='generic/platform=iOS'
+    default_build=output/ios-device
+    MOXI_IOS_NATIVE_PLATFORM=iphoneos
+    native_sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
     ;;
   mac)
     xcode_destination='platform=macOS,variant=Mac Catalyst,arch=arm64'
@@ -92,6 +99,16 @@ if [[ "$app" == formula-editor && -z "${MOXI_SKIP_IOS_MATH:-}" ]]; then
 fi
 
 build_settings=(GCC_TREAT_WARNINGS_AS_ERRORS=YES)
+if [[ $MOXI_IOS_ROTATABLE_TABLET == 1 ]]; then
+  plist="$build_dir/RotatableInfo.plist"
+  cp native/ios/Info.plist "$plist"
+  plutil -insert 'UISupportedInterfaceOrientations~ipad' -json '["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]' "$plist"
+  build_settings+=("INFOPLIST_FILE=$plist")
+fi
+if [[ $MOXI_IOS_DOCUMENT_SERVICES == 0 ]]; then
+  build_settings+=("GCC_PREPROCESSOR_DEFINITIONS=\$(inherited) MOXI_NO_DOCUMENT_SERVICES=1"
+    "EXCLUDED_SOURCE_FILE_NAMES=\$(inherited) MoxiDrawings.m MoxiInkLibrary.m MoxiSVGImport.m MoxiExportStream.m MoxiRecoveryLog.m MoxiRasterExport.m MoxiInkRaster.m moxi_ink_journal.c moxi_ink_quota.c")
+fi
 if ((${#harfbuzz_ldflags[@]})); then
   hb_extra=""
   for arg in "${harfbuzz_ldflags[@]}"; do hb_extra+=" $arg"; done

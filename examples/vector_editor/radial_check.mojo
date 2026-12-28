@@ -1,0 +1,478 @@
+"""Studio comparison of manual rotate copies and atomic radial repeats."""
+from std.collections import List
+from std.sys import argv
+from std.ffi import external_call
+from std.math import sin,cos
+from std.memory import bitcast
+from std.time import perf_counter_ns
+from moxi_vector.ink import InkVertex
+from moxi_vector.bezier import BezierPath,BezierKnot,BezierKind,BezierSvgCursor
+from moxi_vector.studio import Studio,Mark,LayerStyle
+from moxi_vector.svg_stream import SvgByteSink,SvgStream,SvgMarkCursor
+from transform import Similarity,WidthPolicy,TransformLimits,stage_transform,encode_transform
+from radial import RadialDraft,RadialPhase,stage_radial
+import replica
+
+def close(a: Float64, b: Float64, eps: Float64 = 1e-9):
+    assert abs(a-b)<=eps*(1+max(abs(a),abs(b)))
+
+
+def mix(mut hash: UInt64, value: Float64):
+    hash = (hash^bitcast[DType.uint64](value))*1099511628211
+
+
+def digest(source: Studio, count: Int) -> UInt64:
+    var hash = UInt64(14695981039346656037)
+    for i in range(count):
+        ref mark = source.marks[i]
+        hash = (hash^UInt64(mark.color))*1099511628211
+        hash = (hash^UInt64(mark.filled))*1099511628211
+        var offset = source.offset(i)
+        mix(hash,offset.x)
+        mix(hash,offset.y)
+        for p in mark.points:
+            mix(hash,p.x)
+            mix(hash,p.y)
+            mix(hash,p.width)
+        if mark.curve>=0:
+            var row = Int(mark.curve)
+            mix(hash,source.curve_info[row].width)
+            hash = (hash^UInt64(source.curves[row].closed))*1099511628211
+            for k in source.curves[row]._knots:
+                mix(hash,k.x)
+                mix(hash,k.y)
+                mix(hash,k.in_x)
+                mix(hash,k.in_y)
+                mix(hash,k.out_x)
+                mix(hash,k.out_y)
+                hash = (hash^UInt64(k.outgoing.value))*1099511628211
+    return hash
+
+
+def fixture() raises -> Studio:
+    var book = Studio()
+    assert book.change_layer(1,LayerStyle(True,False,63))
+    var pressure: List[InkVertex] = [InkVertex(15,35,2),InkVertex(45,40,9),
+                                    InkVertex(44,40,15),InkVertex(18,70,4)]
+    book.append_mark(Mark(pressure^,0xEF7F2299,1))
+    var polygon: List[InkVertex] = [InkVertex(75,30,3),InkVertex(110,30,3),
+                                   InkVertex(90,45,3),InkVertex(110,70,3),InkVertex(75,70,3)]
+    book.append_mark(Mark(polygon^,0x3172F180,1,True))
+    var pen = BezierPath()
+    pen.append_line(30,100)
+    pen.append_cubic(60,60,90,145,120,90)
+    book.append_curve(pen^,0x8844DDC0,3,1)
+    var filled = BezierPath()
+    filled.append_line(135,35)
+    filled.append_cubic(155,5,185,15,180,55)
+    filled.append_line(145,75)
+    filled.set_closed(True)
+    book.append_curve(filled^,0x224466FF,2,1,filled=True)
+    var dot: List[InkVertex] = [InkVertex(160,110,11)]
+    book.append_mark(Mark(dot^,0xFF004488,1))
+    var all: List[Int] = [0,1,2,3,4]
+    assert book.move_marks(all,13,-4)
+    return book^
+
+
+
+struct MemorySink(SvgByteSink):
+    var text: String
+    def __init__(out self):
+        self.text = String()
+    def write(mut self, data: Span[UInt8, _]) raises -> Int:
+        self.text += String(from_utf8_lossy=data)
+        return len(data)
+
+
+def svg(source: Studio) raises -> String:
+    var stream = SvgStream[MemorySink](MemorySink())
+    stream.begin_page(256,256)
+    for layer in range(len(source.layers)):
+        if not source.layers[layer].style.visible:
+            continue
+        stream.begin_layer(layer,source.layers[layer].style.opacity)
+        for slot in source.layers[layer].slots:
+            ref mark = source.marks[slot]
+            if mark.hidden:
+                continue
+            var offset = source.offset(slot)
+            if mark.curve>=0:
+                var row = Int(mark.curve)
+                var cursor = BezierSvgCursor(source.curves[row],mark.color,
+                    source.curve_info[row].width,mark.filled,offset.x,offset.y)
+                while not cursor.advance(stream,source.curves[row]):
+                    pass
+            else:
+                var cursor = SvgMarkCursor(len(mark.points),mark.color,offset.x,offset.y,filled=mark.filled)
+                while not cursor.advance(stream,mark.points):
+                    pass
+        stream.end_layer()
+    stream.finish_page()
+    return stream.sink.text.copy()
+
+
+def save(var path: String, value: String) raises:
+    var fd = external_call["creat",Int32](path.as_c_string_span().ptr(),UInt32(384))
+    if fd<0:
+        raise Error("Cannot write own fixture")
+    var bytes = value.as_bytes()
+    var count = external_call["write",Int](Int(fd),bytes.unsafe_ptr(),len(bytes))
+    _ = external_call["close",Int32](fd)
+    if count != len(bytes):
+        raise Error("Short fixture write")
+
+
+
+def verify(source:Studio, published:Studio, total:Int) raises:
+    assert len(published.marks)==5*total
+    assert digest(source,5)==digest(published,5)
+    assert len(published.layers[1].slots)==5*total
+    for i in range(5*total):assert published.layers[1].slots[i]==i
+    for copy in range(1,total):
+        var t=Similarity(360*Float64(copy)/Float64(total),1,128,128,WidthPolicy.KEEP)
+        for i in range(5):
+            var slot=5*copy+i
+            ref a=source.marks[i]
+            ref b=published.marks[slot]
+            assert a.color==b.color and a.filled==b.filled and b.layer==1
+            assert b.placement == -1 and not b.hidden
+            var d=source.offset(i)
+            if a.curve>=0:
+                ref ap=source.curves[Int(a.curve)]
+                ref bp=published.curves[Int(b.curve)]
+                assert ap.count()==bp.count() and ap.closed==bp.closed
+                assert bitcast[DType.uint64](source.curve_info[Int(a.curve)].width)==bitcast[DType.uint64](published.curve_info[Int(b.curve)].width)
+                assert len(b.points)==0
+                for k in range(ap.count()):
+                    var aa=ap.knot(k)
+                    var bb=bp.knot(k)
+                    assert aa.outgoing==bb.outgoing
+                    var p=t.point(aa.x+d.x,aa.y+d.y)
+                    assert p.x==bb.x and p.y==bb.y
+                    p=t.point(aa.in_x+d.x,aa.in_y+d.y)
+                    assert p.x==bb.in_x and p.y==bb.in_y
+                    p=t.point(aa.out_x+d.x,aa.out_y+d.y)
+                    assert p.x==bb.out_x and p.y==bb.out_y
+            else:
+                assert len(a.points)==len(b.points)
+                for k in range(len(a.points)):
+                    var p=t.point(a.points[k].x+d.x,a.points[k].y+d.y)
+                    assert p.x==b.points[k].x and p.y==b.points[k].y
+                    assert bitcast[DType.uint64](a.points[k].width)==bitcast[DType.uint64](b.points[k].width)
+
+
+def contracts() raises:
+    var slots:List[Int]=[0,1,2,3,4]
+    for total in range(3,17):
+        var source=fixture()
+        var original=fixture()
+        var original_hash=digest(source,5)
+        var revision=source.revision
+        var cursor=source.cursor
+        var draft=RadialDraft(source,slots,total,256,256)
+        assert draft.new_marks==5*(total-1)
+        # Preview matrices do not allocate copied author geometry or mutate.
+        for i in range(1,total):
+            var matrix=draft.matrix(i)
+            assert matrix.width_policy==WidthPolicy.KEEP and matrix.scale==1
+            var center=matrix.point(128,128)
+            assert center.x==128 and center.y==128
+        while not draft.advance(source,2):
+            assert source.revision==revision and digest(source,5)==original_hash
+        assert source.cursor==cursor and len(source.marks)==5
+        assert draft.advance(source)
+        var stage=draft.take(source)
+        assert draft.phase==RadialPhase.TAKEN
+        var frame=encode_transform(stage,source.current_layer)
+        assert len(frame)<=draft.encoded_upper_bytes
+        source.append_group(stage^,source.current_layer)
+        assert source.cursor==cursor+1
+        verify(original,source,total)
+        var full=digest(source,len(source.marks))
+        var projected=svg(source)
+        # Existing replica frame, no new opcode, exact author geometry replay.
+        var replay=fixture()
+        replica.decode(replay,frame)
+        assert digest(replay,len(replay.marks))==full and svg(replay)==projected
+        assert replay.cursor==cursor+1
+        replay.undo()
+        assert len(replay.marks)==5 and digest(replay,5)==original_hash
+        replay.redo()
+        assert digest(replay,len(replay.marks))==full and svg(replay)==projected
+        source.undo()
+        assert len(source.marks)==5 and source.cursor==cursor
+        assert digest(source,5)==original_hash
+        source.redo()
+        assert source.cursor==cursor+1 and digest(source,len(source.marks))==full
+        # New copies remain independently node-editable; original is unchanged.
+        var p=source.marks[5].points[0]
+        assert source.edit_point(5,0,InkVertex(p.x+1,p.y+2,p.width))
+        assert digest(source,5)==original_hash
+        source.undo()
+        assert digest(source,len(source.marks))==full
+        var row=Int(source.marks[7].curve)
+        var knot=source.curves[row].knot(0)
+        knot.out_x+=1
+        assert source.edit_knot(7,0,knot)
+        assert digest(source,5)==original_hash
+        source.undo()
+        assert digest(source,len(source.marks))==full
+    print('PASS counts3..16, exact geometry/width/color/order/placement, one undo, replay, redo, independent point/handle edits')
+
+
+def reject(source:Studio, slots:List[Int],total:Int,w:Float64=256,h:Float64=256,
+           limits:TransformLimits=TransformLimits()) raises:
+    var before=digest(source,len(source.marks))
+    var revision=source.revision
+    var caught=False
+    try:
+        var draft=RadialDraft(source,slots,total,w,h,limits)
+        while not draft.advance(source):pass
+    except:
+        caught=True
+    assert caught
+    assert source.revision==revision and digest(source,len(source.marks))==before
+
+
+def safety() raises:
+    var source=fixture()
+    var all:List[Int]=[0,1,2,3,4]
+    for n in [-100,0,1,2,17,100000000]:reject(source,all,n)
+    var nan=bitcast[DType.float64](UInt64(0x7ff8000000000000))
+    for side in [Float64(0),-1.0,100001.0,nan]:reject(source,all,3,side,256)
+    var empty=List[Int]()
+    reject(source,empty,3)
+    var duplicate:List[Int]=[0,0]
+    reject(source,duplicate,3)
+    var unordered:List[Int]=[1,0]
+    reject(source,unordered,3)
+    var missing:List[Int]=[10]
+    reject(source,missing,3)
+    reject(source,all,3,limits=TransformLimits(1,65536,2097152))
+    reject(source,all,3,limits=TransformLimits(4096,10,2097152))
+    reject(source,all,3,limits=TransformLimits(4096,65536,128))
+    reject(source,all,3,limits=TransformLimits(0,65536,2097152))
+    source.marks[0].hidden=True
+    reject(source,all,3)
+    source.marks[0].hidden=False
+    source.layers[1].style.locked=True
+    reject(source,all,3)
+    source.layers[1].style.locked=False
+    source.layers[1].style.visible=False
+    reject(source,all,3)
+    source.layers[1].style.visible=True
+    # Stale source changes between bursts fail before publication.
+    var draft=RadialDraft(source,all,8,256,256)
+    assert not draft.advance(source)
+    assert source.move_marks(all,1,0)
+    var changed=digest(source,5)
+    var caught=False
+    try:_=draft.advance(source)
+    except:caught=True
+    assert caught and draft.phase==RadialPhase.FAILED
+    assert len(source.marks)==5 and digest(source,5)==changed
+    draft=RadialDraft(source,all,8,256,256)
+    source.current_layer=0
+    caught=False
+    try:_=draft.advance(source)
+    except:caught=True
+    assert caught and draft.phase==RadialPhase.FAILED
+    source.current_layer=1
+    draft=RadialDraft(source,all,8,256,256)
+    draft.cancel()
+    caught=False
+    try:_=draft.advance(source)
+    except:caught=True
+    assert caught and len(source.marks)==5
+    draft=RadialDraft(source,all,8,256,256)
+    caught=False
+    try:_=draft.take(source)
+    except:caught=True
+    assert caught and draft.phase==RadialPhase.BUILDING
+    # Transient direct edits are deliberately outside Studio.revision.
+    source.marks[0].points[0].x+=1
+    assert draft.current(source)
+    draft.cancel() # Required host invalidation; do not publish a mixed snapshot.
+    print('PASS invalid counts/pages/selection/limits/layers, stale revision/layer, cancel, incomplete take; transient-edit cancellation contract')
+
+
+def wire_safety() raises:
+    var source=fixture()
+    var all:List[Int]=[0,1,2,3,4]
+    var stage=stage_radial(source,all,3,256,256)
+    var frame=encode_transform(stage,1)
+    var initial=digest(source,5)
+    for size in range(len(frame)):
+        var prefix=List[UInt8](capacity=size)
+        for i in range(size):prefix.append(frame[i])
+        var caught=False
+        try:replica.decode(source,prefix)
+        except:caught=True
+        assert caught and len(source.marks)==5 and digest(source,5)==initial
+    var trailing=frame.copy()
+    trailing.append(0)
+    var caught=False
+    try:replica.decode(source,trailing)
+    except:caught=True
+    assert caught and digest(source,5)==initial
+    print('PASS group all',len(frame),'truncations + trailing data reject without partial source mutation')
+
+
+def many_marks(n:Int) raises -> Studio:
+    var source=Studio()
+    for i in range(n):
+        var points:List[InkVertex]=[InkVertex(Float64(i%32)*4+20,Float64(i//32)*4+20,3)]
+        source.append_mark(Mark(points^,0x23456789))
+    return source^
+
+
+def long_mark(n:Int) raises -> Studio:
+    var source=Studio()
+    var points=List[InkVertex](capacity=n)
+    for i in range(n):
+        var t=Float64(i)/Float64(max(1,n-1))
+        points.append(InkVertex(20+200*t,120+20*sin(t*12),2+4*t))
+    source.append_mark(Mark(points^,0x234567ff))
+    return source^
+
+
+def caps() raises:
+    var source=many_marks(273)
+    var slots=List[Int](capacity=273)
+    for i in range(273):slots.append(i)
+    var stage=stage_radial(source,slots,16,256,256)
+    assert len(stage.marks)==4095
+    var frame=encode_transform(stage,0)
+    assert len(frame)==6+4095*44
+    var over=many_marks(274)
+    slots.append(273)
+    reject(over,slots,16)
+    var long=long_mark(4369)
+    var one:List[Int]=[0]
+    stage=stage_radial(long,one,16,256,256)
+    assert len(stage.marks)==15 and len(stage.marks[0].points)==4369
+    var too_long=long_mark(4370)
+    reject(too_long,one,16)
+    var max_marks=many_marks(2048)
+    var exact=List[Int](capacity=2048)
+    for i in range(2048):exact.append(i)
+    stage=stage_radial(max_marks,exact,3,256,256)
+    assert len(stage.marks)==4096
+    var marks_over=many_marks(2049)
+    exact.append(2048)
+    reject(marks_over,exact,3)
+    var max_points=long_mark(32768)
+    stage=stage_radial(max_points,one,3,256,256)
+    assert len(stage.marks[0].points)+len(stage.marks[1].points)==65536
+    var points_over=long_mark(32769)
+    reject(points_over,one,3)
+    print('PASS exact4096 mark /65536 geometry caps; next2-copy inputs reject before allocation')
+
+
+def bench(n:Int,total:Int,kind:Int,repeat:Int) raises:
+    var source=many_marks(n) if kind==0 else long_mark(n)
+    var slots=List[Int](capacity=len(source.marks))
+    for i in range(len(source.marks)):slots.append(i)
+    var started=perf_counter_ns()
+    var draft=RadialDraft(source,slots,total,256,256)
+    var bursts=List[Int](capacity=total-1)
+    while True:
+        var began=perf_counter_ns()
+        var done=draft.advance(source)
+        bursts.append(perf_counter_ns()-began)
+        if done:break
+    var stage=draft.take(source)
+    var staged=perf_counter_ns()
+    var frame=encode_transform(stage,0)
+    var encoded=perf_counter_ns()
+    source.append_group(stage^,0)
+    var published=perf_counter_ns()
+    var final_hash=digest(source,len(source.marks))
+    var manual=many_marks(n) if kind==0 else long_mark(n)
+    var manual_start=perf_counter_ns()
+    var bytes=0
+    for copy in range(1,total):
+        var matrix=Similarity(360*Float64(copy)/Float64(total),1,128,128,WidthPolicy.KEEP)
+        var part=stage_transform(manual,slots,matrix)
+        var data=encode_transform(part,0)
+        bytes+=len(data)
+        manual.append_group(part^,0)
+    var manual_end=perf_counter_ns()
+    assert digest(manual,len(manual.marks))==final_hash
+    print('BENCH',kind,n,total,repeat,staged-started,encoded-staged,published-encoded,manual_end-manual_start,len(frame),bytes,sep=',')
+    for duration in bursts:print('BURST',kind,n,total,repeat,duration,sep=',')
+
+
+def exports() raises:
+    var source=fixture()
+    var all:List[Int]=[0,1,2,3,4]
+    save('radial-source.svg',svg(source))
+    for total in [4,7,16]:
+        var drawing=fixture()
+        var stage=stage_radial(drawing,all,total,256,256)
+        drawing.append_group(stage^,1)
+        save(String('radial-repeat-',total,'.svg'),svg(drawing))
+    print('PASS ordinary mixed pressure/fill/cubic/layer-opacity SVG fixtures emitted')
+
+
+def focused() raises:
+    var source=fixture()
+    for i in range(len(source.marks[1].points)):
+        var p=source.marks[1].points[i]
+        assert source.edit_point(1,i,InkVertex(p.x,p.y,0))
+    var before=digest(source,5)
+    var selected:List[Int]=[1,3]
+    var stage=stage_radial(source,selected,4,255,257)
+    assert len(stage.marks)==6
+    for i in range(3):
+        assert stage.marks[i*2].filled and stage.marks[i*2].color==source.marks[1].color
+        for p in stage.marks[i*2].points:assert p.width==0
+        assert stage.marks[i*2+1].curve>=0
+    var data=encode_transform(stage,1)
+    source.append_group(stage^,1)
+    assert digest(source,5)==before and len(source.marks)==11
+    source.undo()
+    assert len(source.marks)==5 and source.can_redo()
+    stage=stage_radial(source,selected,3,256,256)
+    source.append_group(stage^,1)
+    assert not source.can_redo() and len(source.marks)==9
+    # A centered translucent tap is a requested overlapping repeat, not a no-op.
+    var dot=Studio()
+    var points:List[InkVertex]=[InkVertex(128,128,4)]
+    dot.append_mark(Mark(points^,0x20304080))
+    var one:List[Int]=[0]
+    stage=stage_radial(dot,one,4,256,256)
+    for i in range(3):
+        assert stage.marks[i].points[0].x==128 and stage.marks[i].points[0].y==128
+        assert stage.marks[i].color==UInt32(0x20304080)
+    # Finite source near the author coordinate cap can rotate out of range:
+    # fail privately after bounded staging, retaining the original unchanged.
+    var huge=Studio()
+    var far:List[InkVertex]=[InkVertex(1e12,1e12,4)]
+    huge.append_mark(Mark(far^,0x203040ff))
+    var failing=RadialDraft(huge,one,3,256,256)
+    var caught=False
+    try:_=failing.advance(huge)
+    except:caught=True
+    assert caught and failing.phase==RadialPhase.FAILED and len(failing._stage.marks)==0
+    assert len(huge.marks)==1 and huge.marks[0].points[0].x==1e12
+    print('PASS selected subset, odd page center, zero-width fill vertices, redo invalidation, centered translucent repeat, overflow staging rollback')
+
+
+def main() raises:
+    contracts()
+    safety()
+    focused()
+    wire_safety()
+    caps()
+    if len(argv()) > 1 and argv()[1] == "--export":
+        exports()
+    if len(argv()) < 2 or argv()[1] != "--bench":
+        return
+    print('operation,kind,source_geometry,total,repeat,stage_ns,encode_ns,publish_ns,manual_ns,atomic_bytes,manual_bytes')
+    for i in range(7):
+        bench(5,8,0,i)
+        bench(273,16,0,i)
+        bench(2048,16,1,i)
+        bench(32768,3,1,i)

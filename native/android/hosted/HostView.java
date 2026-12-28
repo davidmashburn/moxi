@@ -1,0 +1,254 @@
+package org.moxi.host;
+
+import android.graphics.*;
+import android.os.Build;
+import android.util.*;
+import android.view.*;
+import java.io.File;
+import java.nio.ByteBuffer;
+
+/** One portable app instance and its native view hierarchy, confined to the UI thread. */
+final class HostView extends ViewGroup {
+    static { System.loadLibrary("moxi_host"); }
+    private native long create(String file, String output);
+    private native void destroy(long handle);
+    private native boolean frame(long handle,float w,float h,float dt);
+    private native void input(long handle,int kind,int id,float x,float y);
+    private native void pen(long handle,long sequence,long ms,int id,int phase,
+                            float x,float y,float pressure,float altitude,float azimuth,int flags);
+    private native int copy(long handle,String file,boolean first);
+    private native long limit(long handle);
+    static native boolean load(String source,String destination,long limit);
+
+    // Synchronous service calls from host.c.
+    private static final int BEGIN=0, LAYER=1, COMPOSITE=2, RELABEL=3, INK=4, CAPTURE=5,
+        RATE=6, KEY=7, MASK=8, DRAWINGS=9, EXPORT_STATUS=10, EXPORT_SET=11,
+        PNG_BEGIN=12, PNG_ACQUIRE=13, PNG_SUBMIT=14, PNG_CANCEL=15;
+    private static final int ACTION=20, SHORTCUT=23, MEMORY_PRESSURE=24;
+    private static final int DOWN=1, MOVE=2, UP=3, CANCEL=4;
+    private static final int[] TOUCH={0,16,17,18,19}, MOUSE={0,1,6,5,19};
+    private static final int STYLUS=1, PRESSURE=2, TILT=4, INVERTED=32;
+    private static final float HALF_PI=(float)Math.PI/2;
+    private static final class Contact {
+        boolean pen, mouse;
+        int flags;
+        long sequence;
+        float x,y,pressure=1;
+    }
+    private final SparseArray<Contact> contacts = new SparseArray<>();
+    private final SparseIntArray keys = new SparseIntArray();
+    private final SparseArray<Control> controls = new SparseArray<>();
+    private final CanvasActivity activity;
+    private final Painter painter = new Painter();
+    private final float scale;
+    private long handle, sequence, lastFrame;
+    private int mask;
+    private boolean ink, capture, highRate, fast;
+
+    HostView(CanvasActivity activity, File file) {
+        super(activity);
+        this.activity = activity;
+        scale = getResources().getDisplayMetrics().density;
+        setWillNotDraw(false);
+        setFocusableInTouchMode(true);
+        handle = create(file.getPath(), activity.output.getPath());
+        if (handle == 0) throw new IllegalStateException("Cannot allocate hosted application");
+    }
+    void close() {
+        if (handle == 0) return;
+        cancelAll();
+        destroy(handle);
+        handle = 0;
+        painter.release();
+    }
+    long fileLimit() { return limit(handle); }
+    int copyTo(File file,boolean first) { return copy(handle,file.getPath(),first); }
+    void pressure() {
+        if (handle != 0) {
+            painter.trim();
+            input(handle,MEMORY_PRESSURE,0,0,0);
+            invalidate();
+        }
+    }
+
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b) {
+        for (int i=0;i<controls.size();i++) controls.valueAt(i).place();
+    }
+    @Override protected void onDraw(Canvas canvas) {
+        if (handle == 0) return;
+        long now = System.nanoTime();
+        float dt = lastFrame == 0 ? 0 : Math.min(.1f,(now-lastFrame)*1e-9f);
+        lastFrame = now;
+        painter.attach(canvas,getWidth(),getHeight(),scale);
+        for (int i=0;i<controls.size();i++) controls.valueAt(i).used = false;
+        if (frame(handle,getWidth()/scale,getHeight()/scale,dt)) postInvalidateOnAnimation();
+        painter.detach();
+        for (int i=controls.size()-1;i>=0;i--) {
+            Control c = controls.valueAt(i);
+            if (!c.used) {
+                removeViewInLayout(c);
+                controls.removeAt(i);
+            } else c.place();
+        }
+    }
+
+    private void batch(ByteBuffer bytes,int count) { painter.batch(bytes,count); }
+    private void text(int id,float x,float y,float w,float h,String value,float size,
+                      int face,int bold,int align,int rgba) {
+        painter.text(x,y,w,h,value,size,face,bold,align,rgba);
+        if (id != 0) widget(id,Control.LABEL).update(x,y,w,h,value,"",0,0,0,0,0,0,0);
+    }
+    private Control widget(int id,int kind) {
+        Control c = controls.get(id);
+        if (c == null || c.kind != kind) {
+            if (c != null) removeViewInLayout(c);
+            c = new Control(this,id,kind,scale);
+            controls.put(id,c);
+            addViewInLayout(c,-1,new LayoutParams(0,0),true);
+        }
+        return c;
+    }
+    private void control(int kind,int id,float x,float y,float w,float h,String title,String icon,
+                         float radius,float value,float min,float max,int style,int fill,int fg) {
+        widget(id,kind).update(x,y,w,h,title,icon,radius,value,min,max,style,fill,fg);
+    }
+    private void controlState(int id,int enabled,int selected) {
+        Control c = controls.get(id);
+        if (c != null) c.state(enabled != 0,selected != 0);
+    }
+    void action(int id,float value) {
+        if (handle == 0) return;
+        input(handle,ACTION,id,value,0);
+        invalidate();
+    }
+
+    private long service(int op,int arg,long a,long b,long c) {
+        switch (op) {
+            case BEGIN: painter.clear(arg); break;
+            case LAYER: return painter.layer(arg,a,b);
+            case COMPOSITE: painter.composite(arg,a); return 1;
+            case RELABEL: return painter.relabel(arg,a,b,c);
+            case INK: ink = arg != 0; break;
+            case CAPTURE: capture = arg != 0; break;
+            case RATE: highRate = arg != 0; refreshRate(); break;
+            case KEY: keys.put((int)a*16+(int)b,arg); break;
+            case MASK: mask = arg; break;
+            case DRAWINGS: post(() -> { if (handle != 0) activity.drawings(arg); }); break;
+            case EXPORT_STATUS: return activity.status;
+            case EXPORT_SET: activity.svgStatus(arg); break;
+            case PNG_BEGIN:
+                if (!painter.beginPng(arg,(int)a)) return 0;
+                activity.status = CanvasActivity.PENDING;
+                return 1;
+            case PNG_ACQUIRE: return painter.acquire(arg);
+            case PNG_SUBMIT: activity.savePng(painter.finishPng()); return 1;
+            case PNG_CANCEL: painter.finishPng(); activity.finishExport(CanvasActivity.CANCELLED); break;
+            default: throw new IllegalStateException("Unknown host service");
+        }
+        return 0;
+    }
+
+    private void refreshRate() {
+        boolean next = highRate && contacts.size() != 0;
+        if (fast == next) return;
+        fast = next;
+        Window window = activity.getWindow();
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.preferredRefreshRate = 0;
+        if (next && getDisplay() != null) {
+            Display.Mode current = getDisplay().getMode();
+            for (Display.Mode m : getDisplay().getSupportedModes()) {
+                if (m.getPhysicalWidth() == current.getPhysicalWidth() &&
+                    m.getPhysicalHeight() == current.getPhysicalHeight())
+                    params.preferredRefreshRate = Math.max(params.preferredRefreshRate,m.getRefreshRate());
+            }
+        }
+        window.setAttributes(params);
+    }
+    @Override public boolean onKeyDown(int code,KeyEvent event) {
+        if (handle == 0 || event.isAltPressed() || contacts.size() != 0) return false;
+        int key = event.getUnicodeChar(0);
+        switch (code) {
+            case KeyEvent.KEYCODE_ESCAPE: key = 27; break;
+            case KeyEvent.KEYCODE_FORWARD_DEL: case KeyEvent.KEYCODE_DEL: key = 127; break;
+            case KeyEvent.KEYCODE_TAB: key = 9; break;
+        }
+        int mods = (event.isShiftPressed()?1:0) | (event.isCtrlPressed() || event.isMetaPressed()?2:0);
+        int slot = keys.get(key*16+mods);
+        if (slot == 0 || (mask & (1 << (slot-1))) == 0) return super.onKeyDown(code,event);
+        if (event.getRepeatCount() == 0) input(handle,SHORTCUT,slot,0,0);
+        invalidate();
+        return true;
+    }
+
+    private void sample(MotionEvent event,int i,int history,int phase) {
+        int id = event.getPointerId(i)+1;
+        Contact c = contacts.get(id);
+        if (c == null) return;
+        boolean past = history >= 0;
+        float x = (past ? event.getHistoricalX(i,history) : event.getX(i))/scale;
+        float y = (past ? event.getHistoricalY(i,history) : event.getY(i))/scale;
+        if (c.pen) {
+            float p = past ? event.getHistoricalPressure(i,history) : event.getPressure(i);
+            if (p > 0) { c.pressure = Math.min(1,p); c.flags |= PRESSURE; }
+            float tilt = past ? event.getHistoricalAxisValue(MotionEvent.AXIS_TILT,i,history)
+                              : event.getAxisValue(MotionEvent.AXIS_TILT,i);
+            if (tilt > 0) c.flags |= TILT;
+            float orientation = past ? event.getHistoricalOrientation(i,history) : event.getOrientation(i);
+            float azimuth = orientation - HALF_PI;
+            if (azimuth < 0) azimuth += 4*HALF_PI;
+            if (phase != UP || c.x != x || c.y != y) c.sequence = ++sequence;
+            pen(handle,c.sequence,past ? event.getHistoricalEventTime(history) : event.getEventTime(),
+                id,phase,x,y,c.pressure,HALF_PI-tilt,azimuth,c.flags);
+        } else input(handle,(c.mouse ? MOUSE : TOUCH)[phase],id,x,y);
+        c.x = x;
+        c.y = y;
+    }
+    void cancelAll() {
+        for (int i=0;i<contacts.size();i++) {
+            Contact c = contacts.valueAt(i);
+            int id = contacts.keyAt(i);
+            if (c.pen) pen(handle,c.sequence,android.os.SystemClock.uptimeMillis(),id,CANCEL,
+                           c.x,c.y,c.pressure,HALF_PI,0,c.flags);
+            else input(handle,TOUCH[CANCEL],id,c.x,c.y);
+        }
+        contacts.clear();
+        refreshRate();
+        invalidate();
+    }
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        if (handle == 0) return false;
+        int index = event.getActionIndex(), id = event.getPointerId(index)+1;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: case MotionEvent.ACTION_POINTER_DOWN:
+                if (capture) getParent().requestDisallowInterceptTouchEvent(true);
+                int tool = event.getToolType(index);
+                Contact c = new Contact();
+                c.pen = ink && (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER);
+                c.mouse = tool == MotionEvent.TOOL_TYPE_MOUSE;
+                c.flags = STYLUS | (tool == MotionEvent.TOOL_TYPE_ERASER ? INVERTED : 0);
+                InputDevice device = event.getDevice();
+                if (device != null && device.getMotionRange(MotionEvent.AXIS_TILT,event.getSource()) != null)
+                    c.flags |= TILT;
+                contacts.put(id,c);
+                sample(event,index,-1,DOWN);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int j=0;j<event.getPointerCount();j++) {
+                    for (int h=0;h<event.getHistorySize();h++) sample(event,j,h,MOVE);
+                    sample(event,j,-1,MOVE);
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_UP: case MotionEvent.ACTION_UP:
+                boolean cancelled = Build.VERSION.SDK_INT >= 33 && (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+                sample(event,index,-1,cancelled ? CANCEL : UP);
+                contacts.remove(id);
+                break;
+            case MotionEvent.ACTION_CANCEL: cancelAll(); break;
+            default: return false;
+        }
+        refreshRate();
+        postInvalidateOnAnimation();
+        return true;
+    }
+}

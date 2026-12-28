@@ -2,6 +2,7 @@
 set -euo pipefail
 unset SDKROOT DERIVED_FILE_DIR ARCHS IPHONEOS_DEPLOYMENT_TARGET
 cd "$(dirname "$0")/.."
+python3 scripts/check_app_boundary.py
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 mojo run -I src -I examples/mobile tests/mobile_app_models.mojo
@@ -16,7 +17,7 @@ for app in $(ios_app_all_ids); do
   mojo build -I src -I "examples/mobile/$app" -I examples/mobile --emit object native/hosts/portable_app.mojo -o "$build/$app.o"
   defines=("-DMOXI_TEST_$test_kind=1")
   case "$app" in
-    spring|counter|ripple|theme|form) ;;
+    spring|counter|ripple|theme|form|vector-editor) ;;
     editors|shared) defines+=("-DMOXI_TEST_HOSTED_AUTHORING=1") ;;
     workspace) defines+=("-DMOXI_TEST_HOSTED_INPUT=1" "-DMOXI_TEST_WORKSPACE_INPUT=1") ;;
     interaction) defines+=("-DMOXI_TEST_HOSTED_INPUT=1" "-DMOXI_TEST_INTERACTION=1") ;;

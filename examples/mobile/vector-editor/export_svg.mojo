@@ -1,0 +1,135 @@
+"""Incremental, revision-bound SVG export to a private picker staging file."""
+from moxi import host_documents as docs
+from std.time import perf_counter_ns
+from moxi import host_file_export as files
+from moxi_vector.studio import Studio
+from moxi_vector.drawing_svg import DrawingSvgPhase, DrawingSvgProjection
+from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
+from moxi_vector.svg_stream import SvgStream, HostedSvgSink
+
+comptime MAX_SVG_BYTES = 256 * 1024 * 1024
+comptime VERTEX_BUDGET = 512
+comptime SLOT_BUDGET = 128
+comptime ADVANCE_BUDGET_NS = 2_000_000
+comptime ADVANCE_MAX_SLICES = 32
+
+
+@fieldwise_init
+struct ExportIssue(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime NONE = Self(0)
+    comptime EDITABLE = Self(1)
+    comptime TOO_LARGE = Self(2)
+
+
+struct Export(Movable):
+    var issue: ExportIssue
+    var stream: Optional[SvgStream[HostedSvgSink]]
+    var projection: Optional[DrawingSvgProjection]
+    var editable: Optional[SizedDrawingSvg]
+    var revision: UInt64
+    var slot: Int
+
+    def __init__(out self):
+        self.issue = ExportIssue.NONE
+        self.stream = None
+        self.projection = None
+        self.editable = None
+        self.revision = 0
+        self.slot = 0
+
+    def active(self) -> Bool:
+        return Bool(self.stream)
+
+    def begin(mut self, studio: Studio, width: Float32, height: Float32,
+              editable: Bool = False) -> Bool:
+        if self.active() or not docs.begin_svg(editable):
+            return False
+        self.issue = ExportIssue.NONE
+        try:
+            self.slot = 0
+            self.revision = studio.revision
+            self.stream = Optional(SvgStream[HostedSvgSink](HostedSvgSink(), MAX_SVG_BYTES))
+            if editable:
+                self.editable = Optional(SizedDrawingSvg(studio, Float64(width), Float64(height), MAX_SVG_BYTES))
+            else:
+                self.projection = Optional(DrawingSvgProjection())
+                self.stream.value().begin_page(Float64(width), Float64(height))
+            return True
+        except:
+            self.finish(files.FILE_EXPORT_FAILED)
+            return False
+
+    def progress(self, studio: Studio) -> String:
+        var total = max(1, len(studio.marks))
+        if self.editable:
+            ref plan = self.editable.value()
+            ref encoder = plan.encoder
+            var position = encoder.scan
+            if encoder.phase == DrawingSvgPhase.PROJECTION:
+                position = encoder.projection.position
+                for i in range(encoder.projection.layer):
+                    position += len(studio.layers[i].slots)
+            var percent = min(100, position*100//total)
+            if plan.phase == SizePhase.SCAN:
+                return String("Checking ", percent, "%")
+            if plan.phase == SizePhase.COUNT:
+                return String("Sizing art " if encoder.phase == DrawingSvgPhase.PROJECTION else "Sizing data ", percent, "%")
+            if encoder.phase == DrawingSvgPhase.PREFLIGHT:
+                return String("Preparing ", percent, "%")
+            return String("Saving art " if encoder.phase == DrawingSvgPhase.PROJECTION else "Saving data ", percent, "%")
+        return String("Exporting ", self.slot*100//total, "%")
+
+    def finish(mut self, result: Int32):
+        self.stream = None
+        self.projection = None
+        self.editable = None
+        docs.finish_svg(result)
+
+    def cancel(mut self):
+        if self.active():
+            self.finish(files.FILE_EXPORT_CANCELLED)
+
+    def advance(mut self, studio: Studio) -> Bool:
+        """Bound compute per tick while honoring backpressure before each slice."""
+        if not self.active():
+            return False
+        var started = perf_counter_ns()
+        for _ in range(ADVANCE_MAX_SLICES):
+            if not self._advance_slice(studio):
+                return False
+            if perf_counter_ns()-started >= ADVANCE_BUDGET_NS:
+                return True
+        return True
+
+    def _advance_slice(mut self, studio: Studio) -> Bool:
+        """Return true for another display tick. Backpressure wakes us separately."""
+        if not self.active():
+            return False
+        if self.revision != studio.revision:
+            self.cancel()
+            return False
+        if not docs.svg_ready():
+            return False
+        var measuring = Bool(self.editable) and self.editable.value().measuring()
+        try:
+            if self.editable:
+                if not self.editable.value().advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET):
+                    return True
+                self.finish(files.FILE_EXPORT_SAVED)
+                return False
+            ref projection = self.projection.value()
+            var done = projection.advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET)
+            self.slot = projection.position
+            for i in range(projection.layer):
+                self.slot += len(studio.layers[i].slots)
+            if not done:
+                return True
+            self.finish(files.FILE_EXPORT_SAVED)
+        except:
+            if self.editable and (measuring or self.stream.value().exceeded_limit):
+                self.issue = ExportIssue.EDITABLE
+            elif self.stream.value().exceeded_limit:
+                self.issue = ExportIssue.TOO_LARGE
+            self.finish(files.FILE_EXPORT_FAILED)
+        return False

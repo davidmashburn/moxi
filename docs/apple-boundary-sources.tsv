@@ -1,10 +1,16 @@
 path	owner	consumer or including source	responsibility
 native/hosts/moxi_host_scene.c	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	CoreGraphics scene-path replay for portable host paint cycle
+native/hosts/moxi_ink_cache.c	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	CoreGraphics committed ink cache and memory budget
+native/hosts/moxi_ink_cache.h	backend	native/hosts/moxi_ink_cache.c, native/ios/MoxiAppViewController.m	Window-local drawing cache interface
 native/hosts/moxi_ios_host.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/host_check.sh	iOS touch, display-link, Metal surface and accessibility bridge
 native/ios/ios_coretext_shape.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	iOS CoreText shaping adapter for mobile lessons
 native/ios/ios_math_font.m	backend	scripts/ios_math_native.sh	iOS CoreText, HarfBuzz MATH font and math scene paint adapter
 native/ios/MoxiAppViewController.h	backend	native/ios/main.m, native/ios/MoxiAppViewController.m	UIKit controller interface for the portable app
 native/ios/MoxiAppViewController.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	UIKit scene presentation and generic control adapter
+native/ios/MoxiExportStream.h	backend	native/ios/MoxiAppViewController.m, native/ios/MoxiExportStream.m	Bounded file export interface
+native/ios/MoxiExportStream.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	Asynchronous file export with per-picker staging directory
+native/ios/MoxiRecoveryLog.h	backend	native/ios/MoxiDrawings.h, native/ios/MoxiRecoveryLog.m	Bounded working document recovery interface
+native/ios/MoxiRecoveryLog.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	Background journal queue, batch replay and lifecycle
 native/ios/main.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	iOS application and scene lifecycle
 native/macos_composition.inc	backend	native/macos_window.m, examples/spatial-assembly/gallery.py	AppKit composed layer presentation
 native/macos_file.m	backend	examples/investigation-tools/build_fixed_panel.sh	Atomic UTF-8 file writes without creating a window
@@ -71,3 +77,23 @@ tests/spatial/composition_sampling.m	backend-test	Standalone AppKit composition 
 tests/spatial/native.m	backend-test	examples/spatial-explorer/check.sh, scripts/spatial_native_sanitizers.sh	native
 tests/spatial/panel_native.m	backend-test	examples/spatial-world-panel/check.sh	panel native
 tests/spatial/resize_close.m	backend-test	scripts/spatial_native_sanitizers.sh	resize close
+tests/vector_export_stream.m	backend-test	scripts/test_vector_editor.sh	SVG staging files, backpressure and cleanup
+tests/vector_ink_cache.c	backend-test	scripts/test_vector_editor.sh	Offscreen pixel parity and ink cache timing
+native/ios/MoxiInkCommands.h	backend	native/ios/MoxiInkCommands.m, native/ios/MoxiAppViewController.m	Canvas keyboard focus and command interface
+native/ios/MoxiInkCommands.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Scene-scoped drawing shortcuts
+tests/vector_ink_commands.m	backend-test	scripts/test_vector_editor.sh	UIKit command encoding and responder validation
+tests/vector_ink_journal_host_bench.m	backend-test	scripts/test_vector_editor.sh	Measure native drawing recovery publication and bounded replay
+native/ios/MoxiInkRaster.h	backend	native/ios/MoxiInkRaster.m, native/ios/MoxiRasterExport.m	Bounded PNG writer interface
+native/ios/MoxiInkRaster.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Strip-based transparent PNG encoding
+native/ios/MoxiRasterExport.h	backend	native/ios/MoxiRasterExport.m, native/ios/MoxiAppViewController.m	Picker staging and drawing interface
+native/ios/MoxiRasterExport.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	Coordinates strip rendering and picker ownership
+tests/vector_ink_raster.m	backend-test	scripts/test_vector_editor.sh	PNG parity and interruption checks
+native/ios/MoxiDrawings.h	backend	native/ios/MoxiDrawings.m, native/ios/MoxiAppViewController.m	Per-window drawing library and document handoff
+native/ios/MoxiDrawings.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	Native document browser and coordinated editable SVG import
+native/ios/MoxiInkLibrary.h	backend	native/ios/MoxiInkLibrary.m, native/ios/MoxiRecoveryLog.m, native/ios/MoxiDrawings.m	Private drawing sessions and library interface
+native/ios/MoxiInkLibrary.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Atomic drawing publication and selection
+tests/vector_ink_library.m	backend-test	scripts/test_vector_editor.sh	Library isolation, lock and recovery contracts
+tests/vector_ink_quota.m	backend-test	scripts/test_vector_editor.sh	Verify working drawing capacity, queue pressure and save failures
+native/ios/MoxiSVGImport.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Foundation SVG path and style reader
+tests/vector_svg_import.m	backend-test	scripts/test_vector_editor.sh	Ordinary SVG validation and path conversion fixtures
+tests/vector_workspace_bench.m	backend-test	scripts/bench_vector_editor.sh	Editor cache and input replay benchmark

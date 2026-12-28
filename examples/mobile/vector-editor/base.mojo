@@ -1,0 +1,256 @@
+"""A history-free journal prefix for imported drawings.
+
+The ordinary page header stays first. One manifest and a bounded sequence of
+mark blocks follow it. Subsequent commands can only undo post-import changes.
+"""
+from moxi import host_documents as docs
+from std.memory import bitcast
+from moxi_vector.archive import (
+    ArchiveLimits, MARK_HEADER_BYTES, VERTEX_BYTES, encode_archive, _put, _put_float,
+    _unsigned, _float, _append_mark, _validate_frame, _decode_frame,
+)
+from moxi_vector.studio import Studio, Layer, LayerStyle, Translation, Placement, MAX_LAYERS, MAX_DRAWING_MARKS
+from moxi_vector.drawing_svg import DrawingSvgDecoder, DrawingSvgSource
+
+from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length, bezier_frame_bytes
+from moxi_vector.studio import MAX_PATH_KNOTS
+
+comptime PEN = UInt8(10)
+comptime PEN_HEADER = 31
+comptime MANIFEST = UInt8(8)
+comptime BLOCK = UInt8(9)
+comptime BLOCK_MARKS = 256
+comptime BLOCK_TARGET = 256*1024
+comptime BLOCK_HEADER = 3
+comptime PLACEMENT_BYTES = 24
+comptime MAX_MARKS = MAX_DRAWING_MARKS
+comptime MAX_PAGE = 100000
+comptime MAX_RECORD_BYTES = 16*1024*1024
+comptime COPY_SCAN = 2048
+comptime CHECK_RECORDS = -3
+comptime WRITE_PAGE = -2
+comptime WRITE_MANIFEST = -1
+comptime MAX_COPY_POINTS = (MAX_RECORD_BYTES-BLOCK_HEADER-PLACEMENT_BYTES-MARK_HEADER_BYTES)//VERTEX_BYTES
+
+
+@fieldwise_init
+struct DrawingReader(DrawingSvgSource):
+    var context: docs.DocumentTransfer
+
+    def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
+        return self.context.read(data)
+
+
+def pen_payload_bytes(path: BezierPath) raises -> Int:
+    var size = PEN_HEADER+bezier_frame_bytes(path)
+    return size+(11-size%8)%8
+
+
+def pen_record(studio: Studio, slot: Int) raises -> List[UInt8]:
+    # The header carries style and exact placement. The inner path owns its
+    # version, length and checksum. Its size need not align to a vertex.
+    ref mark = studio.marks[slot]
+    var body = encode_bezier(studio.curves[Int(mark.curve)])
+    var result = List[UInt8](capacity=PEN_HEADER+len(body)+7)
+    result.append(PEN)
+    result.append(UInt8(mark.layer))
+    result.append(UInt8(mark.filled))
+    _put(result, UInt64(mark.color), 4)
+    _put_float(result, studio.curve_info[Int(mark.curve)].width)
+    var offset = studio.offset(slot)
+    _put_float(result, offset.x)
+    _put_float(result, offset.y)
+    result.extend(body^)
+    while len(result)%8 != 3:
+        result.append(0)
+    return result^
+
+
+def read_pen(mut studio: Studio, data: List[UInt8], record: Bool) raises:
+    if len(data)%8 != 3 or len(data)<PEN_HEADER or data[0] != PEN or data[2] > 1:
+        raise Error("Invalid pen record")
+    var layer = Int(data[1])
+    var color = UInt32(_unsigned(data, 3, 4))
+    var width = _float(data, 7)
+    var dx = _float(data, 15)
+    var dy = _float(data, 23)
+    var end = PEN_HEADER + bezier_frame_length(data, PEN_HEADER)
+    if (not (abs(dx)<=1e10 and abs(dy)<=1e10) or end > len(data) or len(data)-end > 7
+            or (record and (not studio.editable(layer) or dx != 0 or dy != 0))):
+        raise Error("Invalid pen destination or size")
+    for i in range(end, len(data)):
+        if data[i]:
+            raise Error("Invalid pen padding")
+    var path = decode_bezier(data, PEN_HEADER, max_knots=MAX_PATH_KNOTS)
+    var slot = len(studio.marks)
+    studio.append_curve(path^, color, width, layer, record, data[2] != 0)
+    if record:
+        studio.current_layer = layer
+    if bitcast[DType.uint64](dx) or bitcast[DType.uint64](dy):
+        studio.marks[slot].placement = Int32(len(studio.placements))
+        studio.placements.append(Placement(Int32(slot), -1, Translation(dx, dy)))
+        studio.refresh_bounds(slot)
+
+
+def stage(context: docs.DocumentTransfer) raises:
+    # Called on the library worker. Never borrow the displayed application's state.
+    var decoder = DrawingSvgDecoder[DrawingReader](DrawingReader(context))
+    while not decoder.advance(4096, 4096):
+        pass
+    var drawing = decoder.take()
+    if not (drawing.width >= 1 and drawing.width <= MAX_PAGE and drawing.height >= 1 and drawing.height <= MAX_PAGE
+            and Float64(Float32(drawing.width)) == drawing.width
+            and Float64(Float32(drawing.height)) == drawing.height):
+        raise Error("Unsupported page dimensions")
+    var copy = CopyCursor()
+    while not copy.advance(drawing.studio, drawing.width, drawing.height, context):
+        pass
+
+
+def manifest(studio: Studio) -> List[UInt8]:
+    var header = List[UInt8]()
+    header.append(MANIFEST)
+    header.append(UInt8(len(studio.layers)))
+    header.append(UInt8(studio.current_layer))
+    _put(header, UInt64(len(studio.marks)-studio.hidden_count), 4)
+    for layer_index in range(len(studio.layers)):
+        ref layer = studio.layers[layer_index]
+        header.append(UInt8(layer.style.visible) | (UInt8(layer.style.locked) << 1))
+        header.append(UInt8(layer.style.opacity))
+    return header^
+
+
+struct CopyCursor(Movable):
+    """Emit at most one journal record per call on the model's owning thread."""
+    var slot: Int
+    var revision: UInt64
+    var layer: Int
+    var checked: Int
+
+    def __init__(out self):
+        self.slot = CHECK_RECORDS
+        self.revision = 0
+        self.layer = 0
+        self.checked = 0
+
+    def advance(mut self, studio: Studio, width: Float64, height: Float64, context: docs.DocumentTransfer) raises -> Bool:
+        # Check frame eligibility in bounded mark bursts before creating a file
+        # prefix or allocating a giant payload. This does not change wire bytes.
+        if self.slot == CHECK_RECORDS:
+            if not self.checked:
+                self.revision = studio.revision
+                self.layer = studio.current_layer
+            if studio.revision != self.revision or studio.current_layer != self.layer:
+                raise Error("Drawing changed during copy")
+            var stop = min(len(studio.marks),self.checked+COPY_SCAN)
+            while self.checked < stop:
+                ref mark = studio.marks[self.checked]
+                if not mark.hidden and mark.curve < 0 and len(mark.points) > MAX_COPY_POINTS:
+                    raise Error("A stroke exceeds the history-free copy record limit")
+                self.checked += 1
+            if self.checked < len(studio.marks):
+                return False
+            self.slot = WRITE_PAGE
+        if self.slot == WRITE_PAGE:
+            context.write(encode_archive(Studio(), width, height))
+            self.slot = WRITE_MANIFEST
+            return False
+        if studio.revision != self.revision or studio.current_layer != self.layer:
+            raise Error("Drawing changed during copy")
+        if self.slot == WRITE_MANIFEST:
+            context.write(manifest(studio))
+            self.slot = 0
+            return not len(studio.marks)
+
+        # Skip erased slots but retain artwork on hidden and locked layers.
+        var stop = min(len(studio.marks), self.slot+COPY_SCAN)
+        var data = List[UInt8](length=BLOCK_HEADER, fill=0)
+        var count = 0
+        while self.slot < stop and count < BLOCK_MARKS:
+            ref mark = studio.marks[self.slot]
+            if mark.hidden:
+                self.slot += 1
+                continue
+            if mark.curve >= 0:
+                if not count:
+                    context.write(pen_record(studio, self.slot))
+                    self.slot += 1
+                break
+            var size = PLACEMENT_BYTES+MARK_HEADER_BYTES+VERTEX_BYTES*len(mark.points)
+            if count and len(data)+size > BLOCK_TARGET:
+                break
+            var offset = studio.offset(self.slot)
+            _put(data, UInt64(mark.layer), 8)
+            _put_float(data, offset.x)
+            _put_float(data, offset.y)
+            _append_mark(data, mark)
+            count += 1
+            self.slot += 1
+        if count:
+            data[0] = BLOCK
+            data[1] = UInt8(count & 255)
+            data[2] = UInt8(count >> 8)
+            context.write(data)
+        return self.slot == len(studio.marks)
+
+
+def read_manifest(mut studio: Studio, data: List[UInt8]) raises -> Int:
+    var layers = Int(data[1])
+    var count = Int(_unsigned(data, 3, 4))
+    if (not 1 <= layers <= MAX_LAYERS or Int(data[2]) >= layers or count > MAX_MARKS
+            or len(data) != 7+2*layers):
+        raise Error("Invalid drawing manifest")
+    var loaded = List[Layer]()
+    for start in range(7, len(data), 2):
+        var flags = data[start]
+        var opacity = Int(data[start+1])
+        if flags > 3 or not 1 <= opacity <= 100:
+            raise Error("Invalid drawing layer")
+        loaded.append(Layer(LayerStyle(flags & 1 != 0, flags & 2 != 0, opacity)))
+    studio.layers = loaded^
+    studio.current_layer = Int(data[2])
+    return count
+
+
+def read_block(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> Int:
+    if len(data) and data[0] == PEN:
+        read_pen(studio, data, False)
+        return remaining-1
+    if len(data) < BLOCK_HEADER or data[0] != BLOCK:
+        raise Error("Missing drawing block")
+    var count = Int(_unsigned(data, 1, 2))
+    if not 1 <= count <= min(BLOCK_MARKS, remaining):
+        raise Error("Invalid drawing block size")
+    # Validate the entire record before changing any art. An invalid record may
+    # leave a recoverable prefix, but never a partially applied command.
+    var pos = BLOCK_HEADER
+    for _ in range(count):
+        if pos+PLACEMENT_BYTES > len(data) or _unsigned(data, pos, 8) >= UInt64(len(studio.layers)):
+            raise Error("Missing mark layer")
+        if not (abs(_float(data, pos+8)) <= 1e10 and abs(_float(data, pos+16)) <= 1e10):
+            raise Error("Invalid placement")
+        pos += PLACEMENT_BYTES
+        var n = _validate_frame(data, pos, ArchiveLimits())
+        pos += MARK_HEADER_BYTES
+        for _ in range(n):
+            if not (abs(_float(data, pos)) <= 1e12 and abs(_float(data, pos+8)) <= 1e12
+                    and _float(data, pos+16) <= 1e6):
+                raise Error("Mark outside supported range")
+            pos += VERTEX_BYTES
+    if pos != len(data):
+        raise Error("Unexpected trailing drawing data")
+    pos = BLOCK_HEADER
+    for _ in range(count):
+        var slot = len(studio.marks)
+        var mark = _decode_frame(data, pos+PLACEMENT_BYTES)
+        mark.layer = Int(_unsigned(data, pos, 8))
+        var dx = _float(data, pos+8)
+        var dy = _float(data, pos+16)
+        pos += PLACEMENT_BYTES+MARK_HEADER_BYTES+VERTEX_BYTES*len(mark.points)
+        studio._index_append(mark)
+        studio.marks.append(mark^)
+        if bitcast[DType.uint64](dx) or bitcast[DType.uint64](dy):
+            studio.marks[slot].placement = Int32(len(studio.placements))
+            studio.placements.append(Placement(Int32(slot), -1, Translation(dx, dy)))
+            studio.refresh_bounds(slot)
+    return remaining-count

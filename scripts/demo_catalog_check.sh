@@ -40,8 +40,8 @@ resolve = subprocess.run(
     check=True,
 )
 all_ids = resolve.stdout.split()
-assert len(all_ids) == 30, f"expected 30 portable app ids, found {len(all_ids)}"
-assert len(set(all_ids)) == 30, "duplicate portable app ids in registry"
+assert len(all_ids) == 31, f"expected 31 portable app ids, found {len(all_ids)}"
+assert len(set(all_ids)) == len(all_ids), "duplicate portable app ids in registry"
 
 legacy = subprocess.run(
     ["bash", "-c", f"source {registry_sh} && ios_app_legacy_only_ids"],
@@ -49,7 +49,7 @@ legacy = subprocess.run(
     text=True,
     check=True,
 ).stdout.split()
-assert legacy == ["spring", "counter"], legacy
+assert legacy == ["spring", "counter", "vector-editor"], legacy
 
 bundle_ids: dict[str, str] = {}
 for app_id in all_ids:

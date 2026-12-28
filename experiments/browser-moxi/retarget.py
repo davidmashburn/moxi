@@ -74,6 +74,12 @@ def convert(source, *, host_math=False):
                     lambda m: float32_hex(struct.unpack('>f', bytes.fromhex(m[1]))[0]), source)
     lines = []
     for line in source.splitlines():
+        # Preserve the bits of LLVM 24 special literals in double instructions.
+        # In particular, never rewrite a string constant containing "-inf".
+        if line.startswith('  ') and 'double' in line and '"' not in line:
+            line = re.sub(r'(?<![\w.])([+-])inf\b',
+                          lambda m: '0x' + ('7' if m[1] == '+' else 'F') + 'FF0000000000000', line)
+            line = line.replace('+nan(0x7FFFFFFFFFFFF)', '0x7FFFFFFFFFFFFFFF')
         # LLVM 24 permits rounded decimal Float32 constants that LLVM 21 rejects.
         # Only convert unambiguous float-only instructions; mixed types fail closed
         # at the downstream compiler instead of guessing an operand's type.

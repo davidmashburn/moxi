@@ -5,12 +5,20 @@ The matching C contract is native/hosts/moxi_app.h. No toolkit types cross it.
 from std.ffi import external_call
 from std.memory import Pointer, stack_allocation
 
+from .host_documents import DocumentTransfer, IMPORT_REJECT
 from .accessibility import AccessibilitySnapshot
 
 comptime STATE_BYTES = 16384
 comptime STATE_ALIGNMENT = 16
 comptime ACTION = 20
 comptime SEMANTIC_ACTION = 22
+comptime SHORTCUT = 23
+comptime MEMORY_PRESSURE = 24
+comptime SHORTCUT_SHIFT = 1
+comptime SHORTCUT_PRIMARY = 2
+comptime SHORTCUT_TAB = 9
+comptime SHORTCUT_ESCAPE = 27
+comptime SHORTCUT_DELETE = 127
 comptime POINTER_DOWN = 1
 comptime POINTER_UP = 5
 comptime POINTER_MOVE = 6
@@ -30,6 +38,95 @@ comptime CONTROL_SLIDER = 2
 comptime CONTROL_SWITCH = 3
 comptime STYLE_PRIMARY = 1
 comptime STYLE_SECONDARY = 2
+comptime STYLE_SWATCH = 3
+comptime STYLE_TOOL = 4
+comptime STYLE_COLOR_WELL = 5
+
+
+# Mirrors native/hosts/moxi_ink_input.h. No borrowed native pointers survive delivery.
+comptime INK_BEGIN = 1
+comptime INK_UPDATE = 2
+comptime INK_END = 3
+comptime INK_CANCEL = 4
+comptime INK_PREDICTIONS_CLEAR = 5
+comptime INK_ESTIMATE_UPDATE = 6
+comptime INK_PREDICTED = 8
+comptime INK_INVERTED = 32
+
+
+@fieldwise_init
+struct InkInput(ImplicitlyCopyable):
+    var sample_id: UInt64
+    var timestamp: Float64
+    var pointer_id: UInt32
+    var phase: UInt32
+    var x: Float32
+    var y: Float32
+    var pressure: Float32
+    var altitude: Float32
+    var azimuth: Float32
+    var flags: UInt32
+
+
+def enable_ink(enabled: Bool, high_frame_rate: Bool = True):
+    external_call["moxi_host_enable_ink", NoneType](Int32(enabled))
+    external_call["moxi_host_set_ink_high_frame_rate", NoneType](
+        Int32(enabled and high_frame_rate)
+    )
+
+
+def needs_shortcuts() -> Bool:
+    """Declare a static table once per window, then update only its mask."""
+    return external_call["moxi_host_needs_shortcuts", Int32]() != 0
+
+
+def shortcut(id: Int, key: Int, modifiers: Int, title: String):
+    """Declare slots 1..32 in order. Primary maps to the host's command modifier."""
+    var source = title
+    var label = source.as_c_string_span()
+    external_call["moxi_host_shortcut", NoneType](Int32(id), Int32(key), Int32(modifiers), label.ptr())
+
+
+def enable_shortcuts(mask: Int):
+    external_call["moxi_host_enable_shortcuts", NoneType](UInt32(mask))
+
+
+def begin_ink_layer(epoch: UInt64, count: Int) -> Int:
+    return Int(external_call["moxi_host_begin_ink_layer", Int64](epoch, UInt64(count)))
+
+
+def begin_upper_ink_layer(epoch: UInt64, count: Int) -> Int:
+    return Int(external_call["moxi_host_begin_upper_ink_layer", Int64](epoch, UInt64(count)))
+
+
+def end_upper_ink_layer(completed: Int) -> Bool:
+    return external_call["moxi_host_end_upper_ink_layer", Int32](UInt64(completed)) != 0
+
+
+def relabel_ink_layer(image: Int, epoch: UInt64, expected: Int, logical: Int) -> Bool:
+    return external_call["moxi_host_relabel_ink_layer", Int32](
+        Int32(image), epoch, UInt64(expected), UInt64(logical)
+    ) != 0
+
+
+def begin_active_ink_layer(epoch: UInt64, count: Int) -> Int:
+    return Int(external_call["moxi_host_begin_active_ink_layer", Int64](epoch, UInt64(count)))
+
+
+def end_active_ink_layer(completed: Int) -> Bool:
+    return external_call["moxi_host_end_active_ink_layer", Int32](UInt64(completed)) != 0
+
+
+def begin_ink_opacity(percent: Int):
+    external_call["moxi_host_begin_ink_opacity", NoneType](Int32(percent))
+
+
+def end_ink_opacity():
+    external_call["moxi_host_end_ink_opacity", NoneType]()
+
+
+def end_ink_layer(completed: Int) -> Bool:
+    return external_call["moxi_host_end_ink_layer", Int32](UInt64(completed)) != 0
 
 
 trait HostedApp:
@@ -44,6 +141,29 @@ trait HostedApp:
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         ...
+
+    @staticmethod
+    def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
+        """Classify a bounded prefix without consuming the document stream."""
+        return IMPORT_REJECT
+
+    @staticmethod
+    def import_drawing(context: DocumentTransfer) -> Int32:
+        """Optional background read, with no access to window or presenter state."""
+        return 0
+
+    @staticmethod
+    def import_paths(context: DocumentTransfer) -> Int32:
+        """Optional ordinary SVG import on the library worker."""
+        return 0
+
+    def drawing_copy(mut self, context: DocumentTransfer, first: Bool) -> Int32:
+        """Emit one history-free record on the window thread, returning failure, more or done."""
+        return 0
+
+    def ink_input(mut self, sample: InkInput):
+        """Opt-in stylus events delivered in viewport coordinates."""
+        pass
 
     def text_input(mut self, id: Int32, value: String):
         """Receive a native editor's complete UTF-8 value for a stable field ID."""

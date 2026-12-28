@@ -4,6 +4,8 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_dir"
 
+python3 scripts/check_app_boundary.py
+python3 -m unittest discover -s tests -p 'test_app_boundary.py'
 git diff --check
 git diff --cached --check
 bash -n scripts/package_workbench_app.sh

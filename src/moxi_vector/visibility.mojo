@@ -1,0 +1,320 @@
+"""Portable, paint-order width bounds with optional 32-mark union blocks.
+
+One cache per Layer.slots display list; positions are not global mark ids.
+Read hidden/layer style from the model at draw time. Update on every geometry
+change, including preview/cancel and undo/redo; length alone is not a revision.
+A byte-capped cached prefix is followed by an always-visible uncached tail.
+No points, ids, visibility flags or query-result arrays are copied here.
+"""
+from std.collections import List
+from std.math import isfinite
+from std.sys import size_of
+from .ink import InkVertex
+
+comptime VISIBILITY_BLOCK = 32
+comptime VISIBILITY_MAX_BYTES = 64*1024*1024
+
+
+@fieldwise_init
+struct InkBounds(ImplicitlyCopyable, Equatable):
+    var x0: Float64
+    var y0: Float64
+    var x1: Float64
+    var y1: Float64
+
+    @staticmethod
+    def empty() -> Self:
+        return Self(1,1,-1,-1)
+
+    @staticmethod
+    def uncullable() -> Self:
+        var infinity = Float64(1)/Float64(0)
+        return Self(-infinity,-infinity,infinity,infinity)
+
+    def valid(self) -> Bool:
+        return (isfinite(self.x0) and isfinite(self.y0) and isfinite(self.x1)
+                and isfinite(self.y1) and self.x0 <= self.x1 and self.y0 <= self.y1)
+
+    def is_empty(self) -> Bool:
+        return self.x0 > self.x1 or self.y0 > self.y1
+
+    def safe(self) -> Self:
+        if self.valid() or self == Self.empty():
+            return self
+        return Self.uncullable()
+
+    def overlaps(self, other: Self) -> Bool:
+        return (not self.is_empty() and not other.is_empty() and self.x0 <= other.x1
+                and self.y0 <= other.y1 and self.x1 >= other.x0 and self.y1 >= other.y0)
+
+    def contains(self, other: Self) -> Bool:
+        return (not other.is_empty() and self.x0 <= other.x0 and self.y0 <= other.y0
+                and self.x1 >= other.x1 and self.y1 >= other.y1)
+
+    def union(self, other: Self) -> Self:
+        if self.is_empty():
+            return other
+        if other.is_empty():
+            return self
+        return Self(min(self.x0,other.x0),min(self.y0,other.y0),
+                    max(self.x1,other.x1),max(self.y1,other.y1))
+
+
+def ink_bounds(points: List[InkVertex]) -> InkBounds:
+    """O(points), constant scratch. Disc AABBs also contain every quad vertex.
+
+    Invalid input fails open. Empty input has canonical empty bounds. No model
+    mutation, simplification or author-point copy occurs.
+    """
+    var result = InkBounds.empty()
+    for p in points:
+        if (not isfinite(p.x) or not isfinite(p.y) or not isfinite(p.width)
+                or abs(p.x)>1e12 or abs(p.y)>1e12 or p.width<0 or p.width>1e6):
+            return InkBounds.uncullable()
+        var radius = p.width/2
+        # Outward numerical guard covers normal/quad arithmetic at large coords.
+        var guard = 8e-15*max(1.0,max(radius,max(abs(p.x),abs(p.y))))
+        result = result.union(InkBounds(p.x-radius-guard,p.y-radius-guard,
+                                       p.x+radius+guard,p.y+radius+guard))
+    return result
+
+
+def paint_position(slots: List[Int], global_slot: Int) -> Int:
+    """Binary search actual Studio's monotone per-layer slots, or -1."""
+    var lo = 0
+    var hi = len(slots)
+    while lo < hi:
+        var mid = lo+(hi-lo)//2
+        if slots[mid] < global_slot:
+            lo = mid+1
+        else:
+            hi = mid
+    if lo<len(slots) and slots[lo] == global_slot:
+        return lo
+    return -1
+
+
+struct PaintVisibility(Movable):
+    var _boxes: List[InkBounds]
+    var _blocks: List[InkBounds]
+    var _all: InkBounds
+    var _generation: UInt64
+    var max_bytes: Int
+    var use_blocks: Bool
+
+    def __init__(out self, max_bytes: Int = 8*1024*1024, use_blocks: Bool = True):
+        self._boxes = List[InkBounds]()
+        self._blocks = List[InkBounds]()
+        self._all = InkBounds.empty()
+        self._generation = 0
+        self.max_bytes = max(0,min(VISIBILITY_MAX_BYTES,max_bytes))
+        self.use_blocks = use_blocks
+
+    # Single-step access for input queries that cannot block until the next
+    # visible object. Positions at or beyond count() need the uncached path.
+    def generation(self) -> UInt64:
+        return self._generation
+
+    def storage_identity(self) -> Int:
+        return Int(self._boxes.unsafe_ptr())
+
+    def prefix_overlaps(self, view: InkBounds) -> Bool:
+        return self._all.overlaps(view)
+
+    def block_overlaps(self, block: Int, view: InkBounds) -> Bool:
+        return self._blocks[block].overlaps(view)
+
+    def cached_bounds(self, position: Int) -> InkBounds:
+        return self._boxes[position]
+
+    def count(self) -> Int:
+        return len(self._boxes)
+
+    def retained_bytes(self) -> Int:
+        return (self._boxes.capacity()+self._blocks.capacity())*size_of[InkBounds]()
+
+    def clear(mut self):
+        """Discard cached rows, retain allocated capacity for reuse."""
+        self._boxes.clear()
+        self._blocks.clear()
+        self._all = InkBounds.empty()
+        self._generation += 1
+
+    def release(mut self):
+        """Discard all cached rows and release both backing allocations."""
+        self._boxes = List[InkBounds]()
+        self._blocks = List[InkBounds]()
+        self._all = InkBounds.empty()
+        self._generation += 1
+
+    @always_inline
+    def previous_candidate(self, before: Int, view: InkBounds) -> Int:
+        """Topmost candidate before a layer position. Callers exact-test it.
+
+        Unindexed rows always participate. Hiding a mark does not invalidate
+        paint positions, so a sweep can reuse this traversal without a list.
+        """
+        if before > len(self._boxes) or not view.valid():
+            return before-1
+        if not self._all.overlaps(view):
+            return -1
+        var i = before
+        while i > 0:
+            i -= 1
+            if self.use_blocks and (i%32 == 31 or i+1 == len(self._boxes)):
+                if not self._blocks[i//32].overlaps(view):
+                    i -= i%32
+                    continue
+            if self._boxes[i].overlaps(view):
+                return i
+        return -1
+
+    def _room(mut self, requested_limit: Int) -> Bool:
+        var limit = max(0,min(VISIBILITY_MAX_BYTES,self.max_bytes))
+        if requested_limit>=0:
+            limit = min(limit,requested_limit)
+        if self.retained_bytes()>limit:
+            return False
+        var rows = len(self._boxes)+1
+        var blocks = (rows+31)//32 if self.use_blocks else 0
+        var row_cap = self._boxes.capacity()
+        var block_cap = self._blocks.capacity()
+        if rows>row_cap:
+            row_cap = max(32,2*row_cap)
+        if blocks>block_cap:
+            block_cap = max(1,2*block_cap)
+        # If geometric growth would exceed the byte budget, use only the room
+        # remaining after the required block capacity. Failure keeps the prefix.
+        row_cap = min(row_cap,max(0,limit//size_of[InkBounds]()-block_cap))
+        if row_cap<rows or (row_cap+block_cap)*size_of[InkBounds]()>limit:
+            return False
+        self._boxes.reserve(row_cap)
+        self._blocks.reserve(block_cap)
+        if self.retained_bytes()>limit:
+            # Defensive against a future stdlib capacity-rounding change.
+            self.release()
+            return False
+        return True
+
+    def append(mut self, bounds: InkBounds, max_bytes: Int = -1) -> Bool:
+        """Append the next paint ordinal; on False draw all uncached tail rows.
+
+        Append only while count matches the next layer ordinal. After a byte-cap
+        failure the caller must not append later rows out of order.
+        """
+        if not self._room(max_bytes):
+            return False
+        var box = bounds.safe()
+        var position = len(self._boxes)
+        self._boxes.append(box)
+        if self.use_blocks:
+            if position%32 == 0:
+                self._blocks.append(box)
+            else:
+                self._blocks[position//32] = self._blocks[position//32].union(box)
+        self._all = self._all.union(box)
+        self._generation += 1
+        return True
+
+    def append_at(mut self, position: Int, bounds: InkBounds, max_bytes: Int = -1) -> Bool:
+        """Safer append when the model may have an uncached tail or was cleared."""
+        if position != len(self._boxes):
+            return False
+        return self.append(bounds,max_bytes)
+
+    def _rebuild_block(mut self, block: Int):
+        if not self.use_blocks:
+            return
+        var box = InkBounds.empty()
+        for i in range(block*32,min(len(self._boxes),(block+1)*32)):
+            box = box.union(self._boxes[i])
+        self._blocks[block] = box
+
+    def update(mut self, position: Int, bounds: InkBounds) -> Bool:
+        """Replace one row; at most 32 bounds merge after source-bound computation."""
+        if position<0 or position>=len(self._boxes):
+            return False
+        var box = bounds.safe()
+        self._boxes[position] = box
+        self._rebuild_block(position//32)
+        # Grow-only shortcut bound; stale supersets are conservative after edits.
+        self._all = self._all.union(box)
+        self._generation += 1
+        return True
+
+    def invalidate(mut self, position: Int) -> Bool:
+        """Mark a changing stroke uncullable until exact bounds are available."""
+        return self.update(position,InkBounds.uncullable())
+
+    def truncate(mut self, count: Int):
+        """Append undo: discard cached ordinals beyond the new layer length."""
+        var keep = max(0,count)
+        if keep>=len(self._boxes):
+            self._generation += 1
+            return
+        if keep == 0:
+            self.clear()
+            return
+        while len(self._boxes)>keep:
+            _ = self._boxes.pop()
+        while len(self._blocks)>(keep+31)//32:
+            _ = self._blocks.pop()
+        if self.use_blocks:
+            self._rebuild_block((keep-1)//32)
+        self._generation += 1
+
+
+struct VisibilityCursor(ImplicitlyCopyable):
+    var position: Int
+    var total_count: Int
+    var cached_count: Int
+    var view: InkBounds
+    var generation: UInt64
+    var storage_identity: Int
+    var all_visible: Bool
+    var use_blocks: Bool
+    var bounds_tested: Int
+    var blocks_tested: Int
+    var fallback_rows: Int
+
+    def __init__(out self, index: PaintVisibility, view: InkBounds, total_count: Int,
+                 start: Int = 0, padding: Float64 = 0):
+        self.total_count = max(0,total_count)
+        self.position = max(0,min(start,self.total_count))
+        self.cached_count = min(index.count(),self.total_count)
+        self.generation = index._generation
+        self.storage_identity = Int(index._boxes.unsafe_ptr())
+        self.use_blocks = index.use_blocks
+        self.bounds_tested = 0
+        self.blocks_tested = 0
+        self.fallback_rows = 0
+        self.view = view
+        self.all_visible = not view.valid() or not isfinite(padding) or padding<0
+        if not self.all_visible:
+            self.view = InkBounds(view.x0-padding,view.y0-padding,view.x1+padding,view.y1+padding)
+            self.all_visible = not self.view.valid() or self.view.contains(index._all)
+
+    @always_inline
+    def next(mut self, index: PaintVisibility) raises -> Int:
+        """Next candidate paint position or -1. No mutation during a query."""
+        if self.generation != index._generation or self.storage_identity != Int(index._boxes.unsafe_ptr()):
+            raise Error("Visibility changed during query; restart the frame")
+        while self.position<self.total_count:
+            var i = self.position
+            if i>=self.cached_count:
+                self.position += 1
+                self.fallback_rows += 1
+                return i
+            if self.all_visible:
+                self.position += 1
+                return i
+            if self.use_blocks and i%32 == 0:
+                self.blocks_tested += 1
+                if not index._blocks[i//32].overlaps(self.view):
+                    self.position = min(self.cached_count,i+32)
+                    continue
+            self.position += 1
+            self.bounds_tested += 1
+            if index._boxes[i].overlaps(self.view):
+                return i
+        return -1

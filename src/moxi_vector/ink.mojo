@@ -1,0 +1,346 @@
+"""Portable pressure ink: retained actual samples and bounded live geometry.
+
+The editable source is `samples`, never the disposable predictions. Each
+accepted point has a round disc of radius width/2 and each adjacent pair a
+filled quad. Fill their union once (nonzero winding, consistent contour
+orientation) for translucent ink; painting overlapping pieces separately is
+only correct for opaque ink. These are preview primitives, not a Boolean
+expanded editable outline or a fitted Bezier path.
+"""
+from std.collections import List
+from std.math import isfinite, sqrt
+
+
+struct InkSample(ImplicitlyCopyable):
+    var id: Int
+    var x: Float64
+    var y: Float64
+    var pressure: Float64
+    var time: Float64
+
+    def __init__(out self, id: Int, x: Float64, y: Float64,
+                 pressure: Float64 = 1, time: Float64 = 0):
+        self.id = id
+        self.x = x
+        self.y = y
+        self.pressure = pressure
+        self.time = time
+
+    def valid(self) -> Bool:
+        # Explicitly reject inputs that could overflow geometric arithmetic.
+        return (isfinite(self.x) and isfinite(self.y)
+                and abs(self.x) <= 1e12 and abs(self.y) <= 1e12
+                and isfinite(self.pressure) and isfinite(self.time))
+
+
+@fieldwise_init
+struct BrushTip(Equatable, ImplicitlyCopyable):
+    var value: Int
+    comptime ROUND = Self(0)
+    comptime TAPER = Self(1)
+    comptime ANGLED = Self(2)
+
+
+struct InkBrush(ImplicitlyCopyable):
+    var width: Float64
+    var min_width: Float64
+
+    var tip: BrushTip
+    var smooth: Float64
+
+    def __init__(out self, width: Float64 = 6, min_width: Float64 = 0.5,
+                 tip: BrushTip = BrushTip.ROUND, smooth: Float64 = 0):
+        self.tip = tip
+        self.smooth = min(Float64(1), max(Float64(0), smooth)) if isfinite(smooth) else 0
+        self.width = 6
+        if isfinite(width):
+            self.width = max(0.001, min(1e6, width))
+        self.min_width = 0.5
+        if isfinite(min_width):
+            self.min_width = max(0.001, min(self.width, min_width))
+        self.min_width = min(self.width, self.min_width)
+
+    def pressure_width(self, pressure: Float64) -> Float64:
+        return self.min_width + (self.width-self.min_width)*max(0.0, min(1.0, pressure))
+
+
+@fieldwise_init
+struct InkVertex(ImplicitlyCopyable):
+    var x: Float64
+    var y: Float64
+    var width: Float64
+
+
+@fieldwise_init
+struct InkQuad(ImplicitlyCopyable):
+    var a: InkVertex
+    var b: InkVertex
+    var c: InkVertex
+    var d: InkVertex
+
+
+def ink_vertex(sample: InkSample, brush: InkBrush) -> InkVertex:
+    return InkVertex(sample.x, sample.y, brush.pressure_width(sample.pressure))
+
+
+def ink_quad(start: InkVertex, end: InkVertex) -> InkQuad:
+    """A bounded bevel strip; endpoint discs cover round caps and joins.
+
+    Zero-length segments retain both samples. Their quad is degenerate and
+    the two endpoint discs still preserve a pressure change at contact.
+    """
+    var dx = end.x-start.x
+    var dy = end.y-start.y
+    var length = sqrt(dx*dx+dy*dy)
+    var nx: Float64 = 0
+    var ny: Float64 = 1
+    if length > 1e-12:
+        nx = -dy/length
+        ny = dx/length
+    var r0 = start.width/2
+    var r1 = end.width/2
+    return InkQuad(InkVertex(start.x+nx*r0, start.y+ny*r0, 0),
+                   InkVertex(start.x-nx*r0, start.y-ny*r0, 0),
+                   InkVertex(end.x-nx*r1, end.y-ny*r1, 0),
+                   InkVertex(end.x+nx*r1, end.y+ny*r1, 0))
+
+
+@fieldwise_init
+struct InkState(Equatable, ImplicitlyCopyable):
+    var value: Int
+    comptime IDLE = Self(0)
+    comptime ACTIVE = Self(1)
+    comptime FINISHED = Self(2)
+    comptime CANCELLED = Self(3)
+
+
+struct LiveInk(ImplicitlyCopyable):
+    """Append-only ink with a small, explicit late-estimate correction window.
+
+    IDs increase for new actual samples; corrections reuse an existing ID in
+    the last CORRECTION_WINDOW samples. Times must remain ordered. False from
+    append means rejected input and must be surfaced by the host, not counted
+    as accepted. No accepted actual samples are decimated or overwritten by
+    predictions. Reserve ahead to remove list growth from input callbacks.
+
+    begin clears the previous stroke: the owner must move/copy a finished
+    stroke into its document before beginning another. finish seals actual
+    geometry immediately; it starts no background work. Brush is fixed for
+    one stroke. Public lists are read-only by convention.
+    """
+    comptime CORRECTION_WINDOW = 128
+    comptime MAX_PREDICTIONS = 16
+    var brush: InkBrush
+    var state: InkState
+    var samples: List[InkSample]
+    var points: List[InkVertex]
+    var quads: List[InkQuad]
+    var predictions: List[InkSample]
+    var predicted_points: List[InkVertex]
+    var predicted_quads: List[InkQuad]
+    var geometry_updates: Int
+    var last_geometry_updates: Int
+
+    def __init__(out self, brush: InkBrush = InkBrush()):
+        self.brush = brush
+        self.state = InkState.IDLE
+        self.samples = List[InkSample]()
+        self.points = List[InkVertex]()
+        self.quads = List[InkQuad]()
+        self.predictions = List[InkSample]()
+        self.predicted_points = List[InkVertex]()
+        self.predicted_quads = List[InkQuad]()
+        self.geometry_updates = 0
+        self.last_geometry_updates = 0
+
+    def __init__(out self, *, copy: Self):
+        self.brush = copy.brush
+        self.state = copy.state
+        self.samples = copy.samples.copy()
+        self.points = copy.points.copy()
+        self.quads = copy.quads.copy()
+        self.predictions = copy.predictions.copy()
+        self.predicted_points = copy.predicted_points.copy()
+        self.predicted_quads = copy.predicted_quads.copy()
+        self.geometry_updates = copy.geometry_updates
+        self.last_geometry_updates = copy.last_geometry_updates
+
+    def reserve(mut self, sample_count: Int):
+        """Call outside input delivery; amortized append alone can reallocate."""
+        var count = max(0, sample_count)
+        self.samples.reserve(count)
+        self.points.reserve(count)
+        self.quads.reserve(count)
+        self.predictions.reserve(Self.MAX_PREDICTIONS)
+        self.predicted_points.reserve(Self.MAX_PREDICTIONS)
+        self.predicted_quads.reserve(Self.MAX_PREDICTIONS)
+
+    def clear_predictions(mut self):
+        self.predictions.clear()
+        self.predicted_points.clear()
+        self.predicted_quads.clear()
+
+    def begin(mut self):
+        self.samples.clear()
+        self.points.clear()
+        self.quads.clear()
+        self.clear_predictions()
+        self.geometry_updates = 0
+        self.last_geometry_updates = 0
+        self.state = InkState.ACTIVE
+
+    def _shape(self, i: Int) -> InkVertex:
+        """A compact local filter. Pin the actual tip, endpoints and sharp corners."""
+        var n = len(self.samples)
+        var p = self.samples[i]
+        var v = ink_vertex(p, self.brush)
+        var a = self.samples[max(0, i-1)]
+        var b = self.samples[min(n-1, i+1)]
+        var dx = b.x-a.x
+        var dy = b.y-a.y
+        if i > 0 and i+1 < n and self.brush.smooth > 0:
+            var ax = p.x-a.x
+            var ay = p.y-a.y
+            var bx = b.x-p.x
+            var by = b.y-p.y
+            var la = sqrt(ax*ax+ay*ay)
+            var lb = sqrt(bx*bx+by*by)
+            var dot = ax*bx + ay*by
+            if la > 1e-9 and lb > 1e-9 and dot > 0:
+                # Uneven event spacing on a straight line must not slide a node.
+                var amount = 0.65*self.brush.smooth*min(1.0, dot/(la*lb))
+                v.x += amount*(bx*la-ax*lb)/(la+lb)
+                v.y += amount*(by*la-ay*lb)/(la+lb)
+        if self.brush.tip == BrushTip.ANGLED:
+            # Project an elliptical nib at -30 degrees onto the path normal.
+            # Keep round joins and cap geometry in the editable width model.
+            var length2 = dx*dx+dy*dy
+            if length2 > 1e-12:
+                var cross = 0.5*dx+0.8660254037844386*dy
+                v.width *= sqrt(0.04 + 0.96*cross*cross/length2)
+        elif self.brush.tip == BrushTip.TAPER and n > 2:
+            # Local finite support keeps pen-up O(1). Short taps remain dots.
+            var edge = min(i, n-1-i)
+            var strength = min(1.0, Float64(n-2)/5)
+            v.width *= 1-0.9*strength*max(0.0, 1-Float64(edge)/4)
+        return v
+
+    def _reshape(mut self, index: Int):
+        var n = len(self.samples)
+        var first = max(0, index-1)
+        var stop = min(n, index+2)
+        if self.brush.tip == BrushTip.TAPER and index+1 == n:
+            first = 0 if n <= 7 else max(0, n-5)
+        for i in range(first, stop):
+            self.points[i] = self._shape(i)
+        var start_edge = max(1, first)
+        var stop_edge = min(n, stop+1)
+        for i in range(start_edge, stop_edge):
+            self.quads[i-1] = ink_quad(self.points[i-1], self.points[i])
+        self.last_geometry_updates += stop-first + stop_edge-start_edge
+
+    def append(mut self, sample: InkSample) -> Bool:
+        self.last_geometry_updates = 0
+        if self.state != InkState.ACTIVE or not sample.valid():
+            return False
+        var count = len(self.samples)
+        var index = count
+        if count > 0 and sample.id <= self.samples[count-1].id:
+            index = -1
+            for i in range(max(0, count-Self.CORRECTION_WINDOW), count):
+                if self.samples[i].id == sample.id:
+                    index = i
+                    break
+            if index < 0:
+                return False
+        if index > 0 and sample.time < self.samples[index-1].time:
+            return False
+        if index+1 < count and sample.time > self.samples[index+1].time:
+            return False
+        self.clear_predictions()
+        var vertex = ink_vertex(sample, self.brush)
+        if index == count:
+            self.samples.append(sample)
+            self.points.append(vertex)
+            self.last_geometry_updates = 1
+            if count > 0:
+                self.quads.append(ink_quad(self.points[count-1], vertex))
+                self.last_geometry_updates += 1
+        else:
+            self.samples[index] = sample
+            self.points[index] = vertex
+            self.last_geometry_updates = 1
+            if index > 0:
+                self.quads[index-1] = ink_quad(self.points[index-1], vertex)
+                self.last_geometry_updates += 1
+            if index+1 < count:
+                self.quads[index] = ink_quad(vertex, self.points[index+1])
+                self.last_geometry_updates += 1
+        if self.brush.smooth > 0 or self.brush.tip != BrushTip.ROUND:
+            self._reshape(index)
+        self.geometry_updates += self.last_geometry_updates
+        return True
+
+    def set_predictions(mut self, predicted: List[InkSample]):
+        """Replace up to 16 display-only points; never extend actual geometry."""
+        self.clear_predictions()
+        for i in range(min(Self.MAX_PREDICTIONS, len(predicted))):
+            if not self.append_prediction(predicted[i]):
+                break
+
+    def append_prediction(mut self, sample: InkSample) -> Bool:
+        """Append one display-only event in O(1); False means invalid/full."""
+        if self.state != InkState.ACTIVE or len(self.points) == 0:
+            return False
+        if not sample.valid() or len(self.predictions) >= Self.MAX_PREDICTIONS:
+            return False
+        var previous = self.points[len(self.points)-1]
+        var previous_time = self.samples[len(self.samples)-1].time
+        if len(self.predictions) > 0:
+            previous = self.predicted_points[len(self.predicted_points)-1]
+            previous_time = self.predictions[len(self.predictions)-1].time
+        if sample.time < previous_time:
+            return False
+        var point = ink_vertex(sample, self.brush)
+        self.predictions.append(sample)
+        self.predicted_points.append(point)
+        self.predicted_quads.append(ink_quad(previous, point))
+        return True
+
+    def finish(mut self):
+        self.clear_predictions()
+        if self.state == InkState.ACTIVE:
+            self.state = InkState.FINISHED
+
+    def take_finished(mut self) -> Self:
+        """Seal and move the complete stroke out in O(1); reset self to IDLE.
+
+        The returned owner holds samples, points and quads. It may move its
+        points into a document without copying. Reserve a new live buffer
+        outside input delivery (or swap in a reusable empty buffer).
+        """
+        self.finish()
+        var result = Self(self.brush)
+        swap(self, result)
+        return result^
+
+    def cancel(mut self):
+        self.samples.clear()
+        self.points.clear()
+        self.quads.clear()
+        self.clear_predictions()
+        self.state = InkState.CANCELLED
+        self.last_geometry_updates = 0
+
+
+def rebuild_ink(samples: List[InkSample], brush: InkBrush,
+                mut points: List[InkVertex], mut quads: List[InkQuad]) -> Int:
+    """Intentionally naive baseline: reconstruct every point and segment."""
+    points.clear()
+    quads.clear()
+    for sample in samples:
+        points.append(ink_vertex(sample, brush))
+        var count = len(points)
+        if count > 1:
+            quads.append(ink_quad(points[count-2], points[count-1]))
+    return len(points)+len(quads)

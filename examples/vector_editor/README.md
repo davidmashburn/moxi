@@ -1,0 +1,91 @@
+# Moxi Ink
+
+Moxi Ink is a vector drawing prototype. The same [portable Mojo workspace](../mobile/vector-editor/application.mojo) and [geometry and document model](../../src/moxi_vector/) run on iPad, iPhone and Apple silicon Macs through UIKit and Mac Catalyst, on [ARM64 Android](web-and-android.md#native-android) through the NDK and native Canvas, and on the [web](web-and-android.md#web) through WebAssembly. The browser host accepts pen input from Wacom and other tablets when the browser exposes pen events. See the [platform test matrix](web-and-android.md#verification) for hardware limits.
+
+The [application](../mobile/vector-editor/) uses portable Mojo throughout.
+[Shortcuts](../mobile/vector-editor/shortcuts.mojo), document limits and editable
+SVG recognition belong to the portable code. Moxi provides [document services](../../src/moxi/host_documents.mojo),
+[tool icons](../../src/moxi/tool_icons.mojo) and [input and drawing APIs](../../src/moxi/app_host.mojo).
+The shared host supplies the picker, storage, artwork and native input events.
+The checks and benchmarks in this directory run separately from the app.
+See the [application boundary](../../ARCHITECTURE.md#application-boundary).
+
+[![A moth drawn and exported on the iPad simulator](fixtures/moth.svg)](fixtures/moth.svg)
+
+The [moth](fixtures/moth.svg) is a real Plain SVG export from the app. Its 19 paths include cubic wings, stroked antennae, two tiny arc-based highlights and a rounded frame. Use it to practice editing, or start with a blank drawing.
+
+## Run
+
+On an Apple silicon Mac with Xcode, the appropriate SDKs and the repository's Pixi environment, follow the [locked setup](../../README.md#quick-start), then run these commands from the repository root.
+
+```sh
+pixi run bash scripts/ios_build.sh vector-editor mac
+open output/mac-catalyst/vector-editor/MoxiHost.app
+```
+
+For a booted simulator, use its UDID in place of `$DEVICE`. The drawing library belongs to the app installation. Removing the app can remove the library.
+
+```sh
+pixi run bash scripts/ios_build.sh vector-editor simulator
+xcrun simctl install "$DEVICE" output/ios-host-sim/vector-editor/MoxiHost.app
+xcrun simctl launch "$DEVICE" org.moxi.vector-editor
+```
+
+`pixi run bash scripts/ios_build.sh vector-editor device` produces an unsigned generic iOS device build. Installing on physical hardware requires provisioning and signing.
+
+## Draw the moth
+
+1. **Sketch.** Tap the brush at the top, choose Sketch and draw a guide. Try the five colors or the native color well. The bottom slider sets diameter. Open the brush panel to adjust smoothing or hide the tools. The corner arrow brings them back. Each preset remembers its last color, size and smoothing during this session.
+2. **Ink.** In Layers reduce the sketch opacity to 50%, lock the layer and add a layer above it. Use Ink for a round line, Taper for a variable profile or Angle for a broad nib. Tilt changes line width with the direction of a leaning Apple Pencil. Vertical Pencil, finger and mouse strokes use the Angle profile. Caps stay round. Widths remain editable after saving. Use Fill to draw a solid freehand silhouette. The eraser removes entire intersected marks. Undo restores one sweep. Large drawings show the cursor while hits accumulate. Use Cancel or Escape during processing to keep the original marks.
+3. **Construct.** The target icon in Brushes toggles snapping for Pen anchors, shape corners and node moves. A purple sight marks a nearby anchor or center. Locked guides can attract a snap. Choose Pen. Tap to place corners and drag to pull a pair of handles. Back removes the last anchor. Finish keeps the path open, Close joins its ends and Fill makes a solid closed shape. A pair of dragged anchors can describe an entire wing. Use Shape for ellipses, rectangles, rounded rectangles or stars. Toggle equal sides and fill or line before dragging.
+4. **Refine.** Choose Edit → Nodes and touch the artwork. Move an anchor or a cubic control, insert a midpoint on a curve, or adjust a freehand stroke's width with its offset grip. **Pen copy** fits the selected freehand line to editable curves. It keeps the original and places a copy 16 screen points down and right. The selected sample becomes an anchor and sets one constant width for the copy. Use Cancel during a long fit. Tight details can change below the half-screen-point centerline tolerance at the current zoom.
+5. **Select.** Box and Lasso select artwork touched by the region on the current visible, unlocked layer. Drag the selection to move it. **Same RGB** (eyedropper on compact screens) selects every mark matching the first selected mark’s color on this layer, regardless of alpha. Tap again or press Escape to keep the previous selection during a scan. Stage a color in the well and tap Apply to recolor in one step. Each object's alpha survives.
+6. **Repeat.** Duplicate offsets a copy. Mirror L/R and Mirror T/B place a reflected copy across the page centerline. **Transform** rotates and resizes a copy about the center of the selection bounds. Use the sliders for an arbitrary angle and 25–200% size, or tap the quarter-turn and half/double buttons. Choose whether to scale stroke widths. The blue preview shows centerlines for small selections and a bounding box for larger ones. Tap Copy to apply or Cancel to keep the original selection. Each copy operation supports up to 4,096 objects, 65,536 points or knots and a 2 MiB command. The copies become the new selection. Trash deletes the selection in one step.
+7. **Inspect.** Pinch to zoom, pan with two fingers, and tap Fit to return. Two- and three-finger taps undo and redo. Use the layer arrows to return to the guide, hide it, then reselect the ink layer.
+8. **Save.** Open Files to choose a drawing or create a new one. Save an editable SVG before exchanging a drawing. Open SVG creates a separate drawing from a supported file. Try selecting a wing in the supplied moth and pulling one of its handles. Quit and relaunch, then undo the edit.
+
+With a hardware keyboard, focus the canvas. Use B for the brush, E for the eraser, P for Pen, V for Box, N for nodes, ⌘D to duplicate, Delete to remove the selection, Escape to cancel a draft or dismiss editing, L for layers, Tab for focus mode, ⌘0 for Fit, ⌘Z and ⇧⌘Z for history and ⇧⌘E for Plain SVG. Commands depend on the current tool, focus and document state.
+
+## Draw the marigold
+
+[![Ten petals and a ring of green dots created with Radial repeat](fixtures/marigold.svg)](fixtures/marigold.svg)
+
+1. Open a new portrait page. In the top half, layer three narrow filled ellipses in gold, red and black. Place their lower tips just above the page center. Add a small green circle beside the top.
+2. Use **Edit → Box** to select the four shapes. Choose **Transform → Radial** and set the count to **10 total**. The original counts as one. The outlines show where the other petals will land.
+3. Tap **Copy**. The nine rotations add 36 independently editable shapes. Undo removes them together, including after a relaunch. Add three concentric dots at the center to complete the [43-path drawing](fixtures/marigold.svg).
+4. Try 3–16 repeats. The pivot is the page center. Anything beyond the page is clipped. The copy limits apply to all new objects together, including derived curve samples. Cancel or Escape discards the preview or an unfinished repeat.
+
+Open [the editable Marigold](fixtures/marigold.ink.svg) with **Files → Open SVG** to try changing individual petals. This copy has all 43 shapes. It starts a new undo history.
+
+## Choose a file
+
+| Operation | What it keeps | What to watch for |
+| --- | --- | --- |
+| Local drawing | Journal of edits, including undo and redo across launches | Let pending writes settle. Treat a recovery or unsaved warning as a reason to export before leaving. |
+| Save a copy without history | Current document with editable marks and layer state | Starts a separate history. The original still occupies disk space. It can take more space to copy a pristine drawing. |
+| Save editable SVG | Visible artwork plus Moxi data for editing, including hidden layers | Hidden material is in the file. External editors may change or remove the private data. Keep a separate original. |
+| Plain SVG | Visible artwork and vector outlines | Freehand widths become geometry. Opening an arbitrary SVG is limited to the [import subset](svg_import.md). |
+| PNG | Visible artwork on a transparent background | Raster output has a fixed resolution. Choose the scale in Files. |
+
+Files shows the mark and layer counts, including artwork on hidden layers. Erased marks are excluded. **Journal** shows the space left in this drawing’s 128 MiB edit history after queued writes. It rounds down and does not measure device storage. Saving without history creates a separate drawing and leaves the original on disk.
+
+A local drawing can be too large for interchange. Editable SVG allows a 110 MiB model and a 256 MiB file. Plain SVG has the same file limit, and the ordinary importer reads up to 32 MiB. On a large drawing you may see **Sizing data** and **Sizing art** before writing starts. Tap **Stop** to cancel. If editable SVG is unavailable, try a copy without history for continued editing or Plain SVG for visual exchange. Test a saved copy before deleting the original.
+
+If **Stroke full** appears, lift to finish the current line before drawing more. If **Drawing nearly full** appears, open Files and save a copy without history. The app opens the new copy. Confirm the artwork is intact and check Files for remaining space before continuing. **Edit too large** means the latest operation was skipped. The previous artwork and redo history remain available. If saving is busy, wait for earlier edits to finish and retry. A disk-full or unsaved warning is different. Keep the window open and export the current artwork to storage with space available.
+
+If a file contains an unsupported SVG feature, opening should fail as a unit. A local edit to an imported drawing does not overwrite the source. Use the [library notes](library.md), [editable format](drawing_svg.md) and [PNG notes](raster.md) for implementation details.
+
+## Verify
+
+```sh
+pixi run bash scripts/test_vector_editor.sh
+pixi run bash scripts/test_mobile_apps.sh
+pixi run python3 scripts/apple_boundary.py
+pixi run mojo run -I src -I examples/mobile/vector-editor examples/vector_editor/color_check.mojo --million
+```
+
+Set `MOXI_VECTOR_INKSCAPE=1` for the optional Inkscape round-trip checks. The Python running the validation script needs Pillow. For a manual regression, repeat the drawing steps, then force a fresh launch after a move, recolor and multi-object deletion. Undo each in reverse and check that the layer order, opacity and anchors return. Compare Plain SVG in Inkscape and inspect PNG over a checkerboard. Repeat in portrait, landscape and a narrow window.
+
+## Scope
+
+This prototype covers freehand illustration, editable paths, selection and interchange. It has no full SVG DOM, text layout, gradients, compound-path boolean tools, blend effects, Illustrator file reader or print workflow. A million simple objects in a benchmark does not establish a million arbitrary paths on iPad. Read the [performance notes](performance.md) for what was measured and which limits can be reached first. Physical Pencil latency, palm rejection, memory pressure and sustained frame pacing require hardware measurements.

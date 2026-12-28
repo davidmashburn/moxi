@@ -4,6 +4,7 @@ from std.memory import Pointer
 from std.sys import align_of, size_of
 from application import App
 from moxi import app_host
+from moxi.host_documents import DocumentTransfer
 
 comptime _STATE_HEADER_BYTES = app_host.STATE_ALIGNMENT
 comptime _STATE_EMPTY = UInt8(0)
@@ -25,6 +26,31 @@ def _state[T: app_host.HostedApp]() -> Pointer[T, MutUntrackedOrigin]:
     var base = _storage().unsafe_offset(_STATE_HEADER_BYTES)
     var padding = (-Int(base)) & (align_of[T]() - 1)
     return base.unsafe_offset(padding).unsafe_bitcast[T]()
+
+
+@export
+def moxi_app_import_kind(data: Pointer[UInt8, MutUntrackedOrigin],
+                         length: Int, size: Int) abi("C") -> Int32:
+    if not 0 < length <= 256 or length > size:
+        return 0
+    return Int32(App.import_kind(Span(unsafe_ptr=data, length=length), size))
+
+
+@export
+def moxi_app_import_drawing(context: Int) abi("C") -> Int32:
+    return App.import_drawing(DocumentTransfer(context))
+
+
+@export
+def moxi_app_import_paths(context: Int) abi("C") -> Int32:
+    return App.import_paths(DocumentTransfer(context))
+
+
+@export
+def moxi_app_drawing_copy(context: Int, first: Int32) abi("C") -> Int32:
+    if _initialized():
+        return _state[App]()[].drawing_copy(DocumentTransfer(context), first != 0)
+    return 0
 
 
 @export
@@ -68,3 +94,10 @@ def moxi_app_text_input(id: Int32, value: Pointer[UInt8, MutUntrackedOrigin]) ab
     # The host owns the bytes only for this call. String copies them into
     # managed app memory, preserving non-ASCII text without a fixed byte cap.
     _state[App]()[].text_input(id, String(unsafe_from_utf8_ptr=value))
+
+
+@export
+def moxi_app_ink_input(sample: Pointer[app_host.InkInput, MutUntrackedOrigin]) abi("C"):
+    comptime assert size_of[app_host.InkInput]() == 48
+    if _initialized():
+        _state[App]()[].ink_input(sample[])
