@@ -204,7 +204,7 @@ struct Recovery(Movable):
             knife_wire.decode(studio,data)
         elif len(data) >= 2 and (data[0] == simplify_wire.RECORD or data[0] == simplify_wire.EXPAND
                                    or data[0] == simplify_wire.PREPEND or data[0] == simplify_wire.APPEND
-                                   or data[0] == simplify_wire.ERASE_FILL
+                                   or data[0] == simplify_wire.REPLACE_FILL
                                    or data[0] == simplify_wire.WARP
                                    or data[0] == simplify_wire.DASHES or data[0] == simplify_wire.REDRAW or data[0] == simplify_wire.TO_PATH):
             simplify_wire.decode(studio,data)

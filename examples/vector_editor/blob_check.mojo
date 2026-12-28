@@ -7,6 +7,7 @@ from moxi_vector.blob import blob_target, merge_blob
 from moxi_vector.boolean import curved
 from moxi_vector.gradient import Gradient
 from moxi_vector.nib import Nib
+from moxi_vector.svg_import import import_svg_path
 from moxi_vector.studio import Studio, Mark
 from recovery import Recovery
 import simplify_wire
@@ -72,6 +73,43 @@ def paint(n: Int) raises:
     print(n,"older marks. Blob lookup / union / encode / replay ns",t1-t,t2-t1,t3-t2,t4-t3,"record bytes",size)
 
 
+def bridge() raises:
+    var book = Studio()
+    var islands = import_svg_path("M0 0H40V150H0Z M80 0H120V150H80Z")
+    islands.even_odd = True
+    book.append_curve(islands^,book.color,1,0,filled=True)
+    assert book.move_marks([0],30,10)
+    var brush = Nib(0,100)
+    var replay = Recovery()
+    replay.has_header = True
+    for i in range(2):
+        assert blob_target(book) == 0
+        var y = Float64(40+90*i)
+        var stroke = brush.outline([InkVertex(50,y,20),InkVertex(130,y,20)],4096)
+        var path = merge_blob(book,0,stroke)
+        assert path.compound() == (i == 1) and path.even_odd
+        replay.apply(book,simplify_wire.encode(0,path,simplify_wire.REPLACE_FILL))
+        assert book.curves[0]._knots == path._knots
+    var frame = book.curves[0]._knots.copy()
+    var missed = False
+    try:
+        _ = merge_blob(book,0,brush.outline([InkVertex(90,89,10)],4096))
+    except:
+        missed = True
+    assert missed and book.curves[0]._knots == frame
+    var small = brush.outline([InkVertex(54,89,10)],4096)
+    assert merge_blob(book,0,small).count() == 0
+    var plug = brush.outline([InkVertex(90,85,90)],4096)
+    var sealed = merge_blob(book,0,plug)
+    assert not sealed.compound() and sealed.even_odd
+    book.replace_fill(0,sealed^)
+    book.undo()
+    assert book.curves[0]._knots == frame
+    book.redo()
+    assert not book.curves[0].compound() and len(book.marks) == 1
+    print("Passed translated islands, new hole, no-op, disjoint dab and closing a counter")
+
+
 def barriers() raises:
     var b = Studio()
     b.append_curve(box(),b.color,1,0,filled=True)
@@ -95,5 +133,6 @@ def barriers() raises:
 
 
 def main() raises:
+    bridge()
     barriers()
     paint(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

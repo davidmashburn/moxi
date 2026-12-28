@@ -646,10 +646,32 @@ def exercise(page, args):
             return [r(x,y),r(200,356),r(620,356),gridPaints,gridClears];
         }""",[x,y])
         assert all(141 <= v <= 146 for v in values[:2]) and values[2:] == [255,0,0], values
+    # Bridge the three uprights. The second bar crosses a pair of holes,
+    # leaving four without invalidating the grid.
+    for y in (262,310):
+        page.mouse.move(195,y)
+        page.mouse.down()
+        page.mouse.move(568,y,steps=5)
+        page.mouse.up()
+        counts()
+        values = page.evaluate("""y => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            const r = (x,v) => ctx.getImageData(x,v,1,1).data[0];
+            return [r(310,y),r(475,y),r(310,285),r(475,333),gridPaints,gridClears];
+        }""",y)
+        assert all(141 <= v <= 146 for v in values[:2]) and values[2:] == [255,255,0,0], values
+    button(FILES).click()
+    with page.expect_download() as download:
+        button(PLAIN).click()
+    painted = ET.fromstring(download.value.path().read_bytes()).findall(".//{*}path")
+    merged = [p.get("d").count("M") for p in painted if p.get("fill") == "rgb(32,35,50)"]
+    assert merged == [5], (merged,painted[-1].attrib)
     button("Undo").click()
-    counts()
-    assert page.evaluate("""() => document.querySelector('canvas').getContext('2d')
-        .getImageData(530,450,1,1).data[0]""") == 255
+    page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
+        .getImageData(310,310,1,1).data[0] === 255""")
+    button("Redo").click()
+    page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
+        .getImageData(310,310,1,1).data[0] === 143""")
     print("Clipped Blob unions retain the background image")
 
     # Two selected paths straddle an unselected green bar. The bar must

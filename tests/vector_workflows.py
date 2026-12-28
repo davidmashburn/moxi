@@ -1513,6 +1513,52 @@ def exercise(page, args):
     expect(page.locator("canvas")).to_have_attribute("width","1024")
     print("Passed Knife eraser hole, channel, pressure, cancel, branch, editable reload and narrow controls")
 
+    # Reopen a fill with a hole and remove more material in the same object.
+    load(SVG+b'<rect fill="#1c8875" x="200" y="150" width="400" height="300"/></svg>')
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Erase")
+    page.mouse.click(400,356)
+    click("Apply","Done")
+    first_hole = export()
+    click("Path","Knife")
+    expect(button("Erase")).to_be_disabled()
+    slider("Cut diameter",0)
+    page.mouse.click(400,356)
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Knife")
+    page.mouse.click(500,356)
+    expect(button("Apply")).to_be_enabled()
+    expect_red((400,356,245,255),(450,356,26,30),(500,356,245,255))
+    click("Original")
+    expect_red((400,356,245,255),(500,356,26,30))
+    click("Preview","Apply","Done")
+    holes = export("erase-pair")
+    assert [d.count("M") for d in paths(holes)] == [3], paths(holes)
+    click("Undo")
+    assert export() == first_hole
+    click("Redo")
+    reload()
+    assert export() == holes
+    load(export(title=EDITABLE))
+    assert export() == holes
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(page.locator("canvas")).to_have_attribute("width","360")
+    for label in ("Reverse loop","Break apart","Knife"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("compound-path-phone")
+    click("Knife")
+    expect(button("Erase")).to_be_disabled()
+    expect(button("Pressure")).to_be_enabled()
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    print("Passed repeated erasure, empty sweep, preview, compound phone controls and recovery")
+
     # Knife keeps both halves editable. Cancelling a new pen swipe restores the preview.
     load(ART)
     original = export()
@@ -3642,6 +3688,43 @@ def exercise(page, args):
     assert len(paths(export())) == 1
     expect(button("Redo")).to_be_disabled()
     print("Passed contained Blob no-op and subsequent edge merge")
+
+    # Seal a doorway, then join across the new counter.
+    load(SVG+b'<path fill="#202332" d="M200 150H300V350H500V150H600V450H200Z"/></svg>')
+    doorway = export()
+    click("Brushes, Ink","Blob","Merge","Brushes, Blob")
+    drag(250,280,550,280)
+    roof = export("blob-door")
+    assert [d.count("M") for d in paths(roof)] == [2], paths(roof)
+    expect_red((400,280,30,34),(400,350,245,255),(400,430,30,34))
+    drag(250,350,550,350)
+    panes = export("blob-panes")
+    assert [d.count("M") for d in paths(panes)] == [3], paths(panes)
+    expect_red((400,350,30,34),(400,320,245,255),(400,385,245,255))
+    capture("blob-panes")
+    click("Undo")
+    assert export() == roof
+    page.mouse.click(240,300)
+    expect(button("Redo")).to_be_enabled()
+    click("Redo")
+    reload()
+    assert export() == panes
+    click("Undo","Undo")
+    assert export() == doorway
+    click("Redo","Redo")
+    load(export(title=EDITABLE))
+    assert export() == panes
+    click("Brushes, Ink","Blob","Merge","Brushes, Blob")
+    page.mouse.click(400,320)
+    assert [d.count("M") for d in paths(export())] == [3,1]
+    click("Undo")
+    assert export() == panes
+    load(SVG+b'<path fill-rule="evenodd" fill="#202332" d="M200 150H600V450H200Z M395 295H405V305H395Z"/></svg>')
+    click("Brushes, Ink","Blob","Merge","Brushes, Blob")
+    page.mouse.click(400,356)
+    assert [d.count("M") for d in paths(export("blob-sealed"))] == [1]
+    expect_red((400,356,30,34))
+    print("Passed Blob union with holes, separate paint in a void, covered hole and redo")
 
     # The Blob brush paints the nib area, including a tap and mirrored copies.
     load(LEAF)

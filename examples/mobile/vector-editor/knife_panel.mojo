@@ -28,6 +28,7 @@ struct KnifePanel(Movable):
     var stylus: Bool
     var straight: Bool
     var erasing: Bool
+    var erase_only: Bool
     var diameter: Int
     var pressure: Bool
     var original: Bool
@@ -36,20 +37,21 @@ struct KnifePanel(Movable):
     var pieces: List[BezierPath]
     var title: String
 
-    def __init__(out self, slot: Int):
+    def __init__(out self, slot: Int, erase_only: Bool = False):
         self.slot = slot
         self.active = False
         self.pointer = 0
         self.stylus = False
         self.straight = False
-        self.erasing = False
+        self.erasing = erase_only
+        self.erase_only = erase_only
         self.diameter = 24
         self.pressure = False
         self.original = False
         self.trail = List[InkVertex]()
         self.gesture = List[InkVertex]()
         self.pieces = List[BezierPath]()
-        self.title = "Swipe through the shape"
+        self.title = "Tap or sweep to erase" if erase_only else "Swipe through the shape"
 
     def visible(self) -> Bool:
         return not self.active and not self.original and len(self.pieces) > 0
@@ -171,7 +173,7 @@ struct KnifePanel(Movable):
             h.control_state(Int32(FREEHAND+i),not self.active,chosen)
         h.button(ERASE,x+step*2,y,step-4,44,"Erase","",h.STYLE_TOOL,
                  accent if self.erasing else panel,chrome if self.erasing else paper,14)
-        h.control_state(ERASE,not self.active,self.erasing)
+        h.control_state(ERASE,not self.active and not self.erase_only,self.erasing)
         y += 52
         h.button(CANCEL,x,y,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         h.button(COMPARE,x+step,y,step-4,44,("Preview" if self.erasing else "Pieces") if self.original else "Original","",h.STYLE_TOOL,panel,paper,14)

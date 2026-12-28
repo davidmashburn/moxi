@@ -2665,12 +2665,12 @@ struct App(h.HostedApp):
                 self.cancel_live()
                 self.status = "Already filled"
                 return True
-            var data = simplify_wire.encode(slot,path,simplify_wire.REDRAW)
+            var data = simplify_wire.encode(slot,path,simplify_wire.REPLACE_FILL)
             if not self.journal.admit(len(data)):
                 return False
             # The live samples still belong to the caller if capacity fails.
             self.studio.active = False
-            self.studio.redraw_path(slot,path^)
+            self.studio.replace_fill(slot,path^)
             if self.uncached_blob != slot or self.recent.epoch != self.layer_epoch:
                 self.invalidate_prefix()
             self.cancel_live()
@@ -3628,8 +3628,8 @@ struct App(h.HostedApp):
                 if id == blade.SHOW:
                     ref mark = self.studio.marks[slot]
                     ref path = self.studio.curves[Int(mark.curve)]
-                    if not compound and mark.filled and path.closed and path.count() <= blade.MAX_SOURCE:
-                        self.knife = blade.KnifePanel(slot)
+                    if mark.filled and path.closed and path.count() <= blade.MAX_SOURCE:
+                        self.knife = blade.KnifePanel(slot,compound)
                         self.studio.refresh_bounds(slot,True)
                         self.layer_epoch += 1
                 elif id == pts.SHOW:
@@ -4054,6 +4054,8 @@ struct App(h.HostedApp):
             return
         elif id == blade.ERASE or (draft.erasing and (id == blade.DIAMETER or id == blade.PRESSURE)):
             if id == blade.ERASE:
+                if draft.erase_only:
+                    return
                 draft.erasing = not draft.erasing
             elif id == blade.PRESSURE:
                 draft.pressure = not draft.pressure
@@ -4071,7 +4073,7 @@ struct App(h.HostedApp):
         elif id == blade.APPLY and draft.visible() and self.journal.writable():
             try:
                 var erase = draft.erasing
-                var data = (simplify_wire.encode(slot,draft.pieces[0],simplify_wire.ERASE_FILL) if erase else
+                var data = (simplify_wire.encode(slot,draft.pieces[0],simplify_wire.REPLACE_FILL) if erase else
                             knife_wire.encode(slot,draft.pieces))
                 if not self.journal.admit(len(data)):
                     draft.title = "Cannot save · Retry after saving"
@@ -4080,7 +4082,7 @@ struct App(h.HostedApp):
                 swap(pieces,draft.pieces)
                 self.cancel()
                 if erase:
-                    self.studio.install_erasure(slot,pieces.pop())
+                    self.studio.replace_fill(slot,pieces.pop())
                 else:
                     self.studio.knife(slot,pieces^)
                 self.journal.write(data^)

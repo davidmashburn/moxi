@@ -12,7 +12,9 @@ comptime DASHES = UInt8(57)
 comptime WARP = UInt8(58)
 comptime PREPEND = UInt8(73)
 comptime APPEND = UInt8(74)
-comptime ERASE_FILL = UInt8(75)
+# Same resolved fill record as earlier Knife erasures. Blob also uses it
+# when a union can add or remove holes. Older REDRAW records remain valid.
+comptime REPLACE_FILL = UInt8(75)
 comptime HEADER = 5
 
 
@@ -38,7 +40,7 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
         return
     if (len(data) < HEADER+32 or (data[0] != RECORD and data[0] != EXPAND and data[0] != REDRAW
             and data[0] != WARP and data[0] != DASHES and data[0] != PREPEND and data[0] != APPEND
-            and data[0] != ERASE_FILL)
+            and data[0] != REPLACE_FILL)
             or bezier_frame_length(data,HEADER) != len(data)-HEADER):
         raise Error("Invalid replacement path frame")
     var path = decode_bezier(data,HEADER,max_knots=MAX_PATH_KNOTS)
@@ -51,8 +53,8 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
         studio.warp_path(slot,path^)
     elif data[0] == PREPEND or data[0] == APPEND:
         studio.extend_path(slot,path,data[0] == PREPEND)
-    elif data[0] == ERASE_FILL:
-        studio.install_erasure(slot,path^)
+    elif data[0] == REPLACE_FILL:
+        studio.replace_fill(slot,path^)
     elif data[0] == REDRAW:
         studio.redraw_path(slot,path^)
     else:

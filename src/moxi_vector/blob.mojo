@@ -18,7 +18,7 @@ def blob_target(book: Studio) -> Int:
             or book.curve_info[row].outline or book.gradients.get(row).end):
         return -1
     ref path = book.curves[row]
-    if not path.closed or path.compound() or path.count()+2 > MAX_BOOLEAN_INPUT:
+    if not path.closed or path.count()+2 > MAX_BOOLEAN_INPUT:
         return -1
     return slot
 
@@ -34,14 +34,12 @@ def merge_blob(book: Studio, slot: Int, stroke: BezierPath) raises -> BezierPath
     var sources = CurveSources()
     var graph = sources.trace(source,stroke,-d.x,-d.y)
     var proxy = BezierPath()
-    _ = _region(graph,BooleanOp.UNION,proxy,retain=True,skip_unchanged=True)
+    if not _region(graph,BooleanOp.UNION,proxy,retain=True,skip_unchanged=True):
+        # A stroke in a hole can overlap the bounds without touching paint.
+        raise Error("Keep both shapes")
     if not proxy.count():
         # A stroke already inside the opaque fill is a successful no-op.
         return proxy^
     var path = sources.restore(proxy)
-    # A union with several boundaries either leaves islands or creates a
-    # hole. Keep both objects editable instead of ending the brush sequence.
-    if path.compound():
-        raise Error("Keep both shapes")
     path.even_odd = source.even_odd
     return path^

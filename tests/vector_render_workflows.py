@@ -146,6 +146,9 @@ def references():
         "import-arcs": ('<path fill="#1c8875" d="M200 250 A120 80 35 1 1 380 260 L260 380 Z"/>'
                         '<path fill="none" stroke="#eb7740" stroke-width="9" stroke-linejoin="round" '
                         'stroke-linecap="round" d="M500 340 a20 10 -17 0 1 180 0 95 65 22 0 0 160 0"/>'),
+        "erase-pair": ('<path fill="#1c8875" fill-rule="evenodd" d="M200 150H600V450H200Z '
+                       'M412 300a12 12 0 1 0 -24 0a12 12 0 1 0 24 0Z '
+                       'M512 300a12 12 0 1 0 -24 0a12 12 0 1 0 24 0Z"/>'),
         "erase-hole": ('<path fill="#1c8875" fill-rule="evenodd" d="M200 150H600V450H200Z '
                        'M412 300a12 12 0 1 0 -24 0a12 12 0 1 0 24 0Z"/>'),
         "erase-channel": '<path fill="#1c8875" d="M200 150H600V288H200ZM200 312H600V450H200Z"/>',
@@ -278,6 +281,12 @@ def references():
         "grid-pen": LEAF+'<polyline points="320,192 512,320 657,333" stroke="#202332" fill="none" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>',
         "broad": broad,
         "nib-angle": broad+'<ellipse cx="655" cy="164" rx="11" ry="2.75" transform="rotate(45 655 164)" fill="#202332"/>',
+        "blob-door": ('<path fill="#202332" d="M200 150H300V350H500V150H600V450H200Z"/>'
+                      '<rect x="250" y="213" width="300" height="22" fill="#202332"/>'),
+        "blob-panes": ('<path fill="#202332" d="M200 150H300V350H500V150H600V450H200Z"/>'
+                       '<rect x="250" y="213" width="300" height="22" fill="#202332"/>'
+                       '<rect x="250" y="283" width="300" height="22" fill="#202332"/>'),
+        "blob-sealed": '<rect x="200" y="150" width="400" height="300" fill="#202332"/>',
         "blob-union": (LEAF+'<path fill="none" stroke="#202332" stroke-width="22" '
                        'stroke-linecap="round" d="M200 300H600M400 180V420"/>'),
         "blob": (LEAF+'<circle cx="350" cy="144" r="11" fill="#202332"/>'

@@ -59,7 +59,7 @@ def selected(n: Int) raises:
     var t = perf_counter_ns()
     var path = erase_fill(book.curves[0],sweep,1)
     var t1 = perf_counter_ns()
-    var data = simplify_wire.encode(n,path,simplify_wire.ERASE_FILL)
+    var data = simplify_wire.encode(n,path,simplify_wire.REPLACE_FILL)
     var t2 = perf_counter_ns()
     var replay = Recovery()
     replay.has_header = True
@@ -97,8 +97,34 @@ def selected(n: Int) raises:
     assert book.curves[0]._knots == path._knots
     book.undo()
     var hole = erase_fill(book.curves[0],[InkVertex(290,315,14)],1)
-    book.install_erasure(n,hole^)
+    book.replace_fill(n,hole^)
     assert not book.can_redo() and not contains(book.curves[0],290,315)
+    var previous = book.curves[0]._knots.copy()
+    var t4 = perf_counter_ns()
+    var second = erase_fill(book.curves[0],[InkVertex(340,310,22)],1)
+    var t5 = perf_counter_ns()
+    var frame = simplify_wire.encode(n,second,simplify_wire.REPLACE_FILL)
+    var t6 = perf_counter_ns()
+    replay.apply(book,frame^)
+    var t7 = perf_counter_ns()
+    ref pair = book.curves[0]
+    assert pair.even_odd and pair.compound() and pair._knots == second._knots
+    assert not contains(pair,290,315) and not contains(pair,340,310) and contains(pair,320,310)
+    assert book.path_paint(n).ramp == ramp and book.path_paint(n).outline == 0x112233FF
+    assert book.offset(n).x == 30 and book.offset(n).y == 10
+    var opened = erase_fill(pair,[InkVertex(340,310,10),InkVertex(440,310,18)],1)
+    assert opened.compound() and not contains(opened,380,310) and not contains(opened,290,315)
+    var failed = False
+    try:
+        _ = erase_fill(pair,[InkVertex(340,310,6)],1)
+    except:
+        failed = True
+    assert failed
+    book.undo()
+    assert book.curves[0]._knots == previous
+    book.redo()
+    assert book.curves[0]._knots == second._knots
+    print(n,"older marks. Second hole / encode / replay ns",t5-t4,t6-t5,t7-t6)
     print(n,"older marks. Erase fill / encode / replay ns",t1-t,t2-t1,t3-t2,"record bytes",len(data))
 
 

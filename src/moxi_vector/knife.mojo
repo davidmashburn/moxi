@@ -28,9 +28,9 @@ struct Crossing(ImplicitlyCopyable):
 
 def erase_fill(path: BezierPath, blade: List[InkVertex], scale: Float64) raises -> BezierPath:
     """Remove one local sweep. Preserve exact surviving cubics and hole winding."""
-    if (not path.closed or path.compound() or path.count() > MAX_SOURCE
+    if (not path.closed or path.count() > MAX_SOURCE
             or not 1 <= len(blade) <= 4096 or not 0.001 <= scale <= 1e6):
-        raise Error("Choose a simple fill and a short cut")
+        raise Error("Choose a closed fill and a short cut")
     var reduced = reduce_ink(blade,List[Int](),InkReductionOptions(0.25/scale,0.25/scale,128))
     var brush = stroke_outline(reduced.points,MAX_BOOLEAN_INPUT)
     var result = combine_curves(path,brush,0,0,BooleanOp.MINUS_FRONT)

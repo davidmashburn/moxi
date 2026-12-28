@@ -73,7 +73,10 @@ def controls(path: BezierPath, vertex: Int, filled: Bool, tangent: Tangent,
         h.control_state(contour.OFFSET,idle and writable and path.count() <= MAX_OFFSET_KNOTS,False)
         h.button(pts.SHOW,x+2*step,bottom-92,step-4,44,"Points","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(pts.SHOW,idle and writable,False)
-        step = (width+4)/2
+        step = (width+4)/Float32(3 if filled else 2)
+        if filled:
+            h.button(blade.SHOW,x+2*step,bottom-42,step-4,44,"Knife","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(blade.SHOW,idle and writable and path.closed and path.count() <= blade.MAX_SOURCE,False)
         h.button(REVERSE_LOOP,x,bottom-42,step-4,44,"Reverse loop","",h.STYLE_TOOL,panel,paper,14)
         h.button(BREAK_APART,x+step,bottom-42,step-4,44,"Break apart","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(contour.SHOW,idle and writable and path.count() < 4096,False)

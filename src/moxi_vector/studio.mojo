@@ -2027,16 +2027,16 @@ struct Studio(Movable):
         var result = self.extended_path(slot,piece,at_start)
         self._commit_contour(slot,-1,result^,BezierPath())
 
-    def install_erasure(mut self, slot: Int, var result: BezierPath) raises:
+    def replace_fill(mut self, slot: Int, var result: BezierPath) raises:
         if (self.active or not 0 <= slot < len(self.marks) or self.marks[slot].hidden
                 or not self.editable(self.marks[slot].layer) or self.marks[slot].curve < 0
                 or not self.marks[slot].filled):
             raise Error("Select an editable fill")
         ref source = self.curves[Int(self.marks[slot].curve)]
-        if (not source.closed or source.compound() or source.count() > MAX_BOOLEAN_INPUT
+        if (not source.closed or source.count() > MAX_BOOLEAN_INPUT
                 or not result.closed or result.even_odd != source.even_odd
                 or not 2 <= result.count() <= MAX_BOOLEAN_VERTICES or result._knots == source._knots):
-            raise Error("Invalid fill cut")
+            raise Error("Invalid replacement fill")
         result.validate_loops()
         result.max_knots = MAX_PATH_KNOTS
         self._commit_contour(slot,-1,result^,BezierPath())
