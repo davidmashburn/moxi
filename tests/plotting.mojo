@@ -26,6 +26,8 @@ from moxi_plot import (
     PLOT_STEP,
     PLOT_BAND,
     PLOT_SCATTER,
+    PLOT_DOT,
+    PLOT_BUBBLE,
     Plot,
     PlotPoint,
     PlotScale,
@@ -855,7 +857,54 @@ def check_empty_facet_categories() raises:
     test_check(mixed.facet_count() == 0 and mixed.facet_column_count() == 0)
 
 
+def check_log_markers():
+    for kind in [PLOT_SCATTER, PLOT_DOT, PLOT_BUBBLE]:
+        for axis in range(2):
+            for reverse in range(2):
+                var plot = Plot(Rect(0, 0, 640, 480))
+                var layer = plot.add_series("log", Color(0, 0, 1, 1), kind)
+                for i in range(5):
+                    var value = Float32(i * 10 if i % 2 else -i)
+                    var other = Float32(20 + i)
+                    _ = plot.add_point_with_key(
+                        layer, value if axis == 0 else other,
+                        other if axis == 0 else value, 101 + i,
+                    )
+                if axis == 0:
+                    plot.set_x_scale(SCALE_LOG, reverse=reverse != 0)
+                else:
+                    plot.set_y_scale(SCALE_LOG, reverse=reverse != 0)
+                plot.set_x_domain(1, 100)
+                plot.set_y_domain(1, 100)
+                test_check(plot.series[0].count() == 5)
+                var selected = SelectedMarkers()
+                _ = selected.add((0, 0))
+                _ = selected.add((0, 3))
+                for limit in range(3):
+                    plot.set_scatter_point_limit(limit)
+                    var rows = plot.scatter_indices(layer)
+                    test_check(len(rows) == (1 if limit == 1 else 2))
+                    test_check(rows[0] == 1)
+                    var packet_rows = plot.packet_scatter_indices(layer)
+                    test_check(len(packet_rows) == len(rows))
+                    for index in packet_rows:
+                        test_check(index == 1 or index == 3)
+                    test_check(plot.build_render_packet(selected).instance_count() == 2)
+                    var circles = 0
+                    for command in plot.build_scene(selected_markers=selected).commands:
+                        var index = command.id - (2000 + layer * 100)
+                        if index >= 0 and index < 5:
+                            test_check(index == 1 or index == 3)
+                            circles += 1
+                    test_check(circles == 2)
+                    var bad = plot.screen_point(plot.series[0].points[0])
+                    test_check(not plot.hit_painted_circle(bad, selected).found())
+                    var good = plot.screen_point(plot.series[0].points[3])
+                    test_check(plot.hit_painted_circle(good, selected).row_key == 104)
+
+
 def main() raises:
+    check_log_markers()
     check_empty_facet_categories()
     check_area_pixels()
     check_log_line_breaks()

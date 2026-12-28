@@ -269,8 +269,9 @@ def _project_fitted_symbol(scale: PlotScale, value: Float32) -> Float32:
     return Float32(start + (Float64(value) - lower) / domain * span)
 
 
-def _include_selected_markers(mut indices: List[Int], series: Int, count: Int, selected: SelectedMarkers):
+def _include_selected_markers(mut indices: List[Int], plot: Plot, series: Int, selected: SelectedMarkers):
     """Keep selected representatives visible and in source order under decimation."""
+    var count = plot.series[series].count()
     if len(selected) == 0 or len(indices) == count:
         return
     var visible = Set[Int]()
@@ -283,7 +284,7 @@ def _include_selected_markers(mut indices: List[Int], series: Int, count: Int, s
         _ = visible.add(index)
     indices = List[Int](capacity=len(visible))
     for index in range(count):
-        if index in visible:
+        if index in visible and plot.point_is_renderable(plot.series[series].points[index]):
             indices.append(index)
 
 
@@ -1512,29 +1513,49 @@ struct Plot:
             limit *= 4
         return self._line_indices_for_limit(series_id, limit)
 
+    def _scatter_count(self, index: Int) -> Int:
+        ref series = self.series[index]
+        if self.x_scale.kind != SCALE_LOG and self.y_scale.kind != SCALE_LOG:
+            return series.count()
+        var count = 0
+        for point in series.points:
+            if self.point_is_renderable(point):
+                count += 1
+        return count
+
     def scatter_indices(self, series_id: Int) -> List[Int]:
-        """Return deterministic representatives for dense scatter geometry."""
+        """Sample valid markers in source order, retaining the original indices."""
         var result = List[Int]()
         var series_index = self.series_index(series_id)
         if series_index == -1:
             return result^
-        var count = self.series[series_index].count()
+        ref series = self.series[series_index]
         var limit = self.scatter_point_limit
+        var count = series.count()
+        if limit > 0 and count > limit:
+            count = self._scatter_count(series_index)
         if limit <= 0 or count <= limit:
-            for index in range(count):
-                result.append(index)
+            for index in range(series.count()):
+                if self.point_is_renderable(series.points[index]):
+                    result.append(index)
             return result^
-        for bucket in range(limit):
-            var index = bucket * count // limit
-            if index >= count:
-                index = count - 1
-            if len(result) == 0 or result[len(result) - 1] != index:
+        if count == series.count():
+            for bucket in range(limit):
+                result.append(bucket * count // limit)
+            return result^
+        # Nonpositive log values cannot take a representative's slot.
+        var rank = 0
+        for index in range(series.count()):
+            if not self.point_is_renderable(series.points[index]):
+                continue
+            if rank == len(result) * count // limit:
                 result.append(index)
+            rank += 1
         return result^
 
     def _scene_scatter_indices(self, index: Int, selected: SelectedMarkers) -> List[Int]:
         var indices = self.scatter_indices(self.series[index].id)
-        _include_selected_markers(indices, index, self.series[index].count(), selected)
+        _include_selected_markers(indices, self, index, selected)
         return indices^
 
     def contains_plot_frame(self, cursor: Point) -> Bool:
@@ -1602,10 +1623,8 @@ struct Plot:
             limit = width * height // 4
             if limit < 1024:
                 limit = 1024
-        if count <= limit:
-            for index in range(count):
-                result.append(index)
-            return result^
+        if count <= limit or self._scatter_count(series_index) <= limit:
+            return self.scatter_indices(series_id)
 
         var width = self.plot_area.width if self.plot_area.width > 0.0 else 1.0
         var height = self.plot_area.height if self.plot_area.height > 0.0 else 1.0
@@ -1906,7 +1925,7 @@ struct Plot:
                 indices = self.packet_line_indices(self.series[series_index].id)
             elif is_marker:
                 indices = self.packet_scatter_indices(self.series[series_index].id)
-                _include_selected_markers(indices, series_index, series_count, selected_markers)
+                _include_selected_markers(indices, self, series_index, selected_markers)
             else:
                 for index in range(series_count):
                     indices.append(index)
@@ -2938,7 +2957,7 @@ struct Plot:
                     or self.series[series_index].kind == PLOT_REGRESSION
                 ):
                     line_indices = self.line_indices(self.series[series_index].id)
-                elif (self.series[series_index].kind == PLOT_SCATTER or self.series[series_index].kind == PLOT_DOT or self.series[series_index].kind == PLOT_BUBBLE) and self.scatter_point_limit > 0:
+                elif (self.series[series_index].kind == PLOT_SCATTER or self.series[series_index].kind == PLOT_DOT or self.series[series_index].kind == PLOT_BUBBLE):
                     line_indices = self._scene_scatter_indices(series_index, selected_markers)
                 else:
                     for index in range(self.series[series_index].count()):
