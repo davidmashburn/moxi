@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import operator
 import struct
 import zlib
 from dataclasses import dataclass, field as dataclass_field
@@ -212,6 +213,70 @@ class _Geometry:
         if self.kind == "polyline" and self.segments:
             return [(x, y) for x, y, _, _ in self.segments] + [self.segments[-1][2:]]
         return self.points
+
+
+def _regression_reference(pairs: Sequence[Tuple[float, float]], samples: int) -> _Geometry:
+    """Fit exact binary input values when floating moments lose information."""
+    from fractions import Fraction
+
+    # Every finite float is an integer over a power of two. Align each axis
+    # once so exact moment accumulation needs no per-observation fractions.
+    x_ratios = [x.as_integer_ratio() for x, _ in pairs]
+    y_ratios = [y.as_integer_ratio() for _, y in pairs]
+    x_unit = max(denominator for _, denominator in x_ratios)
+    y_unit = max(denominator for _, denominator in y_ratios)
+    xs = [numerator * (x_unit // denominator) for numerator, denominator in x_ratios]
+    ys = [numerator * (y_unit // denominator) for numerator, denominator in y_ratios]
+    count = len(pairs)
+    sum_x, sum_y = sum(xs), sum(ys)
+    mean_x, mean_y = Fraction(sum_x, count * x_unit), Fraction(sum_y, count * y_unit)
+    variance = count * sum(x * x for x in xs) - sum_x * sum_x
+    covariance = count * sum(x * y for x, y in zip(xs, ys)) - sum_x * sum_y
+    slope = Fraction(covariance * x_unit, variance * y_unit) if variance else 0
+    low, high = Fraction(min(xs), x_unit), Fraction(max(xs), x_unit)
+    constant_x = low == high
+    if constant_x:
+        low -= Fraction(1, 2)
+        high += Fraction(1, 2)
+    fitted_x = [low + (high - low) * Fraction(i, samples - 1) for i in range(samples)]
+    fitted_y = [mean_y + slope * (x - mean_x) for x in fitted_x]
+
+    def axis(values, fixed_domain=None):
+        minimum, maximum = min(values), max(values)
+        if minimum == maximum:
+            coordinates = [float(minimum)] * len(values)
+            return coordinates, _point_domain(coordinates)
+        if fixed_domain is None:
+            padding = (maximum - minimum) / 20
+            lower, upper = minimum - padding, maximum + padding
+            normalized = [float((value - minimum) / (maximum - minimum)) for value in values]
+            normalized_domain = (-0.05, 1.05)
+        else:
+            lower, upper = fixed_domain
+            normalized = [float((value - lower) / (upper - lower)) for value in values]
+            normalized_domain = (0.0, 1.0)
+        expected = [float((value - lower) / (upper - lower)) for value in values]
+        try:
+            coordinates = [float(value) for value in values]
+            domain = (_point_domain(coordinates) if fixed_domain is None
+                      else (float(lower), float(upper)))
+            domains = [domain]
+            if fixed_domain is None:
+                domains.append(_RelativeDomain(float(minimum), float(maximum)))
+            for domain in domains:
+                if (all(map(math.isfinite, coordinates)) and
+                        all(abs(_point_scale(value, domain, 1.0) - target) <= 2 ** -44
+                            for value, target in zip(coordinates, expected))):
+                    return coordinates, domain
+        except OverflowError:
+            pass
+        # Only the sampled axis changes units. Input columns and row provenance
+        # remain in source units, including when the exact fitted values overflow.
+        return normalized, normalized_domain
+
+    x_points, x_domain = axis(fitted_x, (mean_x - 1, mean_x + 1) if constant_x else None)
+    y_points, y_domain = axis(fitted_y)
+    return _Geometry("line", x_domain, y_domain, points=list(zip(x_points, y_points)))
 
 
 def _pdf_extent(value: float) -> str:
@@ -870,7 +935,7 @@ class Figure:
     def _regression_geometry(self, transform: Any) -> _Geometry:
         x_values = self.data.column(transform.field)
         y_values = self.data.column(transform.second_field)
-        pairs = []
+        xs, ys = [], []
         source_rows = []
         for row, (x_value, y_value) in enumerate(zip(x_values, y_values)):
             try:
@@ -878,29 +943,89 @@ class Figure:
             except (TypeError, ValueError):
                 continue
             if math.isfinite(x) and math.isfinite(y):
-                pairs.append((x, y))
+                xs.append(x)
+                ys.append(y)
                 source_rows.append(row)
-        if not pairs:
+        count = len(xs)
+        if not count:
             return _Geometry("line", (0.0, 1.0), (0.0, 1.0))
-        sum_x = sum(x for x, _ in pairs)
-        sum_y = sum(y for _, y in pairs)
-        sum_xx = sum(x * x for x, _ in pairs)
-        sum_xy = sum(x * y for x, y in pairs)
-        denominator = len(pairs) * sum_xx - sum_x * sum_x
-        slope = (len(pairs) * sum_xy - sum_x * sum_y) / denominator if denominator else 0.0
-        intercept = (sum_y - slope * sum_x) / float(len(pairs))
-        minimum, maximum = min(x for x, _ in pairs), max(x for x, _ in pairs)
-        if minimum == maximum:
+        sum_x = sum(xs)
+        sum_y = sum(ys)
+        y_scale = sum(map(abs, ys))
+        condition = 2 ** -12
+        if math.isfinite(y_scale) and abs(sum_y) <= condition * y_scale:
+            sum_y = math.fsum(ys)
+        sum_xx = sum(map(operator.mul, xs, xs))
+        sum_xy = sum(map(operator.mul, xs, ys))
+        denominator = count * sum_xx - sum_x * sum_x
+        numerator = count * sum_xy - sum_x * sum_y
+        minimum, maximum = min(xs), max(xs)
+        samples = max(2, int(transform.limit))
+        constant_x = minimum == maximum
+        constant_y = ys.count(ys[0]) == count
+        # Bound absolute products without allocating another pass of products.
+        max_x = max(abs(minimum), abs(maximum))
+        product_scale = count * max_x * y_scale + abs(sum_x * sum_y)
+        # Near zero, a relative tolerance can itself round to zero. Allow
+        # for absolute rounding error in the n² scaled moment products.
+        moment_floor = count ** 2 * float_info.min
+        reliable = constant_y or abs(numerator) > max(condition * product_scale, moment_floor)
+        if not reliable:
+            # Mirrored observations cancel exactly in both sum(x) and
+            # sum(x*y). Even a one-ulp asymmetry needs the ordinary guard.
+            if ys == ys[::-1] and xs == list(map(operator.neg, reversed(xs))):
+                numerator = 0.0
+                reliable = True
+            else:
+                reliable = (count ** 2 * max_x * max(max_x, max(map(abs, ys))) <= 2 ** 52
+                            and count * y_scale <= 2 ** 52
+                            and all(map(float.is_integer, xs)) and all(map(float.is_integer, ys)))
+        slope = numerator / denominator if denominator else 0.0
+        intercept = (sum_y - slope * sum_x) / float(count)
+        if constant_x:
             minimum -= 0.5
             maximum += 0.5
-        samples = max(2, int(transform.limit))
         points = []
         for index in range(samples):
             fraction = index / float(samples - 1)
             x = minimum + fraction * (maximum - minimum)
-            points.append((x, intercept + slope * x))
-        return _Geometry("line", _domain([x for x, _ in pairs]), _domain([y for _, y in points]),
-                         points=points, summary_rows=tuple(source_rows))
+            points.append((x, ys[0] if constant_y else intercept + slope * x))
+        x_domain, y_domain = _domain(xs), _domain([y for _, y in points])
+        # Keep ordinary arithmetic, but do not trust a difference of nearly
+        # equal moments or an axis that cannot retain its sampled spacing.
+        moment_scale = count * sum_xx + sum_x * sum_x
+        stable = (not constant_x and reliable and all(map(math.isfinite,
+                  (moment_scale, product_scale, y_scale, numerator, denominator)))
+                  and denominator > max(condition * moment_scale, moment_floor))
+        if stable:
+            # Bound interpolation and domain-rounding errors in source units.
+            # Well-spaced ordinary axes need no per-sample reprojection pass.
+            x_precision = max(math.ulp(minimum), math.ulp(maximum))
+            y_precision = max(math.ulp(intercept), math.ulp(slope * minimum),
+                              math.ulp(slope * maximum), abs(slope) * x_precision)
+            horizontal = constant_y or not numerator
+            precise_axes = (all(map(math.isfinite, (*x_domain, *y_domain, *points[0], *points[-1])))
+                            and maximum - minimum > 2 ** 44 * x_precision
+                            and (abs(_point_scale(points[0][1], y_domain, 1.0) - 0.5) <= 2 ** -40
+                                 if horizontal else
+                                 abs(points[-1][1] - points[0][1]) > 2 ** 44 * y_precision))
+        if stable and not precise_axes:
+            for index, (x, y) in enumerate(points):
+                fraction = index / float(samples - 1)
+                expected_x = 1 / 22 + 10 / 11 * fraction
+                expected_y = (0.5 if constant_y or not numerator else
+                              1 / 22 + 10 / 11 * (fraction if numerator > 0 else 1 - fraction))
+                if (not math.isfinite(x) or not math.isfinite(y)
+                        or not abs(_point_scale(x, x_domain, 1.0) - expected_x) <= 2 ** -40
+                        or not abs(_point_scale(y, y_domain, 1.0) - expected_y) <= 2 ** -40):
+                    stable = False
+                    break
+        if stable:
+            return _Geometry("line", x_domain, y_domain,
+                             points=points, summary_rows=tuple(source_rows))
+        geometry = _regression_reference(list(zip(xs, ys)), samples)
+        geometry.summary_rows = tuple(source_rows)
+        return geometry
 
     def _box_geometry(self, transform: Any) -> _Geometry:
         values = self.data.column(transform.field)
