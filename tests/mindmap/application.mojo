@@ -544,7 +544,54 @@ def check_find_next_after_bulk_delete() raises:
         raise Error("Find Next must wrap after deleting several tail matches")
 
 
+def check_forest_side(left: Bool) raises:
+    var doc = MindMapDocument("Root")
+    var a = doc.create(doc.root, 0, "A")
+    var b = doc.create(doc.root, 1, "B")
+    var child = doc.create(a, 0, "Child")
+    var old = Side.RIGHT if left else Side.LEFT
+    var wanted = Side.LEFT if left else Side.RIGHT
+    for id in [a, b, child]:
+        doc.topics[doc.at(id)].side = old
+    doc.connect(a, b, "A to B")
+    var map = MindMapApp(doc)
+    for cancel in [True, False]:
+        map.select(b)
+        map.select(child, True)
+        map.select(a, True)
+        map.begin_move(pointer=True)
+        var root = map.app.component.state.camera.rect(
+            map.app.component.document.world_bounds(doc.root)
+        )
+        var fraction = Float32(0.25) if left else Float32(0.75)
+        map.preview_move(Point(root.x + root.width * fraction, root.y + root.height / 2))
+        for id in [a, b]:
+            if map.proposed.topics[map.proposed.at(id)].side != wanted:
+                raise Error("Each selected branch must preview the root drop side")
+        if map.proposed.topics[map.proposed.at(child)].side != old:
+            raise Error("A selected descendant must move with its branch")
+        if cancel:
+            map.cancel()
+            if map.history.cursor != 0 or encode(map.doc) != encode(doc):
+                raise Error("Cancelled forest drop changed the document or history")
+        else:
+            map.finish_move()
+    var expected = doc
+    for id in [a, b]:
+        expected.topics[expected.at(id)].side = wanted
+    if map.history.cursor != 1 or encode(map.doc) != encode(expected):
+        raise Error("A forest drop must preserve links, descendants and branch order")
+    map.execute(MapCommand.UNDO)
+    if encode(map.doc) != encode(doc):
+        raise Error("Undo must restore both original sides")
+    map.execute(MapCommand.REDO)
+    if encode(map.doc) != encode(expected):
+        raise Error("Redo must restore the entire forest drop")
+
+
 def main() raises:
+    check_forest_side(True)
+    check_forest_side(False)
     check_find_next_after_bulk_delete()
     check_find_next_after_reorder()
     check_insertion_cancel()

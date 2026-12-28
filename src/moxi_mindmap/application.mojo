@@ -484,6 +484,11 @@ struct MindMapApp:
             return
         var candidate = self.prior
         candidate.move(self.selection, parent, slot)
+        # A pointer drop places the whole normalized forest on one side.
+        # Keep that side when the keyboard adjusts the pending sibling slot.
+        if parent == candidate.root and self.move_pointer >= 0 and self.hover >= 0:
+            for id in self.selection:
+                candidate.topics[candidate.at(id)].side = Side.LEFT if self.hover_left else Side.RIGHT
         self.proposed = candidate
         self.destination = parent
         self.slot = slot
@@ -608,10 +613,6 @@ struct MindMapApp:
                 self.hover = hit
                 self.dwell = 0
             self.propose(parent, slot)
-            if self.destination == self.doc.root:
-                self.proposed.topics[self.proposed.at(self.selection[0])].side = Side.LEFT if left else Side.RIGHT
-                var preview = self.proposed
-                self.publish_proposal(preview)
         else:
             self.destination = -1
             if self.app.component.has_destination:
