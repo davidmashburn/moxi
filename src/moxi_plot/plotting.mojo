@@ -206,6 +206,13 @@ def _append_plot_text(
 comptime SelectedMarkers = Set[Tuple[Int, Int]]
 
 
+def _six_tick_index(scale: PlotScale, index: Int, horizontal: Bool) -> Int:
+    # Scene slots run left to right and bottom to top. A reversed range
+    # changes the value at each slot, not the slot position or identity.
+    var reverse = scale.pixel_min > scale.pixel_max if horizontal else scale.pixel_min < scale.pixel_max
+    return 5 - index if reverse else index
+
+
 def _linear_ticks_collide(scale: PlotScale) -> Bool:
     if scale.kind != SCALE_LINEAR or scale.data_min == scale.data_max:
         return False
@@ -2179,23 +2186,25 @@ struct Plot:
         return _linear_ticks_collide(scale)
 
     def _x_tick_label(self, index: Int) -> String:
-        var value = self.x_scale.tick(index, 5)
+        var tick_index = _six_tick_index(self.x_scale, index, True)
+        var value = self.x_scale.tick(tick_index, 5)
         if len(self.series) == 1:
             ref series = self.series[0]
             if series.layout_x_unit != 1 or series.layout_x_origin != 0:
                 return String(series.layout_x_origin + Float64(value) * series.layout_x_unit)
         if self.x_scale.kind == SCALE_LINEAR:
-            return _linear_tick_text(self.x_scale, index, value)
+            return _linear_tick_text(self.x_scale, tick_index, value)
         return self.x_scale.format(value)
 
     def _y_tick_label(self, index: Int) -> String:
-        var value = self.y_scale.tick(index, 5)
+        var tick_index = _six_tick_index(self.y_scale, index, False)
+        var value = self.y_scale.tick(tick_index, 5)
         if len(self.series) == 1:
             ref series = self.series[0]
             if series.layout_y_unit != 1 or series.layout_y_origin != 0:
                 return String(series.layout_y_origin + Float64(value) * series.layout_y_unit)
         if self.y_scale.kind == SCALE_LINEAR:
-            return _linear_tick_text(self.y_scale, index, value)
+            return _linear_tick_text(self.y_scale, tick_index, value)
         return String(value)
 
     def _six_tick_layout(self, scale: PlotScale, length: Float32, horizontal: Bool, style: SceneTextStyle) -> AxisLayout:
@@ -2203,8 +2212,9 @@ struct Plot:
         for index in range(6):
             var fraction = Float32(index) / 5
             var offset = length * (fraction if horizontal else 1 - fraction)
-            var value = scale.tick(index, 5)
-            var text = _linear_tick_text(scale, index, value) if scale.kind == SCALE_LINEAR else scale.format(value)
+            var tick_index = _six_tick_index(scale, index, horizontal)
+            var value = scale.tick(tick_index, 5)
+            var text = _linear_tick_text(scale, tick_index, value) if scale.kind == SCALE_LINEAR else scale.format(value)
             if len(self.series) == 1:
                 ref series = self.series[0]
                 if horizontal and (series.layout_x_unit != 1 or series.layout_x_origin != 0):

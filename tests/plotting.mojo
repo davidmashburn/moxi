@@ -268,6 +268,37 @@ def check_linear_navigation():
     test_check(plot.y_scale.data_min > 0 and plot.y_scale.data_max > 10)
 
 
+def check_reversed_tick_labels() raises:
+    for styled in [False, True]:
+        for reverse_x in [False, True]:
+            for reverse_y in [False, True]:
+                var plot = Plot(Rect(17, 23, 720, 480))
+                if styled:
+                    plot.label_style = SceneTextStyle("sans-serif", 10, anchored=True)
+                var layer = plot.add_series("rows", Color(0, 0, 1, 1), PLOT_SCATTER)
+                _ = plot.add_point_with_key(layer, 20, 40, 202)
+                plot.set_x_domain(0, 100)
+                plot.set_y_domain(0, 100)
+                plot.set_x_scale(SCALE_LINEAR, reverse=reverse_x)
+                plot.set_y_scale(SCALE_LINEAR, reverse=reverse_y)
+                var marker = plot.screen_point(plot.series[plot.series_index(layer)].points[0])
+                test_check(plot.hit_test(marker, 0).row_key == 202)
+                var count = 0
+                for cmd in plot.build_scene().commands:
+                    var horizontal = 700 <= cmd.id <= 705
+                    if horizontal or 720 <= cmd.id <= 725:
+                        var slot = cmd.id - (700 if horizontal else 720)
+                        var reversed_axis = reverse_x if horizontal else reverse_y
+                        var value = Float32((5 - slot if reversed_axis else slot) * 20)
+                        test_check(Float32(Float64(cmd.text)) == value)
+                        if horizontal and value == 20:
+                            test_check(abs(marker.x - plot.plot_area.x - plot.plot_area.width * Float32(slot) / 5) < 0.001)
+                        if not horizontal and value == 40:
+                            test_check(abs(marker.y - plot.plot_area.y - plot.plot_area.height * Float32(5 - slot) / 5) < 0.001)
+                        count += 1
+                test_check(count == 12)
+
+
 def check_narrow_tick_labels() raises:
     var upper = Float32(1.00000011920928955078125)
     for width in [320, 560]:
@@ -316,6 +347,7 @@ def check_narrow_tick_labels() raises:
 
 
 def main() raises:
+    check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_linear_navigation()
     check_wide_linear_scale()
