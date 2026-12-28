@@ -706,21 +706,23 @@ struct DataWorkbenchState(Component):
         var safe_width = Int(bounds.width) if bounds.width > 1.0 else 1
         var safe_height = Int(bounds.height) if bounds.height > 1.0 else 1
         var renderer = SvgSceneRenderer(safe_width, safe_height)
+        # Only changes to the mounted frame retire a pending brush. Project
+        # the export at a local origin, then restore the plot before rendering.
+        self.scatter_view.set_bounds(bounds)
+        var local_bounds = Rect(0.0, 0.0, bounds.width, bounds.height)
+        self.scatter_view.runtime.plot.set_bounds(local_bounds)
+        var scene = self.scatter_view.build_scene()
+        self.scatter_view.runtime.plot.set_bounds(bounds)
+        self.scatter_view.invalidate_scene()
         try:
-            # SVG consumers expect a local origin even when the native canvas
-            # is laid out below toolbars or beside the histogram.
-            var local_bounds = Rect(0.0, 0.0, bounds.width, bounds.height)
-            self.scatter_view.set_bounds(local_bounds)
-            renderer.render_scene(self.scatter_view.build_scene())
+            renderer.render_scene(scene)
             self.svg_markup = renderer.markup()
-            self.scatter_view.set_bounds(bounds)
             self.status = String(
                 "SVG ready · ",
                 self.svg_markup.count_codepoints(),
                 " characters",
             )
         except e:
-            self.scatter_view.set_bounds(bounds)
             self.status = String("SVG export error: ", e)
 
     def build(self, bounds: Rect) -> ColumnView:

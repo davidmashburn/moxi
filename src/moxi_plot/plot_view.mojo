@@ -303,6 +303,9 @@ struct PlotView(Component):
         ):
             return
         self.invalidate_scene()
+        # Press positions are in screen coordinates. Even when the geometry
+        # can be reused, a new frame changes the data under the old press.
+        self.runtime.retire_pointer()
         if _wave_b_spec(self.spec) or (_catalog_trace_spec(self.spec) and self.spec.layers[0].mark == PLOT_ARC_DIAGRAM):
             var selection = self.runtime.selection()
             var previous = self.runtime.plot^
@@ -317,10 +320,8 @@ struct PlotView(Component):
                     if previous.series[previous_index].id == self.runtime.plot.series[series_index].id:
                         self.runtime.plot.series[series_index].visible = previous.series[previous_index].visible
             self.runtime.set_linked_selection(selection)
-            # Pixel-relative hover and unfinished gestures no longer describe
-            # the rebuilt layout. Stable-key selection and viewport survive.
+            # The old hover references geometry that has been replaced.
             self.runtime.hovered = PlotHit()
-            self.runtime.retire_pointer()
             self.runtime.index_revision = -1
             self.runtime.packet_cache_valid = False
             self.runtime.cached_packet_revision = -1

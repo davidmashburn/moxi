@@ -116,9 +116,9 @@ Wave B PlotView resize recompiles pixel-dependent geometry and remaps selection
 by stable source keys. It preserves viewport domains and series visibility, and
 clears pixel-relative hover and unfinished gestures. Its eager and queued
 source replacements validate before committing, preserve the last valid output
-on rejection, and clear selection on a successful source update. These additions
-are restricted to Wave B specialized specs; E01 and version-0 update/resize paths
-retain their behavior. The public API inventory includes the extended path policy,
+on rejection, and clear selection on a successful source update. All PlotView
+families discard unfinished presses when the canvas bounds change. Refreshing
+the same bounds preserves an active gesture. The public API inventory includes the extended path policy,
 `SpecializedPlotScenario` and `canonical_wave_b_scenarios`. The shared scenario
 registry is the only family inventory; the checked JSON export contains its hash.
 

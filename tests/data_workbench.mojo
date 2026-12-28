@@ -449,6 +449,10 @@ def _check_import_during_brush(accepted: Bool, native_drag: Bool) raises:
         test_check(app.component.scatter_view.runtime.brush_current.x == middle.x)
         test_check(app.component.scatter_view.runtime.brush_current.y == middle.y)
         test_check(app.component.selected_row_count() == 0)
+    # The SVG renderer uses a temporary local origin, not a mounted resize.
+    app.component._export_svg(bounds)
+    test_check(app.component.svg_text().count_codepoints() > 0)
+    test_check(app.component.scatter_view.runtime.brushing)
     var csv = String("key,x,y\n101,3,30\n202,4,40\n")
     if not accepted:
         csv = "key,x,y\n11,3,30\n11,4,40\n"

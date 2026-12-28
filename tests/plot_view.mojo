@@ -18,7 +18,9 @@ from moxi import (
     POINTER_UP_KIND,
     PointerEvent,
     Rect,
+    ResizeEvent,
     Scene,
+    Size,
     SvgSceneRenderer,
     TOUCH_BEGIN_KIND,
     TOUCH_END_KIND,
@@ -531,6 +533,50 @@ def retained_count(view: PlotView) -> Int:
     return scene.count()
 
 
+def check_resized_brush():
+    var data = PlotDataTable()
+    _ = data.append_with_key(10, 0, 0)
+    _ = data.append_with_key(20, 5, 5)
+    _ = data.append_with_key(30, 10, 10)
+    var wide = Rect(0, 0, 1280, 420)
+    var narrow = Rect(0, 0, 640, 420)
+    for histogram in [False, True]:
+        var spec = PlotSpec("Resized brush")
+        if histogram:
+            _ = spec.add_histogram("frequency", "x", 3)
+        else:
+            _ = spec.add_scatter("points", "x", "y", Color(0, 0, 1, 1))
+        _ = spec.add_brush()
+        var app = App[PlotView](PlotView(spec, data, wide), wide)
+        var preview = PlotView(spec, data, narrow)
+        var anchor = preview.runtime.plot.series[0].points[1]
+        var center = preview.runtime.plot.screen_point(anchor)
+        var box = Rect(center.x - 4, center.y - 4, 8, 8)
+        for point in app.component.runtime.plot.series[0].points:
+            test_check(not box.contains(app.component.runtime.plot.screen_point(point)))
+        var down = Event(PointerEvent(POINTER_DOWN_KIND, Point(box.x, box.y)))
+        down.modifiers = MOD_SHIFT
+        var up = Event(PointerEvent(POINTER_UP_KIND, Point(box.x + 8, box.y + 8)))
+        var original = preview.runtime.plot.series[0].points[0].row_key
+        var selected = PlotSelection()
+        _ = selected.add(original)
+        app.component.set_linked_selection(selected)
+        _ = app.dispatch(down)
+        test_check(app.component.runtime.brushing)
+        _ = app.dispatch(Event(ResizeEvent(Size(narrow.width, narrow.height))))
+        _ = app.dispatch(up)
+        test_check(app.pressed_id() == -1 and not app.component.runtime.brushing)
+        test_check(app.component.selected_count() == 1)
+        test_check(app.component.runtime.selection().contains(original))
+
+        # Repainting in the same frame must preserve a fresh press.
+        _ = app.dispatch(down)
+        _ = app.component.refresh_scene(narrow)
+        test_check(app.component.runtime.brushing)
+        _ = app.dispatch(up)
+        test_check(app.component.runtime.selection().contains(anchor.row_key))
+
+
 def check_outside_release():
     var data = PlotDataTable()
     _ = data.append_with_key(41, 0, 0)
@@ -642,6 +688,7 @@ def check_replaced_press():
 
 def main() raises:
     check_replaced_press()
+    check_resized_brush()
     check_outside_release()
     check_pan_release()
     check_transformed_facets()
