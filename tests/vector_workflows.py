@@ -583,6 +583,60 @@ def exercise(page, args):
     assert export()==straight
     print("Passed batch tangents, edge conversion, closing curve, history, editable, compact and reset")
 
+    # Pull handles in a point selection. The anchors must stay put.
+    waves = SVG+b'<path fill="#125e98" d="M180 240C240 240 300 240 360 240C420 240 480 240 540 240V420H180Z"/></svg>'
+    load(waves)
+    original = export()
+    click("Edit")
+    page.mouse.click(180,296)
+    click("Path","Points","All","Align","Handles")
+    expect_guide(233,289,14,14,40)
+    drag(243,299,243,239)
+    expect_guide(233,229,14,14,40)
+    expect_guide(413,289,14,14,40)
+    capture("grip-single")
+    click("Reset","All","Align","Handles","Single")
+    expect(button("Side")).to_be_visible()
+    drag(240,296,240,236)
+    expect_guide(413,229,14,14,40)
+    expect_guide(293,289,14,14,40)
+    capture("grip-side")
+    click("Reset","All","Align","Handles","Single","Side")
+    expect(button("Both")).to_be_visible()
+    page.mouse.move(240,296)
+    page.mouse.down()
+    page.mouse.move(240,236,steps=6)
+    expect_guide(233,229,14,14,40)
+    expect_guide(293,349,14,14,40)
+    expect_guide(413,229,14,14,40)
+    expect_guide(473,349,14,14,40)
+    capture("grip-live")
+    page.mouse.up()
+    click("Apply","Done")
+    waved = export("grip-both")
+    check_close(numbers(paths(waved)[0]),[180,240,240,180,300,300,360,240,420,180,480,300,540,240,540,420,180,420])
+    reload()
+    assert export()==waved
+    click("Undo")
+    assert export()==original
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export()==waved
+    click("Edit")
+    page.mouse.click(180,296)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Align","Nodes","Single")
+    expect(button("Side")).to_be_in_viewport()
+    assert button("Side").bounding_box()["width"]>=44
+    capture("grip-compact")
+    click("Side","Both","Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==waved
+    print("Passed visible handle picking, single, same side, paired, preview, undo, replay, editable and phone")
+
     # Opposite winding makes a window, with no bridge to a detached island.
     load(SVG + b'<path fill="#3757aa" d="M50 50H800V460H50Z"/>'
          b'<path fill="#1c8875" stroke="#eb7740" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" '

@@ -1,6 +1,8 @@
 """Box, lasso and move anchors on a single editable path."""
 from moxi import app_host as h
 from moxi_vector.arrange import Alignment
+from moxi_vector.handle_pull import HandlePull, HandleScope
+from handle_guides import guides
 import point_transform as turn
 from moxi_vector.point_shape import PointShape, shape_points
 from moxi_vector.point_insert import Insertion, insert_points
@@ -43,6 +45,7 @@ comptime SMOOTH = 647
 comptime SYMMETRIC = 648
 comptime LINE = 649
 comptime CURVE = 650
+comptime SCOPE = 651
 comptime GUIDE = UInt32(0x6333D8FF)
 comptime WHITE = UInt32(0xFFFFFFFF)
 comptime REGION_LIMIT = 256
@@ -51,7 +54,7 @@ comptime REGION_LIMIT = 256
 def control(column: Int, upper: Bool, section: Int) -> Int:
     if upper:
         if section == HANDLES:
-            return CORNER+column
+            return SCOPE if column == 5 else CORNER+column
         if section == INSERT:
             return MID+column
         if section == ALIGN:
@@ -139,6 +142,8 @@ struct PointsPanel(Movable):
     var turning: Optional[AnchorTransform]
     var old_pivot: InkVertex
     var mode: Int
+    var pulling: Optional[HandlePull]
+    var scope: HandleScope
     var section: Int
     var new_only: Bool
     var add: Bool
@@ -160,6 +165,8 @@ struct PointsPanel(Movable):
         self.turning = None
         self.old_pivot = InkVertex(0,0,0)
         self.mode = BOX
+        self.pulling = None
+        self.scope = HandleScope.SINGLE
         self.section = SHOW
         self.new_only = False
         self.add = False
@@ -180,7 +187,7 @@ struct PointsPanel(Movable):
         if self.turning:
             return "Tap or drag to set pivot"
         if self.section == HANDLES:
-            return String(self.edit.count," of ",self.edit.path.count()," · Select both ends for edges")
+            return String(self.edit.count," of ",self.edit.path.count()," · Drag a round handle")
         if self.section == INSERT:
             return String(self.edit.count," of ",self.edit.path.count()," · Insert on selected edges")
         if self.mode == SCULPT:
@@ -224,6 +231,13 @@ struct PointsPanel(Movable):
         elif id == INSERT or id == HANDLES:
             self.section = ALIGN if self.section == id else id
             self.mode = BOX
+        elif id == SCOPE:
+            if self.scope == HandleScope.SINGLE:
+                self.scope = HandleScope.SIDE
+            elif self.scope == HandleScope.SIDE:
+                self.scope = HandleScope.BOTH
+            else:
+                self.scope = HandleScope.SINGLE
         elif CORNER <= id <= CURVE and self.section == HANDLES:
             try:
                 if not shape_points(self.edit,book,self.slot,PointShape(id-CORNER)):
@@ -253,6 +267,7 @@ struct PointsPanel(Movable):
             try:
                 self.edit = AnchorSet(source,self.first)
                 self.mode = BOX
+                self.scope = HandleScope.SINGLE
                 self.section = SHOW
                 self.new_only = False
                 self.add = False
@@ -303,6 +318,15 @@ struct PointsPanel(Movable):
                 self.turning.value().pivot = v
                 self.update_turn(book)
                 return True
+            if self.section == HANDLES:
+                var hit = guides[False](self.edit,scale,v.x,v.y)
+                if hit.knot >= 0:
+                    try:
+                        self.pulling = HandlePull(self.edit,hit,self.scope)
+                    except:
+                        self.active = False
+                        self.message = "Choose a longer handle"
+                    return False
             if self.mode == MOVE:
                 self.edit.begin()
             elif self.mode == SCULPT:
@@ -326,6 +350,24 @@ struct PointsPanel(Movable):
             else:
                 self.turning.value().pivot = v
             self.update_turn(book)
+            return True
+        if self.pulling:
+            var dx = v.x-self.start.x
+            var dy = v.y-self.start.y
+            self.dragged = self.dragged or (dx*dx+dy*dy)*scale*scale >= 9
+            if cancel or not p.valid():
+                self.active = False
+                self.pulling.value().restore(self.edit)
+            elif self.dragged:
+                try:
+                    self.pulling.value().preview(self.edit,dx,dy)
+                    if end:
+                        self.pulling.value().finish(self.edit,book,self.slot)
+                except:
+                    self.active = False
+                    self.message = "Cannot stretch these handles"
+            if not self.active:
+                self.pulling = None
             return True
         if cancel or not p.valid():
             self.active = False
@@ -366,6 +408,8 @@ struct PointsPanel(Movable):
         return False
 
     def overlay(self, x: Float32, y: Float32, scale: Float32):
+        if self.section == HANDLES and not self.turning:
+            _ = guides[True](self.edit,Float64(scale),Float64(x),Float64(y))
         var selected = 0
         var other = 0
         var step = max(1,(self.edit.count+255)//256)
@@ -395,7 +439,7 @@ struct PointsPanel(Movable):
         if self.turning:
             turn.overlay(self.turning.value(),x,y,scale)
             return
-        if not self.active or self.mode == MOVE:
+        if not self.active or self.mode == MOVE or self.pulling:
             return
         if self.mode == SCULPT:
             var focus = self.edit.path._knots[self.grip]
@@ -428,7 +472,7 @@ struct PointsPanel(Movable):
             turn.controls(self.turning.value(),x,bottom,width,chrome,panel,paper,accent,self.active)
             return
         h.rect(x-8,bottom-54,width+16,114,12,chrome)
-        var tools = 5 if self.section == HANDLES else (7 if self.section == SHOW else 6)
+        var tools = 7 if self.section == SHOW else 6
         for i in range(tools+7):
             var upper = i < tools
             var step = (width+4)/Float32(tools if upper else 7)
@@ -446,8 +490,14 @@ struct PointsPanel(Movable):
             var chosen = (self.mode == id or (id == ADD and self.add and self.mode != MOVE and self.mode != SCULPT)
                           or (id == ALIGN and self.section != SHOW) or id == self.section
                           or (id == NEW_ONLY and self.new_only))
+            var caption = label(id,step < 90)
+            if id == SCOPE:
+                chosen = self.scope != HandleScope.SINGLE
+                caption = "Single"
+                if chosen:
+                    caption = "Side" if self.scope == HandleScope.SIDE else "Both"
             var lit = chosen or id == APPLY
             h.button(Int32(id),x+Float32(column)*step,bottom+8-Float32(54 if upper else 0),step-4,44,
-                     label(id,step < 90),"",h.STYLE_TOOL,accent if lit else panel,chrome if lit else paper,
+                     caption^,"",h.STYLE_TOOL,accent if lit else panel,chrome if lit else paper,
                      14)
             h.control_state(Int32(id),enabled,chosen)

@@ -248,6 +248,8 @@ Turning all 4,096 anchors in this fixture took 10 µs to enter Transform, 80–8
 
 On the same zigzag, smoothing one interior point changed two knot records because its preceding line became a cubic. The draft took 100 µs, encoding took 9 µs and replay took 89–90 µs across three trials. Each edit cost 77 bytes before framing and 11 history units. Converting every edge to a cubic took 172 µs to preview, 99–108 µs to encode and 320–327 µs to replay, with 204,809 bytes and 4,104 history units. These timings cover the model on this Mac. The preview validates the whole path even for one selected point.
 
+After converting those lines to cubics, dragging both handles across the selection took 24–26 µs to capture the initial geometry and averaged 10.27–16.26 µs per model update over 100 samples in each of three runs. Validation and finalizing the draft took 631–678 µs. Moving a single grip used a 59-byte record, compared with 204,809 bytes for the full selection. Its 100 updates together took only 1–3 µs, too short to estimate individual sample latency reliably. Single-grip finalization still checks the whole path and ranged from 165 to 789 µs. The canvas draws at most 128 grips. These numbers exclude hit testing, drawing the guides, rendering the curve and writing to disk.
+
 Inserting a midpoint on every segment of a closed 2,048-point line path over a million marks took 122–245 µs for the draft, 122–151 µs to encode and 251–304 µs to install it in three runs. Inserting points changes the indexing. Ink saves the resulting path, here 69,669 bytes before framing, and keeps the prior geometry for Undo. Cubics have more control data. Exceeding 4,096 anchors aborts a further insertion without losing the draft.
 
 ### Undoing a merged brush stroke

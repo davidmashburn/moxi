@@ -156,6 +156,10 @@ Tap **Align** to replace the selection buttons with edge and spacing controls. *
 
 To round several corners together, choose **Align → Handles** (**Nodes** on a phone). **Smooth** lines up each selected point’s two handles, preserving their individual lengths where possible. **Symmetric** (**Equal**) makes both the same length. **Corner** retracts them. These commands reshape the current drawing once. They do not constrain future handle drags.
 
+Drag a round grip to pull a handle. The last button on the top row cycles through three ways to move them. **Single** pulls one grip. **Side** turns and stretches the incoming handles together if you grab an incoming handle, or the outgoing ones if you grab an outgoing handle. **Both** applies the same rotation and length ratio to both sides. Each point stays in place. Try this on a row of waves to steepen every crest together.
+
+The panel shows grips for up to 64 selected anchors. It skips straight edges and handles shorter than ten screen pixels. Zoom in or select fewer points to reach a short or hidden grip. A square takes priority over a grip at the same location. **Side** and **Both** affect the entire selection, including grips omitted from the preview.
+
 To straighten the top of an arch while leaving its sides curved, select both ends and choose **Line**. **Curve** gives a straight segment handles one third of the way in from each end. The segment stays straight until you pull a handle. Both commands act only where two selected points share an edge, including the closing edge of a hole. Use Undo to recover the original bend after applying Line.
 
 To give a curve more points to pull, select both ends of each wanted segment and choose **Align → Insert**. **Midpoint** (**Mid** on narrow screens) splits the selected segments at half their curve parameter. For a cubic, this need not be halfway along its length. Repeat to double the detail again. **Top**, **Bottom**, **Left** and **Right** insert at the furthest bend of each selected segment in that direction. A bend must reach past both ends. Ink skips straight edges for these four commands.

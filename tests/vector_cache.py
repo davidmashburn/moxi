@@ -811,7 +811,28 @@ def exercise(page, args):
     button("Space X").click()
     counts()
     assert page.evaluate("gridPaints+gridClears")==0
+    button("Reset").click()
+    button("All").click()
+    button("Align").click()
     button("Handles").click()
+    button("Curve").click()
+    button("Single").click()
+    button("Side").click()
+    def grip_at(y):
+        page.wait_for_function("""y => {
+            const ctx = document.querySelector('canvas').getContext('2d')
+            const [r,g,b] = ctx.getImageData(380,y,1,1).data
+            return r===99 && g===51 && b===216
+        }""",arg=y)
+    grip_at(310)
+    page.mouse.move(380,310)
+    page.mouse.down()
+    page.mouse.move(380,255,steps=8)
+    grip_at(255)
+    counts()
+    assert page.evaluate("gridPaints+gridClears")==0
+    page.mouse.up()
+    expect(button("Apply")).to_be_enabled()
     for operation in ("Smooth","Corner","Line","Curve","Symmetric"):
         button(operation).click()
         counts()

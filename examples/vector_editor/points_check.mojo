@@ -1,6 +1,8 @@
 """One path can have thousands of anchors. Save just the ones that move."""
 from std.sys import argv
 from std.time import perf_counter_ns
+from moxi_vector.handle_pull import HandlePull, HandleScope, Grip
+from handle_guides import guides
 import simplify_wire as sw
 from moxi_vector.point_insert import Insertion, parameter
 from moxi_vector.bezier import BezierKind, BezierPath
@@ -574,6 +576,118 @@ def shaping() raises:
     assert pair.message == "Cannot reshape these points" and pair.edit.path._knots == prior
 
 
+def handle_pulls() raises:
+    var book = Studio()
+    var p = import_svg_path("M0 0C60 0 120 0 180 0C180 30 240 60 240 120L300 180")
+    p._knots[2].out_x = 900
+    p._knots[3].in_x = -900
+    book.append_curve(p^,0x445599FF,2,0)
+    assert book.move_marks([0],50,100)
+    var d = pts.PointsPanel(book,0,1)
+    d.action(book,pts.ALL)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    d.action(book,pts.SCOPE)
+    assert d.scope == HandleScope.SIDE
+    # Local incoming control (120,0). Begin slightly off-center on a translated path.
+    _ = d.sample(book,InkSample(5,172,104),1,True,True,False,False)
+    assert d.pulling and d.pulling.value().grip == Grip(1,True)
+    _ = d.sample(book,InkSample(6,100,500),1,True,False,True,False)
+    _ = d.sample(book,InkSample(5,100,500),1,False,False,True,False)
+    assert d.active and d.edit.path._knots == book.curves[0]._knots
+    _ = d.sample(book,InkSample(5,180,115),1,True,False,False,False)
+    _ = d.sample(book,InkSample(5,232,-16),1,True,False,True,False)
+    assert not d.active and not d.pulling and d.edit.changed == 2
+    assert d.edit.path._knots[1].in_x == 180 and d.edit.path._knots[1].in_y == -120
+    assert d.edit.path._knots[1].out_x == 180 and d.edit.path._knots[1].out_y == 30
+    assert d.edit.path._knots[2].in_x == 360 and d.edit.path._knots[2].in_y == 120
+    assert d.edit.path._knots[2].out_x == 900 and d.edit.path._knots[3].in_x == -900
+    var prior = d.edit.path._knots.copy()
+    d.action(book,pts.SCOPE)
+    for i in range(3):
+        _ = d.sample(book,InkSample(5,110,100),1,True,True,False,False)
+        _ = d.sample(book,InkSample(5,50,160),1,True,False,False,False)
+        assert d.edit.path._knots[1].in_x == 300 and d.edit.path._knots[1].in_y == 0
+        assert d.edit.path._knots[1].out_x == 150 and d.edit.path._knots[1].out_y == 0
+        assert d.edit.path._knots[2].out_x == 900 and d.edit.path._knots[3].in_x == -900
+        if i == 0:
+            _ = d.sample(book,InkSample(5,0,0),1,True,False,False,True)
+        elif i == 1:
+            _ = d.sample(book,InkSample(5,1e13,0),1,True,False,True,False)
+        else:
+            _ = d.sample(book,InkSample(5,1e12,100),1,True,False,True,False)
+        assert not d.active and not d.pulling and d.edit.path._knots == prior and d.edit.changed == 2
+    d.action(book,pts.SCOPE)
+    assert d.scope == HandleScope.SINGLE
+    _ = d.sample(book,InkSample(6,110,100),1,False,True,False,False)
+    _ = d.sample(book,InkSample(6,111,100),1,False,False,True,False)
+    assert d.edit.path._knots == prior and d.edit.count == 4
+    _ = d.sample(book,InkSample(6,110,100),1,False,True,False,False)
+    _ = d.sample(book,InkSample(6,-10,100),1,False,False,True,False)
+    assert d.edit.path._knots[0].out_x == -60 and d.edit.path._knots[1] == prior[1]
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.MOVE)
+    _ = d.sample(book,InkSample(6,0,0),1,False,True,False,False)
+    _ = d.sample(book,InkSample(6,15,30),1,False,False,True,False)
+    assert d.edit.path._knots[0].out_x == -45 and d.edit.path._knots[2].in_y == 150
+    wire.decode(book,wire.encode(book,0,d.edit))
+    assert book.curves[0]._knots == d.edit.path._knots
+    book.undo()
+    var lens = import_svg_path("M0 0C0 120 120 120 120 0Z",filled=True)
+    book.append_curve(lens^,0x445599FF,2,0,filled=True)
+    var pair = pts.PointsPanel(book,1,0)
+    pair.action(book,pts.ALL)
+    pair.action(book,pts.ALIGN)
+    pair.action(book,pts.HANDLES)
+    pair.action(book,pts.SCOPE)
+    pair.action(book,pts.SCOPE)
+    _ = pair.sample(book,InkSample(2,0,120),1,True,True,False,False)
+    _ = pair.sample(book,InkSample(2,0,0),1,True,False,True,False)
+    assert pair.message == "Cannot stretch these handles" and pair.edit.changed == 0
+    assert pair.edit.path._knots == book.curves[1]._knots
+    assert guides[False](pair.edit,0.05,0,120).knot == -1
+    assert guides[False](pair.edit,1,120,120) == Grip(1,True)
+    assert guides[False](pair.edit,1,0,0).knot == -1
+    pair.action(book,pts.INSERT)
+    pair.action(book,pts.MID)
+    pair.action(book,pts.HANDLES)
+    assert pair.edit.path.count() == 4
+    var overlap = import_svg_path("M100 100C100 160 106 104 200 100")
+    book.append_curve(overlap^,0x445599FF,2,0)
+    var covered = pts.PointsPanel(book,2,0)
+    covered.action(book,pts.ALL)
+    assert guides[False](covered.edit,1,106,104).knot == -1
+    assert guides[False](covered.edit,1,108,104) == Grip(1,True)
+    var inserted = HandlePull(pair.edit,Grip(0,False),HandleScope.BOTH)
+    inserted.preview(pair.edit,15,10)
+    inserted.finish(pair.edit,book,1)
+    assert pair.edit.changed == 4 and pair.edit.path._knots[0].out_y == 70
+
+
+def pull_cost(mut book: Studio, n: Int, scope: HandleScope) raises:
+    var d = pts.PointsPanel(book,n,0)
+    d.action(book,pts.ALL)
+    var k = d.edit.path._knots[0]
+    assert guides[False](d.edit,200,k.out_x,k.out_y) == Grip(0,False)
+    k = d.edit.path._knots[1]
+    assert guides[False](d.edit,200,k.out_x,k.out_y).knot == -1
+    var t = perf_counter_ns()
+    var pull = HandlePull(d.edit,Grip(0,False),scope)
+    var t1 = perf_counter_ns()
+    for i in range(100):
+        pull.preview(d.edit,0,Float64(i+1)/500)
+    var t2 = perf_counter_ns()
+    pull.finish(d.edit,book,n)
+    var t3 = perf_counter_ns()
+    assert d.edit.changed == (1 if scope == HandleScope.SINGLE else 4096)
+    var data = wire.encode(book,n,d.edit)
+    assert data[0] == wire.HANDLES
+    wire.decode(book,data)
+    assert book.curves[0]._knots == d.edit.path._knots
+    book.undo()
+    print("Handle pull",d.edit.changed,"nodes. Start, mean sample, finish ns",t1-t,(t2-t1)//100,t3-t2,"bytes",len(data))
+
+
 def shape_cost(mut book: Studio, n: Int, all_points: Bool) raises:
     var d = pts.PointsPanel(book,n,100)
     if all_points:
@@ -592,6 +706,9 @@ def shape_cost(mut book: Studio, n: Int, all_points: Bool) raises:
     assert book.curves[0]._knots == d.edit.path._knots
     print("Shape",d.edit.count,"nodes. Draft, encode, replay ns",t1-t,t2-t1,t3-t2,
           "bytes",len(record),"history units",book.contour_cost-before)
+    if all_points:
+        pull_cost(book,n,HandleScope.SINGLE)
+        pull_cost(book,n,HandleScope.BOTH)
     book.undo()
 
 
@@ -703,4 +820,5 @@ def main() raises:
     transformations()
     insertion()
     shaping()
+    handle_pulls()
     large(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 100)
