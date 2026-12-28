@@ -472,7 +472,81 @@ def check_insertion_cancel() raises:
             raise Error("Typing after Escape must edit the original topic")
 
 
+def check_find_next_after_reorder() raises:
+    var doc = MindMapDocument("Root")
+    var first = doc.create(doc.root, 0, "Match A")
+    var middle = doc.create(doc.root, 1, "Match B")
+    var last = doc.create(doc.root, 2, "Match C")
+    var map = MindMapApp(doc)
+    map.execute(MapCommand.FIND)
+    var event = Event()
+    event.kind = TEXT_INPUT_KIND
+    event.text = "Match"
+    _ = map.dispatch(event)
+    event.kind = KEY_DOWN_KIND
+    event.key = KEY_DOWN
+    _ = map.dispatch(event)
+    event.key = KEY_ENTER
+    _ = map.dispatch(event)
+    if map.focus() != middle:
+        raise Error("Find must select the second match")
+    map.execute(MapCommand.REORDER_DOWN)
+    map.execute(MapCommand.FIND_NEXT)
+    if map.focus() != first:
+        raise Error("Find Next must wrap after moving the current match to the end")
+    map.execute(MapCommand.FIND_NEXT)
+    map.execute(MapCommand.FIND_NEXT)
+    if map.focus() != middle:
+        raise Error("Find Next must follow the reordered outline")
+    map.execute(MapCommand.UNDO)
+    if map.focus() != middle:
+        raise Error("Undo must restore the moved topic")
+    map.execute(MapCommand.FIND_NEXT)
+    if map.focus() != last:
+        raise Error("Find Next must advance from the restored topic")
+    map.execute(MapCommand.DELETE)
+    map.execute(MapCommand.FIND_NEXT)
+    if map.focus() != first:
+        raise Error("Find Next must wrap after deleting the last match")
+    map.execute(MapCommand.ROOT)
+    map.execute(MapCommand.FIND_NEXT)
+    if map.focus() != middle:
+        raise Error("Moving outside the results must preserve search progress")
+
+
+def check_find_next_after_bulk_delete() raises:
+    var doc = MindMapDocument("Root")
+    var first = doc.create(doc.root, 0, "Match A")
+    _ = doc.create(doc.root, 1, "Match B")
+    var third = doc.create(doc.root, 2, "Match C")
+    var last = doc.create(doc.root, 3, "Match D")
+    var map = MindMapApp(doc)
+    map.execute(MapCommand.FIND)
+    var event = Event()
+    event.kind = TEXT_INPUT_KIND
+    event.text = "Match"
+    _ = map.dispatch(event)
+    event.kind = KEY_DOWN_KIND
+    event.key = KEY_DOWN
+    for _ in range(3):
+        _ = map.dispatch(event)
+    event.key = KEY_ENTER
+    _ = map.dispatch(event)
+    if map.focus() != last:
+        raise Error("Find must select the last match")
+    map.execute(MapCommand.UP)
+    map.execute(MapCommand.SELECT_DOWN)
+    map.execute(MapCommand.DELETE)
+    if map.doc.contains(third) or map.doc.contains(last) or map.focus() != doc.root:
+        raise Error("Deleting both tail matches must restore root focus")
+    map.execute(MapCommand.FIND_NEXT)
+    if map.focus() != first:
+        raise Error("Find Next must wrap after deleting several tail matches")
+
+
 def main() raises:
+    check_find_next_after_bulk_delete()
+    check_find_next_after_reorder()
     check_insertion_cancel()
     check_search_editor(False)
     check_search_editor(True)

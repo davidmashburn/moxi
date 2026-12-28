@@ -746,11 +746,27 @@ struct MindMapApp:
             return
         if command == MapCommand.FIND_NEXT:
             self.mode = MapMode.FIND
-            self.result_index += 1
-            if len(self.results):
-                self.result_index %= len(self.results)
+            var current = self.focus()
+            var ordinal = self.result_index
+            var old_results = self.results.copy()
             self.refresh_results()
             if len(self.results):
+                # After a move or Undo, advance from the focused match in
+                # the new outline. A nonmatching focus keeps the last match.
+                var positions = Dict[Int, Int]()
+                for i in range(len(self.results)):
+                    positions[self.results[i]] = i
+                self.result_index = 0
+                if current in positions:
+                    self.result_index = (positions[current] + 1) % len(self.results)
+                elif 0 <= ordinal < len(old_results):
+                    # If a whole selection disappeared, resume at the first
+                    # surviving successor, wrapping in the old search order.
+                    for offset in range(len(old_results)):
+                        var id = old_results[(ordinal + offset) % len(old_results)]
+                        if id in positions:
+                            self.result_index = (positions[id] + Int(offset == 0)) % len(self.results)
+                            break
                 var found = self.results[self.result_index]
                 self.close_search()
                 self.mode = MapMode.IDLE
