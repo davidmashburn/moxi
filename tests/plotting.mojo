@@ -458,6 +458,35 @@ def check_log_navigation() raises:
     test_check(scale.data_min == lo and scale.data_max == hi)
 
 
+def check_power_navigation():
+    var edge: Float32 = 1.7014118346046923e38
+    for kind in [SCALE_POWER, SCALE_SQRT]:
+        for reverse in range(2):
+            var left = Float32(128 * reverse)
+            var right = 128 - left
+            var span = right - left
+            var scale = PlotScale(-edge, edge, left, right)
+            scale.set_kind(kind)
+            scale.set_power(2)
+            scale.pan_pixels(0)
+            scale.pan_pixels(span)
+            scale.zoom_at(0.1, left)
+            test_check(scale.data_min == -edge and scale.data_max == edge)
+            scale.pan_pixels(span / 4)
+            test_check(scale.data_min == -1.5 * edge and scale.data_max == edge / 2)
+            scale.set_domain(-edge, edge)
+            scale.zoom_at(2, right)
+            test_check(scale.data_min == 0 and scale.data_max == edge)
+            scale.set_domain(-edge, edge)
+            var anchor = left + span * Float32(0.25 if kind == SCALE_POWER else 0.5)
+            scale.zoom_at(2, anchor)
+            var value: Float32 = 0 if kind == SCALE_POWER else -edge / 2
+            test_check(scale.inverse(anchor) == value and scale.map(value) == anchor)
+            scale.set_domain(16777216, 16777218)
+            scale.zoom_at(10, left)
+            test_check(scale.data_min == 16777216 and scale.data_max == 16777218)
+
+
 def check_linear_navigation():
     var edge: Float32 = 1.7014118346046923e38
     for reverse in range(2):
@@ -585,6 +614,7 @@ def main() raises:
     check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_log_navigation()
+    check_power_navigation()
     check_linear_navigation()
     check_small_symlog()
     check_log_ticks()

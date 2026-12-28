@@ -503,7 +503,10 @@ struct PlotScale(ImplicitlyCopyable):
         var pixel_span = self.pixel_max - self.pixel_min
         if pixel_span == 0.0:
             return
-        if self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG:
+        if (
+            self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG
+            or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
+        ):
             if pixels == 0:
                 return
             var width = Float64(self.pixel_max) - Float64(self.pixel_min)
@@ -525,7 +528,10 @@ struct PlotScale(ImplicitlyCopyable):
             safe_factor = 0.1
         if safe_factor > 10.0:
             safe_factor = 10.0
-        if self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG:
+        if (
+            self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG
+            or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
+        ):
             # Compute each endpoint's movement from its pixel distance
             # to the anchor without first rounding the anchor to Float32.
             var left = Float64(self.pixel_min)
@@ -536,10 +542,18 @@ struct PlotScale(ImplicitlyCopyable):
                 self._set_navigation_window(lo, lo + (hi - lo) / Float64(safe_factor))
                 return
             var shift = (hi - lo) * (1.0 - 1.0 / Float64(safe_factor))
-            self._set_navigation_window(
-                lo + (Float64(pixel) - left) / (right - left) * shift,
-                hi - (right - Float64(pixel)) / (right - left) * shift,
-            )
+            var fraction = (Float64(pixel) - left) / (right - left)
+            var remaining = (right - Float64(pixel)) / (right - left)
+            # Power transforms operate on a normalized domain. Undo the
+            # transform before moving the endpoints around this anchor.
+            if self.kind == SCALE_POWER:
+                var exponent = Float64(self.power) if self.power > 0 else Float64(1)
+                fraction = pow(abs(fraction), 1.0 / exponent) * Float64(-1 if fraction < 0 else 1)
+                remaining = 1.0 - fraction
+            elif self.kind == SCALE_SQRT:
+                fraction = fraction * fraction if fraction > 0 else Float64(0)
+                remaining = 1.0 - fraction
+            self._set_navigation_window(lo + fraction * shift, hi - remaining * shift)
             return
         var anchor = self.inverse(pixel)
         var minimum = anchor - (anchor - self.data_min) / safe_factor
