@@ -658,6 +658,50 @@ def check_panel_baselines() raises:
                     test_check(found)
 
 
+def check_log_ticks_and_text() raises:
+    for x_axis in [True, False]:
+        var data = PlotDataTable()
+        var values: List[Float32] = [-2, 10, 0, 0.5, 20]
+        for i in range(len(values)):
+            var x = values[i] if x_axis else Float32(i + 1)
+            var y = Float32(i + 1) if x_axis else values[i]
+            test_check(data.append_with_key(100 + i, x, y))
+        var spec = PlotSpec()
+        _ = spec.add_text("labels")
+        _ = spec.add_tick("ticks")
+        var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+        if x_axis:
+            plot.set_x_scale(SCALE_LOG, reverse=True)
+        else:
+            plot.set_y_scale(SCALE_LOG)
+        plot.set_x_domain(1, 100)
+        plot.set_y_domain(1, 100)
+        var packet = plot.build_render_packet()
+        # Text requires Scene fallback. Only the three valid ticks enter the packet.
+        test_check(packet.fallback_required and packet.source_point_count == 10)
+        test_check(packet.emitted_point_count == 3 and packet.reduction_count() == 7)
+        test_check(packet.line_count() == 3)
+        var scene = plot.build_scene()
+        for layer in range(2):
+            var first_id = (2300 if layer == 1 else 2200) + plot.series[layer].id * 100
+            var seen = 0
+            for command in scene.commands:
+                var row = command.id - first_id
+                if row >= 0 and row < len(values):
+                    test_check(values[row] > 0 and seen < 3)
+                    var point = plot.series[layer].points[row]
+                    test_check(point.row_key == 100 + row)
+                    var screen = plot.screen_point(point)
+                    if layer == 1:
+                        var line = packet.line(seen)
+                        test_check(screen.x == line.start.x)
+                        test_check(abs(screen.y - (line.start.y + line.end.y) / 2) < 0.001)
+                    else:
+                        test_check(command.bounds.x == screen.x and command.bounds.y == screen.y)
+                    seen += 1
+            test_check(seen == 3)
+
+
 def check_log_bars():
     for kind in [PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM]:
         for x_axis in [True, False]:
@@ -997,6 +1041,7 @@ def main() raises:
     check_area_pixels()
     check_log_line_breaks()
     check_interleaved_paths()
+    check_log_ticks_and_text()
     check_log_bars()
     check_mixed_bar_widths()
     check_panel_baselines()

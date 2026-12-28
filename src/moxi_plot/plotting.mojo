@@ -1928,6 +1928,10 @@ struct Plot:
             elif is_marker:
                 indices = self.packet_scatter_indices(self.series[series_index].id)
                 _include_selected_markers(indices, self, series_index, selected_markers)
+            elif kind == PLOT_TICK:
+                for index in range(series_count):
+                    if self.point_is_renderable(self.series[series_index].points[index]):
+                        indices.append(index)
             else:
                 for index in range(series_count):
                     indices.append(index)
@@ -3114,6 +3118,8 @@ struct Plot:
                         rect_command.set_opacity(point_opacity)
                         scene.commands[len(scene.commands) - 1] = rect_command
                     elif self.series[series_index].kind == PLOT_TEXT:
+                        if not self.point_is_renderable(source_point):
+                            continue
                         scene.append_text(
                             2200 + self.series[series_index].id * 100 + point_index,
                             source_point.text if source_point.text.count_codepoints() > 0 else self.series[series_index].label,
@@ -3124,6 +3130,8 @@ struct Plot:
                         text_command.set_opacity(point_opacity)
                         scene.commands[len(scene.commands) - 1] = text_command
                     elif self.series[series_index].kind == PLOT_TICK:
+                        if not self.point_is_renderable(source_point):
+                            continue
                         scene.append_line(
                             2300 + self.series[series_index].id * 100 + point_index,
                             Point(point.x, point.y - point_size),
