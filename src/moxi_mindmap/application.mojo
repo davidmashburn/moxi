@@ -58,6 +58,7 @@ struct MindMapApp:
     var clipboard: String
     var anchor: Int
     var last_children: Dict[Int, Int]
+    var move_pointer: Int
     var pointer_start: Point
     var hover: Int
     var dwell: Float32
@@ -109,6 +110,7 @@ struct MindMapApp:
         self.clipboard = ""
         self.anchor = doc.root
         self.last_children = Dict[Int, Int]()
+        self.move_pointer = -1
         self.pointer_start = Point(0, 0)
         self.hover = -1
         self.dwell = 0
@@ -415,7 +417,7 @@ struct MindMapApp:
         self.app.component.searching = False
         self.app.component.search_entries.clear()
 
-    def begin_move(mut self, pointer: Bool = False) raises:
+    def begin_move(mut self, pointer: Bool = False, pointer_id: Int = 0) raises:
         self.settle_reflow()
         self.selection = self.doc.normalized(self.selected())
         for id in self.selection:
@@ -430,6 +432,9 @@ struct MindMapApp:
         self.slot = 0
         self.prior_reveal = self.reveal.copy()
         self.choosing = not pointer
+        self.move_pointer = pointer_id if pointer else -1
+        self.hover = -1
+        self.dwell = 0
         if self.app.component.state.session == SessionKind.IDLE:
             _ = invoke_canvas(self.app, CanvasCommand.MOVE)
         # Include descendants in the shared geometric drag preview. Semantic
@@ -896,6 +901,17 @@ struct MindMapApp:
                 self.reflow.apply(self.app.component.document)
                 self.app.rebuild_localized()
             return dispatch_canvas(self.app, event) or changed
+        if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
+            # Keyboard proposals have no pointer owner. Keep other contacts
+            # out of both the semantic proposal and the shared canvas session.
+            if event.kind == POINTER_DOWN_KIND or event.kind == CLICK_KIND:
+                return False
+            if (
+                event.kind == POINTER_MOVE_KIND or event.kind == DRAG_BEGIN_KIND
+                or event.kind == DRAG_UPDATE_KIND or event.kind == DROP_KIND
+                or event.kind == POINTER_UP_KIND or event.kind == POINTER_CANCEL_KIND
+            ) and (self.move_pointer < 0 or event.pointer_id != self.move_pointer):
+                return False
         if event.kind == POINTER_CANCEL_KIND or (event.kind == FOCUS_KIND and not event.focused and event.target < 0):
             if self.mode == MapMode.MOVE or self.mode == MapMode.SPACING:
                 self.cancel()
@@ -1119,11 +1135,11 @@ struct MindMapApp:
         if event.kind == POINTER_DOWN_KIND:
             if self.app.component.state.session == SessionKind.MOVE:
                 self.pointer_start = event.position
-                self.begin_move(True)
+                self.begin_move(True, event.pointer_id)
             elif self.app.component.state.session == SessionKind.RESIZE:
                 self.pointer_start = event.position
                 _ = invoke_canvas(self.app, CanvasCommand.CANCEL)
-                self.begin_move(True)
+                self.begin_move(True, event.pointer_id)
                 if self.mode == MapMode.MOVE:
                     self.mode = MapMode.SPACING
             elif self.app.component.editor >= 0:

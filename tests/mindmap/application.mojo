@@ -5,6 +5,7 @@ from moxi_mindmap.commands import MapCommand
 from moxi_mindmap.codec import encode
 from moxi import Event, Point, Rect
 from moxi.scene import SCENE_TEXT, SCENE_LINE
+from moxi_canvas import CanvasCommand
 from moxi_canvas.native import clip_scene
 from moxi_mindmap.fixtures import useful_map, large_map
 from moxi_mindmap.layout import MapLayout
@@ -122,7 +123,68 @@ def check_visible_navigation() raises:
     if map.focus() != other:
         raise Error("Temporarily hidden children must retain their preference")
 
+def check_move_owner() raises:
+    for keyboard in [False, True]:
+        var map = MindMapApp(useful_map())
+        map.select(5)
+        var event = Event()
+        event.pointer_id = 9
+        if keyboard:
+            map.begin_move()
+            event.kind = TEXT_INPUT_KIND
+            event.text = "Research"
+            _ = map.dispatch(event)
+            event.kind = KEY_DOWN_KIND
+            event.key = KEY_ENTER
+            _ = map.dispatch(event)
+        else:
+            var source = map.app.component.state.camera.rect(map.app.component.document.world_bounds(5))
+            event.kind = POINTER_DOWN_KIND
+            event.position = Point(source.x + 25, source.y + 5)
+            event.buttons = 1
+            _ = map.dispatch(event)
+            var parent = map.app.component.state.camera.rect(map.app.component.document.world_bounds(2))
+            event.kind = POINTER_MOVE_KIND
+            event.position = Point(parent.x + parent.width / 2, parent.y + parent.height / 2)
+            _ = map.dispatch(event)
+        if map.mode != MapMode.MOVE or map.destination != 2:
+            raise Error("Move needs a valid starting preview")
+        var target = map.app.component.toolbar_target(CanvasCommand(MapCommand.MOVE.value))
+        var click = Event()
+        click.kind = CLICK_KIND
+        click.pointer_id = 24
+        click.target = target
+        for node in map.app.view.children:
+            if node.id == target:
+                click.position = Point(node.bounds.x + node.bounds.width / 2, node.bounds.y + node.bounds.height / 2)
+        _ = map.dispatch(click)
+        if map.mode != MapMode.MOVE or map.destination != 2 or map.choosing:
+            raise Error("A direct toolbar click replaced the active move")
+        var other = map.app.component.state.camera.rect(map.app.component.document.world_bounds(6))
+        var foreign = Event()
+        foreign.pointer_id = 24
+        foreign.position = Point(other.x + other.width / 2, other.y + other.height / 2)
+        for kind in [POINTER_MOVE_KIND, POINTER_DOWN_KIND, DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, POINTER_UP_KIND, POINTER_CANCEL_KIND]:
+            foreign.kind = kind
+            _ = map.dispatch(foreign)
+            if map.mode != MapMode.MOVE or map.destination != 2 or map.history.generation != 0:
+                raise Error("Unrelated pointer changed a branch move")
+        if keyboard:
+            event.kind = KEY_DOWN_KIND
+            event.key = KEY_ENTER
+        else:
+            event.kind = POINTER_UP_KIND
+            event.buttons = 0
+        _ = map.dispatch(event)
+        if map.mode != MapMode.IDLE or map.doc.topics[map.doc.at(5)].parent != 2 or map.history.generation != 1:
+            raise Error("The original input must commit exactly its chosen destination")
+        map.execute(MapCommand.UNDO)
+        if map.doc.topics[map.doc.at(5)].parent != 4:
+            raise Error("Undo must restore the original branch")
+
+
 def main() raises:
+    check_move_owner()
     check_visible_navigation()
     check_duplicate_branch()
     check_recovery_labels()
