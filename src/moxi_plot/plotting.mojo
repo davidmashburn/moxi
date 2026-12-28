@@ -2614,13 +2614,17 @@ struct Plot:
     @no_inline
     def _append_area_paths(self, mut scene: Scene, series_index: Int):
         var area_indices = self.line_indices(self.series[series_index].id)
+        var reduced = len(area_indices) < self.series[series_index].count()
         var start = 0
         for offset in range(len(area_indices)):
-            ref vertex = self.series[series_index].points[area_indices[offset]]
-            if offset + 1 < len(area_indices):
-                ref following = self.series[series_index].points[area_indices[offset + 1]]
-                if vertex.same_facet(following):
-                    continue
+            var row = area_indices[offset]
+            if not self.point_is_renderable(self.series[series_index].points[row]):
+                start = offset + 1
+                continue
+            if offset + 1 < len(area_indices) and self._line_rows_connect(
+                series_index, row, area_indices[offset + 1], reduced
+            ):
+                continue
             # Software fills one closed contour per command. Keep panels
             # separate so no edge or baseline crosses the panel boundary.
             # Missing keys project into the first panel but are still a

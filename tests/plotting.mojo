@@ -808,6 +808,55 @@ def check_log_line_breaks() raises:
         test_check(plot.build_render_packet().line_count() == 2 * unit)
 
 
+def check_log_area_breaks() raises:
+    var white = Color(1, 1, 1, 1)
+    for kind in [PLOT_AREA, PLOT_BAND]:
+        for x_axis in [False, True]:
+            var plot = Plot(Rect(0, 0, 320, 240))
+            plot.background = white
+            plot.show_grid = False
+            plot.set_legend_visible(False)
+            var series = plot.add_series("broken fill", Color(1, 0, 0, 1), kind)
+            var xs: List[Float32] = [2, 4, 10, 25, 50]
+            for i in range(len(xs)):
+                var x = Float32(0) if x_axis and i == 2 else xs[i]
+                var y = Float32(-1) if not x_axis and i == 2 else Float32(64)
+                test_check(plot.add_point_with_key(series, x, y, 100 + i))
+            if x_axis:
+                plot.set_x_scale(SCALE_LOG)
+            else:
+                plot.set_y_scale(SCALE_LOG)
+            plot.set_x_domain(1, 100)
+            plot.set_y_domain(1, 100)
+            var scene = plot.build_scene()
+            var paths = 0
+            for command in scene.commands:
+                if command.kind == SCENE_PATH and command.id == 1200 + series:
+                    test_check(command.has_typed_path)
+                    paths += 1
+            test_check(paths == 2)
+            var canvas = CanvasSceneRenderer(320, 240, white)
+            var software = SoftwareSceneRenderer(320, 240, white)
+            canvas.render_scene(scene)
+            software.render_scene(scene)
+            for value in [3, 8, 32]:
+                var sample = plot.screen_point(PlotPoint(Float32(value), 3))
+                var x = Int(sample.x)
+                var y = Int(sample.y)
+                var expected = Float32(1) if value == 8 else Float32(0)
+                test_check(abs(canvas.pixel(x, y).green - expected) < 0.02)
+                test_check(abs(software.pixel(x, y).green - expected) < 0.02)
+            if x_axis:
+                # A constant Y bucket keeps just the endpoints. The omitted
+                # log-invalid row must still break the fill between them.
+                plot.set_line_point_limit(4)
+                test_check(len(plot.line_indices(series)) == 2)
+                var reduced = CanvasSceneRenderer(320, 240, white)
+                reduced.render_scene(plot.build_scene())
+                var gap = plot.screen_point(PlotPoint(10, 32))
+                test_check(reduced.pixel(Int(gap.x), Int(gap.y)).green > 0.98)
+
+
 def check_area_pixels() raises:
     var white = Color(1, 1, 1, 1)
     for kind in [PLOT_AREA, PLOT_BAND]:
@@ -944,6 +993,7 @@ def check_log_markers():
 def main() raises:
     check_log_markers()
     check_empty_facet_categories()
+    check_log_area_breaks()
     check_area_pixels()
     check_log_line_breaks()
     check_interleaved_paths()
