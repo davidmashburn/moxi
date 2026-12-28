@@ -658,6 +658,44 @@ def check_panel_baselines() raises:
                     test_check(found)
 
 
+def check_log_bars():
+    for kind in [PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM]:
+        for x_axis in [True, False]:
+            for reverse in [False, True]:
+                var plot = Plot(Rect(0, 0, 640, 480))
+                var layer = plot.add_series("bars", Color(0, 0, 1, 1), kind)
+                var values: List[Float32] = [-2, 10, 0, 0.5, 20]
+                for i in range(len(values)):
+                    var x = values[i] if x_axis else Float32(i + 1)
+                    var y = Float32(i + 1) if x_axis else values[i]
+                    test_check(plot.add_point_with_key(layer, x, y, 100 + i))
+                if x_axis:
+                    plot.set_x_scale(SCALE_LOG, reverse=reverse)
+                else:
+                    plot.set_y_scale(SCALE_LOG, reverse=reverse)
+                plot.set_x_domain(1, 100)
+                plot.set_y_domain(1, 100)
+                var packet = plot.build_render_packet()
+                var scene = plot.build_scene()
+                # Keep positive, out-of-domain values and the original row IDs.
+                test_check(packet.instance_count() == 3)
+                var seen = 0
+                for command in scene.commands:
+                    var row = command.id - (1000 + layer * 100)
+                    if row >= 0 and row < len(values):
+                        test_check(values[row] > 0 and seen < 3)
+                        var bounds = packet.instance(seen).bounds
+                        test_check(command.bounds.x == bounds.x and command.bounds.y == bounds.y)
+                        test_check(command.bounds.width == bounds.width and command.bounds.height == bounds.height)
+                        seen += 1
+                test_check(seen == 3 and plot.series[0].count() == 5)
+                if x_axis:
+                    plot.set_x_scale(SCALE_SYMLOG)
+                else:
+                    plot.set_y_scale(SCALE_SYMLOG)
+                test_check(plot.build_render_packet().instance_count() == 5)
+
+
 def check_mixed_bar_widths() raises:
     for kind in [PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM]:
         var data = PlotDataTable()
@@ -909,6 +947,7 @@ def main() raises:
     check_area_pixels()
     check_log_line_breaks()
     check_interleaved_paths()
+    check_log_bars()
     check_mixed_bar_widths()
     check_panel_baselines()
     check_reversed_panels()

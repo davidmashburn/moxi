@@ -1774,6 +1774,8 @@ struct Plot:
                     bar_width = 2.0
                 for point_index in range(series_count):
                     var source_point = self.series[series_index].points[point_index]
+                    if not self.point_is_renderable(source_point):
+                        continue
                     var point = self._screen_point(source_point)
                     var point_color = self.series[series_index].color
                     if source_point.has_color:
@@ -2807,10 +2809,10 @@ struct Plot:
                 if default_bar_width < 2.0:
                     default_bar_width = 2.0
                 for point_index in range(self.series[series_index].count()):
-                    var point = self._screen_point(
-                        self.series[series_index].points[point_index]
-                    )
                     var source_point = self.series[series_index].points[point_index]
+                    if not self.point_is_renderable(source_point):
+                        continue
+                    var point = self._screen_point(source_point)
                     var point_color = self.series[series_index].color
                     if source_point.has_color:
                         point_color = source_point.color
