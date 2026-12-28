@@ -590,15 +590,19 @@ struct MindMapApp:
             if hit != self.doc.root and (position.y < bounds.y + bounds.height * 0.25 or position.y > bounds.y + bounds.height * 0.75):
                 parent = self.doc.topics[self.doc.at(hit)].parent
                 var siblings = self.doc.children(parent)
+                # Slots refer to the list after removing the moving forest.
+                # Both edges of a removed sibling identify the same gap.
+                var below = position.y > bounds.y + bounds.height * 0.75
                 slot = 0
                 for sibling in siblings:
-                    if sibling == hit:
+                    if sibling == hit and not below:
                         break
                     var moving = False
                     for id in self.selection:
                         moving = moving or id == sibling
                     slot += Int(not moving)
-                slot += Int(position.y > bounds.y + bounds.height * 0.75)
+                    if sibling == hit:
+                        break
             var left = False
             if parent == self.doc.root:
                 var root = self.app.component.state.camera.rect(self.app.component.document.world_bounds(parent))

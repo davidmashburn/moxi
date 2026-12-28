@@ -589,7 +589,42 @@ def check_forest_side(left: Bool) raises:
         raise Error("Redo must restore the entire forest drop")
 
 
+def check_moving_sibling_edges() raises:
+    var doc = MindMapDocument("Root")
+    var parent = doc.create(doc.root, 0, "Parent")
+    var a = doc.create(parent, 0, "A")
+    var b = doc.create(parent, 1, "B")
+    var c = doc.create(parent, 2, "C")
+    for target in [a, b, c]:
+        var map = MindMapApp(doc)
+        map.select(a)
+        map.select(b, True)
+        map.begin_move(pointer=True, pointer_id=9)
+        var r = map.app.component.state.camera.rect(map.app.component.document.world_bounds(target))
+        var event = Event()
+        event.pointer_id = 9
+        event.kind = POINTER_MOVE_KIND
+        event.position = Point(r.x + r.width / 2, r.y + r.height * 0.1)
+        _ = map.dispatch(event)
+        if map.slot != 0 or encode(map.proposed) != encode(doc):
+            raise Error("Drop above the selected forest or its next sibling must preserve order")
+        event.kind = POINTER_UP_KIND
+        event.position.y = r.y + r.height * 0.9
+        _ = map.dispatch(event)
+        var changed = target == c
+        var expected = doc
+        if changed:
+            expected.move([a, b], parent, 1)
+        if map.mode != MapMode.IDLE or map.history.cursor != Int(changed) or encode(map.doc) != encode(expected):
+            raise Error("Only dropping below the unselected sibling should move the forest")
+        if changed:
+            map.execute(MapCommand.UNDO)
+            if encode(map.doc) != encode(doc):
+                raise Error("Undo must restore the original sibling order")
+
+
 def main() raises:
+    check_moving_sibling_edges()
     check_forest_side(True)
     check_forest_side(False)
     check_find_next_after_bulk_delete()
