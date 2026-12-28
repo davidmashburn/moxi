@@ -226,7 +226,45 @@ def check_move_release() raises:
                     raise Error("Release must commit one reversible branch move")
 
 
+def check_spacing_release() raises:
+    for key in [KEY_LEFT, KEY_RIGHT]:
+        for delta in [60, 95]:
+            for terminal in [POINTER_UP_KIND, DROP_KIND]:
+                var map = MindMapApp(useful_map())
+                map.select(5)
+                var prior = map.doc
+                var camera = map.app.component.state.camera
+                var source = camera.rect(map.app.component.document.world_bounds(5))
+                var start = Point(source.x + source.width - 3, source.y + source.height - 3)
+                var event = Event()
+                event.kind = POINTER_DOWN_KIND
+                event.position = start
+                event.buttons = 1
+                _ = map.dispatch(event)
+                if map.mode != MapMode.SPACING:
+                    raise Error("Expected a spacing capture")
+                event.kind = POINTER_MOVE_KIND
+                event.position.x += 60
+                _ = map.dispatch(event)
+                var press = Event()
+                press.kind = KEY_DOWN_KIND
+                press.key = key
+                _ = map.dispatch(press)
+                event.kind = terminal
+                event.buttons = 0
+                event.position.x = start.x + Float32(delta)
+                _ = map.dispatch(event)
+                var expected = prior
+                expected.topics[expected.at(5)].spacing += Int(Float32(delta) / Float32(camera.zoom))
+                if encode(map.doc) != encode(expected) or map.history.generation != 1:
+                    raise Error("Sibling navigation changed the spacing edit")
+                map.execute(MapCommand.UNDO)
+                if encode(map.doc) != encode(prior):
+                    raise Error("Spacing edit failed to undo in one step")
+
+
 def main() raises:
+    check_spacing_release()
     check_move_release()
     check_move_owner()
     check_visible_navigation()

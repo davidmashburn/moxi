@@ -1090,7 +1090,7 @@ struct MindMapApp:
                     self.cancel()
                 elif event.key == KEY_ENTER:
                     self.finish_move()
-                elif self.destination >= 0 and (event.key == KEY_LEFT or event.key == KEY_RIGHT):
+                elif self.mode == MapMode.MOVE and self.destination >= 0 and (event.key == KEY_LEFT or event.key == KEY_RIGHT):
                     var count = len(self.doc.children(self.destination))
                     for id in self.selection:
                         count -= Int(self.doc.topics[self.doc.at(id)].parent == self.destination)
