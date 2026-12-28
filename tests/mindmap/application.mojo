@@ -74,7 +74,56 @@ def check_duplicate_branch() raises:
     if encode(map.doc) != duplicated:
         raise Error("Redo must restore the same duplicate")
 
+def check_visible_navigation() raises:
+    var doc = MindMapDocument("Root")
+    var first = doc.create(doc.root, 0, "Keep A")
+    var hidden = doc.create(doc.root, 1, "Other")
+    var last = doc.create(doc.root, 2, "Keep B")
+    var child = doc.create(hidden, 0, "Child")
+    doc.connect(hidden, child)
+    var map = MindMapApp(doc)
+    map.filter = "Keep"
+    map.sync()
+    map.select(first)
+    map.execute(MapCommand.DOWN)
+    if map.focus() != last:
+        raise Error("Down must skip a filtered sibling")
+    map.execute(MapCommand.UP)
+    map.execute(MapCommand.SELECT_DOWN)
+    if map.focus() != last or len(map.selected()) != 2 or hidden in map.selected():
+        raise Error("A keyboard range must contain only visible topics")
+    map.execute(MapCommand.DELETE)
+    if map.doc.contains(first) or map.doc.contains(last) or not map.doc.contains(child) or len(map.doc.links) != 1:
+        raise Error("Deleting the range must preserve the hidden branch and link")
+    map.execute(MapCommand.UNDO)
+    if encode(map.doc) != encode(doc):
+        raise Error("One Undo must restore the visible range")
+    map.filter = "Keep B"
+    map.sync()
+    map.select(doc.root)
+    map.execute(MapCommand.RIGHT)
+    if map.focus() != last:
+        raise Error("Root navigation must skip filtered children")
+
+    map.filter = ""
+    var other = map.doc.create(hidden, 1, "Second")
+    map.partial[hidden] = 1
+    map.last_children[hidden] = other
+    map.sync()
+    map.select(hidden)
+    map.execute(MapCommand.RIGHT)
+    map.execute(MapCommand.DOWN)
+    if map.focus() != child:
+        raise Error("Remembered children and siblings must be visible")
+    _ = map.partial.pop(hidden)
+    map.sync()
+    map.select(hidden)
+    map.execute(MapCommand.RIGHT)
+    if map.focus() != other:
+        raise Error("Temporarily hidden children must retain their preference")
+
 def main() raises:
+    check_visible_navigation()
     check_duplicate_branch()
     check_recovery_labels()
     var map = MindMapApp(MindMapDocument("Root"))

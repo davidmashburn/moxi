@@ -743,25 +743,30 @@ struct MindMapApp:
             self.status(String(len(self.selected()), " topics selected; moves normalize selected ancestors"))
             return
         if command == MapCommand.UP or command == MapCommand.DOWN or command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN:
-            var order = self.doc.outline(True) if command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN else self.doc.children(topic.parent) if id != self.doc.root else self.doc.outline(True)
+            var extend = command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN
+            # The layout also accounts for filters, partial folds and temporary reveals.
+            var candidates = self.doc.outline() if extend or id == self.doc.root else self.doc.children(topic.parent)
+            var order = List[Int]()
+            for target in candidates:
+                if target in self.layout.boxes:
+                    order.append(target)
             for i in range(len(order)):
                 if order[i] == id:
-                    var next = order[min(max(i + (-1 if command == MapCommand.UP or command == MapCommand.SELECT_UP else 1), 0), len(order) - 1)]
-                    if command == MapCommand.SELECT_UP or command == MapCommand.SELECT_DOWN:
+                    var up = command == MapCommand.UP or command == MapCommand.SELECT_UP
+                    var next_index = min(max(i + (-1 if up else 1), 0), len(order) - 1)
+                    if extend:
                         var anchor_index = i
-                        var next_index = i
                         for j in range(len(order)):
                             if order[j] == self.anchor:
                                 anchor_index = j
-                            if order[j] == next:
-                                next_index = j
+                                break
                         self.app.component.state.selected.clear()
                         for j in range(min(anchor_index, next_index), max(anchor_index, next_index) + 1):
                             self.app.component.state.selected.append(order[j])
-                        self.app.component.state.focus = next
+                        self.app.component.state.focus = order[next_index]
                         self.app.rebuild_localized()
                     else:
-                        self.select(next)
+                        self.select(order[next_index])
                     break
             return
         if command == MapCommand.LEFT or command == MapCommand.RIGHT or command == MapCommand.SELECT_LEFT or command == MapCommand.SELECT_RIGHT:
@@ -770,16 +775,21 @@ struct MindMapApp:
             var outward = right == (self.doc.branch_side(id) == Side.RIGHT)
             if id == self.doc.root:
                 for child in topic.children:
-                    if (self.doc.branch_side(child) == Side.RIGHT) == right:
+                    if child in self.layout.boxes and (self.doc.branch_side(child) == Side.RIGHT) == right:
                         self.select(child, extend)
                         break
             elif outward and len(topic.children):
                 self.doc.topics[self.doc.at(id)].folded = False
                 self.sync()
-                # Moves and deletions can invalidate the remembered edge.
-                # Keep the preference for Undo, but follow only a current child.
+                # Keep the preference for Undo or clearing a filter.
                 var remembered = self.last_children.get(id, topic.children[0])
-                self.select(remembered if remembered in topic.children else topic.children[0], extend)
+                if remembered in topic.children and remembered in self.layout.boxes:
+                    self.select(remembered, extend)
+                else:
+                    for child in topic.children:
+                        if child in self.layout.boxes:
+                            self.select(child, extend)
+                            break
             elif not outward:
                 self.last_children[topic.parent] = id
                 self.select(topic.parent, extend)
