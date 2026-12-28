@@ -14,7 +14,7 @@ from .axis_text import AxisMeasurements, measure_axis_line
 from .plot_theme import PlotInteractionColors, PlotTheme
 from .plot_point import PlotGlyphKind
 from moxi.label_font import LABEL_FONT, anchored_label_cell
-from std.collections import List, Set
+from std.collections import Dict, List, Set
 from std.math import ceil, sqrt, round, isfinite
 
 
@@ -1285,13 +1285,13 @@ struct Plot:
         # Reduction only changes drawing. Pick against the original source segments.
         var alpha = point.color.alpha if point.has_color else series.color.alpha
         var own_style = alpha * (series.opacity * point.opacity) > 0
-        if index > 0:
-            ref previous = series.points[index - 1]
-            if previous.facet_value == point.facet_value and previous.facet_column_value == point.facet_column_value:
-                if own_style:
+        if own_style:
+            for before in range(index - 1, -1, -1):
+                ref previous = series.points[before]
+                if previous.facet_value == point.facet_value and previous.facet_column_value == point.facet_column_value:
                     return True
-        if index + 1 < series.count():
-            ref following = series.points[index + 1]
+        for after in range(index + 1, series.count()):
+            ref following = series.points[after]
             if following.facet_value == point.facet_value and following.facet_column_value == point.facet_column_value:
                 # The outgoing segment takes its style from its destination.
                 var next_alpha = following.color.alpha if following.has_color else series.color.alpha
@@ -1349,10 +1349,60 @@ struct Plot:
         if series_index == -1:
             return result^
         var count = self.series[series_index].count()
-        if limit <= 2 or count <= limit:
-            for index in range(count):
-                result.append(index)
+        var budget = count if limit <= 2 else min(limit, count)
+        if self.facet_count() == 0 and self.facet_column_count() == 0:
+            self._append_line_indices(series_index, List[Int](), count, budget, result)
             return result^
+
+        # Preserve source order within each panel, even with interleaved rows.
+        # Group indices only. The original source rows still own hits and styles.
+        var lookup = Dict[String, Int]()
+        var groups = List[List[Int]]()
+        for index in range(count):
+            ref point = self.series[series_index].points[index]
+            # Prefix the row length so labels can include any separator.
+            var key = String(point.facet_value.byte_length(), ":", point.facet_value, point.facet_column_value)
+            var group = lookup.get(key, -1)
+            if group == -1:
+                group = len(groups)
+                lookup[key] = group
+                groups.append(List[Int]())
+            groups[group].append(index)
+
+        # Reserve endpoints first, then apportion spare capacity by interior
+        # length. With too little room for all paths, draw whole pairs in order.
+        var endpoints = 0
+        for rows in groups:
+            if len(rows) >= 2:
+                endpoints += 2
+        var extra = max(0, budget - endpoints)
+        var interior = count - endpoints
+        for rows in groups:
+            var pair = 2 if len(rows) >= 2 else 0
+            var share = 0
+            if interior > 0:
+                share = extra * (len(rows) - pair) // interior
+            extra -= share
+            interior -= len(rows) - pair
+            if pair + share <= budget:
+                self._append_line_indices(series_index, rows, len(rows), pair + share, result)
+                budget -= pair + share
+        return result^
+
+    def _append_line_indices(
+        self, series_index: Int, rows: List[Int], count: Int, limit: Int, mut result: List[Int]
+    ):
+        """Reduce one path. Empty rows denotes the original unfaceted order."""
+        if limit == 0:
+            return
+        if count <= limit:
+            for index in range(count):
+                result.append(rows[index] if len(rows) else index)
+            return
+        if limit == 2:
+            result.append(rows[0])
+            result.append(rows[count - 1])
+            return
 
         # Four representatives per bucket (first, min, max, last) retain
         # sharp extrema while bounding scene work for dense line data.
@@ -1366,11 +1416,12 @@ struct Plot:
                 end = start + 1
             if end > count:
                 end = count
-            var first = start
-            var last = end - 1
-            var minimum = start
-            var maximum = start
-            for index in range(start, end):
+            var first = rows[start] if len(rows) else start
+            var last = rows[end - 1] if len(rows) else end - 1
+            var minimum = first
+            var maximum = first
+            for offset in range(start, end):
+                var index = rows[offset] if len(rows) else offset
                 if self.series[series_index].points[index].y < self.series[series_index].points[minimum].y:
                     minimum = index
                 if self.series[series_index].points[index].y > self.series[series_index].points[maximum].y:
@@ -1379,7 +1430,7 @@ struct Plot:
             candidates.append(first)
             if minimum != first and minimum != last:
                 candidates.append(minimum)
-            if maximum != first and maximum != last and maximum != minimum:
+            if maximum != first and maximum != last and maximum != minimum and (limit > 3 or len(candidates) == 1):
                 candidates.append(maximum)
             if last != first:
                 candidates.append(last)
@@ -1397,7 +1448,6 @@ struct Plot:
                 var candidate = candidates[candidate_position]
                 if len(result) == 0 or result[len(result) - 1] != candidate:
                     result.append(candidate)
-        return result^
 
     def line_indices(self, series_id: Int) -> List[Int]:
         """Return the explicitly configured line reduction indices."""
@@ -2499,6 +2549,48 @@ struct Plot:
             1.0,
         )
 
+    @no_inline
+    def _append_area_paths(self, mut scene: Scene, series_index: Int):
+        var area_indices = self.line_indices(self.series[series_index].id)
+        if len(area_indices) > 0:
+            var path_data = String()
+            var first_x = Float32(0)
+            var start = True
+            for offset in range(len(area_indices)):
+                ref vertex = self.series[series_index].points[area_indices[offset]]
+                var point = self._screen_point(vertex)
+                if start:
+                    first_x = point.x
+                    if offset > 0:
+                        path_data += String(" ")
+                    path_data += String("M ", point.x, " ", point.y)
+                else:
+                    path_data += String(" L ", point.x, " ", point.y)
+                start = offset + 1 == len(area_indices)
+                if not start:
+                    ref following = self.series[series_index].points[area_indices[offset + 1]]
+                    start = (
+                        vertex.facet_value != following.facet_value
+                        or vertex.facet_column_value != following.facet_column_value
+                    )
+                if start:
+                    var baseline = self._zero_baseline(vertex)
+                    path_data += String(
+                        " L ", point.x, " ", baseline,
+                        " L ", first_x, " ", baseline, " Z",
+                    )
+            scene.append_path(
+                1200 + self.series[series_index].id,
+                path_data,
+                self.plot_area,
+                self.series[series_index].color,
+                Color(0.0, 0.0, 0.0, 0.0),
+                0.0,
+            )
+            var area_command = scene.commands[len(scene.commands) - 1]
+            area_command.set_opacity(self.series[series_index].opacity * self.series[series_index].points[0].opacity)
+            scene.commands[len(scene.commands) - 1] = area_command
+
     def build_scene(self, include_marks: Bool = True, selected_markers: SelectedMarkers = SelectedMarkers(), *, closed_axis_frame: Bool = False, linear_axis_order: LinearAxisOrder = LinearAxisOrder.INTERLEAVED) -> Scene:
         """Build a complete plot scene for any Moxi scene renderer.
 
@@ -2691,43 +2783,7 @@ struct Plot:
                 rule_command.set_opacity(self.series[series_index].opacity * point.opacity)
                 scene.commands[len(scene.commands) - 1] = rule_command
             elif self.series[series_index].kind == PLOT_AREA or self.series[series_index].kind == PLOT_BAND:
-                var area_indices = self.line_indices(self.series[series_index].id)
-                if len(area_indices) > 0:
-                    var first_point = self._screen_point(
-                        self.series[series_index].points[area_indices[0]]
-                    )
-                    var last_point = self._screen_point(
-                        self.series[series_index].points[area_indices[len(area_indices) - 1]]
-                    )
-                    var path_data = String("M ", first_point.x, " ", first_point.y)
-                    for area_index in range(1, len(area_indices)):
-                        var area_point = self._screen_point(
-                            self.series[series_index].points[area_indices[area_index]]
-                        )
-                        path_data += String(" L ", area_point.x, " ", area_point.y)
-                    var baseline = self.y_scale.map(0.0)
-                    path_data += String(
-                        " L ",
-                        last_point.x,
-                        " ",
-                        baseline,
-                        " L ",
-                        first_point.x,
-                        " ",
-                        baseline,
-                        " Z",
-                    )
-                    scene.append_path(
-                        1200 + self.series[series_index].id,
-                        path_data,
-                        self.plot_area,
-                        self.series[series_index].color,
-                        Color(0.0, 0.0, 0.0, 0.0),
-                        0.0,
-                    )
-                    var area_command = scene.commands[len(scene.commands) - 1]
-                    area_command.set_opacity(self.series[series_index].opacity * self.series[series_index].points[area_indices[0]].opacity)
-                    scene.commands[len(scene.commands) - 1] = area_command
+                self._append_area_paths(scene, series_index)
             elif self.series[series_index].kind == PLOT_BOX:
                 for point_index in range(self.series[series_index].count()):
                     var source_point = self.series[series_index].points[point_index]

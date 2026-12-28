@@ -5,6 +5,8 @@ from moxi import (
     Point,
     Rect,
     SoftwareSceneRenderer,
+    SCENE_LINE,
+    SCENE_PATH,
     SCENE_CLIP,
     SCENE_POP_CLIP,
     test_check,
@@ -19,6 +21,9 @@ from moxi_plot import (
     PLOT_HISTOGRAM,
     PLOT_DONUT,
     PLOT_LINE,
+    PLOT_AREA,
+    PLOT_STEP,
+    PLOT_BAND,
     PLOT_SCATTER,
     Plot,
     PlotScale,
@@ -677,7 +682,58 @@ def check_mixed_bar_widths() raises:
         test_check(found)
 
 
+def check_interleaved_paths() raises:
+    for columns in [False, True]:
+        for kind in [PLOT_LINE, PLOT_STEP, PLOT_AREA, PLOT_BAND]:
+            var plot = Plot(Rect(0, 0, 640, 480))
+            plot.set_facet("row", "column" if columns else "")
+            plot.set_legend_visible(False)
+            var series = plot.add_series("panels", Color(0.2, 0.6, 0.8, 1), kind)
+            for i in range(12):
+                var label = String("A" if i % 2 == 0 else "B")
+                var row = String("R") if columns else label
+                var column = label if columns else String("")
+                test_check(plot.add_point_with_key(
+                    series, Float32(i // 2), Float32(1 + i % 2), 4100 + i, row, column
+                ))
+            plot.set_x_domain(0, 5)
+            plot.set_y_domain(0, 8)
+            plot.set_line_point_limit(4)
+            var indices = plot.line_indices(series)
+            test_check(len(indices) == 4)
+            test_check(indices[0] == 0 and indices[1] == 10 and indices[2] == 1 and indices[3] == 11)
+            var packet = plot.build_render_packet()
+            var scene = plot.build_scene()
+            var lines = 0
+            var paths = 0
+            for command in scene.commands:
+                if command.kind == SCENE_LINE and 3000 <= command.id < 4000:
+                    lines += 1
+                if command.kind == SCENE_PATH and command.id == 1200 + series:
+                    paths += 1
+                    for i in range(2):
+                        var zero = plot.series[0].points[i]
+                        zero.y = 0
+                        var left = plot.screen_point(zero)
+                        zero.x = 5
+                        var right = plot.screen_point(zero)
+                        test_check(String(" L ", right.x, " ", left.y, " L ", left.x, " ", left.y, " Z") in command.path_data)
+            if kind == PLOT_AREA or kind == PLOT_BAND:
+                test_check(paths == 1 and packet.fallback_required)
+            else:
+                var expected = 4 if kind == PLOT_STEP else 2
+                test_check(lines == expected and packet.line_count() == expected)
+                test_check(packet.source_point_count == 12 and packet.emitted_point_count == 4)
+                plot.series[0].points[2].opacity = 0
+                test_check(not plot.source_style_allows_hit(0, 0))
+                test_check(plot.source_style_allows_hit(0, 1))
+                test_check(plot.source_style_allows_hit(0, 2))
+            for i in range(12):
+                test_check(plot.series[0].points[i].row_key == 4100 + i)
+
+
 def main() raises:
+    check_interleaved_paths()
     check_mixed_bar_widths()
     check_panel_baselines()
     check_reversed_panels()
