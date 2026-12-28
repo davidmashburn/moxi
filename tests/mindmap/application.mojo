@@ -183,6 +183,90 @@ def check_move_owner() raises:
             raise Error("Undo must restore the original branch")
 
 
+def check_autopan_release(terminal: Int, keep_slot: Bool) raises:
+    var doc = MindMapDocument("Root")
+    var source_id = doc.create(doc.root, 0, "Source")
+    var target_id = doc.create(doc.root, 1, "Target")
+    if keep_slot:
+        _ = doc.create(target_id, 0, "Existing")
+    var map = MindMapApp(doc)
+    map.select(source_id)
+    var before = encode(map.doc)
+    var viewport = map.app.component.state.camera.viewport
+    var target = map.app.component.state.camera.rect(
+        map.app.component.document.world_bounds(target_id)
+    )
+    var hold = Point(viewport.x + viewport.width - 4,
+                     target.y + target.height / 2)
+    # Put the target's center in the right autopan strip using supported input.
+    var event = Event()
+    event.kind = SCROLL_KIND
+    event.position = Point(viewport.x + viewport.width / 2,
+                           viewport.y + viewport.height / 2)
+    event.scroll_delta = Point(hold.x - target.x - target.width / 2, 0)
+    _ = map.dispatch(event)
+    target = map.app.component.state.camera.rect(
+        map.app.component.document.world_bounds(target_id)
+    )
+    if not target.contains(hold):
+        raise Error("Probe setup: idle scroll did not position the target")
+    var source = map.app.component.state.camera.rect(
+        map.app.component.document.world_bounds(source_id)
+    )
+    event = Event()
+    event.kind = POINTER_DOWN_KIND
+    event.position = Point(source.x + 25, source.y + 5)
+    event.buttons = 1
+    event.pointer_id = 9
+    _ = map.dispatch(event)
+    if map.mode != MapMode.MOVE:
+        raise Error("Probe setup: public header press did not begin a move")
+    event.kind = POINTER_MOVE_KIND
+    event.position = hold
+    _ = map.dispatch(event)
+    if map.destination != target_id:
+        raise Error("Probe setup: no initial semantic destination")
+    var camera_x = map.app.component.state.camera.x
+    var tick = Event()
+    tick.kind = FRAME_TICK_KIND
+    tick.delta_seconds = 0.05
+    if keep_slot:
+        if map.slot != 1:
+            raise Error("Expected append slot on initial hover")
+        var arrow = Event()
+        arrow.kind = KEY_DOWN_KIND
+        arrow.key = KEY_LEFT
+        _ = map.dispatch(arrow)
+        if map.slot != 0:
+            raise Error("Left did not select the first slot")
+        _ = map.dispatch(tick)
+        if map.app.component.state.camera.x == camera_x or map.destination != target_id:
+            raise Error("Expected autopan within the same drop region")
+        event.kind = terminal
+        event.buttons = 0
+        _ = map.dispatch(event)
+        var children = map.doc.children(target_id)
+        if len(children) != 2 or children[0] != source_id or map.history.generation != 1:
+            raise Error("Autopan within the same region lost the keyboard slot")
+        return
+    for _ in range(80):
+        _ = map.dispatch(tick)
+    if map.app.component.state.camera.x == camera_x:
+        raise Error("Probe setup: public frame ticks did not autopan")
+    for object in map.app.component.document.objects:
+        if not object.hidden and map.app.component.state.camera.rect(object.bounds).contains(hold):
+            raise Error("Probe setup: release point still has a semantic target")
+    if encode(map.doc) != before or map.history.generation != 0:
+        raise Error("Preview/autopan changed semantic content before release")
+    if map.destination >= 0 or map.app.component.has_destination or map.hover >= 0:
+        raise Error("Autopan retained a branch destination outside the pointer")
+    event.kind = terminal
+    event.buttons = 0
+    _ = map.dispatch(event)
+    if map.mode != MapMode.IDLE or encode(map.doc) != before or map.history.generation != 0:
+        raise Error("Stationary release committed a parent that autopanned away")
+
+
 def check_move_release() raises:
     for terminal in [POINTER_UP_KIND, DROP_KIND]:
         for release in range(5):
@@ -266,6 +350,9 @@ def check_spacing_release() raises:
 def main() raises:
     check_spacing_release()
     check_move_release()
+    for terminal in [POINTER_UP_KIND, DROP_KIND]:
+        check_autopan_release(terminal, True)
+        check_autopan_release(terminal, False)
     check_move_owner()
     check_visible_navigation()
     check_duplicate_branch()

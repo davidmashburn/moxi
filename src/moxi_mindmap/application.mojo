@@ -62,6 +62,8 @@ struct MindMapApp:
     var pointer_start: Point
     var pointer_last: Point
     var hover: Int
+    var hover_slot: Int
+    var hover_left: Bool
     var dwell: Float32
     var reflow: NeighborReflow
 
@@ -115,6 +117,8 @@ struct MindMapApp:
         self.pointer_start = Point(0, 0)
         self.pointer_last = self.pointer_start
         self.hover = -1
+        self.hover_slot = -1
+        self.hover_left = False
         self.dwell = 0
         self.reflow = NeighborReflow()
         _ = invoke_canvas(self.app, CanvasCommand.FIT_ALL)
@@ -548,7 +552,7 @@ struct MindMapApp:
         return self.app.component.state.selected.copy()
 
     @no_inline
-    def preview_move(mut self, position: Point) raises:
+    def preview_move(mut self, position: Point, *, autopan: Bool = False) raises:
         self.pointer_last = position
         var hit = -1
         for object in self.app.component.document.objects:
@@ -579,17 +583,29 @@ struct MindMapApp:
                         moving = moving or id == sibling
                     slot += Int(not moving)
                 slot += Int(position.y > bounds.y + bounds.height * 0.75)
+            var left = False
+            if parent == self.doc.root:
+                var root = self.app.component.state.camera.rect(self.app.component.document.world_bounds(parent))
+                left = position.x < root.x + root.width / 2
+            # Compare the pointer's proposed slot, independent of any later
+            # keyboard adjustment. Only a change of drop region supersedes it.
+            if autopan and hit == self.hover and parent == self.destination and slot == self.hover_slot and left == self.hover_left:
+                return
+            self.hover_slot = slot
+            self.hover_left = left
             if hit != self.hover:
                 self.hover = hit
                 self.dwell = 0
             self.propose(parent, slot)
             if self.destination == self.doc.root:
-                self.proposed.topics[self.proposed.at(self.selection[0])].side = Side.LEFT if position.x < (self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).x + self.app.component.state.camera.rect(self.app.component.document.world_bounds(self.doc.root)).width / 2) else Side.RIGHT
+                self.proposed.topics[self.proposed.at(self.selection[0])].side = Side.LEFT if left else Side.RIGHT
                 var preview = self.proposed
                 self.publish_proposal(preview)
         else:
             self.destination = -1
-            self.app.component.has_destination = False
+            if self.app.component.has_destination:
+                self.app.component.has_destination = False
+                self.app.rebuild_localized()
             self.hover = -1
             self.dwell = 0
 
@@ -1116,6 +1132,16 @@ struct MindMapApp:
                 self.preview_move(event.position)
                 return True
             if event.kind == FRAME_TICK_KIND:
+                # Autopan moves the committed layout beneath a stationary
+                # pointer. Refresh its destination before counting hover time.
+                var camera = self.app.component.state.camera
+                var panned = dispatch_canvas(self.app, event)
+                if self.mode == MapMode.MOVE and self.move_pointer >= 0 and (
+                    camera.x != self.app.component.state.camera.x
+                    or camera.y != self.app.component.state.camera.y
+                ):
+                    var position = self.pointer_last
+                    self.preview_move(position, autopan=True)
                 self.dwell += event.delta_seconds
                 if self.hover >= 0 and self.dwell > 0.6 and self.doc.topics[self.doc.at(self.hover)].folded:
                     var revealed = False
@@ -1131,7 +1157,7 @@ struct MindMapApp:
                             var preview = self.proposed
                             self.publish_proposal(preview)
                         self.status("Temporarily revealed folded destination; Escape restores folds")
-                return dispatch_canvas(self.app, event)
+                return panned
         if event.kind == KEY_DOWN_KIND and not self.app.component.is_toolbar_target(self.app.runtime.focus_id()):
             for binding in self.app.component.bindings:
                 if event.key == binding.key and event.modifiers == resolve_modifier(binding.modifier, HostPlatform.MACOS):
