@@ -231,6 +231,17 @@ def check_linear_navigation():
     for reverse in range(2):
         var left = Float32(128 * reverse)
         var right = 128 - left
+        for sign in range(2):
+            var upper = Float32(1 - 2 * sign)
+            var asymmetric = PlotScale(-3e38, upper, left, right)
+            test_check(asymmetric.inverse(left) == asymmetric.data_min)
+            test_check(asymmetric.inverse(right) == upper)
+            test_check(asymmetric.tick(5, 5) == upper and asymmetric.tick(99, 5) == upper)
+            test_check(asymmetric.tick(1, 0) == upper)
+            test_check(asymmetric.tick(-1, 5) == asymmetric.data_min)
+            asymmetric.set_range(42, 42)
+            test_check(asymmetric.inverse(42) == asymmetric.data_min)
+
         var scale = PlotScale(-edge, edge, left, right)
         scale.pan_pixels(0)
         test_check(scale.data_min == -edge and scale.data_max == edge)

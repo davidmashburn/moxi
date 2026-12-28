@@ -425,6 +425,12 @@ struct PlotScale(ImplicitlyCopyable):
         var pixel_span = self.pixel_max - self.pixel_min
         if pixel_span == 0.0:
             return self.data_min
+        # An asymmetric span can lose the smaller endpoint even in Float64.
+        if self.kind == SCALE_LINEAR:
+            if pixel == self.pixel_min:
+                return self.data_min
+            if pixel == self.pixel_max:
+                return self.data_max
         var amount = (pixel - self.pixel_min) / pixel_span
         if self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
@@ -533,6 +539,11 @@ struct PlotScale(ImplicitlyCopyable):
             safe_index = 0
         if safe_index > safe_count:
             safe_index = safe_count
+        if self.kind == SCALE_LINEAR:
+            if safe_index == 0:
+                return self.data_min
+            if safe_index == safe_count:
+                return self.data_max
         var fraction = Float32(safe_index) / Float32(safe_count)
         if self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
