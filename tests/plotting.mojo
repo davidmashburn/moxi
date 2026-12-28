@@ -25,10 +25,53 @@ from moxi_plot import (
     altair_plot_theme,
 )
 from moxi.scene_text import SceneTextStyle, TEXT_ALIGN_CENTER, TEXT_ALIGN_END
-from moxi_plot.plotting import SelectedMarkers
+from moxi_plot.plotting import (
+    PLOT_COMPOSITION_HORIZONTAL,
+    PLOT_COMPOSITION_LAYER,
+    PLOT_COMPOSITION_VERTICAL,
+    SelectedMarkers,
+)
 from moxi_plot.axis_text import measure_axis_line
 from std.math import ceil
 from moxi_plot.fixtures import make_plot_scenario
+
+
+def check_reversed_panels() raises:
+    for composition in [PLOT_COMPOSITION_LAYER, PLOT_COMPOSITION_HORIZONTAL, PLOT_COMPOSITION_VERTICAL]:
+        var plot = Plot(Rect(17, 23, 640, 480))
+        var faceted = composition == PLOT_COMPOSITION_LAYER
+        if faceted:
+            plot.set_facet("row", "column")
+        else:
+            plot.set_composition(composition)
+        for panel in range(2):
+            var series = plot.add_series(String(panel), Color(1, 0, 0, 1), PLOT_SCATTER)
+            var group = String(panel) if faceted else String("")
+            for value in [0, 2, 8, 10]:
+                _ = plot.add_point_with_key(
+                    series, Float32(value), Float32(value), 100 * panel + value, group, group,
+                )
+        plot.set_x_domain(0, 10)
+        plot.set_y_domain(0, 10)
+        plot.set_x_scale(SCALE_LINEAR, reverse=True)
+        plot.set_y_scale(SCALE_LINEAR, reverse=True)
+        for independent in [False, True]:
+            plot.set_facet_scale_resolution(faceted and independent, faceted and independent)
+            plot.set_bounds(Rect(17, 23, Float32(420 if independent else 640), 450))
+            var area = plot.plot_area
+            for panel in range(2):
+                # (2, 2) belongs at 80% from the left and 20% from the top.
+                var x: Float32 = 0.8
+                var y: Float32 = 0.2
+                if faceted or composition == PLOT_COMPOSITION_HORIZONTAL:
+                    x = (Float32(panel) + x) / 2
+                if faceted or composition == PLOT_COMPOSITION_VERTICAL:
+                    y = (Float32(panel) + y) / 2
+                var expected = Point(area.x + area.width * x, area.y + area.height * y)
+                var actual = plot.screen_point(plot.series[panel].points[1])
+                test_check(abs(actual.x - expected.x) < 0.001)
+                test_check(abs(actual.y - expected.y) < 0.001)
+                test_check(plot.hit_test(expected, 1).row_key == 100 * panel + 2)
 
 
 def check_proportional_axes() raises:
@@ -473,6 +516,7 @@ def check_narrow_tick_labels() raises:
 
 
 def main() raises:
+    check_reversed_panels()
     check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_log_navigation()

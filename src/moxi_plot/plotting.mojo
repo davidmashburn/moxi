@@ -234,6 +234,13 @@ def _linear_tick_text(scale: PlotScale, index: Int, value: Float32) -> String:
     return String(value)
 
 
+def _panel_fraction(scale: PlotScale, value: Float32, reverse: Bool) -> Float32:
+    # fraction() divides by the signed pixel span. Panel coordinates have
+    # their own fixed direction, so apply the requested axis order here.
+    var amount = scale.fraction(value)
+    return 1 - amount if reverse else amount
+
+
 def _project_fitted_symbol(scale: PlotScale, value: Float32) -> Float32:
     """Project an unclamped mark after layout, rounding only the final pixel."""
     var lower = Float64(scale.data_min)
@@ -1158,10 +1165,10 @@ struct Plot:
         var y = y_scale.map(point.y, not fitted)
         if self.composition == PLOT_COMPOSITION_HORIZONTAL and self.series_count() > 1:
             var panel_width = self.plot_area.width / Float32(self.series_count())
-            x = self.plot_area.x + panel_width * Float32(point.panel_index) + x_scale.fraction(point.x) * panel_width
+            x = self.plot_area.x + panel_width * Float32(point.panel_index) + _panel_fraction(x_scale, point.x, self._reverse_x) * panel_width
         elif self.composition == PLOT_COMPOSITION_VERTICAL and self.series_count() > 1:
             var panel_height = self.plot_area.height / Float32(self.series_count())
-            y = self.plot_area.y + panel_height * Float32(point.panel_index + 1) - y_scale.fraction(point.y) * panel_height
+            y = self.plot_area.y + panel_height * Float32(point.panel_index + 1) - _panel_fraction(y_scale, point.y, self._reverse_y) * panel_height
         if self.facet_count() > 0:
             var row_count = self.facet_count()
             var column_count = self.facet_column_count()
@@ -1175,8 +1182,8 @@ struct Plot:
                 facet_column_index = 0
             var panel_width = self.plot_area.width / Float32(column_count)
             var panel_height = self.plot_area.height / Float32(row_count)
-            x = self.plot_area.x + panel_width * Float32(facet_column_index) + x_scale.fraction(point.x) * panel_width
-            y = self.plot_area.y + panel_height * Float32(facet_index + 1) - y_scale.fraction(point.y) * panel_height
+            x = self.plot_area.x + panel_width * Float32(facet_column_index) + _panel_fraction(x_scale, point.x, self._reverse_x) * panel_width
+            y = self.plot_area.y + panel_height * Float32(facet_index + 1) - _panel_fraction(y_scale, point.y, self._reverse_y) * panel_height
         return Point(x, y)
 
     def screen_point(self, point: PlotPoint) -> Point:
