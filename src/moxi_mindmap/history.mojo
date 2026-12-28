@@ -1,7 +1,7 @@
 """Content transactions and revision-checked work. Views/preview are not content."""
 from std.collections import List, Dict
 from .model import *
-from .codec import encode, decode
+from .codec import encode, _decode_forest
 
 struct MapHistory(ImplicitlyCopyable):
     var versions: List[MindMapDocument]
@@ -80,7 +80,7 @@ def copy_forest(doc: MindMapDocument, selected: List[Int]) raises -> String:
 
 
 def paste_forest(mut doc: MindMapDocument, parent: Int, text: String) raises -> List[Int]:
-    var incoming = decode(text)
+    var incoming = _decode_forest(text)
     var result = List[Int]()
     var mapping = Dict[Int, Int]()
     mapping[incoming.root] = parent

@@ -7,7 +7,31 @@ def check(value: Bool, message: String) raises:
     if not value:
         raise Error(message)
 
+def check_escaped_forest() raises:
+    var doc = MindMapDocument("Root")
+    var branch = doc.create(doc.root, 0, "Branch")
+    var payload = String("\\")
+    while payload.byte_length() < MAX_TEXT:
+        payload += payload.copy()
+    for i in range(MAX_BYTES // (2 * MAX_TEXT)):
+        _ = doc.create(branch, i, payload)
+    doc.validate()
+    var roots = List[Int]([branch])
+    var clip = copy_forest(doc, roots)
+    check(clip.byte_length() > MAX_BYTES, "escaped forest must exceed disk limit")
+    var rejected = False
+    try:
+        _ = decode(clip)
+    except:
+        rejected = True
+    check(rejected, "file decoder must retain its encoded limit")
+    doc.erase(roots)
+    var pasted = paste_forest(doc, doc.root, clip)
+    check(copy_forest(doc, pasted) == clip, "escaped cut and paste round trip")
+
+
 def main() raises:
+    check_escaped_forest()
     var doc = MindMapDocument("思考 · أفكار · ideas")
     var a = doc.create(1, 0, "A")
     var b = doc.create(1, 1, "B")

@@ -48,7 +48,20 @@ def encode(doc: MindMapDocument) -> String:
     return result
 
 def decode(text: String) raises -> MindMapDocument:
-    if text.byte_length() > MAX_BYTES or "\x00" in text:
+    return _decode(text, MAX_BYTES)
+
+
+def _decode_forest(text: String) raises -> MindMapDocument:
+    # A private clipboard holds the encoding of a validated forest. Escapes
+    # double text at most. Allow 64 framing bytes per header, topic or link
+    # for separators, six-digit IDs and bounded numeric fields. validate()
+    # still enforces the decoded text budget on both forest and destination.
+    comptime MAX_FOREST_BYTES = 2 * MAX_BYTES + 64 * (1 + 3 * MAX_TOPICS)
+    return _decode(text, MAX_FOREST_BYTES)
+
+
+def _decode(text: String, byte_limit: Int) raises -> MindMapDocument:
+    if text.byte_length() > byte_limit or "\x00" in text:
         raise Error("File byte limit or NUL")
     var lines = text.split("\n")
     if len(lines) < 2 or len(lines) > MAX_TOPICS * 3 + 3:
