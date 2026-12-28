@@ -426,7 +426,7 @@ struct PlotScale(ImplicitlyCopyable):
         if pixel_span == 0.0:
             return self.data_min
         # An asymmetric span can lose the smaller endpoint even in Float64.
-        if self.kind == SCALE_LINEAR:
+        if self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG:
             if pixel == self.pixel_min:
                 return self.data_min
             if pixel == self.pixel_max:
@@ -539,11 +539,19 @@ struct PlotScale(ImplicitlyCopyable):
             safe_index = 0
         if safe_index > safe_count:
             safe_index = safe_count
-        if self.kind == SCALE_LINEAR:
+        if self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG:
             if safe_index == 0:
                 return self.data_min
             if safe_index == safe_count:
                 return self.data_max
+        if self.kind == SCALE_SYMLOG:
+            # Tick marks divide the transformed axis, including across zero.
+            var lo = _wide_symlog(self.data_min)
+            var hi = _wide_symlog(self.data_max)
+            if hi != lo:
+                var coordinate = lo + (hi - lo) * (Float64(safe_index) / Float64(safe_count))
+                var magnitude = Float32(exp(abs(coordinate)) - 1.0)
+                return magnitude if coordinate >= 0.0 else -magnitude
         var fraction = Float32(safe_index) / Float32(safe_count)
         if self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001

@@ -483,6 +483,18 @@ def main() raises:
     test_check(symlog.map(0.0) == 50.0)
     test_check(symlog.domain_is_valid())
     test_check(len(symlog.ticks(4)) == 5)
+    symlog.set_domain(-99, 99)
+    test_check(abs(symlog.tick(1, 4) + 9) < 0.0001)
+    test_check(symlog.tick(2, 4) == 0)
+    test_check(abs(symlog.tick(3, 4) - 9) < 0.0001)
+    symlog.set_domain(-999, 99)
+    for reverse in [False, True]:
+        symlog.set_range(Float32(450 if reverse else 50), Float32(50 if reverse else 450))
+        var ticks = symlog.ticks(5)
+        for index in range(6):
+            var pixel = Float32(50 + 80 * (5 - index if reverse else index))
+            test_check(abs(symlog.map(ticks[index]) - pixel) < 0.001)
+            test_check(abs(symlog.inverse(pixel) - ticks[index]) < 0.001)
     var dense = Plot(Rect(0.0, 0.0, 320.0, 240.0))
     var dense_id = dense.add_series("dense", Color(0.2, 0.8, 0.4, 1.0))
     for index in range(100):
