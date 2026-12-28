@@ -486,7 +486,50 @@ def _check_facet_replacement():
     test_check(plot.facet_values[0] == "south" and plot.facet_column_values[0] == "today")
 
 
+def _check_retained_hit_ownership():
+    var runtime = PlotRuntime(Rect(0, 0, 640, 480))
+    var series = runtime.plot.add_series("rows", Color(0, 1, 0, 1), PLOT_SCATTER)
+    _ = runtime.plot.add_point_with_key(series, 1, 1, 10)
+    _ = runtime.plot.add_point_with_key(series, 2, 2, 11)
+    runtime.plot.fit_to_data()
+    var position = runtime.plot.screen_point(runtime.plot.series[0].points[0])
+    test_check(runtime.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, position))))
+    var selection = PlotSelection()
+    _ = selection.add(10)
+    runtime.set_linked_selection(selection)
+    test_check(runtime.build_overlay_scene().count() > 0)
+    for replace in range(2):
+        if replace:
+            test_check(runtime.plot.clear_series(series))
+            _ = runtime.plot.add_point_with_key(series, 1, 1, 30)
+            _ = runtime.plot.add_point_with_key(series, 2, 2, 31)
+            runtime.plot.fit_to_data()
+        else:
+            test_check(runtime.plot.set_series_visible(series, False))
+        var scene = runtime.build_scene()
+        for command in scene.commands:
+            test_check(command.id != 910000 and command.id != 900010 + series and command.id != 920001)
+        test_check(runtime.build_overlay_scene().count() == 0)
+        var base = runtime.plot.build_render_packet()
+        test_check(runtime.build_render_packet().instance_count() == base.instance_count())
+        test_check(not runtime.zoom_to_selection())
+        if replace:
+            test_check(not runtime.dispatch(Event(KeyEvent(KEY_SPACE))))
+        test_check(not runtime.dispatch(Event(KeyEvent(KEY_ENTER))))
+        test_check(runtime.selection().keys == [10])
+        if not replace:
+            test_check(runtime.plot.set_series_visible(series, True))
+            test_check(runtime.build_overlay_scene().count() > 0)
+            test_check(runtime.build_render_packet().instance_count() == 4)
+    test_check(runtime.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, position))))
+    test_check(runtime.hovered.row_key == 30)
+    test_check(runtime.dispatch(Event(KeyEvent(KEY_ENTER))))
+    test_check(runtime.selection().keys == [30])
+    test_check(runtime.zoom_to_selection())
+
+
 def main() raises:
+    _check_retained_hit_ownership()
     _check_facet_replacement()
     _check_pointer_cancel()
     _check_collapsed_rect_extent_hits()

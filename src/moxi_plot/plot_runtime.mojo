@@ -444,6 +444,25 @@ struct PlotRuntime:
         """Return candidates returned by the most recent indexed query."""
         return self.last_query_candidate_count
 
+    def _current_series_index(self, hit: PlotHit, *, include_hidden: Bool = False) -> Int:
+        """Resolve a retained hit only while the same mark owns its key."""
+        var index = self.plot.series_index(hit.series_id)
+        if index < 0:
+            return -1
+        ref series = self.plot.series[index]
+        if (not series.visible and not include_hidden) or hit.point_index < 0 or hit.point_index >= series.count():
+            return -1
+        ref point = series.points[hit.point_index]
+        if not point.interactive:
+            return -1
+        if point.row_key == hit.row_key:
+            return index
+        # Linked aggregate selections can name any contributing source row.
+        for i in range(point.selection_key_count()):
+            if point.selection_key_at(i) == hit.row_key:
+                return index
+        return -1
+
     def _hit_is_selected(self, hit: PlotHit) -> Bool:
         return hit.found() and self.linked_selection.contains(hit.row_key)
 
@@ -662,7 +681,7 @@ struct PlotRuntime:
     def _move_focus(mut self, key: Int) -> Bool:
         if self.plot.has_specialized_layout():
             return self._move_layout_focus(key)
-        if not self.hovered.found() and not self._focus_first():
+        if self._current_series_index(self.hovered) < 0 and not self._focus_first():
             return False
         var series_index = self.plot.series_index(self.hovered.series_id)
         if series_index == -1:
@@ -729,8 +748,8 @@ struct PlotRuntime:
         var maximum_y: Float32 = 0.0
         for index in range(len(self.selected_hits)):
             var hit = self.selected_hits[index]
-            var series_index = self.plot.series_index(hit.series_id)
-            if series_index == -1 or hit.point_index < 0 or hit.point_index >= self.plot.series[series_index].count():
+            var series_index = self._current_series_index(hit)
+            if series_index == -1:
                 continue
             var point = self.plot.series[series_index].points[hit.point_index]
             if not found:
@@ -996,6 +1015,11 @@ struct PlotRuntime:
                 return False
             if event.key == KEY_LEFT or event.key == KEY_RIGHT or event.key == KEY_UP or event.key == KEY_DOWN:
                 return self._move_focus(event.key)
+            if (event.key == KEY_ENTER or event.key == KEY_SPACE) and self.hovered.found():
+                # Space can still remove a linked key whose series was hidden.
+                var removing = event.key == KEY_SPACE and self._hit_is_selected(self.hovered)
+                if self._current_series_index(self.hovered, include_hidden=removing) < 0:
+                    return False
             if event.key == KEY_ENTER:
                 var previous_keys = self.linked_selection.count()
                 var next_selected = self.hovered
@@ -1014,8 +1038,8 @@ struct PlotRuntime:
         var result = SelectedMarkers()
         if self.plot.restyle_selected_markers:
             for hit in self.selected_hits:
-                var index = self.plot.series_index(hit.series_id)
-                if index < 0 or hit.point_index < 0 or hit.point_index >= self.plot.series[index].count():
+                var index = self._current_series_index(hit)
+                if index < 0:
                     continue
                 ref series = self.plot.series[index]
                 if (series.kind == PLOT_SCATTER or series.kind == PLOT_DOT or series.kind == PLOT_BUBBLE) and series.points[hit.point_index].glyph.value == PlotGlyphKind.ROW.value:
@@ -1029,10 +1053,10 @@ struct PlotRuntime:
         # even when a dense layer has painted over the original marker.
         for selection_index in range(len(self.selected_hits)):
             var selected_hit = self.selected_hits[selection_index]
-            var selected_series_index = self.plot.series_index(selected_hit.series_id)
+            var selected_series_index = self._current_series_index(selected_hit)
             if (selected_series_index, selected_hit.point_index) in markers:
                 continue
-            if selected_series_index != -1 and selected_hit.point_index >= 0 and selected_hit.point_index < self.plot.series[selected_series_index].count():
+            if selected_series_index != -1:
                 var selected_point = self.plot.series[selected_series_index].points[selected_hit.point_index]
                 var selected_position = self.plot.screen_point(selected_point)
                 var diameter = self.plot.selection_diameter
@@ -1044,8 +1068,8 @@ struct PlotRuntime:
                     radius,
                 )
         if self.hovered.found():
-            var series_index = self.plot.series_index(self.hovered.series_id)
-            if series_index != -1 and self.hovered.point_index >= 0 and self.hovered.point_index < self.plot.series[series_index].count():
+            var series_index = self._current_series_index(self.hovered)
+            if series_index != -1:
                 var point = self.plot.series[series_index].points[self.hovered.point_index]
                 var position = self.plot.screen_point(point)
                 if self.show_crosshair:
@@ -1144,14 +1168,10 @@ struct PlotRuntime:
         var packet = self._base_render_packet(markers)
         for selection_index in range(len(self.selected_hits)):
             var selected_hit = self.selected_hits[selection_index]
-            var series_index = self.plot.series_index(selected_hit.series_id)
+            var series_index = self._current_series_index(selected_hit)
             if (series_index, selected_hit.point_index) in markers:
                 continue
-            if (
-                series_index != -1
-                and selected_hit.point_index >= 0
-                and selected_hit.point_index < self.plot.series[series_index].count()
-            ):
+            if series_index != -1:
                 var point = self.plot.series[series_index].points[selected_hit.point_index]
                 packet.append_marker(
                     self.plot.screen_point(point),
@@ -1160,12 +1180,8 @@ struct PlotRuntime:
                     1.0,
                 )
         if self.hovered.found():
-            var series_index = self.plot.series_index(self.hovered.series_id)
-            if (
-                series_index != -1
-                and self.hovered.point_index >= 0
-                and self.hovered.point_index < self.plot.series[series_index].count()
-            ):
+            var series_index = self._current_series_index(self.hovered)
+            if series_index != -1:
                 var point = self.plot.series[series_index].points[self.hovered.point_index]
                 var position = self.plot.screen_point(point)
                 if self.show_crosshair:
@@ -1209,12 +1225,8 @@ struct PlotRuntime:
         var scene = Scene()
         if not self.hovered.found() or not self.show_tooltip:
             return scene^
-        var series_index = self.plot.series_index(self.hovered.series_id)
-        if (
-            series_index == -1
-            or self.hovered.point_index < 0
-            or self.hovered.point_index >= self.plot.series[series_index].count()
-        ):
+        var series_index = self._current_series_index(self.hovered)
+        if series_index == -1:
             return scene^
         var point = self.plot.series[series_index].points[self.hovered.point_index]
         var position = self.plot.screen_point(point)
