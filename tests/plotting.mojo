@@ -66,6 +66,21 @@ def check_proportional_axes() raises:
                 test_check(c.text == band.x_labels[c.id - 700])
         test_check(visible == (2 if i == 2 else 3))
 
+    # Both directions must survive a collapsed layout. Set the direction
+    # again while hidden to distinguish a new request from the old range.
+    var hidden = Rect(0, 0, 1, 1)
+    var restored = Rect(0, 0, 400, 238)
+    for reverse in [True, False]:
+        band.set_bounds(hidden)
+        test_check(band.plot_area.width == 0 and band.plot_area.height == 0)
+        band.set_x_scale(SCALE_BAND, reverse=reverse)
+        band.set_y_scale(SCALE_LINEAR, reverse=reverse)
+        for _ in range(2):
+            band.set_bounds(restored)
+            test_check((band.x_scale.map(0) > band.x_scale.map(2)) == reverse)
+            test_check((band.y_scale.map(0) < band.y_scale.map(1)) == reverse)
+            band.set_bounds(hidden)
+
     # The numeric companion axis on a category plot still uses six ticks.
     # Its end anchors and left margin must accommodate the resolved lines.
     plot.set_y_domain(10000000, 90000000)

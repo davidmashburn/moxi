@@ -280,6 +280,8 @@ struct Plot:
     var _title_measurements: AxisMeasurements
     var x_scale: PlotScale
     var y_scale: PlotScale
+    var _reverse_x: Bool
+    var _reverse_y: Bool
     var series: List[PlotSeries]
     var title: String
     var title_style: Optional[SceneTextStyle]
@@ -323,6 +325,8 @@ struct Plot:
         self.plot_area = Rect(48.0, 28.0, 0.0, 0.0)
         self.x_scale = PlotScale()
         self.y_scale = PlotScale()
+        self._reverse_x = False
+        self._reverse_y = False
         self.series = List[PlotSeries]()
         self.title = ""
         self.title_style = theme.title_style
@@ -380,11 +384,11 @@ struct Plot:
         var height = self.bounds.height
         var xs = self.x_scale
         var ys = self.y_scale
-        if self.x_scale.pixel_min > self.x_scale.pixel_max:
+        if self._reverse_x:
             xs.set_range(width, 0)
         else:
             xs.set_range(0, width)
-        if self.y_scale.pixel_min < self.y_scale.pixel_max:
+        if self._reverse_y:
             ys.set_range(0, height)
         else:
             ys.set_range(height, 0)
@@ -408,6 +412,12 @@ struct Plot:
         return Rect(left, top, right - left, bottom - top)
 
     def update_plot_area(mut self, initial_kind: Int = -1, selected: SelectedMarkers = SelectedMarkers()):
+        # A collapsed plot has equal pixel endpoints. Keep its direction
+        # until the next layout, including when a scale changes while hidden.
+        if self.x_scale.pixel_min != self.x_scale.pixel_max:
+            self._reverse_x = self.x_scale.pixel_min > self.x_scale.pixel_max
+        if self.plot_area.height > 0 and self.y_scale.pixel_min != self.y_scale.pixel_max:
+            self._reverse_y = self.y_scale.pixel_min < self.y_scale.pixel_max
         var left_margin: Float32 = 48.0
         var style = self._axis_label_style()
         self._axis_measurements = AxisMeasurements(style)
@@ -504,8 +514,6 @@ struct Plot:
             var reserve = min(Float32(16),height)
             top += reserve
             height -= reserve
-        var reverse_x = self.x_scale.pixel_min > self.x_scale.pixel_max
-        var reverse_y = self.plot_area.height > 0 and self.y_scale.pixel_min < self.y_scale.pixel_max
         self.plot_area = Rect(
             left,
             top,
@@ -513,12 +521,12 @@ struct Plot:
             height,
         )
         self.x_scale.set_range(
-            left + width if reverse_x else left,
-            left if reverse_x else left + width,
+            left + width if self._reverse_x else left,
+            left if self._reverse_x else left + width,
         )
         self.y_scale.set_range(
-            top if reverse_y else top + height,
-            top + height if reverse_y else top,
+            top if self._reverse_y else top + height,
+            top + height if self._reverse_y else top,
         )
 
     def set_bounds(mut self, bounds: Rect):
@@ -547,6 +555,7 @@ struct Plot:
         self._touch()
 
     def set_x_scale(mut self, kind: Int, power: Float32 = 2.0, reverse: Bool = False):
+        self._reverse_x = reverse
         self.x_scale.set_kind(kind)
         self.x_scale.set_power(power)
         if reverse:
@@ -565,6 +574,7 @@ struct Plot:
 
     def set_y_scale(mut self, kind: Int, power: Float32 = 2.0, reverse: Bool = False):
         var precise_y = _linear_ticks_collide(self.y_scale)
+        self._reverse_y = reverse
         self.y_scale.set_kind(kind)
         self.y_scale.set_power(power)
         if reverse:
