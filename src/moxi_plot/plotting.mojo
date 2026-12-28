@@ -1242,6 +1242,14 @@ struct Plot:
             y = self.plot_area.y + panel_height * Float32(facet_index + 1) - _panel_fraction(y_scale, point.y, self._reverse_y) * panel_height
         return Point(x, y)
 
+    def _zero_baseline(self, point: PlotPoint) -> Float32:
+        """Project zero into the same panel and scale as the mark."""
+        if self.facet_count() == 0 and self.composition != PLOT_COMPOSITION_VERTICAL:
+            return self.y_scale.map(0.0)
+        var zero = point
+        zero.y = 0
+        return self._screen_point(zero).y
+
     def screen_point(self, point: PlotPoint) -> Point:
         """Expose the current data-to-pixel mapping for overlays and tools."""
         return self._screen_point(point)
@@ -1648,7 +1656,6 @@ struct Plot:
                 or kind == PLOT_COLUMN
                 or kind == PLOT_HISTOGRAM
             ):
-                var baseline = self.y_scale.map(0.0)
                 var bar_width = self.plot_area.width / Float32(series_count * 2)
                 if bar_width < 2.0:
                     bar_width = 2.0
@@ -1670,6 +1677,7 @@ struct Plot:
                             current_width = -current_width
                         if current_width < 1.0:
                             current_width = 1.0
+                    var baseline = self._zero_baseline(source_point)
                     var top = point.y if point.y < baseline else baseline
                     var bottom = point.y if point.y > baseline else baseline
                     packet.append_rect(
@@ -2630,7 +2638,6 @@ struct Plot:
                 or self.series[series_index].kind == PLOT_COLUMN
                 or self.series[series_index].kind == PLOT_HISTOGRAM
             ):
-                var baseline = self.y_scale.map(0.0)
                 var bar_width = self.plot_area.width / Float32(
                     self.series[series_index].count() * 2
                 )
@@ -2655,6 +2662,7 @@ struct Plot:
                             bar_width = -bar_width
                         if bar_width < 1.0:
                             bar_width = 1.0
+                    var baseline = self._zero_baseline(source_point)
                     var top = point.y if point.y < baseline else baseline
                     var bottom = point.y if point.y > baseline else baseline
                     scene.append_rect(

@@ -11,6 +11,8 @@ from moxi import (
 )
 from moxi_plot import (
     PLOT_BAR,
+    PLOT_COLUMN,
+    PLOT_HISTOGRAM,
     PLOT_DONUT,
     PLOT_LINE,
     PLOT_SCATTER,
@@ -607,7 +609,44 @@ def check_narrow_tick_labels() raises:
         test_check(plot.x_scale.tick(1, 5) == 1 and plot.y_scale.tick(4, 5) == -1)
 
 
+def check_panel_baselines() raises:
+    for kind in [PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM]:
+        for faceted in [False, True]:
+            var plot = Plot(Rect(17, 23, 640, 480))
+            if faceted:
+                plot.set_facet("row")
+            else:
+                plot.set_composition(PLOT_COMPOSITION_VERTICAL)
+            for panel in range(2):
+                var series = plot.add_series(String(panel), Color(1, 0, 0, 1), kind)
+                var group = String(panel) if faceted else String("")
+                _ = plot.add_point_with_key(series, 1, 1, 10 + panel, group)
+            plot.set_x_domain(0, 2)
+            plot.set_y_domain(0, 2)
+            for reverse in [False, True]:
+                plot.set_y_scale(SCALE_LINEAR, reverse=reverse)
+                var scene = plot.build_scene()
+                var packet = plot.build_render_packet()
+                test_check(packet.instance_count() == 2)
+                for panel in range(2):
+                    var area = plot.plot_area
+                    var y = area.y + Float32(panel) * area.height / 2
+                    if not reverse:
+                        y += area.height / 4
+                    var bounds = packet.instance(panel).bounds
+                    test_check(abs(bounds.y - y) < 0.001)
+                    test_check(abs(bounds.height - area.height / 4) < 0.001)
+                    var found = False
+                    for command in scene.commands:
+                        if command.id == 1000 + plot.series[panel].id * 100:
+                            test_check(command.bounds.y == bounds.y)
+                            test_check(command.bounds.height == bounds.height)
+                            found = True
+                    test_check(found)
+
+
 def main() raises:
+    check_panel_baselines()
     check_reversed_panels()
     check_independent_scale_updates()
     check_shared_panel_gestures()
