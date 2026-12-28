@@ -366,6 +366,8 @@ Start with one simple closed contour of up to 256 knots. Steer clear of tangenci
 
 In **Path → Knife**, turn on **Erase**. Tap to punch a hole or drag across an edge to cut a notch. Sweep all the way through to open a channel. The pink brush shows the material you are removing. After lifting the pen you can choose **Straight** to use the two ends of the gesture, adjust **Cut diameter** from 4 to 64 screen points or toggle **Pressure**. A mouse or a finger uses the full diameter. Tap **Original** and **Preview** to compare.
 
+Choose **Tip** for the same angle and roundness controls as the Blob brush. Try a 45° angle and 25% roundness for a diagonal chisel. The long axis follows **Cut diameter**. The short axis can go down to 5% of that width. **Pressure** scales both axes. You can draw directly with the controls open or reshape the latest proposed cut. **Reset** restores a circle. Tap **Back** to keep the tip for the next cut. Each new Knife session starts round and your drawing brush stays unchanged.
+
 **Apply** keeps one object, even when the cut creates separate islands. The original outline, if any, also runs around the cut. Use **Break apart** for independent islands. Breaking apart a hole makes it a filled object too.
 
 To keep a cut and start another, choose **Next cut**. Until then, drawing again replaces only the latest proposal. **Undo cut** discards that proposal or, if you haven’t started the next stroke, removes the last kept cut. A missed cut blocks Apply. Try again or use Undo cut to get back to your kept work. Cancelling a pen stroke restores the preview. **Cancel** or Escape drops the whole batch.

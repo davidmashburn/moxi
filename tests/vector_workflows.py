@@ -104,6 +104,13 @@ def exercise(page, args):
         bounds = control.bounding_box()
         control.click(position=dict(x=round(bounds["width"]*fraction),y=22))
 
+    def nib_value(label,value):
+        button(label).evaluate("""(slider,value) => {
+            slider.valueAsNumber=value;
+            slider.dispatchEvent(new Event('input',{bubbles:true}));
+        }""",value)
+        expect(button(label)).to_have_value(str(value))
+
     page.goto(args.page.resolve().as_uri())
     expect(button("Edit")).to_be_enabled()
     def expect_red(*pixels):
@@ -1635,6 +1642,77 @@ def exercise(page, args):
     click("Undo")
     assert export() == intact
     print("Passed batch erase, miss, replace, pressure cancel, compare, local undo, Escape, replay and phone")
+
+    # Tip changes apply to the latest cut, even while the tip editor is open.
+    load(plate)
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Erase","Tip")
+    nib_value("Nib angle",0.5)
+    nib_value("Nib roundness",0.25)
+    page.mouse.move(300,356)
+    page.mouse.down()
+    page.mouse.move(520,356,steps=4)
+    expect_red((292,356,125,150),(422,356,125,150),(422,363,26,30))
+    capture("erase-tip-live")
+    page.mouse.up()
+    expect_red((292,356,240,255),(422,356,240,255),(422,363,26,30))
+    click("Back")
+    page.mouse.move(300,356)
+    page.mouse.down()
+    page.mouse.move(400,306,steps=4)
+    page.mouse.move(520,356,steps=4)
+    page.mouse.up()
+    expect_red((400,306,240,255),(400,356,26,30))
+    click("Straight")
+    expect_red((400,306,26,30),(400,356,240,255))
+    click("Freehand","Tip")
+    page.mouse.click(400,356)
+    expect_red((408,356,240,255),(400,363,26,30))
+    click("Reset")
+    expect_red((400,363,240,255))
+    nib_value("Nib angle",0.75)
+    nib_value("Nib roundness",0.25)
+    expect_red((406,362,240,255),(406,350,26,30))
+    click("Back","Next cut")
+    page.mouse.click(500,356)
+    expect_red((506,362,240,255),(506,350,26,30))
+    click("Tip")
+    nib_value("Nib angle",0.5)
+    expect_red((406,362,240,255),(406,350,26,30),(508,356,240,255),(500,363,26,30))
+    click("Back","Undo cut","Tip")
+    expect(button("Nib angle")).to_have_value("0.5")
+    page.mouse.click(500,356)
+    click("Apply","Done")
+    tips = export("erase-tips")
+    assert [d.count("M") for d in paths(tips)] == [3]
+    click("Undo")
+    assert export() == intact
+    click("Redo")
+    reload()
+    assert export() == tips
+    load(export(title=EDITABLE))
+    assert export() == tips
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Tip")
+    expect(button("Nib roundness")).to_have_value("1")
+    click("Cancel")
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(page.locator("canvas")).to_have_attribute("width","360")
+    click("Knife","Tip")
+    nib_value("Nib angle",0.75)
+    nib_value("Nib roundness",0.25)
+    for label in ("Nib angle","Nib roundness","Back","Reset","Apply","Cancel"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    page.mouse.click(110,340)
+    expect(button("Apply")).to_be_enabled()
+    capture("erase-tip-phone")
+    click("Back","Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    print("Passed angled eraser, live width, reset, rotate, batch, recovery and phone")
 
     # Knife keeps both halves editable. Cancelling a new pen swipe restores the preview.
     load(ART)
@@ -3696,12 +3774,6 @@ def exercise(page, args):
     load(LEAF)
     click("Brushes, Ink","Blob")
     page.get_by_title(re.compile("^Tune")).click()
-    def nib_value(label,value):
-        button(label).evaluate("""(slider,value) => {
-            slider.valueAsNumber=value;
-            slider.dispatchEvent(new Event('input',{bubbles:true}));
-        }""",value)
-        expect(button(label)).to_have_value(str(value))
     nib_value("Nib angle",0.5)
     nib_value("Nib roundness",0.25)
     capture("broad")

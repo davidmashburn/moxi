@@ -150,6 +150,10 @@ def references():
         "import-arcs": ('<path fill="#1c8875" d="M200 250 A120 80 35 1 1 380 260 L260 380 Z"/>'
                         '<path fill="none" stroke="#eb7740" stroke-width="9" stroke-linejoin="round" '
                         'stroke-linecap="round" d="M500 340 a20 10 -17 0 1 180 0 95 65 22 0 0 160 0"/>'),
+        "erase-tips": ('<path fill="#1c8875" fill-rule="evenodd" d="M200 150H600V450H200Z '
+                       'M408.485281374 308.485281374a12 3 45 1 0 -16.970562748 -16.970562748'
+                       'a12 3 45 1 0 16.970562748 16.970562748Z '
+                       'M512 300a12 3 0 1 0 -24 0a12 3 0 1 0 24 0Z"/>'),
         "erase-pair": ('<path fill="#1c8875" fill-rule="evenodd" d="M200 150H600V450H200Z '
                        'M412 300a12 12 0 1 0 -24 0a12 12 0 1 0 24 0Z '
                        'M512 300a12 12 0 1 0 -24 0a12 12 0 1 0 24 0Z"/>'),

@@ -381,18 +381,19 @@ struct Page(ImplicitlyCopyable):
                       self.scale*Float32(m.a*u.x-m.b*u.y),self.scale*Float32(m.b*u.x+m.d*u.y),
                       self.scale*Float32(m.a*v.x-m.b*v.y),self.scale*Float32(m.b*v.x+m.d*v.y))
 
-    def broad_preview(self, live: LiveInk, color: UInt32, tip: Nib):
-        if not len(live.points):
+    def broad_preview(self, points: List[InkVertex], color: UInt32, tip: Nib,
+                      predicted: List[InkVertex] = List[InkVertex]()):
+        if not len(points):
             return
         h.path_begin()
-        var last = live.points[0]
+        var last = points[0]
         self.broad_contact(tip,last)
-        for i in range(1,len(live.points)):
-            var p = live.points[i]
+        for i in range(1,len(points)):
+            var p = points[i]
             self.strip(tip.strip(last,p))
             self.broad_contact(tip,p)
             last = p
-        for p in live.predicted_points:
+        for p in predicted:
             self.strip(tip.strip(last,p))
             self.broad_contact(tip,p)
             last = p
@@ -820,7 +821,11 @@ struct App(h.HostedApp):
                 local.y += page.scale*Float32(offset.y)
                 ref knife = self.knife.value()
                 if knife.erasing and knife.active:
-                    local.draw(knife.footprint(knife.trail,Float64(page.scale)),0xDE216E90)
+                    var trail = knife.footprint(knife.trail,Float64(page.scale))
+                    if knife.tip.roundness < 100:
+                        local.broad_preview(trail,0xDE216E90,knife.tip.nib())
+                    else:
+                        local.draw(trail,0xDE216E90)
                 else:
                     knife.overlay(local.x,local.y,page.scale)
             elif self.anchors_draft:
@@ -2060,7 +2065,8 @@ struct App(h.HostedApp):
             view.reflection = self.brush_image(i)
             if (self.preset == BLOB_PRESET and self.presets[self.preset].response.roundness < 100
                     and len(self.studio.live.points) <= OUTLINE_POINTS):
-                view.broad_preview(self.studio.live,self.studio.color,self.presets[self.preset].response.nib())
+                view.broad_preview(self.studio.live.points,self.studio.color,self.presets[self.preset].response.nib(),
+                                   self.studio.live.predicted_points)
                 continue
             if closing:
                 if self.pencil.mode == PencilMode.SOLID:
@@ -4059,6 +4065,12 @@ struct App(h.HostedApp):
             self.cancel()
         elif draft.active:
             return
+        elif id == blade.TIP and draft.erasing:
+            draft.tuning = not draft.tuning
+        elif draft.tuning and (id == rp.ANGLE or id == rp.ROUNDNESS or id == rp.RESET):
+            draft.tip.action(id,x)
+            draft.preview(self.studio,Float64(self.page.scale))
+            self.refresh_path_preview()
         elif id == blade.NEXT_CUT:
             draft.keep()
         elif id == blade.UNDO_CUT:
@@ -4066,7 +4078,7 @@ struct App(h.HostedApp):
             self.refresh_path_preview()
         elif id == blade.ERASE or (draft.erasing and (id == blade.DIAMETER or id == blade.PRESSURE)):
             if id == blade.ERASE:
-                if draft.erase_only or len(draft.cuts):
+                if draft.erase_only or len(draft.cuts) or draft.tuning:
                     return
                 draft.erasing = not draft.erasing
             elif id == blade.PRESSURE:

@@ -55,6 +55,29 @@ struct Response(ImplicitlyCopyable):
         elif id == RESET:
             self = Self()
 
+    def nib_controls(self, x: Float32, row: Float32, rail: Float32, idle: Bool,
+                     panel: UInt32, paper: UInt32, accent: UInt32):
+        var compact = rail < 470
+        var label = Float32(92 if compact else 172)
+        var right = Float32(64 if compact else 96)
+        var tip = self.nib()
+        var preview = rail >= 230
+        var diameter = Float32(min(right-10,68) if preview else 0)
+        var preview_width = right if preview else Float32(0)
+        var u = tip.point(Float64(diameter)*0.5,0)
+        var v = tip.point(0,Float64(diameter)*0.5)
+        if preview:
+            h.path_begin()
+            impression(x+rail-right/2,row+47,Float32(u.x),Float32(u.y),Float32(v.x),Float32(v.y))
+            h.path_paint_rgba(accent)
+        h.text(10,x+4,row,label-4,44,String("Angle ",self.angle,"°"),14,weight=h.WEIGHT_BOLD,color=paper)
+        h.text(11,x+4,row+50,label-4,44,String("Ratio " if compact else "Roundness ",self.roundness,"%"),
+               14,weight=h.WEIGHT_BOLD,color=paper)
+        h.slider(ANGLE,x+label,row,rail-label-preview_width-8,44,"Nib angle",Float32(self.angle+90)/180,accent,panel)
+        h.slider(ROUNDNESS,x+label,row+50,rail-label-preview_width-8,44,"Nib roundness",Float32(self.roundness)/100,accent,panel)
+        h.control_state(ANGLE,idle,False)
+        h.control_state(ROUNDNESS,idle,False)
+
     def controls(self, left: Float32, y: Float32, span: Float32, idle: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False):
         var split = blob and wide
@@ -66,24 +89,7 @@ struct Response(ImplicitlyCopyable):
         var label = Float32(92 if compact else 172)
         var right = Float32(64 if compact else 96)
         if blob:
-            var row = y-extra
-            var tip = self.nib()
-            var preview = rail >= 230
-            var diameter = Float32(min(right-10,68) if preview else 0)
-            var preview_width = right if preview else Float32(0)
-            var u = tip.point(Float64(diameter)*0.5,0)
-            var v = tip.point(0,Float64(diameter)*0.5)
-            if preview:
-                h.path_begin()
-                impression(x+rail-right/2,row+47,Float32(u.x),Float32(u.y),Float32(v.x),Float32(v.y))
-                h.path_paint_rgba(accent)
-            h.text(10,x+4,row,label-4,44,String("Angle ",self.angle,"°"),14,weight=h.WEIGHT_BOLD,color=paper)
-            h.text(11,x+4,row+50,label-4,44,String("Ratio " if compact else "Roundness ",self.roundness,"%"),
-                   14,weight=h.WEIGHT_BOLD,color=paper)
-            h.slider(ANGLE,x+label,row,rail-label-preview_width-8,44,"Nib angle",Float32(self.angle+90)/180,accent,panel)
-            h.slider(ROUNDNESS,x+label,row+50,rail-label-preview_width-8,44,"Nib roundness",Float32(self.roundness)/100,accent,panel)
-            h.control_state(ANGLE,idle,False)
-            h.control_state(ROUNDNESS,idle,False)
+            self.nib_controls(x,y-extra,rail,idle,panel,paper,accent)
             if split:
                 x += rail+8
                 rail = span-rail-8

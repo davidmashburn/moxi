@@ -4,7 +4,7 @@ from .polygon import _MAX_COORD, _MIN_EDGE, _same, _turn, _validate
 from .fill import _intersects
 from .boolean import BooleanOp, MAX_BOOLEAN_INPUT
 from .curve_mix import combine_curves
-from .outline import stroke_outline
+from .nib import Nib
 from .reduce import reduce_ink, InkReductionOptions
 from .ink import InkVertex
 
@@ -26,13 +26,14 @@ struct Crossing(ImplicitlyCopyable):
     var point: InkVertex
 
 
-def erase_fill(path: BezierPath, blade: List[InkVertex], scale: Float64) raises -> BezierPath:
+def erase_fill(path: BezierPath, blade: List[InkVertex], scale: Float64,
+               tip: Nib = Nib(0,100)) raises -> BezierPath:
     """Remove one local sweep. Preserve exact surviving cubics and hole winding."""
     if (not path.closed or path.count() > MAX_SOURCE
             or not 1 <= len(blade) <= 4096 or not 0.001 <= scale <= 1e6):
         raise Error("Choose a closed fill and a short cut")
     var reduced = reduce_ink(blade,List[Int](),InkReductionOptions(0.25/scale,0.25/scale,128))
-    var brush = stroke_outline(reduced.points,MAX_BOOLEAN_INPUT)
+    var brush = tip.outline(reduced.points,MAX_BOOLEAN_INPUT)
     # Distant holes need few chords. Start coarser on compounds and let
     # Mesh.refine certify every close pair before restoring exact cubics.
     var result = combine_curves(path,brush,0,0,BooleanOp.MINUS_FRONT,

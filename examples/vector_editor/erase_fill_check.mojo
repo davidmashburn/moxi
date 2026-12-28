@@ -6,6 +6,7 @@ from moxi_vector.boolean import curved
 from moxi_vector.gradient import Gradient
 from moxi_vector.ink import InkVertex, InkSample
 from knife_panel import KnifePanel, MAX_CUTS, MAX_SAMPLES
+from moxi_vector.nib import Nib
 from moxi_vector.knife import erase_fill
 from moxi_vector.shapes import shape_path, ShapeKind
 from moxi_vector.studio import Studio, Mark, CONTOUR_HISTORY
@@ -46,6 +47,30 @@ def cases() raises:
     assert across.compound() and not contains(across,10,50)
     assert contains(across,8,62) and not contains(across,92,62)
     assert contains(across,92,90) and contains(across,92,10)
+
+
+def chisel() raises:
+    var p = shape_path(ShapeKind.RECTANGLE,0,0,240,240)
+    var tap: List[InkVertex] = [InkVertex(100,100,40)]
+    var unturned = erase_fill(p,tap,1)
+    var round_tip = erase_fill(p,tap,1,Nib(71,100))
+    assert unturned._knots == round_tip._knots
+    var diagonal = erase_fill(p,tap,1,Nib(45,25))
+    assert not contains(diagonal,112,112) and contains(diagonal,106,94)
+    var nib = Nib(0,25)
+    var parallel = erase_fill(p,[InkVertex(50,100,40),InkVertex(150,100,40)],1,nib)
+    assert not contains(parallel,31,100) and not contains(parallel,100,104)
+    assert contains(parallel,100,106) and contains(parallel,171,100)
+    var across = erase_fill(p,[InkVertex(100,50,40),InkVertex(100,150,40)],1,nib)
+    assert contains(across,100,44) and not contains(across,119,100)
+    var tapered = erase_fill(p,[InkVertex(40,40,8),InkVertex(180,180,40)],1,Nib(45,25))
+    assert contains(tapered,38,42) and not contains(tapered,178,182)
+    var loop = erase_fill(p,[InkVertex(40,40,24),InkVertex(180,40,24),
+        InkVertex(180,180,24),InkVertex(40,180,24),InkVertex(40,40,24)],1,nib)
+    assert contains(loop,110,110) and not contains(loop,40,110)
+    assert contains(loop,110,44) and not contains(loop,110,42)
+    var thin = erase_fill(p,tap,1,Nib(90,5))
+    assert contains(thin,102,100) and not contains(thin,100,118)
 
 
 def contacts() raises:
@@ -217,6 +242,12 @@ def selected(n: Int) raises:
     assert book.curves[0]._knots == previous
     book.redo()
     assert book.curves[0]._knots == second._knots
+    var tip = Nib(35,25)
+    var t8 = perf_counter_ns()
+    var angled = erase_fill(book.curves[0],[InkVertex(270,280,10),InkVertex(310,260,32)],1,tip)
+    var t9 = perf_counter_ns()
+    assert not contains(angled,290,270) and not contains(angled,290,315)
+    print(n,"older marks. Chisel sweep ns",t9-t8,"knot bytes",angled._knots.capacity()*size_of[BezierKnot]())
     batch(book,n+1)
     print(n,"older marks. Second hole / encode / replay ns",t5-t4,t6-t5,t7-t6)
     print(n,"older marks. Erase fill / encode / replay ns",t1-t,t2-t1,t3-t2,"record bytes",len(data))
@@ -224,5 +255,6 @@ def selected(n: Int) raises:
 
 def main() raises:
     cases()
+    chisel()
     contacts()
     selected(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

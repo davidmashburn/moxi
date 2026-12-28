@@ -625,6 +625,14 @@ def exercise(page, args):
         }""")
         assert abs(cut_samples[0]-expected)<=2 and abs(cut_samples[1]-137)<=2 and cut_samples[2:] == [255,0,0], cut_samples
     button("Next cut").click()
+    button("Tip").click()
+    for label,value in (("Nib angle",0.5),("Nib roundness",0.25)):
+        button(label).evaluate("""(control,v) => {
+            control.valueAsNumber=v;
+            control.dispatchEvent(new Event("input",{bubbles:true}));
+        }""",value)
+        expect(button(label)).to_have_value(str(value))
+    button("Back").click()
     page.mouse.click(490,360)
     for action,expected in ((None,255),("Undo cut",137)):
         if action:
@@ -633,9 +641,10 @@ def exercise(page, args):
         samples = page.evaluate("""() => {
             const ctx = document.querySelector('canvas').getContext('2d');
             const r = x => ctx.getImageData(x,360,1,1).data[0];
-            return [r(400),r(490),r(615),gridPaints,gridClears];
+            return [r(400),r(490),r(615),gridPaints,gridClears,ctx.getImageData(490,370,1,1).data[0]];
         }""")
-        assert samples[0] == 255 and abs(samples[1]-expected)<=2 and samples[2:] == [255,0,0], samples
+        assert samples[0] == 255 and abs(samples[1]-expected)<=2 and samples[2:5] == [255,0,0], samples
+        assert abs(samples[5]-137)<=2, samples
     button("Cancel").click()
     print("Clipped fill eraser retains background and foreground across cuts and undo")
 
