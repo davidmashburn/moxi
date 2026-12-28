@@ -257,7 +257,55 @@ def check_linear_navigation():
     test_check(plot.y_scale.data_min > 0 and plot.y_scale.data_max > 10)
 
 
+def check_narrow_tick_labels() raises:
+    var upper = Float32(1.00000011920928955078125)
+    for width in [320, 560]:
+        var compact = Plot(Rect(0, 0, Float32(width), 300))
+        compact.set_x_domain(1, upper)
+        compact.set_y_domain(-upper, -1)
+        var compact_scene = compact.build_scene()
+        var last_right: Float32 = 0
+        var x_count = 0
+        var y_count = 0
+        for command in compact_scene.commands:
+            if 700 <= command.id <= 705 or 720 <= command.id <= 725:
+                var box = command.bounds
+                test_check(box.width >= Float32(command.text.count_codepoints() * 7))
+                test_check(box.x >= 0 and box.x + box.width <= Float32(width))
+                if command.id < 720:
+                    test_check(box.x >= last_right)
+                    last_right = box.x + box.width
+                    x_count += 1
+                else:
+                    test_check(box.x + box.width < compact.plot_area.x)
+                    y_count += 1
+        test_check(1 <= x_count < 6 and y_count == 6)
+        if width == 560:
+            test_check(x_count >= 2)
+        compact.set_y_domain(0, 100)
+        test_check(compact.plot_area.x == 48)
+    for styled in [False, True]:
+        var plot = Plot(Rect(0, 0, 1400, 480))
+        if styled:
+            plot.label_style = SceneTextStyle("sans-serif", 10, anchored=True)
+        plot.set_x_domain(1, upper)
+        plot.set_y_domain(-upper, -1)
+        var scene = plot.build_scene()
+        var count = 0
+        for command in scene.commands:
+            var x_tick = 700 <= command.id <= 705
+            if x_tick or 720 <= command.id <= 725:
+                var index = command.id - (700 if x_tick else 720)
+                var lower = Float64(1) if x_tick else -Float64(upper)
+                var fraction = (Float64(command.text) - lower) / (Float64(upper) - 1)
+                test_check(abs(fraction - Float64(index) / 5) < 1e-6)
+                count += 1
+        test_check(count == 12)
+        test_check(plot.x_scale.tick(1, 5) == 1 and plot.y_scale.tick(4, 5) == -1)
+
+
 def main() raises:
+    check_narrow_tick_labels()
     check_linear_navigation()
     check_wide_linear_scale()
     check_fitted_packet_sampling()

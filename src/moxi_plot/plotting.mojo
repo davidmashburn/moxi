@@ -206,6 +206,27 @@ def _append_plot_text(
 comptime SelectedMarkers = Set[Tuple[Int, Int]]
 
 
+def _linear_ticks_collide(scale: PlotScale) -> Bool:
+    if scale.kind != SCALE_LINEAR or scale.data_min == scale.data_max:
+        return False
+    var previous = scale.data_min
+    for i in range(1, 6):
+        var current = scale.tick(i, 5)
+        if previous == current:
+            return True
+        previous = current
+    return False
+
+
+def _linear_tick_text(scale: PlotScale, index: Int, value: Float32) -> String:
+    """Keep the six labels at their grid fractions even between adjacent floats."""
+    if _linear_ticks_collide(scale):
+        var lower = Float64(scale.data_min)
+        var span = Float64(scale.data_max) - lower
+        return String(lower + span * Float64(index) / 5)
+    return String(value)
+
+
 def _project_fitted_symbol(scale: PlotScale, value: Float32) -> Float32:
     """Project an unclamped mark after layout, rounding only the final pixel."""
     var lower = Float64(scale.data_min)
@@ -441,12 +462,12 @@ struct Plot:
                     remember_linear_labels(self._axis_measurements, self.x_scale, self.bounds.width)
                     var axis = linear_layout(self.x_scale, self.bounds.width, style, True, self._axis_measurements)
                     bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
-                elif self.label_style:
+                elif self._measure_six_ticks(self.x_scale, True):
                     for i in range(6):
                         self._axis_measurements.remember(self._x_tick_label(i))
                     var axis = self._six_tick_layout(self.x_scale, self.bounds.width, True, style)
                     bottom_margin = max(bottom_margin, ceil(axis.bottom) + 5)
-            if self.label_style:
+            if self._measure_six_ticks(self.y_scale, False):
                 if not categories_on_y and not len(self.y_labels):
                     for i in range(6):
                         self._axis_measurements.remember(self._y_tick_label(i))
@@ -512,8 +533,9 @@ struct Plot:
         self._touch()
 
     def set_y_domain(mut self, minimum: Float32, maximum: Float32):
+        var precise_y = _linear_ticks_collide(self.y_scale)
         self.y_scale.set_domain(minimum, maximum)
-        if self.label_style or self._uses_linear_axis_style():
+        if precise_y or _linear_ticks_collide(self.y_scale) or self.label_style or self._uses_linear_axis_style():
             self.update_plot_area()
         self._touch()
 
@@ -535,6 +557,7 @@ struct Plot:
         self._touch()
 
     def set_y_scale(mut self, kind: Int, power: Float32 = 2.0, reverse: Bool = False):
+        var precise_y = _linear_ticks_collide(self.y_scale)
         self.y_scale.set_kind(kind)
         self.y_scale.set_power(power)
         if reverse:
@@ -547,7 +570,7 @@ struct Plot:
                 self.plot_area.y + self.plot_area.height,
                 self.plot_area.y,
             )
-        if self.linear_axis_rule or len(self.x_labels) or len(self.y_labels):
+        if precise_y or _linear_ticks_collide(self.y_scale) or self.linear_axis_rule or len(self.x_labels) or len(self.y_labels):
             self.update_plot_area()
         self._touch()
 
@@ -562,13 +585,19 @@ struct Plot:
         self._touch()
 
     def pan(mut self, delta: Point):
+        var precise_y = _linear_ticks_collide(self.y_scale)
         self.x_scale.pan_pixels(delta.x)
         self.y_scale.pan_pixels(delta.y)
+        if precise_y or _linear_ticks_collide(self.y_scale):
+            self.update_plot_area()
         self._touch()
 
     def zoom(mut self, factor: Float32, anchor: Point):
+        var precise_y = _linear_ticks_collide(self.y_scale)
         self.x_scale.zoom_at(factor, anchor.x)
         self.y_scale.zoom_at(factor, anchor.y)
+        if precise_y or _linear_ticks_collide(self.y_scale):
+            self.update_plot_area()
         self._touch()
 
     def reset_view(mut self):
@@ -1024,6 +1053,7 @@ struct Plot:
 
     def fit_to_data(mut self):
         """Fit linear domains to visible series, with safe empty/flat ranges."""
+        var precise_y = _linear_ticks_collide(self.y_scale)
         var found = False
         var minimum_x: Float32 = 0.0
         var maximum_x: Float32 = 0.0
@@ -1077,7 +1107,7 @@ struct Plot:
         else:
             self.x_scale.set_domain(0.0, 1.0)
             self.y_scale.set_domain(0.0, 1.0)
-        if self.label_style or self._uses_linear_axis_style() or len(self.x_labels) or len(self.y_labels) or (len(self.series) == 1 and len(self.series[0].category_labels)):
+        if precise_y or _linear_ticks_collide(self.y_scale) or self.label_style or self._uses_linear_axis_style() or len(self.x_labels) or len(self.y_labels) or (len(self.series) == 1 and len(self.series[0].category_labels)):
             self.update_plot_area()
         self._rebuild_facet_scales()
         self._touch()
@@ -2135,12 +2165,27 @@ struct Plot:
             return SceneTextStyle("sans-serif", 10, anchored=True)
         return SceneTextStyle(LABEL_FONT, 11)
 
+    def _measure_six_ticks(self, scale: PlotScale, horizontal: Bool) -> Bool:
+        if self.label_style:
+            return True
+        # Precise labels can exceed the legacy fixed boxes. Measure and thin
+        # them with the styled axis policy, keeping all six grid positions.
+        if len(self.series) == 1:
+            ref series = self.series[0]
+            if horizontal and (series.layout_x_unit != 1 or series.layout_x_origin != 0):
+                return False
+            if not horizontal and (series.layout_y_unit != 1 or series.layout_y_origin != 0):
+                return False
+        return _linear_ticks_collide(scale)
+
     def _x_tick_label(self, index: Int) -> String:
         var value = self.x_scale.tick(index, 5)
         if len(self.series) == 1:
             ref series = self.series[0]
             if series.layout_x_unit != 1 or series.layout_x_origin != 0:
                 return String(series.layout_x_origin + Float64(value) * series.layout_x_unit)
+        if self.x_scale.kind == SCALE_LINEAR:
+            return _linear_tick_text(self.x_scale, index, value)
         return self.x_scale.format(value)
 
     def _y_tick_label(self, index: Int) -> String:
@@ -2149,6 +2194,8 @@ struct Plot:
             ref series = self.series[0]
             if series.layout_y_unit != 1 or series.layout_y_origin != 0:
                 return String(series.layout_y_origin + Float64(value) * series.layout_y_unit)
+        if self.y_scale.kind == SCALE_LINEAR:
+            return _linear_tick_text(self.y_scale, index, value)
         return String(value)
 
     def _six_tick_layout(self, scale: PlotScale, length: Float32, horizontal: Bool, style: SceneTextStyle) -> AxisLayout:
@@ -2156,7 +2203,8 @@ struct Plot:
         for index in range(6):
             var fraction = Float32(index) / 5
             var offset = length * (fraction if horizontal else 1 - fraction)
-            var text = scale.format(scale.tick(index, 5))
+            var value = scale.tick(index, 5)
+            var text = _linear_tick_text(scale, index, value) if scale.kind == SCALE_LINEAR else scale.format(value)
             if len(self.series) == 1:
                 ref series = self.series[0]
                 if horizontal and (series.layout_x_unit != 1 or series.layout_x_origin != 0):
@@ -2168,6 +2216,21 @@ struct Plot:
                 align = TEXT_ALIGN_START if index == 0 else (TEXT_ALIGN_END if index == 5 else TEXT_ALIGN_CENTER)
             layout.add(text, Float64(offset), self._axis_measurements.line(text, style), horizontal, align)
         layout.finish(horizontal, length)
+        # The usual parity rule keeps both endpoints. Even that pair can
+        # overlap when the other axis reserves space for precise labels.
+        if _linear_ticks_collide(scale):
+            var end: Float32 = 0
+            for i in range(6):
+                ref label = layout.labels[i if horizontal else 5 - i]
+                if not label.visible:
+                    continue
+                var box = label.bounds
+                var start = box.x if horizontal else box.y
+                var stop = start + (box.width if horizontal else box.height)
+                if (horizontal and (start < 0 or stop > length)) or (start < end and end > 0):
+                    label.visible = False
+                else:
+                    end = stop
         return layout^
 
     def _fit_categories(self, labels: List[String], horizontal: Bool, style: SceneTextStyle) -> Float32:
@@ -2266,9 +2329,9 @@ struct Plot:
                 x_layout = linear_layout(
                     self.x_scale, self.plot_area.width, style, True, self._axis_measurements
                 )
-            elif self.label_style:
+            elif self._measure_six_ticks(self.x_scale, True):
                 x_layout = self._six_tick_layout(self.x_scale, self.plot_area.width, True, style)
-        if self.label_style:
+        if self._measure_six_ticks(self.y_scale, False):
             if not categories_on_y and not ordinal_y:
                 y_layout = self._six_tick_layout(self.y_scale, self.plot_area.height, False, style)
         if (not categorical or categories_on_y) and not compact_pyramid and not ordinal_x:
@@ -2304,7 +2367,7 @@ struct Plot:
                         self.axis_color,
                         1.0,
                     )
-                    if self.label_style:
+                    if len(x_layout.labels):
                         x_layout.labels[index].paint(scene, 700 + index, Point(self.plot_area.x, axis_y), self.axis_color, style)
                     else:
                         scene.append_text(
@@ -2324,7 +2387,7 @@ struct Plot:
                     self.axis_color,
                     1.0,
                 )
-                if self.label_style:
+                if len(y_layout.labels):
                     y_layout.labels[index].paint(
                         scene, 720 + index, Point(self.plot_area.x, self.plot_area.y), self.axis_color, style
                     )
