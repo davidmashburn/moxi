@@ -547,6 +547,11 @@ struct Plot:
             top if self._reverse_y else top + height,
             top + height if self._reverse_y else top,
         )
+        # Facets retain data domains across layout, but fraction() also
+        # needs a current pixel span after a collapsed plot grows.
+        for index in range(len(self.facet_x_scales)):
+            self.facet_x_scales[index].set_range(self.x_scale.pixel_min, self.x_scale.pixel_max)
+            self.facet_y_scales[index].set_range(self.y_scale.pixel_min, self.y_scale.pixel_max)
 
     def set_bounds(mut self, bounds: Rect):
         self.bounds = bounds
@@ -589,6 +594,8 @@ struct Plot:
             )
         if self.linear_axis_rule or len(self.x_labels) or len(self.y_labels):
             self.update_plot_area()
+        if self.independent_x_scale:
+            self._rebuild_facet_scales()
         self._touch()
 
     def set_y_scale(mut self, kind: Int, power: Float32 = 2.0, reverse: Bool = False):
@@ -608,6 +615,8 @@ struct Plot:
             )
         if precise_y or _linear_ticks_collide(self.y_scale) or self.linear_axis_rule or len(self.x_labels) or len(self.y_labels):
             self.update_plot_area()
+        if self.independent_y_scale:
+            self._rebuild_facet_scales()
         self._touch()
 
     def set_line_point_limit(mut self, limit: Int):

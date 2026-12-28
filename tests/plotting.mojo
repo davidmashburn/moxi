@@ -74,6 +74,39 @@ def check_reversed_panels() raises:
                 test_check(plot.hit_test(expected, 1).row_key == 100 * panel + 2)
 
 
+def check_independent_scale_updates() raises:
+    var plot = Plot(Rect(0, 0, 0, 0))
+    plot.set_facet("region")
+    var series = plot.add_series("values", Color(1, 0, 0, 1), PLOT_SCATTER)
+    for value in [0, 1, 10, 100]:
+        _ = plot.add_point_with_key(series, Float32(value), Float32(value), 10 + value, "west")
+    _ = plot.add_point_with_key(series, 200, 200, 210, "east")
+    plot.fit_to_data()
+    plot.set_facet_scale_resolution(True, True)
+    plot.set_bounds(Rect(17, 23, 640, 480))
+    var point = plot.series[0].points[2]
+    var area = plot.plot_area
+    var linear = plot.screen_point(point)
+    test_check(abs(linear.x - area.x - area.width * 0.1) < 0.001)
+    test_check(abs(linear.y - area.y - area.height * 0.45) < 0.001)
+    plot.set_x_scale(SCALE_LOG)
+    var mixed = plot.screen_point(point)
+    test_check(abs(mixed.x - area.x - area.width * 0.5) < 0.001)
+    test_check(mixed.y == linear.y)
+    plot.set_y_scale(SCALE_LOG)
+    var center = plot.screen_point(point)
+    test_check(center.x == mixed.x)
+    test_check(abs(center.y - area.y - area.height * 0.25) < 0.001)
+    test_check(plot.hit_test(center, 1).row_key == 20)
+    plot.set_x_scale(SCALE_POWER, 2)
+    var powered = plot.screen_point(point)
+    test_check(abs(powered.x - area.x - area.width * 0.01) < 0.001)
+    plot.set_x_scale(SCALE_LINEAR)
+    plot.set_y_scale(SCALE_LINEAR)
+    test_check(plot.screen_point(point).x == linear.x)
+    test_check(plot.screen_point(point).y == linear.y)
+
+
 def check_shared_panel_gestures() raises:
     for composition in [PLOT_COMPOSITION_LAYER, PLOT_COMPOSITION_HORIZONTAL, PLOT_COMPOSITION_VERTICAL]:
         var plot = Plot(Rect(17, 23, 640, 480))
@@ -547,6 +580,7 @@ def check_narrow_tick_labels() raises:
 
 def main() raises:
     check_reversed_panels()
+    check_independent_scale_updates()
     check_shared_panel_gestures()
     check_reversed_tick_labels()
     check_narrow_tick_labels()
