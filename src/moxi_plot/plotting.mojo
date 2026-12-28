@@ -2552,44 +2552,58 @@ struct Plot:
     @no_inline
     def _append_area_paths(self, mut scene: Scene, series_index: Int):
         var area_indices = self.line_indices(self.series[series_index].id)
-        if len(area_indices) > 0:
-            var path_data = String()
-            var first_x = Float32(0)
-            var start = True
-            for offset in range(len(area_indices)):
-                ref vertex = self.series[series_index].points[area_indices[offset]]
-                var point = self._screen_point(vertex)
-                if start:
-                    first_x = point.x
-                    if offset > 0:
-                        path_data += String(" ")
-                    path_data += String("M ", point.x, " ", point.y)
-                else:
-                    path_data += String(" L ", point.x, " ", point.y)
-                start = offset + 1 == len(area_indices)
-                if not start:
-                    ref following = self.series[series_index].points[area_indices[offset + 1]]
-                    start = (
-                        vertex.facet_value != following.facet_value
-                        or vertex.facet_column_value != following.facet_column_value
-                    )
-                if start:
-                    var baseline = self._zero_baseline(vertex)
-                    path_data += String(
-                        " L ", point.x, " ", baseline,
-                        " L ", first_x, " ", baseline, " Z",
-                    )
-            scene.append_path(
-                1200 + self.series[series_index].id,
-                path_data,
-                self.plot_area,
-                self.series[series_index].color,
-                Color(0.0, 0.0, 0.0, 0.0),
-                0.0,
+        var start = 0
+        for offset in range(len(area_indices)):
+            ref vertex = self.series[series_index].points[area_indices[offset]]
+            if offset + 1 < len(area_indices):
+                ref following = self.series[series_index].points[area_indices[offset + 1]]
+                if (
+                    vertex.facet_value == following.facet_value
+                    and vertex.facet_column_value == following.facet_column_value
+                ):
+                    continue
+            # Software fills one closed contour per command. Keep panels
+            # separate so no edge or baseline crosses the panel boundary.
+            # Missing keys project into the first panel but are still a
+            # separate series of vertices. Composite the two fills there
+            # instead of treating the overlap as a hole in the named group.
+            self._append_area_panel(scene, series_index, area_indices, start, offset + 1)
+            start = offset + 1
+
+    @no_inline
+    def _append_area_panel(
+        self, mut scene: Scene, series_index: Int, indices: List[Int], start: Int, end: Int
+    ):
+        ref series = self.series[series_index]
+        var first = self._screen_point(series.points[indices[start]])
+        var last = first
+        var baseline = self._zero_baseline(series.points[indices[start]])
+        var id = 1200 + series.id
+        var clear = Color(0, 0, 0, 0)
+        if end - start + 3 <= ScenePath.MAX_EXTENDED_COMMANDS:
+            var path = ScenePath(ScenePathStorage.EXTENDED)
+            path.move_to(first)
+            for index in range(start + 1, end):
+                last = self._screen_point(series.points[indices[index]])
+                path.line_to(last)
+            path.line_to(Point(last.x, baseline))
+            path.line_to(Point(first.x, baseline))
+            path.close()
+            scene.append_typed_path(id, path, series.color, clear, 0)
+        else:
+            # Preserve the entire vector contour beyond typed capacity.
+            # Splitting a folded path would change its even-odd fill.
+            var data = String("M ", first.x, " ", first.y)
+            for index in range(start + 1, end):
+                last = self._screen_point(series.points[indices[index]])
+                data += String(" L ", last.x, " ", last.y)
+            data += String(
+                " L ", last.x, " ", baseline, " L ", first.x, " ", baseline, " Z",
             )
-            var area_command = scene.commands[len(scene.commands) - 1]
-            area_command.set_opacity(self.series[series_index].opacity * self.series[series_index].points[0].opacity)
-            scene.commands[len(scene.commands) - 1] = area_command
+            scene.append_path(id, data, self.plot_area, series.color, clear, 0)
+        ref command = scene.commands[len(scene.commands) - 1]
+        command.bounds = self.plot_area
+        command.set_opacity(series.opacity * series.points[0].opacity)
 
     def build_scene(self, include_marks: Bool = True, selected_markers: SelectedMarkers = SelectedMarkers(), *, closed_axis_frame: Bool = False, linear_axis_order: LinearAxisOrder = LinearAxisOrder.INTERLEAVED) -> Scene:
         """Build a complete plot scene for any Moxi scene renderer.

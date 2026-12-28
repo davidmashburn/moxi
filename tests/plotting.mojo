@@ -1,6 +1,7 @@
 """First-class plot model and scene-output contract test."""
 
 from moxi import (
+    CanvasSceneRenderer,
     Color,
     Point,
     Rect,
@@ -26,6 +27,7 @@ from moxi_plot import (
     PLOT_BAND,
     PLOT_SCATTER,
     Plot,
+    PlotPoint,
     PlotScale,
     SCALE_BAND,
     SCALE_LINEAR,
@@ -710,16 +712,16 @@ def check_interleaved_paths() raises:
                 if command.kind == SCENE_LINE and 3000 <= command.id < 4000:
                     lines += 1
                 if command.kind == SCENE_PATH and command.id == 1200 + series:
+                    test_check(command.has_typed_path and paths < 2)
+                    var zero = plot.series[0].points[paths]
+                    zero.y = 0
+                    var left = plot.screen_point(zero)
+                    zero.x = 5
+                    var right = plot.screen_point(zero)
+                    test_check(String(" L ", right.x, " ", left.y, " L ", left.x, " ", left.y, " Z") in command.path_data)
                     paths += 1
-                    for i in range(2):
-                        var zero = plot.series[0].points[i]
-                        zero.y = 0
-                        var left = plot.screen_point(zero)
-                        zero.x = 5
-                        var right = plot.screen_point(zero)
-                        test_check(String(" L ", right.x, " ", left.y, " L ", left.x, " ", left.y, " Z") in command.path_data)
             if kind == PLOT_AREA or kind == PLOT_BAND:
-                test_check(paths == 1 and packet.fallback_required)
+                test_check(paths == 2 and packet.fallback_required)
             else:
                 var expected = 4 if kind == PLOT_STEP else 2
                 test_check(lines == expected and packet.line_count() == expected)
@@ -732,7 +734,57 @@ def check_interleaved_paths() raises:
                 test_check(plot.series[0].points[i].row_key == 4100 + i)
 
 
+def check_area_pixels() raises:
+    var white = Color(1, 1, 1, 1)
+    for kind in [PLOT_AREA, PLOT_BAND]:
+        var plot = Plot(Rect(0, 0, 320, 240))
+        plot.background = white
+        plot.show_grid = False
+        plot.set_legend_visible(False)
+        var series = plot.add_series("triangle", Color(1, 0, 0, 1), kind)
+        test_check(plot.add_point(series, 0, 0))
+        test_check(plot.add_point(series, 5, 8))
+        test_check(plot.add_point(series, 10, 0))
+        test_check(plot.set_series_opacity(series, 0.5))
+        plot.set_x_domain(0, 10)
+        plot.set_y_domain(0, 10)
+        var ink = plot.screen_point(PlotPoint(5, 2))
+        var empty = plot.screen_point(PlotPoint(1, 8))
+        var scene = plot.build_scene()
+        var canvas = CanvasSceneRenderer(320, 240, white)
+        var software = SoftwareSceneRenderer(320, 240, white)
+        canvas.render_scene(scene)
+        software.render_scene(scene)
+        test_check(abs(canvas.pixel(Int(ink.x), Int(ink.y)).green - 0.5) < 0.02)
+        test_check(abs(software.pixel(Int(ink.x), Int(ink.y)).green - 0.5) < 0.02)
+        test_check(canvas.pixel(Int(empty.x), Int(empty.y)).green > 0.98)
+        test_check(software.pixel(Int(empty.x), Int(empty.y)).green > 0.98)
+
+        # A missing facet projects into panel zero. Its independent fill
+        # must overlap the named group the same way on both renderers.
+        plot.set_facet("group")
+        test_check(plot.add_point_with_key(series, 0, 0, 11, "A"))
+        test_check(plot.add_point_with_key(series, 5, 8, 12, "A"))
+        test_check(plot.add_point_with_key(series, 10, 0, 13, "A"))
+        plot.set_x_domain(0, 10)
+        plot.set_y_domain(0, 10)
+        var overlap = plot.build_scene()
+        var fills = 0
+        for command in overlap.commands:
+            if command.id == 1200 + series:
+                test_check(command.has_typed_path)
+                fills += 1
+        test_check(fills == 2)
+        var sample = plot.screen_point(plot.series[0].points[1])
+        var pixel = Int((sample.y + plot.plot_area.y + plot.plot_area.height) / 2)
+        canvas.render_scene(overlap)
+        software.render_scene(overlap)
+        test_check(abs(canvas.pixel(Int(sample.x), pixel).green - 0.25) < 0.02)
+        test_check(abs(software.pixel(Int(sample.x), pixel).green - 0.25) < 0.02)
+
+
 def main() raises:
+    check_area_pixels()
     check_interleaved_paths()
     check_mixed_bar_widths()
     check_panel_baselines()
