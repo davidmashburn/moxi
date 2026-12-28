@@ -357,8 +357,15 @@ struct PlotScale(ImplicitlyCopyable):
         self.pixel_max = maximum
 
     def map(self, value: Float32, clamp_to_range: Bool = True) -> Float32:
-        var amount = (value - self.data_min) / (self.data_max - self.data_min)
-        if self.kind == SCALE_LOG:
+        var span = self.data_max - self.data_min
+        var offset = value - self.data_min
+        var amount = offset / span
+        # Finite endpoints can span more than Float32 can represent.
+        # Keep the original rounding for ordinary projections.
+        if self.kind == SCALE_LINEAR and (not isfinite(span) or not isfinite(offset)):
+            var lo = Float64(self.data_min)
+            amount = Float32((Float64(value) - lo) / (Float64(self.data_max) - lo))
+        elif self.kind == SCALE_LOG:
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
             var safe_value = value if value > 0.0 else lower
             var upper = self.data_max if self.data_max > lower else lower * 10.0
@@ -447,7 +454,19 @@ struct PlotScale(ImplicitlyCopyable):
         if self.kind == SCALE_SQRT:
             var safe_amount = amount if amount >= 0.0 else 0.0
             return self.data_min + safe_amount * safe_amount * (self.data_max - self.data_min)
-        return self.data_min + amount * (self.data_max - self.data_min)
+        var offset = amount * (self.data_max - self.data_min)
+        if self.kind == SCALE_LINEAR and not isfinite(offset):
+            # An extrapolated offset can overflow even when adding the
+            # lower endpoint would bring the result back into range.
+            var left = Float64(self.pixel_min)
+            var right = Float64(self.pixel_max)
+            return Float32(
+                (
+                    (right - Float64(pixel)) * Float64(self.data_min)
+                    + (Float64(pixel) - left) * Float64(self.data_max)
+                ) / (right - left)
+            )
+        return self.data_min + offset
 
     def pan_pixels(mut self, pixels: Float32):
         """Translate the domain by a logical pixel distance."""

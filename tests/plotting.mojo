@@ -196,7 +196,38 @@ def check_fitted_packet_sampling() raises:
     test_check(plot.screen_point(plot.series[0].points[0]).x == Float32(599.83331298828125))
 
 
+def check_wide_linear_scale():
+    var edge: Float32 = 1.7014118346046923e38
+    var scale = PlotScale(-edge, edge, 16, 272)
+    for direction in range(2):
+        for index in range(5):
+            var pixel = Float32(16 + 64 * (index if direction == 0 else 4 - index))
+            var value = Float32(index - 2) * (edge / 2)
+            test_check(scale.map(value) == pixel)
+            test_check(scale.inverse(pixel) == value)
+        scale.set_range(272, 16)
+    scale.set_range(42, 42)
+    test_check(scale.map(edge) == 42 and scale.inverse(42) == -edge)
+    var shifted = PlotScale(-edge / 2, edge / 2, 16, 272)
+    test_check(shifted.map(edge * 1.5) == 272)
+    test_check(shifted.map(edge * 1.5, False) == 528)
+    var extrapolated = PlotScale(-edge, edge / 2, 16, 272)
+    test_check(extrapolated.inverse(400) == edge * 1.25)
+
+    var plot = Plot(Rect(16, 8, 336, 336))
+    var layer = plot.add_series("wide", Color(0.2, 0.6, 0.8, 1), PLOT_SCATTER)
+    for index in range(3):
+        var value = Float32(index - 1) * edge
+        _ = plot.add_point_with_key(layer, value, value, 100 + index)
+    plot.set_x_domain(-edge, edge)
+    plot.set_y_domain(-edge, edge)
+    for index in range(3):
+        var expected = Point(64 + Float32(index) * 128, 292 - Float32(index) * 128)
+        test_check(plot.hit_test(expected, 8).row_key == 100 + index)
+
+
 def main() raises:
+    check_wide_linear_scale()
     check_fitted_packet_sampling()
     check_fitted_margins()
     check_fitted_projection()
