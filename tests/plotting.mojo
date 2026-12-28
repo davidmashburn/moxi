@@ -321,6 +321,37 @@ def check_wide_linear_scale():
         test_check(plot.hit_test(expected, 8).row_key == 100 + index)
 
 
+def check_log_navigation() raises:
+    for reverse in [False, True]:
+        var plot = Plot(Rect(0, 0, 640, 480))
+        var layer = plot.add_series("anchor", Color(0.2, 0.6, 0.8, 1), PLOT_SCATTER)
+        _ = plot.add_point_with_key(layer, 10, 0, 101)
+        plot.set_x_domain(1, 100)
+        plot.set_y_domain(-9, 99)
+        plot.set_x_scale(SCALE_LOG, reverse=reverse)
+        plot.set_y_scale(SCALE_SYMLOG, reverse=reverse)
+        var anchor = plot.screen_point(plot.series[0].points[0])
+        plot.zoom(2, anchor)
+        var after = plot.screen_point(plot.series[0].points[0])
+        test_check(abs(after.x - anchor.x) < 0.001 and abs(after.y - anchor.y) < 0.001)
+        plot.pan(Point(40, -20))
+        after = plot.screen_point(plot.series[0].points[0])
+        test_check(abs(after.x - anchor.x - 40) < 0.001 and abs(after.y - anchor.y + 20) < 0.001)
+        test_check(plot.hit_test(after, 0).row_key == 101)
+        test_check(plot.x_scale.domain_is_valid() and plot.y_scale.domain_is_valid())
+
+    var scale = PlotScale(1, 100, 0, 100)
+    scale.set_kind(SCALE_LOG)
+    scale.pan_pixels(10)
+    test_check(scale.domain_is_valid() and abs(scale.map(10) - 60) < 0.001)
+    var lo = scale.data_min
+    var hi = scale.data_max
+    # Out-of-range requests must not leave a zero or infinite endpoint.
+    scale.pan_pixels(3000)
+    scale.pan_pixels(-3000)
+    test_check(scale.data_min == lo and scale.data_max == hi)
+
+
 def check_linear_navigation():
     var edge: Float32 = 1.7014118346046923e38
     for reverse in range(2):
@@ -444,6 +475,7 @@ def check_narrow_tick_labels() raises:
 def main() raises:
     check_reversed_tick_labels()
     check_narrow_tick_labels()
+    check_log_navigation()
     check_linear_navigation()
     check_small_symlog()
     check_log_ticks()

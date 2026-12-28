@@ -467,11 +467,27 @@ struct PlotScale(ImplicitlyCopyable):
             )
         return self.data_min + offset
 
-    def _set_linear_window(mut self, lower: Float64, upper: Float64):
+    def _navigation_coordinate(self, value: Float32) -> Float64:
+        # Pan and zoom move the window in the same space used by map().
+        if self.kind == SCALE_LOG:
+            return log(Float64(value))
+        if self.kind == SCALE_SYMLOG:
+            return _wide_symlog(value)
+        return Float64(value)
+
+    def _set_navigation_window(mut self, lower: Float64, upper: Float64):
         # A gesture can exceed the representable range or collapse both
         # endpoints onto one value. Keep the previous window in either case.
         var lo = Float32(lower)
         var hi = Float32(upper)
+        if self.kind == SCALE_LOG:
+            lo = Float32(exp(lower))
+            hi = Float32(exp(upper))
+            if lo <= 0.0:
+                return
+        elif self.kind == SCALE_SYMLOG:
+            lo = _wide_symexp(lower)
+            hi = _wide_symexp(upper)
         if isfinite(lo) and isfinite(hi) and lo < hi:
             self.data_min = lo
             self.data_max = hi
@@ -481,14 +497,14 @@ struct PlotScale(ImplicitlyCopyable):
         var pixel_span = self.pixel_max - self.pixel_min
         if pixel_span == 0.0:
             return
-        if self.kind == SCALE_LINEAR:
+        if self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG:
             if pixels == 0:
                 return
             var width = Float64(self.pixel_max) - Float64(self.pixel_min)
-            var lo = Float64(self.data_min)
-            var hi = Float64(self.data_max)
+            var lo = self._navigation_coordinate(self.data_min)
+            var hi = self._navigation_coordinate(self.data_max)
             var delta = (Float64(pixels) / width) * (hi - lo)
-            self._set_linear_window(lo - delta, hi - delta)
+            self._set_navigation_window(lo - delta, hi - delta)
             return
         var data_delta = pixels / pixel_span * (self.data_max - self.data_min)
         self.data_min -= data_delta
@@ -503,18 +519,18 @@ struct PlotScale(ImplicitlyCopyable):
             safe_factor = 0.1
         if safe_factor > 10.0:
             safe_factor = 10.0
-        if self.kind == SCALE_LINEAR:
+        if self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG:
             # Compute each endpoint's movement from its pixel distance
             # to the anchor without first rounding the anchor to Float32.
             var left = Float64(self.pixel_min)
             var right = Float64(self.pixel_max)
-            var lo = Float64(self.data_min)
-            var hi = Float64(self.data_max)
+            var lo = self._navigation_coordinate(self.data_min)
+            var hi = self._navigation_coordinate(self.data_max)
             if right == left:
-                self._set_linear_window(lo, lo + (hi - lo) / Float64(safe_factor))
+                self._set_navigation_window(lo, lo + (hi - lo) / Float64(safe_factor))
                 return
             var shift = (hi - lo) * (1.0 - 1.0 / Float64(safe_factor))
-            self._set_linear_window(
+            self._set_navigation_window(
                 lo + (Float64(pixel) - left) / (right - left) * shift,
                 hi - (right - Float64(pixel)) / (right - left) * shift,
             )
