@@ -126,7 +126,9 @@ Select up to 64 unfilled Pen paths or pressure strokes. The tool follows the cen
 
 Draw two filled rectangles crossing like a plus. Select both with **Edit → Box → Select all**, then choose **Mix → Shape Builder**. Sweep through the left arm and center. The blue outline shows what you will get. A tap exactly on an edge leaves the selection alone. Use **Remove** to drop a region, **Add** to include it again, or **Clear** to start over. **Copy** adds the outlined shape above both sources. **Keep only** replaces the front shape and removes the back one. Both actions use the front paint and take one undo step.
 
-The two source outlines must meet. The result can include disconnected regions. Opposite arms of a cross work. Adjacent arms that share just a single point need the center selected too. In **Curves** mode the colored hit regions use short straight segments. Lift the pen to inspect the blue outline with the original handles restored. **To lines** warns that the new outline will use short lines if Ink could only build a polygonal map. Zoom in before starting for a finer map. **Copy** always leaves both originals intact.
+For a ring, place a smaller shape inside a larger one. Pick the band between them and choose **Keep only**. To fill the center too, sweep across both regions before saving. If neither original paints a gap, tapping it does nothing. Two separate shapes can also be picked together.
+
+The result can include disconnected regions. Opposite arms of a cross work. Adjacent arms that share just a single point need the center selected too. In **Curves** mode the colored hit regions use short straight segments. Lift the pen to inspect the blue outline with the original handles restored. **To lines** warns that the new outline will use short lines if Ink could only build a polygonal map. Zoom in before starting for a finer map. **Copy** always leaves both originals intact.
 
 ## Blend two paths
 

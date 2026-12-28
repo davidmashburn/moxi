@@ -3193,7 +3193,7 @@ struct App(h.HostedApp):
             try:
                 self.builder = bu.Builder(self.studio,upper,lower,Float64(self.page.scale))
             except:
-                self.status = "Need meeting outlines · 256 nodes max"
+                self.status = "Check outlines · 256 nodes max"
             return
         var op = BooleanOp.DIVIDE if id == ap.DIVIDE else (BooleanOp.EXCLUDE if id == ap.EXCLUDE else BooleanOp(id-ap.UNION))
         if self.studio.needs_linearization(upper,lower):

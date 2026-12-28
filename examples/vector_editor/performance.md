@@ -190,6 +190,8 @@ In a 1,024 × 768 browser test a guide below 4,608 paths with another 4,608 on e
 
 One Mac run of `curve_mix_check.mojo --million` placed two four-cubic circles above 1,000,000 one-point marks. Building the region map took 0.231 ms. Sweeping across all three regions and joining them took 0.050 ms. Replacing the top path and hiding the other took 0.018 ms. The surviving outline had eight cubic anchors. These single observations exclude selection, rendering, journal I/O and scene construction. They measure two simple foreground shapes. A close crossing can need more subdivision or be refused.
 
+For a ring, the same test places one four-cubic circle inside another with the centers 20 units apart. In three Mac runs over the million marks, constructing the regions took 133–215 µs, picking the band and restoring both outlines took 44–76 µs and installing the result took 15–26 µs. The count of selectable regions excludes hole boundaries. A tap uses the winding of the outer boundary and each hole. A swipe also checks for crossings between samples.
+
 ## Offset geometry
 
 [The Offset check](parallel_check.mojo) tests both windings of a four-cubic circle, an ellipse and a rounded rectangle. The largest sampled distance from the intended normal offset to a polyline flattened at 0.001 page units was below 0.002. On one Mac run the six forward-winding previews took 18–79 µs each, excluding painting and journaling. Curvature, spacing and the number of contours matter. The fitter stops at depth 12 and shares a limit of 1,048,576 curve-pair comparisons across refinement of all rings. A rejected preview leaves the original unchanged.

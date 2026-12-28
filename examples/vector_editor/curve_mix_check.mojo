@@ -271,6 +271,28 @@ def foreground(n: Int) raises:
     assert book.curves[2].compound() and curved(book.curves[2])
     book.undo()
     assert book.curves[2].even_odd and book.visible_count() == n+4
+    book.append_curve(disk(),0x336699FF,2,0,filled=True)
+    book.append_curve(shape_path(ShapeKind.ELLIPSE,-25,-25,25,25,ellipse_segments=4),
+                      0x773311FF,2,0,filled=True)
+    assert book.move_marks([n+5],20,0)
+    var t7 = perf_counter_ns()
+    var rings = book.regions(n+5,n+4,1)
+    var t8 = perf_counter_ns()
+    var pick = InkVertex(-80,0,0)
+    var rim = rings.merge(rings.sweep(0,pick,pick,False))
+    var t9 = perf_counter_ns()
+    assert rings.retains_curves() and rim.compound() and rim.count() == 8
+    assert book.build_shape(n+5,n+4,rim^,False,True) == n+5
+    var t10 = perf_counter_ns()
+    ref badge = book.curves[5]
+    assert inside(badge,-80,0) and not inside(badge,0,0) and not inside(badge,90,0)
+    for k in badge._knots:
+        assert k.outgoing == BezierKind.CUBIC
+    book.undo()
+    assert book.curves[5].count() == 4 and not book.marks[n+4].hidden
+    book.redo()
+    assert book.curves[5].count() == 8 and book.marks[n+4].hidden
+    print(n,"older marks. Ring map / pick and join / publish ns",t8-t7,t9-t8,t10-t9)
     print(n,"older marks. Compound curves preview / publish ns",t5-t4,t6-t5)
     print(n,"older marks. Curved map / sweep and join / publish ns",t1-t,t2-t1,t3-t2)
 

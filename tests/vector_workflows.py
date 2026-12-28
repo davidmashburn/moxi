@@ -3264,6 +3264,62 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed four-way fill and Blob, live pen prefix, cancel and narrow center controls")
 
+    # Pick the rim of a badge. Its highlight must leave the center alone.
+    badge = (SVG + b'<path fill="#1c8875" d="M180 100H680V420H180Z"/>'
+             b'<path fill="#eb7740" d="M320 260C320 140 520 140 520 260C520 380 320 380 320 260Z"/></svg>')
+    load(badge)
+    before = export()
+    click("Edit","Box","Select all","Mix","Shape Builder")
+    def badge_colors():
+        return page.evaluate("""async () => {
+            for (let i=0;i<3;i++) await new Promise(requestAnimationFrame);
+            const ctx = document.querySelector('canvas').getContext('2d');
+            return [240,420].map(x => Array.from(ctx.getImageData(x,316,1,1).data.slice(0,3)));
+        }""")
+    initial = badge_colors()
+    page.mouse.click(320,316)
+    expect(button("Clear")).to_be_disabled()
+    page.mouse.click(240,316)
+    expect(button("Keep only")).to_be_enabled()
+    stroke = badge_colors()
+    assert stroke[0] != initial[0] and stroke[1] == initial[1] == [235,119,64], (initial,stroke)
+    drag(210,316,490,316)
+    assert badge_colors()[1] != initial[1]
+    click("Remove")
+    page.mouse.click(420,316)
+    assert badge_colors() == stroke
+    capture("builder-rim")
+    click("Keep only")
+    rim = export("builder-rim")
+    assert len(paths(rim)) == 1 and paths(rim)[0].count("M") == 2 and paths(rim)[0].count("C") == 2
+    assert badge_colors() == [[235,119,64],[255,255,255]]
+    reload()
+    assert export() == rim
+    click("Undo")
+    assert export() == before
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == rim
+    load(badge)
+    click("Edit","Box","Select all","Mix","Shape Builder")
+    drag(230,316,550,316)
+    click("Copy")
+    joined = paths(export())
+    assert len(joined) == 3 and joined[:2] == paths(before)
+    assert joined[2].count("M") == 1 and "C" not in joined[2]
+    windows = (SVG + b'<path fill="#1c8875" d="M180 100H680V420H180Z M220 150V310H350V150Z M410 150V310H610V150Z"/>'
+               b'<path fill="#eb7740" d="M720 240H760V300H720Z"/></svg>')
+    load(windows)
+    before = export()
+    click("Edit","Box","Select all","Mix","Shape Builder")
+    page.mouse.click(270,286)
+    expect(button("Clear")).to_be_disabled()
+    drag(270,286,530,286)
+    expect(button("Keep only")).to_be_enabled()
+    click("Cancel","Cancel")
+    assert export() == before
+    print("Passed Shape Builder nested cubic, highlight, recovery, seam removal and open windows")
+
     # Build only part of a cross. A seam tap selects nothing.
     cross = (SVG + b'<path fill="#1C8875" d="M 200 200 L 650 200 L 650 300 L 200 300 Z"/>'
              b'<path fill="#EB7740" d="M 360 110 L 460 110 L 460 390 L 360 390 Z"/></svg>')

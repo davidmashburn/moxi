@@ -6,7 +6,7 @@ Removing both directions of a selected seam joins adjacent regions.
 """
 from std.math import atan2
 from .ink import InkVertex
-from .fill import _on_segment, _location, contour_winding
+from .fill import _on_segment, contour_winding
 from .polygon import _turn, _validate, _same, polygon_points
 from .contours import shifted
 from .boolean import BooleanOp, _region, validate_boundary, Overlay, split_overlay, _inside, _empty_links, _keep, boundary_path
@@ -63,19 +63,16 @@ def _next(pool: List[InkVertex], sides: List[Side], outgoing: List[Int], edge: I
     return result
 
 
-def _hit(loop: List[InkVertex], p: InkVertex, q: InkVertex) -> Bool:
-    # A tap exactly on a seam must not select both faces. A sparse swipe
-    # crosses a face if either end is inside or it crosses an open edge.
-    var start = _location(loop,p.x,p.y)
-    var stop = _location(loop,q.x,q.y)
+def _enters(loop: List[InkVertex], p: InkVertex, q: InkVertex) -> Bool:
+    # For either winding, paint is on the left of each directed edge.
+    # A strict crossing visits both sides, even if both samples miss paint.
     var a = loop[len(loop)-1]
     var count = len(loop)
-    var moving = not _same(p,q)
     for i in range(count):
         var b = loop[i]
         # A diagonal may pass precisely through two vertices. Test whether
         # either direction enters the open interior wedge at a touched node.
-        if moving and _on_segment(p.x,p.y,q.x,q.y,b.x,b.y):
+        if _on_segment(p.x,p.y,q.x,q.y,b.x,b.y):
             var c = loop[(i+1)%count]
             var convex = _turn(a,b,c) >= 0
             for j in range(2):
@@ -84,24 +81,58 @@ def _hit(loop: List[InkVertex], p: InkVertex, q: InkVertex) -> Bool:
                 var right = _turn(b,c,t) > 0
                 if (left and right) or (not convex and (left or right)):
                     return True
-        if start and _on_segment(a.x,a.y,b.x,b.y,p.x,p.y):
-            start = False
+        if _on_segment(a.x,a.y,b.x,b.y,p.x,p.y):
             if not _same(a,p) and not _same(b,p) and _turn(a,b,q) > 0:
                 return True
-        if stop and _on_segment(a.x,a.y,b.x,b.y,q.x,q.y):
-            stop = False
+        if _on_segment(a.x,a.y,b.x,b.y,q.x,q.y):
             if not _same(a,q) and not _same(b,q) and _turn(a,b,p) > 0:
                 return True
-        if moving and (_turn(a,b,p)*_turn(a,b,q) < 0 and _turn(p,q,a)*_turn(p,q,b) < 0):
+        if (_turn(a,b,p)*_turn(a,b,q) < 0 and _turn(p,q,a)*_turn(p,q,b) < 0):
             return True
         a = b
-    return start or stop
+    return False
+
+
+def _hit(outer: List[InkVertex], holes: List[List[InkVertex]], p: InkVertex, q: InkVertex) -> Bool:
+    # A seam tap belongs to neither side. For a drag starting outside,
+    # entry can occur on *any* boundary, including a concave hole.
+    var inside = contour_winding(outer,p.x,p.y)[0] != 0
+    if inside:
+        for hole in holes:
+            var winding, boundary = contour_winding(hole,p.x,p.y)
+            if winding or boundary:
+                inside = False
+                break
+    if inside or _same(p,q):
+        return inside
+    if _enters(outer,p,q):
+        return True
+    for hole in holes:
+        if _enters(hole,p,q):
+            return True
+    return False
+
+
+def _owner(loops: List[List[InkVertex]], p: InkVertex) raises -> Int:
+    # The reverse outline of a disconnected component borders the smallest
+    # enclosing face. Its own positive twin has p on its edge (winding 0).
+    var owner = -1
+    for i in range(len(loops)):
+        if not contour_winding(loops[i],p.x,p.y)[0]:
+            continue
+        var v = loops[i][0]
+        if owner < 0 or contour_winding(loops[owner],v.x,v.y)[0]:
+            owner = i
+    if owner < 0:
+        raise Error("Missing outer region")
+    return owner
 
 
 struct Faces(Movable):
     var pool: List[InkVertex]
     var sides: List[Side]
     var loops: List[List[InkVertex]]
+    var holes: List[List[List[InkVertex]]]
     var sources: CurveSources
 
     def __init__(out self, front: BezierPath, back: BezierPath, dx: Float64, dy: Float64,
@@ -113,34 +144,50 @@ struct Faces(Movable):
         _emit(sides,graph,graph.first,graph.second,graph.b,False)
         _emit(sides,graph,graph.second,graph.first,graph.a,True)
         var from_node = List[List[Int]]()
-        var contact = False
-        for i in range(len(graph.pool)):
+        for _ in range(len(graph.pool)):
             from_node.append(List[Int]())
-            if graph.first[i] >= 0 and graph.second[i] >= 0:
-                contact = True
-        if not contact:
-            raise Error("The outlines must meet")
         for i in range(len(sides)):
             from_node[sides[i].a].append(i)
         var loops = List[List[InkVertex]]()
+        var holes = List[List[List[InkVertex]]]()
+        var reverse = List[List[InkVertex]]()
+        var owners = List[Int]()
         for i in range(len(sides)):
             if sides[i].face >= 0:
                 continue
-            if len(loops) >= MAX_FACES:
-                raise Error("More than 64 regions")
             var loop = List[InkVertex]()
             var k = i
             while True:
                 if sides[k].face >= 0:
                     raise Error("Ambiguous region")
-                sides[k].face = len(loops)
+                sides[k].face = len(owners)
                 loop.append(graph.pool[sides[k].a])
                 k = _next(graph.pool,sides,from_node[sides[k].b],k)
                 if k == i:
                     break
             if _validate(loop) < 0:
-                raise Error("A region needs a hole")
-            loops.append(loop^)
+                owners.append(-1)
+                reverse.append(loop^)
+            else:
+                if len(loops) >= MAX_FACES:
+                    raise Error("More than 64 regions")
+                owners.append(len(loops))
+                loops.append(loop^)
+                holes.append(List[List[InkVertex]]())
+        # Tracing order is arbitrary. Resolve all owners before relabelling
+        # the sides so merge() can cancel a seam in either direction.
+        var index = 0
+        for i in range(len(owners)):
+            if owners[i] < 0:
+                var owner = _owner(loops,reverse[index][0])
+                owners[i] = owner
+                var ring = List[InkVertex]()
+                swap(ring,reverse[index])
+                holes[owner].append(ring^)
+                index += 1
+        for i in range(len(sides)):
+            sides[i].face = owners[sides[i].face]
+        self.holes = holes^
         self.pool = List[InkVertex]()
         swap(self.pool,graph.pool)
         self.sides = sides^
@@ -158,7 +205,7 @@ struct Faces(Movable):
         var mask = selected
         for i in range(len(self.loops)):
             var bit = Self.bit(i)
-            if ((mask & bit) != 0) == remove and _hit(self.loops[i],p,q):
+            if ((mask & bit) != 0) == remove and _hit(self.loops[i],self.holes[i],p,q):
                 mask = mask ^ bit
         return mask
 

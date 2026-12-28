@@ -14,6 +14,13 @@ comptime COPY = 370
 comptime KEEP = 371
 
 
+def _ring(ring: List[InkVertex], left: Float32, top: Float32, scale: Float32):
+    h.path_move(left+scale*Float32(ring[0].x),top+scale*Float32(ring[0].y))
+    for j in range(1,len(ring)):
+        h.path_line(left+scale*Float32(ring[j].x),top+scale*Float32(ring[j].y))
+    h.path_close()
+
+
 struct Builder(Movable):
     var upper: Int
     var lower: Int
@@ -97,10 +104,9 @@ struct Builder(Movable):
             ref ring = self.graph.loops[i]
             var selected = (self.mask & Faces.bit(i)) != 0
             h.path_begin()
-            h.path_move(left+scale*Float32(ring[0].x),top+scale*Float32(ring[0].y))
-            for j in range(1,len(ring)):
-                h.path_line(left+scale*Float32(ring[j].x),top+scale*Float32(ring[j].y))
-            h.path_close()
+            _ring(ring,left,top,scale)
+            for hole in self.graph.holes[i]:
+                _ring(hole,left,top,scale)
             h.path_paint_rgba(UInt32(0x85EDDBB0 if selected else 0),0x192F68BB,1)
         if not self.active and self.path.count():
             draw_path(self.path,left,top,scale,0xFFFFFFFF,4/Float64(scale))

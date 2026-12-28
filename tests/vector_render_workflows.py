@@ -249,6 +249,8 @@ def references():
                     'd="M100 100H380V310H100Z M250 120H270V150H250Z"/>'),
         "sliced": ('<rect fill="#1c8875" x="100" y="100" width="130" height="300"/>'
                    '<rect fill="#1c8875" x="310" y="100" width="190" height="300"/>'),
+        "builder-rim": ('<path fill="#eb7740" fill-rule="evenodd" d="M180 100H680V420H180Z '
+                        'M320 260C320 140 520 140 520 260C520 380 320 380 320 260Z"/>'),
         "arm-pair": ('<rect fill="#1c8875" x="200" y="200" width="450" height="100"/>'
                      '<rect fill="#eb7740" x="360" y="110" width="100" height="280"/>'
                      '<rect fill="#eb7740" x="200" y="200" width="160" height="100"/>'
