@@ -102,6 +102,9 @@ struct PlotPoint(ImplicitlyCopyable):
     var row_key: Int
     var facet_value: String
     var facet_column_value: String
+    # An explicitly valid empty table category differs from a missing key.
+    var blank_facet: Bool
+    var blank_facet_column: Bool
     var panel_index: Int
     var x2: Float32
     var y2: Float32
@@ -134,6 +137,8 @@ struct PlotPoint(ImplicitlyCopyable):
         self.row_key = row_key
         self.facet_value = ""
         self.facet_column_value = ""
+        self.blank_facet = False
+        self.blank_facet_column = False
         self.panel_index = 0
         self.x2 = x
         self.y2 = y
@@ -166,6 +171,8 @@ struct PlotPoint(ImplicitlyCopyable):
         self.row_key = copy.row_key
         self.facet_value = copy.facet_value
         self.facet_column_value = copy.facet_column_value
+        self.blank_facet = copy.blank_facet
+        self.blank_facet_column = copy.blank_facet_column
         self.panel_index = copy.panel_index
         self.x2 = copy.x2
         self.y2 = copy.y2
@@ -205,11 +212,21 @@ struct PlotPoint(ImplicitlyCopyable):
             result += String(key)
         return result^
 
+    def same_facet(self, other: PlotPoint) -> Bool:
+        return (
+            self.blank_facet == other.blank_facet
+            and self.blank_facet_column == other.blank_facet_column
+            and self.facet_value == other.facet_value
+            and self.facet_column_value == other.facet_column_value
+        )
+
     def set_facet(mut self, value: String):
         self.facet_value = value
+        self.blank_facet = False
 
     def set_facet_column(mut self, value: String):
         self.facet_column_value = value
+        self.blank_facet_column = False
 
     def set_extent(mut self, x2: Float32, y2: Float32, has_x2: Bool = True, has_y2: Bool = True):
         self.x2 = x2

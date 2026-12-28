@@ -779,12 +779,20 @@ struct Plot:
             if median_field.count_codepoints() > 0:
                 valid_row = valid_row and data.field_is_valid(median_field, index)
             if valid_row:
+                var blank_facet = False
                 var facet_value = ""
                 if self.facet_field.count_codepoints() > 0 and data.field_is_valid(self.facet_field, index):
                     facet_value = data.string_field_at(self.facet_field, index)
+                    blank_facet = facet_value.byte_length() == 0
+                    if blank_facet and self._facet_index(facet_value, True) == -1:
+                        self.facet_values.append(facet_value)
+                var blank_facet_column = False
                 var facet_column_value = ""
                 if self.facet_column_field.count_codepoints() > 0 and data.field_is_valid(self.facet_column_field, index):
                     facet_column_value = data.string_field_at(self.facet_column_field, index)
+                    blank_facet_column = facet_column_value.byte_length() == 0
+                    if blank_facet_column and self._facet_column_index(facet_column_value, True) == -1:
+                        self.facet_column_values.append(facet_column_value)
                 var x_value = data.float_field_at(x_field, index)
                 var y_value = data.float_field_at(y_field, index)
                 if data.field_kind(x_field) == COLUMN_STRING or data.field_kind(x_field) == COLUMN_CATEGORY:
@@ -803,6 +811,8 @@ struct Plot:
                 )
                 var point_index = self.series[self.series_index(id)].count() - 1
                 var point = self.series[self.series_index(id)].points[point_index]
+                point.blank_facet = blank_facet
+                point.blank_facet_column = blank_facet_column
                 if x2_field.count_codepoints() > 0 or y2_field.count_codepoints() > 0:
                     var extent_x = data.float_field_at(x2_field, index) if x2_field.count_codepoints() > 0 else data.float_field_at(x_field, index)
                     var extent_y = data.float_field_at(y2_field, index) if y2_field.count_codepoints() > 0 else data.float_field_at(y_field, index)
@@ -956,9 +966,9 @@ struct Plot:
         for series_index in range(len(self.series)):
             for point_index in range(self.series[series_index].count()):
                 var point = self.series[series_index].points[point_index]
-                if point.facet_value.count_codepoints() > 0 and self._facet_index(point.facet_value) == -1:
+                if (point.blank_facet or point.facet_value.byte_length() > 0) and self._facet_index(point.facet_value, point.blank_facet) == -1:
                     self.facet_values.append(point.facet_value)
-                if point.facet_column_value.count_codepoints() > 0 and self._facet_column_index(point.facet_column_value) == -1:
+                if (point.blank_facet_column or point.facet_column_value.byte_length() > 0) and self._facet_column_index(point.facet_column_value, point.blank_facet_column) == -1:
                     self.facet_column_values.append(point.facet_column_value)
         self._rebuild_facet_scales()
         self._touch()
@@ -1016,8 +1026,8 @@ struct Plot:
                         continue
                     for point_index in range(self.series[series_index].count()):
                         var point = self.series[series_index].points[point_index]
-                        var point_row = self._facet_index(point.facet_value)
-                        var point_column = self._facet_column_index(point.facet_column_value)
+                        var point_row = self._facet_index(point.facet_value, point.blank_facet)
+                        var point_column = self._facet_column_index(point.facet_column_value, point.blank_facet_column)
                         if point_row < 0:
                             point_row = 0
                         if point_column < 0:
@@ -1055,17 +1065,21 @@ struct Plot:
                 self.facet_x_scales.append(panel_x)
                 self.facet_y_scales.append(panel_y)
 
-    def _facet_index(self, value: String) -> Int:
+    def _facet_index(self, value: String, blank: Bool = False) -> Int:
         if self.facet_field.count_codepoints() == 0:
             return 0
+        if not blank and value.byte_length() == 0:
+            return -1
         for index in range(len(self.facet_values)):
             if self.facet_values[index] == value:
                 return index
         return -1
 
-    def _facet_column_index(self, value: String) -> Int:
+    def _facet_column_index(self, value: String, blank: Bool = False) -> Int:
         if self.facet_column_field.count_codepoints() == 0:
             return 0
+        if not blank and value.byte_length() == 0:
+            return -1
         for index in range(len(self.facet_column_values)):
             if self.facet_column_values[index] == value:
                 return index
@@ -1087,7 +1101,9 @@ struct Plot:
         var previous = self.series[index].points[point_index]
         var next = PlotPoint(x, y, previous.row_key)
         next.set_facet(previous.facet_value)
+        next.blank_facet = previous.blank_facet
         next.set_facet_column(previous.facet_column_value)
+        next.blank_facet_column = previous.blank_facet_column
         next.panel_index = previous.panel_index
         next.set_extent(previous.x2, previous.y2, previous.has_x2, previous.has_y2)
         next.set_visuals(previous.size, previous.opacity, previous.text, previous.tooltip)
@@ -1115,8 +1131,10 @@ struct Plot:
             var columns = Set[String]()
             for series_index in range(len(self.series)):
                 for point in self.series[series_index].points:
-                    _ = rows.add(point.facet_value)
-                    _ = columns.add(point.facet_column_value)
+                    if point.blank_facet or point.facet_value.byte_length() > 0:
+                        _ = rows.add(point.facet_value)
+                    if point.blank_facet_column or point.facet_column_value.byte_length() > 0:
+                        _ = columns.add(point.facet_column_value)
             var kept_rows = List[String]()
             var kept_columns = List[String]()
             for row in self.facet_values:
@@ -1195,8 +1213,8 @@ struct Plot:
     def _screen_point(self, point: PlotPoint, *, for_sampling: Bool = False) -> Point:
         var x_scale = self.x_scale
         var y_scale = self.y_scale
-        var facet_row_index = self._facet_index(point.facet_value)
-        var facet_column_index = self._facet_column_index(point.facet_column_value)
+        var facet_row_index = self._facet_index(point.facet_value, point.blank_facet)
+        var facet_column_index = self._facet_column_index(point.facet_column_value, point.blank_facet_column)
         if facet_row_index < 0:
             facet_row_index = 0
         if facet_column_index < 0:
@@ -1230,10 +1248,10 @@ struct Plot:
             var column_count = self.facet_column_count()
             if column_count < 1:
                 column_count = 1
-            var facet_index = self._facet_index(point.facet_value)
+            var facet_index = self._facet_index(point.facet_value, point.blank_facet)
             if facet_index < 0:
                 facet_index = 0
-            var facet_column_index = self._facet_column_index(point.facet_column_value)
+            var facet_column_index = self._facet_column_index(point.facet_column_value, point.blank_facet_column)
             if facet_column_index < 0:
                 facet_column_index = 0
             var panel_width = self.plot_area.width / Float32(column_count)
@@ -1268,7 +1286,7 @@ struct Plot:
         ref points = self.series[series_index].points
         ref first = points[start]
         ref last = points[end]
-        if first.facet_value != last.facet_value or first.facet_column_value != last.facet_column_value:
+        if not first.same_facet(last):
             return False
         if self.x_scale.kind != SCALE_LOG and self.y_scale.kind != SCALE_LOG:
             return True
@@ -1279,8 +1297,7 @@ struct Plot:
         if reduced:
             for index in range(start + 1, end):
                 ref row = points[index]
-                if (not self.point_is_renderable(row) and row.facet_value == first.facet_value
-                    and row.facet_column_value == first.facet_column_value):
+                if not self.point_is_renderable(row) and row.same_facet(first):
                     return False
         return True
 
@@ -1308,13 +1325,13 @@ struct Plot:
         if own_style:
             for before in range(index - 1, -1, -1):
                 ref previous = series.points[before]
-                if previous.facet_value == point.facet_value and previous.facet_column_value == point.facet_column_value:
+                if previous.same_facet(point):
                     if self.point_is_renderable(previous):
                         return True
                     break
         for after in range(index + 1, series.count()):
             ref following = series.points[after]
-            if following.facet_value == point.facet_value and following.facet_column_value == point.facet_column_value:
+            if following.same_facet(point):
                 if not self.point_is_renderable(following):
                     break
                 # The outgoing segment takes its style from its destination.
@@ -1385,7 +1402,10 @@ struct Plot:
         for index in range(count):
             ref point = self.series[series_index].points[index]
             # Prefix the row length so labels can include any separator.
-            var key = String(point.facet_value.byte_length(), ":", point.facet_value, point.facet_column_value)
+            var key = String(
+                Int(point.blank_facet), Int(point.blank_facet_column), ":",
+                point.facet_value.byte_length(), ":", point.facet_value, point.facet_column_value,
+            )
             var group = lookup.get(key, -1)
             if group == -1:
                 group = len(groups)
@@ -2578,10 +2598,7 @@ struct Plot:
             ref vertex = self.series[series_index].points[area_indices[offset]]
             if offset + 1 < len(area_indices):
                 ref following = self.series[series_index].points[area_indices[offset + 1]]
-                if (
-                    vertex.facet_value == following.facet_value
-                    and vertex.facet_column_value == following.facet_column_value
-                ):
+                if vertex.same_facet(following):
                     continue
             # Software fills one closed contour per command. Keep panels
             # separate so no edge or baseline crosses the panel boundary.

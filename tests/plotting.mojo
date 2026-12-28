@@ -817,7 +817,46 @@ def check_area_pixels() raises:
         test_check(abs(software.pixel(Int(sample.x), pixel).green - 0.25) < 0.02)
 
 
+def check_empty_facet_categories() raises:
+    var data = PlotDataTable()
+    test_check(data.add_string_column("region"))
+    test_check(data.add_string_column("cohort"))
+    for row in range(2):
+        test_check(data.append_with_key(101 + row, 0.5, 0.5))
+        test_check(data.set_string_field("region", row, "", True))
+        test_check(data.set_string_field("cohort", row, "L" if row == 0 else "R", True))
+    var spec = PlotSpec()
+    _ = spec.add_scatter("values", "x", "y")
+    spec.set_facet("region", "cohort")
+    test_check(spec.validate_data(data))
+    var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+    test_check(plot.facet_count() == 1 and plot.facet_column_count() == 2)
+    var left = plot.screen_point(plot.series[0].points[0])
+    var right = plot.screen_point(plot.series[0].points[1])
+    test_check(left.x < right.x)
+    test_check(plot.hit_test(left, 0).row_key == 101)
+    test_check(plot.hit_test(right, 0).row_key == 102)
+    plot.set_facet_scale_resolution(True, True)
+    test_check(len(plot.facet_x_scales) == 2 and len(plot.facet_y_scales) == 2)
+
+    # Missing manual keys project to panel zero even with a later blank label.
+    test_check(data.set_string_field("region", 0, "A", True))
+    test_check(data.set_string_field("cohort", 1, "", True))
+    var mixed = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+    var manual = mixed.add_series("missing", Color(1, 0, 0, 1), PLOT_SCATTER)
+    test_check(mixed.add_point_with_key(manual, 0.5, 0.5, 103))
+    test_check(mixed.set_point(1, 1, 0.5, 0.5))
+    mixed.set_facet("region", "cohort")
+    test_check(mixed.facet_count() == 2 and mixed.facet_column_count() == 2)
+    var missing = mixed.screen_point(mixed.series[1].points[0])
+    var blank = mixed.screen_point(mixed.series[0].points[1])
+    test_check(missing.x < blank.x and missing.y < blank.y)
+    test_check(mixed.clear_series(1))
+    test_check(mixed.facet_count() == 0 and mixed.facet_column_count() == 0)
+
+
 def main() raises:
+    check_empty_facet_categories()
     check_area_pixels()
     check_log_line_breaks()
     check_interleaved_paths()
