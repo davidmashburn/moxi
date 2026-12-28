@@ -1,5 +1,7 @@
 """Rolling cache boundary for mixed ink and paths on large documents."""
 from recent import RecentInk, RECENT_MIN_BASE, RECENT_MARKS, RECENT_PER_MARK
+from moxi_vector.boolean import BooleanOp
+from moxi_vector.svg_import import import_svg_path
 from moxi_vector.studio import Studio, Mark
 from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath
@@ -19,7 +21,43 @@ def curve(mut book: Studio, count: Int, fill: Bool = False) raises:
     book.append_curve(path^,0x12345677,1,0,filled=fill)
 
 
+def blob_history() raises:
+    var book = Studio()
+    var recent = RecentInk(0,-1,0,0)
+    book.append_curve(import_svg_path("M0 0H30V30H0Z"),book.color,1,0,filled=True)
+    book.append_curve(import_svg_path("M10 10H40V40H10Z"),book.color,1,0,filled=True)
+    _ = recent.prepare(book,7,False)
+    assert not recent.retains_blob(book,7,1,False)
+    book.replace_fill(0,import_svg_path("M0 0H31V30H0Z"))
+    assert not recent.retains_blob(book,7,1,False)
+    book.replace_fill(1,import_svg_path("M10 10H45V40H10Z"))
+    book.replace_fill(1,import_svg_path("M10 10H50V40H10Z"))
+    assert not recent.retains_blob(book,7,0,False)
+    assert not recent.retains_blob(book,8,1,False)
+    assert not recent.retains_blob(book,7,1,True)
+    book.layers[0].style.locked = True
+    assert not recent.retains_blob(book,7,1,False)
+    book.layers[0].style.locked = False
+    book.color ^= 0x100
+    assert not recent.retains_blob(book,7,1,False)
+    book.color ^= 0x100
+    # The cached image can outlive several exchanges before the next frame.
+    for _ in range(2):
+        assert recent.retains_blob(book,7,1,False)
+        book.undo()
+    assert not recent.retains_blob(book,7,1,False)
+    assert recent.retains_blob(book,7,1,True)
+    book.redo()
+    assert recent.retains_blob(book,7,1,True)
+    # Branch with a union. Its second operand lives in the cached image.
+    assert book.boolean_paths(1,0,BooleanOp.UNION) == 1
+    assert not book.can_redo() and not recent.retains_blob(book,7,1,False)
+    book.undo()
+    assert not recent.retains_blob(book,7,1,True)
+
+
 def main() raises:
+    blob_history()
     var book = Studio()
     var recent = RecentInk(0,-1,0,0)
     for _ in range(RECENT_MIN_BASE):

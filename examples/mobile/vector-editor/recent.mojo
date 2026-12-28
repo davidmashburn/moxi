@@ -1,5 +1,7 @@
 """Keep undo of small appended objects independent of the size of the painting."""
-from moxi_vector.studio import APPEND_MARK, APPEND_GROUP, INSERT_GROUP, Studio, Mark
+from moxi_vector.studio import APPEND_MARK, APPEND_GROUP, INSERT_GROUP, EDIT_CONTOUR, Studio, Mark
+from moxi_vector.blob import blob_target
+from moxi_vector.boolean import MAX_BOOLEAN_INPUT
 
 # Below this size favor the ordinary cache and avoid redrawing the same
 # strokes on every warm frame. Keep the boundary stable at the crossover.
@@ -50,6 +52,25 @@ struct RecentInk(ImplicitlyCopyable):
                 self.cursor -= 1
                 self.marks -= n
         return len(studio.marks)-self.marks
+
+    def retains_blob(self, studio: Studio, epoch: UInt64, slot: Int, redo: Bool) -> Bool:
+        """Only exchange the same fill that was painted above the image."""
+        if (slot < 0 or self.epoch != epoch or self.layer != studio.current_layer
+                or blob_target(studio) != slot):
+            return False
+        var step = 0 if redo else 1
+        var command = studio.cursor-step
+        if not 0 <= command < len(studio.history) or studio.history[command] != EDIT_CONTOUR:
+            return False
+        var row = studio.contour_cursor-step
+        if not 0 <= row < len(studio.contours):
+            return False
+        ref edit = studio.contours[row]
+        # A cut, join, conversion, or reorder can affect the cached prefix.
+        # A sparse node edit holds a patch, not a complete alternative fill.
+        return (edit.slot == slot and edit.hidden < 0 and not edit.appended and not edit.in_place
+                and edit.ink_row < 0 and not len(edit.indices) and edit.filled and not edit.info.outline
+                and edit.alternate.closed and edit.alternate.count()+2 <= MAX_BOOLEAN_INPUT)
 
     def retains(self, studio: Studio, epoch: UInt64, redo: Bool) -> Bool:
         if self.epoch != epoch or self.layer != studio.current_layer:

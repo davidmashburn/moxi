@@ -666,13 +666,61 @@ def exercise(page, args):
     painted = ET.fromstring(download.value.path().read_bytes()).findall(".//{*}path")
     merged = [p.get("d").count("M") for p in painted if p.get("fill") == "rgb(32,35,50)"]
     assert merged == [5], (merged,painted[-1].attrib)
+    def check_bars(x,first,second,ink):
+        counts()
+        page.evaluate("gridPaints=gridClears=0")
+        for command,top,bottom in (("Undo",ink,255),("Undo",255,255),
+                                   ("Redo",ink,255),("Redo",ink,ink)):
+            button(command).click()
+            counts()
+            values = page.evaluate("""([x,a,b]) => {
+                const ctx = document.querySelector('canvas').getContext('2d');
+                const r = y => ctx.getImageData(x,y,1,1).data[0];
+                return [r(a),r(b),gridPaints,gridClears];
+            }""",[x,first,second])
+            assert abs(values[0]-top) <= 1 and abs(values[1]-bottom) <= 1, values
+            assert values[2:] == [0,0], values
+    check_bars(310,262,310,143)
+
+    # This silhouette starts out inside the ordinary background image.
+    # Enabling Merge must exclude it before its history can be retained.
+    open_drawing(SVG+dots+b'<path fill="#202332" d="M200 150H300V350H500V150H600V450H200Z"/></svg>')
+    page.wait_for_function("n => gridPaints >= n",arg=total)
+    for action in ("Brushes, Ink","Blob","Merge","Brushes, Blob"):
+        button(action).click()
+    def bridge(y):
+        page.mouse.move(250,y)
+        page.mouse.down()
+        page.mouse.move(550,y,steps=5)
+        page.mouse.up()
+        counts()
+    bridge(280)
+    bridge(350)
+    check_bars(400,280,350,32)
     button("Undo").click()
-    page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
-        .getImageData(310,310,1,1).data[0] === 255""")
-    button("Redo").click()
-    page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
-        .getImageData(310,310,1,1).data[0] === 143""")
-    print("Clipped Blob unions retain the background image")
+    bridge(330)
+    assert page.evaluate("""() => {
+        const ctx = document.querySelector('canvas').getContext('2d');
+        const r = y => ctx.getImageData(400,y,1,1).data[0];
+        return [r(280),r(330),r(350),gridPaints,gridClears];
+    }""") == [32,32,255,0,0]
+    # Append a disconnected stroke, then exchange it and the prior merge
+    # in the same event turn. The visible result must match both commands.
+    page.mouse.move(700,300)
+    page.mouse.down()
+    page.mouse.move(760,300,steps=4)
+    page.mouse.up()
+    counts()
+    for action,expected in (("Undo",255),("Redo",32)):
+        button(action).evaluate("b => { b.click(); b.click(); }")
+        counts()
+        values = page.evaluate("""() => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            const r = (x,y) => ctx.getImageData(x,y,1,1).data[0];
+            return [r(400,280),r(400,330),r(730,300)];
+        }""")
+        assert values == [32,expected,expected], (action,values)
+    print("Clipped and ordinary Blob histories retain the background image")
 
     # Two selected paths straddle an unselected green bar. The bar must
     # still cover red and stay underneath blue through every adjustment.

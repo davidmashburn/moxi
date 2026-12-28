@@ -2655,6 +2655,13 @@ struct App(h.HostedApp):
         return (self.merge_blobs and self.preset == BLOB_PRESET and self.mirror == Mirror.OFF
                 and not self.behind and self.studio.color & 255 == 255)
 
+    def retains_history_image(self, redo: Bool) -> Bool:
+        if self.prefix.points or self.prefix.slot >= 0:
+            return False
+        if self.merging() and self.recent.retains_blob(self.studio,self.layer_epoch,self.uncached_blob,redo):
+            return True
+        return self.recent.retains(self.studio,self.layer_epoch,redo)
+
     def try_merge_blob(mut self, stroke: BezierPath) -> Bool:
         var slot = blob_target(self.studio)
         if slot < 0:
@@ -3866,7 +3873,7 @@ struct App(h.HostedApp):
                 return
             self.selection.clear()
             self.nodes.deselect()
-            var retained = self.prefix.points == 0 and self.recent.retains(self.studio, self.layer_epoch, False)
+            var retained = self.retains_history_image(False)
             self.studio.undo()
             if not retained:
                 self.layer_epoch += 1
@@ -3876,7 +3883,7 @@ struct App(h.HostedApp):
                 return
             self.selection.clear()
             self.nodes.deselect()
-            var retained = self.prefix.points == 0 and self.recent.retains(self.studio, self.layer_epoch, True)
+            var retained = self.retains_history_image(True)
             self.studio.redo()
             if not retained:
                 self.layer_epoch += 1
