@@ -384,7 +384,71 @@ def check_history_focus(redo: Bool, folded: Bool) raises:
     map.cancel()
 
 
+def check_search_editor(filtering: Bool) raises:
+    var doc = MindMapDocument("Root")
+    var branch = doc.create(doc.root, 0, "Branch")
+    var needle = doc.create(branch, 0, "Needle")
+    var child = doc.create(needle, 0, "Child")
+    doc.topics[doc.at(branch)].folded = True
+    var map = MindMapApp(doc)
+    map.execute(MapCommand.FILTER if filtering else MapCommand.FIND)
+    var event = Event()
+    event.kind = TEXT_INPUT_KIND
+    # Filtering matches the breadcrumb even when the topic label differs.
+    event.text = "Root" if filtering else "Needle"
+    _ = map.dispatch(event)
+    event.kind = KEY_DOWN_KIND
+    event.key = KEY_DOWN
+    for _ in range(len(map.results)):
+        if map.results[map.result_index] == needle:
+            break
+        _ = map.dispatch(event)
+    event.key = KEY_ENTER
+    _ = map.dispatch(event)
+    if map.focus() != needle or needle not in map.layout.boxes:
+        raise Error("The chosen search result must be visible")
+    event.key = KEY_SPACE
+    _ = map.dispatch(event)
+    if needle not in map.layout.boxes or child in map.layout.boxes or not map.doc.topics[map.doc.at(branch)].folded:
+        raise Error("Folding must keep the search path visible and hide the selected topic's children")
+    event.key = KEY_F2
+    _ = map.dispatch(event)
+    event.kind = TEXT_INPUT_KIND
+    event.text = "-edited"
+    _ = map.dispatch(event)
+    event.kind = KEY_DOWN_KIND
+    event.key = KEY_ENTER
+    _ = map.dispatch(event)
+    if map.doc.topics[map.doc.at(needle)].text != "Needle-edited":
+        raise Error("Search target did not receive the edit")
+    if filtering:
+        for cancel in [True, False]:
+            map.select(needle)
+            var created = map.doc.next_id
+            event.key = KEY_TAB
+            _ = map.dispatch(event)
+            if map.mode != MapMode.EDIT or map.edit_id != created or created not in map.layout.boxes:
+                raise Error("Filtered insertion must open a visible editor")
+            event.kind = TEXT_INPUT_KIND
+            event.text = "Draft"
+            _ = map.dispatch(event)
+            event.kind = KEY_DOWN_KIND
+            event.key = KEY_ESCAPE if cancel else KEY_ENTER
+            _ = map.dispatch(event)
+            if cancel:
+                if map.doc.contains(created) or needle not in map.layout.boxes:
+                    raise Error("Cancel must restore the previous search path")
+            elif created not in map.layout.boxes or map.doc.topics[map.doc.at(created)].text != "Draft":
+                raise Error("Committed insertion must remain visible until the filter is cleared")
+    event.key = KEY_ESCAPE
+    _ = map.dispatch(event)
+    if needle in map.layout.boxes or map.filter != "" or not map.doc.topics[map.doc.at(branch)].folded:
+        raise Error("Escape must remove the temporary path without changing the ancestor fold")
+
+
 def main() raises:
+    check_search_editor(False)
+    check_search_editor(True)
     for redo in [False, True]:
         check_history_focus(redo, False)
         check_history_focus(redo, True)

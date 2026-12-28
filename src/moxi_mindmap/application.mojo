@@ -42,6 +42,8 @@ struct MindMapApp:
     var result_index: Int
     var filter: String
     var reveal: List[Int]
+    var keep_visible: Int
+    var prior_visible: Int
     var partial: Dict[Int, Int]
     var prior_reveal: List[Int]
     var prior: MindMapDocument
@@ -97,6 +99,8 @@ struct MindMapApp:
         self.result_index = 0
         self.filter = ""
         self.reveal = List[Int]()
+        self.keep_visible = -1
+        self.prior_visible = -1
         self.partial = Dict[Int, Int]()
         self.prior_reveal = List[Int]()
         self.prior = doc
@@ -191,7 +195,7 @@ struct MindMapApp:
 
     def sync(mut self) raises:
         self.reflow.active = False
-        self.layout.compute(self.doc, self.reveal, self.filter, self.partial)
+        self.layout.compute(self.doc, self.reveal, self.filter, self.partial, self.keep_visible)
         var projection = self.layout.project(self.doc)
         self.app.component.document = projection
         # Content history belongs to the semantic document. Canvas gestures use
@@ -289,7 +293,7 @@ struct MindMapApp:
         # A temporary size in the layout cache reflows neighbors without
         # mutating semantic text or the committed layout's measurement cache.
         editing_layout.sizes[self.edit_id] = bounds
-        editing_layout.compute(self.doc, self.reveal, self.filter, self.partial)
+        editing_layout.compute(self.doc, self.reveal, self.filter, self.partial, self.keep_visible)
         for i in range(len(self.app.component.document.objects)):
             var id = self.app.component.document.objects[i].id
             if id in editing_layout.boxes:
@@ -358,9 +362,13 @@ struct MindMapApp:
             restored_text = self.prior.topics[self.prior.at(id)].text
         self.app.component.mounts[index].child = TopicControl(restored_text)
         if not cancel:
+            if self.filter != "":
+                self.keep_visible = id
             self.app.component.state.status = "Topic committed" if changed else "No change; history unchanged"
             self.sync()
         else:
+            if self.provisional:
+                self.keep_visible = self.prior_visible
             self.history.highwater = max(self.history.highwater, candidate.next_id)
             self.doc.next_id = max(self.doc.next_id, candidate.next_id)
             self.sync()
@@ -496,7 +504,7 @@ struct MindMapApp:
         var preview_reveal = self.reveal.copy()
         for root in self.selection:
             preview_reveal.append(root)
-        layout.compute(candidate, preview_reveal, self.filter, self.partial)
+        layout.compute(candidate, preview_reveal, self.filter, self.partial, self.keep_visible)
         var projection = layout.project(candidate)
         # Keep destination hit regions and neighbors stationary during preview.
         # A valid semantic target places the branch at its proposed destination,
@@ -664,6 +672,9 @@ struct MindMapApp:
             candidate.topics[candidate.at(parent)].folded = False
             candidate.validate()
             self.doc = candidate
+            self.prior_visible = self.keep_visible
+            if self.filter != "" or len(self.partial) or self.keep_visible != -1:
+                self.keep_visible = created
             self.sync()
             self.select(created)
             self.begin_edit(provisional=True)
@@ -721,6 +732,7 @@ struct MindMapApp:
                 self.cancel()
             else:
                 self.reveal.clear()
+                self.keep_visible = -1
                 self.filter = ""
                 self.sync()
                 self.select(self.doc.root)
@@ -739,6 +751,7 @@ struct MindMapApp:
                 self.close_search()
                 self.mode = MapMode.IDLE
                 self.reveal = List[Int]([found])
+                self.keep_visible = found
                 self.sync()
                 self.select(found)
             return
@@ -802,6 +815,8 @@ struct MindMapApp:
                     var target = self.doc.topics[i].id
                     if self.doc.descendant(target, id) and (command == MapCommand.FOLD_ALL or command == MapCommand.UNFOLD_ALL or self.doc.topics[i].parent == id):
                         self.doc.topics[i].folded = fold
+            if len(self.reveal) or self.keep_visible != -1 or self.filter != "":
+                self.keep_visible = id
             self.reveal.clear()
             self.sync()
             var moved_box = self.app.component.state.camera.rect(self.app.component.document.world_bounds(id))
@@ -1094,6 +1109,7 @@ struct MindMapApp:
                         if mode == MapMode.FILTER:
                             self.filter = self.query.text
                         self.reveal = List[Int]([chosen])
+                        self.keep_visible = chosen
                         self.sync()
                         self.select(chosen)
                         self.status("Search reveal is temporary · Escape restores folds/filter · Move branch works from this outline selection")

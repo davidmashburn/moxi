@@ -34,7 +34,7 @@ struct MapLayout(ImplicitlyCopyable):
         self.changed = copy.changed
         self.visible = copy.visible
 
-    def compute(mut self, doc: MindMapDocument, reveal: List[Int] = List[Int](), filter: String = "", partial: Dict[Int, Int] = Dict[Int, Int]()) raises:
+    def compute(mut self, doc: MindMapDocument, reveal: List[Int] = List[Int](), filter: String = "", partial: Dict[Int, Int] = Dict[Int, Int](), keep_visible: Int = -1) raises:
         self.measured = 0
         self.changed = 0
         var removed = List[Int]()
@@ -56,13 +56,19 @@ struct MapLayout(ImplicitlyCopyable):
             var topic = doc.topics[doc.at(id)]
             shown[id] = True
             order.append(id)
+            # Reveal the path to the editor or fold anchor without opening
+            # the anchor's own folded children.
             var expanded = not topic.folded
+            if keep_visible != -1 and keep_visible != id:
+                expanded = expanded or doc.descendant(keep_visible, id)
             for target in reveal:
                 expanded = expanded or doc.descendant(target, id)
             if expanded:
                 for i in range(len(topic.children) - 1, -1, -1):
                     var child = topic.children[i]
                     var included = i < partial.get(id, len(topic.children))
+                    if keep_visible != -1:
+                        included = included or doc.descendant(keep_visible, child)
                     for target in reveal:
                         included = included or doc.descendant(target, child)
                     if not included:
@@ -74,7 +80,7 @@ struct MapLayout(ImplicitlyCopyable):
         if filter != "":
             var matches = Dict[Int, Bool]()
             for id in order:
-                if filter.lower() in doc.topics[doc.at(id)].text.lower():
+                if id == keep_visible or filter.lower() in doc.topics[doc.at(id)].text.lower():
                     var current = id
                     while doc.contains(current):
                         matches[current] = True
