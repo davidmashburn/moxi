@@ -214,6 +214,30 @@ def check_fitted_packet_sampling() raises:
     test_check(plot.screen_point(plot.series[0].points[0]).x == Float32(599.83331298828125))
 
 
+def check_small_symlog():
+    for edge in [Float32(1e-30), Float32(2e-16), Float32(1e-13), Float32(1e-8)]:
+        for reverse in [False, True]:
+            var scale = PlotScale(-edge, edge, 0, 800)
+            if reverse:
+                scale.set_range(800, 0)
+            scale.set_kind(SCALE_SYMLOG)
+            for i in range(9):
+                # At this scale curvature is smaller than Float32 precision.
+                var expected = edge * Float32(i - 4) / 4
+                var pixel = Float32((8 - i if reverse else i) * 100)
+                test_check(abs(scale.map(expected) - pixel) < 0.001)
+                test_check(abs(scale.tick(i, 8) - expected) <= edge * 1e-6)
+                test_check(abs(scale.inverse(pixel) - expected) <= edge * 1e-6)
+
+    # Above the old narrow-span cutoff, direct Float32 exp/log also lost precision.
+    var scale = PlotScale(-0.0001, 0.0001, 0, 800)
+    scale.set_kind(SCALE_SYMLOG)
+    var quarter = Float32(0.000024999063)
+    test_check(abs(scale.map(quarter) - 500) < 0.001)
+    test_check(abs(scale.inverse(500) - quarter) < 1e-10)
+    test_check(abs(scale.tick(5, 8) - quarter) < 1e-10)
+
+
 def check_log_ticks() raises:
     for reverse in [False, True]:
         var plot = Plot(Rect(0, 0, 1600, 480))
@@ -421,6 +445,7 @@ def main() raises:
     check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_linear_navigation()
+    check_small_symlog()
     check_log_ticks()
     check_wide_power_scale()
     check_wide_linear_scale()

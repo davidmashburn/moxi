@@ -2,7 +2,7 @@
 
 
 from std.collections import List
-from std.math import exp, floor, isfinite, log, pow, sqrt
+from std.math import exp, expm1, floor, isfinite, log, log1p, pow, sqrt
 
 
 from moxi.style import Color
@@ -27,20 +27,14 @@ comptime SCALE_CATEGORICAL = 15
 
 
 def _wide_symlog(value: Float32) -> Float64:
-    var transformed = log(1.0 + abs(Float64(value)))
+    # Near zero, forming 1 + magnitude first can erase the entire value.
+    var transformed = log1p(abs(Float64(value)))
     return transformed if value >= 0.0 else -transformed
 
 
-def _symlog(value: Float32) -> Float32:
-    var magnitude = value if value >= 0.0 else -value
-    var transformed = Float32(log(1.0 + magnitude))
-    return transformed if value >= 0.0 else -transformed
-
-
-def _symexp(value: Float32) -> Float32:
-    var magnitude = value if value >= 0.0 else -value
-    var transformed = Float32(exp(magnitude) - 1.0)
-    return transformed if value >= 0.0 else -transformed
+def _wide_symexp(value: Float64) -> Float32:
+    var magnitude = Float32(expm1(abs(value)))
+    return magnitude if value >= 0.0 else -magnitude
 
 
 def _temporal_pad2(value: Int64) -> String:
@@ -378,15 +372,10 @@ struct PlotScale(ImplicitlyCopyable):
                 (log(Float64(safe_value)) - lo) / (log(Float64(upper)) - lo)
             )
         elif self.kind == SCALE_SYMLOG:
-            var lower = _symlog(self.data_min)
-            var upper = _symlog(self.data_max)
-            if upper - lower < 0.00001:
-                var lo = _wide_symlog(self.data_min)
-                var hi = _wide_symlog(self.data_max)
-                if hi != lo:
-                    amount = Float32((_wide_symlog(value) - lo) / (hi - lo))
-            else:
-                amount = (_symlog(value) - lower) / (upper - lower)
+            var lo = _wide_symlog(self.data_min)
+            var hi = _wide_symlog(self.data_max)
+            if hi != lo:
+                amount = Float32((_wide_symlog(value) - lo) / (hi - lo))
         elif self.kind == SCALE_POWER:
             var safe_amount = amount if amount > 0.0 else 0.0
             amount = Float32(pow(safe_amount, self.power))
@@ -423,6 +412,10 @@ struct PlotScale(ImplicitlyCopyable):
             return Float32(lo + Float64(fraction) * (Float64(self.data_max) - lo))
         return self.data_min + offset
 
+    def _symlog_value(self, amount: Float64) -> Float32:
+        var lo = _wide_symlog(self.data_min)
+        return _wide_symexp(lo + amount * (_wide_symlog(self.data_max) - lo))
+
     def _log_value(self, amount: Float64) -> Float32:
         # Tick labels and inverse picking need the same narrow-domain precision.
         var lower = self.data_min if self.data_min > 0.0 else 0.000001
@@ -447,19 +440,10 @@ struct PlotScale(ImplicitlyCopyable):
         if self.kind == SCALE_LOG:
             var left = Float64(self.pixel_min)
             return self._log_value((Float64(pixel) - left) / (Float64(self.pixel_max) - left))
-        var amount = (pixel - self.pixel_min) / pixel_span
         if self.kind == SCALE_SYMLOG:
-            var lower = _symlog(self.data_min)
-            var upper = _symlog(self.data_max)
-            if upper - lower < 0.00001:
-                var lo = _wide_symlog(self.data_min)
-                var hi = _wide_symlog(self.data_max)
-                if hi == lo:
-                    return self.data_min + amount * (self.data_max - self.data_min)
-                var result = lo + Float64(amount) * (hi - lo)
-                var magnitude = Float32(exp(abs(result)) - 1.0)
-                return magnitude if result >= 0.0 else -magnitude
-            return _symexp(lower + amount * (upper - lower))
+            var left = Float64(self.pixel_min)
+            return self._symlog_value((Float64(pixel) - left) / (Float64(self.pixel_max) - left))
+        var amount = (pixel - self.pixel_min) / pixel_span
         if self.kind == SCALE_POWER:
             var safe_power = self.power if self.power > 0.0 else 1.0
             var sign: Float32 = 1.0 if amount >= 0.0 else -1.0
@@ -557,13 +541,7 @@ struct PlotScale(ImplicitlyCopyable):
             if safe_index == safe_count:
                 return self.data_max
         if self.kind == SCALE_SYMLOG:
-            # Tick marks divide the transformed axis, including across zero.
-            var lo = _wide_symlog(self.data_min)
-            var hi = _wide_symlog(self.data_max)
-            if hi != lo:
-                var coordinate = lo + (hi - lo) * (Float64(safe_index) / Float64(safe_count))
-                var magnitude = Float32(exp(abs(coordinate)) - 1.0)
-                return magnitude if coordinate >= 0.0 else -magnitude
+            return self._symlog_value(Float64(safe_index) / Float64(safe_count))
         if self.kind == SCALE_LOG:
             return self._log_value(Float64(safe_index) / Float64(safe_count))
         var fraction = Float32(safe_index) / Float32(safe_count)
