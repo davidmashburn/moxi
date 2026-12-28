@@ -5,10 +5,10 @@ as the two chords deform back to their curves. Refuse ambiguous contacts
 instead of choosing one side of a nearly tangent intersection.
 """
 from .bezier import BezierPath, BezierSegment, BezierKind, BezierKnot, _flatness, _guard, _distance, _norm, _subdivide
-from .boolean import MAX_BOOLEAN_INPUT, BooleanOp, Overlay, _region, _exclude, _edges, _ids, _split_pairs, _links, _empty_links
+from .boolean import MAX_BOOLEAN_INPUT, BooleanOp, Overlay, _region, _exclude, _directions, _ring_edges, _split_pairs, _links, _empty_links
 from .fill import _intersects
 from .ink import InkVertex
-from .polygon import _same, _validate, _MIN_EDGE, _MAX_COORD
+from .polygon import _same, _MIN_EDGE, _MAX_COORD
 
 comptime PAIR_LIMIT = 262144
 comptime MAX_DEPTH = 21
@@ -112,14 +112,14 @@ def _point(p: InkVertex, x: Float64, y: Float64) raises -> InkVertex:
 struct Mesh(Movable):
     var sources: List[BezierSegment]
     var pieces: List[Piece]
-    var boundary: Int
+    var ends: List[Int]
     var tolerance: Float64
     var limit: Int
 
     def __init__(out self, tolerance: Float64, limit: Int = MAX_BOOLEAN_INPUT):
         self.sources = List[BezierSegment]()
         self.pieces = List[Piece]()
-        self.boundary = 0
+        self.ends = List[Int]()
         self.tolerance = tolerance
         self.limit = limit
 
@@ -158,6 +158,18 @@ struct Mesh(Movable):
                 s = BezierSegment(a,_point(s.p1,dx,dy),_point(s.p2,dx,dy),b,s.kind)
             self.sources.append(s)
             self.add(len(self.sources)-1,0,1,s,0)
+        self.ends.append(len(self.pieces))
+
+    def operand(mut self, path: BezierPath, dx: Float64, dy: Float64) raises:
+        path.validate_loops()
+        if not path.compound():
+            self.path(path,dx,dy)
+            return
+        var start = 0
+        while start < path.count():
+            var loop = path.contour(start)
+            self.path(loop,dx,dy)
+            start += loop.count()
 
     def refine(mut self) raises:
         var budget = PAIR_LIMIT
@@ -168,9 +180,13 @@ struct Mesh(Movable):
             var n = len(self.pieces)
             var divide = List[Bool](length=n,fill=False)
             var count = 0
+            var ring = 0
+            var base = 0
             for i in range(n):
-                var base = 0 if i < self.boundary else self.boundary
-                var limit = self.boundary if not base else n
+                if i == self.ends[ring]:
+                    base = i
+                    ring += 1
+                var limit = self.ends[ring]
                 for j in range(i):
                     budget -= 1
                     if budget < 0:
@@ -189,34 +205,46 @@ struct Mesh(Movable):
                 return
             var old = List[Piece]()
             swap(old,self.pieces)
-            var before = self.boundary
+            ring = 0
             for i in range(n):
-                if i == before:
-                    # Save the new index after all old left edges.
-                    self.boundary = len(self.pieces)
                 if divide[i]:
                     self.split(old[i])
                 else:
                     self.pieces.append(old[i])
+                if i+1 == self.ends[ring]:
+                    self.ends[ring] = len(self.pieces)
+                    ring += 1
             if len(self.pieces) > self.limit:
                 raise Error("Too many close curves")
         raise Error("Ambiguous contact")
 
-
-    def normalize(mut self, start: Int, end: Int) raises -> List[InkVertex]:
-        var points = List[InkVertex]()
-        for i in range(start,end):
-            points.append(self.pieces[i].s.p0)
-        if _validate(points) < 0:
-            points.clear()
-            for i in range((end-start+1)//2):
-                var a = self.pieces[start+i]
-                var b = self.pieces[end-1-i]
-                self.pieces[start+i] = b.backwards()
-                self.pieces[end-1-i] = a.backwards()
-            for i in range(start,end):
-                points.append(self.pieces[i].s.p0)
-        return points^
+    def normalize(self, first: Int, stop: Int, even_odd: Bool,
+                  mut ordered: List[Piece]) raises -> List[List[InkVertex]]:
+        var raw = List[List[InkVertex]]()
+        var base = self.ends[first-1] if first else 0
+        for ring in range(first,stop):
+            var loop = List[InkVertex]()
+            for i in range(base,self.ends[ring]):
+                loop.append(self.pieces[i].s.p0)
+            raw.append(loop^)
+            base = self.ends[ring]
+        var directions = _directions(raw,even_odd)
+        var rings = List[List[InkVertex]]()
+        # The normalized proxy and the exact source intervals must have
+        # identical edge order, even after skipping a redundant inner ring.
+        for ring in range(first,stop):
+            var direction = directions[ring-first]
+            if not direction:
+                continue
+            var start = self.ends[ring-1] if ring else 0
+            var end = self.ends[ring]
+            var points = List[InkVertex](capacity=end-start)
+            for i in range(end-start):
+                var piece = self.pieces[start+i] if direction > 0 else self.pieces[end-1-i].backwards()
+                points.append(piece.s.p0)
+                ordered.append(piece)
+            rings.append(points^)
+        return rings^
 
 
 def _velocity(s: BezierSegment, t: Float64) -> InkVertex:
@@ -410,21 +438,20 @@ struct CurveSources(Movable):
                 or len(self.sources)):
             raise Error("Invalid curve overlay")
         var mesh = Mesh(tolerance)
-        mesh.path(target,0,0)
-        mesh.boundary = len(mesh.pieces)
-        mesh.path(other,dx,dy)
+        mesh.operand(target,0,0)
+        var boundary = len(mesh.ends)
+        mesh.operand(other,dx,dy)
         mesh.refine()
-        var mid = mesh.boundary
-        var n = len(mesh.pieces)
-        var a = mesh.normalize(0,mid)
-        var b = mesh.normalize(mid,n)
+        var ordered = List[Piece](capacity=len(mesh.pieces))
+        var a = mesh.normalize(0,boundary,target.even_odd,ordered)
+        var mid = len(ordered)
+        var b = mesh.normalize(boundary,len(mesh.ends),other.even_odd,ordered)
+        var n = len(ordered)
         var pool = List[InkVertex]()
-        var left = _ids(pool,a)
-        var right = _ids(pool,b)
+        var edges = _ring_edges(pool,a)
+        var more = _ring_edges(pool,b)
         if len(pool) != n:
             raise Error("Shared source vertex")
-        var edges = _edges(left)
-        var more = _edges(right)
         _split_pairs(pool,edges,more)
         var count = len(pool)
         var ai = _owners(edges,count,0)
@@ -436,8 +463,8 @@ struct CurveSources(Movable):
         for i in range(n,count):
             if ai[i] < 0 or bi[i] < 0:
                 raise Error("Unpaired crossing")
-            var x = mesh.pieces[ai[i]]
-            var y = mesh.pieces[bi[i]]
+            var x = ordered[ai[i]]
+            var y = ordered[bi[i]]
             var hit = _refine(x,y,pool[i])
             ta[i] = hit[0]
             tb[i] = hit[1]
@@ -446,14 +473,10 @@ struct CurveSources(Movable):
             if max(abs(p.x-q.x),abs(p.y-q.y)) > 1e-8:
                 raise Error("Imprecise crossing")
             self.exact[i] = p
-        self.record(mesh.pieces,edges,0,ta)
-        self.record(mesh.pieces,more,mid,tb)
+        self.record(ordered,edges,0,ta)
+        self.record(ordered,more,mid,tb)
         swap(self.sources,mesh.sources)
-        var first = List[List[InkVertex]]()
-        var second = List[List[InkVertex]]()
-        first.append(a^)
-        second.append(b^)
-        return Overlay(pool^,first^,second^,_links(edges,count),_links(more,count))
+        return Overlay(pool^,a^,b^,_links(edges,count),_links(more,count))
 
 
 def combine_curves(target: BezierPath, other: BezierPath, dx: Float64, dy: Float64,

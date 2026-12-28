@@ -68,6 +68,26 @@ def _nesting(rings: List[List[InkVertex]], mut depth: List[Int]) raises -> List[
     return outside^
 
 
+def _directions(raw: List[List[InkVertex]], even_odd: Bool) raises -> List[Int]:
+    """Use each original loop forward (+1), backward (-1) or omit it (0)."""
+    var signs = List[Int]()
+    for ring in raw:
+        signs.append(_validate(ring))
+    var depth = List[Int]()
+    var outside = _nesting(raw,depth)
+    var directions = List[Int]()
+    for i in range(len(raw)):
+        var entering = outside[i] == 0
+        if even_odd:
+            entering = depth[i]%2 == 0
+        elif not entering and outside[i]+signs[i] != 0:
+            # The nonzero winding changes, but paint continues on both sides.
+            directions.append(0)
+            continue
+        directions.append(1 if entering == (signs[i] > 0) else -1)
+    return directions^
+
+
 def _read_ring(path: BezierPath, dx: Float64, dy: Float64,
                tolerance: Float64, mut remaining: Int) raises -> List[InkVertex]:
     if tolerance:
@@ -94,26 +114,20 @@ def _rings(path: BezierPath, dx: Float64, dy: Float64,
             var loop = path.contour(start)
             raw.append(_read_ring(loop,dx,dy,tolerance,remaining))
             start += loop.count()
-    var signs = List[Int]()
-    for ring in raw:
-        signs.append(_validate(ring))
-    var depth = List[Int]()
-    var outside = _nesting(raw,depth)
+    var directions = _directions(raw,path.even_odd)
     var rings = List[List[InkVertex]]()
     for i in range(len(raw)):
-        var entering = outside[i] == 0
-        if path.even_odd:
-            entering = depth[i]%2 == 0
-        elif not entering and outside[i]+signs[i] != 0:
-            # The nonzero winding changes, but paint continues on both sides.
+        if not directions[i]:
             continue
-        if entering != (signs[i] > 0):
+        if directions[i] < 0:
             var n = len(raw[i])
             for k in range(n//2):
                 var old = raw[i][k]
                 raw[i][k] = raw[i][n-1-k]
                 raw[i][n-1-k] = old
-        rings.append(raw[i].copy())
+        var points = List[InkVertex]()
+        swap(points,raw[i])
+        rings.append(points^)
     return rings^
 
 
@@ -176,14 +190,6 @@ def _crossing(a: InkVertex, b: InkVertex, c: InkVertex, d: InkVertex) raises -> 
             or max(abs(p.x-(c.x+u*vx)),abs(p.y-(c.y+u*vy))) > _MIN_EDGE*0.1):
         raise Error("Unstable intersection")
     return p
-
-
-def _edges(ids: List[Int]) -> List[List[Int]]:
-    var edges = List[List[Int]](capacity=len(ids))
-    for i in range(len(ids)):
-        var edge: List[Int] = [ids[i],ids[(i+1)%len(ids)]]
-        edges.append(edge^)
-    return edges^
 
 
 def _ring_edges(mut pool: List[InkVertex], rings: List[List[InkVertex]]) raises -> List[List[Int]]:

@@ -221,6 +221,19 @@ def references():
                     '<rect fill="#eb7740" x="230" y="50" width="80" height="400"/>'),
         "exclude": ('<path fill="#eb7740" fill-rule="evenodd" '
                     'd="M100 100H380V310H100Z M250 120H550V350H250Z"/>'),
+        "cut-arches": ('<path fill="#1c8875" '
+                       'd="M100 100H250V180C200 180 150 200 150 240V350H250V430H100Z '
+                       'M500 100H650V430H500V350H600V240C600 200 550 180 500 180Z"/>'),
+        # Independent half-cubics. Separately painted pieces antialias their
+        # shared edges, unlike a single orange rectangle covering the panel.
+        "divide-arches": ('<path fill="#1c8875" d="M100 100H250V180C200 180 150 200 150 240V350H250V430H100Z '
+                          'M500 100H650V430H500V350H600V240C600 200 550 180 500 180Z"/>'
+                          '<g fill="#eb7740"><path d="M250 100H500V180C450 180 400 200 400 240V350H500V430H250'
+                          'V350H350V240C350 200 300 180 250 180Z"/>'
+                          '<rect x="250" y="50" width="250" height="50"/>'
+                          '<rect x="250" y="430" width="250" height="20"/>'
+                          '<path d="M250 180C300 180 350 200 350 240V350H250Z"/>'
+                          '<path d="M400 240C400 200 450 180 500 180V350H400Z"/></g>'),
         "two-windows": ('<path fill="#1c8875" fill-rule="evenodd" '
                         'd="M100 100H500V400H100Z M150 160H220V280H150Z M350 160H430V280H350Z"/>'),
         "divide-windows": ('<path fill="#1c8875" fill-rule="evenodd" '

@@ -5,7 +5,9 @@ from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath, BezierKind, bezier_hit, BezierHitState
 from moxi_vector.contours import reverse_direction
 from moxi_vector.boolean import BooleanOp, curved
-from moxi_vector.curve_mix import combine_curves
+from moxi_vector.curve_mix import combine_curves, CurveSources
+from moxi_vector.svg_import import import_svg_path
+from moxi_vector.faces import Division, Faces
 from moxi_vector.studio import Studio, Mark
 from boolean_check import refused_record
 from recovery import Recovery
@@ -169,6 +171,75 @@ def replay() raises:
     print("Passed translated Mix and Divide, matching handles, replay, damaged records and undo")
 
 
+def panel() raises -> BezierPath:
+    var path = import_svg_path("M0 0H180V130H0Z M20 60C20 20 80 20 80 60V100H20Z M100 60C100 20 160 20 160 60V100H100Z")
+    path.even_odd = True
+    return path^
+
+
+def compounds() raises:
+    var a = panel()
+    var b = import_svg_path("M0 -10H15V140H0Z")
+    var left = combine_curves(a,b,50,0,BooleanOp.MINUS_FRONT)
+    var matches = 0
+    for i in range(left.count()):
+        if left._knots[i].outgoing == BezierKind.CUBIC:
+            var s = left._segment(i)
+            if abs(s.p0.x-50) < 1e-8:
+                assert abs(s.p0.y-30)+abs(s.p1.x-35)+abs(s.p1.y-30) < 1e-8
+                assert abs(s.p2.x-20)+abs(s.p2.y-40)+abs(s.p3.x-20)+abs(s.p3.y-60) < 1e-8
+                matches += 1
+            if s.p0.x == 160:
+                assert s.p1.x == 160 and s.p1.y == 20 and s.p2.x == 100 and s.p2.y == 20
+                matches += 1
+    assert matches == 2
+    var flipped = import_svg_path("M0 0V130H180V0Z M20 60C20 20 80 20 80 60V100H20Z M100 60C100 20 160 20 160 60V100H100Z")
+    var reversed = combine_curves(flipped,b,50,0,BooleanOp.MINUS_FRONT)
+    assert curved(reversed) and not inside(reversed,130,50) and inside(reversed,90,85)
+    for trial in range(3):
+        var rejected = False
+        try:
+            var sources = CurveSources()
+            if trial == 0:
+                # The strip meets a counter exactly at its first anchor.
+                _ = sources.trace(a,b,20,0)
+            elif trial == 1:
+                _ = sources.trace(a,b,50,0,1e-7)
+            else:
+                var touching = import_svg_path("M0 0H180V130H0Z M0 60C0 20 80 20 80 60V100H0Z")
+                _ = sources.trace(touching,b,50,0)
+        except:
+            rejected = True
+        assert rejected
+    var twice = combine_curves(left,b,130,0,BooleanOp.MINUS_FRONT)
+    assert curved(twice) and twice.compound() and inside(twice,95,37) and not inside(twice,135,12)
+    var parts = Division(b,a,-50,0,curves=True)
+    assert len(parts.back) == 2 and parts.back[0].compound() != parts.back[1].compound()
+    for k in range(len(parts.back)):
+        ref part = parts.back[k]
+        assert curved(part) and not inside(part,130,78)
+    var bar = import_svg_path("M-5 40H185V50H-5Z")
+    var faces = Faces(a,bar,0,0,0.25,True)
+    var bit = faces.sweep(0,InkVertex(10,15,0),InkVertex(10,20,0),False)
+    var roof = faces.merge(bit)
+    assert curved(roof) and inside(roof,10,15) and not inside(roof,50,37)
+    var cutter = import_svg_path("M0 -10H15V140H0Z M80 -10H95V140H80Z")
+    for parity in range(2):
+        a.even_odd = parity == 0
+        for op in range(5):
+            var p = combine_curves(cutter,a,-50,0,BooleanOp(op))
+            assert curved(p) == (parity == 0)
+            for x in range(-51,133,6):
+                for y in range(-11,142,7):
+                    var u = Float64(x)+0.237
+                    var v = Float64(y)+0.274
+                    var l = inside(cutter,u,v)
+                    var r = inside(a,u+50,v)
+                    var expected = (l or r) if op == 0 else (l and r) if op == 1 else (l != r) if op == 4 else (l and not r)
+                    assert inside(p,u,v) == expected
+    print("Passed directed compound arcs, detached handles, second cut, curved Divide and Builder")
+
+
 def foreground(n: Int) raises:
     var book = Studio()
     for i in range(n):
@@ -190,6 +261,17 @@ def foreground(n: Int) raises:
     assert book.visible_count() == n+1
     book.undo()
     assert book.visible_count() == n+2
+    book.append_curve(panel(),0x336699FF,2,0,filled=True)
+    book.append_curve(import_svg_path("M50 -10H65V140H50Z"),0x773311FF,2,0,filled=True)
+    var t4 = perf_counter_ns()
+    var cut = book.mix_preview(n+3,n+2,BooleanOp.MINUS_FRONT,0,True)
+    var t5 = perf_counter_ns()
+    assert book.install_mix(n+3,n+2,BooleanOp.MINUS_FRONT,cut^) == n+2
+    var t6 = perf_counter_ns()
+    assert book.curves[2].compound() and curved(book.curves[2])
+    book.undo()
+    assert book.curves[2].even_odd and book.visible_count() == n+4
+    print(n,"older marks. Compound curves preview / publish ns",t5-t4,t6-t5)
     print(n,"older marks. Curved map / sweep and join / publish ns",t1-t,t2-t1,t3-t2)
 
 
@@ -213,6 +295,7 @@ def uneven() raises:
 def main() raises:
     clipped()
     uneven()
+    compounds()
     circles()
     replay()
     foreground(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

@@ -226,6 +226,8 @@ Boolean operations and Divide limit the two complete inputs to 256 nodes, includ
 
 In three native runs of `boolean_check --million` on this Mac, cutting a second rectangular window above a million dot strokes took 11–14 µs. This includes decoding the 10-byte edit, resolving the outlines, updating the drawing and recording undo. It excludes selecting the pair, host I/O and painting. The inputs were an eight-node panel and a translated four-node rectangle. This does not predict the cost of a dense intersection.
 
+In six native runs of `curve_mix_check --million`, the Curves preview took 60–64 µs to cut a vertical strip through a panel with two arched windows. Installing the result and recording Undo took another 8–9 µs. These timings include working on a drawing with a million earlier dot strokes on the same Mac. They exclude selection, encoding, storage and rendering. All loops share the input and intersection limits. Nested loops do not each get a fresh work budget.
+
 ### Selecting and moving points
 
 `points_check --million` edits a 4,096-anchor zigzag above a million dot strokes on this Mac. Three native trials with assertions enabled took 16 µs to initialize the draft and averaged 2.67 µs per update of two selected points over 100 drag samples. A 256-vertex lasso surrounding the whole path took 1.85–1.87 ms on release. Applying a two-point edit from its 45-byte record took 74 µs before the sparse undo optimization. Measurements exclude rendering, storage I/O and host input latency. They do not predict device frame times.

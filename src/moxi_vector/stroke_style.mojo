@@ -168,7 +168,6 @@ def expand_uniform(path: BezierPath, width: Float64, style: StrokeStyle,
     var result = _assemble(right,capacity,False)
     var mesh = Mesh(2,2*MAX_PARALLEL)
     mesh.path(result,0,0)
-    mesh.boundary = len(mesh.pieces)
     mesh.refine_budget(budget)
     if _validate(_ring(mesh,0,len(mesh.pieces))) != 1:
         raise Error("Unexpected stroke winding")

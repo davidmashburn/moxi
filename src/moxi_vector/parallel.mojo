@@ -216,11 +216,10 @@ def _relation(a: BezierPath, b: BezierPath, mut budget: Int) raises -> Tuple[Int
     """Check both contours and return winding and strict containment in each direction."""
     var mesh = Mesh(4,2*MAX_PARALLEL)
     mesh.path(a,0,0)
-    mesh.boundary = len(mesh.pieces)
     mesh.path(b,0,0)
     mesh.refine_budget(budget)
-    var x = _ring(mesh,0,mesh.boundary)
-    var y = _ring(mesh,mesh.boundary,len(mesh.pieces))
+    var x = _ring(mesh,0,mesh.ends[0])
+    var y = _ring(mesh,mesh.ends[0],len(mesh.pieces))
     var sx = _validate(x)
     var sy = _validate(y)
     for i in range(len(x)):

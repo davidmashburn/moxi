@@ -676,6 +676,46 @@ def exercise(page, args):
     assert export() == raw
     print("Passed repeat cuts, compound operands, divided windows and empty subtraction")
 
+    # Keep curved counters editable across subtraction and Divide.
+    arches = (SVG + b'<path fill="#1c8875" fill-rule="evenodd" '
+              b'd="M100 100H650V430H100Z M150 240C150 160 350 160 350 240V350H150Z '
+              b'M400 240C400 160 600 160 600 240V350H400Z"/>'
+              b'<path fill="#eb7740" d="M250 50H500V450H250Z"/></svg>')
+    load(arches)
+    before = export()
+    click("Edit","Box","Select all","Mix","Minus Front")
+    expect(button("Apply curves")).to_be_enabled()
+    click("Original","Preview","Cancel","Cancel")
+    assert export() == before
+    expect(button("Undo")).to_be_disabled()
+    click("Mix","Minus Front","Apply curves")
+    cut = export("cut-arches")
+    assert [(d.count("M"),d.count("C")) for d in paths(cut)] == [(2,2)], paths(cut)
+    expect_red((123,245,28,28),(205,245,245,255),(360,245,245,255),(625,245,28,28))
+    capture("cut-arches")
+    click("Undo")
+    assert export() == before
+    click("Redo")
+    reload()
+    assert export() == cut
+    load(export(title=EDITABLE))
+    assert export() == cut
+    load(arches)
+    click("Edit","Box","Select all","Mix","Divide","Apply curves")
+    divided = export("divide-arches")
+    assert sum(d.count("C") for d in paths(divided)) == 6, paths(divided)
+    reload()
+    assert export() == divided
+    load(arches)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Edit","Box","All","Mix","Minus Front")
+    page.get_by_title(re.compile("^Apply( curves)?$")).click()
+    assert export() == cut
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    print("Passed compound curves, Divide, exact handles, compact Apply and recovery")
+
     # Lettering becomes one ordinary compound path, independent of installed fonts.
     load(LEAF)
     click("Brushes, Ink","Shape","Type")
