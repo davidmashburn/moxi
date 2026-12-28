@@ -371,18 +371,12 @@ struct PlotScale(ImplicitlyCopyable):
             var lower = self.data_min if self.data_min > 0.0 else 0.000001
             var safe_value = value if value > 0.0 else lower
             var upper = self.data_max if self.data_max > lower else lower * 10.0
-            # Narrow translated domains can occupy a fraction of one
-            # Float32 log step. Evaluate both directions at wider precision.
-            if log(upper) - log(lower) < 0.00001:
-                var lo = log(Float64(lower))
-                amount = Float32(
-                    (log(Float64(safe_value)) - lo) / (log(Float64(upper)) - lo)
-                )
-            else:
-                amount = Float32(
-                    (log(safe_value) - log(lower))
-                    / (log(upper) - log(lower))
-                )
+            # Subtracting rounded logarithms can collapse distinct positions
+            # or shift interior ticks outside a translated domain.
+            var lo = log(Float64(lower))
+            amount = Float32(
+                (log(Float64(safe_value)) - lo) / (log(Float64(upper)) - lo)
+            )
         elif self.kind == SCALE_SYMLOG:
             var lower = _symlog(self.data_min)
             var upper = _symlog(self.data_max)
@@ -429,6 +423,13 @@ struct PlotScale(ImplicitlyCopyable):
             return Float32(lo + Float64(fraction) * (Float64(self.data_max) - lo))
         return self.data_min + offset
 
+    def _log_value(self, amount: Float64) -> Float32:
+        # Tick labels and inverse picking need the same narrow-domain precision.
+        var lower = self.data_min if self.data_min > 0.0 else 0.000001
+        var upper = self.data_max if self.data_max > lower else lower * 10.0
+        var lo = log(Float64(lower))
+        return Float32(exp(lo + amount * (log(Float64(upper)) - lo)))
+
     def inverse(self, pixel: Float32) -> Float32:
         """Map a pixel coordinate back into the unclamped data domain."""
         var pixel_span = self.pixel_max - self.pixel_min
@@ -436,21 +437,17 @@ struct PlotScale(ImplicitlyCopyable):
             return self.data_min
         # An asymmetric span can lose the smaller endpoint even in Float64.
         if (
-            self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG
+            self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG
             or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
         ):
             if pixel == self.pixel_min:
                 return self.data_min
             if pixel == self.pixel_max:
                 return self.data_max
-        var amount = (pixel - self.pixel_min) / pixel_span
         if self.kind == SCALE_LOG:
-            var lower = self.data_min if self.data_min > 0.0 else 0.000001
-            var upper = self.data_max if self.data_max > lower else lower * 10.0
-            if log(upper) - log(lower) < 0.00001:
-                var lo = log(Float64(lower))
-                return Float32(exp(lo + Float64(amount) * (log(Float64(upper)) - lo)))
-            return exp(log(lower) + amount * (log(upper) - log(lower)))
+            var left = Float64(self.pixel_min)
+            return self._log_value((Float64(pixel) - left) / (Float64(self.pixel_max) - left))
+        var amount = (pixel - self.pixel_min) / pixel_span
         if self.kind == SCALE_SYMLOG:
             var lower = _symlog(self.data_min)
             var upper = _symlog(self.data_max)
@@ -552,7 +549,7 @@ struct PlotScale(ImplicitlyCopyable):
         if safe_index > safe_count:
             safe_index = safe_count
         if (
-            self.kind == SCALE_LINEAR or self.kind == SCALE_SYMLOG
+            self.kind == SCALE_LINEAR or self.kind == SCALE_LOG or self.kind == SCALE_SYMLOG
             or self.kind == SCALE_POWER or self.kind == SCALE_SQRT
         ):
             if safe_index == 0:
@@ -567,11 +564,9 @@ struct PlotScale(ImplicitlyCopyable):
                 var coordinate = lo + (hi - lo) * (Float64(safe_index) / Float64(safe_count))
                 var magnitude = Float32(exp(abs(coordinate)) - 1.0)
                 return magnitude if coordinate >= 0.0 else -magnitude
-        var fraction = Float32(safe_index) / Float32(safe_count)
         if self.kind == SCALE_LOG:
-            var lower = self.data_min if self.data_min > 0.0 else 0.000001
-            var upper = self.data_max if self.data_max > lower else lower * 10.0
-            return Float32(exp(log(lower) + fraction * (log(upper) - log(lower))))
+            return self._log_value(Float64(safe_index) / Float64(safe_count))
+        var fraction = Float32(safe_index) / Float32(safe_count)
         if self.kind == SCALE_POWER:
             return self._interpolate_power_domain(Float32(pow(fraction, 1.0 / self.power)))
         if self.kind == SCALE_SQRT:

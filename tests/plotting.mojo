@@ -18,6 +18,7 @@ from moxi_plot import (
     PlotScale,
     SCALE_BAND,
     SCALE_LINEAR,
+    SCALE_LOG,
     SCALE_POWER,
     SCALE_SQRT,
     SCALE_SYMLOG,
@@ -213,6 +214,40 @@ def check_fitted_packet_sampling() raises:
     test_check(plot.screen_point(plot.series[0].points[0]).x == Float32(599.83331298828125))
 
 
+def check_log_ticks() raises:
+    for reverse in [False, True]:
+        var plot = Plot(Rect(0, 0, 1600, 480))
+        plot.set_x_domain(16777216, 16777256)
+        plot.set_x_scale(SCALE_LOG, reverse=reverse)
+        var scale = plot.x_scale
+        scale.set_range(Float32(500 if reverse else 0), Float32(0 if reverse else 500))
+        for i in range(6):
+            var expected = Float32(16777216 + i * 8)
+            var pixel = Float32((5 - i if reverse else i) * 100)
+            test_check(scale.tick(i, 5) == expected and scale.inverse(pixel) == expected)
+            test_check(abs(scale.map(expected) - pixel) < 0.001)
+        var count = 0
+        for command in plot.build_scene().commands:
+            if 700 <= command.id <= 705:
+                var index = command.id - 700
+                var slot = 5 - index if reverse else index
+                test_check(command.text == String(Float32(16777216 + slot * 8)))
+                count += 1
+        test_check(count == 6)
+        scale.set_domain(16777216, 16777616)
+        for i in range(6):
+            var expected = Float32(16777216 + i * 80)
+            var pixel = Float32((5 - i if reverse else i) * 100)
+            test_check(scale.tick(i, 5) == expected and scale.inverse(pixel) == expected)
+            test_check(abs(scale.map(expected) - pixel) < 0.01)
+        scale.set_domain(1e38, 1.000008e38)
+        for i in range(1, 6):
+            test_check(scale.tick(i - 1, 5) < scale.tick(i, 5))
+        var edge: Float32 = 3.4028234663852886e38
+        scale.set_domain(1, edge)
+        test_check(scale.tick(5, 5) == edge and scale.inverse(scale.pixel_max) == edge)
+
+
 def check_wide_power_scale():
     var edge: Float32 = 3e38
     for kind in [SCALE_POWER, SCALE_SQRT]:
@@ -386,6 +421,7 @@ def main() raises:
     check_reversed_tick_labels()
     check_narrow_tick_labels()
     check_linear_navigation()
+    check_log_ticks()
     check_wide_power_scale()
     check_wide_linear_scale()
     check_fitted_packet_sampling()
