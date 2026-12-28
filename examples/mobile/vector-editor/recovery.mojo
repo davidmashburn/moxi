@@ -198,7 +198,8 @@ struct Recovery(Movable):
             offset_wire.decode(studio,data)
         elif len(data) >= 2 and data[0] == corner_wire.RECORD:
             corner_wire.decode(studio,data)
-        elif len(data) >= 2 and (data[0] == anchor_wire.RECORD or data[0] == anchor_wire.HANDLES):
+        elif len(data) >= 2 and (data[0] == anchor_wire.RECORD or data[0] == anchor_wire.HANDLES
+                                  or data[0] == anchor_wire.KINDS):
             anchor_wire.decode(studio,data)
         elif len(data) >= 2 and data[0] == knife_wire.RECORD:
             knife_wire.decode(studio,data)

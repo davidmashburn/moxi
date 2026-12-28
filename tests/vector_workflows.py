@@ -311,7 +311,7 @@ def exercise(page, args):
     page.wait_for_function("document.querySelector('canvas').width === 360")
     click("Points","All","Align","Gap Y")
     expect(button("Apply")).to_be_enabled()
-    for name in ("Left","Right","Top","Bottom","Gap X","Gap Y","Align","Avg X","Avg Y","Apply","Cancel"):
+    for name in ("Left","Right","Top","Bottom","Gap X","Gap Y","Align","Nodes","Turn","Apply","Cancel"):
         expect(button(name)).to_be_in_viewport()
         assert button(name).bounding_box()["width"] >= 44
     capture("points-align-compact")
@@ -528,6 +528,60 @@ def exercise(page, args):
     click("Undo")
     assert export()==before
     print("Passed batch insertion, curve extrema, midpoint sculpt, closed seams, reset, undo, replay and phone")
+
+    # Convert selected tangents, including the edge back to the first node.
+    frame = SVG+b'<path fill="#125e98" d="M180 180H540V450H180Z"/></svg>'
+    load(frame)
+    base = export()
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points","Clear","Align","Handles")
+    expect(button("Smooth")).to_be_disabled()
+    expect(button("Line")).to_be_disabled()
+    page.mouse.click(180,236)
+    expect(button("Symmetric")).to_be_enabled()
+    expect(button("Curve")).to_be_disabled()
+    drag(142,190,580,286)
+    click("Curve","Line","Smooth","Symmetric")
+    capture("points-symmetric")
+    click("Apply","Done")
+    rounded = export("points-symmetric")
+    check_close(numbers(paths(rounded)[0]),[180,180,264,117,456,117,540,180,624,243,540,450,540,450,180,450,180,450,96,243,180,180])
+    reload()
+    assert export()==rounded
+    click("Undo")
+    assert export()==base
+    click("Redo","Edit")
+    page.mouse.click(180,236)
+    click("Path","Points")
+    drag(142,190,580,286)
+    click("Align","Handles","Line","Apply","Done")
+    straight = export("points-straight")
+    check_close(numbers(paths(straight)[0]),[180,180,540,180,624,243,540,450,540,450,180,450,180,450,96,243,180,180])
+    reload()
+    assert export()==straight
+    click("Undo")
+    assert export()==rounded
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export()==straight
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Align","Nodes","Corner","Equal")
+    for name in ("Corner","Smooth","Equal","Line","Curve","Nodes","Turn","Insert","Align","Apply"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"]>=44
+    capture("points-nodes-compact")
+    click("Reset")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==straight
+    print("Passed batch tangents, edge conversion, closing curve, history, editable, compact and reset")
 
     # Opposite winding makes a window, with no bridge to a detached island.
     load(SVG + b'<path fill="#3757aa" d="M50 50H800V460H50Z"/>'

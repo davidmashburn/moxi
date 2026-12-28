@@ -2,6 +2,7 @@
 from moxi import app_host as h
 from moxi_vector.arrange import Alignment
 import point_transform as turn
+from moxi_vector.point_shape import PointShape, shape_points
 from moxi_vector.point_insert import Insertion, insert_points
 from moxi_vector.anchor_set import AnchorSet, AnchorTransform
 from moxi_vector.ink import InkSample, InkVertex
@@ -36,20 +37,30 @@ comptime AT_RIGHT = 638
 comptime AT_TOP = 639
 comptime AT_BOTTOM = 640
 comptime NEW_ONLY = 641
+comptime HANDLES = 645
+comptime CORNER = 646
+comptime SMOOTH = 647
+comptime SYMMETRIC = 648
+comptime LINE = 649
+comptime CURVE = 650
 comptime GUIDE = UInt32(0x6333D8FF)
 comptime WHITE = UInt32(0xFFFFFFFF)
 comptime REGION_LIMIT = 256
 
 
-def control(column: Int, upper: Bool, aligning: Bool, inserting: Bool) -> Int:
+def control(column: Int, upper: Bool, section: Int) -> Int:
     if upper:
-        if inserting:
+        if section == HANDLES:
+            return CORNER+column
+        if section == INSERT:
             return MID+column
-        if aligning:
-            return turn.SHOW if column == 6 else LEFT+column
+        if section == ALIGN:
+            return LEFT+column
         return SCULPT if column == 6 else BOX+column
-    if column == 2 and aligning:
-        return INSERT
+    if section != SHOW and column < 3:
+        if column == 0:
+            return HANDLES
+        return turn.SHOW if column == 1 else INSERT
     if column < 3:
         return MEAN_X+column
     if column == 3:
@@ -70,6 +81,18 @@ def label(id: Int, compact: Bool) -> String:
         return "Clear"
     if id == MOVE:
         return "Move"
+    if id == HANDLES:
+        return "Nodes" if compact else "Handles"
+    if id == CORNER:
+        return "Corner"
+    if id == SMOOTH:
+        return "Smooth"
+    if id == SYMMETRIC:
+        return "Equal" if compact else "Symmetric"
+    if id == LINE:
+        return "Line"
+    if id == CURVE:
+        return "Curve"
     if id == INSERT:
         return "Insert"
     if id == MID:
@@ -116,9 +139,8 @@ struct PointsPanel(Movable):
     var turning: Optional[AnchorTransform]
     var old_pivot: InkVertex
     var mode: Int
-    var inserting: Bool
+    var section: Int
     var new_only: Bool
-    var aligning: Bool
     var add: Bool
     var active: Bool
     var grip: Int
@@ -138,9 +160,8 @@ struct PointsPanel(Movable):
         self.turning = None
         self.old_pivot = InkVertex(0,0,0)
         self.mode = BOX
-        self.inserting = False
+        self.section = SHOW
         self.new_only = False
-        self.aligning = False
         self.add = False
         self.active = False
         self.grip = -1
@@ -158,7 +179,9 @@ struct PointsPanel(Movable):
             return self.message.copy()
         if self.turning:
             return "Tap or drag to set pivot"
-        if self.inserting:
+        if self.section == HANDLES:
+            return String(self.edit.count," of ",self.edit.path.count()," · Select both ends for edges")
+        if self.section == INSERT:
             return String(self.edit.count," of ",self.edit.path.count()," · Insert on selected edges")
         if self.mode == SCULPT:
             return String(self.edit.count," of ",self.edit.path.count()," · Pull a selected point")
@@ -197,14 +220,19 @@ struct PointsPanel(Movable):
         if id == BOX or id == LOOP or ((id == MOVE or id == SCULPT) and self.edit.count):
             self.mode = id
         elif id == ALIGN:
-            self.aligning = not self.aligning
-            self.inserting = False
-        elif id == INSERT:
-            self.inserting = not self.inserting
+            self.section = ALIGN if self.section == SHOW else SHOW
+        elif id == INSERT or id == HANDLES:
+            self.section = ALIGN if self.section == id else id
             self.mode = BOX
+        elif CORNER <= id <= CURVE and self.section == HANDLES:
+            try:
+                if not shape_points(self.edit,book,self.slot,PointShape(id-CORNER)):
+                    self.message = "No edge changed" if id >= LINE else "No handle changed"
+            except:
+                self.message = "Cannot reshape these points"
         elif id == NEW_ONLY:
             self.new_only = not self.new_only
-        elif MID <= id <= AT_BOTTOM and self.inserting:
+        elif MID <= id <= AT_BOTTOM and self.section == INSERT:
             try:
                 var count = insert_points(self.edit,book,self.slot,Insertion(id-MID),self.new_only)
                 if not count:
@@ -225,9 +253,8 @@ struct PointsPanel(Movable):
             try:
                 self.edit = AnchorSet(source,self.first)
                 self.mode = BOX
-                self.inserting = False
+                self.section = SHOW
                 self.new_only = False
-                self.aligning = False
                 self.add = False
             except:
                 self.message = "Select the path again"
@@ -401,23 +428,23 @@ struct PointsPanel(Movable):
             turn.controls(self.turning.value(),x,bottom,width,chrome,panel,paper,accent,self.active)
             return
         h.rect(x-8,bottom-54,width+16,114,12,chrome)
-        var tools = 6 if self.inserting else 7
+        var tools = 5 if self.section == HANDLES else (7 if self.section == SHOW else 6)
         for i in range(tools+7):
             var upper = i < tools
             var step = (width+4)/Float32(tools if upper else 7)
             var column = i if upper else i-tools
-            var id = control(column,upper,self.aligning,self.inserting)
+            var id = control(column,upper,self.section)
             var enabled = not self.active or id == CANCEL
-            if MEAN_X <= id <= BOTH or LEFT <= id <= SPACE_Y or MID <= id <= AT_BOTTOM:
+            if MEAN_X <= id <= BOTH or LEFT <= id <= SPACE_Y or MID <= id <= AT_BOTTOM or id == LINE or id == CURVE:
                 enabled = enabled and self.edit.count >= 2
             if id == SPACE_X or id == SPACE_Y:
                 enabled = enabled and self.edit.count >= 3
-            if id == MOVE or id == SCULPT or id == turn.SHOW:
+            if id == MOVE or id == SCULPT or id == turn.SHOW or CORNER <= id <= SYMMETRIC:
                 enabled = enabled and self.edit.count > 0
             if id == APPLY:
                 enabled = enabled and self.edit.changed > 0 and writable
             var chosen = (self.mode == id or (id == ADD and self.add and self.mode != MOVE and self.mode != SCULPT)
-                          or (id == ALIGN and self.aligning) or (id == INSERT and self.inserting)
+                          or (id == ALIGN and self.section != SHOW) or id == self.section
                           or (id == NEW_ONLY and self.new_only))
             var lit = chosen or id == APPLY
             h.button(Int32(id),x+Float32(column)*step,bottom+8-Float32(54 if upper else 0),step-4,44,

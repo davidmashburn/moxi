@@ -246,6 +246,8 @@ In the same million-mark fixture, Sculpt computed the distances and weights of t
 
 Turning all 4,096 anchors in this fixture took 10 µs to enter Transform, 80–81 µs per preview including validation across 100 rotation changes, and 11 µs for Set in three Mac runs. The nested preview keeps the knots at entry. After Set the draft keeps a new reference for subsequent movements. A changed knot whose handles cannot be reconstructed by translation adds 32 bytes to the journal entry. Turning one point’s handles in place costs 59 bytes in total, excluding framing.
 
+On the same zigzag, smoothing one interior point changed two knot records because its preceding line became a cubic. The draft took 100 µs, encoding took 9 µs and replay took 89–90 µs across three trials. Each edit cost 77 bytes before framing and 11 history units. Converting every edge to a cubic took 172 µs to preview, 99–108 µs to encode and 320–327 µs to replay, with 204,809 bytes and 4,104 history units. These timings cover the model on this Mac. The preview validates the whole path even for one selected point.
+
 Inserting a midpoint on every segment of a closed 2,048-point line path over a million marks took 122–245 µs for the draft, 122–151 µs to encode and 251–304 µs to install it in three runs. Inserting points changes the indexing. Ink saves the resulting path, here 69,669 bytes before framing, and keeps the prior geometry for Undo. Cubics have more control data. Exceeding 4,096 anchors aborts a further insertion without losing the draft.
 
 ### Undoing a merged brush stroke

@@ -114,22 +114,31 @@ def link_handle(mut k: BezierKnot, incoming: Bool, mode: Tangent):
         k.in_y = k.y-y
 
 
-def shape_node(path: BezierPath, index: Int, mode: Tangent) -> PathPatch:
+def shape_node(path: BezierPath, index: Int, mode: Tangent, live_only: Bool = False) -> PathPatch:
     """Retract handles or make a tangent. Keep authored lengths where possible."""
     var n = path.count()
-    var prev = (index+n-1)%n
-    var patch = PathPatch.at(path, prev, PathChange.PAIR)
+    var prev = path.previous_index(index)
+    var patch = PathPatch(PathChange.PAIR,prev,path._knots[prev],path._knots[index])
     ref k = patch.b
     if mode == Tangent.FREE:
-        k.in_x = k.x
-        k.in_y = k.y
-        k.out_x = k.x
-        k.out_y = k.y
+        if not live_only or path.uses_handle(index,True):
+            k.in_x = k.x
+            k.in_y = k.y
+        if not live_only or path.uses_handle(index,False):
+            k.out_x = k.x
+            k.out_y = k.y
         return patch
     var left = path.closed or index > 0
     var right = path.closed or index < n-1
     var a = patch.a if left else k
-    var b = path._knots[(index+1)%n] if right else k
+    var b = path._knots[path.next_index(index)] if right else k
+    if live_only:
+        if left and a.outgoing == BezierKind.LINE:
+            k.in_x = k.x
+            k.in_y = k.y
+        if right and k.outgoing == BezierKind.LINE:
+            k.out_x = k.x
+            k.out_y = k.y
     var incoming = _length(k.x-k.in_x,k.y-k.in_y) if left else Float64(0)
     var outgoing = _length(k.out_x-k.x,k.out_y-k.y) if right else Float64(0)
     # Prefer a real control vector, then the chord, then one incident edge

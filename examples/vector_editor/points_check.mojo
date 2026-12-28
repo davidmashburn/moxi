@@ -128,7 +128,7 @@ def spacing() raises:
     for i in range(5):
         assert d.edit.path._knots[i].x == 0.125
     d.action(book,pts.RESET)
-    assert not d.aligning and d.edit.path._knots == original
+    assert d.section == pts.SHOW and d.edit.path._knots == original
     d.action(book,pts.ALL)
     d.action(book,pts.ALIGN)
     d.action(book,pts.RIGHT)
@@ -373,7 +373,7 @@ def insertion() raises:
     assert book.curves[0]._knots == d.edit.path._knots
     book.undo()
     d.action(book,pts.RESET)
-    assert d.edit.focus == 6 and d.edit.count == 1 and not d.inserting and not d.new_only
+    assert d.edit.focus == 6 and d.edit.count == 1 and d.section == pts.SHOW and not d.new_only
     d.action(book,pts.ALL)
     d.action(book,pts.ALIGN)
     d.action(book,pts.INSERT)
@@ -435,6 +435,164 @@ def double_ring(mut book: Studio, n: Int) raises:
     book.redo()
     assert book.curves[1]._knots == first
     print(n,"older marks. Doubled ring / encode / apply ns",finish-start,t3-t2,t4-t3,"bytes",len(data))
+
+
+def shaping() raises:
+    var book = Studio()
+    var p = import_svg_path("M0 0C10 20 30 40 60 0L120 0L210 0")
+    p._knots[0].in_y = 68
+    p._knots[3].out_y = 93
+    p._knots[1].out_x = 900
+    p._knots[2].in_x = -400
+    var before = p._knots.copy()
+    book.append_curve(p^,0x445599FF,2,0)
+    var d = pts.PointsPanel(book,0,1)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    d.action(book,pts.LINE)
+    assert d.edit.changed == 0
+    d.action(book,pts.SMOOTH)
+    var k = d.edit.path._knots[1]
+    assert k.in_x == 30 and k.in_y == 40 and k.out_x == 72 and k.out_y == -16
+    assert d.edit.path._knots[2].in_x == 120 and d.edit.path._knots[2].in_y == 0
+    assert d.edit.path._knots[0] == before[0] and d.edit.path._knots[3] == before[3]
+    d.action(book,pts.SYMMETRIC)
+    k = d.edit.path._knots[1]
+    assert k.in_x == 39 and k.in_y == 28 and k.out_x == 81 and k.out_y == -28
+    d.action(book,pts.CORNER)
+    assert d.edit.path._knots[1].in_x == 60 and d.edit.path._knots[1].out_x == 60
+    d.action(book,pts.RESET)
+    d.action(book,pts.ALL)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    d.action(book,pts.CURVE)
+    assert d.edit.path._knots[0] == before[0] and d.edit.path._knots[1].in_y == 40
+    assert d.edit.path._knots[1].out_x == 80 and d.edit.path._knots[2].in_x == 100
+    assert d.edit.path._knots[2].out_x == 150 and d.edit.path._knots[3].in_x == 180
+    assert d.edit.path._knots[3].outgoing == BezierKind.LINE
+    d.action(book,pts.CURVE)
+    assert d.message == "No edge changed"
+    var record = wire.encode(book,0,d.edit)
+    assert record[0] == wire.KINDS and len(record) == 159
+    var r = Recovery()
+    r.has_header = True
+    r.apply(book,record.copy())
+    assert book.curves[0]._knots == d.edit.path._knots
+    book.undo()
+    assert book.curves[0]._knots == before
+    for i in range(7):
+        var bad = record.copy()
+        if i == 0:
+            bad[0] = wire.HANDLES
+        elif i == 1:
+            _ = bad.pop()
+        elif i == 2:
+            bad[wire.HEADER+1] = UInt8((wire.EXPLICIT+wire.KIND_MASK)>>8)
+        elif i == 3:
+            bad[wire.HEADER+1] = UInt8((wire.EXPLICIT+wire.TO_LINE)>>8)
+        elif i == 4:
+            bad[wire.HEADER+1] = UInt8(wire.EXPLICIT>>8)
+            bad[wire.HEADER+51] = UInt8(wire.EXPLICIT>>8)
+        elif i == 5:
+            bad[wire.HEADER+101] = UInt8((wire.EXPLICIT+wire.TO_CURVE)>>8)
+        else:
+            bad[wire.HEADER+1] = UInt8((wire.EXPLICIT+wire.TO_CURVE+4096)>>8)
+        var failed = False
+        try:
+            r.apply(book,bad^)
+        except:
+            failed = True
+        assert failed and book.can_redo() and book.curves[0]._knots == before
+    d.action(book,pts.RESET)
+    d.action(book,pts.ALL)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    d.action(book,pts.LINE)
+    d.action(book,pts.CORNER)
+    assert d.edit.changed == 1 and d.edit.path._knots[0].in_y == 68
+    assert d.edit.path._knots[3].out_y == 93
+    var line = wire.encode(book,0,d.edit)
+    assert len(line) == 27 and line[0] == wire.KINDS
+    r.apply(book,line.copy())
+    assert book.curves[0]._knots[0].outgoing == BezierKind.LINE
+    assert len(book.contours[0].indices) == 1
+    book.undo()
+    assert book.curves[0]._knots == before
+    d.action(book,pts.SMOOTH)
+    assert d.edit.path._knots[0].out_x == 20 and d.edit.path._knots[0].out_y == 0
+    assert d.edit.path._knots[3].in_x == 180 and d.edit.path._knots[3].outgoing == BezierKind.LINE
+    assert d.edit.path._knots[1].in_x == 40 and d.edit.path._knots[1].out_x == 80
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.MOVE)
+    _ = d.sample(book,InkSample(1,0,0),1,False,True,False,False)
+    _ = d.sample(book,InkSample(1,30,12),1,False,False,True,False)
+    assert d.edit.path._knots[1].in_x == 70 and d.edit.path._knots[1].out_x == 110
+    assert d.edit.path._knots[1].out_y == 12
+    d.action(book,pts.SCULPT)
+    _ = d.sample(book,InkSample(1,90,12),1,False,True,False,False)
+    _ = d.sample(book,InkSample(1,90,32),1,False,False,True,False)
+    assert d.edit.path._knots[1].out_y == 32
+    d.action(book,turn.SHOW)
+    d.action(book,turn.FLIP_X)
+    d.action(book,turn.SET)
+    assert d.edit.path._knots[1].out_x == d.edit.path._knots[1].x-20
+    wire.decode(book,wire.encode(book,0,d.edit))
+    assert book.curves[0]._knots == d.edit.path._knots
+    book.undo()
+    assert book.curves[0]._knots == before
+    var ring = import_svg_path("M0 0H300V240H0Z M30 30H150V150H30Z",filled=True)
+    ring.even_odd = True
+    book.append_curve(ring^,0x445599FF,2,0,filled=True)
+    var hole = pts.PointsPanel(book,1,4)
+    hole.action(book,pts.ALIGN)
+    hole.action(book,pts.HANDLES)
+    hole.action(book,pts.SMOOTH)
+    var h = hole.edit.path._knots[4]
+    assert h.in_x < 30 and h.in_y > 30 and abs(h.in_x+h.in_y-60)<1e-10
+    assert hole.edit.path._knots[7].outgoing == BezierKind.CUBIC
+    assert hole.edit.path._knots[7].loop == 4 and hole.edit.path._knots[3] == book.curves[1]._knots[3]
+    hole.edit.toggle(30,150,1)
+    hole.action(book,pts.LINE)
+    assert hole.edit.path._knots[7].outgoing == BezierKind.LINE
+    assert hole.edit.path._knots[4].outgoing == BezierKind.CUBIC
+    hole.action(book,pts.INSERT)
+    hole.action(book,pts.MID)
+    hole.action(book,pts.HANDLES)
+    hole.action(book,pts.CURVE)
+    assert hole.edit.count == 3 and hole.edit.path._knots[8].loop == 5
+    assert hole.edit.path._knots[8].outgoing == BezierKind.CUBIC
+    var lens = import_svg_path("M0 0C0 120 120 120 120 0Z",filled=True)
+    book.append_curve(lens^,0x445599FF,2,0,filled=True)
+    var pair = pts.PointsPanel(book,2,0)
+    pair.action(book,pts.ALL)
+    pair.action(book,pts.ALIGN)
+    pair.action(book,pts.HANDLES)
+    pair.action(book,pts.SYMMETRIC)
+    assert pair.edit.path._knots[1].outgoing == BezierKind.CUBIC
+    var prior = pair.edit.path._knots.copy()
+    pair.action(book,pts.CORNER)
+    assert pair.message == "Cannot reshape these points" and pair.edit.path._knots == prior
+
+
+def shape_cost(mut book: Studio, n: Int, all_points: Bool) raises:
+    var d = pts.PointsPanel(book,n,100)
+    if all_points:
+        d.action(book,pts.ALL)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    var t = perf_counter_ns()
+    d.action(book,pts.CURVE if all_points else pts.SMOOTH)
+    var t1 = perf_counter_ns()
+    assert d.edit.changed == (4096 if all_points else 2)
+    var record = wire.encode(book,n,d.edit)
+    var t2 = perf_counter_ns()
+    var before = book.contour_cost
+    wire.decode(book,record)
+    var t3 = perf_counter_ns()
+    assert book.curves[0]._knots == d.edit.path._knots
+    print("Shape",d.edit.count,"nodes. Draft, encode, replay ns",t1-t,t2-t1,t3-t2,
+          "bytes",len(record),"history units",book.contour_cost-before)
+    book.undo()
 
 
 def large(n: Int) raises:
@@ -533,6 +691,8 @@ def large(n: Int) raises:
           t1-t,(t2-t1)//100,t3-t2,t4-t3,t5-t4,t7-t6,"bytes",len(data),"history units sparse/full",cost,full,"spacing ns",t9-t8,
           "sculpt ns",t11-t10,(t12-t11)//100,t13-t12,
           "transform ns",t15-t14,(t16-t15)//100,t17-t16)
+    shape_cost(book,n,False)
+    shape_cost(book,n,True)
     double_ring(book,n+1)
 
 
@@ -542,4 +702,5 @@ def main() raises:
     sculpting()
     transformations()
     insertion()
+    shaping()
     large(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 100)

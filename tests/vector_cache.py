@@ -811,6 +811,11 @@ def exercise(page, args):
     button("Space X").click()
     counts()
     assert page.evaluate("gridPaints+gridClears")==0
+    button("Handles").click()
+    for operation in ("Smooth","Corner","Line","Curve","Symmetric"):
+        button(operation).click()
+        counts()
+        assert page.evaluate("gridPaints+gridClears")==0
     button("Reset").click()
     button("All").click()
     button("Sculpt").click()

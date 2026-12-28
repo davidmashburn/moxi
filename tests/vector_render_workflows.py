@@ -308,6 +308,8 @@ def references():
         "insert-rings": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460V360H200Z"/>',
         "sculpt": '<path fill="none" stroke="#125e98" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M100 220L200 180L300 140L400 180L500 220"/>',
         "sculpt-pen": '<path fill="none" stroke="#125e98" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M100 220L200 170L300 140L400 170L500 220"/>',
+        "points-symmetric": '<path fill="#125e98" d="M180 180C264 117 456 117 540 180C624 243 540 450 540 450H180C180 450 96 243 180 180Z"/>',
+        "points-straight": '<path fill="#125e98" d="M180 180H540C624 243 540 450 540 450H180C180 450 96 243 180 180Z"/>',
         "points-turn": '<path fill="#125e98" d="M290 90C360 150 360 240 270 290L540 180V420H180Z"/>',
         "points-handles": '<path fill="#125e98" d="M240 230C310 290 330 110 380 200L540 180V420H180Z"/>',
         "points-flip": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M460 180H200L280 360H460Z"/>',

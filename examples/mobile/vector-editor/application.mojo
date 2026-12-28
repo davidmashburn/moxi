@@ -4133,7 +4133,7 @@ struct App(h.HostedApp):
             var transform = Bool(draft.turning)
             draft.action(self.studio,id,value)
             if (transform or pts.MEAN_X <= id <= pts.RESET or pts.LEFT <= id <= pts.SPACE_Y
-                    or pts.MID <= id <= pts.AT_BOTTOM):
+                    or pts.MID <= id <= pts.AT_BOTTOM or pts.CORNER <= id <= pts.CURVE):
                 self.refresh_path_preview()
             return
         var slot = draft.slot
