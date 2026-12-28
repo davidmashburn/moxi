@@ -7,6 +7,10 @@ from moxi import (
     ACTION_PRESS,
     ACTION_INCREMENT,
     CompositionEvent,
+    DRAG_BEGIN_KIND,
+    DRAG_UPDATE_KIND,
+    DROP_KIND,
+    DragEvent,
     Event,
     FocusEvent,
     KEY_A,
@@ -422,7 +426,7 @@ def _check_pasted_threshold() raises:
             test_check(app.component.hidden_selected_row_count() == 1)
 
 
-def _check_import_during_brush(accepted: Bool) raises:
+def _check_import_during_brush(accepted: Bool, native_drag: Bool) raises:
     var data = WorkbenchData()
     test_check(data.load_csv_text("key,x,y\n11,1,10\n22,2,20\n").accepted)
     var app = App[DataWorkbenchState](
@@ -435,14 +439,35 @@ def _check_import_during_brush(accepted: Bool) raises:
     down.set_modifiers(MOD_SHIFT)
     _ = app.dispatch(Event(down))
     test_check(app.component.scatter_view.runtime.brushing)
+    if native_drag:
+        # The native window switches to drag events after crossing its threshold.
+        var middle = Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+        for kind in [DRAG_BEGIN_KIND, DRAG_UPDATE_KIND]:
+            var drag = Event(DragEvent(kind, middle))
+            drag.modifiers = MOD_SHIFT
+            _ = app.dispatch(drag)
+        test_check(app.component.scatter_view.runtime.brush_current.x == middle.x)
+        test_check(app.component.scatter_view.runtime.brush_current.y == middle.y)
+        test_check(app.component.selected_row_count() == 0)
     var csv = String("key,x,y\n101,3,30\n202,4,40\n")
     if not accepted:
         csv = "key,x,y\n11,3,30\n11,4,40\n"
     test_check(app.component.load_csv_text(csv).accepted == accepted)
     app.rebuild()
-    _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, end)))
+    if native_drag:
+        var drop = Event(DragEvent(DROP_KIND, end))
+        drop.modifiers = MOD_SHIFT
+        _ = app.dispatch(drop)
+    else:
+        _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, end)))
+    test_check(app.pressed_id() == -1)
+    test_check(not app.component.scatter_view.runtime.brushing)
+    _ = app.dispatch(Event(PointerEvent(POINTER_MOVE_KIND, start)))
     test_check(not app.component.scatter_view.runtime.brushing)
     test_check(app.component.selected_row_count() == (0 if accepted else 2))
+    if not accepted:
+        test_check(app.component.data.is_selected_key(11))
+        test_check(app.component.data.is_selected_key(22))
     if accepted:
         _ = app.dispatch(Event(down))
         _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, end)))
@@ -483,8 +508,9 @@ def _check_import_during_press(target: Int, accepted: Bool, reuse: Bool) raises:
 
 
 def _check_import_during_presses() raises:
-    _check_import_during_brush(True)
-    _check_import_during_brush(False)
+    for native_drag in [False, True]:
+        _check_import_during_brush(True, native_drag)
+        _check_import_during_brush(False, native_drag)
     for target in [
         DATA_WORKBENCH_TABLE_ROW_BASE,
         DATA_WORKBENCH_SCATTER_CANVAS_ID,

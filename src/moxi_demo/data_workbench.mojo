@@ -19,6 +19,9 @@ from moxi import (
     Color,
     ColumnView,
     Component,
+    DRAG_BEGIN_KIND,
+    DRAG_UPDATE_KIND,
+    DROP_KIND,
     Event,
     KEY_DOWN_KIND,
     MOD_COMMAND,
@@ -541,6 +544,9 @@ struct DataWorkbenchState(Component):
             event.kind == CLICK_KIND
             or event.kind == POINTER_DOWN_KIND
             or event.kind == POINTER_MOVE_KIND
+            or event.kind == DRAG_BEGIN_KIND
+            or event.kind == DRAG_UPDATE_KIND
+            or event.kind == DROP_KIND
             or event.kind == POINTER_UP_KIND
             or event.kind == POINTER_CANCEL_KIND
         ):
@@ -852,7 +858,11 @@ struct DataWorkbenchState(Component):
                 or event.target == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID
             ):
                 self._selection_press = event.target
-        elif event.kind == POINTER_CANCEL_KIND or event.kind == POINTER_UP_KIND:
+        elif (
+            event.kind == POINTER_CANCEL_KIND
+            or event.kind == POINTER_UP_KIND
+            or event.kind == DROP_KIND
+        ):
             self._selection_press = -1
             self._press_retired = False
         elif event.kind == CLICK_KIND and event.target == self._selection_press:
@@ -1020,7 +1030,7 @@ struct DataWorkbenchState(Component):
         var result = self.data.load_csv_text(contents)
         if result.accepted:
             self._press_retired = self._selection_press != -1
-            # A captured release outside the scatter remains a pointer-up.
+            # A captured release may still arrive after the import.
             self.scatter_view.runtime.brushing = False
             self.x_field = self.data.field_name(0)
             self.y_field = self.data.field_name(1) if self.data.field_count() > 1 else self.x_field
