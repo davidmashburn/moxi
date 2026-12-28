@@ -69,6 +69,21 @@ struct _FitSum(Copyable, Movable):
         return result
 
 
+def csv_float32(value: Float32) -> String:
+    """Keep compact CSV cells where their decimal text recovers the stored value."""
+    var text = String(value)
+    if not isfinite(value):
+        return text^
+    # The short Float32 formatter can round a decimal across the midpoint
+    # to an adjacent value. Widen only cells that need additional digits.
+    try:
+        if Float32(Float64(text)) == value:
+            return text^
+    except:
+        pass
+    return String(Float64(value))
+
+
 def _csv_text(value: String) -> String:
     """Quote a CSV field, preserving commas/newlines and doubling quotes."""
     var result = String(chr(34))
@@ -1579,12 +1594,12 @@ struct PlotDataTable(ImplicitlyCopyable):
         for index in range(self.row_count()):
             result += String(self.keys[index], ",")
             if self.x_valid[index]:
-                result += String(self.x_values[index])
+                result += csv_float32(self.x_values[index])
             else:
                 result += "null"
             result += ","
             if self.y_valid[index]:
-                result += String(self.y_values[index])
+                result += csv_float32(self.y_values[index])
             else:
                 result += "null"
             for column_index in range(len(self.columns)):
@@ -1602,7 +1617,7 @@ struct PlotDataTable(ImplicitlyCopyable):
                 elif self.columns[column_index].kind == COLUMN_FLOAT64:
                     result += String(self.columns[column_index].float64_values[index])
                 elif self.columns[column_index].kind == COLUMN_FLOAT32:
-                    result += String(self.columns[column_index].float_values[index])
+                    result += csv_float32(self.columns[column_index].float_values[index])
                 elif self.columns[column_index].kind == COLUMN_BOOL:
                     result += "true" if self.columns[column_index].bool_values[index] else "false"
                 else:

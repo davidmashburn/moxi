@@ -23,6 +23,7 @@ from moxi_plot.plot_data import (
     COLUMN_INT64,
     COLUMN_TIMESTAMP,
     COLUMN_DURATION,
+    csv_float32,
 )
 
 
@@ -700,7 +701,7 @@ struct WorkbenchData(ImplicitlyCopyable):
                 result += ","
                 var offset = row * self.field_count() + field
                 if self.valid[offset]:
-                    result += String(self.values[offset])
+                    result += csv_float32(self.values[offset])
             result += "\n"
         return result
 

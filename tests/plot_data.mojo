@@ -17,7 +17,19 @@ from moxi_plot import (
 )
 
 
-def main():
+def main() raises:
+    var precise = PlotDataTable()
+    var small = Float32(1.8143800820083272e-29)
+    test_check(precise.append_with_key(7, small, -small))
+    test_check(precise.add_float_column("weight"))
+    test_check(precise.set_float_field("weight", 0, small))
+    var encoded = precise.csv()
+    var lines = encoded.split("\n")
+    var cells = lines[1].split(",")
+    test_check(Float32(Float64(cells[1])) == small)
+    test_check(Float32(Float64(cells[2])) == -small)
+    test_check(Float32(Float64(cells[3])) == small)
+
     var quoted = PlotDataTable()
     test_check(quoted.add_string_column('label,"quote"'))
     test_check(quoted.add_category_column("kind"))

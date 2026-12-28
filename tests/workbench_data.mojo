@@ -109,6 +109,14 @@ def _check_sorted_filter_edits():
 
 
 def main() raises:
+    var small = WorkbenchData()
+    test_check(small.load_csv("key,a,b\n7,1.8143800820083272e-29,-1.8143800820083272e-29\n").accepted)
+    test_check(small.select_key(7))
+    var copy_small = WorkbenchData()
+    test_check(copy_small.load_csv(small.export_selected_csv()).accepted)
+    for name in ["a", "b"]:
+        test_check(copy_small.value_at(name, 0) == small.value_at(name, 0))
+
     _check_sorted_filter_edits()
     _check_selection_projections()
     var fixture = make_workbench_fixture()
