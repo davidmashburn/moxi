@@ -2638,11 +2638,11 @@ struct Plot:
                 or self.series[series_index].kind == PLOT_COLUMN
                 or self.series[series_index].kind == PLOT_HISTOGRAM
             ):
-                var bar_width = self.plot_area.width / Float32(
+                var default_bar_width = self.plot_area.width / Float32(
                     self.series[series_index].count() * 2
                 )
-                if bar_width < 2.0:
-                    bar_width = 2.0
+                if default_bar_width < 2.0:
+                    default_bar_width = 2.0
                 for point_index in range(self.series[series_index].count()):
                     var point = self._screen_point(
                         self.series[series_index].points[point_index]
@@ -2651,6 +2651,7 @@ struct Plot:
                     var point_color = self.series[series_index].color
                     if source_point.has_color:
                         point_color = source_point.color
+                    var bar_width = default_bar_width
                     var bar_left = point.x - bar_width * 0.5
                     if source_point.has_x2:
                         var extent_point = source_point

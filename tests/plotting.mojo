@@ -10,6 +10,10 @@ from moxi import (
     test_check,
 )
 from moxi_plot import (
+    CHANNEL_X2,
+    PlotDataTable,
+    PlotSpec,
+    plot_from_spec,
     PLOT_BAR,
     PLOT_COLUMN,
     PLOT_HISTOGRAM,
@@ -645,7 +649,36 @@ def check_panel_baselines() raises:
                     test_check(found)
 
 
+def check_mixed_bar_widths() raises:
+    for kind in [PLOT_BAR, PLOT_COLUMN, PLOT_HISTOGRAM]:
+        var data = PlotDataTable()
+        test_check(data.add_float_column("x2"))
+        test_check(data.append_with_key(100, 1, 1))
+        test_check(data.set_float_field("x2", 0, 2))
+        var spec = PlotSpec()
+        var layer = spec.add_layer(kind, "explicit then default", "x", "y", Color(1, 0, 0, 1))
+        test_check(spec.encode(layer, CHANNEL_X2, "x2"))
+        var plot = plot_from_spec(spec, data, Rect(0, 0, 640, 480))
+        var series_id = plot.series[0].id
+        test_check(plot.add_point_with_key(series_id, 4, 2, 101))
+        plot.set_x_domain(0, 10)
+        plot.set_y_domain(0, 4)
+        var packet = plot.build_render_packet()
+        var scene = plot.build_scene()
+        test_check(packet.instance_count() == 2)
+        var bounds = packet.instance(1).bounds
+        test_check(abs(bounds.width - plot.plot_area.width / 4) < 0.01)
+        var found = False
+        for command in scene.commands:
+            if command.id == 1000 + series_id * 100 + 1:
+                test_check(abs(command.bounds.x - bounds.x) < 0.01)
+                test_check(abs(command.bounds.width - bounds.width) < 0.01)
+                found = True
+        test_check(found)
+
+
 def main() raises:
+    check_mixed_bar_widths()
     check_panel_baselines()
     check_reversed_panels()
     check_independent_scale_updates()
