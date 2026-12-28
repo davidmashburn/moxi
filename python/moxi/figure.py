@@ -118,6 +118,7 @@ def _bin_axis(values: Sequence[float], bins: int) -> Tuple[float, float, float, 
     return low, high, width, indices
 
 
+_AREA_MARKS = frozenset({"area", "band"})
 _HEAT_MARKS = frozenset({"heatmap", "hexbin"})
 _BODY_MARKS = frozenset({"grouped_bar", "stacked_bar", "waterfall", "candlestick"})
 _BINNED_RECT_MARKS = _HEAT_MARKS | {"histogram"}
@@ -201,16 +202,13 @@ class _Geometry:
 
     reverse_y: bool = False
 
-    def bar_baseline(self, top: float, height: float) -> float:
+    def zero_baseline(self, top: float, height: float) -> float:
         """Project zero on the same axis as the row, clamped to the plot."""
         low, high = self.y_domain
         if low == high and low != 0:
             return top + height if (low > 0) != self.reverse_y else top
         offset = _point_scale(0.0, self.y_domain, height, not self.reverse_y)
         return top + max(0.0, min(height, offset))
-
-    def area_baseline(self, top: float, height: float) -> float:
-        return top if self.reverse_y else top + height
 
     def paint_points(self) -> List[Tuple[float, float]]:
         # Polyline vertices belong to one stroke. Keep the individual segments
@@ -1688,10 +1686,10 @@ class Figure:
             elif geometry.kind == "line" and len(points) > 1:
                 points_text = " ".join(f"{x:g},{y:g}" for x, y in points)
                 parts.append(f'<polyline points="{points_text}" fill="none" stroke="{self._svg_style(geometry, layer, 0)}" stroke-width="{layer.line_width:g}" data-mark="{layer.mark}"/>')
-            elif layer.mark == "area" and points:
-                outline = _area_outline(points, geometry.area_baseline(top, plot_height))
+            elif layer.mark in _AREA_MARKS and points:
+                outline = _area_outline(points, geometry.zero_baseline(top, plot_height))
                 path = "M " + " L ".join(f"{x:g} {y:g}" for x, y in outline) + " Z"
-                parts.append(f'<path d="{path}" fill="{color}" stroke="none" data-mark="area"/>')
+                parts.append(f'<path d="{path}" fill="{color}" stroke="none" data-mark="{layer.mark}"/>')
             elif geometry.kind == "errors":
                 for index, (x, lower, upper) in enumerate(geometry.errors):
                     error_color = self._svg_style(geometry, layer, index)
@@ -1727,7 +1725,7 @@ class Figure:
                     parts.append(f'<rect x="{x0:g}" y="{y0:g}" width="{max(minimum, x1-x0):g}" height="{max(minimum, y1-y0):g}" fill="{self._svg_style(geometry, layer, index)}" data-mark="{layer.mark}"/>')
             elif layer.mark in {"bar", "column", "histogram"}:
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
-                baseline = geometry.bar_baseline(top, plot_height)
+                baseline = geometry.zero_baseline(top, plot_height)
                 for x, y in points:
                     parts.append(f'<rect x="{x-bar_width/2:g}" y="{min(y, baseline):g}" width="{bar_width:g}" height="{abs(baseline-y):g}" fill="{color}" data-mark="{layer.mark}"/>')
             elif layer.mark == "box":
@@ -1806,13 +1804,13 @@ class Figure:
                         continue
                     raster.rect(x0, y0, max(geometry.rect_min_size, x1 - x0), max(geometry.rect_min_size, y1 - y0), self._rgba_style(geometry, layer, index))
             elif layer.mark in {"bar", "column", "histogram"}:
-                baseline = geometry.bar_baseline(top, plot_height)
+                baseline = geometry.zero_baseline(top, plot_height)
                 width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     if baseline != y:
                         raster.rect(x - width / 2, min(y, baseline), width, abs(baseline - y), color)
-            elif layer.mark == "area" and points:
-                raster.area(_area_outline(points, geometry.area_baseline(top, plot_height)), color)
+            elif layer.mark in _AREA_MARKS and points:
+                raster.area(_area_outline(points, geometry.zero_baseline(top, plot_height)), color)
             elif layer.mark == "box":
                 for x, y in points:
                     height = max(4.0, plot_height / 12.0)
@@ -1883,8 +1881,8 @@ class Figure:
                 state = stroke_state(line_color[3] * self._geometry_opacity(geometry, layer, 0))
                 # Keep joins and self-intersections in one stroke, with SVG's miter limit.
                 commands.append(f"q /{state} gs {line_stroke} RG {_pdf_extent(width)} w 4 M {path} S Q")
-            elif layer.mark == "area" and points:
-                outline = _area_outline(points, geometry.area_baseline(top, plot_height))
+            elif layer.mark in _AREA_MARKS and points:
+                outline = _area_outline(points, geometry.zero_baseline(top, plot_height))
                 x0, y0 = outline[0]
                 path = " ".join(f"{x:g} {self.height-y:g} l" for x, y in outline[1:])
                 state = fill_state(alpha * layer.opacity)
@@ -1958,7 +1956,7 @@ class Figure:
                         self._geometry_color(geometry, layer, index), self._geometry_opacity(geometry, layer, index),
                     ))
             elif layer.mark in {"bar", "column", "histogram"}:
-                baseline = geometry.bar_baseline(top, plot_height)
+                baseline = geometry.zero_baseline(top, plot_height)
                 bar_width = max(2.0, plot_width / max(1, len(points)) * 0.7)
                 for x, y in points:
                     commands.append(rectangle(
