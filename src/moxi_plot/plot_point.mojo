@@ -332,6 +332,10 @@ struct PlotScale(ImplicitlyCopyable):
                 lower = 0.000001
             if upper <= lower:
                 upper = lower * 10.0
+                if not isfinite(upper) and isfinite(lower):
+                    # Near the finite limit, expand the decade downward.
+                    upper = lower
+                    lower *= 0.1
         if lower == upper:
             # A half-unit pad can round away on finite translated domains.
             var padding = abs(lower) * 0.00000011920928955078125
@@ -396,6 +400,8 @@ struct PlotScale(ImplicitlyCopyable):
         return (self.map(value) - self.pixel_min) / span
 
     def domain_is_valid(self) -> Bool:
+        if not isfinite(self.data_min) or not isfinite(self.data_max):
+            return False
         if self.data_max <= self.data_min:
             return False
         if self.kind == SCALE_LOG and self.data_min <= 0.0:

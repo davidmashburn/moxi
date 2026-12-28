@@ -1,6 +1,6 @@
 """Statistical plot recipes and derived-table contract tests."""
 
-from std.math import isfinite
+from std.math import inf, isfinite
 from moxi_plot import PlotScale
 from moxi_plot.plot_point import SCALE_LOG, SCALE_SYMLOG
 
@@ -17,6 +17,8 @@ from moxi_plot import (
 
 
 def check_constant_magnitudes():
+    test_check(not PlotScale(1, inf[DType.float32](), 0, 100).domain_is_valid())
+    test_check(not PlotScale(-inf[DType.float32](), 1, 0, 100).domain_is_valid())
     var values: List[Float32] = [0.0, 100000000.0, -100000000.0, 1e38, -1e38, 3.4028234663852886e38, -3.4028234663852886e38]
     for value in values:
         if value != 0.0:
@@ -28,6 +30,12 @@ def check_constant_magnitudes():
                 test_check(axis.map(axis.data_min) == 0)
                 test_check(axis.map(axis.data_max) == 100)
                 test_check(axis.inverse(axis.map(value)) == value)
+                if kind == SCALE_LOG:
+                    axis.set_domain(value, value)
+                    test_check(axis.domain_is_valid() and axis.data_min <= value and axis.data_max >= value)
+                    test_check(isfinite(axis.data_max) and axis.inverse(axis.map(value)) == value)
+                    for index in range(6):
+                        test_check(isfinite(axis.tick(index, 5)))
         var source = PlotDataTable()
         for row in range(4):
             _ = source.append_with_key(101+row, value, value)
