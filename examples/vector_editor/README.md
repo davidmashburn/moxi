@@ -97,4 +97,4 @@ Set `MOXI_VECTOR_INKSCAPE=1` for the optional Inkscape round-trip checks. The Py
 
 ## Scope
 
-This prototype covers freehand illustration, editable paths, selection and interchange. It has no full SVG DOM, text layout, mesh gradients, compound-path boolean tools, blend effects, Illustrator file reader or print workflow. A million simple objects in a benchmark does not establish a million arbitrary paths on iPad. Read the [performance notes](performance.md) for what was measured and which limits can be reached first. Physical Pencil latency, palm rejection, memory pressure and sustained frame pacing require hardware measurements.
+This prototype covers freehand illustration, editable paths, selection and interchange. It has no full SVG DOM, text layout, mesh gradients, live Pathfinder stacks, Illustrator file reader or print workflow. A million simple objects in a benchmark does not establish a million arbitrary paths on iPad. Read the [performance notes](performance.md) for what was measured and which limits can be reached first. Physical Pencil latency, palm rejection, memory pressure and sustained frame pacing require hardware measurements.

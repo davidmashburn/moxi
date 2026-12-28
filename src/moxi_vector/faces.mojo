@@ -6,12 +6,12 @@ Removing both directions of a selected seam joins adjacent regions.
 """
 from std.math import atan2
 from .ink import InkVertex
-from .fill import _on_segment, _location
-from .polygon import _turn, _validate, _same
+from .fill import _on_segment, _location, contour_winding
+from .polygon import _turn, _validate, _same, polygon_points
 from .contours import shifted
 from .boolean import BooleanOp, _region, validate_boundary, Overlay, split_overlay, _inside, _empty_links, _keep, boundary_path
 from .curve_mix import CurveSources
-from .boolean import MAX_BOOLEAN_VERTICES
+from .boolean import MAX_BOOLEAN_VERTICES, _nesting
 from .bezier import BezierPath
 
 comptime MAX_FACES = 64
@@ -27,7 +27,7 @@ struct Side(ImplicitlyCopyable):
 
 
 def _emit(mut sides: List[Side], graph: Overlay, links: List[Int], other: List[Int],
-          opposite: List[InkVertex], second: Bool) raises:
+          opposite: List[List[InkVertex]], second: Bool) raises:
     for i in range(len(links)):
         var j = links[i]
         if j < 0:
@@ -176,20 +176,47 @@ struct Faces(Movable):
         return boundary_path(self.pool,result,incoming)
 
 
-def _pieces(mut pieces: List[BezierPath], var path: BezierPath, nested: Bool) raises:
+def _pieces(mut pieces: List[BezierPath], var path: BezierPath) raises:
     if not path.count():
         return
-    # Two simple inputs can enclose an uncut hole only in containment.
-    # Keep that ring intact. With crossing boundaries each cycle instead
-    # describes a separate painted island. Refuse a stray clockwise cycle.
-    if not path.compound() or nested:
+    if not path.compound():
         pieces.append(path^)
         return
+    # The normalized region alternates islands and holes. Assign each hole
+    # only to the island one level above it, independent of traversal order.
+    var rings = List[List[InkVertex]]()
+    var starts = List[Int]()
     var start = 0
     while start < path.count():
-        var island = path.contour(start)
-        validate_boundary(island)
-        start += island.count()
+        starts.append(start)
+        var ring = path.contour(start)
+        rings.append(polygon_points(ring,0,0))
+        start += ring.count()
+    starts.append(start)
+    var depth = List[Int]()
+    _ = _nesting(rings,depth)
+    var islands = 0
+    for d in depth:
+        islands += Int(d%2 == 0)
+    if islands == 1:
+        # Preserve even a hole-first order. Saved node edits address the
+        # original Divide result by index, including old containment cuts.
+        pieces.append(path^)
+        return
+    for i in range(len(rings)):
+        if depth[i]%2:
+            continue
+        var island = path.contour(starts[i])
+        for j in range(len(rings)):
+            if depth[j] != depth[i]+1:
+                continue
+            var p = rings[j][0]
+            if contour_winding(rings[i],p.x,p.y)[0]:
+                if not island.compound():
+                    island.close_loop(0)
+                for k in range(starts[j],starts[j+1]):
+                    island.append_knot(path._knots[k])
+        island.validate_loops()
         pieces.append(island^)
 
 
@@ -228,11 +255,6 @@ struct Division(Movable):
         _ = _region(graph,BooleanOp.MINUS_FRONT,lower,True,curves)
         if not upper.count() and not lower.count():
             raise Error("Identical areas")
-        var nested = True
-        for i in range(len(graph.pool)):
-            if graph.first[i] >= 0 and graph.second[i] >= 0:
-                nested = False
-                break
         # The overlay is relative to the upper path. Moving lower pieces
         # back lets them reuse the original gradient and placement exactly.
         if not curves and lower.count() and (dx != 0 or dy != 0):
@@ -241,9 +263,9 @@ struct Division(Movable):
             validate_boundary(lower)
         self.front = List[BezierPath]()
         self.back = List[BezierPath]()
-        _pieces(self.front,common^,False)
-        _pieces(self.front,upper^,nested)
-        _pieces(self.back,lower^,nested)
+        _pieces(self.front,common^)
+        _pieces(self.front,upper^)
+        _pieces(self.back,lower^)
         if curves:
             # Use the proxy coordinates through island extraction. Both sides
             # of a seam now reference exactly the same original parameter cut.

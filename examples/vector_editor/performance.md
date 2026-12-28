@@ -220,6 +220,12 @@ While Merge is on, a suitable last shape on a large active layer draws after its
 
 [Erase fill](erase_fill_check.mojo) cuts across a translated, outlined ellipse with a gradient and one million older marks. Three Mac runs with assertions enabled took 157–161 µs to build the two-island path, 2 µs to encode its 561-byte journal entry and 15–18 µs to replay it. Peak process RSS was about 168 MiB including the drawing. This is a two-point blade on an already selected curve. It excludes picking, rendering and storage I/O. Freehand sweeps may require more time or exceed the overlay budget.
 
+### Repeated cuts in a panel
+
+Boolean operations and Divide limit the two complete inputs to 256 nodes, including proxy samples, and their split graph to 512 vertices. The work compares edges within this pair. It never tests the panel against every object in the layer. Divide also checks the nesting of the result loops to assign holes to their painted islands.
+
+In three native runs of `boolean_check --million` on this Mac, cutting a second rectangular window above a million dot strokes took 11–14 µs. This includes decoding the 10-byte edit, resolving the outlines, updating the drawing and recording undo. It excludes selecting the pair, host I/O and painting. The inputs were an eight-node panel and a translated four-node rectangle. This does not predict the cost of a dense intersection.
+
 ### Selecting and moving points
 
 `points_check --million` edits a 4,096-anchor zigzag above a million dot strokes on this Mac. Three native trials with assertions enabled took 16 µs to initialize the draft and averaged 2.67 µs per update of two selected points over 100 drag samples. A 256-vertex lasso surrounding the whole path took 1.85–1.87 ms on release. Applying a two-point edit from its 45-byte record took 74 µs before the sparse undo optimization. Measurements exclude rendering, storage I/O and host input latency. They do not predict device frame times.

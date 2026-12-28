@@ -1,4 +1,11 @@
 """Editable polygon boundaries or no change, including replay and undo."""
+from std.sys import argv
+from std.time import perf_counter_ns
+from moxi_vector.ink import InkVertex
+from moxi_vector.studio import Mark
+from moxi_vector.faces import Division
+from moxi_vector.svg_import import import_svg_path
+import contour_wire
 from moxi_vector.bezier import BezierPath, BezierKind
 from moxi_vector.boolean import BooleanOp, combine_polygons
 from moxi_vector.gradient import Gradient
@@ -27,7 +34,7 @@ def contains(path: BezierPath, x: Float64, y: Float64) -> Bool:
             start = i+1
         if (a.y > y) != (b.y > y) and x < a.x+(b.x-a.x)*(y-a.y)/(b.y-a.y):
             winding += 1 if b.y > a.y else -1
-    return winding != 0
+    return abs(winding)%2 != 0 if path.even_odd else winding != 0
 
 
 def verify(a: BezierPath, b: BezierPath, op: BooleanOp, count: Int = 0) raises:
@@ -325,7 +332,107 @@ def division() raises:
     refused_record(limited,boolean_wire.encode(1,0,BooleanOp.DIVIDE))
 
 
+def windows() raises:
+    var side = rect(9,-1,4,18)
+    for rule in [False,True]:
+        for reverse in [False,True]:
+            var panel = rect(0,0,16,16,reverse)
+            panel.close_loop(0)
+            for hole in [2,11]:
+                var start = panel.count()
+                var part = rect(Float64(hole),2,3,5,reverse)
+                for k in part._knots:
+                    panel.append_knot(k)
+                panel.close_loop(start)
+            panel.even_odd = rule
+            for op in [BooleanOp.UNION,BooleanOp.INTERSECT,BooleanOp.MINUS_FRONT,BooleanOp.EXCLUDE]:
+                verify(panel,side,op)
+                verify(side,panel,op)
+            var pieces = Division(side,panel,0,0)
+            # The right window opens into a notch, the left stays enclosed.
+            assert len(pieces.back) == 2
+            var left = 0 if contains(pieces.back[0],1,1) else 1
+            assert pieces.back[left].compound() == rule and not pieces.back[1-left].compound()
+            assert contains(pieces.back[left],3,4) != rule
+            assert contains(pieces.back[1-left],13.5,4) != rule
+    # A small front rectangle inside a large back one starts the remaining
+    # back piece at its hole. Preserve the saved index of every node.
+    var old = Division(rect(2,2,2,2),rect(0,0,8,8),0,0)
+    assert len(old.back) == 1 and old.back[0]._knots[0].x == 2
+    assert old.back[0]._knots[4].x == 0 and old.back[0]._knots[3].loop == 4
+    var rings = import_svg_path("M0 0H18V18H0Z M2 2V16H16V2Z M4 4H14V14H4Z M6 6V12H12V6Z")
+    var belt = import_svg_path("M8 -2H9V20H8Z M10 -2H11V20H10Z")
+    for op in [BooleanOp.UNION,BooleanOp.INTERSECT,BooleanOp.MINUS_FRONT,BooleanOp.MINUS_BACK,BooleanOp.EXCLUDE]:
+        verify(rings,belt,op)
+        verify(belt,rings,op)
+    var divided = Division(rect(-2,-2,22,22),rings,0,0)
+    # Two rings of common paint, then two more rings and the center.
+    assert len(divided.front) == 5 and not len(divided.back)
+    for i in range(5):
+        assert divided.front[i].compound() == (i != 4)
+    for x in range(18):
+        var hits = 0
+        for j in range(len(divided.front)):
+            hits += Int(contains(divided.front[j],Float64(x)+0.25,9))
+        assert hits == 1
+    # A + + - - stack only changes coverage twice. Do not reverse or
+    # discard the middle loops until all four windings have been measured.
+    var deep = import_svg_path("M0 0H18V18H0Z M2 2H16V16H2Z M4 4V14H14V4Z M6 6V12H12V6Z")
+    verify(deep,rect(-2,-2,22,22),BooleanOp.INTERSECT,8)
+    refuses(rings,rect(7,7,1,1),BooleanOp.MINUS_FRONT)
+    refuses(import_svg_path("M0 0H6V6H0Z M4 4H8V8H4Z"),side,BooleanOp.UNION)
+    refuses(import_svg_path("M0 0H6V6H0Z M6 6H8V8H6Z"),side,BooleanOp.UNION)
+    var arch = import_svg_path("M0 0C0 -5 18 -5 18 0V18H0Z M2 2V6H6V2Z")
+    refuses(arch,side,BooleanOp.UNION)
+    var sampled = combine_polygons(arch,side,0,0,BooleanOp.MINUS_FRONT,0.1)
+    assert not contains(sampled,3,3) and contains(sampled,1,-0.5)
+    assert not contains(sampled,10,4) and contains(sampled,17,4)
+    var book = Studio()
+    book.append_curve(import_svg_path("M0 0H18V18H0Z M20 0H38V18H20Z"),0x112233FF,2,0,filled=True)
+    book.append_curve(import_svg_path("M0 0H5V4H0Z M20 0C20 -1 25 -1 25 0V4H20Z"),0x778899FF,2,0,filled=True)
+    assert book.move_marks([1],2,3)
+    var before = book.curves[0]._knots.copy()
+    contour_wire.decode(book,contour_wire.encode(1,0,contour_wire.FLIP_FRONT))
+    ref result = book.curves[0]
+    assert result.count() == 16 and result._knots[15].loop == 4
+    assert result._knots[11].x == 2 and result._knots[11].y == 3
+    assert result._knots[14].outgoing == BezierKind.CUBIC and result._knots[14].out_y == 2
+    assert not contains(result,3,4) and not contains(result,23,4)
+    var saved = result._knots.copy()
+    book.undo()
+    assert book.curves[0]._knots == before and book.visible_count() == 2
+    book.redo()
+    assert book.curves[0]._knots == saved and book.visible_count() == 1
+
+
+def repeat_cut(n: Int) raises:
+    var book = Studio()
+    for i in range(n):
+        var dot: List[InkVertex] = [InkVertex(Float64(i%1000),Float64(i//1000),1)]
+        book.append_mark(Mark(dot^,0x112233FF))
+    book.append_curve(rect(0,0,18,18),0x123456FF,2,0,filled=True)
+    book.append_curve(rect(2,2,4,4),0x456789FF,2,0,filled=True)
+    book.append_curve(rect(2,2,4,4),0xABCDEFff,2,0,filled=True)
+    assert book.move_marks([n+2],10,0)
+    assert book.boolean_paths(n+1,n,BooleanOp.MINUS_FRONT) == n
+    var original = book.curves[0]._knots.copy()
+    var record = boolean_wire.encode(n+2,n,BooleanOp.MINUS_FRONT)
+    var start = perf_counter_ns()
+    boolean_wire.decode(book,record)
+    var finished = perf_counter_ns()
+    var after = book.curves[0]._knots.copy()
+    assert len(after) == 12 and book.visible_count() == n+1
+    assert not contains(book.curves[0],3,3) and not contains(book.curves[0],13,3)
+    book.undo()
+    assert book.curves[0]._knots == original and book.visible_count() == n+2
+    book.redo()
+    assert book.curves[0]._knots == after
+    print(n,"older marks. Second window including history ns",finished-start,"bytes",len(record))
+
+
 def main() raises:
+    windows()
+    repeat_cut(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 100)
     division()
     irregular()
     for op in [BooleanOp.UNION,BooleanOp.INTERSECT,BooleanOp.MINUS_FRONT,BooleanOp.MINUS_BACK,BooleanOp.EXCLUDE]:

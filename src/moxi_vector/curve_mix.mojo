@@ -425,7 +425,7 @@ struct CurveSources(Movable):
             raise Error("Shared source vertex")
         var edges = _edges(left)
         var more = _edges(right)
-        _split_pairs(pool,left,right,edges,more)
+        _split_pairs(pool,edges,more)
         var count = len(pool)
         var ai = _owners(edges,count,0)
         var bi = _owners(more,count,mid)
@@ -449,7 +449,11 @@ struct CurveSources(Movable):
         self.record(mesh.pieces,edges,0,ta)
         self.record(mesh.pieces,more,mid,tb)
         swap(self.sources,mesh.sources)
-        return Overlay(pool^,a^,b^,_links(edges,count),_links(more,count))
+        var first = List[List[InkVertex]]()
+        var second = List[List[InkVertex]]()
+        first.append(a^)
+        second.append(b^)
+        return Overlay(pool^,first^,second^,_links(edges,count),_links(more,count))
 
 
 def combine_curves(target: BezierPath, other: BezierPath, dx: Float64, dy: Float64,

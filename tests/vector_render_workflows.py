@@ -221,6 +221,14 @@ def references():
                     '<rect fill="#eb7740" x="230" y="50" width="80" height="400"/>'),
         "exclude": ('<path fill="#eb7740" fill-rule="evenodd" '
                     'd="M100 100H380V310H100Z M250 120H550V350H250Z"/>'),
+        "two-windows": ('<path fill="#1c8875" fill-rule="evenodd" '
+                        'd="M100 100H500V400H100Z M150 160H220V280H150Z M350 160H430V280H350Z"/>'),
+        "divide-windows": ('<path fill="#1c8875" fill-rule="evenodd" '
+                           'd="M100 100H500V400H100Z M150 160H220V280H150Z M350 160H430V280H350Z"/>'
+                           '<rect fill="#eb7740" x="310" y="50" width="80" height="400"/>'),
+        "window-frame": ('<path fill="#1c8875" fill-rule="evenodd" '
+                         'd="M100 100H500V400H100Z M150 160H220V280H150Z M350 160H430V280H350Z '
+                         'M120 115H480V385H120Z M140 130H450V370H140Z"/>'),
         "punched": ('<path fill="#1c8875" fill-rule="evenodd" '
                     'd="M100 100H380V310H100Z M250 120H270V150H250Z"/>'),
         "sliced": ('<rect fill="#1c8875" x="100" y="100" width="130" height="300"/>'

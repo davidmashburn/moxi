@@ -235,7 +235,7 @@ The complete cut must fit. One gesture accepts 2,048 positions, 512 separate int
 
 ### Make a hole or group separate outlines
 
-Choose two closed fills on the same layer and tap **Mix → Compound**. Both outlines now share the back object's paint and position in the stack. A path may contain several islands or a hole. **Flip & combine** reverses the front path first. This keeps cubic handles intact and is useful for punching a window through two nested shapes drawn in the same direction.
+Choose two closed fills on the same layer and tap **Mix → Compound**. All the outlines now share the back object's fill rule, paint and position in the stack. Either object can already have several loops. A path may contain several islands or a hole. **Flip & combine** reverses each front loop first. This keeps cubic handles intact and is useful for punching a window through two nested shapes drawn in the same direction.
 
 **Path → Even-odd** makes a hole anywhere an even number of boundaries overlap, including the center of a five-pointed star traced in a single loop. Choose **Nonzero** to switch back. These commands change the selected fill and its hit area in one undo step. They preserve the nodes, border, and gradient. The button shows the rule you can switch to.
 
@@ -253,7 +253,9 @@ Straight edges combine immediately. If either path has curves, **Curves** opens 
 
 If a crossing lands on a knot, edges touch, or Ink cannot separate close cuts, the curved preview can be unavailable. Move one object slightly or choose **0.1 pt**, **0.25 pt** or **1 pt**. **Apply lines** (**To lines** on narrow screens) replaces curves with short lines, including along untouched edges. Zoom in or choose a finer precision to reduce the error. Undo recovers the original handles.
 
-Start each Boolean operation with one simple filled boundary per object. A subtraction can leave a hole or several pieces. The result is one path. Use **Path → Break apart** to move individual pieces. An empty result, ambiguous point contacts or a cut with no area leave the selection unchanged. Exclude also refuses a pair that both overlaps and shares an opposite-facing edge elsewhere. Raw brush samples need conversion to a path first.
+To cut two windows in a panel, select the panel and the first window and tap **Minus Front**. Select the result together with the second window and repeat. Either object may already contain holes or separate islands. An even-odd object keeps its alternating areas. A nonzero loop with paint on both sides drops out of the resolved outline. Divide keeps a hole attached to the piece around it.
+
+Use up to 256 nodes across both objects, including samples when converting to lines. Within one object the loops must be simple and must not touch or cross each other. Exclude can produce islands that touch at a single point. Separate those before the next cut. Use **Path → Break apart** to move individual pieces. An empty result, ambiguous point contacts or a cut with no area leave the selection unchanged. Exclude also refuses a pair that both overlaps and shares an opposite-facing edge elsewhere. Raw brush samples need conversion to a path first.
 
 ## Arrange and repeat the motif
 

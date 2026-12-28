@@ -1593,7 +1593,6 @@ struct Studio(Movable):
         ref a = self.marks[upper]
         ref b = self.marks[lower]
         return (a.curve >= 0 and b.curve >= 0 and a.filled and b.filled
-                and not self.curves[Int(a.curve)].compound() and not self.curves[Int(b.curve)].compound()
                 and not a.hidden and not b.hidden and a.layer == b.layer and self.editable(a.layer))
 
     def make_compound(mut self, upper: Int, lower: Int, reverse: Bool) raises:
@@ -1607,12 +1606,20 @@ struct Studio(Movable):
         var path = BezierPath(MAX_PATH_KNOTS)
         for i in range(back.count()):
             path.append_knot(back._knots[i])
-        path.close_loop(0)
-        for i in range(front.count()):
-            path.append_knot(shifted(oriented(front,i,reverse),a.x-b.x,a.y-b.y))
+        if not back.compound():
+            path.close_loop(0)
+        # Reverse each loop, keeping the authored subpath order and handles.
+        var start = 0
+        for end in range(1,front.count()+1):
+            if end == front.count() or front._knots[end-1].loop:
+                for i in range(start,end):
+                    var j = front.count()-end+i-start if reverse else i
+                    path.append_knot(shifted(oriented(front,j,reverse),a.x-b.x,a.y-b.y))
+                path.close_loop(back.count()+start)
+                start = end
         path.even_odd = back.even_odd
-        path.close_loop(back.count())
         path.set_closed(True)
+        path.validate_loops()
         self._commit_contour(lower,upper,path^,BezierPath())
 
     def _compound_row(self, slot: Int) raises -> Int:

@@ -1,6 +1,6 @@
-"""Bounded boundary overlay of two simple, straight-sided filled contours.
+"""Bounded boundary overlay of two filled paths with simple rings.
 
-Normalize both rings so the interior is on the left. Split at *shared*
+Normalize each paint boundary so the interior is on the left. Split at *shared*
 vertices, including the ends of coincident intervals. Each directed fragment
 then has a unique classification. Retain every disjoint simple cycle, with holes wound backwards.
 """
@@ -44,15 +44,77 @@ def _linearize(path: BezierPath, tolerance: Float64) raises -> BezierPath:
     return result^
 
 
-def _points(path: BezierPath, dx: Float64, dy: Float64) raises -> List[InkVertex]:
-    var result = polygon_points(path,dx,dy)
-    var n = len(result)
-    if _validate(result) < 0:
-        for i in range(n//2):
-            var old = result[i]
-            result[i] = result[n-1-i]
-            result[n-1-i] = old
-    return result^
+def _nesting(rings: List[List[InkVertex]], mut depth: List[Int]) raises -> List[Int]:
+    """Winding immediately outside each ring, before changing any directions."""
+    var outside = List[Int](capacity=len(rings))
+    for i in range(len(rings)):
+        ref a = rings[i]
+        var winding = 0
+        var containers = 0
+        for j in range(len(rings)):
+            if i == j:
+                continue
+            ref b = rings[j]
+            if j < i:
+                for m in range(len(a)):
+                    for k in range(len(b)):
+                        if _intersects(a[m],a[(m+1)%len(a)],b[k],b[(k+1)%len(b)]):
+                            raise Error("Touching region outlines")
+            var sign = contour_winding(b,a[0].x,a[0].y)[0]
+            winding += sign
+            containers += Int(sign != 0)
+        outside.append(winding)
+        depth.append(containers)
+    return outside^
+
+
+def _read_ring(path: BezierPath, dx: Float64, dy: Float64,
+               tolerance: Float64, mut remaining: Int) raises -> List[InkVertex]:
+    if tolerance:
+        var proxy = _linearize(path,tolerance)
+        remaining -= proxy.count()
+        if remaining < 0:
+            raise Error("Too many polygon vertices")
+        return polygon_points(proxy,dx,dy)
+    remaining -= path.count()
+    if remaining < 0:
+        raise Error("Too many polygon vertices")
+    return polygon_points(path,dx,dy)
+
+
+def _rings(path: BezierPath, dx: Float64, dy: Float64,
+           tolerance: Float64, mut remaining: Int) raises -> List[List[InkVertex]]:
+    path.validate_loops()
+    var raw = List[List[InkVertex]]()
+    if not path.compound():
+        raw.append(_read_ring(path,dx,dy,tolerance,remaining))
+    else:
+        var start = 0
+        while start < path.count():
+            var loop = path.contour(start)
+            raw.append(_read_ring(loop,dx,dy,tolerance,remaining))
+            start += loop.count()
+    var signs = List[Int]()
+    for ring in raw:
+        signs.append(_validate(ring))
+    var depth = List[Int]()
+    var outside = _nesting(raw,depth)
+    var rings = List[List[InkVertex]]()
+    for i in range(len(raw)):
+        var entering = outside[i] == 0
+        if path.even_odd:
+            entering = depth[i]%2 == 0
+        elif not entering and outside[i]+signs[i] != 0:
+            # The nonzero winding changes, but paint continues on both sides.
+            continue
+        if entering != (signs[i] > 0):
+            var n = len(raw[i])
+            for k in range(n//2):
+                var old = raw[i][k]
+                raw[i][k] = raw[i][n-1-k]
+                raw[i][n-1-k] = old
+        rings.append(raw[i].copy())
+    return rings^
 
 
 def _add_node(mut pool: List[InkVertex], p: InkVertex) raises -> Int:
@@ -124,16 +186,28 @@ def _edges(ids: List[Int]) -> List[List[Int]]:
     return edges^
 
 
-def _split_pairs(mut pool: List[InkVertex], left: List[Int], right: List[Int],
-                 mut a_edges: List[List[Int]], mut b_edges: List[List[Int]]) raises:
-    for i in range(len(left)):
-        var ai = left[i]
-        var bi = left[(i+1)%len(left)]
+def _ring_edges(mut pool: List[InkVertex], rings: List[List[InkVertex]]) raises -> List[List[Int]]:
+    var result = List[List[Int]]()
+    for ring in rings:
+        var ids = _ids(pool,ring)
+        for i in range(len(ids)):
+            var edge: List[Int] = [ids[i],ids[(i+1)%len(ids)]]
+            result.append(edge^)
+    return result^
+
+
+def _split_pairs(mut pool: List[InkVertex], mut a_edges: List[List[Int]],
+                 mut b_edges: List[List[Int]]) raises:
+    # Splits insert interior nodes in order. The row endpoints still
+    # identify the source edge, including the closing edge of each ring.
+    for i in range(len(a_edges)):
+        var ai = a_edges[i][0]
+        var bi = a_edges[i][len(a_edges[i])-1]
         var a = pool[ai]
         var b = pool[bi]
-        for j in range(len(right)):
-            var ci = right[j]
-            var di = right[(j+1)%len(right)]
+        for j in range(len(b_edges)):
+            var ci = b_edges[j][0]
+            var di = b_edges[j][len(b_edges[j])-1]
             var c = pool[ci]
             var d = pool[di]
             if not _intersects(a,b,c,d):
@@ -177,7 +251,7 @@ def _links(edges: List[List[Int]], n: Int) raises -> List[Int]:
     return links^
 
 
-def _inside(a: InkVertex, b: InkVertex, other: List[InkVertex]) raises -> Bool:
+def _inside_ring(a: InkVertex, b: InkVertex, other: List[InkVertex]) raises -> Bool:
     var p = InkVertex((a.x+b.x)*0.5,(a.y+b.y)*0.5,0)
     var inside = False
     for i in range(len(other)):
@@ -194,6 +268,15 @@ def _inside(a: InkVertex, b: InkVertex, other: List[InkVertex]) raises -> Bool:
     return inside
 
 
+def _inside(a: InkVertex, b: InkVertex, other: List[List[InkVertex]]) raises -> Bool:
+    # Every normalized boundary toggles paint, regardless of the original rule.
+    var inside = False
+    for ring in other:
+        if _inside_ring(a,b,ring):
+            inside = not inside
+    return inside
+
+
 def _keep(mut result: List[Int], mut incoming: List[Int], start: Int, stop: Int) raises:
     if result[start] >= 0 or incoming[stop] >= 0:
         raise Error("Result branches at a point")
@@ -201,7 +284,7 @@ def _keep(mut result: List[Int], mut incoming: List[Int], start: Int, stop: Int)
     incoming[stop] = start
 
 
-def _collect(pool: List[InkVertex], links: List[Int], opposite: List[Int], other: List[InkVertex],
+def _collect(pool: List[InkVertex], links: List[Int], opposite: List[Int], other: List[List[InkVertex]],
              op: BooleanOp, cutter: Bool, mut result: List[Int], mut incoming: List[Int]) raises -> Bool:
     var subtract = op == BooleanOp.MINUS_FRONT or op == BooleanOp.MINUS_BACK
     var overlap = False
@@ -232,8 +315,8 @@ def _collect(pool: List[InkVertex], links: List[Int], opposite: List[Int], other
 @fieldwise_init
 struct Overlay(Movable):
     var pool: List[InkVertex]
-    var a: List[InkVertex]
-    var b: List[InkVertex]
+    var a: List[List[InkVertex]]
+    var b: List[List[InkVertex]]
     var first: List[Int]
     var second: List[Int]
 
@@ -242,24 +325,13 @@ def split_overlay(target: BezierPath, other: BezierPath, dx: Float64, dy: Float6
                   tolerance: Float64) raises -> Overlay:
     if target.count()+other.count() > MAX_BOOLEAN_INPUT:
         raise Error("Too many polygon vertices")
-    var a: List[InkVertex]
-    var b: List[InkVertex]
-    if tolerance != 0:
-        var left_path = _linearize(target,tolerance)
-        var right_path = _linearize(other,tolerance)
-        if left_path.count()+right_path.count() > MAX_BOOLEAN_INPUT:
-            raise Error("Too many polygon vertices")
-        a = _points(left_path,0,0)
-        b = _points(right_path,dx,dy)
-    else:
-        a = _points(target,0,0)
-        b = _points(other,dx,dy)
+    var remaining = MAX_BOOLEAN_INPUT
+    var a = _rings(target,0,0,tolerance,remaining)
+    var b = _rings(other,dx,dy,tolerance,remaining)
     var pool = List[InkVertex]()
-    var left = _ids(pool,a)
-    var right = _ids(pool,b)
-    var edges = _edges(left)
-    var more = _edges(right)
-    _split_pairs(pool,left,right,edges,more)
+    var edges = _ring_edges(pool,a)
+    var more = _ring_edges(pool,b)
+    _split_pairs(pool,edges,more)
     var n = len(pool)
     var first = _links(edges,n)
     var second = _links(more,n)
@@ -399,20 +471,8 @@ def validate_boundary(path: BezierPath) raises:
         signs.append(_validate(points))
         rings.append(points^)
         start += part.count()
-    # No common vertices, crossings or overlaps between rings. At most
-    # 512 total edges, so the combined work stays quadratic in that bound.
+    var depth = List[Int]()
+    var outside = _nesting(rings,depth)
     for i in range(len(rings)):
-        ref a = rings[i]
-        var outside = 0
-        for j in range(len(rings)):
-            if i == j:
-                continue
-            ref b = rings[j]
-            if j < i:
-                for m in range(len(a)):
-                    for k in range(len(b)):
-                        if _intersects(a[m],a[(m+1)%len(a)],b[k],b[(k+1)%len(b)]):
-                            raise Error("Touching region outlines")
-            outside += contour_winding(b,a[0].x,a[0].y)[0]
-        if outside != (0 if signs[i] > 0 else 1):
+        if outside[i] != (0 if signs[i] > 0 else 1):
             raise Error("Invalid region nesting")

@@ -622,6 +622,60 @@ def exercise(page, args):
     assert export() == flipped
     print("Passed Compound, Flip & combine, loop direction, Break apart and replay")
 
+    # Reuse a resolved cut as the next input, including through reload.
+    load(SVG + b'<path fill="#1c8875" d="M100 100H500V400H100Z"/>'
+         b'<path fill="#eb7740" d="M150 160H220V280H150Z"/>'
+         b'<path fill="#3757aa" d="M350 160H430V280H350Z"/></svg>')
+    click("Edit","Box")
+    drag(125,180,235,352)
+    expect(button("Apply · 2")).to_be_visible()
+    click("Mix","Minus Front")
+    once = export()
+    assert [d.count("M") for d in paths(once)] == [2,1]
+    reload()
+    click("Edit","Box","Select all","Mix","Minus Front")
+    twice = export("two-windows")
+    assert [d.count("M") for d in paths(twice)] == [3]
+    expect_red((175,256,245,255),(290,256,28,28),(385,256,245,255))
+    capture("two-windows")
+    click("Undo")
+    assert export() == once
+    click("Redo")
+    reload()
+    assert export() == twice
+    load(export(title=EDITABLE))
+    assert export() == twice
+    panel = (SVG + b'<path fill-rule="evenodd" fill="#1c8875" '
+             b'd="M100 100H500V400H100Z M150 160H220V280H150Z M350 160H430V280H350Z"/>')
+    load(panel + b'<path fill="#eb7740" d="M310 50H390V450H310Z"/></svg>')
+    click("Edit","Box","Select all","Mix","Divide")
+    divided = export("divide-windows")
+    assert sorted(d.count("M") for d in paths(divided)) == [1,1,1,1,1,2], paths(divided)
+    expect_red((175,256,245,255),(340,256,235,235),(415,256,245,255))
+    reload()
+    assert export() == divided
+    load(panel + b'<path fill="#eb7740" d="M165 190H200V220H165Z"/></svg>')
+    before = export()
+    click("Edit","Box","Select all","Mix","Minus Front")
+    expect(page.get_by_text("Empty or ambiguous result",exact=True)).to_be_visible()
+    expect(button("Undo")).to_be_disabled()
+    click("Cancel")
+    assert export() == before
+    load(panel + b'<path fill="#eb7740" d="M120 115H480V385H120Z M140 130H450V370H140Z" fill-rule="evenodd"/></svg>')
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Edit","Box","All","Mix","Minus Front")
+    assert [d.count("M") for d in paths(export("window-frame"))] == [5]
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    load(panel + b'<path fill="#eb7740" d="M120 115H130V125H120Z M460 115H470V125H460Z"/></svg>')
+    click("Edit","Box","Select all","Mix","Flip & combine")
+    raw = export()
+    assert [d.count("M") for d in paths(raw)] == [5]
+    reload()
+    assert export() == raw
+    print("Passed repeat cuts, compound operands, divided windows and empty subtraction")
+
     # Lettering becomes one ordinary compound path, independent of installed fonts.
     load(LEAF)
     click("Brushes, Ink","Shape","Type")
