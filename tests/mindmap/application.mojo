@@ -436,7 +436,7 @@ def check_search_editor(filtering: Bool) raises:
             event.key = KEY_ESCAPE if cancel else KEY_ENTER
             _ = map.dispatch(event)
             if cancel:
-                if map.doc.contains(created) or needle not in map.layout.boxes:
+                if map.doc.contains(created) or needle not in map.layout.boxes or map.focus() != needle:
                     raise Error("Cancel must restore the previous search path")
             elif created not in map.layout.boxes or map.doc.topics[map.doc.at(created)].text != "Draft":
                 raise Error("Committed insertion must remain visible until the filter is cleared")
@@ -446,7 +446,34 @@ def check_search_editor(filtering: Bool) raises:
         raise Error("Escape must remove the temporary path without changing the ancestor fold")
 
 
+def check_insertion_cancel() raises:
+    var doc = MindMapDocument("Root")
+    var source = doc.create(doc.root, 0, "Branch")
+    for command in [MapCommand.CHILD, MapCommand.SIBLING, MapCommand.PREVIOUS, MapCommand.PARENT]:
+        var map = MindMapApp(doc)
+        map.select(source)
+        var created = map.doc.next_id
+        map.execute(command)
+        if map.mode != MapMode.EDIT or map.edit_id != created:
+            raise Error("Insertion must open a provisional editor")
+        var event = Event()
+        event.kind = KEY_DOWN_KIND
+        event.key = KEY_ESCAPE
+        _ = map.dispatch(event)
+        if map.doc.contains(created) or map.history.generation != 0 or map.focus() != source or map.anchor != source:
+            raise Error("Escape must return to the topic that launched insertion")
+        event.kind = TEXT_INPUT_KIND
+        event.text = "Followup"
+        _ = map.dispatch(event)
+        event.kind = KEY_DOWN_KIND
+        event.key = KEY_ENTER
+        _ = map.dispatch(event)
+        if map.doc.topics[map.doc.at(source)].text != "Followup" or map.doc.topics[map.doc.at(doc.root)].text != "Root":
+            raise Error("Typing after Escape must edit the original topic")
+
+
 def main() raises:
+    check_insertion_cancel()
     check_search_editor(False)
     check_search_editor(True)
     for redo in [False, True]:

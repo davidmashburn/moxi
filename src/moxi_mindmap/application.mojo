@@ -43,6 +43,7 @@ struct MindMapApp:
     var filter: String
     var reveal: List[Int]
     var keep_visible: Int
+    var insertion_source: Int
     var prior_visible: Int
     var partial: Dict[Int, Int]
     var prior_reveal: List[Int]
@@ -100,6 +101,7 @@ struct MindMapApp:
         self.filter = ""
         self.reveal = List[Int]()
         self.keep_visible = -1
+        self.insertion_source = -1
         self.prior_visible = -1
         self.partial = Dict[Int, Int]()
         self.prior_reveal = List[Int]()
@@ -368,6 +370,7 @@ struct MindMapApp:
             self.sync()
         else:
             if self.provisional:
+                id = self.insertion_source
                 self.keep_visible = self.prior_visible
             self.history.highwater = max(self.history.highwater, candidate.next_id)
             self.doc.next_id = max(self.doc.next_id, candidate.next_id)
@@ -672,6 +675,7 @@ struct MindMapApp:
             candidate.topics[candidate.at(parent)].folded = False
             candidate.validate()
             self.doc = candidate
+            self.insertion_source = id
             self.prior_visible = self.keep_visible
             if self.filter != "" or len(self.partial) or self.keep_visible != -1:
                 self.keep_visible = created
