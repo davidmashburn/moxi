@@ -511,6 +511,46 @@ def _check_import_during_press(target: Int, accepted: Bool, reuse: Bool) raises:
     test_check(app.component.data.is_selected_key(11 if reuse or not accepted else 101))
 
 
+def _check_histogram_remap_during_press(change_field: Bool, mods: Int) raises:
+    var csv = String("key,x,y,z\n")
+    for i in range(18):
+        csv += String(100 + i, ",", i, ",", i, ",", 17 - i, "\n")
+    var data = WorkbenchData()
+    test_check(data.load_csv_text(csv).accepted)
+    var app = App[DataWorkbenchState](
+        DataWorkbenchState(data^), Rect(0, 0, 1180, 820)
+    )
+    var anchor = _bin_point(app, 0)
+    var bar = app.component.histogram_view.runtime.plot.series[0].points[0]
+    bar.x = bar.x2
+    bar.y = 0
+    var corner = app.component.histogram_view.runtime.plot.screen_point(bar)
+    var point = Point((anchor.x + corner.x) / 2, (anchor.y + corner.y) / 2)
+    test_check(app.hit_test(point) == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    test_check(app.component._painted_histogram_bin(point) == 0)
+    test_check(app.component.histogram_bin_by_key.get(100, -1) == 0)
+    var down = PointerEvent(POINTER_DOWN_KIND, point)
+    var up = PointerEvent(POINTER_UP_KIND, point)
+    down.set_modifiers(mods)
+    up.set_modifiers(mods)
+    _ = app.dispatch(Event(down))
+    if change_field:
+        test_check(app.dispatch(Event(SemanticActionEvent(
+            DATA_WORKBENCH_Y_FIELD_ID, ACTION_PRESS
+        ))))
+    else:
+        test_check(app.resize(Rect(0, 0, 1020, 760)))
+    test_check(app.pressed_id() == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID)
+    _ = app.dispatch(Event(up))
+    var header = String("key,x,y,z\n")
+    test_check(app.component.data.export_selected_csv() == header)
+    _ = _click_point(app, point, mods)
+    # At the new width the same point is in bin 3. Changing Y instead
+    # reverses the rows, so the first bin now represents the last row.
+    var row = String("117,17.0,17.0,0.0\n" if change_field else "103,3.0,3.0,14.0\n")
+    test_check(app.component.data.export_selected_csv() == header + row)
+
+
 def _check_histogram_filter_during_press(accepted: Bool, mods: Int) raises:
     var data = WorkbenchData()
     test_check(data.load_csv_text("key,x,y\n11,1,0\n22,2,10\n33,3,20\n").accepted)
@@ -712,6 +752,8 @@ def _check_workbench(root: String) raises:
     for mods in [0, MOD_SHIFT]:
         _check_histogram_filter_during_press(True, mods)
         _check_histogram_filter_during_press(False, mods)
+        _check_histogram_remap_during_press(True, mods)
+        _check_histogram_remap_during_press(False, mods)
     _check_histogram_clicks()
     for overlap in [False, True]:
         _check_narrow_histogram(overlap, False)

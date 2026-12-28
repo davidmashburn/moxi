@@ -227,6 +227,7 @@ struct DataWorkbenchState(Component):
     var status: String
     var histogram_bin_by_key: Dict[Int, Int]
     var _selection_press: Int
+    var _histogram_press_bounds: Rect
     var _press_retired: Bool
 
     def __init__(out self, *, copy: Self):
@@ -247,6 +248,7 @@ struct DataWorkbenchState(Component):
         self.status = copy.status
         self.histogram_bin_by_key = copy.histogram_bin_by_key.copy()
         self._selection_press = copy._selection_press
+        self._histogram_press_bounds = copy._histogram_press_bounds
         self._press_retired = copy._press_retired
 
     def __init__(out self, fixture: WorkbenchData):
@@ -262,6 +264,7 @@ struct DataWorkbenchState(Component):
         self.table_offset = 0.0
         self.sort_descending = False
         self._selection_press = -1
+        self._histogram_press_bounds = Rect(0, 0, 0, 0)
         self._press_retired = False
         self.plot_rows = WorkbenchPlotRows(WorkbenchRowOrder.SOURCE)
         self.selected_csv = ""
@@ -866,6 +869,8 @@ struct DataWorkbenchState(Component):
                 or event.target == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID
             ):
                 self._selection_press = event.target
+                if event.target == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID:
+                    self._histogram_press_bounds = view.bounds_for(event.target)
         elif (
             event.kind == POINTER_CANCEL_KIND
             or event.kind == POINTER_UP_KIND
@@ -875,6 +880,16 @@ struct DataWorkbenchState(Component):
             self._press_retired = False
         elif event.kind == CLICK_KIND and event.target == self._selection_press:
             self._selection_press = -1
+            if event.target == DATA_WORKBENCH_HISTOGRAM_CANVAS_ID:
+                # Painted bars handle clicks outside PlotRuntime, so also
+                # reject a release mapped through a different canvas frame.
+                var old = self._histogram_press_bounds
+                var current = view.bounds_for(event.target)
+                if (
+                    old.x != current.x or old.y != current.y
+                    or old.width != current.width or old.height != current.height
+                ):
+                    self._press_retired = True
             if self._press_retired:
                 self._press_retired = False
                 return False
