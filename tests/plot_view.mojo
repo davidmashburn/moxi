@@ -578,7 +578,70 @@ def check_outside_release():
             test_check(view.update(down, root))
 
 
+def check_replaced_press():
+    var data = PlotDataTable()
+    var other = PlotDataTable()
+    for index in range(3):
+        _ = data.append_with_key(41 + index, Float32(index), Float32(index))
+        _ = other.append_with_key(51 + index, Float32(index), Float32(index))
+    var spec = PlotSpec("Replacement during a press")
+    _ = spec.add_scatter("points", "x", "y", Color(0, 0, 1, 1))
+    _ = spec.add_click_select()
+    var bounds = Rect(0, 0, 640, 420)
+    var app = App[PlotView](PlotView(spec, data, bounds), bounds)
+    var point = app.component.runtime.plot.screen_point(app.component.runtime.plot.series[0].points[1])
+    var down = Event(PointerEvent(POINTER_DOWN_KIND, point))
+    var up = Event(PointerEvent(POINTER_UP_KIND, point))
+    var click = Event(PointerEvent(CLICK_KIND, point))
+
+    # A mounted release synthesizes a click. Neither retained dispatch nor
+    # ordinary fallback may apply that click to the new row at this point.
+    _ = app.dispatch(down)
+    test_check(app.pressed_id() == PLOT_VIEW_CANVAS_ID)
+    test_check(app.component.replace_data(other))
+    _ = app.dispatch(up)
+    test_check(app.pressed_id() == -1 and app.component.selected_count() == 0)
+    _ = app.dispatch(down)
+    _ = app.dispatch(up)
+    test_check(app.component.runtime.selected.row_key == 52)
+
+    # Queueing then withdrawing a replacement preserves the old press.
+    var view = PlotView(spec, data, bounds)
+    _ = view.dispatch(down)
+    test_check(view.request_data(other))
+    test_check(not view.replace_data(data))
+    test_check(not view.rebuild_if_dirty())
+    test_check(view.dispatch(click) and view.runtime.selected.row_key == 42)
+
+    _ = spec.add_brush()
+    _ = spec.add_lasso()
+    _ = spec.add_pan_zoom()
+    for modifier in [MOD_SHIFT, MOD_OPTION, 0]:
+        var active = PlotView(spec, data, bounds)
+        var begin = Event(PointerEvent(TOUCH_BEGIN_KIND, point))
+        begin.modifiers = modifier
+        test_check(active.dispatch(begin))
+        test_check(active.request_spec(spec, other))
+        test_check(active.runtime.brushing or active.runtime.lassoing or active.runtime.dragging)
+        test_check(active.rebuild_if_dirty())
+        test_check(not active.runtime.brushing and not active.runtime.lassoing)
+        test_check(not active.runtime.dragging and len(active.runtime.lasso_points) == 0)
+        test_check(active.replace_data(data))
+        test_check(not active.dispatch(click) and active.selected_count() == 0)
+        test_check(active.dispatch(click) and active.runtime.selected.row_key == 42)
+
+    # A cancelled outside release must not consume the next standalone click.
+    for end in [POINTER_UP_KIND, DROP_KIND, TOUCH_END_KIND, POINTER_CANCEL_KIND]:
+        var subtree = TypedSubtreeExecutor[PlotView](PlotView(spec, data, bounds), bounds, 7, 11)
+        _ = subtree.dispatch(down)
+        test_check(subtree.component.replace_data(other))
+        _ = subtree.dispatch(Event(PointerEvent(end, Point(-100, -100))))
+        _ = subtree.dispatch(click)
+        test_check(subtree.component.runtime.selected.row_key == 52)
+
+
 def main() raises:
+    check_replaced_press()
     check_outside_release()
     check_pan_release()
     check_transformed_facets()

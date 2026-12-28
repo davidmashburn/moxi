@@ -22,7 +22,7 @@ from moxi.geometry import Rect
 from moxi.execution import ExecutionWorkCounters, LocalizedExecution
 from .plot_data import PlotDataSnapshot, PlotDataTable
 from .plot_theme import PlotTheme
-from .plot_runtime import PlotRuntime
+from .plot_runtime import PlotRuntime, _PlotDispatchResult
 from moxi.plot_render import PlotRenderPacket
 from moxi.plot_selection import PlotSelection
 from .plot_series import PlotHit
@@ -164,9 +164,12 @@ struct PlotView(Component):
 
     def dispatch(mut self, event: Event) -> Bool:
         """Forward a backend-neutral event and report whether state changed."""
-        var changed = self.runtime.dispatch(event)
-        self._scene_dirty = self._scene_dirty or changed
-        return changed
+        return self._dispatch_result(event).scene_changed
+
+    def _dispatch_result(mut self, event: Event) -> _PlotDispatchResult:
+        var result = self.runtime._dispatch_result(event)
+        self._scene_dirty = self._scene_dirty or result.scene_changed
+        return result
 
     def build(self, bounds: Rect) -> ColumnView:
         """Build a canvas host so the plot can use Moxi's component runtime."""
@@ -177,6 +180,9 @@ struct PlotView(Component):
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         """Dispatch through the component contract used by Moxi reactivity."""
+        return self._update_result(event, view).scene_changed
+
+    def _update_result(mut self, event: Event, view: ColumnView) -> _PlotDispatchResult:
         var canvas = view.bounds_for(PLOT_VIEW_CANVAS_ID)
         var pointer_event = (
             event.kind == CLICK_KIND
@@ -194,7 +200,7 @@ struct PlotView(Component):
         )
         if pointer_event:
             if event.target != -1 and event.target != PLOT_VIEW_CANVAS_ID:
-                return False
+                return _PlotDispatchResult()
             if event.target == -1 and not canvas.contains(event.position):
                 # An untargeted release outside ends the gesture without
                 # committing a selection. Dispatch also retires its overlay.
@@ -206,14 +212,16 @@ struct PlotView(Component):
                 ):
                     var cancel = event
                     cancel.kind = POINTER_CANCEL_KIND
-                    return self.dispatch(cancel)
-                return False
+                    return self._dispatch_result(cancel)
+                return _PlotDispatchResult()
         self.set_bounds(canvas)
-        return self.dispatch(event)
+        return self._dispatch_result(event)
 
     def update_retained(mut self, event: Event, view: ColumnView) -> Bool:
         """Update the scene without rebuilding its stable canvas host."""
-        return self.update(event, view)
+        # Falling through to update would deliver a consumed release twice.
+        var result = self._update_result(event, view)
+        return result.scene_changed or result.consumed
 
     def build_scene(self) -> Scene:
         """Build the current renderer-neutral scene."""
@@ -312,10 +320,7 @@ struct PlotView(Component):
             # Pixel-relative hover and unfinished gestures no longer describe
             # the rebuilt layout. Stable-key selection and viewport survive.
             self.runtime.hovered = PlotHit()
-            self.runtime.dragging = False
-            self.runtime.brushing = False
-            self.runtime.lassoing = False
-            self.runtime.lasso_points.clear()
+            self.runtime.retire_pointer()
             self.runtime.index_revision = -1
             self.runtime.packet_cache_valid = False
             self.runtime.cached_packet_revision = -1
@@ -336,6 +341,7 @@ struct PlotView(Component):
 
     def _replace_compiled(mut self, spec: PlotSpec, data: PlotDataTable):
         """Commit a source/spec snapshot after scheduler dirty consumption."""
+        self.runtime.retire_pointer()
         self.data = data.snapshot()
         self.spec = spec.clone()
         var bounds = self.runtime.plot.bounds

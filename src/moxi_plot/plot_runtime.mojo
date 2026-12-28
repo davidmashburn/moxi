@@ -53,6 +53,22 @@ from moxi.scene import Scene
 comptime PLOT_INDEX_CELL_SIZE: Float32 = 32.0
 
 
+comptime _PRESS_IDLE = 0
+comptime _PRESS_ACTIVE = 1
+comptime _PRESS_RETIRED = 2
+
+
+struct _PlotDispatchResult(ImplicitlyCopyable):
+    """A terminal can belong to the plot without changing its scene."""
+
+    var scene_changed: Bool
+    var consumed: Bool
+
+    def __init__(out self, scene_changed: Bool = False, consumed: Bool = False):
+        self.scene_changed = scene_changed
+        self.consumed = consumed
+
+
 struct PlotIndexCandidate(ImplicitlyCopyable):
     """A source point candidate returned by the screen-space index."""
 
@@ -104,6 +120,7 @@ struct PlotRuntime:
     var brush_enabled: Bool
     var pan_zoom_enabled: Bool
     var _pressed_mark: Optional[PlotHit]
+    var _press: Int
     var _pressed_inside_plot: Bool
     var click_painted_circles: Bool
     var clear_on_double_click: Bool
@@ -159,6 +176,7 @@ struct PlotRuntime:
         self.pan_y_only = False
         self.brush_additive_default = False
         self._pressed_mark = None
+        self._press = _PRESS_IDLE
         self._pressed_inside_plot = False
         self.click_painted_circles = False
         self.clear_on_double_click = False
@@ -774,16 +792,51 @@ struct PlotRuntime:
             or previous_keys != self.linked_selection.count()
         )
 
+    def _reset_pointer(mut self) -> Bool:
+        var changed = self.dragging or self.brushing or self.lassoing
+        self._pressed_mark = None
+        self._pressed_inside_plot = False
+        self.dragging = False
+        self._pan_moved = False
+        self.brushing = False
+        self.brush_additive = False
+        self.lassoing = False
+        self.lasso_additive = False
+        self.lasso_points.clear()
+        return changed
+
+    def retire_pointer(mut self):
+        """Discard old geometry but keep ownership of its eventual release."""
+        if self._press == _PRESS_ACTIVE:
+            self._press = _PRESS_RETIRED
+        _ = self._reset_pointer()
+
     def dispatch(mut self, event: Event) -> Bool:
         """Apply one pointer/scroll/key event and report visible state change."""
-        if event.kind == POINTER_CANCEL_KIND:
-            var changed = self.dragging or self.brushing or self.lassoing
-            self._pressed_mark = None
-            self.dragging = False
-            self.brushing = False
-            self.lassoing = False
-            self.lasso_points.clear()
-            return changed
+        return self._dispatch_result(event).scene_changed
+
+    def _dispatch_result(mut self, event: Event) -> _PlotDispatchResult:
+        if event.kind == POINTER_DOWN_KIND or event.kind == TOUCH_BEGIN_KIND:
+            if self.plot.bounds.contains(event.position):
+                # Even a click-only plot can be replaced before release.
+                self._press = _PRESS_ACTIVE
+        if (
+            event.kind == CLICK_KIND
+            or event.kind == POINTER_UP_KIND
+            or event.kind == DROP_KIND
+            or event.kind == TOUCH_END_KIND
+            or event.kind == POINTER_CANCEL_KIND
+        ):
+            var press = self._press
+            self._press = _PRESS_IDLE
+            if event.kind == POINTER_CANCEL_KIND:
+                return _PlotDispatchResult(self._reset_pointer(), press != _PRESS_IDLE)
+            if press == _PRESS_RETIRED:
+                return _PlotDispatchResult(False, True)
+            return _PlotDispatchResult(self._apply_event(event), press == _PRESS_ACTIVE)
+        return _PlotDispatchResult(self._apply_event(event))
+
+    def _apply_event(mut self, event: Event) -> Bool:
         if (
             event.kind == POINTER_DOWN_KIND
             and self.click_select_enabled and self.click_painted_circles
