@@ -281,7 +281,7 @@ struct DashGuide(Movable):
                 dash = expand_uniform(span,width,style,MAX_PATH_KNOTS-start,budget)
             for knot in dash._knots:
                 result.append_knot(knot)
-            if visible > 1:
+            if visible > 1 and not dash.compound():
                 result.close_loop(start)
         result.set_closed(True)
         return result^

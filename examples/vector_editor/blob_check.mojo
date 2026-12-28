@@ -110,6 +110,36 @@ def bridge() raises:
     print("Passed translated islands, new hole, no-op, disjoint dab and closing a counter")
 
 
+def looped(n: Int) raises:
+    var book = Studio()
+    for i in range(n):
+        var dot: List[InkVertex] = [InkVertex(Float64(i%1000),Float64(i//1000),1)]
+        book.append_mark(Mark(dot^,0x112233FF))
+    book.append_curve(box(),book.color,1,0,filled=True)
+    var samples = List[InkVertex]()
+    for i in range(64):
+        samples.append(InkVertex(350+Float64(i)*3,250,12))
+    for i in range(64):
+        samples.append(InkVertex(542,250+Float64(i)*2,12))
+    for i in range(64):
+        samples.append(InkVertex(542-Float64(i)*3,378,12))
+    for i in range(64):
+        samples.append(InkVertex(350,378-Float64(i)*2,12))
+    var t = perf_counter_ns()
+    var path = Nib(0,100).outline(samples,4096)
+    var t1 = perf_counter_ns()
+    assert path.compound()
+    var joined = merge_blob(book,n,path)
+    var t2 = perf_counter_ns()
+    assert joined.compound() and curved(joined)
+    book.replace_fill(n,joined^)
+    var t3 = perf_counter_ns()
+    assert book.curves[0].compound()
+    book.undo()
+    assert book.curves[0].count() == 4
+    print(n,"older marks. 256 sample loop / merge / publish ns",t1-t,t2-t1,t3-t2)
+
+
 def barriers() raises:
     var b = Studio()
     b.append_curve(box(),b.color,1,0,filled=True)
@@ -133,6 +163,7 @@ def barriers() raises:
 
 
 def main() raises:
+    looped(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)
     bridge()
     barriers()
     paint(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

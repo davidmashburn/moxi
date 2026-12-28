@@ -68,7 +68,9 @@ Turn on **Merge** in the Blob panel and draw a cross in two passes. The second s
 
 **Separate fill** means Ink kept your new outline independently. Ink never looks through an intervening object. A dab inside a hole, uncertain contacts, more than 256 combined input nodes or too much detail during curve subdivision also keep the new shape separate.
 
-Blob uses the same limits as Outline. If a gesture leaves a hole, has a difficult contact or exceeds the limit, Ink tries to keep it as pressure ink with round caps. Look for **Kept freehand ink**. Both shapes and fallback strokes work with Mirror, subject to the drawing and journal limits.
+Draw a loop in one gesture, ending inside the start of the stroke. Its middle stays transparent. Try a figure eight for two openings. With **Merge** on, drag through the loop to add a crossbar. **Outline** on a pressure stroke can also keep these openings. The inside and outside edges belong to one editable shape.
+
+Blob uses the same limits as Outline. If a gesture has a difficult contact or exceeds the limit, Ink tries to keep it as pressure ink with round caps. Look for **Kept freehand ink**. Both shapes and fallback strokes work with Mirror, subject to the drawing and journal limits.
 
 ## Draw with symmetry
 

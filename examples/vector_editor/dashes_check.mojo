@@ -28,6 +28,18 @@ def reject(guide: DashGuide, spec: DashPattern) raises:
 
 
 def main() raises:
+    # An open guide circles back once within its first dash. Retain
+    # both boundaries of that dash before appending the second dash.
+    var turn = BezierPath()
+    turn.append_line(0,0)
+    turn.append_line(40,0)
+    turn.append_line(40,40)
+    turn.append_line(0,40)
+    turn.append_line(0,0)
+    turn.append_line(-60,0)
+    var looped = DashGuide(turn)
+    var chain = looped.expand(8,DashPattern(160,20,0,False))
+    assert loops(chain) == 3
     var line = BezierPath()
     line.append_line(10,100)
     line.append_line(105,100)

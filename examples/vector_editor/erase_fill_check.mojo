@@ -34,6 +34,9 @@ def cases() raises:
         except:
             failed = True
         assert failed
+    var ring = erase_fill(p,[InkVertex(20,20,10),InkVertex(80,20,10),InkVertex(80,80,10),
+                             InkVertex(20,80,10),InkVertex(20,20,10)],1)
+    assert ring.compound() and contains(ring,5,50) and not contains(ring,20,50) and contains(ring,50,50)
     var tap = erase_fill(p,[InkVertex(52,48,24)],1)
     assert tap.compound() and not contains(tap,52,48) and contains(tap,80,48)
     var edge = erase_fill(p,[InkVertex(95,48,24)],1)

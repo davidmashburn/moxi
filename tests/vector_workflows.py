@@ -3828,18 +3828,72 @@ def exercise(page, args):
     for x,y in ((700,300),(700,505),(300,505),(300,300)):
         page.mouse.move(x,y,steps=3)
     page.mouse.up()
-    expect(page.get_by_text("Kept freehand ink",exact=True)).to_be_visible()
-    loop = export("blob-fallback")
+    loop = export("blob-loop")
     stroke = ET.fromstring(loop).findall(".//{*}path")[-1]
-    assert float(stroke.get("stroke-width")) == 22
     assert paths(loop)[:-1] == paths(filled)
-    assert stroke.get("fill") == "none"
-    check_close(numbers(stroke.get("d"))[::6],[300,700,700,300,300])
-    check_close(numbers(stroke.get("d"))[1::6],[244,244,449,449,244])
-    assert len(numbers(stroke.get("d"))) == 26
+    assert stroke.get("fill") == "rgb(32,35,50)" and stroke.get("d").count("M") == 2
+    expect_red((500,300,30,34),(500,400,255,255),(700,400,30,34))
     reload()
     assert export() == loop
-    print("Passed Blob pen pressure, cancel, dot, mirrored silhouettes, editable nodes and hole fallback")
+    click("Undo")
+    assert export() == filled
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == loop
+    click("Brushes, Ink","Blob","Merge","Brushes, Blob")
+    drag(500,250,500,560)
+    bridged = export("blob-bridge")
+    assert len(paths(bridged)) == len(paths(loop)) and paths(bridged)[-1].count("M") == 3
+    expect_red((500,400,30,34),(425,400,255,255),(575,400,255,255))
+    capture("blob-bridge")
+    click("Undo")
+    assert export() == loop
+    # Tangent end caps cannot safely define a boundary. Keep the centerline.
+    page.evaluate("""() => {
+        const canvas = document.querySelector('canvas');
+        const points = [[490,400],[590,400],[590,500],[390,500],[390,300],[476.8,382.4]];
+        points.forEach(([x,y],i) => {
+            const type = i===0 ? 'pointerdown' : i===5 ? 'pointerup' : 'pointermove';
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:'pen',pointerId:82,
+                clientX:x,clientY:y,pressure:1,button:0,buttons:1}));
+        });
+    }""")
+    expect(page.get_by_text("Kept freehand ink",exact=True)).to_be_visible()
+    pinched = export()
+    assert paths(pinched)[:-1] == paths(loop)
+    assert ET.fromstring(pinched).findall(".//{*}path")[-1].get("fill") == "none"
+    click("Undo")
+    assert export() == loop
+    # A stroke beyond the outline budget still keeps the original ink.
+    page.evaluate("""() => {
+        const canvas = document.querySelector('canvas');
+        for (let i=0;i<=310;i++) {
+            const type = i===0 ? 'pointerdown' : i===310 ? 'pointerup' : 'pointermove';
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:'pen',pointerId:81,
+                clientX:120+2*i,clientY:162+(i%2)*3,pressure:1,button:0,buttons:1}));
+        }
+    }""")
+    expect(page.get_by_text("Kept freehand ink",exact=True)).to_be_visible()
+    backup = export()
+    assert paths(backup)[:-1] == paths(loop)
+    assert ET.fromstring(backup).findall(".//{*}path")[-1].get("fill") == "none"
+    reload()
+    assert export() == backup
+    load(LEAF)
+    click("Layers, layer 1","Draw behind","Layers, layer 1","Brushes, Ink","Blob","Mirror","Brushes, Blob")
+    page.mouse.move(200,260)
+    page.mouse.down()
+    for x,y in ((400,260),(400,410),(200,410),(200,260)):
+        page.mouse.move(x,y,steps=3)
+    page.mouse.up()
+    reflected = export()
+    assert [d.count("M") for d in paths(reflected)] == [2,2,1]
+    expect_red((300,260,30,34),(724,260,30,34),(300,330,255,255),(724,330,255,255))
+    reload()
+    assert export() == reflected
+    click("Undo")
+    assert export() == initial
+    print("Passed Blob pressure, cancel, mirror, loop, bridge and oversize fallback")
 
     # At phone width every tool must have its own hit target.
     page.set_viewport_size(dict(width=370,height=800))

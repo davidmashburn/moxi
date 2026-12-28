@@ -24,7 +24,7 @@ def blob_target(book: Studio) -> Int:
 
 
 def merge_blob(book: Studio, slot: Int, stroke: BezierPath) raises -> BezierPath:
-    if slot < 0 or slot != blob_target(book) or not stroke.closed or stroke.compound():
+    if slot < 0 or slot != blob_target(book) or not stroke.closed:
         raise Error("Draw over an adjacent matching fill")
     ref source = book.curves[Int(book.marks[slot].curve)]
     if (source.count()+stroke.count() > MAX_BOOLEAN_INPUT

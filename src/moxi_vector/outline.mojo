@@ -1,8 +1,8 @@
 """Trace visible strips and round nib arcs into a single editable silhouette.
 
 Every strip end is inside a nib disc. Only the two long sides and the
-circumferences can survive. Work in local document coordinates and reject
-multi-ring results until the document can represent compound paths.
+circumferences can survive. Follow each exposed boundary in its original
+direction so a stroke that circles back can enclose transparent holes.
 """
 from std.math import sqrt, cos, sin, tan, acos, atan2
 from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _halves
@@ -250,14 +250,22 @@ def _check_separation(path: BezierPath) raises:
     var boxes = List[InkBounds](capacity=path.count())
     var pending = List[_Pair]()
     var remaining = 65536
+    var start = 0
     for i in range(path.count()):
+        if i and path._knots[i-1].loop:
+            start = i
         var s = path._segment(i)
         if s.kind == BezierKind.LINE:
             # A monotone cubic on the chord can use the same subdivision.
             s.p1 = s.p0
             s.p2 = s.p3
         var box = _hull(s)
-        for j in range(Int(i == path.count()-1),i-1):
+        # Only consecutive edges of the same contour are neighbors.
+        # Adjacent storage across contours confers no exemption.
+        var closing = path._knots[i].loop != 0 or i == path.count()-1
+        for j in range(i):
+            if (i > start and j == i-1) or (closing and j == start):
+                continue
             if not box.overlaps(boxes[j]):
                 continue
             pending.append(_Pair(s,spans[j]))
@@ -287,34 +295,40 @@ def _chain(mut edges: List[_Edge], limit: Int) raises -> BezierPath:
     if not len(edges):
         raise Error("No outline")
     var result = BezierPath(limit)
-    var first = edges.pop()
-    var prev = first.b
-    result.append_knot(first.a)
     while len(edges):
-        if _near(prev,first.a):
-            raise Error("Outline needs multiple contours")
-        var found = -1
-        for i in range(len(edges)):
-            if _near(prev,edges[i].a):
-                if found >= 0:
-                    raise Error("Ambiguous outline junction")
-                found = i
-        if found < 0:
-            raise Error("Disconnected outline")
-        var edge = edges[found]
-        edges[found] = edges[len(edges)-1]
-        _ = edges.pop()
-        var anchor = edge.a
-        anchor.in_x = prev.in_x
-        anchor.in_y = prev.in_y
-        if not _straight(result._knots[result.count()-1],anchor,edge.b):
-            result.append_knot(anchor)
-        prev = edge.b
-    if not _near(prev,first.a) or result.count() < 3:
-        raise Error("Invalid stroke outline")
-    result._knots[0].in_x = prev.in_x
-    result._knots[0].in_y = prev.in_y
+        var start = result.count()
+        var first = edges.pop()
+        var prev = first.b
+        result.append_knot(first.a)
+        while True:
+            var closed = _near(prev,first.a)
+            var found = -1
+            for i in range(len(edges)):
+                if _near(prev,edges[i].a):
+                    if closed or found >= 0:
+                        raise Error("Ambiguous outline junction")
+                    found = i
+            if closed:
+                break
+            if found < 0:
+                raise Error("Disconnected outline")
+            var edge = edges[found]
+            edges[found] = edges[len(edges)-1]
+            _ = edges.pop()
+            var anchor = edge.a
+            anchor.in_x = prev.in_x
+            anchor.in_y = prev.in_y
+            if not _straight(result._knots[result.count()-1],anchor,edge.b):
+                result.append_knot(anchor)
+            prev = edge.b
+        if result.count()-start < 3:
+            raise Error("Invalid stroke outline")
+        result._knots[start].in_x = prev.in_x
+        result._knots[start].in_y = prev.in_y
+        if start or len(edges):
+            result.close_loop(start)
     result.set_closed(True)
+    result.validate_loops()
     _check_separation(result)
     return result^
 

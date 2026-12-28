@@ -77,6 +77,10 @@ def references():
         pull.append((120+30*i,6-3*t*t*(3-2*t)))
     edge = " ".join(f"{x},{224-r}" for x,r in pull)+" "+" ".join(f"{x},{224+r}" for x,r in reversed(pull))
     shaded = ART[0].replace("#1c8875","url(#r)")+ART[1]+ART[2]
+    blob = (LEAF+'<circle cx="350" cy="144" r="11" fill="#202332"/>'
+                 +''.join(f'<line x1="{a}" y1="304" x2="{b}" y2="304" stroke="#202332" stroke-width="22" stroke-linecap="round"/>'
+                          for a,b in ((100,385),(924,639))))
+    loop = blob+'<rect x="300" y="244" width="400" height="205" fill="none" stroke="#202332" stroke-width="22" stroke-linejoin="round"/>'
     return {
         "layer-blend": ('<rect x="100" y="100" width="400" height="260" fill="#805030"/>'
                         '<g style="mix-blend-mode:multiply">'
@@ -291,9 +295,9 @@ def references():
         "blob-sealed": '<rect x="200" y="150" width="400" height="300" fill="#202332"/>',
         "blob-union": (LEAF+'<path fill="none" stroke="#202332" stroke-width="22" '
                        'stroke-linecap="round" d="M200 300H600M400 180V420"/>'),
-        "blob": (LEAF+'<circle cx="350" cy="144" r="11" fill="#202332"/>'
-                 +''.join(f'<line x1="{a}" y1="304" x2="{b}" y2="304" stroke="#202332" stroke-width="22" stroke-linecap="round"/>'
-                          for a,b in ((100,385),(924,639)))),
+        "blob": blob,
+        "blob-loop": loop,
+        "blob-bridge": loop+'<path fill="none" stroke="#202332" stroke-width="22" stroke-linecap="round" d="M500 194V504"/>',
         "points": '<path fill="#125e98" d="M240 240C300 170 390 150 440 240L540 180L540 420H180Z"/>',
         "insert-top": '<path fill="#125e98" d="M160 260C160 100 480 100 480 260V440H160Z"/>',
         "insert-pull": '<path fill="#125e98" d="M160 260C160 180 240 80 320 80C400 80 480 180 480 260V440H160Z"/>',

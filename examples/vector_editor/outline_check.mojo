@@ -1,12 +1,12 @@
 """Stroke silhouettes, pressure, non-simple refusal and exact history."""
 from std.time import perf_counter_ns
 from std.math import sin
-from moxi_vector.bezier import BezierPath, flatten_bezier, bezier_bounds
+from moxi_vector.bezier import bezier_hit, BezierHitState, BezierPath, flatten_bezier, bezier_bounds
 from moxi_vector.nib import Nib
 import response_panel as rp
 from moxi_vector.ink import InkVertex
 from moxi_vector.fill import fill_contains
-from moxi_vector.outline import stroke_outline, OUTLINE_POINTS
+from moxi_vector.outline import stroke_outline, OUTLINE_POINTS, _check_separation
 from moxi_vector.studio import Studio, Mark, CONTOUR_HISTORY
 from recovery import Recovery
 import simplify_wire
@@ -59,8 +59,89 @@ def nib_checks() raises:
     print("Nib orientation, pressure, clipping, caps and reset passed")
 
 
+def loop_checks() raises:
+    var a = InkVertex(20,20,10)
+    var b = InkVertex(80,20,10)
+    var c = InkVertex(80,60,10)
+    var d = InkVertex(20,60,10)
+    var points: List[InkVertex] = [a,c,b,d,a]
+    var crossed = stroke_outline(points,4096)
+    crossed.validate_loops()
+    var count = 0
+    for k in crossed._knots:
+        count += Int(k.loop != 0)
+    assert count == 3
+    for x in range(10,90,2):
+        for y in range(10,70,2):
+            # Independent point-to-strip distance for this bow tie. Stay
+            # away from the edge of the circular endpoint approximations.
+            var u = Float64(x)+0.37
+            var v = Float64(y)+0.39
+            var dist: Float64 = 1e8
+            for j in range(4):
+                var p = points[j]
+                var dx = points[j+1].x-p.x
+                var dy = points[j+1].y-p.y
+                var t = min(1.0,max(0.0,((u-p.x)*dx+(v-p.y)*dy)/(dx*dx+dy*dy)))
+                dist = min(dist,(u-p.x-t*dx)**2+(v-p.y-t*dy)**2)
+            if abs(dist-25) > 0.1:
+                var hit = bezier_hit(crossed,u,v,0,True)
+                assert hit == (BezierHitState.HIT if dist < 25 else BezierHitState.MISS)
+    var too_small = False
+    try:
+        _ = stroke_outline([a,c,b,d,a],crossed.count()-1)
+    except:
+        too_small = True
+    assert too_small
+    var flat = Nib(0,20).outline([a,b,c,d,a],4096)
+    flat.validate_loops()
+    assert flat.compound() and bezier_hit(flat,50,22,0,True) == BezierHitState.MISS
+    assert bezier_hit(flat,84,40,0,True) == BezierHitState.HIT
+    # Convert variable pressure to one object, preserving its contour
+    # breaks through the ordinary expansion record and both exchanges.
+    c.width = 22
+    var book = Studio()
+    book.append_mark(Mark([a,b,c,d,a],book.color,0))
+    var converted = book.outline_stroke(0)
+    assert converted.compound() and bezier_hit(converted,50,40,0,True) == BezierHitState.MISS
+    var replay = Recovery()
+    replay.has_header = True
+    replay.apply(book,simplify_wire.encode(0,converted,simplify_wire.EXPAND))
+    assert book.curves[0]._knots == converted._knots
+    book.undo()
+    assert book.marks[0].points[2].width == 22
+    book.redo()
+    assert book.curves[0]._knots == converted._knots
+
+
+def seam_guard() raises:
+    # Only the last segment of the rectangle and the first segment of
+    # the second loop touch. Those are adjacent in storage, not on paper.
+    var path = BezierPath()
+    path.append_line(20,0)
+    path.append_line(20,20)
+    path.append_line(0,20)
+    path.append_line(0,0)
+    path.close_loop(0)
+    path.append_line(4,-3)
+    path.append_cubic(8,1,12,1,16,-3)
+    path.append_line(16,-10)
+    path.append_line(4,-10)
+    path.close_loop(4)
+    path.set_closed(True)
+    path.validate_loops()
+    var rejected = False
+    try:
+        _check_separation(path)
+    except:
+        rejected = True
+    assert rejected
+
+
 def main() raises:
     nib_checks()
+    loop_checks()
+    seam_guard()
     var a = InkVertex(20,20,10)
     var b = InkVertex(80,20,10)
     var c = InkVertex(80,60,10)
@@ -117,7 +198,11 @@ def main() raises:
     var outline = flatten_bezier(wide,0.01)
     assert fill_contains(outline,50,35.9) and not fill_contains(outline,50,36.1)
     assert fill_contains(outline,15.1,20) and not fill_contains(outline,14.9,20)
-    refuse([a,b,c,d,a])
+    var band = stroke_outline([a,b,c,d,a],4096)
+    assert band.compound()
+    band.validate_loops()
+    assert bezier_hit(band,50,40,0,True) == BezierHitState.MISS
+    assert bezier_hit(band,50,20,0,True) == BezierHitState.HIT
     # The end caps are tangent at (-3,-4), inside both quarter arcs.
     # Their cubic approximations cross twice, away from the fragment joins.
     var pinch: List[InkVertex] = [InkVertex(0,0,10),InkVertex(100,0,10),

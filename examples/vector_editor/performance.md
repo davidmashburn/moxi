@@ -216,6 +216,8 @@ The [Redraw contract](redraw_check.mojo) extends a 4,095-node line by one segmen
 
 [Blob Merge](blob_check.mojo) checks one layer slot, its paint and its curve before feeding two paths to the bounded overlay. On a Mac with assertions enabled, a tapered elliptical stroke across a translated rectangle over one million single-point marks took 22–23 µs for the union across three processes. The separate target lookup was below the timer's resolution. Encoding the 303-byte contour replacement took 1–2 µs and recovery took 10–14 µs. Peak process RSS including the drawing was about 167–168 MiB. These timings exclude collecting and outlining the stroke, painting and disk I/O.
 
+One 256-sample rectangular loop over the same million older marks took 517–522 µs to trace into a ring, 64–81 µs to merge with the adjacent rectangle and 10–34 µs to install in three native trials. Both boundaries share the 1,536-fragment limit and the 65,536-step separation budget. This fixture has long straight runs. A dense curve or narrow gap can cost more or be rejected.
+
 While Merge is on, a suitable last shape on a large active layer draws after its cached neighbors, even when the shape grows past the usual small-mark limit. The cache test draws six crossing strokes on a half-opacity clipped layer over 4,608 paths. It checks that the result is one fill with four holes and that adding the crossbars requires no background paints or clears.
 
 ## Cutting away a strip of a fill
