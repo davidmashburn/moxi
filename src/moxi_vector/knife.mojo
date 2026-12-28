@@ -33,7 +33,10 @@ def erase_fill(path: BezierPath, blade: List[InkVertex], scale: Float64) raises 
         raise Error("Choose a closed fill and a short cut")
     var reduced = reduce_ink(blade,List[Int](),InkReductionOptions(0.25/scale,0.25/scale,128))
     var brush = stroke_outline(reduced.points,MAX_BOOLEAN_INPUT)
-    var result = combine_curves(path,brush,0,0,BooleanOp.MINUS_FRONT)
+    # Distant holes need few chords. Start coarser on compounds and let
+    # Mesh.refine certify every close pair before restoring exact cubics.
+    var result = combine_curves(path,brush,0,0,BooleanOp.MINUS_FRONT,
+                                2.0 if path.compound() else 0.25)
     result.even_odd = path.even_odd
     return result^
 

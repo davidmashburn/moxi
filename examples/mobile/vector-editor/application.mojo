@@ -1501,9 +1501,9 @@ struct App(h.HostedApp):
                                       positioned.scale, style.color, style.width, style.filled, style.outline,style.ramp,wire)
                         elif (not exporting and self.knife and self.knife.value().visible()
                                 and self.knife.value().slot == layer.slots[pos]):
-                            ref pieces = self.knife.value().pieces
-                            for i in range(len(pieces)):
-                                draw_path(pieces[i],positioned.x,positioned.y,positioned.scale,
+                            ref blade_preview = self.knife.value()
+                            for i in range(blade_preview.shown_count()):
+                                draw_path(blade_preview.shown(i),positioned.x,positioned.y,positioned.scale,
                                           style.color,style.width,True,style.outline,style.ramp,wire)
                         elif (not exporting and self.anchors_draft and self.anchors_draft.value()[].slot == layer.slots[pos]):
                             draw_path(self.anchors_draft.value()[].edit.path,positioned.x,positioned.y,
@@ -4059,9 +4059,14 @@ struct App(h.HostedApp):
             self.cancel()
         elif draft.active:
             return
+        elif id == blade.NEXT_CUT:
+            draft.keep()
+        elif id == blade.UNDO_CUT:
+            draft.undo_cut()
+            self.refresh_path_preview()
         elif id == blade.ERASE or (draft.erasing and (id == blade.DIAMETER or id == blade.PRESSURE)):
             if id == blade.ERASE:
-                if draft.erase_only:
+                if draft.erase_only or len(draft.cuts):
                     return
                 draft.erasing = not draft.erasing
             elif id == blade.PRESSURE:
@@ -4074,19 +4079,22 @@ struct App(h.HostedApp):
             draft.straight = id == blade.STRAIGHT
             draft.preview(self.studio,Float64(self.page.scale))
             self.refresh_path_preview()
-        elif id == blade.COMPARE and len(draft.pieces):
+        elif id == blade.COMPARE and draft.shown_count():
             draft.original = not draft.original
             self.refresh_path_preview()
-        elif id == blade.APPLY and draft.visible() and self.journal.writable():
+        elif id == blade.APPLY and draft.can_apply() and self.journal.writable():
             try:
                 var erase = draft.erasing
-                var data = (simplify_wire.encode(slot,draft.pieces[0],simplify_wire.REPLACE_FILL) if erase else
+                var data = (simplify_wire.encode(slot,draft.shown(0),simplify_wire.REPLACE_FILL) if erase else
                             knife_wire.encode(slot,draft.pieces))
                 if not self.journal.admit(len(data)):
                     draft.title = "Cannot save · Retry after saving"
                     return
                 var pieces = List[BezierPath]()
-                swap(pieces,draft.pieces)
+                if draft.base_visible():
+                    pieces.append(draft.cuts.pop())
+                else:
+                    swap(pieces,draft.pieces)
                 self.cancel()
                 if erase:
                     self.studio.replace_fill(slot,pieces.pop())
@@ -4211,9 +4219,10 @@ struct App(h.HostedApp):
             if begin and (not self.paper_top <= y < self.paper_bottom-Float32(106 if knife.erasing else 54)
                           or not self.page.contains(x,y)):
                 return
+            var base = knife.base_visible()
             var was = knife.visible()
             knife.sample(self.studio,self.page.sample(id,x,y,pressure),Float64(self.page.scale),id,stylus,begin,end,cancel,measured)
-            if was != knife.visible():
+            if was != knife.visible() or base != knife.base_visible() or (end and knife.visible()):
                 self.refresh_path_preview()
             return
         if self.anchors_draft:

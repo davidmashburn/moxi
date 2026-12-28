@@ -1,10 +1,11 @@
 """One swept eraser on a filled path can change its topology, never its stack."""
-from std.sys import argv
+from std.sys import argv, size_of
 from std.time import perf_counter_ns
-from moxi_vector.bezier import BezierPath, bezier_hit, BezierHitState
+from moxi_vector.bezier import BezierKnot, BezierPath, bezier_hit, BezierHitState
 from moxi_vector.boolean import curved
 from moxi_vector.gradient import Gradient
-from moxi_vector.ink import InkVertex
+from moxi_vector.ink import InkVertex, InkSample
+from knife_panel import KnifePanel, MAX_CUTS, MAX_SAMPLES
 from moxi_vector.knife import erase_fill
 from moxi_vector.shapes import shape_path, ShapeKind
 from moxi_vector.studio import Studio, Mark, CONTOUR_HISTORY
@@ -45,6 +46,95 @@ def cases() raises:
     assert across.compound() and not contains(across,10,50)
     assert contains(across,8,62) and not contains(across,92,62)
     assert contains(across,92,90) and contains(across,92,10)
+
+
+def contacts() raises:
+    # The broad initial proxy for distant holes must refine a near miss,
+    # a tiny overlap and a cut that runs close to an existing cubic.
+    var square = shape_path(ShapeKind.RECTANGLE,0,0,100,100)
+    var first = erase_fill(square,[InkVertex(38,50,24)],1)
+    var apart = erase_fill(first,[InkVertex(62.04,50,24)],1)
+    assert contains(apart,50.02,50)
+    assert not contains(apart,49.98,50) and not contains(apart,50.06,50)
+    var joined = erase_fill(first,[InkVertex(61.96,50,24)],1)
+    assert not contains(joined,49.98,50) and not contains(joined,50.02,50)
+    var band = erase_fill(first,[InkVertex(14,64.1,4),InkVertex(62,64.1,4)],1)
+    assert contains(band,38,62.05) and not contains(band,38,62.2)
+    var refused = False
+    try:
+        _ = erase_fill(first,[InkVertex(62,50,24)],1)
+    except:
+        refused = True
+    assert refused
+    assert not contains(first,38,50) and contains(first,62,50)
+
+
+def batch(mut book: Studio, slot: Int) raises:
+    var p = shape_path(ShapeKind.RECTANGLE,0,0,240,240)
+    book.append_curve(p^,0x224466FF,2,0,True,True)
+    var draft = KnifePanel(slot,True)
+    var revision = book.revision
+    var t = perf_counter_ns()
+    for i in range(MAX_CUTS):
+        var point = InkSample(3,30+Float64(i%4)*60,30+Float64(i//4)*60)
+        draft.sample(book,point,1,3,True,True,True,False,False)
+        assert draft.can_apply(), draft.title
+        assert draft.can_keep() == (i+1 < MAX_CUTS)
+        draft.keep()
+        assert draft.can_apply() and len(draft.cuts) == min(i+1,MAX_CUTS-1)
+    var elapsed = perf_counter_ns()-t
+    var storage = draft.shown(0)._knots.capacity()
+    for i in range(len(draft.cuts)):
+        storage += draft.cuts[i]._knots.capacity()
+    for i in range(MAX_CUTS):
+        assert not contains(draft.shown(0),30+Float64(i%4)*60,30+Float64(i//4)*60)
+    var data = simplify_wire.encode(slot,draft.shown(0),simplify_wire.REPLACE_FILL)
+    print(slot,"older marks. Batch cuts",MAX_CUTS,"ns",elapsed,"knot bytes",storage*size_of[BezierKnot](),"record bytes",len(data))
+    # An unusable pointer sample cancels contact, just like a lost pen.
+    draft.sample(book,InkSample(3,1e14,30),1,3,True,True,True,False,False)
+    assert not draft.active and draft.can_apply() and not contains(draft.shown(0),210,210)
+    # A pen takeover and cancellation must restore the sixteenth proposal.
+    draft.sample(book,InkSample(4,60,60),1,4,False,True,False,False,False)
+    assert not draft.can_apply() and contains(draft.shown(0),210,210)
+    draft.sample(book,InkSample(5,60,60),1,5,True,True,False,False,False)
+    draft.sample(book,InkSample(4,60,60),1,4,False,False,True,False,False)
+    assert draft.active
+    draft.sample(book,InkSample(5,60,60),1,5,True,False,True,True,False)
+    assert draft.can_apply() and not contains(draft.shown(0),210,210)
+    draft.undo_cut()
+    assert draft.can_apply() and contains(draft.shown(0),210,210)
+    draft.sample(book,InkSample(3,30,30),1,3,True,True,True,False,False)
+    assert not draft.can_apply() and draft.visible()
+    draft.undo_cut()
+    assert draft.can_apply() and len(draft.cuts) == MAX_CUTS-1
+    # Force a geometric refusal with a zigzag inside the sample limit.
+    for i in range(300):
+        draft.sample(book,InkSample(3,Float64(i)*0.7,80+Float64(i%2)*40),1,
+                     3,True,i == 0,i == 299,False,False)
+    assert not draft.overflow and not draft.can_apply() and draft.visible()
+    assert len(draft.gesture) == 300 and len(draft.cuts) == MAX_CUTS-1
+    draft.undo_cut()
+    assert draft.can_apply() and not contains(draft.shown(0),30,30)
+    for i in range(MAX_SAMPLES+1):
+        draft.sample(book,InkSample(3,Float64(i),55),1,3,True,i == 0,i == MAX_SAMPLES,False,False)
+    assert draft.overflow and not draft.can_apply() and draft.visible()
+    draft.preview(book,1)
+    assert not draft.can_apply()
+    draft.undo_cut()
+    assert draft.can_apply() and len(draft.cuts) == MAX_CUTS-1
+    for _ in range(MAX_CUTS-1):
+        draft.undo_cut()
+    assert not draft.visible() and not draft.can_apply() and not len(draft.cuts)
+    assert book.revision == revision
+    var replay = Recovery()
+    replay.has_header = True
+    replay.apply(book,data^)
+    var row = Int(book.marks[slot].curve)
+    assert not contains(book.curves[row],30,30) and not contains(book.curves[row],210,210)
+    book.undo()
+    assert book.curves[row].count() == 4
+    book.redo()
+    assert not contains(book.curves[row],210,210)
 
 
 def selected(n: Int) raises:
@@ -127,10 +217,12 @@ def selected(n: Int) raises:
     assert book.curves[0]._knots == previous
     book.redo()
     assert book.curves[0]._knots == second._knots
+    batch(book,n+1)
     print(n,"older marks. Second hole / encode / replay ns",t5-t4,t6-t5,t7-t6)
     print(n,"older marks. Erase fill / encode / replay ns",t1-t,t2-t1,t3-t2,"record bytes",len(data))
 
 
 def main() raises:
     cases()
+    contacts()
     selected(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

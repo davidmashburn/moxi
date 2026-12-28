@@ -480,11 +480,11 @@ struct CurveSources(Movable):
 
 
 def combine_curves(target: BezierPath, other: BezierPath, dx: Float64, dy: Float64,
-                   op: BooleanOp) raises -> BezierPath:
+                   op: BooleanOp, tolerance: Float64 = 0.25) raises -> BezierPath:
     if not 0 <= op.value <= BooleanOp.EXCLUDE.value:
         raise Error("Invalid curve operation")
     var sources = CurveSources()
-    var graph = sources.trace(target,other,dx,dy)
+    var graph = sources.trace(target,other,dx,dy,tolerance)
     if op == BooleanOp.EXCLUDE:
         return sources.restore(_exclude(graph,True))
     var proxy = BezierPath()

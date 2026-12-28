@@ -16,6 +16,9 @@ comptime APPLY = 533
 comptime ERASE = 592
 comptime DIAMETER = 593
 comptime PRESSURE = 594
+comptime NEXT_CUT = 642
+comptime UNDO_CUT = 643
+comptime MAX_CUTS = 16
 comptime MIN_DIAMETER = 4
 comptime MAX_DIAMETER = 64
 comptime MAX_SAMPLES = 4096
@@ -35,6 +38,9 @@ struct KnifePanel(Movable):
     var trail: List[InkVertex]
     var gesture: List[InkVertex]
     var pieces: List[BezierPath]
+    # Each kept entry owns its contour. Only the latest gesture is adjustable.
+    var cuts: List[BezierPath]
+    var overflow: Bool
     var title: String
 
     def __init__(out self, slot: Int, erase_only: Bool = False):
@@ -51,10 +57,54 @@ struct KnifePanel(Movable):
         self.trail = List[InkVertex]()
         self.gesture = List[InkVertex]()
         self.pieces = List[BezierPath]()
+        self.cuts = List[BezierPath]()
+        self.overflow = False
         self.title = "Tap or sweep to erase" if erase_only else "Swipe through the shape"
 
     def visible(self) -> Bool:
-        return not self.active and not self.original and len(self.pieces) > 0
+        return not self.original and (len(self.cuts) > 0 or (not self.active and len(self.pieces) > 0))
+
+    def base_visible(self) -> Bool:
+        return len(self.cuts) > 0 and (self.active or not len(self.pieces))
+
+    def shown_count(self) -> Int:
+        return 1 if self.base_visible() else len(self.pieces)
+
+    def shown(self, i: Int) -> ref[origin_of(self.cuts[0],self.pieces[0])] BezierPath:
+        if self.base_visible():
+            return self.cuts[len(self.cuts)-1]
+        return self.pieces[i]
+
+    def can_apply(self) -> Bool:
+        return (not self.original and not self.active and not self.overflow and
+                (len(self.pieces) > 0 or (len(self.cuts) > 0 and not len(self.gesture))))
+
+    def can_keep(self) -> Bool:
+        return (self.erasing and self.can_apply() and len(self.pieces) == 1
+                and self.pieces[0].count() <= MAX_SOURCE and len(self.cuts)+1 < MAX_CUTS)
+
+    def prompt(mut self):
+        if len(self.cuts):
+            self.title = String("Cut ",len(self.cuts)+1," · Tap or sweep")
+        else:
+            self.title = "Tap or sweep to erase" if self.erasing else "Swipe through the shape"
+
+    def keep(mut self):
+        if self.can_keep():
+            self.cuts.append(self.pieces.pop())
+            self.gesture.clear()
+            self.prompt()
+
+    def undo_cut(mut self):
+        if self.original or self.active or not len(self.cuts):
+            return
+        if self.overflow or len(self.gesture):
+            self.overflow = False
+            self.gesture.clear()
+            self.pieces.clear()
+        else:
+            _ = self.cuts.pop()
+        self.prompt()
 
     def footprint(self, samples: List[InkVertex], scale: Float64) -> List[InkVertex]:
         # Keep the measured pressure in the original gesture so switching
@@ -72,17 +122,21 @@ struct KnifePanel(Movable):
         self.original = False
         self.pieces.clear()
         var n = len(self.gesture)
+        if self.overflow:
+            return
         if not n or (not self.erasing and n < 2):
-            self.title = "Tap or sweep to erase" if self.erasing else "Swipe through the shape"
+            self.prompt()
             return
         try:
             var row = Int(book.marks[self.slot].curve)
             var paint = book.path_paint(self.slot)
             if self.erasing:
-                var result = erase_fill(book.curves[row],self.footprint(self.gesture,scale),scale)
+                var brush = self.footprint(self.gesture,scale)
+                var result = (erase_fill(self.cuts[len(self.cuts)-1],brush,scale)
+                              if len(self.cuts) else erase_fill(book.curves[row],brush,scale))
                 _ = measure_curve(result,paint.width,True,paint.outline)
                 self.pieces.append(result^)
-                self.title = "Erase fill"
+                self.title = String("Cut ",len(self.cuts)+1," of ",MAX_CUTS) if len(self.cuts) else "Erase fill"
                 return
             var blade = List[InkVertex]()
             if self.straight:
@@ -129,6 +183,7 @@ struct KnifePanel(Movable):
                 self.active = False
                 self.pieces.clear()
                 self.gesture.clear()
+                self.overflow = True
                 self.title = "Try a shorter cut"
                 return
             self.trail.append(v)
@@ -136,6 +191,7 @@ struct KnifePanel(Movable):
             self.trail[n-1].width = max(factor,self.trail[n-1].width)
         if end:
             self.active = False
+            self.overflow = False
             swap(self.trail,self.gesture)
             self.preview(book,scale)
 
@@ -150,8 +206,8 @@ struct KnifePanel(Movable):
                 if self.straight:
                     break
         elif self.visible():
-            for i in range(len(self.pieces)):
-                draw_path(self.pieces[i],x,y,scale,0xDE216EFF,1.5/Float64(scale))
+            for i in range(self.shown_count()):
+                draw_path(self.shown(i),x,y,scale,0xDE216EFF,1.5/Float64(scale))
 
     def controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
@@ -165,18 +221,26 @@ struct KnifePanel(Movable):
             h.button(PRESSURE,x+rail-88,y-extra,88,44,"Pressure","",h.STYLE_TOOL,
                      accent if self.pressure else panel,chrome if self.pressure else paper,14)
             h.control_state(PRESSURE,not self.active,self.pressure)
-        var step = (rail+4)/3
+        var step = (rail+4)/Float32(4 if self.erasing else 3)
         for i in range(2):
             var chosen = self.straight == (i == 1)
             h.button(Int32(FREEHAND+i),x+Float32(i)*step,y,step-4,44,"Straight" if i else "Freehand","",
                      h.STYLE_TOOL,accent if chosen else panel,chrome if chosen else paper,14)
             h.control_state(Int32(FREEHAND+i),not self.active,chosen)
-        h.button(ERASE,x+step*2,y,step-4,44,"Erase","",h.STYLE_TOOL,
-                 accent if self.erasing else panel,chrome if self.erasing else paper,14)
-        h.control_state(ERASE,not self.active and not self.erase_only,self.erasing)
+        if len(self.cuts):
+            h.button(UNDO_CUT,x+step*2,y,step-4,44,"Undo cut","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(UNDO_CUT,not self.active and not self.original,False)
+        else:
+            h.button(ERASE,x+step*2,y,step-4,44,"Erase","",h.STYLE_TOOL,
+                     accent if self.erasing else panel,chrome if self.erasing else paper,14)
+            h.control_state(ERASE,not self.active and not self.erase_only,self.erasing)
+        if self.erasing:
+            h.button(NEXT_CUT,x+step*3,y,step-4,44,"Next cut","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(NEXT_CUT,self.can_keep(),False)
+        step = (rail+4)/3
         y += 52
         h.button(CANCEL,x,y,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         h.button(COMPARE,x+step,y,step-4,44,("Preview" if self.erasing else "Pieces") if self.original else "Original","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(COMPARE,not self.active and len(self.pieces) > 0,self.original)
+        h.control_state(COMPARE,not self.active and self.shown_count() > 0,self.original)
         h.button(APPLY,x+2*step,y,step-4,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
-        h.control_state(APPLY,writable and self.visible(),False)
+        h.control_state(APPLY,writable and self.can_apply(),False)

@@ -368,7 +368,11 @@ In **Path → Knife**, turn on **Erase**. Tap to punch a hole or drag across an 
 
 **Apply** keeps one object, even when the cut creates separate islands. The original outline, if any, also runs around the cut. Use **Break apart** for independent islands. Breaking apart a hole makes it a filled object too.
 
-To make another hole, apply the first cut and reopen **Knife**. On a compound path it starts with **Erase** selected. You can still switch between Freehand and Straight. To slice off separate pieces with a thin blade, start with a single outline. A second gesture before Apply replaces the proposed cut. For a cut that leaves nothing behind, use the Whole eraser instead. The eraser reduces up to 4,096 samples with a quarter-screen-point tolerance for position and width. The brush sweep can use up to 256 reduced samples. Both input boundaries together have a 256-knot limit and must also fit the curve subdivision budget. If the sweep doubles back or leaves very fine detail, try a shorter gesture. Zoom in if the tip would exceed 256 document units.
+To keep a cut and start another, choose **Next cut**. Until then, drawing again replaces only the latest proposal. **Undo cut** discards that proposal or, if you haven’t started the next stroke, removes the last kept cut. A missed cut blocks Apply. Try again or use Undo cut to get back to your kept work. Cancelling a pen stroke restores the preview. **Cancel** or Escape drops the whole batch.
+
+Keep up to 16 cuts in one edit. **Apply** works immediately after Next cut too. One document Undo restores the entire object. With kept cuts or a compound path, Knife stays in Erase mode. To slice off separate pieces with a thin blade, start with a single outline.
+
+For a cut that leaves nothing behind, use the Whole eraser instead. The eraser reduces up to 4,096 samples with a quarter-screen-point tolerance for position and width. The brush sweep can use up to 256 reduced samples. Both input boundaries together have a 256-knot limit and must also fit the curve subdivision budget. If the sweep doubles back or leaves very fine detail, try a shorter gesture. Zoom in if the tip would exceed 256 document units.
 
 ## Bend a stamp along a stroke
 

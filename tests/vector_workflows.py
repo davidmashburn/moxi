@@ -1559,6 +1559,83 @@ def exercise(page, args):
     expect(page.locator("canvas")).to_have_attribute("width","1024")
     print("Passed repeated erasure, empty sweep, preview, compound phone controls and recovery")
 
+    # A batch produces the same pair of holes with one history entry.
+    load(plate)
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Erase")
+    expect(button("Next cut")).to_be_disabled()
+    page.mouse.click(400,356)
+    click("Next cut")
+    expect(button("Next cut")).to_be_disabled()
+    expect(button("Apply")).to_be_enabled()
+    expect_red((400,356,244,255))
+    page.mouse.click(750,356)
+    expect(button("Apply")).to_be_disabled()
+    expect_red((400,356,244,255))
+    click("Undo cut")
+    expect(button("Apply")).to_be_enabled()
+    page.mouse.click(315,356)
+    page.mouse.click(500,356)
+    expect_red((315,356,26,30),(400,356,244,255),(500,356,244,255))
+    slider("Cut diameter",0.9)
+    expect_red((400,375,26,30),(500,375,244,255))
+    carve_pen("pointercancel")
+    expect_red((400,356,244,255),(500,375,244,255),(400,306,26,30))
+    click("Original")
+    expect_red((400,356,26,30),(500,356,26,30))
+    for label in ("Undo cut","Next cut","Apply"):
+        expect(button(label)).to_be_disabled()
+    click("Preview","Undo cut")
+    expect_red((400,356,244,255),(500,356,26,30))
+    drag(140,302,680,302)
+    expect_red((400,302,244,255),(400,356,244,255))
+    click("Next cut","Undo cut")
+    expect_red((400,302,26,30),(400,356,244,255))
+    page.keyboard.press("Escape")
+    expect(button("Knife")).to_be_visible()
+    click("Done")
+    assert export() == intact
+    click("Path","Knife","Erase")
+    page.mouse.click(400,356)
+    click("Next cut")
+    page.mouse.click(500,356)
+    click("Next cut","Apply","Done")
+    assert export() == holes
+    reload()
+    assert export() == holes
+    click("Undo")
+    assert export() == intact
+    click("Redo")
+    assert export() == holes
+    load(export(title=EDITABLE))
+    assert export() == holes
+    load(plate)
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(page.locator("canvas")).to_have_attribute("width","360")
+    click("Knife","Erase")
+    page.mouse.click(110,340)
+    click("Next cut")
+    page.mouse.click(175,340)
+    for label in ("Next cut","Undo cut","Freehand","Straight","Pressure","Apply"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    expect_red((110,340,244,255),(140,340,26,30),(175,340,244,255))
+    capture("erase-batch-phone")
+    click("Apply","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    phone_holes = export()
+    assert [d.count("M") for d in paths(phone_holes)] == [3]
+    reload()
+    assert export() == phone_holes
+    click("Undo")
+    assert export() == intact
+    print("Passed batch erase, miss, replace, pressure cancel, compare, local undo, Escape, replay and phone")
+
     # Knife keeps both halves editable. Cancelling a new pen swipe restores the preview.
     load(ART)
     original = export()

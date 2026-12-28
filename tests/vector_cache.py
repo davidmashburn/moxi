@@ -624,8 +624,20 @@ def exercise(page, args):
             return [r(400,360),r(490,360),r(615,360),gridPaints,gridClears];
         }""")
         assert abs(cut_samples[0]-expected)<=2 and abs(cut_samples[1]-137)<=2 and cut_samples[2:] == [255,0,0], cut_samples
+    button("Next cut").click()
+    page.mouse.click(490,360)
+    for action,expected in ((None,255),("Undo cut",137)):
+        if action:
+            button(action).click()
+        counts()
+        samples = page.evaluate("""() => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            const r = x => ctx.getImageData(x,360,1,1).data[0];
+            return [r(400),r(490),r(615),gridPaints,gridClears];
+        }""")
+        assert samples[0] == 255 and abs(samples[1]-expected)<=2 and samples[2:] == [255,0,0], samples
     button("Cancel").click()
-    print("Clipped fill eraser retains background and foreground")
+    print("Clipped fill eraser retains background and foreground across cuts and undo")
 
     # Repeated unions change only the final contour of a clipped layer.
     open_drawing(SVG+clip+dots+b'</g></svg>')
