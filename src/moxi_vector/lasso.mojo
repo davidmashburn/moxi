@@ -41,7 +41,7 @@ The core has no filesystem, FFI, device, XML, package or service dependency.
 """
 from std.collections import List
 from std.math import isfinite
-from .fill import fill_lasso_hit
+from .fill import fill_lasso_hit, contour_winding
 from .ink import InkVertex, ink_quad, InkQuad
 from .visibility import InkBounds, VisibilityCursor, PaintVisibility, ink_bounds
 from .studio import Studio, curve_samples
@@ -434,10 +434,35 @@ struct LassoScan(Movable):
                         and not studio.bounds(slot).overlaps(self._cursor.view)):
                     continue
                 var row = Int(mark.curve)
-                var proxy = curve_samples(studio.curves[row], studio.curve_info[row].width)
-                self.points_tested += len(proxy)
-                hit = (fill_lasso_hit(proxy, lasso._points, offset.x, offset.y)
-                       if mark.filled else lasso.touches(proxy,offset.x,offset.y))
+                ref path = studio.curves[row]
+                var style = studio.curve_info[row]
+                if path.compound():
+                    # Crossing any contour or enclosing an island is enough.
+                    # For a lasso inside the drawing, sum all signed crossings.
+                    var p = lasso._points[0]
+                    var start = 0
+                    var winding = 0
+                    hit = False
+                    while start < path.count():
+                        var part = path.contour(start)
+                        var loop = curve_samples(part,style.width)
+                        start += part.count()
+                        self.points_tested += len(loop)
+                        if mark.filled:
+                            var count, boundary = contour_winding(loop,p.x,p.y,offset.x,offset.y)
+                            winding += count
+                            hit = boundary or fill_lasso_hit(loop,lasso._points,offset.x,offset.y,edges_only=True)
+                        if not hit and (not mark.filled or style.outline):
+                            hit = lasso.touches(loop,offset.x,offset.y)
+                        if hit:
+                            break
+                    hit = hit or (winding%2 != 0 if path.even_odd else winding != 0)
+                else:
+                    var proxy = curve_samples(path,style.width)
+                    self.points_tested += len(proxy)
+                    hit = mark.filled and fill_lasso_hit(proxy,lasso._points,offset.x,offset.y,even_odd=path.even_odd)
+                    if not hit and (not mark.filled or style.outline):
+                        hit = lasso.touches(proxy,offset.x,offset.y)
             else:
                 self.points_tested += len(mark.points)
                 hit = (fill_lasso_hit(mark.points, lasso._points, offset.x, offset.y)

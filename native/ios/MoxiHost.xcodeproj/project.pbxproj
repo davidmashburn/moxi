@@ -20,6 +20,7 @@
 		A00000000000000000000003 /* moxi_ios_host.m in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000013 /* moxi_ios_host.m */; };
 		A00000000000000000000007 /* mojo_apple_runtime.c in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000018 /* mojo_apple_runtime.c */; };
 		A00000000000000000000008 /* moxi_host_scene.c in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000019 /* moxi_host_scene.c */; };
+		C61200000000000000000001 /* moxi_host_preferences.c in Sources */ = {isa = PBXBuildFile; fileRef = C61200000000000000000002 /* moxi_host_preferences.c */; };
 		BF0010000000000000000008 /* moxi_ink_cache.c in Sources */ = {isa = PBXBuildFile; fileRef = BF0010000000000000000019 /* moxi_ink_cache.c */; };
 		BF0020000000000000000008 /* moxi_ink_journal.c in Sources */ = {isa = PBXBuildFile; fileRef = BF0020000000000000000019 /* moxi_ink_journal.c */; };
 		BF00500000000000000000F1 /* moxi_ink_quota.c in Sources */ = {isa = PBXBuildFile; fileRef = BF00500000000000000000F2 /* moxi_ink_quota.c */; };
@@ -47,6 +48,7 @@
 		A00000000000000000000013 /* moxi_ios_host.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = moxi_ios_host.m; sourceTree = "<group>"; };
 		A00000000000000000000018 /* mojo_apple_runtime.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = mojo_apple_runtime.c; sourceTree = "<group>"; };
 		A00000000000000000000019 /* moxi_host_scene.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_host_scene.c; sourceTree = "<group>"; };
+		C61200000000000000000002 /* moxi_host_preferences.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_host_preferences.c; sourceTree = "<group>"; };
 		BF0010000000000000000019 /* moxi_ink_cache.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_ink_cache.c; sourceTree = "<group>"; };
 		BF0020000000000000000019 /* moxi_ink_journal.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_ink_journal.c; sourceTree = "<group>"; };
 		BF00500000000000000000F2 /* moxi_ink_quota.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = moxi_ink_quota.c; sourceTree = "<group>"; };
@@ -112,6 +114,7 @@
 				A00000000000000000000013 /* moxi_ios_host.m */,
 				A00000000000000000000018 /* mojo_apple_runtime.c */,
 				A00000000000000000000019 /* moxi_host_scene.c */,
+				C61200000000000000000002 /* moxi_host_preferences.c */,
 				BF0010000000000000000019 /* moxi_ink_cache.c */,
 				BF0020000000000000000019 /* moxi_ink_journal.c */,
 				BF00500000000000000000F2 /* moxi_ink_quota.c */,
@@ -251,6 +254,7 @@
 				A00000000000000000000003 /* moxi_ios_host.m in Sources */,
 				A00000000000000000000007 /* mojo_apple_runtime.c in Sources */,
 				A00000000000000000000008 /* moxi_host_scene.c in Sources */,
+				C61200000000000000000001 /* moxi_host_preferences.c in Sources */,
 				BF0010000000000000000008 /* moxi_ink_cache.c in Sources */,
 				BF0020000000000000000008 /* moxi_ink_journal.c in Sources */,
 				BF00500000000000000000F1 /* moxi_ink_quota.c in Sources */,

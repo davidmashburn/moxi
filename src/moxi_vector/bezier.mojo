@@ -11,6 +11,7 @@ from std.memory import bitcast
 from .ink import InkVertex
 from .visibility import InkBounds
 from .fill import _orient
+from .gradient import Gradient
 from .svg_ink import _paint
 from .svg_stream import SvgByteSink, SvgStream, SvgStreamState
 
@@ -24,9 +25,12 @@ comptime _FNV_OFFSET: UInt64 = 14695981039346656037
 comptime _FNV_PRIME: UInt64 = 1099511628211
 
 
-@fieldwise_init
 struct BezierKind(ImplicitlyCopyable, Equatable):
-    var value: Int
+    var value: Int32
+
+    def __init__(out self, value: Int):
+        self.value = Int32(value if 0 <= value <= 1 else -1)
+
     comptime LINE = Self(0)
     comptime CUBIC = Self(1)
 
@@ -39,10 +43,13 @@ struct BezierKnot(ImplicitlyCopyable, Equatable):
     var out_x: Float64
     var out_y: Float64
     var outgoing: BezierKind
+    # Length of the loop ending here. Single contours leave this zero.
+    # Shares the original eight-byte kind word.
+    var loop: Int32
 
     def __init__(out self, x: Float64, y: Float64, in_x: Float64,
                  in_y: Float64, out_x: Float64, out_y: Float64,
-                 outgoing: BezierKind = BezierKind.LINE):
+                 outgoing: BezierKind = BezierKind.LINE, loop: Int32 = 0):
         self.x = x
         self.y = y
         self.in_x = in_x
@@ -50,6 +57,7 @@ struct BezierKnot(ImplicitlyCopyable, Equatable):
         self.out_x = out_x
         self.out_y = out_y
         self.outgoing = outgoing
+        self.loop = loop
 
     @staticmethod
     def anchor(x: Float64, y: Float64) -> Self:
@@ -105,12 +113,14 @@ struct BezierSplit(ImplicitlyCopyable):
 struct BezierPath(Movable):
     var _knots: List[BezierKnot]
     var closed: Bool
+    var even_odd: Bool
     var revision: UInt64
     var max_knots: Int
 
     def __init__(out self, max_knots: Int = BEZIER_MAX_KNOTS):
         self._knots = List[BezierKnot]()
         self.closed = False
+        self.even_odd = False
         self.revision = 0
         self.max_knots = max(1,min(BEZIER_MAX_KNOTS,max_knots))
 
@@ -122,9 +132,10 @@ struct BezierPath(Movable):
             raise Error("Bezier knot index")
         return self._knots[index]
 
-    def set_knot(mut self, index: Int, knot: BezierKnot) raises:
+    def set_knot(mut self, index: Int, var knot: BezierKnot) raises:
         if index < 0 or index >= self.count() or not knot.valid():
             raise Error("Invalid Bezier knot edit")
+        knot.loop = self._knots[index].loop
         self._knots[index] = knot
         self.revision += 1
 
@@ -159,8 +170,69 @@ struct BezierPath(Movable):
         self._knots[last].outgoing = BezierKind.CUBIC
         self.append_knot(knot)
 
+    def compound(self) -> Bool:
+        return self.count() > 0 and self._knots[self.count()-1].loop != 0
+
+    def close_loop(mut self, start: Int) raises:
+        """Mark every boundary, including the final one, in a compound."""
+        var n = self.count()
+        if not 0 <= start <= n-2 or (start > 0 and not self._knots[start-1].loop):
+            raise Error("Invalid subpath boundary")
+        self._knots[n-1].loop = Int32(n-start)
+        self.revision += 1
+
+    def validate_loops(self) raises:
+        var start = 0
+        for i in range(self.count()):
+            var n = Int(self._knots[i].loop)
+            if n:
+                if not self.closed or n != i+1-start or n < 2:
+                    raise Error("Invalid closed subpath")
+                start = i+1
+        if start and (start != self.count() or Int(self._knots[start-1].loop) == start):
+            raise Error("Incomplete or redundant compound path")
+
+    def contour(self, start: Int) raises -> Self:
+        if (not self.compound() or not 0 <= start < self.count()
+                or (start > 0 and not self._knots[start-1].loop)):
+            raise Error("Expected a closed subpath")
+        var result = Self(self.max_knots)
+        for i in range(start,self.count()):
+            var k = self._knots[i]
+            var end = k.loop
+            k.loop = 0
+            result.append_knot(k)
+            if end:
+                if Int(end) != result.count():
+                    raise Error("Invalid subpath size")
+                result.set_closed(True)
+                result.even_odd = self.even_odd
+                return result^
+        raise Error("Unclosed subpath")
+
+    def next_index(self, i: Int) -> Int:
+        var size = Int(self._knots[i].loop)
+        if 2 <= size <= i+1:
+            return i+1-size
+        return 0 if i+1 == self.count() else i+1
+
+    def previous_index(self, i: Int) -> Int:
+        var prev = i-1 if i else self.count()-1
+        if self._knots[prev].loop:
+            for j in range(i,self.count()):
+                if self._knots[j].loop:
+                    return j
+        return prev
+
     def segment_count(self) -> Int:
         return self.count() if self.closed else max(0,self.count()-1)
+
+    def uses_handle(self, knot: Int, incoming: Bool) -> Bool:
+        """Only grips on incident cubic segments affect the painted contour."""
+        if not 0 <= knot < self.count():
+            return False
+        var index = self.previous_index(knot) if incoming else knot
+        return index < self.segment_count() and self._knots[index].outgoing == BezierKind.CUBIC
 
     def segment(self, index: Int) raises -> BezierSegment:
         if index < 0 or index >= self.segment_count():
@@ -169,7 +241,7 @@ struct BezierPath(Movable):
 
     def _segment(self, index: Int) -> BezierSegment:
         var a = self._knots[index]
-        var b = self._knots[(index+1)%self.count()]
+        var b = self._knots[self.next_index(index)]
         return BezierSegment(InkVertex(a.x,a.y,0),InkVertex(a.out_x,a.out_y,0),
                              InkVertex(b.in_x,b.in_y,0),InkVertex(b.x,b.y,0),a.outgoing)
 
@@ -179,7 +251,7 @@ struct BezierPath(Movable):
         Floating subdivision preserves the mathematical curve to roundoff.
         Undo is only accepted for the same unchanged path after this split.
         """
-        if (segment < 0 or segment >= self.segment_count() or not isfinite(t)
+        if (self.compound() or segment < 0 or segment >= self.segment_count() or not isfinite(t)
                 or t <= 0 or t >= 1 or self.count() >= min(self.max_knots,BEZIER_MAX_KNOTS)):
             raise Error("Invalid Bezier split")
         var a = self._knots[segment]
@@ -239,7 +311,7 @@ struct BezierPath(Movable):
         untouched split, or opt into an explicit shape-changing deletion.
         """
         var n = self.count()
-        if index < 0 or index >= n:
+        if self.compound() or index < 0 or index >= n:
             return False
         if preserve_shape:
             if n < 3 or (not self.closed and (index == 0 or index == n-1)):
@@ -309,19 +381,120 @@ struct _BezierNode(ImplicitlyCopyable):
 
 
 def _halves(s: BezierSegment) -> Tuple[BezierSegment,BezierSegment]:
-    var a = _mix(s.p0,s.p1,0.5)
-    var b = _mix(s.p1,s.p2,0.5)
-    var c = _mix(s.p2,s.p3,0.5)
-    var d = _mix(a,b,0.5)
-    var e = _mix(b,c,0.5)
-    var p = _mix(d,e,0.5)
+    return _subdivide(s,0.5)
+
+
+def _extreme(a: Float64, b: Float64, c: Float64, d: Float64) -> Float64:
+    # One change in derivative sign. Include the turning point as a
+    # vertex so an axis-aligned tangent can meet the actual extremum.
+    var u = b-a
+    var v = c-b
+    var w = d-c
+    if u*w >= 0:
+        return 0
+    var lo: Float64 = 0
+    var hi: Float64 = 1
+    for _ in range(54):
+        var t = (lo+hi)/2
+        var r = (1-t)*((1-t)*u+t*v)+t*((1-t)*v+t*w)
+        if not r:
+            return t
+        if (r < 0) == (u < 0):
+            lo = t
+        else:
+            hi = t
+    return (lo+hi)/2
+
+
+def _subdivide(s: BezierSegment, t: Float64) -> Tuple[BezierSegment,BezierSegment]:
+    """de Casteljau on cubic controls. Lines need handles at the thirds."""
+    var a = _mix(s.p0,s.p1,t)
+    var b = _mix(s.p1,s.p2,t)
+    var c = _mix(s.p2,s.p3,t)
+    var d = _mix(a,b,t)
+    var e = _mix(b,c,t)
+    var p = _mix(d,e,t)
     return (BezierSegment(s.p0,a,d,p,s.kind),BezierSegment(p,e,c,s.p3,s.kind))
 
 
-def _axis_bounds(p0: Float64, p1: Float64, p2: Float64,
-                 p3: Float64) -> Tuple[Float64,Float64]:
-    var lo = min(p0,p3)
-    var hi = max(p0,p3)
+@fieldwise_init
+struct PathLocation(ImplicitlyCopyable):
+    var segment: Int
+    var t: Float64
+
+    @staticmethod
+    def missed() -> Self:
+        return Self(-1,0.5)
+
+
+@fieldwise_init
+struct _Interval(ImplicitlyCopyable):
+    var curve: BezierSegment
+    var start: Float64
+    var stop: Float64
+
+
+def locate_segment(path: BezierPath, x: Float64, y: Float64, radius: Float64,
+                   tolerance: Float64, budget: Int = 16384,
+                   include_ends: Bool = False) -> PathLocation:
+    """Closest visible edge within radius, in author coordinates.
+
+    Bisect where the cubic differs from its *parameterized* chord. A straight
+    cubic with both controls at its start has x proportional to t cubed, so
+    geometric flatness alone would put the new knot at the wrong position.
+    Return no candidate on budget exhaustion, never a partially searched hit.
+    """
+    var best = PathLocation.missed()
+    if not (tolerance > 0 and tolerance <= radius and isfinite(radius) and isfinite(x) and isfinite(y)):
+        return best
+    var limit = radius*radius
+    var stack = List[_Interval](capacity=BEZIER_MAX_DEPTH+1)
+    var work = 0
+    for i in range(path.segment_count()):
+        var original = path._segment(i)
+        stack.append(_Interval(original,0,1))
+        while len(stack):
+            if work >= budget:
+                return PathLocation.missed()
+            work += 1
+            var node = stack.pop()
+            var s = node.curve
+            var dx = s.p3.x-s.p0.x
+            var dy = s.p3.y-s.p0.y
+            if s.kind == BezierKind.CUBIC:
+                # The control hull encloses every point on this subcurve.
+                var gap_x = max(0.0,min(s.p0.x,s.p1.x,s.p2.x,s.p3.x)-x,
+                                x-max(s.p0.x,s.p1.x,s.p2.x,s.p3.x))
+                var gap_y = max(0.0,min(s.p0.y,s.p1.y,s.p2.y,s.p3.y)-y,
+                                y-max(s.p0.y,s.p1.y,s.p2.y,s.p3.y))
+                if gap_x*gap_x+gap_y*gap_y > limit:
+                    continue
+                var error = max(abs((s.p1.x-s.p0.x)-dx/3),abs((s.p1.y-s.p0.y)-dy/3),
+                                abs((s.p3.x-s.p2.x)-dx/3),abs((s.p3.y-s.p2.y)-dy/3))
+                if error > tolerance:
+                    if node.stop-node.start <= 1.0/Float64(1 << BEZIER_MAX_DEPTH):
+                        return PathLocation.missed()
+                    var halves = _halves(s)
+                    var mid = (node.start+node.stop)/2
+                    stack.append(_Interval(halves[1],mid,node.stop))
+                    stack.append(_Interval(halves[0],node.start,mid))
+                    continue
+            var length2 = dx*dx+dy*dy
+            if length2 == 0:
+                continue
+            var u = min(1.0,max(0.0,((x-s.p0.x)*dx+(y-s.p0.y)*dy)/length2))
+            var t = node.start+(node.stop-node.start)*u
+            var p = original.at(t)
+            var distance = (p.x-x)**2+(p.y-y)**2
+            if (include_ends or 0.0 < t < 1.0) and distance < limit:
+                best = PathLocation(i,t)
+                limit = distance
+    return best
+
+
+def axis_roots(p0: Float64, p1: Float64, p2: Float64, p3: Float64,
+               conservative: Bool = False) -> Tuple[SIMD[DType.float64,2],Int]:
+    """Stationary parameters. Negative count requests conservative hull bounds."""
     var d0 = p1-p0
     var d1 = p2-p1
     var d2 = p3-p2
@@ -337,9 +510,9 @@ def _axis_bounds(p0: Float64, p1: Float64, p2: Float64,
     else:
         var discriminant = b*b-4*a*c
         var uncertainty = 32e-15*(abs(b*b)+abs(4*a*c))
-        if abs(discriminant) <= uncertainty:
+        if conservative and abs(discriminant) <= uncertainty:
             # A cancellation-sensitive repeated root: conservative hull.
-            return (min(lo,min(p1,p2)),max(hi,max(p1,p2)))
+            return (roots,-1)
         if discriminant > 0:
             var root = sqrt(discriminant)
             var q = -0.5*(b+(root if b >= 0 else -root))
@@ -348,6 +521,16 @@ def _axis_bounds(p0: Float64, p1: Float64, p2: Float64,
             if q != 0:
                 roots[1] = c/q
                 count = 2
+    return roots,count
+
+
+def _axis_bounds(p0: Float64, p1: Float64, p2: Float64,
+                 p3: Float64, conservative: Bool = True) -> Tuple[Float64,Float64]:
+    var lo = min(p0,p3)
+    var hi = max(p0,p3)
+    var roots,count = axis_roots(p0,p1,p2,p3,conservative)
+    if count < 0:
+        return (min(lo,min(p1,p2)),max(hi,max(p1,p2)))
     for i in range(count):
         var t = roots[i]
         if t > 0 and t < 1:
@@ -360,6 +543,21 @@ def _axis_bounds(p0: Float64, p1: Float64, p2: Float64,
             lo = min(lo,value)
             hi = max(hi,value)
     return (lo,hi)
+
+
+def bezier_geometry_bounds(path: BezierPath) raises -> InkBounds:
+    """Unpadded extrema for relative paint coordinates. Never use for culling."""
+    var first = path.knot(0)
+    var bounds = InkBounds(first.x,first.y,first.x,first.y)
+    for i in range(path.segment_count()):
+        var s = path._segment(i)
+        if s.kind == BezierKind.CUBIC:
+            var x = _axis_bounds(s.p0.x,s.p1.x,s.p2.x,s.p3.x,False)
+            var y = _axis_bounds(s.p0.y,s.p1.y,s.p2.y,s.p3.y,False)
+            bounds = bounds.union(InkBounds(x[0],y[0],x[1],y[1]))
+        else:
+            bounds = bounds.union(InkBounds(s.p3.x,s.p3.y,s.p3.x,s.p3.y))
+    return bounds
 
 
 def bezier_bounds(path: BezierPath, width: Float64 = 0) raises -> InkBounds:
@@ -419,6 +617,8 @@ struct BezierFlattenCursor(Movable):
                 or max_depth > BEZIER_MAX_DEPTH or max_work < 1
                 or max_work > BEZIER_MAX_WORK):
             raise Error("Invalid Bezier flatten limits")
+        if path.compound():
+            raise Error("Flatten compound contours separately")
         self._points = List[InkVertex]()
         self._stack = List[_BezierNode](capacity=max_depth+1)
         self._revision = path.revision
@@ -443,7 +643,7 @@ struct BezierFlattenCursor(Movable):
     def point_count(self) -> Int:
         return len(self._points)
 
-    def advance(mut self, path: BezierPath, max_work: Int = 512) raises -> Bool:
+    def advance(mut self, path: BezierPath, max_work: Int = 512, stop_at_knot: Bool = False) raises -> Bool:
         if (self.failed or max_work < 1 or max_work > 4096
                 or path.revision != self._revision or path.count() != self._count
                 or path.closed != self._closed or Int(path._knots.unsafe_ptr()) != self._owner):
@@ -472,6 +672,11 @@ struct BezierFlattenCursor(Movable):
                     var p = node.segment.p3
                     self._points.append(InkVertex(p.x,p.y,self.width))
                     self.max_error = max(self.max_error,error)
+                    # A path follower can now attach the original segment's
+                    # endpoint tangents to the exact samples it produced.
+                    if stop_at_knot and not len(self._stack):
+                        self.done = self._segment == path.segment_count()
+                        return self.done
                 else:
                     if node.depth == self.max_depth:
                         raise Error("Bezier flatten depth or numeric precision cap")
@@ -593,6 +798,7 @@ struct BezierHitCursor(Movable):
     var _query: InkVertex
     var _radius: Float64
     var _filled: Bool
+    var _even_odd: Bool
     var _area: _BezierArea
     var _area_roots: Int
     var _boundary: Bool
@@ -628,6 +834,7 @@ struct BezierHitCursor(Movable):
         self._query = InkVertex(x,y,0)
         self._radius = radius
         self._filled = filled
+        self._even_odd = path.even_odd
         self._area = _BezierArea()
         self._area_roots = 0
         if path.count() > 0:
@@ -650,7 +857,7 @@ struct BezierHitCursor(Movable):
             self.result = BezierHitState.MISS
         elif self._uncertain:
             self.result = BezierHitState.UNRESOLVED
-        elif self._filled and (self.winding != 0 or self._boundary):
+        elif self._filled and (self._boundary or (self.winding%2 != 0 if self._even_odd else self.winding != 0)):
             self.result = BezierHitState.HIT
         else:
             self.result = BezierHitState.MISS
@@ -781,6 +988,8 @@ def _bits_equal(a: Float64, b: Float64) -> Bool:
 
 def _tag(knot: BezierKnot) -> UInt8:
     var tag = UInt8(knot.outgoing.value)
+    if knot.loop:
+        tag |= 8
     if not _bits_equal(knot.x,knot.in_x) or not _bits_equal(knot.y,knot.in_y):
         tag |= 2
     if not _bits_equal(knot.x,knot.out_x) or not _bits_equal(knot.y,knot.out_y):
@@ -789,6 +998,7 @@ def _tag(knot: BezierKnot) -> UInt8:
 
 
 def bezier_frame_bytes(path: BezierPath) raises -> Int:
+    path.validate_loops()
     var size = 32
     if path.count() > BEZIER_MAX_KNOTS:
         raise Error("Bezier frame knot cap")
@@ -827,7 +1037,7 @@ def encode_bezier(path: BezierPath, max_bytes: Int = BEZIER_MAX_FRAME_BYTES) rai
     var data = List[UInt8](capacity=size)
     _put(data,_BEZIER_MAGIC,8)
     _put(data,1,2)
-    _put(data,UInt64(1 if path.closed else 0),2)
+    _put(data,UInt64(path.closed) | (UInt64(path.even_odd) << 1),2)
     _put(data,UInt64(path.count()),4)
     _put(data,UInt64(size),4)
     _put(data,0,4)
@@ -855,7 +1065,7 @@ def bezier_frame_length(data: List[UInt8], offset: Int = 0,
             or max_bytes < 32 or max_bytes > BEZIER_MAX_FRAME_BYTES):
         raise Error("Truncated Bezier frame header")
     if (_read(data,offset,8) != _BEZIER_MAGIC or _read(data,offset+8,2) != 1
-            or _read(data,offset+10,2) > 1 or _read(data,offset+20,4) != 0):
+            or _read(data,offset+10,2) > 3 or _read(data,offset+20,4) != 0):
         raise Error("Unsupported Bezier frame")
     var size = Int(_read(data,offset+16,4))
     var count = Int(_read(data,offset+12,4))
@@ -903,7 +1113,7 @@ def decode_bezier(data: List[UInt8], offset: Int = 0,
             raise Error("Truncated Bezier knot tag")
         var tag = data[position]
         var record = 17+(16 if tag & 2 else 0)+(16 if tag & 4 else 0)
-        if tag > 7 or record > end-position:
+        if tag > 15 or record > end-position:
             raise Error("Invalid Bezier knot tag or length")
         var knot = _read_knot(data,position)
         if not knot[0].valid():
@@ -913,13 +1123,25 @@ def decode_bezier(data: List[UInt8], offset: Int = 0,
         raise Error("Bezier frame checksum or length mismatch")
     var result = BezierPath(max_knots)
     result._knots.reserve(count)
-    result.closed = _read(data,offset+10,2) == 1
+    result.closed = (_read(data,offset+10,2) & 1) != 0
+    result.even_odd = (_read(data,offset+10,2) & 2) != 0
     position = offset+32
+    var start = 0
     for _ in range(count):
         var knot = _read_knot(data,position)
         result._knots.append(knot[0])
+        if data[position] & 8:
+            result.close_loop(start)
+            start = result.count()
         position = knot[1]
+    result.validate_loops()
     return result^
+
+
+def _stop_opacity(alpha: UInt32) -> String:
+    if alpha == 255:
+        return String()
+    return String(' stop-opacity="',Float64(alpha)/255,'"')
 
 
 struct BezierSvgCursor(ImplicitlyCopyable):
@@ -934,14 +1156,23 @@ struct BezierSvgCursor(ImplicitlyCopyable):
     var color: UInt32
     var width: Float64
     var filled: Bool
+    var outline: UInt32
+    var clipping: Bool
+    var ramp: Gradient
     var offset_x: Float64
     var offset_y: Float64
     var last_segments: Int
 
     def __init__(out self, path: BezierPath, color: UInt32, width: Float64 = 1,
                  filled: Bool = False, offset_x: Float64 = 0,
-                 offset_y: Float64 = 0) raises:
-        if (not isfinite(width) or width < 0 or width > 1e6
+                 offset_y: Float64 = 0, outline: UInt32 = 0,
+                 ramp: Gradient = Gradient()) raises:
+        if ramp != Gradient() and (not filled or not path.closed or not ramp.valid()):
+            raise Error("Invalid gradient for SVG")
+        self.ramp = ramp
+        self.clipping = False
+        if ((outline != 0 and (not filled or not path.closed or (outline & 255) == 0))
+                or not isfinite(width) or width < 0 or width > 1e6
                 or not _coord(offset_x) or not _coord(offset_y)):
             raise Error("Invalid Bezier SVG style")
         self._revision = path.revision
@@ -954,6 +1185,7 @@ struct BezierSvgCursor(ImplicitlyCopyable):
         self.done = False
         self.color = color
         self.width = width
+        self.outline = outline
         self.filled = filled
         self.offset_x = offset_x
         self.offset_y = offset_y
@@ -985,10 +1217,51 @@ struct BezierSvgCursor(ImplicitlyCopyable):
                 var opacity = String()
                 if (self.color & 255) != 255:
                     opacity = String(' opacity="',Float64(self.color & 255)/255,'"')
-                if self.filled:
-                    stream._emit(String('<path fill="',_paint(self.color),'" fill-rule="nonzero"',opacity,' d="M'))
+                var fill = _paint(self.color)
+                if self.ramp.end:
+                    var r = self.ramp
+                    if r.stops.fades and (self.color & 255) != 255:
+                        opacity = String(' fill-opacity="',Float64(self.color & 255)/255,'"')
+                    stream.gradients += 1
+                    var name = String("moxiPaint",stream.gradients)
+                    var tag = String("radialGradient" if r.radial else "linearGradient")
+                    var geom: String
+                    if r.radial:
+                        # Keep transform coefficients within the ordinary SVG reader's
+                        # limit. Power-of-two scaling preserves the exact binary axes.
+                        var radius = 1.0
+                        var size = max(max(abs(r.u-r.x),abs(r.v-r.y)),max(abs(r.sx),abs(r.sy)))
+                        while size > 1e6*radius:
+                            radius *= 2
+                        geom = String('cx="0" cy="0" r="',Int(radius),'" gradientTransform="matrix(',
+                                      stream._num((r.u-r.x)/radius,True),' ',stream._num((r.v-r.y)/radius,True),' ',
+                                      stream._num(r.sx/radius,True),' ',stream._num(r.sy/radius,True),' ',
+                                      stream._num(r.x,True),' ',stream._num(r.y,True),')"')
+                    else:
+                        geom = String('x1="',stream._num(r.x,True),'" y1="',stream._num(r.y,True),
+                                      '" x2="',stream._num(r.u,True),'" y2="',stream._num(r.v,True),'"')
+                    stream._emit(String('<defs><',tag,' id="',name,'" gradientUnits="userSpaceOnUse" ',geom,
+                                        '><stop offset="0" stop-color="',fill,'"',_stop_opacity(r.stops.alpha(0)),'/>'))
+                    for j in range(r.stops.count()):
+                        stream._emit(String('<stop offset="',stream._num(r.stops.offsets[j],True),
+                                            '" stop-color="',_paint(r.stops.colors[j]),'"',_stop_opacity(r.stops.alpha(j+1)),'/>'))
+                    stream._emit(String('<stop offset="1" stop-color="',
+                                        _paint(r.end),'"',_stop_opacity(r.stops.alpha(r.stops.count()+1)),'/></',tag,'></defs>'))
+                    fill = String('url(#',name,')')
+                var rule = String("evenodd" if path.even_odd else "nonzero")
+                if self.clipping:
+                    stream._emit(String('<path clip-rule="',rule,'" d="M'))
+                elif self.outline:
+                    # Object opacity would flatten the stroke over the fill.
+                    stream._emit(String('<path fill="',fill,'" fill-rule="',rule,'" fill-opacity="',
+                                        Float64(self.color & 255)/255,'" stroke="',_paint(self.outline),
+                                        '" stroke-opacity="',Float64(self.outline & 255)/255,'" stroke-width="',
+                                        stream._num(self.width,True),'" stroke-linecap="round" stroke-linejoin="round" d="M'))
+                elif self.filled:
+                    stream._emit(String('<path fill="',fill,'" fill-rule="',rule,'"',opacity,' d="M'))
                 else:
-                    stream._emit(String('<path fill="none" stroke="',_paint(self.color),'" stroke-width="',
+                    var latent = String(' fill-rule="evenodd"' if path.even_odd else '')
+                    stream._emit(String('<path fill="none"',latent,' stroke="',_paint(self.color),'" stroke-width="',
                                         stream._num(self.width,True),'" stroke-linecap="round" stroke-linejoin="round"',opacity,' d="M'))
                 var p = path._knots[0]
                 stream._emit(stream._xy(p.x,p.y,True))
@@ -1002,8 +1275,12 @@ struct BezierSvgCursor(ImplicitlyCopyable):
                 if s.kind == BezierKind.CUBIC:
                     stream._emit(String('C',stream._xy(s.p1.x,s.p1.y,True),' ',
                                         stream._xy(s.p2.x,s.p2.y,True),' ',stream._xy(s.p3.x,s.p3.y,True)))
-                elif not (path.closed and self._position == path.segment_count()-1):
+                elif not (path.closed and (path._knots[self._position].loop
+                                           or self._position == path.segment_count()-1)):
                     stream._emit(String('L',stream._xy(s.p3.x,s.p3.y,True)))
+                if path._knots[self._position].loop and self._position+1 < path.count():
+                    var start = path._knots[self._position+1]
+                    stream._emit(String('ZM',stream._xy(start.x,start.y,True)))
                 self._position += 1
                 self.last_segments += 1
             if self._position < path.segment_count():

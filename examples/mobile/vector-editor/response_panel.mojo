@@ -1,0 +1,105 @@
+"""Pressure and nib controls. Only widths or the resulting outline enter the drawing."""
+from moxi_vector.nib import Nib
+from moxi import app_host as h
+
+comptime SHOW = 360
+comptime MINIMUM = 361
+comptime SPEED = 362
+comptime RESET = 363
+comptime DONE = 364
+comptime STEADY = 434
+comptime ANGLE = 383
+comptime ROUNDNESS = 384
+
+
+def impression(x: Float32, y: Float32, ux: Float32, uy: Float32, vx: Float32, vy: Float32):
+    """Four cubics in the oriented basis. The same reflection applies to both axes."""
+    var k = Float32(0.5522847498307936)
+    h.path_move(x+ux,y+uy)
+    h.path_cubic(x+ux+k*vx,y+uy+k*vy,x+vx+k*ux,y+vy+k*uy,x+vx,y+vy)
+    h.path_cubic(x+vx-k*ux,y+vy-k*uy,x-ux+k*vx,y-uy+k*vy,x-ux,y-uy)
+    h.path_cubic(x-ux-k*vx,y-uy-k*vy,x-vx-k*ux,y-vy-k*uy,x-vx,y-vy)
+    h.path_cubic(x-vx+k*ux,y-vy+k*uy,x+ux-k*vx,y+uy-k*vy,x+ux,y+uy)
+    h.path_close()
+
+
+struct Response(ImplicitlyCopyable):
+    var minimum: Float64
+    var speed: Float64
+    var steady: Bool
+    var angle: Int
+    var roundness: Int
+
+    def __init__(out self):
+        self.minimum = 0.1
+        self.speed = 0
+        self.steady = False
+        self.angle = -30
+        self.roundness = 100
+
+    def nib(self) -> Nib:
+        return Nib(self.angle,self.roundness)
+
+    def action(mut self, id: Int, value: Float32):
+        var percent = Int(h.clamp(value,0,1)*100+0.5)
+        if id == MINIMUM:
+            self.minimum = Float64(max(1,percent))/100
+        elif id == SPEED:
+            self.speed = Float64(percent-50)/50 if abs(percent-50) > 2 else 0
+        elif id == ANGLE:
+            self.angle = Int(h.clamp(value,0,1)*180+0.5)-90
+        elif id == ROUNDNESS:
+            self.roundness = max(5,percent)
+        elif id == STEADY:
+            self.steady = not self.steady
+        elif id == RESET:
+            self = Self()
+
+    def controls(self, left: Float32, y: Float32, span: Float32, idle: Bool,
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False):
+        var split = blob and wide
+        var extra = Float32(100 if blob and not split else 0)
+        var rail = min((span-8)/2,span-276) if split else span
+        var x = left
+        h.rect(x-8,y-8-extra,span+16,120+extra,14,chrome)
+        var compact = rail < 470
+        var label = Float32(92 if compact else 172)
+        var right = Float32(64 if compact else 96)
+        if blob:
+            var row = y-extra
+            var tip = self.nib()
+            var preview = rail >= 230
+            var diameter = Float32(min(right-10,68) if preview else 0)
+            var preview_width = right if preview else Float32(0)
+            var u = tip.point(Float64(diameter)*0.5,0)
+            var v = tip.point(0,Float64(diameter)*0.5)
+            if preview:
+                h.path_begin()
+                impression(x+rail-right/2,row+47,Float32(u.x),Float32(u.y),Float32(v.x),Float32(v.y))
+                h.path_paint_rgba(accent)
+            h.text(10,x+4,row,label-4,44,String("Angle ",self.angle,"°"),14,weight=h.WEIGHT_BOLD,color=paper)
+            h.text(11,x+4,row+50,label-4,44,String("Ratio " if compact else "Roundness ",self.roundness,"%"),
+                   14,weight=h.WEIGHT_BOLD,color=paper)
+            h.slider(ANGLE,x+label,row,rail-label-preview_width-8,44,"Nib angle",Float32(self.angle+90)/180,accent,panel)
+            h.slider(ROUNDNESS,x+label,row+50,rail-label-preview_width-8,44,"Nib roundness",Float32(self.roundness)/100,accent,panel)
+            h.control_state(ANGLE,idle,False)
+            h.control_state(ROUNDNESS,idle,False)
+            if split:
+                x += rail+8
+                rail = span-rail-8
+        var pressure = String("Min " if compact else "Light pressure ",Int(100*self.minimum+0.5),"%")
+        var mode = "Thin" if self.speed > 0 else "Bold" if self.speed < 0 else "Off"
+        var speed = String("" if compact else "Fast · ",mode)
+        if self.speed != 0:
+            speed += String(" ",Int(100*abs(self.speed)+0.5),"%")
+        h.text(4,x+4,y,label-4,44,pressure,14,weight=h.WEIGHT_BOLD,color=paper)
+        h.text(5,x+4,y+50,label-4,44,speed,14,weight=h.WEIGHT_BOLD,color=paper)
+        h.slider(MINIMUM,x+label,y,rail-label-2*right-12,44,"Minimum pressure width",Float32(self.minimum),accent,panel)
+        h.slider(SPEED,x+label,y+50,rail-label-right-8,44,"Speed response",Float32(0.5+self.speed*0.5),accent,panel)
+        h.button(STEADY,x+rail-2*right-4,y,right,44,"Steady","",h.STYLE_TOOL,
+                 accent if self.steady else panel,chrome if self.steady else paper,14)
+        h.control_state(STEADY,idle,self.steady)
+        h.button(RESET,x+rail-right,y,right,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
+        h.button(DONE,x+rail-right,y+50,right,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
+        for id in range(MINIMUM,DONE+1):
+            h.control_state(Int32(id),idle,False)

@@ -5,9 +5,13 @@ from std.memory import bitcast
 from std.math import sin
 from std.ffi import external_call
 from std.sys import argv
+from moxi_vector.gradient import Gradient
+from moxi_vector.bezier import BezierPath
+from moxi_vector.studio import PathPaint
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
 from moxi_vector.svg_editable import encode_editable_ink
 from moxi_vector.ink import InkVertex
+from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, Mark, LayerStyle, plain_svg
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from moxi_vector.drawing_svg import DrawingSvgSource, DrawingSvgLimits, DrawingSvgEncoder, DrawingSvgDecoder, DrawingSvgProjection, DrawingSvgPhase, DrawingSvgDocument
@@ -291,8 +295,57 @@ def sized_exports() raises:
     print("PASS bounded SVG measurement, exact/one-short caps, small job bypass, stale revision")
 
 
+def dual_paint() raises:
+    var studio = Studio()
+    var p = BezierPath()
+    p.append_line(20,20)
+    p.append_line(100,20)
+    p.append_line(50,100)
+    p.set_closed(True)
+    studio.append_curve(p^,0x01020380,12,0,False,True)
+    var legacy = encoded(studio)
+    var style = PathPaint(0x01020380,12,True,0xFF889940)
+    studio.set_path_paint(0,style)
+    var text = encoded(studio,1,1)
+    assert index_of(text,'fill-opacity=') >= 0 and index_of(text,'stroke-opacity=') >= 0
+    assert index_of(text,'stroke="rgb(255,136,153)"') >= 0
+    var restored = decoded(text,1)
+    assert restored.studio.path_paint(0) == style and encoded(restored.studio) == text
+    style.ramp = Gradient(0xEE0011FF,50,25,63,81)
+    studio.set_path_paint(0,style)
+    var gradient = encoded(studio,1,1)
+    var opened = decoded(gradient,1)
+    assert opened.studio.path_paint(0) == style and encoded(opened.studio) == gradient
+    style.ramp = Gradient(0xEE0011FF,50,25,63,81,True,32,-14)
+    studio.set_path_paint(0,style)
+    var radial = encoded(studio,1,1)
+    assert index_of(radial,'<radialGradient') >= 0
+    var disk = decoded(radial,1)
+    assert disk.studio.path_paint(0) == style and encoded(disk.studio) == radial
+    rejected(replace_once(radial,'matrix(13','matrix(14'))
+    studio.undo()
+    assert encoded(studio) == gradient
+    rejected(replace_once(gradient,'rgb(238,0,17)','rgb(238,1,17)'))
+    studio.undo()
+    assert encoded(studio) == text
+    rejected(replace_once(text,'rgb(255,136,153)','rgb(255,136,152)'))
+    studio.undo()
+    assert legacy == encoded(studio)
+
+
 def roundtrips() raises:
     var studio = fixture()
+    var tinted = fixture()
+    assert tinted.change_layer(0,LayerStyle(True,True,73,BlendMode.MULTIPLY))
+    assert tinted.change_layer(1,LayerStyle(False,True,25,BlendMode.COLOR))
+    assert tinted.move_layer(2,0)
+    var colors = encoded(tinted,1,1)
+    assert index_of(colors,'mix-blend-mode:multiply') >= 0
+    assert index_of(colors,'mix-blend-mode:color') < 0
+    var reopened = decoded(colors,1)
+    assert reopened.studio.layers[1].style.mode == BlendMode.COLOR
+    assert encoded(reopened.studio) == colors
+    rejected(replace_once(colors,"mix-blend-mode:multiply","mix-blend-mode:screen"))
     var text = encoded(studio,7,2)
     var result = decoded(text,1)
     assert_equal(result.width,Float64(256))
@@ -529,6 +582,7 @@ def main() raises:
         return
     minimal()
     sized_exports()
+    dual_paint()
     roundtrips()
     failures()
     print("drawing_svg checks PASS")

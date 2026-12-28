@@ -16,6 +16,9 @@ assert "</script" not in code.lower()
 payload = b64encode((out / "app.wasm").read_bytes()).decode()
 app = re.sub("[^a-zA-Z0-9_-]", "_", sys.argv[2])
 html = (host / "index.html").read_text()
+if sys.argv[2] == "vector-editor":
+    notice = (host.parents[2] / "assets/math/OFL.txt").read_text()
+    html += f'<pre hidden id="lettering-license">{escape(notice)}</pre>\n'
 (out / "index.html").write_text(html.replace("<title>Moxi</title>", f"<title>{escape(sys.argv[3])}</title>")
                                .replace("/*HOST*/", code)
                                .replace("/*MODULE*/", json.dumps(payload))

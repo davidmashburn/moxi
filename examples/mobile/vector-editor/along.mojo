@@ -1,0 +1,93 @@
+"""One measured guide and an ordered, rigid motif. Only the copies are saved."""
+from std.math import atan2
+from moxi_vector.studio import Studio, MAX_DOCUMENT_KNOTS, MAX_DRAWING_MARKS, MAX_PATH_KNOTS
+from moxi_vector.guide import PathMeasure
+from moxi_vector.affine import Affine, WidthPolicy
+from transform import selection_bounds, stage_transform, TransformLimits
+
+comptime MAX_SELECTION = 64
+comptime MAX_COPIES = 64
+comptime MAX_MARKS = 256
+comptime MAX_SOURCE = 4096
+comptime MAX_GEOMETRY = 32768
+
+
+def candidates(book: Studio, slots: List[Int]) raises -> List[Int]:
+    if not 2 <= len(slots) <= MAX_SELECTION:
+        raise Error("Select a guide and a motif")
+    _ = selection_bounds(book,slots,TransformLimits(MAX_SELECTION,MAX_SOURCE+MAX_PATH_KNOTS),replacing=True)
+    var result = List[Int]()
+    for closed in range(2):
+        for slot in slots:
+            var row = Int(book.marks[slot].curve)
+            if row >= 0 and not book.curves[row].compound() and book.curves[row].closed == Bool(closed):
+                result.append(slot)
+    if not len(result):
+        raise Error("Include a continuous path")
+    return result^
+
+
+struct Along(Movable):
+    var guide: PathMeasure
+    var motif: List[Int]
+    var x: Float64
+    var y: Float64
+    var cost: Int
+    var limit: Int
+
+    def __init__(out self, book: Studio, slots: List[Int], guide: Int) raises:
+        if guide not in candidates(book,slots):
+            raise Error("Invalid guide")
+        var row = Int(book.marks[guide].curve)
+        var offset = book.offset(guide)
+        self.guide = PathMeasure(book.curves[row],offset.x,offset.y)
+        self.motif = List[Int]()
+        self.cost = 0
+        var knots = 0
+        for slot in slots:
+            if slot == guide:
+                continue
+            self.motif.append(slot)
+            ref mark = book.marks[slot]
+            if mark.curve >= 0:
+                var n = book.curves[Int(mark.curve)].count()
+                knots += n
+                self.cost += n
+            else:
+                self.cost += len(mark.points)
+        var box = selection_bounds(book,self.motif,TransformLimits(MAX_SELECTION,MAX_SOURCE))
+        self.x = box.x0+(box.x1-box.x0)/2
+        self.y = box.y0+(box.y1-box.y0)/2
+        self.limit = min(MAX_COPIES,MAX_GEOMETRY//self.cost)
+        self.limit = min(self.limit,min(MAX_MARKS,MAX_DRAWING_MARKS-len(book.marks))//len(self.motif))
+        if knots:
+            self.limit = min(self.limit,(MAX_DOCUMENT_KNOTS-book.curve_knots_used)//knots)
+        if self.limit < 2:
+            raise Error("No room for the motif")
+
+    def placement(self, i: Int, count: Int, turn: Bool, angle: Float64, scale: Float64) raises -> Affine:
+        if not 0 <= i < count or not 2 <= count <= self.limit:
+            raise Error("Invalid repeat position")
+        var divisions = count if self.guide.closed else count-1
+        var d = self.guide.length*(Float64(i)/Float64(divisions))
+        var p = self.guide.at(d)
+        var degrees = angle
+        if turn:
+            var t = self.guide.direction(d,min(Float64(0.5),self.guide.length/(4*Float64(divisions))))
+            degrees += atan2(t.y,t.x)*(180/3.141592653589793)
+        return Affine(degrees,scale,self.x,self.y,WidthPolicy.SCALE,p.x-self.x,p.y-self.y)
+
+    def stage(self, book: Studio, count: Int, turn: Bool = True,
+              angle: Float64 = 0, scale: Float64 = 1) raises -> Studio:
+        if not 2 <= count <= self.limit:
+            raise Error("Repeat exceeds budget")
+        var batch = Studio()
+        for i in range(count):
+            var t = self.placement(i,count,turn,angle,scale)
+            # A source centered on a placement still contributes its copy.
+            var part = stage_transform(book,self.motif,t,TransformLimits(MAX_SELECTION,MAX_GEOMETRY),
+                                       allow_identity=True)
+            if count*self.cost+batch.curve_samples_used+part.curve_samples_used > MAX_GEOMETRY:
+                raise Error("Repeat exceeds sampling budget")
+            batch.append_group(part^,0)
+        return batch^

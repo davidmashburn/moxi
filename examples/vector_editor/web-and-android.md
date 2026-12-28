@@ -95,10 +95,11 @@ ExpressKey programming are outside this adapter.
   combined before browser overhead, temporary transparency groups and exports.
 - PNG export uses a full surface up to 16 megapixels and 16,384 pixels per
   side. SVG import and export can temporarily hold entire files in memory.
-  Editable SVG uses the shared decoder. Ordinary SVG import accepts a narrower
-  subset of paths, including the [moth](fixtures/moth.svg), one level of plain
-  groups, nonzero fills and round strokes. Unsupported content aborts the import.
-  Neither host provides the Apple adapter's complete SVG or raster pipeline.
+  Ink shares its editable decoder and [ordinary SVG reader](svg_import.md)
+  across hosts. Nested transforms, inherited styles, basic shapes and bordered
+  paths work within that subset. Opacity must map exactly to byte alpha. Files
+  relying on the older browser or Android reader rounding 0.5 to 128 now
+  reject. Use 0.5019607843137255 for 128. Raster export still varies by host.
 
 ## Verification
 

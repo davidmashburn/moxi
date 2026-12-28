@@ -1,10 +1,7 @@
-"""Bounded single-contour SVG path decoder; XML and style belong to the host.
-
-Use only after MoxiSVGImport's strict ordinary-SVG adapter. This module is not
-an alternative recovery path for damaged Moxi editable SVG metadata.
-"""
-from std.math import isfinite, sqrt
-from .bezier import BezierPath, BEZIER_MAX_KNOTS, bezier_fill_valid
+"""Bounded path decoder for the ordinary SVG reader."""
+from std.math import isfinite, sqrt, sin, cos, atan2, ceil
+from .arcs import EllipticArc, PI
+from .bezier import BezierPath, BezierKnot, BEZIER_MAX_KNOTS, bezier_fill_valid
 from .shapes import ShapeKind, shape_path
 
 comptime SVG_IMPORT_MAX_PATH_BYTES = 4*1024*1024
@@ -109,10 +106,106 @@ struct _PathNumbers:
         return value
 
 
+def _resolution(radius: Float64, error: Float64, transform: SvgImportTransform) raises -> Int:
+    # Largest singular value: exact operator bound without sqrt(2) excess for
+    # similarity transforms. This lets tiny native circles retain four cubics.
+    var u = transform.a*transform.a+transform.b*transform.b
+    var v = transform.c*transform.c+transform.d*transform.d
+    var dot = transform.a*transform.c+transform.b*transform.d
+    var scale = sqrt((u+v+sqrt((u-v)*(u-v)+4*dot*dot))/2)
+    var numeric = scale*error
+    numeric += 64e-15*max(Float64(1),max(abs(transform.e),abs(transform.f)))
+    var segments = 4
+    var conic_error = 2.726e-4
+    if scale*radius*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
+        segments = 8
+        conic_error = 4.246e-6
+    if scale*radius*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
+        segments = 16
+        conic_error = 6.633e-8
+    if scale*radius*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
+        segments = 32
+        conic_error = 1.037e-9
+    if scale*radius*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
+        segments = 64
+        conic_error = 1.620e-11
+    if scale*radius*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
+        raise Error('SVG conic error or numeric precision cap')
+    return segments
+
+
+def _ellipse_arc(mut path: BezierPath, x: Float64, y: Float64, nx: Float64, ny: Float64,
+                 rx: Float64, ry: Float64, rotation: Float64, large: Bool, sweep: Bool,
+                 t: SvgImportTransform) raises:
+    """SVG 2 B.2 endpoint conversion in unit-circle coordinates."""
+    if x == nx and y == ny:
+        return
+    if rx == 0 or ry == 0:
+        path.append_line(t.a*nx+t.c*ny+t.e,t.b*nx+t.d*ny+t.f)
+        return
+    var dx = (x-nx)/2
+    var dy = (y-ny)/2
+    if rotation == 0 and ((dy == 0 and abs(dx) == rx) or (dx == 0 and abs(dy) == ry)
+            or (not large and max(abs(2*abs(dx)/rx-1),abs(2*abs(dy)/ry-1)) <= 1e-10)):
+        # Preserve exact cardinals and the previous knot count for primitives.
+        _axis_arc(path,x,y,nx,ny,rx,ry,large,sweep,t)
+        return
+    if min(rx,ry) < 1e-12 or abs(rotation) > 1e6:
+        raise Error("SVG arc precision limit")
+    var phi = rotation*PI/180
+    var c = cos(phi)
+    var s = sin(phi)
+    var px = (c*dx+s*dy)/rx
+    var py = (-s*dx+c*dy)/ry
+    var length = sqrt(px*px+py*py)
+    if not isfinite(length) or length < 1e-14:
+        raise Error("SVG arc chord precision limit")
+    # Radii too small to span the endpoints grow together. In that case
+    # the only possible center is the midpoint.
+    var radius_x = rx*max(Float64(1),length)
+    var radius_y = ry*max(Float64(1),length)
+    var half = min(Float64(1),length)
+    var offset = sqrt((1-half)*(1+half))
+    var side = -offset if large == sweep else offset
+    var ox = side*(py/length)
+    var oy = -side*(px/length)
+    var start = (px/length*half-ox,py/length*half-oy)
+    var angle = 2*atan2(half,offset)
+    if large:
+        angle = 2*PI-angle
+    if not sweep:
+        angle = -angle
+
+    # Budget the roundoff in the normalized chord, its direction and the
+    # square root recovered near a diameter. Above the correction threshold
+    # the center offset is identically zero. Reject borderline huge inputs.
+    var radius = max(radius_x,radius_y)
+    var extent = max(max(abs(x),abs(y)),max(abs(nx),abs(ny)))
+    var epsilon = 32e-15*(1+abs(phi))*(abs(dx)+abs(dy))/min(rx,ry)
+    var uncertainty = 4*epsilon/length
+    if length <= 1+epsilon:
+        uncertainty += 4*min(sqrt(3*epsilon),3*epsilon/max(offset,1e-15))
+    var error = radius*uncertainty+128e-15*max(Float64(1),max(radius,extent))
+    var segments = _resolution(radius,error,t)
+    var steps = max(1,Int(ceil(abs(angle)*Float64(segments)/(2*PI))))
+
+    # Linear parts compose on the two axis vectors. Translation is applied
+    # only to the center and the final authored endpoint.
+    var ux = (t.a*c+t.c*s)*radius_x
+    var uy = (t.b*c+t.d*s)*radius_x
+    var vx = (t.c*c-t.a*s)*radius_y
+    var vy = (t.d*c-t.b*s)*radius_y
+    var mx = (x+nx)/2
+    var my = (y+ny)/2
+    var arc = EllipticArc(t.a*mx+t.c*my+t.e+ux*ox+vx*oy,
+                          t.b*mx+t.d*my+t.f+uy*ox+vy*oy,ux,uy,vx,vy)
+    arc.append(path,start,angle,steps,t.a*nx+t.c*ny+t.e,t.b*nx+t.d*ny+t.f)
+
+
 def _axis_arc(mut path: BezierPath, x: Float64, y: Float64, nx: Float64, ny: Float64,
-              rx: Float64, ry: Float64, rotation: Float64, large: Bool, sweep: Bool,
+              rx: Float64, ry: Float64, large: Bool, sweep: Bool,
               transform: SvgImportTransform) raises:
-    """Only axis-aligned quarter arcs and exact diameters; general A rejects.
+    """Specialized axis-aligned quarter arcs and exact diameters.
 
     Quarter endpoint residuals below 1e-10 relative are bounded conservatively
     in the error allowance. Here the SVG center factor sqrt((1-lambda)/lambda)
@@ -121,12 +214,6 @@ def _axis_arc(mut path: BezierPath, x: Float64, y: Float64, nx: Float64, ny: Flo
     Diameter equality is strict: near-diameter SVG
     center recovery is ill-conditioned and must not use that quarter guard.
     """
-    if rx < 0 or ry < 0 or rotation != 0:
-        raise Error('Unsupported SVG arc radii or rotation')
-    if rx == 0 or ry == 0:
-        path.append_line(transform.a*nx+transform.c*ny+transform.e,
-                         transform.b*nx+transform.d*ny+transform.f)
-        return
     var dx = nx-x
     var dy = ny-y
     var cx: Float64
@@ -158,31 +245,10 @@ def _axis_arc(mut path: BezierPath, x: Float64, y: Float64, nx: Float64, ny: Flo
             first = 3 if dx > 0 else 1
     else:
         raise Error('Only quarter/diameter axis SVG arcs supported')
-    # Largest singular value: exact operator bound without sqrt(2) excess for
-    # similarity transforms. This lets tiny native circles retain four cubics.
-    var u = transform.a*transform.a+transform.b*transform.b
-    var v = transform.c*transform.c+transform.d*transform.d
-    var dot = transform.a*transform.c+transform.b*transform.d
-    var scale = sqrt((u+v+sqrt((u-v)*(u-v)+4*dot*dot))/2)
-    var extent = max(max(abs(x),abs(y)),max(max(abs(nx),abs(ny)),max(rx,ry)))
-    var numeric = scale*(64*max(rx,ry)*residual+64e-15*max(Float64(1),extent))
-    numeric += 64e-15*max(Float64(1),max(abs(transform.e),abs(transform.f)))
-    var segments = 4
-    var conic_error = 2.726e-4
-    if scale*max(rx,ry)*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
-        segments = 8
-        conic_error = 4.246e-6
-    if scale*max(rx,ry)*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
-        segments = 16
-        conic_error = 6.633e-8
-    if scale*max(rx,ry)*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
-        segments = 32
-        conic_error = 1.037e-9
-    if scale*max(rx,ry)*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
-        segments = 64
-        conic_error = 1.620e-11
-    if scale*max(rx,ry)*conic_error+numeric > SVG_IMPORT_ARC_MAX_ERROR:
-        raise Error('SVG conic error or numeric precision cap')
+    var radius = max(rx,ry)
+    var extent = max(max(abs(x),abs(y)),max(max(abs(nx),abs(ny)),radius))
+    var error = 64*radius*residual+64e-15*max(Float64(1),extent)
+    var segments = _resolution(radius,error,transform)
     var steps = quarters*(segments//4)
     if path.count()+steps > path.max_knots:
         raise Error('SVG arc knot cap')
@@ -209,11 +275,11 @@ def _axis_arc(mut path: BezierPath, x: Float64, y: Float64, nx: Float64, ny: Flo
 def import_svg_path(data: String, transform: SvgImportTransform = SvgImportTransform.identity(),
                     filled: Bool = False, max_knots: Int = BEZIER_MAX_KNOTS,
                     max_bytes: Int = SVG_IMPORT_MAX_PATH_BYTES) raises -> BezierPath:
-    """Decode one contour into a staged path; general/compound SVG rejects.
+    """Decode one open path or one or more explicitly closed subpaths.
 
     Absolute/relative commands, implicit repeated operands, comma/whitespace and
     SVG scientific numbers are supported. Quadratics use equivalent cubics.
-    A supports only axis quarter/exact-diameter arcs, with <=0.001 world error
+    A resolves elliptical arcs with <=0.001 world error
     including a conservative numerical allowance and 4..64 circle pieces.
     All author coordinates are transformed once; source remains untouched.
     """
@@ -229,6 +295,9 @@ def import_svg_path(data: String, transform: SvgImportTransform = SvgImportTrans
     var cx: Float64 = 0
     var cy: Float64 = 0
     var first = True
+    var start = 0
+    var mx: Float64 = 0
+    var my: Float64 = 0
     while True:
         parser.space()
         if parser.position == data.byte_length():
@@ -242,30 +311,34 @@ def import_svg_path(data: String, transform: SvgImportTransform = SvgImportTrans
             raise Error('SVG path command missing')
         var relative = 97 <= command <= 122
         var kind = command-32 if relative else command
-        if path.closed or (first and kind != 77):
-            raise Error('SVG path must be one contour starting with M')
+        if path.closed and kind == 77:
+            path.close_loop(start)
+            start = path.count()
+            path.set_closed(False)
+        elif path.closed or (first and kind != 77) or (not first and kind == 77):
+            raise Error('Expected M after a closed SVG subpath')
         if kind == 90:
             if not explicit or first:
                 raise Error('Invalid SVG close command')
             # Conic conversion owns its terminal duplicate. Merge its incoming
             # handle so native circles remain one ordinary editable closed loop.
             # Existing nonarc author paths retain their exact original knots.
-            if previous == 65 and path.count() > 1:
-                var initial = path.knot(0)
+            if previous == 65 and path.count() > start+1:
+                var initial = path.knot(start)
                 var last = path.knot(path.count()-1)
                 if initial.x == last.x and initial.y == last.y:
                     initial.in_x = last.in_x
                     initial.in_y = last.in_y
-                    path.set_knot(0,initial)
+                    path.set_knot(start,initial)
                     _ = path.delete_knot(path.count()-1,preserve_shape=False)
             path.set_closed(True)
+            x = mx
+            y = my
             command = 0
             previous = kind
             continue
         if kind != 77 and kind != 76 and kind != 72 and kind != 86 and kind != 67 and kind != 83 and kind != 81 and kind != 84 and kind != 65:
             raise Error('Unsupported SVG path command')
-        if kind == 77 and not first:
-            raise Error('Compound SVG paths unsupported')
         var a = parser.number(not explicit)
         var bval: Float64 = 0
         if kind != 72 and kind != 86:
@@ -282,10 +355,15 @@ def import_svg_path(data: String, transform: SvgImportTransform = SvgImportTrans
             var sweep = parser.flag()
             nx = parser.number(True)+(x if relative else 0.0)
             ny = parser.number(True)+(y if relative else 0.0)
-            _axis_arc(path,x,y,nx,ny,a,bval,rotation,large,sweep,transform)
+            # A no-op breaks S/T reflection without changing ownership of
+            # an existing conic endpoint. A zero-radius line owns no conic.
+            if nx != x or ny != y:
+                previous = kind if a != 0 and bval != 0 else 76
+            elif previous != 65:
+                previous = 0
+            _ellipse_arc(path,x,y,nx,ny,abs(a),abs(bval),rotation,large,sweep,transform)
             x = nx
             y = ny
-            previous = kind
             first = False
             continue
         if kind == 72:
@@ -330,7 +408,12 @@ def import_svg_path(data: String, transform: SvgImportTransform = SvgImportTrans
             c2y = ny+(qy-ny)*(2.0/3.0)
             cx = qx
             cy = qy
-        if kind == 67 or kind == 83 or kind == 81 or kind == 84:
+        if kind == 77:
+            mx = nx
+            my = ny
+            path.append_knot(BezierKnot.anchor(transform.a*nx+transform.c*ny+transform.e,
+                                               transform.b*nx+transform.d*ny+transform.f))
+        elif kind == 67 or kind == 83 or kind == 81 or kind == 84:
             path.append_cubic(transform.a*c1x+transform.c*c1y+transform.e,
                               transform.b*c1x+transform.d*c1y+transform.f,
                               transform.a*c2x+transform.c*c2y+transform.e,
@@ -346,6 +429,9 @@ def import_svg_path(data: String, transform: SvgImportTransform = SvgImportTrans
         if kind == 77:
             command = 108 if relative else 76
         first = False
+    if start:
+        path.close_loop(start)
+        path.validate_loops()
     if path.count() < 2 or (filled and not bezier_fill_valid(path)):
         raise Error('Degenerate SVG path cannot become editable mark')
     return path^

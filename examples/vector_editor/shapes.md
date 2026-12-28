@@ -13,10 +13,11 @@ shape_drag_bounds(x0: Float64, y0: Float64, x1: Float64, y1: Float64,
 shape_path(kind: ShapeKind, x0: Float64, y0: Float64,
            x1: Float64, y1: Float64, constrained: Bool = False,
            corner_radius: Float64 = 0, ellipse_segments: Int = 8,
-           star_points: Int = 5, inner_ratio: Float64 = 0.5) raises -> BezierPath
+           star_points: Int = 5, inner_ratio: Float64 = 0.5,
+           polygon_sides: Int = 6) raises -> BezierPath
 ```
 
-Kinds are `RECTANGLE`, `ROUNDED_RECTANGLE`, `ELLIPSE`, `STAR`. Coordinates must be
+Kinds are `RECTANGLE`, `ROUNDED_RECTANGLE`, `ELLIPSE`, `STAR`, `POLYGON`. Coordinates must be
 finite within +/-1e12. Inverted drags normalize. Aspect constraint expands the
 shorter dimension, keeping the first point fixed; a zero delta chooses the
 positive direction. Zero area returns an empty path. The host should impose its
@@ -25,7 +26,7 @@ result is published, including on empty drags.
 
 Rounded radius is explicit in world units and clamps to half the shorter side;
 zero gives a rectangle. `ellipse_segments` is 4..64, a multiple of four, and is
-the total circular subdivision shared across four rounded corners. Stars have
+the total circular subdivision shared across four rounded corners. Polygons use 3..64 sides on the bounding ellipse, starting at the top. Stars have
 3..64 tips and alternating outer/inner radial nodes, starting at the top;
 `inner_ratio` is (0,1]. A square drag gives a regular star. The drag rectangle
 bounds its outer ellipse; the star's tight bounds may be smaller. Creation has
@@ -169,3 +170,68 @@ the portable core; temporary SVG/PNG files peaked at 2894428 bytes and were
 removed. The core has no filesystem operations or unbounded input-dependent
 loops. Confidence is high in the verified shape/codec contracts, with remaining
 uncertainty in platform rendering and interaction UX.
+
+## Draw part of an ellipse
+
+Choose **Brushes → Shape → Ellipse**. Use **Arc** for an open curve,
+**Pie** for a wedge closed through the center or **Chord** for a straight
+edge between the endpoints. **Full** returns to a complete ellipse.
+Arc always draws a stroke. The other modes remember the fill toggle.
+
+Start is measured clockwise from the top. Span is 1–359 degrees.
+Tap **CW** or **CCW** to reverse the sweep without changing its origin.
+The sliders snap within two degrees of each interior multiple of 45°.
+Drag the box of the whole ellipse. Equal sides constrains it to a circle.
+
+Ink builds at most eight cubic segments of 45° or less. On lift the
+individual anchors and handles can be edited with Nodes. Changing the
+sliders affects the next drawing. No shape parameters enter history.
+The open arc, pie and reverse chord comparison with Inkscape uses SVG
+arc commands as the reference. Small differences occur at the edges.
+
+## Lettering as outlines
+
+Choose **Brushes → Shape → Type**. Enter a short line and check the
+preview. **Use outlines** prepares a stamp. Set the size in page units and
+the gap in thousandths of an em. Choose **Left**, **Center** or **Right**
+to place the start, middle or end of the line on the pointer. Drag the
+baseline into position and lift. Use **Text** to change the next stamp
+or **Shapes** to return to drawing geometric shapes.
+
+Each placement is one filled path in the current color. You can move
+nodes, apply gradients or break apart the contours. The lettering in the
+drawing is no longer text. Neither reopening the SVG nor installing a
+font makes the characters editable as text.
+
+The built-in outlines come from STIX Two Math. A line can have 64
+characters including spaces. Use printable ASCII, Latin-1, Latin
+Extended-A and these extra symbols — en and em dashes, curly quotes,
+ellipsis, bullet, trademark and euro. Use precomposed accents such as
+é. The preview uses the built-in advances plus the chosen gap. It has
+no kerning, ligatures or script shaping. Missing letters and overlong
+lines disable placement.
+
+[The generator](../../scripts/lettering.py) checks the source font by
+digest and produces the compact outline table. Its [license](../../assets/math/OFL.txt)
+travels with each host. Run the generator with `--check` to verify
+the table. [The rendering check](../../tests/vector_lettering.py)
+compares an exported caption against the source font glyph by glyph.
+
+### Follow a path
+
+In **Edit**, tap one path and choose **Path → Type**. Enter the line,
+then choose **Use outlines** to preview it along the guide. Closed paths
+include the closing edge. Compound paths cannot serve as a guide.
+
+**Left**, **Center** and **Right** align the line with the start, middle
+or end of the path in its drawing direction. **Flip** reverses travel
+and switches sides. **Lift** shifts the baseline by up to one em either
+way. Reduce the size or spacing if the line won't fit. A sharp turn may
+leave a letter without a direction or make neighboring letters overlap.
+Inspect the preview before choosing **Add**. The source path stays in
+place as an independent object. Undo removes only the new lettering.
+
+The preview measures the guide once with a 0.005 page-unit flattening
+tolerance and a 16,384-point limit. Each glyph turns around the midpoint
+of its advance. Its curves stay rigid. The preview and saved path use the
+same knots. No lookup table remains attached to the document.

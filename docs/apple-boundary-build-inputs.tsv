@@ -6,7 +6,6 @@ examples/fdg/notebook/verify.py	*.m | native/tests/macos_window_probe.m
 examples/fdg/scripts/check-native-frame.sh	$moxi_dir/native/tests/macos_frame_probe.m
 examples/fdg/tests/dialog/mac.py	native/tests/macos_save_dialog_replay.m
 examples/fdg/tests/dialog/mac_cancel.py	native/tests/macos_save_dialog_cancel.m
-examples/vector_editor/svg_import_validate.py	tests/vector_svg_import.m
 examples/inspectable-transforms/build.sh	native/tests/macos_window_replay.m
 examples/investigation-tools/build.sh	native/tests/macos_window_offscreen_replay.m | native/tests/macos_window_replay.m
 examples/investigation-tools/check.py	native/tests/macos_window_replay.m

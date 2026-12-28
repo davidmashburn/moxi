@@ -1,0 +1,5654 @@
+"""Exercise node editing, page layout and repeats through the hosted app."""
+import base64
+import argparse
+import math
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+
+from playwright.sync_api import expect, sync_playwright
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="652">'
+ART = (SVG + b'<path fill="#1C8875" d="M 180 300 L 350 120 L 520 300 L 350 390 Z"/>'
+       b'<path fill="#EB7740" d="M 605 190 L 670 190 L 670 270 L 605 270 Z"/>'
+       b'<path fill="#3757AA" d="M 725 300 L 840 300 L 840 450 L 725 450 Z"/></svg>')
+PAIR = (SVG + b'<path fill="#1C8875" d="M 100 100 L 380 100 L 380 310 L 100 310 Z"/>'
+        b'<path fill="#EB7740" d="M 250 120 L 550 120 L 550 350 L 250 350 Z"/></svg>')
+CAP = (SVG + b'<path fill="#1C8875" d="M 200 250 C 200 150 400 150 400 250 L 400 350 L 200 350 Z"/>'
+       b'<path fill="#EB7740" d="M 300 120 L 460 120 L 460 310 L 300 310 Z"/></svg>')
+HOLE = (SVG + b'<path fill="#1C8875" d="M 100 100 L 380 100 L 380 310 L 100 310 Z"/>'
+        b'<path fill="#EB7740" d="M 250 120 L 270 120 L 270 150 L 250 150 Z"/></svg>')
+STACK = (SVG + b'<path fill="#1C8875" d="M 100 100 L 380 100 L 380 310 L 100 310 Z"/>'
+         b'<path fill="#EB7740" d="M 250 120 L 550 120 L 550 350 L 250 350 Z"/>'
+         b'<path fill="#3757AA" d="M 300 160 L 610 160 L 610 400 L 300 400 Z"/></svg>')
+DENSE = (SVG + b'<path fill="#1C8875" d="M 100 100 L 125 102 L 150 100 L 175 102 L 200 100 '
+         b'L 225 102 L 250 100 L 275 102 L 300 100 L 300 280 L 100 280 Z"/></svg>')
+LEAF = SVG + b'<path fill="#1C8875" d="M 130 125 C 150 80 190 80 210 120 L 162 176 Z"/></svg>'
+OUTLINE = (SVG + b'<path fill="none" stroke="#125e98" stroke-width="12" stroke-linejoin="round" '
+           b'stroke-linecap="round" d="M 140 300 C 200 120 300 120 360 300 L 540 200 C 600 120 750 220 820 300"/></svg>')
+EDITABLE = "Save editable SVG · includes hidden layers"
+PLAIN = "Plain SVG"
+FILES = "Files and export"
+
+
+def paths(data):
+    return [node.get("d") for node in ET.fromstring(data).findall(".//{*}path")]
+
+
+def numbers(d):
+    return [float(v) for v in re.findall(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", d)]
+
+
+def check_close(actual, expected):
+    assert len(actual) == len(expected)
+    assert all(math.isclose(a,b,abs_tol=1e-6) for a,b in zip(actual,expected)), (actual,expected)
+
+
+def exercise(page, args):
+    def button(name):
+        return page.get_by_title(name,exact=True)
+
+    def click(*names):
+        for name in names:
+            button(name).click()
+
+    def capture(name):
+        if args.evidence:
+            page.screenshot(path=args.evidence / f"{name}.png")
+
+    def drag(x, y, to_x, to_y):
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(to_x,to_y,steps=5)
+        page.mouse.up()
+
+    def load(art, status="Moxi Ink"):
+        click(FILES)
+        with page.expect_file_chooser() as chooser:
+            click("Open SVG")
+        with page.expect_navigation():
+            chooser.value.set_files(dict(name="Fixture.svg",mimeType="image/svg+xml",buffer=art))
+        expect(page.get_by_text(status,exact=True)).to_be_visible()
+        expect(button("Undo")).to_be_disabled()
+
+    def export(name=None, title=PLAIN):
+        click(FILES)
+        with page.expect_download() as download:
+            click(title)
+        data = download.value.path().read_bytes()
+        expect(button("Open SVG")).to_be_hidden()
+        if args.evidence and name:
+            (args.evidence / f"{name}.svg").write_bytes(data)
+        return data
+
+    def reload():
+        expect(page.locator("canvas")).to_have_attribute("aria-busy","false",timeout=30000)
+        page.reload()
+        expect(button("Undo")).to_be_enabled()
+
+    def expect_guide(x,y,w,h,minimum):
+        # The preview lives on the same canvas as the drawing and disappears on cancel.
+        page.wait_for_function("""([x,y,w,h,minimum]) => {
+            const p = document.querySelector('canvas').getContext('2d').getImageData(x,y,w,h).data;
+            let count = 0;
+            for (let i=0; i<p.length; i+=4) if (p[i+2]-p[i]>60 && p[i+2]-p[i+1]>35) count++;
+            return minimum ? count >= minimum : count === 0;
+        }""", arg=[x,y,w,h,minimum])
+
+    errors = []
+    page.on("pageerror",lambda err: errors.append(str(err)))
+    page.set_default_timeout(7000)
+    def slider(name, fraction):
+        control = button(name)
+        expect(control).to_be_visible()
+        bounds = control.bounding_box()
+        control.click(position=dict(x=round(bounds["width"]*fraction),y=22))
+
+    page.goto(args.page.resolve().as_uri())
+    expect(button("Edit")).to_be_enabled()
+    def expect_red(*pixels):
+        # Controls can update before the browser presents a new canvas frame.
+        page.wait_for_function("""samples => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            return samples.every(([x,y,lo,hi]) => {
+                const red = ctx.getImageData(x,y,1,1).data[0];
+                return lo <= red && red <= hi;
+            });
+        }""",arg=pixels)
+
+    # A first gesture must create the document header as well as the group.
+    click("Brushes, Ink","Mirror","Flip X","Flip Y")
+    capture("mirror-tools")
+    click("Brushes, Ink")
+    page.mouse.move(120,180)
+    page.mouse.down()
+    page.mouse.move(300,180,steps=6)
+    checks = [(x,y,0,65) for x in (230,794) for y in (180,584)]
+    expect_red(*checks)
+    capture("mirror-live")
+    page.mouse.up()
+    mirrored = export("mirror")
+    assert len(paths(mirrored)) == 4
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    expect_red(*[(x,y,235,255) for x,y,_,_ in checks])
+    click("Redo")
+    reload()
+    assert export() == mirrored
+    click("Undo","Brushes, Ink","Pencil","Mirror","Brushes, Pencil")
+    drag(120,280,300,280)
+    mirror_pen = export("mirror-pencil")
+    assert len(paths(mirror_pen)) == 2
+    check_close(numbers(paths(mirror_pen)[1]),[904,224,724,224])
+    reload()
+    assert export() == mirror_pen
+    click("Undo")
+    print("Passed live four-way ink, mirrored Pencil, first-stroke recovery and group undo")
+
+    page.mouse.click(155,175)
+    click("Edit","Box","Select all","Transform","Grid",*(["More columns"]*5))
+    capture("repeat-dot")
+    expect_guide(168,168,52,19,5)
+    click("Cancel","Edit","Undo","Brushes, Ink","Shape","Polygon","More sides")
+    drag(120,140,360,380)
+    click("Star","More tips")
+    slider("Star inner radius",0.5)
+    drag(405,140,645,380)
+    click("Rounded rectangle")
+    slider("Corner radius",0.5)
+    drag(690,140,930,380)
+    capture("shapes")
+    shapes = paths(export("shapes"))
+    assert len(shapes)==3 and all(d.endswith("Z") for d in shapes)
+    assert len(numbers(shapes[0]))==14 and len(numbers(shapes[1]))==24
+    star = numbers(shapes[1])
+    check_close([math.hypot(star[2]-525,star[3]-204)],[60])
+    assert shapes[2].count("C")==8
+    check_close(numbers(shapes[2])[:2],[750,84])
+    click("Layers, layer 1")
+    drag(175,590,245,545)
+    click("Layers, layer 1")
+    assert len(paths(export()))==4  # No invisible Shape controls beneath Layers.
+    click("Undo")
+    reload()
+    assert paths(export()) == shapes
+    print("Passed dot preview, polygon sides, star tips, corner radius, layer hit region and replay")
+
+    # Select anchor positions independently of segments and control handles.
+    cuff = (SVG+b'<path fill="#125e98" d="M180 180C240 110 330 110 380 200L540 180L540 420H180Z"/></svg>')
+    load(cuff)
+    before = export()
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points")
+    expect(button("Apply")).to_be_disabled()
+    drag(140,190,425,285)
+    expect(page.get_by_text("2 of 5 · Tap or drag to select",exact=True)).to_be_visible()
+    click("Average Y","Move")
+    drag(240,255,300,305)
+    expect_red((290,213,253,255),(300,295,18,18),(410,412,18,18))
+    capture("points")
+    # Coincident endpoints can still enclose area with offset handles.
+    click("Reset","All","Average both")
+    expect(button("Apply")).to_be_enabled()
+    click("Reset","Clear")
+    expect(button("Move")).to_be_disabled()
+    page.mouse.click(180,236)
+    page.mouse.click(380,256)
+    click("Average Y","Move")
+    drag(240,255,300,305)
+    page.keyboard.press("Escape")
+    click("Done")
+    assert export()==before
+    click("Path","Points","Lasso")
+    page.mouse.move(145,205)
+    page.mouse.down()
+    for x,y in ((330,190),(425,225),(420,282),(260,272),(140,275)):
+        page.mouse.move(x,y,steps=4)
+    page.mouse.up()
+    expect(page.get_by_text("2 of 5 · Tap or drag to select",exact=True)).to_be_visible()
+    click("Average Y","Move")
+    drag(240,255,300,305)
+    click("Apply","Done")
+    moved = export("points")
+    check_close(numbers(paths(moved)[0]),[240,240,300,170,390,150,440,240,540,180,540,420,180,420])
+    click("Undo")
+    assert export()==before
+    click("Redo")
+    reload()
+    assert export()==moved
+    load(export(title=EDITABLE))
+    assert export()==moved
+    click("Edit")
+    page.mouse.click(240,296)
+    click("Path","Points","Clear","Box")
+    drag(515,205,580,510)
+    click("Add")
+    drag(160,451,200,506)
+    expect(page.get_by_text("3 of 5 · Tap or drag to select",exact=True)).to_be_visible()
+    click("Average X","Apply","Done")
+    check_close(numbers(paths(export())[0])[-6:],[420,180,420,420,420,420])
+    click("Undo")
+    assert export()==moved
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460V360H200Z"/></svg>')
+    initial = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Points")
+    click("All","Average both")
+    expect(page.get_by_text("Cannot collapse or overstretch path",exact=True)).to_be_visible()
+    expect(button("Apply")).to_be_disabled()
+    click("Reset")
+    drag(150,200,515,450)
+    click("Move")
+    drag(240,280,300,295)
+    expect_red((230,312,18,18),(475,326,255,255))
+    click("Apply","Done")
+    loops = export("points-compound")
+    check_close(numbers(paths(loops)[0]),[100,100,640,100,640,460,100,460,260,195,520,195,520,375,260,375])
+    assert ET.fromstring(loops).find(".//{*}path").get("fill-rule")=="evenodd"
+    reload()
+    assert export()==loops
+    click("Undo")
+    assert export()==initial
+    load(SVG+b'<path d="M100 100H440L680 400" fill="none" stroke="#445599" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    expect(button("Points")).to_be_visible()
+    capture("points-path-compact")
+    click("Points","All","Move")
+    expect(button("Move")).to_have_attribute("aria-pressed","true")
+    capture("points-compact")
+    drag(140,320,160,340)
+    expect(button("Apply")).to_be_enabled()
+    click("Cancel","Done")
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    print("Passed point sets, average, handle offsets, box, lasso, compound, history and compact")
+
+    # Align a selection without disturbing the other corners or changing the paint.
+    load(cuff)
+    initial = export()
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points","Align")
+    expect(button("Left")).to_be_disabled()
+    click("Align")
+    drag(150,195,428,298)
+    click("Align")
+    expect(button("Space X")).to_be_disabled()
+    expect(button("Right")).to_be_enabled()
+    click("Align")
+    drag(150,195,592,298)
+    click("Align","Space X","Top")
+    capture("points-align")
+    click("Apply","Done")
+    spaced = export("points-align")
+    check_close(numbers(paths(spaced)[0]),[180,180,240,110,310,90,360,180,540,180,540,420,180,420])
+    reload()
+    assert export()==spaced
+    click("Undo")
+    assert export()==initial
+    click("Redo","Edit")
+    page.mouse.click(180,236)
+    click("Path","Points")
+    drag(150,195,592,298)
+    click("Align","Space X","Top")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Align","Gap Y")
+    expect(button("Apply")).to_be_enabled()
+    for name in ("Left","Right","Top","Bottom","Gap X","Gap Y","Align","Avg X","Avg Y","Apply","Cancel"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    capture("points-align-compact")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==spaced
+    print("Passed align and distribute points across both layouts, controls, no-op, undo and replay")
+
+    # Sculpt one connected row and retain the pen's last measured pressure at lift.
+    ridge = (SVG+b'<path d="M100 220H200H300H400H500" fill="none" stroke="#125e98" '
+             b'stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    load(ridge)
+    baseline = export()
+    click("Edit")
+    page.mouse.click(300,276)
+    click("Path","Points","All","Sculpt")
+    drag(260,308,260,206)
+    expect(page.get_by_text("Start on a selected point",exact=True)).to_be_visible()
+    expect(button("Apply")).to_be_disabled()
+    drag(304,278,304,198)
+    expect_red((213,231,18,18),(300,212,253,255),(132,263,18,18))
+    capture("sculpt")
+    click("Apply","Done")
+    hill = export("sculpt")
+    check_close(numbers(paths(hill)[0]),[100,220,200,180,300,140,400,180,500,220])
+    click("Undo")
+    assert export()==baseline
+    page.mouse.click(300,276)
+    click("Path","Points","All","Sculpt")
+    def pull_pen(pressure,stop):
+        page.evaluate("""([p,stop]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,y,force] of [["pointerdown",276,.5],["pointermove",196,p],[stop,196,0]])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:63,
+                    clientX:300,clientY:y,button:0,buttons:type===stop?0:1,pressure:force}));
+        }""",[pressure,stop])
+    pull_pen(.75,"pointercancel")
+    expect(button("Apply")).to_be_disabled()
+    expect_red((208,276,18,18),(205,225,253,255))
+    pull_pen(.25,"pointerup")
+    expect_red((213,240,18,18),(213,222,253,255))
+    click("Reset","All","Sculpt")
+    pull_pen(.75,"pointerup")
+    expect_red((213,222,18,18),(213,240,253,255))
+    click("Apply","Done")
+    broad_hill = export("sculpt-pen")
+    check_close(numbers(paths(broad_hill)[0]),[100,220,200,170,300,140,400,170,500,220])
+    expect(button("Redo")).to_be_disabled()
+    reload()
+    assert export()==broad_hill
+    click("Undo")
+    assert export()==baseline
+    click("Redo","Edit")
+    page.mouse.click(300,196)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Sculpt")
+    expect(button("Sculpt")).to_be_in_viewport()
+    assert button("Sculpt").bounding_box()["width"]>=44
+    drag(105,283,118,316)
+    expect(button("Apply")).to_be_enabled()
+    capture("sculpt-compact")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==broad_hill
+    print("Passed sculpt selection, miss, offsets, pressure and lift, cancel, recovery and phone")
+
+    # Turn a pair of anchors with their handles, leaving the other corners alone.
+    petal = SVG+b'<path fill="#125e98" d="M180 180C240 110 330 110 380 200L540 180L540 420H180Z"/></svg>'
+    load(petal)
+    baseline = export()
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points")
+    drag(150,195,428,298)
+    click("Align","Transform")
+    expect(button("Set")).to_be_disabled()
+    click("Turn right")
+    expect(button("Set")).to_be_enabled()
+    expect_guide(282,136,18,18,30)
+    capture("points-turn")
+    drag(270,246,200,276)
+    expect_guide(231,248,18,18,30)
+    click("Center","Half","Twice","Flip X","Flip Y","Back")
+    expect(button("Apply")).to_be_disabled()
+    click("Transform","Turn right","Set","Apply","Done")
+    turned = export("points-turn")
+    check_close(numbers(paths(turned)[0]),[290,90,360,150,360,240,270,290,540,180,540,420,180,420])
+    reload()
+    assert export()==turned
+    click("Undo")
+    assert export()==baseline
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export()==turned
+    load(petal)
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points","Align","Transform","Turn right","Set","Align","Move")
+    drag(480,420,540,470)
+    click("Apply","Done")
+    shifted = export("points-handles")
+    check_close(numbers(paths(shifted)[0]),[240,230,310,290,330,110,380,200,540,180,540,420,180,420])
+    reload()
+    assert export()==shifted
+    click("Undo")
+    assert export()==baseline
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points","Align","Transform","Turn right","Set","Apply","Done")
+    only = export()
+    check_close(numbers(paths(only)[0]),[180,180,250,240,330,110,380,200,540,180,540,420,180,420])
+    reload()
+    assert export()==only
+    click("Undo")
+    assert export()==baseline
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460L380 360H200Z"/></svg>')
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Points")
+    drag(150,200,515,450)
+    click("Align","Transform","Flip X","Set","Apply","Done")
+    hole = export("points-flip")
+    check_close(numbers(paths(hole)[0]),[100,100,640,100,640,460,100,460,460,180,200,180,280,360,460,360])
+    page.mouse.click(100,156)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Align","Turn")
+    slider("Point rotation",.7)
+    slider("Point scale",.32)
+    for name in ("Turn left","Turn right","Half","Twice","Center","Flip X","Flip Y","Set","Back"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"]>=44
+    expect(button("Set")).to_be_enabled()
+    capture("points-turn-compact")
+    click("Set","Reset")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==hole
+    print("Passed pivot transform, handles, mixed move, reflect hole, Back, undo, reload, editable and compact")
+
+    # Add working points on a selected curve without refitting its shape.
+    arch = SVG+b'<path fill="#125e98" d="M160 260C160 100 480 100 480 260V440H160Z"/></svg>'
+    load(arch)
+    baseline = export()
+    click("Edit")
+    page.mouse.click(160,316)
+    click("Path","Points","Clear","Align","Insert")
+    expect(button("Midpoint")).to_be_disabled()
+    drag(112,269,528,369)
+    click("Bottom")
+    expect(page.get_by_text("No new extremum on selected edges",exact=True)).to_be_visible()
+    expect(button("Apply")).to_be_disabled()
+    click("Top")
+    expect(page.get_by_text("Added 1 · 3 of 5 selected",exact=True)).to_be_visible()
+    expect_guide(311,187,18,18,40)
+    capture("insert-top")
+    click("Top")
+    expect(page.get_by_text("No new extremum on selected edges",exact=True)).to_be_visible()
+    click("Apply","Done")
+    added = export("insert-top")
+    check_close(numbers(paths(added)[0]),[160,260,160,180,240,140,320,140,400,140,480,180,480,260,480,440,160,440])
+    reload()
+    assert export()==added
+    click("Undo")
+    assert export()==baseline
+    click("Edit")
+    page.mouse.click(160,316)
+    click("Path","Points")
+    drag(112,269,528,369)
+    click("Align","Insert","New only","Midpoint")
+    expect(page.get_by_text("Added 1 · 1 of 5 selected",exact=True)).to_be_visible()
+    click("Align","Sculpt")
+    drag(320,196,320,136)
+    click("Apply","Done")
+    sharp = export("insert-pull")
+    check_close(numbers(paths(sharp)[0]),[160,260,160,180,240,80,320,80,400,80,480,180,480,260,480,440,160,440])
+    reload()
+    assert export()==sharp
+    click("Undo")
+    assert export()==baseline
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export()==sharp
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460V360H200Z"/></svg>')
+    before = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Points","All","Align","Insert","Midpoint","Midpoint")
+    expect(page.get_by_text("Added 16 · 32 of 32 selected",exact=True)).to_be_visible()
+    click("Reset")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Align","Insert","New","Mid")
+    for name in ("Mid","Top","Bottom","Left","Right","New","Insert","Apply","Align"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"]>=44
+    capture("insert-compact")
+    click("Apply","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    rings = export("insert-rings")
+    assert len(numbers(paths(rings)[0]))==32
+    reload()
+    assert export()==rings
+    click("Undo")
+    assert export()==before
+    print("Passed batch insertion, curve extrema, midpoint sculpt, closed seams, reset, undo, replay and phone")
+
+    # Opposite winding makes a window, with no bridge to a detached island.
+    load(SVG + b'<path fill="#3757aa" d="M50 50H800V460H50Z"/>'
+         b'<path fill="#1c8875" stroke="#eb7740" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" '
+         b'd="M100 100H430V420H100Z m80 80V340H360V180Z M550 100H720V285H550Z"/></svg>')
+    ring_pixels = [(120,186,28,28),(240,315,55,55),(180,300,235,235),
+                   (488,264,55,55),(620,250,28,28),(700,345,55,55)]
+    expect_red(*ring_pixels)
+    compound = export("compound")
+    assert len(paths(compound)) == 2 and paths(compound)[1].count("M") == 3
+    load(export(title=EDITABLE))
+    assert export() == compound
+    expect_red(*ring_pixels)
+    click("Edit")
+    drag(550,341,535,381)
+    changed = export()
+    assert paths(changed)[1].count("M") == 3 and "535.0 325.0" in paths(changed)[1]
+    reload()
+    assert export() == changed
+    click("Undo")
+    assert export() == compound
+    click("Redo")
+    assert export() == changed
+    load(compound)
+    expect_red(*ring_pixels)
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Duplicate")
+    assert paths(export())[-1].count("M") == 3
+    print("Passed compound winding, border, detached island, last node, recovery and copy")
+
+    # A star has only one loop. Reversing a contour cannot open its center.
+    load(SVG + b'<defs><linearGradient id="cool"><stop offset="0" stop-color="#143388"/>'
+         b'<stop offset="1" stop-color="#284499"/></linearGradient></defs>'
+         b'<g fill-rule="evenodd"><path fill="url(#cool)" d="M100 80H400V380H100Z M160 140H340V320H160Z"/>'
+         b'<path fill="#eb7740" style="fill-rule:nonzero" d="M550 80L640 380L400 185H700L460 380Z"/></g></svg>')
+    expect_red((120,270,20,25),(240,280,245,255),(550,285,235,235))
+    original = export()
+    assert original.count(b'fill-rule="evenodd"') == 1
+    click("Edit")
+    page.mouse.click(550,136)
+    click("Path","Even-odd")
+    expect(button("Nonzero")).to_be_enabled()
+    expect_red((550,285,245,255),(550,180,235,235))
+    click("Done")
+    stars = export("parity")
+    assert stars.count(b'fill-rule="evenodd"') == 2 and paths(stars) == paths(original)
+    reload()
+    assert export() == stars
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == stars
+    expect_red((240,280,245,255),(550,285,245,255))
+    load(stars)
+    click("Edit")
+    page.mouse.click(100,136)
+    click("Path","Nonzero")
+    expect_red((240,280,25,35))
+    capture("fill-rule")
+    click("Even-odd","Done","Duplicate")
+    assert export().count(b'fill-rule="evenodd"') == 3
+    print("Passed even-odd star, nested gradient, inheritance, copy, undo and replay")
+
+    # Reversing only one nested boundary changes winding without flattening it.
+    load(HOLE)
+    original = export()
+    click("Edit","Box","Select all","Mix")
+    capture("compound-mix")
+    click("Compound")
+    nested = export()
+    assert len(paths(nested)) == 1 and paths(nested)[0].count("M") == 2
+    expect_red((260,191,28,28))
+    click("Path","Reverse loop","Done")
+    ring = export()
+    expect_red((260,191,245,255))
+    assert ring != nested
+    click("Path")
+    capture("compound-path")
+    click("Break apart")
+    released = export()
+    assert len(paths(released)) == 2 and all(p.count("M") == 1 for p in paths(released))
+    expect_red((260,191,28,28))
+    reload()
+    assert export() == released
+    for expected in (ring,nested,original):
+        click("Undo")
+        assert export() == expected
+    for expected in (nested,ring,released):
+        click("Redo")
+        assert export() == expected
+    load(HOLE)
+    click("Edit","Box","Select all","Mix","Flip & combine")
+    flipped = export("compound-hole")
+    assert len(paths(flipped)) == 1
+    expect_red((260,191,245,255))
+    reload()
+    assert export() == flipped
+    print("Passed Compound, Flip & combine, loop direction, Break apart and replay")
+
+    # Lettering becomes one ordinary compound path, independent of installed fonts.
+    load(LEAF)
+    click("Brushes, Ink","Shape","Type")
+    field = button("Lettering")
+    expect(button("Use outlines")).to_be_disabled()
+    for invalid in ("   ","A"*65,"X"*300,"正"):
+        field.fill(invalid)
+        expect(button("Use outlines")).to_be_disabled()
+    field.fill("Oxi Café")
+    expect(button("Use outlines")).to_be_enabled()
+    capture("lettering-preview")
+    click("Use outlines")
+    drag(240,210,230,330)
+    pixels = [(240,300,226,234),(265,300,250,255)]
+    expect_red(*pixels)
+    capture("lettering")
+    title_svg = export("lettering")
+    assert len(paths(title_svg)) == 2 and b"<text" not in title_svg
+    title = paths(title_svg)[1]
+    assert title.count("M") >= 9 and title.count("Z") == title.count("M")
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    expect_red((240,300,250,255))
+    click("Redo")
+    expect_red(*pixels)
+    page.set_viewport_size(dict(width=360,height=700))
+    click("Text")
+    expect(field).to_have_value("Oxi Café")
+    field.fill("Test")
+    capture("lettering-compact")
+    click("Cancel","Center")
+    page.set_viewport_size(dict(width=1024,height=768))
+    drag(420,378,450,480)
+    center = numbers(paths(export())[2])
+    left = numbers(title)
+    assert len(center) == len(left)
+    check_close(center[1::2],[v+150 for v in left[1::2]])
+    assert 35 < center[0]-left[0] < 55
+    click("Undo","Right")
+    slider("Type size",0.12)
+    slider("Letter spacing",0.80)
+    drag(420,378,800,520)
+    right = numbers(paths(export())[2])
+    assert len(right) == len(left) and 770 < max(right[::2]) < 810
+    assert min(right[1::2]) > 404
+    click("Undo")
+    editable_title = export(title=EDITABLE)
+    reload()
+    assert export() == title_svg
+    load(editable_title)
+    expect_red(*pixels)
+    assert export() == title_svg
+
+    print("Passed point lettering, anchors, text input, cancel, undo, reload and editable SVG")
+
+    # Type on an open guide. Keep the original stroke and exact glyph curves.
+    arch = (SVG + b'<path fill="none" stroke="#135684" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" '
+            b'd="M170 420C170 50 854 50 854 420"/></svg>')
+    load(arch)
+    original = export()
+    click("Edit")
+    page.mouse.click(170,476)
+    click("Path","Type")
+    field = button("Lettering")
+    field.fill("Moxi Studio")
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    click("Type")
+    field.fill("Wide"*8)
+    click("Use outlines")
+    expect(button("Add")).to_be_disabled()
+    click("Text")
+    field.fill("Moxi Studio")
+    click("Use outlines")
+    expect(button("Add")).to_be_enabled()
+    capture("arch-preview")
+    click("Flip","Left")
+    slider("Baseline lift",0.75)
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(button("Add")).to_be_enabled()
+    capture("arch-flip")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Done")
+    assert export() == original
+    click("Path","Type")
+    field.fill("Moxi Studio")
+    click("Use outlines","Text")
+    field.fill("No")
+    click("Cancel","Add")
+    edited = export("arch")
+    assert len(paths(edited)) == 2 and paths(edited)[0] == paths(original)[0]
+    assert paths(edited)[1].count("M") >= 13
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == edited
+    # A closed, translated guide uses the closing edge for right alignment.
+    load(SVG+b'<rect x="180" y="120" width="500" height="360" fill="#aaccee"/></svg>')
+    click("Edit","Box")
+    drag(130,140,740,575)
+    expect(button("Transform")).to_be_enabled()
+    drag(300,320,360,340)
+    translated = export()
+    check_close(numbers(next(g.get("transform") for g in ET.fromstring(translated).iter() if g.get("transform"))),[60,20])
+    click("Edit","Edit")
+    page.mouse.click(240,196)
+    click("Path","Type")
+    field.fill("O")
+    click("Use outlines","Right","Add")
+    vertical = paths(export())
+    assert vertical[0] == paths(translated)[0]
+    check_close(numbers(vertical[1])[:2],[240-338*.096,140+50*.096])
+    print("Passed type on path, overflow, cancel, undo and reload")
+
+    # Carry editable geometry between independent drawings through a local stamp.
+    tile = (SVG + b'<rect fill="#125e98" x="100" y="100" width="100" height="50"/>'
+            b'<rect fill="#eb7740" x="200" y="100" width="50" height="50"/></svg>')
+    load(tile)
+    saved_tile = export()
+    click("Edit","Box","Select all","Stamps","Save selection")
+    expect(button("Place")).to_be_enabled()
+    click("Stamp 2")
+    expect(button("Place")).to_be_disabled()
+    click("Stamp 1","Clear slot","Keep stamp","Done")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == saved_tile
+    click(FILES,"Drawings")
+    with page.expect_navigation():
+        page.get_by_role("button",name="New drawing").click()
+    expect(button("Undo")).to_be_disabled()
+    click("Edit","Box","Stamps","Place")
+    first_stamp = export()
+    assert len(paths(first_stamp)) == 2
+    reload()
+    assert export() == first_stamp
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    load(LEAF)
+    saved_leaf = export()
+    click("Edit","Box","Stamps")
+    expect(button("Replace with selection")).to_be_disabled()
+    page.mouse.click(550,306)
+    expect_red((490,306,0,64),(604,306,210,245))
+    slider("Stamp angle",0.6)
+    click("In place","Rotate stamp 90°")
+    page.mouse.click(550,306)
+    expect_red((550,246,0,64),(550,366,210,245))
+    capture("stamp-place")
+    click("Place")
+    expect(button("Apply · 2")).to_be_visible()
+    placed = export("stamp")
+    assert len(paths(placed)) == 3
+    check_close(numbers(paths(placed)[1])[:2],[575,175])
+    click("Undo")
+    assert export() == saved_leaf
+    click("Redo")
+    reload()
+    assert export() == placed
+    load(export(title=EDITABLE))
+    assert export() == placed
+    click("Edit","Box","Stamps","In place")
+    expect_red((110,168,0,64),(225,168,210,245))
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    slider("Stamp size",0.15)
+    click("Center")
+    capture("stamp-compact")
+    click("Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export() == placed
+    click("Select all","Stamps","Replace with selection","Replace stamp")
+    expect(page.get_by_text("Saved stamp 1",exact=True)).to_be_visible()
+    click("Place")
+    assert len(paths(export())) == 6
+    click("Stamps","Clear slot")
+    key = "moxi.preference.vector-editor.64"
+    page.evaluate("k=>localStorage.setItem(k,'AAAA')",key)
+    click("Clear stamp")
+    expect(page.get_by_text("Stamp changed · Check again",exact=True)).to_be_visible()
+    expect(button("Place")).to_be_disabled()
+    assert page.evaluate("k=>localStorage.getItem(k)",key) == "AAAA"
+    click("Clear slot","Clear stamp")
+    assert page.evaluate("k=>localStorage.getItem(k)",key) is None
+    page.evaluate("""() => {
+        const write = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(k,v) {
+            if (k.startsWith("moxi.preference.")) throw new Error("quota");
+            return write.call(this,k,v);
+        };
+    }""")
+    click("Save selection")
+    expect(page.get_by_text("Cannot save stamps",exact=True)).to_be_visible()
+    expect(button("Place")).to_be_disabled()
+    click("Done","Undo")
+    assert export() == placed
+    print("Passed stamps across drawings, rotate, compact, recovery, replace, stale slot, clear and denial")
+
+    # Lay two-color stamps by arc length and cancel a replacement pen trail.
+    tile = (SVG + b'<rect fill="#125e98" x="100" y="100" width="100" height="50"/>'
+            b'<rect fill="#eb7740" x="200" y="100" width="50" height="50"/></svg>')
+    load(tile)
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 2","Save selection","Spray")
+    expect(button("Place")).to_be_disabled()
+    page.mouse.click(560,180)
+    expect(page.get_by_text("Spray · 1 stamp",exact=True)).to_be_visible()
+    click("Clear")
+    expect(button("Place")).to_be_disabled()
+    page.mouse.move(135,310)
+    page.mouse.down()
+    page.mouse.move(890,310)
+    expect(button("Place")).to_be_disabled()
+    expect_red((65,310,0,64),(935,310,210,245))
+    page.mouse.up()
+    expect(button("Place")).to_be_enabled()
+    expect(page.get_by_text("Spray · 6 stamps",exact=True)).to_be_visible()
+    slider("Stamp scatter",.25)
+    click("Shuffle")
+    slider("Stamp scatter",0)
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x] of [["pointerdown",540],["pointermove",340],["pointercancel",300]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:42,
+                clientX:x,clientY:150,button:0,buttons:1,pressure:.5}));
+        }
+    }""")
+    expect_red((65,310,0,64),(935,310,210,245),(540,150,245,255))
+    capture("spray")
+    click("Place")
+    expect(button("Apply · 12")).to_be_visible()
+    sprayed = export("spray")
+    assert paths(sprayed)[:2] == paths(original) and len(paths(sprayed)) == 14
+    for i in range(6):
+        check_close(numbers(paths(sprayed)[2+2*i])[:2],[60+150*i,229])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == sprayed
+    click("Edit","Box","Stamps","Stamp 2","Spray")
+    click("Single","Spray","Follow trail")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    drag(60,355,310,398)
+    expect(button("Place")).to_be_enabled()
+    slider("Stamp spacing",.5)
+    capture("spray-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export() == sprayed
+    print("Passed spray spacing, pen cancel, shuffle, compact follow, undo and reload")
+
+    # Pressure, including lift with zero, changes size without moving centers.
+    load(tile)
+    click("Edit","Box","Stamps","Stamp 2","Spray","Vary","Pen pressure sizes stamps")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x,p] of [["pointerdown",180,.25],["pointermove",780,.75],["pointerup",780,0]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:47,
+                clientX:x,clientY:310,button:0,buttons:p?1:0,pressure:p}));
+        }
+    }""")
+    expect(page.get_by_text("Spray · 5 stamps",exact=True)).to_be_visible()
+    expect_red((140,310,245,255),(155,310,0,64),(825,310,210,245))
+    slider("Random rotation",.5)
+    slider("Random shrink",.5)
+    click("Shuffle")
+    capture("spray-vary")
+    slider("Random rotation",0)
+    slider("Random shrink",0)
+    click("Spacing","Place")
+    sized = export("spray-pressure")
+    assert len(paths(sized)) == 12
+    for i in range(5):
+        factor = .25+.75*(.25+.125*i)
+        check_close(numbers(paths(sized)[2+2*i])[:2],[180+150*i-75*factor,254-25*factor])
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == sized
+    click("Undo")
+    assert export() == original
+    print("Passed sprayed pressure sizes, lift, independent replay and undo after clearing stamp")
+
+    # Stretch a two-color stamp into a single band and vary its transverse width.
+    tile = (SVG + b'<rect fill="#125e98" x="100" y="100" width="100" height="50"/>'
+            b'<rect fill="#eb7740" x="200" y="100" width="50" height="50"/></svg>')
+    load(tile)
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Art brush")
+    expect(button("Place")).to_be_disabled()
+    page.mouse.move(180,310)
+    page.mouse.down()
+    for x,y in [(330,410),(480,310),(630,210),(780,310)]:
+        page.mouse.move(x,y)
+    expect_guide(310,390,40,40,10)
+    expect(button("Place")).to_be_disabled()
+    page.mouse.up()
+    expect(button("Place")).to_be_enabled()
+    expect_red((330,410,0,64),(630,210,210,245))
+    capture("art-bend")
+    slider("Art brush width",.85)
+    click("Reverse","Flip")
+    expect_red((330,410,210,245),(630,210,0,64))
+    click("Flip","Reverse","Clear")
+    expect(button("Place")).to_be_disabled()
+    slider("Art brush width",75/175)
+    click("Pen pressure varies width")
+    def art_swipe(finish, height):
+        page.evaluate("""([finish,y]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,p] of [["pointerdown",180,.25],["pointermove",780,.75],[finish,780,0]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:48,
+                    clientX:x,clientY:y,button:0,buttons:p?1:0,pressure:p}));
+            }
+        }""",[finish,height])
+    art_swipe("pointerup",310)
+    expect(button("Place")).to_be_enabled()
+    art_swipe("pointercancel",370)
+    expect_red((185,295,245,255),(185,310,0,64),(775,295,210,245),(775,370,245,255))
+    capture("art-pressure")
+    click("Place")
+    expect(button("Apply · 2")).to_be_visible()
+    painted = export("art-pressure")
+    assert paths(painted)[:2] == paths(original) and len(paths(painted)) == 4
+    check_close(numbers(paths(painted)[2])[:2],[180,254-25*.4375])
+    check_close(numbers(paths(painted)[3])[:2],[580,254-25*.6875])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == painted
+    click("Edit","Box","Stamps","Stamp 3","Art brush")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    drag(60,355,310,398)
+    expect(button("Place")).to_be_enabled()
+    capture("art-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Stamps","Clear slot","Clear stamp","Done")
+    # Only preferences changed since recovery. No drawing write is pending.
+    page.reload()
+    expect(button("Undo")).to_be_enabled()
+    assert export() == painted
+    print("Passed Art brush, flip, reverse, pressure, cancellation, compact, reload and undo")
+
+    # Preserve the tip and butt of an arrow while pulling the shaft longer.
+    arrow = SVG+b'<path fill="#125e98" d="M100 110H110V118H170V100L200 125L170 150V132H110V140H100Z"/></svg>'
+    load(arrow)
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 4","Save selection","Art brush","Protect ends")
+    slider("Protect left end",.23)
+    slider("Protect right end",30/45)
+    drag(180,310,210,310)
+    expect(page.get_by_text("Draw longer or shorten ends",exact=True)).to_be_visible()
+    expect(button("Place")).to_be_disabled()
+    click("Stretch entire stamp")
+    expect(button("Place")).to_be_enabled()
+    drag(180,310,780,310)
+    slider("Protect left end",.23)
+    slider("Protect right end",30/45)
+    expect_red((185,300,0,64),(198,300,240,255),(730,295,240,255),(755,295,0,64))
+    capture("art-ends")
+    click("Width and direction","Reverse")
+    expect_red((205,295,0,64),(755,295,240,255))
+    click("Reverse","Place")
+    protected = export("art-ends")
+    assert len(paths(protected)) == 2
+    check_close(numbers(paths(protected)[1])[:6],[180,239,190,239,190,247])
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == protected
+    click("Undo")
+    assert export() == original
+    print("Passed protected ends, short stroke, reversal, replay and undo")
+
+    # Apply an existing brush without tracing over the selected curve.
+    tile = (SVG + b'<rect fill="#125e98" x="100" y="100" width="100" height="50"/>'
+            b'<rect fill="#eb7740" x="200" y="100" width="50" height="50"/></svg>')
+    load(tile)
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Done")
+    guide = (SVG + b'<path fill="none" stroke="#223344" stroke-width="4" stroke-linecap="round" '
+             b'stroke-linejoin="round" d="M180 254H780"/></svg>')
+    load(guide)
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 3","Spray","Use path")
+    expect(page.get_by_text("Spray · 5 stamps",exact=True)).to_be_visible()
+    expect_red((140,310,0,64),(830,310,210,245))
+    click("Clear","Use path","Place")
+    assert len(paths(export())) == 11
+    click("Undo")
+    assert export() == original
+    load(guide.replace(b"H780",b"C380 54 580 54 780 254"))
+    click("Edit","Box","Select all","Stamps","Stamp 3","Art brush","Use path")
+    expect_red((480,160,0,64),(480,310,245,255))
+    capture("art-curve")
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    load(guide)
+    click("Edit","Box","Select all","Stamps","Stamp 3","Art brush","Use path")
+    expect_red((300,310,0,64),(720,310,210,245))
+    click("Reverse")
+    expect_red((300,310,210,245),(720,310,0,64))
+    click("Reverse","Place")
+    result = export("art-path")
+    assert paths(result)[:1] == paths(original) and len(paths(result)) == 3
+    check_close(numbers(paths(result)[1])[:2],[180,229])
+    check_close(numbers(paths(result)[2])[:2],[580,229])
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == result
+    click("Undo")
+    assert export() == original
+    print("Passed brush and spray on selected curves, preservation, reversal and independent replay")
+
+    # Replace the source below a cover, within a translucent clipped layer.
+    load(tile)
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Done")
+    mask = (b'<defs><clipPath id="area"><rect x="250" y="100" width="600" height="380"/></clipPath></defs>'
+            b'<g clip-path="url(#area)" opacity="0.5">')
+    cover = b'<rect fill="#fcaa11" x="390" y="200" width="120" height="100"/>'
+    load(SVG+mask+guide[len(SVG):-6]+cover+b'</g></svg>')
+    original = export()
+    click("Edit","Box")
+    drag(285,275,355,345)
+    expect(button("Apply · 1")).to_be_visible()
+    click("Stamps","Stamp 3","Art brush","Use path")
+    expect_red((450,310,133,140))
+    click("Replace")
+    expect_red((200,310,245,255),(300,310,133,140),(450,310,250,255),(725,310,240,248))
+    capture("art-replace")
+    click("Replace")
+    expect_red((450,310,133,140))
+    click("Replace","Cancel")
+    assert export() == original
+    click("Stamps","Art brush","Use path","Replace","Place")
+    expect(button("Apply · 2")).to_be_visible()
+    replaced = export("art-replace")
+    assert len(paths(replaced)) == len(paths(original))+1 and paths(replaced)[-1] == paths(original)[-1]
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == replaced
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    assert export() == replaced
+    print("Passed brush replacement under a cover, clipped group opacity, cancel, replay and redo")
+
+    # Pattern motifs share the same tangent and pressure across each join.
+    tile = (SVG+b'<rect fill="#125e98" x="100" y="100" width="100" height="50"/>'
+            b'<rect fill="#eb7740" x="200" y="100" width="50" height="50"/></svg>')
+    load(tile)
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Art brush","Pattern")
+    drag(180,310,780,310)
+    expect(page.get_by_text("Pattern · 4 tiles",exact=True)).to_be_visible()
+    expect_red((300,310,220,245),(400,310,0,64),(600,310,220,245),(700,310,0,64))
+    click("More tiles","Space")
+    expect(button("Place")).to_be_disabled()
+    click("Fewer tiles","Fewer tiles")
+    expect_red((350,310,250,255),(410,310,0,64),(580,310,250,255),(700,310,0,64))
+    click("Automatic count")
+    expect(page.get_by_text("Pattern · 4 tiles",exact=True)).to_be_visible()
+    click("Once")
+    expect_red((300,310,0,64),(600,310,220,245))
+    click("Stretch","Width and direction","Reverse")
+    expect_red((200,310,220,245),(300,310,0,64))
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    guide = (SVG+b'<path fill="none" stroke="#223344" stroke-width="4" stroke-linecap="round" '
+             b'stroke-linejoin="round" d="M180 254H780"/></svg>')
+    load(guide)
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 3","Art brush","Use path","Replace","Pattern","Space","Fewer tiles")
+    expect_red((350,310,250,255),(410,310,0,64),(580,310,250,255),(700,310,0,64))
+    capture("pattern")
+    click("Place")
+    result = export("pattern")
+    assert len(paths(result)) == 6
+    for i,x in enumerate((180,280,405,505,630,730)):
+        check_close(numbers(paths(result)[i])[:2],[x,229])
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == result
+    click("Undo")
+    assert export() == original
+    print("Passed Pattern brush, stretch, space, rejected overlaps, counts, replacement and replay")
+
+    # A closed guide shares its tangent at the last and first tile.
+    tile = (SVG+b'<rect fill="#125e98" x="100" y="100" width="100" height="30"/>'
+            b'<rect fill="#eb7740" x="200" y="100" width="50" height="30"/></svg>')
+    load(tile)
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Done")
+    load(SVG+b'<circle fill="#703288" cx="475" cy="234" r="120"/></svg>')
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 3","Spray","Use path")
+    expect(page.get_by_text("Spray · 5 stamps",exact=True)).to_be_visible()
+    click("Cancel","Stamps","Art brush","Use path","Pattern")
+    expect(page.get_by_text("Pattern · 5 tiles",exact=True)).to_be_visible()
+    expect_red((475,290,105,115),(595,284,220,245),(595,296,0,64))
+    click("Replace","Space","Fewer tiles")
+    expect_red((475,290,250,255),(595,284,250,255),(595,296,250,255))
+    click("Automatic count","Stretch")
+    expect_red((475,290,250,255),(595,284,220,245),(595,296,0,64))
+    capture("pattern-ring")
+    click("Place")
+    result = export("pattern-ring")
+    assert len(paths(result)) == 10
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == result
+    click("Undo")
+    assert export() == original
+    print("Passed closed brush seam, spaced gap, live guide preservation and replacement")
+
+    # Automatic count can exceed the cap. Fewer must offer a way back.
+    load(SVG+b'<rect fill="#125e98" x="100" y="100" width="5" height="10"/></svg>')
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Art brush","Pattern")
+    drag(180,310,780,310)
+    expect(page.get_by_text("Reduce count or increase width",exact=True)).to_be_visible()
+    expect(button("Place")).to_be_disabled()
+    expect(button("More tiles")).to_be_disabled()
+    click("Fewer tiles")
+    expect(page.get_by_text("Pattern · 64 tiles",exact=True)).to_be_visible()
+    expect(button("Place")).to_be_enabled()
+    click("Cancel","Stamps","Clear slot","Clear stamp","Done")
+
+    # Tile a saved design across a closed guide with an even-odd hole.
+    motif = (SVG+b'<rect fill="#eb7740" x="100" y="100" width="40" height="100"/>'
+             b'<rect fill="#125e98" x="140" y="100" width="80" height="100"/></svg>')
+    load(motif)
+    click("Edit","Box","Select all","Stamps","Stamp 3","Save selection","Done")
+    shape = (SVG+b'<g opacity="0.5"><path fill="#344455" fill-rule="evenodd" '
+             b'd="M200 100H680V400H200Z M400 210H480V290H400Z"/></g></svg>')
+    load(shape)
+    original = export()
+    click("Edit","Box","Select all","Stamps","Stamp 3","Pattern fill")
+    expect(page.get_by_text("Pattern fill · 15 tiles",exact=True)).to_be_visible()
+    expect_red((450,206,17,19),(395,306,234,236),(450,306,250,255))
+    click("Brick rows")
+    brick = [(450,206,234,236),(395,306,234,236),(450,306,250,255),(180,306,250,255),(495,306,17,19)]
+    expect_red(*brick)
+    click("Rotate pattern 90°")
+    expect_red((450,206,17,19))
+    slider("Tile gap",0.5)
+    page.mouse.click(300,225)
+    expect_red((300,225,17,19),(370,225,150,158))
+    click("Cancel")
+    assert export() == original
+    click("Stamps","Pattern fill","Brick rows")
+    expect_red(*brick)
+    capture("pattern-fill")
+    click("Place")
+    expect(button("Layers, layer 2")).to_be_enabled()
+    result = export("pattern-fill")
+    root = ET.fromstring(result)
+    assert root.find(".//{*}clipPath/{*}path").get("clip-rule") == "evenodd"
+    assert len(root.findall("{*}g")[-1].findall(".//{*}path")) == 26
+    click("Stamps","Clear slot","Clear stamp","Done")
+    reload()
+    assert export() == result
+    expect_red(*brick)
+    click("Layers, layer 2","Release","Layers, layer 2")
+    expect_red((450,306,17,19),(160,306,234,236))
+    click("Undo")
+    assert export() == result
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    assert export() == result
+    print("Passed brick, grid, angle, placement, clipped fill, release, recovery and single undo")
+
+    # A bucket fills cells below open lines. The small frame cuts a hole.
+    lines = ["M150 120H870","M150 490H870","M200 80V540","M820 80V540","M510 120V490","M285 220H425V360H285Z"]
+    def line_art(strokes):
+        return SVG+b"".join((f'<path fill="none" stroke="#202332" stroke-width="8" stroke-linecap="round" '
+                             f'stroke-linejoin="round" d="{d}"/>').encode() for d in strokes)+b"</svg>"
+    load(line_art(lines))
+    original = export()
+    click("Edit","Box","Select all","Bucket","Red")
+    page.mouse.click(150,260)
+    expect(button("Apply")).to_be_disabled()
+    page.mouse.click(245,320)
+    expect_red((245,320,209,211),(350,320,245,255),(510,320,31,33))
+    click("Remove")
+    page.mouse.click(245,320)
+    expect(button("Apply")).to_be_disabled()
+    click("Red")
+    page.mouse.click(245,320)
+    click("Reset")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel")
+    assert export() == original
+    click("Bucket","Red")
+    page.mouse.click(245,320)
+    click("Blue")
+    for stop in ("pointercancel","pointerup"):
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            for (const type of ["pointerdown",stop]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:47,
+                    clientX:620,clientY:330,button:0,buttons:type==="pointerdown"?1:0,pressure:.5}));
+            }
+        }""",stop)
+        if stop == "pointercancel":
+            expect(page.get_by_text("Bucket · 1 / 8",exact=True)).to_be_visible()
+            expect_red((620,330,245,255))
+    expect_red((620,330,51,53),(245,320,209,211),(350,320,245,255))
+    capture("bucket-preview")
+    click("Apply")
+    painted = export("bucket")
+    assert len(paths(painted)) == 8 and paths(painted)[2:] == paths(original)
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == painted
+    click("Undo")
+    assert export() == original
+    print("Passed bucket holes, pen cancellation, different paints, stacking, undo and reload")
+
+    # Bridge a five-unit gap in screen space. Lock the threshold until Reset.
+    for zoom in (1,2):
+        load(line_art(["M400 240H650V415H400V245"]))
+        before = export()
+        if zoom == 2:
+            click("2×")
+        click("Edit","Box","Select all","Bucket","Gold","Gap 2")
+        page.mouse.click(512,382)
+        expect(button("Apply")).to_be_disabled()
+        click("Gap 6")
+        if zoom == 2:
+            page.mouse.click(512,382)
+            expect(button("Apply")).to_be_disabled()
+            click("Gap 12")
+        expect(page.get_by_text("Links · 1   Areas · 1",exact=True)).to_be_visible()
+        page.evaluate("""() => {
+            const canvas = document.querySelector("canvas");
+            for (const type of ["pointerdown","pointerup"])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"touch",pointerId:29,
+                    clientX:512,clientY:382,button:0,buttons:type==="pointerdown"?1:0}));
+        }""")
+        expect_red((512,382,229,231))
+        expect(button("Gaps off")).to_be_disabled()
+        capture(f"bucket-gap-{zoom}")
+        click("Reset","Gaps off")
+        page.mouse.click(512,382)
+        expect(button("Apply")).to_be_disabled()
+        click("Gap 12")
+        page.mouse.click(512,382)
+        click("Apply")
+        patch = export("bucket-gap")
+        assert len(paths(patch)) == 2 and paths(patch)[1:] == paths(before)
+        click("Undo")
+        assert export() == before
+    load(line_art(["M250 350C250 80 740 80 740 350","M215 350H770"]))
+    click("Edit","Box","Select all","Bucket","Jade")
+    page.mouse.click(450,320)
+    click("Apply")
+    assert len(numbers(paths(export())[0])) > 20
+    print("Passed bucket projected scale, gap reset, touch taps and curved boundaries")
+
+    # Keep a colored background below repeated fills, and keep the lines selected.
+    for opacity in (100,50):
+        art = SVG+f'<g opacity="{opacity/100}">'.encode()
+        art += b'<rect fill="#138665" x="30" y="30" width="950" height="560"/>'
+        load(art+line_art(lines)[len(SVG):-6]+b"</g></svg>")
+        base = export()
+        click("Edit","Box","Select all","Subtract")
+        drag(40,110,90,136)
+        expect(button("Apply · 6")).to_be_visible()
+        click("Bucket","Red")
+        page.mouse.click(245,320)
+        red = (209,211) if opacity == 100 else (230,235)
+        green = (18,20) if opacity == 100 else (134,139)
+        expect_red((245,320,*red),(350,320,*green))
+        click("Apply")
+        first = export()
+        assert paths(first)[:1]+paths(first)[2:] == paths(base)
+        click("Bucket","Blue")
+        page.mouse.click(620,330)
+        click("Apply")
+        second = export()
+        assert paths(second)[:2]+paths(second)[3:] == paths(first)
+        reload()
+        assert export() == second
+        click("Undo")
+        assert export() == first
+        click("Undo")
+        assert export() == base
+        click("Redo","Redo")
+        assert export() == second
+    print("Passed repeated bucket insertions over a background in opaque and translucent layers")
+
+    # A bow smaller than the nominal visual tolerance still divides two large cells.
+    load(line_art(["M100 100H900V500H100Z","M100 300C100 300.1 900 300.1 900 300",
+                   "M500 300.04V500"]))
+    click("Edit","Box","Select all","Bucket","Red")
+    page.mouse.click(350,445)
+    expect_red((350,445,209,211),(640,445,245,255))
+    click("Apply")
+    assert len(paths(export())) == 4
+    print("Passed bucket division at subpixel curve contact")
+
+    # The clipped layer owns both line art and the new paint.
+    load(SVG+b'<defs><clipPath id="box"><rect x="100" y="80" width="320" height="500"/></clipPath></defs>'
+         b'<g clip-path="url(#box)">'+line_art(["M200 120H820V490H200Z"])[len(SVG):-6]+b'</g></svg>')
+    click("Edit","Box","Select all","Bucket","Red")
+    page.mouse.click(245,320)
+    expect_red((245,320,209,211),(550,320,245,255))
+    click("Apply")
+    clipped = export()
+    assert b"clipPath" in clipped
+    reload()
+    expect_red((245,320,209,211),(550,320,245,255))
+    print("Passed Bucket on a clipped layer before and after recovery")
+
+    # Carve out a hole, then branch to a through cut across the same fill.
+    plate = SVG+b'<rect fill="#1C8875" x="200" y="150" width="400" height="300"/></svg>'
+    load(plate)
+    intact = export()
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Erase")
+    page.mouse.click(400,356)
+    expect(button("Apply")).to_be_enabled()
+    expect_red((400,356,244,255),(400,374,26,30))
+    click("Original")
+    expect_red((400,356,26,30))
+    expect(button("Apply")).to_be_disabled()
+    click("Preview")
+    slider("Cut diameter",0.9)
+    expect_red((400,374,244,255))
+    click("Cancel","Done")
+    assert export() == intact
+    click("Path","Knife","Erase")
+    page.mouse.click(400,356)
+    capture("erase-hole")
+    click("Apply","Done")
+    hole = export("erase-hole")
+    assert len(paths(hole)) == 1 and paths(hole)[0].count("M") == 2
+    reload()
+    assert export() == hole
+    click("Undo")
+    assert export() == intact
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Erase")
+    page.mouse.click(750,356)
+    expect(button("Apply")).to_be_disabled()
+    drag(140,356,680,356)
+    expect_red((250,356,244,255),(400,356,244,255),(400,376,26,30))
+    def carve_pen(stop):
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,p] of [["pointerdown",140,.2],["pointermove",400,.6],[stop,680,1]])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:72,
+                    clientX:x,clientY:306,button:0,buttons:type===stop?0:1,pressure:p}));
+        }""",stop)
+    carve_pen("pointercancel")
+    expect_red((400,356,244,255),(400,306,26,30))
+    click("Straight","Apply","Done")
+    expect(button("Redo")).to_be_disabled()
+    channel = export("erase-channel")
+    assert len(paths(channel)) == 1 and paths(channel)[0].count("M") == 2
+    click("Undo")
+    assert export() == intact
+    click("Redo")
+    reload()
+    assert export() == channel
+    load(export(title=EDITABLE))
+    assert export() == channel
+    load(plate)
+    click("Edit")
+    page.mouse.click(200,206)
+    click("Path","Knife","Erase","Pressure")
+    carve_pen("pointerup")
+    expect_red((230,313,26,30),(555,313,244,255))
+    click("Pressure")
+    expect_red((230,313,244,255))
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(page.locator("canvas")).to_have_attribute("width","360")
+    # Resizing drops an uncommitted preview and returns to the Path panel.
+    click("Knife","Erase")
+    for name in ("Cut diameter","Pressure","Erase","Freehand","Straight","Apply"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    capture("erase-phone")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    print("Passed Knife eraser hole, channel, pressure, cancel, branch, editable reload and narrow controls")
+
+    # Knife keeps both halves editable. Cancelling a new pen swipe restores the preview.
+    load(ART)
+    original = export()
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Knife")
+    drag(140,316,290,316)
+    expect(button("Apply")).to_be_disabled()
+    drag(140,316,570,316)
+    expect(page.get_by_text("Knife · 2 pieces",exact=True)).to_be_visible()
+    expect_red((350,316,160,225))
+    click("Original")
+    expect_red((350,316,26,30))
+    expect(button("Apply")).to_be_disabled()
+    click("Pieces","Cancel","Done")
+    assert export() == original
+    click("Path","Knife")
+    def knife_swipe(stop, pointer="pen"):
+        page.evaluate("""([stop,pointerType]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,y] of [["pointerdown",140,316],["pointermove",310,316],
+                ["pointermove",350,346],["pointermove",390,316],[stop,570,316]])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType,pointerId:52,
+                    clientX:x,clientY:y,button:0,buttons:type===stop?0:1,pressure:.4}));
+        }""",[stop,pointer])
+    knife_swipe("pointerup")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((350,316,26,30))
+    capture("knife-freehand")
+    click("Straight")
+    expect_red((350,316,160,225))
+    knife_swipe("pointercancel")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((350,316,160,225))
+    capture("knife-straight")
+    click("Apply","Done")
+    cut = export("knife")
+    assert len(paths(cut)) == 4 and paths(cut)[2:] == paths(original)[1:]
+    page.mouse.click(350,176)
+    drag(350,176,350,140)
+    edited = export()
+    assert sum(a != b for a,b in zip(paths(edited),paths(cut))) == 1
+    click("Undo")
+    assert export() == cut
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == cut
+    click("Undo")
+    assert export() == original
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Knife")
+    knife_swipe("pointerup","touch")
+    click("Apply","Done")
+    free = export("knife-freehand")
+    assert len(paths(free)) == 4 and all(290 in numbers(d) for d in paths(free)[:2])
+    reload()
+    assert export() == free
+    print("Passed freehand and straight Knife, pointer cancellation, single-piece edit, undo and reload")
+
+    # Repeat a two-part motif along a path. The seam of a loop appears only once.
+    motif = (b'<path fill="#EB7740" d="M75 375L105 350L135 375L105 400Z"/>'
+             b'<path fill="#1C8875" d="M90 378H120V390H90Z"/></svg>')
+    guide = b'<path fill="none" stroke="#125e98" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" '
+    load(SVG+guide+b'd="M180 285C180 35 844 35 844 285"/>'+motif)
+    original = export()
+    click("Edit","Box","Select all","Transform","Along")
+    expect(button("Add copies")).to_be_enabled()
+    capture("along-arch")
+    click("Guide 1/3","Follow","More copies")
+    slider("Motif angle",0.75)
+    slider("Motif size",0.0)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    expect(button("Guide 2/3")).to_be_enabled()
+    expect(button("Add copies")).to_be_enabled()
+    capture("along-compact")
+    button("Cancel").press("Escape")
+    expect(button("Add copies")).to_be_hidden()
+    page.set_viewport_size(dict(width=1024,height=768))
+    assert export() == original
+    load(SVG+guide+b'd="M200 100H600V400"/>'+motif)
+    original = export()
+    click("Edit","Box","Select all","Transform","Along","Fewer copies","More copies")
+    expect_red([300,148,233,237])
+    click("Add copies")
+    added = export("along")
+    assert len(paths(added)) == 19 and paths(added)[:3] == paths(original)
+    check_close(numbers(paths(added)[3])[:2],[170,100])
+    check_close(numbers(paths(added)[-2])[:2],[600,370])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == added
+    load(SVG+b'<rect x="200" y="100" width="400" height="300" fill="#aaccee"/>'+motif)
+    click("Edit","Box","Select all","Transform","Along","Follow","Add copies")
+    loop = paths(export())
+    assert len(loop) == 19
+    check_close(numbers(loop[3])[:2],[170,100])
+    check_close(numbers(loop[-2])[:2],[170,275])
+    print("Passed Follow, guide switch, open and closed repeat, escape, undo and reload")
+
+    # Keep Inkscape layers and composite overlapping children as one group.
+    layered = (SVG + b'<g xmlns:i="http://www.inkscape.org/namespaces/inkscape" i:groupmode="layer">'
+               b'<path fill="#1C8875" d="M100 100H600V400H100Z"/></g>'
+               b'<g opacity=".5"><rect fill="red" x="180" y="125" width="200" height="200"/>'
+               b'<g fill="blue"><rect x="265" y="180" width="220" height="140"/></g></g></svg>')
+    load(layered)
+    expect(button("Layers, layer 2")).to_be_enabled()
+    expect_red((210,260,140,143),(320,260,13,15),(430,260,13,15),(520,260,28,28))
+    imported_layers = export("import-layers")
+    groups = ET.fromstring(imported_layers).findall("{*}g")
+    assert [float(g.get("opacity")) for g in groups] == [1,.5]
+    assert [len(g.findall("{*}path")) for g in groups] == [1,2]
+    load(imported_layers)
+    assert export() == imported_layers
+    click("Layers, layer 2","Hide","Layers, layer 2")
+    expect_red((210,260,28,28),(320,260,28,28))
+    click("Undo")
+    expect_red((320,260,13,15))
+    load(export(title=EDITABLE))
+    assert export() == imported_layers
+    click("Edit","Box","Select all")
+    expect(button("Apply · 2")).to_be_visible()
+    click("Clear")
+    print("Passed Inkscape layers, group compositing, plain and editable reopen and hide")
+
+    # Blend each layer once, against lower artwork and never the paper.
+    source = (SVG+b'<rect x="100" y="100" width="400" height="260" fill="#805030"/>'
+              b'<g xmlns:i="http://www.inkscape.org/namespaces/inkscape" i:groupmode="layer">'
+              b'<rect x="200" y="125" width="200" height="200" fill="#c02030"/>'
+              b'<rect x="300" y="150" width="400" height="200" fill="#4080f0"/></g></svg>')
+    load(source)
+    expect_red((350,260,64,64))
+    click("Layers, layer 2","Adjust opacity","Next blend mode")
+    expect(button("Multiply")).to_be_enabled()
+    expect_red((250,260,95,97),(350,260,31,33),(580,260,63,65))
+    click("Next blend mode")
+    expect(button("Screen")).to_be_enabled()
+    expect_red((350,260,159,161),(580,260,63,65))
+    capture("screen-preview")
+    click("Previous blend mode")
+    slider("Layer opacity",0.5)
+    expect_red((350,260,78,82),(580,260,156,162))
+    click("Cancel")
+    expect_red((350,260,64,64))
+    expect(button("Undo")).to_be_disabled()
+    click("Adjust opacity","Previous blend mode")
+    expect(button("Luminosity")).to_be_enabled()
+    click("Luminosity","Next blend mode","Apply")
+    expect_red((350,260,31,33))
+    capture("layer-blend")
+    png = export(title="PNG  2048×1304")
+    colors = page.evaluate("""async data => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const c = canvas.getContext('2d');
+        c.drawImage(image,0,0);
+        return [350,580,720].map(x=>[...c.getImageData(2*x,400,1,1).data]);
+    }""",base64.b64encode(png).decode())
+    assert abs(colors[0][0]-32) <= 1 and colors[0][3] == 255, colors
+    assert colors[1] == [64,128,240,255] and colors[2] == [0,0,0,0], colors
+    saved = export("layer-blend")
+    assert ET.fromstring(saved).findall("{*}g")[1].get("style") == "mix-blend-mode:multiply"
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    expect_red((350,260,64,64))
+    click("Redo")
+    reload()
+    expect_red((350,260,31,33))
+    assert export() == saved
+    load(export(title=EDITABLE))
+    assert export() == saved
+    load(saved)
+    expect_red((350,260,31,33))
+    assert export() == saved
+    print("Passed layer blending, transparent backdrop, opacity, undo, replay and SVG")
+
+    # Imported clipping boundaries stay editable independently of source definitions.
+    masked = (SVG + b'<defs><clipPath id="ring" transform="translate(50 0)">'
+              b'<path style="clip-rule:evenodd" d="M50 100H450V400H50Z M180 175H300V310H180Z"/>'
+              b'</clipPath></defs><g transform="translate(50 0)" opacity=".5" clip-path="url(#ring)">'
+              b'<rect width="600" height="440" fill="blue"/></g></svg>')
+    load(masked)
+    expect_red((110,260,250,255),(190,260,126,129),(350,260,250,255),(460,260,126,129))
+    imported_clip = export("import-clip")
+    # Inkscape 1.4.4 ignores transforms on clipPath. Check the source
+    # against the browser's SVG renderer, independent of Ink's importer.
+    assert page.evaluate("""async ([original, saved]) => {
+        const render = async text => {
+            const img = new Image();
+            img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
+            await img.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = 1024;
+            canvas.height = 652;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img,0,0,1024,652);
+            return ctx.getImageData(0,0,1024,652).data;
+        };
+        const [a,b] = await Promise.all([render(original),render(saved)]);
+        return a[4*(260*1024+190)+3] === 128 && a[4*(260*1024+350)+3] === 0 &&
+            a.every((v,i) => v === b[i]);
+    }""", [masked.decode(), imported_clip.decode()])
+    load(imported_clip)
+    assert export() == imported_clip
+    click("Layers, layer 1","Release","Layers, layer 1")
+    expect_red((110,260,126,129),(350,260,126,129))
+    click("Undo")
+    assert export() == imported_clip
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == imported_clip
+    load(export(title=EDITABLE))
+    assert export() == imported_clip
+    click("Layers, layer 1","Hide","Layers, layer 1")
+    expect_red((190,260,250,255),(460,260,250,255))
+    click("Undo")
+    expect_red((190,260,126,129),(350,260,250,255))
+    print("Passed ordinary clipping, layer opacity, plain and editable reopen, release and compact")
+
+    # Draw Inside clips author ink without trimming it or filling compound holes.
+    ring = (SVG + b'<path fill="#EB7740" fill-rule="evenodd" d="M150 180H560V390H150Z '
+            b'M280 240H390V330H280Z"/></svg>')
+    load(ring)
+    original = export()
+    click("Edit","Box","Select all","Align","Layer")
+    expect(button("Inside")).to_be_enabled()
+    capture("inside-panel")
+    click("Inside")
+    expect(button("Layers, layer 2")).to_be_enabled()
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        const feed = (type,x) => canvas.dispatchEvent(new PointerEvent(type,
+            {pointerType:"pen",pointerId:36,clientX:x,clientY:340,button:0,buttons:1,pressure:1}));
+        feed("pointerdown",100);
+        for (let i=1;i<=16550;i++) feed("pointermove",100+i/32);
+        window.endLine=()=>feed("pointerup",655);
+    }""")
+    clipped = [(120,340,250,255),(190,340,0,110),(320,340,250,255),(510,340,0,110),(590,340,250,255)]
+    expect_red(*clipped)
+    page.evaluate("endLine()")
+    expect_red(*clipped)
+    capture("inside")
+    shown = export("inside")
+    root = ET.fromstring(shown)
+    assert root.find(".//{*}clipPath/{*}path").get("clip-rule") == "evenodd"
+    assert root.findall("{*}g")[-1].get("clip-path") == "url(#inkClip2)"
+    png_name = "PNG  2048×1304"
+    normal = export(title=png_name)
+    reload()
+    assert export() == shown
+    expect_red(*clipped)
+    click("Layers, layer 2","Release","Layers, layer 2")
+    expect_red((120,340,0,110),(320,340,0,110),(590,340,0,110))
+    assert b"clipPath" not in export()
+    assert normal != export(title=png_name)
+    click("Undo")
+    expect_red(*clipped)
+    assert export() == shown
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == shown
+    load(export(title=EDITABLE))
+    assert export() == shown
+    expect_red(*clipped)
+    click("Layers, layer 2","Hide","Layers, layer 2")
+    assert b"clipPath" not in export()
+    load(export(title=EDITABLE),"Layer 2 hidden")
+    click("Layers, layer 2","Show","Opacity 100%","Draw behind","Layers, layer 2")
+    expect_red((190,340,130,138),(320,340,250,255))
+    drag(115,364,615,364)
+    expect_red((190,364,130,138),(320,364,250,255),(590,364,250,255))
+    click("Undo","Brushes, Ink","Pen","Layers, layer 2","Draw behind","Layers, layer 2")
+    page.mouse.click(95,320)
+    page.mouse.click(640,320)
+    expect_red((190,320,130,138),(320,320,250,255),(590,320,250,255))
+    expect_guide(86,311,18,18,5)
+    click("Cancel","Undo")
+    assert export() == shown
+    click("Layers, layer 2","Lock")
+    expect(button("Release")).to_be_disabled()
+    click("Unlock","Outline","Layers, layer 2")
+    expect_red((320,340,0,210))
+    assert normal == export(title=png_name)
+    print("Passed Draw Inside, live and committed holes, release, PNG, undo, replay, copy and editable SVG")
+
+    # One selection travels across layers and stays editable at the destination.
+    load(STACK)
+    before_transfer = export()
+    original = paths(before_transfer)
+    click("Edit","Box")
+    drag(87,143,211,269)
+    expect(button("Apply · 1")).to_be_visible()
+    click("Align","Layer")
+    expect(button("Below")).to_be_disabled()
+    expect(button("Above")).to_be_disabled()
+    click("Cancel","Layer")
+    page.set_viewport_size(dict(width=320,height=640))
+    expect(button("New layer")).to_be_visible()
+    capture("transfer-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("New layer","Layer")
+    expect(button("Below · 1")).to_be_enabled()
+    click("Below · 1","Layer","Above · 2","Done")
+    expect(button("Apply · 1")).to_be_visible()
+    click("Clear")
+    moved = export("transferred")
+    groups = ET.fromstring(moved).findall("{*}g")
+    assert [len(g.findall("{*}path")) for g in groups] == [2,1]
+    assert paths(moved) == original[1:]+original[:1]
+    expect_red((340,254,28,28))
+    reload()
+    assert export() == moved
+    click("Undo","Undo")
+    assert export() == moved
+    click("Undo")
+    assert export() == before_transfer
+    click("Redo")
+    assert export() == moved
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Layers, layer 2")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    assert export() == moved
+    load(export(title=EDITABLE))
+    assert export() == moved
+    click("Layers, layer 2","↓","Lock","↑","Layers, layer 2")
+    click("Edit","Box","Select all","Align","Layer")
+    expect(button("Below · 1")).to_be_disabled()
+    click("Cancel","Done","Clear")
+    print("Passed move to layer, collect, locked neighbor, history, recovery, clean copy and editable SVG")
+
+    # Stable IDs survive stack moves, history, the replay log and editable SVG.
+    load(ART)
+    click("Layers, layer 1","+ Layer","Layers, layer 2")
+    drag(300,310,450,310)
+    expect_red((370,310,31,33))
+    click("Layers, layer 2")
+    expect(button("Raise")).to_be_disabled()
+    click("Lower")
+    expect_red((370,310,28,28))
+    expect(button("↓")).to_be_disabled()
+    click("↑","Hide")
+    expect_red((370,310,31,33))
+    click("Show","↓","Raise")
+    expect_red((370,310,31,33))
+    click("+ Layer","↓","Bottom")
+    expect(button("Lower")).to_be_disabled()
+    page.set_viewport_size(dict(width=360,height=720))
+    expect(button("Top")).to_be_enabled()
+    capture("layers-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Top","Layers, layer 2")
+    expect_red((370,310,31,33))
+    click("Undo")
+    expect_red((370,310,28,28))
+    click("Redo")
+    expect_red((370,310,31,33))
+    click("Undo")
+    reordered = export("layer-order")
+    assert [g.get("id") for g in ET.fromstring(reordered).findall("{*}g")] == ["layer2","layer1","layer3"]
+    reload()
+    assert export() == reordered
+    click("Redo")
+    expect_red((370,310,31,33))
+    click("Undo")
+    load(export(title=EDITABLE))
+    assert export() == reordered
+    expect_red((370,310,28,28))
+    click("Layers, layer 2","Top","Layers, layer 2")
+    expect_red((370,310,31,33))
+    # Isolate an active translucent middle layer between two cached images.
+    click("Layers, layer 2","Opacity 100%","Lower")
+    expect_red((370,310,29,31))
+    click("Lower")
+    expect_red((370,310,28,28))
+    click("Raise")
+    expect_red((370,310,29,31))
+    click("Layers, layer 2")
+    print("Passed layer navigation, ordering, visibility, history, replay and both SVGs")
+
+    # Inkscape-style shared colors resolve independently on edit.
+    load(SVG+b'<defs xmlns:xlink="http://www.w3.org/1999/xlink">'
+             b'<linearGradient id="swatches">'
+             b'<stop style="stop-color:#1048a9;stop-opacity:1" offset="0"/>'
+             b'<stop style="stop-color:#ef9b56;stop-opacity:1" offset="1"/>'
+             b'</linearGradient>'
+             b'<linearGradient id="sky" gradientUnits="userSpaceOnUse" xlink:href="#swatches" x1="20" y1="30" x2="220" y2="30"/>'
+             b'<radialGradient id="glow" xlink:href="#swatches" gradientUnits="userSpaceOnUse" cx="115" cy="165" r="48" fx="115" fy="165"/>'
+             b'</defs>'
+             b'<g style="fill:url(#sky)">'
+             b'<rect x="20" y="20" width="200" height="70"/>'
+             b'<rect x="40" y="110" width="150" height="110" style="fill:url(#glow)"/>'
+             b'<rect x="195" y="110" width="25" height="110" style="fill:#1048a9"/>'
+             b'</g>'+b'</svg>')
+    templates = export("templates")
+    graph = ET.fromstring(templates)
+    assert len(graph.findall(".//{*}linearGradient")) == 1
+    assert len(graph.findall(".//{*}radialGradient")) == 1
+    assert graph.findall(".//{*}path")[2].get("fill") == "rgb(16,72,169)"
+    assert b"href=" not in templates
+    load(export(title=EDITABLE))
+    assert export() == templates
+    print("Passed shared template stops and group, inline and solid overrides")
+
+    # Resolve each paint server in its own local geometry before editing.
+    load(SVG+b'<defs>'
+             b'<linearGradient id="sky" x1="10%" x2="90%">'
+             b'<stop offset="0" stop-color="#154d97"/>'
+             b'<stop offset="1" stop-color="#7bd7b8"/>'
+             b'</linearGradient>'
+             b'<radialGradient id="sun">'
+             b'<stop offset="0%" stop-color="#ffd95b"/>'
+             b'<stop offset="100%" stop-color="#de5820"/>'
+             b'</radialGradient>'
+             b'</defs>'
+             b'<rect x="100" y="80" width="400" height="110" fill="url(#sky)"/>'
+             b'<path d="M200 270C560 270 560 530 200 530Z" fill="url(#sky)"/>'
+             b'<rect x="610" y="120" width="260" height="380" fill="url(#sun)"/>'+b'</svg>')
+    fitted = export("fitted")
+    graph = ET.fromstring(fitted)
+    linear = graph.findall(".//{*}linearGradient")
+    assert len(linear) == 2 and len(graph.findall(".//{*}radialGradient")) == 1
+    for ramp, interval in zip(linear,[[140,460],[227,443]]):
+        check_close([float(ramp.get(k)) for k in ("x1","x2")],interval)
+    load(export(title=EDITABLE))
+    assert export() == fitted
+    click("Brushes, Ink","Shape","Pie")
+    drag(500,346,590,466)
+    reload()
+    click("Undo")
+    assert export() == fitted
+    capture("fitted")
+    print("Passed object-relative gradients, percentages, default radial, replay and local extrema")
+
+    # General SVG arcs become editable cubics, including relative repeated commands.
+    load(SVG+b'<path fill="#1c8875" d="M200 250 A120 80 35 1 1 380 260 L260 380 Z"/>'
+             b'<path fill="none" stroke="#eb7740" stroke-width="9" stroke-linejoin="round" '
+             b'stroke-linecap="round" d="M500 340 a20 10 -17 0 1 180 0 95 65 22 0 0 160 0"/></svg>')
+    imported_arcs = export("import-arcs")
+    face, wave = paths(imported_arcs)
+    assert face.endswith("Z") and face.count("C") >= 5 and wave.count("C") >= 5
+    check_close(numbers(wave)[:2]+numbers(wave)[-2:],[500,340,840,340])
+    load(export(title=EDITABLE))
+    assert export() == imported_arcs
+    load(imported_arcs)
+    assert paths(export()) == [face,wave]
+    print("Passed rotated SVG arcs through ordinary and editable import and export")
+
+    # Ellipse sectors share the ordinary editable path format.
+    load(LEAF)
+    click("Brushes, Ink","Shape","Arc")
+    expect(button("Outlined shape")).to_be_disabled()
+    drag(250,156,450,356)
+    click("Pie")
+    expect(button("Filled shape")).to_be_enabled()
+    drag(500,156,700,356)
+    click("Chord","CW")
+    drag(950,356,750,156)
+    sectors = export("sectors")
+    arcs = paths(sectors)
+    assert len(arcs) == 4
+    assert not arcs[1].endswith("Z") and arcs[1].count("C") == 2
+    assert arcs[2].endswith("Z") and arcs[3].endswith("Z")
+    check_close(numbers(arcs[1])[:2]+numbers(arcs[1])[-2:],[350,100,450,200])
+    check_close(numbers(arcs[2])[-4:],[700,200,600,200])
+    check_close(numbers(arcs[3])[-2:],[750,200])
+    click("Undo")
+    assert paths(export()) == arcs[:-1]
+    click("Redo","CCW")
+    slider("Arc start",.5)
+    slider("Arc span",.5)
+    capture("sectors")
+    drag(300,386,600,526)
+    semicircle = paths(export())[-1]
+    check_close(numbers(semicircle)[:2]+numbers(semicircle)[-2:],[450,470,450,330])
+    click("Full")
+    drag(700,386,860,526)
+    assert len(paths(export())) == 6
+    click("Undo","Undo")
+    reload()
+    assert export() == sectors
+    page.set_viewport_size(dict(width=340,height=730))
+    click("Brushes, Ink","Shape","Pie")
+    expect(button("Arc span")).to_be_visible()
+    capture("sectors-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed open arc, pie, reverse chord, angle controls, full ellipse, undo and replay")
+
+    # Outline is a presentation choice. The obscured edge should become visible.
+    load(PAIR)
+    original = export()
+    png_name = "PNG  2048×1304"
+    normal = export(title=png_name)
+    assert normal.startswith(b"\x89PNG")
+    expect_red((150,220,28,28),(380,220,235,235))
+    click("Layers, layer 1","Outline")
+    expect_red((150,220,250,255),(380,220,0,195),(370,220,250,255))
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=340,height=720))
+    expect(button("Preview")).to_be_enabled()
+    capture("outline-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Layers, layer 1")
+    expect_red((380,220,0,195))
+    assert export() == original
+    assert export(title=png_name) == normal
+    # A long opaque gesture can build a cached, colored live prefix. On
+    # commit the same image must display only the single-point centerline.
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        const feed = (type,x) => canvas.dispatchEvent(new PointerEvent(type,
+            {pointerType:"pen",pointerId:36,clientX:x,clientY:480,button:0,buttons:1,pressure:1}));
+        feed("pointerdown",120);
+        for (let i=1;i<=16550;i++) feed("pointermove",120+i/32);
+        window.endLine=()=>feed("pointerup",665);
+    }""")
+    expect_red((210,478,0,110))
+    page.evaluate("endLine()")
+    expect(button("Undo")).to_be_enabled()
+    expect_red((210,480,0,195),(210,478,250,255))
+    capture("outline")
+    click("Layers, layer 1","Preview","Layers, layer 1")
+    expect_red((150,220,28,28),(380,220,235,235),(210,478,0,110))
+    click("Undo")
+    assert export()==original
+    print("Passed Outline, obscured edges, PNG, SVG, live prefix and Preview")
+
+    # Rotate the view without editing the drawing.
+    load(ART)
+    straight = export()
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        function touch(type,id,x,y) {
+            canvas.dispatchEvent(new PointerEvent("pointer"+type,{pointerType:"touch",pointerId:id,
+                clientX:x,clientY:y,button:0,buttons:type==="up"?0:1,pressure:.5}));
+        }
+        touch("down",41,412,382); touch("down",42,612,382);
+        touch("move",41,512,282); touch("move",42,512,482);
+        touch("up",41,512,282); touch("up",42,512,482);
+    }""")
+    expect(button("Fit")).to_be_enabled()
+    expect_red((538,220,28,28),(610,500,235,235),(430,699,55,55),(75,250,0,50))
+    expect(button("Undo")).to_be_disabled()
+    assert export() == straight
+    click("Layers, layer 1")
+    capture("turned")
+    click("−90°")
+    expect_red((350,300,28,28),(538,220,250,255))
+    click("+90°","Layers, layer 1")
+    expect_red((538,220,28,28))
+    drag(60,320,245,320)
+    expect(button("Undo")).to_be_disabled()
+    drag(300,310,450,310)
+    expect_red((370,310,31,33))
+    vertical = export()
+    assert len(paths(vertical)) == 4
+    points = numbers(paths(vertical)[-1])
+    check_close(points[:2]+points[-2:],[440,538,440,388])
+    click("Fit")
+    expect_red((440,520,31,33),(350,300,28,28))
+    click("Layers, layer 1")
+    slider("View angle",.625)
+    click("Layers, layer 1")
+    expect_red((430,210,28,28))
+    assert export() == vertical
+    reload()
+    expect(button("2×")).to_be_enabled()
+    expect_red((440,520,31,33))
+    click("Undo")
+    assert export() == straight
+    print("Passed two-finger twist, cache, clipping, angle control, inverse drawing, fit, SVG and reload")
+
+    load(ART)
+    initial = export()
+    click("Edit")
+    page.mouse.click(605,246)
+    click("Path","Offset","Inset","Larger offset","Original")
+    expect(button("Apply")).to_be_disabled()
+    expect(button("Copy")).to_be_disabled()
+    click("Preview")
+    slider("Offset distance",0.9)
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    assert export()==initial
+    click("Path","Offset","Inset","Apply")
+    inset = export("inset")
+    check_close(numbers(paths(inset)[1]),[613,198,662,198,662,262,613,262])
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==inset
+    click("Edit")
+    page.mouse.click(613,254)
+    click("Path","Offset","Larger offset")
+    expect(button("Copy")).to_be_enabled()
+    capture("outset")
+    click("Copy")
+    expanded = export("outset")
+    assert paths(expanded)[:-1]==paths(inset)
+    check_close(numbers(paths(expanded)[-1]),[604,189,671,189,671,271,604,271])
+    click("Undo")
+    assert export()==inset
+    click("Redo")
+    reload()
+    assert export()==expanded
+    load(export(title=EDITABLE))
+    assert export()==expanded
+    print("Passed Offset comparison, refusal, inset, outset copy, undo and recovery")
+
+    # Offset smooth curves and choose an outside join on a compact screen.
+    load(SVG + b'<circle fill="#1c8875" cx="320" cy="250" r="100"/></svg>')
+    disk = export()
+    click("Edit")
+    page.mouse.click(320,206)
+    click("Path","Offset","Inset")
+    slider("Offset distance",.95)
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Offset","Inset","Apply")
+    smaller = export("offset-disk")
+    assert "C" in paths(smaller)[0] and smaller != disk
+    reload()
+    assert export() == smaller
+    click("Undo")
+    assert export() == disk
+    click("Redo")
+    assert export() == smaller
+    load(ART)
+    original = export()
+    click("Edit")
+    page.mouse.click(605,246)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Path","Offset","Bevel","Miter","Round")
+    for label in ("Inset","Outset","Miter","Round","Bevel"):
+        box = button(label).bounding_box()
+        assert box and box["width"] >= 44 and box["height"] >= 44
+    capture("offset-round-compact")
+    click("Copy")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    rounded = export("offset-round")
+    assert paths(rounded)[:-1] == paths(original) and paths(rounded)[-1].count("C") == 4
+    saved_round = export(title=EDITABLE)
+    reload()
+    assert export() == rounded
+    click("Undo")
+    assert export() == original
+    load(saved_round)
+    assert export() == rounded
+    load(ART)
+    click("Edit")
+    page.mouse.click(605,246)
+    click("Path","Offset","Bevel","Apply")
+    bevel = export("offset-bevel")
+    assert len(numbers(paths(bevel)[1])) == 16 and "C" not in paths(bevel)[1]
+    reload()
+    assert export() == bevel
+    print("Passed curved inset, collapsed inset refusal, round copy and bevel replacement")
+
+    # Offset a counter in the opposite direction to the outside edge.
+    load(SVG + b'<path fill="#1c8875" fill-rule="evenodd" d="M180 150H480V450H180Z M250 220H410V380H250Z"/></svg>')
+    box_ring = export()
+    click("Edit")
+    page.mouse.click(180,306)
+    click("Path","Offset","Round","Original","Preview","Apply")
+    rim = export("offset-hole")
+    assert paths(rim)[0].count("M") == 2 and paths(rim)[0].count("C") == 4
+    assert b'evenodd' in rim
+    reload()
+    assert export() == rim
+    click("Undo")
+    assert export() == box_ring
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == rim
+    print("Passed compound Offset hole direction, fill rule, history and editable SVG")
+
+    covered = (SVG + b'<path fill="#204060" d="M 200 200 L 320 200 L 320 320 L 200 320 Z"/>'
+               b'<path fill="#E08040" d="M 100 100 L 500 100 L 500 400 L 100 400 Z"/></svg>')
+    load(covered)
+    original = export()
+    click("Edit")
+    page.mouse.click(242,298)
+    def selected_color():
+        return button("Selection color").input_value().lower()
+    assert selected_color()=="#e08040"
+    click("Behind")
+    expect(button("Selection color")).to_have_value("#204060")
+    capture("behind")
+    click("Behind")
+    expect(button("Selection color")).to_have_value("#e08040")
+    click("Behind")
+    expect(button("Selection color")).to_have_value("#204060")
+    page.mouse.click(400,298)
+    expect(button("Selection color")).to_have_value("#e08040")
+    page.mouse.click(242,298)
+    click("Behind")
+    expect(button("Selection color")).to_have_value("#204060")
+    expect(button("Undo")).to_be_disabled()
+    drag(200,256,172,225)
+    edited = export("covered")
+    check_close(numbers(paths(edited)[0]),[172,169,320,200,320,320,200,320])
+    assert paths(edited)[1]==paths(original)[1]
+    click("Undo")
+    assert export()==original
+    click("Redo")
+    reload()
+    assert export()==edited
+    print("Passed selection through cover, wrap, covered drag, original order, undo and recovery")
+
+    endpoints = (SVG + b'<path fill="#204060" d="M 100 100 L 200 100 L 200 200 L 100 200 Z"/>'
+                 b'<path fill="#E08040" d="M 700 300 L 800 300 L 800 400 L 700 400 Z"/></svg>')
+    load(endpoints)
+    initial = export()
+    click("Edit","Box","Select all","Align","Blend","Next","Previous","Reverse","Reverse")
+    click("Cancel","Done")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == initial
+    click("Align","Blend","Fewer steps","Fewer steps")
+    expect(button("Fewer steps")).to_be_disabled()
+    def blend_pixel():
+        return page.evaluate("""() => Array.from(document.querySelector("canvas").getContext("2d")
+                                                   .getImageData(450,306,1,1).data)""")
+    assert blend_pixel()==[128,96,80,255]
+    capture("blend")
+    click("Next","Next")
+    expect(button("Apply")).to_be_disabled()
+    assert blend_pixel()!=[128,96,80,255]
+    click("Previous","Previous","Apply")
+    result = export("blend")
+    assert len(paths(result))==3 and paths(result)[:2]==paths(initial)
+    check_close(numbers(paths(result)[2]),[400,200,500,200,500,300,400,300])
+    assert ET.fromstring(result).findall(".//{*}path")[2].get("fill")=="rgb(128,96,80)"
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    load(export("blend-editable",EDITABLE))
+    assert paths(export())==paths(result)
+    print("Passed Blend phase, cancellation, collapsed preview, geometry, paint, single undo and recovery")
+
+    palette_art = (SVG + b'<path fill="#1C8875" d="M100 100 L320 100 L320 300 L100 300 Z"/>'
+        b'<path fill="#EB7740" d="M260 200 L440 200 L440 360 L260 360 Z"/>'
+        b'<path fill="#3757AA" d="M500 100 L680 100 L680 220 L500 220 Z"/>'
+        b'<path fill="none" stroke="#1C8875" opacity="0.5019607843137255" stroke-width="16" '
+        b'stroke-linejoin="round" stroke-linecap="round" d="M510 330 L680 330"/>'
+        b'<path fill="#1C8875" d="M800 100 L920 100 L920 200 L800 200 Z"/></svg>')
+    load(palette_art)
+    initial = export()
+    click("Edit","Box")
+    drag(80,132,714,450)
+    expect(button("Apply · 4")).to_be_visible()
+    click("Palette")
+    expect(button("Apply")).to_be_disabled()
+    expect(button("Replacement color")).to_have_value("#1c8875")
+    click("Cycle colors")
+    expect_red((175,210,233,237),(290,300,53,57),(563,210,26,30),(840,210,26,30))
+    click("Original")
+    expect_red((175,210,26,30),(290,300,233,237))
+    click("Preview","Reset")
+    expect(button("Apply")).to_be_disabled()
+    click("Cycle colors","Cancel")
+    assert export() == initial
+    click("Palette","Cycle colors")
+    page.keyboard.press("Escape")
+    expect(button("Palette")).to_be_visible()
+    assert export() == initial
+    click("Palette")
+    button("Replacement color").fill("#5b29bf")
+    click("Pin","Cycle colors")
+    expect(button("Replacement color")).to_be_disabled()
+    expect_red((175,210,89,93),(290,300,53,57),(563,210,233,237),(580,386,171,175),(840,210,26,30))
+    click("Next")
+    expect(button("Replacement color")).to_have_value("#3757aa")
+    click("Previous")
+    capture("palette")
+    click("Apply","Clear")
+    result = export("palette")
+    assert paths(result) == paths(initial)
+    entries = ET.fromstring(result).findall(".//{*}path")
+    assert entries[0].get("fill") == entries[3].get("stroke") == "rgb(91,41,191)"
+    assert math.isclose(float(entries[3].get("opacity")),128/255)
+    assert entries[4].get("fill") == "rgb(28,136,117)"
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == result
+    load(export(title=EDITABLE))
+    assert export() == result
+    print("Passed grouped palette, pinned rotation, overlap preview, cancel, opacity, undo and replay")
+
+    # Relative HSL starts from the pending replacements on each visit.
+    harmony = (SVG + b'<rect fill="#ff0000" x="100" y="100" width="220" height="200"/>'
+        b'<rect fill="#00ff00" x="260" y="200" width="180" height="160"/>'
+        b'<rect fill="#0000ff" x="500" y="100" width="180" height="120"/>'
+        b'<path fill="none" stroke="#ff0000" opacity="0.5019607843137255" stroke-width="16" '
+        b'stroke-linejoin="round" stroke-linecap="round" d="M510 330 L680 330"/>'
+        b'<rect fill="#444444" x="800" y="100" width="120" height="100"/></svg>')
+    load(harmony)
+    initial = export()
+    click("Edit","Box","Select all","Palette","Adjust")
+    slider("Hue",.75)
+    slider("Lightness",.25)
+    slider("Saturation",.33)
+    expect(button("Apply")).to_be_enabled()
+    click("Reset")
+    expect(button("Apply")).to_be_disabled()
+    button("Hue").fill("1")
+    expect_red((175,210,0,1),(290,300,254,255),(563,210,254,255),(840,210,67,69))
+    click("All colors")
+    expect_red((175,210,0,1),(290,300,0,1),(563,210,0,1))
+    click("One color","Back")
+    expect(button("Replacement color")).to_have_value("#00ffff")
+    click("Adjust")
+    button("Hue").fill("0")
+    expect(button("Apply")).to_be_disabled()
+    click("Reset","Back")
+    expect(button("Replacement color")).to_have_value("#00ffff")
+    click("Cancel")
+    assert export()==initial
+    click("Palette","Next")
+    button("Replacement color").fill("#ff0000")
+    click("Pin","Adjust")
+    expect(button("All colors")).to_be_disabled()
+    button("Hue").fill("1")
+    expect_red((175,210,0,1),(290,300,254,255),(563,210,254,255),(580,386,125,129))
+    click("Original")
+    expect_red((175,210,254,255),(290,300,0,1),(563,210,0,1))
+    click("Preview")
+    capture("harmony")
+    click("Apply","Clear")
+    result = export("harmony")
+    entries = ET.fromstring(result).findall(".//{*}path")
+    assert paths(result)==paths(initial)
+    assert [p.get("fill") for p in entries[:3]]==["rgb(0,255,255)","rgb(255,0,0)","rgb(255,255,0)"]
+    assert entries[3].get("stroke")=="rgb(0,255,255)" and math.isclose(float(entries[3].get("opacity")),128/255)
+    assert entries[4].get("fill")=="rgb(68,68,68)"
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    click("Undo","Edit","Box","Select all","Palette","Adjust")
+    button("Saturation").fill("0")
+    click("Apply","Clear")
+    expect(button("Redo")).to_be_disabled()
+    gray = export()
+    assert gray.count(b"rgb(128,128,128)") == 4
+    load(export(title=EDITABLE))
+    assert export()==gray
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Edit","Box","All","RGB","Adjust")
+    slider("Lightness",.8)
+    expect(button("Apply")).to_be_enabled()
+    capture("harmony-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==gray
+    print("Passed linked and local HSL, snapshots, pins, cancel, opacity, branching, compact and replay")
+
+    # Half-opacity paint on white must produce the same red channel on an
+    # imported path, a join under a live nib, a fill and a converted path.
+    translucent = SVG+b'<path fill="#003388" opacity="0.5019607843137255" d="M100 100 L300 100 L300 300 L100 300 Z"/></svg>'
+    load(translucent)
+    expect_red((170,240,125,129))
+    click("Brushes, Ink","Eyedropper","With alpha")
+    page.mouse.click(170,240)
+    page.mouse.move(470,240)
+    page.mouse.down()
+    page.mouse.move(870,240,steps=5)
+    nibs = [(x,240,125,129) for x in (470,550,575,630,690)]
+    expect_red(*nibs)
+    page.mouse.up()
+    expect_red(*nibs)
+    click("Brushes, Ink","Fill","Eyedropper","With alpha")
+    page.mouse.click(170,240)
+    page.mouse.move(400,330)
+    page.mouse.down()
+    for x,y in ((700,330),(700,505),(400,505),(400,330)):
+        page.mouse.move(x,y,steps=4)
+    page.mouse.up()
+    expect_red((525,405,125,129))
+    click("Edit")
+    page.mouse.click(525,405)
+    click("To path")
+    expect(button("Path")).to_be_visible()
+    expect_red((525,405,125,129))
+    capture("alpha-fill")
+    reload()
+    expect_red(*nibs,(525,405,125,129),(170,240,125,129))
+    print("Passed sampled alpha, nib, strip, Fill, To path and recovery pixel checks")
+
+    # Borrow a shaded appearance, even when the hit is on the border.
+    styles = (SVG+b'<defs><radialGradient id="r">'
+        b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#009977" stop-opacity="0.4"/>'
+        b'<stop offset="1" stop-color="#0000ff"/></radialGradient></defs>'
+        b'<rect x="100" y="70" width="200" height="200" fill="url(#r)" stroke="#402280" '
+        b'stroke-opacity=".6" stroke-width="12" stroke-linejoin="round"/>'
+        b'<rect x="400" y="130" width="420" height="110" fill="#eb7740"/>'
+        b'<path d="M120 350H660" fill="none" stroke="#663399" stroke-width="14" stroke-linecap="round"/></svg>')
+    load(styles)
+    initial = export()
+    click("Brushes, Ink","Eyedropper")
+    expect(button("Style")).to_be_hidden()
+    click("Cancel","Edit")
+    page.mouse.click(400,186)
+    click("Path","Paint","Linear gradient","Add stop","Eyedropper","Style")
+    page.mouse.click(930,136)
+    expect(page.get_by_text("No paint here · Tap again",exact=True)).to_be_visible()
+    click("Cancel")
+    expect(button("Stop 1")).to_be_visible()
+    click("Eyedropper","Style")
+    page.mouse.click(96,200)
+    expect(button("Path color")).to_have_value("#ff0000")
+    click("Stroke")
+    expect(button("Path color")).to_have_value("#402280")
+    click("Cancel","Done")
+    assert export()==initial
+    click("Path","Paint","Eyedropper","Style")
+    page.mouse.click(200,225)
+    expect(button("Path color")).to_have_value("#ff0000")
+    capture("sample-style")
+    click("Apply","Done")
+    result = export("sample-style")
+    root = ET.fromstring(result)
+    assert paths(result)==paths(initial)
+    ramps = root.findall(".//{*}radialGradient")
+    assert len(ramps)==2 and [s.attrib for s in ramps[0]]==[s.attrib for s in ramps[1]]
+    left,right,line = root.findall(".//{*}path")
+    assert right.get("stroke")==left.get("stroke")=="rgb(64,34,128)"
+    assert float(right.get("stroke-width"))==12 and float(right.get("stroke-opacity"))==.6
+    expect_red((610,241,249,255),(807,241,0,20))
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    load(export(title=EDITABLE))
+    assert export()==result
+    click("Edit")
+    page.mouse.click(260,406)
+    click("Path","Paint","Eyedropper","Style")
+    page.mouse.click(200,225)
+    expect(page.get_by_text("Style needs a compatible path",exact=True)).to_be_visible()
+    click("Cancel")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    assert export()==result
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    page.mouse.click(140,300)
+    click("Path","Paint","Eyedropper","Style")
+    expect(page.get_by_text("Tap a path to copy its style",exact=True)).to_be_visible()
+    capture("sample-style-compact")
+    click("Cancel","Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    print("Passed Style eyedropper on border and gradient, miss and stop recovery, refusal, compact and replay")
+
+    sample_art = PAIR.replace(b'fill="#EB7740"',b'fill="#EB7740" opacity="0.5019607843137255"')
+    load(sample_art)
+    initial = export()
+    click("Brushes, Ink","Eyedropper","With alpha")
+    page.mouse.click(800,320)
+    expect(page.get_by_text("No paint here · Tap again",exact=True)).to_be_visible()
+    capture("eyedropper")
+    page.mouse.click(300,216)
+    expect(button("With alpha")).to_be_hidden()
+    expect(button("Undo")).to_be_disabled()
+    drag(580,226,886,226)
+    sampled = export("sampled")
+    stroke = ET.fromstring(sampled).findall(".//{*}path")[-1]
+    assert stroke.get("stroke") == "rgb(235,119,64)" and math.isclose(float(stroke.get("opacity")),128/255)
+    click("Undo")
+    assert export()==initial
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Paint","Eyedropper","With alpha","Cancel")
+    expect(button("Apply")).to_be_disabled()
+    click("Eyedropper","RGB")
+    page.mouse.click(300,216)
+    click("Apply","Done")
+    recolored = export("dropper")
+    first = ET.fromstring(recolored).findall(".//{*}path")[0]
+    assert first.get("fill") == "rgb(235,119,64)" and first.get("opacity","1") == "1"
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export()==recolored
+    print("Passed eyedropper miss, overlap, alpha choice, paint cancellation, undo and replay")
+
+    load(LEAF)
+    click("Brushes, Ink","Fill","Brushes, Fill")
+    page.mouse.move(300,210)
+    page.mouse.down()
+    for x,y in ((520,210),(520,360),(300,360),(300,210)):
+        page.mouse.move(x,y,steps=4)
+    page.mouse.up()
+    raw = export("raw-fill")
+    assert len(paths(raw)) == 2
+    click("Edit")
+    page.mouse.click(410,280)
+    click("To path")
+    expect(button("Path")).to_be_visible()
+    converted = export("converted-fill")
+    assert len(paths(converted)) == 2 and paths(converted)[1].endswith("Z")
+    click("Undo")
+    assert export() == raw
+    click("Redo")
+    reload()
+    assert export() == converted
+    click("Edit")
+    page.mouse.click(410,280)
+    click("Path","Reverse","Done")
+    assert export() != converted
+    click("Undo")
+    assert export() == converted
+    print("Passed raw Fill conversion, single history entry, recovery and path editing")
+
+    load(LEAF)
+    drag(120,280,880,280)
+    original = export()
+    click("Edit")
+    page.mouse.click(360,280)
+    click("Outline")
+    expect(button("Path")).to_be_visible()
+    capture("expanded")
+    expanded = export("expanded")
+    boundary = ET.fromstring(expanded).findall(".//{*}path")[1]
+    assert boundary.get("fill") == "rgb(32,35,50)" and paths(expanded)[1].endswith("Z")
+    assert paths(expanded)[1].count("C")==4
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == expanded
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Path","Reverse","Done")
+    assert export() != expanded
+    click("Undo")
+    assert export() == expanded
+
+    # Independent arrowheads remain one editable, translucent path.
+    shaft = (SVG + b'<path fill="none" stroke="#125e98" stroke-width="20" stroke-opacity=".6" '
+             b'stroke-linecap="round" stroke-linejoin="round" d="M200 200H720"/></svg>')
+    load(shaft)
+    initial = export()
+    click("Edit")
+    page.mouse.click(300,256)
+    click("Outline","Arrows")
+    expect(button("Swap")).to_be_disabled()
+    click("Arrow")
+    button("Arrow size").fill("0.4")
+    click("Start","Bar")
+    expect_red([210,230,111,115],[610,222,111,115],[720,256,245,255])
+    click("Swap")
+    expect_red([710,230,111,115],[310,222,111,115],[610,222,245,255])
+    click("Swap","End","Original")
+    expect_red([210,230,245,255],[610,222,245,255])
+    expect(button("Expand")).to_be_disabled()
+    click("Preview","Stroke","Square","Arrows")
+    expect_red([210,230,111,115],[610,222,111,115])
+    capture("arrow-preview")
+    click("Cancel")
+    assert export() == initial
+    click("Outline","Arrows","Arrow")
+    button("Arrow size").fill("0.4")
+    click("Start","Bar","Expand")
+    arrows = export("arrow-bar")
+    assert len(paths(arrows)) == 1 and paths(arrows)[0].count("Z") == 1
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == arrows
+    load(export(title=EDITABLE))
+    assert export() == arrows
+    click("Edit")
+    page.mouse.click(720,256)
+    click("Path","Paint")
+    button("Path color").fill("#fa4214")
+    click("Apply","Done")
+    recolored = export()
+    assert b"rgb(250,66,20)" in recolored and paths(recolored) == paths(arrows)
+    drag(720,256,760,271)
+    moved_tip = export()
+    assert paths(moved_tip) != paths(arrows)
+    click("Undo")
+    assert export() == recolored
+    load(shaft)
+    click("Edit")
+    page.mouse.click(300,256)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Outline","Arrows","Circle","Swept","Extend","Start","Diamond","Larger arrow","Smaller arrow")
+    for label in ("Start","End","Swap","None","Arrow","Swept","Diamond","Circle","Bar",
+                  "Smaller arrow","Larger arrow","At tip","Extend","Stroke","Expand"):
+        box = button(label).bounding_box()
+        assert box and box["width"] >= 44 and box["height"] >= 44
+        expect(button(label)).to_be_in_viewport()
+    capture("arrow-compact")
+    click("Expand")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    extended = export("arrow-swept")
+    assert len(paths(extended)) == 1
+    load(shaft.replace(b'H720',b'H245'))
+    click("Edit")
+    page.mouse.click(210,256)
+    click("Outline","Arrows","Arrow")
+    expect(button("Expand")).to_be_disabled()
+    click("Extend")
+    expect(button("Expand")).to_be_enabled()
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    print("Passed independent arrowheads, placement, scaling, short shaft, edit and replay")
+
+    # Expand a uniform Pen stroke and preserve the empty center of a ring.
+    elbow = (SVG + b'<path fill="none" stroke="#125e98" stroke-width="40" stroke-linecap="round" '
+             b'stroke-linejoin="round" d="M200 200H500V400"/></svg>')
+    load(elbow)
+    initial = export()
+    click("Edit")
+    page.mouse.click(300,256)
+    click("Outline","Butt","Miter")
+    expect_red([184,256,245,255],[517,239,16,20])
+    click("Original")
+    expect_red([184,256,16,20],[517,239,245,255])
+    expect(button("Expand")).to_be_disabled()
+    click("Preview","Cancel")
+    assert export() == initial
+    click("Outline","Square","Miter")
+    slider("Miter limit",0.01)
+    expect_red([183,239,16,20],[517,239,245,255])
+    click("Raise miter limit")
+    expect_red([183,239,16,20],[517,239,16,20])
+    capture("stroke-miter")
+    click("Expand")
+    expanded = export("stroke-square")
+    assert "C" not in paths(expanded)[0] and paths(expanded)[0].endswith("Z")
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == expanded
+    load(export(title=EDITABLE))
+    assert export() == expanded
+    load(elbow)
+    click("Edit")
+    page.mouse.click(300,256)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Outline","Square","Butt","Bevel")
+    for label in ("Butt","Square","Round cap","Miter","Round join","Bevel","Expand"):
+        box = button(label).bounding_box()
+        assert box and box["width"] >= 44 and box["height"] >= 44
+    capture("stroke-compact")
+    click("Expand")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    bevel = export("stroke-flat")
+    assert paths(bevel)[0].endswith("Z") and "C" not in paths(bevel)[0]
+    load(elbow.replace(b'H500V400',b'H500V400H200Z'))
+    click("Edit")
+    page.mouse.click(300,256)
+    click("Outline")
+    expect(button("Square")).to_be_hidden()
+    expect_red([300,256,16,20],[300,356,245,255])
+    click("Outside")
+    expect_red([300,226,16,20],[300,266,245,255])
+    click("Inside")
+    expect_red([300,246,245,255],[300,286,16,20])
+    capture("stroke-inside")
+    click("Center","Expand")
+    ring = export("stroke-frame")
+    assert paths(ring)[0].count("Z") == 2
+    reload()
+    assert export() == ring
+    expect_red([300,256,16,20],[300,356,245,255])
+
+    for side in ("Inside","Outside"):
+        load(elbow.replace(b'H500V400',b'H500V400H200Z'))
+        before = export()
+        click("Edit")
+        page.mouse.click(300,256)
+        click("Outline",side,"Miter","Expand")
+        aligned = export("stroke-"+side.lower())
+        assert paths(aligned)[0].count("Z") == 2
+        click("Undo")
+        assert export() == before
+        click("Redo")
+        reload()
+        assert export() == aligned
+
+    # Imported defaults, group styles, miter fallback, translucent border and stacking.
+    imported = (SVG + b'<g stroke="#125e98" stroke-width="24" fill="none">'
+                b'<path d="M120 100H390V270"/><path stroke-miterlimit="1.1" stroke-linecap="square" '
+                b'd="M550 100H830V270"/><rect x="150" y="320" width="450" height="180" '
+                b'fill="#eb7740" stroke-opacity=".6"/></g><circle cx="590" cy="340" r="40" fill="#1c8875"/></svg>')
+    load(imported)
+    borders = export("stroke-import")
+    assert len(paths(borders)) == 5 and paths(borders)[3].count("Z") == 2
+    load(export(title=EDITABLE))
+    assert export() == borders
+    print("Passed stroke ends, joins, miter limit, separate border, compact, undo and replay")
+
+    load(OUTLINE)
+    initial = export()
+    click("Edit")
+    page.mouse.click(140,356)
+    click("Outline","Expand")
+    expect(button("Outline")).to_be_hidden()
+    curved = export("expanded-curve")
+    assert paths(curved)[0].endswith("Z")
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == curved
+    print("Passed editable stroke outlines, curves, history and replay")
+
+    load(ART)
+    before_redraw = export()
+    click("Edit")
+    page.mouse.click(620,270)
+    click("Path","Redraw")
+    drag(500,260,638,246)
+    expect(button("Apply")).to_be_disabled()
+    def redraw_corner():
+        page.mouse.move(605,294)
+        page.mouse.down()
+        page.mouse.move(638,246)
+        page.mouse.up()
+        expect(button("Apply")).to_be_enabled()
+    redraw_corner()
+    expect_red([610,252,245,255],[650,310,230,240])
+    capture("redraw")
+    click("Original")
+    expect_red([610,252,230,240])
+    expect(button("Apply")).to_be_disabled()
+    click("Preview","Other side")
+    expect_red([610,252,230,240],[650,310,245,255])
+    click("Cancel","Done")
+    assert export() == before_redraw
+    click("Path","Redraw")
+    redraw_corner()
+    click("Apply","Done")
+    redrawn = export("redrawn")
+    check_close(numbers(paths(redrawn)[1]),[638,190,670,190,670,270,605,270,605,238])
+    click("Undo")
+    assert export() == before_redraw
+    click("Redo")
+    reload()
+    assert export() == redrawn
+
+    load(OUTLINE)
+    click("Edit")
+    page.mouse.click(140,356)
+    click("Path","Redraw")
+    def redraw_pen(stop, inverted=False):
+        page.evaluate("""([stop,inverted]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,y] of [["pointerdown",540,256],["pointermove",450,346],[stop,360,356]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:42,
+                    clientX:x,clientY:y,button:inverted?5:0,buttons:inverted?32:1,pressure:.5}));
+            }
+        }""",[stop,inverted])
+    redraw_pen("pointercancel")
+    expect(button("Apply")).to_be_disabled()
+    redraw_pen("pointerup",True)
+    expect(button("Apply")).to_be_disabled()
+    redraw_pen("pointerup")
+    expect(button("Extend")).to_be_enabled()
+    click("Apply","Done")
+    repaired = export()
+    values = numbers(paths(repaired)[0])
+    check_close(values[:8],[140,300,200,120,300,120,360,300])
+    check_close(values[-8:],[540,200,600,120,750,220,820,300])
+    assert len(values) > 16
+    reload()
+    assert export() == repaired
+    print("Passed loop redraw, both routes, reverse pen redraw, cancellation, inversion and replay")
+
+    load(LEAF)
+    click("Brushes, Ink","Pencil")
+    slider("Smoothing",0.5)
+    capture("pencil-tools")
+    click("Brushes, Pencil")
+    drag(120,280,880,280)
+    pen_line = export("pencil")
+    assert len(paths(pen_line))==2
+    check_close(numbers(paths(pen_line)[1]),[120,224,880,224])
+    page.mouse.move(120,420)
+    page.mouse.down()
+    for i in range(1,41):
+        page.mouse.move(120+12*i,420-100*math.sin(math.pi*i/40))
+    page.mouse.up()
+    page.mouse.click(706,419)
+    with_dot = export()
+    assert len(paths(with_dot)) == 4 and "C" in paths(with_dot)[2]
+    click("Undo")
+    smooth = export()
+    assert len(paths(smooth))==3
+    click("Undo")
+    assert export() == pen_line
+    click("Redo")
+    reload()
+    assert export() == smooth
+    load(export(title=EDITABLE))
+    assert export() == smooth
+    click("Edit")
+    page.mouse.click(120,420)
+    click("Path")
+    capture("pencil-nodes")
+    click("Reverse","Done")
+    assert paths(export())[2] != paths(smooth)[2]
+    click("Undo")
+    assert export() == smooth
+    print("Passed Pencil paths, dot fallback, curve editing, undo, redo and both recovery paths")
+
+    # Continue from either endpoint. The existing cubic controls never move.
+    load(OUTLINE)
+    before_extension = export()
+    click("Edit")
+    page.mouse.click(140,356)
+    click("Path","Redraw","Extend")
+    drag(360,356,440,500)
+    expect(button("Apply")).to_be_disabled()
+    page.mouse.click(825,356)
+    expect(button("Apply")).to_be_disabled()
+    click("Nearest")
+    drag(820,356,910,490)
+    expect(button("Apply")).to_be_disabled()
+    click("Start")
+    def continue_pen(stop):
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,y] of [["pointerdown",827,356],["pointermove",850,440],[stop,940,456]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:68,
+                    clientX:x,clientY:y,button:0,buttons:1,pressure:.45}));
+            }
+        }""",stop)
+    continue_pen("pointercancel")
+    expect(button("Apply")).to_be_disabled()
+    continue_pen("pointerup")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((850,440,15,22))
+    click("Straight")
+    expect_red((850,440,250,255),(880,406,15,22))
+    click("Original")
+    expect_red((880,406,250,255))
+    expect(button("Apply")).to_be_disabled()
+    click("Preview","Straight")
+    expect_red((850,440,15,22))
+    click("Straight")
+    expect_red((880,406,15,22))
+    capture("extend-end")
+    click("Apply","Done")
+    longer = export()
+    check_close(numbers(paths(longer)[0]),numbers(paths(before_extension)[0])+[940,400])
+    click("Undo")
+    assert export() == before_extension
+    click("Redo")
+    reload()
+    assert export() == longer
+    click("Edit")
+    page.mouse.click(140,356)
+    click("Path","Redraw","Extend","Straight")
+    drag(130,356,55,436)
+    click("Apply","Done")
+    complete = export("extend-both")
+    check_close(numbers(paths(complete)[0]),[55,380]+numbers(paths(longer)[0]))
+    reload()
+    assert export() == complete
+    load(export(title=EDITABLE))
+    assert export() == complete
+    click("Edit")
+    page.mouse.click(55,436)
+    drag(55,436,75,420)
+    assert paths(export())[0] != paths(complete)[0]
+    click("Undo")
+    assert export() == complete
+    load(OUTLINE)
+    click("Edit")
+    page.mouse.click(140,356)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Path","Draw","Extend")
+    for label in ("Warp","Straight","Nearest","Extend"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("extend-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export() == before_extension
+    print("Passed Pencil continuation at both ends, fitted and straight, cancel, undo and recovery")
+
+    # Close pencil paths only after crossing the target and returning.
+    load(LEAF)
+    original = export()
+    click("Brushes, Ink","Pencil")
+    expect(button("12 pt")).to_be_disabled()
+    click("Loop","12 pt","24 pt","4 pt","Fill loop")
+    button("Smoothing").fill("0")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    for label in ("Open","Loop","Fill loop","12 pt"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("pencil-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Brushes, Pencil")
+
+    def pencil_box(stop,dy,begin=True):
+        page.evaluate("""([stop,dy,begin]) => {
+            const canvas = document.querySelector("canvas");
+            const dispatch = (type,x,y) => canvas.dispatchEvent(new PointerEvent(type,{
+                pointerType:"pen",pointerId:63,clientX:x,clientY:y,button:0,buttons:1,pressure:.6}));
+            if (begin) {
+                dispatch("pointerdown",300,236);
+                dispatch("pointermove",600,236);
+                dispatch("pointermove",600,456);
+                dispatch("pointermove",300,456);
+            }
+            dispatch(stop,300,236+dy);
+        }""",[stop,dy,begin])
+    pencil_box("pointermove",12)
+    expect_red((450,320,29,35))
+    capture("pencil-closing")
+    pencil_box("pointermove",13,False)
+    expect_red((450,320,250,255))
+    pencil_box("pointercancel",5,False)
+    assert export() == original
+    pencil_box("pointerup",13)
+    miss = export()
+    assert not paths(miss)[1].endswith("Z")
+    click("Undo")
+    pencil_box("pointerup",0)
+    filled_loop = export("pencil-filled")
+    shape = ET.fromstring(filled_loop).findall(".//{*}path")[1]
+    assert shape.get("fill") == "rgb(32,35,50)" and shape.get("d").count("L") == 3 and shape.get("d").endswith("Z")
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == filled_loop
+    load(export(title=EDITABLE))
+    assert export() == filled_loop
+    click("Edit")
+    page.mouse.click(600,236)
+    drag(600,236,630,216)
+    assert paths(export())[1] != paths(filled_loop)[1]
+    click("Undo")
+    assert export() == filled_loop
+    load(LEAF)
+    click("Brushes, Ink","Pencil","Loop")
+    button("Smoothing").fill("0")
+    click("Brushes, Pencil")
+    page.mouse.move(300,236)
+    page.mouse.down()
+    for x,y in ((600,236),(600,456),(300,456),(300,247)):
+        page.mouse.move(x,y)
+    page.mouse.up()
+    stroke_loop = export("pencil-loop")
+    shape = ET.fromstring(stroke_loop).findall(".//{*}path")[1]
+    assert shape.get("stroke") == "rgb(32,35,50)" and shape.get("d").endswith("Z")
+    expect_red((450,320,250,255))
+    load(LEAF)
+    click("Layers, layer 1","Draw behind","Layers, layer 1")
+    click("Brushes, Ink","Pencil","Fill loop","Mirror","Brushes, Pencil")
+    pencil_box("pointerup",6)
+    group = export()
+    assert len(paths(group)) == 3 and paths(group)[-1] == paths(original)[0]
+    assert all(d.endswith("Z") for d in paths(group)[:2])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == group
+    print("Passed Pencil closure target, fill, mirrored underpainting, cancellation, node edit and replay")
+
+    # Position construction lines without editing the drawing or consuming undo.
+    load(LEAF)
+    original = export()
+    click("Brushes, Ink","Snapping","Guides","Vertical")
+    drag(245,250,313,290)
+    click("Horizontal")
+    page.mouse.click(500,317)
+    expect_red((313,250,115,190),(500,317,115,190))
+    click("Move")
+    drag(316,220,340,274)
+    expect_red((313,250,250,255),(337,250,115,190))
+    click("Remove")
+    page.mouse.click(339,175)
+    expect_red((337,250,250,255))
+    click("Vertical")
+    page.mouse.click(377,230)
+    click("Move")
+    page.mouse.move(377,233)
+    page.mouse.down()
+    page.mouse.move(542,245)
+    expect_red((542,250,145,178),(377,250,250,255))
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect_red((377,250,115,190),(542,250,250,255))
+    expect(button("Undo")).to_be_disabled()
+    click("Vertical")
+    page.locator("canvas").evaluate("""canvas => {
+        const point = (type, pointerType, pointerId, clientX) =>
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType,pointerId,
+                clientX,clientY:250,pressure:.6,bubbles:true}));
+        point("pointerdown","touch",60,416);
+        point("pointerdown","pen",61,470);
+        point("pointermove","pen",61,493);
+        point("pointerup","touch",60,419);
+        point("pointerup","pen",61,493);
+    }""")
+    expect_red((416,250,250,255),(493,250,115,190))
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=360,height=760))
+    for label in ("+ V","+ H","Move","Del","Back"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("guide-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(button("Vertical")).to_be_visible()
+    click("Pen")
+    assert export() == original
+    page.mouse.click(384,325)  # independently catch both axes
+    page.mouse.click(530,309)
+    page.mouse.click(388,461)  # outside the radius
+    click("Finish")
+    guided = export("guides")
+    check_close(numbers(paths(guided)[-1]),[377,261,530,261,388,405])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == guided
+    click("Undo")
+    expect_red((377,250,250,255),(500,317,250,255))
+    click("Layers, layer 1","Lock","Layers, layer 1","Brushes, Ink","Snapping","Guides","Vertical")
+    page.mouse.click(374,245)
+    expect_red((374,250,115,190))
+    click("Brushes, Ink","Undo")
+    assert export() == original
+    print("Passed construction lines, move, remove, cancel, compact controls and per-axis snap")
+
+    # A page-aligned grid is a display aid. Only resulting coordinates persist.
+    load(LEAF)
+    no_grid = export()
+    click("Brushes, Ink","Snapping","Grid","Coarser grid","Finer grid")
+    capture("drawing-grid")
+    expect_red((320,263,228,242),(321,263,250,255))
+    click("Pen")
+    page.mouse.click(325,250)
+    page.mouse.click(515,371)
+    page.mouse.click(657,389)  # outside the capture radius
+    click("Finish")
+    aligned = export("grid-pen")
+    assert len(paths(aligned)) == 2
+    check_close(numbers(paths(aligned)[1]),[320,192,512,320,657,333])
+    click("Edit")
+    page.mouse.click(320,248)
+    drag(320,248,389,286)
+    placed = export()
+    check_close(numbers(paths(placed)[1]),[384,224,512,320,657,333])
+    click("Undo")
+    assert export() == aligned
+    click("Edit","Brushes, Pen","Shape","Rectangle")
+    drag(615,180,866,403)
+    rectangle = export()
+    check_close(numbers(paths(rectangle)[-1]),[608,128,864,128,864,352,608,352])
+    click("Undo","Brushes, Shape","Ink","Brushes, Ink")
+    drag(321,441,642,441)
+    free = export()
+    check_close(numbers(paths(free)[-1])[:2],[321,385])
+    click("Undo","2×","Brushes, Ink","Pen")
+    page.mouse.click(260,247)
+    page.mouse.click(516,378)
+    click("Finish")
+    zoomed = export()
+    check_close(numbers(paths(zoomed)[-1]),[384,256,512,320])
+    click("Undo","Fit","Brushes, Pen","Artwork","Snapping","Brushes, Pen")
+    expect_red((320,263,250,255))
+    click("Undo")
+    assert export() == no_grid
+    click("Redo")
+    reload()
+    assert export() == aligned
+    expect_red((320,263,250,255))
+    print("Passed grid display, pen, node drag, shape, freehand exclusion, zoom, undo and cold reopen")
+
+    # Radial drawing uses a document-space pivot. Test live previews too.
+    load(LEAF)
+    original_petal = export()
+    click("2×","Brushes, Ink","Mirror","Radial","More spokes","Fewer spokes","Place")
+    page.mouse.click(420,350)
+    expect(button("Reset")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    capture("radial-controls")
+    click("Brushes, Ink")
+    page.mouse.move(530,320)
+    page.mouse.down()
+    page.mouse.move(690,320,steps=5)
+    expect_red(*[(x,y,0,65) for x,y in [(610,320),(450,540),(230,380),(390,160)]])
+    capture("radial-live")
+    page.mouse.up()
+    petals = export("petals")
+    assert len(paths(petals)) == 5
+    click("Undo")
+    assert export() == original_petal
+    click("Redo")
+    reload()
+    assert export() == petals
+    load(export(title=EDITABLE))
+    assert export() == petals
+    click("Layers, layer 1","Draw behind","Layers, layer 1","Brushes, Ink","Pencil","Mirror","Radial")
+    click(*(["More spokes"]*4))
+    expect(button("More spokes")).to_be_disabled()
+    click("Brushes, Pencil")
+    drag(518,293,605,245)
+    under = export()
+    assert len(paths(under)) == 13 and paths(under)[8:] == paths(petals)
+    click("Undo")
+    assert export() == petals
+    click("Redo")
+    reload()
+    assert export() == under
+    print("Passed radial pressure preview, pivot at 2×, eight-way Pencil behind, undo and replay")
+
+    load(LEAF)
+    click("Brushes, Ink","Fill","Mirror","Radial","Brushes, Fill")
+    page.mouse.move(550,300)
+    page.mouse.down()
+    for x,y in ((630,300),(630,340),(550,340),(550,300)):
+        page.mouse.move(x,y,steps=4)
+    page.mouse.up()
+    squares = export()
+    assert len(paths(squares)) == 5 and all(d.endswith("Z") for d in paths(squares)[1:])
+    click("Brushes, Fill","Blob","Brushes, Blob")
+    drag(535,242,629,242)
+    ribbons = export()
+    assert len(paths(ribbons)) == 9
+    for d in paths(ribbons)[5:]:
+        assert "C" in d and d.endswith("Z")
+    click("Undo")
+    assert export() == squares
+    click("Redo")
+    reload()
+    assert export() == ribbons
+
+    load(LEAF)
+    click("Brushes, Ink","Mirror","Radial","Brushes, Ink")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        window.spokePen = (type,x) => canvas.dispatchEvent(new PointerEvent(type,
+            {pointerType:"pen",pointerId:86,clientX:x,clientY:330,button:0,buttons:1,pressure:1}));
+        spokePen("pointerdown",560);
+        for (let i=1;i<=1024;i++) spokePen("pointermove",560+i/8);
+    }""")
+    # Probe the settled prefix and the correctable tail of each image.
+    checks = [(px,py,0,65) for x in (582,685) for px,py in
+              ((x,330),(564,382+x-512),(1024-x,434),(460,382-x+512))]
+    expect_red(*checks)
+    page.evaluate('spokePen("pointercancel",688)')
+    expect_red(*[(x,y,245,255) for x,y,_,_ in checks])
+    assert export() == original_petal
+    page.set_viewport_size(dict(width=370,height=800))
+    click("Brushes, Ink")
+    for title in ("Fewer spokes","More spokes","Place","Reset","Radial","Stop"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    click("Place")
+    page.mouse.click(100,352)
+    click("Reset","Stop","Brushes, Ink")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed four-way fill and Blob, live pen prefix, cancel and narrow center controls")
+
+    # Build only part of a cross. A seam tap selects nothing.
+    cross = (SVG + b'<path fill="#1C8875" d="M 200 200 L 650 200 L 650 300 L 200 300 Z"/>'
+             b'<path fill="#EB7740" d="M 360 110 L 460 110 L 460 390 L 360 390 Z"/></svg>')
+    load(cross)
+    original_cross = export()
+    click("Edit","Box","Select all","Mix","Shape Builder")
+    page.mouse.click(360,306)
+    expect(button("Clear")).to_be_disabled()
+    page.mouse.click(240,306)
+    expect(button("Keep only")).to_be_enabled()
+    page.mouse.click(520,306)
+    expect(button("Keep only")).to_be_enabled()
+    click("Copy")
+    islands = export("arm-pair")
+    assert len(paths(islands)) == 3 and paths(islands)[2].count("M") == 2
+    reload()
+    assert export() == islands
+    click("Undo","Edit","Box","Select all","Mix","Shape Builder")
+    page.mouse.click(240,306)
+    page.mouse.click(410,211)
+    expect(button("Keep only")).to_be_disabled()
+    click("Clear")
+    page.mouse.move(230,306)
+    page.mouse.down()
+    page.mouse.move(600,306)
+    page.mouse.up()
+    click("Remove")
+    page.mouse.click(555,306)
+    expect(button("Keep only")).to_be_enabled()
+    capture("builder")
+    click("Cancel","Cancel")
+    assert export() == original_cross
+    expect(button("Undo")).to_be_disabled()
+    click("Mix","Shape Builder")
+    drag(230,306,400,306)
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x] of [["pointerdown",510],["pointermove",600],["pointercancel",600]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:51,
+                clientX:x,clientY:306,pressure:.5,buttons:1,button:0}));
+        }
+    }""")
+    click("Keep only")
+    built = export("built")
+    assert len(paths(built)) == 1 and b"rgb(235,119,64)" in built
+    assert set(numbers(paths(built)[0])[::2]) == {200,460}
+    click("Undo")
+    assert export() == original_cross
+    click("Redo")
+    reload()
+    assert export() == built
+    click("Undo","Edit","Box","Select all","Mix","Shape Builder")
+    page.mouse.click(535,306)
+    click("Copy")
+    arm = export("arm")
+    assert paths(arm)[:2] == paths(original_cross) and len(paths(arm)) == 3
+    reload()
+    assert export() == arm
+    arm_file = export(title=EDITABLE)
+    click("Undo")
+    assert export() == original_cross
+    load(arm_file)
+    assert export() == arm
+    print("Passed Shape Builder seam, disconnected regions, sweep, remove, keep, copy and reopen")
+
+    for zoom in (1,2):
+        load(CAP)
+        if zoom == 2:
+            click("2×")
+        click("Edit","Box","Select all","Mix","Shape Builder")
+        page.mouse.click(512+(350-512)*zoom,382+(260-326)*zoom)
+        click("Keep only")
+        lens = export("builder-curve")
+        assert len(paths(lens)) == 1 and paths(lens)[0].count("C") == 1, paths(lens)
+        if zoom == 1:
+            initial = lens
+        else:
+            assert lens == initial
+        reload()
+        assert export() == lens
+        load(export(title=EDITABLE))
+        assert export() == lens
+    load(CAP)
+    cap = export()
+    click("Edit","Box","Select all","Mix","Shape Builder")
+    drag(230,320,360,320)
+    click("Remove")
+    page.mouse.click(350,320)
+    capture("builder-curve-copy")
+    click("Copy")
+    copy = export()
+    assert paths(copy)[:2] == paths(cap) and paths(copy)[2].count("C") == 1
+    click("Undo")
+    assert export() == cap
+    click("Redo")
+    reload()
+    assert export() == copy
+    print("Passed curved Builder at two zooms with cold and editable reopen")
+
+    # Velocity tunes each brush. Measure actual SVG discs from known pen timestamps.
+    load(LEAF)
+    def tune():
+        page.get_by_title(re.compile("^Tune")).click()
+    def timed_line(y, pressure=1):
+        page.evaluate("""([y,p]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,ms] of [["pointerdown",220,2000],["pointermove",340,3000],
+                ["pointermove",460,4000],["pointermove",580,4020],["pointerup",700,4040]]) {
+                const e = new PointerEvent(type,{pointerType:"pen",pointerId:62,
+                    clientX:x,clientY:y,button:0,buttons:1,pressure:p});
+                Object.defineProperty(e,"timeStamp",{value:ms});
+                canvas.dispatchEvent(e);
+            }
+        }""",[y,pressure])
+    def weights(document):
+        sizes = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(document)[-1])][::2]
+        assert len(sizes) == 5, sizes
+        return sizes
+    click("Brushes, Ink")
+    tune()
+    slider("Speed response",0.99)
+    capture("speed")
+    click("Done","Sketch","Ink","Brushes, Ink")
+    timed_line(200)
+    thinner = export("speed")
+    sizes = weights(thinner)
+    assert sizes[0] > 2.4 and sizes[-1] < 0.7, sizes
+    click("Brushes, Ink")
+    tune()
+    slider("Speed response",0.01)
+    click("Done","Brushes, Ink")
+    timed_line(260)
+    sizes = weights(export())
+    assert sizes[0] < 0.85 and sizes[-1] > 2.6, sizes
+    click("Brushes, Ink")
+    tune()
+    click("Reset")
+    slider("Minimum pressure width",0.5)
+    click("Done","Brushes, Ink")
+    timed_line(360,0.25)
+    weighted = export()
+    line = ET.fromstring(weighted).findall(".//{*}path")[-1]
+    assert abs(float(line.get("stroke-width"))-3.75) < 0.08, line.attrib
+    click("Undo","Redo")
+    reload()
+    assert export() == weighted
+    page.set_viewport_size(dict(width=360,height=760))
+    click("Brushes, Ink")
+    tune()
+    for title in ("Minimum pressure width","Speed response","Done","Reset"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    slider("Speed response",0.8)
+    capture("compact-speed")
+    click("Reset","Done","Pencil")
+    expect(page.get_by_title(re.compile("^Tune"))).to_be_hidden()
+    click("Brushes, Pencil")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed timed velocity in both directions, per-brush settings, pressure floor and recovery")
+
+    # Steady holds the pen tip and attenuates fine alternating displacement.
+    load(LEAF)
+    clean = export()
+    def wobble(cancel=False):
+        page.evaluate("""cancel => {
+            const canvas = document.querySelector("canvas");
+            for (let i=0; i<33; i++) {
+                const kind = !i ? "pointerdown" : i<32 ? "pointermove" : cancel ? "pointercancel" : "pointerup";
+                canvas.dispatchEvent(new PointerEvent(kind,{pointerType:"pen",pointerId:81,
+                    clientX:320+i,clientY:296+(i%2?1:-1),button:0,buttons:1,pressure:1}));
+            }
+        }""",cancel)
+    wobble()
+    raw = export()
+    assert numbers(paths(raw)[-1])[1::2] == [239+i%2*2 for i in range(33)]
+    click("Undo","Brushes, Ink")
+    page.get_by_title(re.compile("^Tune")).click()
+    expect(button("Steady")).to_have_attribute("aria-pressed","false")
+    click("Steady","Store","1","Reset")
+    expect(button("Steady")).to_have_attribute("aria-pressed","false")
+    click("1 Ink")
+    expect(button("Steady")).to_have_attribute("aria-pressed","true")
+    capture("steady")
+    click("Done","Brushes, Ink")
+    wobble(True)
+    assert export() == clean
+    wobble()
+    steady = export()
+    ys = numbers(paths(steady)[-1])[1::2]
+    assert len(ys)==33 and ys[0]==ys[-1]==239 and max(abs(y-240) for y in ys[4:-4]) < .35, ys
+    click("Undo")
+    assert export()==clean
+    click("Redo")
+    reload()
+    assert export()==steady
+    click("Brushes, Ink")
+    page.get_by_title(re.compile("^Tune")).click()
+    click("1 Ink")
+    expect(button("Steady")).to_have_attribute("aria-pressed","true")
+    click("Clear","1 Ink","Reset","Done","Brushes, Ink")
+    print("Passed Steady, contact, jitter, cancellation, saved settings and reload")
+
+    # Favorite brushes belong to the artist, independently of each drawing.
+    load(LEAF)
+    clean = export()
+    def tune_brush():
+        page.get_by_title(re.compile("^Tune")).click()
+    def set_brush(label,value):
+        button(label).evaluate("""(slider,value) => {
+            slider.valueAsNumber=value;
+            slider.dispatchEvent(new Event('input',{bubbles:true}));
+        }""",value)
+        expect(button(label)).to_have_value(str(value))
+    click("Brushes, Ink","Blob","Jade")
+    set_brush("Smoothing",0.25)
+    tune_brush()
+    settings={"Brush diameter":0.75,"Nib angle":0.5,"Nib roundness":0.25,
+              "Minimum pressure width":0.5,"Speed response":0.75}
+    for label,value in settings.items():
+        set_brush(label,value)
+    expect(button("1")).to_be_disabled()
+    click("Store","Back")
+    expect(button("1")).to_be_disabled()
+    click("Store","1","Reset","Red","Store","2","1 Blob")
+    for label,value in settings.items():
+        expect(button(label)).to_have_value(str(value))
+    expect(button("Undo")).to_be_disabled()
+    capture("favorites")
+    click("Done")
+    expect(button("Smoothing")).to_have_value("0.25")
+    click("Brushes, Blob")
+    assert export() == clean
+    page.mouse.click(300,320)
+    first = export()
+    assert b"rgb(19,134,101)" in first
+    load(LEAF)
+    click("Brushes, Ink")
+    tune_brush()
+    click("2 Blob")
+    expect(button("Nib roundness")).to_have_value("1")
+    click("1 Blob")
+    for label,value in settings.items():
+        expect(button(label)).to_have_value(str(value))
+    page.set_viewport_size(dict(width=320,height=720))
+    for label in ("1","2","3","4","Store","Clear"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("favorites-compact")
+    page.set_viewport_size(dict(width=640,height=320))
+    expect(button("1 Blob")).to_be_in_viewport()
+    for label in ("1 Blob","2 Blob","3","4","Store","Clear"):
+        assert button(label).bounding_box()["y"] >= 86
+    click("2 Blob","1 Blob")
+    for label,value in settings.items():
+        expect(button(label)).to_have_value(str(value))
+    capture("favorites-wide")
+    click("Done","Brushes, Blob")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    page.mouse.click(300,320)
+    assert export()==first
+    click("Brushes, Blob","Sketch")
+    tune_brush()
+    click("Store","1 Blob","Clear","2 Blob")
+    expect(button("2")).to_be_disabled()
+    click("Done","Brushes, Sketch")
+    reload()
+    click("Brushes, Ink")
+    tune_brush()
+    click("1 Sketch")
+    expect(button("Brushes, Sketch")).to_be_enabled()
+    expect(button("2")).to_be_disabled()
+    click("Clear","1 Sketch")
+    expect(button("Clear")).to_be_disabled()
+    # A broken value must not replace the active brush. Block one storage
+    # write and verify the failure is visible without creating a phantom slot.
+    page.evaluate("""() => {
+        localStorage.setItem("moxi.preference.vector-editor.1","AAAA");
+        window.oldSet=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v) {
+            if (k.startsWith("moxi.preference.")) throw new Error("quota");
+            oldSet.call(this,k,v);
+        };
+    }""")
+    click("Done")
+    tune_brush()
+    expect(button("2 ?")).to_be_disabled()
+    click("Store","3")
+    expect(page.get_by_text("Cannot save favorites",exact=True)).to_be_visible()
+    expect(button("3")).to_be_disabled()
+    page.evaluate("Storage.prototype.setItem=window.oldSet; delete window.oldSet")
+    click("Clear","2 ?","Done","Brushes, Sketch")
+    assert export()==first
+    print("Passed favorite brushes, save, recall, document switch, replace, clear and denial")
+
+    # A broad nib changes the cap shape as well as the sweep width.
+    load(LEAF)
+    click("Brushes, Ink","Blob")
+    page.get_by_title(re.compile("^Tune")).click()
+    def nib_value(label,value):
+        button(label).evaluate("""(slider,value) => {
+            slider.valueAsNumber=value;
+            slider.dispatchEvent(new Event('input',{bubbles:true}));
+        }""",value)
+        expect(button(label)).to_have_value(str(value))
+    nib_value("Nib angle",0.5)
+    nib_value("Nib roundness",0.25)
+    capture("broad")
+    click("Done","Brushes, Blob")
+    page.mouse.move(300,300)
+    page.mouse.down()
+    page.mouse.move(600,300,steps=4)
+    expect_red((292,300,0,65),(450,301,0,65),(450,305,235,255))
+    capture("broad-live")
+    page.mouse.up()
+    expect_red((292,300,0,65),(450,301,0,65),(450,305,235,255))
+    page.mouse.click(350,200)
+    expect_red((358,200,0,65),(350,205,235,255))
+    broad = export("broad")
+    assert len(paths(broad)) == 3 and all(d.endswith("Z") for d in paths(broad)[1:])
+    click("Undo")
+    assert len(paths(export())) == 2
+    click("Redo")
+    reload()
+    assert export() == broad
+    load(export(title=EDITABLE))
+    assert export() == broad
+    click("Brushes, Ink","Blob")
+    page.get_by_title(re.compile("^Tune")).click()
+    page.set_viewport_size(dict(width=360,height=760))
+    for label in ("Nib angle","Nib roundness","Minimum pressure width","Speed response","Done","Reset"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    nib_value("Nib angle",0.75)
+    nib_value("Nib roundness",0.25)
+    capture("broad-narrow")
+    click("Done","Brushes, Blob")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    expect_red((350,200,0,65),(450,301,0,65))
+    page.mouse.click(655,220)
+    expect_red((660,225,0,65),(660,215,235,255))
+    rotated_dot = export("nib-angle")
+    click("Brushes, Blob","Mirror","Brushes, Blob")
+    page.mouse.move(240,410)
+    page.mouse.down()
+    expect_red((245,415,0,65),(779,415,0,65),(789,415,235,255))
+    page.mouse.up()
+    mirrored_nib = export()
+    assert len(paths(mirrored_nib)) == len(paths(rotated_dot))+2
+    expect_red((245,415,0,65),(779,415,0,65),(789,415,235,255))
+    click("Undo","Brushes, Blob","Flip X","Flip Y","Both")
+    page.get_by_title(re.compile("^Tune")).click()
+    click("Reset","Done","Brushes, Blob")
+    page.mouse.click(750,220)
+    expect_red((755,215,0,65))
+    click("Undo")
+    assert export() == rotated_dot
+    print("Passed elliptical Blob tip preview, editable geometry, rotated contact, reset and replay")
+
+    # Merge an adjacent fill in the same layer, preserving the entire silhouette.
+    load(LEAF)
+    click("Brushes, Ink","Blob","Merge")
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(page.locator("canvas")).to_have_attribute("width","360")
+    expect(button("Merge")).to_be_in_viewport()
+    assert button("Merge").bounding_box()["width"] >= 44
+    capture("blob-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    click("Brushes, Blob")
+    drag(200,356,600,356)
+    base_fill = export()
+    assert len(paths(base_fill)) == 2
+    page.mouse.move(400,236)
+    page.mouse.down()
+    page.mouse.move(400,476,steps=5)
+    expect_red((400,430,0,65))
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert export() == base_fill
+    drag(400,236,400,476)
+    expect_red((220,356,0,65),(400,470,0,65),(380,310,230,255))
+    union = export("blob-union")
+    assert len(paths(union)) == 2 and paths(union)[-1].count("M") == 1, paths(union)
+    capture("blob-union")
+    page.mouse.click(300,370)
+    expect_red((300,377,0,65))
+    dab = export()
+    assert len(paths(dab)) == 2 and dab != union
+    click("Undo")
+    assert export() == union
+    click("Undo")
+    assert export() == base_fill
+    click("Redo","Redo")
+    reload()
+    assert export() == dab
+    click("Undo")
+    click("Brushes, Ink","Blob","Merge","Brushes, Blob")
+    page.mouse.click(750,356)
+    expect(button("Redo")).to_be_disabled()
+    drag(240,240,240,446)
+    separate = export()
+    assert len(paths(separate)) == 4
+    assert paths(separate)[1] == paths(union)[1]
+    load(export(title=EDITABLE))
+    assert export() == separate
+    click("Brushes, Ink","Blob","Merge","Mirror","Brushes, Blob")
+    drag(270,300,270,410)
+    assert len(paths(export())) == 6
+    print("Passed Blob cross and tap unions, cancel, branch, disjoint neighbor and Mirror")
+
+    load(SVG+b'<rect fill="#202332" x="200" y="200" width="300" height="200"/></svg>')
+    click("Brushes, Ink","Blob","Merge","Brushes, Blob")
+    page.mouse.click(780,350)
+    click("Undo")
+    page.mouse.click(350,350)
+    expect(button("Redo")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    page.mouse.click(505,350)
+    expect_red((512,350,0,65))
+    assert len(paths(export())) == 1
+    expect(button("Redo")).to_be_disabled()
+    print("Passed contained Blob no-op and subsequent edge merge")
+
+    # The Blob brush paints the nib area, including a tap and mirrored copies.
+    load(LEAF)
+    click("Brushes, Ink","Blob","Brushes, Blob")
+    initial = export()
+    def blob_pen(stop):
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x,p] of [["pointerdown",300,.2],["pointermove",400,.45],
+                                       ["pointermove",500,.8],[stop,600,1]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:54,
+                    clientX:x,clientY:350,button:0,buttons:1,pressure:p}));
+            }
+        }""",stop)
+    blob_pen("pointercancel")
+    assert export() == initial
+    blob_pen("pointerup")
+    expect_red((310,357,236,255),(583,357,0,65))
+    varied = export()
+    assert "C" in paths(varied)[-1] and paths(varied)[-1].rstrip().endswith("Z")
+    click("Undo")
+    assert export() == initial
+    page.mouse.click(350,200)
+    click("Brushes, Blob","Mirror","Brushes, Blob")
+    drag(100,360,385,360)
+    expect_red((350,200,0,65),(220,369,0,65),(804,369,0,65))
+    filled = export("blob")
+    assert len(paths(filled)) == 4
+    for path in ET.fromstring(filled).findall(".//{*}path")[1:]:
+        assert path.get("fill") == "rgb(32,35,50)" and "C" in path.get("d")
+    click("Undo")
+    assert len(paths(export())) == 2
+    click("Redo")
+    reload()
+    assert export() == filled
+    load(export(title=EDITABLE))
+    assert export() == filled
+    click("Edit")
+    page.mouse.click(350,200)
+    expect(button("Path")).to_be_visible()
+    capture("blob")
+    click("Edit","Brushes, Ink","Blob","Brushes, Blob")
+    page.mouse.move(300,300)
+    page.mouse.down()
+    for x,y in ((700,300),(700,505),(300,505),(300,300)):
+        page.mouse.move(x,y,steps=3)
+    page.mouse.up()
+    expect(page.get_by_text("Kept freehand ink",exact=True)).to_be_visible()
+    loop = export("blob-fallback")
+    stroke = ET.fromstring(loop).findall(".//{*}path")[-1]
+    assert float(stroke.get("stroke-width")) == 22
+    assert paths(loop)[:-1] == paths(filled)
+    assert stroke.get("fill") == "none"
+    check_close(numbers(stroke.get("d"))[::6],[300,700,700,300,300])
+    check_close(numbers(stroke.get("d"))[1::6],[244,244,449,449,244])
+    assert len(numbers(stroke.get("d"))) == 26
+    reload()
+    assert export() == loop
+    print("Passed Blob pen pressure, cancel, dot, mirrored silhouettes, editable nodes and hole fallback")
+
+    # At phone width every tool must have its own hit target.
+    page.set_viewport_size(dict(width=370,height=800))
+    click("Brushes, Ink")
+    for title in ("Ink","Sketch","Taper","Angle","Fill","Pen","Shape","Tilt","Pencil","Blob"):
+        expect(button(title)).to_be_in_viewport()
+        button(title).click(trial=True)
+        assert button(title).bounding_box()["width"] >= 44
+    capture("compact-brush")
+    click("Blob","Ink","Brushes, Ink")
+    drag(85,400,295,400)
+    click("Edit")
+    page.mouse.click(85,400)
+    click("Width","Grow","Copy width")
+    click("Width","Reverse")
+    for title in ("Copy width","Recall","Reverse","Apply","Cancel"):
+        expect(button(title)).to_be_in_viewport()
+        button(title).click(trial=True)
+    capture("compact-width")
+    click("Cancel","Width")
+    for title in ("Trim","Warp","Simplify"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    click("Simplify")
+    expect(button("Apply")).to_be_enabled()
+    click("Brush")
+    page.mouse.click(127,400)
+    expect(button("Apply")).to_be_enabled()
+    for title in ("Clear","All","Apply","Cancel","Original"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    capture("simplify-ink-compact")
+    click("Cancel","Width","Local")
+    page.mouse.click(169,400)
+    drag(169,440,169,460)
+    expect(button("Apply")).to_be_enabled()
+    capture("grips-compact")
+    click("Cancel","Width","Trim")
+    for title in ("Point A","Point B","Start","End","Erase","Keep","Apply","Cancel"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    page.mouse.click(132,400)
+    page.mouse.click(201,400)
+    expect(button("Apply")).to_be_enabled()
+    capture("compact-trim")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed compact brush and borrowed width targets")
+
+    # Underpainting must stay behind the orange block throughout the gesture.
+    load(PAIR)
+    original = export()
+    click("Layers, layer 1","Draw behind","Layers, layer 1")
+    def behind_pen(stop):
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",250],["pointermove",420],[stop,810]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:57,
+                    clientX:x,clientY:296,button:0,buttons:1,pressure:1}));
+            }
+        }""",stop)
+    behind_pen("pointercancel")
+    assert export() == original
+    page.mouse.move(210,296)
+    page.mouse.down()
+    page.mouse.move(810,296,steps=6)
+    expect_red((430,296,232,237),(702,296,29,35))
+    capture("behind-live")
+    page.mouse.up()
+    behind = export("behind")
+    assert paths(behind)[1:] == paths(original)
+    expect_red((430,296,232,237),(702,296,29,35))
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == behind
+    click("Undo","Layers, layer 1","Draw behind","Adjust opacity")
+    slider("Layer opacity",0.5)
+    click("Apply","Layers, layer 1","Brushes, Ink","Pencil","Mirror","Brushes, Pencil")
+    page.mouse.move(105,296)
+    page.mouse.down()
+    page.mouse.move(490,296,steps=7)
+    expect_red((430,296,240,249),(850,296,130,150))
+    capture("behind-opacity")
+    page.mouse.up()
+    layered = export()
+    assert len(paths(layered)) == 4 and paths(layered)[2:] == paths(original)
+    expect_red((430,296,240,249),(850,296,130,150))
+    click("Undo")
+    assert paths(export()) == paths(original)
+    click("Redo")
+    reload()
+    assert export() == layered
+    load(export(title=EDITABLE))
+    assert export() == layered
+    drag(210,296,810,296)
+    expect_red((430,296,130,150))
+    assert paths(export())[:-1] == paths(layered)
+    print("Passed Draw behind, live overlap, cancel, opacity, mirror, normal mode and replay")
+
+    # Cut several lines twice. Cancellation must also discard the staged trail.
+    load(LEAF)
+    for y in (280,360):
+        drag(120,y,880,y)
+    whole = export()
+    click("Eraser","Cut ink")
+    page.mouse.move(320,170)
+    page.mouse.down()
+    page.mouse.move(320,420)
+    expect_red((320,280,75,130))
+    capture("cut-preview")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect_red((320,280,0,60))
+    assert export() == whole
+    page.mouse.move(320,170)
+    page.mouse.down()
+    page.mouse.move(320,420)
+    page.mouse.move(600,420)
+    page.mouse.move(600,205)
+    page.mouse.up()
+    expect_red(*[(x,y,250,255) for y in (280,360) for x in (320,600)],
+               *[(x,y,0,60) for y in (280,360) for x in (306,333,580,622)])
+    split_ink = export("cut-ink")
+    assert len(paths(split_ink)) == 7 and paths(split_ink)[0] == paths(whole)[0]
+    click("Undo")
+    assert export() == whole
+    click("Redo")
+    reload()
+    assert export() == split_ink
+    click("Undo")
+    assert export() == whole
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == split_ink
+    click("Eraser","Cut ink")
+    drag(167,120,167,250)  # leave the filled path alone
+    assert export() == split_ink
+    page.set_viewport_size(dict(width=360,height=760))
+    expect(page.locator("canvas")).to_have_attribute("width","360")
+    for label in ("Whole","Cut ink","Eraser diameter"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("cut-compact")
+    click("Whole")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    page.mouse.click(410,280)
+    expect_red((410,280,250,255),(410,360,0,60))
+    assert len(paths(export())) == 6
+    click("Undo")
+    assert export() == split_ink
+    print("Passed pressure eraser, multiple cuts, cancel, undo, replay, compact controls and whole mode")
+
+    # Trim a stroke in reverse tap order with another mark painted above.
+    load(LEAF)
+    drag(120,280,880,280)
+    drag(725,180,725,455)
+    whole = export()
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Trim")
+    page.mouse.click(600,280)
+    page.mouse.click(450,350)
+    expect(button("Apply")).to_be_disabled()
+    page.mouse.click(320,280)
+    expect_red((500,280,236,255),(230,280,0,60),(690,280,0,60))
+    capture("trim")
+    click("Keep span")
+    expect_red((500,280,0,60),(230,280,236,255),(690,280,236,255))
+    click("Point A","End","Point B","Start")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel")
+    assert export() == whole
+    click("Width","Trim")
+    page.mouse.click(320,280)
+    page.mouse.click(600,280)
+    click("Apply")
+    cut = export("trimmed")
+    assert len(paths(cut)) == len(paths(whole))+1 and paths(cut)[-1] == paths(whole)[-1]
+    click("Undo")
+    assert export() == whole
+    click("Redo")
+    reload()
+    assert export() == cut
+    load(export(title=EDITABLE))
+    assert export() == cut
+    click("Edit")
+    page.mouse.click(600,280)
+    click("Width","Trim","Start","Keep span")
+    page.mouse.click(701,280)
+    click("Apply")
+    cropped = export()
+    assert len(paths(cropped)) == len(paths(cut)) and cropped != cut
+    reload()
+    assert export() == cropped
+    print("Passed Trim, Keep span, reverse taps, depth, cancel, history and recovery")
+
+    # Collapse redundant samples and keep a useful control for Both tips.
+    load(LEAF)
+    page.mouse.move(120,280)
+    page.mouse.down()
+    page.mouse.move(880,280,steps=64)
+    page.mouse.up()
+    raw = export()
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Simplify")
+    expect(page.get_by_text("65 → 3 samples",exact=True)).to_be_visible()
+    click("Brush")
+    expect(button("Apply")).to_be_disabled()
+    page.mouse.move(215,280)
+    page.mouse.down()
+    page.mouse.move(310,280)
+    expect_guide(200,272,120,16,40)
+    capture("brush-ink")
+    page.mouse.up()
+    expect(button("Apply")).to_be_enabled()
+    click("Clear")
+    expect(button("Apply")).to_be_disabled()
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x] of [["pointerdown",405],["pointermove",595],["pointercancel",595]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:43,
+                clientX:x,clientY:280,button:0,buttons:1,pressure:.5}));
+        }
+    }""")
+    expect(button("Apply")).to_be_disabled()
+    drag(215,280,310,280)
+    page.mouse.click(785,280)
+    expect(page.get_by_text("65 → 47 samples",exact=True)).to_be_visible()
+    click("Original","Preview","Apply")
+    partial = export("local-ink")
+    # WebKit rounds some pointer positions to whole pixels.
+    source_x = numbers(paths(raw)[1])[::2]
+    assert numbers(paths(partial)[1])[::2] == source_x[:6]+source_x[19:54]+source_x[59:]
+    reload()
+    assert export() == partial
+    click("Undo")
+    assert export() == raw
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Simplify","Brush","All")
+    expect(page.get_by_text("65 → 3 samples",exact=True)).to_be_visible()
+    click("Fine · ¼ pt","Original")
+    expect(button("Apply")).to_be_disabled()
+    click("Preview","Bold · 3 pt","Cancel")
+    assert export() == raw
+    click("Width","Simplify","Apply")
+    sparse = export("reduce-ink")
+    assert len(paths(sparse)) == 2 and len(sparse) < len(raw)
+    check_close(numbers(paths(sparse)[1]),[120,224,500,224,880,224])
+    assert len(numbers(paths(raw)[1])) == 130
+    assert paths(sparse)[0] == paths(raw)[0]
+    click("Undo")
+    assert export() == raw
+    click("Redo")
+    reload()
+    assert export() == sparse
+    load(export(title=EDITABLE))
+    assert export() == sparse
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width")
+    expect(button("Simplify")).to_be_disabled()
+    click("Both tips","Apply")
+    assert export() != sparse
+    click("Undo")
+    assert export() == sparse
+    print("Passed pressure Simplify, exact endpoints, Both tips, history and reopen")
+
+    # Measure the strongest actual pen contact, ignoring release pressure.
+    def sculpt(y, peak):
+        page.evaluate("""([start, peak]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,dy,pressure] of [["pointerdown",0,.1],["pointermove",60,peak],
+                    ["pointermove",100,.15],["pointerup",100,0]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:44,
+                    clientX:424,clientY:start+dy,button:0,buttons:type==="pointerup"?0:1,pressure}));
+            }
+        }""",[y,peak])
+
+    load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
+    click("Edit")
+    page.mouse.click(150,256)
+    click("Path","Redraw","Warp")
+    sculpt(256,.65)
+    expect_red((440,330,245,255))
+    click("Pressure")
+    expect_red((440,330,0,64),(440,305,245,255))
+    sculpt(256,.25)
+    expect_red((440,305,0,64),(440,270,245,255))
+    drag(424,256,424,356)
+    expect_red((440,330,245,255))
+    click("Cancel","Done")
+    print("Passed Warp pen peak, lighter repeat and mouse fallback")
+
+    # Bend freehand ink, then use Width without expanding the outline.
+    load(LEAF)
+    page.mouse.move(120,280)
+    page.mouse.down()
+    page.mouse.move(880,280)
+    page.mouse.up()
+    whole = export()
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Warp","Pressure")
+    sculpt(280,.5)
+    expect_red((430,329,0,65),(430,380,245,255))
+    click("Pressure")
+    expect_red((430,329,245,255),(430,379,0,65))
+    drag(424,280,424,355)
+    expect_red((430,280,245,255),(430,354,0,65),(720,280,0,65))
+    capture("warp-ink")
+    click("Original")
+    expect_red((430,280,0,65),(430,354,245,255))
+    click("Preview","Twirl")
+    expect(button("Apply")).to_be_enabled()
+    click("Cancel")
+    assert export() == whole
+    click("Width","Warp")
+    drag(424,280,424,355)
+    click("Apply")
+    shaped = export("warp-ink")
+    assert paths(shaped)[0] == paths(whole)[0] and len(paths(shaped)) == 2
+    reload()
+    assert export() == shaped
+    click("Undo")
+    assert export() == whole
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == shaped
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Both tips")
+    expect(button("Warp")).to_be_disabled()
+    click("Apply")
+    assert export() != shaped
+    click("Undo")
+    assert export() == shaped
+    page.mouse.click(120,280)
+    click("Width","Trim")
+    page.mouse.click(424,355)
+    page.mouse.click(570,280)
+    expect(button("Apply")).to_be_enabled()
+    click("Cancel")
+    assert export() == shaped
+    print("Passed pressure Warp, sparse sweep, comparison, Width, Trim, undo and recovery")
+
+    # Warp a long edge without moving the corner nodes.
+    load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
+    straight = export()
+    click("Edit")
+    page.mouse.click(150,256)
+    click("Path","Redraw","Warp")
+    drag(450,390,450,440)
+    expect(button("Apply")).to_be_disabled()
+    drag(450,256,450,356)
+    expect(button("Apply")).to_be_enabled()
+    expect_red((466,300,245,255),(575,300,0,64))
+    capture("warp")
+    click("Original")
+    expect_red((466,300,0,64))
+    expect(button("Apply")).to_be_disabled()
+    click("Preview")
+    slider("Warp strength",0.25)
+    expect_red((466,300,0,64))
+    slider("Warp radius",0.9)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Draw","Warp")
+    drag(158,306,158,365)
+    expect(button("Apply")).to_be_enabled()
+    expect(button("Pressure")).to_be_in_viewport()
+    button("Pressure").click(trial=True)
+    capture("warp-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Redraw","Warp")
+    drag(450,256,450,356)
+    click("Cancel","Done")
+    assert export() == straight
+    click("Path","Redraw","Warp")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,y] of [["pointerdown",256],["pointermove",356],["pointercancel",356]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:42,
+                clientX:450,clientY:y,button:0,buttons:1,pressure:.5}));
+        }
+    }""")
+    expect(button("Apply")).to_be_disabled()
+    drag(450,256,450,356)
+    click("Apply","Done")
+    bent = export("warp")
+    assert "C" in paths(bent)[0]
+    reload()
+    assert export() == bent
+    click("Undo")
+    assert export() == straight
+    click("Redo")
+    assert export() == bent
+    load(export(title=EDITABLE))
+    assert export() == bent
+    print("Passed Warp, original comparison, strength, cancel, undo, recovery and editable save")
+
+    # Sculpt the same edge by scaling or rotating points about the pen.
+    load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
+    unswept = export()
+    click("Edit")
+    page.mouse.click(150,256)
+    click("Path","Redraw","Warp","Pinch")
+    drag(450,230,546,230)
+    expect_red((458,252,0,64))
+    click("Swell")
+    expect_red((458,264,245,255))
+    capture("swell")
+    click("Twirl")
+    expect(button("Apply")).to_be_enabled()
+    capture("twirl")
+    click("Original")
+    expect_red((458,252,245,255),(458,264,0,64))
+    click("Preview","Apply","Done")
+    twist = export("twirl")
+    reload()
+    assert export() == twist
+    click("Undo")
+    assert export() == unswept
+    click("Edit")
+    page.mouse.click(150,256)
+    click("Path","Redraw","Warp","Twirl")
+    drag(450,230,450,330)
+    expect(button("Apply")).to_be_disabled()
+    drag(450,230,354,230)
+    click("Apply","Done")
+    assert export() != twist
+    click("Undo")
+    assert export() == unswept
+    print("Passed Pinch, Swell, two-way Twirl, recovery and undo")
+
+    # Warp adjacent contours together while preserving a detached island.
+    load(SVG + b'<path fill="#125e98" fill-rule="evenodd" '
+         b'd="M100 100H650V450H100Z M240 150H510V400H240Z M740 130H810V200H740Z"/></svg>')
+    letters = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Warp")
+    expect(button("Redraw")).to_have_count(0)
+    drag(375,181,375,241)
+    expect_red((365,172,245,255),(365,224,0,64),(775,216,0,64))
+    click("Original")
+    expect_red((365,172,0,64),(365,224,245,255))
+    click("Cancel","Done")
+    assert export() == letters
+    page.mouse.click(100,156)
+    click("Path","Warp")
+    drag(375,181,375,241)
+    click("Apply","Done")
+    sculpt = export("warp-compound")
+    loops = paths(sculpt)[0].split("M")[1:]
+    assert len(loops)==3 and all("C" in part for part in loops[:2])
+    assert loops[2] == paths(letters)[0].split("M")[-1]
+    reload()
+    assert export() == sculpt
+    click("Undo")
+    assert export() == letters
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == sculpt
+    print("Passed Warp across two contours, island preservation, undo and recovery")
+
+    # Give each local SVG instance its own paint, transform and edit history.
+    load(SVG+b'<defs><rect id="tile" transform="translate(20 10)" width="120" height="90"/></defs>'
+         b'<use href="#tile" fill="#125e98" x="100" y="120"/>'
+         b'<g xmlns:link="http://www.w3.org/1999/xlink" fill="#eb7740" transform="translate(400 100)">'
+         b'<use link:href="#tile" x="40" y="15" transform="scale(2)"/></g></svg>')
+    expect_red((140,200,0,64),(550,250,210,245))
+    tiles = export()
+    a, b = paths(tiles)
+    check_close(numbers(a)[:2],[120,130])
+    check_close(numbers(b)[:2],[520,150])
+    load(export(title=EDITABLE))
+    assert export() == tiles
+    click("Edit")
+    page.mouse.click(520,206)
+    drag(520,206,550,225)
+    edited = export()
+    assert paths(edited)[0] == a and paths(edited)[1] != b
+    reload()
+    assert export() == edited
+    click("Undo")
+    assert export() == tiles
+    print("Passed SVG reuse, instance inheritance, independent editing, reopen and undo")
+
+    # Reposition a multi-path motif with local and inherited colors.
+    load(SVG+b'<defs><g id="badge" transform="translate(20 10)"><rect width="120" height="90"/>'
+         b'<g transform="translate(20 20)"><path d="M0 0H80V50H0Z" fill="white"/></g></g></defs>'
+         b'<use href="#badge" fill="#125e98" x="100" y="120"/>'
+         b'<use href="#badge" fill="#eb7740" x="500" y="120"/></svg>')
+    expect_red((130,210,0,64),(155,230,250,255),(530,210,210,245),(555,230,250,255))
+    badges = export()
+    assert len(paths(badges)) == 4
+    load(export(title=EDITABLE))
+    assert export() == badges
+    click("Edit")
+    page.mouse.click(540,206)
+    drag(540,206,560,225)
+    assert paths(export())[:3] == paths(badges)[:3] and paths(export())[3] != paths(badges)[3]
+    reload()
+    click("Undo")
+    assert export() == badges
+    print("Passed SVG group instances, nested paint and independent child editing")
+
+    # Import signed SVG dash offsets as an editable compound.
+    source = (SVG+b'<g fill="none" transform="translate(10 10)" stroke="#125e98" stroke-width="8" '
+              b'stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="24,16">'
+              b'<path style="stroke-dashoffset:-8" d="M190 190H700"/></g></svg>')
+    load(source)
+    expect_red((200,256,236,255),(220,256,0,64),(240,256,236,255),(260,256,0,64))
+    expanded = export("import-dashes")
+    assert paths(expanded)[0].count("M") == 13 and len(paths(expanded)) == 1
+    load(export(title=EDITABLE))
+    assert export() == expanded
+    click("Edit")
+    page.mouse.click(220,256)
+    click("Path","Break apart")
+    assert len(paths(export())) == 13
+    reload()
+    assert len(paths(export())) == 13
+    click("Undo")
+    assert export() == expanded
+    print("Passed signed SVG dash offset, round caps, editable reopen, break apart and recovery")
+
+    # Fit a dashed outline to a loop and expand a stroke in place.
+    def dash_art(d):
+        return (SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" '
+                b'stroke-linejoin="round" d="'+d+b'"/></svg>')
+
+    load(dash_art(b"M200 200H710"))
+    original = export()
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path","Dash")
+    expect_red((212,256,0,64),(232,256,236,255))
+    click("Original")
+    expect_red((232,256,0,64))
+    expect(button("Expand")).to_be_disabled()
+    click("Preview")
+    slider("Dash phase",0.5)
+    expect_red((212,256,236,255),(232,256,0,64))
+    click("Dots","Fit")
+    expect(button("Dash length")).to_be_disabled()
+    expect(button("Dash phase")).to_be_hidden()
+    expect_red((200,256,0,64),(710,256,0,64))
+    click("Cancel")
+    assert export() == original
+    click("Dash","Expand")
+    dashed = export("dashes")
+    assert paths(dashed)[0].count("M") == 13 and len(paths(dashed)) == 1
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == dashed
+    load(export(title=EDITABLE))
+    assert export() == dashed
+    click("Edit")
+    page.mouse.click(212,256)
+    click("Path","Break apart")
+    assert len(paths(export())) == 13
+    click("Undo")
+    assert export() == dashed
+
+    load(dash_art(b"M200 200H600V360H200Z"))
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path","Dash","Fit")
+    expect_red((200,256,0,64),(220,256,236,255),(600,416,0,64))
+    capture("dashes-fit")
+    click("Expand")
+    frame = export("dash-frame")
+    assert paths(frame)[0].count("M") == 28
+    click("Undo")
+    page.mouse.click(200,256)
+    click("Path","Dash")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    # Resizing cancels the uncommitted contour preview and keeps the node.
+    click("Dash")
+    slider("Dash phase",0.25)
+    click("Dots","Fit")
+    expect(button("Dash phase")).to_be_hidden()
+    expect(button("Fit")).to_have_attribute("aria-pressed","true")
+    expect(page.get_by_text("Fit to corners",exact=True)).to_be_visible()
+    capture("dashes-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Dash","Dots","Fit","Expand")
+    assert paths(export("dots-frame"))[0].count("M") == 70
+    print("Passed dash preview, phase, outline expansion, fitted corners, dots, break apart and recovery")
+
+    # Dash lengths are measured on the centerline, before adding caps.
+    for cap in ("Butt","Square"):
+        load(dash_art(b"M200 200H710"))
+        before = export()
+        click("Edit")
+        page.mouse.click(200,256)
+        click("Path","Dash",cap,"Miter")
+        if cap == "Butt":
+            expect_red([197,253,245,255],[222,253,16,20])
+        else:
+            expect_red([197,253,16,20],[222,253,16,20])
+        click("Expand")
+        ends = export("dash-"+cap.lower())
+        assert paths(ends)[0].count("M") == 13 and "C" not in paths(ends)[0]
+        click("Undo")
+        assert export() == before
+        click("Redo")
+        reload()
+        assert export() == ends
+    load(dash_art(b"M200 200H600V360H200Z"))
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path","Dash","Fit","Butt","Miter","Expand")
+    squared = export("dash-corners")
+    assert paths(squared)[0].count("M") == 28
+    click("Undo")
+    page.mouse.click(200,256)
+    click("Path","Dash","Butt","Dots")
+    expect(button("Butt")).to_be_disabled()
+    click("Square","Fit","Expand")
+    assert paths(export("dots-square"))[0].count("M") == 70
+    rows = (SVG+b'<defs><path id="row" d="M100 100H355"/></defs><g transform="scale(2)" '
+            b'fill="none" stroke="#125e98" stroke-width="4" stroke-dasharray="12 8">'
+            b'<use href="#row"/><use href="#row" y="40" stroke-linecap="square"/></g></svg>')
+    load(rows)
+    pair = export("dash-import")
+    assert len(paths(pair)) == 2 and all(d.count("M") == 13 for d in paths(pair))
+    load(export(title=EDITABLE))
+    assert export() == pair
+    print("Passed butt and square dashes, mitered corners, square dots and inherited SVG styles")
+
+    def match_native_dashes(reference, saved):
+        # Independent native SVG rasterization catches corner and zero-dash
+        # behavior that varies across renderers. Both fixtures use integer
+        # coordinates. WebKit adds a one-level alpha fringe to square
+        # dots, so compare premultiplied components over the entire page.
+        sized = saved.replace(b"<svg ",b'<svg width="1024" height="652" ',1)
+        assert page.evaluate("""async sources => {
+            const paint = async data => {
+                const image = new Image();
+                image.src = 'data:image/svg+xml;base64,' + data;
+                await image.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = 1024;
+                canvas.height = 652;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(image,0,0);
+                return ctx.getImageData(0,0,1024,652).data;
+            };
+            const [a,b] = await Promise.all(sources.map(paint));
+            for (let i=0; i<a.length; i+=4) {
+                if (Math.abs(a[i+3]-b[i+3]) > 1) return false;
+                for (let c=i; c<i+3; ++c) {
+                    if (Math.abs(a[c]*a[i+3] - b[c]*b[i+3]) > 255) return false;
+                }
+            }
+            return true;
+        }""", [base64.b64encode(data).decode() for data in (reference,sized)])
+
+    # Mix three independent pairs, change the middle one, and keep the
+    # same preview when switching back to the cap and join controls.
+    load(dash_art(b"M200 200H710"))
+    original = export()
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path","Dash","Pairs")
+    expect(button("Remove pair")).to_be_disabled()
+    click("Add pair","Add pair")
+    expect(button("Add pair")).to_be_disabled()
+    click("Pair 2","Dots")
+    expect(button("Dash length")).to_be_disabled()
+    click("Pair 3")
+    expect(button("Dash length")).to_be_enabled()
+    slider("Dash gap",0.5)
+    click("Remove pair","Pair 2","Add pair","Ends")
+    expect(button("Butt")).to_be_disabled()
+    click("Square","Pairs")
+    expect_red((240,256,16,20),(251,256,240,255),(258,256,16,20))
+    capture("dash-pairs")
+    click("Original")
+    expect_red((251,256,16,20))
+    click("Preview","Expand")
+    marks = export("dash-pairs")
+    match_native_dashes(SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="square" '
+                        b'stroke-dasharray="24 16 0 16 2 16" d="M200 200H710"/></svg>',marks)
+    assert len(paths(marks)) == 1 and paths(marks)[0].count("M") == 21
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == marks
+    load(export(title=EDITABLE))
+    assert export() == marks
+    load(dash_art(b"M200 200H710"))
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Dash","Pairs","Add pair","Dots","Fit")
+    expect(button("Pair 2")).to_have_attribute("aria-pressed","true")
+    expect(page.get_by_text("Fit to ends",exact=True)).to_be_visible()
+    capture("dash-pairs-compact")
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export() == original
+    art = (SVG+b'<g fill="none" stroke="#125e98" stroke-width="8" stroke-dasharray="24px, 16 8" '
+           b'stroke-dashoffset="-8"><path d="M200 200H710"/>'
+           b'<rect x="200" y="280" width="400" height="160" fill="#fbce72" '
+           b'stroke-dasharray="24 16 8 16" stroke-dashoffset="0"/></g></svg>')
+    load(art)
+    mixed = export("dash-array")
+    match_native_dashes(art,mixed)
+    assert len(paths(mixed)) == 3 and paths(mixed)[1].count("M") == 1
+    load(export(title=EDITABLE))
+    assert export() == mixed
+    load(SVG+b'<ellipse cx="320" cy="240" rx="100" ry="70" fill="none" stroke="#125e98" '
+         b'stroke-width="8" stroke-linecap="square" stroke-dasharray="0 30"/></svg>')
+    assert 17 <= paths(export("dots-ellipse"))[0].count("M") <= 19
+    print("Passed multi-pair editor, mixed dots, compact cancel, odd SVG list, dashed fill, ellipse and recovery")
+
+    # Convert an open Pen stroke to editable variable width ink.
+    load(SVG + b'<path fill="none" stroke="#125e98" stroke-width="24" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M200 200H712"/></svg>')
+    original = export()
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path","Width")
+    expect(button("Trim")).to_be_disabled()
+    expect_red((200,264,236,255),(456,264,0,64),(712,264,236,255))
+    capture("to-ink-preview")
+    click("Grow","Copy width")
+    assert export() == original
+    click("Width","Reverse")
+    expect_red((200,264,0,64),(712,264,236,255))
+    click("Local")
+    page.mouse.click(300,256)
+    drag(300,296,300,324)
+    # Keep the pixel check off the new handle's guide.
+    expect_red((307,279,0,64),(456,279,236,255))
+    slider("Stroke width scale",0.65)
+    expect_red((307,279,0,64),(456,279,236,255))
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == original
+    click("Width","To ink")
+    expect(button("Width")).to_be_visible()
+    pressure = export("to-ink")
+    radii = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(pressure)[0])][::2]
+    assert len(radii) == 129
+    check_close([radii[0],radii[64],radii[-1]], [1.2,12,1.2])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == pressure
+    editable = export(title=EDITABLE)
+    click("Undo")
+    assert export() == original
+    load(editable)
+    click("Edit")
+    page.mouse.click(456,256)
+    click("Width","Uniform","Apply")
+    assert 'stroke-width="24' in export().decode()
+    print("Passed Pen width preview, local retarget, borrowed taper, conversion, undo and reload")
+
+    # Borrow a taper without applying it to the source.
+    load(LEAF)
+    drag(120,200,895,200)
+    page.mouse.move(120,390)
+    page.mouse.down()
+    page.mouse.move(760,390,steps=19)
+    page.mouse.up()
+    unchanged = export()
+    click("Edit")
+    page.mouse.click(120,200)
+    click("Width")
+    expect(button("Recall")).to_be_disabled()
+    click("Grow","Copy width")
+    expect(button("Width")).to_be_visible()
+    assert export() == unchanged
+    page.mouse.click(120,390)
+    click("Width","Recall")
+    slider("Stroke width scale",0.85)
+    expect_red((740,397,0,64),(125,397,236,255))
+    click("Reverse")
+    expect_red((740,397,236,255),(125,397,0,64))
+    capture("borrowed-width")
+    click("Cancel")
+    assert export() == unchanged
+    click("Width","Reverse","Apply")
+    borrowed = export("borrowed")
+    assert paths(borrowed)[:-1] == paths(unchanged)[:-1]
+    widths = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(borrowed)[-1])][::2]
+    assert len(widths) >= 16 and widths == sorted(widths,reverse=True)
+    check_close([widths[-1]],[widths[0]/10])
+    click("Undo")
+    assert export() == unchanged
+    click("Redo")
+    reload()
+    assert export() == borrowed
+    click("Edit")
+    page.mouse.click(120,390)
+    click("Width")
+    expect(button("Recall")).to_be_disabled()
+    click("Cancel")
+    load(export(title=EDITABLE))
+    assert export() == borrowed
+    print("Passed borrowed pressure, reverse, cancel, exact history and recovery without clipboard")
+
+    load(LEAF)
+    page.mouse.move(120,280)
+    page.mouse.down()
+    page.mouse.move(900,280,steps=26)
+    page.mouse.up()
+    plain_stroke = export()
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Local")
+    # Pull either grip and ignore motion parallel to the stroke.
+    page.mouse.click(510,280)
+    drag(510,320,566,320)
+    expect(button("Apply")).to_be_disabled()
+    page.mouse.move(510,320)
+    page.mouse.down()
+    page.mouse.move(535,352,steps=4)
+    expect(button("Apply")).to_be_disabled()
+    expect_red((526,287,0,64),(220,287,236,255))
+    capture("width-grips")
+    page.mouse.up()
+    expect(button("Apply")).to_be_enabled()
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,y] of [["pointerdown",208],["pointermove",240],["pointercancel",240]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:48,
+                clientX:510,clientY:y,button:0,buttons:1,pressure:.5}));
+        }
+    }""")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((526,287,0,64))
+    drag(510,208,510,224)
+    expect_red((526,287,236,255),(526,284,0,64))
+    click("Apply")
+    pulled = export("grip-width")
+    radii = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(pulled)[-1])][::2]
+    assert len(radii) == 27
+    expected = []
+    for i in range(27):
+        u = max(0,1-abs(i-13)/6.5)
+        expected.append(round(3*(1+u*u*(3-2*u)),3))
+    check_close(radii,expected)
+    reload()
+    assert export() == pulled
+    click("Undo")
+    assert export() == plain_stroke
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Local")
+    slider("Stroke width scale",0.8)
+    slider("Width reach",0.25)
+    page.mouse.click(510,280)
+    capture("local-width")
+    click("Apply")
+    localized = export("localized")
+    regions = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(localized)[-1])][::2]
+    assert len(regions) >= 20 and max(regions) > 3*min(regions)
+    assert regions.index(max(regions)) == len(regions)//2
+    check_close([regions[0],regions[1],regions[-1]],[min(regions)]*3)
+    click("Undo")
+    assert export() == plain_stroke
+    click("Redo")
+    reload()
+    assert export() == localized
+    load(export(title=EDITABLE))
+    assert export() == localized
+    click("Layers, layer 1","+90°","Layers, layer 1","Edit")
+    page.mouse.click(614,380)
+    click("Width","Local")
+    page.mouse.click(614,380)
+    drag(654,380,686,380)
+    expect(button("Apply")).to_be_enabled()
+    capture("grips-turned")
+    click("Cancel")
+    assert export() == localized
+    click("Fit")
+    print("Passed local width focus, distance falloff, intact ends, undo, redo and recovery")
+
+    load(LEAF)
+    drag(120,280,895,280)
+    baseline = export()
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Both tips")
+    slider("Stroke width scale",0.85)
+    expect_red((450,287,0,64),(125,287,236,255))
+    capture("width-preview")
+    click("Cancel")
+    expect(button("Width")).to_be_visible()
+    assert export()==baseline
+    click("Width","Both tips")
+    slider("Stroke width scale",0.85)
+    click("Apply")
+    expect(button("Width")).to_be_visible()
+    tapered = export("tapered")
+    radii = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(tapered)[-1])][::2]
+    assert len(radii)>=5 and max(radii)>9
+    check_close([radii[0],radii[-1]],[max(radii)/10]*2)
+    click("Undo")
+    assert export()==baseline
+    click("Redo")
+    reload()
+    assert export()==tapered
+    load(export("width-editable",EDITABLE))
+    assert paths(export())==paths(tapered)
+    click("Edit")
+    page.mouse.click(450,280)
+    click("Width","Uniform","Apply")
+    expect(button("Width")).to_be_visible()
+    line = ET.fromstring(export()).findall(".//{*}path")[-1]
+    check_close([float(line.get("stroke-width"))],[2*max(radii)])
+    print("Passed stroke width preview, pressure ratio, cancellation, history, editable and uniform conversion")
+
+    load(ART)
+    click("Layers, layer 1","Adjust opacity","Less opacity")
+    slider("Layer opacity",0.5)
+    expect_red((350,310,130,150))
+    capture("opacity-preview")
+    click("Cancel")
+    expect(button("Opacity 100%")).to_be_visible()
+    expect(button("Undo")).to_be_disabled()
+    expect_red((350,310,0,34))
+    click("Adjust opacity")
+    slider("Layer opacity",0.5)
+    click("Less opacity","Less opacity","Apply")
+    expect(button("Opacity 49%")).to_be_visible()
+    capture("opacity")
+    layer = export("opacity")
+    check_close([float(ET.fromstring(layer).find(".//{*}g").get("opacity"))],[0.49])
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    click("Redo")
+    reload()
+    assert export()==layer
+    print("Passed precise opacity preview, cancel, percentage steps, single undo and reload")
+
+    # Ordinary SVG uses the same reader on every host. Inherited styles and
+    # a rounded primitive turn into a single editable, double-painted path.
+    load(SVG+b'<g transform="translate(120 40)" stroke="#fa4214" stroke-width="8" '
+         b'stroke-linejoin="round" stroke-linecap="round" style="fill:#1c8875">'
+         b'<g transform="scale(2)"><rect x="20" y="20" width="120" height="80" rx="10"/>'
+         b'<circle cx="230" cy="120" r="35"/></g></g></svg>')
+    geometry = export("imported")
+    pair = ET.fromstring(geometry).findall(".//{*}path")
+    assert len(pair) == 2 and all("C" in path.get("d") for path in pair)
+    assert all(float(path.get("stroke-width")) == 16 for path in pair)
+    expect_red((200,200,25,31),(160,200,247,253),(580,296,25,31))
+    capture("imported")
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open SVG")
+    chooser.value.set_files(dict(name="Incomplete.svg",mimeType="image/svg+xml",
+        buffer=ART.replace(b"</svg>",b"<path d='M1 2C3'/></svg>")))
+    expect(page.locator("#notice")).to_contain_text("No drawing was changed")
+    assert export() == geometry
+    load(geometry)
+    assert export() == geometry
+    print("Passed ordinary SVG inheritance, nested transforms, primitives and atomic rejection")
+
+    # Stop opacity is independent of overall fill opacity, even with
+    # transparent black at one end and on a reversed radial fill.
+    for mode in ("Linear gradient","Radial gradient"):
+        load(SVG+b'<rect width="500" height="300" x="200" y="100" fill="#000000"/></svg>')
+        plain = export()
+        click("Edit")
+        page.mouse.click(200,156)
+        click("Path","Paint",mode)
+        button("Path color").fill("#0000ff")
+        drag(300,306,500,306)
+        click("Start")
+        button("Stop opacity").fill("0")
+        button("Object opacity").fill("0.5")
+        click("Add stop")
+        expect(button("Stop 1")).to_be_visible()
+        check_close([float(button("Stop opacity").input_value())],[128/255])
+        button("Path color").fill("#00ff00")
+        button("Stop opacity").fill("0.25")
+        click("Reverse","Reverse")
+        expect(button("Stop opacity")).to_have_value(re.compile(r"0\.25098.*"))
+        expect(button("Path color")).to_have_value("#00ff00")
+        check_close([float(button("Stop opacity").input_value())],[64/255])
+        expect_red((600,352,125,129))
+        click("Apply","Done")
+        linear = mode == "Linear gradient"
+        name = "fade-linear" if linear else "fade-radial"
+        faded = export(name)
+        stops = ET.fromstring(faded).findall(".//{*}stop")
+        check_close([float(node.get("stop-opacity","1")) for node in stops],[0,64/255,1])
+        assert stops[0].get("stop-color")=="rgb(0,0,0)"
+        if linear:
+            expect_red((280,306,255,255),(400,306,221,225),(550,306,125,129))
+        else:
+            expect_red((300,306,253,255),(400,306,221,225),(550,306,125,129))
+        reload()
+        assert export()==faded
+        click("Undo")
+        assert export()==plain
+        click("Redo")
+        load(export(title=EDITABLE))
+        assert export()==faded
+        load(faded)
+        assert export()==faded
+        click("Edit")
+        page.mouse.click(200,156)
+        click("Path","Paint","Stops","Remove","Reverse","End")
+        expect(button("Stop opacity")).to_have_value("0")
+        click("Solid","Cancel","Done")
+        assert export()==faded
+        page.set_viewport_size(dict(width=320,height=720))
+        page.wait_for_function("document.querySelector('canvas').width === 320")
+        click("Path","Paint","Stops")
+        expect(button("Stop opacity")).to_be_in_viewport()
+        capture(name+"-compact")
+        click("Cancel","Done")
+        page.set_viewport_size(dict(width=1024,height=768))
+        page.wait_for_function("document.querySelector('canvas').width === 1024")
+    print("Passed stop opacity, transparent black, reversal, editable and ordinary imports")
+
+    # Interior colors stay editable through reversal, drag and both SVG forms.
+    for mode in ("Linear gradient","Radial gradient"):
+        radial = mode == "Radial gradient"
+        load(ART)
+        initial = export()
+        click("Edit")
+        page.mouse.click(350,176)
+        click("Path","Paint",mode)
+        button("Path color").fill("#ffffff")
+        click("Start")
+        button("Path color").fill("#000000")
+        drag(240,296,440,296)
+        expect(button("Remove")).to_be_disabled()
+        click("Add stop")
+        expect(button("Path color")).to_have_value("#808080")
+        button("Path color").fill("#ff0000")
+        drag(340,296,290,296)
+        expect(button("Stop position")).to_have_value("0.25")
+        click("Add stop")
+        button("Path color").fill("#0000ff")
+        button("Stop position").fill("0.75")
+        click("Reverse","Stop 1")
+        expect(button("Path color")).to_have_value("#ff0000")
+        click("Reverse","Add stop","Add stop")
+        expect(button("Add stop")).to_be_disabled()
+        click("Remove","Stop 3","Stop 1","Remove")
+        expect(button("Add stop")).to_be_enabled()
+        click("Cancel","Done")
+        assert export() == initial
+        click("Path","Paint",mode)
+        button("Path color").fill("#ffffff")
+        click("Start")
+        button("Path color").fill("#000000")
+        drag(240,296,440,296)
+        click("Add stop")
+        button("Path color").fill("#ff0000")
+        drag(340,296,290,296)
+        click("Add stop")
+        button("Path color").fill("#0000ff")
+        button("Stop position").fill("0.75")
+        click("Reverse","Reverse","Apply","Done")
+        expect_red((290,296,248,255),(340,296,121,132),(390,296,0,5))
+        name = "disk-stops" if radial else "line-stops"
+        painted = export(name)
+        stops = ET.fromstring(painted).findall(".//{*}stop")
+        assert [float(s.get("offset")) for s in stops] == [0,.25,.75,1]
+        assert [s.get("stop-color") for s in stops] == ["rgb(0,0,0)","rgb(255,0,0)","rgb(0,0,255)","rgb(255,255,255)"]
+        click("Undo")
+        assert export() == initial
+        click("Redo")
+        reload()
+        assert export() == painted
+        load(painted)
+        assert export() == painted
+        load(export(name+"-editable",EDITABLE))
+        assert export() == painted
+        click("Edit")
+        page.mouse.click(350,176)
+        click("Path","Paint","Stops")
+        expect(button("Path color")).to_have_value("#ff0000")
+        capture(name)
+        page.set_viewport_size(dict(width=320,height=720))
+        click("Paint","Stops")
+        for title in ("Add stop","Stop 1","Stop position","Remove"):
+            expect(button(title)).to_be_in_viewport()
+        capture(name+"-compact")
+        click("Cancel","Done")
+        page.set_viewport_size(dict(width=1024,height=768))
+        assert export() == painted
+    print("Passed multi-stop painting, reversal, slider, handles, removal, limit, undo and both SVGs")
+
+    # Concentric disk, squashed with the third handle and moved as a unit.
+    load(ART)
+    initial = export()
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","Radial gradient")
+    button("Path color").fill("#ffffff")
+    click("Start")
+    button("Path color").fill("#000000")
+    drag(310,296,390,296)
+    drag(390,296,410,296)
+    drag(310,396,310,346)
+    drag(310,296,320,296)
+    capture("disk-preview")
+    click("Reverse","Reverse","Apply","Done")
+    expect_red((320,296,0,5),(370,296,124,133),(320,321,124,135),(430,296,252,255))
+    disk = export("disk")
+    node = ET.fromstring(disk).find(".//{*}radialGradient")
+    assert node.get("gradientUnits") == "userSpaceOnUse"
+    check_close(list(map(float,node.get("gradientTransform")[7:-1].split())),[100,0,0,50,320,240])
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == disk
+    load(disk)
+    assert export() == disk
+    load(export("disk-editable",EDITABLE))
+    assert export() == disk
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","End","Eyedropper","With alpha")
+    page.mouse.click(320,321)
+    expect(button("Path color")).to_have_value("#808080")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=360,height=760))
+    click("Path","Paint","Solid")
+    for title in ("Radial gradient","Linear gradient"):
+        expect(button(title)).to_be_in_viewport()
+    capture("disk-compact")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    assert export() == disk
+    print("Passed radial axes, center drag, samples, opacity, undo and both SVG reopens")
+
+    # Two-stop linear fill with an independent border and common fill alpha.
+    load(ART)
+    initial = export()
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","Linear gradient")
+    button("Path color").fill("#ffffff")
+    click("Start")
+    button("Path color").fill("#000000")
+    drag(300,296,380,296)
+    drag(380,296,400,296)
+    expect(button("Path color")).to_have_value("#ffffff")
+    expect_red((270,342,0,2),(350,342,125,131),(433,342,253,255))
+    capture("gradient-preview")
+    click("Reverse")
+    expect_red((270,342,253,255),(433,342,0,2))
+    click("Reverse")
+    page.evaluate("""() => {
+        let c = document.querySelector("canvas");
+        for (const [type,x] of [["pointerdown",400],["pointermove",470],["pointercancel",470]])
+            c.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:73,clientX:x,
+                clientY:296,pressure:0.6,buttons:1,bubbles:true}));
+    }""")
+    expect_red((350,342,125,131))
+    click("Solid")
+    expect(button("Linear gradient")).to_be_visible()
+    click("Cancel","Done")
+    assert export() == initial
+    click("Path","Paint","Linear gradient")
+    button("Path color").fill("#ffffff")
+    click("Start")
+    button("Path color").fill("#000000")
+    drag(300,296,400,296)
+    button("Object opacity").fill(str(127/254))
+    click("Both")
+    button("Path color").fill("#fa4214")
+    button("Stroke weight").fill(str(31/255))
+    click("Apply","Done")
+    expect_red((270,342,126,129),(350,342,189,194),(433,342,253,255))
+    gradient = export("gradient")
+    root = ET.fromstring(gradient)
+    paint = root.find(".//{*}linearGradient")
+    assert paint.get("gradientUnits") == "userSpaceOnUse"
+    check_close([float(paint.get(a)) for a in ("x1","y1","x2","y2")],[300,240,400,240])
+    assert root.find(".//{*}path").get("fill") == f'url(#{paint.get("id")})'
+    assert [s.get("stop-color") for s in paint] == ["rgb(0,0,0)","rgb(255,255,255)"]
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == gradient
+    load(gradient)
+    assert export() == gradient
+    load(export("gradient-editable",EDITABLE))
+    assert export() == gradient
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","End","Eyedropper","With alpha")
+    page.mouse.click(350,342)
+    expect(button("Path color")).to_have_value("#808080")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=360,height=760))
+    click("Path","Paint")
+    for title in ("Solid","Start","End","Reverse"):
+        expect(button(title)).to_be_in_viewport()
+    capture("gradient-narrow")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    assert export() == gradient
+    print("Passed two-stop paint, drag, reversal, cancel, independent border, sampling and SVG reopens")
+
+    # One contour with two colors and independent opacity. The border crosses
+    # the fill, so group opacity gives the wrong color on the inner half.
+    load(ART)
+    initial = export()
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint")
+    slider("Object opacity",0.5)
+    click("Both")
+    button("Path color").fill("#fa4214")
+    slider("Stroke weight",0.5)
+    click("Thinner stroke")
+    button("Object opacity").fill(str(64/254))
+    click("Fill")
+    expect(button("Path color")).to_have_value("#1c8875")
+    click("Swap")
+    expect(button("Path color")).to_have_value("#fa4214")
+    click("Swap","Stroke")
+    capture("border-preview")
+    page.set_viewport_size(dict(width=360,height=760))
+    click("Paint","Both")
+    expect(button("Swap")).to_be_in_viewport()
+    capture("border-narrow")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    assert export() == initial
+    click("Path","Paint")
+    slider("Object opacity",0.5)
+    click("Both")
+    button("Path color").fill("#fa4214")
+    slider("Stroke weight",0.5)
+    click("Thinner stroke")
+    button("Object opacity").fill(str(64/254))
+    click("Apply","Done")
+    bordered = export("border")
+    p = ET.fromstring(bordered).findall(".//{*}path")
+    assert len(p) == 3 and paths(bordered) == paths(initial)
+    assert p[0].get("fill") == "rgb(28,136,117)" and p[0].get("stroke") == "rgb(250,66,20)"
+    assert "opacity" not in p[0].attrib
+    check_close([float(p[0].get(a)) for a in ("fill-opacity","stroke-opacity","stroke-width")],
+                [128/255,65/255,32])
+    # At y=266 the left edge is x=265. Probe both halves of the stroke.
+    expect_red((350,310,138,144),(276,266,165,173),(254,266,251,255))
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == bordered
+    load(bordered)
+    assert export() == bordered
+    load(export("border-editable",EDITABLE))
+    assert export() == bordered
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","Stroke","Eyedropper","With alpha")
+    page.mouse.click(350,310)
+    expect(button("Path color")).to_have_value("#1c8875")
+    click("Eyedropper","With alpha")
+    page.mouse.click(276,266)
+    expect(button("Path color")).to_have_value("#fa4214")
+    expect(button("Apply")).to_be_disabled()
+    click("Both")
+    expect(button("Swap")).to_be_disabled()
+    click("Apply","Done")
+    rim = ET.fromstring(export()).find(".//{*}path")
+    assert rim.get("fill") == "none" and rim.get("stroke") == "rgb(250,66,20)"
+    click("Undo")
+    assert export() == bordered
+    print("Passed dual paint, two opacity targets, border sampling, swap, undo and editable reopen")
+
+    load(ART)
+    before = export()
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","Stroke")
+    slider("Stroke weight",0.75)
+    expect_red((350,310,246,255),(265,266,0,39))
+    capture("paint-preview")
+    click("Cancel","Done")
+    assert export()==before
+    expect(button("Undo")).to_be_disabled()
+    click("Path","Paint","Stroke")
+    button("Path color").fill("#5b29bf")
+    slider("Stroke weight",0.5)
+    click("Thinner stroke")
+    slider("Object opacity",0.5)
+    capture("paint")
+    click("Apply","Done")
+    painted = export("paint")
+    node = ET.fromstring(painted).find(".//{*}path")
+    assert node.get("stroke")=="rgb(91,41,191)" and node.get("fill")=="none", node.attrib
+    check_close([float(node.get("stroke-width")),float(node.get("opacity"))],[32,128/255])
+    assert paths(painted)==paths(before)
+    click("Undo")
+    assert export()==before
+    click("Redo")
+    reload()
+    assert export()==painted
+    load(export("paint-editable",EDITABLE))
+    assert export()==painted
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Paint","Fill","Apply","Done")
+    fill = ET.fromstring(export()).find(".//{*}path")
+    assert fill.get("fill")=="rgb(91,41,191)"
+    check_close([float(fill.get("opacity"))],[128/255])
+    load(OUTLINE)
+    click("Edit")
+    page.mouse.click(360,356)
+    click("Path","Paint")
+    expect(button("Fill")).to_be_disabled()
+    click("Cancel","Done")
+    print("Passed fill/stroke, opacity, color, width, live preview, undo and editable replay")
+
+    load(ART)
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Symmetric")
+    expect(button("Even-odd")).to_be_enabled()
+    drag(432,176,435,215)
+    capture("tangent")
+    click("Done")
+    smooth = paths(export("tangent"))[0]
+    assert smooth.count("C") == 2, smooth
+    coords = numbers(smooth)
+    check_close([coords[4]+coords[8],coords[5]+coords[9]],[700,240])
+    assert coords[9] > 150
+    click("Path","Line","Curve","Delete node","Done")
+    removed = paths(export())[0]
+    assert removed.count("L")+removed.count("C") == 2
+    click("Undo")
+    assert paths(export())[0] == smooth
+    click("Redo")
+    reload()
+    assert paths(export())[0] == removed
+    load(ART)
+    click("Edit")
+    page.mouse.click(231,302)
+    expect(button("Insert here")).to_be_enabled()
+    capture("insert")
+    click("Insert here")
+    inserted = paths(export("inserted"))[0]
+    check_close(numbers(inserted)[2:4],[231,246])
+    reload()
+    assert paths(export())[0] == inserted
+    print("Passed linked handle drag, segment conversion, node deletion, precise split and replay")
+
+    load(ART)
+    baseline = export()
+    click("Edit")
+    drag(350,310,380,340)
+    expect(button("Undo")).to_be_disabled()
+    drag(265,266,235,230)
+    capture("bent")
+    bent = export("bent")
+    check_close(numbers(paths(bent)[0])[:8],[180,300,196.6666666667,192,253.3333333333,132,350,120])
+    click("Undo")
+    assert export()==baseline
+    click("Redo")
+    reload()
+    assert export()==bent
+    print("Passed edge pull, untouched fill interior, exact undo and replay")
+
+    load(DENSE)
+    baseline = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Simplify")
+    expect(button("Apply")).to_be_disabled()
+    click("Bold · 3 pt")
+    expect(button("Original")).to_be_enabled()
+    capture("simplify")
+    expect_red((125,156,0,49))
+    click("Original")
+    expect(button("Apply")).to_be_disabled()
+    expect_red((125,156,246,255))
+    click("Preview","Fine · ¼ pt")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    assert export() == baseline
+    expect(button("Undo")).to_be_disabled()
+    click("Path","Simplify","Bold · 3 pt","Apply","Done")
+    reduced = export("simplified")
+    check_close(numbers(paths(reduced)[0]),[100,100,300,100,300,280,100,280])
+    click("Undo")
+    assert export() == baseline
+    click("Redo")
+    reload()
+    assert export() == reduced
+    load(export("simplified-editable",EDITABLE))
+    assert export() == reduced
+    print("Passed simplify preview, original comparison, tolerances, cancel, undo, reload and editable save")
+
+    # Brush selected knots, including a second disjoint tap.
+    load(DENSE)
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Simplify","Bold · 3 pt","Brush")
+    expect(button("Apply")).to_be_disabled()
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Reduce","Bold · 3 pt","Brush")
+    drag(45,269,60,269)
+    expect(button("Apply")).to_be_enabled()
+    capture("simplify-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Simplify","Bold · 3 pt","Brush")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x] of [["pointerdown",225],["pointermove",275],["pointercancel",275]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:43,
+                clientX:x,clientY:158,button:0,buttons:1,pressure:.5}));
+        }
+    }""")
+    expect(button("Apply")).to_be_disabled()
+    page.mouse.move(125,158)
+    page.mouse.down()
+    page.mouse.move(175,158)
+    expect(button("Apply")).to_be_disabled()
+    expect_guide(115,149,70,18,25)
+    capture("simplify-brush")
+    page.mouse.up()
+    expect(button("Apply")).to_be_enabled()
+    expect_red((125,156,0,49),(225,156,246,255),(275,156,246,255))
+    click("Original")
+    expect_red((125,156,246,255))
+    click("Preview","Fine · ¼ pt")
+    expect(button("Apply")).to_be_disabled()
+    click("Bold · 3 pt")
+    expect_red((125,156,0,49),(225,156,246,255))
+    click("Clear")
+    expect(button("Apply")).to_be_disabled()
+    click("All nodes")
+    expect_red((225,156,0,49))
+    click("Brush")
+    slider("Simplify radius",0.03)
+    drag(125,158,175,158)
+    page.mouse.click(275,158)
+    expect_red((275,156,0,49),(225,156,246,255))
+    click("Apply","Done")
+    partial = export("local-fit")
+    check_close(numbers(paths(partial)[0]),[100,100,200,100,225,102,250,100,300,100,300,280,100,280])
+    reload()
+    assert export() == partial
+    click("Undo")
+    assert export() == baseline
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == partial
+    print("Passed selective Simplify, sparse drag, disjoint tap, clear, tolerances and history")
+
+    load(OUTLINE)
+    original_curve = paths(export())[0]
+    click("Edit")
+    page.mouse.click(250,221)
+    click("Insert here")
+    extra = paths(export())[0]
+    assert extra.count("C") == 3
+    click("Path","Smart delete")
+    capture("smart-delete")
+    click("Done")
+    repaired = paths(export("refit"))[0]
+    check_close(numbers(repaired),numbers(original_curve))
+    click("Undo")
+    assert paths(export())[0] == extra
+    click("Redo")
+    reload()
+    assert paths(export())[0] == repaired
+    click("Edit")
+    page.mouse.click(360,356)
+    click("Path","Smart delete","Done")
+    assert paths(export())[0] == repaired
+    click("Undo")
+    assert paths(export())[0] == extra
+    print("Passed smart deletion, sharp corner refusal without history and reload")
+
+    load(OUTLINE)
+    original = paths(export())[0]
+    click("Edit")
+    page.mouse.click(360,356)
+    click("Path","Reverse")
+    capture("reverse")
+    click("Done")
+    reversed_d = paths(export("reverse"))[0]
+    check_close(numbers(reversed_d),[820,300,750,220,600,120,540,200,360,300,300,120,200,120,140,300])
+    click("Path","Cut")
+    expect(button("Cut")).to_be_disabled()
+    click("Done")
+    cut = export("cut")
+    pieces = paths(cut)
+    assert len(pieces)==2
+    check_close(numbers(pieces[0])[-2:],[360,300])
+    check_close(numbers(pieces[1])[:2],[360,300])
+    click("Box","Select all")
+    capture("join")
+    click("Join")
+    joined = export("joined")
+    assert paths(joined)==[original], paths(joined)
+    click("Undo")
+    assert export()==cut
+    click("Redo")
+    reload()
+    assert export()==joined
+    load(export(title=EDITABLE))
+    assert paths(export())==[original]
+    print("Passed mixed segment reversal, cut, coincident join, exact undo, cold and editable replay")
+
+    load(ART)
+    baseline = export()
+    click("Edit")
+    page.mouse.click(605,246)
+    click("Path","Corners","Bevel","All","Larger corner","Original")
+    expect(button("Apply")).to_be_disabled()
+    click("Preview","Cancel","Done")
+    assert export() == baseline
+    click("Path","Corners","All")
+    capture("corner-preview")
+    click("Apply","Done")
+    rounded = export("rounded")
+    assert paths(rounded)[1].count("C") == 4
+    click("Undo")
+    assert export() == baseline
+    click("Redo")
+    reload()
+    assert export() == rounded
+    load(export(title=EDITABLE))
+    assert export() == rounded
+    click("Edit")
+    page.mouse.click(350,176)
+    click("Path","Corners","Bevel","One","Apply","Done")
+    assert paths(export())[0].count("L") == 4
+    print("Passed round and bevel preview, single and all corners, cancel, history, cold and editable reopen")
+
+    # Inverted rounds on both sides of a compound, including its seams.
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M200 100H600V400H200Z M300 175H500V325H300Z"/></svg>')
+    original = export()
+    click("Edit")
+    page.mouse.click(200,156)
+    click("Path","Corners","Invert","All")
+    expect_red((211,161,250,255),(219,167,17,19),(308,239,17,19),(315,246,250,255))
+    click("Original")
+    expect_red((208,164,17,19),(308,239,250,255))
+    click("Preview")
+    capture("inverted")
+    click("Apply","Done")
+    result = export("inverted")
+    assert paths(result)[0].count("C") == 8 and paths(result)[0].count("M") == 2
+    reload()
+    assert export() == result
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    assert export() == result
+    print("Passed inverted compound corner preview, winding, undo and recovery")
+
+    # Dragging the corner grip changes the proposal. Tapping a different
+    # vertex targets just that vertex, even on a hole.
+    click("Undo","Edit")
+    page.mouse.click(200,156)
+    click("Path","Corners","All")
+    drag(228,184,248,204)
+    expect_red((595,161,250,255))
+    page.evaluate("""() => {
+        const c = document.querySelector('canvas')
+        for (const [type,x] of [["pointerdown",300],["pointermove",330],["pointercancel",330]])
+            c.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:42,
+                clientX:x,clientY:x-69,button:0,buttons:1,pressure:.5}))
+    }""")
+    expect_red((595,161,250,255))
+    click("Original")
+    drag(300,231,330,261)
+    click("Preview")
+    expect_red((595,161,250,255))
+    page.mouse.click(300,231)
+    expect_red((595,161,17,19))
+    capture("corner-grip")
+    click("Apply","Done")
+    single = export()
+    assert paths(single)[0].count("C")==1 and "M300.0 219.0C" in paths(single)[0], paths(single)
+    reload()
+    assert export()==single
+    click("Undo")
+    assert export()==original
+    print("Passed corner grip, stylus cancellation, comparison, hole retarget and replay")
+
+    rect = SVG+b'<rect x="400" y="256" width="220" height="160" fill="#125e98"/></svg>'
+    for actions,at,grip,to in ((("2×",),(288,242),(328,282),(368,322)),
+                               (("Layers, layer 1","+90°","Layers, layer 1"),(582,270),(554,298),(534,318))):
+        load(rect)
+        click(*actions,"Edit")
+        page.mouse.click(*at)
+        click("Path","Corners")
+        drag(*grip,*to)
+        capture("corner-turned" if len(actions)>1 else "corner-zoom")
+        click("Apply","Done")
+        shape = paths(export())[0]
+        assert "M400.0 300.0C" in shape, shape
+    click("Fit")
+    load(rect)
+    click("Edit")
+    page.mouse.click(400,312)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Trim","Invert")
+    drag(161,344,177,360)
+    expect_red((144,335,245,255))
+    capture("corner-compact")
+    click("Apply","Done")
+    assert paths(export())[0].count("C")==1
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    load(rect)
+    click("Edit","Box","Select all")
+    drag(500,380,560,400)
+    click("Edit","Edit")
+    page.mouse.click(460,332)
+    click("Path","Corners")
+    drag(488,360,508,380)
+    click("Apply","Done")
+    moved = export()
+    assert "M400.0 300.0C" in paths(moved)[0]
+    check_close(numbers(next(g.get("transform") for g in ET.fromstring(moved).iter() if g.get("transform"))),[60,20])
+    print("Passed corner grips with view rotation, zoom and compact panel")
+
+    # Preserve cubic handles across preview, save and recovery.
+    load(CAP)
+    cap = export()
+    click("Edit","Box","Select all","Mix","Minus Front")
+    expect(button("Apply curves")).to_be_enabled()
+    expect_red([220,330,25,35],[430,210,245,255],[370,340,245,255])
+    click("Original")
+    expect(button("Apply curves")).to_be_disabled()
+    expect_red([430,210,230,240])
+    click("Preview","0.25 pt","Curves")
+    expect_red([430,210,245,255])
+    capture("keep-curves")
+    click("Cancel","Cancel")
+    assert export() == cap
+    expect(button("Undo")).to_be_disabled()
+    click("Mix","Minus Front","Apply curves")
+    cut = export("curve-cut")
+    assert len(paths(cut)) == 1 and paths(cut)[0].count("C") == 1, paths(cut)
+    assert "C200.0 200.0 250.0 175.0 300.0 175.0" in paths(cut)[0], paths(cut)
+    click("Undo")
+    assert export() == cap
+    click("Redo")
+    reload()
+    assert export() == cut
+    load(export(title=EDITABLE))
+    assert export() == cut
+    load(cut)
+    assert paths(export()) == paths(cut)
+    discs = (SVG + b'<circle fill="#1c8875" cx="250" cy="230" r="100"/>'
+             b'<circle fill="#eb7740" cx="350" cy="230" r="100"/></svg>')
+    for operation,loops in (("Union",1),("Intersect",1),("Minus Back",1),("Exclude",2)):
+        load(discs)
+        click("Edit","Box","Select all","Mix",operation,"Apply curves")
+        d, = paths(export())
+        assert d.count("M") == loops and d.count("C") >= 4 and "L" not in d, d
+    load(discs.replace(b'cx="350"',b'cx="450"'))
+    click("Edit","Box","Select all","Mix","Union")
+    expect(button("Apply curves")).to_be_disabled()
+    click("0.25 pt")
+    expect(button("Apply lines")).to_be_visible()
+    click("Cancel","Cancel")
+    expect(button("Undo")).to_be_disabled()
+    load(CAP)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Edit","Box","All","Mix","Minus Front")
+    for name in ("Curves","0.1 pt","0.25 pt","1 pt","Original","Cancel"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    capture("curve-mix-compact")
+    page.get_by_title(re.compile("^Apply( curves)?$")).click()
+    assert paths(export()) == paths(cut)
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    print("Passed curve-preserving Mix, cubic cuts, circles, ambiguous contact and recovery")
+
+    def expect_overlap(left, right):
+        page.wait_for_function("""([left,right]) => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            return [275,340].every((x,i) =>
+                Math.abs(ctx.getImageData(x,255,1,1).data[0]-[left,right][i]) <= 2);
+        }""",arg=[left,right])
+
+    load(CAP)
+    cap = export()
+    click("Edit","Box","Select all","Mix","Union","0.25 pt")
+    expect(button("Apply lines")).to_be_enabled()
+    expect_red([220,330,230,240],[430,210,230,240])
+    click("Original")
+    expect_red([220,330,25,35],[430,210,230,240])
+    expect(button("Apply lines")).to_be_disabled()
+    click("Preview","1 pt","0.1 pt")
+    capture("curve-mix")
+    click("Cancel","Cancel")
+    assert export() == cap
+    expect(button("Undo")).to_be_disabled()
+    click("Mix","Minus Front")
+    expect_red([220,330,25,35],[430,210,245,255],[370,340,245,255])
+    click("0.1 pt","Apply lines")
+    clipped = export("clipped")
+    assert len(paths(clipped)) == 1 and "C" not in paths(clipped)[0]
+    assert paths(clipped)[0].count("L") > 10
+    click("Undo")
+    assert export() == cap
+    click("Redo")
+    reload()
+    assert export() == clipped
+    load(export(title=EDITABLE))
+    assert export() == clipped
+    print("Passed curved Mix preview, precision, cancel, subtraction, undo, cold and editable reopen")
+
+    load(CAP)
+    source = export()
+    click("Edit","Box","Select all","Mix","Divide")
+    expect(button("Apply curves")).to_be_enabled()
+    click("1 pt","Curves","Original")
+    expect(button("Apply curves")).to_be_disabled()
+    click("Preview","Apply curves")
+    pieces = export("curve-divide")
+    assert len(paths(pieces)) == 3 and sum(d.count("C") for d in paths(pieces)) == 3, paths(pieces)
+    click("Undo")
+    assert export() == source
+    click("Redo")
+    reload()
+    assert export() == pieces
+    load(export(title=EDITABLE))
+    assert export() == pieces
+    load(SVG + b'<circle fill="#1c8875" cx="300" cy="230" r="140"/>'
+         b'<circle fill="#eb7740" cx="310" cy="210" r="55"/></svg>')
+    click("Edit","Box","Select all","Mix","Divide","Apply curves")
+    nested = paths(export())
+    assert sorted(d.count("M") for d in nested) == [1,2] and all("C" in d for d in nested)
+    load(CAP)
+    click("Edit","Box","Select all","Mix","Divide","0.25 pt")
+    expect(button("Apply lines")).to_be_enabled()
+    click("1 pt","Original")
+    expect(button("Apply lines")).to_be_disabled()
+    click("Preview","0.1 pt")
+    expect_red([220,330,25,35],[430,210,230,240],[350,310,230,240])
+    capture("divide-preview")
+    click("Apply lines")
+    divided = export()
+    assert len(paths(divided)) == 3 and all("C" not in d for d in paths(divided))
+    click("Undo")
+    assert "C" in paths(export())[0]
+    click("Redo")
+    reload()
+    assert export() == divided
+    load(HOLE)
+    click("Edit","Box","Select all","Mix","Divide")
+    assert sorted(d.count("M") for d in paths(export())) == [1,2]
+    expect_red((260,191,235,235),(150,190,28,28))
+    load(SVG + b'<path fill="#1c8875" d="M100 100H500V400H100Z"/>'
+         b'<path fill="#eb7740" d="M230 50H310V450H230Z"/></svg>')
+    before = export()
+    click("Edit","Box","Select all","Mix","Divide")
+    belt = export("divided")
+    assert len(paths(belt)) == 5 and all(d.count("M") == 1 for d in paths(belt))
+    expect_red((270,280,235,235),(150,280,28,28),(350,280,28,28))
+    click("Undo")
+    assert export() == before
+    click("Redo")
+    reload()
+    assert export() == belt
+    load(export(title=EDITABLE))
+    assert export() == belt
+    print("Passed Divide, five separate pieces, nested hole, curves, undo and recovery")
+
+    load(HOLE)
+    click("Edit","Box","Select all","Mix","Minus Front")
+    punched = export("punched")
+    assert len(paths(punched)) == 1 and paths(punched)[0].count("M") == 2
+    expect_red((260,191,245,255),(210,191,28,28))
+    reload()
+    assert export() == punched
+    click("Undo")
+    assert len(paths(export())) == 2
+    click("Redo")
+    assert export() == punched
+    load(SVG + b'<path fill="#1c8875" d="M100 100H500V400H100Z"/>'
+         b'<path fill="#eb7740" d="M230 50H310V450H230Z"/></svg>')
+    click("Edit","Box","Select all","Mix","Minus Front")
+    belt = export("sliced")
+    assert len(paths(belt)) == 1 and paths(belt)[0].count("M") == 2
+    expect_red((270,280,245,255),(150,280,28,28),(350,280,28,28))
+    load(export(title=EDITABLE))
+    assert export() == belt
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Break apart")
+    assert len(paths(export())) == 2
+    for operation, name, corners in (("Union","union",8),("Intersect","intersect",4),
+                                     ("Minus Front","minus-front",6),("Minus Back","minus-back",6),
+                                     ("Exclude","exclude",12)):
+        load(PAIR)
+        before = export()
+        click("Edit","Box","Select all","Mix")
+        if name == "union":
+            capture("combine")
+        click(operation)
+        expect(button("Path")).to_be_visible()
+        result = export(name)
+        assert len(paths(result))==1 and len(numbers(paths(result)[0])) == 2*corners, result
+        click("Undo")
+        assert export()==before
+        click("Redo")
+        reload()
+        assert export()==result
+        load(export(title=EDITABLE))
+        assert export()==result
+    print("Passed all five polygon operations, holes and separate pieces, undo, cold and editable replay")
+
+    load(STACK)
+    original = paths(export())
+    click("Edit","Box")
+    drag(87,143,211,269)
+    expect(button("Apply · 1")).to_be_visible()
+    click("Align","Raise")
+    expect_overlap(28,55)
+    click("Lower")
+    expect_overlap(235,55)
+    click("Front")
+    expect_overlap(28,28)
+    capture("stack")
+    click("Back","Front","Done","Clear")
+    stacked = export("stacked")
+    assert paths(stacked)==[original[1],original[2],original[0]]
+    click("Undo")
+    assert paths(export()) == original
+    click("Redo")
+    reload()
+    assert export() == stacked
+    load(export(title=EDITABLE))
+    assert export() == stacked
+    print("Passed all four stack commands, overlap colors, retained selection, undo and both reopen paths")
+
+    load(ART)
+    click("Edit","Box")
+    drag(160,150,535,470)
+    expect(button("Apply · 1")).to_be_visible()
+    click("Add")
+    drag(585,200,695,350)
+    expect(button("Apply · 2")).to_be_visible()
+    click("Select all")
+    expect(button("Apply · 3")).to_be_visible()
+    click("Subtract")
+    drag(585,200,695,350)
+    expect(button("Apply · 2")).to_be_visible()
+    click("Add")
+    drag(585,200,695,350)
+    expect(button("Apply · 3")).to_be_visible()
+    click("Align","Vertical","Bottom","Horizontal","Equal gaps")
+    capture("equal-gaps")
+    click("Done","Clear")
+    expect(button("Align")).to_be_hidden()
+    arranged = export("arranged")
+    transforms = [g.get("transform") for g in ET.fromstring(arranged).iter() if g.get("transform")]
+    # New x spans [180,520], [590,655], [725,840]. All bottom edges at 450.
+    assert len(transforms)==2 and all(t.startswith("translate(") for t in transforms)
+    check_close(numbers(transforms[0]),[0,60])
+    check_close(numbers(transforms[1]),[-15,180])
+    reload()
+    assert export() == arranged
+    print("Passed additive and subtractive box selection, bottom alignment, equal gaps and replay")
+
+    load(ART)
+    click("Edit","Box","Select all","Align","Key object")
+    expect(button("Left")).to_be_disabled()
+    page.mouse.click(65,100)
+    expect(button("Left")).to_be_disabled()
+    page.mouse.click(635,280)
+    expect(button("Left")).to_be_enabled()
+    expect(button("Space centers")).to_be_disabled()
+    click("Vertical","Bottom","Horizontal","More gap")
+    capture("key")
+    click("Gap 17","Done")
+    keyed = export("key")
+    transforms = [numbers(g.get("transform")) for g in ET.fromstring(keyed).iter() if g.get("transform")]
+    assert len(transforms)==2
+    check_close(transforms[0],[68,-120])
+    check_close(transforms[1],[-38,-180])
+    click("Undo")
+    transforms = [numbers(g.get("transform")) for g in ET.fromstring(export()).iter() if g.get("transform")]
+    check_close(transforms[0],[0,-120])
+    check_close(transforms[1],[0,-180])
+    click("Redo")
+    reload()
+    assert export()==keyed
+    print("Passed tap for key object, fixed distances on both sides, one undo and replay")
+
+    load(OUTLINE)
+    original = export()
+    click("Edit","Box","Select all","Transform","Stretch")
+    expect(button("Apply")).to_be_disabled()
+    expect(button("Copy")).to_be_disabled()
+    click("Flip Y","Slant X")
+    slider("Shear in degrees",0.75)
+    click("Reset shear","Reset Y")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel")
+    assert export()==original
+    click("Transform","Stretch","Flip X")
+    slider("X scale in percent",0)
+    page.mouse.click(360,356)
+    expect(button("Recenter")).to_be_enabled()
+    capture("stretch")
+    click("Apply")
+    stretched = export("stretched")
+    check_close(numbers(paths(stretched)[0]),[415,300,400,120,375,120,360,300,315,200,300,120,262.5,220,245,300])
+    assert float(ET.fromstring(stretched).find(".//{*}path").get("stroke-width"))==6
+    click("Undo")
+    assert export()==original
+    click("Redo")
+    reload()
+    assert export()==stretched
+    click("Edit","Box","Select all","Transform","Stretch","Flip Y","Slant X")
+    page.mouse.click(360,356)
+    button("Shear in degrees").fill("0.75")
+    click("Copy")
+    copies = paths(export())
+    assert len(copies)==2 and copies[0]==paths(stretched)[0]
+    copy = numbers(copies[1])
+    check_close(copy[:4],[415,300+55/math.sqrt(3),400,480+40/math.sqrt(3)])
+    click("Undo")
+    assert export()==stretched
+    print("Passed axis stretch, reflection, pivot, vertical shear, copy, weight, undo and recovery")
+
+    load(OUTLINE)
+    initial = export()
+    click("Edit","Box","Select all","Transform")
+    expect(button("Recenter")).to_be_disabled()
+    page.mouse.click(360,356)
+    click("Recenter")
+    expect(button("Recenter")).to_be_disabled()
+    page.mouse.click(360,356)
+    click("½×","Scale strokes")
+    capture("transform-pivot")
+    click("Cancel")
+    assert export()==initial
+    click("Transform","½×","Scale strokes")
+    page.mouse.click(360,356)
+    click("Apply")
+    expect(button("Apply · 1")).to_be_visible()
+    transformed = export("rotated")
+    assert len(paths(transformed))==1
+    check_close(numbers(paths(transformed)[0]),[360,190,450,220,450,270,360,300,410,390,450,420,400,495,360,530])
+    assert float(ET.fromstring(transformed).find(".//{*}path").get("stroke-width"))==12
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==transformed
+    click("Edit")
+    page.mouse.click(360,356)
+    click("Transform","Copy")
+    assert len(paths(export()))==2
+    print("Passed arbitrary pivot, recenter, width policy, cancel, apply, copy, undo and replay")
+
+    load(LEAF)
+    click("Edit","Box","Select all","Transform","Grid","More rows","More columns")
+    expect_guide(405,145,110,105,101)
+    capture("grid-preview")
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    expect(button("Grid")).to_be_hidden()
+    expect_guide(405,145,110,105,0)
+    capture("cancel")
+    click("Transform","Grid","More rows","More columns","Copy")
+    expect(button("Grid")).to_be_hidden()
+    expect(button("Undo")).to_be_enabled()
+    capture("grid")
+    repeated = export("grid")
+    copies = paths(repeated)
+    assert len(copies)==12
+    for i,copy in enumerate(copies):
+        assert copy.count("C")==1 and copy.endswith("Z")
+        check_close(numbers(copy)[:1],[130+96*(i%4)])
+        assert numbers(copy)[1] == numbers(copies[4*(i//4)])[1]
+    click("Undo")
+    assert len(paths(export()))==1
+    click("Redo")
+    reload()
+    assert export()==repeated
+    load(export("editable",EDITABLE))
+    assert paths(export())==copies
+    page.set_viewport_size(dict(width=370,height=800))
+    click("Edit","Box","All","Transform","Grid")
+    for title in ("Cancel","Copy","Fewer columns","More rows"):
+        expect(button(title)).to_be_in_viewport()
+    capture("compact-grid")
+    click("Cancel","Align","Page","Center")
+    capture("compact-align")
+    click("Done")
+    expect(button("Undo")).to_be_enabled()
+    print("Passed grid preview, cancel, single undo, redo, reload, editable SVG and narrow layout")
+    assert not errors, errors
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--engine",choices=("chrome","chromium","webkit","firefox"),default="chromium")
+    parser.add_argument("--page",type=Path,default=Path("output/vector/web/index.html"))
+    parser.add_argument("--evidence",type=Path)
+    args = parser.parse_args()
+    if args.evidence:
+        args.evidence.mkdir(parents=True,exist_ok=True)
+    with sync_playwright() as pw:
+        browser = (pw.chromium.launch(channel="chrome") if args.engine=="chrome"
+                   else getattr(pw,args.engine).launch())
+        print(args.engine,browser.version)
+        exercise(browser.new_page(viewport=dict(width=1024,height=768)),args)
+        browser.close()

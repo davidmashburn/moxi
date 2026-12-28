@@ -33,7 +33,9 @@ def reject(mut s: Studio, data: List[UInt8]) raises:
         replica.decode(s, data)
     except:
         caught = True
-    assert caught and s.revision == rev and len(s.marks) == 3 and len(s.curves) == 1
+    # The undone group retains its curve for redo until a new edit branches.
+    assert caught and s.revision == rev and len(s.marks) == 3 and len(s.curves) == 2
+    assert s.curve_knots_used == 2 and len(s.undone) == 3
     assert len(s.layers[1].slots) == 3 and s.can_redo()
 
 

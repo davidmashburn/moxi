@@ -114,14 +114,53 @@ Little-endian payload:
 
 - A 64-byte header: magic/version, page Float64s, layer/current-layer counts,
   retained mark/point counts, and total payload length.
-- One 16-byte tagged style record per layer.
+- One 16-byte tagged style record per stable layer ID. With header feature
+  word bit 0 set (offset 12), bits 2 through 7 of the flags in record i give the
+  layer ID at paint position i, starting at the bottom. The low two bits
+  and opacity belong to layer i. The IDs must form a non-identity
+  permutation. Identity order clears bit 0 and leaves the six order bits
+  zero. Bit 1 of the header feature word marks a clipped drawing. In that
+  case each style record uses flag bits 8 through 31 for a byte length,
+  zero on layers without a clip. Bit 2 indicates at least one non-Normal
+  layer. Each opacity word stores the percentage in its low byte and
+  the blend mode number in bits 8 through 31. Values 0 through 15 follow
+  the order in `moxi.compositing.BlendMode`, starting with Normal. The
+  projection uses CSS `mix-blend-mode` on non-Normal groups. Unknown
+  modes, redundant feature flags and other feature bits are invalid.
+- For each nonzero length in stable layer order, one complete checked
+  Bézier frame follows the style table. Each is a closed path in page
+  coordinates with at most 1,024 knots. A hidden layer keeps its frame.
+  The visible projection emits a user-space clip path with an explicit
+  clipping rule and references it from the layer group. Older readers
+  reject files using unrecognized features.
 - One 64-byte tagged record per retained mark, including layer, exact UInt32
-  RGBA, fill flag, point count, and Float64 translation; then 24 bytes per point
-  for exact x/y/width Float64 bits. Reserved fields must be zero.
+  RGBA, appearance kind, point count and Float64 translation. Each point
+  then occupies 24 bytes for exact x/y/width Float64 bits. Bit 4 (mask 0x10) on a curve stores even-odd winding. Clear that flag before interpreting the kind. For kinds 2 through
+  8, three rows describe each knot (anchor and width, incoming handle and
+  segment kind, outgoing handle and a loop marker). The marker is one for
+  an ordinary knot and two at the last knot of each compound contour,
+  including the last contour. A compound requires at least two loops, all
+  closed with at least two knots. Kind 6 is a closed fill
+  with an independent stroke. It uses the low 32 bits of the first reserved
+  word for stroke RGBA, with nonzero alpha. Kind 7 stores a closed linear
+  fill. The first word holds the optional stroke as above (zero for none).
+  The second stores the end color as opaque RGBA in its low 32 bits. The
+  primary color supplies the start RGB and overall fill alpha. Two extra
+  point rows hold local start and end coordinates with width set to one.
+  Kind 8 adds a third row for the second radius vector of a radial fill.
+  Bits 5–7 of the kind give the number of additional interior stop rows
+  (zero through four). Each holds the offset, opaque RGBA integer and 1.
+  All rows count against the point limits.
+- Bit 8 marks a gradient with one or more translucent stops. In that case
+  the final reserved word stores one byte of transparency (255 minus
+  opacity) per stop in order, starting at the least significant byte.
+  Endpoints are included. Unused bytes stay zero. Readers reject redundant
+  or out-of-range data. Earlier readers reject the flag as an excessive
+  stop count. Solid and opaque-stop payloads keep their exact bytes.
 - An 8-byte FNV-1a checksum trailer over preceding binary bytes. It detects
   accidental metadata damage, including unrendered hidden geometry.
 
-Raw payload length is `72 + 16*layers + 64*marks + 24*points`. The 110 MiB cap
+Raw payload length is `72 + 16*layers + clip_bytes + 64*marks + 24*points`. The 110 MiB cap
 includes the 64-byte per-mark allowance and all framing. Limits can be lowered,
 never raised above 600,000 points per mark, 110 MiB raw payload, or 64 layers.
 Maximum file length is separately bounded; base64 and ordinary SVG make the

@@ -1,0 +1,391 @@
+# Editing artwork in Moxi Ink
+
+Try this with the [editable marigold](fixtures/marigold.ink.svg) or draw a leaf with Pen. **Edit → Nodes** works on one object. **Box** and **Lasso** work on a set of objects on the visible, unlocked current layer. Keep a copy in editable SVG to retain the pressure samples, author paths, hidden artwork and layer settings. A newly opened SVG starts its own undo history.
+
+## Arrange layers
+
+Open **Layers**. The arrows select a neighboring layer. **Raise** and **Lower** move the current layer by one level. **Top** and **Bottom** move it to either end. The second number in **L2 · 1/3** means layer 2 is at the bottom of three. New layers start on top. Lock protects marks from editing. You can still move a locked layer, hide it or change its opacity. Undo restores its previous position. Plain SVG writes only visible layers in paint order. Editable SVG retains the full stack.
+
+Select marks with **Edit → Box** or **Lasso**. Choose **Align → Layer** to move the selection to the layer **Above** or **Below**, or collect it on a **New layer** at the top. The numbers identify neighbors in the current stack. Hidden and locked destinations are disabled. The selection stays in place on the page, in order above existing artwork on the destination. Its appearance can change with layer opacity. Undo restores the old positions and removes a newly created layer in one step.
+
+Each move uses one additional history slot per selected mark, up to 65,536 per action within the 1,048,576-slot drawing limit. **Files → Save a copy without history** reclaims vacated slots in the copy. Keep the original if you need its undo history.
+
+### Draw inside a shape
+
+Draw a closed shape, then choose **Edit → Box** or **Lasso** and select just that path. Open **Align → Layer → Inside**. Ink adds a layer immediately above the shape and returns to drawing. Try crossing the edge with a wide stroke. Only the part inside the boundary appears. A hole in a compound shape stays open. The original path remains visible below the new work. Move or edit it independently.
+
+Use **Layers → Outline** to inspect the full paths. Selection, snapping and erasure operate on those full paths. The eyedropper samples visible artwork through the holes. Moving an object to or from this layer changes which parts appear. **Layers → Release** reveals everything on the layer, including the hidden ends of strokes. Undo restores the boundary.
+
+Inside accepts a closed path with at most 1,024 anchors on an editable layer that has no clip. Convert freehand fills to paths first. The boundary is a fixed copy, independent of the original paint, thickness and later edits. It travels with its layer when reordering. Use editable SVG to preserve all of this information, including hidden layers.
+
+## Line up artwork with guides
+
+In **Brushes**, turn on **Snapping** and choose **Guides**. Choose **Vertical** or **Horizontal** (**+ V** or **+ H** on phones), then tap or drag on the page. Use **Move** to drag a line or **Remove** to tap one away. Tap close to the line, preferably away from intersections. Escape cancels a drag. **Back** returns to Artwork snapping.
+
+Each axis snaps independently within ten screen points. Use a pair of guides to place a Pen anchor, a shape corner or an existing node at their intersection. Freehand strokes ignore guides. The 32 available lines stay in page coordinates as you zoom. Turning off snapping hides them. They work on locked layers, leave undo and exports alone and disappear when you reopen the drawing.
+
+## Place points on a grid
+
+Open **Brushes**, enable **Snapping** with the target and switch **Artwork** to **Grid**. Use the arrows to set spacing from 4 to 256 document units. Zooming out can double the displayed spacing repeatedly to keep lines legible. Only visible intersections within ten screen points attract a Pen anchor, a Shape corner or a moved node. The purple sight shows where the point will land. Freehand strokes keep their original motion. Guides stay out of saved artwork and exports.
+
+## Tune a pressure brush
+
+Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Light pressure** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum, turns speed off and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.
+
+For slow inking with a shaky hand, turn on **Steady**. It softens tiny side-to-side movements while you draw. The tip stays under the pen. The smoothing slider adjusts the strength, and the last few points settle as the next samples arrive. Turn Steady off to keep very small corners and deliberate texture. **Reset** also turns it off.
+
+To keep a favorite, tap **Store** in Tune, then a number from 1 to 4. Storing into an occupied slot replaces it. **Back** cancels that choice. Tap an occupied number directly to recall the tool, color, opacity, diameter, smoothing, Steady, pressure response and nib. You can keep two versions of Blob and switch between them. **Clear** followed by a number frees that slot. These actions leave existing marks and undo history alone.
+
+Favorites are local to the app on this device or browser origin. You can use them in another drawing. Neither the SVG nor the recovery log carries them. Removing app or browser data can remove favorites. A question mark means a slot could not be read. Try reopening Tune before replacing it.
+
+The response uses screen travel before smoothing. At 600 screen points per second it reaches half its range. The pressure minimum limits the response before taper and nib angle take effect. A 100% minimum leaves no range for speed. Mouse and touch use event delivery times. Pen input uses sample timestamps. A sample with no timing interval keeps its pressure width.
+
+## Paint around a center
+
+In **Brushes**, turn on **Mirror**, then choose **Radial**. Four guides meet at the middle of the page. Use **−** or **+** for two through eight copies including your own stroke. Tap **Place**, then touch the drawing to move the center. **Reset** restores the page center. Close Brushes and paint a petal between two guides. Each copy keeps your pressure changes. After lift you can reshape one petal separately. Undo removes the group. Use **Stop** to return to ordinary drawing.
+
+The guides, count and center are session settings. Each gesture records its own rotation, so reopening retains the artwork. Large gestures can exceed the copy budget. In that case Ink tries to keep just your own stroke and shows **Kept original only**.
+
+## Paint underneath a sketch
+
+Open **Layers** and enable **Draw behind** (**Below** on phones). Each new brush gesture goes beneath all existing artwork on the active layer. This includes freehand Fill, Pencil, Blob and mirrored gestures. Lower layers stay underneath it. Pen and Shape still draw at the front. The mode lasts until you turn it off or reopen the drawing.
+
+## Draw editable curves freehand
+
+In **Brushes**, choose **Pencil** and set smoothing, then close the brush panel. Pencil keeps the chosen width as pressure varies. On lift it fits the actual stroke to a path. Try a smooth arc, tap **Edit**, then move one handle. At zero smoothing the distinct consecutive positions become straight segments. Higher smoothing filters the live stroke and allows more fitting error, up to three screen points at full strength. The stored result contains the fitted path. Use a pressure brush when you want to keep the original widths.
+
+Choose **Open** to keep the ends separate, **Loop** to close a stroke or **Fill loop** to make a solid shape. In either loop mode, start a stroke, leave the blue ring and return until its center turns green. Lift there to close. Moving away opens the preview again. A retrace stays open if it strays less than one screen point from the line to the farthest contact. Tap the distance to cycle through 12, 24 and 4 screen points. Zoom in for a smaller target on the drawing. The ring stays off the artwork. The setting lasts for this session.
+
+Ink fits up to 4,096 positions. A difficult short stroke can keep its line segments. Dots, longer strokes and failed path publication fall back to ordinary ink, subject to document capacity.
+
+## Paint an editable silhouette
+
+Choose **Brushes → Blob** to paint the area swept by a pressure nib. Open **Tune** and lower roundness from 100% to as little as 5% to flatten the tip. Set the angle between −90° and 90°. Try a dot, a downstroke and a sideways stroke. The tip keeps its angle through each turn, so the two strokes differ in thickness and the dot shows the shape of the nib.
+
+On lift a tap becomes a small closed path and a short stroke becomes a shape with independently editable edges. By default each gesture stays separate. Use **Fill** to trace around an area instead.
+
+Turn on **Merge** in the Blob panel and draw a cross in two passes. The second stroke joins the first into one silhouette. Add a dot across an edge to give it a bump. **Merged fill** confirms the edit. **Already filled** means the whole stroke was inside the fill, so Undo and Redo are unchanged. Undo removes just the last change. This works on the top object of the active layer, including a shape you made with Pen. Its fill must match exactly and be opaque, with one simple boundary, no gradient and no stroke. Mirror, Draw behind and translucent brush colors keep separate marks. Merge is a session setting and does not travel with a stored brush.
+
+**Separate fill** means Ink kept your new outline independently. Ink never looks through an intervening object. Disjoint or uncertain contacts, holes, more than 256 combined input nodes or too much detail during curve subdivision also keep the new shape separate.
+
+Blob uses the same limits as Outline. If a gesture leaves a hole, has a difficult contact or exceeds the limit, Ink tries to keep it as pressure ink with round caps. Look for **Kept freehand ink**. Both shapes and fallback strokes work with Mirror, subject to the drawing and journal limits.
+
+## Draw with symmetry
+
+Open **Brushes** and tap **Mirror** to cycle through **Flip X**, **Flip Y**, **Both** and off. Try **Both** with Pencil in a corner of the page. The guides and reflected preview follow the gesture. On lift each reflection becomes an independent object. Undo removes the whole gesture. Symmetry applies to brushes, freehand Fill and Pencil. Pen, Shape and erasing work normally. When the reflections exceed capacity Ink tries to keep the source alone.
+
+## Turn a stroke into a shape
+
+In **Edit → Nodes**, tap a short Pen or Pencil stroke and choose **Outline**. A flat **Butt** end stops on the anchor. **Round cap** and **Square** extend half the stroke width beyond it. Choose **Round join**, **Bevel** or **Miter** at corners. Miter switches to bevel where the tip would exceed the selected limit, initially four times the stroke width measured across the join. A closed stroke makes a ring with a transparent center. Choose **Inside** to preserve the outside dimensions of a badge or **Outside** to leave the whole interior clear. **Center** puts half the width on each side. Inside and Outside accept widths through 128 page units. Reversing the path preserves the selected side.
+
+On an open uniform stroke, choose **Arrows**. Try **Bar** at the **Start** and **Arrow** at the **End**. Each end has its own size from 50% to 300% of the preset, relative to the stroke width. **At tip** keeps the tip on the original anchor and shortens the shaft. **Extend** keeps the shaft and places the tip beyond it. If the arrow would cover a corner or fold across the stroke, try a smaller size or **Extend**. **Swap** exchanges both settings. **None** returns that end to its plain cap. Tap **Stroke** to adjust the caps and joins without losing your arrowheads.
+
+Expansion makes a single painted shape, so a translucent arrow stays the same color at the join. You can edit its nodes afterward. To change the arrow settings again, undo the expansion and reopen **Outline**.
+
+Compare **Original** and **Preview**, then **Expand**. Move one edge without moving the opposite edge, or change its paint. Undo restores the centerline with its controls. On a pressure stroke **Outline** converts immediately. **Pen copy** adds a separate centerline.
+
+On a freehand **Fill**, tap **To path** to edit the silhouette with the same tools as a Pen shape. Each distinct consecutive position becomes a corner. The seam closes automatically. Try **Path → Simplify** before mixing a dense shape. Undo returns to the exact original samples.
+
+Pressure outlines follow the round nib and strips between samples. On vector strokes Ink fits cubic sides and checks for collapsed edges and touching boundaries. A sharp turn between curves can require trimming. Try round ends and joins on an open stroke to allow a sampled silhouette. Compound sources and strokes above 256 anchors or pressure samples are unavailable. Refusal leaves the original editable.
+
+## Reuse a color
+
+To copy a complete appearance, choose **Path → Paint → Eyedropper → Style**. Tap the border or interior of another vector path. Its fill or stroke, opacity, border and gradient replace the pending paints together. The gradient fits the new shape’s bounds, even when one shape is much wider. Stroke width stays in page units. Tap **Apply** once to keep it. The two paths remain independent.
+
+A filled style needs a closed target. An ink stroke can supply a color only. Switch to **RGB** or **With alpha** for those cases, or cancel the sampler to keep your pending edits.
+
+In **Brushes** or **Path → Paint**, tap **Eyedropper**, choose **RGB** or **With alpha**, then tap the artwork. RGB leaves your current opacity alone. With alpha copies the source object's own opacity. Ink samples the foremost painted object, even on a locked reference layer. Paper, layer opacity and the blended appearance of several objects are excluded. A miss lets you try again. Paint temporarily shows the saved colors while sampling. Apply to commit the new color or cancel to discard the draft.
+
+## Recolor a selection
+
+Drag a **Box** or **Lasso** around the artwork and tap **Palette** (**RGB** on a narrow screen). Each row groups the same RGB across different opacities. The left swatch shows the original, the right well changes its replacement and the title counts uses. Move between rows with **Previous** and **Next**. **Pin** protects a replacement from edits and from **Cycle colors**, which rotates the remaining assignments. **Reset** restores the source colors and clears pins. Compare **Original** with **Preview**, then **Apply** to commit all assignments in one edit. Colors outside the selection stay unchanged.
+
+### Shift several colors together
+
+Choose **Adjust** to change all unpinned replacements. **Hue** rotates them up to 180° in either direction. Increasing **Saturation** moves each chromatic color toward full saturation. Decreasing it moves toward gray. **Lightness** moves toward white or black. For example, halfway to white takes a 20% lightness to 60%. Grays stay neutral. These are relative HSL adjustments in display RGB.
+
+Tap **All colors** to work on just the current row. Tap **One color** to bring the others back into the adjustment. Pick an unpinned row first. The switch is disabled when fewer than two colors can change. **Reset** here restores the replacements you had when you entered Adjust. **Back** keeps the preview, so you can choose another row or apply another adjustment. The strip shows the pending replacements even when **Original** shows the saved artwork.
+
+**Apply** commits all replacements together. Ink preserves object opacity, borders and the other stops of a gradient. Only the start color changes on a gradient fill. **Cancel** discards the entire pending palette edit.
+
+## Pick through a stack
+
+Tap in **Edit → Nodes**, then choose **Behind** to reach objects under that point on the current editable layer. Repeat to wrap to the front. The picked object stays available through its cover while you tap its body, drag anchors or bend edges. Tap outside its hit area to resume ordinary picking. Cycling itself leaves paint order and history untouched.
+
+## Fill spaces between strokes
+
+Draw two vertical and two horizontal strokes that cross like a number sign. In **Edit → Box** or **Lasso**, select all four strokes and choose **Bucket**. Pick a swatch or a custom color, then tap the center. Add a line across the middle before opening Bucket to make two areas you can paint separately. An enclosed loop leaves a hole until you tap inside it.
+
+If a corner is open, try **Gap 2**, **Gap 6** or **Gap 12**. Pink links show where Bucket will span up to that many screen points at the current zoom. A link can meet another endpoint or land partway along an edge. Competing targets can keep a gap open. The links only affect the fill. Choose **Gaps off** to leave every opening alone. Once you have painted an area, apply or reset the pending colors before changing the gap setting.
+
+**Remove** clears a pending fill with a tap. **Reset** clears all pending fills. **Apply** adds up to eight independent paths immediately below the lowest selected stroke as one undo step. The lines stay selected so you can paint another batch. A background lower on the same layer stays behind the colors. The new paths keep their shape if you move the original strokes. Edit them with Nodes. A curved edge becomes short straight segments at the zoom where you opened Bucket. Bucket refines shallow curves near other lines. If it cannot tell which side you tapped, move farther inside the area or zoom in and open Bucket again.
+
+Select up to 64 unfilled Pen paths or pressure strokes. The tool follows the centers of the strokes. It accepts 384 segments, 512 distinct vertices after splitting, and 64 enclosed areas. The insertion can shift at most 65,536 objects above it, regardless of how many are below. Zoom out or simplify dense paths before opening Bucket.
+
+## Build a shape from selected regions
+
+Draw two filled rectangles crossing like a plus. Select both with **Edit → Box → Select all**, then choose **Mix → Shape Builder**. Sweep through the left arm and center. The blue outline shows what you will get. A tap exactly on an edge leaves the selection alone. Use **Remove** to drop a region, **Add** to include it again, or **Clear** to start over. **Copy** adds the outlined shape above both sources. **Keep only** replaces the front shape and removes the back one. Both actions use the front paint and take one undo step.
+
+The two source outlines must meet. The result can include disconnected regions. Opposite arms of a cross work. Adjacent arms that share just a single point need the center selected too. In **Curves** mode the colored hit regions use short straight segments. Lift the pen to inspect the blue outline with the original handles restored. **To lines** warns that the new outline will use short lines if Ink could only build a polygonal map. Zoom in before starting for a finer map. **Copy** always leaves both originals intact.
+
+## Blend two paths
+
+Select two paths with **Box** or **Lasso**, open **Align → Blend** and adjust the number of intermediate objects from 1 to 32. Both paths need the same number of anchors, matching open or closed state and the same paint mode (fill, stroke or both). Reverse the correspondence or change the starting anchor of a loop if the shapes twist. Ink interpolates position, handles, sRGB, opacity and stroke width. Each intermediate is a separate editable object above the originals. Undo removes the whole set.
+
+## Reshape a leaf
+
+1. Select the leaf and tap on an edge away from an anchor. Drag the edge to bend it while keeping both anchors fixed. A straight edge becomes a cubic. Presses near an anchor or active handle move that point instead. A tap without dragging leaves a small cross at the proposed insertion. **Insert here** splits that segment at the projected position. Use **Insert midpoint** with a node selected to bisect the next segment. At the last node of an open path the preceding segment is used.
+2. Tap an anchor and open **Path**. **Smooth** makes the handles collinear. Dragging one preserves the other's length. **Symmetric** gives them equal lengths too. **Free** releases the constraint. **Corner** retracts both handles. Selecting another node releases the constraint. Saving preserves the resulting geometry.
+3. **Line** straightens the outgoing edge. **Curve** reuses dormant controls or creates handles along a straight line. **Reverse** swaps the direction of the path, leaving the selected anchor under your finger.
+4. **Smart delete** tries to replace the two neighboring edges with one. Ink checks the deviation along both spans against half a screen point at the current zoom. Zoom in for stricter cleanup. A tight corner may be refused. **Delete node** removes an anchor even when the shape changes.
+5. **Open** removes the closing edge of a stroked loop. **Cut** at a node keeps that edge and opens a seam there. Cutting an open outline at an interior node puts its second piece at the top of the same layer. Select two open outlines of matching color and weight with Box or Lasso, then tap **Join**. The nearest ends merge or connect with a line. The combined path occupies the upper object's place in the stack. Undo recovers both originals.
+
+### Move several anchors
+
+Select a node and open **Path → Points**. The solid square is selected. Tap other anchors to toggle them or drag a **Box** around the corners you want. **Lasso** follows your pen and closes back to its starting point. Both include anchors on the boundary and replace the selection unless **Add** is on. Selecting across a hole works on both outlines. Handles and line crossings do not count. For a dense path, check the count in the title. The canvas shows at most 256 selected and 256 unselected markers.
+
+Choose **Move** and drag anywhere on the canvas to shift the selected points and their handles together. To straighten a tilted row of windows, select its top corners and tap **Average Y**. **Average X** puts the points in a column. **Average both** brings them to a common location while keeping them as separate anchors. A change that would flatten a required fill is refused. The last valid preview remains available.
+
+Use **Sculpt** to lift the middle of a row while keeping its ends pinned. Drag a solid square. Ink tapers the motion along the selected run, including across a closed seam. An unselected anchor breaks the run. Nearby holes stay put. Press harder with a pressure pen to widen the bend. A mouse or finger gives a medium bend. The farthest point along the run stays fixed, so for a gradual curve include several points on each side. The handles move with their anchors. Sculpt does not add points.
+
+Tap **Align** to replace the selection buttons with edge and spacing controls. **Left** and **Right** move the selection to its smallest or largest X coordinate. **Top** and **Bottom** use Y. For three or more points, **Space X** and **Space Y** (**Gap X** and **Gap Y** on compact screens) distribute points evenly between the two extremes along that axis. Ties follow drawing order. To level a row of uneven spikes and space them equally, select the tips and choose **Align → Top → Space X**. Tap **Align** again to switch back.
+
+To give a curve more points to pull, select both ends of each wanted segment and choose **Align → Insert**. **Midpoint** (**Mid** on narrow screens) splits the selected segments at half their curve parameter. For a cubic, this need not be halfway along its length. Repeat to double the detail again. **Top**, **Bottom**, **Left** and **Right** insert at the furthest bend of each selected segment in that direction. A bend must reach past both ends. Ink skips straight edges for these four commands.
+
+For example, select the two ends of an arch. Turn on **New only** (**New** on compact screens) before tapping **Top**. Then tap **Align** to return to the selection tools and use **Move** to lift the new point and its handles. With New only off you can use **Sculpt** on the enlarged selection. Inserting preserves the curve, including the closing edge of a hole. The limit is 4,096 points on the path. A failed insertion leaves earlier adjustments in the draft.
+
+To turn a petal around the stem, select just the petal’s anchors and choose **Align → Transform** (**Turn** on narrow screens). Ink shows an orange pivot halfway between the selected extremes. Drag it to the stem or tap anywhere on the paper. **Center** moves it back. The sliders rotate by up to 180° and scale from 25% to 200%. Use the arrows for quarter turns, **Half** or **Twice** for quick sizing, and **Flip X** or **Flip Y** to reflect across the pivot. Flips act before rotation.
+
+Ink turns each selected point and both its handles. Rotate one curved point about itself to change its tangent in place. **Back** drops just this transform. **Set** keeps it in the draft so you can keep moving points before you apply. The original paint and stroke width stay fixed. Reflecting a single ring reverses its winding and can fill a hole when the path uses the nonzero fill rule.
+
+Change the selection and keep editing. **Clear** deselects the points. **Reset** restores the original shape and first point. **Cancel** exits without saving. **Apply** records the whole adjustment in one undo step. Work on one path at a time. To edit a freehand pressure line as a path first make a **Pen copy**.
+
+### Redraw or extend a line
+
+Choose **Path → Redraw** (**Draw** on a narrow screen) to repair part of a path with Pencil. Start on the edge, draw the replacement in either direction and lift on the edge again. On a loop Ink first tries the shorter route, estimated from the control polygons. Toggle **Other side** for the other route. Compare with **Original** and tap **Apply**. The new span uses the current smoothing setting. The rest of the path keeps its shape and paint.
+
+To continue an open Pen or Pencil line, choose **Path → Redraw → Extend**. Drag from a blue ring, then lift to preview. **Nearest** chooses the closer end and favors the last in a tie. Tap it to cycle through **Start** and **End** when the ends overlap. Changing ends clears the preview. **Straight** lets you compare a straight line with the fitted continuation. Tap **Apply** to leave the new endpoint selected. The extension shares one anchor with the old path, so moving it later keeps the line connected.
+
+Choose **Edit → Width → Simplify** on a stroke with at least four samples. Start before changing widths. Compare the old and new sample counts, then try Fine, Soft or Bold in the same view. Zoom in first to keep more detail. **Original** shows the unmodified stroke and **Preview** returns to the proposed edit. **Apply** keeps a subset of the original samples. A long straight line retains at least one interior control for **Both tips**. A steep taper or a pressure change without movement can make a straight line worth keeping intact.
+
+To simplify locally, choose **Brush** in the same panel. Sweep over the centerline or tap a few places. The dots show the sampled region while you draw. Each pass adds to the selection. A pass cancelled by the device leaves the earlier selection alone. Unbrushed samples keep their position and width. **Clear** empties the selection. **All** returns to the whole stroke.
+
+For a pressure stroke, choose **Edit → Width → Warp** before changing its width or trimming. Drag near the stroke to bend the centerline. The same four brushes work on a stroke and a path. The brush keeps the diameter of every original sample, adding intermediate widths where a long span bends. Apply, then use Width or Trim as usual. A dot can move too.
+
+Switch on **Pressure** next to **Force** for lighter pen gestures. The highest measured pen pressure during the drag scales the force you set. Lifting gently keeps the result. The next drag measures pressure afresh. Toggle Pressure after lifting to compare at full force. Mouse, touch and pens without pressure data use the slider alone.
+
+Choose **Edit → Path → Redraw → Warp** to bend an outline without finding its nodes. For a compound path, use **Edit → Path → Warp**. A brush that overlaps two outlines bends both. This lets you reshape letters with holes without breaking them apart. Drag from the edge in the direction you want to push. Adjust the radius in screen points and the force after lifting the pen. Moving the brush away from the edge softens its effect. Another drag starts over from the original. Tap **Original** to compare, **Apply** to keep the new nodes or **Cancel** to discard them. Choose **Twirl** and drag horizontally to twist in either direction. **Pinch** pulls toward the brush center and **Swell** pushes outward. Both use drag distance in any direction. A drag near the end of an open path can move the endpoint.
+
+For a straight-sided shape, try **Path → Corners** (**Trim** on a narrow screen). Use **Round** for a tangent cubic, **Invert** for a curved notch or **Bevel** for a straight cut. Choose **One** for the selected vertex or **All** for every corner between two lines, including corners of holes and separate islands. If the selected node is ineligible, the panel starts in **All**. Drag the blue dot away from the small anchor to enlarge the radius or bevel inset. The dot is offset for touch. The size shown is in page units. Dragging the dot keeps **All** active if selected. Tap a different original corner to target only that one. Use the slider when the dot overlaps nearby artwork or falls off screen. A “limited” count means the shorter edge constrained the size. Compare against **Original** before applying. The result is editable geometry, with no persistent radius parameter.
+
+Use **Path → Offset** to add a border or make an inset. For a sticker, pick a closed shape, choose **Outset → Round**, adjust the distance, then **Copy**. The copy starts above the original on the same layer. Recolor it and send it behind the original. For a sharp tip use **Miter**. For a straight cut across the tip use **Bevel**. **Original** toggles the comparison and **Apply** replaces the selected path in place.
+
+**Inset** shrinks the painted area and enlarges holes. **Outset** shrinks holes. Both preserve the fill rule. If a hole disappears, islands meet, or the offset folds back on itself, try a smaller distance. A cusp, an overlapping loop, a hidden boundary in a nonzero fill or an inside turn that needs trimming a curved segment can also make the preview unavailable. The result is an editable path independent of its source.
+
+To clean up just one edge, open **Path → Simplify → Brush**. Tap or sweep across the nodes you want to consider. Blue dots mark candidates during each stroke. Lift to preview, brush another section to add to it or adjust the tolerance. **Clear** starts a new region. **All nodes** returns to fitting the entire path. Radius is in screen points and affects your next stroke. Unbrushed nodes stay in place. A changed curve can extend to the neighboring retained node on either side.
+
+Use **Path → Simplify** (**Reduce** on narrow screens) to remove redundant anchors. Choose **Fine**, **Soft** or **Bold** for a maximum deviation of 0.25, 1 or 3 screen points at the current zoom. Zoom in for closer work. Toggle **Original** and **Preview** to compare at the same location, especially near crossings and tight corners. Check the node count and choose **Apply** or **Cancel**. Both end anchors stay in place, including the closing edge of a loop. Small features can disappear even within tolerance.
+
+On small screens look for **Mirror**, **Smart** and **Remove** in Path. Smart delete and Join can change the number of anchors. Check the result before continuing. Each command takes one undo step.
+
+## Paint the leaf and draw a vein
+
+- Choose **Path → Paint**. On a closed path with area, choose **Fill** or **Stroke**. Use the color well and the bottom opacity slider. Stroke weight has quarter-unit steps and a slider from 0.25 to 64 page units. Switching to Fill retains the weight for later. Apply commits these changes together.
+- Choose **Fill → Linear gradient** on a closed path. Drag across the page to set the direction and length, or drag just the square start or circular end. Ink extends the end colors beyond the handles. Choose **Start** or **End** to change that color with the well or eyedropper. Use **Stop opacity** to fade a single color. For a soft edge, set the end to the same color as the start and lower its stop opacity to zero. The bottom slider scales the whole fill independently. **Reverse** mirrors the colors, positions and stop opacities. **Solid** keeps the selected RGB and overall fill opacity. Apply to commit or cancel to restore the previous paint.
+- Choose **Radial gradient** for a highlight. Drag in empty space to draw a circle, then drag the square center to move it. Drag the large round handle to scale and rotate both axes together. Drag the other round handle to change the ellipse independently. The colors run from center to rim. To switch between radial and linear, tap **Solid** and choose the other type.
+- Tap **Add stop** to split the interval after the selected color or just before the end. The new color and its opacity start at the current blend. Drag its small square along the gradient, or use **Stop position** and the color well. **Stops** selects the first interior color. Tap the numbered stop button to cycle when handles are close together. **Remove** deletes the selected interior color. Both gradient shapes support four interior colors, for six total.
+- The eyedropper reads the gradient at the point you tap. On a shaded path **Swap** trades the start paint (including fill opacity) with the border. Palette edits change the start paint. Copies, stretches and shears preserve the shading relative to the path. Blend requires solid paints.
+- Tap **Both** to add a contrasting border to a filled leaf. Now **Fill** and **Stroke** switch the active paint. Each has its own color and opacity. **Swap** exchanges them. Tap **Both** again to keep only the active paint. A single node edit moves the two paints together. The eyedropper picks the stroke where it overlaps the fill. Selection-wide recolor and palette operations affect the fill on a bordered path.
+- Draw the vein with a brush. In **Edit → Nodes**, select the line and drag its offset grip to change one width, or choose **Width** to preview the entire stroke. **Pressure** scales its current profile. **Uniform** starts from its widest sample. **Grow**, **Fade** and **Both tips** taper along distance traveled. The scale runs from 25% to 400% and tip thickness is relative to that sample's width. Cancel leaves every sample intact. Applying a second profile works on the first result. Undo first to start again.
+- **Layers → Adjust opacity** changes the whole layer in one-percent steps. Overlapping artwork on that layer composites together. Object opacity affects just the selected path.
+- In **Adjust opacity**, cycle through the blend modes above the slider. Try **Multiply** for shadows on a new layer and **Screen** for highlights. The whole layer blends once against the artwork underneath. Paper and grid stay out of the calculation. Tap the mode name to reset to **Normal**. **Apply** records mode and opacity together. **Cancel** restores both.
+- **Shape** creates ordinary editable paths. Choose 3–64 polygon sides or star tips, change the inner radius of a star, or choose a rounded corner radius up to half the short side. Enable equal sides before dragging to make regular polygons.
+
+For a precise centerline, start with Pen. Select the open stroke in **Edit → Path → Width**. The preview starts with both tips tapered. You can use any width profile, including a borrowed one. **To ink** replaces the Bézier stroke with editable pressure samples in the same place. Corners stay put, curves flatten to a 0.005 page-unit tolerance, and even a straight line gets 128 intervals for shaping the width. Cancel keeps the handles. Undo restores the exact original after conversion. Saving the result as editable SVG keeps the samples.
+
+In **Width → Local**, tap near a sample to move the blue ring. Pull either blue dot away from the ring to thicken the stroke, or toward it to thin the stroke. The dots sit outside the ink and give extra travel on hairlines. If a dot is off the page or under a control, use the other dot or the slider. **Reach** sets the distance on each side as a fraction of the entire stroke length. The scale slider changes pressure most at the ring and fades to the original width. A crossing farther along the line can stay untouched. The change affects existing samples, so widely spaced samples can give a coarse transition.
+
+In **Width**, use **Copy width** (**Copy** on phones) to remember the visible taper and leave the original untouched. Select another line, open **Width** again, then try **Recall** or **Reverse**. Ink matches distance along the line, starts from the destination’s widest nib and scales by the percentage shown. Repeated positions use the largest source nib. A sparse line can miss a narrow peak, so check the preview. Ink keeps one profile in memory until you replace it or reopen the app. The applied widths survive reopening without the profile.
+
+## Make a dotted or dashed outline
+
+Select an unfilled Pen path, then **Path → Dash**. Drag **Dash length** and **Dash gap** to change the repeat, or turn on **Dots**. Choose **Butt** for ends flush with the interval. **Round cap** and **Square** reach half the stroke width beyond each end, so increase the gap beyond the stroke width to show space. Dots can be round or square. A square turns with the line. Choose **Round join**, **Miter** (limit four) or **Bevel** where a dash crosses a corner. **Phase** slides the start along one repeat. **Fit** centers a mark at both ends or across the seam. On a line-only path, Fit adjusts each side independently to center marks on corners. Curves use one interval along the entire path.
+
+To alternate long strokes, short strokes and dots, choose **Pairs → Add pair**. The new dash starts at a third of the selected dash length and uses the same gap. Select **Pair 1**, **Pair 2** or **Pair 3** to adjust just that part of the repeat. **Remove pair** deletes the selected pair. Choose **Ends** to change the cap and join for the entire row. If any pair uses dots, choose a round or square cap. Phase moves the whole pattern. Fit centers the first pair’s mark on each corner or endpoint.
+
+Use **Original** to compare, then **Preview → Expand** to replace the stroke with one filled path. In **Path → Break apart** you can then move the dashes individually, within the separation limit. Undo recovers the original stroke. The pattern itself is no longer adjustable once expanded.
+
+The tool accepts one contour, 0.001–256 units wide. It measures a flattened guide with at most 16,384 points, 0.03 page-unit tolerance, up to 256 dashes, 256 samples per dash and 4,096 total outline knots. Empty patterns, oversized shapes and ambiguous loops can prevent expansion. Try a different interval or split the path.
+
+## Cut a gap in a pressure stroke
+
+Choose **Edit → Nodes**, select the stroke and tap **Width → Trim**. Tap twice along the centerline in either order. Choose **Point A** or **Point B** to move a cut, then tap again or use **Start** or **End**. Preview **Erase span** to remove the middle, or **Keep span** to crop both ends. Apply commits the cut. Cancel leaves the original stroke unchanged, including its widths.
+
+Ink interpolates pressure where a cut falls between samples. Short cuts can leave round caps touching. Erasing an interior span gives two independently editable strokes next to each other in paint order. At a crossing with translucent ink, two independent strokes can darken the overlap. Use the ordinary eraser to remove a whole mark.
+
+## Cut through hatching
+
+Open **Eraser** and choose **Cut ink**. Set the diameter from 4 to 64 screen points. A translucent trail shows where the tip has been. Cross several lines, double back and lift to cut them together. The new round ends preserve the local pressure. Dots inside the sweep disappear. Strokes beneath another mark can be cut too. Only freehand pressure ink on the current editable layer participates. Pen paths, Blob outlines and fills stay intact. **Whole** removes entire marks, including paths.
+
+One Undo restores all the original strokes. Use Escape during a sweep, or **Cancel** during processing, to discard the pending edit. Inverted pens follow the chosen eraser mode. The diameter is separate from brush width. Zoom in to make a finer cut.
+
+The complete cut must fit. One gesture accepts 2,048 positions, 512 separate intervals, 65,536 original samples across affected strokes and a span of 65,536 layer positions from the first split through the last original mark, including extra pieces before it. A very deep stroke may exceed that last limit. Insufficient geometry history, storage or capacity leaves the drawing untouched. Translucent pieces which cross can darken the overlap.
+
+## Combine two shapes
+
+### Make a hole or group separate outlines
+
+Choose two closed fills on the same layer and tap **Mix → Compound**. Both outlines now share the back object's paint and position in the stack. A path may contain several islands or a hole. **Flip & combine** reverses the front path first. This keeps cubic handles intact and is useful for punching a window through two nested shapes drawn in the same direction.
+
+**Path → Even-odd** makes a hole anywhere an even number of boundaries overlap, including the center of a five-pointed star traced in a single loop. Choose **Nonzero** to switch back. These commands change the selected fill and its hit area in one undo step. They preserve the nodes, border, and gradient. The button shows the rule you can switch to.
+
+Ink starts with nonzero winding. Nested loops drawn in opposite directions cancel inside the smaller one. If the center still has paint, tap a node on that loop and choose **Path → Reverse loop**. For partially overlapping outlines a reversed loop can leave both outer lobes visible. Use **Minus Front** for subtraction.
+
+Drag a node to reshape its own loop. **Path → Break apart** gives each loop its own copy of the shared paint, so a former hole becomes filled. Pieces stay together at the same depth. Use Undo to recover the original compound. Breaking apart is limited to 65,536 affected positions in that layer. Break apart before using single-outline tools such as Cut or Blend.
+
+### Combine overlapping areas
+
+Draw two overlapping filled rectangles or polygons on one layer. Select both using **Edit → Box**. Choose **Mix**. **Union** keeps their combined area and **Intersect** keeps their overlap. **Exclude** keeps only areas covered by one shape. All three use the front object's paint. **Minus Front** cuts the front silhouette out of the back object and keeps the back paint. **Minus Back** does the reverse. Each result opens in Nodes at its previous depth. Undo restores both originals.
+
+**Divide** cuts both paths into separate objects. For example, a narrow bar crossing a square makes five independently editable pieces. The overlap gets the front paint. Every piece keeps its source gradient in place and inherits its outline, including on new edges. Translucent overlaps now show only the front paint. An enclosed hole stays with its surrounding ring. The first overlap opens in Nodes. Identical shapes or a pair with no overlapping area stay unchanged. The limit is 64 pieces and 65,536 affected layer positions.
+
+Straight edges combine immediately. If either path has curves, **Curves** opens a preview. Try subtracting a rectangle halfway across an arch. After **Apply curves**, the surviving half of the arch has a handle at the cut. You can bend it again in Nodes. **Original** and **Preview** let you compare both versions before committing. The same controls work for Divide.
+
+If a crossing lands on a knot, edges touch, or Ink cannot separate close cuts, the curved preview can be unavailable. Move one object slightly or choose **0.1 pt**, **0.25 pt** or **1 pt**. **Apply lines** (**To lines** on narrow screens) replaces curves with short lines, including along untouched edges. Zoom in or choose a finer precision to reduce the error. Undo recovers the original handles.
+
+Start each Boolean operation with one simple filled boundary per object. A subtraction can leave a hole or several pieces. The result is one path. Use **Path → Break apart** to move individual pieces. An empty result, ambiguous point contacts or a cut with no area leave the selection unchanged. Exclude also refuses a pair that both overlaps and shares an opposite-facing edge elsewhere. Raw brush samples need conversion to a path first.
+
+## Arrange and repeat the motif
+
+1. Drag a Box or Lasso. Use **Add** or **Subtract** for the next gesture. The tool then returns to **Replace**, so you can drag the result. **Select all** scans the editable layer. **Same RGB** ignores differences in alpha. The previous set remains available until the scan finishes. **Clear** drops the selection.
+   To change which object covers another, open **Align** and use **Lower** or **Raise** for one step, **Back** or **Front** for an extreme. Adjacent selected marks move together. The selection follows them. These controls stay within the current layer. Exit **Key object** by choosing **Selection** or **Page** to see them again.
+2. Choose **Align**, an axis and a reference. **Selection** uses the set's painted bounds. **Page** uses the sheet. **Key object** lets you tap a selected mark that must stay fixed. Align an edge or center, space centers evenly or equalize gaps. With a key object, set a gap in page units and tap the gap button. Neighbors spread in both directions. Objects can land outside the page. Extremely overlapping selections that would reverse center order are refused.
+3. **Transform** starts around the selection center. Tap a point on the page to choose a pivot. **Recenter** restores the original pivot. Set angle, size and whether to scale stroke widths. **Apply** replaces the artwork at the same depth. **Copy** leaves the originals behind. The blue preview shows centerlines for small sets and bounds for larger ones.
+   In **Stretch**, change the horizontal and vertical scales independently from 25% to 200%, flip either axis and shear horizontally or vertically by up to 60°. The pivot stays fixed. **Keep widths** leaves strokes alone. **Scale strokes** multiplies circular widths by the geometric mean of both scales. Use Outline first if you want to stretch the nib shape itself.
+4. Choose **Grid** for up to eight rows by eight columns. The original occupies the first cell. Each gap is a percentage of the motif's painted width or height, from −50% to 150%. Choose **Radial** for 3–16 positions around the page center. Tap **Copy** to create individually editable objects. Undo removes all new copies together. There is no persistent link between copies.
+
+5. Use **Along** to make a border, string of beads or row of stitches. Select a single continuous path and the artwork to repeat with Box or Lasso, then open **Transform → Along**. The first open path in selection order serves as the guide. If all are closed, the first eligible loop wins. Use **Guide** to cycle through the candidates. Ink treats all other selected objects as one motif and centers its painted bounds on each placement.
+   Adjust the count, size and extra angle. **Follow** turns each motif along the path. Switch it off for upright copies or when a sharp reversal makes the direction ambiguous. Open paths include both ends. Loops visit the start once. **Add copies** selects the new objects and leaves both the original motif and the guide in place. The copies are independent. Undo removes the batch.
+
+## Budgets and recovery
+
+| Work | Bound or storage choice |
+| --- | --- |
+| Radial brush | 2–8 images including the original. At most 16,384 source pressure samples, with at most 65,536 across all images. At eight images that allows 8,192 per stroke. The journal stores the original plus 19 bytes for mode, count, layer and center. |
+| Mirror | Up to 16,384 input points or 65,536 derived path samples across the copies. Recovery stores the source once plus the page dimensions and axes. |
+| To path | 3–4,096 freehand Fill samples. The five-byte command identifies the original mark. The points and path share the contour history budget. |
+| Outline | Up to 256 samples after subdivision at 0.05 page units, 1,536 boundary fragments and 65,536 separation checks after bounding box rejection. Recovery stores the resulting path. Alternate samples or controls share the contour history budget. |
+| Edge targeting | 14 screen points, up to 16,384 subdivision visits. A failed search offers no custom split. |
+| Local curve edit | At most 4,096 nodes and 32,768 derived samples per path. The journal stores adjacent controls or a structural command. Smart delete stores the fitted result. |
+| Simplify | At most 128 fit attempts per update and 12 passes. Each pass charges its worst fit against the remaining tolerance. Final tessellation and publication are synchronous. The journal saves the chosen curve and Undo shares the contour history budget. |
+| Warp | One open, closed or compound path. Radius 12–256 screen points. Push moves by at most four radii. Twirl reaches a half turn at the center, Pinch and Swell change the local scale there by up to 90%. Paths allow up to 16,384 subdivision visits and 4,096 output nodes. Pressure strokes allow 32,768 samples including inserted points. Strong bends can cross another edge. |
+| Extend | Start within 14 screen points of the chosen end. Move at least two points from the contact and endpoint. Up to 4,096 samples and 4,096 total knots after joining. Recovery stores only the new section with its shared anchor. |
+| Redraw | Up to 4,096 samples. Endpoints must land within 14 screen points of the path, at least two screen points apart. Recovery stores the replacement path. |
+| Shape Builder | Same input and intersection limits as Mix. Up to 64 regions. Region picking uses 0.25 screen point tolerance. Recovery stores a 10-byte header and the accepted path. |
+| Compound | 4,096 total knots across all loops. Break apart reuses local coordinates and shared placement. The 10-byte recovery command stores only the operation, slot and operand. |
+| Mix | 256 input anchors total after subdivision, 512 vertices including intersections. Coordinates relative to the survivor must be within ±1,000,000. Tiny features and unstable crossings may be refused. The operation shares contour history with Join. Recovery uses 10 bytes for polygons, 18 for line conversion, or a 10-byte header and the accepted path for Curves. Curved Divide stores two more count bytes and up to 2,048 knots across all pieces. |
+| Offset | 1–128 page units, up to 256 anchors. A miter can reach up to eight times the distance. Up to 12 disjoint or nested loops and 512 output anchors. A simple polygon with Miter needs eight journal bytes. Other edits store a six-byte header and the accepted Bézier frame. |
+| Blend | Up to 4,096 interpolated knots total and 32,768 samples. A group record stores the new objects together. |
+| Corners | Size 1–128 page units. Trims stop at 49% of the shorter edge on either side. One extra node per corner. Nine journal bytes per command, same history budget as Cut and Join. |
+| Stack | Up to 65,536 layer positions in the affected range, including erased marks. The journal uses six bytes plus four per selected mark. History stores cycles of changed positions within 4,194,304 Int32 words including capacity and entry overhead. No stroke buffers are duplicated. |
+| Palette | Up to 32 distinct RGB values. Scan in slices of 16,384 slots, with one byte per slot through the last selected position. History uses one 32-bit word per changed mark plus a pair per color and entry overhead. Journal size depends on the selection ranges. |
+| Paint | 18 bytes per command, up to 65,536 paint changes in the active history. |
+| Trim | 32,768 source samples, up to 65,536 later positions on the layer for a split. Shares the transform history budget. Recovery stores 22 bytes, including both fractional cut positions. |
+| Draw behind | Up to 65,536 existing layer positions. An opaque pressure stroke on an opaque layer can keep 600,000 samples. Fill or translucent underpainting stops at 16,384. Oversized mirror groups fall back to the original beneath the artwork. |
+| Freehand Width | 32,768 samples per stroke for profile preview. The clipboard holds up to two arrays of 32,768 Float64 values. Width history charges the allocated sample capacity plus per-entry overhead against 2,097,152 Float64 words. |
+| Align | At most 65,536 objects and 524,288 freehand samples. The synchronous sort and publication can exceed a display frame. Only changed axis positions enter history. |
+| Transform | Up to 4,096 objects and 65,536 author points or knots. Apply retains alternate geometry within a 16 MiB budget. The command stores the matrix parameters and four bytes per slot. |
+| Along | Up to 64 selected objects, one continuous guide with at most 16,384 flattened points and a motif of up to 4,096 author points or knots. The preview holds 2–64 placements, at most 256 new objects and 32,768 author and flattened points combined. The 2 MiB copy record and document limits also apply. |
+| Grid and radial copies | Copy limits cover all additions together. Encoded copies must also fit a 2 MiB record and document limits. |
+| Cut and Join | Alternate paths and any appended tail charge a 262,144-knot history budget, including allocation capacity and per-entry overhead. |
+
+These limits apply to individual operations and history types. They do not establish a total process memory ceiling. See [performance](performance.md) for whole-document measurements. The recovery journal has new commands. Export an editable SVG before opening a drawing with an older build.
+
+## Check the workflows
+
+Run from the repository root with the project environment active. The browser scripts require Playwright with the selected engine installed. The independent raster check requires Pillow and Inkscape on the path.
+
+```sh
+bash scripts/test_vector_editor.sh
+bash scripts/build_hosted_web.sh vector-editor
+python tests/vector_workflows.py --engine chrome --evidence output/vector/chrome
+python tests/vector_workflows.py --engine webkit --evidence output/vector/webkit
+python tests/vector_cache.py --engine chrome
+python tests/vector_render_workflows.py output/vector/chrome
+```
+
+The browser scripts use isolated profiles, exercise actual controls and compare path geometry after reopening. The raster check compares exported SVG with independently specified shapes at 2048 × 1304. These checks do not measure Pencil latency or sustained frame pacing.
+
+## Stamps across drawings
+
+Choose **Edit → Box** or **Lasso**, select artwork, then tap **Stamps**. Pick one of four slots and **Save selection**. Use **Done** to leave the drawing untouched. Each slot holds up to 256 objects, subject to the 64 KiB encoded size and copy limits. Ink keeps widths, colors, gradients, borders and author geometry in page coordinates. It leaves behind layer opacity, clipping and layer identity.
+
+In another drawing, open **Stamps** even with nothing selected. Choose a slot and tap the page to position its center. Use **Size** (25–200%), **Turn** or the quarter-turn button. **Center** recenters the preview. **In place** resets position, scale and angle to the source. **Place** creates independent objects on the current layer and selects them. Undo removes that placement together.
+
+Replacing or clearing a slot requires confirmation and leaves previous placements alone. These local preferences can disappear when app or browser data is cleared. Keep your original drawing. A failed save leaves the drawing untouched.
+
+### Brush an existing stroke
+
+Select one Pen contour, filled shape or Pencil stroke with **Box** or **Lasso**. Open **Stamps**, choose a saved design, then **Art brush** or **Spray**. Tap **Use path** to follow the selection. While the path is selected, stray touches cannot draw over it. Tap **Clear** to draw a new trail. The preview follows the original path direction, including any translation.
+
+For a border, select a closed shape. Spray distributes impressions around the loop without doubling up at the seam. Pattern bends the design around the whole outline. **Space** leaves a gap across the seam too. **Replace** removes the whole guide, including its fill. To keep that fill, leave Replace off. Use one contour at a time. Compound paths need to be separated first.
+
+Enable pressure to use the relative width of the stroke. The widest point gives full size and the minimum is 25%. A Pen path has uniform width. The guide must have measurable length and fit the 16,384-point limit. **Place** keeps the original guide and adds independently editable objects on top of the layer.
+
+To remove the guide and keep its position in the stack, turn on **Replace** before placing the brush. Tap again to compare. Undo restores the exact guide, including pressure and placement. Replacement supports up to 256 new objects and 65,536 existing positions above the guide.
+
+### Paint a trail
+
+Pick a saved stamp and choose its angle. Tap **Spray** and draw on the page. Tap once for a single impression. A new gesture replaces the preview. **Size** scales each copy. **Gap** sets the distance between centers as a percentage of the longer side of the scaled stamp. **Follow trail** turns each copy along the stroke. **Scatter** varies the distance to either side and **Shuffle** changes the pattern.
+
+Under **Vary**, enable **Pen pressure sizes stamps** to go from 25% to 100% of the chosen size. Pressure is interpolated along the trail. A release preserves the last contact value. With no pressure data the size stays at 100%. **Spin** varies the angle by up to 180° either way. **Shrink** randomly reduces each copy by up to 75%. The combined size stays at least a quarter of the chosen setting. **Spacing** returns to the first controls. Varying size and angle leaves the centers in place.
+
+Use **Clear** to remove the trail, **Single** to return to one stamp or **Cancel** to exit. **Place** commits the preview as independent objects in one undo step. You can change the preset later without changing placed artwork. The guide accepts 16,384 distinct points. Each trail allows up to 64 copies, 256 total objects and 32,768 geometry entries including curve samples. Increase the spacing or shorten the trail if it exceeds the limits.
+
+## Inspect the drawing in Outline view
+
+Open **Layers → Outline** to see through overlapping shapes. Closed fills show their contours, strokes show their centerlines and a single tap shows a small dot. Lines stay one screen point wide while zooming. Visibility and group opacity still apply. Choose **Preview** in the same place to restore the painted drawing.
+
+Selecting or erasing still uses the painted geometry, including filled interiors. Use **Select behind** to reach covered objects. While drawing, pressure feedback stays in color until lift. Changing width, paint, palette or opacity temporarily restores color for comparison. The view is local to this window. It does not enter history or change PNG or SVG output.
+
+## Slice a shape
+
+Select a filled shape with **Edit → Nodes**, then open **Path → Knife**. Swipe from outside the shape to the other side. Pink edges show the proposed pieces. Switch between **Freehand** and **Straight** to try the same swipe with and without its bends. **Original** hides the cut and **Pieces** brings it back. A fresh swipe replaces the proposal. **Apply** cuts the shape in one undo step. Move or recolor the pieces separately.
+
+A single swipe can pass through several arms of a shape. A partial pass stops short of a cut. The new seam has straight segments, and curves along the original edge keep their handles. Each piece inherits the original paint, so an outline also appears along the new seam. For a seamless fill, remove the outline before cutting.
+
+Start with one simple closed contour of up to 256 knots. Steer clear of tangencies, doubled edges and crossing your own blade. Freehand reduces up to 4,096 samples at a tolerance of 0.4 screen points. The blade can have 256 vertices and produce up to 17 pieces with 832 knots in total. Simplicity checks use a flattened boundary, limited to 512 sides. If a narrow slice fails, zoom in and try again.
+
+### Erase part of a fill
+
+In **Path → Knife**, turn on **Erase**. Tap to punch a hole or drag across an edge to cut a notch. Sweep all the way through to open a channel. The pink brush shows the material you are removing. After lifting the pen you can choose **Straight** to use the two ends of the gesture, adjust **Cut diameter** from 4 to 64 screen points or toggle **Pressure**. A mouse or a finger uses the full diameter. Tap **Original** and **Preview** to compare.
+
+**Apply** keeps one object, even when the cut creates separate islands. The original outline, if any, also runs around the cut. Use **Break apart** for independent islands. Breaking apart a hole makes it a filled object too.
+
+Use one simple source contour. A second gesture replaces the proposed cut. For a cut that leaves nothing behind, use the Whole eraser instead. The eraser reduces up to 4,096 samples with a quarter-screen-point tolerance for position and width. The brush sweep can use up to 256 reduced samples. Both input boundaries together have a 256-knot limit and must also fit the curve subdivision budget. If the sweep doubles back or leaves very fine detail, try a shorter gesture. Zoom in if the tip would exceed 256 document units.
+
+## Bend a stamp along a stroke
+
+Draw a long leaf pointing right and add a vein in a second color. Select both with **Edit → Box** and save the selection in **Stamps**. Tap **Art brush** and draw a loose S. The blue guide follows your hand. When you lift, the left end of the leaf starts where you touched down and the point lands where you lifted. **Reverse** swaps the ends and **Flip** swaps the two sides. The single stamp's Turn setting has no effect here.
+
+**Width** scales the artwork across the trail. **Pen pressure varies width** narrows it to 25% of that setting at the lightest touch. A line with varying pressure becomes editable ink. A line with constant pressure keeps its Pen controls. Borders on filled objects keep a constant width. A pointer without pressure uses full width. **Clear** removes the proposal. **Single** goes back to positioning a stamp. **Place** makes independent paths and ink strokes that you can edit and undo together.
+
+Use solid colors and save artwork that has some horizontal extent. A gradient would need a different paint model to bend with the artwork. A very tight turn can fold the sides over each other. Try less width or a gentler stroke. The brush follows a smoothed version of the trail through at most 129 evenly spaced positions and fits editable curves. Tight details can change. The same 32,768-entry limit as Spray applies across all the artwork.
+
+For an arrow, try **Protect ends**. Set **Left** to 10% if the tail takes a tenth of your original drawing, and **Right** to 30% for a head that takes three tenths. The shaft stretches while those ends keep their lengths at the chosen width scale. **Reverse** moves the head to the start of the trail. If the ends would meet, draw a longer stroke or shorten the protected regions. **Stretch entire stamp** resets both sliders.
+
+### Repeat a motif
+
+In **Art brush**, tap **Pattern**. Draw a trail or tap **Use path**. A row of leaves bends with the guide. **Stretch** adjusts every leaf to fit. **Space** keeps the original length at the chosen width and divides any spare room into gaps. A single leaf sits in the center or shrinks to fit a shorter stroke.
+
+**Fewer tiles** and **More tiles** set a count. **Automatic count** uses the nearest count for Stretch or as many whole leaves as fit for Space. If the leaves would overlap, decrease the count or the brush width. **Once** returns to one stretched design. Return to **Width and direction** to change direction, pressure or protected ends. Those settings apply to each leaf. A pattern shares one pressure profile, one guide and the same detail limit across all tiles. It can contain at most 64 tiles and 256 objects.
+
+## Fill a shape with a pattern
+
+Save a design in **Stamps**. Select one closed Pen path or shape using **Box** or **Lasso**, choose the saved design, and tap **Pattern fill**. The center of the first tile starts at the center of the selection's outline bounds. Tap the page to move it or tap **Center** to reset.
+
+**Brick rows** shifts alternate rows by half a repeat. **Grid** lines them up. **Size** scales the artwork. **Gap** adds space as a percentage of the tile width and height. **Turn** rotates both the design and the grid. The tile includes the original strokes and borders.
+
+**Place** creates a clipped layer above the source layer and selects the new artwork. The original stays visible in gaps. Holes follow the source fill rule. **Layers → Release** exposes whole copies beyond the boundary. One Undo removes the entire placement. Moving the original or changing the preset later leaves the pattern in place.
+
+Use an editable layer without a clip and leave one free layer. The same boundary limits apply as [Draw inside](#draw-inside-a-shape). The pattern is expanded artwork. It can contain up to 64 tiles, 256 objects and 32,768 geometry entries. Tiles in holes and transparent corners of the bounding box count toward these limits. Increase Size or Gap to reduce the count.

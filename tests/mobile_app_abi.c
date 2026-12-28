@@ -91,6 +91,10 @@ void moxi_host_begin_ink_opacity(int32_t percent) {
     in_group = 1;
     ++groups;
 }
+void moxi_host_begin_ink_group(int32_t percent, int32_t mode) {
+    assert(mode == 0);
+    moxi_host_begin_ink_opacity(percent);
+}
 void moxi_host_end_ink_opacity(void) { assert(in_group); in_group = 0; }
 static int32_t png_width, png_height, png_row, png_open, png_wait, png_submitted, png_cancelled;
 int32_t moxi_host_png_begin(int32_t width, int32_t height) {
@@ -147,21 +151,10 @@ void moxi_host_svg_finish(int32_t result) {
         svg_cancelled++;
     }
 }
-static int svg_reject_tail;
 int32_t moxi_host_svg_parse(intptr_t context, void *stage, MoxiSvgPage page, MoxiSvgPath add) {
-    assert(context == 42 && stage);
-    const char *path = "M0 0 q60 60 110 0 l-25 35 Z";
-    assert(!page(stage, 0, 10));
-    assert(page(stage, 402, 662));
-    assert(!page(stage, 100, 100));
-    assert(add(stage, (const uint8_t *)path, (intptr_t)strlen(path),
-                             0xE69D23FF, 1, 1, 1, 0, 0, 1, 100, 100));
-    if (svg_reject_tail) {
-        const char *invalid = "M3 4 C5";
-        return add(stage, (const uint8_t *)invalid, (intptr_t)strlen(invalid),
-                                  0, 0, 1, 1, 0, 0, 1, 0, 0);
-    }
-    return 1;
+    (void)context; (void)stage; (void)page; (void)add;
+    assert(0 && "Ink should use the shared SVG reader");
+    return 0;
 }
 static intptr_t import_cursor;
 static int32_t import_request = -1;
@@ -196,12 +189,19 @@ int32_t moxi_host_recovery_admit(int32_t bytes, int32_t header) {
 void moxi_host_open_library(int64_t limit, int32_t restore, int32_t create) {
     assert(limit == 128 * 1024 * 1024 && restore && create);
 }
+/* A dense scene without enlarging the ABI recorder's fixed journal. */
+static int surround_path;
+static int replay_index(void) {
+    if (!surround_path || ink_cursor < 2) return ink_cursor;
+    return ink_cursor == 502 ? 3 : 2;
+}
 int32_t moxi_host_recovery_next(void) {
-    return ink_cursor < ink_records ? ink_lengths[ink_cursor] : ink_status;
+    return ink_cursor < ink_records ? ink_lengths[replay_index()] : ink_status;
 }
 int32_t moxi_host_recovery_read(void *bytes, int32_t size) {
-    assert(ink_cursor < ink_records && size == ink_lengths[ink_cursor]);
-    memcpy(bytes, ink_journal[ink_cursor++], (size_t)size);
+    assert(ink_cursor < ink_records && size == ink_lengths[replay_index()]);
+    memcpy(bytes, ink_journal[replay_index()], (size_t)size);
+    ++ink_cursor;
     return 1;
 }
 int32_t moxi_host_recovery_write(const void *bytes, int32_t size) {
@@ -411,6 +411,14 @@ static unsigned theme_button_bit(int32_t id) {
 }
 #endif
 
+int32_t moxi_host_preference_read(int32_t key, uint8_t *data, int32_t limit) {
+    (void)key; (void)data; (void)limit;
+    return -1;
+}
+int32_t moxi_host_preference_write(int32_t key, const uint8_t *data, int32_t size) {
+    (void)key; (void)data; (void)size;
+    return 0;
+}
 void *moxi_host_app_state(void) { return states[selected]; }
 void moxi_host_begin(uint32_t color) {
 #if MOXI_TEST_CATALOG_ACTIONS
@@ -469,6 +477,10 @@ void moxi_host_end(void) {
 void moxi_host_clip(float x, float y, float w, float h, float radius) {
     assert(w > 0 && h > 0 && radius >= 0);
     stage_x = x; stage_y = y; stage_w = w; stage_h = h;
+    clips++;
+}
+__attribute__((weak)) void moxi_host_push_transform(float a,float b,float c,float d,float tx,float ty) {
+    (void)a; (void)b; (void)c; (void)d; (void)tx; (void)ty;
     clips++;
 }
 void moxi_host_pop_clip(void) { assert(clips > 0); clips--; }
@@ -535,6 +547,8 @@ void moxi_host_linear_gradient(float x, float y, float w, float h, float x1, flo
     (void)start; (void)end; (void)opacity;
 }
 void moxi_host_path_begin(void) {}
+void moxi_host_path_clip(void) { clips++; }
+void moxi_host_path_even_odd(void) {}
 void moxi_host_path_move(float x, float y) { (void)x; (void)y; }
 void moxi_host_path_line(float x, float y) { (void)x; (void)y; }
 void moxi_host_path_quad(float cx, float cy, float x, float y) {
@@ -550,6 +564,16 @@ void moxi_host_path_close(void) {
 #if MOXI_TEST_VECTOR_EDITOR
     ++path_closures;
 #endif
+}
+void moxi_host_path_gradient_stop(float offset, uint32_t color) { (void)offset; (void)color; }
+void moxi_host_path_gradient(float x1, float y1, float x2, float y2, uint32_t a, uint32_t b) {
+    assert(isfinite(x1) && isfinite(y1) && isfinite(x2) && isfinite(y2));
+    (void)a; (void)b;
+}
+void moxi_host_path_radial(float x, float y, float ux, float uy, float vx, float vy,
+                           uint32_t a, uint32_t b) {
+    assert(isfinite(x) && isfinite(y) && isfinite(ux) && isfinite(uy) && isfinite(vx) && isfinite(vy));
+    (void)a; (void)b;
 }
 void moxi_host_path_paint(uint32_t fill, float fill_a, uint32_t stroke, float stroke_w,
                           float stroke_a) {
@@ -812,11 +836,15 @@ int main(void) {
     assert(!frame(0) && controls == 15);
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 7, 100, 180);
     moxi_app_input(MOXI_HOST_TOUCH_UPDATE, 8, 300, 300);
-    assert(!frame(0) && ink_points == 1 && !ink_keys);
+    assert(!frame(0) && ink_points == 1 && ink_keys == moxi_ink_command_mask(MOXI_INK_COMMAND_ESCAPE));
     moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_HIDE_UI, 0, 0);
     assert(!frame(0) && ink_points == 1 && controls == 15);
     moxi_app_input(MOXI_HOST_POINTER_CANCEL, 7, 100, 180);
     assert(!frame(0) && !ink_points);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 7, 100, 180);
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_ESCAPE, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 7, 109, 199);
+    assert(!frame(0) && !ink_points && !ink_records);
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 7, 100, 180);
     moxi_app_input(MOXI_HOST_TOUCH_END, 7, 109, 199);
     assert(!frame(0) && ink_points == 2);
@@ -1214,6 +1242,9 @@ int main(void) {
     const uint8_t prefix[] = "<svg>\n<metadata id=\"moxi-drawing-v1\">";
     assert(moxi_app_import_kind(prefix, sizeof prefix - 1, 500) == MOXI_IMPORT_EDITABLE);
     assert(moxi_app_import_kind(prefix, 5, 500) == MOXI_IMPORT_PATHS);
+    assert(moxi_app_import_kind(prefix, 5, 32 * 1024 * 1024) == MOXI_IMPORT_PATHS);
+    assert(moxi_app_import_kind(prefix, 5, 32 * 1024 * 1024 + 1) == MOXI_IMPORT_TOO_LARGE);
+    assert(moxi_app_import_kind(prefix, sizeof prefix - 1, 33 * 1024 * 1024) == MOXI_IMPORT_EDITABLE);
     assert(moxi_app_import_kind(prefix, 5, 257 * 1024 * 1024) == MOXI_IMPORT_TOO_LARGE);
     assert(moxi_app_import_kind(prefix, 5, 4) == MOXI_IMPORT_REJECT);
     assert(!moxi_app_import_drawing(42) && !ink_records);
@@ -1345,6 +1376,21 @@ int main(void) {
     }
     assert(ink_lengths[1] == ink_lengths[2] &&
            !memcmp(ink_journal[1], ink_journal[2], (size_t)ink_lengths[1]));
+    // A busy journal must keep the curved text preview and allow Add again.
+    moxi_app_input(MOXI_APP_ACTION, 117, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 36, 75, 350);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 36, 75, 350);
+    moxi_app_input(MOXI_APP_ACTION, 175, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 453, 0, 0);
+    moxi_app_text_input(443, "O");
+    moxi_app_input(MOXI_APP_ACTION, 444, 0, 0);
+    assert(!frame(0) && ink_records == 3 && cubic_count > 0);
+    ink_admission = MIQ_BUSY;
+    moxi_app_input(MOXI_APP_ACTION, 456, 0, 0);
+    assert(!frame(0) && ink_records == 3 && cubic_count > 0);
+    ink_admission = MIQ_ACCEPTED;
+    moxi_app_input(MOXI_APP_ACTION, 456, 0, 0);
+    assert(!frame(0) && ink_records == 4 && cubic_count > 0);
     // A draft is not a mark. Drag out the first handle, place a corner,
     // finish, move just the handle, replay, and round-trip to a fresh file.
     ink_status = ink_cursor = ink_records = 0;
@@ -1394,6 +1440,99 @@ int main(void) {
     moxi_app_reset();
     assert(!frame(0) && cubic_count == 1 && cubic_handle_x == 168);
     assert(!(ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_UNDO)));
+    // Move both anchors with a pen. Ignore predictions, drop a cancelled
+    // gesture, and keep the entire draft available when storage is busy.
+    moxi_app_input(MOXI_APP_ACTION, 117, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 36, 75, 350);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 36, 75, 350);
+    moxi_app_input(MOXI_APP_ACTION, 175, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 602, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 606, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 608, 0, 0);
+    assert(!frame(0) && ink_keys == moxi_ink_command_mask(MOXI_INK_COMMAND_ESCAPE));
+    for (int i=0; i<2; ++i) {
+        MoxiInkSample points = {.pointer_id=7,.sample_id=1,.phase=MOXI_INK_BEGIN,
+            .timestamp=1,.x=120,.y=300,.flags=MOXI_INK_PENCIL};
+        moxi_app_ink_input(&points);
+        points.phase=MOXI_INK_UPDATE;
+        points.flags |= MOXI_INK_PREDICTED;
+        points.x=220;
+        moxi_app_ink_input(&points);
+        assert(!frame(0) && cubic_handle_x == 168);
+        points.flags &= ~MOXI_INK_PREDICTED;
+        points.sample_id=2; points.timestamp=2; points.x=155;
+        moxi_app_ink_input(&points);
+        assert(!frame(0) && cubic_handle_x == 203);
+        points.sample_id=3; points.timestamp=3;
+        points.phase=i ? MOXI_INK_END : MOXI_INK_CANCEL;
+        moxi_app_ink_input(&points);
+        assert(!frame(0) && cubic_handle_x == (i ? 203 : 168) && ink_records == 3);
+    }
+    ink_admission = MIQ_BUSY;
+    moxi_app_input(MOXI_APP_ACTION, 614, 0, 0);
+    assert(!frame(0) && cubic_handle_x == 203 && ink_records == 3);
+    ink_admission = MIQ_ACCEPTED;
+    moxi_app_input(MOXI_APP_ACTION, 614, 0, 0);
+    assert(!frame(0) && ink_records == 4 && ink_journal[3][0] == 76 && ink_lengths[3] == 45);
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && cubic_handle_x == 203);
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
+    assert(!frame(0) && cubic_handle_x == 168);
+    ink_records = 3;
+    // A single selected corner can rotate only the handles. A refused
+    // write keeps the visible draft and the previous replay intact.
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && cubic_handle_x == 168);
+    moxi_app_input(MOXI_APP_ACTION, 117, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 36, 75, 350);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 36, 75, 350);
+    moxi_app_input(MOXI_APP_ACTION, 175, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 602, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 615, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 623, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 627, 0, 0);
+    assert(!frame(0) && cubic_handle_x == 216);
+    moxi_app_input(MOXI_APP_ACTION, 634, 0, 0);
+    ink_admission = MIQ_BUSY;
+    moxi_app_input(MOXI_APP_ACTION, 614, 0, 0);
+    assert(!frame(0) && cubic_handle_x == 216 && ink_records == 3);
+    ink_admission = MIQ_ACCEPTED;
+    moxi_app_input(MOXI_APP_ACTION, 614, 0, 0);
+    assert(!frame(0) && ink_records == 4 && ink_journal[3][0] == 77 && ink_lengths[3] == 59);
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && cubic_handle_x == 216);
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
+    assert(!frame(0) && cubic_handle_x == 168);
+    ink_records = 3;
+    // Midpoint insertion changes topology. The expanded path stays
+    // private until journal admission succeeds, then recovers exactly.
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && cubic_count == 1);
+    moxi_app_input(MOXI_APP_ACTION, 117, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 36, 75, 350);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 36, 75, 350);
+    moxi_app_input(MOXI_APP_ACTION, 175, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 602, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 606, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 615, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 635, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 636, 0, 0);
+    ink_admission = MIQ_BUSY;
+    moxi_app_input(MOXI_APP_ACTION, 614, 0, 0);
+    assert(!frame(0) && cubic_count == 2 && ink_records == 3);
+    ink_admission = MIQ_ACCEPTED;
+    moxi_app_input(MOXI_APP_ACTION, 614, 0, 0);
+    assert(!frame(0) && ink_records == 4 && ink_journal[3][0] == 58);
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && cubic_count == 2);
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
+    assert(!frame(0) && cubic_count == 1 && cubic_handle_x == 168);
+    ink_records = 3;
     // Damaged curve body cannot introduce half a path during recovery.
     ink_journal[2][63] ^= 1;
     ink_cursor = 0;
@@ -1477,9 +1616,13 @@ int main(void) {
     moxi_app_reset();
     assert(!frame(0) && gold_shapes == 1 && cubic_count == 3);
     ink_cursor = ink_records = 0;
-    svg_reject_tail = 1;
+    const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
+        "<path fill='#E69D23' transform='translate(100 100)' d='M0 0 q60 60 110 0 l-25 35 Z'/>";
+    import_cursor = 0;
+    streamed_size = snprintf((char *)streamed_svg, sizeof streamed_svg, "%s<path d='M3 4 C5'/></svg>", ordinary);
     assert(!moxi_app_import_paths(42) && ink_records == 0);
-    svg_reject_tail = 0;
+    import_cursor = 0;
+    streamed_size = snprintf((char *)streamed_svg, sizeof streamed_svg, "%s</svg>", ordinary);
     assert(moxi_app_import_paths(42) && ink_records == 3 && ink_journal[2][0] == 10);
     ink_cursor = 0;
     moxi_app_reset();
@@ -1700,6 +1843,65 @@ int main(void) {
     assert(!frame(0) && ink_points == 2);
     moxi_app_input(MOXI_APP_ACTION, 102, 0, 0);
     assert(!frame(0) && ink_points == 8);
+#ifndef moxi_host_begin_ink_layer
+    // A middle path changes while both sides of the stack stay cached.
+    // Compare cold, warm, abandoned publication and direct rendering.
+    import_cursor = ink_cursor = ink_records = 0;
+    streamed_size = snprintf(streamed_svg, sizeof streamed_svg,
+        "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
+        "<path fill='#E69D23' d='M20 20h5v5h-5Z'/>"
+        "<path fill='#E69D23' d='M60 150h280v250h-280Z'/></svg>");
+    assert(moxi_app_import_paths(42) && ink_records == 4);
+    surround_path = 1;
+    ink_records = 1003;
+    ink_cursor = 0;
+    moxi_app_reset();
+    ticks = 0;
+    while (frame(0)) assert(++ticks <= 128);
+    assert(gold_shapes == 1001);
+    moxi_app_input(MOXI_APP_ACTION, 117, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 41, 60, 268);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 41, 60, 268);
+    frame(0);
+    moxi_app_input(MOXI_APP_ACTION, 175, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 323, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 489, 0, 0);
+    cache_enabled = 1;
+    ticks = 0;
+    while (frame(0)) assert(++ticks <= 16);
+    assert(cache_position == 500 && active_committed == 500);
+    // No force from a pressure-capable tablet differs from a missing axis.
+    moxi_app_input(MOXI_APP_ACTION, 500, 0, 0);
+    for (int measured = 0; measured <= 1; ++measured) {
+        MoxiInkSample contact = {.pointer_id=81,.sample_id=10,.timestamp=2,.x=160,.y=268,
+            .phase=MOXI_INK_BEGIN,.pressure=0,.flags=MOXI_INK_PENCIL | (measured ? MOXI_INK_PRESSURE : 0)};
+        moxi_app_ink_input(&contact);
+        contact.phase=MOXI_INK_UPDATE;
+        contact.y=328;
+        contact.sample_id++;
+        moxi_app_ink_input(&contact);
+        contact.pressure=1;
+        contact.flags |= MOXI_INK_PREDICTED;
+        moxi_app_ink_input(&contact);
+        contact.flags &= ~MOXI_INK_PREDICTED;
+        contact.phase=MOXI_INK_END;
+        moxi_app_ink_input(&contact);
+        assert(!frame(0) && (cubic_count > 0) == !measured);
+    }
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 43, 160, 268);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 43, 160, 328);
+    assert(!frame(0) && gold_shapes == 1 && cubic_count > 0);
+    fail_publish = 1;
+    assert(!frame(0) && gold_shapes == 501 && cubic_count > 0);
+    cache_enabled = fail_publish = 0;
+    moxi_app_input(MOXI_APP_MEMORY_PRESSURE, 0, 0, 0);
+    assert(!frame(0) && gold_shapes == 1001 && cubic_count > 0);
+    moxi_app_input(MOXI_APP_ACTION, 324, 0, 0);
+    assert(!frame(0) && gold_shapes == 1001 && cubic_count == 0);
+    surround_path = 0;
+    ink_cursor = ink_records = 0;
+    puts("Passed isolated warp cache, failed publication, direct drawing and cancellation");
+#endif
     puts("Portable drawing ABI, capacity, radial, transform, Pen copy, keyboard, mirror, box, delete, recolor, shapes, ordinary SVG, Bezier, fills, layers, shortcuts, lasso, culling, replay and damaged-tail tests passed");
 #elif MOXI_TEST_FORM
     assert(!frame(0) && field_id && submit_id && !strcmp(value_text, "Submissions: 0"));

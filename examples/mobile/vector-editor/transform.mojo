@@ -1,23 +1,12 @@
-"""Optional similarity copies through Studio's existing group journal.
-
-Source marks remain untouched. World-space placement is baked into all author
-vertices and cubic handles, with an explicit stroke-width policy. No new mark
-kind, retained tessellation, host dependency or journal record is introduced.
-"""
+"""Stage an affine map for exchange or copy, including placement and stroke policy."""
 from std.collections import List
-from std.math import cos, sin, floor, isfinite
+from std.math import isfinite
+from moxi_vector.affine import Affine, WidthPolicy
 from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath, BezierKnot
 from moxi_vector.studio import Studio, Mark, MAX_PATH_KNOTS, MAX_DRAWING_MARKS, MAX_DOCUMENT_KNOTS
 from moxi_vector.visibility import InkBounds
 import replica
-
-
-@fieldwise_init
-struct WidthPolicy(ImplicitlyCopyable, Equatable):
-    var value: Int
-    comptime SCALE = Self(0)
-    comptime KEEP = Self(1)
 
 
 struct TransformLimits(ImplicitlyCopyable):
@@ -38,66 +27,13 @@ struct TransformLimits(ImplicitlyCopyable):
                 and replica.HEADER < self.max_bytes <= replica.COPY_BYTES)
 
 
-struct Similarity(ImplicitlyCopyable):
-    var angle: Float64
-    var scale: Float64
-    var pivot_x: Float64
-    var pivot_y: Float64
-    var width_policy: WidthPolicy
-    var _cos: Float64
-    var _sin: Float64
-
-    def __init__(out self, angle_degrees: Float64, scale: Float64 = 1,
-                 pivot_x: Float64 = 0, pivot_y: Float64 = 0,
-                 width_policy: WidthPolicy = WidthPolicy.SCALE) raises:
-        if (not isfinite(angle_degrees) or abs(angle_degrees) > 360000
-                or not isfinite(scale) or not 1e-6 <= scale <= 1e6
-                or not isfinite(pivot_x) or abs(pivot_x) > 1e12
-                or not isfinite(pivot_y) or abs(pivot_y) > 1e12
-                or (width_policy != WidthPolicy.SCALE and width_policy != WidthPolicy.KEEP)):
-            raise Error("Invalid similarity transform")
-        self.angle = angle_degrees-floor(angle_degrees/360)*360
-        self.scale = scale
-        self.pivot_x = pivot_x
-        self.pivot_y = pivot_y
-        self.width_policy = width_policy
-        # Keep integer-coordinate quarter turns free of trigonometric noise.
-        if self.angle == 0:
-            self._cos, self._sin = 1, 0
-        elif self.angle == 90:
-            self._cos, self._sin = 0, 1
-        elif self.angle == 180:
-            self._cos, self._sin = -1, 0
-        elif self.angle == 270:
-            self._cos, self._sin = 0, -1
-        else:
-            var radians = self.angle*(3.14159265358979323846/180)
-            self._cos, self._sin = cos(radians), sin(radians)
-
-    def identity(self) -> Bool:
-        return self.angle == 0 and self.scale == 1
-
-    def width(self, value: Float64) -> Float64:
-        return value*self.scale if self.width_policy == WidthPolicy.SCALE else value
-
-    def point(self, x: Float64, y: Float64) -> InkVertex:
-        var dx = x-self.pivot_x
-        var dy = y-self.pivot_y
-        return InkVertex(self.pivot_x+self.scale*(self._cos*dx-self._sin*dy),
-                         self.pivot_y+self.scale*(self._sin*dx+self._cos*dy),0)
-
-    def inverse(self, x: Float64, y: Float64) -> InkVertex:
-        var dx = (x-self.pivot_x)/self.scale
-        var dy = (y-self.pivot_y)/self.scale
-        return InkVertex(self.pivot_x+self._cos*dx+self._sin*dy,
-                         self.pivot_y-self._sin*dx+self._cos*dy,0)
-
-
 def selection_bounds(source: Studio, slots: List[Int],
-                     limits: TransformLimits = TransformLimits()) raises -> InkBounds:
+                     limits: TransformLimits = TransformLimits(),
+                     replacing: Bool = False, layer: Int = -1) raises -> InkBounds:
     """World width-expanded selection box. Sorted unique current-layer slots."""
+    var target = source.current_layer if layer == -1 else layer
     if (not limits.valid() or source.active or not 0 < len(slots) <= limits.max_marks
-            or len(source.marks)+len(slots) > MAX_DRAWING_MARKS):
+            or not source.editable(target) or (not replacing and len(source.marks)+len(slots) > MAX_DRAWING_MARKS)):
         raise Error("Invalid transform selection")
     var previous = -1
     var result = InkBounds.empty()
@@ -105,7 +41,8 @@ def selection_bounds(source: Studio, slots: List[Int],
     var knots = 0
     var upper_bytes = replica.HEADER
     for slot in slots:
-        if slot <= previous or not source.can_touch(slot):
+        if (not previous < slot < len(source.marks) or source.marks[slot].hidden
+                or source.marks[slot].layer != target):
             raise Error("Transform requires ordered editable current-layer marks")
         previous = slot
         ref mark = source.marks[slot]
@@ -115,14 +52,14 @@ def selection_bounds(source: Studio, slots: List[Int],
                 raise Error("Invalid source curve")
             geometry += count
             knots += count
-            upper_bytes += 64+56*count
+            upper_bytes += 64+56*count+(40 if source.gradients.get(Int(mark.curve)).end else 0)
         else:
             if not len(mark.points):
                 raise Error("Empty source mark")
             geometry += len(mark.points)
             upper_bytes += 20+24*len(mark.points)
         if (geometry > limits.max_geometry or upper_bytes > limits.max_bytes
-                or source.curve_knots_used+knots > MAX_DOCUMENT_KNOTS):
+                or (not replacing and source.curve_knots_used+knots > MAX_DOCUMENT_KNOTS)):
             raise Error("Transform exceeds author geometry or byte budget")
         var box = source.bounds(slot)
         if not box.valid():
@@ -133,25 +70,28 @@ def selection_bounds(source: Studio, slots: List[Int],
 
 def selection_transform(source: Studio, slots: List[Int], angle_degrees: Float64,
                         scale: Float64 = 1, width_policy: WidthPolicy = WidthPolicy.SCALE,
-                        limits: TransformLimits = TransformLimits()) raises -> Similarity:
+                        limits: TransformLimits = TransformLimits()) raises -> Affine:
     var box = selection_bounds(source,slots,limits)
-    return Similarity(angle_degrees,scale,box.x0+(box.x1-box.x0)/2,
+    return Affine(angle_degrees,scale,box.x0+(box.x1-box.x0)/2,
                       box.y0+(box.y1-box.y0)/2,width_policy)
 
 
-def stage_transform(source: Studio, slots: List[Int], transform: Similarity,
-                    limits: TransformLimits = TransformLimits()) raises -> Studio:
+def stage_transform(source: Studio, slots: List[Int], transform: Affine,
+                    limits: TransformLimits = TransformLimits(),
+                    replacing: Bool = False, layer: Int = -1,
+                    allow_identity: Bool = False) raises -> Studio:
     """All-or-nothing private staging; publish only after encoding succeeds.
 
     The caller owns document serialization with mutation. Construct transforms
-    through Similarity; changing its public fields bypasses validation.
+    through Affine; changing its public fields bypasses validation.
     """
-    _ = selection_bounds(source,slots,limits)
+    _ = selection_bounds(source,slots,limits,replacing,layer)
     # Revalidate scalar fields and rebuild coefficients; stale cached values
     # or manually changed fields cannot sneak past construction validation.
-    var t = Similarity(transform.angle,transform.scale,transform.pivot_x,
-                       transform.pivot_y,transform.width_policy)
-    if t.identity():
+    var t = Affine(transform.angle,transform.scale,transform.pivot_x,
+                       transform.pivot_y,transform.width_policy,transform.translate_x,transform.translate_y,
+                       transform.axes)
+    if t.identity() and not allow_identity:
         raise Error("Identity transform creates no copy")
     var stage = Studio()
     var total = 0
@@ -171,10 +111,13 @@ def stage_transform(source: Studio, slots: List[Int], transform: Similarity,
                 var incoming = t.point(k.in_x+offset.x,k.in_y+offset.y)
                 var outgoing = t.point(k.out_x+offset.x,k.out_y+offset.y)
                 transformed.append_knot(BezierKnot(anchor.x,anchor.y,incoming.x,incoming.y,
-                                                 outgoing.x,outgoing.y,k.outgoing))
+                                                 outgoing.x,outgoing.y,k.outgoing,k.loop))
             transformed.set_closed(path.closed)
+            transformed.even_odd = path.even_odd
             stage.append_curve(transformed^,original.color,width,0,
-                               record=False,filled=original.filled)
+                               record=False,filled=original.filled,
+                               outline=source.curve_info[row].outline,
+                               ramp=source.gradients.get(row).transformed(t,offset.x,offset.y))
             total += path.count()
         else:
             var points = List[InkVertex](capacity=len(original.points))
@@ -200,7 +143,7 @@ def encode_transform(stage: Studio, layer: Int,
     return data^
 
 
-def apply_transform(mut source: Studio, slots: List[Int], transform: Similarity,
+def apply_transform(mut source: Studio, slots: List[Int], transform: Affine,
                     limits: TransformLimits = TransformLimits()) raises -> List[UInt8]:
     """Convenience synchronous commit, one append-group undo, returns journal.
 

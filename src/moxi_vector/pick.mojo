@@ -12,7 +12,7 @@ excluded from retained_bytes(). Single-threaded; no mutation during a query.
 from std.collections import List
 from std.math import floor, isfinite
 from std.sys import size_of
-from .fill import fill_sweep_hit
+from .fill import fill_sweep_hit, contour_winding
 from .ink import InkVertex, ink_quad
 from .studio import Mark, Studio, curve_samples
 from .visibility import InkBounds
@@ -329,22 +329,60 @@ def sweep_bounds(sweep: InkSweep) -> InkBounds:
 
 
 def _points_hit(points: List[InkVertex], filled: Bool, sweep: InkSweep,
-                dx: Float64, dy: Float64) -> Bool:
+                dx: Float64, dy: Float64, even_odd: Bool = False) -> Bool:
     if filled:
         return fill_sweep_hit(points, sweep.x0, sweep.y0, sweep.x1, sweep.y1,
-                              sweep.radius, dx, dy)
+                              sweep.radius, dx, dy,even_odd=even_odd)
     return stroke_hit(points, InkSweep(sweep.x0-dx, sweep.y0-dy, sweep.x1-dx,
                                        sweep.y1-dy, sweep.radius))
 
 
-def checked_mark_hit(studio: Studio, slot: Int, sweep: InkSweep) raises -> Bool:
+def _compound_paint(studio: Studio, slot: Int, sweep: InkSweep) raises -> Optional[UInt32]:
+    ref mark = studio.marks[slot]
+    var row = Int(mark.curve)
+    ref path = studio.curves[row]
+    var info = studio.curve_info[row]
+    var d = studio.offset(slot)
+    var winding = 0
+    var edge = False
+    var start = 0
+    while start < path.count():
+        var part = path.contour(start)
+        var points = curve_samples(part,info.width)
+        start += part.count()
+        if (info.outline or not mark.filled) and _points_hit(points,False,sweep,d.x,d.y):
+            return info.outline if info.outline else mark.color
+        if mark.filled and not edge:
+            var count, boundary = contour_winding(points,sweep.x0,sweep.y0,d.x,d.y)
+            winding += count
+            edge = boundary or fill_sweep_hit(points,sweep.x0,sweep.y0,sweep.x1,sweep.y1,
+                                               sweep.radius,d.x,d.y,edges_only=True)
+    if edge or (winding%2 != 0 if path.even_odd else winding != 0):
+        return studio.gradients.get(row).sample(mark.color,sweep.x1-d.x,sweep.y1-d.y)
+    return None
+
+
+def checked_mark_paint(studio: Studio, slot: Int, sweep: InkSweep) raises -> Optional[UInt32]:
+    """Return the uppermost touched paint. Geometry selection includes zero alpha."""
     var offset = studio.offset(slot)
     ref mark = studio.marks[slot]
     var row = Int(mark.curve)
     if row >= 0:
-        var points = curve_samples(studio.curves[row], studio.curve_info[row].width)
-        return _points_hit(points, mark.filled, sweep, offset.x, offset.y)
-    return _points_hit(mark.points, mark.filled, sweep, offset.x, offset.y)
+        var info = studio.curve_info[row]
+        if studio.curves[row].compound():
+            return _compound_paint(studio,slot,sweep)
+        var points = curve_samples(studio.curves[row], info.width)
+        if info.outline and _points_hit(points, False, sweep, offset.x, offset.y):
+            return info.outline
+        if _points_hit(points, mark.filled, sweep, offset.x, offset.y,studio.curves[row].even_odd):
+            return studio.gradients.get(row).sample(mark.color,sweep.x1-offset.x,sweep.y1-offset.y)
+    elif _points_hit(mark.points, mark.filled, sweep, offset.x, offset.y):
+        return mark.color
+    return None
+
+
+def checked_mark_hit(studio: Studio, slot: Int, sweep: InkSweep) raises -> Bool:
+    return Bool(checked_mark_paint(studio,slot,sweep))
 
 
 def mark_hit(studio: Studio, slot: Int, sweep: InkSweep) -> Bool:

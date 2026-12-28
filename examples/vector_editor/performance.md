@@ -8,6 +8,10 @@ These are development measurements from an Apple silicon Mac with 32 GiB of RAM,
 
 | Operation | Observation | Scope |
 | --- | --- | --- |
+| Copy a shaded style through a million unrelated marks | 117 µs probing in 123 slices, about 1 µs fitting and 1–2 µs encoding and applying, 90 journal bytes | Three native eyedropper_check runs with sparse marks in front of a translated, locked reference. Excludes rendering, scheduling and storage. |
+| Bend a saved compound path and ink line over 16,384 input positions | 0.127 ms, 516 knots and 129 ink points, 14,081 journal bytes | One Mac run of `ribbon_check.mojo`. Timed after sampling, excluding rendering and encoding. Straight trails with linear pressure use two frames. |
+| Record a 16,384-point trail, separately stage 64 copies of a path and pressure stroke | 0.29 ms and 0.12 ms | One Mac run of `stamps_check.mojo`. Excludes host input, paint, encoding and journal writes. A two-point guide and dense collinear version produced identical bytes. |
+| Capture and open a 256-object stamp, then stage a rotated copy | 60,427 bytes, 0.40 ms to capture and open, 0.04 ms to stage | One Mac run of `stamps_check.mojo`. No host preference I/O, journal writes or paint. Only the open slot is decoded. The four optional values each have a 64 KiB limit. |
 | Replay 999,900 two-point marks, add 100 | 391 ms CPU over 134 callbacks, about 209 MiB peak process RSS | Portable editor with synthetic input and no pixel drawing or journal I/O |
 | Select every blue mark in 999,900 alternating two-point marks | 499,950 selected in 7.6 ms CPU over eight callbacks, slowest 1.08 ms. Delete took 4.7 ms and Undo 2.0 ms | Count mode. Exact membership, cancellation, deletion and restoration checked. These timings exclude screen redraw and disk writes |
 | Tap eraser on that scene | 388 hits, 12.6 ms over four callbacks, longest 4.12 ms | From pointer release to journal submission in the test host |
@@ -26,7 +30,9 @@ The [workspace measurements](workspace.md) document the earlier cache, culling a
 
 ## Drawing over a large scene
 
-The editor leaves up to eight short, unfilled brush strokes on the active layer outside the cached background once there are at least 1,024 marks beneath them. Each can contain at most 16 samples, with 64 total. Undo and Redo can then redraw just those strokes. Crossing the cached boundary, changing other objects or losing the bitmap can still require a full repaint. This reuses the existing images. The cost is a small amount of extra drawing on warm frames.
+The editor leaves up to eight small objects, including filled shapes and editable paths on the active layer outside the cached background once there are at least 1,024 marks beneath them. Each can contain at most 16 brush samples or path anchors, with 64 total. The display emits native cubic commands directly. Undo and Redo can then redraw just those strokes. Crossing the cached boundary, changing other objects or losing the bitmap can still require a full repaint. This reuses the existing images. The cost is a small amount of extra drawing on warm frames.
+
+In a Chrome test with 4,608 small background paths, undoing one short Pencil path and redoing it each went from 4,608 offscreen background fills to zero. The test counts Canvas calls, excluding compositor and input time. A Pencil stroke may change along its entire length when fitted, so it remains outside the backing image until lift or until it exceeds 4,096 positions.
 
 On a 999,900-mark opaque background in a 1024 × 768 Quartz viewport at 2×, the earlier single-stroke Undo repainted the scene in 261 callbacks and about 4.1 seconds of work. Keeping the recent strokes separate took one callback. In the integrated four-stroke check, Undo took 0.56–0.95 ms and Redo took 0.55–0.68 ms. Every step matched the cached image hash for that state. A cold comparison can differ by up to 4/255 in an antialiased channel in the tested cases. On a 50% layer, one 2× Undo still took about 22 ms. These are host timings, excluding display scheduling and physical input latency.
 
@@ -83,6 +89,7 @@ In the [fitting checks](smooth_check.mojo), two 600,000-point lines became 294 a
 
 - A document has at most 64 layers, 1,048,576 mark slots and 1,048,576 author knots. Four knots per ellipse exhaust the knot budget at 262,144 ellipses even with no other curves. Undoable deletions still occupy storage. Each authored path is limited to 4,096 knots and 32,768 derived samples.
 - A curve stores knots, width, a conservative bound and a sample count. Exact fill and sweep tests flatten candidates on demand. The [visibility index](visibility.md) can skip groups of 32 rows. On a memory warning, the app drops up to 32 MiB of bounds once any current erase or selection scan finishes or is cancelled. Marks, knots and undo remain. A layer with unindexed rows stays on the slower fallback for those rows until replay rebuilds its index. The caller must cancel cursors before starting a conflicting preview or replacing a document.
+- **Cut ink** shares that visibility query. It advances through at most 128 ordinals or 512 pressure segments per chunk, resuming inside a stroke. The input trail is bounded at 2,048 positions. The journal takes a three-byte header plus 20 bytes per merged interval, up to 512 intervals. Publication stages up to 65,536 source samples and merges the fragments in one pass over a span of up to 65,536 positions. Undo compacts in the opposite direction. The temporary run list scales with the number of splits. Geometry history shares the 16 MiB limit. In a single local Mac run of `cut_check.mojo --large`, a tap through the last of a million spaced vertical lines took 362 μs for setup and search (7,813 chunks, one segment tested), 15 μs for publication and 23 bytes in the journal before framing. This favorable sparse case excludes painting, host input, persistence and undo. A second million-line run with 512 precomputed cuts took 0.641 ms to publish over 2,048 positions and 1.934 ms over 65,536 positions. Undo and redo of the larger span took 1.053 ms and 1.003 ms. These figures exclude dense hit testing and do not predict iPad frame time.
 - Large erasures queue up to 2,048 segments, use one bit per mark for deduplication, and keep distinct hit slots until commit. One step targets 128 ordinals or 8,192 samples. Input overflow, cancellation or an invalidated snapshot discards all tentative hits. The UI may show the cursor before the deletion appears. An erase is a single undo step.
 - Snapping runs only when enabled. It searches visible layers, including locked guides, for nearby centers and anchors. It checks a 0.75 ms deadline between bursts of 512 units and skips an incomplete query. A dense drawing may therefore snap less often. Snapping never changes freehand pressure samples.
 - A window reserves at most 96 MiB for image caches including published snapshots. Each of the first two images is capped at 48 MiB. A third is eligible only when all three are at most 32 MiB each. A change in viewport size or scale releases the old images first. This allowance excludes the display framebuffer, compositing, export buffers and the document. Large viewports can fall through to direct rendering. A warm cache hit says little about panning or first paint.
@@ -111,4 +118,118 @@ pixi run bash scripts/bench_vector_editor.sh 1000 spread 2 base 2 pixels long-op
 pixi run bash scripts/bench_vector_editor.sh 1 spread 2 base 1 count stroke-limit
 ```
 
+### Swapping colors across a large selection
+
+Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/color_check.mojo --million`. In a single local Mac run, grouping a contiguous million-mark selection into two colors took 62 slices, with a slowest slice of 722 µs. The synchronous swap took 14.04 ms. The history charge was 4,000,080 bytes and the journal entry was 26 bytes. That size depends on contiguous slots and a small palette. A sparse selection can require four bytes per selected slot just for the indices. This measures the core edit and excludes rendering, input, file I/O and total memory footprint. The swap alone exceeded one 120 Hz frame on this machine.
+
+The same test reports **Harmony** for a linked HSL adjustment. In three local Mac runs with a million contiguous marks and two colors, building and scanning the row map took 7.96–8.49 ms total. Computing the two replacement colors averaged 14–15 ns per turn in a 10,000-step loop with a checksum. Applying them took 4.11–4.54 ms, with a 26-byte journal command. The loop measures only the color arithmetic and row updates. It excludes hit testing, control handling and painting the million marks.
+
+On drawings of at least 1,000 marks, Palette can isolate a span of up to 16 positions on the active layer. Marks between the first and last selected objects draw again in their original order. The layer ranges outside that span can stay cached. Dispersed selections still use sliced redraws. When four busy ranges compete for three images around a transparency group, Ink redraws that active group.
+
+### Repeating a small gesture over existing artwork
+
+Run `python tests/vector_cache.py --engine chrome` or substitute `webkit`. The test counts clears and fills of the offscreen canvas and compares the visible canvas pixels before and after Undo and Redo. With 4,608 background paths, undoing a four-way Pencil gesture used to refill all 4,608 paths. Redo repeated that work. In both engines the short group now stays together in the recent artwork cache, with zero background clears or fills on either action in this fixture. These are drawing operation counts. They exclude compositing time and do not predict display latency.
+
 Before setting a device limit, repeat on a physical baseline iPad and a high-refresh iPad. Test cold open, a 10-minute drawing, sustained zoom and rotation of the device, lower-layer editing under translucent artwork, undo, a low-space save and recovery after termination. Record the model, OS, scale, refresh rate, thermal state, available storage, file size, peak footprint, worst input delay and missed displays. Check every edited file after a fresh launch and compare exports separately. Simulated input cannot establish Pencil latency, hover quality, palm rejection or iPad memory headroom.
+
+### Brush response and local depth edits
+
+With assertions enabled on the development Mac, one native run accepted 100,000 timed samples in 20.69 ms with 599,995 point and quad updates. Trimming a 32,768-sample line including two projections took 1.075 ms and charged 786,944 bytes to geometry history. Inserting four marks behind 65,536 took 2.14 ms. Both insertion and undo rotate the affected positions in place. These numbers exclude painting, storage and input dispatch.
+
+In the Chrome and WebKit Canvas checks, a 16,551-sample opaque mirrored gesture under existing paint populated the lower-layer image. The next event required zero additional offscreen fills. On lift the original stayed underneath without the oversized reflections. Recovery and undo retained that order. This checks reuse and ordering, not latency on a physical tablet.
+
+### Steady brush response
+
+The optional Steady filter considers at most four samples either side of a point. It reuses the actual input samples and output arrays. It leaves the endpoint under the pen and limits a correction to three screen points. The live image keeps a margin beyond the late input window. A revision of the oldest allowed sample can still reshape its earlier neighbors without changing a cached point.
+
+In [the response check](response_check.mojo), alternating offsets of ±1 screen point at one-point intervals fell to ±0.028 or less in the interior at 0.5×, 1× and 10×, with Steady and maximum smoothing. A corrected tilt sample and its neighboring widths and quads matched in-order playback. One preallocated 100,000-event run on the development Mac took 9.8 ms with Steady, using 1,199,974 vertex and strip updates. This measures input math on synthetic samples, excluding drawing, dispatch and storage.
+
+### Moving a selection between layers
+
+`transfer_check.mojo --many` builds a million single-sample marks. On this machine one local run with assertions enabled took 14 µs to move two widely separated marks into a new layer and 8.005 ms to move 48,576, filling all remaining slots. These measurements include model publication and exclude rendering and file writes. Array growth and cache availability affect timings. The transfer swaps ownership of vertex storage and carries existing curve, placement and paint references. A missing cache entry travels as an uncullable bound. Each source leaves an empty hidden mark, tracked with the same history indices as deletion. The recovery record takes six bytes plus four per selected mark.
+
+### Layer boundaries
+
+**Inside** copies up to 1,024 page-space knots once. Creating and releasing a clip add five and two journal payload bytes respectively. Undo and redo swap the boundary into the layer or its history entry. The document admits 65,536 knots across these snapshots, including released boundaries retained for undo. An edit after undo discards the abandoned future. No stroke arrays are trimmed or copied. The editable SVG stream handles one bounded frame at a time, counting each 64-byte slice as a point of work. Building and checking that frame is synchronous. A visible clipped layer adds one path to each paint pass over its range. The color sampler checks that path once per visited layer.
+
+### Repeated SVG shapes and local path edits
+
+With assertions enabled, one run of `ordinary_check.mojo --clones` imported 100,000 independent triangles from a 1,600,119-byte SVG in 414 ms. The process peaked at 57,360,384 bytes on the development Mac. Only the source attributes are shared during import. Each instance uses the same mark, curve and layer storage as a hand-drawn path. Import is synchronous.
+
+In `warp_check.mojo`, a brush centered between distant endpoints introduced 21 nodes on a 10,000-unit edge. The largest error measured against the intended displacement at 32 points per result segment was 0.067 screen points. This is a sample, not a global error bound. On the same edge, the largest sampled inverse discrepancies for Twirl and the radial brushes were 0.22 and 0.031 screen points respectively. Local 3,500-anchor Push runs took 142–176 µs for geometry alone. Warp visits each segment on the selected path, rejecting distant control boxes before subdivision. Paint, bounds, storage and screen refresh cost extra.
+
+On drawings with 1,000 marks or more, Redraw, Warp, Simplify, Knife, Width, Corners, Offset and Dash keep the objects before and after the selected path in separate images while the tool is open. A binary search identifies the path's position in its layer. Its preview occupies the same position under the same clip, independently of the camera and the number of marks behind it. For a translucent layer the images and preview share one opacity group. An edit in a middle translucent layer uses the same three-image policy as Bucket below. Opening or closing the tool still requires a cache rebuild. A host can discard these images under pressure.
+
+A blended upper layer needs the live artwork as its backdrop. Ink caches either a run of ordinary upper layers or the source of a single blended layer, choosing by object count. It composites the remaining layers in order on every frame. Several large blended layers can therefore cost more than a single one. The web host reuses up to two screen-sized transparency buffers during activity and releases those references after 1.5 seconds idle, on resize or when hidden. These are separate from the three artwork caches. In Chrome and WebKit a mode change above 4,608 grid paths and a subsequent stroke below the blend required no further grid path fills after warmup.
+
+In the 4,608-path grid check with the edited shape halfway up the stack and another shape covering it, one four-step Warp drag took 18,440 offscreen fills in Chrome and 4,610 in WebKit before isolation. With warm images, both reported zero on opaque artwork. At 50% layer opacity they recorded four and one respectively, including the edited shape inside the group. Counts depend on frame scheduling. This measures Canvas calls, excluding presentation and the cost to composite each image. The C ABI test also exercises a rejected publication, memory pressure and uncached fallback with 500 objects on each side.
+
+Selective Simplify tests each swept pen segment against at most 4,094 removable anchors. Each mask uses one Boolean per input node. The draft has a committed region and an in-progress gesture, and the fitter has source and destination masks. Each frame draws at most 512 selection dots. A local 4,096-anchor example took 0.70 ms total to select the interior anchors in 256 sweeps. That figure excludes fitting, screen updates and pointer delivery.
+
+Pressure Warp tests each input span for contact with the brush circle and subdivides only there. At most 32,768 samples survive, with fewer than twice that many interval visits. The 2× sparse-stroke check evaluated 16,385 positions per brush and found a largest sampled error of 0.100 screen points. A 32,768-sample Push took 0.43 ms for geometry and publication in one run, with 786,944 bytes charged to undo. This excludes painting and the resolved journal record (9 bytes plus 24 per resulting sample).
+
+Pressure Simplify tests progressively longer chords in each half of a stroke. Doubling limits segment checks to fewer than four visits per source sample in aggregate. Each accepted replacement respects projected travel order and a combined centerline and radius tolerance. The test reserves part of the tolerance for the difference between straight tapered strips and a continuous sweep of discs. It also limits diameter error to 10% at each removed sample. Tiny features and close crossings can still change.
+
+One 32,768-sample line reduced to three samples in 0.31 ms including the mask, journal encoding and publication. An alternating zigzag retained all samples and took 0.21 ms to plan. The payload takes nine bytes plus one bit per original sample, rounded to full bytes (4,105 bytes at the limit). The new line uses an exact-size sample array. Undo keeps the original buffer alive and the old records stay on disk. Smaller current geometry benefits painting and fresh saves. These are local CPU timings, excluding I/O and rendering.
+
+Brush selection on a pressure stroke uses two temporary Boolean arrays with up to 32,768 entries each. One run of 256 sweeps over a full stroke and the final fit mask took 5.77 ms total (19,703 selected), excluding drawing. The same 512-dot display limit applies. Unselected samples act as fixed endpoints.
+
+The Local width handles rebuild a profile from the unmodified stroke on each change of the integer percentage. In one CPU run 32 changes over 32,768 samples took 4.86 ms total, excluding painting. In two browser engines, four grip updates over 4,608 background shapes repainted zero green grid paths. The translucent layer still drew its 129-sample stroke in an offscreen image, using 130 fills per rendered update. This checks paint isolation. It does not predict a frame rate on a tablet.
+
+### Knife and Bucket near the top of a dense layer
+
+Run the assertion-enabled `knife_check.mojo --million` with the vector-editor imports. One local run after creating a million earlier dots measured 34 µs to cut the four-cubic disk with a four-point blade and 26 µs to publish the pieces. The encoded Knife command was 466 bytes. Building the square Bucket fixture and coloring its center took 20 µs and publishing took 2 µs. These are single model timings excluding drawing, disk, and history replay. Insertion cost depends on how many objects must move above the edit. Both operations cap that work at 65,536 positions. The browser cache test checks for extra background painting while comparing a cut or changing a fill.
+
+### Previewing an insertion in a middle layer
+
+Bucket, brush replacement and single-path previews keep the drawing order under layer opacity and blending. Four ranges can compete for three images. If the shortest range has at most 16 positions, the renderer draws that range directly. Otherwise it progressively rebuilds the edited layer when the proposal changes, including the proposal as one position. The outer images stay reusable. With 4,608 paths above and below a translucent layer, four corner adjustments redrew zero grid paths when the edited path had one object before it and 4,608 after. With 4,608 on either side inside the layer, each change redrew 9,216 grid paths in Chrome and WebKit. The same direct fallback applies if a host cannot allocate a cache.
+
+In a 1,024 × 768 browser test a guide below 4,608 paths with another 4,608 on either side of its layer needed zero grid path redraws across two reversals after warmup. With 4,608 on each side of the guide as well, each reversal repainted the 9,216 in the active layer once in Chrome and WebKit. These counts measure path submissions, excluding composition costs and any device timing.
+
+## Shape Builder over existing artwork
+
+One Mac run of `curve_mix_check.mojo --million` placed two four-cubic circles above 1,000,000 one-point marks. Building the region map took 0.231 ms. Sweeping across all three regions and joining them took 0.050 ms. Replacing the top path and hiding the other took 0.018 ms. The surviving outline had eight cubic anchors. These single observations exclude selection, rendering, journal I/O and scene construction. They measure two simple foreground shapes. A close crossing can need more subdivision or be refused.
+
+## Offset geometry
+
+[The Offset check](parallel_check.mojo) tests both windings of a four-cubic circle, an ellipse and a rounded rectangle. The largest sampled distance from the intended normal offset to a polyline flattened at 0.001 page units was below 0.002. On one Mac run the six forward-winding previews took 18–79 µs each, excluding painting and journaling. Curvature, spacing and the number of contours matter. The fitter stops at depth 12 and shares a limit of 1,048,576 curve-pair comparisons across refinement of all rings. A rejected preview leaves the original unchanged.
+
+## Repeated SVG strokes
+
+Run [ordinary_check.mojo](ordinary_check.mojo) with `--strokes` to import 100,000 references to one straight line. The 1,600,142-byte SVG inherits paint from a group. Each instance becomes a separate editable four-knot outline. For a single straight butt or square stroke, Ink can compute the four corners directly and skip fitting and comparing the two sides.
+
+On one Mac with assertions enabled, three runs took 428–436 ms before this change and 295–311 ms after it. Peak process RSS after the change was about 55 MiB. The outlines alone use 400,000 knot slots at 56 bytes each. These numbers include building the staged drawing and exclude history, rendering and export. They give no timing guarantee for a tablet or for curved strokes. The separate SVG reference budget still applies to repeated markup.
+
+## Arrowheads above a large drawing
+
+Run [markers_check.mojo](markers_check.mojo) with `--million` for a curved callout with a diamond and arrow over 1,000,000 one-point marks. Across three Mac processes with assertions enabled, building the selected outline took 31–34 µs. Encoding its 565-byte expansion record took 2 µs and applying the record took 7 µs. Peak process RSS, including the drawing, was about 168 MiB. Marker settings live only in the preview. There is no marker table per object.
+
+These are observations for a known selection and a single gentle cubic. They exclude drawing construction, picking, rendering and storage I/O. A tighter curve may require more work or a smaller arrow.
+
+## Continuing long paths
+
+The [Redraw contract](redraw_check.mojo) extends a 4,095-node line by one segment. The journal adds 71 bytes for the operation, slot, frame and two plain anchors. Storing the whole replacement would take 69,669 bytes. Curved extensions also include their handles. Preview and undo still need space for a full path, bounded by the 4,096-knot limit and contour history budget.
+
+## Painting over the last fill
+
+[Blob Merge](blob_check.mojo) checks one layer slot, its paint and its curve before feeding two paths to the bounded overlay. On a Mac with assertions enabled, a tapered elliptical stroke across a translated rectangle over one million single-point marks took 22–23 µs for the union across three processes. The separate target lookup was below the timer's resolution. Encoding the 303-byte contour replacement took 1–2 µs and recovery took 10–14 µs. Peak process RSS including the drawing was about 167–168 MiB. These timings exclude collecting and outlining the stroke, painting and disk I/O.
+
+While Merge is on, a suitable last shape on a large active layer draws after its cached neighbors, even when the shape grows past the usual small-mark limit. The cache test draws four crossing strokes on a half-opacity clipped layer over 4,608 paths and checks both the pixels and the background paint and clear counts.
+
+## Cutting away a strip of a fill
+
+[Erase fill](erase_fill_check.mojo) cuts across a translated, outlined ellipse with a gradient and one million older marks. Three Mac runs with assertions enabled took 157–161 µs to build the two-island path, 2 µs to encode its 561-byte journal entry and 15–18 µs to replay it. Peak process RSS was about 168 MiB including the drawing. This is a two-point blade on an already selected curve. It excludes picking, rendering and storage I/O. Freehand sweeps may require more time or exceed the overlay budget.
+
+### Selecting and moving points
+
+`points_check --million` edits a 4,096-anchor zigzag above a million dot strokes on this Mac. Three native trials with assertions enabled took 16 µs to initialize the draft and averaged 2.67 µs per update of two selected points over 100 drag samples. A 256-vertex lasso surrounding the whole path took 1.85–1.87 ms on release. Applying a two-point edit from its 45-byte record took 74 µs before the sparse undo optimization. Measurements exclude rendering, storage I/O and host input latency. They do not predict device frame times.
+
+The active draft keeps a copy of one path, a selection mask and the positions at the start of the current gesture. The saved command uses nine header bytes and eighteen per changed point. Reconstruction shifts both handles relative to the saved anchor, including after multiple moves. No selection mask or temporary gestures are saved.
+
+When no knots are inserted and at most half change, undo keeps only the changed knots and their 16-bit indices, plus the previous curve summary. It exchanges those values exactly on Undo and Redo. Denser warps and edits to the contour structure keep a complete alternative. Both use the same bounded history. For two of 4,096 nodes the history charge fell from 4,104 to 11 knot units, including an eight-unit entry allowance. This is accounting for the retained edit, not a reduction in the whole process’s memory. Three subsequent million-mark trials took 95–102 µs to apply that edit and 431–436 µs to distribute all 4,096 points vertically in a draft.
+
+In the same million-mark fixture, Sculpt computed the distances and weights of the entire 4,096-point zigzag in 46–48 µs at contact. Pressure-sensitive motion averaged 20.6–21.0 µs per sample over 100 samples. Finishing the pull took 92–95 µs. The three trials use straight segments. Cubic segments require eight chord lengths apiece on contact.
+
+Turning all 4,096 anchors in this fixture took 10 µs to enter Transform, 80–81 µs per preview including validation across 100 rotation changes, and 11 µs for Set in three Mac runs. The nested preview keeps the knots at entry. After Set the draft keeps a new reference for subsequent movements. A changed knot whose handles cannot be reconstructed by translation adds 32 bytes to the journal entry. Turning one point’s handles in place costs 59 bytes in total, excluding framing.
+
+Inserting a midpoint on every segment of a closed 2,048-point line path over a million marks took 122–245 µs for the draft, 122–151 µs to encode and 251–304 µs to install it in three runs. Inserting points changes the indexing. Ink saves the resulting path, here 69,669 bytes before framing, and keeps the prior geometry for Undo. Cubics have more control data. Exceeding 4,096 anchors aborts a further insertion without losing the draft.

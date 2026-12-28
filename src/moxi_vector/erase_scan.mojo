@@ -7,6 +7,8 @@ the complete result. A single path is atomic, so budgets are soft limits.
 from std.collections import List
 from .studio import Studio, MAX_DRAWING_MARKS
 from .pick import InkSweep, checked_mark_hit, sweep_bounds
+from .cut import contact, add_gap
+from .trim import Gap
 from .visibility import VISIBILITY_BLOCK
 
 comptime ERASER_OPEN = 0
@@ -40,9 +42,12 @@ struct ProgressiveEraser(Movable):
     var tested: Int
     var segments: Int
     var state: Int
+    var cutting: Bool
+    var next_segment: Int
+    var gaps: List[Gap]
 
     def __init__(out self, studio: Studio, x: Float64, y: Float64, radius: Float64,
-                 max_results: Int = MAX_DRAWING_MARKS, max_segments: Int = 2048) raises:
+                 max_results: Int = MAX_DRAWING_MARKS, max_segments: Int = 2048, cutting: Bool = False) raises:
         var first = InkSweep(x,y,x,y,radius)
         if studio.active or not first.valid() or not 1 <= max_results <= MAX_DRAWING_MARKS or not 1 <= max_segments <= 8192:
             raise Error("Invalid progressive eraser")
@@ -71,10 +76,13 @@ struct ProgressiveEraser(Movable):
         self.points = 0
         self.tested = 0
         self.segments = 0
+        self.cutting = cutting
+        self.next_segment = 0
+        self.gaps = List[Gap]()
         self.state = ERASER_OPEN
 
     def retained_bytes(self) -> Int:
-        return self.pending.capacity()*40+self.seen.capacity()+self.result.capacity()*8
+        return self.gaps.capacity()*24+self.pending.capacity()*40+self.seen.capacity()+self.result.capacity()*8
 
     def cancel(mut self):
         self.result.clear()
@@ -164,10 +172,36 @@ struct ProgressiveEraser(Movable):
                 continue
             self.tested += 1
             ref mark = studio.marks[slot]
+            if self.cutting:
+                if mark.filled or mark.curve >= 0 or not len(mark.points):
+                    continue
+                var delta = studio.offset(slot)
+                var local = InkSweep(sweep.x0-delta.x,sweep.y0-delta.y,
+                                     sweep.x1-delta.x,sweep.y1-delta.y,sweep.radius)
+                var end = len(mark.points)-1
+                var segments = max(1,end)
+                var stop = min(segments,self.next_segment+max_points-points)
+                for i in range(self.next_segment,stop):
+                    var hit = contact(mark.points[i],mark.points[min(end,i+1)],local)
+                    if hit.lo < hit.hi:
+                        if end == 0:
+                            add_gap(self.gaps,Gap(slot,0,0))
+                        else:
+                            var start = Float64(i)+hit.lo
+                            var finish = Float64(i)+hit.hi
+                            if start < finish:
+                                add_gap(self.gaps,Gap(slot,start,finish))
+                points += stop-self.next_segment
+                if stop < segments:
+                    self.position += 1
+                    self.next_segment = stop
+                else:
+                    self.next_segment = 0
+                continue
             if mark.curve >= 0:
                 if at >= visibility.count() and view.valid() and not studio.bounds(slot).overlaps(view):
                     continue
-                points += studio.curve_info[Int(mark.curve)].samples
+                points += studio.curve_info[Int(mark.curve)].sample_count()
             else:
                 points += len(mark.points)
             var hit = checked_mark_hit(studio, slot, sweep)
@@ -193,9 +227,18 @@ struct ProgressiveEraser(Movable):
             self.state = ERASER_FAILED
             raise Error("Progressive eraser cancelled after query failure")
 
+    def take_gaps(mut self, studio: Studio) raises -> List[Gap]:
+        self._validate(studio)
+        if self.state != ERASER_READY or not self.cutting:
+            raise Error("Pressure eraser incomplete")
+        self.state = ERASER_TAKEN
+        var result = self.gaps^
+        self.gaps = List[Gap]()
+        return result^
+
     def take_result(mut self, studio: Studio) raises -> List[Int]:
         self._validate(studio)
-        if self.state != ERASER_READY:
+        if self.state != ERASER_READY or self.cutting:
             raise Error("Progressive eraser incomplete")
         self.state = ERASER_TAKEN
         var result = self.result^

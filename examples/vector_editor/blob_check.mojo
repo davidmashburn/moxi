@@ -1,0 +1,99 @@
+"""Paint over the adjacent silhouette, retaining its layer and local origin."""
+from std.sys import argv
+from std.time import perf_counter_ns
+from moxi_vector.ink import InkVertex
+from moxi_vector.bezier import BezierPath, bezier_bounds
+from moxi_vector.blob import blob_target, merge_blob
+from moxi_vector.boolean import curved
+from moxi_vector.gradient import Gradient
+from moxi_vector.nib import Nib
+from moxi_vector.studio import Studio, Mark
+from recovery import Recovery
+import simplify_wire
+
+
+def box() raises -> BezierPath:
+    var p = BezierPath()
+    p.append_line(200,200)
+    p.append_line(400,200)
+    p.append_line(400,400)
+    p.append_line(200,400)
+    p.set_closed(True)
+    return p^
+
+
+def paint(n: Int) raises:
+    var book = Studio()
+    assert blob_target(book) == -1
+    for i in range(n):
+        var dot: List[InkVertex] = [InkVertex(Float64(i%1000),Float64(i//1000),1)]
+        book.append_mark(Mark(dot^,0x112233FF))
+    assert blob_target(book) == -1
+    var p = box()
+    var before = p._knots.copy()
+    book.append_curve(p^,book.color,1,0,filled=True)
+    assert book.move_marks([n],20,10)
+    var brush = Nib(0,100)
+    var inside = brush.outline([InkVertex(340,310,22)],4096)
+    assert merge_blob(book,n,inside).count() == 0
+    var tap = brush.outline([InkVertex(425,310,22)],4096)
+    var dab = merge_blob(book,n,tap)
+    assert curved(dab) and abs(bezier_bounds(dab).x1-416) < 1e-8
+    var miss = brush.outline([InkVertex(500,310,22)],4096)
+    var failed = False
+    try:
+        _ = merge_blob(book,n,miss)
+    except:
+        failed = True
+    assert failed
+    var stroke = Nib(30,65).outline([InkVertex(340,300,10),InkVertex(510,300,28)],4096)
+    var t = perf_counter_ns()
+    var slot = blob_target(book)
+    var t1 = perf_counter_ns()
+    var path = merge_blob(book,slot,stroke)
+    var t2 = perf_counter_ns()
+    var frame = simplify_wire.encode(slot,path,simplify_wire.REDRAW)
+    var size = len(frame)
+    var t3 = perf_counter_ns()
+    var recovery = Recovery()
+    recovery.has_header = True
+    recovery.apply(book,frame^)
+    var t4 = perf_counter_ns()
+    assert slot == n and path.closed and not path.compound() and curved(path)
+    assert len(book.marks) == n+1 and book.curves[0]._knots == path._knots
+    assert book.bounds(slot).x1 > 519 and book.offset(slot).x == 20
+    book.undo()
+    assert book.curves[0]._knots == before
+    book.redo()
+    assert book.curves[0]._knots == path._knots
+    book.undo()
+    book.redraw_path(n,dab^)
+    assert not book.can_redo() and abs(book.bounds(slot).x1-436) < 1e-8
+    print(n,"older marks. Blob lookup / union / encode / replay ns",t1-t,t2-t1,t3-t2,t4-t3,"record bytes",size)
+
+
+def barriers() raises:
+    var b = Studio()
+    b.append_curve(box(),b.color,1,0,filled=True)
+    b.layers[0].style.locked = True
+    assert blob_target(b) == -1
+    b.layers[0].style.locked = False
+    b.layers[0].style.visible = False
+    assert blob_target(b) == -1
+    b.layers[0].style.visible = True
+    b.gradients.put(0,Gradient(0xFF00FFFF,0,0,10,0))
+    assert blob_target(b) == -1
+    b.gradients.put(0,Gradient())
+    assert blob_target(b) == 0
+    b.append_curve(box(),b.color,2,0,filled=True,outline=0xFFFFFFFF)
+    assert blob_target(b) == -1
+    b.append_curve(box(),0xFF3322FF,2,0,filled=True)
+    assert blob_target(b) == -1
+    b.color = 0xFF3322AA
+    b.append_curve(box(),b.color,2,0,filled=True)
+    assert blob_target(b) == -1
+
+
+def main() raises:
+    barriers()
+    paint(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

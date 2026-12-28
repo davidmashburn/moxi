@@ -1,4 +1,4 @@
-"""Real Studio/journal checks for optional rotation/uniform resize copies."""
+"""Studio and journal checks for affine edits, copies and repeats."""
 from std.collections import List
 from std.ffi import external_call
 from std.math import sin, cos
@@ -10,7 +10,11 @@ from moxi_vector.bezier import BezierPath, BezierKnot, BezierKind, encode_bezier
 from moxi_vector.studio import Studio, Mark, LayerStyle, Translation, Placement
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from moxi_vector.bezier import BezierSvgCursor
-from transform import Similarity, WidthPolicy, TransformLimits, selection_bounds, selection_transform, stage_transform, encode_transform, apply_transform
+from moxi_vector.affine import Affine, WidthPolicy, Axes
+from transform import TransformLimits, selection_bounds, selection_transform, stage_transform, encode_transform, apply_transform
+import transform_wire
+from recovery import Recovery
+from moxi_vector.studio import GEOMETRY_HISTORY_BYTES, MAX_DOCUMENT_KNOTS
 import replica
 
 
@@ -80,7 +84,7 @@ def fixture() raises -> Studio:
     return book^
 
 
-def verify_copy(source: Studio, stage: Studio, slots: List[Int], t: Similarity) raises:
+def verify_copy(source: Studio, stage: Studio, slots: List[Int], t: Affine) raises:
     assert len(stage.marks) == len(slots)
     for i in range(len(slots)):
         var slot = slots[i]
@@ -203,12 +207,12 @@ def contracts() raises:
             assert source.move_marks(copies,7,3)
             source.undo()
             assert digest(source,10) == copied
-    var quarter = Similarity(90,1,0,0)
+    var quarter = Affine(90,1,0,0)
     var p = quarter.point(13,17)
     assert p.x == -17 and p.y == 13
-    p = Similarity(-90,2,0,0).point(13,17)
+    p = Affine(-90,2,0,0).point(13,17)
     assert p.x == 34 and p.y == -26
-    assert Similarity(360).identity() and Similarity(-720).identity()
+    assert Affine(360).identity() and Affine(-720).identity()
     var centered = Studio()
     var dots: List[InkVertex] = [InkVertex(0,0,2),InkVertex(20,10,6)]
     centered.append_mark(Mark(dots^,0x112233FF))
@@ -223,7 +227,7 @@ def contracts() raises:
     print("CONTRACTS mixed pressure/fills/Pen/dots/placement/style/group-undo/replay/node-edit PASS")
 
 
-def reject_stage(mut source: Studio, slots: List[Int], t: Similarity,
+def reject_stage(mut source: Studio, slots: List[Int], t: Affine,
                  limits: TransformLimits = TransformLimits()) raises:
     var revision = source.revision
     var count = len(source.marks)
@@ -243,7 +247,7 @@ def reject_stage(mut source: Studio, slots: List[Int], t: Similarity,
 def safety() raises:
     var source = fixture()
     var all: List[Int] = [0,1,2,3,4]
-    var t = Similarity(45)
+    var t = Affine(45)
     source.undo()  # Keep existing redo while testing rejected actions.
     var cancel_revision = source.revision
     var cancel_digest = digest(source,5)
@@ -251,8 +255,8 @@ def safety() raises:
     var cancelled_frame = encode_transform(cancelled,source.current_layer)
     assert len(cancelled_frame)>0 and source.revision == cancel_revision
     assert source.can_redo() and digest(source,5) == cancel_digest
-    reject_stage(source,all,Similarity(0))
-    reject_stage(source,all,Similarity(360))
+    reject_stage(source,all,Affine(0))
+    reject_stage(source,all,Affine(360))
     var invalid: List[Int] = [0,0]
     reject_stage(source,invalid,t)
     invalid = [2,1]
@@ -290,13 +294,13 @@ def safety() raises:
     source.marks[0].points[0].width = nan
     reject_stage(source,all,t)
     source.marks[0].points[0] = old
-    reject_stage(source,all,Similarity(1,1e6)) # Width exceeds width limit.
+    reject_stage(source,all,Affine(1,1e6)) # Width exceeds width limit.
     t.scale = nan
     reject_stage(source,all,t)
     for i in range(7):
         var caught = False
         try:
-            var s = Similarity(nan if i == 0 else 10,
+            var s = Affine(nan if i == 0 else 10,
                 Float64(0) if i == 1 else (Float64(-1) if i == 2 else (Float64(1e7) if i == 3 else Float64(1))),
                 nan if i == 4 else 0,Float64(1e13) if i == 5 else Float64(0),
                 WidthPolicy(7) if i == 6 else WidthPolicy.SCALE)
@@ -308,24 +312,24 @@ def safety() raises:
     var vertices: List[InkVertex] = [InkVertex(0,0,0),InkVertex(1,0,0),InkVertex(2,0,0)]
     flat.append_mark(Mark(vertices^,0xFFFFFFFF,0,True))
     var one: List[Int] = [0]
-    reject_stage(flat,one,Similarity(90))
+    reject_stage(flat,one,Affine(90))
     # Tiny ordinary geometry remains editable; translated huge coordinates
     # that lose a fill's area are rejected, never silently flattened.
     var tiny = Studio()
     var tiny_points: List[InkVertex] = [InkVertex(0,0,.001),InkVertex(.002,0,.002)]
     tiny.append_mark(Mark(tiny_points^,0x11335577))
-    var frame = apply_transform(tiny,one,Similarity(37,.001))
+    var frame = apply_transform(tiny,one,Affine(37,.001))
     assert len(tiny.marks) == 2 and len(frame)>0
     tiny.undo()
     assert len(tiny.marks) == 1
     var huge = Studio()
     var huge_points: List[InkVertex] = [InkVertex(1e12-1,0,1),InkVertex(1e12,1,2)]
     huge.append_mark(Mark(huge_points^,0x123456FF))
-    reject_stage(huge,one,Similarity(0,2,0,0))
+    reject_stage(huge,one,Affine(0,2,0,0))
     var zero_fill = Studio()
     var zero_points: List[InkVertex] = [InkVertex(0,0,0),InkVertex(10,0,0),InkVertex(0,10,0)]
     zero_fill.append_mark(Mark(zero_points^,0x223344FF,0,True))
-    var zero_copy = stage_transform(zero_fill,one,Similarity(90))
+    var zero_copy = stage_transform(zero_fill,one,Affine(90))
     assert zero_copy.marks[0].filled and zero_copy.marks[0].points[0].width == 0
     print("SAFETY no-op/selection/caps/hidden/locked/layer/active/nonfinite/overflow/degenerate PASS")
 
@@ -333,7 +337,7 @@ def safety() raises:
 def wire_safety() raises:
     var source = fixture()
     var all: List[Int] = [0,1,2,3,4]
-    var stage = stage_transform(source,all,Similarity(90))
+    var stage = stage_transform(source,all,Affine(90))
     var frame = encode_transform(stage,1)
     var before = digest(source,5)
     var revision = source.revision
@@ -408,7 +412,7 @@ def performance() raises:
     measure(dense,one,"65536pressure")
     # Beyond the existing replica cap rejects before output geometry allocation.
     dense.marks[0].points.append(InkVertex(0,0,1))
-    reject_stage(dense,one,Similarity(90))
+    reject_stage(dense,one,Affine(90))
     print("PERFORMANCE cap rejection PASS")
 
 
@@ -476,7 +480,128 @@ def export_fixtures() raises:
     print("EXPORT 3 independent SVG oracle pairs")
 
 
+def refuse_edit(mut book: Studio, data: List[UInt8]) raises:
+    var version = book.revision
+    var before = digest(book,5)
+    var failed = False
+    try:
+        transform_wire.decode(book,data)
+    except:
+        failed = True
+    assert failed and version == book.revision and digest(book,5) == before and book.can_redo()
+
+
+def originals() raises:
+    var book = fixture()
+    var replay = fixture()
+    var before = digest(book,5)
+    var used = book.curve_samples_used
+    var first = book.bounds(0)
+    var slots: List[Int] = [0,1,2,3,4]
+    var t = Affine(37,1.25,50,-70,WidthPolicy.KEEP)
+    var staged = stage_transform(book,slots,t,replacing=True)
+    var expected = digest(staged,5)
+    var data = transform_wire.encode(slots,1,t)
+    assert len(data) == 59
+    var cursor = book.cursor
+    book.replace_geometry(slots,staged^,1)
+    assert book.cursor == cursor+1 and len(book.marks)==5 and book.visible_count()==5
+    assert book.curve_knots_used == 5 and expected == digest(book,5)
+    assert book.offset(0).x == 0 and book.bounds(0) != first
+    assert book.marks[0].points[1].width == 9 and book.curve_info[0].width == 3
+    var journal = Recovery()
+    journal.has_header = True
+    replay.current_layer = 0
+    journal.apply(replay,data.copy())
+    assert digest(replay,5)==expected
+    assert book.move_marks(slots,13,29)
+    book.undo()
+    book.undo()
+    assert book.bounds(0)==first and book.curve_samples_used == used
+    assert digest(book,5)==before and book.geometry_bytes==0
+    book.redo()
+    assert digest(book,5)==expected
+    book.undo()
+    book.geometry_bytes = GEOMETRY_HISTORY_BYTES
+    refuse_edit(book,data)
+    book.geometry_bytes = 0
+    var bad = data.copy()
+    bad[2] = 9
+    refuse_edit(book,bad)
+    bad = data.copy()
+    bad[39+4] = 0
+    refuse_edit(book,bad)
+    bad = data.copy()
+    bad[1] = 0
+    refuse_edit(book,bad)
+    _ = data.pop()
+    refuse_edit(book,data)
+    book.curve_knots_used = MAX_DOCUMENT_KNOTS
+    var subset: List[Int] = [0,2]
+    var rotate = Affine(90,2,0,0)
+    var change = transform_wire.encode(subset,1,rotate)
+    transform_wire.decode(book,change)
+    assert book.curve_info[0].width == 6 and book.marks[0].points[1].width == 18
+    assert book.offset(1).x == 13 and book.offset(2).x == 0
+    assert book.curve_knots_used == MAX_DOCUMENT_KNOTS and not book.can_redo()
+    assert len(book.geometry_edits)==1
+    book.undo()
+    assert digest(book,5)==before
+    print("Passed mixed in-place transform, pivot, width policy, move history, layer focus, damage and capacity")
+
+
+def stretch() raises:
+    for vertical in range(2):
+        var axes = Axes(-2,0.5,45,Bool(vertical))
+        var t = Affine(0,1,10,20,axes=axes)
+        var p = t.point(12,26)
+        close(p.x,Float64(6 if vertical else 9))
+        close(p.y,Float64(19 if vertical else 23))
+        close(t.width(7),7)
+        var combined = Affine(37,1.25,10,20,WidthPolicy.KEEP,11,7,axes)
+        var q = combined.point(-50,230)
+        var undo = combined.inverse(q.x,q.y)
+        close(undo.x,-50)
+        close(undo.y,230)
+        close(combined.width(7),7)
+    var book = fixture()
+    var old = digest(book,5)
+    var slots: List[Int] = [0,1,2,3,4]
+    var transform = Affine(0,1,15,33,axes=Axes(-0.25,1,0,False))
+    var data = transform_wire.encode(slots,1,transform)
+    assert len(data) == 84 and data[0] == transform_wire.STRETCH_RECORD
+    var stage = stage_transform(book,slots,transform,replacing=True)
+    close(stage.curves[0]._knots[0].out_x,15-0.25*(60+13-15))
+    close(stage.curves[0]._knots[1].in_y,141)
+    close(stage.curve_info[0].width,1.5)
+    close(stage.marks[0].points[1].width,4.5)
+    var expected = digest(stage,5)
+    var cold = Recovery()
+    cold.has_header = True
+    cold.apply(book,data.copy())
+    assert digest(book,5) == expected
+    book.undo()
+    assert digest(book,5) == old
+    var bad = data.copy()
+    bad[63] = 2
+    refuse_edit(book,bad)
+    bad = data.copy()
+    for i in range(39,47):
+        bad[i] = 0
+    refuse_edit(book,bad)
+    bad = data.copy()
+    bad[0] = transform_wire.RECORD
+    refuse_edit(book,bad)
+    _ = data.pop()
+    refuse_edit(book,data)
+    book.redo()
+    assert digest(book,5) == expected
+    print("Passed independent axes, reflection, both shears, inverse, weights, controls and replay")
+
+
 def main() raises:
+    stretch()
+    originals()
     contracts()
     safety()
     wire_safety()

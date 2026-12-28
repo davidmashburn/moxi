@@ -42,7 +42,8 @@ def main() raises:
     base.read_pen(replay, base.pen_record(s, 1), True)
     assert replay.curves[0].knot(anchor) == k and replay.curve_info[0].width == 4
     s.undo()
-    assert len(s.marks) == 1 and len(s.curves) == 0
+    assert len(s.marks) == 1 and s.curve_knots_used == 0 and s.curve_samples_used == 0
+    assert len(s.curves) == 1 and s.can_redo() and s.undone[0].curve == 0
     s.redo()
     assert s.curves[0].knot(anchor) == k and s.offset(0).y == -4
     print("Trace copy placement, pressure, revision, undo and replay passed")

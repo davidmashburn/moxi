@@ -1,0 +1,107 @@
+"""One swept eraser on a filled path can change its topology, never its stack."""
+from std.sys import argv
+from std.time import perf_counter_ns
+from moxi_vector.bezier import BezierPath, bezier_hit, BezierHitState
+from moxi_vector.boolean import curved
+from moxi_vector.gradient import Gradient
+from moxi_vector.ink import InkVertex
+from moxi_vector.knife import erase_fill
+from moxi_vector.shapes import shape_path, ShapeKind
+from moxi_vector.studio import Studio, Mark, CONTOUR_HISTORY
+from recovery import Recovery
+import simplify_wire
+
+
+def contains(path: BezierPath, x: Float64, y: Float64) raises -> Bool:
+    var result = bezier_hit(path,x,y,0,True)
+    assert result == BezierHitState.HIT or result == BezierHitState.MISS
+    return result == BezierHitState.HIT
+
+
+def cases() raises:
+    var p = shape_path(ShapeKind.RECTANGLE,0,0,100,100)
+    for i in range(4):
+        var failed = False
+        try:
+            if i == 0:
+                _ = erase_fill(p,[InkVertex(120,45,20)],1)
+            elif i == 1:
+                _ = erase_fill(p,[InkVertex(50,50,180)],1)
+            elif i == 2:
+                _ = erase_fill(p,List[InkVertex](),1)
+            else:
+                _ = erase_fill(p,[InkVertex(10,10,0)],1)
+        except:
+            failed = True
+        assert failed
+    var tap = erase_fill(p,[InkVertex(52,48,24)],1)
+    assert tap.compound() and not contains(tap,52,48) and contains(tap,80,48)
+    var edge = erase_fill(p,[InkVertex(95,48,24)],1)
+    assert not edge.compound() and not contains(edge,92,48) and curved(edge)
+    var across = erase_fill(p,[InkVertex(-20,50,4),InkVertex(120,50,40)],1)
+    assert across.compound() and not contains(across,10,50)
+    assert contains(across,8,62) and not contains(across,92,62)
+    assert contains(across,92,90) and contains(across,92,10)
+
+
+def selected(n: Int) raises:
+    var book = Studio()
+    for i in range(n):
+        var dot: List[InkVertex] = [InkVertex(Float64(i%1000),Float64(i//1000),1)]
+        book.append_mark(Mark(dot^,0x112233FF))
+    var p = shape_path(ShapeKind.ELLIPSE,200,200,400,400)
+    p.even_odd = True
+    var before = p._knots.copy()
+    var ramp = Gradient(0x221133FF,230,320,350,300)
+    book.append_curve(p^,0x117733FF,2,0,True,True,0x112233FF,ramp)
+    assert book.move_marks([n],30,10)
+    var sweep: List[InkVertex] = [InkVertex(170,315,22),InkVertex(450,315,22)]
+    var t = perf_counter_ns()
+    var path = erase_fill(book.curves[0],sweep,1)
+    var t1 = perf_counter_ns()
+    var data = simplify_wire.encode(n,path,simplify_wire.ERASE_FILL)
+    var t2 = perf_counter_ns()
+    var replay = Recovery()
+    replay.has_header = True
+    replay.apply(book,data.copy())
+    var t3 = perf_counter_ns()
+    assert book.curves[0]._knots == path._knots and book.curves[0].even_odd
+    assert curved(path) and not contains(path,300,315) and contains(path,300,240)
+    assert book.path_paint(n).ramp == ramp and book.path_paint(n).outline == 0x112233FF
+    assert book.offset(n).x == 30 and book.offset(n).y == 10 and len(book.marks) == n+1
+    book.undo()
+    var revision = book.revision
+    for i in range(5):
+        var bad = data.copy()
+        if i == 0:
+            _ = bad.pop()
+        elif i == 1:
+            bad[1] += 1
+        elif i == 2:
+            book.layers[0].style.locked = True
+        elif i == 3:
+            book.contour_cost = CONTOUR_HISTORY
+        else:
+            book.marks[n].filled = False
+        var failed = False
+        try:
+            replay.apply(book,bad^)
+        except:
+            failed = True
+        book.layers[0].style.locked = False
+        book.contour_cost = 0
+        book.marks[n].filled = True
+        assert failed and book.can_redo() and book.revision == revision
+        assert book.curves[0]._knots == before
+    book.redo()
+    assert book.curves[0]._knots == path._knots
+    book.undo()
+    var hole = erase_fill(book.curves[0],[InkVertex(290,315,14)],1)
+    book.install_erasure(n,hole^)
+    assert not book.can_redo() and not contains(book.curves[0],290,315)
+    print(n,"older marks. Erase fill / encode / replay ns",t1-t,t2-t1,t3-t2,"record bytes",len(data))
+
+
+def main() raises:
+    cases()
+    selected(1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200)

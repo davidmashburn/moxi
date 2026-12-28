@@ -47,7 +47,7 @@ struct SizedDrawingSvg(Movable):
         ref e = self.encoder
         var chars = 4*((e.archive_bytes+2)//3)
         var metadata = chars + (chars+75)//76
-        var estimate = (metadata + 16384 + 512*e.layer_count
+        var estimate = (metadata + 16384 + 512*e.layer_count + 16*e.boundaries.total
                         + SVG_STREAM_VERTEX_BYTES*e.point_count + 512*e.mark_count)
         return estimate > e.limits.max_file_bytes
 

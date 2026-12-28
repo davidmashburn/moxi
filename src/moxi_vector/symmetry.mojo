@@ -1,0 +1,136 @@
+"""Expand a single brush gesture into independently editable images."""
+from std.math import cos, sin
+from .gradient import Gradient
+from .bezier import BezierKnot, BezierPath
+from .fill import fill_valid
+from .ink import InkVertex
+from .studio import Mark, Studio, MAX_PATH_KNOTS
+
+comptime MAX_SOURCE = 16384
+comptime MAX_SAMPLES = 65536
+
+
+comptime MIN_SPOKES = 2
+comptime MAX_SPOKES = 8
+
+
+@fieldwise_init
+struct BrushImage(ImplicitlyCopyable):
+    """One orthogonal map. Keep a fast identity path for ordinary painting."""
+    var index: Int
+    var cx: Float64
+    var cy: Float64
+    var a: Float64
+    var b: Float64
+    var d: Float64
+
+    @staticmethod
+    def original() -> Self:
+        return Self(0,0,0,1,0,1)
+
+    def x(self, x: Float64, y: Float64) -> Float64:
+        if not self.index:
+            return x
+        if self.b == 0:
+            return x if self.a == 1 else 2*self.cx-x
+        return self.cx+self.a*(x-self.cx)-self.b*(y-self.cy)
+
+    def y(self, x: Float64, y: Float64) -> Float64:
+        if not self.index:
+            return y
+        if self.b == 0:
+            return y if self.d == 1 else 2*self.cy-y
+        return self.cy+self.b*(x-self.cx)+self.d*(y-self.cy)
+
+    def reversed(self) -> Bool:
+        return self.a != self.d
+
+
+@fieldwise_init
+struct Mirror(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime OFF = Self(0)
+    comptime X = Self(1)
+    comptime Y = Self(2)
+    comptime BOTH = Self(3)
+
+    @staticmethod
+    def radial(spokes: Int) -> Self:
+        return Self(Self.BOTH.value+spokes-MIN_SPOKES+1)
+
+    def rotating(self) -> Bool:
+        return self.value > Self.BOTH.value
+
+    def count(self) -> Int:
+        if self.rotating():
+            return self.value-Self.BOTH.value-1+MIN_SPOKES
+        return 1 if not self.value else (4 if self == Self.BOTH else 2)
+
+    def source_limit(self) -> Int:
+        return min(MAX_SOURCE,MAX_SAMPLES//self.count())
+
+    def image(self, index: Int, cx: Float64, cy: Float64) -> BrushImage:
+        if not index:
+            return BrushImage.original()
+        if not self.rotating():
+            var flip = index if self == Self.BOTH else self.value
+            return BrushImage(index,cx,cy,Float64(-1 if flip & 1 else 1),0,Float64(-1 if flip & 2 else 1))
+        var n = self.count()
+        if 2*index == n:
+            return BrushImage(index,cx,cy,-1,0,-1)
+        if 4*index == n or 4*index == 3*n:
+            return BrushImage(index,cx,cy,0,Float64(1 if 4*index == n else -1),0)
+        var angle = 6.283185307179586*Float64(index)/Float64(n)
+        var c = cos(angle)
+        return BrushImage(index,cx,cy,c,sin(angle),c)
+
+
+def reflect_gesture(mut stage: Studio, mode: Mirror, width: Float64, height: Float64) raises:
+    if (not 1 <= mode.value <= Mirror.BOTH.value or not (Float64(1) <= width <= 1e5 and Float64(1) <= height <= 1e5)):
+        raise Error("Invalid symmetry source")
+    expand_gesture(stage,mode,width/2,height/2)
+
+
+def expand_gesture(mut stage: Studio, mode: Mirror, cx: Float64, cy: Float64) raises:
+    """Private batch only. Discard the entire batch if any image fails."""
+    if (not 1 <= mode.value <= Mirror.radial(MAX_SPOKES).value
+            or not (Float64(0) <= cx <= 1e5 and Float64(0) <= cy <= 1e5)
+            or len(stage.marks) != 1 or not stage.can_touch(0) or stage.marks[0].placement >= 0):
+        raise Error("Invalid symmetry source")
+    var filled = stage.marks[0].filled
+    var color = stage.marks[0].color
+    var pen = stage.marks[0].curve >= 0
+    if not pen and (not 0 < len(stage.marks[0].points) <= mode.source_limit()
+                    or (filled and not fill_valid(stage.marks[0].points))):
+        raise Error("Invalid mirrored stroke")
+    for i in range(1,mode.count()):
+        var m = mode.image(i,cx,cy)
+        if pen:
+            var next = BezierPath(MAX_PATH_KNOTS)
+            ref source = stage.curves[0]
+            for k in source._knots:
+                next.append_knot(BezierKnot(m.x(k.x,k.y),m.y(k.x,k.y),
+                    m.x(k.in_x,k.in_y),m.y(k.in_x,k.in_y),m.x(k.out_x,k.out_y),m.y(k.out_x,k.out_y),k.outgoing,k.loop))
+            next.set_closed(source.closed)
+            next.even_odd = source.even_odd
+            var weight = stage.curve_info[0].width
+            var outline = stage.curve_info[0].outline
+            var ramp = stage.gradients.get(0)
+            if ramp.end:
+                ramp = Gradient(ramp.end,m.x(ramp.x,ramp.y),m.y(ramp.x,ramp.y),
+                                     m.x(ramp.u,ramp.v),m.y(ramp.u,ramp.v),ramp.radial,
+                                     m.a*ramp.sx-m.b*ramp.sy,m.b*ramp.sx+m.d*ramp.sy,ramp.stops)
+            stage.append_curve(next^,color,weight,0,False,filled,outline,ramp)
+            if stage.curve_samples_used > MAX_SAMPLES:
+                raise Error("Mirrored path exceeds sample budget")
+        else:
+            ref points = stage.marks[0].points
+            var copy = List[InkVertex](capacity=len(points))
+            for p in points:
+                var v = InkVertex(m.x(p.x,p.y),m.y(p.x,p.y),p.width)
+                if not (abs(v.x) <= 1e12 and abs(v.y) <= 1e12 and Float64(0) <= v.width <= 1e6):
+                    raise Error("Invalid reflected sample")
+                copy.append(v)
+            if filled and not fill_valid(copy):
+                raise Error("Collapsed reflection")
+            stage.append_mark(Mark(copy^,color,0,filled))

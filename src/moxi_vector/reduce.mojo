@@ -1,6 +1,10 @@
-"""Conservative, bounded-window reduction of editable pressure centerlines.
+"""Derived pressure centerlines and explicit simplification masks.
 
-This is a postcommit derived representation. The caller retains canonical
+The reduce_ink API produces a conservative, bounded-window preview.
+
+simplify_ink instead selects original samples for an undoable author edit.
+
+For the preview API, the caller retains canonical
 actual samples separately. Source vertices are never modified. Each output
 vertex has its original source index, so anchors and later edits retain
 provenance. It does not fit Beziers, denoise input, or preserve topology as a
@@ -9,6 +13,7 @@ Boolean outline would.
 from std.collections import List
 from std.math import isfinite, sqrt
 from std.sys import size_of
+from .widths import WIDTH_LIMIT
 from .ink import InkVertex
 
 
@@ -76,8 +81,27 @@ struct _SegmentCheck(ImplicitlyCopyable):
     var width_error: Float64
 
 
+def _gap(a: InkVertex, b: InkVertex) -> Float64:
+    # Continuously sweeping discs gives the convex hull of the two end
+    # discs. The painted strip and its caps sit inside that hull. Bound
+    # the small crescent between the hull and the actual tapered strip.
+    var dr = abs(a.width-b.width)/2
+    if dr == 0:
+        return 0
+    var x = b.x-a.x
+    var y = b.y-a.y
+    var d2 = x*x+y*y
+    if d2 <= 4*dr*dr:
+        # The strip contains a capsule of the smaller radius.
+        return dr
+    # For radius slope s < 1/2, the excess relative to the local radius
+    # is <= sqrt(1+s²)-1 inside the strip's length, and <= 1/sqrt(1-s²)-1
+    # over either cap. Both are <= s².
+    return min(dr,0.5*max(a.width,b.width)*dr*dr/d2)
+
+
 def _check_segment(points: List[InkVertex], start: Int, end: Int,
-                   options: InkReductionOptions) -> _SegmentCheck:
+                   options: InkReductionOptions, edge_error: Float64 = 0) -> _SegmentCheck:
     var result = _SegmentCheck(True, 0, 0, 0)
     if end == start+1:
         return result
@@ -89,6 +113,13 @@ def _check_segment(points: List[InkVertex], start: Int, end: Int,
     if squared_length <= 1e-24:
         result.fits = False
         return result
+    var gap = Float64(0)
+    var deviation = Float64(0)
+    if edge_error:
+        gap = max(_gap(a,b),_gap(points[end-1],b))
+        if points[end-1].x == b.x and points[end-1].y == b.y and points[end-1].width != b.width:
+            result.fits = False
+            return result
     var previous_t: Float64 = 0
     for i in range(start+1, end):
         result.checks += 1
@@ -107,6 +138,17 @@ def _check_segment(points: List[InkVertex], start: Int, end: Int,
         if squared_error > options.geometry_error*options.geometry_error or width_error > options.width_error:
             result.fits = False
             return result
+        if edge_error:
+            var prev = points[i-1]
+            if ((prev.x == p.x and prev.y == p.y and prev.width != p.width)
+                    or width_error > 0.1*p.width):
+                result.fits = False
+                return result
+            gap = max(gap,_gap(prev,p))
+            deviation = max(deviation,sqrt(squared_error)+0.5*width_error)
+            if deviation+gap > edge_error:
+                result.fits = False
+                return result
         result.geometry_error = max(result.geometry_error, sqrt(squared_error))
         result.width_error = max(result.width_error, width_error)
     return result
@@ -133,6 +175,13 @@ def _width_extremum(a: Float64, b: Float64, c: Float64) -> Bool:
     # Strict extrema and the edges of a flat pressure plateau are anchors.
     return ((before > 0 and after <= 0) or (before < 0 and after >= 0)
             or (before == 0 and after != 0))
+
+
+def _validate(point: InkVertex) raises:
+    if (not isfinite(point.x) or not isfinite(point.y)
+            or not isfinite(point.width) or point.width < 0 or point.width > 1e6
+            or abs(point.x) > 1e12 or abs(point.y) > 1e12):
+        raise Error("Invalid ink vertex")
 
 
 def reduce_ink(points: List[InkVertex], anchors: List[Int],
@@ -167,10 +216,7 @@ def reduce_ink(points: List[InkVertex], anchors: List[Int],
     result.scratch_mask_bytes = mandatory.capacity()*size_of[Bool]()
     for i in range(count):
         var point = points[i]
-        if (not isfinite(point.x) or not isfinite(point.y)
-                or not isfinite(point.width) or point.width < 0 or point.width > 1e6
-                or abs(point.x) > 1e12 or abs(point.y) > 1e12):
-            raise Error("Invalid ink vertex")
+        _validate(point)
         if i == 0 or i == count-1:
             mandatory[i] = True
         elif (_mandatory_corner(points[i-1], point, points[i+1], options.corner_cosine)
@@ -203,3 +249,78 @@ def reduce_ink(points: List[InkVertex], anchors: List[Int],
         result.source_indices.append(end)
         start = end
     return result^
+
+
+def _keep(mut mask: List[UInt8], i: Int):
+    mask[i//8] |= UInt8(1 << (i%8))
+
+
+def _selected(mask: List[UInt8], i: Int) -> Bool:
+    return (mask[i//8] & UInt8(1 << (i%8))) != 0
+
+
+def _reduce(mut mask: List[UInt8], source: List[InkVertex], first: Int, last: Int, tolerance: Float64):
+    var options = InkReductionOptions(tolerance,2*tolerance)
+    var lo = first
+    while lo < last:
+        var best = lo+1
+        # All attempts through the first rejection together scan fewer
+        # than four times the number of samples by which we advance.
+        while best < last:
+            var target = min(last,lo+2*(best-lo))
+            if not _check_segment(source,lo,target,options,tolerance).fits:
+                break
+            best = target
+        _keep(mask,best)
+        lo = best
+
+
+def simplify_ink(source: List[InkVertex], tolerance: Float64,
+                 selected: List[Bool] = List[Bool]()) raises -> List[UInt8]:
+    var n = len(source)
+    if not 3 <= n <= WIDTH_LIMIT or not 0.0 < tolerance <= 3e6:
+        raise Error("Invalid pressure reduction")
+    if len(selected) and len(selected) != n:
+        raise Error("Stale pressure selection")
+    var mask = List[UInt8](length=(n+7)//8,fill=0)
+    _keep(mask,0)
+    # Protect an interior control for Both tips, even on a straight line.
+    var middle = n//2
+    var best = n
+    _validate(source[0])
+    _validate(source[n-1])
+    for i in range(1,n-1):
+        var p = source[i]
+        _validate(p)
+        if ((p.x != source[0].x or p.y != source[0].y)
+                and (p.x != source[n-1].x or p.y != source[n-1].y)
+                and abs(i-n//2) < best):
+            middle = i
+            best = abs(i-n//2)
+    var start = 0
+    for i in range(1,n):
+        if i == middle or i == n-1 or (len(selected) and not selected[i]):
+            if i == start+1:
+                _keep(mask,i)
+            else:
+                _reduce(mask,source,start,i,tolerance)
+            start = i
+    return mask^
+
+
+def selected_ink(source: List[InkVertex], mask: List[UInt8]) raises -> List[InkVertex]:
+    var n = len(source)
+    if (not 3 <= n <= WIDTH_LIMIT or len(mask) != (n+7)//8
+            or not _selected(mask,0) or not _selected(mask,n-1)
+            or (n%8 and Int(mask[len(mask)-1]) >> (n%8) != 0)):
+        raise Error("Invalid pressure mask")
+    var count = 0
+    for i in range(n):
+        count += Int(_selected(mask,i))
+    if count < 3:
+        raise Error("Missing interior control")
+    var kept = List[InkVertex](capacity=count)
+    for i in range(n):
+        if _selected(mask,i):
+            kept.append(source[i])
+    return kept^

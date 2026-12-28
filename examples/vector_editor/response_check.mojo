@@ -1,0 +1,164 @@
+"""Velocity, pressure, prediction, correction and preset response contracts."""
+from std.time import perf_counter_ns
+from moxi_vector.ink import InkSample, InkBrush, BrushTip, LiveInk
+from moxi_vector.tilt import TiltState
+from moxi_vector.studio import Studio
+import response_panel as rp
+
+
+def run(tip: BrushTip, zoom: Float64) raises:
+    var samples: List[InkSample] = [
+        InkSample(1,0,0,1,1),
+        InkSample(2,600/zoom,0,1,2),
+        InkSample(3,0,0,1,3),
+        InkSample(4,300/zoom,0,0.25,3),
+    ]
+    var brush = InkBrush(12,2,tip,0,1,zoom)
+    var ink = LiveInk(brush)
+    ink.begin()
+    assert ink.append(samples[0]) and ink.points[0].width == 12
+    assert ink.append_prediction(samples[1]) and ink.predicted_points[0].width == 7
+    assert ink.points[0].width == 12
+    for i in range(1,4):
+        assert ink.append(samples[i])
+    assert len(ink.predictions) == 0
+    assert brush.response(samples[0],samples[1],samples[2]) == 7
+    assert brush.response(samples[1],samples[2],samples[3]) == 7
+    assert brush.response(samples[2],samples[3],samples[3]) == 4.5
+    var tilt = TiltState()
+    var fallback = LiveInk(brush)
+    tilt.begin(fallback)
+    if tip == BrushTip.ANGLED:
+        for i in range(4):
+            assert tilt.append(fallback,samples[i],0,0,0)
+        for j in range(4):
+            assert abs(fallback.points[j].width-ink.points[j].width) < 1e-12
+    samples[1] = InkSample(2,200/zoom,0,0.75,1.5)
+    assert ink.append(samples[1])
+    assert ink.last_geometry_updates <= 12
+    var rebuilt = LiveInk(brush)
+    rebuilt.begin()
+    for p in samples:
+        assert rebuilt.append(p)
+    for i in range(4):
+        assert rebuilt.points[i].width == ink.points[i].width
+        if i:
+            assert rebuilt.quads[i-1].b.x == ink.quads[i-1].b.x
+            assert rebuilt.quads[i-1].d.y == ink.quads[i-1].d.y
+    assert not ink.append(InkSample(2,12,0,1,4))
+
+
+def stable(tip: BrushTip, scale: Float64) raises:
+    var brush = InkBrush(12,2,tip,1,0.5,scale,True)
+    var ink = LiveInk(brush)
+    var plain = LiveInk(InkBrush(12,2,tip,0,0.5,scale))
+    ink.begin()
+    plain.begin()
+    for i in range(300):
+        var y = 1.0 if i%2 else -1.0
+        var sample = InkSample(i,Float64(i)/scale,y/scale,Float64(i%10)/10,Float64(i)/240)
+        assert ink.append(sample)
+        assert plain.append(sample)
+        assert ink.points[i].x == sample.x and ink.points[i].y == sample.y
+        assert ink.last_geometry_updates <= 16
+    var worst: Float64 = 0
+    for i in range(4,296):
+        worst = max(worst,abs(ink.points[i].y)*scale)
+        assert ink.points[i].width == plain.points[i].width
+    assert worst < 0.05
+    assert ink.append_prediction(InkSample(300,300,300,1,2))
+    assert len(ink.points) == 300 and ink.points[0].y == -1/scale
+    var pos = len(ink.points)-LiveInk.CORRECTION_WINDOW
+    var corrected = InkSample(pos,Float64(pos)/scale,100/scale,0.2,Float64(pos)/240)
+    assert ink.append(corrected)
+    assert ink.last_geometry_updates <= 22 and not len(ink.predicted_points)
+    assert abs(ink.points[pos].y-corrected.y)*scale <= 3
+    var rebuilt = LiveInk(brush)
+    rebuilt.begin()
+    for sample in ink.samples:
+        assert rebuilt.append(sample)
+    for i in range(300):
+        assert ink.points[i].x == rebuilt.points[i].x
+        assert ink.points[i].y == rebuilt.points[i].y
+        assert ink.points[i].width == rebuilt.points[i].width
+        if i > 0:
+            assert ink.quads[i-1].a.x == rebuilt.quads[i-1].a.x and ink.quads[i-1].c.y == rebuilt.quads[i-1].c.y
+    if tip == BrushTip.ROUND:
+        print("Steady peak after alternating +/- 1pt jitter",worst,"at scale",scale)
+
+
+def tilt_correction() raises:
+    var brush = InkBrush(12,2,BrushTip.ANGLED,0,0.3,1,True)
+    var direct = LiveInk(brush)
+    var late = LiveInk(brush)
+    var a = TiltState()
+    var b = TiltState()
+    a.begin(direct)
+    b.begin(late)
+    var pos = 300-LiveInk.CORRECTION_WINDOW
+    var corrected = InkSample(pos,Float64(pos),30,0.25,Float64(pos)/240)
+    for i in range(300):
+        var sample = InkSample(i,Float64(i),Float64(i%3),1,Float64(i)/240)
+        assert a.append(direct,corrected if i == pos else sample,0.2,0.9 if i == pos else 1.5,5)
+        assert b.append(late,sample,0.2,1.5,5)
+    assert b.append(late,corrected,0.2,0.9,5)
+    for i in range(300):
+        assert late.points[i].x == direct.points[i].x and late.points[i].y == direct.points[i].y
+        assert late.points[i].width == direct.points[i].width
+        if i > 0:
+            assert late.quads[i-1].a.x == direct.quads[i-1].a.x and late.quads[i-1].c.y == direct.quads[i-1].c.y
+    var straight = LiveInk(brush)
+    straight.begin()
+    for i in [0,1,5,10,18,19,26,56,60]:
+        assert straight.append(InkSample(i,Float64(i),Float64(2*i)))
+    for i in range(len(straight.samples)):
+        assert straight.points[i].x == straight.samples[i].x and straight.points[i].y == straight.samples[i].y
+    assert straight.append(InkSample(61,60,120,0))
+    assert straight.points[8].x == 60 and straight.points[8].y == 120
+
+
+def main() raises:
+    tilt_correction()
+    var responses = rp.Response()
+    responses.action(rp.MINIMUM,0.5)
+    responses.action(rp.SPEED,0.01)
+    assert responses.minimum == 0.5 and responses.speed < -0.95
+    responses.action(rp.SPEED,0.51)
+    assert responses.speed == 0
+    responses.action(rp.RESET,0)
+    assert responses.minimum == 0.1 and responses.speed == 0
+    for zoom in [0.5,1.0,10.0]:
+        stable(BrushTip.ROUND,zoom)
+        stable(BrushTip.TAPER,zoom)
+        stable(BrushTip.ANGLED,zoom)
+        run(BrushTip.ROUND,zoom)
+        run(BrushTip.TAPER,zoom)
+        run(BrushTip.ANGLED,zoom)
+    var first = InkSample(1,0,0,1,1)
+    var slow = InkSample(2,60,0,1,2)
+    var fast = InkSample(2,6000,0,1,2)
+    var broad = InkBrush(12,2,speed=-1)
+    var narrow = InkBrush(12,2,speed=1)
+    assert broad.response(first,slow,slow) < broad.response(first,fast,fast)
+    assert narrow.response(first,slow,slow) > narrow.response(first,fast,fast)
+    var s = Studio()
+    assert s.start(first,True,0.2,1,2)
+    assert s.live.append(fast) and s.live.points[1].width == s.diameter
+    var ink = LiveInk(narrow)
+    ink.reserve(100000)
+    ink.begin()
+    var start = perf_counter_ns()
+    for i in range(100000):
+        assert ink.append(InkSample(i,Float64(i),0,0.8,Float64(i)/240))
+    var elapsed = perf_counter_ns()-start
+    assert ink.geometry_updates < 10*100000
+    print("Velocity, pressure, tied times, reversal, corrections, zoom and Tilt passed")
+    print("100000 accepted samples ns",elapsed,"geometry updates",ink.geometry_updates)
+    ink.brush.steady = True
+    ink.begin()
+    start = perf_counter_ns()
+    for i in range(100000):
+        assert ink.append(InkSample(i,Float64(i),Float64(i%3),0.8,Float64(i)/240))
+    elapsed = perf_counter_ns()-start
+    assert ink.geometry_updates <= 16*100000
+    print("100000 Steady samples ns",elapsed,"geometry updates",ink.geometry_updates)

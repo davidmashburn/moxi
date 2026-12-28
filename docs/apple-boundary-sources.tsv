@@ -1,4 +1,5 @@
 path	owner	consumer or including source	responsibility
+native/hosts/moxi_host_preferences.c	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	Core Foundation adapter for app preferences
 native/hosts/moxi_host_scene.c	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	CoreGraphics scene-path replay for portable host paint cycle
 native/hosts/moxi_ink_cache.c	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj	CoreGraphics committed ink cache and memory budget
 native/hosts/moxi_ink_cache.h	backend	native/hosts/moxi_ink_cache.c, native/ios/MoxiAppViewController.m	Window-local drawing cache interface
@@ -78,6 +79,7 @@ tests/spatial/native.m	backend-test	examples/spatial-explorer/check.sh, scripts/
 tests/spatial/panel_native.m	backend-test	examples/spatial-world-panel/check.sh	panel native
 tests/spatial/resize_close.m	backend-test	scripts/spatial_native_sanitizers.sh	resize close
 tests/vector_export_stream.m	backend-test	scripts/test_vector_editor.sh	SVG staging files, backpressure and cleanup
+tests/vector_gradient.c	backend-test	scripts/test_vector_editor.sh	Check CoreGraphics path gradient clipping, border and opacity
 tests/vector_ink_cache.c	backend-test	scripts/test_vector_editor.sh	Offscreen pixel parity and ink cache timing
 native/ios/MoxiInkCommands.h	backend	native/ios/MoxiInkCommands.m, native/ios/MoxiAppViewController.m	Canvas keyboard focus and command interface
 native/ios/MoxiInkCommands.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Scene-scoped drawing shortcuts

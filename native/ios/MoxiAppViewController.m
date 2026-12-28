@@ -1255,8 +1255,15 @@ int32_t moxi_host_end_active_ink_layer(uint64_t completed) {
 }
 
 void moxi_host_begin_ink_opacity(int32_t percent) {
+    moxi_host_begin_ink_group(percent, kCGBlendModeNormal);
+}
+
+void moxi_host_begin_ink_group(int32_t percent, int32_t mode) {
     CGContextRef context = UIGraphicsGetCurrentContext();
     CGContextSaveGState(context);
+    // The first 16 CGBlendMode values follow the portable order.
+    if (mode >= kCGBlendModeNormal && mode <= kCGBlendModeLuminosity)
+        CGContextSetBlendMode(context, (CGBlendMode)mode);
     CGContextSetAlpha(context, percent / 100.0);
     CGContextBeginTransparencyLayer(context, NULL);
 }

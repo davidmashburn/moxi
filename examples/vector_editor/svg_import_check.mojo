@@ -133,13 +133,15 @@ def contracts() raises:
         var half = import_svg_path(String('M',-radius,' 0A',radius,' ',radius,' 0 1 1 ',radius,' 0'))
         assert_true(conic_error(half,0,0,Float64(radius),Float64(radius)) < SVG_IMPORT_ARC_MAX_ERROR)
     for text in ['M0 0A1 1 45 0 1 1 1','M0 0A1 1 0 1 1 1 1','M0 0A1 1 0 0 1 1.5 1.5',
-                 'M0 0A1 1 0 0 1 1.99999999999999 0','M0 0A-1 1 0 0 1 1 1','M0 0A1 1 0 2 1 1 1',
+                 'M0 0A1 1 0 0 1 1.99999999999999 0','M0 0A-1 1 0 0 1 1 1','M0 0A1 1 0 0 0 2 2']:
+        assert_true(import_svg_path(text).count() >= 2)
+    for text in ['M0 0A1 1 0 2 1 1 1','M0 0A1 1 0 1 2 1 1','M0 0A1 1 1e11 1 0 1 1',
                  'M-1e12 0A1e12 1e12 0 1 1 1e12 0',
                  'M1000000 0A1000000 1000000 0 0 1 0 1000000.00009']:
         rejection(text)
     print('axis conic PASS dot knots=',dot.count(),' radial_error=',dot_error,
-          ' world_error_policy=',SVG_IMPORT_ARC_MAX_ERROR,' adaptive4/8/16/32/64 and strict general-arc rejection')
-    for text in ['','M0 0','L0 0L1 1','M0 0Z','M0 0L1 1M2 2L3 3','M0 0A1 1 0 0 0 2 2',
+          ' world_error_policy=',SVG_IMPORT_ARC_MAX_ERROR,' adaptive4/8/16/32/64 and general arcs')
+    for text in ['','M0 0','L0 0L1 1','M0 0Z','M0 0L1 1M2 2L3 3',
                  'M,0 0L1 1','M0,,0L1 1','M0 0L1 1,','M0 0L1e 1','M0 0Lnan 1','M0 0L1e999 1',
                  'M0 0L1 1ZL2 2','M0 0L1 1ZZ','M0 0L1','M0 0L1e13 0','M0 0L1 1;']:
         rejection(text)

@@ -20,7 +20,11 @@ point reservations and moving a completed giant mark can exceed a frame budget.
 from std.collections import List
 from std.math import isfinite
 from std.memory import bitcast
+from .gradient import Gradient, Interior, MAX_INTERIOR
+from moxi.compositing import BlendMode
 from .ink import InkVertex
+from .studio import MAX_CLIP_KNOTS, validate_clip
+from .bezier import encode_bezier, decode_bezier, bezier_frame_bytes, bezier_frame_length
 from .studio import MAX_PATH_KNOTS
 from .bezier import BezierPath, BezierKnot, BezierKind, BezierSvgCursor
 from .studio import MAX_DRAWING_MARKS, Studio, Mark, Layer, LayerStyle, Placement, Translation
@@ -36,6 +40,11 @@ comptime DRAWING_SVG_FIXED_BURST_BYTES = 16384
 comptime _CHECKSUM_SEED: UInt64 = 14695981039346656037
 comptime _CHECKSUM_PRIME: UInt64 = 1099511628211
 comptime _MAGIC: UInt64 = 0x3147565349584f4d
+comptime _BLENDED_LAYERS: UInt64 = 4
+comptime _CLIPPED_LAYERS: UInt64 = 2
+comptime _CLIP_STRIDE = 64
+comptime _MAX_CLIP_FRAME = 32+49*MAX_CLIP_KNOTS
+comptime _ORDERED_LAYERS: UInt64 = 1
 comptime _LAYER: UInt64 = 0x5259414c
 comptime _MARK: UInt64 = 0x4b52414d
 comptime _MARKER = '<metadata id="moxi-drawing-v1">'
@@ -95,11 +104,19 @@ comptime OPEN_CURVE = 2
 comptime CLOSED_CURVE = 3
 comptime OPEN_FILL = 4
 comptime CLOSED_FILL = 5
+comptime BORDERED_FILL = 6
+comptime LINEAR_FILL = 7
+comptime STOP_COUNT_SHIFT = 5
+comptime STOP_ALPHA = 1 << 8
+comptime RADIAL_FILL = 8
+comptime EVEN_ODD = 16
 
 
 def _row_count(studio: Studio, mark: Mark) -> Int:
     if mark.curve >= 0:
-        return 3*studio.curves[Int(mark.curve)].count()
+        var row = Int(mark.curve)
+        var ramp = studio.gradients.get(row)
+        return 3*studio.curves[row].count()+ramp.stops.count()+(3 if ramp.radial else (2 if ramp.end else 0))
     return len(mark.points)
 
 
@@ -109,19 +126,24 @@ def _curve_row(path: BezierPath, width: Float64, row: Int) raises -> InkVertex:
         return InkVertex(k.x,k.y,width)
     if row%3 == 1:
         return InkVertex(k.in_x,k.in_y,Float64(1+k.outgoing.value))
-    return InkVertex(k.out_x,k.out_y,1)
+    return InkVertex(k.out_x,k.out_y,Float64(2 if k.loop else 1))
 
 
 def _restore_curve(rows: List[InkVertex], closed: Bool) raises -> BezierPath:
     var path = BezierPath(MAX_PATH_KNOTS)
+    var start = 0
     for i in range(0,len(rows),3):
         var a = rows[i]
         var b = rows[i+1]
         var c = rows[i+2]
-        if a.width != rows[0].width or (b.width != 1 and b.width != 2) or c.width != 1:
+        if a.width != rows[0].width or (b.width != 1 and b.width != 2) or (c.width != 1 and c.width != 2):
             raise Error("Invalid curve control rows")
         path.append_knot(BezierKnot(a.x,a.y,b.x,b.y,c.x,c.y,BezierKind(Int(b.width)-1)))
+        if c.width == 2:
+            path.close_loop(start)
+            start = path.count()
     path.set_closed(closed)
+    path.validate_loops()
     return path^
 
 
@@ -234,13 +256,27 @@ struct DrawingSvgProjection(Movable):
                 stream.finish_page()
                 self.done = True
                 return True
-            ref layer = studio.layers[self.layer]
+            var id = studio.order.at(self.layer)
+            ref layer = studio.layers[id]
             if not layer.style.visible:
                 self.layer += 1
                 self.last_marks += 1
                 continue
             if not stream.layer_open:
-                stream.begin_layer(self.layer,layer.style.opacity)
+                if layer.boundary.count():
+                    if self.last_points >= max_points:
+                        return False
+                    if not self.pen:
+                        stream._emit(String('<defs><clipPath clipPathUnits="userSpaceOnUse" id="inkClip',id+1,'">'))
+                        self.pen = BezierSvgCursor(layer.boundary,255,filled=True)
+                        self.pen.value().clipping = True
+                    var complete = self.pen.value().advance(stream,layer.boundary,max_points-self.last_points)
+                    self.last_points += self.pen.value().last_segments
+                    if not complete:
+                        return False
+                    self.pen = None
+                    stream._emit('</clipPath></defs>\n')
+                stream.begin_layer(id,layer.style.opacity,layer.boundary.count() > 0,layer.style.mode)
             if self.position == len(layer.slots):
                 stream.end_layer()
                 self.layer += 1
@@ -248,7 +284,7 @@ struct DrawingSvgProjection(Movable):
                 self.last_marks += 1
                 continue
             var slot = layer.slots[self.position]
-            if slot<0 or slot>=len(studio.marks) or studio.marks[slot].layer != self.layer:
+            if slot<0 or slot>=len(studio.marks) or studio.marks[slot].layer != id:
                 raise Error("Invalid drawing display list")
             ref mark = studio.marks[slot]
             if mark.hidden:
@@ -259,7 +295,8 @@ struct DrawingSvgProjection(Movable):
                 var offset = studio.offset(slot)
                 if mark.curve >= 0:
                     self.pen = Optional(BezierSvgCursor(studio.curves[Int(mark.curve)],mark.color,
-                                        studio.curve_info[Int(mark.curve)].width,mark.filled,offset.x,offset.y))
+                                        studio.curve_info[Int(mark.curve)].width,mark.filled,offset.x,offset.y,
+                                        studio.curve_info[Int(mark.curve)].outline,studio.gradients.get(Int(mark.curve))))
                 else:
                     self.cursor = SvgMarkCursor(len(mark.points),mark.color,offset.x,offset.y,mark.filled)
                 self.active = True
@@ -283,6 +320,26 @@ struct DrawingSvgProjection(Movable):
         return False
 
 
+struct BoundaryFrames(Movable):
+    # One short frame at a time, charged in 64-byte chunks to each slice.
+    var sizes: List[Int]
+    var layer: Int
+    var data: List[UInt8]
+    var index: Int
+    var total: Int
+
+    def __init__(out self):
+        self.sizes = List[Int]()
+        self.layer = 0
+        self.data = List[UInt8]()
+        self.index = 0
+        self.total = 0
+
+    def add(mut self, size: Int):
+        self.sizes.append(size)
+        self.total += size
+
+
 struct DrawingSvgEncoder(Movable):
     var limits: DrawingSvgLimits
     var phase: DrawingSvgPhase
@@ -293,6 +350,7 @@ struct DrawingSvgEncoder(Movable):
     var source_count: Int
     var layer_count: Int
     var current_layer: Int
+    var boundaries: BoundaryFrames
     var scan: Int
     var mark_count: Int
     var point_count: Int
@@ -309,8 +367,9 @@ struct DrawingSvgEncoder(Movable):
         if (not limits.valid() or not _page_valid(width,height) or not 1<=len(studio.layers)<=limits.max_layers
                 or not 0<=studio.current_layer<len(studio.layers)):
             raise Error("Invalid editable drawing limits/page/layers")
+        studio.order.validate(len(studio.layers))
         for i in range(len(studio.layers)):
-            if not 1<=studio.layers[i].style.opacity<=100:
+            if not studio.layers[i].style.mode.valid() or not 1<=studio.layers[i].style.opacity<=100:
                 raise Error("Invalid editable layer opacity")
         self.limits = limits
         self.phase = DrawingSvgPhase.PREFLIGHT
@@ -324,7 +383,16 @@ struct DrawingSvgEncoder(Movable):
         self.scan = 0
         self.mark_count = 0
         self.point_count = 0
-        self.archive_bytes = 72+16*self.layer_count
+        self.boundaries = BoundaryFrames()
+        for i in range(self.layer_count):
+            ref path = studio.layers[i].boundary
+            if path.count():
+                if not path.closed or path.count() > MAX_CLIP_KNOTS:
+                    raise Error("Invalid layer clip")
+                self.boundaries.add(bezier_frame_bytes(path))
+            else:
+                self.boundaries.add(0)
+        self.archive_bytes = 72+16*self.layer_count+self.boundaries.total
         self.vertex = 0
         self.mark_open = False
         self.b64 = _Base64Writer()
@@ -342,7 +410,14 @@ struct DrawingSvgEncoder(Movable):
         stream._emit(_OPEN)
         self.b64.put(stream,_MAGIC,8)
         self.b64.put(stream,1,4)
-        self.b64.put(stream,0,4)
+        var ordered = studio.order.changed(self.layer_count)
+        var features = _ORDERED_LAYERS if ordered else UInt64(0)
+        if self.boundaries.total:
+            features |= _CLIPPED_LAYERS
+        for i in range(self.layer_count):
+            if studio.layers[i].style.mode != BlendMode.NORMAL:
+                features |= _BLENDED_LAYERS
+        self.b64.put(stream,features,4)
         self.b64.put(stream,bitcast[DType.uint64](self.width),8)
         self.b64.put(stream,bitcast[DType.uint64](self.height),8)
         self.b64.put(stream,UInt64(self.layer_count),4)
@@ -354,8 +429,12 @@ struct DrawingSvgEncoder(Movable):
             var style = studio.layers[i].style
             self.b64.put(stream,_LAYER,4)
             self.b64.put(stream,UInt64(i),4)
-            self.b64.put(stream,UInt64(Int(style.visible)+2*Int(style.locked)),4)
-            self.b64.put(stream,UInt64(style.opacity),4)
+            var flags = Int(style.visible)+2*Int(style.locked)
+            if ordered:
+                flags |= studio.order.at(i) << 2
+            flags |= self.boundaries.sizes[i] << 8
+            self.b64.put(stream,UInt64(flags),4)
+            self.b64.put(stream,UInt64(style.opacity | (style.mode.value << 8)),4)
 
     def _prepare(mut self, studio: Studio, max_marks: Int) raises -> Bool:
         while self.scan < len(studio.marks) and self.last_marks < max_marks:
@@ -418,6 +497,26 @@ struct DrawingSvgEncoder(Movable):
                 self.scan = 0
                 self.phase = DrawingSvgPhase.MODEL
             while self.phase == DrawingSvgPhase.MODEL and self.last_marks<max_marks:
+                if self.boundaries.layer < self.layer_count:
+                    ref frames = self.boundaries
+                    var size = frames.sizes[frames.layer]
+                    if size:
+                        if self.last_points == max_points:
+                            return False
+                        if not frames.index:
+                            frames.data = encode_bezier(studio.layers[frames.layer].boundary)
+                            if len(frames.data) != size:
+                                raise Error("Changed layer clip")
+                        var stop = min(size,frames.index+_CLIP_STRIDE)
+                        for i in range(frames.index,stop):
+                            self.b64.put(stream,UInt64(frames.data[i]),1)
+                        self.last_points += 1
+                        frames.index = stop
+                        if stop < size:
+                            continue
+                        frames.index = 0
+                    frames.layer += 1
+                    continue
                 if self.scan == len(studio.marks):
                     var checksum = self.b64.checksum
                     self.b64.put(stream,checksum,8)
@@ -438,24 +537,55 @@ struct DrawingSvgEncoder(Movable):
                     self.b64.put(stream,UInt64(mark.layer),4)
                     self.b64.put(stream,UInt64(mark.color),4)
                     var kind = Int(mark.filled)
+                    var outline = UInt32(0)
+                    var end = UInt32(0)
+                    var fades = UInt64(0)
                     if mark.curve >= 0:
                         var closed = studio.curves[Int(mark.curve)].closed
                         if mark.filled:
-                            kind = CLOSED_FILL if closed else OPEN_FILL
+                            outline = studio.curve_info[Int(mark.curve)].outline
+                            end = studio.gradients.get(Int(mark.curve)).end
+                            kind = BORDERED_FILL if outline else (CLOSED_FILL if closed else OPEN_FILL)
+                            if end:
+                                kind = RADIAL_FILL if studio.gradients.get(Int(mark.curve)).radial else LINEAR_FILL
+                                var colors = studio.gradients.get(Int(mark.curve)).stops
+                                kind |= colors.count() << STOP_COUNT_SHIFT
+                                fades = colors.fades
+                                if fades:
+                                    kind |= STOP_ALPHA
                         else:
                             kind = CLOSED_CURVE if closed else OPEN_CURVE
+                        if studio.curves[Int(mark.curve)].even_odd:
+                            kind |= EVEN_ODD
                     self.b64.put(stream,UInt64(kind),4)
                     self.b64.put(stream,UInt64(_row_count(studio,mark)),8)
                     self.b64.put(stream,bitcast[DType.uint64](offset.x),8)
                     self.b64.put(stream,bitcast[DType.uint64](offset.y),8)
-                    self.b64.put(stream,0,8)
-                    self.b64.put(stream,0,8)
-                    self.b64.put(stream,0,8)
+                    # Optional border and gradient colors use reserved words.
+                    self.b64.put(stream,UInt64(outline),8)
+                    self.b64.put(stream,UInt64(end),8)
+                    self.b64.put(stream,fades,8)
                     self.mark_open = True
                 var rows = _row_count(studio,mark)
                 while self.vertex<rows and self.last_points<max_points:
-                    var p = (_curve_row(studio.curves[Int(mark.curve)],studio.curve_info[Int(mark.curve)].width,self.vertex)
-                             if mark.curve >= 0 else mark.points[self.vertex])
+                    var p: InkVertex
+                    var row = Int(mark.curve)
+                    if row < 0:
+                        p = mark.points[self.vertex]
+                    elif self.vertex < 3*studio.curves[row].count():
+                        p = _curve_row(studio.curves[row],studio.curve_info[row].width,self.vertex)
+                    else:
+                        var ramp = studio.gradients.get(row)
+                        var index = self.vertex-3*studio.curves[row].count()
+                        if index == 0:
+                            p = InkVertex(ramp.x,ramp.y,1)
+                        elif index == 1:
+                            p = InkVertex(ramp.u,ramp.v,1)
+                        elif ramp.radial and index == 2:
+                            p = InkVertex(ramp.sx,ramp.sy,1)
+                        else:
+                            var stop = index-(3 if ramp.radial else 2)
+                            p = InkVertex(ramp.stops.offsets[stop],Float64(ramp.stops.colors[stop]),1)
                     if not _point_valid(p):
                         raise Error("Invalid editable vertex")
                     self.b64.put(stream,bitcast[DType.uint64](p.x),8)
@@ -564,6 +694,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
     var padded: Bool
     var consumed: Int
     var checksum: UInt64
+    var boundaries: BoundaryFrames
     var expected_bytes: Int
     var expected_marks: Int
     var expected_points: Int
@@ -571,7 +702,12 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
     var points_read: Int
     var mark_layer: Int
     var mark_color: UInt32
+    var mark_outline: UInt32
+    var mark_stops: Int
+    var mark_end: UInt32
+    var mark_fades: UInt64
     var mark_kind: Int
+    var mark_even_odd: Bool
     var mark_points: Int
     var offset_x: Float64
     var offset_y: Float64
@@ -595,6 +731,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self.padded = False
         self.consumed = 0
         self.checksum = _CHECKSUM_SEED
+        self.boundaries = BoundaryFrames()
         self.expected_bytes = 0
         self.expected_marks = 0
         self.expected_points = 0
@@ -602,7 +739,12 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self.points_read = 0
         self.mark_layer = 0
         self.mark_color = 0
+        self.mark_outline = 0
+        self.mark_stops = 0
+        self.mark_end = 0
+        self.mark_fades = 0
         self.mark_kind = 0
+        self.mark_even_odd = False
         self.mark_points = 0
         self.offset_x = 0
         self.offset_y = 0
@@ -671,8 +813,11 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
             if c == 10:
                 break
         self.verifier.sink.reader.expect(_OPEN)
-        if self._u(8) != _MAGIC or self._u(4) != 1 or self._u(4) != 0:
+        if self._u(8) != _MAGIC or self._u(4) != 1:
             raise Error("Unsupported editable SVG model")
+        var features = self._u(4)
+        if features > (_ORDERED_LAYERS | _CLIPPED_LAYERS | _BLENDED_LAYERS):
+            raise Error("Unsupported editable SVG features")
         var width = self._float()
         var height = self._float()
         var layers = self._u(4)
@@ -683,7 +828,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         if (not _page_valid(width,height) or layers<1 or layers>UInt64(self.limits.max_layers)
                 or current>=layers or marks>UInt64(self.limits.max_marks)
                 or points>UInt64(self.limits.max_archive_bytes//24) or marks>points
-                or size>UInt64(self.limits.max_archive_bytes) or size != 72+layers*16+marks*64+points*24):
+                or size>UInt64(self.limits.max_archive_bytes) or size < 72+layers*16+marks*64+points*24):
             raise Error("Invalid editable SVG model counts or page")
         if String(from_utf8_lossy=Span(root)) != _root(width,height):
             raise Error("Editable SVG root page changed")
@@ -694,16 +839,41 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self._document.height = height
         self._document.studio.layers.clear()
         self._document.studio.current_layer = Int(current)
+        var blended = False
         for i in range(Int(layers)):
             if self._u(4) != _LAYER or self._u(4) != UInt64(i):
                 raise Error("Invalid editable layer frame")
             var flags = self._u(4)
             var opacity = self._u(4)
+            var mode = BlendMode(Int(opacity >> 8))
+            opacity &= 255
+            if not mode.valid():
+                raise Error("Invalid editable blend mode")
+            if mode != BlendMode.NORMAL:
+                blended = True
+            var frame = Int(flags >> 8)
+            if frame and not 32 <= frame <= _MAX_CLIP_FRAME:
+                raise Error("Invalid editable clipping frame")
+            self.boundaries.add(frame)
+            flags &= 255
+            if features & _ORDERED_LAYERS:
+                if flags > 255:
+                    raise Error("Invalid editable layer order")
+                self._document.studio.order.ids[i] = UInt8(flags >> 2)
+                flags &= 3
             if flags>3 or opacity<1 or opacity>100:
                 raise Error("Invalid editable layer style")
-            var layer = Layer(LayerStyle(flags&1 != 0,flags&2 != 0,Int(opacity)))
+            var layer = Layer(LayerStyle(flags&1 != 0,flags&2 != 0,Int(opacity),mode))
             layer.visibility = PaintVisibility(0)
             self._document.studio.layers.append(layer^)
+        if blended != Bool(features & _BLENDED_LAYERS):
+            raise Error("Invalid editable blending feature")
+        self._document.studio.order.validate(Int(layers))
+        if (Bool(features & _CLIPPED_LAYERS) != (self.boundaries.total > 0)
+                or size != 72+layers*16+marks*64+points*24+UInt64(self.boundaries.total)):
+            raise Error("Invalid editable clipping table")
+        if features & _ORDERED_LAYERS and not self._document.studio.order.changed(Int(layers)):
+            raise Error("Redundant editable layer order")
         self.phase = DrawingSvgPhase.MODEL
 
     def _mark_header(mut self) raises:
@@ -715,13 +885,34 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         var count = self._u(8)
         var dx = self._float()
         var dy = self._float()
-        if (layer>=UInt64(len(self._document.studio.layers)) or flags>UInt64(CLOSED_FILL)
-                or (flags>=UInt64(OPEN_CURVE) and (count%3 != 0 or count<6 or count>UInt64(3*MAX_PATH_KNOTS)))
+        var outline = self._u(8)
+        var end = self._u(8)
+        self.mark_fades = self._u(8)
+        var faded = Bool(flags & UInt64(STOP_ALPHA))
+        flags &= ~UInt64(STOP_ALPHA)
+        self.mark_stops = Int(flags >> STOP_COUNT_SHIFT)
+        flags &= (1 << STOP_COUNT_SHIFT)-1
+        self.mark_even_odd = (flags & UInt64(EVEN_ODD)) != 0
+        if self.mark_even_odd:
+            flags -= UInt64(EVEN_ODD)
+            if flags < UInt64(OPEN_CURVE):
+                raise Error("Unexpected fill rule on a freehand mark")
+        var extra = UInt64(3 if flags == UInt64(RADIAL_FILL) else (2 if flags == UInt64(LINEAR_FILL) else 0))
+        if self.mark_stops > MAX_INTERIOR or (self.mark_stops and not extra):
+            raise Error("Invalid editable gradient count")
+        extra += UInt64(self.mark_stops)
+        if (layer>=UInt64(len(self._document.studio.layers)) or flags>UInt64(RADIAL_FILL)
+                or outline > 0xFFFFFFFF or (not extra and (outline != 0) != (flags == UInt64(BORDERED_FILL)))
+                or end > 0xFFFFFFFF or (end != 0) != Bool(extra)
+                or (flags>=UInt64(OPEN_CURVE) and (count<6+extra or count%3 != extra%3
+                    or count>UInt64(3*MAX_PATH_KNOTS)+extra))
                 or count<UInt64(3 if flags == 1 else 1) or count>UInt64(self.limits.max_points_per_mark)
                 or count>UInt64(self.expected_points-self.points_read) or not _offset_valid(dx,dy)
-                or self._u(8) != 0 or self._u(8) != 0 or self._u(8) != 0):
+                or faded != Bool(self.mark_fades) or (faded and not extra)):
             raise Error("Invalid editable mark counts/placement/flags")
         self.mark_layer = Int(layer)
+        self.mark_outline = UInt32(outline)
+        self.mark_end = UInt32(end)
         self.mark_kind = Int(flags)
         self.mark_points = Int(count)
         self.offset_x = dx
@@ -739,6 +930,26 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
             if self.phase == DrawingSvgPhase.PREFLIGHT:
                 self._header()
             while self.phase == DrawingSvgPhase.MODEL and self.last_marks<max_marks:
+                if self.boundaries.layer < len(self.boundaries.sizes):
+                    ref frames = self.boundaries
+                    var size = frames.sizes[frames.layer]
+                    if size:
+                        if self.last_points == max_points:
+                            return False
+                        for _ in range(min(size-len(frames.data),_CLIP_STRIDE)):
+                            frames.data.append(self._byte())
+                        self.last_points += 1
+                        if len(frames.data) < size:
+                            continue
+                        if bezier_frame_length(frames.data) != size:
+                            raise Error("Trailing clipping data")
+                        var clip = decode_bezier(frames.data,max_knots=MAX_CLIP_KNOTS)
+                        validate_clip(clip)
+                        self._document.studio.clip_knots += clip.count()
+                        self._document.studio.layers[frames.layer].boundary = clip^
+                        frames.data.clear()
+                    frames.layer += 1
+                    continue
                 if self.marks_read == self.expected_marks:
                     var checksum = self.checksum
                     if self._u(8) != checksum:
@@ -765,9 +976,30 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
                     return False
                 var slot = len(self._document.studio.marks)
                 if self.mark_kind >= OPEN_CURVE:
-                    var curve = _restore_curve(self.points, self.mark_kind == CLOSED_CURVE or self.mark_kind == CLOSED_FILL)
+                    var ramp = Gradient()
+                    if self.mark_kind >= LINEAR_FILL:
+                        var disk = self.mark_kind == RADIAL_FILL
+                        var stops = Interior()
+                        for _ in range(self.mark_stops):
+                            var point = self.points.pop()
+                            if point.width != 1 or not (point.y > 0 and point.y <= 4294967295.0) or Float64(UInt32(point.y)) != point.y:
+                                raise Error("Invalid editable gradient color")
+                            stops.insert(0,point.x,UInt32(point.y))
+                        var axis = InkVertex(0,0,1)
+                        if disk:
+                            axis = self.points.pop()
+                            if axis.width != 1:
+                                raise Error("Invalid radial axis")
+                        var b = self.points.pop()
+                        var a = self.points.pop()
+                        if a.width != 1 or b.width != 1:
+                            raise Error("Invalid editable gradient handles")
+                        stops.fades = self.mark_fades
+                        ramp = Gradient(self.mark_end,a.x,a.y,b.x,b.y,disk,axis.x,axis.y,stops)
+                    var curve = _restore_curve(self.points, self.mark_kind == CLOSED_CURVE or self.mark_kind >= CLOSED_FILL)
+                    curve.even_odd = self.mark_even_odd
                     self._document.studio.append_curve(curve^, self.mark_color, self.points[0].width,
-                                                        self.mark_layer, False, self.mark_kind >= OPEN_FILL)
+                                                        self.mark_layer, False, self.mark_kind >= OPEN_FILL, self.mark_outline,ramp)
                 else:
                     var mark = Mark(self.points^,self.mark_color,self.mark_layer,self.mark_kind == 1)
                     self._document.studio.layers[self.mark_layer].slots.append(slot)

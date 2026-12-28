@@ -58,15 +58,180 @@ public final class AndroidPen extends Instrumentation {
         }
         return dark;
     }
-    private void click(String title) {
+    private void click(String title) { click(title,false); }
+    private void click(String title,boolean allowSuffix) {
         view.draw(new Canvas(pixels));
         for (int i=0;i<view.getChildCount();i++) {
             View child = view.getChildAt(i);
-            if (title.equals(child.getContentDescription()) && child.performClick()) return;
+            String label = String.valueOf(child.getContentDescription());
+            if ((label.equals(title) || (allowSuffix && label.startsWith(title+" ")))
+                    && child.performClick()) return;
         }
         throw new AssertionError("Control unavailable: "+title);
     }
+    // Replay the native display-list wire format against the real Canvas painter.
+    private static final int RECT=0, RESTORE=4, OPACITY=5, TRANSFORM=15, PATH_EVEN_ODD=16, PATH_STOP=17, PATH_CLIP=18, PATH=6, MOVE=7, SEGMENT=8, CLOSE=10, PAINT=11, PATH_GRADIENT=13, PATH_RADIAL=14;
+    private void command(java.nio.ByteBuffer b,int op,int a,int z,float x,float y,float w,float h) {
+        b.putInt(op).putInt(a).putInt(z).putFloat(x).putFloat(y).putFloat(w).putFloat(h)
+            .putFloat(0).putFloat(0);
+    }
+    private void blending() {
+        final int multiply = 1, screen = 2;
+        Painter painter = new Painter();
+        Bitmap target = Bitmap.createBitmap(64,16,Bitmap.Config.ARGB_8888);
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8*36).order(java.nio.ByteOrder.nativeOrder());
+        for (int mode : new int[]{multiply, screen}) {
+            target.eraseColor(Color.WHITE);
+            painter.attach(new Canvas(target),64,16,1);
+            b.rewind();
+            command(b,OPACITY,0,0,100,0,0,0);
+            command(b,RECT,0x805030ff,0,0,0,40,16);
+            command(b,OPACITY,mode,0,100,0,0,0);
+            command(b,RECT,0xc02030ff,0,10,0,25,16);
+            command(b,RECT,0x4080f0ff,0,20,0,36,16);
+            command(b,RESTORE,0,0,0,0,0,0);
+            command(b,RESTORE,0,0,0,0,0,0);
+            painter.batch(b,7);
+            painter.detach();
+            int red = Color.red(target.getPixel(28,8));
+            check(Math.abs(red-(mode == multiply ? 32 : 160)) <= 1,"Wrong group blend "+mode+" red "+red);
+            check(target.getPixel(50,8)==0xff4080f0,"Paper leaked into blend backdrop");
+        }
+    }
+    private void gradient() {
+        Bitmap target = Bitmap.createBitmap(64,16,Bitmap.Config.ARGB_8888);
+        Painter painter = new Painter();
+        painter.attach(new Canvas(target),64,16,1);
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(8*36).order(java.nio.ByteOrder.nativeOrder());
+        command(b,PATH,0,0,0,0,0,0);
+        command(b,MOVE,0,0,4,2,0,0);
+        command(b,SEGMENT,0,0,60,2,0,0);
+        command(b,SEGMENT,0,0,60,14,0,0);
+        command(b,SEGMENT,0,0,4,14,0,0);
+        command(b,CLOSE,0,0,0,0,0,0);
+        command(b,PATH_GRADIENT,0xff000080,0x0000ff80,16,8,48,8);
+        command(b,PAINT,0,0x00ff00ff,0,2,1,0);
+        painter.batch(b,8);
+        painter.detach();
+        int mid = target.getPixel(32,8);
+        check(target.getPixel(0,8)==0 && target.getPixel(4,8)==Color.GREEN,"Gradient clip or border");
+        check(target.getPixel(9,8)==0x80ff0000 && target.getPixel(53,8)==0x800000ff,"Gradient padding");
+        check(Color.alpha(mid)==128 && Math.abs(Color.red(mid)-124)<=4 &&
+              Math.abs(Color.blue(mid)-132)<=4,"Gradient alpha or interpolation");
+        target.eraseColor(Color.TRANSPARENT);
+        painter.attach(new Canvas(target),64,16,1);
+        b.position(6*36);
+        command(b,PATH_RADIAL,0xff000080,0x0000ff80,32.5f,8.5f,0,4);
+        b.putFloat(6*36+28,-20);
+        painter.batch(b,8);
+        painter.detach();
+        check(target.getPixel(0,8)==0 && target.getPixel(4,8)==Color.GREEN,"Radial clip or border");
+        check(Color.red(target.getPixel(32,8))>=250 && Color.alpha(target.getPixel(32,8))==128 &&
+              Color.blue(target.getPixel(54,8))>=250,"Radial center, opacity or padding");
+        check(Math.abs(Color.blue(target.getPixel(42,8))-128)<=4 &&
+              Math.abs(Color.blue(target.getPixel(32,10))-128)<=4,"Radial basis");
+        for (boolean disk : new boolean[]{false,true}) {
+            target.eraseColor(Color.TRANSPARENT);
+            painter.attach(new Canvas(target),64,16,1);
+            b.position(6*36);
+            command(b,PATH_STOP,0x00ff0040,0,.5f,0,0,0);
+            if (disk) {
+                command(b,PATH_RADIAL,0xff000000,0x0000ff80,16.5f,8.5f,32,0);
+                b.putFloat(7*36+32,10);
+            } else command(b,PATH_GRADIENT,0xff000000,0x0000ff80,16.5f,8.5f,48.5f,8.5f);
+            painter.batch(b,8);
+            painter.detach();
+            check(Color.alpha(target.getPixel(16,8))<=1 && Math.abs(Color.alpha(target.getPixel(32,8))-64)<=1 &&
+                  Color.alpha(target.getPixel(52,8))==128,"Independent gradient opacity");
+        }
+        for (int pass=0;pass<3;pass++) {
+            target.eraseColor(Color.TRANSPARENT);
+            painter.attach(new Canvas(target),64,16,1);
+            b.position(6*36);
+            if (pass < 2) {
+                command(b,PATH_STOP,0x00ff0080,0,.25f,0,0,0);
+                command(b,PATH_STOP,0x00ff0080,0,.75f,0,0,0);
+            }
+            painter.batch(b,pass < 2 ? 8 : 6);
+            java.nio.ByteBuffer more = java.nio.ByteBuffer.allocate(36).order(java.nio.ByteOrder.nativeOrder());
+            if (pass==0) {
+                command(more,PATH_RADIAL,0xff000080,0x0000ff80,16.5f,8.5f,32,0);
+                more.putFloat(32,10);
+            } else command(more,PATH_GRADIENT,0xff000080,0x0000ff80,16,8,48,8);
+            painter.batch(more,1);
+            painter.detach();
+            int center = target.getPixel(32,8);
+            check(Color.alpha(center)==128 && Color.green(center)==(pass<2?255:0),"Gradient stops or path reset");
+        }
+        target.eraseColor(Color.TRANSPARENT);
+        painter.attach(new Canvas(target),64,16,1);
+        b.clear();
+        command(b,TRANSFORM,0,0,0,1,-1,0);
+        b.putFloat(28,60);
+        command(b,RECT,0xff0000ff,0,2,6,8,16);
+        command(b,RESTORE,0,0,0,0,0,0);
+        command(b,RECT,0x00ff00ff,0,1,1,5,5);
+        painter.batch(b,4);
+        painter.detach();
+        check(target.getPixel(44,4)==Color.RED && target.getPixel(55,4)==0 &&
+              target.getPixel(3,3)==Color.GREEN,"Affine canvas transform or stack restore");
+        b = java.nio.ByteBuffer.allocate(16*36).order(java.nio.ByteOrder.nativeOrder());
+        for (int pass=0;pass<6;pass++) {
+            target.eraseColor(Color.TRANSPARENT);
+            painter.attach(new Canvas(target),64,16,1);
+            b.clear();
+            command(b,PATH,0,0,0,0,0,0);
+            boolean parity = pass%2==0;
+            if (parity) command(b,PATH_EVEN_ODD,0,0,0,0,0,0);
+            for (int i=0;i<2;i++) {
+                int x=4+16*i, y=2+2*i;
+                command(b,MOVE,0,0,x,y,0,0);
+                command(b,SEGMENT,0,0,64-x,y,0,0);
+                command(b,SEGMENT,0,0,64-x,16-y,0,0);
+                command(b,SEGMENT,0,0,x,16-y,0,0);
+                command(b,CLOSE,0,0,0,0,0,0);
+            }
+            if (pass>=4) {
+                command(b,PATH_CLIP,0,0,0,0,0,0);
+                command(b,RECT,0xff0000ff,0,0,0,64,16);
+                command(b,RESTORE,0,0,0,0,0,0);
+                command(b,RECT,0x00ff00ff,0,0,0,2,16);
+            } else {
+                if (pass<2) command(b,PATH_GRADIENT,0xff0000ff,0x0000ffff,16,8,48,8);
+                command(b,PAINT,0xff0000ff,0,pass<2?0:1,0,0,0);
+            }
+            painter.batch(b,b.position()/36);
+            painter.detach();
+            if (pass>=4) check(target.getPixel(1,8)==Color.GREEN &&
+                               target.getPixel(3,8)==0,"Path clip or stack restore");
+            check(target.getPixel(8,8)==Color.RED &&
+                  Color.alpha(target.getPixel(32,8))==(parity?0:255),"Fill rule or reset");
+        }
+        target.recycle();
+    }
+    private void warpPressure() {
+        click("Edit");
+        event(PEN,MotionEvent.ACTION_DOWN,.5f,.45f,.5f,false);
+        event(PEN,MotionEvent.ACTION_UP,.5f,.45f,0,false);
+        click("Width");
+        click("Warp");
+        click("Pressure");
+        event(PEN,MotionEvent.ACTION_DOWN,.5f,.45f,.25f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.5f,.51f,.5f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.5f,.55f,.1f,false);
+        event(PEN,MotionEvent.ACTION_UP,.5f,.55f,0,false);
+        click("Apply");
+        click("Edit");
+        view.draw(new Canvas(pixels));
+        check(Color.red(pixels.getPixel(width/2,height/2)) < 160,"Pressure warp missed the 50% peak");
+        check(Color.red(pixels.getPixel(width/2,(int)(.45f*height))) > 230,"Original ink still visible");
+        click("Undo");
+        view.draw(new Canvas(pixels));
+        check(Color.red(pixels.getPixel(width/2,height/2)) > 230,"Warp undo failed");
+    }
     private void verify() throws Exception {
+        gradient();
+        blending();
         width = view.getWidth();
         height = view.getHeight();
         pixels = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
@@ -84,6 +249,7 @@ public final class AndroidPen extends Instrumentation {
         stroke(PEN,.65f,1,false,false);
         int light = ink(.45f), heavy = ink(.65f);
         check(heavy > light && light > 0,"Pressure widths "+light+" / "+heavy);
+        warpPressure();
         click("Undo");
         click("Undo");
         check(ink(.45f) == 0 && ink(.65f) == 0,"Undo failed");
@@ -96,6 +262,115 @@ public final class AndroidPen extends Instrumentation {
         stroke(PEN,.65f,.8f,false,false);
         int along = ink(.35f), across = ink(.65f);
         check(along > 0 && across > along*2,"Tilt widths "+along+" / "+across);
+        // Two horizontal bars alone would look identical when tiled.
+        // Add a short center stripe to expose the repeat positions.
+        event(PEN,MotionEvent.ACTION_DOWN,.35f,.50f,.8f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.45f,.50f,.8f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.50f,0,false);
+        click("Tune",true);
+        click("Store");
+        click("1");
+        click("Done");
+        click("Ink");
+        click("Tune",true);
+        click("1",true);
+        click("Clear");
+        click("1",true);
+        click("Done");
+        click("Brushes, Tilt");
+        click("Brushes, Tilt");
+        click("Shape");
+        click("Type");
+        view.draw(new Canvas(pixels));
+        android.widget.EditText field = null;
+        for (int i=0;i<view.getChildCount();i++) {
+            View child = view.getChildAt(i);
+            if (child instanceof android.widget.EditText &&
+                    "Lettering".contentEquals(child.getContentDescription()))
+                field = (android.widget.EditText)child;
+        }
+        check(field != null,"Missing lettering input");
+        field.setText("Café");
+        click("Use outlines");
+        view.draw(new Canvas(pixels));
+        check(field.getParent() == null,"Lettering input still active");
+        int[] before = new int[width*height];
+        pixels.getPixels(before,0,width,0,0,width,height);
+        event(PEN,MotionEvent.ACTION_DOWN,.10f,.50f,.5f,false);
+        event(PEN,MotionEvent.ACTION_UP,.10f,.50f,0,false);
+        view.draw(new Canvas(pixels));
+        int changed = 0;
+        for (int y=height/4;y<height/2;y+=2)
+            for (int x=0;x<width;x+=2)
+                if (pixels.getPixel(x,y) != before[y*width+x]) changed++;
+        check(changed > 100,"Missing lettering outlines");
+        click("Undo");
+        view.draw(new Canvas(pixels));
+        for (int y=height/4;y<height/2;y+=2)
+            for (int x=0;x<width;x+=2)
+                check(pixels.getPixel(x,y) == before[y*width+x],"Lettering undo");
+        click("Edit");
+        click("Box");
+        click("All");
+        click("Stamps");
+        click("Save selection");
+        click("Stamp 2");
+        click("Stamp 1");
+        click("Spray");
+        click("Vary");
+        click("Pen pressure sizes stamps");
+        event(PEN,MotionEvent.ACTION_DOWN,.50f,.50f,.25f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.50f,0,false);
+        view.draw(new Canvas(pixels));
+        int[] dab = new int[width*height];
+        pixels.getPixels(dab,0,width,0,0,width,height);
+        click("Pen pressure sizes stamps");
+        view.draw(new Canvas(pixels));
+        int resized = 0;
+        for (int y=height*3/8;y<height*5/8;y+=2)
+            for (int x=0;x<width;x+=2)
+                if (pixels.getPixel(x,y) != dab[y*width+x]) resized++;
+        check(resized > 50,"Pressure did not resize the stamped preview");
+        click("Single");
+        click("Art brush");
+        click("Pen pressure varies width");
+        stroke(PEN,.50f,.25f,false,false);
+        view.draw(new Canvas(pixels));
+        pixels.getPixels(dab,0,width,0,0,width,height);
+        stroke(PEN,.45f,.80f,true,false);
+        view.draw(new Canvas(pixels));
+        for (int y=height*3/8;y<height*5/8;y+=2)
+            for (int x=0;x<width;x+=2)
+                check(pixels.getPixel(x,y) == dab[y*width+x],"Cancelled Art brush lost the preview");
+        click("Pen pressure varies width");
+        view.draw(new Canvas(pixels));
+        resized = 0;
+        for (int y=height*3/8;y<height*5/8;y+=2)
+            for (int x=0;x<width;x+=2)
+                if (pixels.getPixel(x,y) != dab[y*width+x]) resized++;
+        check(resized > 50,"Pressure did not resize the Art brush");
+        pixels.getPixels(dab,0,width,0,0,width,height);
+        click("Pattern");
+        click("More tiles");
+        view.draw(new Canvas(pixels));
+        int patterned = 0;
+        for (int y=height*3/8;y<height*5/8;y+=2)
+            for (int x=0;x<width;x+=2)
+                if (pixels.getPixel(x,y) != dab[y*width+x]) patterned++;
+        check(patterned > 50,"Pattern did not repeat the stamp");
+        click("Once");
+        view.draw(new Canvas(pixels));
+        for (int y=height*3/8;y<height*5/8;y+=2)
+            for (int x=0;x<width;x+=2)
+                check(pixels.getPixel(x,y) == dab[y*width+x],"Once did not restore the brush");
+        click("Single");
+        click("Rotate stamp 90°");
+        click("Place");
+        click("Stamps");
+        click("Clear slot");
+        click("Clear stamp");
+        click("Done");
+        click("Undo");
         File svg = new File(activity.getCacheDir(),"sample.svg");
         try (InputStream in=activity.getAssets().open("moth.svg"); OutputStream out=new FileOutputStream(svg)) {
             byte[] buffer = new byte[8192];
@@ -120,7 +395,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, undo, tilt and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, Warp, undo, tilt, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

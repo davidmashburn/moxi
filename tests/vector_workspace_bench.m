@@ -22,6 +22,8 @@
 #define moxi_host_stroke_ellipse abi_stroke_ellipse
 #define moxi_host_line abi_line
 #define moxi_host_stroke_rounded_rect abi_stroke_rounded_rect
+#define moxi_host_path_clip abi_path_clip
+#define moxi_host_path_even_odd abi_path_even_odd
 #define moxi_host_path_begin abi_path_begin
 #define moxi_host_path_move abi_path_move
 #define moxi_host_path_line abi_path_line
@@ -31,6 +33,7 @@
 #define moxi_host_path_paint abi_path_paint
 #define moxi_host_begin_ink_layer abi_begin_ink_layer
 #define moxi_host_end_ink_layer abi_end_ink_layer
+#define moxi_host_begin_ink_group abi_begin_ink_group
 #define moxi_host_begin_ink_opacity abi_begin_ink_opacity
 #define moxi_host_end_ink_opacity abi_end_ink_opacity
 #define moxi_host_recovery_next abi_recovery_next
@@ -54,6 +57,8 @@ int32_t moxi_bench_unused_import_paths(intptr_t context) {
 #undef moxi_host_stroke_ellipse
 #undef moxi_host_line
 #undef moxi_host_stroke_rounded_rect
+#undef moxi_host_path_clip
+#undef moxi_host_path_even_odd
 #undef moxi_host_path_begin
 #undef moxi_host_path_move
 #undef moxi_host_path_line
@@ -63,6 +68,7 @@ int32_t moxi_bench_unused_import_paths(intptr_t context) {
 #undef moxi_host_path_paint
 #undef moxi_host_begin_ink_layer
 #undef moxi_host_end_ink_layer
+#undef moxi_host_begin_ink_group
 #undef moxi_host_begin_ink_opacity
 #undef moxi_host_end_ink_opacity
 #undef moxi_host_recovery_next
@@ -86,7 +92,7 @@ static int frame_requests_more;
 static int renew_frame_context;
 static unsigned soak_frames;
 static int cold_edits;
-static int uniform_source, upper_fixture;
+static int uniform_source, upper_fixture, multiply_groups;
 static double settle_max_ms;
 static uint64_t settle_over8,settle_over16;
 static uint64_t frame_paths, frame_discs, frame_quads, total_paths, total_discs;
@@ -276,7 +282,17 @@ void moxi_host_line(float x,float y,float xx,float yy,float w,uint32_t c) {
 void moxi_host_stroke_rounded_rect(float x,float y,float w,float h,float r,float sw,uint32_t c) {
     (void)r; if (draw_pixels) { stroke_color(current,c,sw,1); CGContextStrokeRect(current,CGRectMake(x,y,w,h)); }
 }
-void moxi_host_path_begin(void) { if (path) CGPathRelease(path); path=draw_pixels ? CGPathCreateMutable() : NULL; }
+static int path_even_odd;
+void moxi_host_path_clip(void) {
+    abi_path_clip();
+    if (!draw_pixels) return;
+    CGContextSaveGState(current);
+    CGContextBeginPath(current);
+    if (path) CGContextAddPath(current,path);
+    if (path_even_odd) CGContextEOClip(current); else CGContextClip(current);
+}
+void moxi_host_path_even_odd(void) { path_even_odd=1; }
+void moxi_host_path_begin(void) { path_even_odd=0; if (path) CGPathRelease(path); path=draw_pixels ? CGPathCreateMutable() : NULL; }
 void moxi_host_path_move(float x,float y) { if (path) CGPathMoveToPoint(path,NULL,x,y); }
 void moxi_host_path_line(float x,float y) { if (path) CGPathAddLineToPoint(path,NULL,x,y); }
 void moxi_host_path_quad(float cx,float cy,float x,float y) { if (path) CGPathAddQuadCurveToPoint(path,NULL,cx,cy,x,y); }
@@ -285,17 +301,22 @@ void moxi_host_path_close(void) { frame_quads++; if (path) CGPathCloseSubpath(pa
 void moxi_host_path_paint(uint32_t fill,float fa,uint32_t stroke,float sw,float sa) {
     if (clips) { frame_paths++; total_paths++; }
     if (path) {
-        if (fa > 0) { fill_color(current,fill,fa); CGContextAddPath(current,path); CGContextFillPath(current); }
+        if (fa > 0) { fill_color(current,fill,fa); CGContextAddPath(current,path); if (path_even_odd) CGContextEOFillPath(current); else CGContextFillPath(current); }
         if (sa > 0 && sw > 0) { stroke_color(current,stroke,sw,sa); CGContextAddPath(current,path); CGContextStrokePath(current); }
         CGPathRelease(path); path=NULL;
     }
 }
+void moxi_host_begin_ink_group(int32_t percent,int32_t mode);
 void moxi_host_begin_ink_opacity(int32_t percent) {
-    assert(!in_group); in_group=1; groups++;
-    if (draw_pixels) { CGContextSaveGState(current); CGContextSetAlpha(current,percent/100.); CGContextBeginTransparencyLayer(current,NULL); }
+    moxi_host_begin_ink_group(percent,0);
+}
+void moxi_host_begin_ink_group(int32_t percent,int32_t mode) {
+    assert(in_group<2 && mode>=0 && mode<=15); in_group++; groups++;
+    if (mode==kCGBlendModeMultiply) multiply_groups++;
+    if (draw_pixels) { CGContextSaveGState(current); CGContextSetBlendMode(current,(CGBlendMode)mode); CGContextSetAlpha(current,percent/100.); CGContextBeginTransparencyLayer(current,NULL); }
 }
 void moxi_host_end_ink_opacity(void) {
-    assert(in_group); in_group=0;
+    assert(in_group); in_group--;
     if (draw_pixels) { CGContextEndTransparencyLayer(current); CGContextRestoreGState(current); }
 }
 int64_t moxi_host_begin_ink_layer(uint64_t epoch,uint64_t count) {
@@ -381,7 +402,7 @@ int32_t moxi_host_end_active_ink_layer(uint64_t completed) {
     return 1;
 }
 int64_t moxi_host_begin_upper_ink_layer(uint64_t epoch,uint64_t count) {
-    assert(!active_open && !cache_open && !in_group);
+    assert(!active_open && !cache_open && in_group<=2);
     if (skip_loading_paint) return (int64_t)count;
     upper_count=upper_completed=count;
     if (!draw_pixels || paint_mode == PaintFull) return -1;
@@ -993,6 +1014,16 @@ int main(int argc,const char *argv[]) {
                 check_scene("under_opacity_live");
                 sample(MOXI_INK_CANCEL,8,532,390,.9f);
                 assert(check_scene("under_opacity_cancel")==semi);
+                /* Blend the next layer over live ink, including the third cache. */
+                action(111);action(108);action(238);action(542);action(243);action(108);action(110);
+                uint64_t blended=check_scene("under_multiply");
+                assert(multiply_groups && !in_group);
+                sample(MOXI_INK_BEGIN,9,512,382,.2f);
+                sample(MOXI_INK_UPDATE,10,532,390,.9f);
+                check_scene("under_multiply_live");
+                sample(MOXI_INK_CANCEL,11,532,390,.9f);
+                assert(check_scene("under_multiply_cancel")==blended);
+                action(101);action(110);assert(check_scene("under_multiply_undo")==semi);
                 moxi_ink_surfaces_pressure(&surfaces);
                 check_scene("under_warning");
                 assert(moxi_ink_cache_stats(upper_cache).reserved_bytes==0);

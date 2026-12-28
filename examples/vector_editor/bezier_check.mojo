@@ -308,6 +308,10 @@ def codec_contracts() raises:
     bad = encoded.copy()
     bad[10] = 2
     checksum(bad)
+    var alternate = decode_bezier(bad)
+    assert_true(not alternate.closed and alternate.even_odd)
+    bad[10] = 4
+    checksum(bad)
     rejected(bad)
     var joined = List[UInt8]()
     joined.append(42)

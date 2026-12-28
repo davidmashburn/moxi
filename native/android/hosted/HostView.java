@@ -159,6 +159,33 @@ final class HostView extends ViewGroup {
         if (c != null) c.state(enabled != 0,selected != 0);
         else node.setEnabled(enabled != 0);
     }
+    private int preference(int key,boolean save,ByteBuffer bytes) {
+        try {
+            android.content.SharedPreferences values =
+                getContext().getSharedPreferences("moxi.preferences",android.content.Context.MODE_PRIVATE);
+            String name = Integer.toString(key);
+            if (save) {
+                android.content.SharedPreferences.Editor edit = values.edit();
+                if (bytes == null) edit.remove(name);
+                else {
+                    byte[] data = new byte[bytes.remaining()];
+                    bytes.get(data);
+                    edit.putString(name,Base64.encodeToString(data,Base64.NO_WRAP));
+                }
+                edit.apply();
+                return 1;
+            }
+            String encoded = values.getString(name,null);
+            if (encoded == null) return 0;
+            if (encoded.length() > 4*((bytes.remaining()+2)/3)) return -1;
+            byte[] data = Base64.decode(encoded,Base64.NO_WRAP);
+            if (data.length == 0 || data.length > bytes.remaining()) return -1;
+            bytes.put(data);
+            return data.length;
+        } catch (RuntimeException unavailable) {
+            return save ? 0 : -1;
+        }
+    }
     private void batch(ByteBuffer bytes,int count) { painter.batch(bytes,count); }
     private void text(int id,float x,float y,float w,float h,String value,float size,
                       int face,int bold,int align,int rgba) {

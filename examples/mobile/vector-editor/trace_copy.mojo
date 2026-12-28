@@ -69,7 +69,7 @@ struct TraceCopy(Movable):
             if result.source_indices[i] == self.vertex:
                 anchor = i
             path.append_knot(BezierKnot(k.x+dx, k.y+dy, k.in_x+dx, k.in_y+dy,
-                                       k.out_x+dx, k.out_y+dy, k.outgoing))
+                                       k.out_x+dx, k.out_y+dy, k.outgoing,k.loop))
         if anchor < 0:
             raise Error("Missing source anchor")
         var color = studio.marks[self.slot].color

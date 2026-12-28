@@ -9,8 +9,9 @@ from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath,BezierKnot,BezierKind,BezierSvgCursor
 from moxi_vector.studio import Studio,Mark,LayerStyle
 from moxi_vector.svg_stream import SvgByteSink,SvgStream,SvgMarkCursor
-from transform import Similarity,WidthPolicy,TransformLimits,stage_transform,encode_transform
-from radial import RadialDraft,RadialPhase,stage_radial
+from moxi_vector.affine import Affine, WidthPolicy
+from transform import TransformLimits,stage_transform,encode_transform
+from patterns import Grid,RepeatDraft,RepeatPhase,stage_radial
 import replica
 
 def close(a: Float64, b: Float64, eps: Float64 = 1e-9):
@@ -129,8 +130,10 @@ def verify(source:Studio, published:Studio, total:Int) raises:
     assert digest(source,5)==digest(published,5)
     assert len(published.layers[1].slots)==5*total
     for i in range(5*total):assert published.layers[1].slots[i]==i
+    # Re-evaluation can round a fused multiply-add differently. Replay below
+    # still compares the bitwise digest of all committed coordinates.
     for copy in range(1,total):
-        var t=Similarity(360*Float64(copy)/Float64(total),1,128,128,WidthPolicy.KEEP)
+        var t=Affine(360*Float64(copy)/Float64(total),1,128,128,WidthPolicy.KEEP)
         for i in range(5):
             var slot=5*copy+i
             ref a=source.marks[i]
@@ -149,16 +152,16 @@ def verify(source:Studio, published:Studio, total:Int) raises:
                     var bb=bp.knot(k)
                     assert aa.outgoing==bb.outgoing
                     var p=t.point(aa.x+d.x,aa.y+d.y)
-                    assert p.x==bb.x and p.y==bb.y
+                    assert abs(p.x-bb.x) < 1e-12 and abs(p.y-bb.y) < 1e-12
                     p=t.point(aa.in_x+d.x,aa.in_y+d.y)
-                    assert p.x==bb.in_x and p.y==bb.in_y
+                    assert abs(p.x-bb.in_x) < 1e-12 and abs(p.y-bb.in_y) < 1e-12
                     p=t.point(aa.out_x+d.x,aa.out_y+d.y)
-                    assert p.x==bb.out_x and p.y==bb.out_y
+                    assert abs(p.x-bb.out_x) < 1e-12 and abs(p.y-bb.out_y) < 1e-12
             else:
                 assert len(a.points)==len(b.points)
                 for k in range(len(a.points)):
                     var p=t.point(a.points[k].x+d.x,a.points[k].y+d.y)
-                    assert p.x==b.points[k].x and p.y==b.points[k].y
+                    assert abs(p.x-b.points[k].x) < 1e-12 and abs(p.y-b.points[k].y) < 1e-12
                     assert bitcast[DType.uint64](a.points[k].width)==bitcast[DType.uint64](b.points[k].width)
 
 
@@ -170,7 +173,7 @@ def contracts() raises:
         var original_hash=digest(source,5)
         var revision=source.revision
         var cursor=source.cursor
-        var draft=RadialDraft(source,slots,total,256,256)
+        var draft=RepeatDraft(source,slots,total,256,256)
         assert draft.new_marks==5*(total-1)
         # Preview matrices do not allocate copied author geometry or mutate.
         for i in range(1,total):
@@ -183,7 +186,7 @@ def contracts() raises:
         assert source.cursor==cursor and len(source.marks)==5
         assert draft.advance(source)
         var stage=draft.take(source)
-        assert draft.phase==RadialPhase.TAKEN
+        assert draft.phase==RepeatPhase.TAKEN
         var frame=encode_transform(stage,source.current_layer)
         assert len(frame)<=draft.encoded_upper_bytes
         source.append_group(stage^,source.current_layer)
@@ -227,7 +230,7 @@ def reject(source:Studio, slots:List[Int],total:Int,w:Float64=256,h:Float64=256,
     var revision=source.revision
     var caught=False
     try:
-        var draft=RadialDraft(source,slots,total,w,h,limits)
+        var draft=RepeatDraft(source,slots,total,w,h,limits)
         while not draft.advance(source):pass
     except:
         caught=True
@@ -263,33 +266,33 @@ def safety() raises:
     reject(source,all,3)
     source.layers[1].style.visible=True
     # Stale source changes between bursts fail before publication.
-    var draft=RadialDraft(source,all,8,256,256)
+    var draft=RepeatDraft(source,all,8,256,256)
     assert not draft.advance(source)
     assert source.move_marks(all,1,0)
     var changed=digest(source,5)
     var caught=False
     try:_=draft.advance(source)
     except:caught=True
-    assert caught and draft.phase==RadialPhase.FAILED
+    assert caught and draft.phase==RepeatPhase.FAILED
     assert len(source.marks)==5 and digest(source,5)==changed
-    draft=RadialDraft(source,all,8,256,256)
+    draft=RepeatDraft(source,all,8,256,256)
     source.current_layer=0
     caught=False
     try:_=draft.advance(source)
     except:caught=True
-    assert caught and draft.phase==RadialPhase.FAILED
+    assert caught and draft.phase==RepeatPhase.FAILED
     source.current_layer=1
-    draft=RadialDraft(source,all,8,256,256)
+    draft=RepeatDraft(source,all,8,256,256)
     draft.cancel()
     caught=False
     try:_=draft.advance(source)
     except:caught=True
     assert caught and len(source.marks)==5
-    draft=RadialDraft(source,all,8,256,256)
+    draft=RepeatDraft(source,all,8,256,256)
     caught=False
     try:_=draft.take(source)
     except:caught=True
-    assert caught and draft.phase==RadialPhase.BUILDING
+    assert caught and draft.phase==RepeatPhase.BUILDING
     # Transient direct edits are deliberately outside Studio.revision.
     source.marks[0].points[0].x+=1
     assert draft.current(source)
@@ -375,7 +378,7 @@ def bench(n:Int,total:Int,kind:Int,repeat:Int) raises:
     var slots=List[Int](capacity=len(source.marks))
     for i in range(len(source.marks)):slots.append(i)
     var started=perf_counter_ns()
-    var draft=RadialDraft(source,slots,total,256,256)
+    var draft=RepeatDraft(source,slots,total,256,256)
     var bursts=List[Int](capacity=total-1)
     while True:
         var began=perf_counter_ns()
@@ -393,7 +396,7 @@ def bench(n:Int,total:Int,kind:Int,repeat:Int) raises:
     var manual_start=perf_counter_ns()
     var bytes=0
     for copy in range(1,total):
-        var matrix=Similarity(360*Float64(copy)/Float64(total),1,128,128,WidthPolicy.KEEP)
+        var matrix=Affine(360*Float64(copy)/Float64(total),1,128,128,WidthPolicy.KEEP)
         var part=stage_transform(manual,slots,matrix)
         var data=encode_transform(part,0)
         bytes+=len(data)
@@ -451,17 +454,94 @@ def focused() raises:
     var huge=Studio()
     var far:List[InkVertex]=[InkVertex(1e12,1e12,4)]
     huge.append_mark(Mark(far^,0x203040ff))
-    var failing=RadialDraft(huge,one,3,256,256)
+    var failing=RepeatDraft(huge,one,3,256,256)
     var caught=False
     try:_=failing.advance(huge)
     except:caught=True
-    assert caught and failing.phase==RadialPhase.FAILED and len(failing._stage.marks)==0
+    assert caught and failing.phase==RepeatPhase.FAILED and len(failing._stage.marks)==0
     assert len(huge.marks)==1 and huge.marks[0].points[0].x==1e12
     print('PASS selected subset, odd page center, zero-width fill vertices, redo invalidation, centered translucent repeat, overflow staging rollback')
 
 
+def grid_contracts() raises:
+    var source = fixture()
+    var original = digest(source,5)
+    var slots: List[Int] = [0,1,2,3,4]
+    var grid = Grid(3,2,25,-50)
+    var job = RepeatDraft(source,slots,6,256,256,grid=grid)
+    var dx = (job.box.x1-job.box.x0)*1.25
+    var dy = (job.box.y1-job.box.y0)*0.5
+    assert not job.advance(source) and digest(source,5)==original
+    job.cancel()
+    assert job.phase==RepeatPhase.CANCELLED and len(job._stage.marks)==0
+    job = RepeatDraft(source,slots,6,256,256,grid=grid)
+    while not job.advance(source,2):
+        assert digest(source,5)==original
+    var stage = job.take(source)
+    var data = encode_transform(stage,1)
+    assert len(data)<=job.encoded_upper_bytes
+    source.append_group(stage^,1)
+    assert len(source.marks)==30 and digest(source,5)==original
+    for cell in range(1,6):
+        var tx = Float64(cell%3)*dx
+        var ty = Float64(cell//3)*dy
+        var preview = job.matrix(cell)
+        var p = preview.inverse(tx+20,ty+3)
+        close(p.x,20)
+        close(p.y,3)
+        for i in range(5):
+            ref a = source.marks[i]
+            ref b = source.marks[5*cell+i]
+            assert a.color==b.color and a.filled==b.filled
+            if a.curve>=0:
+                ref curve = source.curves[Int(a.curve)]
+                ref copy = source.curves[Int(b.curve)]
+                assert curve.closed==copy.closed
+                for k in range(curve.count()):
+                    var u = curve.knot(k)
+                    var v = copy.knot(k)
+                    close(v.x,u.x+13+tx)
+                    close(v.y,u.y-4+ty)
+                    close(v.in_x,u.in_x+13+tx)
+                    close(v.out_y,u.out_y-4+ty)
+            else:
+                for j in range(len(a.points)):
+                    close(b.points[j].x,a.points[j].x+13+tx)
+                    close(b.points[j].y,a.points[j].y-4+ty)
+                    assert b.points[j].width==a.points[j].width
+    var replay = fixture()
+    replica.decode(replay,data)
+    assert digest(replay,30)==digest(source,30) and svg(replay)==svg(source)
+    replay.undo()
+    assert len(replay.marks)==5 and digest(replay,5)==original
+    replay.redo()
+    assert digest(replay,30)==digest(source,30)
+    for invalid in [Grid(1,1,0,0),Grid(0,3,1,1),Grid(1,9,0,0),Grid(2,2,-51,0),Grid(2,2,10,151)]:
+        var rejected = False
+        try:
+            _ = RepeatDraft(source,slots,invalid.total(),256,256,grid=invalid)
+        except:
+            rejected = True
+        assert rejected
+    var over = long_mark(1041)
+    var one: List[Int] = [0]
+    var rejected = False
+    try:
+        _ = RepeatDraft(over,one,64,256,256,grid=Grid(8,8,0,0))
+    except:
+        rejected = True
+    assert rejected and len(over.marks)==1
+    var line = long_mark(1040)
+    var full = RepeatDraft(line,one,64,256,256,grid=Grid(8,8,0,0))
+    while not full.advance(line):
+        pass
+    assert len(full.take(line).marks)==63
+    print("PASS grid pitch, pressure, handles, group history, replay, cancellation and 64-cell budget")
+
+
 def main() raises:
     contracts()
+    grid_contracts()
     safety()
     focused()
     wire_safety()

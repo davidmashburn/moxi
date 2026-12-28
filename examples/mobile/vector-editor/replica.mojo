@@ -7,6 +7,10 @@ from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, MAX_PATH_KNOTS
 
 comptime GROUP_RECORD = UInt8(15)
+comptime FILL_RECORD = UInt8(67)
+comptime BRUSH_RECORD = UInt8(66)
+comptime INSERT_RECORD = UInt8(62)
+comptime BEHIND_RECORD = UInt8(61)
 comptime COPY_MARKS = 4096
 comptime COPY_POINTS = 65536
 comptime COPY_BYTES = 2*1024*1024
@@ -73,10 +77,15 @@ def stage_copies(source: Studio, slots: List[Int], kind: Repeat, width: Float64,
             var transformed = BezierPath(MAX_PATH_KNOTS)
             for k in path._knots:
                 transformed.append_knot(BezierKnot(t.x(k.x), t.y(k.y), t.x(k.in_x),
-                    t.y(k.in_y), t.x(k.out_x), t.y(k.out_y), k.outgoing))
+                    t.y(k.in_y), t.x(k.out_x), t.y(k.out_y), k.outgoing,k.loop))
             transformed.set_closed(path.closed)
+            transformed.even_odd = path.even_odd
+            var ramp = source.gradients.get(Int(original.curve))
+            if ramp.end:
+                ramp = ramp.mapped(t.x(ramp.x),t.y(ramp.y),t.sx,0,0,t.sy)
             batch.append_curve(transformed^, original.color, source.curve_info[Int(original.curve)].width,
-                               0, record=False, filled=original.filled)
+                               0, record=False, filled=original.filled,
+                               outline=source.curve_info[Int(original.curve)].outline,ramp=ramp)
             total += path.count()
         else:
             total += len(original.points)
@@ -93,11 +102,17 @@ def stage_copies(source: Studio, slots: List[Int], kind: Repeat, width: Float64,
     return batch^
 
 
-def encode(batch: Studio, layer: Int) raises -> List[UInt8]:
+def encode(batch: Studio, layer: Int, behind: Bool = False, first: Int = 0, replace_guide: Bool = False, clip: Int = -1) raises -> List[UInt8]:
     var data = List[UInt8]()
-    data.append(GROUP_RECORD)
+    if clip < -1 or (clip >= 0 and behind) or first < 0 or (first and not behind) or (replace_guide and not first):
+        raise Error("Invalid copy insertion point")
+    data.append(FILL_RECORD if clip >= 0 else BRUSH_RECORD if replace_guide else INSERT_RECORD if first else BEHIND_RECORD if behind else GROUP_RECORD)
     data.append(UInt8(layer))
     _put(data, UInt64(len(batch.marks)), 4)
+    if clip >= 0:
+        _put(data,UInt64(clip),4)
+    elif first:
+        _put(data,UInt64(first),4)
     for i in range(len(batch.marks)):
         var frame: List[UInt8]
         if batch.marks[i].curve >= 0:
@@ -111,8 +126,14 @@ def encode(batch: Studio, layer: Int) raises -> List[UInt8]:
     return data^
 
 
-def decode(mut studio: Studio, data: List[UInt8]) raises:
-    if not HEADER < len(data) <= COPY_BYTES or data[0] != GROUP_RECORD:
+def decode(mut studio: Studio, data: List[UInt8], behind: Bool = False, clipped: Bool = False) raises:
+    if not HEADER < len(data) <= COPY_BYTES:
+        raise Error("Incomplete group header")
+    var replace_guide = behind and data[0] == BRUSH_RECORD
+    var inserted = replace_guide or (behind and data[0] == INSERT_RECORD)
+    if clipped and behind:
+        raise Error("Conflicting placement")
+    if not inserted and data[0] != (FILL_RECORD if clipped else BEHIND_RECORD if behind else GROUP_RECORD):
         raise Error("Incomplete group header")
     var layer = Int(data[1])
     var n = Int(_unsigned(data, 2, 4))
@@ -120,6 +141,22 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
         raise Error("Invalid copy destination")
     var batch = Studio()
     var pos = HEADER
+    var first = 0
+    var clip = -1
+    if clipped:
+        if len(data) < pos+4:
+            raise Error("Missing pattern boundary")
+        clip = Int(_unsigned(data,pos,4))
+        if not studio.can_draw_inside(clip) or studio.marks[clip].layer != layer:
+            raise Error("Invalid pattern boundary")
+        pos += 4
+    elif inserted:
+        if len(data) < pos+4:
+            raise Error("Missing insertion point")
+        first = Int(_unsigned(data,pos,4))
+        if not 0 < first <= len(studio.layers[layer].slots):
+            raise Error("Invalid insertion point")
+        pos += 4
     var total = 0
     for _ in range(n):
         if pos+4 > len(data):
@@ -144,4 +181,7 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
             raise Error("Copy exceeds point budget")
     if pos != len(data):
         raise Error("Trailing data in group")
-    studio.append_group(batch^, layer)
+    if clipped:
+        studio.draw_inside(clip,batch^)
+    else:
+        studio.append_group(batch^, layer, behind, first, replace_guide)

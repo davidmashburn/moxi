@@ -8,6 +8,7 @@ publish after finish_page succeeds and the host has flushed/closed it.
 from std.collections import List
 from moxi import host_documents as docs
 from std.math import floor, isfinite, sqrt
+from moxi.compositing import BlendMode
 from .ink import InkVertex, ink_quad
 from .svg_ink import SvgInkStats, SVG_INK_MAX_POINTS, _number, _paint
 
@@ -64,6 +65,7 @@ struct SvgStream[S: SvgByteSink](Movable):
     var exact: Bool
     var layer_open: Bool
     var compact_integrals: Bool
+    var gradients: Int
 
     def __init__(out self, var sink: Self.S, max_bytes: Int = SVG_STREAM_MAX_BYTES,
                  chunk_bytes: Int = SVG_STREAM_DEFAULT_CHUNK,
@@ -83,6 +85,7 @@ struct SvgStream[S: SvgByteSink](Movable):
         self.exact = exact
         self.layer_open = False
         self.compact_integrals = compact_integrals
+        self.gradients = 0
 
     def flush(mut self) raises:
         if self.state == SvgStreamState.FAILED:
@@ -130,12 +133,17 @@ struct SvgStream[S: SvgByteSink](Movable):
         self._emit(String('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ',width,' ',height,'">\n'))
         self.state = SvgStreamState.OPEN
 
-    def begin_layer(mut self, index: Int, opacity: Int) raises:
-        if self.state != SvgStreamState.OPEN or self.layer_open or index < 0 or not 1 <= opacity <= 100:
+    def begin_layer(mut self, index: Int, opacity: Int, clipped: Bool = False, mode: BlendMode = BlendMode.NORMAL) raises:
+        if self.state != SvgStreamState.OPEN or self.layer_open or not mode.valid() or index < 0 or not 1 <= opacity <= 100:
             raise Error("Invalid layer")
         self._emit(String('<g xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"',
                           ' inkscape:groupmode="layer" inkscape:label="Layer ',index+1,
-                          '" id="layer',index+1,'" opacity="',Float64(opacity)/100,'">\n'))
+                          '" id="layer',index+1,'" opacity="',Float64(opacity)/100,'"'))
+        if mode != BlendMode.NORMAL:
+            self._emit(String(' style="mix-blend-mode:',mode.css(),'"'))
+        if clipped:
+            self._emit(String(' clip-path="url(#inkClip',index+1,')"'))
+        self._emit('>\n')
         self.layer_open = True
 
     def end_layer(mut self) raises:

@@ -71,6 +71,22 @@ void moxi_app_text_input(int32_t id, const char *value);
  * For switches value is 0 or 1, fill is the on tint and foreground is the label.
  * Any control not emitted in the current frame is removed. */
 void *moxi_host_app_state(void);
+
+/* Replaceable app preferences. Read returns length, zero if absent, -1 on
+ * failure. Write returns nonzero on acceptance. A zero size clears a key.
+ * Hosts copy bytes during the call and may flush to disk asynchronously. */
+#define MOXI_PREFERENCE_KEYS 32
+#define MOXI_PREFERENCE_BYTES 256
+#define MOXI_PRESET_BASE 64
+#define MOXI_PRESET_KEYS 4
+#define MOXI_PRESET_BYTES (64*1024)
+static inline int32_t moxi_preference_capacity(int32_t key) {
+    if (key >= 0 && key < MOXI_PREFERENCE_KEYS) return MOXI_PREFERENCE_BYTES;
+    if (key >= MOXI_PRESET_BASE && key < MOXI_PRESET_BASE + MOXI_PRESET_KEYS) return MOXI_PRESET_BYTES;
+    return 0;
+}
+int32_t moxi_host_preference_read(int32_t key, uint8_t *data, int32_t limit);
+int32_t moxi_host_preference_write(int32_t key, const uint8_t *data, int32_t size);
 int32_t moxi_host_needs_shortcuts(void);
 void moxi_host_shortcut(int32_t id, int32_t key, int32_t modifiers, const char *title);
 void moxi_host_enable_shortcuts(uint32_t enabled);
@@ -86,6 +102,9 @@ int32_t moxi_host_end_upper_ink_layer(uint64_t completed);
 int32_t moxi_host_relabel_ink_layer(int32_t image, uint64_t epoch, uint64_t expected, uint64_t logical);
 int64_t moxi_host_begin_active_ink_layer(uint64_t epoch, uint64_t count);
 int32_t moxi_host_end_active_ink_layer(uint64_t completed);
+// Isolated source, then opacity and blend against the destination.
+// Stable mode values in moxi.compositing. Close with end_ink_opacity.
+void moxi_host_begin_ink_group(int32_t percent, int32_t mode);
 void moxi_host_begin_ink_opacity(int32_t percent);
 void moxi_host_end_ink_opacity(void);
 void moxi_host_set_ink_high_frame_rate(int enabled);
@@ -106,6 +125,9 @@ void moxi_host_set_canvas_captures_pan(int32_t enabled);
  * balanced before end. Identified text and native controls are overlay views;
  * emit them outside clips. */
 void moxi_host_clip(float x, float y, float width, float height, float radius);
+/* Save and concatenate the affine mapping (ax+cy+tx, bx+dy+ty).
+   Like clip, this pushes one entry on the graphics state stack. */
+void moxi_host_push_transform(float a,float b,float c,float d,float tx,float ty);
 void moxi_host_pop_clip(void);
 void moxi_host_rect(float x, float y, float width, float height,
                     float radius, uint32_t color);
@@ -125,11 +147,21 @@ void moxi_host_linear_gradient(float x, float y, float width, float height,
                                uint32_t start_color, uint32_t end_color, float opacity);
 /* Typed path replay for scene ``SCENE_PATH`` commands. ``path_paint`` consumes the path. */
 void moxi_host_path_begin(void);
+/* Select parity for this path's fill and gradient clips. Begin resets to winding. */
+void moxi_host_path_clip(void);
+void moxi_host_path_even_odd(void);
 void moxi_host_path_move(float x, float y);
 void moxi_host_path_line(float x, float y);
 void moxi_host_path_quad(float cx, float cy, float x, float y);
 void moxi_host_path_cubic(float c1x, float c1y, float c2x, float c2y, float x, float y);
 void moxi_host_path_close(void);
+/* Fill using padded stops. Retain the path for a following path_paint stroke. */
+void moxi_host_path_radial(float x, float y, float ux, float uy, float vx, float vy,
+                           uint32_t start, uint32_t end);
+/* Up to four ordered interior colors, reset on path_begin. */
+void moxi_host_path_gradient_stop(float offset, uint32_t color);
+void moxi_host_path_gradient(float x1, float y1, float x2, float y2,
+                             uint32_t start_rgba, uint32_t end_rgba);
 void moxi_host_path_paint(uint32_t fill, float fill_opacity, uint32_t stroke,
                           float stroke_width, float stroke_opacity);
 /* RGBA8 rows, tightly packed. Draw inside the active clip and logical frame. */

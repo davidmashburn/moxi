@@ -1,3 +1,38 @@
+// Small device-local values are independent of document selection and history.
+function createPreferences(api) {
+  const capacity = key => key>=0 && key<32 ? 256 : key>=64 && key<68 ? 64*1024 : 0;
+  const name = key => 'moxi.preference.' + appName + '.' + key;
+  return {
+    preference_read(key,ptr,limit) {
+      if (limit<=0 || limit>capacity(key)) return -1;
+      try {
+        const encoded=localStorage.getItem(name(key));
+        if (encoded===null) return 0;
+        if (encoded.length>4*Math.ceil(limit/3)) return -1;
+        const value=atob(encoded);
+        if (!value.length || value.length>limit) return -1;
+        const bytes=new Uint8Array(api.memory.buffer,Number(ptr),value.length);
+        for (let i=0;i<value.length;i++) bytes[i]=value.charCodeAt(i);
+        return bytes.length;
+      } catch { return -1; }
+    },
+    preference_write(key,ptr,count) {
+      if (!capacity(key) || count<0 || count>capacity(key)) return 0;
+      try {
+        if (!count) localStorage.removeItem(name(key));
+        else {
+          const bytes=new Uint8Array(api.memory.buffer,Number(ptr),count);
+          let binary="";
+          for (let i=0;i<count;i+=4096)
+            binary+=String.fromCharCode(...bytes.subarray(i,i+4096));
+          localStorage.setItem(name(key),btoa(binary));
+        }
+        return 1;
+      } catch { return 0; }
+    },
+  };
+}
+
 // A simple download needs neither an origin database nor a drawing library.
 function createExport(api,read,invalidate) {
   const IDLE=0,PENDING=1,SAVED=2,FAILED=4;

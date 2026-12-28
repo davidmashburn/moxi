@@ -23,7 +23,7 @@ typedef struct {
 } Transfer;
 
 // Fixed-size native-order commands. See Painter.java for the decoder.
-enum { RECT, OVAL, LINE, CLIP, RESTORE, OPACITY, PATH, MOVE, SEGMENT, CUBIC, CLOSE, PAINT, QUAD };
+enum { RECT, OVAL, LINE, CLIP, RESTORE, OPACITY, PATH, MOVE, SEGMENT, CUBIC, CLOSE, PAINT, QUAD, PATH_GRADIENT, PATH_RADIAL, TRANSFORM, PATH_EVEN_ODD, PATH_STOP, PATH_CLIP };
 typedef struct { int op; uint32_t color, stroke; float p[6]; } Command;
 _Static_assert(sizeof(Command) == 36, "unexpected command alignment");
 enum { CAPACITY = 1024 };
@@ -31,7 +31,7 @@ typedef struct {
     _Alignas(MOXI_APP_STATE_ALIGNMENT) unsigned char state[MOXI_APP_STATE_BYTES];
     JNIEnv *env;
     jobject view, buffer;
-    jmethodID batch, text, control, controlState, service;
+    jmethodID batch, text, control, controlState, service, preference;
     jmethodID gradient, bitmap, extent, field, clearHints, describe, offer, decode;
     Command commands[CAPACITY];
     int used, shortcuts;
@@ -72,6 +72,7 @@ jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
     h->offer = (*env)->GetMethodID(env, cls, "offer", "(Ljava/lang/String;Ljava/lang/String;Ljava/nio/ByteBuffer;)I");
     h->decode = (*env)->GetMethodID(env, cls, "decode", "(Ljava/nio/ByteBuffer;)Ljava/lang/String;");
     h->batch = (*env)->GetMethodID(env, cls, "batch", "(Ljava/nio/ByteBuffer;I)V");
+    h->preference = (*env)->GetMethodID(env, cls, "preference", "(IZLjava/nio/ByteBuffer;)I");
     h->service = (*env)->GetMethodID(env, cls, "service", "(IIJJJ)J");
     h->text = (*env)->GetMethodID(env, cls, "text", "(IFFFFLjava/lang/String;FIIII)V");
     h->control = (*env)->GetMethodID(env, cls, "control", "(IIFFFFLjava/lang/String;Ljava/lang/String;FFFFIII)V");
@@ -81,6 +82,34 @@ jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
     host = h;
     moxi_app_reset();
     return (jlong)h;
+}
+
+static int preference(int key, int save, void *data, int size) {
+    int failure = save ? 0 : -1;
+    int capacity = moxi_preference_capacity(key);
+    if (!host || !capacity || size < 0 ||
+        size > capacity || (!save && !size) || (size && !data)) return failure;
+    JNIEnv *env = host->env;
+    jobject bytes = size ? (*env)->NewDirectByteBuffer(env, data, size) : NULL;
+    if (size && !bytes) {
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        return failure;
+    }
+    int result = (*env)->CallIntMethod(env,host->view,host->preference,key,save,bytes);
+    if (bytes) (*env)->DeleteLocalRef(env,bytes);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return failure;
+    }
+    return result;
+}
+
+int32_t moxi_host_preference_read(int32_t key,uint8_t *data,int32_t limit) {
+    return preference(key,0,data,limit);
+}
+
+int32_t moxi_host_preference_write(int32_t key,const uint8_t *data,int32_t size) {
+    return preference(key,1,(void *)data,size);
 }
 
 void JNI(destroy)(JNIEnv *env, jobject view, jlong handle) {
@@ -144,16 +173,31 @@ void moxi_host_line(float x,float y,float a,float b,float s,uint32_t c) {
 void moxi_host_clip(float x,float y,float w,float h,float r) {
     emit((Command){CLIP,0,0,{x,y,w,h,r}});
 }
+void moxi_host_push_transform(float a,float b,float c,float d,float tx,float ty) {
+    emit((Command){TRANSFORM,0,0,{a,b,c,d,tx,ty}});
+}
 void moxi_host_pop_clip(void) { emit((Command){.op=RESTORE}); }
+void moxi_host_begin_ink_group(int32_t percent, int32_t mode) { emit((Command){OPACITY,mode,0,{percent}}); }
 void moxi_host_begin_ink_opacity(int32_t percent) { emit((Command){OPACITY,0,0,{percent}}); }
 void moxi_host_end_ink_opacity(void) { moxi_host_pop_clip(); }
 void moxi_host_path_begin(void) { emit((Command){.op=PATH}); }
+void moxi_host_path_clip(void) { emit((Command){.op=PATH_CLIP}); }
+void moxi_host_path_even_odd(void) { emit((Command){.op=PATH_EVEN_ODD}); }
 void moxi_host_path_move(float x,float y) { emit((Command){MOVE,0,0,{x,y}}); }
 void moxi_host_path_line(float x,float y) { emit((Command){SEGMENT,0,0,{x,y}}); }
 void moxi_host_path_cubic(float a,float b,float c,float d,float x,float y) {
     emit((Command){CUBIC,0,0,{a,b,c,d,x,y}});
 }
 void moxi_host_path_close(void) { emit((Command){.op=CLOSE}); }
+void moxi_host_path_radial(float x,float y,float ux,float uy,float vx,float vy,uint32_t a,uint32_t b) {
+    emit((Command){PATH_RADIAL,a,b,{x,y,ux,uy,vx,vy}});
+}
+void moxi_host_path_gradient_stop(float offset,uint32_t color) {
+    emit((Command){PATH_STOP,color,0,{offset}});
+}
+void moxi_host_path_gradient(float x1,float y1,float x2,float y2,uint32_t a,uint32_t b) {
+    emit((Command){PATH_GRADIENT,a,b,{x1,y1,x2,y2}});
+}
 void moxi_host_path_paint(uint32_t fill,float alpha,uint32_t stroke,float width,float opacity) {
     emit((Command){PAINT,fill,stroke,{alpha,width,opacity}});
 }

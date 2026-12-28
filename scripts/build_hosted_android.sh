@@ -38,6 +38,11 @@ sed -e "s/@PACKAGE@/$package/g" -e "s|@TITLE@|$title|g" "$host/AndroidManifest.x
 aapt2 link -I "$jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 30 \
   --target-sdk-version 36 -o "$tmp/app.apk"
 (cd "$tmp"; zip -q -0 app.apk classes.dex lib/arm64-v8a/libmoxi_host.so)
+if [[ $id == vector-editor ]]; then
+  mkdir -p "$tmp/assets"
+  cp assets/math/OFL.txt "$tmp/assets/Lettering-OFL.txt"
+  (cd "$tmp"; zip -q app.apk assets/Lettering-OFL.txt)
+fi
 zipalign -P 16 4 "$tmp/app.apk" "$tmp/aligned.apk"
 if [[ ! -f "$out/debug.jks" ]]; then
   keytool -genkeypair -keystore "$out/debug.jks" -storepass android -keypass android \

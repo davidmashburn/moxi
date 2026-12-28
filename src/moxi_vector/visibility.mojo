@@ -230,6 +230,54 @@ struct PaintVisibility(Movable):
             box = box.union(self._boxes[i])
         self._blocks[block] = box
 
+    def exchange_box(mut self, position: Int, mut carry: InkBounds):
+        """Part of one rotation. Uncached sources must always survive culling."""
+        if position < len(self._boxes):
+            swap(carry,self._boxes[position])
+        else:
+            carry = InkBounds.uncullable()
+
+    def move_box(mut self, source: Int, target: Int):
+        """Copy into a gap. The next move overwrites the source or removes it."""
+        if target < len(self._boxes):
+            if source < len(self._boxes):
+                self._boxes[target] = self._boxes[source]
+            else:
+                self._boxes[target] = InkBounds.uncullable()
+                self._all = InkBounds.uncullable()
+
+    def insert_box(mut self, target: Int, bounds: InkBounds):
+        """Grow the coarse bounds now. Finish the batch with finish_rotation."""
+        if target < len(self._boxes):
+            self._boxes[target] = bounds.safe()
+            self._all = self._all.union(self._boxes[target])
+
+    def finish_rotation(mut self, first: Int, total: Int):
+        # A complete cached layer has the same union after a permutation.
+        # An uncached box rotated into the prefix must never be culled.
+        if first < len(self._boxes):
+            if total > len(self._boxes):
+                self._all = InkBounds.uncullable()
+            if self.use_blocks:
+                for block in range(first//VISIBILITY_BLOCK,len(self._blocks)):
+                    self._rebuild_block(block)
+        self._generation += 1
+
+    def finish_exchange(mut self, cycles: List[Int32]):
+        # Rebuild each touched block once, even if the permutation is dense.
+        var low = len(self._boxes)
+        var high = -1
+        for item in cycles:
+            var pos = -1-Int(item) if item < 0 else Int(item)
+            if pos < len(self._boxes):
+                low = min(low,pos)
+                high = max(high,pos)
+                self._all = self._all.union(self._boxes[pos])
+        if self.use_blocks and high >= low:
+            for block in range(low//32,high//32+1):
+                self._rebuild_block(block)
+        self._generation += 1
+
     def update(mut self, position: Int, bounds: InkBounds) -> Bool:
         """Replace one row; at most 32 bounds merge after source-bound computation."""
         if position<0 or position>=len(self._boxes):

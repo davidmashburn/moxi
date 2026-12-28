@@ -3,20 +3,32 @@
 The ordinary page header stays first. One manifest and a bounded sequence of
 mark blocks follow it. Subsequent commands can only undo post-import changes.
 """
+import paint_wire
+from moxi_vector.gradient import Gradient
 from moxi import host_documents as docs
 from std.memory import bitcast
 from moxi_vector.archive import (
     ArchiveLimits, MARK_HEADER_BYTES, VERTEX_BYTES, encode_archive, _put, _put_float,
     _unsigned, _float, _append_mark, _validate_frame, _decode_frame,
 )
-from moxi_vector.studio import Studio, Layer, LayerStyle, Translation, Placement, MAX_LAYERS, MAX_DRAWING_MARKS
+from moxi.compositing import BlendMode
+from moxi_vector.studio import Studio, Layer, LayerStyle, LayerOrder, Translation, Placement, MAX_LAYERS, MAX_DRAWING_MARKS
 from moxi_vector.drawing_svg import DrawingSvgDecoder, DrawingSvgSource
 
 from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length, bezier_frame_bytes
+from moxi_vector.studio import MAX_CLIP_KNOTS, validate_clip
 from moxi_vector.studio import MAX_PATH_KNOTS
 
 comptime PEN = UInt8(10)
 comptime PEN_HEADER = 31
+comptime PEN_BOTH = UInt8(2)
+comptime PEN_GRADIENT = UInt8(3)
+comptime PEN_RADIAL = UInt8(4)
+comptime PEN_LINEAR_STOPS = UInt8(5)
+comptime PEN_RADIAL_STOPS = UInt8(6)
+comptime ORDER_FLAG = UInt8(128)
+comptime BLENDED_MANIFEST = UInt8(65)
+comptime CLIPPED_MANIFEST = UInt8(55)
 comptime MANIFEST = UInt8(8)
 comptime BLOCK = UInt8(9)
 comptime BLOCK_MARKS = 256
@@ -41,8 +53,8 @@ struct DrawingReader(DrawingSvgSource):
         return self.context.read(data)
 
 
-def pen_payload_bytes(path: BezierPath) raises -> Int:
-    var size = PEN_HEADER+bezier_frame_bytes(path)
+def pen_payload_bytes(path: BezierPath, outline: UInt32 = 0, gradient: Bool = False, radial: Bool = False, stops: Int = 0, fades: Bool = False) raises -> Int:
+    var size = PEN_HEADER+bezier_frame_bytes(path)+(4+paint_wire.ramp_bytes(radial,stops,fades) if gradient else (4 if outline else 0))
     return size+(11-size%8)%8
 
 
@@ -51,15 +63,25 @@ def pen_record(studio: Studio, slot: Int) raises -> List[UInt8]:
     # version, length and checksum. Its size need not align to a vertex.
     ref mark = studio.marks[slot]
     var body = encode_bezier(studio.curves[Int(mark.curve)])
-    var result = List[UInt8](capacity=PEN_HEADER+len(body)+7)
+    var outline = studio.curve_info[Int(mark.curve)].outline
+    var ramp = studio.gradients.get(Int(mark.curve))
+    var extra = 4+paint_wire.stored_bytes(ramp) if ramp.end else (4 if outline else 0)
+    var result = List[UInt8](capacity=PEN_HEADER+len(body)+7+extra)
     result.append(PEN)
     result.append(UInt8(mark.layer))
-    result.append(UInt8(mark.filled))
+    if ramp.stops.needs_table():
+        result.append(PEN_RADIAL_STOPS if ramp.radial else PEN_LINEAR_STOPS)
+    else:
+        result.append(PEN_RADIAL if ramp.radial else PEN_GRADIENT if ramp.end else (PEN_BOTH if outline else UInt8(mark.filled)))
     _put(result, UInt64(mark.color), 4)
     _put_float(result, studio.curve_info[Int(mark.curve)].width)
     var offset = studio.offset(slot)
     _put_float(result, offset.x)
     _put_float(result, offset.y)
+    if outline or ramp.end:
+        _put(result,UInt64(outline),4)
+    if ramp.end:
+        paint_wire.put_ramp(result,ramp)
     result.extend(body^)
     while len(result)%8 != 3:
         result.append(0)
@@ -67,23 +89,37 @@ def pen_record(studio: Studio, slot: Int) raises -> List[UInt8]:
 
 
 def read_pen(mut studio: Studio, data: List[UInt8], record: Bool) raises:
-    if len(data)%8 != 3 or len(data)<PEN_HEADER or data[0] != PEN or data[2] > 1:
+    if len(data)%8 != 3 or len(data)<PEN_HEADER or data[0] != PEN or data[2] > PEN_RADIAL_STOPS:
         raise Error("Invalid pen record")
     var layer = Int(data[1])
     var color = UInt32(_unsigned(data, 3, 4))
     var width = _float(data, 7)
     var dx = _float(data, 15)
     var dy = _float(data, 23)
-    var end = PEN_HEADER + bezier_frame_length(data, PEN_HEADER)
+    var header = PEN_HEADER
+    var outline = UInt32(0)
+    var ramp = Gradient()
+    if data[2] >= PEN_BOTH:
+        if len(data) < header+4:
+            raise Error("Incomplete border paint")
+        outline = UInt32(_unsigned(data,header,4))
+        if data[2] == PEN_BOTH and not outline:
+            raise Error("Missing border paint")
+        header += 4
+    if data[2] >= PEN_GRADIENT:
+        ramp = paint_wire.read_ramp(data,header,data[2] == PEN_RADIAL or data[2] == PEN_RADIAL_STOPS,
+                                    data[2] >= PEN_LINEAR_STOPS)
+        header += paint_wire.stored_bytes(ramp)
+    var end = header + bezier_frame_length(data, header)
     if (not (abs(dx)<=1e10 and abs(dy)<=1e10) or end > len(data) or len(data)-end > 7
             or (record and (not studio.editable(layer) or dx != 0 or dy != 0))):
         raise Error("Invalid pen destination or size")
     for i in range(end, len(data)):
         if data[i]:
             raise Error("Invalid pen padding")
-    var path = decode_bezier(data, PEN_HEADER, max_knots=MAX_PATH_KNOTS)
+    var path = decode_bezier(data, header, max_knots=MAX_PATH_KNOTS)
     var slot = len(studio.marks)
-    studio.append_curve(path^, color, width, layer, record, data[2] != 0)
+    studio.append_curve(path^, color, width, layer, record, data[2] != 0, outline,ramp)
     if record:
         studio.current_layer = layer
     if bitcast[DType.uint64](dx) or bitcast[DType.uint64](dy):
@@ -107,16 +143,36 @@ def stage(context: docs.DocumentTransfer) raises:
         pass
 
 
-def manifest(studio: Studio) -> List[UInt8]:
+def manifest(studio: Studio) raises -> List[UInt8]:
     var header = List[UInt8]()
     header.append(MANIFEST)
-    header.append(UInt8(len(studio.layers)))
+    var ordered = studio.order.changed(len(studio.layers))
+    header.append(UInt8(len(studio.layers)) | (ORDER_FLAG if ordered else UInt8(0)))
     header.append(UInt8(studio.current_layer))
     _put(header, UInt64(len(studio.marks)-studio.hidden_count), 4)
+    var blended = False
     for layer_index in range(len(studio.layers)):
         ref layer = studio.layers[layer_index]
-        header.append(UInt8(layer.style.visible) | (UInt8(layer.style.locked) << 1))
+        var flags = UInt8(layer.style.visible) | (UInt8(layer.style.locked) << 1)
+        if ordered:
+            flags |= studio.order.ids[layer_index] << 2
+        header.append(flags)
         header.append(UInt8(layer.style.opacity))
+        if layer.style.mode != BlendMode.NORMAL:
+            blended = True
+    if blended:
+        header[0] = BLENDED_MANIFEST
+        for i in range(len(studio.layers)):
+            header.append(UInt8(studio.layers[i].style.mode.value))
+    for i in range(len(studio.layers)):
+        ref path = studio.layers[i].boundary
+        if path.count():
+            if not blended:
+                header[0] = CLIPPED_MANIFEST
+            header.append(UInt8(i))
+            var frame = encode_bezier(path)
+            for byte in frame:
+                header.append(byte)
     return header^
 
 
@@ -195,18 +251,58 @@ struct CopyCursor(Movable):
 
 
 def read_manifest(mut studio: Studio, data: List[UInt8]) raises -> Int:
-    var layers = Int(data[1])
+    if len(data) < 9 or (data[0] != MANIFEST and data[0] != CLIPPED_MANIFEST and data[0] != BLENDED_MANIFEST):
+        raise Error("Invalid manifest header")
+    var order = LayerOrder()
+    var ordered = (data[1] & ORDER_FLAG) != 0
+    var layers = Int(data[1] & ~ORDER_FLAG)
     var count = Int(_unsigned(data, 3, 4))
     if (not 1 <= layers <= MAX_LAYERS or Int(data[2]) >= layers or count > MAX_MARKS
-            or len(data) != 7+2*layers):
+            or len(data) < 7+2*layers or (data[0] == MANIFEST and len(data) != 7+2*layers)
+            or (data[0] == CLIPPED_MANIFEST and len(data) == 7+2*layers)
+            or (data[0] == BLENDED_MANIFEST and len(data) < 7+3*layers)):
         raise Error("Invalid drawing manifest")
     var loaded = List[Layer]()
-    for start in range(7, len(data), 2):
+    for start in range(7, 7+2*layers, 2):
         var flags = data[start]
         var opacity = Int(data[start+1])
+        if ordered:
+            order.ids[len(loaded)] = flags >> 2
+            flags &= 3
         if flags > 3 or not 1 <= opacity <= 100:
             raise Error("Invalid drawing layer")
         loaded.append(Layer(LayerStyle(flags & 1 != 0, flags & 2 != 0, opacity)))
+    order.validate(layers)
+    if ordered and not order.changed(layers):
+        raise Error("Redundant layer order")
+    var cursor = 7+2*layers
+    if data[0] == BLENDED_MANIFEST:
+        var blended = False
+        for i in range(layers):
+            var mode = BlendMode(Int(data[cursor+i]))
+            if not mode.valid():
+                raise Error("Invalid drawing blend mode")
+            loaded[i].style.mode = mode
+            if mode != BlendMode.NORMAL:
+                blended = True
+        if not blended:
+            raise Error("Redundant blend modes")
+        cursor += layers
+    var previous = -1
+    var knots = 0
+    while cursor < len(data):
+        var id = Int(data[cursor])
+        cursor += 1
+        if not previous < id < layers:
+            raise Error("Invalid clipping layer")
+        previous = id
+        var boundary = decode_bezier(data,cursor,max_knots=MAX_CLIP_KNOTS)
+        validate_clip(boundary)
+        cursor += bezier_frame_length(data,cursor)
+        knots += boundary.count()
+        loaded[id].boundary = boundary^
+    studio.clip_knots = knots
+    studio.order = order
     studio.layers = loaded^
     studio.current_layer = Int(data[2])
     return count

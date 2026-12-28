@@ -157,17 +157,25 @@ struct TiltState(Movable):
         self.count = len(ink.samples)
         var first = max(0, index - 1)
         var stop = min(self.count, index + 2)
+        # LiveInk already shaped every affected point with the fixed nib.
+        # Keep its exact rounding and quads when all samples fall back.
+        var tilted = False
         for i in range(first, stop):
+            if self.recent[i % CORRECTION_SLOTS].weight == 0:
+                continue
+            tilted = True
             var a = ink.samples[max(0, i - 1)]
             var b = ink.samples[min(self.count - 1, i + 1)]
             var p = ink.points[i]
             p.width = tilt_width(
-                ink.brush.pressure_width(ink.samples[i].pressure),
+                ink.brush.response(a,ink.samples[i],b),
                 b.x - a.x,
                 b.y - a.y,
                 self.recent[i % CORRECTION_SLOTS],
             )
             ink.points[i] = p
+        if not tilted:
+            return True
         for i in range(max(1, first), min(self.count, stop + 1)):
             ink.quads[i - 1] = ink_quad(ink.points[i - 1], ink.points[i])
         return True
@@ -185,7 +193,7 @@ struct TiltState(Movable):
         var b = ink.predictions[min(index + 1, len(ink.predictions) - 1)]
         var p = ink.predicted_points[index]
         p.width = tilt_prediction_width(
-            ink.brush.pressure_width(ink.predictions[index].pressure),
+            ink.brush.response(a,ink.predictions[index],b),
             b.x - a.x,
             b.y - a.y,
             nib,

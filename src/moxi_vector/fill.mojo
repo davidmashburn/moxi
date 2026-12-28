@@ -231,9 +231,17 @@ def fill_bounds(points: List[InkVertex], offset_x: Float64 = 0,
                      info.bounds.x1+offset_x,info.bounds.y1+offset_y)
 
 
-def _location(points: List[InkVertex], var x: Float64, var y: Float64,
+def _location(points: List[InkVertex], x: Float64, y: Float64,
               even_odd: Bool = False, offset_x: Float64 = 0,
               offset_y: Float64 = 0) -> Bool:
+    var winding, boundary = contour_winding(points,x,y,offset_x,offset_y)
+    return boundary or ((winding%2 != 0) if even_odd else (winding != 0))
+
+
+def contour_winding(points: List[InkVertex], var x: Float64, var y: Float64,
+                    offset_x: Float64 = 0, offset_y: Float64 = 0) -> Tuple[Int,Bool]:
+    if not len(points):
+        return (0,False)
     # Prevalidated path. Translate the query, never materialize translated points.
     x -= offset_x
     y -= offset_y
@@ -241,7 +249,7 @@ def _location(points: List[InkVertex], var x: Float64, var y: Float64,
     var a = points[len(points)-1]
     for b in points:
         if _on_segment(a.x,a.y,b.x,b.y,x,y):
-            return True
+            return (0,True)
         if a.y<=y<b.y:
             if _orient(a.x,a.y,b.x,b.y,x,y)>0:
                 winding += 1
@@ -249,7 +257,7 @@ def _location(points: List[InkVertex], var x: Float64, var y: Float64,
             if _orient(a.x,a.y,b.x,b.y,x,y)<0:
                 winding -= 1
         a = b
-    return (winding%2 != 0) if even_odd else (winding != 0)
+    return (winding,False)
 
 
 def fill_contains(points: List[InkVertex], x: Float64, y: Float64,
@@ -280,7 +288,8 @@ def _capsule_edge(a: InkVertex, b: InkVertex, c: InkVertex, d: InkVertex,
 
 def fill_sweep_hit(points: List[InkVertex], x0: Float64, y0: Float64,
                    x1: Float64, y1: Float64, radius: Float64,
-                   offset_x: Float64 = 0, offset_y: Float64 = 0) -> Bool:
+                   offset_x: Float64 = 0, offset_y: Float64 = 0, edges_only: Bool = False,
+                   even_odd: Bool = False) -> Bool:
     """Closed fill vs swept round eraser, including the implicit closing edge."""
     var info = _info(points)
     if (not info.finite or not info.area or not _coordinate(x0) or not _coordinate(y0)
@@ -292,11 +301,11 @@ def fill_sweep_hit(points: List[InkVertex], x0: Float64, y0: Float64,
     if not info.bounds.overlaps(InkBounds(min(a.x,b.x)-radius,min(a.y,b.y)-radius,
                                          max(a.x,b.x)+radius,max(a.y,b.y)+radius)):
         return False
-    if (info.bounds.x0<=a.x<=info.bounds.x1 and info.bounds.y0<=a.y<=info.bounds.y1
-            and _location(points,a.x,a.y)):
+    if (not edges_only and info.bounds.x0<=a.x<=info.bounds.x1 and info.bounds.y0<=a.y<=info.bounds.y1
+            and _location(points,a.x,a.y,even_odd)):
         return True
-    if ((a.x != b.x or a.y != b.y) and info.bounds.x0<=b.x<=info.bounds.x1
-            and info.bounds.y0<=b.y<=info.bounds.y1 and _location(points,b.x,b.y)):
+    if (not edges_only and (a.x != b.x or a.y != b.y) and info.bounds.x0<=b.x<=info.bounds.x1
+            and info.bounds.y0<=b.y<=info.bounds.y1 and _location(points,b.x,b.y,even_odd)):
         return True
     var c = points[len(points)-1]
     for d in points:
@@ -339,8 +348,9 @@ def fill_nearest_node(points: List[InkVertex], var x: Float64, var y: Float64,
 
 
 def fill_lasso_hit(points: List[InkVertex], lasso_points: List[InkVertex],
-                   offset_x: Float64 = 0, offset_y: Float64 = 0) -> Bool:
-    """Nonzero fill vs closed even-odd lasso: crossings OR either containment."""
+                   offset_x: Float64 = 0, offset_y: Float64 = 0, edges_only: Bool = False,
+                   even_odd: Bool = False) -> Bool:
+    """Path fill vs closed even-odd lasso: crossings OR either containment."""
     var info = _info(points)
     var outline = _info(lasso_points,FILL_MAX_LASSO_POINTS)
     if (not info.finite or not info.area or not outline.finite or not outline.area
@@ -351,7 +361,7 @@ def fill_lasso_hit(points: List[InkVertex], lasso_points: List[InkVertex],
     if not info.bounds.overlaps(local_lasso):
         return False
     var p = lasso_points[0]
-    if _location(points,p.x,p.y,False,offset_x,offset_y):
+    if not edges_only and _location(points,p.x,p.y,even_odd,offset_x,offset_y):
         return True
     p = points[0]
     if _location(lasso_points,p.x+offset_x,p.y+offset_y,True):

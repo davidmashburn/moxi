@@ -1,10 +1,28 @@
 """A page header, then append-only completed marks and one-byte history commands."""
 import base
+import symmetry_wire
+import offset_wire
+import corner_wire
+import anchor_wire
+import knife_wire
+import simplify_wire
+import paint_wire
+import transform_wire
+import builder_wire
+import boolean_wire
+import contour_wire
+import cut_wire
+import trim_wire
+import width_wire
+import stack_wire
+import arrange_wire
+import path_wire
 import color_wire
 import replica
 from moxi import host_documents as docs
 from std.time import perf_counter_ns
 from moxi_vector.archive import encode_archive, decode_archive, encode_mark, decode_mark
+from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, PointEdit, LayerStyle
 from moxi_vector.ink import InkVertex
 from moxi_vector.drawing_svg import DRAWING_SVG_MAX_MARK_POINTS
@@ -31,6 +49,10 @@ comptime REDO_RECORD = UInt8(2)
 comptime ERASE_RECORD = UInt8(3)
 comptime POINT_RECORD = UInt8(4)
 comptime POINT_BYTES = 33
+comptime DRAW_INSIDE = UInt8(53)
+comptime RELEASE_CLIP = UInt8(54)
+comptime REORDER_LAYER = UInt8(49)
+comptime REORDER_BYTES = 3
 comptime LAYER_RECORD = UInt8(5)
 comptime LAYER_MARK = UInt8(6)
 comptime MOVE_RECORD = UInt8(7)
@@ -38,10 +60,26 @@ comptime MOVE_HEADER = 17
 comptime KNOT_RECORD = UInt8(11)
 comptime KNOT_BYTES = 58
 comptime SPLIT_RECORD = UInt8(12)
+comptime PRECISE_SPLIT = UInt8(19)
+comptime PRECISE_BYTES = 17
 comptime SPLIT_BYTES = 9
 comptime WORKING_LIMIT = 128*1024*1024
 comptime MAX_RECORD = base.MAX_RECORD_BYTES
 comptime LAYER_SUFFIX_BYTES = 2
+
+
+def inside_record(slot: Int) -> List[UInt8]:
+    var data = List[UInt8](capacity=5)
+    data.append(DRAW_INSIDE)
+    _put(data,UInt64(slot),4)
+    return data^
+
+
+def release_record(layer: Int) -> List[UInt8]:
+    var data = List[UInt8](capacity=2)
+    data.append(RELEASE_CLIP)
+    data.append(UInt8(layer))
+    return data^
 
 
 def mark_capacity(layer: Int) -> Int:
@@ -119,7 +157,8 @@ struct Recovery(Movable):
         elif self.base_remaining > 0:
             self.base_remaining = base.read_block(studio, data, self.base_remaining)
         elif (self.base_remaining < 0 and studio.revision == 0 and len(data) >= 9
-                and len(data) % 2 == 1 and data[0] == base.MANIFEST):
+                and ((len(data) % 2 == 1 and data[0] == base.MANIFEST) or data[0] == base.CLIPPED_MANIFEST
+                     or data[0] == base.BLENDED_MANIFEST)):
             self.base_remaining = base.read_manifest(studio, data)
         elif len(data) == 1:
             if data[0] == UNDO_RECORD and studio.cursor:
@@ -128,17 +167,83 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
+        elif len(data) == 5 and data[0] == DRAW_INSIDE:
+            studio.draw_inside(Int(_unsigned(data,1,4)))
+        elif len(data) == 2 and data[0] == RELEASE_CLIP:
+            studio.release_clip(Int(data[1]))
+        elif len(data) == REORDER_BYTES and data[0] == REORDER_LAYER:
+            if not studio.move_layer(Int(data[1]),Int(data[2])):
+                raise Error("Invalid layer order")
         elif len(data) == 4 and data[0] == LAYER_RECORD:
             var flags = data[3]
-            var style = LayerStyle((flags & 1) != 0, (flags & 2) != 0, Int(data[2]))
-            if flags > 3 or not studio.change_layer(Int(data[1]), style):
+            var style = LayerStyle((flags & 1) != 0, (flags & 2) != 0, Int(data[2]), BlendMode(Int(flags >> 2)))
+            if not studio.change_layer(Int(data[1]), style):
                 raise Error("Invalid layer change")
+        elif len(data) >= 2 and (data[0] == symmetry_wire.RECORD or data[0] == symmetry_wire.BEHIND
+                or data[0] == symmetry_wire.RADIAL or data[0] == symmetry_wire.RADIAL_BEHIND):
+            symmetry_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == replica.BEHIND_RECORD or data[0] == replica.INSERT_RECORD
+                or data[0] == replica.BRUSH_RECORD):
+            replica.decode(studio, data, behind=True)
+        elif len(data) >= 2 and data[0] == replica.FILL_RECORD:
+            replica.decode(studio,data,clipped=True)
         elif len(data) >= 2 and data[0] == replica.GROUP_RECORD:
             replica.decode(studio, data)
         elif len(data)%8 == 3 and data[0] == base.PEN:
             base.read_pen(studio, data, True)
-        elif len(data) >= 2 and (data[0] == color_wire.COLOR_SLOTS_RECORD or data[0] == color_wire.COLOR_RANGES_RECORD):
+        elif len(data) >= 2 and (data[0] == color_wire.COLOR_SLOTS_RECORD or data[0] == color_wire.COLOR_RANGES_RECORD
+                                  or data[0] == color_wire.PALETTE_SLOTS or data[0] == color_wire.PALETTE_RANGES):
             color_wire.decode_colors(studio, data)
+        elif len(data) >= 2 and (data[0] == offset_wire.RECORD or data[0] == offset_wire.CURVES):
+            offset_wire.decode(studio,data)
+        elif len(data) >= 2 and data[0] == corner_wire.RECORD:
+            corner_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == anchor_wire.RECORD or data[0] == anchor_wire.HANDLES):
+            anchor_wire.decode(studio,data)
+        elif len(data) >= 2 and data[0] == knife_wire.RECORD:
+            knife_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == simplify_wire.RECORD or data[0] == simplify_wire.EXPAND
+                                   or data[0] == simplify_wire.PREPEND or data[0] == simplify_wire.APPEND
+                                   or data[0] == simplify_wire.ERASE_FILL
+                                   or data[0] == simplify_wire.WARP
+                                   or data[0] == simplify_wire.DASHES or data[0] == simplify_wire.REDRAW or data[0] == simplify_wire.TO_PATH):
+            simplify_wire.decode(studio,data)
+        # Legacy marks start with their byte length, a multiple of eight.
+        # Tag 48 needs the exact radial frame size and tag 56 is 9+24*n.
+        elif len(data) >= 2 and (data[0] == paint_wire.RECORD or data[0] == paint_wire.BOTH
+                                 or data[0] == paint_wire.GRADIENT
+                                 or (data[0] == paint_wire.RADIAL and len(data) == paint_wire.SIZE+4+paint_wire.RADIAL_BYTES)
+                                 or data[0] == paint_wire.LINEAR_STOPS or data[0] == paint_wire.RADIAL_STOPS):
+            paint_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == transform_wire.RECORD or data[0] == transform_wire.STRETCH_RECORD):
+            transform_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == builder_wire.RECORD or data[0] == builder_wire.CURVES):
+            builder_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == boolean_wire.RECORD or data[0] == boolean_wire.LINEARIZED
+                                 or data[0] == boolean_wire.CURVES or data[0] == boolean_wire.DIVISION):
+            boolean_wire.decode(studio,data)
+        elif len(data) >= 2 and data[0] == contour_wire.RECORD:
+            contour_wire.decode(studio,data)
+        elif len(data) >= 2 and data[0] == cut_wire.RECORD:
+            cut_wire.decode(studio,data)
+        elif len(data) >= 2 and data[0] == trim_wire.RECORD:
+            trim_wire.decode(studio,data)
+        elif (len(data) >= width_wire.HEADER and len(data)%8 == 1
+              and (data[0] == width_wire.TO_INK or data[0] == width_wire.WARP_INK)):
+            width_wire.read_ink(studio,data)
+        elif len(data) >= 2 and data[0] == width_wire.REDUCE:
+            width_wire.read_reduction(studio,data)
+        elif len(data) >= 2 and data[0] == width_wire.RECORD:
+            width_wire.decode(studio,data)
+        elif len(data) >= 2 and (data[0] == stack_wire.RECORD or data[0] == stack_wire.TRANSFER):
+            stack_wire.decode(studio,data)
+        elif len(data) >= 2 and data[0] == arrange_wire.RECORD:
+            arrange_wire.decode(studio, data)
+        elif len(data) >= 2 and data[0] == path_wire.RECORD:
+            path_wire.decode(studio, data)
+        elif len(data) == PRECISE_BYTES and data[0] == PRECISE_SPLIT:
+            if not studio.split_segment(Int(_unsigned(data,1,4)), Int(_unsigned(data,5,4)), _float(data,9)):
+                raise Error("Invalid path subdivision parameter")
         elif len(data) == SPLIT_BYTES and data[0] == SPLIT_RECORD:
             if not studio.split_segment(Int(_unsigned(data,1,4)), Int(_unsigned(data,5,4))):
                 raise Error("Invalid path subdivision")
@@ -255,6 +360,16 @@ struct Recovery(Movable):
             self.write(encode_archive(Studio(), Float64(width), Float64(height)))
             self.has_header = True
 
+    def reorder(mut self, mut studio: Studio, index: Int, target: Int) -> Bool:
+        if not self.has_header or not self.admit(REORDER_BYTES) or not studio.move_layer(index,target):
+            return False
+        var data = List[UInt8](capacity=REORDER_BYTES)
+        data.append(REORDER_LAYER)
+        data.append(UInt8(index))
+        data.append(UInt8(target))
+        self.write(data^)
+        return True
+
     def layer(mut self, index: Int, style: LayerStyle, width: Float32, height: Float32):
         if not self.writable():
             return
@@ -264,7 +379,7 @@ struct Recovery(Movable):
             command.append(LAYER_RECORD)
             command.append(UInt8(index))
             command.append(UInt8(style.opacity))
-            command.append(UInt8(style.visible) | (UInt8(style.locked) << 1))
+            command.append(UInt8(style.visible) | (UInt8(style.locked) << 1) | (UInt8(style.mode.value) << 2))
             self.write(command^)
         except:
             self.status = FAILED
@@ -315,12 +430,15 @@ struct Recovery(Movable):
                 command.append(UInt8((slot >> (b*8)) & 255))
         self.write(command^)
 
-    def split(mut self, slot: Int, segment: Int):
-        var command = List[UInt8](capacity=SPLIT_BYTES)
-        command.append(SPLIT_RECORD)
+    @staticmethod
+    def split_command(slot: Int, segment: Int, t: Float64) -> List[UInt8]:
+        var command = List[UInt8](capacity=SPLIT_BYTES if t == 0.5 else PRECISE_BYTES)
+        command.append(SPLIT_RECORD if t == 0.5 else PRECISE_SPLIT)
         _put(command, UInt64(slot), 4)
         _put(command, UInt64(segment), 4)
-        self.write(command^)
+        if t != 0.5:
+            _put_float(command,t)
+        return command^
 
     def knot(mut self, edit: KnotEdit):
         var command = List[UInt8](capacity=KNOT_BYTES)

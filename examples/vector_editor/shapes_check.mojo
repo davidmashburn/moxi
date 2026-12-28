@@ -100,7 +100,7 @@ def sampled_ellipse(samples: Int) raises -> BezierPath:
 
 def contracts() raises:
     var normal = shape_drag_bounds(20,30,230,210)
-    for k in [ShapeKind.RECTANGLE,ShapeKind.ROUNDED_RECTANGLE,ShapeKind.ELLIPSE,ShapeKind.STAR]:
+    for k in [ShapeKind.RECTANGLE,ShapeKind.ROUNDED_RECTANGLE,ShapeKind.ELLIPSE,ShapeKind.STAR,ShapeKind.POLYGON]:
         var path = shape_path(k,20,30,230,210,corner_radius=35)
         assert_true(path.closed and bezier_fill_valid(path))
         assert_true(path.count() <= 128)
@@ -132,6 +132,25 @@ def contracts() raises:
     assert_equal(shape_path(ShapeKind.RECTANGLE,20,30,230,210).count(),4)
     assert_equal(shape_path(ShapeKind.ROUNDED_RECTANGLE,20,30,230,210,corner_radius=35).count(),12)
     assert_equal(shape_path(ShapeKind.STAR,20,30,230,210).count(),10)
+    for sides in range(3,65):
+        var polygon = shape_path(ShapeKind.POLYGON,100,100,-100,55,True,polygon_sides=sides)
+        var star = shape_path(ShapeKind.STAR,-100,-100,100,100,star_points=sides,inner_ratio=0.35)
+        assert_true(polygon.closed and polygon.count() == sides and star.count() == 2*sides)
+        for j in range(sides):
+            var a = polygon.knot(j)
+            var b = polygon.knot((j+1)%sides)
+            var spoke = star.knot(2*j+1)
+            near(a.x,star.knot(2*j).x)
+            near(a.y,star.knot(2*j).y)
+            near(sqrt(spoke.x*spoke.x+spoke.y*spoke.y),35)
+            near(sqrt((a.x-b.x)**2+(a.y-b.y)**2),200*sin(PI/Float64(sides)))
+    for bad in [2,65]:
+        var rejected = False
+        try:
+            _ = shape_path(ShapeKind.POLYGON,0,0,0,0,polygon_sides=bad)
+        except:
+            rejected = True
+        assert_true(rejected)
     for n in [4,8,16,32,64]:
         var ellipse = shape_path(ShapeKind.ELLIPSE,-100,-50,100,50,ellipse_segments=n)
         var error = radial_error(ellipse,InkBounds(-100,-50,100,50))

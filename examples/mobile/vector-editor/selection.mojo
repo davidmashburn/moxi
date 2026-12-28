@@ -5,6 +5,11 @@ from moxi_vector.studio import Studio
 from moxi_vector.visibility import InkBounds
 from moxi_vector.lasso import Lasso, LassoSelection, LassoScan, LASSO_MAX_RESULTS
 from recovery import Recovery
+from moxi import tool_icons as icons
+import stamp_panel as stamp_ui
+import palette_panel as palette_ui
+from arrange_panel import ArrangePanel
+from moxi_vector.selection_set import Combine, SetMerge
 from pen import emit_path
 
 comptime OUTLINE = UInt32(0x225DD8FF)
@@ -12,6 +17,9 @@ comptime HALO = UInt32(0xFFFFFFFF)
 
 
 struct Selection(Movable):
+    var mode: Combine
+    var merging: Optional[SetMerge]
+    var layout: ArrangePanel
     var enabled: Bool
     var rectangular: Bool
     var active: Bool
@@ -26,6 +34,9 @@ struct Selection(Movable):
     var dy: Float64
 
     def __init__(out self):
+        self.mode = Combine.REPLACE
+        self.merging = None
+        self.layout = ArrangePanel()
         self.enabled = False
         self.rectangular = False
         self.active = False
@@ -40,26 +51,32 @@ struct Selection(Movable):
         self.dy = 0
 
     def cancel(mut self):
+        self.mode = Combine.REPLACE
         self.active = False
         self.moving = False
         self.failed = False
+        self.merging = None
         self.pending = None
         self.loop.clear()
         self.dx = 0
         self.dy = 0
 
     def clear(mut self):
+        self.mode = Combine.REPLACE
+        self.layout = ArrangePanel()
         self.cancel()
         self.result = LassoSelection()
 
     def begin(mut self, point: InkSample, scale: Float64):
+        var requested = self.mode
         self.cancel()
+        self.mode = requested
         self.active = True
         self.origin = point
         self.scale = scale
         var r = 12/scale
         var box = self.result.bounds
-        self.moving = (len(self.result.slots) > 0 and box.x0-r <= point.x <= box.x1+r
+        self.moving = (self.mode == Combine.REPLACE and len(self.result.slots) > 0 and box.x0-r <= point.x <= box.x1+r
                        and box.y0-r <= point.y <= box.y1+r)
         if not self.moving:
             self.failed = not self.loop.append(point.x, point.y)
@@ -91,6 +108,7 @@ struct Selection(Movable):
     def finish(mut self, mut studio: Studio, mut journal: Recovery) -> Bool:
         self.active = False
         if self.failed:
+            self.mode = Combine.REPLACE
             self.loop.clear()
             return False
         if self.moving:
@@ -109,19 +127,33 @@ struct Selection(Movable):
         try:
             self.pending = Optional(LassoScan(studio, self.loop, LASSO_MAX_RESULTS))
         except:
+            self.mode = Combine.REPLACE
             self.failed = True
             self.loop.clear()
         return False
 
     def advance(mut self, studio: Studio) -> Bool:
-        if not self.pending:
-            return False
         try:
-            if not self.pending.value().advance(studio, self.loop):
-                return True
-            self.result = self.pending.value().take_result()
+            if self.pending:
+                if not self.pending.value().advance(studio, self.loop):
+                    return True
+                var picked = self.pending.value().take_result()
+                self.pending = None
+                if self.mode == Combine.REPLACE:
+                    self.result = picked^
+                else:
+                    self.merging = SetMerge(studio,self.result,picked^,self.mode)
+            elif not self.merging:
+                return False
+            if self.merging:
+                if not self.merging.value().advance(studio,self.result):
+                    return True
+                self.result = self.merging.value().take_result()
+            self.layout.shown = False
         except:
             self.failed = True
+        self.mode = Combine.REPLACE
+        self.merging = None
         self.pending = None
         self.loop.clear()
         return False
@@ -145,6 +177,11 @@ struct Selection(Movable):
         var height = scale*Float32(b.y1-b.y0)+10
         h.stroke_rounded_rect(x0, y0, width, height, 4, 4, HALO)
         h.stroke_rounded_rect(x0, y0, width, height, 4, 1.75, OUTLINE)
+        if self.layout.shown and self.layout.key_mode and self.layout.key >= 0:
+            var key = self.layout.key_bounds
+            h.stroke_rounded_rect(x+scale*Float32(key.x0)-3,y+scale*Float32(key.y0)-3,
+                                  scale*Float32(key.x1-key.x0)+6,scale*Float32(key.y1-key.y0)+6,
+                                  3,3,UInt32(0xFF9C22FF))
         # Show a bounded moving outline. The committed image stays cached
         # throughout the gesture, even when the selection includes thousands.
         if not self.moving or (self.dx == 0 and self.dy == 0):
@@ -179,3 +216,45 @@ struct Selection(Movable):
             if studio.marks[slot].filled:
                 h.path_close()
         h.path_paint(OUTLINE, 0, OUTLINE, 2, 0.8)
+
+
+comptime REPLACE = 210
+comptime ADD = 211
+comptime SUBTRACT = 212
+comptime ALL = 213
+comptime CLEAR = 214
+
+
+def controls(mode: Combine, has_result: Bool, scanning: Bool, matching: Bool,
+             x: Float32, bottom: Float32, width: Float32, idle: Bool,
+             chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+    var step = (width+4)/Float32(7 if has_result else 6)
+    var y = bottom-Float32(100 if has_result else 46)
+    h.rect(x-8,y-6,width+16,58,12,chrome)
+    h.button(stamp_ui.SHOW,x+width+4-step,y,step-4,44,"Stamps",icons.STAR if step < 68 else "",
+             h.STYLE_TOOL,panel,paper,14)
+    h.control_state(stamp_ui.SHOW,idle and not scanning,False)
+    if has_result:
+        h.button(palette_ui.SHOW,x+5*step,y,step-4,44,"Palette" if step >= 65 else "RGB","",
+                 h.STYLE_TOOL,panel,paper,14)
+        h.control_state(palette_ui.SHOW,idle and not scanning,False)
+    for i in range(5):
+        var id = REPLACE+i
+        var title = String("Replace" if step >= 72 else "Set")
+        var enabled = idle and not scanning
+        if id == ADD:
+            title = "Add"
+            enabled = enabled and has_result
+        elif id == SUBTRACT:
+            title = "Subtract" if step >= 72 else "Minus"
+            enabled = enabled and has_result
+        elif id == ALL:
+            title = "Cancel" if matching else ("Select all" if step >= 78 else "All")
+            enabled = enabled or matching
+        elif id == CLEAR:
+            title = "Cancel" if scanning else "Clear"
+            enabled = (enabled and has_result) or scanning
+        var active = i == mode.value
+        h.button(Int32(id),x+Float32(i)*step,y,step-4,44,title,"",h.STYLE_TOOL,
+                 accent if active else panel,chrome if active else paper,14)
+        h.control_state(Int32(id),enabled,active)

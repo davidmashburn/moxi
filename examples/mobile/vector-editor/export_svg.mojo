@@ -69,7 +69,7 @@ struct Export(Movable):
             if encoder.phase == DrawingSvgPhase.PROJECTION:
                 position = encoder.projection.position
                 for i in range(encoder.projection.layer):
-                    position += len(studio.layers[i].slots)
+                    position += len(studio.layers[studio.order.at(i)].slots)
             var percent = min(100, position*100//total)
             if plan.phase == SizePhase.SCAN:
                 return String("Checking ", percent, "%")
@@ -122,7 +122,7 @@ struct Export(Movable):
             var done = projection.advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET)
             self.slot = projection.position
             for i in range(projection.layer):
-                self.slot += len(studio.layers[i].slots)
+                self.slot += len(studio.layers[studio.order.at(i)].slots)
             if not done:
                 return True
             self.finish(files.FILE_EXPORT_SAVED)

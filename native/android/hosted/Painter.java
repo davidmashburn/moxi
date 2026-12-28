@@ -10,13 +10,41 @@ import java.nio.ByteOrder;
 /** Native display-list playback and incremental transparent layer caches. */
 final class Painter {
     private static final int RECT=0, OVAL=1, LINE=2, CLIP=3, RESTORE=4, OPACITY=5,
-        PATH=6, MOVE=7, SEGMENT=8, CUBIC=9, CLOSE=10, PAINT=11, QUAD=12;
+        PATH=6, MOVE=7, SEGMENT=8, CUBIC=9, CLOSE=10, PAINT=11, QUAD=12, PATH_GRADIENT=13, PATH_RADIAL=14, TRANSFORM=15, PATH_EVEN_ODD=16, PATH_STOP=17, PATH_CLIP=18;
+    // Commands may arrive in multiple batches for one path. Reuse the arrays
+    // by stop count, including both endpoints required by Android shaders.
+    private final int[][] colors = new int[7][];
+    private final float[][] offsets = new float[7][];
+    private final int[] interior = new int[5];
+    private final float[] positions = new float[5];
+    private int stopCount;
+
+    private int prepareStops(int start,int end) {
+        int n = stopCount + 2;
+        if (colors[n] == null) {
+            colors[n] = new int[n];
+            offsets[n] = new float[n];
+            offsets[n][n-1] = 1;
+        }
+        colors[n][0] = argb(start);
+        colors[n][n-1] = argb(end);
+        System.arraycopy(interior,1,colors[n],1,stopCount);
+        System.arraycopy(positions,1,offsets[n],1,stopCount);
+        return n;
+    }
     private static final class Layer {
         Bitmap bitmap;
         Canvas canvas;
         long epoch, count;
     }
     private final Layer[] layers = {new Layer(), new Layer(), new Layer()};
+    private static final BlendMode[] MODES = {
+        BlendMode.SRC_OVER, BlendMode.MULTIPLY, BlendMode.SCREEN, BlendMode.OVERLAY,
+        BlendMode.DARKEN, BlendMode.LIGHTEN, BlendMode.COLOR_DODGE, BlendMode.COLOR_BURN,
+        BlendMode.SOFT_LIGHT, BlendMode.HARD_LIGHT, BlendMode.DIFFERENCE, BlendMode.EXCLUSION,
+        BlendMode.HUE, BlendMode.SATURATION, BlendMode.COLOR, BlendMode.LUMINOSITY
+    };
+    private final Paint groupPaint = new Paint();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path(), clip = new Path();
     private final RectF viewport = new RectF();
@@ -161,14 +189,58 @@ final class Painter {
                     clip.addRoundRect(x,y,x+w,y+h,r,r,Path.Direction.CW);
                     canvas.clipPath(clip);
                     break;
+                case TRANSFORM: {
+                    Matrix transform = new Matrix();
+                    transform.setValues(new float[]{x,w,r,y,h,s,0,0,1});
+                    canvas.save();
+                    canvas.concat(transform);
+                    break;
+                }
                 case RESTORE: canvas.restore(); break;
-                case OPACITY: canvas.saveLayerAlpha(null,Math.round(x*2.55f)); break;
-                case PATH: path.rewind(); break;
+                case OPACITY:
+                    if (color == 0) canvas.saveLayerAlpha(null,Math.round(x*2.55f));
+                    else {
+                        groupPaint.setAlpha(Math.round(x*2.55f));
+                        groupPaint.setBlendMode(MODES[color]);
+                        canvas.saveLayer(null,groupPaint);
+                    }
+                    break;
+                case PATH: stopCount=0; path.rewind(); path.setFillType(Path.FillType.WINDING); break;
+                case PATH_STOP:
+                    if (stopCount < 4 && x > positions[stopCount] && x < 1) {
+                        positions[++stopCount] = x;
+                        interior[stopCount] = argb(color);
+                    }
+                    break;
+                case PATH_CLIP: canvas.save(); canvas.clipPath(path); break;
+                case PATH_EVEN_ODD: path.setFillType(Path.FillType.EVEN_ODD); break;
                 case MOVE: path.moveTo(x,y); break;
                 case SEGMENT: path.lineTo(x,y); break;
                 case QUAD: path.quadTo(x,y,w,h); break;
                 case CUBIC: path.cubicTo(x,y,w,h,r,s); break;
                 case CLOSE: path.close(); break;
+                case PATH_RADIAL: {
+                    style(0xffffffff,0,1);
+                    int n = prepareStops(color,stroke);
+                    Shader disk = new RadialGradient(0,0,1,colors[n],offsets[n],Shader.TileMode.CLAMP);
+                    Matrix basis = new Matrix();
+                    basis.setValues(new float[] {w,r,x,h,s,y,0,0,1});
+                    disk.setLocalMatrix(basis);
+                    paint.setShader(disk);
+                    canvas.drawPath(path,paint);
+                    paint.setShader(null);
+                    break;
+                }
+                case PATH_GRADIENT:
+                    style(0xffffffff,0,1);
+                    if (x == w && y == h) style(color,0,1);
+                    else {
+                        int n = prepareStops(color,stroke);
+                        paint.setShader(new LinearGradient(x,y,w,h,colors[n],offsets[n],Shader.TileMode.CLAMP));
+                    }
+                    canvas.drawPath(path,paint);
+                    paint.setShader(null);
+                    break;
                 case PAINT:
                     if (x > 0) { style(color,0,x); canvas.drawPath(path,paint); }
                     if (y > 0 && w > 0) { style(stroke,y,w); canvas.drawPath(path,paint); }

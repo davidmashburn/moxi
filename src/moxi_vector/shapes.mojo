@@ -20,6 +20,7 @@ struct ShapeKind(ImplicitlyCopyable, Equatable):
     comptime ROUNDED_RECTANGLE = Self(1)
     comptime ELLIPSE = Self(2)
     comptime STAR = Self(3)
+    comptime POLYGON = Self(4)
 
 
 def shape_drag_bounds(x0: Float64, y0: Float64, x1: Float64, y1: Float64,
@@ -90,10 +91,10 @@ def _corner(mut path: BezierPath, cx: Float64, cy: Float64, radius: Float64,
 def shape_path(kind: ShapeKind, x0: Float64, y0: Float64, x1: Float64, y1: Float64,
                constrained: Bool = False, corner_radius: Float64 = 0,
                ellipse_segments: Int = 8, star_points: Int = 5,
-               inner_ratio: Float64 = 0.5) raises -> BezierPath:
+               inner_ratio: Float64 = 0.5, polygon_sides: Int = 6) raises -> BezierPath:
     """New closed editable shape, or empty for zero area. No input is mutated.
 
-    Bounds are the drag's outer ellipse for stars; their tight node bounds may
+    Bounds are the drag's outer ellipse for stars and polygons; their tight node bounds may
     be smaller. Stars start at top, have alternating outer/inner radial nodes,
     and are regular when the drag is square. Rounded radius clamps to half the
     shorter dimension. ellipse_segments (4..64, multiple of four) is the total
@@ -101,10 +102,11 @@ def shape_path(kind: ShapeKind, x0: Float64, y0: Float64, x1: Float64, y1: Float
     Invalid options reject even on an empty drag, with no partially returned path.
     """
     if (kind != ShapeKind.RECTANGLE and kind != ShapeKind.ROUNDED_RECTANGLE
-            and kind != ShapeKind.ELLIPSE and kind != ShapeKind.STAR):
+            and kind != ShapeKind.ELLIPSE and kind != ShapeKind.STAR and kind != ShapeKind.POLYGON):
         raise Error('Unknown shape kind')
     if (ellipse_segments < 4 or ellipse_segments > SHAPE_MAX_ELLIPSE_SEGMENTS
             or ellipse_segments%4 != 0 or star_points < 3 or star_points > SHAPE_MAX_STAR_POINTS
+            or polygon_sides < 3 or polygon_sides > SHAPE_MAX_STAR_POINTS
             or not isfinite(corner_radius) or corner_radius < 0 or corner_radius > 1e12
             or not isfinite(inner_ratio) or inner_ratio <= 0 or inner_ratio > 1):
         raise Error('Invalid shape options')
@@ -163,21 +165,25 @@ def shape_path(kind: ShapeKind, x0: Float64, y0: Float64, x1: Float64, y1: Float
         path.set_knot(0,first)
         _ = path.delete_knot(path.count()-1,preserve_shape=False)
     else:
-        for i in range(2*star_points):
-            var angle = -_PI/2+_PI*Float64(i)/Float64(star_points)
+        # A polygon has the same vertices as the outer tips of a star.
+        var count = polygon_sides if kind == ShapeKind.POLYGON else star_points
+        for i in range(2*count):
+            if kind == ShapeKind.POLYGON and i%2 != 0:
+                continue
+            var angle = -_PI/2+_PI*Float64(i)/Float64(count)
             var r = 1.0 if i%2 == 0 else inner_ratio
             var x = cx+rx*r*cos(angle)
             var y = cy+ry*r*sin(angle)
             if i == 0:
                 x = cx
                 y = box.y0
-            elif i == star_points:
+            elif i == count:
                 x = cx
                 y = cy+ry*r
-            elif 2*i == star_points:
+            elif 2*i == count:
                 x = cx+rx*r
                 y = cy
-            elif 2*i == 3*star_points:
+            elif 2*i == 3*count:
                 x = cx-rx*r
                 y = cy
             path.append_line(x,y)

@@ -1,7 +1,7 @@
-"""Local synthetic SVG -> real Foundation/Mojo -> Inkscape raster comparison.
+"""Compare SVG before and after import using independent Inkscape renders.
 
-The binary must link tests/vector_svg_import.m and MoxiSVGImport.m. Temporary
-fixtures are automatically removed. Requires installed Inkscape and Pillow.
+Accepts ordinary_check or the legacy svg_import_check conversion binary.
+Temporary fixtures are removed automatically. Requires Inkscape and Pillow.
 """
 from __future__ import annotations
 import argparse
@@ -80,6 +80,27 @@ def main():
         ("round-lines", "<g transform='translate(10 5) scale(.9)' fill='none' stroke='rgb(32,35,50)' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'><line x1='20' y1='20' x2='225' y2='225'/><polyline points='20,225 20,128 128,128 128,20'/></g>"),
         ("concave-polygon", "<g transform='translate(10 5)' fill='#f90'><polygon points='10 10,210 10,210 210,110 110,10 210'/></g>"),
         ("rounded-clamped", "<rect x='20' y='20' width='180' height='180' ry='999' fill='purple'/>"),
+        ("rotated-arc", "<path fill='#158866' d='M70 80 A95 55 28 0 1 205 160 L128 220 Z'/>"),
+        ("large-arc", "<path fill='#028899' d='M128 90 a55 36 -17 1 0 55 36 Z'/>"),
+        ("corrected-arc", "<path fill='red' d='M30 130 A20 15 13 0 1 226 130 Z'/>"),
+        ("box-linear", "<defs><linearGradient id='wash'><stop offset='0' stop-color='#103050'/><stop offset='1' stop-color='#f0e040'/></linearGradient></defs><path d='M30 30C230 30 230 210 30 210Z' fill='url(#wash)'/><rect x='10' y='10' width='150' height='60' transform='matrix(0 1 -1 0 250 10)' fill='url(#wash)'/>"),
+        ("box-radial", "<defs><radialGradient id='wash' cx='40%' cy='60%' r='50%'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></radialGradient></defs><rect x='30' y='55' width='180' height='105' fill='url(#wash)'/>"),
+        # Inkscape 1.4.4 ignores transforms on clipPath itself. Exercise
+        # those against browser SVG engines in vector_workflows instead.
+        ("clip-transform", "<defs><clipPath id='win' clipPathUnits='userSpaceOnUse'><rect transform='translate(12 10) scale(2)' x='3' y='4' width='60' height='50'/></clipPath></defs><g transform='translate(10 18)' opacity='.5' clip-path='url(#win)'><rect width='180' height='170' fill='red'/><rect x='70' width='140' height='170' fill='blue'/></g><rect transform='translate(80 110)' width='175' height='135' style='clip-path:url(#win);fill:orange'/>"),
+        ("clip-hole", "<defs><clipPath id='win'><path clip-rule='evenodd' d='M20 20H210V210H20Z M60 60H120V160H60Z'/></clipPath></defs><rect width='256' height='256' clip-path='url(#win)' fill='purple'/>"),
+        ("group-opacity", "<g opacity='.5'><rect width='170' height='140' fill='red'/><g fill='blue'><rect x='60' y='40' width='160' height='140'/></g></g><rect x='5' y='10' width='30' height='40' fill='orange'/>"),
+        ("transparent-end", "<defs><linearGradient id='fade'><stop stop-color='#e74936'/><stop offset='1' stop-color='#e74936' stop-opacity='0'/></linearGradient></defs><rect width='256' height='256' fill='url(#fade)'/>"),
+        ("faded-disk", "<defs><radialGradient id='fade'><stop stop-color='blue' stop-opacity='0'/><stop offset='.6' style='stop-opacity:.6;stop-color:red'/><stop offset='1' stop-color='black' stop-opacity='0'/></radialGradient></defs><rect width='230' height='110' fill='url(#fade)' fill-opacity='.6'/>"),
+        ("shared-gradient", "<defs xmlns:xlink='http://www.w3.org/1999/xlink'><linearGradient id='swatches'><stop style='stop-color:#1048a9;stop-opacity:1' offset='0'/><stop style='stop-color:#ef9b56;stop-opacity:1' offset='1'/></linearGradient><linearGradient id='sky' gradientUnits='userSpaceOnUse' xlink:href='#swatches' x1='20' y1='30' x2='220' y2='30'/><radialGradient id='glow' xlink:href='#swatches' gradientUnits='userSpaceOnUse' cx='115' cy='165' r='48' fx='115' fy='165'/></defs><g style='fill:url(#sky)'><rect x='20' y='20' width='200' height='70'/><rect x='40' y='110' width='150' height='110' style='fill:url(#glow)'/><rect x='195' y='110' width='25' height='110' style='fill:#1048a9'/></g>"),
+        ("use-group", "<g xmlns:xlink='http://www.w3.org/1999/xlink'><defs><g id='badge' transform='translate(8 6)'><rect width='80' height='60'/><g transform='translate(12 10)' fill='white'><path d='M0 0H40V10H0Z'/><path d='M5 20H55V30H5Z'/></g></g></defs><use xlink:href='#badge' x='20' y='20' fill='teal'/><use xlink:href='#badge' fill='purple' transform='translate(110 130) scale(1.25)'/></g>"),
+        ("use-isolated", "<g xmlns:xlink='http://www.w3.org/1999/xlink'><g opacity='.4' id='pair'><rect width='90' height='80' fill='red'/><rect width='60' height='60' x='40' y='40' fill='blue'/></g><use xlink:href='#pair' x='130' y='100'/></g>"),
+        ("use-def", "<g xmlns:xlink='http://www.w3.org/1999/xlink'><defs><rect id='tile' x='2' y='3' transform='translate(4 10)' width='45' height='32'/></defs><use xlink:href='#tile' fill='red' transform='scale(2)' x='4' y='10'/><use xlink:href='#tile' fill='teal' x='125' y='130'/></g>"),
+        ("use-art", "<g xmlns:xlink='http://www.w3.org/1999/xlink'><g transform='translate(40 10)' fill='red'><path id='sail' d='M4 2L24 75H4Z'/></g><use xlink:href='#sail' x='152' y='65' transform='rotate(15 152 65)' fill='purple'/></g>"),
+        ("use-ramp", "<g xmlns:xlink='http://www.w3.org/1999/xlink'><defs><linearGradient id='r'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><path id='f' fill='url(#r)' d='M0 0H68V132H0Z'/></defs><use xlink:href='#f' x='19' y='15'/><use xlink:href='#f' x='139' y='65' opacity='.5'/></g>"),
+        ("dash-line", "<g transform='translate(8,12) scale(1.25)' fill='none' stroke='teal' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='18,12'><path style='stroke-dashoffset:-5' d='M10 100H190'/></g>"),
+        ("dash-arch", "<path fill='none' stroke='#0078ff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' stroke-dasharray='16' stroke-dashoffset='7' d='M12 210C60 -40 196 -40 244 210'/>"),
+        ("dash-clip", "<defs><clipPath id='mask'><rect x='12' y='20' width='210' height='210'/></clipPath></defs><g clip-path='url(#mask)' stroke='#243354' stroke-width='8' stroke-linecap='round' stroke-linejoin='round' fill='none' stroke-dasharray='0 24'><path d='M15 20H236V230H15Z'/></g>"),
         ("stroked-conics", "<g fill='none' stroke='teal' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'><circle cx='70' cy='128' r='48'/><ellipse cx='188' cy='128' rx='38' ry='85'/></g>"),
     ]
     fixtures.extend(body for name, body in primitives)
@@ -90,6 +111,17 @@ def main():
         "rounded-elliptical": (1024,64), "circle": (2600,48),
         "ellipse": (0,0), "affine-ellipse-alpha": (1800,24),
         "round-lines": (0,0), "concave-polygon": (0,0),
+        "rotated-arc": (3500,64), "large-arc": (3500,64), "corrected-arc": (3500,64),
+        # Unit-square and user-space paint matrices round differently
+        # throughout a color field. Limit every channel to a single level.
+        "clip-transform": (0,0), "clip-hole": (0,0),
+        "group-opacity": (0,0),
+        "transparent-end": (1024**2,1), "faded-disk": (1024**2,1),
+        "shared-gradient": (1024**2,1),
+        "box-linear": (1024**2,1), "box-radial": (1024**2,1),
+        "use-group": (0,0), "use-isolated": (0,0),
+        "use-def": (0,0), "use-art": (0,0), "use-ramp": (1024**2,1),
+        "dash-line": (1200,48), "dash-arch": (4000,80), "dash-clip": (4000,48),
         "rounded-clamped": (3300,128), "stroked-conics": (6200,48),
     }
     with tempfile.TemporaryDirectory(prefix="moxi-svg-import-") as directory:
@@ -199,10 +231,10 @@ def main():
                 total_changed += changed
                 peak = max(peak, sum(p.stat().st_size for p in root.iterdir()))
         # XML may parse, but unsupported author geometry must reject the full stage.
-        for body in ("<path d='M0 0L1 1M2 2L3 3'/>", "<path d='M0 0A1 1 0 0 1 2 2'/>",
+        for body in ("<path d='M0 0L1 1M2 2L3 3'/>", "<path d='M0 0A1 1 0 0 2 2 2'/>",
                      "<path d='M0 0L1 1L2 2'/>", "<metadata id='other'>TU9YSV...stale</metadata><path d='M0 0L1 0L0 1z'/>",
                      "<circle r='1e12'/>", "<polyline points='0 0 1 1 2 2'/>",
-                     "<rect width='10' height='10'/><path d='M0 0A3 3 45 0 1 3 3'/>",
+                     "<rect width='10' height='10'/><path d='M0 0A3 3 45 0 1 3'/>",
                      "<g transform='scale(2 3)' fill='none' stroke='red' stroke-linecap='round' stroke-linejoin='round'><circle r='1'/></g>"):
             bad = root / "rejected.svg"
             bad.write_text(f"<svg xmlns='{SVG}' width='256' height='256'>{body}</svg>")

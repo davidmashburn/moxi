@@ -162,10 +162,11 @@ function createPainter(controls,read,api) {
   }
   function push(next) { stack.push(ctx); ctx = next; }
   function pop() { ctx = stack.pop(); }
-  function composite(image,alpha = 1) {
+  function composite(image,alpha = 1,mode = 0) {
     ctx.save();
     ctx.resetTransform();
     ctx.globalAlpha = alpha;
+    ctx.globalCompositeOperation = modes[mode];
     ctx.drawImage(image,0,0);
     ctx.restore();
   }
@@ -194,9 +195,17 @@ function createPainter(controls,read,api) {
     ctx.beginPath();
     ctx.ellipse(x+w/2,y+h/2,Math.abs(w/2),Math.abs(h/2),0,0,Math.PI*2);
   }
-  function paint(fill,opacity,stroke,width,alpha) {
+  const offsets = new Float32Array(5), stopColors = new Uint32Array(5);
+  let stopCount = 0;
+  function addStops(gradient,a,b) {
+    gradient.addColorStop(0,color(a));
+    for (let i=1; i<=stopCount; ++i) gradient.addColorStop(offsets[i],color(stopColors[i]));
+    gradient.addColorStop(1,color(b));
+  }
+  let pathRule = 'nonzero';
+  function paint(fill,opacity,stroke,width,alpha,rule = 'nonzero') {
     if (opacity > 0) {
-      ctx.fillStyle = color(fill); ctx.globalAlpha = opacity; ctx.fill();
+      ctx.fillStyle = color(fill); ctx.globalAlpha = opacity; ctx.fill(rule);
     }
     if (width > 0 && alpha > 0) {
       ctx.lineCap = ctx.lineJoin = 'round';
@@ -205,6 +214,39 @@ function createPainter(controls,read,api) {
     ctx.globalAlpha = 1;
   }
   const groups = [];
+  const modes = ['source-over', 'multiply', 'screen', 'overlay', 'darken',
+                 'lighten', 'color-dodge', 'color-burn', 'soft-light', 'hard-light',
+                 'difference', 'exclusion', 'hue', 'saturation', 'color',
+                 'luminosity'];
+  // Screen-sized scratch only. Never retain export buffers or allocate
+  // another backing store for every pen update. Release after inactivity.
+  const scratch = [null,null];
+  let idle;
+  function releaseScratch() {
+    for (let i=0; i<scratch.length; ++i) {
+      if (scratch[i]) scratch[i].canvas.width = 0;
+      scratch[i] = null;
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseScratch();
+  });
+  function beginGroup(percent,mode = 0) {
+    const {width,height} = ctx.canvas;
+    const depth = groups.length;
+    const reusable = depth < scratch.length && width === canvas.width && height === canvas.height;
+    let layer = reusable && scratch[depth];
+    if (!layer) {
+      layer = surface(width,height);
+      if (reusable) scratch[depth] = layer;
+    } else {
+      layer.clearRect(0,0,width,height);
+    }
+    groups.push({alpha:percent/100,mode,reusable});
+    layer.save();
+    layer.setTransform(ctx.getTransform());
+    push(layer);
+  }
   function linear_gradient(x,y,w,h,x1,y1,x2,y2,a,b,opacity) {
     const gradient = ctx.createLinearGradient(x1,y1,x2,y2);
     gradient.addColorStop(0,color(a)); gradient.addColorStop(1,color(b));
@@ -231,6 +273,7 @@ function createPainter(controls,read,api) {
       const next = Math.min(devicePixelRatio, Math.sqrt(6*1024*1024/(innerWidth*innerHeight)));
       const w = Math.round(innerWidth*next), h = Math.round(innerHeight*next);
       if (canvas.width !== w || canvas.height !== h || next !== scale) {
+        releaseScratch();
         scale = next; canvas.width = w; canvas.height = h;
         for (const l of layers) { l.ctx = null; l.epoch = null; }
       }
@@ -250,31 +293,60 @@ function createPainter(controls,read,api) {
       l.count = logical;
       return 1;
     },
-    begin_ink_opacity(percent) {
-      groups.push(percent/100);
-      const layer = surface(ctx.canvas.width,ctx.canvas.height);
-      layer.setTransform(ctx.getTransform());
-      push(layer);
-    },
+    begin_ink_opacity: beginGroup,
+    begin_ink_group: beginGroup,
     end_ink_opacity() {
       const image = ctx.canvas;
-      pop(); composite(image,groups.pop());
-      image.width = 0;
+      const {alpha,mode,reusable} = groups.pop();
+      ctx.restore();
+      pop(); composite(image,alpha,mode);
+      if (!reusable) image.width = 0;
+      else if (!groups.length) {
+        clearTimeout(idle);
+        idle = setTimeout(releaseScratch,1500);
+      }
     },
     clip(...args) { ctx.save(); rounded(...args); ctx.clip(); },
+    push_transform(a,b,c,d,x,y) { ctx.save(); ctx.transform(a,b,c,d,x,y); },
     pop_clip() { ctx.restore(); },
     rect(x,y,w,h,r,c) { rounded(x,y,w,h,r); paint(c,1); },
     stroke_rounded_rect(x,y,w,h,r,s,c) { rounded(x,y,w,h,r); paint(0,0,c,s,1); },
     ellipse(x,y,w,h,c) { oval(x,y,w,h); paint(c,1); },
     stroke_ellipse(x,y,w,h,s,c) { oval(x,y,w,h); paint(0,0,c,s,1); },
     line(x,y,a,b,s,c) { ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(a,b); paint(0,0,c,s,1); },
-    path_begin: () => ctx.beginPath(),
+    path_begin() { stopCount = 0; pathRule = 'nonzero'; ctx.beginPath(); },
+    path_clip() { ctx.save(); ctx.clip(pathRule); },
+    path_even_odd() { pathRule = 'evenodd'; },
     path_move: (x,y) => ctx.moveTo(x,y),
     path_line: (x,y) => ctx.lineTo(x,y),
     path_quad: (...args) => ctx.quadraticCurveTo(...args),
     path_cubic: (...args) => ctx.bezierCurveTo(...args),
     path_close: () => ctx.closePath(),
-    path_paint: paint,
+    path_gradient_stop(t,c) {
+      if (stopCount < 4 && t > offsets[stopCount] && t < 1) {
+        offsets[++stopCount] = t;
+        stopColors[stopCount] = c;
+      }
+    },
+    path_gradient(x1,y1,x2,y2,a,b) {
+      ctx.save();
+      if (x1 === x2 && y1 === y2) ctx.fillStyle = color(a);
+      else {
+        const gradient = ctx.createLinearGradient(x1,y1,x2,y2);
+        addStops(gradient,a,b);
+        ctx.fillStyle = gradient;
+      }
+      ctx.fill(pathRule); ctx.restore();
+    },
+    path_radial(x,y,ux,uy,vx,vy,a,b) {
+      ctx.save();
+      ctx.transform(ux,uy,vx,vy,x,y);
+      const gradient = ctx.createRadialGradient(0,0,0,0,0,1);
+      addStops(gradient,a,b);
+      ctx.fillStyle = gradient;
+      ctx.fill(pathRule); ctx.restore();
+    },
+    path_paint: (fill,opacity,stroke,width,alpha) => paint(fill,opacity,stroke,width,alpha,pathRule),
     text(id,x,y,w,h,ptr,size,face,bold,align,c) {
       const text = read(ptr);
       if (id) controls.label(id,text,x,y,w,h);
@@ -316,6 +388,7 @@ async function run() {
     // Caught parser errors also request a trace. There are no native frames.
     KGEN_CompilerRT_GetStackTrace: () => 0n,
     __floattidf: (lo,hi) => Number((hi << 64n) | BigInt.asUintN(64,lo)), sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    atan2: Math.atan2, atan2f: Math.atan2, acos: Math.acos,
     sinf: Math.sin, cosf: Math.cos, log10: Math.log10, log10f: Math.log10, pow: Math.pow, powf: Math.pow,
     fma: (a,b,c) => a*b+c, fmaf: (a,b,c) => Math.fround(a*b+c), clock_gettime_nsec_np: () => BigInt(Math.round(performance.now()*1e6))};
   const host = {};
@@ -330,7 +403,7 @@ async function run() {
   const painter = createPainter(controls,read,api);
   const documents = WebAssembly.Module.imports(module).some(i => i.name === 'moxi_host_open_library')
     ? await createDocuments(api,heap,painter,invalidate) : createExport(api,read,invalidate);
-  Object.assign(host, {app_state: () => state}, controls, painter, documents,
+  Object.assign(host, {app_state: () => state}, controls, painter, documents, createPreferences(api),
     connectInput(canvas,api,heap,invalidate));
   for (const {name} of WebAssembly.Module.imports(module))
     if (name.startsWith('moxi_host_') && !host[name.slice(10)]) throw Error('Missing service '+name);

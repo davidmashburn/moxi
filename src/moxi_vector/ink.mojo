@@ -47,9 +47,16 @@ struct InkBrush(ImplicitlyCopyable):
 
     var tip: BrushTip
     var smooth: Float64
+    var speed: Float64
+    var steady: Bool
+    var scale: Float64
 
     def __init__(out self, width: Float64 = 6, min_width: Float64 = 0.5,
-                 tip: BrushTip = BrushTip.ROUND, smooth: Float64 = 0):
+                 tip: BrushTip = BrushTip.ROUND, smooth: Float64 = 0,
+                 speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False):
+        self.steady = steady
+        self.speed = min(Float64(1),max(Float64(-1),speed)) if isfinite(speed) else 0
+        self.scale = scale if 1e-6 <= scale <= 1e6 else 1
         self.tip = tip
         self.smooth = min(Float64(1), max(Float64(0), smooth)) if isfinite(smooth) else 0
         self.width = 6
@@ -62,6 +69,27 @@ struct InkBrush(ImplicitlyCopyable):
 
     def pressure_width(self, pressure: Float64) -> Float64:
         return self.min_width + (self.width-self.min_width)*max(0.0, min(1.0, pressure))
+
+    def response(self, a: InkSample, p: InkSample, b: InkSample) -> Float64:
+        """Signed speed response in screen points per second, prior to nib shaping."""
+        var width = self.pressure_width(p.pressure)
+        if self.speed == 0:
+            return width
+        var dt = b.time-a.time
+        if not isfinite(dt) or dt <= 0:
+            return width
+        # Ignore tied segments without discarding a timed neighbor. Sum
+        # lengths rather than using the chord across a direction reversal.
+        var distance: Float64 = 0
+        if a.time < p.time:
+            distance += sqrt((p.x-a.x)**2+(p.y-a.y)**2)
+        if p.time < b.time:
+            distance += sqrt((b.x-p.x)**2+(b.y-p.y)**2)
+        distance *= self.scale
+        # Half response at 600 pt/s. Compute without dividing by a tiny dt.
+        var fast = distance/(distance+600*dt)
+        var attenuation = self.speed*fast if self.speed > 0 else -self.speed*(1-fast)
+        return self.min_width+(width-self.min_width)*(1-attenuation)
 
 
 @fieldwise_init
@@ -128,6 +156,7 @@ struct LiveInk(ImplicitlyCopyable):
     geometry immediately; it starts no background work. Brush is fixed for
     one stroke. Public lists are read-only by convention.
     """
+    comptime STEADY_RADIUS = 4
     comptime CORRECTION_WINDOW = 128
     comptime MAX_PREDICTIONS = 16
     var brush: InkBrush
@@ -193,12 +222,14 @@ struct LiveInk(ImplicitlyCopyable):
         """A compact local filter. Pin the actual tip, endpoints and sharp corners."""
         var n = len(self.samples)
         var p = self.samples[i]
-        var v = ink_vertex(p, self.brush)
         var a = self.samples[max(0, i-1)]
         var b = self.samples[min(n-1, i+1)]
+        var v = InkVertex(p.x,p.y,self.brush.response(a,p,b))
         var dx = b.x-a.x
         var dy = b.y-a.y
-        if i > 0 and i+1 < n and self.brush.smooth > 0:
+        if self.brush.steady:
+            self._steady(i,v)
+        elif i > 0 and i+1 < n and self.brush.smooth > 0:
             var ax = p.x-a.x
             var ay = p.y-a.y
             var bx = b.x-p.x
@@ -225,14 +256,56 @@ struct LiveInk(ImplicitlyCopyable):
             v.width *= 1-0.9*strength*max(0.0, 1-Float64(edge)/4)
         return v
 
+    def _steady(self, i: Int, mut v: InkVertex):
+        # Pair samples symmetrically. Distance-weight each chord so uneven
+        # sampling alone can never slide a point along a straight stroke.
+        var radius = min(Self.STEADY_RADIUS,min(i,len(self.samples)-1-i))
+        if not radius:
+            return
+        var dx: Float64 = 0
+        var dy: Float64 = 0
+        var weight: Float64 = 2
+        for k in range(1,radius+1):
+            var a = self.samples[i-k]
+            var b = self.samples[i+k]
+            var ax = v.x-a.x
+            var ay = v.y-a.y
+            var bx = b.x-v.x
+            var by = b.y-v.y
+            var left = sqrt(ax*ax+ay*ay)
+            var right = sqrt(bx*bx+by*by)
+            if left <= 1e-9 or right <= 1e-9:
+                break
+            var w = Float64(Self.STEADY_RADIUS+1-k)
+            dx += w*(bx*left-ax*right)/(left+right)
+            dy += w*(by*left-ay*right)/(left+right)
+            weight += w
+        # Tame fine wobble, then fall off at larger corners. The correction
+        # peaks at three screen points when the unbounded shift is six.
+        var strength = (0.75+0.25*self.brush.smooth)/weight
+        var factor = self.brush.scale*strength/6
+        var gain = strength/(1+(dx*dx+dy*dy)*factor*factor)
+        v.x += gain*dx
+        v.y += gain*dy
+
     def _reshape(mut self, index: Int):
         var n = len(self.samples)
         var first = max(0, index-1)
         var stop = min(n, index+2)
         if self.brush.tip == BrushTip.TAPER and index+1 == n:
             first = 0 if n <= 7 else max(0, n-5)
+        var width_first = first
+        var width_stop = stop
+        if self.brush.steady:
+            first = min(first,max(0,index-Self.STEADY_RADIUS))
+            stop = max(stop,min(n,index+Self.STEADY_RADIUS+1))
         for i in range(first, stop):
-            self.points[i] = self._shape(i)
+            var v = self._shape(i)
+            # The tilt adapter owns the nib width outside the three samples
+            # whose pressure, direction or velocity can have changed.
+            if i < width_first or i >= width_stop:
+                v.width = self.points[i].width
+            self.points[i] = v
         var start_edge = max(1, first)
         var stop_edge = min(n, stop+1)
         for i in range(start_edge, stop_edge):
@@ -276,7 +349,7 @@ struct LiveInk(ImplicitlyCopyable):
             if index+1 < count:
                 self.quads[index] = ink_quad(vertex, self.points[index+1])
                 self.last_geometry_updates += 1
-        if self.brush.smooth > 0 or self.brush.tip != BrushTip.ROUND:
+        if self.brush.steady or self.brush.smooth > 0 or self.brush.tip != BrushTip.ROUND or self.brush.speed != 0:
             self._reshape(index)
         self.geometry_updates += self.last_geometry_updates
         return True
@@ -295,13 +368,13 @@ struct LiveInk(ImplicitlyCopyable):
         if not sample.valid() or len(self.predictions) >= Self.MAX_PREDICTIONS:
             return False
         var previous = self.points[len(self.points)-1]
-        var previous_time = self.samples[len(self.samples)-1].time
+        var prior = self.samples[len(self.samples)-1]
         if len(self.predictions) > 0:
             previous = self.predicted_points[len(self.predicted_points)-1]
-            previous_time = self.predictions[len(self.predictions)-1].time
-        if sample.time < previous_time:
+            prior = self.predictions[len(self.predictions)-1]
+        if sample.time < prior.time:
             return False
-        var point = ink_vertex(sample, self.brush)
+        var point = InkVertex(sample.x,sample.y,self.brush.response(prior,sample,sample))
         self.predictions.append(sample)
         self.predicted_points.append(point)
         self.predicted_quads.append(ink_quad(previous, point))

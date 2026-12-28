@@ -1,4 +1,4 @@
-"""Exact RGB selection without geometry copies.
+"""Exact RGB or whole editable layer selection without geometry copies.
 
 Single model-owning thread. Caller increments document_generation on reset/open
 and cancels for any transient mutation outside revisioned Studio APIs.
@@ -29,6 +29,7 @@ struct SamePaintScan(Movable):
     var points_tested: Int
     var marks_tested: Int
     var _result: LassoSelection
+    var whole_layer: Bool
     var _rgb: UInt32
     var _generation: UInt64
     var _revision: UInt64
@@ -49,6 +50,7 @@ struct SamePaintScan(Movable):
         rgb: UInt32,
         document_generation: UInt64,
         max_results: Int = LASSO_MAX_RESULTS,
+        whole_layer: Bool = False,
     ) raises:
         if (
             studio.active
@@ -61,6 +63,7 @@ struct SamePaintScan(Movable):
         self.points_tested = 0
         self.marks_tested = 0
         self._result = LassoSelection()
+        self.whole_layer = whole_layer
         self._rgb = rgb & RGB_MASK
         self._generation = document_generation
         self._revision = studio.revision
@@ -166,7 +169,7 @@ struct SamePaintScan(Movable):
                 rows += 1
                 if (
                     not studio.can_touch(slot)
-                    or studio.marks[slot].color & RGB_MASK != self._rgb
+                    or (not self.whole_layer and studio.marks[slot].color & RGB_MASK != self._rgb)
                 ):
                     continue
                 if len(self._result.slots) >= self._max_results:

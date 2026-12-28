@@ -149,7 +149,7 @@ struct SnapCursor(Movable):
         var radius = tolerance_px/zoom
         self._radius_squared = radius*radius
         self._view = InkBounds(x-radius,y-radius,x+radius,y+radius)
-        self._layer = len(studio.layers)-1 if layer<0 else layer
+        self._layer = studio.order.at(len(studio.layers)-1) if layer<0 else layer
         self._only_layer = layer>=0
         self._locked = include_locked
         self._anchors = (targets.value&1) != 0
@@ -204,8 +204,9 @@ struct SnapCursor(Movable):
         result.stale = self.state == SnapState.STALE
         return result
 
-    def _previous_layer(mut self):
-        self._layer = -1 if self._only_layer else self._layer-1
+    def _previous_layer(mut self, studio: Studio):
+        var lower = studio.order.position(self._layer)-1
+        self._layer = -1 if self._only_layer or lower < 0 else studio.order.at(lower)
         self._phase = _Phase.LAYER
 
     def _consider(mut self, x: Float64, y: Float64, node: Int, kind: SnapKind):
@@ -218,8 +219,8 @@ struct SnapCursor(Movable):
             return
         var better = not self._best.found or distance<self._best.distance_squared
         if self._best.found and distance == self._best.distance_squared:
-            better = (self._layer>self._best.layer
-                or (self._layer == self._best.layer and self._paint_position>self._best.paint_position)
+            # Topmost layer visited first. IDs carry no stacking information.
+            better = ((self._layer == self._best.layer and self._paint_position>self._best.paint_position)
                 or (self._layer == self._best.layer and self._paint_position == self._best.paint_position
                     and (kind.value<self._best.kind.value
                          or (kind == self._best.kind and node<self._best.node))))
@@ -263,7 +264,7 @@ struct SnapCursor(Movable):
                 ref layer = studio.layers[self._layer]
                 if (not layer.style.visible or layer.style.opacity<=0
                         or (layer.style.locked and not self._locked)):
-                    self._previous_layer()
+                    self._previous_layer(studio)
                     continue
                 self._position = len(layer.slots)-1
                 self._cached = min(layer.visibility.count(),len(layer.slots)) if self._indexed else 0
@@ -272,7 +273,7 @@ struct SnapCursor(Movable):
                 self._phase = _Phase.ROW
             elif self._phase == _Phase.ROW:
                 if self._position<0:
-                    self._previous_layer()
+                    self._previous_layer(studio)
                     continue
                 ref layer = studio.layers[self._layer]
                 ref index = layer.visibility

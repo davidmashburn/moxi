@@ -351,7 +351,7 @@ def export_fixture(kind: Int, points: List[InkVertex], result: SmoothedStroke) r
         row.append(knot.in_y)
         row.append(knot.out_x)
         row.append(knot.out_y)
-        row.append(knot.outgoing.value)
+        row.append(Int(knot.outgoing.value))
         knots.append(row)
     var data = builtins.dict(source=source,knots=knots,bound=result.geometry_bound)
     var file = builtins.open("fixture-"+String(kind)+".json","w")

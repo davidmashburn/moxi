@@ -9,7 +9,10 @@ from std.math import isfinite
 from std.sys import argv, size_of
 from std.testing import assert_equal, assert_true
 from std.time import perf_counter_ns
-from moxi_vector.ink import InkVertex
+from moxi_vector.ink import InkVertex, InkSample
+from moxi_vector.rulers import GuideAction, Rulers, MAX_GUIDES
+from moxi_vector.grid import DrawingGrid, GRID_LINES
+from moxi_vector.visibility import InkBounds
 from moxi_vector.bezier import BezierPath, BezierKnot
 from moxi_vector.studio import Studio, Mark, Layer, LayerStyle, MAX_PATH_KNOTS
 from moxi_vector.visibility import PaintVisibility, ink_bounds
@@ -536,7 +539,102 @@ def curve_stress() raises:
     print("snap curve PASS author_knots=",MAX_PATH_KNOTS," empty samples; uncached center O(1); edit invalidates")
 
 
+def ruler_contracts() raises:
+    var g = Rulers()
+    var p = InkSample(9,40,50,0.4,7)
+    g.arm(GuideAction.VERTICAL)
+    assert not g.begin(p,1)
+    g.view = InkBounds(0,0,200,200)
+    assert g.begin(p,1)
+    g.drag(p,True)
+    g.arm(GuideAction.HORIZONTAL)
+    assert g.begin(p,1)
+    g.drag(p,True)
+    assert len(g.lines) == 2
+    var q = InkSample(9,45,45,0.4,7)
+    assert g.snap(q,2,10) and q.x == 40 and q.y == 50 and q.id == 9 and q.pressure == 0.4
+    assert g.nearest(p,1,0) == 1
+    g.arm(GuideAction.MOVE)
+    assert not g.begin(InkSample(1,160,130),1)
+    assert g.begin(InkSample(1,42,130),1)
+    g.drag(InkSample(1,83,120),False)
+    assert g.draft.position == 81 and g.lines[0].position == 40
+    g.cancel()
+    assert g.lines[0].position == 40
+    g.arm(GuideAction.MOVE)
+    assert g.begin(InkSample(1,42,130),1)
+    g.drag(InkSample(1,202,20),True)
+    assert g.lines[0].position == 200
+    g.view = InkBounds(0,0,198,200)
+    var edge = InkSample(1,197,52)
+    assert g.snap(edge,1,10) and edge.x == 197 and edge.y == 50
+    g.arm(GuideAction.REMOVE)
+    assert g.begin(edge,1)
+    g.drag(edge,True)
+    assert len(g.lines) == 1 and not g.snap(edge,1,10)
+    for i in range(1,MAX_GUIDES):
+        g.arm(GuideAction.VERTICAL)
+        var point = InkSample(2,Float64(2*i),17)
+        assert g.begin(point,1)
+        g.drag(point,True)
+    g.arm(GuideAction.VERTICAL)
+    assert g.tool == GuideAction.NONE and len(g.lines) == MAX_GUIDES
+    var tie = InkSample(3,5,13)
+    assert not g.snap(tie,11,10)
+    assert g.snap(tie,10,10) and tie.x == 6 and tie.y == 13
+    print("Construction guide placement, move, cancellation, deletion, ties and bounds passed")
+
+
+def grid_contracts() raises:
+    var grid = DrawingGrid()
+    var p = InkSample(23,27,70,0.6,1)
+    assert not grid.snap(p,10)
+    grid.fit(InkBounds(13,15,156,258),1)
+    assert grid.pitch == 32 and grid.first_x == 1 and grid.first_y == 1
+    assert grid.columns == 4 and grid.rows == 8
+    assert grid.snap(p,10) and p.x == 32 and p.y == 64
+    assert p.id == 23 and p.pressure == 0.6 and p.time == 1
+    p.x = 160
+    assert not grid.snap(p,10) and p.x == 160  # outside clip
+    p.x = 39
+    p.y = 72
+    assert not grid.snap(p,10) and p.x == 39 and p.y == 72
+    grid.fit(InkBounds(0,0,200,200),0.25)
+    assert grid.pitch == 64
+    p.x = 32
+    p.y = 64
+    assert grid.snap(p,10) and p.x == 64
+    grid.spacing = 16
+    grid.fit(InkBounds(0,6,414,712),1)
+    p.x = 409
+    p.y = 192
+    assert grid.snap(p,10) and p.x == 400 and p.y == 192
+    p.y = 7
+    assert grid.snap(p,10) and p.x == 400 and p.y == 16
+    p.x = 409
+    p.y = 7
+    assert not grid.snap(p,10) and p.x == 409 and p.y == 7
+    grid.spacing = 4
+    grid.fit(InkBounds(-95,-65,71,30),3)
+    assert grid.pitch == 4
+    p.x = -6
+    p.y = -4
+    assert grid.snap(p,6) and p.x == -4 and p.y == -4
+    grid.fit(InkBounds(-1e12,-1e12,1e12,1e12),1e-6)
+    assert 0 < grid.columns <= GRID_LINES and 0 < grid.rows <= GRID_LINES
+    grid.fit(InkBounds(0,0,200,200),0)
+    assert not grid.snap(p,10)
+    grid.fit(InkBounds.empty(),1)
+    assert not grid.snap(p,10)
+    grid.spacing = 512
+    grid.fit(InkBounds(0,0,200,200),1)
+    assert not grid.snap(p,10)
+    print("Visible grid pitch, ties, viewport, metadata and bounded lines passed")
+
+
 def main() raises:
+    ruler_contracts()
+    grid_contracts()
     contracts()
     randomized()
     var large = len(argv())>1 and argv()[1] == "--large"

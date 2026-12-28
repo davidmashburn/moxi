@@ -5,6 +5,7 @@ The matching C contract is native/hosts/moxi_app.h. No toolkit types cross it.
 from std.ffi import external_call
 from std.memory import Pointer, stack_allocation
 
+from .compositing import BlendMode
 from .host_documents import DocumentTransfer, IMPORT_REJECT
 from .accessibility import ACTION_PRESS, AccessibilitySnapshot
 
@@ -50,6 +51,7 @@ comptime INK_END = 3
 comptime INK_CANCEL = 4
 comptime INK_PREDICTIONS_CLEAR = 5
 comptime INK_ESTIMATE_UPDATE = 6
+comptime INK_PRESSURE = 2
 comptime INK_PREDICTED = 8
 comptime INK_INVERTED = 32
 
@@ -120,6 +122,10 @@ def begin_active_ink_layer(epoch: UInt64, count: Int) -> Int:
 
 def end_active_ink_layer(completed: Int) -> Bool:
     return external_call["moxi_host_end_active_ink_layer", Int32](UInt64(completed)) != 0
+
+
+def begin_ink_group(percent: Int, mode: BlendMode):
+    external_call["moxi_host_begin_ink_group", NoneType](Int32(percent), Int32(mode.value))
 
 
 def begin_ink_opacity(percent: Int):
@@ -215,6 +221,16 @@ def clip(x: Float32, y: Float32, width: Float32, height: Float32, radius: Float3
     external_call["moxi_host_clip", NoneType](x, y, width, height, radius)
 
 
+def push_transform(a: Float32, b: Float32, c: Float32, d: Float32, tx: Float32, ty: Float32):
+    """Save state and map (x,y) to (a*x+c*y+tx, b*x+d*y+ty)."""
+    external_call["moxi_host_push_transform", NoneType](a,b,c,d,tx,ty)
+
+
+def pop_transform():
+    """Clips and transforms share one graphics state stack."""
+    external_call["moxi_host_pop_clip", NoneType]()
+
+
 def pop_clip():
     external_call["moxi_host_pop_clip", NoneType]()
 
@@ -286,8 +302,15 @@ def linear_gradient(
     )
 
 
-def path_begin():
+def path_begin(even_odd: Bool = False):
     external_call["moxi_host_path_begin", NoneType]()
+    if even_odd:
+        external_call["moxi_host_path_even_odd", NoneType]()
+
+
+def path_clip():
+    """Intersect with the current path until the matching pop_clip."""
+    external_call["moxi_host_path_clip", NoneType]()
 
 
 def path_move(x: Float32, y: Float32):
@@ -317,6 +340,19 @@ def path_close():
     external_call["moxi_host_path_close", NoneType]()
 
 
+def path_disc(x: Float32, y: Float32, radius: Float32, reverse: Bool = False):
+    """Append a circular subpath with four cubic arcs, clockwise in page space."""
+    var r = radius
+    var v = -r if reverse else r
+    var k = Float32(0.5522847498307936)
+    path_move(x+r,y)
+    path_cubic(x+r,y+k*v,x+k*r,y+v,x,y+v)
+    path_cubic(x-k*r,y+v,x-r,y+k*v,x-r,y)
+    path_cubic(x-r,y-k*v,x-k*r,y-v,x,y-v)
+    path_cubic(x+k*r,y-v,x+r,y-k*v,x+r,y)
+    path_close()
+
+
 def path_paint(
     fill: UInt32,
     fill_opacity: Float32,
@@ -327,6 +363,29 @@ def path_paint(
     external_call["moxi_host_path_paint", NoneType](
         fill, fill_opacity, stroke, stroke_width, stroke_opacity,
     )
+
+
+def path_gradient_stop(offset: Float32, color: UInt32):
+    """Add up to four increasing interior colors after path_begin and before filling."""
+    external_call["moxi_host_path_gradient_stop", NoneType](offset,color)
+
+
+def path_gradient(x1: Float32, y1: Float32, x2: Float32, y2: Float32,
+                  start: UInt32, end: UInt32):
+    """Fill and retain the current path. Finish with path_paint or path_paint_rgba."""
+    external_call["moxi_host_path_gradient", NoneType](x1,y1,x2,y2,start,end)
+
+
+def path_radial(x: Float32, y: Float32, ux: Float32, uy: Float32, vx: Float32, vy: Float32,
+                start: UInt32, end: UInt32):
+    """Fill the current path with a disk mapped by two vectors. Retain the path for its border."""
+    external_call["moxi_host_path_radial", NoneType](x,y,ux,uy,vx,vy,start,end)
+
+
+def path_paint_rgba(fill: UInt32, stroke: UInt32 = 0, width: Float32 = 0):
+    """Apply packed alpha exactly once, even on hosts with a separate opacity."""
+    path_paint(fill | 255,Float32(fill & 255)/255,
+               stroke | 255,width,Float32(stroke & 255)/255)
 
 
 def text(id: Int32, x: Float32, y: Float32, width: Float32, height: Float32,

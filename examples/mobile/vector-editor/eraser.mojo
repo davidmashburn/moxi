@@ -1,7 +1,8 @@
-"""A sweep erases complete intersected strokes. Cancel restores the preview."""
+"""Erase whole marks or stage pressure cuts until the complete sweep is available."""
 from std.time import perf_counter_ns
 from moxi_vector.erase_scan import ProgressiveEraser
-from moxi_vector.ink import InkSample
+from moxi_vector.ink import InkSample, InkVertex
+from moxi_vector.trim import Gap
 from moxi_vector.pick import InkSweep, mark_hit, sweep_bounds
 from moxi_vector.studio import Studio
 
@@ -9,6 +10,10 @@ from moxi_vector.studio import Studio
 
 struct Eraser(Movable):
     var selected: Bool
+    var cutting: Bool
+    var diameter: Float32
+    var gaps: List[Gap]
+    var trail: List[InkVertex]
     var active: Bool
     var hits: List[Int]
     var point: InkSample
@@ -18,6 +23,10 @@ struct Eraser(Movable):
     var failed: Bool
 
     def __init__(out self) raises:
+        self.cutting = False
+        self.diameter = 12
+        self.gaps = List[Gap]()
+        self.trail = List[InkVertex]()
         self.selected = False
         self.active = False
         self.hits = List[Int]()
@@ -34,9 +43,11 @@ struct Eraser(Movable):
         self.radius = radius
         self.failed = False
         self.active = True
-        if len(studio.layers[studio.current_layer].slots) >= 8192 or studio.curve_samples_used > 8192:
+        if self.cutting:
+            self.trail.append(InkVertex(point.x,point.y,2*radius))
+        if self.cutting or len(studio.layers[studio.current_layer].slots) >= 8192 or studio.curve_samples_used > 8192:
             try:
-                self.pending = Optional(ProgressiveEraser(studio, point.x, point.y, radius))
+                self.pending = Optional(ProgressiveEraser(studio, point.x, point.y, radius, cutting=self.cutting))
             except:
                 self.fail(studio)
             return False
@@ -48,6 +59,11 @@ struct Eraser(Movable):
         if self.pending:
             try:
                 if self.pending.value().enqueue(point.x, point.y):
+                    if self.cutting and (point.x != self.point.x or point.y != self.point.y):
+                        if len(self.trail) >= 2048:
+                            self.fail(studio)
+                            return False
+                        self.trail.append(InkVertex(point.x,point.y,2*self.radius))
                     self.point = point
                     return False
             except:
@@ -86,7 +102,11 @@ struct Eraser(Movable):
             # Poll the deadline between chunks. Each can visit up to 128
             # candidates or 8192 samples plus the last indivisible mark.
             for _ in range(16384):
-                if self.pending.value().advance(studio, 128, 8192):
+                if self.pending.value().advance(studio, 128, 512 if self.cutting else 8192):
+                    if self.cutting:
+                        self.gaps = self.pending.value().take_gaps(studio)
+                        self.pending = None
+                        return True
                     self.hits = self.pending.value().take_result(studio)
                     self.pending = None
                     for slot in self.hits:
@@ -103,6 +123,8 @@ struct Eraser(Movable):
         self.failed = True
 
     def cancel(mut self, mut studio: Studio):
+        self.trail.clear()
+        self.gaps.clear()
         for slot in self.hits:
             studio.marks[slot].hidden = False
         self.hits = List[Int]()

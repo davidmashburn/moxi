@@ -1,4 +1,5 @@
 """Tap for a corner, drag for opposing tangents. Only Finish enters history."""
+from moxi_vector.gradient import Gradient
 from moxi import app_host as h
 from moxi_vector.bezier import BezierPath, BezierKnot, BezierKind
 from moxi_vector.ink import InkSample
@@ -10,6 +11,7 @@ comptime PEN_CLOSE = 138
 comptime PEN_FINISH = 139
 comptime PEN_FILL = 141
 comptime GUIDE = UInt32(0x2059CDFF)
+comptime HAIRLINE = UInt32(0x263443FF)
 comptime WHITE = UInt32(0xFFFFFFFF)
 
 
@@ -18,7 +20,10 @@ def emit_path(path: BezierPath, x: Float32, y: Float32, scale: Float32):
     h.path_move(x+Float32(first.x)*scale, y+Float32(first.y)*scale)
     for i in range(path.segment_count()):
         var a = path._knots[i]
-        var b = path._knots[(i+1)%path.count()]
+        if i and path._knots[i-1].loop:
+            h.path_close()
+            h.path_move(x+Float32(a.x)*scale,y+Float32(a.y)*scale)
+        var b = path._knots[path.next_index(i)]
         if a.outgoing == BezierKind.CUBIC:
             h.path_cubic(x+Float32(a.out_x)*scale, y+Float32(a.out_y)*scale,
                          x+Float32(b.in_x)*scale, y+Float32(b.in_y)*scale,
@@ -30,18 +35,33 @@ def emit_path(path: BezierPath, x: Float32, y: Float32, scale: Float32):
 
 
 def draw_path(path: BezierPath, x: Float32, y: Float32, scale: Float32,
-              color: UInt32, width: Float64, filled: Bool = False):
+              color: UInt32, width: Float64, filled: Bool = False, outline: UInt32 = 0,
+              ramp: Gradient = Gradient(), wire: Bool = False):
     if path.count() < 2:
         return
-    h.path_begin()
+    h.path_begin(filled and path.even_odd)
     emit_path(path, x, y, scale)
-    if filled:
-        h.path_paint(color,Float32(color & 255)/255,0,0,0)
+    if wire:
+        h.path_paint_rgba(0,HAIRLINE,1)
+    elif filled:
+        var n = ramp.stops.count()
+        for i in range(n):
+            h.path_gradient_stop(Float32(ramp.stops.offsets[i]),ramp.stops.shown(i+1,ramp.stops.colors[i],color))
+        var start = ramp.stops.shown(0,color,color)
+        var stop = ramp.stops.shown(n+1,ramp.end,color)
+        if ramp.radial:
+            h.path_radial(x+Float32(ramp.x)*scale,y+Float32(ramp.y)*scale,
+                          Float32(ramp.u-ramp.x)*scale,Float32(ramp.v-ramp.y)*scale,
+                          Float32(ramp.sx)*scale,Float32(ramp.sy)*scale,start,stop)
+        elif ramp.end:
+            h.path_gradient(x+Float32(ramp.x)*scale,y+Float32(ramp.y)*scale,
+                            x+Float32(ramp.u)*scale,y+Float32(ramp.v)*scale,start,stop)
+        h.path_paint_rgba(0 if ramp.end else color,outline,Float32(width)*scale if outline else 0)
     else:
-        h.path_paint(0,0,color,Float32(width)*scale,Float32(color & 255)/255)
+        h.path_paint_rgba(0,color,Float32(width)*scale)
 
 
-def anchors(path: BezierPath, selected: Int, x: Float32, y: Float32, scale: Float32):
+def anchors(path: BezierPath, selected: Int, x: Float32, y: Float32, scale: Float32, drafting: Bool = False):
     var every = max(1,(path.count()+255)//256)
     for i in range(0,path.count(),every):
         var a = path._knots[i]
@@ -55,6 +75,8 @@ def anchors(path: BezierPath, selected: Int, x: Float32, y: Float32, scale: Floa
     var cx = x+Float32(k.x)*scale
     var cy = y+Float32(k.y)*scale
     for j in range(2):
+        if not drafting and not path.uses_handle(selected,j == 0):
+            continue
         var hx = x+Float32(k.in_x if j == 0 else k.out_x)*scale
         var hy = y+Float32(k.in_y if j == 0 else k.out_y)*scale
         if hx == cx and hy == cy:
@@ -129,10 +151,6 @@ struct Pen(Movable):
             self.draft.revision += 1
         self.active = False
         self.closing = False
-
-    def preview(self, x: Float32, y: Float32, scale: Float32, color: UInt32, width: Float64):
-        draw_path(self.draft,x,y,scale,color,width)
-        anchors(self.draft,self.draft.count()-1,x,y,scale)
 
     def controls(self, x: Float32, y: Float32, width: Float32, idle: Bool,
                  bg: UInt32, fg: UInt32, accent: UInt32, ink: UInt32):

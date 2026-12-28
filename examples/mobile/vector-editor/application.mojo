@@ -2,36 +2,104 @@
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from std.math import cos, sin
-from moxi_vector.svg_import import SvgImportTransform, import_svg_path
+from moxi_vector.svg_document import read_ordinary
+from moxi_vector.svg_markup import SVG_INPUT_BYTES
 from moxi_vector.studio import MAX_PATH_KNOTS
+from moxi_vector.guide import PathMeasure
 from moxi_vector.fill import fill_valid
 from moxi_vector.tilt import TiltState
 from moxi_vector.same_paint import SamePaintScan
+from moxi_vector.arrange import Alignment, arrange, pick_key, MAX_ARRANGE
+from moxi_vector.hit_probe import HitProbe
+from moxi_vector.pick import InkSweep
+import opacity_panel as op
+import trim_panel as trim_ui
+import cut_wire
+import trim_wire
+import width_panel as wp
+import dash_panel as dp
+import contour_panel as contour
+from moxi_vector.symmetry import Mirror, BrushImage, expand_gesture, reflect_gesture, MAX_SOURCE
+import spokes
+import symmetry_wire
+import brush_favorites as favorites
+from brush_favorites import TILT_PRESET, BLOB_PRESET
+import response_panel as rp
+import offset_wire
+import corner_wire
+import knife_panel as blade
+import knife_wire
+import points_panel as pts
+import anchor_wire
+import redraw_panel as rd
+import simplify_panel as simple
+import simplify_wire
+from std.memory import OwnedPointer
+import stamp_panel as stamp_ui
+import along_panel as route_ui
+import blend_panel as bp
+from moxi_vector.blend import compatible
+import sample_panel as sample_ui
+import paint_panel as paint_ui
+import paint_wire
+import width_wire
+from moxi_vector.widths import WIDTH_LIMIT, WidthEdit, Profile, WidthStamp
+import stack_wire
+from moxi_vector.stacking import Depth, STACK_LIMIT
+import arrange_wire
+import arrange_panel as ap
+import path_panel as pp
+import transform_wire
+import palette_panel as palette_ui
+import color_wire
+import bucket_panel as bk
+import builder_panel as bu
+import builder_wire
+import mix_panel as mix_ui
+import boolean_wire
+from moxi_vector.outline import OUTLINE_POINTS
+from moxi_vector.nib import Nib
+from moxi_vector.blob import blob_target, merge_blob
+from moxi_vector.pencil import PencilClosure, PencilMode, pencil_path
+import pencil_panel as pencil_ui
+from moxi_vector.boolean import BooleanOp
+import contour_wire
+import path_wire
+from moxi_vector.refit import smart_delete
+from moxi_vector.reshape import Tangent, PathPatch
 import recovery as log
 import space_label as room
 import replica
 import transform
 import transform_panel as tp
-from radial import RadialDraft
+from patterns import RepeatDraft
 from trace_copy import TraceCopy
 import base
 import shortcuts
 from moxi import host_documents as docs
 from moxi import host_file_export as files
 from moxi_vector.ink import BrushTip, InkSample, InkVertex, InkQuad, ink_quad, LiveInk
-from moxi_vector.visibility import InkBounds, VisibilityCursor
-from moxi_vector.studio import Studio, LayerStyle, MAX_LAYERS, APPEND_MARK, Mark
+from moxi_vector.visibility import InkBounds, VisibilityCursor, paint_position
+from moxi_vector.stacking import STACK_LIMIT
+from moxi.compositing import BlendMode
+from moxi_vector.studio import Studio, Mark, LayerStyle, MAX_LAYERS
+from recent import RecentInk
 from export_svg import Export, ExportIssue, MAX_SVG_BYTES
 from moxi_vector.drawing_svg import has_drawing_metadata
 from raster import Raster
 from eraser import Eraser
+import guides as guide_ui
 from guides import Guides
-from nodes import Nodes, GRIP_OFFSET
-from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL
-from pen import Pen, PEN_BACK, PEN_CANCEL, PEN_CLOSE, PEN_FINISH, PEN_FILL, connect, draw_path, anchors
+from nodes import Nodes, GRIP_OFFSET, EDGE
+import path_type as pt
+import letter_tool as lt
+from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE
+from pen import Pen, PEN_BACK, PEN_CANCEL, PEN_CLOSE, PEN_FINISH, PEN_FILL, connect, draw_path, emit_path, anchors, HAIRLINE
 from moxi_vector.bezier import BezierPath
+import selection as choose
+from moxi_vector.selection_set import Combine
 from selection import Selection
-from camera import Camera, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
+from camera import Camera, Projection, QUARTER, snapped, Contact, HistoryTap, UNDO_FINGERS, REDO_FINGERS
 from std.time import perf_counter_ns
 
 # A partial image ends on a whole mark or group. One oversized mark or
@@ -43,21 +111,39 @@ comptime IDLE_NS = 10_000_000
 comptime CLOCK_STRIDE = 32
 # Leave the entire late-correction window and its neighboring joins live.
 # Splitting opaque display paths can change edge AA. Never split exports.
-comptime LIVE_PREFIX_MARGIN = LiveInk.CORRECTION_WINDOW + 8
+comptime LIVE_PREFIX_MARGIN = LiveInk.CORRECTION_WINDOW + max(8,LiveInk.STEADY_RADIUS+1)
 comptime LIVE_PREFIX_CHUNK = 256
 comptime BATCH_THRESHOLD = LIVE_PREFIX_MARGIN + LIVE_PREFIX_CHUNK
 comptime PRIMARY_IMAGE = 0
 comptime AUXILIARY_IMAGE = 1
 comptime OVERLAY_IMAGE = 2
+comptime MERGE_BLOB = 591
 comptime UPPER_CACHE_THRESHOLD = 1000
 comptime UPPER_PROBE_LIMIT = 32768
+comptime TO_PATH = 334
+comptime OUTLINE_STROKE = 322
+comptime DRAW_BEHIND = 359
+comptime MIRROR = 321
+comptime BEHIND = 306
 comptime UNDO = 101
 comptime REDO = 102
 comptime EXPORT = 103
 comptime SIZE = 104
+comptime ERASE_WHOLE = 391
+comptime ERASE_CUT = 392
+comptime VIEW_OUTLINE = 416
+comptime VIEW_ANGLE = 395
+comptime TURN_LEFT = 396
+comptime TURN_RIGHT = 397
+comptime ERASE_SIZE = 393
 comptime ERASE = 105
 comptime ZOOM = 106
 comptime EDIT = 107
+comptime LAYER_BOTTOM = 405
+comptime LAYER_LOWER = 406
+comptime LAYER_RAISE = 407
+comptime LAYER_TOP = 408
+comptime RELEASE = 441
 comptime LAYERS = 108
 comptime NEW_LAYER = 109
 comptime LAYER_DOWN = 110
@@ -74,7 +160,7 @@ comptime PRESET = 120
 comptime FILL_PRESET = 4
 comptime PEN_PRESET = 5
 comptime SHAPE_PRESET = 6
-comptime TILT_PRESET = 7
+comptime PENCIL_PRESET = 8
 comptime FILES = 130
 comptime PNG = 131
 comptime PNG_SCALE = 132
@@ -123,7 +209,7 @@ def color_name(i: Int) -> String:
         return "Red"
     if i == 4:
         return "Gold"
-    return "Ink"
+    return "Midnight"
 
 
 @fieldwise_init
@@ -133,9 +219,12 @@ struct BrushPreset(ImplicitlyCopyable):
     var color: UInt32
     var smooth: Float64
     var tip: BrushTip
+    var response: rp.Response
 
 
 struct Page(ImplicitlyCopyable):
+    var view: Projection
+    var reflection: BrushImage
     var width: Float32
     var height: Float32
     var scale: Float32
@@ -143,6 +232,8 @@ struct Page(ImplicitlyCopyable):
     var y: Float32
 
     def __init__(out self):
+        self.view = Projection()
+        self.reflection = BrushImage.original()
         self.width = 0
         self.height = 0
         self.x = 0
@@ -160,17 +251,32 @@ struct Page(ImplicitlyCopyable):
         self.x = camera.dx + (w - self.width * self.scale) / 2
         self.y = camera.dy + top + (available - self.height * self.scale) / 2
 
+        self.view = Projection(camera.angle,w/2+camera.dx,(top+bottom)/2+camera.dy)
+
+    def push(self, inverse: Bool = False):
+        if self.view.angle != 0:
+            var c = self.view.c
+            var s = -self.view.s if inverse else self.view.s
+            h.push_transform(c,s,-s,c,(1-c)*self.view.cx+s*self.view.cy,
+                             (1-c)*self.view.cy-s*self.view.cx)
+
+    def pop(self):
+        if self.view.angle != 0:
+            h.pop_transform()
+
     def contains(self, x: Float32, y: Float32) -> Bool:
-        return self.x <= x < self.x + self.width*self.scale and self.y <= y < self.y + self.height*self.scale
+        return (self.x <= self.view.inverse_x(x,y) < self.x+self.width*self.scale
+                and self.y <= self.view.inverse_y(x,y) < self.y+self.height*self.scale)
 
     def sample(self, id: Int, x: Float32, y: Float32, pressure: Float32 = 1, time: Float64 = 0) -> InkSample:
-        return InkSample(id, Float64((x-self.x)/self.scale), Float64((y-self.y)/self.scale), Float64(pressure), time)
+        return InkSample(id, Float64((self.view.inverse_x(x,y)-self.x)/self.scale),
+                         Float64((self.view.inverse_y(x,y)-self.y)/self.scale), Float64(pressure), time)
 
     def px(self, v: InkVertex) -> Float32:
-        return self.x + self.scale * Float32(v.x)
+        return self.x + self.scale * Float32(self.reflection.x(v.x,v.y))
 
     def py(self, v: InkVertex) -> Float32:
-        return self.y + self.scale * Float32(v.y)
+        return self.y + self.scale * Float32(self.reflection.y(v.x,v.y))
 
     def disc(self, v: InkVertex, color: UInt32):
         var d = Float32(v.width)*self.scale
@@ -183,14 +289,49 @@ struct Page(ImplicitlyCopyable):
         h.path_line(self.px(q.d), self.py(q.d))
         h.path_close()
 
+    def nib(self, v: InkVertex):
+        # A single reflection reverses the strip contours. Their discs must
+        # have the same winding so overlaps stay filled under nonzero paint.
+        var reverse = self.reflection.reversed()
+        h.path_disc(self.px(v),self.py(v),Float32(v.width)*self.scale/2,reverse)
+
     def draw(self, points: List[InkVertex], color: UInt32):
-        if len(points) > 1:
+        var translucent = (color & 255) != 255
+        if len(points) > 1 or translucent:
             h.path_begin()
             for i in range(1, len(points)):
                 self.strip(ink_quad(points[i-1], points[i]))
+            if translucent:
+                for point in points:
+                    self.nib(point)
+                h.path_paint_rgba(color)
+                return
             h.path_paint(color, 1, 0, 0, 0)
         for point in points:
             self.disc(point, color)
+
+    def centerline(self, points: List[InkVertex], closed: Bool):
+        var x = self.px(points[0])
+        var y = self.py(points[0])
+        h.path_begin()
+        h.path_move(x,y)
+        var moved = False
+        for i in range(1,len(points)):
+            var u = self.px(points[i])
+            var v = self.py(points[i])
+            h.path_line(u,v)
+            moved = moved or x != u or y != v
+        if closed:
+            h.path_close()
+        h.path_paint_rgba(0,HAIRLINE,1)
+        if not moved:
+            h.ellipse(x-1,y-1,2,2,HAIRLINE)
+
+    def preview_stroke(self, points: List[InkVertex], color: UInt32, wire: Bool):
+        if wire:
+            self.centerline(points,False)
+        else:
+            self.draw_display(points,color)
 
     def draw_display(self, points: List[InkVertex], color: UInt32):
         # DISPLAY ONLY. PNG/export retain draw(). Match live-prefix promotion:
@@ -214,12 +355,15 @@ struct Page(ImplicitlyCopyable):
         self.disc(points[n-1], color)
 
     def solid(self, points: List[InkVertex], color: UInt32):
+        self.closed_polyline(points)
+        h.path_paint_rgba(color)
+
+    def closed_polyline(self, points: List[InkVertex]):
         h.path_begin()
         h.path_move(self.px(points[0]), self.py(points[0]))
         for i in range(1, len(points)):
             h.path_line(self.px(points[i]), self.py(points[i]))
         h.path_close()
-        h.path_paint(color, 1, 0, 0, 0)
 
     def preview_prefix(self, live: LiveInk, color: UInt32, first: Int, stop: Int):
         h.path_begin()
@@ -228,6 +372,31 @@ struct Page(ImplicitlyCopyable):
         h.path_paint(color, 1, 0, 0, 0)
         for i in range(first, stop):
             self.disc(live.points[i], color)
+
+    def broad_contact(self, tip: Nib, p: InkVertex):
+        var u = tip.point(p.width/2,0)
+        var v = tip.point(0,p.width/2)
+        var m = self.reflection
+        rp.impression(self.px(p),self.py(p),
+                      self.scale*Float32(m.a*u.x-m.b*u.y),self.scale*Float32(m.b*u.x+m.d*u.y),
+                      self.scale*Float32(m.a*v.x-m.b*v.y),self.scale*Float32(m.b*v.x+m.d*v.y))
+
+    def broad_preview(self, live: LiveInk, color: UInt32, tip: Nib):
+        if not len(live.points):
+            return
+        h.path_begin()
+        var last = live.points[0]
+        self.broad_contact(tip,last)
+        for i in range(1,len(live.points)):
+            var p = live.points[i]
+            self.strip(tip.strip(last,p))
+            self.broad_contact(tip,p)
+            last = p
+        for p in live.predicted_points:
+            self.strip(tip.strip(last,p))
+            self.broad_contact(tip,p)
+            last = p
+        h.path_paint_rgba(color)
 
     def preview(self, live: LiveInk, color: UInt32, filled: Bool, start: Int = 0):
         if filled and len(live.points) >= 3:
@@ -248,41 +417,18 @@ struct Page(ImplicitlyCopyable):
             self.strip(live.quads[i])
         for q in live.predicted_quads:
             self.strip(q)
+        if (color & 255) != 255:
+            for point in live.points:
+                self.nib(point)
+            for point in live.predicted_points:
+                self.nib(point)
+            h.path_paint_rgba(color)
+            return
         h.path_paint(color, 1, 0, 0, 0)
         for i in range(offset, len(live.points)):
             self.disc(live.points[i], color)
         for point in live.predicted_points:
             self.disc(point, color)
-
-
-@fieldwise_init
-struct SvgStage(Movable, docs.SvgReceiver):
-    var studio: Studio
-    var width: Float64
-    var height: Float64
-    var knots: Int
-
-
-    def page(mut self, width: Float64, height: Float64) -> Bool:
-        if self.width != 0 or not (width >= 1 and width <= base.MAX_PAGE and height >= 1 and height <= base.MAX_PAGE):
-            return False
-        self.width = Float64(Float32(width))
-        self.height = Float64(Float32(height))
-        return True
-
-    def path(mut self, text: String, color: UInt32, filled: Bool, width: Float64,
-             a: Float64, b: Float64, c: Float64, d: Float64, e: Float64, f: Float64) -> Bool:
-        if not self.width:
-            return False
-        try:
-            var curve = import_svg_path(text, SvgImportTransform(a,b,c,d,e,f), filled, MAX_PATH_KNOTS)
-            self.knots += curve.count()
-            if self.knots > 524288:
-                return False
-            self.studio.append_curve(curve^, color, width, 0, record=False, filled=filled)
-            return True
-        except:
-            return False
 
 
 @fieldwise_init
@@ -298,64 +444,6 @@ struct InkPrefix(ImplicitlyCopyable):
     var expected: Int
 
 
-# Below this size favor the ordinary cache and avoid redrawing the same
-# strokes on every warm frame. Keep the boundary stable at the crossover.
-comptime RECENT_MIN_BASE = 1024
-comptime RECENT_MARKS = 8
-comptime RECENT_PER_MARK = 16
-comptime RECENT_POINTS = 64
-
-
-@fieldwise_init
-struct RecentInk(ImplicitlyCopyable):
-    # Keep a few short brush marks outside the backing image. Within one
-    # epoch the cached boundary only moves forward, even across undo/redo.
-    var epoch: UInt64
-    var layer: Int
-    var cursor: Int
-    var marks: Int
-
-    def accepts(self, item: Mark) -> Bool:
-        return (item.layer == self.layer and not item.hidden and not item.filled
-                and item.curve < 0 and item.placement < 0 and 0 < len(item.points) <= RECENT_PER_MARK)
-
-    def prepare(mut self, studio: Studio, epoch: UInt64, flush: Bool) -> Int:
-        var same = self.layer == studio.current_layer and self.epoch == epoch
-        var floor = self.cursor if same else 0
-        self.layer = studio.current_layer
-        self.epoch = epoch
-        self.cursor = studio.cursor
-        self.marks = len(studio.marks)
-        var points = 0
-        if not flush:
-            while self.cursor > floor and self.marks > RECENT_MIN_BASE and studio.cursor-self.cursor < RECENT_MARKS:
-                if studio.history[self.cursor-1] != APPEND_MARK:
-                    break
-                ref mark = studio.marks[self.marks-1]
-                if not self.accepts(mark) or points+len(mark.points) > RECENT_POINTS:
-                    break
-                points += len(mark.points)
-                self.cursor -= 1
-                self.marks -= 1
-        return studio.cursor-self.cursor
-
-    def retains(self, studio: Studio, epoch: UInt64, redo: Bool) -> Bool:
-        if self.epoch != epoch or self.layer != studio.current_layer:
-            return False
-        # More than one input can arrive between paints. Validate the whole
-        # uncached suffix, falling back on very long unpainted bursts.
-        var n = studio.cursor-self.cursor
-        if not 0 <= n <= 2*RECENT_MARKS or len(studio.marks)-self.marks != n:
-            return False
-        for i in range(n):
-            if studio.history[self.cursor+i] != APPEND_MARK or not self.accepts(studio.marks[self.marks+i]):
-                return False
-        if not redo:
-            return n > 0
-        return (studio.can_redo() and studio.history[studio.cursor] == APPEND_MARK
-                and len(studio.undone) > 0 and self.accepts(studio.undone[len(studio.undone)-1]))
-
-
 struct App(h.HostedApp):
     @staticmethod
     def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
@@ -363,14 +451,19 @@ struct App(h.HostedApp):
             return docs.IMPORT_TOO_LARGE
         if has_drawing_metadata(prefix):
             return docs.IMPORT_EDITABLE
+        if size > SVG_INPUT_BYTES:
+            return docs.IMPORT_TOO_LARGE
         return docs.IMPORT_PATHS
 
     @staticmethod
     def import_paths(context: docs.DocumentTransfer) -> Int32:
-        var stage = SvgStage(Studio(), 0, 0, 0)
-        if not context.parse_svg(stage) or not stage.knots:
-            return 0
         try:
+            var stage = read_ordinary(base.DrawingReader(context))
+            if not (stage.width >= 1 and stage.width <= base.MAX_PAGE
+                    and stage.height >= 1 and stage.height <= base.MAX_PAGE):
+                return 0
+            stage.width = Float64(Float32(stage.width))
+            stage.height = Float64(Float32(stage.height))
             var copy = base.CopyCursor()
             while not copy.advance(stage.studio, stage.width, stage.height, context):
                 pass
@@ -403,13 +496,44 @@ struct App(h.HostedApp):
     var selection: Selection
     var tracing: Optional[TraceCopy]
     var matching: Optional[SamePaintScan]
+    var opacity_draft: Int
+    var mode_draft: BlendMode
+    var contour_draft: Optional[contour.ContourPanel]
+    var knife: Optional[blade.KnifePanel]
+    var anchors_draft: Optional[OwnedPointer[pts.PointsPanel]]
+    var redraw: Optional[rd.RedrawPanel]
+    var simplify_draft: Optional[simple.SimplifyPanel]
+    var cycling: Optional[HitProbe]
+    var palette: Optional[palette_ui.PalettePanel]
+    var bucket: Optional[OwnedPointer[bk.BucketPanel]]
+    var builder: Optional[bu.Builder]
+    var mixing: Optional[mix_ui.MixPanel]
+    # Large previews own a Studio only while their panel is open.
+    var stamps: Optional[OwnedPointer[stamp_ui.StampPanel]]
+    var stamp_slot: Int
+    var along: Optional[OwnedPointer[route_ui.AlongPanel]]
+    var blending: Optional[OwnedPointer[bp.BlendPanel]]
+    var sampler: Optional[sample_ui.Sampler]
+    var paint_draft: Optional[paint_ui.PaintPanel]
+    var width_stamp: WidthStamp
+    var width_draft: Optional[wp.WidthPanel]
     var transform_draft: Optional[tp.TransformPanel]
-    var repeating: Optional[RadialDraft]
+    var repeating: Optional[RepeatDraft]
     var focused: Bool
+    var outlines: Bool
+    var outline_cache: Bool
     var showing_layers: Bool
     var showing_brushes: Bool
     var tilt: TiltState
+    var tuning: Bool
+    var favorites: favorites.Favorites
     var presets: List[BrushPreset]
+    var behind: Bool
+    var mirror: Mirror
+    var merge_blobs: Bool
+    var uncached_blob: Int
+    var pencil: PencilClosure
+    var rays: spokes.Spokes
     var preset: Int
     var stylus: Bool
     var pointer: Int
@@ -417,6 +541,7 @@ struct App(h.HostedApp):
     var recent: RecentInk
     var prefix: InkPrefix
     var live_prefix_from: Int
+    var batch_dirty: Bool
     var layer_epoch: UInt64
     var viewport: InkBounds
     var pending_epoch: UInt64
@@ -433,6 +558,7 @@ struct App(h.HostedApp):
     var selection_color: UInt32
     var nodes: Nodes
     var pen: Pen
+    var path_type: Optional[pt.PathType]
     var shape: ShapeTool
     var export_job: Export
     var raster: Raster
@@ -441,28 +567,62 @@ struct App(h.HostedApp):
     var history_tap: HistoryTap
     var paper_top: Float32
     var paper_bottom: Float32
+    var wide_tune: Bool
     var compact_brushes: Bool
 
     def __init__(out self) raises:
+        self.mode_draft = BlendMode.NORMAL
+        self.stamp_slot = 0
+        self.stamps = None
+        self.opacity_draft = 0
         self.selection = Selection()
+        self.contour_draft = None
+        self.bucket = None
+        self.builder = None
+        self.palette = None
+        self.mixing = None
+        self.knife = None
+        self.anchors_draft = None
+        self.redraw = None
+        self.simplify_draft = None
+        self.cycling = None
+        self.along = None
+        self.blending = None
+        self.sampler = None
+        self.paint_draft = None
+        self.width_stamp = WidthStamp()
+        self.width_draft = None
         self.tracing = None
         self.matching = None
         self.transform_draft = None
         self.repeating = None
         self.focused = False
+        self.outlines = False
+        self.outline_cache = False
         self.showing_layers = False
         self.showing_brushes = False
+        self.behind = False
+        self.mirror = Mirror.OFF
+        self.merge_blobs = False
+        self.uncached_blob = -1
+        self.pencil = PencilClosure.disabled()
+        self.rays = spokes.Spokes()
         self.preset = 0
         self.tilt = TiltState()
+        self.tuning = False
+        self.favorites = favorites.Favorites()
         self.presets = List[BrushPreset]()
-        self.presets.append(BrushPreset("Ink", 6, pigment(0), 0, BrushTip.ROUND))
-        self.presets.append(BrushPreset("Sketch", 2, pigment(1), 0.4, BrushTip.ROUND))
-        self.presets.append(BrushPreset("Taper", 12, pigment(0), 0.75, BrushTip.TAPER))
-        self.presets.append(BrushPreset("Angle", 22, pigment(0), 0.5, BrushTip.ANGLED))
-        self.presets.append(BrushPreset("Fill", 22, pigment(4), 0.4, BrushTip.ROUND))
-        self.presets.append(BrushPreset("Pen", 3, pigment(0), 0, BrushTip.ROUND))
-        self.presets.append(BrushPreset("Shape", 3, pigment(4), 0, BrushTip.ROUND))
-        self.presets.append(BrushPreset("Tilt", 22, pigment(0), 0.5, BrushTip.ANGLED))
+        self.presets.append(BrushPreset("Ink", 6, pigment(0), 0, BrushTip.ROUND, rp.Response()))
+        self.presets.append(BrushPreset("Sketch", 2, pigment(1), 0.4, BrushTip.ROUND, rp.Response()))
+        self.presets.append(BrushPreset("Taper", 12, pigment(0), 0.75, BrushTip.TAPER, rp.Response()))
+        self.presets.append(BrushPreset("Angle", 22, pigment(0), 0.5, BrushTip.ANGLED, rp.Response()))
+        self.presets.append(BrushPreset("Fill", 22, pigment(4), 0.4, BrushTip.ROUND, rp.Response()))
+        self.presets.append(BrushPreset("Pen", 3, pigment(0), 0, BrushTip.ROUND, rp.Response()))
+        self.presets.append(BrushPreset("Shape", 3, pigment(4), 0, BrushTip.ROUND, rp.Response()))
+        self.presets.append(BrushPreset("Tilt", 22, pigment(0), 0.5, BrushTip.ANGLED, rp.Response()))
+        self.presets.append(BrushPreset("Pencil", 3, pigment(0), 0.5, BrushTip.ROUND, rp.Response()))
+        self.presets.append(BrushPreset("Blob", 22, pigment(0), 0, BrushTip.ROUND, rp.Response()))
+        self.path_type = None
         self.shape = ShapeTool()
         self.pen = Pen()
         self.copy_cursor = base.CopyCursor()
@@ -477,10 +637,12 @@ struct App(h.HostedApp):
         self.history_tap = HistoryTap()
         self.paper_top = 0
         self.paper_bottom = 0
+        self.wide_tune = False
         self.compact_brushes = False
         self.recent = RecentInk(0, -1, 0, 0)
         self.prefix = InkPrefix(0, 0, 0, 0, -1, 0, 0)
         self.live_prefix_from = 0
+        self.batch_dirty = False
         self.layer_epoch = 1
         self.pending_epoch = 0
         self.cache_upper = False
@@ -508,6 +670,7 @@ struct App(h.HostedApp):
         var loading = self.journal.status == log.WAITING
         var keep_loading = self.journal.refresh(self.studio)
         if not self.journal.writable() and self.busy():
+            self.path_type = None
             # A queued write may fail while a second gesture is in progress.
             # Roll back the preview, leaving the last completed edit exportable.
             self.cancel()
@@ -518,11 +681,35 @@ struct App(h.HostedApp):
                 self.page.width = self.journal.page_width
                 self.page.height = self.journal.page_height
         if self.repeating:
-            self.advance_radial()
+            self.advance_repeat()
             keep_loading = keep_loading or Bool(self.repeating)
         if self.tracing:
             self.advance_trace()
             keep_loading = keep_loading or Bool(self.tracing)
+        if self.stamps:
+            self.stamps.value()[].refresh()
+        if self.simplify_draft and self.simplify_draft.value().pending():
+            try:
+                if self.simplify_draft.value().advance(self.studio):
+                    self.refresh_path_preview()
+                else:
+                    keep_loading = True
+            except:
+                self.cancel()
+                self.status = "Cannot simplify this path"
+        if self.palette and not self.palette.value().mapping.ready():
+            try:
+                self.studio.scan_palette(self.selection.result.slots,self.palette.value().mapping)
+                keep_loading = keep_loading or not self.palette.value().mapping.ready()
+            except:
+                self.palette = None
+                self.status = "Choose up to 32 colors"
+        if self.cycling:
+            self.advance_cycle()
+            keep_loading = keep_loading or Bool(self.cycling)
+        if self.sampler and self.sampler.value().probe:
+            self.advance_sample()
+            keep_loading = keep_loading or (Bool(self.sampler) and Bool(self.sampler.value().probe))
         if self.matching:
             self.advance_match()
             keep_loading = keep_loading or Bool(self.matching)
@@ -543,44 +730,132 @@ struct App(h.HostedApp):
             self.camera.tracking = False
         self.paper_top = top+50
         self.paper_bottom = bottom
+        self.wide_tune = width-16 >= 470 and bottom-self.paper_top < 286
         self.compact_brushes = width-16 < 72*Float32(len(self.presets))
         self.page.fit(self.camera, width, self.paper_top, bottom)
         var page = self.page
-        if page.x != old.x or page.y != old.y or page.scale != old.scale:
+        if page.x != old.x or page.y != old.y or page.scale != old.scale or page.view.angle != old.view.angle:
             self.layer_epoch += 1
-            self.cancel()
-        var min_x = max(Float32(0), page.x)
-        var min_y = max(self.paper_top, page.y)
-        var w = min(width, page.x+page.width*page.scale)-min_x
-        var ht = min(bottom, page.y+page.height*page.scale)-min_y
+            # Both previews live entirely in page coordinates.
+            if not self.along and not self.stamps:
+                self.cancel()
+        # The inverse viewport is a rotated rectangle. Use its enclosing
+        # bounds for the visibility index and the screen clip for exact edges.
+        var low_x = Float32(0)
+        var low_y = self.paper_top
+        var high_x = width
+        var high_y = bottom
+        if page.view.angle != 0:
+            var x = page.view.inverse_x(width/2,(self.paper_top+bottom)/2)
+            var y = page.view.inverse_y(width/2,(self.paper_top+bottom)/2)
+            var rx = (abs(page.view.c)*width+abs(page.view.s)*(bottom-self.paper_top))/2
+            var ry = (abs(page.view.s)*width+abs(page.view.c)*(bottom-self.paper_top))/2
+            low_x = x-rx-1
+            low_y = y-ry-1
+            high_x = x+rx+1
+            high_y = y+ry+1
+        var min_x = max(low_x, page.x)
+        var min_y = max(low_y, page.y)
+        var w = min(high_x, page.x+page.width*page.scale)-min_x
+        var ht = min(high_y, page.y+page.height*page.scale)-min_y
         if w > 0 and ht > 0:
+            if page.view.angle != 0:
+                h.clip(0,self.paper_top,width,bottom-self.paper_top,0)
+                page.push()
             h.rect(min_x, min_y, w, ht, 0, PAPER)
             h.clip(min_x, min_y, w, ht, 0)
             # An unfinished replay may still undo or replace any earlier mark.
             # Wait for its final revision before constructing the first image.
             if self.journal.status != log.WAITING:
-                var lo = page.sample(0, min_x, min_y)
-                var hi = page.sample(0, min_x+w, min_y+ht)
-                self.viewport = InkBounds(lo.x, lo.y, hi.x, hi.y)
+                self.viewport = InkBounds(Float64((min_x-page.x)/page.scale),Float64((min_y-page.y)/page.scale),
+                                          Float64((min_x+w-page.x)/page.scale),Float64((min_y+ht-page.y)/page.scale))
+                self.guides.draw_grid(self.viewport,page.x,page.y,page.scale)
+                # Keep the display paper and grid out of the blend backdrop.
+                var isolated = self.has_blend(0) or (self.opacity_draft and self.mode_draft != BlendMode.NORMAL)
+                if isolated:
+                    h.begin_ink_opacity(100)
                 self.paint(dt)
+                if isolated:
+                    h.end_ink_opacity()
+                if self.preset == PENCIL_PRESET and self.studio.active and self.pencil.target(self.studio.live.points):
+                    var start = self.studio.live.points[0]
+                    pencil_ui.target(page.px(start),page.py(start),self.pencil.radius,
+                              self.pencil.near(self.studio.live.points,Float64(page.scale)))
+                self.guides.draw_lines(self.viewport,page.x,page.y,page.scale)
+                if (self.mirror != Mirror.OFF and not self.nodes.selected and not self.eraser.selected
+                        and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET and not self.sampler):
+                    var cx = page.x+page.width*page.scale/2
+                    var cy = page.y+page.height*page.scale/2
+                    if self.mirror.rotating():
+                        self.rays.guides(self.mirror,page.x,page.y,page.scale,page.width,page.height)
+                    elif self.mirror.value & 1:
+                        h.line(cx,min_y,cx,min_y+ht,1,0x2059CD88)
+                    if not self.mirror.rotating() and self.mirror.value & 2:
+                        h.line(min_x,cy,min_x+w,cy,1,0x2059CD88)
             if self.eraser.active:
+                if self.eraser.cutting:
+                    page.draw(self.eraser.trail,0xF06E454D)
                 var r = Float32(self.eraser.radius)*page.scale
                 var x = page.x+Float32(self.eraser.point.x)*page.scale-r
                 var y = page.y+Float32(self.eraser.point.y)*page.scale-r
                 h.stroke_ellipse(x, y, 2*r, 2*r, 3, PAPER)
                 h.stroke_ellipse(x, y, 2*r, 2*r, 1, CHROME)
             if self.pen.draft.count():
-                self.pen.preview(page.x,page.y,page.scale,self.studio.color,self.studio.diameter)
+                anchors(self.pen.draft,self.pen.draft.count()-1,page.x,page.y,page.scale,drafting=True)
             if self.transform_draft:
                 self.transform_draft.value().overlay(self.studio, page.x, page.y, page.scale,
                                                      Float64(page.width), Float64(page.height))
-            elif self.selection.enabled:
+            elif self.paint_draft and not self.sampler:
+                var offset = self.studio.offset(self.paint_draft.value().slot)
+                self.paint_draft.value().overlay(page.x+page.scale*Float32(offset.x),
+                                                 page.y+page.scale*Float32(offset.y),page.scale)
+            elif self.contour_draft:
+                var offset = self.studio.offset(self.contour_draft.value().slot)
+                self.contour_draft.value().overlay(self.studio,page.x+page.scale*Float32(offset.x),
+                                                   page.y+page.scale*Float32(offset.y),page.scale)
+            elif self.knife:
+                var offset = self.studio.offset(self.knife.value().slot)
+                var local = page
+                local.x += page.scale*Float32(offset.x)
+                local.y += page.scale*Float32(offset.y)
+                ref knife = self.knife.value()
+                if knife.erasing and knife.active:
+                    local.draw(knife.footprint(knife.trail,Float64(page.scale)),0xDE216E90)
+                else:
+                    knife.overlay(local.x,local.y,page.scale)
+            elif self.anchors_draft:
+                var offset = self.studio.offset(self.anchors_draft.value()[].slot)
+                self.anchors_draft.value()[].overlay(page.x+page.scale*Float32(offset.x),
+                                                   page.y+page.scale*Float32(offset.y),page.scale)
+            elif self.redraw:
+                var offset = self.studio.offset(self.redraw.value().slot)
+                self.redraw.value().overlay(self.studio,page.x+page.scale*Float32(offset.x),
+                                            page.y+page.scale*Float32(offset.y),page.scale)
+            elif self.simplify_draft:
+                var offset = self.studio.offset(self.simplify_draft.value().slot)
+                self.simplify_draft.value().overlay(self.studio,page.x+page.scale*Float32(offset.x),
+                                                    page.y+page.scale*Float32(offset.y),page.scale)
+            elif self.width_draft:
+                var offset = self.studio.offset(self.width_draft.value().edit.slot)
+                self.width_draft.value().overlay(page.x+page.scale*Float32(offset.x),
+                                                 page.y+page.scale*Float32(offset.y),page.scale,
+                                                 self.studio.marks[self.width_draft.value().edit.slot].points)
+            elif self.bucket:
+                self.bucket.value()[].overlay(page.x,page.y,page.scale)
+            elif self.builder:
+                self.builder.value().overlay(page.x,page.y,page.scale)
+            elif self.stamps:
+                self.stamps.value()[].overlay(page.x,page.y,page.scale)
+            elif self.selection.enabled and not self.along and not self.blending and not self.mixing and not self.palette:
                 self.selection.overlay(self.studio, page.x, page.y, page.scale)
-            elif self.nodes.slot >= 0:
+            elif self.nodes.slot >= 0 and not self.along and not self.path_type and not self.palette and not self.width_draft and not self.paint_draft and not self.simplify_draft and not self.contour_draft:
                 self.handles(min_x+w)
             if self.pen.active or self.shape.active or self.nodes.active:
                 self.guides.overlay(page.x, page.y, page.scale)
             h.pop_clip()
+            if page.view.angle != 0:
+                page.pop()
+                h.pop_clip()
         if self.raster.active():
             self.paint_strip()
         var exporting = self.export_job.advance(self.studio)
@@ -600,6 +875,16 @@ struct App(h.HostedApp):
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING
+        if self.path_type and self.path_type.value().tool.editing:
+            shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
+            self.path_type.value().tool.editor(width,top,PANEL,PAPER,ACCENT,CHROME)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.shape.letters.editing:
+            shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
+            self.shape.letters.editor(width,top,PANEL,PAPER,ACCENT,CHROME)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
         var keys = Int(shortcuts.ALL) if idle else 0
         if not self.studio.cursor or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
@@ -623,7 +908,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.eraser.finishing or self.tracing or self.matching or self.transform_draft:
+        if self.studio.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -652,11 +937,62 @@ struct App(h.HostedApp):
             title = "Disk full · Export SVG"
         elif self.journal.status == log.FAILED:
             title = "Unsaved · Export SVG"
+        elif self.cycling:
+            title = "Selecting behind…"
+        elif self.bucket:
+            title = self.bucket.value()[].title.copy()
+        elif self.builder:
+            title = self.builder.value().title()
+        elif self.palette:
+            title = self.palette.value().title()
+        elif self.mixing:
+            title = self.mixing.value().title()
+        elif self.path_type:
+            title = self.path_type.value().title
+        elif self.stamps:
+            title = self.stamps.value()[].title.copy()
+        elif self.along:
+            title = self.along.value()[].title.copy()
+        elif self.blending:
+            title = self.blending.value()[].title()
+        elif self.sampler:
+            title = self.sampler.value().title()
+        elif self.opacity_draft:
+            title = String("Layer ",self.studio.current_layer+1)
+        elif self.contour_draft:
+            title = self.contour_draft.value().title()
+        elif self.knife:
+            title = self.knife.value().title
+        elif self.anchors_draft:
+            title = self.anchors_draft.value()[].title()
+        elif self.redraw:
+            title = self.redraw.value().title
+        elif self.simplify_draft:
+            title = self.simplify_draft.value().title()
+        elif self.paint_draft:
+            title = self.paint_draft.value().title()
+        elif self.width_draft and self.width_draft.value().trimming:
+            ref trim = self.width_draft.value().trimming.value()
+            title = trim.title()
+            if (trim.pieces and len(trim.pieces.value().tail)
+                    and self.studio.marks[self.width_draft.value().edit.slot].color & 255 != 255):
+                title = "Two strokes · Overlaps darken"
+        elif not self.width_draft and self.nodes.panel and self.nodes.slot >= 0 and title == "Moxi Ink":
+            var row = Int(self.studio.marks[self.nodes.slot].curve)
+            if row >= 0:
+                title = String("Node ",self.nodes.vertex+1," / ",self.studio.curves[row].count())
+        elif self.width_draft:
+            title = "Stroke width" if self.width_draft.value().available else "Try a smaller width"
+            if self.width_draft.value().available and len(self.width_draft.value().baseline):
+                title = "To ink replaces Pen nodes"
+            if self.width_draft.value().available and self.width_draft.value().profile == Profile.LOCAL:
+                title = "Tap stroke · Drag a dot"
         elif self.transform_draft:
-            title = "Radial repeat" if self.transform_draft.value().radial else "Transform copy"
+            var mode = self.transform_draft.value().mode
+            title = "Grid repeat" if mode == tp.GRID else ("Radial repeat" if mode == tp.RADIAL else "Tap to set pivot")
         elif self.matching:
             ref scan = self.matching.value()
-            title = String("Matching ", scan.position*100//max(1,scan.total_count), "%")
+            title = String("Selecting " if scan.whole_layer else "Matching ", scan.position*100//max(1,scan.total_count), "%")
         elif self.tracing:
             title = "Fitting Pen copy…"
         elif self.eraser.finishing:
@@ -673,6 +1009,12 @@ struct App(h.HostedApp):
             title = String(selection_size, " selected")
         if title == "Moxi Ink" and self.preset == PEN_PRESET and not self.nodes.selected and not self.eraser.selected:
             title = "Tap to place · Drag to curve" if not drafting else String(self.pen.draft.count(), " nodes · Tap first to close")
+        if (title == "Moxi Ink" and self.preset == SHAPE_PRESET and self.shape.letters.selected
+                and not self.nodes.selected and not self.eraser.selected and not self.showing_brushes):
+            title = "Drag to place outlines"
+        if (title == "Moxi Ink" and self.behind and not self.nodes.selected and not self.eraser.selected
+                and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET):
+            title = "Draw behind"
         var right = width - 8
         var step_top = min(Float32(82), (width-16)/8)
         var tool_x = right-step_top*8
@@ -708,7 +1050,7 @@ struct App(h.HostedApp):
         elif title != "Moxi Ink":
             h.rect(0, top+50, width, 30, 0, CHROME)
             h.text(1, 12, top+50, width-24, 30, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
-        var zoom_title = String("2×") if self.camera.zoom == 1 else String("Fit")
+        var zoom_title = String("2×") if self.camera.zoom == 1 and self.camera.angle == 0 else String("Fit")
         h.button(ZOOM, tool_x, top, step_top-4, 44, zoom_title, "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(ZOOM, idle, False)
         var layer_bg = ACCENT if self.showing_layers else PANEL
@@ -741,6 +1083,85 @@ struct App(h.HostedApp):
         h.control_state(FILES, idle and (running or result != files.FILE_EXPORT_PENDING), self.file_menu)
         var rail = min(width-16, Float32(650))
         var left = (width - rail)/2
+        if self.path_type:
+            self.path_type.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.bucket:
+            ref draft = self.bucket.value()[]
+            draft.controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            var gap = (rail+4)/6
+            for i in range(SWATCH_COUNT):
+                var x = left+gap*Float32(i)+(gap-48)/2
+                var selected = draft.color == pigment(i)
+                if selected or not i:
+                    h.rect(x-2,bottom-46,48,48,18,PAPER if selected else 0x767F98FF)
+                h.button(Int32(bk.FIRST+i),x,bottom-44,44,44,color_name(i),"",
+                         h.STYLE_SWATCH,pigment(i),PAPER,16)
+                h.control_state(Int32(bk.FIRST+i),not draft.active,selected)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.builder:
+            self.builder.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.palette:
+            self.palette.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.mixing:
+            self.mixing.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.stamps:
+            self.stamps.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,selection_size,
+                                          self.journal.writable() and self.studio.editable(self.studio.current_layer))
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.along:
+            self.along.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.blending:
+            self.blending.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.sampler:
+            self.sampler.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.opacity_draft:
+            op.controls(self.opacity_draft,style.opacity,self.mode_draft,style.mode,left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.contour_draft:
+            self.contour_draft.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.knife:
+            self.knife.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.anchors_draft:
+            self.anchors_draft.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.redraw:
+            self.redraw.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.simplify_draft:
+            self.simplify_draft.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.paint_draft:
+            self.paint_draft.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
+        if self.width_draft:
+            self.width_draft.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable(),self.width_stamp.ready())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
         if self.transform_draft:
             self.transform_draft.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,Bool(self.repeating))
             h.end()
@@ -758,14 +1179,35 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         if self.nodes.selected:
+            if self.selection.enabled and self.selection.layout.shown and self.selected_slot() >= 0:
+                self.selection.layout.controls(self.studio,selection_size,self.selected_slot(),left,bottom,rail,idle,self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
+                h.end()
+                return keep_loading or exporting or self.pending_total > 0
+            if self.nodes.panel and not self.selection.enabled and self.nodes.slot >= 0:
+                ref mark = self.studio.marks[self.nodes.slot]
+                if mark.curve >= 0:
+                    pp.controls(self.studio.curves[Int(mark.curve)],self.nodes.vertex,mark.filled,
+                                self.nodes.tangent,left,bottom,rail,idle,self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
+                    h.end()
+                    return keep_loading or exporting or self.pending_total > 0
             var first = min(Float32(78), max(Float32(40), (rail-206)/3))
             var lasso = self.selection.enabled
+            if lasso:
+                choose.controls(self.selection.mode,self.selected_slot() >= 0,selecting,
+                                Bool(self.matching) and self.matching.value().whole_layer,
+                                left,bottom,rail,idle,CHROME,PANEL,PAPER,ACCENT)
             var box = lasso and self.selection.rectangular
             var loop = lasso and not box
             var compact = first < 68
-            h.button(POINTS, left, bottom+8, first, 44, "Nodes", icons.EDIT_NODES if compact else "", h.STYLE_TOOL,
-                     PANEL if lasso else ACCENT, PAPER if lasso else CHROME, 14)
-            h.control_state(POINTS, idle, not lasso)
+            if not lasso and self.nodes.can_cycle(self.studio):
+                h.button(BEHIND,left,bottom+8,first,44,"Cancel" if self.cycling else "Behind",
+                         (icons.CANCEL if self.cycling else icons.LAYERS) if compact else "",
+                         h.STYLE_TOOL,ACCENT,CHROME,14)
+                h.control_state(BEHIND,idle or Bool(self.cycling),False)
+            else:
+                h.button(POINTS, left, bottom+8, first, 44, "Nodes", icons.EDIT_NODES if compact else "", h.STYLE_TOOL,
+                         PANEL if lasso else ACCENT, PAPER if lasso else CHROME, 14)
+                h.control_state(POINTS, idle, not lasso)
             h.button(LASSO, left+first+4, bottom+8, first, 44, "Lasso", icons.FREE_SELECT if compact else "", h.STYLE_TOOL,
                      ACCENT if loop else PANEL, CHROME if loop else PAPER, 14)
             h.control_state(LASSO, idle, loop)
@@ -779,7 +1221,11 @@ struct App(h.HostedApp):
             if target >= 0 and not selecting:
                 ref source = self.studio.marks[target]
                 var traceable = not lasso and not source.filled and source.curve < 0 and len(source.points) >= 2
-                var step_copy = (rail+4)/Float32(6 if traceable else 5)
+                var editable_path = not lasso and source.curve >= 0
+                var outline = not lasso and not source.filled
+                var fill_path = not lasso and source.curve < 0 and source.filled
+                var tools = 7 if lasso else (6 if traceable or editable_path or fill_path else 5)
+                var step_copy = (rail+4)/Float32(tools+Int(outline))
                 var narrow = step_copy < 88
                 var y_copy = bottom-46
                 h.rect(left-8, y_copy-6, rail+16, 56, 12, CHROME)
@@ -789,16 +1235,34 @@ struct App(h.HostedApp):
                 h.button(MIRROR_Y, left+2*step_copy, y_copy, step_copy-4, 44, "Mirror T/B", icons.MIRROR_VERTICALLY if narrow else "", h.STYLE_TOOL, PANEL, PAPER, 14)
                 h.button(tp.SHOW, left+3*step_copy, y_copy, step_copy-4, 44,
                          "Transform", icons.TRANSFORM if narrow else "", h.STYLE_TOOL, PANEL, PAPER, 14)
-                h.control_state(tp.SHOW, copy_ready, False)
-                var matching = Bool(self.matching)
+                h.control_state(tp.SHOW, idle and self.journal.writable() and selection_size <= replica.COPY_MARKS, False)
+                var matching = Bool(self.matching) and not self.matching.value().whole_layer
                 h.button(SAME_RGB, left+4*step_copy, y_copy, step_copy-4, 44,
                          "Cancel" if matching else "Same RGB", (icons.CANCEL if matching else icons.SAMPLE_COLOR) if narrow else "",
                          h.STYLE_TOOL, PANEL, PAPER, 14)
                 h.control_state(SAME_RGB, idle or matching, False)
+                if lasso:
+                    h.button(ap.SHOW,left+5*step_copy,y_copy,step_copy-4,44,"Align","",h.STYLE_TOOL,ACCENT,CHROME,14)
+                    h.control_state(ap.SHOW,idle and self.journal.writable(),False)
+                    h.button(bk.SHOW,left+6*step_copy,y_copy,step_copy-4,44,"Bucket",
+                             icons.FILL if narrow else "",h.STYLE_TOOL,PANEL,PAPER,14)
+                    h.control_state(bk.SHOW,idle and self.journal.writable(),False)
+                if editable_path:
+                    h.button(pp.SHOW, left+5*step_copy, y_copy, step_copy-4, 44,
+                             "Path", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
+                    h.control_state(pp.SHOW,idle and self.journal.writable(),False)
+                if fill_path:
+                    h.button(TO_PATH,left+5*step_copy,y_copy,step_copy-4,44,"To path",
+                             icons.TRACE if step_copy < 64 else "",h.STYLE_TOOL,ACCENT,CHROME,14)
+                    h.control_state(TO_PATH,idle and self.journal.writable() and self.studio.can_promote(target),False)
                 if traceable:
                     h.button(PEN_COPY, left+5*step_copy, y_copy, step_copy-4, 44,
                              "Cancel" if self.tracing else "Pen copy", (icons.CANCEL if self.tracing else icons.TRACE) if step_copy < 72 else "", h.STYLE_TOOL, PANEL, PAPER, 14)
                     h.control_state(PEN_COPY, copy_ready or Bool(self.tracing), False)
+                if outline:
+                    h.button(OUTLINE_STROKE,left+Float32(tools)*step_copy,y_copy,step_copy-4,44,
+                             "Outline",icons.OUTLINE if step_copy < 68 else "",h.STYLE_TOOL,PANEL,PAPER,14)
+                    h.control_state(OUTLINE_STROKE,idle and self.journal.writable() and self.studio.can_expand(target),False)
                 h.control_state(DUPLICATE, copy_ready, False)
                 h.control_state(MIRROR_X, copy_ready, False)
                 h.control_state(MIRROR_Y, copy_ready, False)
@@ -811,9 +1275,13 @@ struct App(h.HostedApp):
                 h.button(SELECTION_WELL, x, bottom+8, 44, 44, "Selection color", "",
                          h.STYLE_COLOR_WELL, color, PAPER, 0)
                 h.control_state(SELECTION_WELL, idle and self.journal.writable(), False)
-                var midpoint = not lasso and self.studio.marks[target].curve >= 0
+                var midpoint = editable_path and not self.studio.curves[Int(source.curve)].compound()
+                var combinable = (lasso and selection_size == 2 and self.studio.can_combine(
+                    self.selection.result.slots[1],self.selection.result.slots[0]))
+                var joinable = lasso and selection_size == 2 and self.join_ends() >= 0
+                var pressure = not lasso and source.curve < 0 and not source.filled
                 var button = min(Float32(44), (rail-3*first-72)/3)
-                var extra = (button+4)*Float32(2 if midpoint else 1)
+                var extra = (button+4)*Float32(2 if midpoint or pressure or joinable or combinable else 1)
                 var room = left+rail-x-48-extra
                 h.button(DELETE_SELECTION, left+rail-button, bottom+8, button, 44,
                          "Delete selection", icons.DELETE, h.STYLE_TOOL, PANEL, PAPER, 14)
@@ -822,9 +1290,22 @@ struct App(h.HostedApp):
                 h.button(APPLY_COLOR, x+48, bottom+8, room, 44,
                          apply, icons.CONFIRM if room < Float32(102 if lasso else 60) else "", h.STYLE_TOOL, ACCENT, CHROME, 14)
                 h.control_state(APPLY_COLOR, idle and self.journal.writable() and self.selection_color != 0, False)
+                if combinable:
+                    h.button(ap.COMBINE,left+rail-2*button-4,bottom+8,button,44,
+                             "Mix","",h.STYLE_TOOL,PANEL,PAPER,13)
+                    h.control_state(ap.COMBINE,idle and self.journal.writable(),False)
+                if joinable:
+                    h.button(pp.JOIN,left+rail-2*button-4,bottom+8,button,44,
+                             "Join","",h.STYLE_TOOL,PANEL,PAPER,13)
+                    h.control_state(pp.JOIN,idle and self.journal.writable(),False)
+                if pressure:
+                    h.button(wp.SHOW,left+rail-2*button-4,bottom+8,button,44,
+                             "Width",icons.BRUSH if button < 42 else "",h.STYLE_TOOL,PANEL,PAPER,13)
+                    h.control_state(wp.SHOW,idle and self.journal.writable() and len(source.points) <= WIDTH_LIMIT,False)
                 if midpoint:
                     h.button(INSERT_NODE, left+rail-2*button-4, bottom+8, button, 44,
-                             "Insert midpoint", icons.INSERT, h.STYLE_TOOL, PANEL, PAPER, 14)
+                             "Insert here" if self.nodes.insertion.segment >= 0 else "Insert midpoint",
+                             icons.INSERT, h.STYLE_TOOL, PANEL, PAPER, 14)
                     h.control_state(INSERT_NODE, idle and self.journal.writable(), False)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
@@ -842,6 +1323,23 @@ struct App(h.HostedApp):
             self.brush_controls(left, bottom, rail, idle)
         elif self.preset == SHAPE_PRESET and not self.eraser.selected:
             self.shape.controls(left, bottom, rail, idle, PANEL, PAPER, ACCENT, CHROME)
+        if self.eraser.selected:
+            var cell = min(Float32(116),rail*0.29)
+            for i in range(2):
+                var chosen = self.eraser.cutting == (i == 1)
+                var key = Int32(ERASE_WHOLE+i)
+                h.button(key,left+cell*Float32(i),bottom+8,cell-4,44,
+                         "Whole" if i == 0 else "Cut ink","",h.STYLE_TOOL,
+                         ACCENT if chosen else PANEL,CHROME if chosen else PAPER,14)
+                h.control_state(key,idle,chosen)
+            var start = left+2*cell
+            var d = self.eraser.diameter
+            h.text(2,start,bottom+8,42,44,String(Int(d)),14,align=h.ALIGN_CENTER,color=PAPER)
+            h.slider(ERASE_SIZE,start+44,bottom+8,rail-2*cell-44,44,
+                     "Eraser diameter",(d-4)/60,ACCENT,PANEL)
+            h.control_state(ERASE_SIZE,idle,False)
+            h.end()
+            return keep_loading or selecting or exporting or self.pending_total > 0
         var step = min(Float32(48), max(Float32(36), (rail-100)/(SWATCH_COUNT+1)))
         for i in range(SWATCH_COUNT):
             var x = left + Float32(i)*step
@@ -859,6 +1357,10 @@ struct App(h.HostedApp):
                  h.STYLE_COLOR_WELL, self.studio.color, PAPER, 0)
         h.control_state(COLOR_WELL, idle, False)
         var start = well + 54
+        if self.shape.letters.selected and self.preset == SHAPE_PRESET and not self.showing_brushes:
+            h.text(8,start,bottom+8,left+rail-start,44,"Outlines",13,color=PAPER)
+            h.end()
+            return keep_loading or selecting or exporting or self.pending_total > 0
         var d = Float32(self.studio.diameter)
         var tool_size = max(Float32(12), d) if self.eraser.selected else d
         h.ellipse(start+12-tool_size/2, bottom+30-tool_size/2, tool_size, tool_size, PAPER)
@@ -868,9 +1370,19 @@ struct App(h.HostedApp):
         h.end()
         return keep_loading or selecting or exporting or self.pending_total > 0
 
+    def push_boundary(self, layer: Int, wire: Bool) -> Bool:
+        ref boundary = self.studio.layers[layer].boundary
+        if wire or not boundary.count():
+            return False
+        h.path_begin(boundary.even_odd)
+        emit_path(boundary,self.page.x,self.page.y,self.page.scale)
+        h.path_clip()
+        return True
+
     def paint_range(self, first: Int, stop: Int, var skip: Int,
                     limited: Bool = False, inside_group: Bool = False,
                     exporting: Bool = False, finish: Int = -1) -> Int:
+        var wire = self.outline_cache and not exporting
         # All refinements in this frame share a deadline. Never divide
         # a mark or a committed transparency group across publications.
         var remaining = PAINT_POINTS if self.interactive_paint or inside_group or self.paint_deadline == 0 else MAX_IDLE_POINTS
@@ -878,7 +1390,7 @@ struct App(h.HostedApp):
         var painted = False
         var base = 0
         for i in range(first, stop):
-            ref layer = self.studio.layers[i]
+            ref layer = self.studio.layers[self.studio.order.at(i)]
             if finish >= 0 and base >= finish:
                 return finish
             var limit = len(layer.slots) if finish < 0 else min(len(layer.slots), finish-base)
@@ -889,10 +1401,12 @@ struct App(h.HostedApp):
                 continue
             if limited and (remaining <= 0 or (painted and self.paint_deadline > 0 and Int(perf_counter_ns()) >= self.paint_deadline)):
                 return base + start
-            if limited and self.interactive_paint and layer.style.opacity < 100 and not inside_group:
+            if limited and self.interactive_paint and layer.style.grouped() and not inside_group:
                 return base + start
-            if layer.style.opacity < 100 and not inside_group:
-                h.begin_ink_opacity(layer.style.opacity)
+            if layer.style.grouped() and not inside_group:
+                h.begin_ink_group(layer.style.opacity,layer.style.mode)
+            var clipped = self.push_boundary(self.studio.order.at(i),wire)
+            var paused = False
             # Use the actual paper clip in document coordinates. Two view
             # points cover antialiasing, with a guard for Float32 transforms.
             var guard = 2.0/Float64(self.page.scale) + 1e-6*max(
@@ -911,39 +1425,128 @@ struct App(h.HostedApp):
                         indexed = False
                 ref mark = self.studio.marks[layer.slots[pos]]
                 if not mark.hidden:
-                    if limited and (inside_group or layer.style.opacity == 100):
+                    if limited and (inside_group or not layer.style.grouped()):
                         if remaining <= 0:
-                            return base + pos
+                            paused = True
+                            break
                         if clock_check <= 0:
                             if painted and self.paint_deadline > 0 and Int(perf_counter_ns()) >= self.paint_deadline:
-                                return base + pos
+                                paused = True
+                                break
                             clock_check = CLOCK_STRIDE
                         clock_check -= 1
-                    var cost = (self.studio.curve_info[Int(mark.curve)].samples
+                    var cost = (self.studio.curve_info[Int(mark.curve)].sample_count()
                                 if mark.curve >= 0 else len(mark.points))
+                    var converting = (mark.curve >= 0 and not exporting and self.width_draft
+                                      and self.width_draft.value().edit.slot == layer.slots[pos])
+                    var sculpting = (not exporting and self.redraw and self.redraw.value().ink
+                        and self.redraw.value().available and not self.redraw.value().original
+                        and self.redraw.value().slot == layer.slots[pos])
+                    var reducing = (not exporting and self.simplify_draft and self.simplify_draft.value().count
+                        and self.simplify_draft.value().available and not self.simplify_draft.value().original
+                        and self.simplify_draft.value().slot == layer.slots[pos])
+                    if reducing:
+                        cost = len(self.simplify_draft.value().kept)
+                    if sculpting:
+                        cost = len(self.redraw.value().stroke)
+                    if converting:
+                        cost = len(self.width_draft.value().preview)
+                    if (not exporting and self.contour_draft and self.contour_draft.value().available
+                            and not self.contour_draft.value().original and self.contour_draft.value().slot == layer.slots[pos]):
+                        cost = self.contour_draft.value().samples
                     if limited and self.interactive_paint and cost > PAINT_POINTS:
-                        return base + pos
+                        paused = True
+                        break
                     var positioned = self.page
                     if mark.placement >= 0:
                         var delta = self.studio.offset(layer.slots[pos])
                         positioned.x += positioned.scale*Float32(delta.x)
                         positioned.y += positioned.scale*Float32(delta.y)
-                    if mark.curve >= 0:
-                        draw_path(self.studio.curves[Int(mark.curve)], positioned.x, positioned.y,
-                                  positioned.scale, mark.color, self.studio.curve_info[Int(mark.curve)].width, mark.filled)
+                    var displayed = mark.color
+                    if not exporting and self.palette and not self.palette.value().original:
+                        displayed = self.palette.value().mapping.paint(layer.slots[pos],mark.color)
+                    if sculpting:
+                        positioned.preview_stroke(self.redraw.value().stroke,mark.color,wire)
+                    elif reducing:
+                        positioned.preview_stroke(self.simplify_draft.value().kept,mark.color,wire)
+                    elif converting and not wire:
+                        positioned.draw_display(self.width_draft.value().preview,mark.color)
+                    elif mark.curve >= 0:
+                        var style = self.studio.path_paint(layer.slots[pos])
+                        style.color = displayed
+                        if not exporting and not self.sampler and self.paint_draft and self.paint_draft.value().slot == layer.slots[pos]:
+                            style = self.paint_draft.value().value
+                        if (not exporting and self.mixing and self.mixing.value().showing()
+                                and (self.mixing.value().hidden == layer.slots[pos]
+                                     or self.mixing.value().target == layer.slots[pos])):
+                            ref mix = self.mixing.value()
+                            if mix.parts:
+                                ref parts = mix.parts.value()
+                                if mix.upper == layer.slots[pos]:
+                                    for i in range(len(parts.front)):
+                                        draw_path(parts.front[i],positioned.x,positioned.y,positioned.scale,
+                                                  style.color,style.width,True,style.outline,style.ramp,wire)
+                                else:
+                                    for i in range(len(parts.back)):
+                                        draw_path(parts.back[i],positioned.x,positioned.y,positioned.scale,
+                                                  style.color,style.width,True,style.outline,style.ramp,wire)
+                            elif mix.target == layer.slots[pos]:
+                                draw_path(mix.path,positioned.x,positioned.y,positioned.scale,
+                                          style.color,style.width,True,style.outline,style.ramp,wire)
+                        elif (not exporting and self.contour_draft and self.contour_draft.value().available
+                                and not self.contour_draft.value().original and self.contour_draft.value().slot == layer.slots[pos]):
+                            if self.contour_draft.value().expands():
+                                style.filled = True
+                            draw_path(self.contour_draft.value().path, positioned.x, positioned.y,
+                                      positioned.scale, style.color, style.width, style.filled, style.outline,style.ramp,wire)
+                        elif (not exporting and self.knife and self.knife.value().visible()
+                                and self.knife.value().slot == layer.slots[pos]):
+                            ref pieces = self.knife.value().pieces
+                            for i in range(len(pieces)):
+                                draw_path(pieces[i],positioned.x,positioned.y,positioned.scale,
+                                          style.color,style.width,True,style.outline,style.ramp,wire)
+                        elif (not exporting and self.anchors_draft and self.anchors_draft.value()[].slot == layer.slots[pos]):
+                            draw_path(self.anchors_draft.value()[].edit.path,positioned.x,positioned.y,
+                                      positioned.scale,style.color,style.width,style.filled,style.outline,style.ramp,wire)
+                        elif (not exporting and self.redraw and self.redraw.value().available
+                                and not self.redraw.value().original and self.redraw.value().slot == layer.slots[pos]):
+                            draw_path(self.redraw.value().path, positioned.x, positioned.y,
+                                      positioned.scale, style.color, style.width, style.filled, style.outline,style.ramp,wire)
+                        elif (not exporting and self.simplify_draft and self.simplify_draft.value().available
+                                and not self.simplify_draft.value().original and self.simplify_draft.value().slot == layer.slots[pos]):
+                            draw_path(self.simplify_draft.value().fit.value().path, positioned.x, positioned.y,
+                                      positioned.scale, style.color, style.width, style.filled, style.outline,style.ramp,wire)
+                        else:
+                            draw_path(self.studio.curves[Int(mark.curve)], positioned.x, positioned.y,
+                                      positioned.scale, style.color, style.width, style.filled, style.outline,style.ramp,wire)
+                    elif wire:
+                        positioned.centerline(mark.points,mark.filled)
                     elif mark.filled:
-                        positioned.solid(mark.points, mark.color)
+                        positioned.solid(mark.points, displayed)
                     elif exporting:
                         positioned.draw(mark.points, mark.color)
+                    elif (self.width_draft and self.width_draft.value().edit.slot == layer.slots[pos]
+                          and self.width_draft.value().trimming and self.width_draft.value().trimming.value().pieces):
+                        ref pieces = self.width_draft.value().trimming.value().pieces.value()
+                        positioned.draw_display(pieces.primary,mark.color)
+                        if len(pieces.tail):
+                            positioned.draw_display(pieces.tail,mark.color)
+                    elif (self.width_draft and self.width_draft.value().changed
+                          and self.width_draft.value().edit.slot == layer.slots[pos]):
+                        positioned.draw_display(self.width_draft.value().preview,mark.color)
                     else:
-                        positioned.draw_display(mark.points, mark.color)
+                        positioned.draw_display(mark.points, displayed)
                     remaining -= cost
                     painted = True
                     if cost >= 256:
                         clock_check = 0
                 pos += 1
-            if layer.style.opacity < 100 and not inside_group:
+            if clipped:
+                h.pop_clip()
+            if layer.style.grouped() and not inside_group:
                 h.end_ink_opacity()
+            if paused:
+                return base+pos
             base += limit
         return base
 
@@ -999,22 +1602,32 @@ struct App(h.HostedApp):
         h.button(PNG, left+half, y+4*step, half-6, row, label, "", h.STYLE_TOOL, ACCENT, CHROME, 13)
         h.control_state(PNG, ready, False)
 
+    def can_cache_live(self) -> Bool:
+        # Only cache a prefix once fitting on lift is no longer possible.
+        return (self.studio.active and (not self.behind or not self.studio.layers[self.studio.current_layer].style.grouped())
+                and self.preset != FILL_PRESET and self.studio.color & 255 == 255
+                and len(self.studio.live.points) > BATCH_THRESHOLD
+                and (self.preset != BLOB_PRESET or len(self.studio.live.points) > OUTLINE_POINTS)
+                and (self.preset != PENCIL_PRESET or len(self.studio.live.points) > MAX_PATH_KNOTS))
+
     def cached_range(mut self, first: Int, stop: Int, count: Int, image: Int,
-                     appendable: Bool, inside_group: Bool = False):
+                     appendable: Bool, inside_group: Bool = False, offset: Int = 0, insert_at: Int = -1):
         # Append display-only prefix ordinals after committed slots in the existing
         # active-layer image. The mutable tail includes every correctable sample.
-        var separate = self.studio.layers[self.studio.current_layer].style.opacity < 100
+        var separate = self.opacity_draft > 0 or self.studio.layers[self.studio.current_layer].style.grouped()
         var live_image = AUXILIARY_IMAGE if separate else PRIMARY_IMAGE
         var stable = 0
-        if (image == live_image and len(self.studio.live.points) > BATCH_THRESHOLD
-                and self.studio.active and self.studio.layers[self.studio.current_layer].style.visible
-                and self.studio.layers[self.studio.current_layer].style.opacity > 0 and self.preset != FILL_PRESET
-                and self.studio.color & 255 == 255):
+        if (image == live_image and self.can_cache_live()
+                and self.studio.layers[self.studio.current_layer].style.visible
+                and self.studio.layers[self.studio.current_layer].style.opacity > 0):
             stable = max(0, len(self.studio.live.points)-LIVE_PREFIX_MARGIN)//LIVE_PREFIX_CHUNK*LIVE_PREFIX_CHUNK
         if image != PRIMARY_IMAGE and count == 0 and stable == 0:
             return
         var promoting = self.prefix.slot >= 0 and image == self.prefix.image
         var cache_count = self.prefix.expected+1+stable if promoting else count+stable
+        # Caches are screen-aligned. Composite with the parent rotation
+        # undone, then reapply it only to marks drawn on the cache surface.
+        self.page.push(inverse=True)
         var skip: Int
         if image == PRIMARY_IMAGE:
             skip = h.begin_ink_layer(self.layer_epoch, cache_count)
@@ -1022,40 +1635,61 @@ struct App(h.HostedApp):
             skip = h.begin_active_ink_layer(self.layer_epoch, cache_count)
         else:
             skip = h.begin_upper_ink_layer(self.layer_epoch, cache_count)
+        if skip >= 0:
+            self.page.push()
+        else:
+            self.page.pop()
         var promoted = promoting and skip == self.prefix.expected
         var done: Int
         if promoting and skip > 0 and not promoted:
+            self.page.pop()
             # Unrecognized prefix. Close the update and redraw from the model.
             if image == PRIMARY_IMAGE:
                 _ = h.end_ink_layer(0)
             else:
                 _ = h.end_active_ink_layer(0)
+            self.page.pop()
             self.invalidate_prefix()
             _ = self.paint_range(first, stop, 0, False, inside_group, finish=count)
             return
         if promoted:
             ref mark = self.studio.marks[self.prefix.slot]
+            var clipped = self.push_boundary(mark.layer,self.outline_cache)
             self.page.display_tail(mark.points, mark.color, self.prefix.points)
+            if clipped:
+                h.pop_clip()
             done = count
+        elif insert_at >= 0:
+            done = self.paint_inserted(first,insert_at,max(0,skip),count,skip >= 0)
         else:
-            done = self.paint_range(first, stop, min(count, max(0, skip)), skip >= 0, inside_group, finish=count)
+            # The host counts only this image's ordinals, even when it starts
+            # partway through a layer. Paint uses absolute range positions.
+            done = self.paint_range(first, stop, offset+min(count, max(0, skip)), skip >= 0,
+                                    inside_group, finish=offset+count)-offset
         if promoting:
             self.prefix.slot = -1
             self.prefix.points = 0
         if skip >= 0:
             var completed = done
             if done == count and stable > 0:
+                var clipped = self.push_boundary(self.studio.current_layer,self.outline_cache)
                 var prefix_from = 0 if promoting else max(0, skip-count)
                 while prefix_from < stable:
                     var prefix_stop = min(stable, prefix_from+LIVE_PREFIX_CHUNK)
-                    self.page.preview_prefix(self.studio.live, self.studio.color, prefix_from, prefix_stop)
+                    for i in range(self.mirror.count()):
+                        var view = self.page
+                        view.reflection = self.brush_image(i)
+                        view.preview_prefix(self.studio.live,self.studio.color,prefix_from,prefix_stop)
                     prefix_from = prefix_stop
+                if clipped:
+                    h.pop_clip()
                 completed = count+stable
                 self.prefix = InkPrefix(self.layer_epoch, self.studio.revision, image,
                                         self.studio.current_layer, -1, stable, completed)
                 self.live_prefix_from = stable
             if promoted:
                 completed = cache_count
+            self.page.pop()
             var ok: Bool
             if image == PRIMARY_IMAGE:
                 ok = h.end_ink_layer(completed)
@@ -1063,6 +1697,7 @@ struct App(h.HostedApp):
                 ok = h.end_active_ink_layer(completed)
             else:
                 ok = h.end_upper_ink_layer(completed)
+            self.page.pop()
             if ok and promoted:
                 # Convert virtual segment ordinals back to committed mark count.
                 if not h.relabel_ink_layer(image, self.layer_epoch, completed, count+stable):
@@ -1070,7 +1705,10 @@ struct App(h.HostedApp):
             if not ok:
                 if image == live_image:
                     self.live_prefix_from = 0
-                done = self.paint_range(first, stop, 0, False, inside_group, finish=count)
+                if insert_at >= 0:
+                    done = self.paint_inserted(first,insert_at,0,count,False)
+                else:
+                    done = self.paint_range(first, stop, offset, False, inside_group, finish=offset+count)-offset
         if done < count:
             self.pending_total += count
             self.pending_from += done
@@ -1084,13 +1722,56 @@ struct App(h.HostedApp):
         elif appendable:
             self.overlay_start = 0
 
+    def has_blend(self, first: Int) -> Bool:
+        for i in range(first,len(self.studio.layers)):
+            var style = self.studio.layers[self.studio.order.at(i)].style
+            if style.visible and style.mode != BlendMode.NORMAL:
+                return True
+        return False
+
+    def paint_upper(mut self, first: Int, image: Int):
+        # Cache the largest reusable run. A blended layer needs the current
+        # backdrop, so only its unblended source may occupy an upper image.
+        var stop = len(self.studio.layers)
+        var lo = first
+        var hi = first
+        var count = 0
+        var i = first
+        while i < stop:
+            var start = i
+            var total = 0
+            while i < stop:
+                ref layer = self.studio.layers[self.studio.order.at(i)]
+                var blended = layer.style.visible and layer.style.mode != BlendMode.NORMAL
+                if blended and i > start:
+                    break
+                total += len(layer.slots)
+                i += 1
+                if blended:
+                    break
+            if total > count:
+                lo = start
+                hi = i
+                count = total
+        if count == 0:
+            return
+        _ = self.paint_range(first,lo,0)
+        var style = self.studio.layers[self.studio.order.at(lo)].style
+        var source = style.visible and style.mode != BlendMode.NORMAL
+        if source:
+            h.begin_ink_group(style.opacity,style.mode)
+        self.cached_range(lo,hi,count,image,False,source)
+        if source:
+            h.end_ink_opacity()
+        _ = self.paint_range(hi,stop,0)
+
     def expensive_upper_stack(self, first: Int) -> Bool:
         # Probe once per camera or content change. This only selects a paint
         # strategy. A miss never discards artwork from the actual draw pass.
         var needed = UPPER_CACHE_THRESHOLD
         var remaining = UPPER_PROBE_LIMIT
         for i in range(first, len(self.studio.layers)):
-            ref layer = self.studio.layers[i]
+            ref layer = self.studio.layers[self.studio.order.at(i)]
             var n = len(layer.slots)
             if not layer.style.visible or not n:
                 continue
@@ -1118,7 +1799,141 @@ struct App(h.HostedApp):
         self.prefix.points = 0
         self.layer_epoch += 1
 
+    def draw_batch(self, batch: Studio):
+        for i in range(len(batch.marks)):
+            ref mark = batch.marks[i]
+            if mark.curve >= 0:
+                var paint = batch.path_paint(i)
+                draw_path(batch.curves[Int(mark.curve)],self.page.x,self.page.y,self.page.scale,
+                          paint.color,paint.width,paint.filled,paint.outline,paint.ramp)
+            elif mark.filled:
+                self.page.solid(mark.points,mark.color)
+            else:
+                self.page.draw_display(mark.points,mark.color)
+
+    def isolate_edit(self, slot: Int) -> Bool:
+        return (len(self.studio.marks) >= UPPER_CACHE_THRESHOLD
+                and self.studio.marks[slot].layer == self.studio.current_layer)
+
+    def paint_between(self, index: Int, before: Int, inside: Bool):
+        if self.bucket or (self.stamps and self.stamps.value()[].replacing and self.stamps.value()[].ready()):
+            var clipped = self.push_boundary(self.studio.current_layer,self.outline_cache)
+            if self.bucket:
+                self.draw_batch(self.bucket.value()[].tool.batch)
+            else:
+                self.draw_batch(self.stamps.value()[].batch)
+            if clipped:
+                h.pop_clip()
+        else:
+            var end = self.palette.value().stop if self.palette else before+1
+            _ = self.paint_range(index,index+1,before,False,inside,finish=end)
+
+    def paint_inserted(self, index: Int, before: Int, var start: Int, count: Int, limited: Bool) -> Int:
+        # One logical position covers the whole preview. A replacement
+        # consumes the guide, while a bucket adds one position before it.
+        if start < before:
+            start = self.paint_range(index,index+1,start,limited,True,finish=before)
+            if start < before:
+                return start
+        if start == before:
+            self.paint_between(index,before,True)
+            start += 1
+        var added = 1 if self.bucket else 0
+        return added+self.paint_range(index,index+1,start-added,limited,True,finish=count-added)
+
+    def paint_isolated(mut self, slot: Int, index: Int):
+        # The modal tool fixes paint order until it closes. A short palette
+        # span can include intervening unselected marks in the same order.
+        var active = self.studio.current_layer
+        var stop = len(self.studio.layers)
+        var before = self.palette.value().first if self.palette else paint_position(self.studio.layers[active].slots,slot)
+        var resume = self.palette.value().stop if self.palette else (before if self.bucket else before+1)
+        var after = len(self.studio.layers[active].slots)-resume
+        var lower = 0
+        var upper = 0
+        for i in range(index):
+            lower += len(self.studio.layers[self.studio.order.at(i)].slots)
+        for i in range(index+1,stop):
+            upper += len(self.studio.layers[self.studio.order.at(i)].slots)
+        var style = self.studio.layers[active].style
+        if not style.grouped():
+            self.cached_range(0,index+1,lower+before,PRIMARY_IMAGE,False)
+            self.paint_between(index,before,False)
+            if self.has_blend(index+1):
+                self.cached_range(index,index+1,after,AUXILIARY_IMAGE,False,offset=resume)
+                self.paint_upper(index+1,OVERLAY_IMAGE)
+            else:
+                self.cached_range(index,stop,after+upper,AUXILIARY_IMAGE,False,offset=resume)
+            return
+        # Four ranges compete for three images. Only redraw a short range
+        # directly. If all four are busy, refine the active group as one
+        # image, leaving the other two images intact across adjustments.
+        var least = min(min(lower,upper),min(before,after))
+        var combine = least > 16
+        var direct_lower = not combine and lower == least
+        var direct_upper = not combine and not direct_lower and upper == least
+        if direct_lower:
+            _ = self.paint_range(0,index,0)
+        else:
+            self.cached_range(0,index,lower,PRIMARY_IMAGE,False)
+        h.begin_ink_group(style.opacity,style.mode)
+        if combine:
+            if self.batch_dirty:
+                # A zero count discards the old image without publishing
+                # artwork. The next begin starts at ordinal zero.
+                if h.begin_active_ink_layer(self.layer_epoch,0) >= 0:
+                    _ = h.end_active_ink_layer(0)
+                self.batch_dirty = False
+            if self.palette:
+                self.cached_range(index,index+1,resume+after,AUXILIARY_IMAGE,False,True)
+            else:
+                self.cached_range(index,index+1,before+1+after,AUXILIARY_IMAGE,False,True,insert_at=before)
+        else:
+            var direct_before = not direct_lower and not direct_upper and before == least
+            if direct_before:
+                _ = self.paint_range(index,index+1,0,False,True,finish=before)
+            else:
+                self.cached_range(index,index+1,before,PRIMARY_IMAGE if direct_lower else AUXILIARY_IMAGE,False,True)
+            self.paint_between(index,before,True)
+            if direct_lower or direct_upper or direct_before:
+                self.cached_range(index,index+1,after,OVERLAY_IMAGE if direct_upper else AUXILIARY_IMAGE,False,True,resume)
+            else:
+                _ = self.paint_range(index,index+1,resume,False,True)
+        h.end_ink_opacity()
+        if direct_upper:
+            _ = self.paint_range(index+1,stop,0)
+        elif upper:
+            self.paint_upper(index+1,OVERLAY_IMAGE)
+
+    def preview_slot(self) -> Int:
+        if self.paint_draft:
+            return self.paint_draft.value().slot
+        if self.contour_draft:
+            return self.contour_draft.value().slot
+        if self.width_draft:
+            return self.width_draft.value().edit.slot
+        if self.knife:
+            return self.knife.value().slot
+        if self.anchors_draft:
+            return self.anchors_draft.value()[].slot
+        return self.redraw.value().slot if self.redraw else self.simplify_draft.value().slot
+
+    def refresh_path_preview(mut self):
+        var slot = self.preview_slot()
+        if self.isolate_edit(slot):
+            self.batch_dirty = True
+        else:
+            self.layer_epoch += 1
+
     def paint(mut self, dt: Float32):
+        # Color and width controls need the painted artwork for comparison.
+        # Include mode changes when a draft opens or closes in the cache key.
+        var wire = (self.outlines and not self.bucket and not self.stamps and not self.along and not self.path_type and not self.palette and not self.paint_draft
+                    and not self.width_draft and not self.opacity_draft
+                    and not (self.contour_draft and self.contour_draft.value().expands()))
+        if wire != self.outline_cache:
+            self.outline_cache = wire
+            self.invalidate_prefix()
         # A slow callback may include a missed frame. Keep the budget fixed.
         # A zero-delta startup tick still uses the small fixed point limit.
         self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active
@@ -1131,58 +1946,172 @@ struct App(h.HostedApp):
         ):
             self.invalidate_prefix()
         self.live_prefix_from = 0
-        var index = self.studio.current_layer
-        var style = self.studio.layers[index].style
-        var separate = style.visible and style.opacity < 100
+        var active = self.studio.current_layer
+        var index = self.studio.order.position(active)
+        var style = self.studio.layers[active].style
+        # Keep the active layer isolated for the whole gesture, even at
+        # 100%. Slider ticks only recomposite cached images. Export reads Studio.
+        var separate = style.visible and (self.behind or style.grouped() or self.opacity_draft > 0)
+        if self.opacity_draft:
+            style.opacity = self.opacity_draft
+            style.mode = self.mode_draft
         var stop = index if separate else index+1
         var count = 0
         for i in range(stop):
-            count += len(self.studio.layers[i].slots)
+            count += len(self.studio.layers[self.studio.order.at(i)].slots)
         self.pending_total = 0
         self.pending_from = 0
         if self.pending_epoch != self.layer_epoch:
             self.overlay_start = 0
             self.pending_epoch = self.layer_epoch
             self.cache_upper = self.expensive_upper_stack(index+1)
+        self.uncached_blob = -1
+        if self.bucket or (self.stamps and self.stamps.value()[].replacing) or (self.palette and self.palette.value().first >= 0):
+            self.paint_isolated(self.selection.result.slots[0],index)
+            return
+        if self.paint_draft or self.contour_draft or self.width_draft or self.knife or self.redraw or self.anchors_draft or self.simplify_draft:
+            var slot = self.preview_slot()
+            if self.isolate_edit(slot):
+                self.paint_isolated(slot,index)
+                return
         # Bake recent ink before adding a live prefix to the same image.
-        var flush = (self.studio.active and len(self.studio.live.points) > BATCH_THRESHOLD
-                     and self.preset != FILL_PRESET and self.studio.color & 255 == 255)
-        var tail = self.recent.prepare(self.studio, self.layer_epoch, flush)
-        var boundary = len(self.studio.layers[index].slots)-tail
+        var tail = self.recent.prepare(self.studio,self.layer_epoch,self.can_cache_live())
+        # Leave the last mergeable silhouette out of the cache. A series
+        # of strokes can grow it past the normal 16-node recent-mark cap.
+        # Do not move a cache boundary while a live prefix owns ordinals.
+        if (self.merging() and not self.prefix.points and not self.can_cache_live()
+                and len(self.studio.layers[active].slots) >= UPPER_CACHE_THRESHOLD):
+            self.uncached_blob = blob_target(self.studio)
+            if self.uncached_blob >= 0:
+                tail = max(tail,1)
+        var boundary = len(self.studio.layers[active].slots)-tail
         if not separate:
             count -= tail
         self.cached_range(0, stop, count, PRIMARY_IMAGE, not separate)
+        if separate and style.grouped():
+            h.begin_ink_group(style.opacity,style.mode)
+        if self.behind and self.studio.active and style.visible:
+            self.paint_live()
         if separate:
-            h.begin_ink_opacity(style.opacity)
             self.cached_range(index, index+1, boundary, AUXILIARY_IMAGE, True, True)
         if tail:
             _ = self.paint_range(index, index+1, boundary, False, separate)
-        if self.studio.active and style.visible:
-            self.page.preview(self.studio.live, self.studio.color, self.preset == FILL_PRESET, self.live_prefix_from)
+        if self.path_type and style.visible and not self.path_type.value().tool.editing:
+            var clipped = self.push_boundary(active,self.outline_cache)
+            draw_path(self.path_type.value().path,self.page.x,self.page.y,self.page.scale,
+                      self.studio.color,self.studio.diameter,True)
+            if clipped:
+                h.pop_clip()
+        var filling = Bool(self.stamps) and Bool(self.stamps.value()[].fill)
+        if (self.along or self.stamps) and not filling and style.visible:
+            var clipped = self.push_boundary(active,self.outline_cache)
+            if self.along:
+                self.draw_batch(self.along.value()[].batch)
+            else:
+                self.draw_batch(self.stamps.value()[].batch)
+            if clipped:
+                h.pop_clip()
+        if self.blending and style.visible:
+            var clipped = self.push_boundary(active,self.outline_cache)
+            self.blending.value()[].draw(self.page.x,self.page.y,self.page.scale)
+            if clipped:
+                h.pop_clip()
+        if not self.behind and self.studio.active and style.visible:
+            self.paint_live()
+        if self.pen.draft.count() >= 2 and style.visible:
+            var clipped = self.push_boundary(active,self.outline_cache)
+            draw_path(self.pen.draft,self.page.x,self.page.y,self.page.scale,self.studio.color,self.studio.diameter)
+            if clipped:
+                h.pop_clip()
         if self.shape.active and style.visible:
+            var clipped = self.push_boundary(active,self.outline_cache)
             self.shape.preview(self.page.x, self.page.y, self.page.scale, self.studio.color, self.studio.diameter)
-        if separate:
+            if clipped:
+                h.pop_clip()
+        if separate and style.grouped():
             h.end_ink_opacity()
+        if filling:
+            # Pattern fill creates its own normal layer just above this one.
+            ref draft = self.stamps.value()[]
+            ref boundary = draft.fill.value().boundary
+            h.path_begin(boundary.even_odd)
+            emit_path(boundary,self.page.x,self.page.y,self.page.scale)
+            h.path_clip()
+            self.draw_batch(draft.batch)
+            h.pop_clip()
         if not self.cache_upper:
             _ = self.paint_range(index+1, len(self.studio.layers), 0)
         else:
-            # No opacity group surrounds these layers. Composite them over
-            # live ink, preserving each layer's own group and paint order.
-            var upper_count = 0
-            for upper in range(index+1, len(self.studio.layers)):
-                upper_count += len(self.studio.layers[upper].slots)
-            self.cached_range(index+1, len(self.studio.layers), upper_count,
-                              OVERLAY_IMAGE if separate else AUXILIARY_IMAGE, False)
+            self.paint_upper(index+1,OVERLAY_IMAGE if separate else AUXILIARY_IMAGE)
+
+    def brush_image(self, index: Int) -> BrushImage:
+        return self.mirror.image(index,self.rays.cx(self.mirror,self.page.width),
+                                 self.rays.cy(self.mirror,self.page.height))
+
+    def show_symmetry(self) -> Bool:
+        return self.mirror != Mirror.OFF and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET
+
+    def paint_live(self):
+        var clipped = self.push_boundary(self.studio.current_layer,self.outline_cache)
+        var closing = (self.preset == PENCIL_PRESET and
+                       self.pencil.near(self.studio.live.points,Float64(self.page.scale)))
+        for i in range(self.mirror.count()):
+            var view = self.page
+            view.reflection = self.brush_image(i)
+            if (self.preset == BLOB_PRESET and self.presets[self.preset].response.roundness < 100
+                    and len(self.studio.live.points) <= OUTLINE_POINTS):
+                view.broad_preview(self.studio.live,self.studio.color,self.presets[self.preset].response.nib())
+                continue
+            if closing:
+                if self.pencil.mode == PencilMode.SOLID:
+                    view.solid(self.studio.live.points,self.studio.color)
+                else:
+                    view.closed_polyline(self.studio.live.points)
+                    h.path_paint_rgba(0,self.studio.color,Float32(self.studio.diameter)*view.scale)
+                continue
+            view.preview(self.studio.live,self.studio.color,self.preset == FILL_PRESET,self.live_prefix_from)
+
+        if clipped:
+            h.pop_clip()
+
+    def width_brush(self) -> Bool:
+        return favorites.supported(self.preset)
 
     def brush_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
         var y = bottom-98
+        if self.tuning:
+            self.favorites.controls(left,y-Float32(150 if self.preset == BLOB_PRESET and not self.wide_tune else 50),
+                                    rail,idle,CHROME,PANEL,PAPER,ACCENT)
+            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.preset == BLOB_PRESET,self.wide_tune)
+            return
         var lift = Float32(50 if self.compact_brushes else 0)
-        h.rect(left-8, y-8-lift, rail+16, 120+lift, 14, CHROME)
+        var snap_height = Float32(50 if self.guides.enabled else 0)
+        var extra = snap_height+Float32(50 if self.show_symmetry() else 0)
+        if self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET:
+            extra += 50
+        h.rect(left-8, y-8-lift-extra, rail+16, 120+lift+extra, 14, CHROME)
+        if self.show_symmetry():
+            self.rays.controls(self.mirror,left,y-lift-50-snap_height,rail,idle,CHROME,PANEL,PAPER,ACCENT)
+        if self.preset == PENCIL_PRESET:
+            pencil_ui.controls(self.pencil,left,y-lift-extra,rail,idle,CHROME,PANEL,PAPER,ACCENT)
+        elif self.preset == BLOB_PRESET:
+            var width = min(Float32(144),rail/3)
+            h.button(MERGE_BLOB,left,y-lift-extra,width,44,"Merge","",h.STYLE_TOOL,
+                     ACCENT if self.merge_blobs else PANEL,CHROME if self.merge_blobs else PAPER,14)
+            h.control_state(MERGE_BLOB,idle,self.merge_blobs)
+            var label = String("Matching top fill" if self.merging() else
+                               "Separate for Mirror" if self.merge_blobs and self.mirror != Mirror.OFF else
+                               "Separate behind" if self.merge_blobs and self.behind else
+                               "Opaque fills only" if self.merge_blobs else "Separate shapes")
+            h.text(8,left+width+12,y-lift-extra,rail-width-12,44,label,14,color=PAPER)
+        if self.guides.enabled:
+            self.guides.controls(left,y-lift-50,rail,idle,CHROME,PANEL,PAPER,ACCENT)
         for i in range(len(self.presets)):
-            # On narrow phones, keep the four nibs together above construction tools.
-            var second = self.compact_brushes and i >= FILL_PRESET
-            var start = FILL_PRESET if second else 0
-            var stop = FILL_PRESET if self.compact_brushes and not second else len(self.presets)
+            # Keep both rows at five wide on a phone.
+            var split = (len(self.presets)+1)//2
+            var second = self.compact_brushes and i >= split
+            var start = split if second else 0
+            var stop = split if self.compact_brushes and not second else len(self.presets)
             var step = (rail+4)/Float32(stop-start)
             var row = y if second else y-lift
             var chosen = i == self.preset
@@ -1191,12 +2120,26 @@ struct App(h.HostedApp):
             h.button(Int32(PRESET+i), left+step*Float32(i-start), row, step-4, 44, self.presets[i].name,
                      "", h.STYLE_TOOL, bg, fg, 14)
             h.control_state(Int32(PRESET+i), idle, chosen)
-        var amount = String("Smooth ", Int(self.studio.smooth*100 + 0.5), "%")
-        h.text(4, left+8, y+50, 116, 44, amount, 14, weight=h.WEIGHT_BOLD, color=PAPER)
-        h.slider(SMOOTH, left+128, y+50, max(Float32(20), rail-238), 44,
+        var label = Float32(48 if rail < 400 else 124)
+        var amount = String("Smooth " if rail >= 400 else "",Int(self.studio.smooth*100+0.5),"%")
+        if self.width_brush():
+            var caption = String("Tune  ",amount) if rail >= 400 else String("Tune")
+            h.button(rp.SHOW,left,y+50,label-4,44,caption,"",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(rp.SHOW,idle,False)
+        else:
+            h.text(4,left+8,y+50,label-8,44,amount,14,weight=h.WEIGHT_BOLD,color=PAPER)
+        var active = self.mirror != Mirror.OFF and not self.mirror.rotating()
+        var mode = "Stop" if self.mirror.rotating() else "Both" if self.mirror == Mirror.BOTH else "Flip X" if self.mirror == Mirror.X else "Flip Y" if self.mirror == Mirror.Y else "Mirror"
+        h.button(MIRROR,left+rail-212,y+50,60,44,mode,"",h.STYLE_TOOL,
+                 ACCENT if active else PANEL,CHROME if active else PAPER,14)
+        h.control_state(MIRROR,idle and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET,active)
+        h.button(sample_ui.SHOW,left+rail-148,y+50,44,44,"Eyedropper",icons.SAMPLE_COLOR,
+                 h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(sample_ui.SHOW,idle and self.studio.visible_count() > 0,False)
+        h.slider(SMOOTH,left+label,y+50,max(Float32(20),rail-label-218),44,
                  "Smoothing", Float32(self.studio.smooth), ACCENT, PANEL)
         h.control_state(SMOOTH, idle, False)
-        h.button(SNAP, left+rail-96, y+50, 44, 44, "Snap to anchors and centers", icons.TARGET,
+        h.button(SNAP, left+rail-96, y+50, 44, 44, "Snapping", icons.TARGET,
                  h.STYLE_TOOL, ACCENT if self.guides.enabled else PANEL, CHROME if self.guides.enabled else PAPER, 14)
         h.control_state(SNAP, idle, self.guides.enabled)
         h.button(FOCUS, left+rail-44, y+50, 44, 44, "Hide tools", icons.EXPAND,
@@ -1204,6 +2147,8 @@ struct App(h.HostedApp):
         h.control_state(FOCUS, idle and self.journal.writable(), False)
 
     def choose_brush(mut self, next_index: Int):
+        self.tuning = False
+        self.rays.picking = False
         self.presets[self.preset].color = self.studio.color
         self.presets[self.preset].diameter = self.studio.diameter
         self.presets[self.preset].smooth = self.studio.smooth
@@ -1217,30 +2162,74 @@ struct App(h.HostedApp):
 
     def below_panel(self, y: Float32) -> Bool:
         return ((self.file_menu and y >= room.file_layout(self.paper_top, self.paper_bottom).top)
+                or (not self.focused and self.nodes.panel and self.nodes.slot >= 0
+                    and not self.selection.enabled and y >= self.paper_bottom-104)
+                or (not self.focused and self.selection.layout.shown and self.selected_slot() >= 0
+                    and y >= self.paper_bottom-Float32(154 if self.selection.layout.combining else (54 if self.selection.layout.transferring else 104)))
+                or (not self.focused and self.selection.enabled and not self.selection.layout.shown
+                    and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
-                or (self.showing_layers and y >= self.paper_bottom-52)
-                or (self.showing_brushes and y >= self.paper_bottom-Float32(156 if self.compact_brushes else 106))
+                or (self.showing_layers and y >= self.paper_bottom-Float32(152 if len(self.studio.layers) > 1 else 102))
+                or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
+                    Float32(156 if self.compact_brushes else 106)+Float32(50 if self.guides.enabled else 0)
+                    +Float32(50 if self.show_symmetry() else 0)+Float32(50 if self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET else 0)))
                 or (self.preset == SHAPE_PRESET and not self.focused and not self.nodes.selected
-                    and not self.eraser.selected and y >= self.paper_bottom-55))
+                    and not self.showing_layers and not self.showing_brushes and not self.file_menu
+                    and not self.eraser.selected and y >= self.paper_bottom-self.shape.height()))
 
     def layer_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
         var index = self.studio.current_layer
         var n = len(self.studio.layers)
         var style = self.studio.layers[index].style
         var y = bottom-44
-        h.rect(left-8, y-8, rail+16, 112, 12, CHROME)
+        var pos = self.studio.order.position(index)
+        var extra = Float32(50 if n > 1 else 0)
+        h.rect(left-8, y-58-extra, rail+16, 162+extra, 12, CHROME)
+        if n > 1:
+            var width = (rail+4)/4
+            var ready = idle and self.journal.writable()
+            h.button(LAYER_BOTTOM,left,y-100,width-4,44,"Bottom","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.button(LAYER_LOWER,left+width,y-100,width-4,44,"Lower","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.button(LAYER_RAISE,left+2*width,y-100,width-4,44,"Raise","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.button(LAYER_TOP,left+3*width,y-100,width-4,44,"Top","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(LAYER_BOTTOM,ready and pos > 0,False)
+            h.control_state(LAYER_LOWER,ready and pos > 0,False)
+            h.control_state(LAYER_RAISE,ready and pos+1 < n,False)
+            h.control_state(LAYER_TOP,ready and pos+1 < n,False)
+        var deg = self.camera.angle*90/QUARTER
+        var caption = String("View ", Int(deg+Float32(0.5 if deg >= 0 else -0.5)), "°")
+        var start = left+98
+        h.button(VIEW_OUTLINE,left,y-50,92,44,"Preview" if self.outlines else "Outline","",h.STYLE_TOOL,
+                 ACCENT if self.outlines else PANEL,CHROME if self.outlines else PAPER,14)
+        h.control_state(VIEW_OUTLINE,idle,self.outlines)
+        if rail >= 420:
+            h.text(6,start+4,y-50,96,44,caption,14,weight=h.WEIGHT_BOLD,color=PAPER)
+            start += 98
+        h.button(TURN_LEFT,start,y-50,48,44,"−90°","",h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(TURN_LEFT,idle,False)
+        h.slider(VIEW_ANGLE,start+54,y-50,left+rail-start-108,44,"View angle",(deg+180)/360,ACCENT,PANEL)
+        h.control_state(VIEW_ANGLE,idle,False)
+        h.button(TURN_RIGHT,left+rail-48,y-50,48,44,"+90°","",h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(TURN_RIGHT,idle,False)
         h.button(LAYER_DOWN, left, y, 50, 44, "↓", "", h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(LAYER_DOWN, idle and index > 0, False)
+        h.control_state(LAYER_DOWN, idle and pos > 0, False)
         h.button(LAYER_UP, left+54, y, 50, 44, "↑", "", h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(LAYER_UP, idle and index+1 < n, False)
-        var title = String("Layer ", index+1, " of ", n)
-        h.text(3, left+116, y, rail-202, 44, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
+        h.control_state(LAYER_UP, idle and pos+1 < n, False)
+        var title = String("Layer " if rail >= 390 else "L", index+1, " · ", pos+1, "/", n)
+        if self.studio.layers[index].boundary.count():
+            var width = min(Float32(86),rail-194)
+            if rail >= 396:
+                h.text(3,left+110,y,rail-198-width,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
+            h.button(RELEASE,left+rail-84-width,y,width,44,"Release","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(RELEASE,idle and self.journal.writable() and self.studio.editable(index),False)
+        else:
+            h.text(3, left+116, y, rail-202, 44, title, 14, weight=h.WEIGHT_BOLD, color=PAPER)
         h.button(NEW_LAYER, left+rail-78, y, 78, 44, "+ Layer", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
         h.control_state(NEW_LAYER, idle and self.journal.writable() and n < MAX_LAYERS, False)
-        var step = (rail+4)/3
+        var step = (rail+4)/5
         var show = String("Hide") if style.visible else String("Show")
         var lock = String("Unlock") if style.locked else String("Lock")
-        var opacity = String("Opacity ", style.opacity, "%")
+        var opacity = String("Opacity " if step >= 115 else "",style.opacity,"%")
         h.button(VISIBILITY, left, y+50, step-4, 44, show, "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(VISIBILITY, idle and self.journal.writable(), not style.visible)
         h.button(LOCK, left+step, y+50, step-4, 44, lock, "", h.STYLE_TOOL, PANEL, PAPER, 14)
@@ -1248,17 +2237,50 @@ struct App(h.HostedApp):
         h.button(OPACITY, left+2*step, y+50, step-4, 44, opacity, "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(OPACITY, idle and self.journal.writable(), False)
 
+        h.button(op.SHOW,left+3*step,y+50,step-4,44,"Adjust opacity" if step >= 128 else "Adjust",
+                 "",h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(op.SHOW,idle and self.journal.writable(),False)
+
+        h.button(DRAW_BEHIND,left+4*step,y+50,step-4,44,"Draw behind" if step >= 108 else "Below","",
+                 h.STYLE_TOOL,ACCENT if self.behind else PANEL,CHROME if self.behind else PAPER,14)
+        h.control_state(DRAW_BEHIND,idle and (self.behind or len(self.studio.layers[index].slots) <= STACK_LIMIT),self.behind)
+
     def layer_action(mut self, id: Int32):
-        self.nodes.slot = -1
+        self.nodes.deselect()
         var index = self.studio.current_layer
         var style = self.studio.layers[index].style
         if id == LAYERS:
             self.showing_brushes = False
             self.showing_layers = not self.showing_layers
             return
+        if id == RELEASE:
+            if not self.showing_layers or not self.journal.writable():
+                return
+            var record = log.release_record(index)
+            if not self.journal.admit(len(record)):
+                return
+            try:
+                self.studio.release_clip(index)
+                self.journal.write(record^)
+                self.layer_epoch += 1
+                self.status = "Clip released"
+            except:
+                self.status = "Choose an editable clipped layer"
+            return
+        var pos = self.studio.order.position(index)
+        if LAYER_BOTTOM <= Int(id) <= LAYER_TOP:
+            if not self.showing_layers:
+                return
+            var target = (0 if id == LAYER_BOTTOM else len(self.studio.layers)-1 if id == LAYER_TOP
+                          else pos-1 if id == LAYER_LOWER else pos+1)
+            if self.journal.reorder(self.studio,index,target):
+                self.layer_epoch += 1
+                self.status = "Moxi Ink"
+            return
         if id == LAYER_UP or id == LAYER_DOWN:
-            var next_index = index + (1 if id == LAYER_UP else -1)
-            if 0 <= next_index < len(self.studio.layers):
+            var adjacent = pos + (1 if id == LAYER_UP else -1)
+            if 0 <= adjacent < len(self.studio.layers):
+                var next_index = self.studio.order.at(adjacent)
                 if self.export_job.editable:
                     self.export_job.cancel()
                 self.studio.current_layer = next_index
@@ -1271,6 +2293,9 @@ struct App(h.HostedApp):
             style.visible = not style.visible
         elif id == LOCK:
             style.locked = not style.locked
+        elif id == op.APPLY:
+            style.opacity = self.opacity_draft
+            style.mode = self.mode_draft
         elif id == OPACITY:
             style.opacity = 50 if style.opacity == 100 else (25 if style.opacity == 50 else 100)
         if self.journal.admit(log.STYLE_BYTES) and self.studio.change_layer(index, style):
@@ -1285,6 +2310,15 @@ struct App(h.HostedApp):
             anchors(self.studio.curves[row],self.nodes.vertex,
                     self.page.x+Float32(delta.x)*self.page.scale,
                     self.page.y+Float32(delta.y)*self.page.scale,self.page.scale)
+            var target = self.nodes.insertion
+            if 0 <= target.segment < self.studio.curves[row].segment_count():
+                var p = self.studio.curves[row]._segment(target.segment).at(target.t)
+                var cx = self.page.x+Float32(p.x+delta.x)*self.page.scale
+                var cy = self.page.y+Float32(p.y+delta.y)*self.page.scale
+                h.ellipse(cx-8,cy-8,16,16,0xFFFFFFFF)
+                h.stroke_ellipse(cx-7,cy-7,14,14,2,0x2059CDFF)
+                h.rect(cx-4,cy-1,8,2,1,0x2059CDFF)
+                h.rect(cx-1,cy-4,2,8,1,0x2059CDFF)
             return
         ref points = self.studio.marks[self.nodes.slot].points
         var last_x = Float32(-10000)
@@ -1320,12 +2354,18 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
         if end and self.nodes.moved and self.nodes.slot >= 0:
             var curve = self.studio.marks[self.nodes.slot].curve >= 0
-            if not self.journal.admit(log.KNOT_BYTES if curve else log.POINT_BYTES):
+            var size = log.KNOT_BYTES if curve else log.POINT_BYTES
+            if self.nodes.grip == EDGE:
+                size = path_wire.PAIR_BYTES
+            if not self.journal.admit(size):
                 self.nodes.cancel(self.studio)
                 self.layer_epoch += 1
                 return
         if end and self.nodes.finish(self.studio):
-            if self.studio.marks[self.nodes.slot].curve >= 0:
+            if self.nodes.grip == EDGE:
+                var patch = self.studio.patches[self.studio.patch_cursor-1].after
+                self.journal.write(path_wire.encode(self.nodes.slot,patch))
+            elif self.studio.marks[self.nodes.slot].curve >= 0:
                 self.journal.knot(self.studio.knot_edits[self.studio.knot_cursor-1])
             else:
                 self.journal.point(self.studio.edits[self.studio.edit_cursor-1])
@@ -1334,8 +2374,9 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
 
     def busy(self) -> Bool:
-        return (self.shape.active or self.pen.active or self.studio.active or self.eraser.active
-                or self.nodes.active or self.selection.active or Bool(self.tracing) or Bool(self.matching) or Bool(self.transform_draft))
+        return (Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
+                or self.nodes.active or self.selection.active or Bool(self.tracing) or Bool(self.matching) or Bool(self.transform_draft)
+                or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
     def select_to(mut self, point: InkSample, end: Bool):
         self.selection.drag(point, end)
@@ -1343,6 +2384,60 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
 
     def cancel(mut self):
+        self.close_stamps()
+        if self.guides.armed():
+            self.guides.rulers.cancel()
+            self.status = "Moxi Ink"
+        self.rays.picking = False
+        if self.bucket:
+            self.bucket = None
+            self.layer_epoch += 1
+        self.builder = None
+        if self.palette:
+            self.palette = None
+            self.layer_epoch += 1
+        self.cycling = None
+        self.along = None
+        self.blending = None
+        self.sampler = None
+        if self.opacity_draft:
+            self.opacity_draft = 0
+            self.layer_epoch += 1
+        if self.contour_draft:
+            self.studio.refresh_bounds(self.contour_draft.value().slot)
+            self.contour_draft = None
+            self.layer_epoch += 1
+        if self.mixing:
+            if self.mixing.value().op == BooleanOp.DIVIDE:
+                self.studio.refresh_bounds(self.mixing.value().lower)
+            self.studio.refresh_bounds(self.mixing.value().target)
+            self.mixing = None
+            self.layer_epoch += 1
+            self.status = "Moxi Ink"
+        if self.knife:
+            self.studio.refresh_bounds(self.knife.value().slot)
+            self.knife = None
+            self.layer_epoch += 1
+        if self.anchors_draft:
+            self.studio.refresh_bounds(self.anchors_draft.value()[].slot)
+            self.anchors_draft = None
+            self.layer_epoch += 1
+        if self.redraw:
+            self.studio.refresh_bounds(self.redraw.value().slot)
+            self.redraw = None
+            self.layer_epoch += 1
+        if self.simplify_draft:
+            self.studio.refresh_bounds(self.simplify_draft.value().slot)
+            self.simplify_draft = None
+            self.layer_epoch += 1
+        if self.paint_draft:
+            self.studio.refresh_bounds(self.paint_draft.value().slot)
+            self.paint_draft = None
+            self.layer_epoch += 1
+        if self.width_draft:
+            self.studio.refresh_bounds(self.width_draft.value().edit.slot)
+            self.width_draft = None
+            self.layer_epoch += 1
         self.transform_draft = None
         self.repeating = None
         self.tracing = None
@@ -1351,7 +2446,7 @@ struct App(h.HostedApp):
             self.shape.cancel()
         if self.pen.active:
             self.pen.back()
-        if self.selection.active:
+        if self.selection.active or self.selection.pending or self.selection.merging:
             self.selection.cancel()
         if self.nodes.active:
             self.nodes.cancel(self.studio)
@@ -1363,7 +2458,22 @@ struct App(h.HostedApp):
             self.cancel_live()
 
     def begin(mut self, sample: InkSample, inverted: Bool = False) -> Bool:
-        if not self.journal.writable() or self.busy() or not sample.valid() or not self.studio.editable(self.studio.current_layer):
+        if self.busy() or not sample.valid():
+            return False
+        if self.guides.armed() and self.showing_brushes:
+            if inverted:
+                return False
+            var accepted = self.guides.rulers.begin(sample,Float64(self.page.scale))
+            if not accepted:
+                self.status = "Tap closer to a guide"
+            return accepted
+        if not self.journal.writable() or not self.studio.editable(self.studio.current_layer):
+            return False
+        if self.rays.picking and self.showing_brushes and self.mirror.rotating() and not inverted:
+            self.rays.x = sample.x
+            self.rays.y = sample.y
+            self.rays.picking = False
+            self.status = "Moxi Ink"
             return False
         # Erasing and node drags mutate the preview before the history
         # revision changes. Never let a staged export observe that preview.
@@ -1371,6 +2481,22 @@ struct App(h.HostedApp):
             self.export_job.cancel()
             self.raster.cancel()
         if not inverted and self.selection.enabled:
+            ref layout = self.selection.layout
+            if layout.shown and layout.transferring:
+                return False
+            if layout.shown and layout.key_mode:
+                try:
+                    var sweep = InkSweep(sample.x,sample.y,sample.x,sample.y,8/Float64(self.page.scale))
+                    var key = pick_key(self.studio,self.selection.result.slots,sweep)
+                    if key >= 0:
+                        layout.key = key
+                        layout.key_bounds = self.studio.bounds(key)
+                        self.status = "Moxi Ink"
+                    else:
+                        self.status = "Tap a selected object"
+                except:
+                    self.status = "Try a smaller selection"
+                return False
             self.selection.begin(sample, Float64(self.page.scale))
             if not self.selection.moving:
                 self.selection_color = 0
@@ -1391,8 +2517,14 @@ struct App(h.HostedApp):
                 self.showing_layers = False
                 var target = self.guides.target(self.studio, sample, Float64(self.page.scale))
                 return len(self.studio.marks) < log.MAX_MARKS and self.pen.begin(target, Float64(self.page.scale))
-            return len(self.studio.marks) < log.MAX_MARKS and self.studio.start(sample)
-        var radius = max(Float64(6), self.studio.diameter/2)/Float64(self.page.scale)
+            if self.behind and len(self.studio.layers[self.studio.current_layer].slots) > STACK_LIMIT:
+                self.status = "Layer full · Turn off Below"
+                return False
+            var profile = self.presets[self.preset].response
+            return (len(self.studio.marks) < log.MAX_MARKS
+                    and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
+                                          profile.speed,Float64(self.page.scale),profile.steady))
+        var radius = Float64(self.eraser.diameter/2)/Float64(self.page.scale)
         if self.eraser.begin(self.studio, sample, radius):
             self.layer_epoch += 1
         return self.eraser.active
@@ -1400,7 +2532,7 @@ struct App(h.HostedApp):
     def shape_to(mut self, sample: InkSample, end: Bool):
         try:
             var corner = self.guides.target(self.studio, sample, Float64(self.page.scale))
-            self.shape.update(corner, self.page.scale)
+            self.shape.update(corner, self.page.scale, end)
             if end:
                 self.shape.active = False
                 if self.shape.path.count() >= 2:
@@ -1409,7 +2541,7 @@ struct App(h.HostedApp):
                     if not self.journal.admit_curve(path):
                         return
                     self.studio.append_curve(path^, self.studio.color, self.studio.diameter,
-                                             self.studio.current_layer, filled=self.shape.filled)
+                                             self.studio.current_layer, filled=self.shape.use_fill())
                     self.journal.mark(self.studio, self.page.width, self.page.height)
                     self.status = "Moxi Ink"
         except:
@@ -1453,6 +2585,17 @@ struct App(h.HostedApp):
             self.finish_erase()
 
     def finish_erase(mut self):
+        if self.eraser.cutting:
+            if len(self.eraser.gaps):
+                var command = cut_wire.encode(self.eraser.gaps)
+                if self.journal.admit(len(command)):
+                    try:
+                        self.studio.cut_ink(self.eraser.gaps)
+                        self.journal.write(command^)
+                    except:
+                        self.status = "Cut cancelled · Try fewer strokes"
+            self.eraser.cancel(self.studio)
+            return
         if not self.journal.admit_erase(len(self.eraser.hits)):
             self.eraser.cancel(self.studio)
             self.layer_epoch += 1
@@ -1463,8 +2606,14 @@ struct App(h.HostedApp):
     def stroke_full(self) -> Bool:
         # Stop before the next vertex would make the entire mark unsavable.
         # Keep the stroke cancellable until lift, including late corrections.
-        return (self.studio.active and
-                len(self.studio.live.samples) >= log.mark_capacity(self.studio.current_layer))
+        if not self.studio.active:
+            return False
+        var limit = log.mark_capacity(self.studio.current_layer)
+        if self.behind and (self.preset == FILL_PRESET or self.studio.color & 255 != 255
+                            or self.studio.layers[self.studio.current_layer].style.grouped()):
+            # An opacity group cannot share the settled lower-layer image.
+            limit = min(limit,MAX_SOURCE)
+        return len(self.studio.live.samples) >= limit
 
     def cancel_live(mut self):
         if self.prefix.points:
@@ -1472,7 +2621,95 @@ struct App(h.HostedApp):
         self.studio.cancel()
         self.studio.live = LiveInk()
 
+    def publish_brush_group(mut self, var stage: Studio, var mode: Mirror) -> Bool:
+        # Preserve the original live samples until the entire edit fits.
+        var layer = self.studio.current_layer
+        var w = Float64(self.page.width)
+        var hgt = Float64(self.page.height)
+        try:
+            var cx = self.rays.cx(mode,self.page.width)
+            var cy = self.rays.cy(mode,self.page.height)
+            var data = symmetry_wire.encode(stage,mode,layer,w,hgt,self.behind,cx,cy)
+            if mode.rotating():
+                expand_gesture(stage,mode,cx,cy)
+            elif mode != Mirror.OFF:
+                reflect_gesture(stage,mode,w,hgt)
+            if not self.journal.admit(len(data)):
+                return False
+            self.journal.header(self.page.width,self.page.height)
+            if not self.journal.writable():
+                return False
+            self.studio.active = False
+            self.studio.append_group(stage^,layer,self.behind)
+            if self.behind:
+                self.layer_epoch += 1
+            self.cancel_live()
+            self.journal.write(data^)
+            self.status = "Moxi Ink"
+            return True
+        except:
+            self.studio.active = True
+            return False
+
+    def merging(self) -> Bool:
+        return (self.merge_blobs and self.preset == BLOB_PRESET and self.mirror == Mirror.OFF
+                and not self.behind and self.studio.color & 255 == 255)
+
+    def try_merge_blob(mut self, stroke: BezierPath) -> Bool:
+        var slot = blob_target(self.studio)
+        if slot < 0:
+            return False
+        try:
+            var path = merge_blob(self.studio,slot,stroke)
+            if not path.count():
+                self.cancel_live()
+                self.status = "Already filled"
+                return True
+            var data = simplify_wire.encode(slot,path,simplify_wire.REDRAW)
+            if not self.journal.admit(len(data)):
+                return False
+            # The live samples still belong to the caller if capacity fails.
+            self.studio.active = False
+            self.studio.redraw_path(slot,path^)
+            if self.uncached_blob != slot or self.recent.epoch != self.layer_epoch:
+                self.invalidate_prefix()
+            self.cancel_live()
+            self.journal.write(data^)
+            self.status = "Merged fill"
+            return True
+        except:
+            self.studio.active = True
+            return False
+
+    def finish_brush_path(mut self, blob: Bool) -> Bool:
+        # No publishing until admission and curve measurement both succeed.
+        # If either fails, the ordinary mark still has all actual samples.
+        try:
+            var path = (self.presets[self.preset].response.nib().outline(self.studio.live.points,MAX_PATH_KNOTS) if blob else
+                        pencil_path(self.studio.live.points,Float64(self.page.scale),self.studio.smooth,closure=self.pencil))
+            var filled = blob or (path.closed and self.pencil.mode == PencilMode.SOLID)
+            if blob and self.merging() and self.try_merge_blob(path):
+                return True
+            if not path.count() or not self.journal.admit_curve(path):
+                return False
+            if self.behind or self.mirror != Mirror.OFF:
+                var stage = Studio()
+                stage.append_curve(path^,self.studio.color,self.studio.diameter,0,filled=filled)
+                return self.publish_brush_group(stage^,self.mirror)
+            self.studio.append_curve(path^,self.studio.color,self.studio.diameter,self.studio.current_layer,filled=filled)
+        except:
+            return False
+        self.cancel_live()
+        self.journal.mark(self.studio,self.page.width,self.page.height)
+        self.status = "Separate fill" if blob and self.merging() else "Moxi Ink"
+        return True
+
     def commit(mut self):
+        var fallback = self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET
+        if fallback:
+            if self.finish_brush_path(self.preset == BLOB_PRESET):
+                return
+            self.status = "Kept freehand ink"
         var filled = self.preset == FILL_PRESET
         if filled:
             # A tap places an editable spot. A sweep encloses the traced
@@ -1496,13 +2733,38 @@ struct App(h.HostedApp):
                 self.cancel_live()
                 self.status = "Trace an area"
                 return
+        if self.mirror != Mirror.OFF:
+            if len(self.studio.live.points) <= self.mirror.source_limit():
+                var stage = Studio()
+                stage.append_mark(Mark(self.studio.live.points.copy(),self.studio.color,0,filled))
+                if self.publish_brush_group(stage^,self.mirror):
+                    if fallback:
+                        self.status = "Kept freehand ink"
+                    return
+            if self.prefix.points:
+                self.invalidate_prefix()
+            self.status = "Kept original only"
+        if self.behind:
+            # A failed reflection must never change the authored paint order.
+            var points = List[InkVertex]()
+            swap(points,self.studio.live.points)
+            var stage = Studio()
+            stage.append_mark(Mark(points^,self.studio.color,0,filled))
+            if not self.publish_brush_group(stage^,Mirror.OFF):
+                self.cancel_live()
+                self.status = "Could not draw behind"
+            elif self.mirror != Mirror.OFF:
+                self.status = "Kept original only"
+            elif fallback:
+                self.status = "Kept freehand ink"
+            return
         if not self.journal.admit_mark(len(self.studio.live.points), self.studio.current_layer):
             self.cancel_live()
             return
         var slot = len(self.studio.marks)
         self.studio.commit(filled)
         if self.prefix.points:
-            if (self.prefix.slot < 0 and self.live_prefix_from == self.prefix.points
+            if (not self.outline_cache and self.prefix.slot < 0 and self.live_prefix_from == self.prefix.points
                     and self.prefix.epoch == self.layer_epoch and not filled
                     and self.prefix.layer == self.studio.current_layer
                     and len(self.studio.marks) == slot+1):
@@ -1516,7 +2778,7 @@ struct App(h.HostedApp):
         if not self.nodes.selected:
             return -1
         if self.selection.enabled:
-            if self.selection.pending or not len(self.selection.result.slots):
+            if self.selection.pending or self.selection.merging or not len(self.selection.result.slots):
                 return -1
             return self.selection.result.slots[0]
         return self.nodes.slot
@@ -1552,11 +2814,12 @@ struct App(h.HostedApp):
             if not self.matching.value().advance(self.studio, self.layer_epoch):
                 return
             var result = self.matching.value().take_result(self.studio, self.layer_epoch)
+            var box = not self.matching.value().whole_layer or self.selection.rectangular
             self.selection.clear()
             self.nodes = Nodes()
             self.nodes.selected = True
             self.selection.enabled = True
-            self.selection.rectangular = True
+            self.selection.rectangular = box
             self.selection.result = result^
             self.selection_color = 0
             self.status = "Moxi Ink"
@@ -1613,29 +2876,70 @@ struct App(h.HostedApp):
         except:
             self.status = "Select fewer marks"
 
-    def apply_transform(mut self):
+    def pick_pivot(mut self, x: Float32, y: Float32):
+        if (self.repeating or not self.transform_draft.value().editable()
+                or not self.paper_top <= y < self.paper_bottom-Float32(self.transform_draft.value().panel_height()+7)
+                or not self.page.contains(x,y)):
+            return
+        var p = self.page.sample(1,x,y)
+        if p.valid():
+            self.transform_draft.value().pivot_x = p.x
+            self.transform_draft.value().pivot_y = p.y
+            self.transform_draft.value().custom = True
+
+    def refresh_transform(mut self, slot: Int):
+        if self.selection.enabled:
+            self.selection.result.bounds = InkBounds.empty()
+            for selected in self.selection.result.slots:
+                self.selection.result.bounds = self.selection.result.bounds.union(self.studio.bounds(selected))
+        else:
+            self.nodes.clear_target()
+            var row = Int(self.studio.marks[slot].curve)
+            if row >= 0:
+                self.nodes.knot = self.studio.curves[row]._knots[self.nodes.vertex]
+            else:
+                self.nodes.initial = self.studio.marks[slot].points[self.nodes.vertex]
+
+    def apply_transform(mut self, replace: Bool):
         if not self.transform_draft or not self.journal.writable():
             return
         try:
             ref draft = self.transform_draft.value()
             if draft.revision != self.studio.revision:
                 raise Error("Selection changed")
-            if draft.radial:
-                self.repeating = RadialDraft(self.studio, draft.slots, draft.total,
+            if replace and not draft.editable():
+                return
+            if draft.mode == tp.GRID:
+                self.repeating = RepeatDraft(self.studio, draft.slots, draft.grid.total(),
+                                             Float64(self.page.width), Float64(self.page.height), grid=draft.grid)
+                return
+            if draft.mode == tp.RADIAL:
+                self.repeating = RepeatDraft(self.studio, draft.slots, draft.total,
                                              Float64(self.page.width), Float64(self.page.height))
                 return
             var matrix = draft.matrix()
             if matrix.identity():
                 return
-            var copied = transform.stage_transform(self.studio, draft.slots, matrix)
-            var data = transform.encode_transform(copied, self.studio.current_layer)
-            self.publish_copy(copied^, data^)
+            var copied = transform.stage_transform(self.studio,draft.slots,matrix,replacing=replace)
+            if replace:
+                var layer = self.studio.current_layer
+                var command = transform_wire.encode(draft.slots,layer,matrix)
+                if not self.journal.admit(len(command)):
+                    return
+                self.studio.replace_geometry(draft.slots,copied^,layer)
+                self.journal.write(command^)
+                self.layer_epoch += 1
+                self.refresh_transform(draft.slots[0])
+                self.status = "Moxi Ink"
+            else:
+                var data = transform.encode_transform(copied,self.studio.current_layer)
+                self.publish_copy(copied^,data^)
         except:
-            self.status = "Copy failed · Select less"
+            self.status = "Transform failed · Select less"
         self.transform_draft = None
         self.repeating = None
 
-    def advance_radial(mut self):
+    def advance_repeat(mut self):
         try:
             if not self.journal.writable():
                 raise Error("Journal unavailable")
@@ -1651,18 +2955,31 @@ struct App(h.HostedApp):
         self.transform_draft = None
 
     def publish_copy(mut self, var copied: Studio, var data: List[UInt8]) raises:
-        var layer = self.studio.current_layer
+        if self.journal.admit(len(data)):
+            self.install_copy(copied^,data^)
+
+    def install_copy(mut self, var copied: Studio, var data: List[UInt8], insertion: Int = 0, clip: Int = -1) raises:
+        # A local stamp can be the first edit on a blank page. Admission
+        # includes room for the header in that case.
+        self.journal.header(self.page.width,self.page.height)
+        if not self.journal.writable():
+            raise Error("Cannot initialize drawing")
         var first = len(self.studio.marks)
-        if not self.journal.admit(len(data)):
-            return
-        self.studio.append_group(copied^, layer)
+        var layer = self.studio.current_layer
+        var n = len(copied.marks)
+        if clip >= 0:
+            self.studio.draw_inside(clip,copied^)
+            self.layer_epoch += 1
+        else:
+            self.studio.append_group(copied^,layer,insertion > 0,insertion,insertion > 0)
         self.journal.write(data^)
         self.selection.clear()
         self.nodes = Nodes()
         self.nodes.selected = True
         self.selection.enabled = True
         self.selection.rectangular = True
-        for i in range(first, len(self.studio.marks)):
+        for j in range(n):
+            var i = self.studio.layers[layer].slots[insertion+j] if insertion else first+j
             self.selection.result.slots.append(i)
             self.selection.result.bounds = self.selection.result.bounds.union(self.studio.bounds(i))
         self.selection_color = 0
@@ -1703,7 +3020,7 @@ struct App(h.HostedApp):
         if changed:
             self.layer_epoch += 1
             self.selection.clear()
-            self.nodes.slot = -1
+            self.nodes.deselect()
             self.selection_color = 0
             self.status = "Moxi Ink"
 
@@ -1725,9 +3042,432 @@ struct App(h.HostedApp):
         else:
             self.status = "Color unchanged"
 
+    def arrange_action(mut self, id: Int, x: Float32):
+        if not self.selection.enabled or self.selected_slot() < 0:
+            return
+        ref layout = self.selection.layout
+        ref result = self.selection.result
+        if id == ap.INSIDE:
+            if (not layout.shown or not layout.transferring or not self.journal.writable()
+                    or len(result.slots) != 1 or not self.studio.can_draw_inside(result.slots[0])):
+                return
+            var record = log.inside_record(result.slots[0])
+            if not self.journal.admit(len(record)):
+                return
+            try:
+                self.studio.draw_inside(result.slots[0])
+                self.journal.write(record^)
+                self.layer_epoch += 1
+                self.selection.clear()
+                self.selection.enabled = False
+                self.selection_color = 0
+                self.nodes = Nodes()
+                self.status = String("Draw inside · Layer ",self.studio.current_layer+1)
+            except:
+                self.status = "Choose a smaller closed path"
+            return
+        if ap.LAYER <= id <= ap.CANCEL_LAYER:
+            if not layout.shown or layout.key_mode or layout.combining:
+                return
+            if id == ap.LAYER or id == ap.CANCEL_LAYER:
+                layout.transferring = id == ap.LAYER
+                return
+            var target = ap.destination(self.studio,id)
+            if (not layout.transferring or not self.journal.writable() or target < 0
+                    or len(result.slots) > STACK_LIMIT or not self.studio.can_touch(result.slots[0])):
+                return
+            var record = stack_wire.transfer(result.slots,target)
+            if not self.journal.admit(len(record)):
+                return
+            try:
+                self.studio.transfer(result.slots,target)
+                self.journal.write(record^)
+                self.layer_epoch += 1
+                self.status = String("Moved to layer ",target+1)
+                self.selection.mode = Combine.REPLACE
+                layout.transferring = False
+            except:
+                self.status = "Check destination or drawing size"
+            return
+        if ap.BACK <= id <= ap.FRONT:
+            if not layout.shown or layout.key_mode or not self.journal.writable() or len(result.slots) > STACK_LIMIT:
+                return
+            var depth = Depth(id-ap.BACK)
+            var data = stack_wire.encode(result.slots,depth)
+            if not self.journal.admit(len(data)):
+                return
+            try:
+                if not self.studio.restack(result.slots,depth):
+                    self.status = "Already at this edge"
+                    return
+                self.journal.write(data^)
+                self.layer_epoch += 1
+                self.status = "Moxi Ink"
+            except:
+                self.status = "Stack range or history limit"
+            return
+        if id < ap.START or id >= ap.KEY:
+            layout.action(id,len(result.slots),x)
+            self.status = "Tap a selected object" if layout.key_mode and layout.key < 0 else "Moxi Ink"
+            if id == ap.SHOW and len(result.slots) > MAX_ARRANGE:
+                self.status = "Align up to 65,536 objects"
+            return
+        if not layout.shown or not self.journal.writable() or (layout.key_mode and layout.key < 0):
+            return
+        try:
+            var page = InkBounds.empty()
+            if layout.page:
+                page = InkBounds(0,0,Float64(self.page.width),Float64(self.page.height))
+            var targets = arrange(self.studio,result.slots,Alignment(id-ap.START),layout.vertical,page,
+                                  key=layout.key if layout.key_mode else -1,gap_units=layout.gap)
+            if not len(targets):
+                self.status = "Already aligned"
+                return
+            var data = arrange_wire.encode(targets,layout.vertical)
+            if not self.journal.admit(len(data)):
+                return
+            if not self.studio.place_axis(targets,layout.vertical):
+                self.status = "Cannot position selection"
+                return
+            self.journal.write(data^)
+            self.layer_epoch += 1
+            result.bounds = InkBounds.empty()
+            for slot in result.slots:
+                result.bounds = result.bounds.union(self.studio.bounds(slot))
+            self.status = "Moxi Ink"
+        except:
+            self.status = "Try more space or fewer objects"
+
+    def join_ends(self) -> Int:
+        ref slots = self.selection.result.slots
+        if not self.selection.enabled or len(slots) != 2:
+            return -1
+        return self.studio.join_ends(slots[1],slots[0])
+
+    def select_result(mut self, slot: Int):
+        self.layer_epoch += 1
+        self.selection.clear()
+        self.selection.enabled = False
+        self.selection_color = 0
+        self.nodes = Nodes()
+        self.nodes.selected = True
+        self.nodes.slot = slot
+        self.nodes.knot = self.studio.curves[Int(self.studio.marks[slot].curve)]._knots[0]
+        self.status = "Moxi Ink"
+
+    def combine_action(mut self, id: Int):
+        if (not self.selection.enabled or self.selected_slot() < 0
+                or len(self.selection.result.slots) != 2 or not self.journal.writable()):
+            return
+        var upper = self.selection.result.slots[1]
+        var lower = self.selection.result.slots[0]
+        if not self.studio.can_combine(upper,lower):
+            return
+        if id == ap.COMBINE:
+            self.selection.layout.action(id,2,0)
+            self.status = ("Preview curves as lines" if self.studio.needs_linearization(upper,lower)
+                           else "Two line paths · up to 256 nodes")
+            return
+        if not self.selection.layout.shown or not self.selection.layout.combining:
+            return
+        if id == ap.COMPOUND or id == ap.FLIP_FRONT:
+            var reverse = id == ap.FLIP_FRONT
+            var data = contour_wire.encode(upper,lower,contour_wire.FLIP_FRONT if reverse else contour_wire.COMPOUND)
+            if not self.journal.admit(len(data)):
+                return
+            try:
+                self.studio.make_compound(upper,lower,reverse)
+                self.journal.write(data^)
+                self.select_result(lower)
+            except:
+                self.status = "Cannot combine these paths"
+            return
+        if id == ap.BUILDER:
+            try:
+                self.builder = bu.Builder(self.studio,upper,lower,Float64(self.page.scale))
+            except:
+                self.status = "Need meeting outlines · 256 nodes max"
+            return
+        var op = BooleanOp.DIVIDE if id == ap.DIVIDE else (BooleanOp.EXCLUDE if id == ap.EXCLUDE else BooleanOp(id-ap.UNION))
+        if self.studio.needs_linearization(upper,lower):
+            self.mixing = mix_ui.MixPanel(self.studio,upper,lower,op,Float64(self.page.scale))
+            if op == BooleanOp.DIVIDE:
+                self.studio.refresh_bounds(lower,True)
+            self.studio.refresh_bounds(self.mixing.value().target,True)
+            self.layer_epoch += 1
+            return
+        self.apply_mix(upper,lower,op,0)
+
+    def bucket_action(mut self, id: Int, x: Float32):
+        if id == bk.CANCEL:
+            self.bucket = None
+            self.layer_epoch += 1
+            return
+        ref draft = self.bucket.value()[]
+        if draft.active:
+            return
+        if bk.FIRST <= id < bk.CUSTOM:
+            draft.color = pigment(id-bk.FIRST)
+        elif id == bk.CUSTOM and x >= 0 and x <= 16777215:
+            draft.custom = (UInt32(x) << 8) | 255
+            draft.color = draft.custom
+        elif bk.GAPS <= id < bk.GAPS_END:
+            var distance = bk.gap(id-bk.GAPS)
+            try:
+                draft.tool.set_gap(distance)
+                draft.distance = distance
+            except:
+                draft.title = "Cannot bridge these gaps"
+                return
+        elif id == bk.REMOVE:
+            draft.color = 0
+        elif id == bk.RESET:
+            draft.tool.colors = List[UInt32](length=len(draft.tool.colors),fill=0)
+            draft.tool.batch = Studio()
+        elif id == bk.APPLY and len(draft.tool.batch.marks) and self.journal.writable():
+            try:
+                var positions = draft.tool.positions.copy()
+                var n = len(draft.tool.batch.marks)
+                var data = replica.encode(draft.tool.batch,self.studio.current_layer,True,draft.tool.first)
+                if not self.journal.admit(len(data)):
+                    return
+                replica.decode(self.studio,data,behind=True)
+                self.journal.write(data^)
+                # Slots are global, but the insertion rotates just this layer.
+                ref layer = self.studio.layers[self.studio.current_layer]
+                for i in range(len(positions)):
+                    self.selection.result.slots[i] = layer.slots[positions[i]+n]
+                self.nodes.deselect()
+                self.selection_color = 0
+                self.layer_epoch += 1
+                self.bucket = None
+                self.status = "Moxi Ink"
+            except:
+                self.bucket.value()[].title = "Unable to add fills"
+            return
+        self.batch_dirty = True
+        draft.refresh()
+
+    def builder_action(mut self, id: Int):
+        if id == bu.CANCEL:
+            self.builder = None
+            self.status = "Moxi Ink"
+            return
+        ref draft = self.builder.value()
+        if draft.active:
+            return
+        if id == bu.ADD or id == bu.REMOVE:
+            draft.removing = id == bu.REMOVE
+        elif id == bu.CLEAR:
+            draft.mask = 0
+            draft.path = BezierPath()
+            draft.refused = False
+        elif (id == bu.COPY or id == bu.KEEP) and draft.path.count() and self.journal.writable():
+            try:
+                var copy = id == bu.COPY
+                var curves = draft.graph.retains_curves()
+                var data = builder_wire.encode(draft.upper,draft.lower,draft.path,copy,curves)
+                if not self.journal.admit(len(data)):
+                    return
+                var path = draft.graph.merge(draft.mask)
+                var slot = self.studio.build_shape(draft.upper,draft.lower,path^,copy,curves)
+                self.journal.write(data^)
+                self.builder = None
+                self.select_result(slot)
+            except:
+                self.builder.value().refused = True
+
+    def region_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
+                      end: Bool, cancel: Bool):
+        var height = Float32(bk.HEIGHT if self.bucket else 52)
+        var inside = self.paper_top <= y < self.paper_bottom-height and self.page.contains(x,y)
+        if begin and not inside:
+            return
+        if self.bucket:
+            if end:
+                self.batch_dirty = True
+            self.bucket.value()[].sample(self.page.sample(id,x,y),stylus,begin,end,cancel or (end and not inside))
+            return
+        self.builder.value().sample(self.page.sample(id,x,y),stylus,begin,end,cancel)
+
+    def mix_action(mut self, id: Int):
+        ref draft = self.mixing.value()
+        if id == mix_ui.CANCEL:
+            self.cancel()
+        elif mix_ui.FINE <= id <= mix_ui.COARSE or id == mix_ui.CURVES:
+            draft.preview(self.studio,id)
+            self.layer_epoch += 1
+        elif id == mix_ui.COMPARE and draft.available:
+            draft.original = not draft.original
+            self.layer_epoch += 1
+        elif id == mix_ui.APPLY and draft.showing() and self.journal.writable():
+            var upper = draft.upper
+            var lower = draft.lower
+            var op = draft.op
+            if draft.precision == mix_ui.CURVES:
+                try:
+                    if draft.parts:
+                        var data = boolean_wire.division(upper,lower,draft.parts.value())
+                        if not self.journal.admit(len(data)):
+                            return
+                        var parts = draft.parts.take()
+                        self.cancel()
+                        var slot = self.studio.install_division(upper,lower,parts^)
+                        self.journal.write(data^)
+                        self.select_result(slot)
+                        return
+                    var data = boolean_wire.resolved(upper,lower,op,draft.path)
+                    if not self.journal.admit(len(data)):
+                        return
+                    var path = BezierPath()
+                    swap(path,draft.path)
+                    self.cancel()
+                    var slot = self.studio.install_mix(upper,lower,op,path^)
+                    self.journal.write(data^)
+                    self.select_result(slot)
+                except:
+                    self.status = "Cannot apply curves"
+                return
+            var tolerance = draft.tolerance()
+            self.cancel()
+            self.apply_mix(upper,lower,op,tolerance)
+
+    def apply_mix(mut self, upper: Int, lower: Int, op: BooleanOp, tolerance: Float64):
+        var data = boolean_wire.encode(upper,lower,op,tolerance)
+        if not self.journal.admit(len(data)):
+            return
+        try:
+            var slot = self.studio.boolean_paths(upper,lower,op,tolerance)
+            self.journal.write(data^)
+            self.select_result(slot)
+        except:
+            self.status = "Empty or ambiguous result"
+
+    def join_paths(mut self):
+        var ends = self.join_ends()
+        if ends < 0 or not self.journal.writable():
+            return
+        var upper = self.selection.result.slots[1]
+        var lower = self.selection.result.slots[0]
+        var data = contour_wire.encode(upper,lower,ends)
+        if not self.journal.admit(len(data)):
+            return
+        try:
+            self.studio.join_outlines(upper,lower,ends)
+            self.journal.write(data^)
+            self.select_result(upper)
+        except:
+            self.status = "Cannot join these paths"
+
+    def path_action(mut self, id: Int):
+        var slot = self.nodes.slot
+        if (not self.nodes.selected or self.selection.enabled or not self.studio.can_touch(slot)
+                or self.studio.marks[slot].curve < 0):
+            return
+        self.nodes.clear_target()
+        if id == pp.SHOW or id == pp.DONE:
+            self.nodes.panel = id == pp.SHOW
+            return
+        if not self.nodes.panel or not self.journal.writable():
+            return
+        if id == pp.FREE:
+            self.nodes.tangent = Tangent.FREE
+            return
+        var row = Int(self.studio.marks[slot].curve)
+        if id == pt.SHOW:
+            try:
+                var delta = self.studio.offset(slot)
+                self.path_type = pt.PathType(self.studio.curves[row],delta.x,delta.y)
+            except:
+                self.status = "Choose a simpler guide"
+            return
+        if id == pp.FILL_RULE:
+            var data = contour_wire.encode(slot,0,contour_wire.FILL_RULE)
+            if self.journal.admit(len(data)):
+                try:
+                    self.studio.toggle_fill_rule(slot)
+                    self.journal.write(data^)
+                    self.layer_epoch += 1
+                    self.status = "Even-odd fill" if self.studio.curves[row].even_odd else "Nonzero fill"
+                except:
+                    self.status = "Cannot change fill rule"
+            return
+        if self.studio.curves[row].compound():
+            if id != pp.BREAK_APART and id != pp.REVERSE_LOOP:
+                return
+            var reverse = id == pp.REVERSE_LOOP
+            var data = contour_wire.encode(slot,self.nodes.vertex if reverse else 0,
+                                           contour_wire.REVERSE_LOOP if reverse else contour_wire.BREAK_APART)
+            if not self.journal.admit(len(data)):
+                return
+            try:
+                if reverse:
+                    self.nodes.vertex = self.studio.reverse_loop(slot,self.nodes.vertex)
+                    self.nodes.knot = self.studio.curves[row]._knots[self.nodes.vertex]
+                    self.layer_epoch += 1
+                    self.status = "Moxi Ink"
+                else:
+                    self.studio.break_apart(slot)
+                    self.select_result(slot)
+                self.journal.write(data^)
+            except:
+                self.status = "Cannot edit these contours"
+            return
+        if id == pp.CUT:
+            var data = contour_wire.encode(slot,self.nodes.vertex)
+            if not self.journal.admit(len(data)):
+                return
+            try:
+                var loop = self.studio.curves[row].closed
+                self.studio.cut_outline(slot,self.nodes.vertex)
+                self.journal.write(data^)
+                self.layer_epoch += 1
+                if loop:
+                    self.nodes.vertex = 0
+                self.nodes.knot = self.studio.curves[row]._knots[self.nodes.vertex]
+                self.nodes.tangent = Tangent.FREE
+                self.status = "Moxi Ink"
+            except:
+                self.status = "Cannot cut at this node"
+            return
+        var patch: PathPatch
+        if id == pp.SMART:
+            try:
+                patch = smart_delete(self.studio.curves[row],self.nodes.vertex,0.5/Float64(self.page.scale))
+            except:
+                self.status = "Keep node · Curve would change"
+                return
+        else:
+            patch = pp.change(self.studio.curves[row],self.nodes.vertex,id)
+        if not patch.valid(self.studio.curves[row]):
+            if id == pp.SMOOTH or id == pp.SYMMETRIC or id == pp.CORNER:
+                self.nodes.tangent = pp.mode(id)
+            self.status = "Geometry unchanged"
+            return
+        var command = path_wire.encode(slot,patch)
+        if not self.journal.admit(len(command)):
+            return
+        if not self.studio.patch_path(slot,patch):
+            self.status = "Cannot reshape this path"
+            return
+        self.journal.write(command^)
+        self.layer_epoch += 1
+        if id == pp.REVERSE:
+            self.nodes.vertex = self.studio.curves[row].count()-1-self.nodes.vertex
+        self.nodes.vertex = min(self.nodes.vertex,self.studio.curves[row].count()-1)
+        self.nodes.knot = self.studio.curves[row]._knots[self.nodes.vertex]
+        self.nodes.tangent = pp.mode(id)
+        self.status = "Moxi Ink"
+
     def action(mut self, id: Int32, x: Float32):
         if self.busy() or self.camera.navigating:
             return
+        if self.guides.armed() and not guide_ui.ADD_X <= Int(id) <= guide_ui.REMOVE_LINE:
+            self.guides.rulers.cancel()
+            self.status = "Moxi Ink"
+        if self.rays.picking and id != spokes.PLACE:
+            self.rays.picking = False
+            self.status = "Moxi Ink"
         if self.pen.draft.count():
             if id == PEN_CANCEL:
                 self.pen = Pen()
@@ -1737,7 +3477,207 @@ struct App(h.HostedApp):
                 self.finish_path(id != PEN_FINISH, id == PEN_FILL)
             return
         if not self.journal.writable() and (id == UNDO or id == REDO or id == NEW_LAYER
-                                            or id == LOCK or id == VISIBILITY or id == OPACITY):
+                                            or id == LOCK or id == VISIBILITY or id == OPACITY
+                                            or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE):
+            return
+        if id == palette_ui.SHOW:
+            if (self.selection.enabled and not self.selection.pending and not self.selection.merging
+                    and self.journal.writable() and self.selected_slot() >= 0):
+                try:
+                    self.palette = palette_ui.PalettePanel(
+                        self.studio,self.selection.result.slots,len(self.studio.marks)>=UPPER_CACHE_THRESHOLD)
+                    if self.palette.value().first >= 0:
+                        self.layer_epoch += 1
+                except:
+                    self.status = "Choose an editable selection"
+            return
+        if id == bk.SHOW:
+            if (self.selection.enabled and not self.selection.pending and not self.selection.merging
+                    and self.journal.writable() and self.selected_slot() >= 0):
+                try:
+                    self.bucket = OwnedPointer(bk.BucketPanel(self.studio,self.selection.result.slots,
+                                                               Float64(self.page.scale)))
+                    self.layer_epoch += 1
+                except error:
+                    self.status = String(error)
+            return
+        if id == stamp_ui.SHOW:
+            if (self.selection.enabled and not self.selection.pending and not self.selection.merging
+                    and self.nodes.selected and self.journal.writable()):
+                var center = self.page.sample(0,self.page.view.cx-self.camera.dx,
+                                              (self.paper_top+self.paper_bottom)/2)
+                self.stamps = OwnedPointer(stamp_ui.StampPanel(self.stamp_slot,center.x,center.y,Float64(self.page.scale)))
+            return
+        if choose.REPLACE <= Int(id) <= choose.CLEAR:
+            if not self.selection.enabled:
+                return
+            if id == choose.CLEAR:
+                if self.selection.pending or self.selection.merging:
+                    self.selection.cancel()
+                else:
+                    self.selection.clear()
+                self.selection_color = 0
+            elif not self.selection.pending and not self.selection.merging:
+                if id == choose.ALL:
+                    try:
+                        self.matching = SamePaintScan(self.studio,0,self.layer_epoch,whole_layer=True)
+                    except:
+                        self.status = "Cannot select this layer"
+                else:
+                    self.selection.mode = Combine(Int(id)-choose.REPLACE)
+            return
+        if id == BEHIND:
+            if self.nodes.selected and not self.selection.enabled and self.nodes.can_cycle(self.studio):
+                try:
+                    self.cycling = self.nodes.behind(self.studio)
+                except:
+                    self.status = "Tap to select again"
+            return
+        if id == bp.SHOW:
+            if (self.selection.enabled and self.selection.layout.shown and self.journal.writable()
+                    and len(self.selection.result.slots) == 2):
+                var a = self.selection.result.slots[0]
+                var b = self.selection.result.slots[1]
+                if compatible(self.studio,a,b):
+                    self.blending = OwnedPointer(bp.BlendPanel(self.studio,a,b))
+                else:
+                    self.status = "Match path type and node count"
+            return
+        if (ap.SHOW <= Int(id) <= ap.GAPS or ap.KEY <= Int(id) <= ap.MORE or ap.BACK <= Int(id) <= ap.FRONT
+                or ap.LAYER <= Int(id) <= ap.INSIDE):
+            self.arrange_action(Int(id),x)
+            return
+        if ap.COMBINE <= Int(id) <= ap.MINUS_BACK or id == ap.EXCLUDE or id == ap.DIVIDE or id == ap.BUILDER or id == ap.COMPOUND or id == ap.FLIP_FRONT:
+            self.combine_action(Int(id))
+            return
+        if id == OUTLINE_STROKE or id == TO_PATH:
+            var slot = self.selected_slot()
+            if self.selection.enabled or not self.journal.writable() or not self.studio.can_touch(slot):
+                return
+            if id == OUTLINE_STROKE and self.studio.marks[slot].curve >= 0:
+                if self.studio.can_expand(slot):
+                    self.contour_draft = contour.ContourPanel(self.studio,slot,self.nodes.vertex,False,stroke=True)
+                    self.studio.refresh_bounds(slot,True)
+                    self.layer_epoch += 1
+                return
+            try:
+                if id == TO_PATH:
+                    var data = simplify_wire.to_path(slot)
+                    if not self.journal.admit(len(data)):
+                        return
+                    self.studio.promote_fill(slot)
+                    self.journal.write(data^)
+                else:
+                    var outline = self.studio.outline_stroke(slot)
+                    var data = simplify_wire.encode(slot,outline,simplify_wire.EXPAND)
+                    if not self.journal.admit(len(data)):
+                        return
+                    self.studio.expand_stroke(slot,outline^)
+                    self.journal.write(data^)
+                self.nodes.vertex = 0
+                self.nodes.knot = self.studio.curves[Int(self.studio.marks[slot].curve)]._knots[0]
+                self.nodes.tangent = Tangent.FREE
+                self.nodes.clear_target()
+                self.layer_epoch += 1
+                self.status = "Editable outline"
+            except:
+                self.status = "Cannot convert this fill" if id == TO_PATH else "Need a simple short stroke"
+            return
+        if id == pp.JOIN:
+            self.join_paths()
+            return
+        if (id == pt.SHOW or pp.SHOW <= Int(id) <= pp.DONE or id == pp.REVERSE or id == pp.CUT or id == pp.SMART
+                or id == pp.BREAK_APART or id == pp.REVERSE_LOOP or id == pp.FILL_RULE):
+            self.path_action(Int(id))
+            return
+        if id == sample_ui.SHOW:
+            if self.showing_brushes and self.studio.visible_count():
+                self.sampler = sample_ui.Sampler()
+            return
+        if id == op.SHOW:
+            if self.showing_layers and self.journal.writable():
+                self.mode_draft = self.studio.layers[self.studio.current_layer].style.mode
+                self.opacity_draft = self.studio.layers[self.studio.current_layer].style.opacity
+                self.layer_epoch += 1
+            return
+        if id == contour.SHOW or id == contour.OFFSET or id == dp.SHOW:
+            var slot = self.nodes.slot
+            if (self.nodes.panel and not self.selection.enabled and self.journal.writable()
+                    and self.selected_slot() == slot and slot >= 0 and self.studio.marks[slot].curve >= 0):
+                if id == dp.SHOW and self.studio.curves[Int(self.studio.marks[slot].curve)].compound():
+                    return
+                var dashes = Optional[dp.DashPanel](None)
+                if id == dp.SHOW:
+                    try:
+                        if not self.studio.can_dash(slot):
+                            raise Error("Select a simple stroke")
+                        var row = Int(self.studio.marks[slot].curve)
+                        dashes = dp.DashPanel(self.studio.curves[row],self.studio.curve_info[row].width)
+                    except:
+                        self.status = "Try a simpler or thinner stroke"
+                        return
+                self.contour_draft = contour.ContourPanel(self.studio,slot,self.nodes.vertex,id == contour.OFFSET,dashes^)
+                self.studio.refresh_bounds(slot,True)
+                self.layer_epoch += 1
+            return
+        if id == simple.SHOW or id == rd.SHOW or id == blade.SHOW or id == pts.SHOW:
+            var slot = self.nodes.slot
+            if (self.nodes.panel and not self.selection.enabled and self.journal.writable()
+                    and self.selected_slot() == slot and slot >= 0 and self.studio.marks[slot].curve >= 0):
+                var compound = self.studio.curves[Int(self.studio.marks[slot].curve)].compound()
+                if id == blade.SHOW:
+                    ref mark = self.studio.marks[slot]
+                    ref path = self.studio.curves[Int(mark.curve)]
+                    if not compound and mark.filled and path.closed and path.count() <= blade.MAX_SOURCE:
+                        self.knife = blade.KnifePanel(slot)
+                        self.studio.refresh_bounds(slot,True)
+                        self.layer_epoch += 1
+                elif id == pts.SHOW:
+                    try:
+                        self.anchors_draft = OwnedPointer(pts.PointsPanel(self.studio,slot,self.nodes.vertex))
+                        self.studio.refresh_bounds(slot,True)
+                        self.layer_epoch += 1
+                    except:
+                        self.status = "Select a point on a path"
+                elif id == rd.SHOW:
+                    ref path = self.studio.curves[Int(self.studio.marks[slot].curve)]
+                    self.redraw = rd.RedrawPanel(slot,compound,open_path=not path.closed)
+                    self.studio.refresh_bounds(slot,True)
+                    self.layer_epoch += 1
+                elif not compound:
+                    self.start_simplify(slot,simple.MEDIUM,Float64(self.page.scale))
+            return
+        if id == paint_ui.SHOW:
+            var slot = self.nodes.slot
+            if (self.nodes.panel and not self.selection.enabled and self.journal.writable()
+                    and self.selected_slot() == slot and slot >= 0 and self.studio.marks[slot].curve >= 0):
+                self.paint_draft = paint_ui.PaintPanel(self.studio,slot)
+                self.studio.refresh_bounds(slot,True)
+                self.layer_epoch += 1
+            return
+        if id == wp.SHOW:
+            var target = self.selected_slot()
+            if target >= 0 and not self.selection.enabled and self.journal.writable():
+                ref mark = self.studio.marks[target]
+                if not mark.filled and mark.curve < 0:
+                    try:
+                        self.width_draft = wp.WidthPanel(target,mark.points,self.nodes.vertex)
+                        self.studio.refresh_bounds(target,True)
+                        self.layer_epoch += 1
+                    except:
+                        self.status = "Try a shorter stroke"
+                elif not mark.filled and self.nodes.panel and not self.studio.curves[Int(mark.curve)].closed:
+                    try:
+                        var row = Int(mark.curve)
+                        var samples = PathMeasure(self.studio.curves[row]).stroke(self.studio.curve_info[row].width)
+                        var draft = wp.WidthPanel(target,samples,len(samples)//2)
+                        draft.baseline = samples^
+                        draft.action(wp.FIRST+Profile.BOTH.value,0,mark.points,self.width_stamp)
+                        self.width_draft = draft^
+                        self.studio.refresh_bounds(target,True)
+                        self.layer_epoch += 1
+                    except:
+                        self.status = "Try a simpler path"
             return
         if id == tp.SHOW:
             self.open_transform()
@@ -1762,21 +3702,28 @@ struct App(h.HostedApp):
             self.apply_color()
             return
         if (id == EDIT or id == LASSO or id == BOX_SELECT or id == POINTS or id == UNDO or id == REDO
-                or LAYERS <= Int(id) <= OPACITY):
+                or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE):
             self.selection_color = 0
         if id == INSERT_NODE:
             var slot = self.nodes.slot
-            if not self.journal.writable() or not self.nodes.selected or not 0 <= slot < len(self.studio.marks):
+            if not self.journal.writable() or not self.nodes.selected or self.selection.enabled or not self.studio.can_touch(slot):
                 return
             var row = Int(self.studio.marks[slot].curve)
             if row < 0:
                 return
-            # Split the outgoing segment, or the preceding one at an open end.
-            var segment = min(self.nodes.vertex, self.studio.curves[row].segment_count()-1)
-            if not self.journal.admit(log.SPLIT_BYTES):
+            # A tap near an edge places the node there. Selecting an anchor
+            # retains midpoint insertion, including at the last open endpoint.
+            var location = self.nodes.insertion
+            var segment = location.segment
+            if segment < 0:
+                segment = min(self.nodes.vertex, self.studio.curves[row].segment_count()-1)
+            var command = log.Recovery.split_command(slot,segment,location.t)
+            if not self.journal.admit(len(command)):
                 return
-            if self.studio.split_segment(slot, segment):
-                self.journal.split(slot, segment)
+            if self.studio.split_segment(slot,segment,location.t):
+                self.journal.write(command^)
+                self.nodes.clear_target()
+                self.nodes.tangent = Tangent.FREE
                 self.nodes.vertex = segment+1
                 self.nodes.knot = self.studio.curves[row]._knots[segment+1]
                 self.layer_epoch += 1
@@ -1829,32 +3776,86 @@ struct App(h.HostedApp):
             self.eraser.selected = False
             self.showing_layers = False
             self.showing_brushes = False
-        elif LAYERS <= Int(id) <= OPACITY:
+        elif LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
             self.selection.clear()
             self.layer_action(id)
         elif id == BRUSHES:
             self.showing_layers = False
             self.showing_brushes = not self.showing_brushes and not self.eraser.selected and not self.nodes.selected
             self.choose_brush(self.preset)
+        elif id == DRAW_BEHIND and self.showing_layers:
+            self.behind = not self.behind
+            self.layer_epoch += 1
+            self.status = "Moxi Ink"
+        elif id == MERGE_BLOB and self.showing_brushes and not self.tuning and self.preset == BLOB_PRESET:
+            self.merge_blobs = not self.merge_blobs
+        elif self.showing_brushes and self.preset == PENCIL_PRESET and pencil_ui.OPEN <= Int(id) <= pencil_ui.RADIUS:
+            pencil_ui.change(self.pencil,Int(id))
+        elif id == MIRROR:
+            self.mirror = Mirror.OFF if self.mirror.rotating() else Mirror((self.mirror.value+1)%4)
+            self.status = "Mirror both axes" if self.mirror == Mirror.BOTH else "Mirror left/right" if self.mirror == Mirror.X else "Mirror up/down" if self.mirror == Mirror.Y else "Moxi Ink"
+        elif (spokes.RADIAL <= Int(id) <= spokes.RESET and self.showing_brushes
+              and not self.tuning and self.show_symmetry()):
+            self.mirror = self.rays.action(Int(id),self.mirror)
+            self.status = "Tap rotation center" if self.rays.picking else "Moxi Ink"
         elif id == SNAP:
             self.guides.enabled = not self.guides.enabled
             self.status = "Snap on" if self.guides.enabled else "Moxi Ink"
+        elif ((guide_ui.ART <= Int(id) <= guide_ui.COARSER or guide_ui.LINES <= Int(id) <= guide_ui.BACK)
+              and self.guides.enabled and self.showing_brushes and not self.tuning):
+            self.status = self.guides.action(Int(id))
+        elif (favorites.FIRST <= Int(id) <= favorites.CLEAR and self.tuning
+              and self.showing_brushes and self.width_brush()):
+            var current = favorites.Favorite(self.preset,self.studio.color,self.studio.diameter,
+                                             self.studio.smooth,self.presets[self.preset].response)
+            var recalled = self.favorites.action(Int(id),current,self.status)
+            if recalled:
+                var item = recalled.value()
+                self.choose_brush(item.tool)
+                self.studio.color = item.color
+                self.studio.diameter = item.diameter
+                self.studio.smooth = item.smooth
+                self.presets[item.tool].response = item.response
+                self.tuning = True
+        elif ((id == rp.ANGLE or id == rp.ROUNDNESS) and self.tuning and self.showing_brushes
+              and self.preset == BLOB_PRESET):
+            self.presets[self.preset].response.action(Int(id),x)
+        elif (rp.SHOW <= Int(id) <= rp.DONE or id == rp.STEADY) and self.showing_brushes and self.width_brush():
+            if id == rp.SHOW or id == rp.DONE:
+                self.tuning = id == rp.SHOW
+                self.status = self.favorites.refresh() if self.tuning else String("Moxi Ink")
+            elif self.tuning:
+                self.presets[self.preset].response.action(Int(id),x)
         elif id == SMOOTH:
             self.studio.smooth = Float64(h.clamp(x, 0, 1))
         elif PRESET <= Int(id) < PRESET+len(self.presets):
             self.choose_brush(Int(id)-PRESET)
             if self.preset == PEN_PRESET or self.preset == SHAPE_PRESET:
                 self.showing_brushes = False
-        elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL:
-            self.shape.action(Int(id))
+        elif lt.TYPE <= Int(id) <= lt.LAST and self.preset == SHAPE_PRESET:
+            self.shape.letters.action(Int(id),x)
+        elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE:
+            self.shape.action(Int(id),x)
+        elif self.showing_layers and id == VIEW_OUTLINE:
+            self.outlines = not self.outlines
+        elif self.showing_layers and (id == VIEW_ANGLE or id == TURN_LEFT or id == TURN_RIGHT):
+            if id == VIEW_ANGLE:
+                self.camera.angle = snapped((x*4-2)*QUARTER)
+            else:
+                self.camera.angle = snapped(self.camera.angle+Float32(1 if id == TURN_RIGHT else -1)*QUARTER)
         elif id == ZOOM:
             self.camera.toggle()
         elif id == EDIT:
             self.showing_layers = False
             self.showing_brushes = False
             self.nodes.selected = not self.nodes.selected
-            self.nodes.slot = -1
+            self.nodes.deselect()
             self.eraser.selected = False
+        elif self.eraser.selected and (id == ERASE_WHOLE or id == ERASE_CUT):
+            self.eraser.cutting = id == ERASE_CUT
+            self.status = "Moxi Ink"
+        elif self.eraser.selected and id == ERASE_SIZE:
+            self.eraser.diameter = Float32(Int(h.clamp(x,0,1)*60+0.5)+4)
         elif id == ERASE:
             self.showing_layers = False
             self.showing_brushes = False
@@ -1864,7 +3865,7 @@ struct App(h.HostedApp):
             if not self.journal.admit(log.HISTORY_BYTES):
                 return
             self.selection.clear()
-            self.nodes.slot = -1
+            self.nodes.deselect()
             var retained = self.prefix.points == 0 and self.recent.retains(self.studio, self.layer_epoch, False)
             self.studio.undo()
             if not retained:
@@ -1874,7 +3875,7 @@ struct App(h.HostedApp):
             if not self.journal.admit(log.HISTORY_BYTES):
                 return
             self.selection.clear()
-            self.nodes.slot = -1
+            self.nodes.deselect()
             var retained = self.prefix.points == 0 and self.recent.retains(self.studio, self.layer_epoch, True)
             self.studio.redo()
             if not retained:
@@ -1904,6 +3905,13 @@ struct App(h.HostedApp):
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
     def shortcut(mut self, key: Int32):
+        if (self.studio.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
+            self.cancel()
+            return
+        if self.guides.armed() and key == shortcuts.KEY_ESCAPE:
+            self.guides.rulers.cancel()
+            self.status = "Moxi Ink"
+            return
         if self.busy() or self.camera.navigating:
             return
         if key == shortcuts.KEY_ESCAPE:
@@ -1916,6 +3924,14 @@ struct App(h.HostedApp):
                 self.showing_brushes = False
             elif self.focused:
                 self.focused = False
+            elif self.selection.pending or self.selection.merging:
+                self.selection.cancel()
+            elif self.selection.layout.transferring:
+                self.selection.layout.transferring = False
+            elif self.selection.layout.shown:
+                self.selection.layout.shown = False
+            elif self.nodes.panel:
+                self.nodes.panel = False
             elif self.nodes.selected:
                 self.action(EDIT, 0)
         elif key == shortcuts.KEY_PEN:
@@ -1953,15 +3969,839 @@ struct App(h.HostedApp):
     def trim(mut self):
         # A scan borrows visibility ordinals. Leave it intact until it finishes
         # or is cancelled. Stroke samples, layer state and undo never go away.
-        self.release_requested = Bool(self.eraser.pending) or Bool(self.selection.pending) or Bool(self.matching)
+        self.release_requested = Bool(self.eraser.pending) or Bool(self.selection.pending) or Bool(self.selection.merging) or Bool(self.matching)
         if not self.release_requested:
             self.studio.release_visibility()
+
+    def corner_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool, end: Bool, cancel: Bool):
+        ref draft = self.contour_draft.value()
+        if draft.expands() or draft.distance or (begin and not self.paper_top <= y < self.paper_bottom-152):
+            return
+        var p = self.page.sample(id,x,y)
+        if begin and not p.valid():
+            return
+        var delta = self.studio.offset(draft.slot)
+        if draft.point(self.studio,p.x-delta.x,p.y-delta.y,Float64(self.page.scale),
+                       id,stylus,begin,end,cancel or not p.valid()):
+            self.refresh_path_preview()
+
+    def contour_action(mut self, id: Int, x: Float32):
+        ref draft = self.contour_draft.value()
+        if id == contour.CANCEL:
+            self.cancel()
+        elif draft.drag:
+            return
+        elif id == contour.APPLY or (id == contour.COPY and draft.distance):
+            if not draft.available or draft.original or not self.journal.writable():
+                return
+            var slot = draft.slot
+            if draft.expands():
+                try:
+                    var record = simplify_wire.encode(slot,draft.path,simplify_wire.EXPAND if draft.stroke else simplify_wire.DASHES)
+                    if not self.journal.admit(len(record)):
+                        return
+                    simplify_wire.decode(self.studio,record)
+                    self.journal.write(record^)
+                    self.contour_draft = None
+                    self.select_result(slot)
+                except:
+                    self.status = "Cannot expand this stroke"
+                return
+            var spec = draft.spec
+            var distance = draft.distance
+            var duplicate = id == contour.COPY
+            if distance and draft.resolved:
+                try:
+                    var record = offset_wire.resolved(slot,draft.path,duplicate)
+                    if not self.journal.admit(len(record)):
+                        return
+                    offset_wire.decode(self.studio,record)
+                    self.journal.write(record^)
+                    self.cancel()
+                    self.select_result(len(self.studio.marks)-1 if duplicate else slot)
+                except:
+                    self.status = "Cannot offset this path"
+                return
+            var data = offset_wire.encode(slot,distance,duplicate) if distance else corner_wire.encode(slot,spec)
+            self.cancel()
+            if not self.journal.admit(len(data)):
+                return
+            try:
+                if distance:
+                    self.studio.offset_path(slot,distance,duplicate)
+                    self.journal.write(data^)
+                    self.select_result(len(self.studio.marks)-1 if duplicate else slot)
+                    return
+                self.studio.shape_corners(slot,spec)
+                self.journal.write(data^)
+                self.nodes.vertex = max(0,spec.vertex)
+                self.nodes.knot = self.studio.curves[Int(self.studio.marks[slot].curve)]._knots[self.nodes.vertex]
+                self.nodes.tangent = Tangent.FREE
+                self.nodes.clear_target()
+                self.status = "Moxi Ink"
+            except:
+                self.status = "Cannot offset this path" if distance else "Cannot trim this path"
+        else:
+            draft.adjust(id,x,self.studio)
+            self.refresh_path_preview()
+
+    def knife_action(mut self, id: Int, x: Float32):
+        ref draft = self.knife.value()
+        var slot = draft.slot
+        if id == blade.CANCEL:
+            self.cancel()
+        elif draft.active:
+            return
+        elif id == blade.ERASE or (draft.erasing and (id == blade.DIAMETER or id == blade.PRESSURE)):
+            if id == blade.ERASE:
+                draft.erasing = not draft.erasing
+            elif id == blade.PRESSURE:
+                draft.pressure = not draft.pressure
+            elif x >= 0 and x <= 1:
+                draft.diameter = blade.MIN_DIAMETER+Int(Float32(blade.MAX_DIAMETER-blade.MIN_DIAMETER)*x+0.5)
+            draft.preview(self.studio,Float64(self.page.scale))
+            self.refresh_path_preview()
+        elif id == blade.FREEHAND or id == blade.STRAIGHT:
+            draft.straight = id == blade.STRAIGHT
+            draft.preview(self.studio,Float64(self.page.scale))
+            self.refresh_path_preview()
+        elif id == blade.COMPARE and len(draft.pieces):
+            draft.original = not draft.original
+            self.refresh_path_preview()
+        elif id == blade.APPLY and draft.visible() and self.journal.writable():
+            try:
+                var erase = draft.erasing
+                var data = (simplify_wire.encode(slot,draft.pieces[0],simplify_wire.ERASE_FILL) if erase else
+                            knife_wire.encode(slot,draft.pieces))
+                if not self.journal.admit(len(data)):
+                    draft.title = "Cannot save · Retry after saving"
+                    return
+                var pieces = List[BezierPath]()
+                swap(pieces,draft.pieces)
+                self.cancel()
+                if erase:
+                    self.studio.install_erasure(slot,pieces.pop())
+                else:
+                    self.studio.knife(slot,pieces^)
+                self.journal.write(data^)
+                self.nodes.vertex = 0
+                self.nodes.knot = self.studio.curves[Int(self.studio.marks[slot].curve)]._knots[0]
+                self.nodes.tangent = Tangent.FREE
+                self.nodes.clear_target()
+                self.status = "Moxi Ink"
+            except error:
+                self.cancel()
+                self.status = String(error)
+
+    def points_action(mut self, id: Int, value: Float32):
+        if id == pts.CANCEL:
+            self.cancel()
+            return
+        ref draft = self.anchors_draft.value()[]
+        if draft.active:
+            return
+        if id != pts.APPLY or draft.turning:
+            var transform = Bool(draft.turning)
+            draft.action(self.studio,id,value)
+            if (transform or pts.MEAN_X <= id <= pts.RESET or pts.LEFT <= id <= pts.SPACE_Y
+                    or pts.MID <= id <= pts.AT_BOTTOM):
+                self.refresh_path_preview()
+            return
+        var slot = draft.slot
+        if not draft.edit.changed:
+            return
+        try:
+            var grown = draft.edit.path.count() != self.studio.curves[Int(self.studio.marks[slot].curve)].count()
+            var data = (simplify_wire.encode(slot,draft.edit.path,simplify_wire.WARP) if grown
+                        else anchor_wire.encode(self.studio,slot,draft.edit))
+            if not self.journal.admit(len(data)):
+                draft.message = "Cannot save · Retry after saving"
+                return
+            if grown:
+                simplify_wire.decode(self.studio,data)
+            else:
+                anchor_wire.decode(self.studio,data)
+            self.nodes.vertex = draft.edit.focus
+            self.journal.write(data^)
+            self.cancel()
+            self.nodes.knot = self.studio.curves[Int(self.studio.marks[slot].curve)]._knots[self.nodes.vertex]
+            self.nodes.tangent = Tangent.FREE
+            self.nodes.clear_target()
+            self.status = "Moxi Ink"
+        except:
+            self.anchors_draft.value()[].message = "Cannot apply this point edit"
+
+    def redraw_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
+                     end: Bool, cancel: Bool, pressure: Float32, measured: Bool):
+        if begin and (not self.paper_top <= y < self.paper_bottom or not self.page.contains(x,y)):
+            return
+        ref draft = self.redraw.value()
+        if begin and y >= self.paper_bottom-Float32(rd.WARP_HEIGHT+6 if draft.push else 54):
+            return
+        var before = draft.available
+        draft.sample(self.studio,self.page.sample(id,x,y,pressure),Float64(self.page.scale),id,stylus,begin,end,cancel,measured)
+        if before != draft.available or (draft.push and draft.available):
+            self.refresh_path_preview()
+
+    def redraw_action(mut self, id: Int, x: Float32):
+        ref draft = self.redraw.value()
+        var slot = draft.slot
+        if id == rd.CANCEL:
+            self.cancel()
+        elif (id == rd.WARP or id == rd.PRESSURE or id == rd.RADIUS or id == rd.STRENGTH
+              or rd.MODE <= id < rd.MODE+rd.MODES or id == rd.CHOOSE_END or id == rd.STRAIGHT
+              or (id == rd.OTHER and draft.can_extend)):
+            draft.adjust(id,x,self.studio,Float64(self.page.scale))
+            self.refresh_path_preview()
+        elif id == rd.OTHER and draft.edit and draft.edit.value().source.closed:
+            draft.edit.value().wrap = not draft.edit.value().wrap
+            draft.preview(self.studio)
+            self.refresh_path_preview()
+        elif id == rd.COMPARE and draft.available:
+            draft.original = not draft.original
+            self.refresh_path_preview()
+        elif id == rd.APPLY and draft.available and not draft.active and not draft.original and self.journal.writable():
+            if draft.ink:
+                var data = width_wire.ink(slot,draft.stroke,width_wire.WARP_INK)
+                if not self.journal.admit(len(data)):
+                    draft.title = "Cannot save · Retry after saving"
+                    return
+                try:
+                    self.studio.warp_stroke(slot,draft.stroke.copy())
+                    self.journal.write(data^)
+                    self.cancel()
+                    self.nodes.vertex = 0
+                    self.nodes.clear_target()
+                    self.status = "Moxi Ink"
+                except:
+                    draft.title = "Cannot reshape this stroke"
+                return
+            if draft.extending:
+                var operation = simplify_wire.PREPEND if draft.at_start else simplify_wire.APPEND
+                var piece = BezierPath()
+                swap(piece,draft.piece)
+                self.apply_replacement(slot,piece^,operation)
+                return
+            var path = BezierPath()
+            swap(path,draft.path)
+            self.apply_replacement(slot,path^,simplify_wire.WARP if draft.push else simplify_wire.REDRAW)
+
+    def start_simplify(mut self, slot: Int, choice: Int, scale: Float64):
+        try:
+            self.simplify_draft = simple.SimplifyPanel(self.studio,slot,choice,scale)
+            self.studio.refresh_bounds(slot,True)
+            self.layer_epoch += 1
+        except:
+            self.cancel()
+            self.status = "Cannot simplify this path"
+
+    def preview_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
+                      end: Bool, cancel: Bool, pressure: Float32 = 0, measured: Bool = False):
+        if self.knife:
+            ref knife = self.knife.value()
+            if begin and (not self.paper_top <= y < self.paper_bottom-Float32(106 if knife.erasing else 54)
+                          or not self.page.contains(x,y)):
+                return
+            var was = knife.visible()
+            knife.sample(self.studio,self.page.sample(id,x,y,pressure),Float64(self.page.scale),id,stylus,begin,end,cancel,measured)
+            if was != knife.visible():
+                self.refresh_path_preview()
+            return
+        if self.anchors_draft:
+            var height = Float32(100 if self.anchors_draft.value()[].turning else 54)
+            if begin and (not self.paper_top <= y < self.paper_bottom-height or not self.page.contains(x,y)):
+                return
+            if self.anchors_draft.value()[].sample(self.studio,self.page.sample(id,x,y,pressure),
+                                                        Float64(self.page.scale),stylus,begin,end,cancel,measured):
+                self.refresh_path_preview()
+            return
+        if self.redraw:
+            self.redraw_point(id,x,y,stylus,begin,end,cancel,pressure,measured)
+            return
+        if begin and (not self.paper_top <= y < self.paper_bottom-Float32(simple.BRUSH_HEIGHT)
+                      or not self.page.contains(x,y)):
+            return
+        try:
+            if self.simplify_draft.value().sample(self.studio,self.page.sample(id,x,y),
+                                                   id,stylus,begin,end,cancel):
+                self.refresh_path_preview()
+        except:
+            self.cancel()
+            self.status = "Cannot simplify this path"
+
+    def simplify_action(mut self, id: Int, x: Float32):
+        ref draft = self.simplify_draft.value()
+        var slot = draft.slot
+        if id == simple.CANCEL:
+            self.cancel()
+        elif draft.active:
+            return
+        elif simple.FINE <= id <= simple.BOLD or id == simple.BRUSH or id == simple.CLEAR or id == simple.RADIUS:
+            try:
+                draft.adjust(self.studio,id,x)
+                self.refresh_path_preview()
+            except:
+                self.cancel()
+                self.status = "Cannot simplify this path"
+        elif id == simple.COMPARE and draft.available:
+            draft.original = not draft.original
+            self.refresh_path_preview()
+        elif id == simple.APPLY and draft.available and not draft.original and self.journal.writable():
+            if draft.count:
+                var data = width_wire.reduction(slot,draft.count,draft.mask)
+                if not self.journal.admit(len(data)):
+                    self.cancel()
+                    return
+                try:
+                    self.studio.simplify_stroke(slot,draft.mask)
+                    self.journal.write(data^)
+                    self.cancel()
+                    self.nodes.vertex = 0
+                    self.nodes.clear_target()
+                    self.status = "Moxi Ink"
+                except:
+                    self.cancel()
+                    self.status = "Cannot simplify this stroke"
+                return
+            var path = BezierPath()
+            swap(path,draft.fit.value().path)
+            self.apply_replacement(slot,path^,simplify_wire.RECORD)
+
+    def apply_replacement(mut self, slot: Int, var path: BezierPath, operation: UInt8):
+        try:
+            var data = simplify_wire.encode(slot,path,operation)
+            if not self.journal.admit(len(data)):
+                if self.redraw:
+                    if self.redraw.value().extending:
+                        swap(path,self.redraw.value().piece)
+                    else:
+                        swap(path,self.redraw.value().path)
+                    self.redraw.value().title = "Cannot save · Retry after saving"
+                else:
+                    self.cancel()
+                return
+            self.cancel()
+            if operation == simplify_wire.WARP:
+                self.studio.warp_path(slot,path^)
+            elif operation == simplify_wire.PREPEND or operation == simplify_wire.APPEND:
+                self.studio.extend_path(slot,path,operation == simplify_wire.PREPEND)
+            elif operation == simplify_wire.REDRAW:
+                self.studio.redraw_path(slot,path^)
+            else:
+                self.studio.simplify_path(slot,path^)
+            self.journal.write(data^)
+            ref updated = self.studio.curves[Int(self.studio.marks[slot].curve)]
+            self.nodes.vertex = updated.count()-1 if operation == simplify_wire.APPEND else 0
+            self.nodes.knot = updated._knots[self.nodes.vertex]
+            self.nodes.tangent = Tangent.FREE
+            self.nodes.clear_target()
+            self.status = "Moxi Ink"
+        except:
+            self.cancel()
+            self.status = "Cannot replace this path"
+
+    def palette_action(mut self, id: Int, x: Float32):
+        if id == palette_ui.CANCEL:
+            self.cancel()
+            return
+        if not self.palette.value().mapping.ready():
+            return
+        if id != palette_ui.APPLY:
+            if self.palette.value().action(id,x):
+                if self.palette.value().first >= 0:
+                    self.batch_dirty = True
+                else:
+                    self.layer_epoch += 1
+            return
+        if not self.journal.writable() or not self.palette.value().mapping.changed():
+            return
+        try:
+            ref slots = self.selection.result.slots
+            ref mapping = self.palette.value().mapping
+            var command = color_wire.encode_palette(slots,mapping)
+            if self.journal.admit(len(command)):
+                if self.studio.remap(slots,mapping):
+                    self.journal.write(command^)
+                    self.status = "Moxi Ink"
+                    self.selection_color = 0
+                else:
+                    self.status = "Cannot recolor selection"
+        except:
+            self.status = "Cannot save palette"
+        self.cancel()
+
+    def gradient_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
+                       end: Bool, cancel: Bool):
+        if begin and (not self.paper_top <= y < self.paper_bottom-204 or not self.page.contains(x,y)):
+            return
+        ref draft = self.paint_draft.value()
+        var offset = self.studio.offset(draft.slot)
+        var p = self.page.sample(id,x,y)
+        if draft.drag(id,stylus,begin,end,cancel,p.x-offset.x,p.y-offset.y,Float64(self.page.scale)):
+            self.refresh_path_preview()
+
+    def paint_action(mut self, id: Int, x: Float32):
+        if self.paint_draft.value().grip != paint_ui.Grip.NONE and id != paint_ui.CANCEL:
+            return
+        if id == sample_ui.SHOW:
+            self.sampler = sample_ui.Sampler(allow_style=True)
+            self.refresh_path_preview()
+        elif id == paint_ui.CANCEL:
+            self.cancel()
+        elif id == paint_ui.APPLY:
+            var draft = self.paint_draft.value()
+            if draft.original == draft.value or not self.journal.writable():
+                return
+            var data = paint_wire.encode(draft.slot,draft.value)
+            self.cancel()
+            if not self.journal.admit(len(data)):
+                return
+            try:
+                self.studio.set_path_paint(draft.slot,draft.value)
+                self.journal.write(data^)
+                self.selection_color = 0
+                self.status = "Moxi Ink"
+            except:
+                self.status = "Cannot apply paint"
+        else:
+            self.paint_draft.value().action(id,x)
+            self.refresh_path_preview()
+
+    def advance_cycle(mut self):
+        try:
+            if not self.cycling.value().advance(self.studio):
+                return
+            var slot = self.cycling.value().slot
+            if slot >= 0:
+                self.nodes.select_behind(self.studio,slot)
+                self.selection_color = 0
+                self.status = "Moxi Ink"
+            else:
+                self.status = "Only object here"
+        except:
+            self.status = "Tap to select again"
+        self.cycling = None
+
+    def stamp_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
+                    end: Bool, cancel: Bool, force: Float32 = 1, measured: Bool = False):
+        ref draft = self.stamps.value()[]
+        # Clear unpins the selected path. Ignore stray touches on the art
+        # while deciding whether to replace the guide.
+        if draft.from_path:
+            return
+        if begin and (not self.paper_top <= y < self.paper_bottom-stamp_ui.PANEL-6 or not self.page.contains(x,y)):
+            return
+        var p = self.page.sample(id,x,y)
+        if draft.trail:
+            draft.trail.value().point(p.x,p.y,id,stylus,begin,end,cancel or not p.valid(),force,measured)
+            if end or cancel:
+                draft.refresh()
+        elif begin and p.valid() and not cancel:
+            draft.position(p.x,p.y)
+
+    def close_stamps(mut self):
+        if self.stamps and self.stamps.value()[].replacing:
+            self.layer_epoch += 1
+        self.stamps = None
+
+    def stamp_action(mut self, id: Int, x: Float32):
+        if id == stamp_ui.DONE:
+            self.close_stamps()
+            return
+        ref draft = self.stamps.value()[]
+        if id != stamp_ui.PLACE:
+            var was = draft.replacing
+            draft.adjust(id,x,self.studio,self.selection.result.slots)
+            self.batch_dirty = draft.replacing
+            if was != draft.replacing:
+                self.layer_epoch += 1
+            self.stamp_slot = draft.slot
+            return
+        var layer = self.studio.current_layer
+        if not self.journal.writable() or not self.studio.editable(layer) or not draft.ready():
+            return
+        try:
+            var insertion = 0
+            if draft.replacing:
+                insertion = 1+paint_position(self.studio.layers[layer].slots,self.selection.result.slots[0])
+            var clip = draft.fill.value().slot if draft.fill else -1
+            var data = replica.encode(draft.batch,layer,draft.replacing,insertion,draft.replacing,clip)
+            if not self.journal.admit(len(data)):
+                draft.title = "Cannot save · Retry after saving"
+                return
+            var batch = Studio()
+            swap(batch,draft.batch)
+            self.install_copy(batch^,data^,insertion,clip)
+        except:
+            self.stamps.value()[].preview()
+            self.stamps.value()[].title = "Cannot place stamp"
+            return
+        self.close_stamps()
+
+    def along_action(mut self, id: Int, x: Float32):
+        if id == route_ui.CANCEL:
+            self.along = None
+            return
+        ref draft = self.along.value()[]
+        if id != route_ui.ADD:
+            draft.adjust(id,x,self.studio)
+            return
+        if not self.journal.writable() or not len(draft.batch.marks):
+            return
+        try:
+            var data = replica.encode(draft.batch,self.studio.current_layer)
+            if not self.journal.admit(len(data)):
+                draft.title = "Cannot save · Retry or reduce copies"
+                return
+            var batch = Studio()
+            swap(batch,draft.batch)
+            self.install_copy(batch^,data^)
+        except:
+            self.along.value()[].preview(self.studio)
+            self.along.value()[].title = "Cannot add · Try fewer copies"
+            return
+        self.along = None
+
+    def blend_action(mut self, id: Int, x: Float32):
+        if id == bp.CANCEL:
+            self.blending = None
+            return
+        ref draft = self.blending.value()[]
+        if id != bp.APPLY:
+            draft.adjust(id,x,self.studio)
+            return
+        if not self.journal.writable() or not len(draft.batch.marks):
+            return
+        var batch = Studio()
+        swap(batch,draft.batch)
+        self.blending = None
+        try:
+            var data = replica.encode(batch,self.studio.current_layer)
+            self.publish_copy(batch^,data^)
+        except:
+            self.status = "Blend too large"
+
+    def tap_sample(mut self, x: Float32, y: Float32):
+        if self.paper_top <= y < self.paper_bottom and self.page.contains(x,y):
+            var p = self.page.sample(1,x,y)
+            self.sampler.value().begin(self.studio,p.x,p.y)
+
+    def advance_sample(mut self):
+        var current = self.paint_draft.value().color() if self.paint_draft else self.studio.color
+        var color = self.sampler.value().advance(self.studio,current)
+        if not color:
+            return
+        if self.paint_draft:
+            if self.sampler.value().mode == sample_ui.STYLE:
+                try:
+                    self.paint_draft.value().sample_style(self.studio,self.sampler.value().source)
+                except:
+                    self.sampler.value().incompatible = True
+                    return
+            else:
+                self.paint_draft.value().set_color(color.value())
+            self.refresh_path_preview()
+        else:
+            self.studio.color = color.value()
+            self.showing_brushes = False
+        self.sampler = None
+        self.status = "Moxi Ink"
+
+    def width_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool, end: Bool, cancel: Bool):
+        ref draft = self.width_draft.value()
+        var inset = Float32(52) if draft.trimming else draft.inset
+        if begin and not self.paper_top <= y < self.paper_bottom-inset:
+            return
+        var slot = draft.edit.slot
+        var delta = self.studio.offset(slot)
+        var p = self.page.sample(id,x,y)
+        if draft.trimming:
+            if begin and p.valid() and self.page.contains(x,y):
+                draft.trimming.value().pick(p.x-delta.x,p.y-delta.y,Float64(self.page.scale),self.studio.marks[slot].points)
+                self.refresh_path_preview()
+            return
+        if begin and not p.valid():
+            return
+        if draft.point(p.x-delta.x,p.y-delta.y,Float64(self.page.scale),id,stylus,begin,end,cancel or not p.valid(),
+                       self.studio.marks[slot].points,self.width_stamp):
+            self.refresh_path_preview()
+
+    def width_action(mut self, id: Int, x: Float32):
+        if id == wp.CANCEL:
+            self.cancel()
+            return
+        ref draft = self.width_draft.value()
+        if draft.drag:
+            return
+        if draft.trimming:
+            ref trim = draft.trimming.value()
+            var target = draft.edit.slot
+            if id != wp.APPLY:
+                trim.action(id,self.studio.marks[target].points)
+                self.refresh_path_preview()
+                return
+            if not trim.pieces or not self.journal.writable():
+                return
+            if not self.journal.admit(trim_wire.SIZE):
+                self.cancel()
+                return
+            var span = trim.span()
+            self.width_draft = None
+            try:
+                self.studio.trim_stroke(target,span)
+                self.nodes.clear_target()
+                self.journal.write(trim_wire.encode(target,span))
+                self.status = "Moxi Ink"
+            except:
+                self.studio.refresh_bounds(target)
+                self.status = "Trim limit reached"
+            self.layer_epoch += 1
+            return
+        if id == wp.REDUCE and not len(draft.baseline) and not draft.changed and len(draft.preview) > 3:
+            var slot = draft.edit.slot
+            self.width_draft = None
+            self.start_simplify(slot,simple.MEDIUM,Float64(self.page.scale))
+            return
+        if id == wp.WARP and not len(draft.baseline) and not draft.changed:
+            var slot = draft.edit.slot
+            self.width_draft = None
+            self.redraw = rd.RedrawPanel(slot,False,True)
+            self.layer_epoch += 1
+            return
+        if id == trim_ui.SHOW and not len(draft.baseline) and draft.distinct and not draft.changed:
+            draft.trimming = trim_ui.TrimPanel()
+            return
+        if id == wp.CAPTURE and draft.available and draft.distinct:
+            try:
+                self.width_stamp.capture(draft.preview)
+                self.cancel()
+                self.status = "Width copied"
+            except:
+                self.status = "Cannot copy width"
+            return
+        if id != wp.APPLY:
+            draft.action(id,x,self.studio.marks[draft.edit.slot].points,self.width_stamp)
+            self.refresh_path_preview()
+            return
+        if not draft.available or not self.journal.writable():
+            return
+        if len(draft.baseline):
+            var target = draft.edit.slot
+            var record = width_wire.ink(target,draft.preview)
+            if not self.journal.admit(len(record)):
+                return
+            try:
+                self.studio.to_ink(target,draft.preview.copy())
+            except:
+                self.status = "Cannot convert this path"
+                return
+            self.journal.write(record^)
+            self.width_draft = None
+            self.nodes = Nodes()
+            self.nodes.selected = True
+            self.nodes.slot = target
+            self.status = "Pressure ink"
+            self.layer_epoch += 1
+            return
+        if not draft.changed:
+            return
+        var data = width_wire.encode(draft.edit)
+        if not self.journal.admit(len(data)):
+            self.cancel()
+            return
+        var slot = draft.edit.slot
+        var taken = WidthEdit(slot,List[Float64]())
+        swap(taken,draft.edit)
+        self.width_draft = None
+        if self.studio.edit_widths(taken^):
+            self.journal.write(data^)
+            self.status = "Moxi Ink"
+        else:
+            self.studio.refresh_bounds(slot)
+            self.status = "Width history full"
+        self.layer_epoch += 1
+
+    def type_action(mut self, id: Int, x: Float32):
+        ref draft = self.path_type.value()
+        if id == lt.CANCEL and (not draft.tool.editing or not draft.tool.selected):
+            self.path_type = None
+            self.status = "Moxi Ink"
+            return
+        if id != pt.APPLY:
+            draft.adjust(id,x)
+            return
+        if draft.tool.editing or not draft.path.count() or not self.studio.can_touch(self.nodes.slot):
+            return
+        try:
+            if len(self.studio.marks) >= log.MAX_MARKS or not self.journal.admit_curve(draft.path):
+                draft.title = "Not enough room for lettering"
+                return
+            # Keep the preview intact until both admission and geometry validation pass.
+            var path = BezierPath()
+            path._knots = draft.path._knots.copy()
+            path.set_closed(True)
+            self.studio.append_curve(path^,self.studio.color,self.studio.diameter,
+                                     self.studio.current_layer,filled=True)
+            self.journal.mark(self.studio,self.page.width,self.page.height)
+            self.layer_epoch += 1
+            self.nodes.panel = False
+            self.status = "Added outlines"
+        except:
+            draft.title = "Cannot add lettering"
+            return
+        self.path_type = None
+
+    def text_input(mut self, id: Int32, value: String):
+        if id == lt.FIELD:
+            if self.path_type:
+                self.path_type.value().tool.input(value)
+            else:
+                self.shape.letters.input(value)
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         if kind == h.MEMORY_PRESSURE:
             self.trim()
             return
         if self.journal.status == log.WAITING:
+            return
+        if self.path_type:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.type_action(lt.CANCEL,0)
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.type_action(Int(id),x)
+            return
+        if self.shape.letters.editing:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.shape.letters.action(lt.CANCEL,0)
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.shape.letters.action(Int(id),x)
+            return
+        if self.cycling:
+            if ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)
+                    or ((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == BEHIND)):
+                self.cycling = None
+            return
+        if self.bucket or self.builder:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                if self.bucket:
+                    self.bucket_action(bk.CANCEL,0)
+                else:
+                    self.builder_action(bu.CANCEL)
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                if self.bucket:
+                    self.bucket_action(Int(id),x)
+                else:
+                    self.builder_action(Int(id))
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.region_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                   kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+            return
+        if self.palette:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.palette_action(Int(id),x)
+            return
+        if self.mixing:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.mix_action(Int(id))
+            return
+        if self.stamps:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.close_stamps()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.stamp_action(Int(id),x)
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.stamp_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                 kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+            return
+        if self.along:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.along = None
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.along_action(Int(id),x)
+            return
+        if self.blending:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.blending = None
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.blend_action(Int(id),x)
+            return
+        if self.sampler:
+            if kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN:
+                self.tap_sample(x,y)
+            elif ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)
+                  or ((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == sample_ui.CANCEL)):
+                self.sampler = None
+                if self.paint_draft:
+                    self.refresh_path_preview()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.sampler.value().choose(Int(id))
+            return
+        if self.opacity_draft:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                if id == op.APPLY or id == op.CANCEL:
+                    var saved = self.studio.layers[self.studio.current_layer].style
+                    if (id == op.APPLY and self.journal.writable() and
+                            (saved.opacity != self.opacity_draft or saved.mode != self.mode_draft)):
+                        self.layer_action(op.APPLY)
+                    self.cancel()
+                else:
+                    self.mode_draft = op.cycle(self.mode_draft,id)
+                    self.opacity_draft = op.adjust(self.opacity_draft,id,x)
+            return
+        if self.contour_draft:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.contour_action(Int(id),x)
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.corner_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                  kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+            return
+        if self.knife or self.redraw or self.anchors_draft or self.simplify_draft:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                if self.knife:
+                    self.knife_action(Int(id),x)
+                elif self.anchors_draft:
+                    self.points_action(Int(id),x)
+                elif self.redraw:
+                    self.redraw_action(Int(id),x)
+                else:
+                    self.simplify_action(Int(id),x)
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.preview_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                  kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+            return
+        if self.paint_draft:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.paint_action(Int(id),x)
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.gradient_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                    kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+            return
+        if self.width_draft:
+            if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
+                self.cancel()
+            elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                self.width_action(Int(id),x)
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.width_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                 kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
             return
         if self.transform_draft:
             if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
@@ -1971,13 +4811,21 @@ struct App(h.HostedApp):
                     self.cancel()
                 elif self.repeating:
                     return
-                elif id == tp.COPY:
-                    self.apply_transform()
+                elif id == route_ui.SHOW and self.transform_draft.value().along:
+                    try:
+                        self.along = OwnedPointer(route_ui.AlongPanel(self.studio,self.transform_draft.value().slots))
+                        self.transform_draft = None
+                    except:
+                        self.status = "Choose a simpler guide"
+                elif id == tp.COPY or id == tp.APPLY:
+                    self.apply_transform(id == tp.APPLY)
                 else:
                     self.transform_draft.value().action(id, x)
+            elif kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN:
+                self.pick_pivot(x,y)
             return
         if self.matching:
-            if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == SAME_RGB)
+            if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and (id == SAME_RGB or id == choose.ALL))
                     or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)):
                 self.cancel()
             return
@@ -2037,7 +4885,7 @@ struct App(h.HostedApp):
                 self.history_tap.start(touch, perf_counter_ns())
                 self.camera.tracking = True
                 self.camera.first = Contact(Int(id), x, y)
-            if self.page.contains(x, y) and self.begin(self.page.sample(1, x, y)):
+            if self.page.contains(x, y) and self.begin(self.pointer_sample(1,x,y)):
                 self.camera.first = Contact(Int(id), x, y)
                 self.stylus = False
                 self.pointer = Int(id)
@@ -2047,6 +4895,9 @@ struct App(h.HostedApp):
             if kind == h.POINTER_CANCEL:
                 self.cancel()
             elif kind == h.TOUCH_UPDATE or kind == h.POINTER_MOVE or kind == h.TOUCH_END or kind == h.POINTER_UP:
+                if self.guides.rulers.active:
+                    self.guides.rulers.drag(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
+                    return
                 if self.shape.active:
                     self.shape_to(self.page.sample(1,x,y), kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
@@ -2063,7 +4914,7 @@ struct App(h.HostedApp):
                     self.sweep(self.page.sample(1, x, y), kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 var n = len(self.studio.live.samples)
-                var point = self.page.sample(n+1, x, y)
+                var point = self.pointer_sample(n+1,x,y)
                 var last = self.studio.live.samples[n-1]
                 if (point.x != last.x or point.y != last.y) and not self.stroke_full():
                     if not self.studio.live.append(point):
@@ -2072,18 +4923,80 @@ struct App(h.HostedApp):
                 if kind == h.TOUCH_END or kind == h.POINTER_UP:
                     self.commit()
 
+    def pointer_sample(self, id: Int, x: Float32, y: Float32) -> InkSample:
+        # Mouse and touch callbacks have no hardware timestamp.
+        var time: Float64 = 0
+        if self.presets[self.preset].response.speed != 0:
+            time = Float64(perf_counter_ns())*1e-9
+        return self.page.sample(id,x,y,1,time)
+
     def append_ink(mut self, sample: InkSample, event: h.InkInput, predicted: Bool = False) -> Bool:
         if self.preset == TILT_PRESET:
             if predicted:
                 return self.tilt.append_prediction(self.studio.live, sample, Float64(event.altitude),
-                                                   Float64(event.azimuth), event.flags)
-            return self.tilt.append(self.studio.live, sample, Float64(event.altitude), Float64(event.azimuth), event.flags)
+                                                   Float64(event.azimuth-self.page.view.angle), event.flags)
+            return self.tilt.append(self.studio.live, sample, Float64(event.altitude), Float64(event.azimuth-self.page.view.angle), event.flags)
         if predicted:
             return self.studio.live.append_prediction(sample)
         return self.studio.live.append(sample)
 
     def ink_input(mut self, event: h.InkInput):
-        if self.transform_draft or self.tracing or self.matching or self.eraser.finishing or self.journal.status == log.WAITING:
+        if self.path_type or self.shape.letters.editing:
+            return
+        if self.stamps:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    self.stamp_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                     event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted,
+                                     event.pressure,(event.flags & h.INK_PRESSURE) != 0)
+            return
+        if self.bucket or self.builder:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    self.region_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                       event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+            return
+        if self.sampler:
+            if event.phase == h.INK_BEGIN and (event.flags & h.INK_INVERTED) == 0:
+                self.tap_sample(event.x,event.y)
+            return
+        if self.paint_draft:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    self.gradient_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                        event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+            return
+        if self.knife or self.redraw or self.anchors_draft or self.simplify_draft:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    self.preview_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                      event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted,
+                                      event.pressure,(event.flags & h.INK_PRESSURE) != 0)
+            return
+        if self.width_draft or self.contour_draft:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    if self.contour_draft:
+                        self.corner_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                          event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+                    else:
+                        self.width_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                         event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+            return
+        if self.transform_draft and event.phase == h.INK_BEGIN and (event.flags & h.INK_INVERTED) == 0:
+            self.pick_pivot(event.x,event.y)
+            return
+        if self.palette or self.mixing or self.cycling or self.along or self.blending or self.opacity_draft or self.contour_draft or self.paint_draft or self.width_draft or self.transform_draft or self.tracing or self.matching or self.eraser.finishing or self.journal.status == log.WAITING:
             return
         if event.phase == h.INK_BEGIN:
             if self.file_menu:
@@ -2096,11 +5009,16 @@ struct App(h.HostedApp):
             self.camera.navigating = False
             self.camera.tracking = False
             if self.busy() and not self.stylus:
+                # A palm can arrive before a pen. Transfer the intended tool
+                # without committing the touch preview or painting a mark.
+                var guide = self.guides.rulers.tool
                 self.cancel()
+                if guide != guide_ui.GuideAction.NONE:
+                    self.guides.rulers.arm(guide)
             if self.begin(self.page.sample(Int(event.sample_id), event.x, event.y, event.pressure, event.timestamp),
                           (event.flags & h.INK_INVERTED) != 0):
                 if self.preset == TILT_PRESET and self.studio.active:
-                    _ = self.tilt.attach_start(self.studio.live, Float64(event.altitude), Float64(event.azimuth), event.flags)
+                    _ = self.tilt.attach_start(self.studio.live, Float64(event.altitude), Float64(event.azimuth-self.page.view.angle), event.flags)
                 self.stylus = True
                 self.pointer = Int(event.pointer_id)
                 self.status = "Moxi Ink"
@@ -2109,6 +5027,10 @@ struct App(h.HostedApp):
             return
         if event.phase == h.INK_CANCEL:
             self.cancel()
+            return
+        if self.guides.rulers.active:
+            if (event.flags & h.INK_PREDICTED) == 0 and (event.phase == h.INK_UPDATE or event.phase == h.INK_END):
+                self.guides.rulers.drag(self.page.sample(Int(event.sample_id),event.x,event.y),event.phase == h.INK_END)
             return
         if self.shape.active:
             if (event.flags & h.INK_PREDICTED) == 0 and (event.phase == h.INK_UPDATE or event.phase == h.INK_END):

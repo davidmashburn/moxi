@@ -32,7 +32,7 @@ coordinates. Keep translation in the existing mark offset.
 `BezierSvgCursor(path,color:UInt32,width=1,filled=False,offset_x=0,offset_y=0)`
 streams exact Float64 M/L/C/Z commands through the existing `SvgStream[S]`:
 `advance(mut stream,path,max_segments=256) -> Bool`. Styles are round uniform
-strokes or nonzero fills, with exact unsigned RGB and byte alpha. A lone LINE
+strokes or nonzero and even-odd fills, with exact unsigned RGB and byte alpha. A lone LINE
 anchor is an editor tap and emits an open zero-length line, including when its
 author path is closed: SVG closing would suppress the round cap. Color, width,
 fill, and translation stay outside the geometry frame.
@@ -64,7 +64,7 @@ Optional picking uses `BezierHitCursor(path,x,y,radius=0,filled=False)` and
 `advance(path,max_work=512)`. Its `result` is PENDING, MISS, HIT, or UNRESOLVED.
 The convenience `bezier_hit` runs it to completion. Subtract mark translation
 before querying; use stroke half-width plus pick padding for radius. Filled
-queries use nonzero winding and radius zero, including implicit closure.
+queries use the chosen winding rule and radius zero, including implicit closure.
 `bezier_fill_valid(path)` excludes collinear/no-area paths. Boundary points are
 included when certified. Exact cubic tangencies and exhausted budgets can return
 UNRESOLVED; callers must preserve that state or use a documented UI fallback.

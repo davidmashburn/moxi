@@ -19,8 +19,8 @@ def verify(document: Studio) raises:
         ref path = document.curves[row]
         var info = document.curve_info[row]
         var check = curve_samples(path, info.width)
-        assert_equal(info.samples, len(check))
-        assert_true(bezier_bounds(path, 0 if mark.filled else info.width) == info.bounds)
+        assert_equal(info.sample_count(), len(check))
+        assert_true(bezier_bounds(path, 0 if mark.filled and not info.outline else info.width) == info.bounds)
         knots += path.count()
         samples += len(check)
     assert_equal(document.curve_knots_used, knots)
