@@ -226,7 +226,39 @@ def check_wide_linear_scale():
         test_check(plot.hit_test(expected, 8).row_key == 100 + index)
 
 
+def check_linear_navigation():
+    var edge: Float32 = 1.7014118346046923e38
+    for reverse in range(2):
+        var left = Float32(128 * reverse)
+        var right = 128 - left
+        var scale = PlotScale(-edge, edge, left, right)
+        scale.pan_pixels(0)
+        test_check(scale.data_min == -edge and scale.data_max == edge)
+        scale.pan_pixels(right - left)
+        scale.zoom_at(0.1, 64)
+        test_check(scale.data_min == -edge and scale.data_max == edge)
+        scale.pan_pixels((right - left) / 4)
+        test_check(scale.data_min == -edge * 1.5 and scale.data_max == edge / 2)
+        scale.set_domain(-edge, edge)
+        scale.zoom_at(2, left)
+        test_check(scale.data_min == -edge and scale.data_max == 0)
+        scale.set_domain(-edge, edge)
+        scale.zoom_at(2, right)
+        test_check(scale.data_min == 0 and scale.data_max == edge)
+
+    var narrow = PlotScale(16777216, 16777218, 0, 100)
+    narrow.zoom_at(10, 0)
+    test_check(narrow.data_min == 16777216 and narrow.data_max == 16777218)
+    var plot = Plot(Rect(0, 0, 640, 480))
+    plot.set_x_domain(-edge, edge)
+    plot.set_y_domain(0, 10)
+    plot.pan(Point(0, 1))
+    test_check(plot.x_scale.data_min == -edge and plot.x_scale.data_max == edge)
+    test_check(plot.y_scale.data_min > 0 and plot.y_scale.data_max > 10)
+
+
 def main() raises:
+    check_linear_navigation()
     check_wide_linear_scale()
     check_fitted_packet_sampling()
     check_fitted_margins()

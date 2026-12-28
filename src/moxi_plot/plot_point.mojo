@@ -468,10 +468,28 @@ struct PlotScale(ImplicitlyCopyable):
             )
         return self.data_min + offset
 
+    def _set_linear_window(mut self, lower: Float64, upper: Float64):
+        # A gesture can exceed the representable range or collapse both
+        # endpoints onto one value. Keep the previous window in either case.
+        var lo = Float32(lower)
+        var hi = Float32(upper)
+        if isfinite(lo) and isfinite(hi) and lo < hi:
+            self.data_min = lo
+            self.data_max = hi
+
     def pan_pixels(mut self, pixels: Float32):
         """Translate the domain by a logical pixel distance."""
         var pixel_span = self.pixel_max - self.pixel_min
         if pixel_span == 0.0:
+            return
+        if self.kind == SCALE_LINEAR:
+            if pixels == 0:
+                return
+            var width = Float64(self.pixel_max) - Float64(self.pixel_min)
+            var lo = Float64(self.data_min)
+            var hi = Float64(self.data_max)
+            var delta = (Float64(pixels) / width) * (hi - lo)
+            self._set_linear_window(lo - delta, hi - delta)
             return
         var data_delta = pixels / pixel_span * (self.data_max - self.data_min)
         self.data_min -= data_delta
@@ -486,6 +504,22 @@ struct PlotScale(ImplicitlyCopyable):
             safe_factor = 0.1
         if safe_factor > 10.0:
             safe_factor = 10.0
+        if self.kind == SCALE_LINEAR:
+            # Compute each endpoint's movement from its pixel distance
+            # to the anchor without first rounding the anchor to Float32.
+            var left = Float64(self.pixel_min)
+            var right = Float64(self.pixel_max)
+            var lo = Float64(self.data_min)
+            var hi = Float64(self.data_max)
+            if right == left:
+                self._set_linear_window(lo, lo + (hi - lo) / Float64(safe_factor))
+                return
+            var shift = (hi - lo) * (1.0 - 1.0 / Float64(safe_factor))
+            self._set_linear_window(
+                lo + (Float64(pixel) - left) / (right - left) * shift,
+                hi - (right - Float64(pixel)) / (right - left) * shift,
+            )
+            return
         var anchor = self.inverse(pixel)
         var minimum = anchor - (anchor - self.data_min) / safe_factor
         var maximum = anchor + (self.data_max - anchor) / safe_factor
