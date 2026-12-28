@@ -18,6 +18,7 @@ from moxi import (
     ScrollEvent,
     test_check,
 )
+from moxi_fractal.fractal import FRACTAL_DEPTH_INPUT_ID
 from moxi_fractal import (
     FRACTAL_CANVAS_ID,
     FRACTAL_DEPTH_UP_ID,
@@ -198,6 +199,16 @@ def main() raises:
     test_check(app.dispatch(Event(PointerEvent(POINTER_UP_KIND, endpoint))))
 
     # Copying component state must not alias its mutable render queues.
+    var edited = FractalState()
+    var edit_view = edited.build(Rect(0, 0, 800, 600))
+    _ = edited.depth_input.select_all()
+    test_check(edited.clipboard_paste(FRACTAL_DEPTH_INPUT_ID, "12", edit_view))
+    test_check(edited.depth == 12)
+    edited.depth_input.anchor = 1
+    test_check(edited.clipboard_cut(FRACTAL_DEPTH_INPUT_ID, edit_view) == "2")
+    test_check(edited.depth == 1)
+    test_check(edited.clipboard_paste(FRACTAL_DEPTH_INPUT_ID, "?", edit_view))
+    test_check(edited.depth == 1 and edited.depth_input.text == "1?")
     var partial = FractalState()
     _ = partial.advance_render(1)
     var copy = partial

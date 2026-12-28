@@ -2,6 +2,7 @@
 
 from moxi import MacOSTextShaper, HarfBuzzTextShaper, canonical_text_coretext_fixture, default_label_style, test_check
 from moxi.font_collection import FontCollection
+from moxi.host_text import inspected_result
 from moxi_demo.text_shaping_lesson import (
     CORETEXT_LESSON_DIRECTION,
     HARFBUZZ_LESSON_DIRECTION,
@@ -36,11 +37,22 @@ def main() raises:
     var hb_ready = harfbuzz.available()
     var hb_sample = harfbuzz_lesson_sample()
     var hb_result = harfbuzz.shape(hb_sample, style, 0.0, HARFBUZZ_LESSON_DIRECTION)
+    # An empty collection produces an approximate result with no measurement.
+    var unavailable = HarfBuzzTextShaper(FontCollection())
+    test_check(not unavailable.available())
+    var failed = unavailable.shape(hb_sample, style, 0.0, HARFBUZZ_LESSON_DIRECTION)
+    var estimate = inspected_result(failed^, hb_sample, style, 0.0, HARFBUZZ_LESSON_DIRECTION)
+    test_check(not estimate[1])
+    test_check(validate_lesson_shaped_text(estimate[0], False, hb_sample))
+    test_check("portable estimate" in format_harfbuzz_lesson_summary(estimate[0], estimate[1]))
     var hb_summary = format_harfbuzz_lesson_summary(hb_result, hb_ready)
     test_check("HarfBuzz glyphs:" in hb_summary or "HarfBuzz unavailable" in hb_summary)
     if hb_ready:
         test_check(validate_lesson_shaped_text(hb_result, True, hb_sample))
         test_check(not hb_result.approximate)
         test_check(hb_result.glyph_count() > 0)
+        var exact = inspected_result(hb_result^, hb_sample, style, 0.0, HARFBUZZ_LESSON_DIRECTION)
+        test_check(exact[1])
+        test_check(validate_lesson_shaped_text(exact[0], True, hb_sample))
 
     print("Moxi text-shaping lesson test passed")

@@ -13,7 +13,6 @@ from moxi.component import Component
 from moxi.hosted_component import HostedSceneState
 from moxi.controls_basic import ButtonControl, LabelControl
 from moxi.event import (
-    ACTION_KIND,
     CLICK_KIND,
     KEY_DOWN,
     KEY_DOWN_KIND,
@@ -161,17 +160,6 @@ def _button_style(selected: Bool = False) -> Style:
     return style
 
 
-def _is_activation(event: Event) -> Bool:
-    return (
-        event.kind == CLICK_KIND
-        or (
-            event.kind == KEY_DOWN_KIND
-            and (event.key == KEY_ENTER or event.key == KEY_SPACE)
-        )
-        or event.kind == ACTION_KIND
-    )
-
-
 def _demo_keys() -> List[Int]:
     var result = List[Int](capacity=10)
     for index in range(10):
@@ -295,6 +283,9 @@ struct InteractionShowcaseState(HostedSceneState):
     def reset(mut self):
         """Restore all five interaction primitives to their initial state."""
         self._reset_state()
+
+    def owns_arrow_keys(self, target: Int) -> Bool:
+        return self.popups.is_open() or target == INTERACTION_SHOWCASE_CANVAS_ID
 
     def intercepts_pointer(self, event: Event) -> Bool:
         """Keep scene popup streams out of the underlying view tree."""
@@ -539,7 +530,7 @@ struct InteractionShowcaseState(HostedSceneState):
         self.status = (
             "Tap an action to close the dialog."
             if canvas.width < 640.0 else
-            "Modal dialog open · focus is trapped until Esc or Enter."
+            "Modal dialog open · Esc dismisses, Enter selects."
         )
 
     def _move_selected(mut self) -> Bool:
@@ -1183,7 +1174,7 @@ struct InteractionShowcaseState(HostedSceneState):
                     self.status = "Reorder cancelled · collection unchanged."
                     return True
 
-        if not _is_activation(event):
+        if not event.is_activation():
             return False
         if event.target == INTERACTION_SHOWCASE_SELECT_NEXT_ID:
             if self.collection.handle_key(KEY_DOWN):

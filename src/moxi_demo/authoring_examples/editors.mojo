@@ -57,6 +57,8 @@ struct Workspace(Screen):
 
     def render_pin(self, mut ui: UI[Self]):
         if self.pinned:
+            # Give the second field its own focus and selection. Both fields
+            # still route edits to the same model key after a reversal.
             with KeyedScope(ui, "pin"):
                 for entry in self.editors.entries:
                     if entry.key == self.pinned.value():

@@ -41,6 +41,7 @@ from moxi.scenarios import (
 )
 from moxi.column_view import ColumnView
 
+comptime THEME_INPUT_ID = 3101
 comptime THEME_DARK = 0
 comptime THEME_LIGHT = 1
 comptime THEME_ZINC = 2
@@ -167,7 +168,7 @@ struct ThemeShowcaseState(HostedComponentState):
         else:
             _ = view.add_row(3100, 0.0, row_height, 0.0, sp.space_sm)
         var input = TextInputControl(
-            3101,
+            THEME_INPUT_ID,
             self.input.text,
             self.input.cursor,
             self.input.anchor,
@@ -213,11 +214,27 @@ struct ThemeShowcaseState(HostedComponentState):
         view.layout()
         return view^
 
+    def clipboard_copy(mut self, target: Int, view: ColumnView) -> String:
+        if target == THEME_INPUT_ID and self.input.copy_selection():
+            return self.input.clipboard
+        return ""
+
+    def clipboard_cut(mut self, target: Int, view: ColumnView) -> String:
+        if target == THEME_INPUT_ID and self.input.cut_selection():
+            return self.input.clipboard
+        return ""
+
+    def clipboard_paste(mut self, target: Int, text: String, view: ColumnView) -> Bool:
+        if target != THEME_INPUT_ID or not text:
+            return False
+        self.input.clipboard = text
+        return self.input.paste_clipboard()
+
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         var target = event.target
         var action_id = event.action_id
 
-        if target == 3101:
+        if target == THEME_INPUT_ID:
             if event.kind == COMPOSITION_UPDATE_KIND:
                 self.input.set_composition(
                     event.text,

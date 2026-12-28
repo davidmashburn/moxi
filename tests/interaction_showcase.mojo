@@ -1,6 +1,7 @@
 """Headless coverage for the live collection interaction showcase."""
 
 from moxi import (
+    ACTION_INCREMENT,
     ACTION_PRESS,
     ActionEvent,
     App,
@@ -10,6 +11,7 @@ from moxi import (
     DRAG_UPDATE_KIND,
     DROP_KIND,
     Event,
+    KEY_DOWN,
     KEY_ENTER,
     KEY_ESCAPE,
     KeyEvent,
@@ -181,6 +183,11 @@ def main() raises:
     test_phone_popup_layout()
     test_phone_popup_taps()
     test_phone_popup_dismissal()
+    var app = App[InteractionShowcaseState](InteractionShowcaseState(), Rect(0, 0, 760, 680))
+    _ = app.runtime.set_focus(INTERACTION_SHOWCASE_CANVAS_ID)
+    test_check(app.dispatch(Event(KeyEvent(KEY_DOWN))))
+    test_check(app.focus_id() == INTERACTION_SHOWCASE_CANVAS_ID)
+    test_check(app.component.collection.focus_index() == 2)
     var component = InteractionShowcaseState()
     var view = component.build(Rect(0.0, 0.0, 760.0, 680.0))
     var canvas = view.bounds_for(INTERACTION_SHOWCASE_CANVAS_ID)
@@ -191,6 +198,9 @@ def main() raises:
     test_check(component.scrollbar.can_scroll())
     test_check(component.scene(canvas, INTERACTION_SHOWCASE_CANVAS_ID).count() > 20)
 
+    var increment = Event(ActionEvent(ACTION_INCREMENT))
+    increment.set_target(INTERACTION_SHOWCASE_SELECT_NEXT_ID)
+    test_check(not component.update(increment, view))
     test_check(component.update(action(INTERACTION_SHOWCASE_SELECT_NEXT_ID), view))
     test_check(component.collection.focus_index() == 2)
     test_check(component.update(action(INTERACTION_SHOWCASE_MOVE_ID), view))

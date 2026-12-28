@@ -416,6 +416,12 @@ def check_control_inheritance():
 
     var showcase = ThemeShowcaseState()
     var showcase_view = showcase.build(Rect(0.0, 0.0, 780.0, 480.0))
+    test_check(showcase.clipboard_paste(3101, "Crème 茶", showcase_view))
+    showcase.input.anchor = 0
+    test_check(showcase.clipboard_copy(3101, showcase_view) == "Crème 茶")
+    test_check(showcase.clipboard_cut(20, showcase_view) == "")
+    test_check(showcase.clipboard_cut(3101, showcase_view) == "Crème 茶")
+    test_check(showcase.input.text == "")
     showcase_view.set_theme(light)
     check_color(node_with_id(showcase_view, 1001).style.text, light.label.text)
     test_check(node_with_id(showcase_view, 1001).style.font_size == light.tokens.typography.text_xl)

@@ -3,7 +3,7 @@
 from moxi.animation import Animation, EASE_IN_OUT
 from moxi.component import Component
 from moxi.controls_basic import ButtonControl
-from moxi.event import CLICK_KIND, Event, FRAME_TICK_KIND, KEY_DOWN_KIND, KEY_ENTER, KEY_SPACE
+from moxi.event import Event, FRAME_TICK_KIND
 from moxi.geometry import Rect
 from moxi.hosted_component import FrameAnimatable, HostedComponentState
 from moxi.style import default_panel_style, default_surface_style
@@ -72,13 +72,7 @@ struct AnimationDemo(HostedComponentState, FrameAnimatable):
             if event.delta_seconds <= 0.0:
                 return True
             return self._apply_frame_tick(event.delta_seconds)
-        if event.target == ANIMATION_RESET_ID and (
-            event.kind == CLICK_KIND
-            or (
-                event.kind == KEY_DOWN_KIND
-                and (event.key == KEY_ENTER or event.key == KEY_SPACE)
-            )
-        ):
+        if event.target == ANIMATION_RESET_ID and event.is_activation():
             self.animation.restart()
             self.frame_count = 0
             return True

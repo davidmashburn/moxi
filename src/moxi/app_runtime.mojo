@@ -75,7 +75,7 @@ from .tasks import (
     TaskScheduler,
 )
 from .column_view import ColumnView
-from .view_node import CONTAINER_KIND, ROOT_SCROLL_ID, TEXT_INPUT_VIEW_KIND
+from .view_node import CONTAINER_KIND, ROOT_SCROLL_ID, SLIDER_KIND, TEXT_INPUT_VIEW_KIND
 from .window import WindowBackend
 from .session_file import SessionFile, SessionState
 
@@ -982,8 +982,11 @@ struct App[ComponentType: Component & Deinitable]:
             and key != KEY_DOWN
         ):
             return False
+        var kind = self.runtime.focused_kind()
+        if kind == SLIDER_KIND or self.component.owns_arrow_keys(self.runtime.focus_id()):
+            return False
         if (
-            self.runtime.focused_kind() == TEXT_INPUT_VIEW_KIND
+            kind == TEXT_INPUT_VIEW_KIND
             and (key == KEY_LEFT or key == KEY_RIGHT or self.runtime._focused_text_frame())
         ):
             return False

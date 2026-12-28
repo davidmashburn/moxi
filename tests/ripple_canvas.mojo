@@ -1,10 +1,12 @@
 """Exercise touch presentation through the retained canvas and mouse event path."""
 from std.testing import assert_equal, assert_true
+from moxi.accessibility import ACTION_PRESS, ACTION_INCREMENT
+from moxi.app_host import SEMANTIC_ACTION
 from moxi.event import POINTER_DOWN_KIND, POINTER_UP_KIND, POINTER_CANCEL_KIND
 from moxi.geometry import Point, Rect
 from moxi.scene import SCENE_PATH, SCENE_LINEAR_GRADIENT, Scene
 from moxi.scene_canvas_view import SceneCanvasView
-from moxi_demo.ripple_app import DesktopRippleApp, TouchRippleApp
+from moxi_demo.ripple_app import CENTER_DROP, DesktopRippleApp, TouchRippleApp
 
 
 def circles(scene: Scene, center: Point, corner: Bool) raises -> Int:
@@ -56,6 +58,13 @@ def main() raises:
     for _ in range(12):
         scene = app.frame(bounds, corner, False, 1.0 / 60)
     assert_equal(circles(scene, Point(basin.x, basin.y), True), 4)
+
+    for _ in range(100):
+        _ = app.frame(bounds, outside, False, 1.0 / 60)
+    app.view.input(SEMANTIC_ACTION, CENTER_DROP, ACTION_INCREMENT, 0)
+    assert_true(not app.view.tank.active())
+    app.view.input(SEMANTIC_ACTION, CENTER_DROP, ACTION_PRESS, 0)
+    assert_true(app.view.tank.active())
 
     var desktop = SceneCanvasView[DesktopRippleApp]()
     scene = desktop.frame(bounds, outside, False, 0)

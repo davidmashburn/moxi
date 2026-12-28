@@ -11,6 +11,10 @@ from moxi import (
     DRAG_UPDATE_KIND,
     DROP_KIND,
     Event,
+    KeyEvent,
+    KEY_UP,
+    KEY_DOWN,
+    KEY_TAB,
     Point,
     PointerEvent,
     POINTER_DOWN_KIND,
@@ -37,6 +41,15 @@ def main():
     test_check(app.view.bounds_for(WX_ADVANCED_ID).height > 0.0)
     test_check(app.view.bounds_for(WX_SLIDER_ID).width > 0.0)
     var slider_value = app.component.slider.value
+    _ = app.runtime.set_focus(WX_SLIDER_ID)
+    test_check(app.dispatch(Event(KeyEvent(KEY_UP, 0))))
+    test_check(app.focus_id() == WX_SLIDER_ID)
+    test_check(app.component.slider.value > slider_value)
+    test_check(app.dispatch(Event(KeyEvent(KEY_DOWN, 0))))
+    test_check(app.focus_id() == WX_SLIDER_ID)
+    test_check(abs(app.component.slider.value - slider_value) < 0.001)
+    test_check(app.dispatch(Event(KeyEvent(KEY_TAB, 0))))
+    test_check(app.focus_id() != WX_SLIDER_ID)
     var slider_changed = app.dispatch(Event(SemanticActionEvent(WX_SLIDER_ID, ACTION_INCREMENT)))
     test_check(slider_changed)
     test_check(app.component.slider.value > slider_value)

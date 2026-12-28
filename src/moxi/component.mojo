@@ -66,6 +66,14 @@ trait Component(ImplicitlyCopyable):
         """Return a scroll container that should return to its start."""
         return -1
 
+    def owns_arrow_keys(self, target: Int) -> Bool:
+        """Keep arrows inside an active control even when it is at an edge.
+
+        Ownership must be decided before dispatch. An unchanged model can
+        still have consumed the key. Tab traversal remains available.
+        """
+        return False
+
     def intercepts_pointer(self, event: Event) -> Bool:
         """Return whether a component-owned layer owns this pointer stream."""
         return False

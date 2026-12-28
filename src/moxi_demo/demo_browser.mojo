@@ -72,7 +72,7 @@ from moxi.palette import light_tokens
 from moxi.tokens import dark_tokens
 from moxi.wrapped import WrappedTextState
 from .not_implemented_demo import NotImplementedDemo
-from moxi.wxstyle import WxStyleState
+from moxi.wxstyle import WxStyleState, wx_preview_height
 from .showcase import SHOWCASE_CANVAS_ID, SHOWCASE_HELLO_WINDOW, ShowcaseState
 from moxi.scene import Scene
 from .demo_entry import DemoCatalog, DemoEntry
@@ -426,6 +426,13 @@ struct DemoBrowserState(Component):
         ):
             return DEMO_NAV_PORTAL_ID
         return -1
+
+    def owns_arrow_keys(self, target: Int) -> Bool:
+        return (
+            self.tab == DEMO_TAB_DEMO
+            and self.selected_id == DEMO_INTERACTION_ID
+            and self.interaction.component.owns_arrow_keys(target - DEMO_INTERACTION_ID_OFFSET)
+        )
 
     def intercepts_pointer(self, event: Event) -> Bool:
         """Let the embedded interaction layer own popup pointer streams."""
@@ -1345,8 +1352,7 @@ struct DemoBrowserState(Component):
             )
             return
         if entry.page_kind == DEMO_PAGE_WX_STYLE:
-            # The teaching panel needs 1052 px plus its two 20 px insets.
-            var child_height: Float32 = 1092.0
+            var child_height = wx_preview_height(component_width)
             self.wx_style.mount(
                 root, component_parent, Rect(0.0, 0.0, component_width, child_height),
                 child_height,
@@ -1714,6 +1720,10 @@ struct DemoBrowserState(Component):
                 return self.nested.clipboard_copy(target, view)
             if self.selected_id == DEMO_WX_STYLE_ID and self.wx_style.contains(target, view):
                 return self.wx_style.clipboard_copy(target, view)
+            if self.selected_id == DEMO_THEME_SHOWCASE_ID and self.theme_showcase.contains(target, view):
+                return self.theme_showcase.clipboard_copy(target, view)
+            if self.selected_id == DEMO_FRACTAL_ID and self.fractal.contains(target, view):
+                return self.fractal.clipboard_copy(target, view)
         return ""
 
     def clipboard_cut(mut self, target: Int, view: ColumnView) -> String:
@@ -1739,6 +1749,10 @@ struct DemoBrowserState(Component):
                 return self.nested.clipboard_cut(target, view)
             if self.selected_id == DEMO_WX_STYLE_ID and self.wx_style.contains(target, view):
                 return self.wx_style.clipboard_cut(target, view)
+            if self.selected_id == DEMO_THEME_SHOWCASE_ID and self.theme_showcase.contains(target, view):
+                return self.theme_showcase.clipboard_cut(target, view)
+            if self.selected_id == DEMO_FRACTAL_ID and self.fractal.contains(target, view):
+                return self.fractal.clipboard_cut(target, view)
         return ""
 
     def clipboard_paste(
@@ -1769,4 +1783,8 @@ struct DemoBrowserState(Component):
                 return self.nested.clipboard_paste(target, text, view)
             if self.selected_id == DEMO_WX_STYLE_ID and self.wx_style.contains(target, view):
                 return self.wx_style.clipboard_paste(target, text, view)
+            if self.selected_id == DEMO_THEME_SHOWCASE_ID and self.theme_showcase.contains(target, view):
+                return self.theme_showcase.clipboard_paste(target, text, view)
+            if self.selected_id == DEMO_FRACTAL_ID and self.fractal.contains(target, view):
+                return self.fractal.clipboard_paste(target, text, view)
         return False

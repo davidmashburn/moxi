@@ -24,6 +24,7 @@ struct Form(Screen):
         self.name = name
 
     def submit(mut self):
+        # Empty names count too. Later edits leave this snapshot intact.
         self.submitted_name = self.name
         self.submissions += 1
 

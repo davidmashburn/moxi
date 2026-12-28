@@ -162,7 +162,7 @@ final class HostView extends ViewGroup {
     private void batch(ByteBuffer bytes,int count) { painter.batch(bytes,count); }
     private void text(int id,float x,float y,float w,float h,String value,float size,
                       int face,int bold,int align,int rgba) {
-        painter.text(x,y,w,h,value,size,face,bold,align,rgba);
+        painter.text(x,y,w,h,value,size,face,bold,align,rgba,id != 0);
         if (id != 0) widget(id,Control.LABEL).update(x,y,w,h,value,"",0,0,0,0,0,0,0);
     }
     private Control widget(int id,int kind) {

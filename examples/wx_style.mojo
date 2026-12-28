@@ -1,7 +1,8 @@
 """Interactive wxPython-style teaching demo for Moxi."""
 
-from moxi import App, Rect, ResourceStore, WindowConfig, WxStyleState
-from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow
+from moxi import App, Rect, WindowConfig, WxStyleState
+from moxi.wxstyle import WX_APP_ICON_RESOURCE
+from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow, register_application_icon
 
 
 def main() raises:
@@ -9,14 +10,7 @@ def main() raises:
     var renderer = DesktopRenderer()
     var clipboard = DesktopClipboard()
     window.open(WindowConfig("Moxi wxPython-style demo", 560.0, 1100.0))
-    var resources = ResourceStore()
-    var app_icon = resources.register_image(
-        "NSApplicationIcon",
-        "Moxi application icon",
-        72,
-        72,
-    )
-    renderer.register_image(resources.image(app_icon.id))
+    register_application_icon(renderer, WX_APP_ICON_RESOURCE, "Moxi application icon", 72, 72)
     var size = window.size()
     var app = App[WxStyleState](
         WxStyleState(),

@@ -1,6 +1,6 @@
 """Inspection screens for text-shaping lessons (desktop CLI metrics as UI)."""
 
-from moxi.host_text import inspect_system_text, inspect_font_text
+from moxi.host_text import inspect_system_text
 from moxi.geometry import Rect
 from moxi.hosted_component import HostedComponentState
 from moxi.scenarios import canonical_text_coretext_fixture
@@ -8,7 +8,7 @@ from moxi.style import default_label_style
 from moxi.column_view import ColumnView
 from moxi_demo.text_shaping_lesson import (
     CORETEXT_LESSON_DIRECTION,
-    HARFBUZZ_LESSON_DIRECTION,
+    inspect_harfbuzz_sample,
     format_coretext_lesson_summary,
     format_harfbuzz_lesson_summary,
     coretext_lesson_status_host_label,
@@ -69,13 +69,7 @@ struct HarfBuzzInspection(HostedComponentState):
 
     def build(self, bounds: Rect) -> ColumnView:
         var sample = harfbuzz_lesson_sample()
-        var inspection = inspect_font_text(
-            sample,
-            default_label_style(),
-            0.0,
-            HARFBUZZ_LESSON_DIRECTION,
-            ["MoxiTestPrimary", "MoxiTestFallback", "MoxiTestWide"], "tests/fixtures/fonts",
-        )
+        var inspection = inspect_harfbuzz_sample(sample)
         var wrap_width = bounds.width - 40.0
         if wrap_width < 0.0:
             wrap_width = 0.0

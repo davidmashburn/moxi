@@ -128,6 +128,33 @@ function createPainter(controls,read,api) {
   const root = canvas.getContext('2d');
   const layers = [{}, {}, {}], stack = [];
   let ctx = root, scale = 1;
+  // Retain one accessible label while painting its lines in the supplied box.
+  // Leave single-line controls and anonymous scene text on the fast path.
+  let words;
+  function paragraph(value,x,y,w,h,size) {
+    words ??= new Intl.Segmenter(undefined,{granularity:'word'});
+    const lines = [];
+    for (const row of value.split(/\r\n?|\n/)) {
+      let line = '';
+      for (const {segment} of words.segment(row)) {
+        if (line && segment.trim() && ctx.measureText(line + segment).width > w) {
+          lines.push(line.trimEnd());
+          line = '';
+        }
+        line += segment;
+      }
+      lines.push(line.trimEnd());
+    }
+    const step = size * 1.25;
+    const scale = Math.min(1,h / (lines.length * step));
+    ctx.save();
+    ctx.translate(x,y+h/2);
+    ctx.scale(1,scale);
+    for (let i=0;i<lines.length;i++) {
+      ctx.fillText(lines[i],0,(i-(lines.length-1)/2)*step,w);
+    }
+    ctx.restore();
+  }
   function surface(w,h) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -254,7 +281,12 @@ function createPainter(controls,read,api) {
       ctx.font = (bold?'bold ':'') + size+'px '+['system-ui','serif','monospace'][face];
       ctx.textAlign = ['left','center','right'][align];
       ctx.textBaseline = 'middle'; ctx.fillStyle = color(c);
-      ctx.fillText(text,x+w*align/2,y+h/2,w);
+      if (id && size > 0 && w > 0 && h >= 2*size &&
+          (/[\r\n]/.test(text) || ctx.measureText(text).width > w)) {
+        paragraph(text,x+w*align/2,y,w,h,size);
+      } else {
+        ctx.fillText(text,x+w*align/2,y+h/2,w);
+      }
     },
   };
 }

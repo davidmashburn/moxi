@@ -8,7 +8,7 @@ from moxi_fractal import (
     FractalCanvasPainter,
     FractalState,
 )
-from moxi.desktop import DesktopCanvasPainter, DesktopRenderer, DesktopWindow
+from moxi.desktop import DesktopClipboard, DesktopCanvasPainter, DesktopRenderer, DesktopWindow
 
 
 def repaint[Painter: FractalCanvasPainter](
@@ -35,13 +35,14 @@ def run_loop[Painter: FractalCanvasPainter](
     repaint(app, painter)
     window.present()
 
+    var clipboard = DesktopClipboard()
     while window.is_open():
         window.wait_for_work(1.0 / 60.0)
         window.pump()
         var changed = app.tick(1.0 / 60.0)
         var event = window.poll_event()
         while event.kind != NONE_KIND:
-            changed = app.dispatch(event) or changed
+            changed = app.dispatch_with_clipboard(event, clipboard) or changed
             event = window.poll_event()
         if app.component.advance_frame():
             app.rebuild()

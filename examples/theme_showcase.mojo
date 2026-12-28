@@ -1,7 +1,7 @@
 """Interactive theme and component recipe showcase."""
 
 from moxi import App, Rect, WindowConfig
-from moxi.desktop import DesktopRenderer, DesktopWindow
+from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow
 from moxi_demo import ThemeShowcaseState
 
 
@@ -17,4 +17,5 @@ def main() raises:
         component,
         Rect(0.0, 0.0, size.width, size.height),
     )
-    app.run(window, renderer)
+    var clipboard = DesktopClipboard()
+    app.run_with_clipboard(window, renderer, clipboard)

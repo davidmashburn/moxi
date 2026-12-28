@@ -36,11 +36,64 @@ public final class AndroidCatalog extends Instrumentation {
         if (!painted) throw new AssertionError("Blank first frame");
         switch (demo) {
             case "authoring-counter":
+            case "composed":
             case "counter":
                 find(view,"Count: 0");
                 find(view,"Increment").performClick();
                 view.draw(target);
                 find(view,"Count: 1");
+                if ("counter".equals(demo)) {
+                    find(view,"Reset").performClick();
+                    view.draw(target);
+                    find(view,"Count: 0");
+                }
+                break;
+            case "wrapped":
+                View body = find(view,"Moxi uses a deterministic estimate for wrapped text. Resize the window or change the width to see the body reflow while the retained identity stays stable.");
+                // Verify painted rows, not just the invisible accessibility bounds.
+                int inkRows = 0;
+                for (int y=body.getTop();y<body.getBottom();y++) {
+                    int background = frame.getPixel(body.getLeft(),y);
+                    for (int col=body.getLeft()+1;col<body.getRight();col++) {
+                        if (frame.getPixel(col,y) != background) { inkRows++; break; }
+                    }
+                }
+                if (inkRows < body.getHeight()/3) throw new AssertionError("Paragraph painted on one line");
+                break;
+            case "wx-style":
+                find(view,"Backend: Android Canvas");
+                find(view,"Text layout: host canvas + native fields");
+                EditText name = (EditText)find(view,"Name");
+                name.setText(NAME);
+                view.draw(target);
+                if (find(view,"Approve reset").isEnabled()) throw new AssertionError("Unexpected approval");
+                find(view,"Agent reset").performClick();
+                view.draw(target);
+                View approve = find(view,"Approve reset");
+                if (!approve.isEnabled() || !NAME.equals(name.getText().toString()))
+                    throw new AssertionError("Request must preserve edits until approved");
+                approve.performClick();
+                view.draw(target);
+                if (find(view,"Approve reset").isEnabled() || ((EditText)find(view,"Name")).length() != 0)
+                    throw new AssertionError("Approval must consume the request and clear the form");
+                break;
+            case "alignment":
+                find(view,"Start").performClick();
+                view.draw(target);
+                find(view,"Center");
+                find(view,"End").performClick();
+                view.draw(target);
+                find(view,"Start");
+                break;
+            case "theme":
+                EditText sample = (EditText)find(view,"Theme sample input");
+                sample.setText(NAME);
+                view.draw(target);
+                find(view,"Emerald Teal").performClick();
+                view.draw(target);
+                find(view,"Switched to Emerald Teal palette.");
+                if (!NAME.equals(((EditText)find(view,"Theme sample input")).getText().toString()))
+                    throw new AssertionError("Palette change erased text");
                 break;
             case "form":
                 EditText field = (EditText)find(view,"Name");

@@ -5,7 +5,6 @@ from .hosted_component import HostedComponentState
 from .controls_basic import ButtonControl, LabelControl
 from .controls_text import TextInputControl, TextInputState
 from .event import (
-    CLICK_KIND,
     COMPOSITION_END_KIND,
     COMPOSITION_UPDATE_KIND,
     Event,
@@ -107,7 +106,7 @@ struct NestedState(HostedComponentState):
                 return self.input.insert_text(event.text)
             if event.kind == KEY_DOWN_KIND:
                 return self.input.handle_key(event.key, event.modifiers)
-        if event.kind == CLICK_KIND and (
+        if event.is_activation() and (
             event.target == FIRST_ACTION_ID
             or event.target == SECOND_ACTION_ID
         ):

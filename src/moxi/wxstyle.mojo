@@ -1,13 +1,12 @@
 """Shared wxPython-style teaching scenario used by the demo and tests."""
 
-from std.sys.defines import get_defined_int
-
+from .measure import measure_text_wrapped
 from .component import Component, ComponentSlot
 from .hosted_component import HostedSceneState
 from .scenarios import CANVAS_SCENE_PRIMITIVES, make_canvas_scene
 from .scene import Scene
 from .accessibility import ACTION_INCREMENT, ACTION_DECREMENT
-from .accessibility import ACTION_COLLAPSE, ACTION_EXPAND, ACTION_PRESS, ACTION_SELECT
+from .accessibility import ACTION_COLLAPSE, ACTION_EXPAND, ACTION_SELECT
 from .control_state import (
     CanvasState,
     ComboBoxState,
@@ -20,8 +19,7 @@ from .control_state import (
 )
 from .app import CounterState
 from .conversation import ConversationContext
-from .backend import BACKEND_IOS, BACKEND_MACOS_APPKIT, BACKEND_ANDROID, BACKEND_WEB, backend_capabilities
-from .host_capabilities import CANVAS_ONLY
+from .host_capabilities import host_backend, host_text_layout
 from .capability_types import (
     CALLER_AGENT,
     CALLER_UI,
@@ -50,7 +48,6 @@ from .event import (
     Event,
     KEY_DOWN_KIND,
     KEY_ENTER,
-    KEY_SPACE,
     TEXT_INPUT_KIND,
     SCROLL_KIND,
     DRAG_BEGIN_KIND,
@@ -82,6 +79,8 @@ comptime WX_SPACER_ID = 109
 comptime WX_OK_BUTTON_ID = 110
 comptime WX_CANCEL_BUTTON_ID = 111
 comptime WX_HELP_ID = 112
+comptime WX_HELP_TEXT = "Flow: click -> route -> action -> authorize -> update -> rebuild.\nThe same request envelope can be used by an agent adapter."
+comptime WX_HELP_SIZE = 16
 comptime WX_CAPABILITIES_ID = 113
 comptime WX_REMEMBER_ID = 114
 comptime WX_PROGRESS_ID = 115
@@ -100,6 +99,7 @@ comptime WX_SLIDER_ID = 127
 comptime WX_SWITCH_ID = 128
 comptime WX_RADIO_ID = 129
 comptime WX_IMAGE_ID = 130
+comptime WX_APP_ICON_RESOURCE = 1
 comptime WX_MULTILINE_ID = 131
 comptime WX_COMBO_ID = 132
 comptime WX_LIST_ID = 133
@@ -110,6 +110,10 @@ comptime WX_DIALOG_ID = 137
 comptime WX_TABS_ID = 138
 comptime WX_CANVAS_ID = 139
 comptime WX_SEPARATOR_ID = 140
+comptime WX_APPROVAL_ROW_ID = 141
+comptime WX_SINGLE_ROW_WIDTH = 560
+comptime WX_ACTION_ROW_HEIGHT = 52
+comptime WX_PANEL_GAP = 6
 comptime WX_COUNTER_ID_OFFSET = 1000
 comptime WX_SUBMIT_ACTION = 200
 comptime WX_CANCEL_ACTION = 201
@@ -118,25 +122,17 @@ comptime WX_RESET_ACTION = 203
 comptime WX_AGENT_RESET_ACTION = 204
 comptime WX_APPROVE_RESET_ACTION = 205
 
-comptime WX_NATIVE_BACKEND = BACKEND_MACOS_APPKIT + get_defined_int[
-    "MOXI_PORTABLE_HOST",
-    0,
-]() * (BACKEND_IOS - BACKEND_MACOS_APPKIT)
 
-
-comptime WX_CANVAS_BACKEND = BACKEND_ANDROID + get_defined_int["MOXI_WEB_HOST", 0]() * (
-    BACKEND_WEB - BACKEND_ANDROID
-)
-comptime WX_SHOWCASE_BACKEND = WX_NATIVE_BACKEND + Int(CANVAS_ONLY) * (WX_CANVAS_BACKEND - WX_NATIVE_BACKEND)
-
-
-def wx_text_layout_line() -> String:
-    comptime if CANVAS_ONLY:
-        return "Text layout: host canvas + native fields"
-    comptime if get_defined_int["MOXI_PORTABLE_HOST", 0]():
-        return "Text layout: CoreText shaping + bidi"
-    else:
-        return "Text layout: AppKit shaping + bidi"
+def wx_preview_height(width: Float32) -> Float32:
+    """Reserve the full teaching panel including its two 20 px insets."""
+    var style = default_label_style()
+    style.font_size = WX_HELP_SIZE
+    # The panel has 20 px outer and 12 px inner padding per side.
+    var help = measure_text_wrapped(WX_HELP_TEXT, style, max(Float32(1), width - 64.0))
+    var height: Float32 = 1028.0 + max(Float32(64), help.size.height)
+    if width < WX_SINGLE_ROW_WIDTH:
+        height += WX_ACTION_ROW_HEIGHT + WX_PANEL_GAP
+    return height
 
 
 struct WxStyleState(HostedSceneState):
@@ -252,7 +248,7 @@ struct WxStyleState(HostedSceneState):
         # Keep the fixed-height teaching surface inside the 800 px panel.
         # The native backend renders labels with real font metrics, so the
         # headless preferred heights must leave explicit room for wrapping.
-        var panel = root.add_column(WX_PANEL_ID, panel_height, 12.0, 6.0)
+        var panel = root.add_column(WX_PANEL_ID, panel_height, 12.0, WX_PANEL_GAP)
         root.set_accessibility_label(panel, "Panel")
         root.set_clip_children(panel)
 
@@ -319,8 +315,12 @@ struct WxStyleState(HostedSceneState):
 
         # Keep the primary actions immediately after the form so they remain
         # visible in the browser's first viewport.
-        var actions = root.add_row_to(panel, WX_ACTIONS_ID, 0.0, 52.0, 8.0, 8.0)
-        root.add_flexible_spacer_to(actions, WX_SPACER_ID)
+        var actions = root.add_row_to(panel, WX_ACTIONS_ID, 0.0, WX_ACTION_ROW_HEIGHT, 8.0, 8.0)
+        # Five intrinsic button widths overflow a phone. Keep the request
+        # and its approval together on a second row when space is tight.
+        var compact = bounds.width < WX_SINGLE_ROW_WIDTH
+        if not compact:
+            root.add_flexible_spacer_to(actions, WX_SPACER_ID)
         var ok = ButtonControl(WX_OK_BUTTON_ID, "OK", 32.0)
         root.add_to(actions, ok.node())
         var cancel = ButtonControl(WX_CANCEL_BUTTON_ID, "Cancel", 32.0)
@@ -330,28 +330,39 @@ struct WxStyleState(HostedSceneState):
         root.set_action(WX_OK_BUTTON_ID, WX_SUBMIT_ACTION)
         root.set_action(WX_CANCEL_BUTTON_ID, WX_CANCEL_ACTION)
         root.set_action(WX_RESET_BUTTON_ID, WX_RESET_ACTION)
+        var approvals = actions
+        if compact:
+            approvals = root.add_row_to(panel, WX_APPROVAL_ROW_ID, 0.0, WX_ACTION_ROW_HEIGHT, 8.0, 8.0)
         var agent_reset = ButtonControl(WX_AGENT_RESET_BUTTON_ID, "Agent reset", 32.0)
-        root.add_to(actions, agent_reset.node())
+        root.add_to(approvals, agent_reset.node())
         root.set_action(WX_AGENT_RESET_BUTTON_ID, WX_AGENT_RESET_ACTION)
-        root.set_intrinsic_width(WX_AGENT_RESET_BUTTON_ID)
         var approve_reset = ButtonControl(WX_APPROVE_RESET_ID, "Approve reset", 32.0)
-        root.add_to(actions, approve_reset.node())
+        root.add_to(approvals, approve_reset.node())
         root.set_action(WX_APPROVE_RESET_ID, WX_APPROVE_RESET_ACTION)
         root.set_enabled(
             WX_APPROVE_RESET_ID,
             self.pending_agent_reset_request_id.count_codepoints() > 0,
         )
-        root.set_intrinsic_width(WX_APPROVE_RESET_ID)
-        root.set_intrinsic_width(WX_OK_BUTTON_ID)
-        root.set_intrinsic_width(WX_CANCEL_BUTTON_ID)
-        root.set_intrinsic_width(WX_RESET_BUTTON_ID)
+        if compact:
+            # Subtract panel and row padding, then the gaps between buttons.
+            var inner = max(Float32(0), panel_width - 2 * (12 + 8))
+            var primary_width = max(Float32(0), (inner - 16) / 3)
+            var approval_width = max(Float32(0), (inner - 8) / 2)
+            for id in [WX_OK_BUTTON_ID, WX_CANCEL_BUTTON_ID, WX_RESET_BUTTON_ID]:
+                root.set_fixed_width(id, primary_width)
+            root.set_fixed_width(WX_AGENT_RESET_BUTTON_ID, approval_width)
+            root.set_fixed_width(WX_APPROVE_RESET_ID, approval_width)
+        else:
+            for id in [WX_OK_BUTTON_ID, WX_CANCEL_BUTTON_ID, WX_RESET_BUTTON_ID,
+                       WX_AGENT_RESET_BUTTON_ID, WX_APPROVE_RESET_ID]:
+                root.set_intrinsic_width(id)
 
         # Capability and backend status are visible in the same scenario so
         # the demo exercises the platform-neutral contracts, too.
         var details = root.add_column_to(panel, WX_CAPABILITIES_ID, 184.0, 8.0, 4.0)
         var detail_style = default_label_style()
         detail_style.font_size = 16.0
-        var backend = backend_capabilities(WX_SHOWCASE_BACKEND)
+        var backend = host_backend()
         var backend_text = String("Backend: ")
         backend_text += backend.name
         var backend_label = LabelControl(
@@ -363,7 +374,7 @@ struct WxStyleState(HostedSceneState):
         root.add_to(details, backend_label.node())
         var layout_label = LabelControl(
             WX_LAYOUT_ID,
-            wx_text_layout_line(),
+            String("Text layout: ", host_text_layout()),
             24.0,
             detail_style,
         )
@@ -436,24 +447,18 @@ struct WxStyleState(HostedSceneState):
         root.set_accessibility_label(details, "Runtime capabilities")
 
         var help_style = default_label_style()
-        help_style.font_size = 16.0
-        # The desktop browser budgets 64 px for the two-line explanation.
-        # Portable hosts scroll the full document as the label wraps.
-        var help_height: Float32 = 64.0
-        comptime if get_defined_int["MOXI_PORTABLE_HOST", 0]():
-            help_height = 0.0
+        help_style.font_size = WX_HELP_SIZE
         var help = LabelControl(
             WX_HELP_ID,
-            "Flow: click -> route -> action -> authorize -> update -> rebuild.\nThe same request envelope can be used by an agent adapter.",
-            help_height,
+            WX_HELP_TEXT,
+            0.0,
             help_style,
         )
         var help_node = help.node()
         help_node.set_wrap_text()
         root.add_to(panel, help_node)
-        comptime if get_defined_int["MOXI_PORTABLE_HOST", 0]():
-            root.set_preferred_width(WX_HELP_ID, panel_width)
-            root.set_intrinsic_height(WX_HELP_ID)
+        root.set_preferred_width(WX_HELP_ID, max(Float32(1), panel_width - 24.0))
+        root.set_intrinsic_height(WX_HELP_ID)
         root.set_accessibility_label(WX_HELP_ID, "Event flow explanation")
 
         # A real typed child component proves that the wx-shaped screen can
@@ -510,7 +515,7 @@ struct WxStyleState(HostedSceneState):
             self.radio.is_selected(WX_RADIO_ID),
             28.0,
         )
-        root.add_image_to(advanced, WX_IMAGE_ID, "Moxi image resource", 1, 72.0)
+        root.add_image_to(advanced, WX_IMAGE_ID, "Moxi image resource", WX_APP_ICON_RESOURCE, 72.0)
         root.add_multiline_text_to(
             advanced,
             WX_MULTILINE_ID,
@@ -614,30 +619,30 @@ struct WxStyleState(HostedSceneState):
                 )
             return False
 
-        if event.target == WX_SWITCH_ID and self.is_activation(event):
+        if event.target == WX_SWITCH_ID and event.is_activation():
             return self.notifications.toggle()
 
-        if event.target == WX_RADIO_ID and self.is_activation(event):
+        if event.target == WX_RADIO_ID and event.is_activation():
             return self.radio.select(WX_RADIO_ID)
 
         if event.target == WX_COMBO_ID:
             if event.kind == ACTION_KIND and event.action_id == ACTION_SELECT:
                 return self.combo.select(1)
-            if self.is_activation(event):
+            if event.is_activation():
                 return self.combo.toggle()
             return False
 
         if event.target == WX_LIST_ID:
             if event.kind == ACTION_KIND and event.action_id == ACTION_SELECT:
                 return self.list.next()
-            if self.is_activation(event):
+            if event.is_activation():
                 return self.list.next()
             return False
 
         if event.target == WX_TABLE_ID:
             if event.kind == ACTION_KIND and event.action_id == ACTION_SELECT:
                 return self.table.move(1, 0)
-            if self.is_activation(event):
+            if event.is_activation():
                 return self.table.select(0, 0)
             return False
 
@@ -655,25 +660,24 @@ struct WxStyleState(HostedSceneState):
                     and self.tree.expanded
                 ):
                     return self.tree.toggle_expanded()
-            if self.is_activation(event):
+            if event.is_activation():
                 return self.tree.toggle_expanded()
             return False
 
-        if event.target == WX_MENU_ID and self.is_activation(event):
+        if event.target == WX_MENU_ID and event.is_activation():
             if self.menu.open:
                 return self.menu.dismiss()
             return self.menu.show()
 
         if event.target == WX_DIALOG_ID and (
-            self.is_activation(event)
-            or (event.kind == ACTION_KIND and event.action_id == ACTION_PRESS)
+            event.is_activation()
         ):
             return self.dialog.resolve(1)
 
         if event.target == WX_TABS_ID:
             if event.kind == ACTION_KIND and event.action_id == ACTION_SELECT:
                 return self.tabs.next()
-            if self.is_activation(event):
+            if event.is_activation():
                 return self.tabs.next()
             return False
 
@@ -720,19 +724,19 @@ struct WxStyleState(HostedSceneState):
 
         if (
             (event.target == WX_OK_BUTTON_ID or event.action_id == WX_SUBMIT_ACTION)
-            and self.is_activation(event)
+            and event.is_activation()
         ):
             return self.submit()
 
         if (
             (event.target == WX_CANCEL_BUTTON_ID or event.action_id == WX_CANCEL_ACTION)
-            and self.is_activation(event)
+            and event.is_activation()
         ):
             return self.cancel()
 
         if (
             (event.target == WX_REMEMBER_ID or event.action_id == WX_REMEMBER_ACTION)
-            and self.is_activation(event)
+            and event.is_activation()
         ):
             var request = CapabilityInvocation(
                 self.next_request_id("ui-remember"),
@@ -745,7 +749,7 @@ struct WxStyleState(HostedSceneState):
 
         if (
             (event.target == WX_RESET_BUTTON_ID or event.action_id == WX_RESET_ACTION)
-            and self.is_activation(event)
+            and event.is_activation()
         ):
             var request = CapabilityInvocation(
                 self.next_request_id("ui-reset"),
@@ -764,7 +768,7 @@ struct WxStyleState(HostedSceneState):
         if (
             (event.target == WX_AGENT_RESET_BUTTON_ID
                 or event.action_id == WX_AGENT_RESET_ACTION)
-            and self.is_activation(event)
+            and event.is_activation()
         ):
             _ = self.agent_reset()
             return True
@@ -772,7 +776,7 @@ struct WxStyleState(HostedSceneState):
         if (
             (event.target == WX_APPROVE_RESET_ID
                 or event.action_id == WX_APPROVE_RESET_ACTION)
-            and self.is_activation(event)
+            and event.is_activation()
         ):
             _ = self.approve_agent_reset()
             return True
@@ -816,12 +820,6 @@ struct WxStyleState(HostedSceneState):
             bounds.y,
             track_width,
             bounds.height,
-        )
-
-    def is_activation(self, event: Event) -> Bool:
-        return event.kind == CLICK_KIND or (
-            event.kind == KEY_DOWN_KIND
-            and (event.key == KEY_ENTER or event.key == KEY_SPACE)
         )
 
     def submit(mut self) -> Bool:

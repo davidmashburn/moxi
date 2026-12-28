@@ -7,17 +7,17 @@ comptime EDITABLE_TITLE_ID = 1
 comptime EDITABLE_BODY_ID = 2
 comptime EDITABLE_CANVAS_ID = 3
 
-comptime EDITABLE_SCENE_BANNER = "Edit me · Run to rebuild"
+comptime EDITABLE_SCENE_BANNER = "Editable line study"
 
 
 def editable_desktop_body() -> String:
-    return "This view and its scene come from the same Mojo source file."
+    return "Change the line count in the draft, then choose Run to redraw the scene."
 
 
 def editable_portable_body() -> String:
     return (
-        "Scene geometry is shared with the desktop Playground lesson. "
-        "Edit the shared lesson and rebuild this app to see changes."
+        "Change the line count in editable_lesson.mojo and rebuild this app. "
+        "The desktop Playground can run a draft directly."
     )
 
 

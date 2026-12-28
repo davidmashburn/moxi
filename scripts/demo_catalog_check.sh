@@ -10,20 +10,8 @@ source "$(dirname "$0")/ios_app_registry.sh"
 python3 scripts/check_app_boundary.py
 python3 -m unittest discover -s tests -p test_app_boundary.py
 
-# Inspect the actual registry, including nested/shared model source paths.
-python3 - <<'PY'
-from pathlib import Path
-import re
-
-catalog = Path("src/moxi_demo/demo_entry.mojo").read_text()
-entries = re.findall(r'^\s*"([^"\n]+\.mojo)",\n\s*"([^"\n]+)",', catalog, re.MULTILINE)
-assert len(entries) == catalog.count("self.entries.append(DemoEntry("), "unrecognized catalog entry"
-manifest = Path("pixi.toml").read_text()
-for source, task in entries:
-    assert Path(source).is_file(), f"demo catalog references missing source: {source}"
-    assert re.search(rf"^{re.escape(task)}\s*=", manifest, re.MULTILINE), f"missing catalog task: {task}"
-print(f"Moxi demo catalog check passed ({len(entries)} sources and tasks)")
-PY
+python3 scripts/check_demo_excerpts.py
+python3 -m unittest discover -s tests -p test_demo_excerpts.py
 
 python3 - <<'PY'
 from pathlib import Path
@@ -53,6 +41,16 @@ legacy = subprocess.run(
     check=True,
 ).stdout.split()
 assert legacy == ["spring", "counter", "vector-editor"], legacy
+
+guide = repo / "examples/mobile/SOURCE_GUIDE.md"
+content = guide.read_text()
+sections = re.findall(r"^## `([a-z0-9-]+)`$", content, re.MULTILINE)
+assert len(sections) == len(set(sections)) and set(sections) == set(all_ids), (
+    "source guide must cover every portable app exactly once", sections
+)
+for link in re.findall(r"\]\(([^)]+)\)", content):
+    path = link.split("#", 1)[0]
+    assert (guide.parent / path).is_file(), f"missing guide target: {path}"
 
 bundle_ids: dict[str, str] = {}
 for app_id in all_ids:
@@ -84,6 +82,8 @@ for _source, task in tasks:
     catalog_ios.add(ios_id)
     entry = repo / "examples/mobile" / ios_id / "application.mojo"
     assert entry.is_file(), f"catalog {task} -> {ios_id} missing {entry}"
+
+assert sections == [*mapped.values(), *legacy], "source guide must follow catalog order"
 
 expected_catalog = {
     "counter-demo": "authoring-counter",

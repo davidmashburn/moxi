@@ -3,9 +3,9 @@
 from .component import Component
 from .hosted_component import HostedComponentState
 from .controls_basic import ButtonControl, LabelControl
-from .event import CLICK_KIND, Event
+from .event import Event
 from .geometry import Rect
-from .layout import ALIGN_CENTER, JUSTIFY_CENTER
+from .layout import ALIGN_START, ALIGN_CENTER, ALIGN_END, JUSTIFY_CENTER
 from .style import default_panel_style, default_surface_style
 from .column_view import ColumnView
 
@@ -56,12 +56,19 @@ struct AlignmentState(HostedComponentState):
         column.set_preferred_width(CENTER_BUTTON_ID, 180.0)
         column.set_preferred_width(END_BUTTON_ID, 180.0)
         column.set_main_alignment(JUSTIFY_CENTER)
-        column.set_cross_alignment(ALIGN_CENTER)
+        # Hold vertical centering fixed so the selected horizontal alignment
+        # can be compared at the same window size.
+        var alignment = ALIGN_CENTER
+        if self.selected == START_BUTTON_ID:
+            alignment = ALIGN_START
+        elif self.selected == END_BUTTON_ID:
+            alignment = ALIGN_END
+        column.set_cross_alignment(alignment)
         column.layout()
         return column^
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
-        if event.kind == CLICK_KIND and (
+        if event.is_activation() and (
             event.target == START_BUTTON_ID
             or event.target == CENTER_BUTTON_ID
             or event.target == END_BUTTON_ID

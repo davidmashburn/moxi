@@ -1,10 +1,11 @@
 """Ripple Tank's screen, interaction state and per-frame behavior on every host."""
 
+from moxi.app_host import is_button_press
 from moxi.canvas import Canvas, CanvasView
 from moxi.column_view import ColumnView
 from moxi.component import Component
 from moxi.event import (
-    ACTION_KIND, POINTER_CANCEL_KIND, POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_UP_KIND,
+    POINTER_CANCEL_KIND, POINTER_DOWN_KIND, POINTER_MOVE_KIND, POINTER_UP_KIND,
     TOUCH_BEGIN_KIND, TOUCH_UPDATE_KIND, TOUCH_END_KIND,
 )
 from moxi.geometry import Point, Rect
@@ -108,7 +109,7 @@ struct RippleApp[touch_layout: Bool](CanvasView, Component):
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         var basin = self.tank.basin(self.bounds)
         var point = Point(x, y)
-        if kind == ACTION_KIND and id == CENTER_DROP:
+        if id == CENTER_DROP and is_button_press(kind, x):
             comptime if Self.touch_layout:
                 self.tank.emit(
                     Point(basin.x + basin.width * 0.5, basin.y + basin.height * 0.5),

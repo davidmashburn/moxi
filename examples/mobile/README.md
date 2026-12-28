@@ -1,5 +1,7 @@
 # Portable demos
 
+[Read the demos one at a time](SOURCE_GUIDE.md) for a source walkthrough and an experiment for each build.
+
 Each directory defines one `application.mojo` entry point shared by iOS,
 Mac Catalyst, native Android and the browser. Desktop lessons stay in `src/moxi_demo/` and `examples/`; the
 demo browser catalog in `src/moxi_demo/demo_entry.mojo` is the metadata source

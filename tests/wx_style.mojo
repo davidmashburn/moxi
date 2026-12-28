@@ -1,6 +1,7 @@
 """WxPython-style teaching scenario and nested composition contract test."""
 
 from moxi import test_check
+from moxi.wxstyle import wx_preview_height
 from moxi import (
     App,
     Event,
@@ -48,7 +49,22 @@ from moxi import (
 )
 
 
+def check_action_widths(width: Float32):
+    var view = WxStyleState().build(Rect(12, 0, width, wx_preview_height(width)))
+    test_check(view.scroll_max_offset(WX_PANEL_ID) == 0.0)
+    var last = view.bounds_for(WX_OK_BUTTON_ID)
+    test_check(last.width > 0 and last.x >= 12 and last.x + last.width <= 12 + width)
+    for id in [WX_CANCEL_BUTTON_ID, WX_RESET_BUTTON_ID, WX_AGENT_RESET_BUTTON_ID, WX_APPROVE_RESET_ID]:
+        var rect = view.bounds_for(id)
+        test_check(rect.width > 0 and rect.x >= 12 and rect.x + rect.width <= 12 + width)
+        test_check(rect.y >= last.y + last.height or rect.x >= last.x + last.width)
+        last = rect
+    test_check(view.bounds_for(WX_CAPABILITIES_ID).y >= last.y + last.height)
+
+
 def main() raises:
+    for width in [320, 390, 560, 600, 800]:
+        check_action_widths(Float32(width))
     var app = App[WxStyleState](WxStyleState(), Rect(0.0, 0.0, 560.0, 840.0))
 
     test_check(app.view.child(0).id == WX_PANEL_ID)

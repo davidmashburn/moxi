@@ -1,6 +1,9 @@
 package org.moxi.host;
 
 import android.graphics.*;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -200,7 +203,7 @@ final class Painter {
         style(0xffffffff,0,opacity);
         canvas.drawBitmap(image,null,new RectF(x,y,x+w,y+h),paint);
     }
-    void text(float x,float y,float w,float h,String value,float size,int face,int bold,int align,int rgba) {
+    void text(float x,float y,float w,float h,String value,float size,int face,int bold,int align,int rgba,boolean label) {
         style(rgba,0,1);
         Typeface family = face == 1 ? Typeface.SERIF : face == 2 ? Typeface.MONOSPACE : Typeface.DEFAULT;
         paint.setTypeface(Typeface.create(family,bold == 0 ? Typeface.NORMAL : Typeface.BOLD));
@@ -208,6 +211,22 @@ final class Painter {
         paint.setTextAlign(align == 1 ? Paint.Align.CENTER : align == 2 ? Paint.Align.RIGHT : Paint.Align.LEFT);
         paint.setTextScaleX(1);
         float measured = paint.measureText(value);
+        // A label owns a layout box. Anonymous scene text stays on one baseline.
+        if (label && size > 0 && w > 0 && h >= 2*size && (measured > w || value.indexOf('\n') >= 0)) {
+            TextPaint font = new TextPaint(paint);
+            font.setTextAlign(Paint.Align.LEFT);
+            Layout.Alignment alignment = align == 1 ? Layout.Alignment.ALIGN_CENTER :
+                align == 2 ? Layout.Alignment.ALIGN_OPPOSITE : Layout.Alignment.ALIGN_NORMAL;
+            StaticLayout lines = StaticLayout.Builder.obtain(value,0,value.length(),font,Math.max(1,(int)w))
+                .setAlignment(alignment).setIncludePad(false).build();
+            canvas.save();
+            canvas.clipRect(x,y,x+w,y+h);
+            canvas.translate(x,y+Math.max(0,h-lines.getHeight())/2);
+            canvas.scale(1,Math.min(1,h/Math.max(1,lines.getHeight())));
+            lines.draw(canvas);
+            canvas.restore();
+            return;
+        }
         if (measured > w && w > 0) paint.setTextScaleX(w/measured);
         canvas.drawText(value,x+w*align/2,y+(h-paint.ascent()-paint.descent())/2,paint);
     }

@@ -1,6 +1,11 @@
 """Hosted plot gallery navigation, canvas-local input, and SVG export checks."""
 
 from moxi import (
+    App,
+    KeyEvent,
+    KEY_RIGHT,
+    KEY_UP,
+    KEY_DOWN,
     CLICK_KIND,
     Event,
     ClickEvent,
@@ -187,7 +192,31 @@ def test_hosted_pointer_selection() raises:
     test_check(drag.telemetry.selected_count() == 0)
 
 
+def test_canvas_arrows() raises:
+    var app = App[PlotGalleryDemo](PlotGalleryDemo(), Rect(0, 0, 600, 800))
+    var canvas = app.view.bounds_for(PLOT_GALLERY_CANVAS_ID)
+    _ = app.component.scene(canvas, PLOT_GALLERY_CANVAS_ID)
+    _ = app.runtime.set_focus(PLOT_GALLERY_CANVAS_ID)
+    test_check(app.dispatch(Event(KeyEvent(KEY_RIGHT, 0))))
+    test_check(app.component.telemetry.runtime.hovered.found())
+    var first_series = app.component.telemetry.runtime.hovered.series_id
+    test_check(app.dispatch(Event(KeyEvent(KEY_DOWN, 0))))
+    test_check(app.component.telemetry.runtime.hovered.series_id != first_series)
+    test_check(app.dispatch(Event(KeyEvent(KEY_UP, 0))))
+    test_check(app.focus_id() == PLOT_GALLERY_CANVAS_ID)
+    test_check(app.component.telemetry.runtime.hovered.series_id == first_series)
+    # Another Up cannot select an earlier series. The plot still owns it.
+    _ = app.dispatch(Event(KeyEvent(KEY_UP, 0)))
+    test_check(app.focus_id() == PLOT_GALLERY_CANVAS_ID)
+    app.component.panel = PlotGalleryPanel.HISTOGRAM
+    app.rebuild()
+    test_check(app.focus_id() == PLOT_GALLERY_CANVAS_ID)
+    test_check(app.dispatch(Event(KeyEvent(KEY_UP, 0))))
+    test_check(app.focus_id() != PLOT_GALLERY_CANVAS_ID)
+
+
 def main() raises:
+    test_canvas_arrows()
     test_hosted_selection()
     test_hosted_pointer_selection()
     var bounds = Rect(0.0, 0.0, 390.0, 720.0)

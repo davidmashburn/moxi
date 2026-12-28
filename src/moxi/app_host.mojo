@@ -6,7 +6,7 @@ from std.ffi import external_call
 from std.memory import Pointer, stack_allocation
 
 from .host_documents import DocumentTransfer, IMPORT_REJECT
-from .accessibility import AccessibilitySnapshot
+from .accessibility import ACTION_PRESS, AccessibilitySnapshot
 
 comptime STATE_BYTES = 16384
 comptime STATE_ALIGNMENT = 16
@@ -66,6 +66,11 @@ struct InkInput(ImplicitlyCopyable):
     var altitude: Float32
     var azimuth: Float32
     var flags: UInt32
+
+
+def is_button_press(kind: Int32, value: Float32) -> Bool:
+    """Direct controls deliver ACTION. A semantic event carries an action code in x."""
+    return kind == ACTION or (kind == SEMANTIC_ACTION and value == ACTION_PRESS)
 
 
 def enable_ink(enabled: Bool, high_frame_rate: Bool = True):

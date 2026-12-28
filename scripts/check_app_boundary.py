@@ -7,7 +7,7 @@ import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PORTABLE = ("examples", "src/moxi_demo", "src/moxi_vector")
+PORTABLE = ("examples", "src/moxi_demo", "src/moxi_vector", "src/moxi_fractal")
 # These executable fixtures measure native behavior (file descriptors, clocks,
 # focus or presentation). Never grant an exception to a whole demo directory.
 PROBES = {
@@ -46,7 +46,7 @@ def source_issues(path, text, symbols):
             row = tok.start[0]
             if tok.type == tokenize.STRING:
                 value = tok.string[1:-1]
-                if (HOST.fullmatch(value) or value in symbols
+                if (HOST.fullmatch(value) or value in symbols or value == "NSApplicationIcon"
                         or value.startswith(("/System/Library/", "/Applications/", "/sdcard/", "/proc/"))):
                     yield f"{path}:{row}: use a portable service or semantic icon for {value}"
             elif tok.type in (tokenize.NAME, tokenize.OP):
@@ -70,6 +70,13 @@ def check(root):
     # also legitimate document content and labels.
     symbols = {name for _, name in mapping if "." in name}
     paths = {path for directory in PORTABLE for path in (root / directory).rglob("*")}
+    # Some teaching components live beside the primitives they exercise.
+    # Their catalog source still belongs to the application boundary.
+    catalog = root / "src/moxi_demo/demo_entry.mojo"
+    if catalog.exists():
+        paths.update(root / name for name in re.findall(
+            r'^\s*"(src/moxi/[^"\n]+\.mojo)",$', catalog.read_text(), re.MULTILINE
+        ))
     for path in sorted(paths):
         if not path.is_file():
             continue

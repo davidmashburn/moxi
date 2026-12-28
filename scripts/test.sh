@@ -35,6 +35,7 @@ tests=(
   tests/data_workbench.mojo
   tests/demo_browser.mojo
   tests/demo_authoring.mojo
+  tests/demo_activation.mojo
   tests/demo_walkthrough.mojo
   tests/fractal.mojo
   tests/fractal_numerics.mojo

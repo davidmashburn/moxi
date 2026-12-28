@@ -19,7 +19,7 @@ class ApplicationBoundary(unittest.TestCase):
             'test = "moxi_window_scale_factor"', "comptime if MOXI_CANVAS_HOST:",
             "view.mount(window.handle)", "view._handle", "source.handle",
             "@export", 'var symbol = "moxi_host_write"',
-            'h.button("arrow.uturn.backward")',
+            'h.button("arrow.uturn.backward")', 'var source = "NSApplicationIcon"',
         ]:
             with self.subTest(source=source):
                 self.assertTrue(list(source_issues("helper", source, {"arrow.uturn.backward"})))
@@ -51,5 +51,9 @@ class ApplicationBoundary(unittest.TestCase):
             put("src/moxi_demo/demo_entry.mojo", 'source = "examples/next/entry.mojo"')
             put("examples/next/entry.mojo", "import std.ffi")
             self.assertEqual(len(list(check(root))), 7)
+            put("src/moxi_fractal/demo.mojo", "import std.ffi")
+            put("src/moxi_demo/demo_entry.mojo", '    "src/moxi/lesson.mojo",')
+            put("src/moxi/lesson.mojo", "comptime if MOXI_PORTABLE_HOST:")
+            self.assertEqual(len(list(check(root))), 9)
             put(host, "")
             self.assertIn("disagree", next(check(root)))

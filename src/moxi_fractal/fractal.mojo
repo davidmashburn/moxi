@@ -11,12 +11,10 @@ from std.math import cos, sin, sqrt
 from std.memory import bitcast
 from std.time import perf_counter_ns
 
-from moxi.accessibility import ACTION_PRESS
 from moxi.component import Component
 from moxi.controls_basic import ButtonControl, CheckboxControl
 from moxi.controls_text import TextInputControl, TextInputState
 from moxi.event import (
-    ACTION_KIND,
     CLICK_KIND,
     COMPOSITION_END_KIND,
     COMPOSITION_UPDATE_KIND,
@@ -1115,11 +1113,7 @@ struct FractalState(Component):
                     )
                 else:
                     changed = self.depth_input.insert_text(event.text)
-                if changed:
-                    var parsed = Natural()
-                    if parsed.parse(self.depth_input.text):
-                        _ = self.set_depth(parsed)
-                return changed
+                return self._apply_depth_edit(changed)
             if event.kind == KEY_DOWN_KIND:
                 if event.key == KEY_ENTER:
                     var parsed = Natural()
@@ -1127,36 +1121,40 @@ struct FractalState(Component):
                         return self.set_depth(parsed)
                     self.depth_input.set_text(self.depth.text())
                     return True
-                return self.depth_input.handle_key(event.key, event.modifiers)
+                var previous = self.depth_input.text
+                var handled = self.depth_input.handle_key(event.key, event.modifiers)
+                if previous != self.depth_input.text:
+                    return self._apply_depth_edit(True)
+                return handled
             return False
 
-        if event.target == FRACTAL_PRESETS_ID and _is_activation(event):
+        if event.target == FRACTAL_PRESETS_ID and event.is_activation():
             self.presets_open = not self.presets_open
             self.options_open = False
             self.picker_group = fractal_preset_group(self.preset_id)
             return True
-        if event.target == FRACTAL_OPTIONS_ID and _is_activation(event):
+        if event.target == FRACTAL_OPTIONS_ID and event.is_activation():
             self.options_open = not self.options_open
             self.presets_open = False
             return True
-        if _is_activation(event) and (event.target == FRACTAL_CLASSIC_LABEL_ID or event.target == FRACTAL_EXPERIMENT_LABEL_ID):
+        if event.is_activation() and (event.target == FRACTAL_CLASSIC_LABEL_ID or event.target == FRACTAL_EXPERIMENT_LABEL_ID):
             self.picker_group = FRACTAL_GROUP_CLASSIC if event.target == FRACTAL_CLASSIC_LABEL_ID else FRACTAL_GROUP_EXPERIMENT
             return True
-        if event.target == FRACTAL_DEPTH_DOWN_ID and _is_activation(event):
+        if event.target == FRACTAL_DEPTH_DOWN_ID and event.is_activation():
             var next = self.depth
             next.decrement()
             return self.set_depth(next)
-        if event.target == FRACTAL_DEPTH_UP_ID and _is_activation(event):
+        if event.target == FRACTAL_DEPTH_UP_ID and event.is_activation():
             var next = self.depth
             next.increment()
             return self.set_depth(next)
-        if event.target == FRACTAL_RESET_ID and _is_activation(event):
+        if event.target == FRACTAL_RESET_ID and event.is_activation():
             self.reset_current_preset()
             return True
-        if event.target == FRACTAL_GUIDES_ID and _is_activation(event):
+        if event.target == FRACTAL_GUIDES_ID and event.is_activation():
             self.show_guides = not self.show_guides
             return True
-        if event.target == FRACTAL_RANDOM_ID and _is_activation(event):
+        if event.target == FRACTAL_RANDOM_ID and event.is_activation():
             self.random_colors = not self.random_colors
             self.reset_render_progress()
             return True
@@ -1164,7 +1162,7 @@ struct FractalState(Component):
         if (
             event.target >= FRACTAL_PRESET_BUTTON_BASE
             and event.target < FRACTAL_PRESET_BUTTON_BASE + FRACTAL_PRESET_COUNT
-            and _is_activation(event)
+            and event.is_activation()
         ):
             var next_preset = event.target - FRACTAL_PRESET_BUTTON_BASE
             if next_preset == self.preset_id:
@@ -1370,6 +1368,15 @@ struct FractalState(Component):
         ) <= FRACTAL_HIT_RADIUS:
             return FRACTAL_TARGET_BASELINE
         return FRACTAL_TARGET_NONE
+
+    def _apply_depth_edit(mut self, changed: Bool) -> Bool:
+        # Keep an invalid draft editable until Enter restores the last valid depth.
+        if changed:
+            var parsed = Natural()
+            if parsed.parse(self.depth_input.text) and not (parsed == self.depth):
+                self.depth = parsed
+                self.reset_render_progress()
+        return changed
 
     def set_depth(mut self, value: Int) -> Bool:
         return self.set_depth(Natural(value))
@@ -1742,16 +1749,13 @@ struct FractalState(Component):
 
     def clipboard_cut(mut self, target: Int, view: ColumnView) -> String:
         if target == FRACTAL_DEPTH_INPUT_ID:
-            return self.depth_input.selected_text() if self.depth_input.cut_selection() else ""
+            var changed = self.depth_input.cut_selection()
+            if self._apply_depth_edit(changed):
+                return self.depth_input.clipboard
         return ""
 
     def clipboard_paste(mut self, target: Int, text: String, view: ColumnView) -> Bool:
         if target == FRACTAL_DEPTH_INPUT_ID:
-            return self.depth_input.insert_text(text)
+            var changed = self.depth_input.insert_text(text)
+            return self._apply_depth_edit(changed)
         return False
-
-
-def _is_activation(event: Event) -> Bool:
-    return event.kind == CLICK_KIND or (
-        event.kind == ACTION_KIND and event.action_id == ACTION_PRESS
-    )
