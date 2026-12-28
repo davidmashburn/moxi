@@ -2,6 +2,8 @@
 
 Proposed December 26, 2026. Revised December 27 to center digital drawing, iPad performance and documents larger than available memory. No editor code has been written for this plan. Build from [Moxi main at 30c51f10](https://github.com/davidmashburn/moxi/tree/30c51f1027e0c44c793faa043df7091b63e07431) or a verified successor. Keep this planning branch separate. No dependency on the current declarative groups experiment or local edits.
 
+See the [Ink parity map and implementation sequence](ink-drawing-parity.md) for the subsequent prototype and its drawing workflows.
+
 ## What success looks like
 
 Open a blank canvas on iPad and start drawing immediately. Sketch lightly, ink a confident tapered line, turn the page under the pen, erase through the middle of a curve and lay in color. Pick up yesterday’s stroke, change its weight and reshape it without tracing it again. Finish the same illustration with precise paths, type and layout on Mac, or keep working entirely on iPad.
