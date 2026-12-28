@@ -196,6 +196,17 @@ struct PlotView(Component):
             if event.target != -1 and event.target != PLOT_VIEW_CANVAS_ID:
                 return False
             if event.target == -1 and not canvas.contains(event.position):
+                # An untargeted release outside ends the gesture without
+                # committing a selection. Dispatch also retires its overlay.
+                if (
+                    event.kind == POINTER_CANCEL_KIND
+                    or event.kind == POINTER_UP_KIND
+                    or event.kind == DROP_KIND
+                    or event.kind == TOUCH_END_KIND
+                ):
+                    var cancel = event
+                    cancel.kind = POINTER_CANCEL_KIND
+                    return self.dispatch(cancel)
                 return False
         self.set_bounds(canvas)
         return self.dispatch(event)

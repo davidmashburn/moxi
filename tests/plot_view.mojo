@@ -6,7 +6,11 @@ from moxi import (
     CanvasSceneRenderer,
     CLICK_KIND,
     Color,
+    DROP_KIND,
     Event,
+    MOD_OPTION,
+    MOD_SHIFT,
+    POINTER_CANCEL_KIND,
     Point,
     PlotSelection,
     POINTER_DOWN_KIND,
@@ -14,7 +18,11 @@ from moxi import (
     POINTER_UP_KIND,
     PointerEvent,
     Rect,
+    Scene,
     SvgSceneRenderer,
+    TOUCH_BEGIN_KIND,
+    TOUCH_END_KIND,
+    TOUCH_UPDATE_KIND,
     TypedSubtreeExecutor,
     test_check,
 )
@@ -517,7 +525,61 @@ def check_pan_release():
             test_check(app.component.runtime.selected.row_key == 20)
 
 
+def retained_count(view: PlotView) -> Int:
+    var scene = Scene()
+    view.append_retained_scene(scene, 919)
+    return scene.count()
+
+
+def check_outside_release():
+    var data = PlotDataTable()
+    _ = data.append_with_key(41, 0, 0)
+    _ = data.append_with_key(42, 10, 10)
+    var spec = PlotSpec("Outside release")
+    _ = spec.add_scatter("points", "x", "y", Color(0, 0, 1, 1))
+    _ = spec.add_brush()
+    _ = spec.add_lasso()
+    _ = spec.add_pan_zoom()
+    var bounds = Rect(0, 0, 640, 420)
+    for modifier in [MOD_SHIFT, MOD_OPTION, 0]:
+        for end in [POINTER_CANCEL_KIND, POINTER_UP_KIND, DROP_KIND, TOUCH_END_KIND]:
+            var view = PlotView(spec, data, bounds)
+            var root = view.build(bounds)
+            test_check(view.refresh_scene(bounds))
+            var idle = retained_count(view)
+            var touch = end == TOUCH_END_KIND
+            var begin = TOUCH_BEGIN_KIND if touch else POINTER_DOWN_KIND
+            var move = TOUCH_UPDATE_KIND if touch else POINTER_MOVE_KIND
+            var down = Event(PointerEvent(begin, Point(80, 80)))
+            down.modifiers = modifier
+            test_check(view.update(down, root))
+            for p in [Point(400, 250), Point(250, 310)]:
+                test_check(view.update(Event(PointerEvent(move, p)), root))
+            test_check(view.refresh_scene(bounds))
+            if modifier != 0:
+                test_check(retained_count(view) > idle)
+            var outside = Event(PointerEvent(end, Point(-10, -10)))
+            var other = outside
+            other.target = PLOT_VIEW_CANVAS_ID + 1
+            test_check(not view.update(other, root))
+            test_check(not view.refresh_scene(bounds))
+            var revision = view.runtime.plot.revision
+            test_check(view.update_retained(outside, root))
+            test_check(not view.runtime.brushing and not view.runtime.lassoing)
+            test_check(not view.runtime.dragging and len(view.runtime.lasso_points) == 0)
+            test_check(view.runtime.selected_count() == 0)
+            test_check(view.refresh_scene(bounds))
+            if modifier != 0:
+                test_check(retained_count(view) == idle)
+            test_check(not view.update(outside, root))
+            test_check(not view.update(Event(PointerEvent(move, Point(130, 130))), root))
+            test_check(not view.refresh_scene(bounds))
+            test_check(view.runtime.plot.revision == revision)
+            test_check(view.update(down, root))
+
+
 def main() raises:
+    check_outside_release()
     check_pan_release()
     check_transformed_facets()
     check_transform_replacement()
