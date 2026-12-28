@@ -347,7 +347,47 @@ def check_spacing_release() raises:
                     raise Error("Spacing edit failed to undo in one step")
 
 
+def check_history_focus(redo: Bool, folded: Bool) raises:
+    var doc = MindMapDocument("Root")
+    doc.arrangement = Arrangement.RIGHT_ONLY
+    var branch = doc.create(doc.root, 0, "Branch")
+    _ = doc.create(branch, 0, "Kept child")
+    var child = doc.create(doc.root if redo else branch, 1, "Moved child")
+    var map = MindMapApp(doc)
+    map.select(child)
+    if redo:
+        map.execute(MapCommand.LEVEL_RIGHT)
+        map.execute(MapCommand.UNDO)
+    else:
+        map.execute(MapCommand.LEVEL_LEFT)
+    if map.doc.topics[map.doc.at(child)].parent != doc.root:
+        raise Error("Expected a visible sibling before restoring history")
+    if folded:
+        map.select(branch)
+        map.execute(MapCommand.FOLD)
+    map.select(child)
+    map.execute(MapCommand.REDO if redo else MapCommand.UNDO)
+    if map.doc.topics[map.doc.at(child)].parent != branch or map.doc.topics[map.doc.at(branch)].folded != folded:
+        raise Error("History must restore ancestry and preserve fold preferences")
+    var expected = branch if folded else child
+    if map.focus() != expected or map.anchor != expected or expected not in map.layout.boxes:
+        raise Error("History must focus the nearest visible ancestor of a hidden topic")
+    var selected = map.selected()
+    if len(selected) != 1 or selected[0] != expected:
+        raise Error("Selection did not follow restored focus")
+    var event = Event()
+    event.kind = KEY_DOWN_KIND
+    event.key = KEY_F2
+    _ = map.handle(event)
+    if map.mode != MapMode.EDIT or map.edit_id != expected:
+        raise Error("F2 must edit the visible topic after history restoration")
+    map.cancel()
+
+
 def main() raises:
+    for redo in [False, True]:
+        check_history_focus(redo, False)
+        check_history_focus(redo, True)
     check_spacing_release()
     check_move_release()
     for terminal in [POINTER_UP_KIND, DROP_KIND]:

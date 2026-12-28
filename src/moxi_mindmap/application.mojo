@@ -709,7 +709,11 @@ struct MindMapApp:
             _ = self.history.restore(self.doc, command == MapCommand.REDO)
             self.mode = MapMode.IDLE
             self.sync()
-            self.select(id if self.doc.contains(id) else self.doc.root)
+            # History restores ancestry but keeps current folds and filtering.
+            var restored = id if self.doc.contains(id) else self.doc.root
+            while restored != self.doc.root and restored not in self.layout.boxes:
+                restored = self.doc.topics[self.doc.at(restored)].parent
+            self.select(restored)
             self.status("History restored; stable IDs and incident crosslinks retained")
             return
         if command == MapCommand.ROOT:
