@@ -287,9 +287,20 @@ To cut two windows in a panel, select the panel and the first window and tap **M
 
 Use up to 256 nodes across both objects, including samples when converting to lines. Within one object the loops must be simple and must not touch or cross each other. Exclude can produce islands that touch at a single point. Separate those before the next cut. Use **Path → Break apart** to move individual pieces. An empty result, ambiguous point contacts or a cut with no area leave the selection unchanged. Exclude also refuses a pair that both overlaps and shares an opposite-facing edge elsewhere. Raw brush samples need conversion to a path first.
 
+## Select objects with a shared appearance
+
+In **Edit**, tap a path or select a group with Box or Lasso. Open **Select same**. For a set, Ink uses the first selected object in paint order. Back, Escape or a tap on the canvas closes the picker without changing the set. Cancel a scan to keep your previous selection.
+
+* **Same RGB** compares the primary color, even between a fill and a line. **Opacity** compares just that color’s alpha. For gradients both use the first stop.
+* **Fill color** matches solid fills by RGB. Gradients must also share the same kind, remaining colors, stop positions and fades. You can move or rotate the gradient without breaking the match.
+* **Stroke color** finds both borders and standalone lines of that RGB. **Stroke weight** matches fixed widths regardless of color.
+* **Object kind** distinguishes editable paths, filled marks and freehand lines. **Fill & stroke** checks the fill and stroke together, including alpha and fixed stroke width. It ignores dash pattern and cap style. Freehand lines can vary in width, so neither fixed weight nor combined paint is available for them.
+
+For example, select one outlined shape and choose **Stroke color** to move every matching border and line together while leaving solid fills of that color alone. Only editable artwork on the active layer participates.
+
 ## Arrange and repeat the motif
 
-1. Drag a Box or Lasso. Use **Add** or **Subtract** for the next gesture. The tool then returns to **Replace**, so you can drag the result. **Select all** scans the editable layer. **Same RGB** ignores differences in alpha. The previous set remains available until the scan finishes. **Clear** drops the selection.
+1. Drag a Box or Lasso. Use **Add** or **Subtract** for the next gesture. The tool then returns to **Replace**, so you can drag the result. **Select all** scans the editable layer. **Select same** finds related objects on that layer. The previous set remains available until the scan finishes. **Clear** drops the selection.
    To change which object covers another, open **Align** and use **Lower** or **Raise** for one step, **Back** or **Front** for an extreme. Adjacent selected marks move together. The selection follows them. These controls stay within the current layer. Exit **Key object** by choosing **Selection** or **Page** to see them again.
 2. Choose **Align**, an axis and a reference. **Selection** uses the set's painted bounds. **Page** uses the sheet. **Key object** lets you tap a selected mark that must stay fixed. Align an edge or center, space centers evenly or equalize gaps. With a key object, set a gap in page units and tap the gap button. Neighbors spread in both directions. Objects can land outside the page. Extremely overlapping selections that would reverse center order are refused.
 3. **Transform** starts around the selection center. Tap a point on the page to choose a pivot. **Recenter** restores the original pivot. Set angle, size and whether to scale stroke widths. **Apply** replaces the artwork at the same depth. **Copy** leaves the originals behind. The blue preview shows centerlines for small sets and bounds for larger ones.

@@ -1,3 +1,7 @@
+from std.sys import argv
+from std.time import perf_counter_ns
+from moxi_vector.gradient import Gradient
+from moxi_vector.paint_match import Attribute, PaintReference
 from std.collections import List
 from std.memory import bitcast
 from std.testing import assert_true, assert_equal
@@ -285,5 +289,140 @@ def contracts() raises:
     )
 
 
+def rectangle(mut doc: Studio, color: UInt32, border: UInt32 = 0,
+              width: Float64 = 4, ramp: Gradient = Gradient()) raises:
+    var p = BezierPath()
+    p.append_line(0,0)
+    p.append_line(40,0)
+    p.append_line(40,40)
+    p.append_line(0,40)
+    p.set_closed(True)
+    doc.append_curve(p^,color,width,0,False,True,border,ramp)
+
+
+def verify_slots(doc: Studio, slot: Int, attr: Attribute, want: List[Int]) raises:
+    var scan = SamePaintScan.from_slot(doc,slot,attr,GENERATION)
+    while not scan.advance(doc,GENERATION,2,3):
+        pass
+    var got = scan.take_result(doc,GENERATION)
+    assert got.slots == want
+    assert len(got.slots) == scan.marks_tested
+
+
+def unsupported(doc: Studio, slot: Int, attr: Attribute) raises:
+    var failed = False
+    try:
+        _ = SamePaintScan.from_slot(doc,slot,attr,GENERATION)
+    except:
+        failed = True
+    assert failed
+
+
+def attributes() raises:
+    var doc = Studio()
+    var ramp = Gradient(0x66CC88FF,0,0,40,0)
+    ramp.stops.insert(0,0.5,0xFFAACCFF,128)
+    rectangle(doc,0x123456FF,0x773344FF,4,ramp)                # 0
+    var copy = ramp
+    copy.x = 5
+    copy.u = 5
+    copy.v = 70
+    rectangle(doc,0x123456FF,0x773344FF,4,copy)                # 1
+    rectangle(doc,0x12345688,0x773344AA,4,copy)                # 2
+    copy.stops.set_alpha(1,129)
+    rectangle(doc,0x123456FF,0x773344FF,6,copy)                # 3
+    rectangle(doc,0x123456FF)                                 # 4
+    var p = BezierPath()
+    p.append_line(0,0)
+    p.append_line(40,40)
+    doc.append_curve(p^,0x773344FF,4,0)                        # 5
+    doc.append_mark(Mark(points(6,31),0x77334480))             # 6
+    doc.append_mark(Mark(points(7,3),0x123456FF,filled=True))  # 7
+    rectangle(doc,0x773344FF)                                 # 8
+    rectangle(doc,0x123456FF,0x773344FF,4,ramp)                # 9
+    doc.marks[9].hidden = True
+    assert doc.move_marks([1],200,300)
+    verify_slots(doc,0,Attribute.RGB,[0,1,2,3,4,7])
+    verify_slots(doc,0,Attribute.FILL,[0,1,2])
+    verify_slots(doc,0,Attribute.STROKE,[0,1,2,3,5,6])
+    verify_slots(doc,6,Attribute.STROKE,[0,1,2,3,5,6])
+    verify_slots(doc,0,Attribute.WEIGHT,[0,1,2,5])
+    verify_slots(doc,0,Attribute.KIND,[0,1,2,3,4,5,8])
+    verify_slots(doc,0,Attribute.OPACITY,[0,1,3,4,5,7,8])
+    verify_slots(doc,0,Attribute.PAINT,[0,1])
+    verify_slots(doc,5,Attribute.PAINT,[5])
+    verify_slots(doc,7,Attribute.PAINT,[4,7])
+    verify_slots(doc,7,Attribute.FILL,[4,7])
+    verify_slots(doc,6,Attribute.KIND,[6])
+    unsupported(doc,9,Attribute.RGB)
+    unsupported(doc,5,Attribute.FILL)
+    unsupported(doc,4,Attribute.STROKE)
+    unsupported(doc,4,Attribute.WEIGHT)
+    unsupported(doc,6,Attribute.WEIGHT)
+    unsupported(doc,6,Attribute.PAINT)
+    unsupported(doc,0,Attribute(-1))
+    var scan = SamePaintScan.from_slot(doc,0,Attribute.FILL,GENERATION)
+    assert not scan.advance(doc,GENERATION,1,1)
+    doc.layers[0].style.locked = True
+    unsupported(doc,0,Attribute.FILL)
+    var failed = False
+    try:
+        _ = scan.advance(doc,GENERATION)
+    except:
+        failed = True
+    assert failed and scan.state == SamePaintState.FAILED
+    doc.layers[0].style.locked = False
+    var radial = ramp
+    radial.radial = True
+    radial.sy = 15
+    rectangle(doc,0x123456FF,0x773344FF,4,radial)
+    var shifted = ramp
+    shifted.stops.offsets[0] = 0.500001
+    rectangle(doc,0x123456FF,0x773344FF,4,shifted)
+    verify_slots(doc,0,Attribute.FILL,[0,1,2])
+    doc.append_mark(Mark(points(12),0))
+    rectangle(doc,0)
+    verify_slots(doc,12,Attribute.STROKE,[12])
+    assert not PaintReference(doc,13).supports(Attribute.STROKE)
+    print("PASS select same attributes, gradients, pressure and stroke roles")
+
+
+def cost(doc: Studio, attr: Attribute, n: Int) raises:
+    var t = perf_counter_ns()
+    var scan = SamePaintScan.from_slot(doc,0,attr,GENERATION)
+    var steps = 0
+    var slowest = 0
+    while True:
+        var start = perf_counter_ns()
+        var done = scan.advance_frame(doc,GENERATION)
+        slowest = max(slowest,Int(perf_counter_ns()-start))
+        steps += 1
+        if done:
+            break
+    var bytes = scan.retained_bytes()
+    var result = scan.take_result(doc,GENERATION)
+    var elapsed = perf_counter_ns()-t
+    assert len(result.slots) == n
+    print("Attribute",attr.value,"matches",n,"us",elapsed//1000,
+          "slices",steps,"max us",slowest//1000,"slot bytes",bytes)
+
+
+def large_scans() raises:
+    var doc = Studio()
+    for i in range(1000000):
+        doc.append_mark(Mark([InkVertex(Float64(i),30,4)],0x773344FF))
+    cost(doc,Attribute.RGB,1000000)
+    cost(doc,Attribute.STROKE,1000000)
+    var fills = Studio()
+    var ramp = Gradient(0xF0C012FF,1,3,20,5)
+    ramp.stops.insert(0,0.5,0x1412DDFF,181)
+    for _ in range(65536):
+        rectangle(fills,0x773344FF,0x125e98FF,7,ramp)
+    cost(fills,Attribute.PAINT,65536)
+
+
 def main() raises:
     contracts()
+    attributes()
+    if len(argv()) > 1 and argv()[1] == "--million":
+        large_scans()

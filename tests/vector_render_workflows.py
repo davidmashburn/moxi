@@ -340,6 +340,13 @@ def references():
                        '<stop offset="1" stop-color="#ff0000"/></linearGradient></defs>'
                        '<rect x="100" y="100" width="320" height="220" fill="url(#g)" stroke="#00ff00" '
                        'stroke-width="16" stroke-linejoin="round"/><rect x="750" y="100" width="140" height="140" fill="#660066"/>'),
+        "same-stroke": ('<g stroke="#773344" stroke-width="8" fill="#125e98" stroke-linejoin="round">'
+                        '<rect x="110" y="110" width="110" height="110"/>'
+                        '<rect x="310" y="110" width="110" height="110"/></g>'
+                        '<rect x="500" y="100" width="110" height="110" fill="#125e98" fill-opacity="0.5019607843137255"/>'
+                        '<line x1="110" y1="360" x2="310" y2="360" stroke="#773344" stroke-width="12" stroke-linecap="round"/>'
+                        '<rect x="690" y="100" width="110" height="110" fill="#773344"/>'
+                        '<line x1="450" y1="350" x2="650" y2="350" stroke="#125e98" stroke-width="8" stroke-linecap="round"/>'),
         "palette": ('<rect x="100" y="100" width="220" height="200" fill="#5b29bf"/>'
                     '<rect x="260" y="200" width="180" height="160" fill="#3757aa"/>'
                     '<rect x="500" y="100" width="180" height="120" fill="#eb7740"/>'

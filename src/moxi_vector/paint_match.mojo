@@ -1,0 +1,117 @@
+"""Selection predicates on authored paint, independent of screen scale and position."""
+from .studio import Studio, Mark, RGB_MASK
+from .gradient import Gradient
+
+
+@fieldwise_init
+struct Attribute(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime RGB = Self(0)
+    comptime FILL = Self(1)
+    comptime STROKE = Self(2)
+    comptime WEIGHT = Self(3)
+    comptime OPACITY = Self(4)
+    comptime KIND = Self(5)
+    comptime PAINT = Self(6)
+
+
+@fieldwise_init
+struct ObjectKind(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime INK = Self(0)
+    comptime SHAPE = Self(1)
+    comptime PATH = Self(2)
+
+    @staticmethod
+    def of(mark: Mark) -> Self:
+        if mark.curve >= 0:
+            return Self.PATH
+        return Self.SHAPE if mark.filled else Self.INK
+
+
+def stroke_color(book: Studio, mark: Mark) -> UInt32:
+    if not mark.filled:
+        return mark.color
+    if mark.curve >= 0:
+        return book.curve_info[Int(mark.curve)].outline
+    return 0
+
+
+def weight(book: Studio, mark: Mark) -> Float64:
+    # Neither pressure samples nor the placeholder width of a fill
+    # without a border is an authored, fixed stroke weight.
+    if mark.curve < 0:
+        return 0
+    ref info = book.curve_info[Int(mark.curve)]
+    return info.width if not mark.filled or info.outline else 0
+
+
+def gradient(book: Studio, mark: Mark) -> Gradient:
+    if mark.filled and mark.curve >= 0:
+        return book.gradients.get(Int(mark.curve))
+    return Gradient()
+
+
+struct PaintReference(ImplicitlyCopyable):
+    var primary: UInt32
+    var kind: ObjectKind
+    var filled: Bool
+    var stroke: UInt32
+    var width: Float64
+    var ramp: Gradient
+
+    def __init__(out self, primary: UInt32):
+        self.primary = primary
+        self.kind = ObjectKind.INK
+        self.filled = False
+        self.stroke = primary
+        self.width = 0
+        self.ramp = Gradient()
+
+    def __init__(out self, book: Studio, slot: Int):
+        ref mark = book.marks[slot]
+        self.primary = mark.color
+        self.kind = ObjectKind.of(mark)
+        self.filled = mark.filled
+        self.stroke = stroke_color(book,mark)
+        self.width = weight(book,mark)
+        self.ramp = gradient(book,mark)
+
+    def supports(self, attr: Attribute) -> Bool:
+        if attr == Attribute.FILL:
+            return self.filled
+        if attr == Attribute.STROKE:
+            return not self.filled or self.stroke != 0
+        if attr == Attribute.WEIGHT:
+            return self.width > 0
+        if attr == Attribute.PAINT:
+            return self.kind != ObjectKind.INK
+        return attr == Attribute.RGB or attr == Attribute.OPACITY or attr == Attribute.KIND
+
+    def same_ramp(self, book: Studio, mark: Mark) -> Bool:
+        # Compare the authored swatch sequence, stop spacing and fades.
+        # A translated, resized or rotated copy should still match.
+        if not self.ramp.end:
+            return mark.curve < 0 or Int(mark.curve) not in book.gradients.rows
+        var other = gradient(book,mark)
+        return (self.ramp.end == other.end and self.ramp.radial == other.radial
+                and self.ramp.stops == other.stops)
+
+    def matches(self, book: Studio, slot: Int, attr: Attribute) -> Bool:
+        ref m = book.marks[slot]
+        if attr == Attribute.RGB:
+            return (self.primary & RGB_MASK) == (m.color & RGB_MASK)
+        if attr == Attribute.OPACITY:
+            return (self.primary & 255) == (m.color & 255)
+        if attr == Attribute.KIND:
+            return ObjectKind.of(m) == self.kind
+        if attr == Attribute.STROKE:
+            var stroke = stroke_color(book,m)
+            return (not m.filled or stroke != 0) and (stroke & RGB_MASK) == (self.stroke & RGB_MASK)
+        if attr == Attribute.WEIGHT:
+            return self.width == weight(book,m)
+        if attr == Attribute.FILL:
+            return m.filled and (self.primary & RGB_MASK) == (m.color & RGB_MASK) and self.same_ramp(book,m)
+        return (attr == Attribute.PAINT and m.filled == self.filled and m.color == self.primary
+                and ObjectKind.of(m) != ObjectKind.INK and self.stroke == stroke_color(book,m)
+                and self.width == weight(book,m) and (not self.filled or self.same_ramp(book,m)))

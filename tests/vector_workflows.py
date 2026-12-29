@@ -2742,6 +2742,66 @@ def exercise(page, args):
     assert export() == result
     print("Passed grouped palette, pinned rotation, overlap preview, cancel, opacity, undo and replay")
 
+    # Select same, then move only the intended artwork.
+    match_art = (SVG+
+        b'<path fill="#125e98" stroke="#773344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M100 100H210V210H100Z"/>'
+        b'<path fill="#125e98" stroke="#773344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M300 100H410V210H300Z"/>'
+        b'<path fill="#125e98" fill-opacity="0.5019607843137255" d="M500 100H610V210H500Z"/>'
+        b'<path fill="none" stroke="#773344" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M100 350H300"/>'
+        b'<path fill="#773344" d="M690 100H800V210H690Z"/>'
+        b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M450 350H650"/></svg>')
+    for name, slots in (("Same RGB",(0,1,2,5)),("Fill color",(0,1,2)),
+                        ("Stroke color",(0,1,3)),("Stroke weight",(0,1,5)),
+                        ("Opacity",(0,1,3,4,5)),("Object kind",tuple(range(6))),
+                        ("Fill & stroke",(0,1))):
+        load(match_art)
+        initial = export()
+        click("Edit")
+        page.mouse.click(100,156)
+        click("Select same",name)
+        expect(button(f"Apply · {len(slots)}")).to_be_visible()
+        drag(145,205,155,215)
+        moved = export("same-stroke" if name == "Stroke color" else None)
+        assert len(paths(initial)) == 6 and paths(initial) == paths(moved)
+        root = ET.fromstring(moved)
+        parents = {child: parent for parent in root.iter() for child in parent}
+        for i,path in enumerate(root.findall(".//{*}path")):
+            transform = parents[path].get("transform")
+            if i in slots:
+                assert transform and transform.startswith("translate(")
+                check_close(numbers(transform),[10,10])
+            else:
+                assert transform is None
+        if name == "Stroke color":
+            reload()
+            assert export() == moved
+        click("Undo")
+        assert export() == initial
+    load(match_art)
+    click("Edit")
+    page.mouse.click(100,406)
+    click("Select same")
+    expect(button("Fill color")).to_be_disabled()
+    expect(button("Stroke weight")).to_be_enabled()
+    click("Back","Box","Select all","Select same")
+    page.keyboard.press("Escape")
+    expect(button("Apply · 6")).to_be_visible()
+    click("Select same")
+    page.mouse.click(900,180)
+    expect(button("Apply · 6")).to_be_visible()
+    click("Select same","Fill color")
+    expect(button("Apply · 3")).to_be_visible()
+    load(match_art)
+    page.set_viewport_size(dict(width=360,height=700))
+    click("Edit","Box","All","Select same")
+    for label in ("Same RGB","Fill","Stroke","Weight","Opacity","Kind","Paint","Back"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["height"] >= 44
+    capture("same-compact")
+    click("Back")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed Select same by seven properties, cancellation, compact controls, undo and replay")
+
     # Recolor complete gradients without pulling in similar, unselected paint.
     shaded = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
         b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#00ff00" stop-opacity="0"/>'

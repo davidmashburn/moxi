@@ -1,4 +1,4 @@
-"""Exact RGB or whole editable layer selection without geometry copies.
+"""Match a paint attribute or select the whole editable layer without geometry copies.
 
 Single model-owning thread. Caller increments document_generation on reset/open
 and cancels for any transient mutation outside revisioned Studio APIs.
@@ -6,7 +6,8 @@ No partial selection is published. Existing selection can remain visible.
 """
 from std.sys import size_of
 from std.math import isfinite
-from moxi_vector.studio import Studio, RGB_MASK, LayerStyle
+from moxi_vector.studio import Studio, LayerStyle
+from moxi_vector.paint_match import Attribute, PaintReference
 from moxi_vector.visibility import InkBounds
 from moxi_vector.fill import FILL_MAX_POINTS
 from moxi_vector.lasso import LassoSelection, LASSO_MAX_RESULTS
@@ -30,7 +31,8 @@ struct SamePaintScan(Movable):
     var marks_tested: Int
     var _result: LassoSelection
     var whole_layer: Bool
-    var _rgb: UInt32
+    var _attribute: Attribute
+    var _reference: PaintReference
     var _generation: UInt64
     var _revision: UInt64
     var _layer: Int
@@ -64,7 +66,8 @@ struct SamePaintScan(Movable):
         self.marks_tested = 0
         self._result = LassoSelection()
         self.whole_layer = whole_layer
-        self._rgb = rgb & RGB_MASK
+        self._attribute = Attribute.RGB
+        self._reference = PaintReference(rgb)
         self._generation = document_generation
         self._revision = studio.revision
         self._layer = studio.current_layer
@@ -86,6 +89,26 @@ struct SamePaintScan(Movable):
         self._result.slots.reserve(min(self.total_count, max_results))
         if self.total_count == 0:
             self.state = SamePaintState.READY
+
+    @staticmethod
+    def from_slot(studio: Studio, slot: Int, attr: Attribute, document_generation: UInt64,
+                  max_results: Int = LASSO_MAX_RESULTS) raises -> Self:
+        if not studio.can_touch(slot):
+            raise Error("Select a reference on this layer")
+        var reference = PaintReference(studio,slot)
+        if not reference.supports(attr):
+            raise Error("Reference has no matching attribute")
+        var scan = Self(studio,reference.primary,document_generation,max_results)
+        scan._attribute = attr
+        scan._reference = reference
+        return scan^
+
+    def advance_frame(mut self, studio: Studio, document_generation: UInt64) raises -> Bool:
+        # Matching dense ramps touches a separate stop table per candidate.
+        # Keep the fast path for RGB and whole-layer selection.
+        if self._attribute == Attribute.FILL or self._attribute == Attribute.PAINT:
+            return self.advance(studio,document_generation,16384,16384)
+        return self.advance(studio,document_generation)
 
     def hits(self) -> Int:
         return len(self._result.slots)
@@ -169,7 +192,7 @@ struct SamePaintScan(Movable):
                 rows += 1
                 if (
                     not studio.can_touch(slot)
-                    or (not self.whole_layer and studio.marks[slot].color & RGB_MASK != self._rgb)
+                    or (not self.whole_layer and not self._reference.matches(studio,slot,self._attribute))
                 ):
                     continue
                 if len(self._result.slots) >= self._max_results:

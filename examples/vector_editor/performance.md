@@ -56,6 +56,14 @@ Same RGB scans at most 131,072 layer entries and 131,072 freehand vertices per c
 
 In five runs of the isolated scan over one million matching two-point marks, the median synchronous scan took 8.27 ms. The incremental scan took 10.35 ms of work over 16 calls. Its slowest call took 1.87 ms. The display adds time between calls. Move, recolor, delete and history commands have separate costs. Copy and Transform are limited to 4,096 marks.
 
+**Select same** uses the same limits for stroke color, weight, opacity and object kind. Fill color and combined paint read gradient stops and use a smaller allowance of 16,384 marks and 16,384 points. Three runs of `same_paint_check.mojo --million` on an Apple M4 with assertions enabled gave these results. Timings include selection allocation and publication, excluding scene setup, frame scheduling and rendering. Bytes count the reserved result slots only.
+
+| All matching | Median total | Calls | Slowest call across runs | Slot bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 1,000,000 single-sample marks, primary RGB | 11.06 ms | 8 | 1.48 ms | 8,000,000 |
+| Same marks, stroke color | 10.67 ms | 8 | 1.58 ms | 8,000,000 |
+| 65,536 bordered three-stop gradients, combined paint | 6.23 ms | 4 | 1.69 ms | 524,288 |
+
 ## Simulator stress document
 
 Running `pixi run bash scripts/bench_vector_editor.sh 999900 spread 2 base 1 count fixture` generates a fresh private directory under `output/ink-fixture-*`. The 88,096,767-byte journal contains 3,908 frames. Use only a fresh test app container with a separate bundle identifier on a disposable simulator. Before first launch, copy the file to `Library/Application Support/<test bundle id>/Working Drawing.journal` inside that container. Never replace an existing journal.

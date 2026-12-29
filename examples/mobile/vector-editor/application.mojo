@@ -8,6 +8,8 @@ from moxi_vector.studio import MAX_PATH_KNOTS
 from moxi_vector.guide import PathMeasure
 from moxi_vector.fill import fill_valid
 from moxi_vector.tilt import TiltState
+from moxi_vector.paint_match import Attribute, PaintReference
+import match_panel as match_ui
 from moxi_vector.same_paint import SamePaintScan
 from moxi_vector.arrange import Alignment, arrange, pick_key, MAX_ARRANGE
 from moxi_vector.hit_probe import HitProbe
@@ -180,7 +182,7 @@ comptime MIRROR_X = 155
 comptime MIRROR_Y = 156
 comptime SNAP = 157
 comptime PEN_COPY = 158
-comptime SAME_RGB = 169
+comptime SELECT_SAME = 169
 comptime SWATCH = 200
 comptime SWATCH_COUNT = 5
 comptime CHROME = UInt32(0x1C1F29FF)
@@ -497,6 +499,7 @@ struct App(h.HostedApp):
     var page: Page
     var selection: Selection
     var tracing: Optional[TraceCopy]
+    var choosing_match: Bool
     var matching: Optional[SamePaintScan]
     var opacity_draft: Int
     var mode_draft: BlendMode
@@ -595,6 +598,7 @@ struct App(h.HostedApp):
         self.width_stamp = WidthStamp()
         self.width_draft = None
         self.tracing = None
+        self.choosing_match = False
         self.matching = None
         self.transform_draft = None
         self.repeating = None
@@ -914,7 +918,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.studio.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.studio.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -996,6 +1000,8 @@ struct App(h.HostedApp):
         elif self.transform_draft:
             var mode = self.transform_draft.value().mode
             title = "Grid repeat" if mode == tp.GRID else ("Radial repeat" if mode == tp.RADIAL else "Tap to set pivot")
+        elif self.choosing_match:
+            title = "Match first selected object" if selection_size > 1 else "Select same on this layer"
         elif self.matching:
             ref scan = self.matching.value()
             title = String("Selecting " if scan.whole_layer else "Matching ", scan.position*100//max(1,scan.total_count), "%")
@@ -1184,6 +1190,10 @@ struct App(h.HostedApp):
             self.layer_controls(left, bottom, rail, idle)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
+        if self.choosing_match and self.selected_slot() >= 0:
+            match_ui.controls(PaintReference(self.studio,self.selected_slot()),left,bottom,rail,CHROME,PANEL,PAPER)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
         if self.nodes.selected:
             if self.selection.enabled and self.selection.layout.shown and self.selected_slot() >= 0:
                 self.selection.layout.controls(self.studio,selection_size,self.selected_slot(),left,bottom,rail,idle,self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
@@ -1243,10 +1253,10 @@ struct App(h.HostedApp):
                          "Transform", icons.TRANSFORM if narrow else "", h.STYLE_TOOL, PANEL, PAPER, 14)
                 h.control_state(tp.SHOW, idle and self.journal.writable() and selection_size <= replica.COPY_MARKS, False)
                 var matching = Bool(self.matching) and not self.matching.value().whole_layer
-                h.button(SAME_RGB, left+4*step_copy, y_copy, step_copy-4, 44,
-                         "Cancel" if matching else "Same RGB", (icons.CANCEL if matching else icons.SAMPLE_COLOR) if narrow else "",
+                h.button(SELECT_SAME, left+4*step_copy, y_copy, step_copy-4, 44,
+                         "Cancel" if matching else "Select same", (icons.CANCEL if matching else icons.SAMPLE_COLOR) if narrow else "",
                          h.STYLE_TOOL, PANEL, PAPER, 14)
-                h.control_state(SAME_RGB, idle or matching, False)
+                h.control_state(SELECT_SAME, idle or matching, False)
                 if lasso:
                     h.button(ap.SHOW,left+5*step_copy,y_copy,step_copy-4,44,"Align","",h.STYLE_TOOL,ACCENT,CHROME,14)
                     h.control_state(ap.SHOW,idle and self.journal.writable(),False)
@@ -2384,7 +2394,7 @@ struct App(h.HostedApp):
 
     def busy(self) -> Bool:
         return (Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
-                or self.nodes.active or self.selection.active or Bool(self.tracing) or Bool(self.matching) or Bool(self.transform_draft)
+                or self.nodes.active or self.selection.active or Bool(self.tracing) or self.choosing_match or Bool(self.matching) or Bool(self.transform_draft)
                 or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
     def select_to(mut self, point: InkSample, end: Bool):
@@ -2451,6 +2461,7 @@ struct App(h.HostedApp):
         self.repeating = None
         self.tracing = None
         self.matching = None
+        self.choosing_match = False
         if self.shape.active:
             self.shape.cancel()
         if self.pen.active:
@@ -2814,20 +2825,20 @@ struct App(h.HostedApp):
         journal.erase(slots)
         return True
 
-    def begin_match(mut self):
+    def begin_match(mut self, attr: Attribute):
         var slot = self.selected_slot()
         if slot < 0 or not self.studio.can_touch(slot):
             return
         try:
-            self.matching = SamePaintScan(self.studio, self.studio.marks[slot].color, self.layer_epoch)
+            self.matching = SamePaintScan.from_slot(self.studio,slot,attr,self.layer_epoch)
         except:
-            self.status = "Cannot match this color"
+            self.status = "Choose a different property"
 
     def advance_match(mut self):
         # Input is modal until publication. Reset/open replaces the entire App,
         # so no scan survives a document change, even at the same revision.
         try:
-            if not self.matching.value().advance(self.studio, self.layer_epoch):
+            if not self.matching.value().advance_frame(self.studio, self.layer_epoch):
                 return
             var result = self.matching.value().take_result(self.studio, self.layer_epoch)
             var box = not self.matching.value().whole_layer or self.selection.rectangular
@@ -2840,7 +2851,7 @@ struct App(h.HostedApp):
             self.selection_color = 0
             self.status = "Moxi Ink"
         except:
-            self.status = "Color selection cancelled"
+            self.status = "Selection cancelled"
         self.matching = None
 
     def begin_trace(mut self):
@@ -3698,8 +3709,8 @@ struct App(h.HostedApp):
         if id == tp.SHOW:
             self.open_transform()
             return
-        if id == SAME_RGB:
-            self.begin_match()
+        if id == SELECT_SAME:
+            self.choosing_match = self.studio.can_touch(self.selected_slot())
             return
         if id == PEN_COPY:
             self.begin_trace()
@@ -4709,6 +4720,17 @@ struct App(h.HostedApp):
             elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
                 self.shape.letters.action(Int(id),x)
             return
+        if self.choosing_match:
+            if kind == h.ACTION or kind == h.SEMANTIC_ACTION:
+                if match_ui.FIRST <= Int(id) <= match_ui.LAST:
+                    self.choosing_match = False
+                    self.begin_match(Attribute(Int(id)-match_ui.FIRST))
+                elif Int(id) == match_ui.BACK:
+                    self.choosing_match = False
+            elif ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)
+                  or kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN):
+                self.choosing_match = False
+            return
         if self.cycling:
             if ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)
                     or ((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == BEHIND)):
@@ -4858,7 +4880,7 @@ struct App(h.HostedApp):
                 self.pick_pivot(x,y)
             return
         if self.matching:
-            if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and (id == SAME_RGB or id == choose.ALL))
+            if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and (id == SELECT_SAME or id == choose.ALL))
                     or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)):
                 self.cancel()
             return
@@ -4975,6 +4997,10 @@ struct App(h.HostedApp):
 
     def ink_input(mut self, event: h.InkInput):
         if self.path_type or self.shape.letters.editing:
+            return
+        if self.choosing_match:
+            if event.phase == h.INK_BEGIN and (event.flags & h.INK_PREDICTED) == 0:
+                self.choosing_match = False
             return
         if self.stamps:
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
