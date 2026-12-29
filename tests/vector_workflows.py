@@ -1141,7 +1141,7 @@ def exercise(page, args):
     nib_value("Type position",0.25)
     click("Upright")
     page.set_viewport_size(dict(width=320,height=568))
-    expect(position).to_be_visible()
+    expect(position).to_be_in_viewport(ratio=1)
     assert position.bounding_box()["width"] >= 44
     slider("Type position",0.8)
     expect(position).not_to_have_value("0.25")
