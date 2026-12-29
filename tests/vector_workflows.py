@@ -4839,6 +4839,85 @@ def exercise(page, args):
     click("Done","Brushes, Blob")
     print("Passed per-brush midpoint, slider, favorite, exported widths, undo, recovery and compact controls")
 
+    # Parallel drawing keeps the original pressure sequence, including reversals.
+    load(LEAF)
+    source = export()
+    click("Brushes, Ink","Snapping","Ruler")
+    expect(button("Ruler angle")).to_have_value("0.5")
+    for w,h in ((360,760),(760,360),(568,320),(486,320)):
+        page.set_viewport_size(dict(width=w,height=h))
+        for label in ("−15°","+15°","0°","Ruler angle","Back"):
+            expect(button(label)).to_be_in_viewport()
+            assert button(label).bounding_box()["width"] >= 44, (w,label)
+        capture(f"ruler-{w}")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Brushes, Ink")
+    expect(button("Undo")).to_be_disabled()
+    page.mouse.move(270,410)
+    page.mouse.down()
+    page.mouse.move(630,315)
+    expect_red((500,410,0,75),(500,350,240,255))
+    capture("ruler-live")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert export() == source
+    def guided_pen(points):
+        page.locator("canvas").evaluate("""(canvas,points) => {
+            for (const [i,[x,y,p]] of points.entries()) {
+                const type = i===0 ? "pointerdown" : i===points.length-1 ? "pointerup" : "pointermove";
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:72,
+                    clientX:x,clientY:y,button:0,buttons:1,pressure:p,bubbles:true}));
+            }
+        }""",points)
+    guided_pen([(230,245,.2),(490,340,.9),(460,225,.5),(360,365,.5)])
+    horizontal = export("ruler-pressure")
+    def discs(d):
+        return [(float(x)+float(r),float(y),float(r)) for x,y,r in
+                re.findall(r"M(-?[0-9.]+) (-?[0-9.]+)a([0-9.]+) ",d)]
+    marks = discs(paths(horizontal)[-1])
+    assert len(marks) == 4 and all(y == 189 for _,y,_ in marks), marks
+    assert marks[0][0] < marks[-1][0] < marks[1][0] and marks[0][2] < marks[1][2], marks
+    drag(240,330,600,395)
+    parallel = export()
+    def line_points(d):
+        values = numbers(d)
+        return list(zip(values[::2],values[1::2]))
+    assert all(y == 274 for _,y in line_points(paths(parallel)[-1]))
+    click("Brushes, Ink","+15°","+15°","+15°")
+    expect(button("45°")).to_be_visible()
+    capture("ruler-diagonal")
+    click("Mirror","Brushes, Ink")
+    drag(210,280,410,340)
+    diagonal = export("ruler-mirror")
+    assert len(paths(diagonal)) == len(paths(parallel))+2
+    for d,sign in zip(paths(diagonal)[-2:],(1,-1)):
+        pts = line_points(d)
+        x,y = pts[0]
+        assert len(pts) >= 2 and abs(pts[-1][0]-x) > 100, pts
+        assert all(abs((v-y)-sign*(u-x)) < .005 for u,v in pts),pts
+    click("Undo")
+    assert export() == parallel
+    click("Redo")
+    editable = export(title=EDITABLE)
+    reload()
+    assert export() == diagonal
+    load(editable)
+    assert export() == diagonal
+    click("Brushes, Ink","Snapping","Ruler")
+    nib_value("Ruler angle",1)
+    expect(button("+15°")).to_be_disabled()
+    click("Brushes, Ink")
+    drag(300,345,500,530)
+    assert all(x == 300 for x,_ in line_points(paths(export())[-1]))
+    click("Brushes, Ink","90°","Back","Ruler","Pencil")
+    expect(button("Ruler angle")).to_be_hidden()
+    expect(button("Ruler")).to_be_hidden()
+    click("Ink","Ruler","Back","Brushes, Ink")
+    drag(220,430,480,540)
+    pts = line_points(paths(export())[-1])
+    assert pts[-1][1]-pts[0][1] > 100,pts
+    print("Passed parallel ruler, variable pressure, reversal, cancel, mirror, undo, reopen and compact controls")
+
     # Taper by measured distance even with just two pointer positions.
     load(LEAF)
     clean = export()

@@ -28,6 +28,14 @@ Each axis snaps independently within ten screen points. Use a pair of guides to 
 
 Open **Brushes**, enable **Snapping** with the target and switch **Artwork** to **Grid**. Use the arrows to set spacing from 4 to 256 document units. Zooming out can double the displayed spacing repeatedly to keep lines legible. Only visible intersections within ten screen points attract a Pen anchor, a Shape corner or a moved node. The purple sight shows where the point will land. Freehand strokes keep their original motion. Guides stay out of saved artwork and exports.
 
+## Draw parallel strokes
+
+In **Brushes**, choose Ink, Sketch, Taper, Angle, Tilt or Blob. Turn on **Snapping** with the target icon. Choose **Artwork → Ruler**. Five blue lines show the direction. Start anywhere and draw in either direction. The single line through your contact point stays fixed until you lift. Change pressure or double back along it to vary the width. Mirroring copies the constrained stroke.
+
+Use **−15°** and **+15°** for quick changes or drag the slider for individual degrees. Positive angles run clockwise on the page. Tap the angle to return to horizontal. Rotating the view keeps the same direction on the page. The line can extend past the page edge. Speed response follows motion along the ruler and ignores motion across it.
+
+Turn off **Snapping** to draw freely without losing the setting. Node drags and erasing stay free while the ruler is selected. **Back** returns to artwork snapping. Choosing Pen, Pencil, Shape or Fill also leaves the ruler. The angle and guide lines stay in this session and never enter undo or exports.
+
 ## Tune a pressure brush
 
 Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Min** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum and linear pressure, turns speed and Steady off and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.

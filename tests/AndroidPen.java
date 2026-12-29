@@ -301,6 +301,19 @@ public final class AndroidPen extends Instrumentation {
         click("Tune",true);
         click("Reset");
         click("Done");
+        click("Snapping");
+        click("Ruler");
+        click("Brushes, Ink");
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.45f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f,.65f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.80f,.65f,0,false);
+        click("Brushes, Ink");
+        click("Back");
+        click("Snapping");
+        click("Brushes, Ink");
+        check(ink(.45f) > 0 && ink(.65f) == 0,"Ruler missed contact line");
+        click("Undo");
+        click("Brushes, Ink");
         click("Tilt");
         view.draw(new Canvas(pixels));
         orientation = (float)Math.PI/2;
@@ -451,7 +464,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

@@ -3,6 +3,7 @@ from std.time import perf_counter_ns
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from moxi_vector.ink import InkSample
+from moxi_vector.stroke_axis import StrokeAxis
 from moxi_vector.studio import Studio
 from moxi_vector.grid import DrawingGrid, GRID_MIN, GRID_MAX
 from moxi_vector.visibility import InkBounds
@@ -20,6 +21,12 @@ comptime ADD_Y = 387
 comptime MOVE_LINE = 388
 comptime REMOVE_LINE = 389
 comptime BACK = 390
+comptime RULER = 759
+comptime ANGLE = 760
+comptime LESS = 761
+comptime MORE = 762
+comptime LEVEL = 763
+comptime EXIT_RULER = 764
 comptime SNAP_INPUT_NS = 750_000
 comptime SNAP_RADIUS = 10
 
@@ -27,6 +34,8 @@ comptime SNAP_RADIUS = 10
 struct Guides(Movable):
     var enabled: Bool
     var mode: Int
+    var angle: Int
+    var axis: StrokeAxis
     var rulers: Rulers
     var grid: DrawingGrid
     var showing: Bool
@@ -37,6 +46,8 @@ struct Guides(Movable):
 
     def __init__(out self):
         self.mode = ART
+        self.angle = 0
+        self.axis = StrokeAxis()
         self.rulers = Rulers()
         self.grid = DrawingGrid()
         self.enabled = False
@@ -51,7 +62,7 @@ struct Guides(Movable):
         self.showing = False
         self.dx = 0
         self.dy = 0
-        if not self.enabled:
+        if not self.enabled or self.mode == RULER:
             return point
         if self.mode == GRID or self.mode == LINES:
             var x = point.x
@@ -131,8 +142,60 @@ struct Guides(Movable):
                 return "Tap a guide to remove it"
         return "Snap to guides" if self.mode == LINES else "Snap to grid" if self.mode == GRID else "Snap to artwork"
 
+    def begin_stroke(mut self, contact: InkSample, pressure: Bool):
+        self.axis = StrokeAxis()
+        if pressure and self.enabled and self.mode == RULER:
+            self.axis = StrokeAxis.parallel(contact,self.angle)
+
+    def ruler_action(mut self, id: Int, value: Float32) -> String:
+        if self.mode == ART and id == RULER:
+            self.mode = RULER
+        elif self.mode == RULER:
+            if id == EXIT_RULER:
+                self.mode = ART
+                return "Snap to artwork"
+            if id == ANGLE:
+                self.angle = Int(h.clamp(value,0,1)*180+0.5)-90
+            elif id == LESS:
+                self.angle = max(-90,self.angle-15)
+            elif id == MORE:
+                self.angle = min(90,self.angle+15)
+            elif id == LEVEL:
+                self.angle = 0
+        return String("Ruler ",self.angle,"°")
+
+    def draw_axis(self, view: InkBounds, left: Float32, top: Float32, scale: Float32, live: Bool):
+        if not self.enabled or self.mode != RULER:
+            return
+        var center = InkSample(0,(view.x0+view.x1)/2,(view.y0+view.y1)/2)
+        var line = self.axis if live else StrokeAxis.parallel(center,self.angle)
+        var span = Float32((view.x1-view.x0)+(view.y1-view.y0))*scale
+        var dx = Float32(line.dx)
+        var dy = Float32(line.dy)
+        # The enclosing page clip trims these segments even in a rotated view.
+        var count = 0 if live else 2
+        for i in range(-count,count+1):
+            var offset = Float32(i)*48
+            var x = left+Float32(line.x)*scale-dy*offset
+            var y = top+Float32(line.y)*scale+dx*offset
+            h.line(x-span*dx,y-span*dy,x+span*dx,y+span*dy,1,
+                   UInt32(0x2262D8B0) if live else UInt32(0x2262D855))
+
     def controls(self, x: Float32, y: Float32, rail: Float32, idle: Bool, chrome: UInt32,
-                 panel: UInt32, paper: UInt32, accent: UInt32):
+                 panel: UInt32, paper: UInt32, accent: UInt32, pressure: Bool):
+        if self.mode == RULER:
+            var edge = x+rail
+            h.button(LESS,x,y,44,44,"−15°","",h.STYLE_TOOL,panel,paper,14)
+            h.slider(ANGLE,x+48,y,rail-212,44,"Ruler angle",Float32(self.angle+90)/180,accent,panel)
+            h.button(MORE,edge-160,y,44,44,"+15°","",h.STYLE_TOOL,panel,paper,14)
+            h.button(LEVEL,edge-112,y,52,44,String(self.angle,"°"),"",h.STYLE_TOOL,accent,chrome,14)
+            h.button(EXIT_RULER,edge-56,y,56,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(LESS,idle and self.angle > -90,False)
+            h.control_state(MORE,idle and self.angle < 90,False)
+            h.control_state(ANGLE,idle,False)
+            h.control_state(LEVEL,idle,True)
+            h.control_state(EXIT_RULER,idle,False)
+            return
         if self.mode == LINES:
             var cell = (rail+4)/5
             for i in range(5):
@@ -152,7 +215,8 @@ struct Guides(Movable):
                          accent if chosen else panel,chrome if chosen else paper,14)
                 h.control_state(key,idle and (i == 4 or self.rulers.can_use(tool)),chosen)
             return
-        var step = (rail-146)/3
+        var offer = pressure and self.mode == ART
+        var step = (rail+4)/4 if offer else (rail-146)/3
         for i in range(3):
             var key = Int32(ART if i == 0 else GRID if i == 1 else LINES)
             var chosen = self.mode == Int(key)
@@ -170,6 +234,9 @@ struct Guides(Movable):
             if self.grid.pitch != self.grid.spacing:
                 text = String(self.grid.spacing,"→",self.grid.pitch)
             h.text(5,edge-102,y,58,44,text,13,align=h.ALIGN_CENTER,color=paper)
+        elif offer:
+            h.button(RULER,x+step*3,y,step-4,44,"Ruler","",h.STYLE_TOOL,panel,paper,13)
+            h.control_state(RULER,idle,False)
         else:
             h.text(5,edge-146,y,146,44,"Anchors + centers",14,align=h.ALIGN_CENTER,color=paper)
 

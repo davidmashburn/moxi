@@ -801,6 +801,9 @@ struct App(h.HostedApp):
                     pencil_ui.target(page.px(start),page.py(start),self.pencil.radius,
                               self.pencil.near(self.studio.live.points,Float64(page.scale)))
                 self.guides.draw_lines(self.viewport,page.x,page.y,page.scale)
+                if (self.width_brush() and not self.nodes.selected and not self.eraser.selected
+                        and not self.selection.enabled and not self.sampler):
+                    self.guides.draw_axis(self.viewport,page.x,page.y,page.scale,self.studio.active)
                 if (self.mirror != Mirror.OFF and not self.nodes.selected and not self.eraser.selected
                         and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET and not self.sampler):
                     self.rays.guides(self.mirror,page.x,page.y,page.scale,page.width,page.height)
@@ -2138,7 +2141,7 @@ struct App(h.HostedApp):
                                "Opaque fills only" if self.merge_blobs else "Separate shapes")
             h.text(8,left+width+12,y-lift-extra,rail-width-12,44,label,14,color=PAPER)
         if self.guides.enabled:
-            self.guides.controls(left,y-lift-50,rail,idle,CHROME,PANEL,PAPER,ACCENT)
+            self.guides.controls(left,y-lift-50,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.width_brush())
         for i in range(len(self.presets)):
             # Keep both rows at five wide on a phone.
             var split = (len(self.presets)+1)//2
@@ -2186,6 +2189,8 @@ struct App(h.HostedApp):
         self.presets[self.preset].color = self.studio.color
         self.presets[self.preset].diameter = self.studio.diameter
         self.presets[self.preset].smooth = self.studio.smooth
+        if self.guides.mode == guide_ui.RULER and not favorites.supported(next_index):
+            self.guides.mode = guide_ui.ART
         self.preset = next_index
         self.studio.color = self.presets[next_index].color
         self.studio.diameter = self.presets[next_index].diameter
@@ -2554,6 +2559,7 @@ struct App(h.HostedApp):
                 self.status = "Layer full · Turn off Below"
                 return False
             var profile = self.presets[self.preset].response
+            self.guides.begin_stroke(sample,self.width_brush())
             # Explicit end lengths replace the Taper preset’s sample-count falloff.
             self.studio.tip = self.presets[self.preset].tip
             if self.studio.tip == BrushTip.TAPER and profile.taper.enabled():
@@ -3880,8 +3886,14 @@ struct App(h.HostedApp):
         elif id == SNAP:
             self.guides.enabled = not self.guides.enabled
             self.status = "Snap on" if self.guides.enabled else "Moxi Ink"
+        elif (guide_ui.RULER <= Int(id) <= guide_ui.EXIT_RULER and self.guides.enabled
+              and self.showing_brushes and not self.tuning and self.width_brush()
+              and ((self.guides.mode == guide_ui.ART and id == guide_ui.RULER)
+                   or (self.guides.mode == guide_ui.RULER and id != guide_ui.RULER))):
+            self.status = self.guides.ruler_action(Int(id),x)
         elif ((guide_ui.ART <= Int(id) <= guide_ui.COARSER or guide_ui.LINES <= Int(id) <= guide_ui.BACK)
-              and self.guides.enabled and self.showing_brushes and not self.tuning):
+              and self.guides.enabled and self.showing_brushes and not self.tuning
+              and self.guides.mode != guide_ui.RULER):
             self.status = self.guides.action(Int(id))
         elif (favorites.FIRST <= Int(id) <= favorites.CLEAR and self.tuning
               and self.showing_brushes and self.width_brush()):
@@ -5097,7 +5109,7 @@ struct App(h.HostedApp):
                     self.sweep(self.page.sample(1, x, y), kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 var n = len(self.studio.live.samples)
-                var point = self.pointer_sample(n+1,x,y)
+                var point = self.guides.axis.project(self.pointer_sample(n+1,x,y))
                 var last = self.studio.live.samples[n-1]
                 if (point.x != last.x or point.y != last.y) and not self.stroke_full():
                     if not self.studio.live.append(point):
@@ -5113,7 +5125,8 @@ struct App(h.HostedApp):
             time = Float64(perf_counter_ns())*1e-9
         return self.page.sample(id,x,y,1,time)
 
-    def append_ink(mut self, sample: InkSample, event: h.InkInput, predicted: Bool = False) -> Bool:
+    def append_ink(mut self, original: InkSample, event: h.InkInput, predicted: Bool = False) -> Bool:
+        var sample = self.guides.axis.project(original)
         if self.preset == TILT_PRESET:
             if predicted:
                 return self.tilt.append_prediction(self.studio.live, sample, Float64(event.altitude),

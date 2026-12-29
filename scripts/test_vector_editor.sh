@@ -146,6 +146,7 @@ mojo run -D ASSERT=all -I src tests/host_copy_slice.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/same_paint_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/tilt_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/favorites_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/ruler_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/response_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/snap_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/trace_copy_check.mojo
