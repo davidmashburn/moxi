@@ -306,7 +306,7 @@ intptr_t moxi_host_drawing_read(intptr_t ctx,void *data,intptr_t size) {
 }
 int32_t moxi_host_drawing_write(intptr_t ctx,const void *data,int32_t size) {
     Transfer *t = (Transfer *)ctx;
-    return size > 0 && moxi_ink_journal_append_limited(t->output,data,size,t->limit) == MOXI_INK_JOURNAL_OK;
+    return size > 0 && moxi_ink_journal_stage_append(t->output,data,size,t->limit) == MOXI_INK_JOURNAL_OK;
 }
 
 static int stage(JNIEnv *env,Transfer *t,jstring path,uint64_t limit) {
@@ -323,6 +323,8 @@ jint JNI(copy)(JNIEnv *env,jobject view,jlong handle,jstring path,jboolean first
     if (first && !stage(env,t,path,storage_limit(host->storage))) return MOXI_COPY_FAILED;
     int result = moxi_app_drawing_copy((intptr_t)t,first);
     if (result != MOXI_COPY_MORE) {
+        if (result == MOXI_COPY_DONE && moxi_ink_journal_prepare_publication(t->output) != MOXI_INK_JOURNAL_OK)
+            result = MOXI_COPY_FAILED;
         moxi_ink_journal_close(t->output);
         t->output = NULL;
     }
@@ -352,6 +354,7 @@ jboolean JNI(load)(JNIEnv *env,jclass cls,jstring source,jstring target,jlong li
         int kind = moxi_app_import_kind(prefix,n,size);
         if (kind == MOXI_IMPORT_EDITABLE) ok = moxi_app_import_drawing((intptr_t)&t);
         if (kind == MOXI_IMPORT_PATHS) ok = moxi_app_import_paths((intptr_t)&t);
+        if (ok) ok = moxi_ink_journal_prepare_publication(t.output) == MOXI_INK_JOURNAL_OK;
         moxi_ink_journal_close(t.output);
     }
     fclose(t.input);

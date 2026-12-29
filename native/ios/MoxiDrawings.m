@@ -41,7 +41,7 @@ int32_t moxi_host_drawing_write(intptr_t context, const void *bytes, int32_t cou
         input->captured = CFDataCreate(NULL, bytes, count);
         return input->captured != NULL;
     }
-    input->result = moxi_ink_journal_append_limited(input->journal, bytes, (uint32_t)count,
+    input->result = moxi_ink_journal_stage_append(input->journal, bytes, (uint32_t)count,
                                                     input->limit);
     return input->result == MOXI_INK_JOURNAL_OK;
 }

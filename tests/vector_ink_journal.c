@@ -145,6 +145,85 @@ static void writer_and_bounds(const char *dir) {
     unlink(name); puts("PASS writer exclusion, lock release, buffer retry, empty record, bounds, post-open damage");
 }
 
+static void staging(const char *dir) {
+    char name[1024], reference[1024];
+    path(name, sizeof(name), dir, "stage");
+    path(reference, sizeof(reference), dir, "immediate");
+    MoxiInkJournal *j = open_ok(name);
+    assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_OK);
+    assert(moxi_ink_journal_info(j).sync_count == 1);
+    assert(moxi_ink_journal_stage_append(j, "x", 1, UINT64_MAX) == MOXI_INK_JOURNAL_INVALID);
+    moxi_ink_journal_close(j);
+    j = open_ok(name);
+    // An existing header-only file may already be a published drawing.
+    assert(moxi_ink_journal_stage_append(j, "x", 1, UINT64_MAX) == MOXI_INK_JOURNAL_INVALID);
+    assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_INVALID);
+    assert(moxi_ink_journal_append(j, "x", 1) == MOXI_INK_JOURNAL_OK);
+    assert(moxi_ink_journal_info(j).sync_count == 1);
+    moxi_ink_journal_close(j); unlink(name);
+
+    j = open_ok(name);
+    MoxiInkJournal *live = open_ok(reference);
+    const uint64_t limit = FILE_HEADER + 2 * RECORD_OVERHEAD + 3;
+    assert(!moxi_ink_journal_stage_append(j, "abc", 3, limit));
+    assert(!moxi_ink_journal_stage_append(j, NULL, 0, limit));
+    assert(!moxi_ink_journal_append(live, "abc", 3));
+    assert(!moxi_ink_journal_append(live, NULL, 0));
+    assert(moxi_ink_journal_info(j).sync_count == 1 && size(name) == limit);
+    assert(!moxi_ink_journal_prepare_publication(j));
+    assert(!moxi_ink_journal_prepare_publication(live));
+    assert(moxi_ink_journal_info(j).sync_count == 2 && moxi_ink_journal_info(live).sync_count == 3);
+    assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_INVALID);
+    assert(moxi_ink_journal_append(j, "x", 1) == MOXI_INK_JOURNAL_INVALID);
+    moxi_ink_journal_close(j); moxi_ink_journal_close(live);
+    int a = open(name, O_RDONLY), b = open(reference, O_RDONLY);
+    unsigned char one[128], two[128];
+    assert(a >= 0 && b >= 0 && size(reference) == limit);
+    assert(read(a, one, sizeof one) == (ssize_t)limit && read(b, two, sizeof two) == (ssize_t)limit);
+    assert(!memcmp(one, two, limit));
+    close(a); close(b); unlink(reference);
+    j = open_ok(name);
+    prefix_records(j, 2);
+    assert(!moxi_ink_journal_append(j, "after", 5));
+    assert(moxi_ink_journal_info(j).sync_count == 1);
+    moxi_ink_journal_close(j); unlink(name);
+
+    j = open_ok(name);
+    assert(!moxi_ink_journal_stage_append(j, "abc", 3, limit));
+    assert(moxi_ink_journal_stage_append(j, NULL, 0, limit - 1) == MOXI_INK_JOURNAL_FILE_LIMIT);
+    assert(moxi_ink_journal_stage_append(j, NULL, 0, limit) == MOXI_INK_JOURNAL_FILE_LIMIT);
+    assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_FILE_LIMIT);
+    assert(moxi_ink_journal_info(j).sync_count == 1 && size(name) == limit - RECORD_OVERHEAD);
+    moxi_ink_journal_close(j); unlink(name);
+    for (int first = 0; first <= 1; ++first) {
+        j = open_ok(name);
+        if (first) {
+            assert(!moxi_ink_journal_stage_append(j, NULL, 0, limit));
+            assert(moxi_ink_journal_append(j, NULL, 0) == MOXI_INK_JOURNAL_INVALID);
+        } else {
+            assert(!moxi_ink_journal_append(j, NULL, 0));
+            assert(moxi_ink_journal_stage_append(j, NULL, 0, limit) == MOXI_INK_JOURNAL_INVALID);
+        }
+        assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_INVALID);
+        assert(moxi_ink_journal_info(j).record_count == 1);
+        moxi_ink_journal_close(j); unlink(name);
+    }
+    for (int sync = 0; sync <= 1; ++sync) {
+        j = open_ok(name);
+        assert(!moxi_ink_journal_stage_append(j, NULL, 0, limit));
+        moxi_ink_journal_test_fault(j, sync ? -1 : 21, ENOSPC, sync);
+        assert(moxi_ink_journal_stage_append(j, "abc", 3, limit) ==
+               (sync ? MOXI_INK_JOURNAL_OK : MOXI_INK_JOURNAL_NO_SPACE));
+        assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_NO_SPACE);
+        moxi_ink_journal_test_fault(j, -1, EIO, 0);
+        assert(moxi_ink_journal_prepare_publication(j) == MOXI_INK_JOURNAL_NO_SPACE);
+        MoxiInkJournalInfo info = moxi_ink_journal_info(j);
+        assert(info.tail == MOXI_INK_JOURNAL_UNCERTAIN && info.system_error == ENOSPC && info.sync_count == 1);
+        moxi_ink_journal_close(j); unlink(name);
+    }
+    puts("PASS private staging, sync count, exact quota, mixed modes, byte identity and sticky failures");
+}
+
 static void faults(const char *dir) {
     char name[1024]; path(name, sizeof(name), dir, "fault");
     const int64_t budgets[] = {0, 7, 23, -1};
@@ -307,7 +386,7 @@ static void benchmark(const char *dir) {
 int main(int argc, char **argv) {
     (void)argv;
     char dir[] = "/tmp/moxi-ink-journal-XXXXXX"; assert(mkdtemp(dir));
-    recovery(dir); writer_and_bounds(dir); faults(dir); batches(dir); batch_boundaries(dir);
+    recovery(dir); writer_and_bounds(dir); staging(dir); faults(dir); batches(dir); batch_boundaries(dir);
     if (argc == 1) benchmark(dir);
     assert(!rmdir(dir));
 }

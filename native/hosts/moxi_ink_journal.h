@@ -71,6 +71,18 @@ uint64_t moxi_ink_journal_record_bytes(uint32_t payload_bytes);
  * clean writable handle and returns FILE_LIMIT, separate from ENOSPC/EDQUOT. */
 MoxiInkJournalResult moxi_ink_journal_append_limited(MoxiInkJournal *journal,
     const void *payload, uint32_t bytes, uint64_t max_file_bytes);
+/* Only for a private, unpublished file that was empty at open. Use staged
+ * appends exclusively on this handle. Each success accepts a bounded frame
+ * without fsync. The caller must discard the stage on ANY error or cancellation.
+ * Never use this for edits to a visible drawing. */
+MoxiInkJournalResult moxi_ink_journal_stage_append(MoxiInkJournal *journal,
+    const void *payload, uint32_t bytes, uint64_t max_file_bytes);
+/* Call exactly once before publishing a fresh file. Syncs all staged records
+ * and seals the writer. Also accepts a new blank file or one written entirely
+ * with immediate appends, which are already synced. A staged error is sticky.
+ * Close alone never completes a stage. Rename and directory sync belong to
+ * the caller. Reopen the published file before editing it. */
+MoxiInkJournalResult moxi_ink_journal_prepare_publication(MoxiInkJournal *journal);
 void moxi_ink_journal_rewind(MoxiInkJournal *journal);
 /* BUFFER_SMALL sets required bytes without advancing. EOF follows valid prefix,
  * including when a damaged tail remains. Sequence IDs are 1-based. */

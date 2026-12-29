@@ -82,8 +82,8 @@ typedef NS_ENUM(NSInteger, MoxiInkLibrarySelectionState) {
 // an exclusively owned new journal. Append bounded records using the native API;
 // do not retain, close or use the handle asynchronously. YES means every intended
 // record was accepted. NO removes only this private stage and preserves selection.
-// The library also checks the native journal's clean tail before publishing. The
-// caller owns payload validation, cancellation/generation checks and bounded work.
+// The library checks the tail and syncs staged writes before publication.
+// The writer owns payload validation, cancellation checks and bounded work.
 - (void)createDrawingNamed:(NSString *)displayName
                    writer:(BOOL (^)(MoxiInkJournal *journal, NSError * _Nullable * _Nullable error))writer
                completion:(void (^)(MoxiInkLibraryEntry * _Nullable entry,

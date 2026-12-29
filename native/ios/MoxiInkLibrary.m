@@ -353,6 +353,12 @@ static NSError *journalError(MoxiInkJournalResult result) {
                             ready = NO;
                             error = libraryError(MoxiInkLibraryRecoveryRequired, @"Imported journal did not complete cleanly.", 0);
                         }
+                        if (ready) {
+                            result = moxi_ink_journal_prepare_publication(journal);
+                            ready = result == MOXI_INK_JOURNAL_OK;
+                            if (!ready) error = libraryError(result == MOXI_INK_JOURNAL_NO_SPACE ?
+                                MoxiInkLibraryNoSpace : MoxiInkLibraryIO, @"Cannot finish saving the drawing.", 0);
+                        }
                     }
                     moxi_ink_journal_close(journal);
                     struct stat createdStamp;

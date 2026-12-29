@@ -120,6 +120,12 @@ Five paired Mac runs alternated the old and new executables. Each process opened
 
 The writer checks up to 2,048 slots at a time before writing the page. It keeps the original ceiling of 699,048 points for a single mark, so even a fully translated Float64 stroke fits the 16 MiB record limit. It rejects larger legacy strokes before allocating a record or starting a partial copy. A single mark can exceed the usual block target.
 
+### Saving a private drawing
+
+The Apple and Android hosts write copies and imports to a private file. The native journal syncs its new header, accepts bounded records and syncs the finished file before the host can publish it. A failed staged append, mixed write modes or a failed final sync disqualifies the copy. Closing the file alone never publishes it. An interrupted operation can leave a private file behind. File sync alone cannot guarantee that a directory rename survives power loss. Live edits still sync on each append.
+
+With the same compact fixture, five more paired Mac runs measured median copy time of **198 ms** with staging versus **623 ms** with immediate sync. Both writers reproduced all 60,099,567 bytes. A separate native counter check showed two syncs instead of 3,909 for 3,908 records. Median process CPU across open, replay and copy was 420 ms user and 100 ms system with staging, compared with 420 ms user and 420 ms system before. Peak resident memory stayed between 166 and 168 MiB. These fresh processes alternated order without cache eviction. They exclude host scheduling, publication and reopening. Each record still takes a separate editor call. Android also performs the final copy sync on the UI thread.
+
 ## Pen copy
 
 Pen copy keeps the pressure stroke and fits a second, constant-width line. It preserves the chosen sample as a node and requires a continuous centerline error bound of 0.5 display points at the fitting zoom. It can change tangents, close crossings and fine detail. Five synthetic comparisons against Inkscape at 1× matched a sharp corner and a cusp exactly. The other three fixtures needed up to two pixels of antialias allowance. Keep the original when the distinction matters.

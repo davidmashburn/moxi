@@ -21,6 +21,8 @@ static const uint32_t record_magic = UINT32_C(0x314b4e49);
 static const uint32_t record_end = UINT32_C(0x31444e45);
 
 struct MoxiInkJournal {
+    enum { EXISTING_FILE, FRESH_FILE, IMMEDIATE_WRITER, STAGED_WRITER, SEALED_FILE } writer;
+    MoxiInkJournalResult stage_error;
     int fd;
     uint32_t max_record;
     uint64_t read_offset;
@@ -286,6 +288,7 @@ MoxiInkJournalResult moxi_ink_journal_open(const char *path, uint32_t maximum, M
 #endif
     MoxiInkJournalResult result = MOXI_INK_JOURNAL_OK;
     if (!status.st_size) {
+        j->writer = FRESH_FILE;
         if (!write_at(j, file_header, sizeof(file_header), 0) || !sync_file(j)) result = io_result(errno);
         else j->info.file_bytes = sizeof(file_header);
     } else {
@@ -313,7 +316,7 @@ uint64_t moxi_ink_journal_record_bytes(uint32_t bytes) {
 MoxiInkJournalResult moxi_ink_journal_append(MoxiInkJournal *j, const void *payload, uint32_t bytes) {
     return moxi_ink_journal_append_limited(j, payload, bytes, UINT64_MAX);
 }
-MoxiInkJournalResult moxi_ink_journal_append_limited(MoxiInkJournal *j,
+static MoxiInkJournalResult append_record(MoxiInkJournal *j,
     const void *payload, uint32_t bytes, uint64_t max_file_bytes) {
     if (!j || (!payload && bytes)) return MOXI_INK_JOURNAL_INVALID;
     if (bytes > j->max_record) return MOXI_INK_JOURNAL_TOO_LARGE;
@@ -332,7 +335,8 @@ MoxiInkJournalResult moxi_ink_journal_append_limited(MoxiInkJournal *j,
     uint64_t offset = j->info.valid_bytes;
     if (!write_at(j, header, sizeof(header), offset) ||
         !write_at(j, payload, bytes, offset + RECORD_HEADER) ||
-        !write_at(j, footer, sizeof(footer), offset + RECORD_HEADER + bytes) || !sync_file(j)) {
+        !write_at(j, footer, sizeof(footer), offset + RECORD_HEADER + bytes) ||
+        (j->writer != STAGED_WRITER && !sync_file(j))) {
         int error = errno;
         j->info.tail = MOXI_INK_JOURNAL_UNCERTAIN; j->info.system_error = error;
         struct stat status;
@@ -342,6 +346,43 @@ MoxiInkJournalResult moxi_ink_journal_append_limited(MoxiInkJournal *j,
     j->info.valid_bytes += wire_bytes;
     j->info.file_bytes = j->info.valid_bytes;
     ++j->info.record_count;
+    return MOXI_INK_JOURNAL_OK;
+}
+
+MoxiInkJournalResult moxi_ink_journal_append_limited(MoxiInkJournal *j,
+    const void *payload, uint32_t bytes, uint64_t max_file_bytes) {
+    if (!j || j->writer == SEALED_FILE) return MOXI_INK_JOURNAL_INVALID;
+    if (j->writer == STAGED_WRITER) {
+        if (!j->stage_error) j->stage_error = MOXI_INK_JOURNAL_INVALID;
+        return j->stage_error;
+    }
+    if (j->writer == FRESH_FILE) j->writer = IMMEDIATE_WRITER;
+    return append_record(j, payload, bytes, max_file_bytes);
+}
+
+MoxiInkJournalResult moxi_ink_journal_stage_append(MoxiInkJournal *j,
+    const void *payload, uint32_t bytes, uint64_t max_file_bytes) {
+    if (!j || j->writer == EXISTING_FILE || j->writer == SEALED_FILE)
+        return MOXI_INK_JOURNAL_INVALID;
+    if (j->stage_error) return j->stage_error;
+    if (j->writer == IMMEDIATE_WRITER) return j->stage_error = MOXI_INK_JOURNAL_INVALID;
+    j->writer = STAGED_WRITER;
+    j->stage_error = append_record(j, payload, bytes, max_file_bytes);
+    return j->stage_error;
+}
+
+MoxiInkJournalResult moxi_ink_journal_prepare_publication(MoxiInkJournal *j) {
+    if (!j || j->writer == EXISTING_FILE || j->writer == SEALED_FILE)
+        return MOXI_INK_JOURNAL_INVALID;
+    if (j->stage_error) return j->stage_error;
+    if (j->info.tail != MOXI_INK_JOURNAL_CLEAN) return MOXI_INK_JOURNAL_RECOVERY_REQUIRED;
+    if (j->writer == STAGED_WRITER && !sync_file(j)) {
+        j->info.system_error = errno;
+        j->info.tail = MOXI_INK_JOURNAL_UNCERTAIN;
+        j->stage_error = io_result(j->info.system_error);
+        return j->stage_error;
+    }
+    j->writer = SEALED_FILE;
     return MOXI_INK_JOURNAL_OK;
 }
 

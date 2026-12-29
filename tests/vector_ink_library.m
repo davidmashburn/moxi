@@ -291,13 +291,28 @@ int main(int argc, const char **argv) { @autoreleasepool {
         need(moxi_ink_journal_append(journal, edit, sizeof edit) == MOXI_INK_JOURNAL_NO_SPACE, "real native partial append ENOSPC");
         return YES; // A mistaken writer must not publish a poisoned native tail.
     }, &error) && error.code == MoxiInkLibraryRecoveryRequired, "uncertain native tail never publishes even if writer says complete");
+    need(!importDrawing(lib, ^BOOL(MoxiInkJournal *journal, NSError **failure) {
+        (void)failure;
+        need(!moxi_ink_journal_stage_append(journal, edit, sizeof edit, UINT64_MAX), "accept unsynced record");
+        moxi_ink_journal_test_fault(journal, -1, ENOSPC, 1);
+        return YES;
+    }, &error) && error.code == MoxiInkLibraryNoSpace, "failed final sync prevents publication");
+    need(!importDrawing(lib, ^BOOL(MoxiInkJournal *journal, NSError **failure) {
+        (void)failure;
+        need(!moxi_ink_journal_stage_append(journal, edit, sizeof edit, UINT64_MAX), "accept initial record");
+        need(moxi_ink_journal_stage_append(journal, edit, sizeof edit, 16) == MOXI_INK_JOURNAL_FILE_LIMIT,
+             "reject second record");
+        return YES;
+    }, &error) && error, "ignored quota rejection cannot publish a partial stage");
+    sameSelection(lib, MoxiInkLibraryLegacyIdentifier);
     need(snapshot(lib, &error).entries.count == importCount && !error, "native ENOSPC stage removed");
 #endif
     MoxiInkLibraryEntry *imported = importDrawing(lib, ^BOOL(MoxiInkJournal *journal, NSError **failure) {
         (void)failure;
         need(!NSThread.isMainThread, "successful import writer off main");
-        return moxi_ink_journal_append(journal, edit, sizeof edit) == MOXI_INK_JOURNAL_OK &&
-            moxi_ink_journal_append(journal, legacyBytes.bytes, (uint32_t)legacyBytes.length) == MOXI_INK_JOURNAL_OK;
+        return moxi_ink_journal_stage_append(journal, edit, sizeof edit, UINT64_MAX) == MOXI_INK_JOURNAL_OK &&
+            moxi_ink_journal_stage_append(journal, legacyBytes.bytes, (uint32_t)legacyBytes.length, UINT64_MAX) ==
+                MOXI_INK_JOURNAL_OK && moxi_ink_journal_info(journal).sync_count == 1;
     }, &error);
     need(imported && !error && snapshot(lib, &error).entries.count == importCount + 1 && !error, "complete import publishes independent drawing");
     need(imported.journalBytes == bytes(imported.journalURL).length && imported.modified, "import returns complete picker metadata");
