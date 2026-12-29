@@ -1353,3 +1353,14 @@ A storage comparison exposed a pre-existing out-of-bounds read. The old convenie
 454. Test cancellation, opening a replacement drawing, stale cache or layer generations, late matches and a giant last stroke. Compare the selected slots against an independent scan. Keep work bounded for a one-row budget.
 455. Measure the new implementation against the same cases and report increases in temporary storage or time. Preserve the dense gradient and stroke cases and document any added scheduling cost.
 456. Exercise the real editor with a sparse match followed by edits, undo and reopening. Run the native and browser checks and keep all allocation policy below the application boundary.
+
+## 457–462. Select related colors in an illustration
+
+[Illustrator’s Magic Wand](https://helpx.adobe.com/uk/illustrator/desktop/manage-objects/select-objects/select-objects-magic-wand-tool.html) lets the artist choose similar fill or stroke colors and vary a tolerance. A drawing imported from another program can contain dozens of almost identical blues. Let the artist change those together while leaving the rest alone. Preserve one-tap exact matches in the existing Select same picker.
+
+457. Add a visible tolerance for color and opacity in the picker. Start each visit at zero. Show the value and support small adjustments by touch. Only looking at the controls, backing out, tapping outside or pressing Escape must leave the selection intact.
+458. Compare each encoded red, green and blue channel independently against the original reference with an inclusive 0–255 limit. Use the same units for a separate opacity comparison. Document this choice as Ink’s metric. Never chain matches through an intermediate shade.
+459. Keep primary RGB, filled shapes and strokes distinct. Include a bordered shape when matching its stroke. For fill gradients compare corresponding stop colors within tolerance. Keep kind, positions and fades exact and never match a solid to a gradient by fill. Keep object kind, fixed width and complete paint exact.
+460. Retain the sliced, cancellable active-layer scan. Capture the reference and tolerance once. Measure exact and approximate matching over a million marks and a gradient-heavy scene. Avoid per-candidate allocation and preserve previous selections until publication.
+461. Test at, inside and outside the limit, including channel extremes, missing paint, variable pressure, gradient interiors and alpha. Test a nonzero layer, hidden marks, generation changes and reference ordering.
+462. Use browser and native controls to edit only the matching objects. Verify reset, cancel, compact controls, undo, redo and recovery. Document how to use the picker and the scope of the comparison.
