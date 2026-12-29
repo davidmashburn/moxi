@@ -1,6 +1,7 @@
 """Device-local snapshots of brush settings. No drawing or history dependencies."""
 from moxi import app_host as h
 from moxi import host_preferences as preferences
+from moxi_vector.ink import LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
 from moxi_vector.archive import _put, _put_float, _unsigned, _float
 from response_panel import Response
 
@@ -15,8 +16,11 @@ comptime STEADY_VERSION = UInt8(2)
 comptime VERSION = UInt8(1)
 comptime TAPER_VERSION = UInt8(3)
 comptime STEADY_TAPER_VERSION = UInt8(4)
+comptime CURVE_VERSION = UInt8(5)
+comptime STEADY_CURVE_VERSION = UInt8(6)
 comptime BYTES = 44
 comptime TAPER_BYTES = BYTES+2
+comptime CURVE_BYTES = TAPER_BYTES+1
 comptime COUNT = 4
 comptime FIRST = 417
 comptime STORE = FIRST+COUNT
@@ -46,15 +50,19 @@ struct Favorite(ImplicitlyCopyable):
         if (not supported(self.tool) or not (self.color & 255) or not 1.0 <= self.diameter <= 24.0
                 or not 0.0 <= self.smooth <= 1.0 or not 0.01 <= r.minimum <= 1.0
                 or not -1.0 <= r.speed <= 1.0 or not -90 <= r.angle <= 90
+                or not MIN_MIDPOINT <= r.midpoint <= MAX_MIDPOINT
                 or not 5 <= r.roundness <= 100 or not r.taper.valid()):
             raise Error("Invalid brush settings")
 
     def encode(self) raises -> List[UInt8]:
         self.validate()
-        var extended = self.response.taper.enabled()
-        var size = TAPER_BYTES if extended else BYTES
+        var curved = self.response.midpoint != LINEAR_PRESSURE
+        var extended = curved or self.response.taper.enabled()
+        var size = CURVE_BYTES if curved else TAPER_BYTES if extended else BYTES
         var data = List[UInt8](capacity=size)
-        if extended:
+        if curved:
+            data.append(STEADY_CURVE_VERSION if self.response.steady else CURVE_VERSION)
+        elif extended:
             data.append(STEADY_TAPER_VERSION if self.response.steady else TAPER_VERSION)
         else:
             data.append(STEADY_VERSION if self.response.steady else VERSION)
@@ -69,6 +77,8 @@ struct Favorite(ImplicitlyCopyable):
         if extended:
             data.append(UInt8(self.response.taper.start))
             data.append(UInt8(self.response.taper.end))
+        if curved:
+            data.append(UInt8(self.response.midpoint))
         _put(data,UInt64(checksum(data,size)),4)
         return data^
 
@@ -77,11 +87,16 @@ struct Favorite(ImplicitlyCopyable):
         var n = len(data)
         var old = n == BYTES and (data[0] == VERSION or data[0] == STEADY_VERSION)
         var extended = n == TAPER_BYTES and (data[0] == TAPER_VERSION or data[0] == STEADY_TAPER_VERSION)
-        if (not old and not extended) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
+        var curved = n == CURVE_BYTES and (data[0] == CURVE_VERSION or data[0] == STEADY_CURVE_VERSION)
+        if (not old and not extended and not curved) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
             raise Error("Unreadable brush")
         var r = Response()
-        r.steady = data[0] == STEADY_VERSION or data[0] == STEADY_TAPER_VERSION
-        if extended:
+        r.steady = data[0] == STEADY_VERSION or data[0] == STEADY_TAPER_VERSION or data[0] == STEADY_CURVE_VERSION
+        if curved:
+            r.midpoint = Int(data[42])
+            if r.midpoint == LINEAR_PRESSURE:
+                raise Error("Noncanonical brush curve")
+        if extended or curved:
             r.taper.start = Int(data[40])
             r.taper.end = Int(data[41])
         r.angle = Int(data[2])-90

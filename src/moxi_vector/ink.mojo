@@ -41,6 +41,22 @@ struct BrushTip(Equatable, ImplicitlyCopyable):
     comptime ANGLED = Self(2)
 
 
+comptime LINEAR_PRESSURE = 50
+comptime MIN_MIDPOINT = 10
+comptime MAX_MIDPOINT = 90
+
+
+def pressure_response(pressure: Float64, midpoint: Int) -> Float64:
+    """Map half pressure to midpoint percent of travel, preserving both ends."""
+    var p = max(0.0, min(1.0, pressure))
+    if midpoint == LINEAR_PRESSURE or not MIN_MIDPOINT <= midpoint <= MAX_MIDPOINT:
+        return p
+    # Both coefficients are positive. This ratio increases smoothly even
+    # near zero and has no roots in the denominator on the unit interval.
+    var a = p*Float64(midpoint)
+    return a/(a+(1-p)*Float64(100-midpoint))
+
+
 struct InkBrush(ImplicitlyCopyable):
     var width: Float64
     var min_width: Float64
@@ -50,10 +66,13 @@ struct InkBrush(ImplicitlyCopyable):
     var speed: Float64
     var steady: Bool
     var scale: Float64
+    var midpoint: Int
 
     def __init__(out self, width: Float64 = 6, min_width: Float64 = 0.5,
                  tip: BrushTip = BrushTip.ROUND, smooth: Float64 = 0,
-                 speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False):
+                 speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False,
+                 midpoint: Int = LINEAR_PRESSURE):
+        self.midpoint = midpoint
         self.steady = steady
         self.speed = min(Float64(1),max(Float64(-1),speed)) if isfinite(speed) else 0
         self.scale = scale if 1e-6 <= scale <= 1e6 else 1
@@ -68,7 +87,7 @@ struct InkBrush(ImplicitlyCopyable):
         self.min_width = min(self.width, self.min_width)
 
     def pressure_width(self, pressure: Float64) -> Float64:
-        return self.min_width + (self.width-self.min_width)*max(0.0, min(1.0, pressure))
+        return self.min_width + (self.width-self.min_width)*pressure_response(pressure,self.midpoint)
 
     def response(self, a: InkSample, p: InkSample, b: InkSample) -> Float64:
         """Signed speed response in screen points per second, prior to nib shaping."""

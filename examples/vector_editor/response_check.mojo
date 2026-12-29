@@ -90,7 +90,7 @@ def stable(tip: BrushTip, scale: Float64) raises:
 
 
 def tilt_correction() raises:
-    var brush = InkBrush(12,2,BrushTip.ANGLED,0,0.3,1,True)
+    var brush = InkBrush(12,2,BrushTip.ANGLED,0,0.3,1,True,75)
     var direct = LiveInk(brush)
     var late = LiveInk(brush)
     var a = TiltState()
@@ -157,7 +157,55 @@ def taper_contracts() raises:
     print("Taper 65536 vertices on lift us",Float64(elapsed)/1000,"capacity",long.capacity())
 
 
+def pressure_curves() raises:
+    for m in range(10,91):
+        var brush = InkBrush(12,2,midpoint=m)
+        assert brush.pressure_width(-0.1) == 2 and brush.pressure_width(1.1) == 12
+        assert abs(brush.pressure_width(0.5)-(2+Float64(m)/10)) < 1e-12
+        var last: Float64 = 0
+        for i in range(1001):
+            var p = Float64(i)/1000
+            var width = brush.pressure_width(p)
+            assert 2.0 <= width <= 12.0 and width > last
+            if m == 50:
+                assert width == 2+10*p
+            last = width
+    for invalid in [-100,0,9,91,100]:
+        assert InkBrush(12,2,midpoint=invalid).pressure_width(0.5) == 7
+    var profile = rp.Response()
+    profile.action(rp.MIDPOINT,0)
+    assert profile.midpoint == 10
+    profile.action(rp.MIDPOINT,1)
+    assert profile.midpoint == 90
+    profile.action(rp.SOFT,0)
+    assert profile.midpoint == 75
+    profile.action(rp.LINEAR,0)
+    assert profile.midpoint == 50
+    profile.action(rp.FIRM,0)
+    assert profile.midpoint == 25
+    profile.action(rp.RESET,0)
+    assert profile.midpoint == 50
+    var a = InkSample(1,0,0,0.5,1)
+    var b = InkSample(2,600,0,0.5,2)
+    var ink = LiveInk(InkBrush(12,2,speed=1,midpoint=75))
+    ink.begin()
+    assert ink.append(a) and ink.points[0].width == 9.5
+    assert ink.append_prediction(b) and ink.predicted_points[0].width == 5.75
+    assert ink.append(b) and not len(ink.predicted_points)
+    assert ink.points[1].width == 5.75 and ink.samples[1].pressure == 0.5
+    b.pressure = 0.25
+    assert ink.append(b) and ink.points[1].width == 4.5 and ink.last_geometry_updates <= 12
+    var studio = Studio()
+    studio.diameter = 10
+    assert studio.start(a,False,0.2,midpoint=25)
+    assert studio.live.points[0].width == 4
+    studio.cancel()
+    assert studio.start(a,True,0.2,midpoint=75) and studio.live.points[0].width == 10
+    print("Pressure curve endpoints, monotonicity, controls, prediction, speed and correction passed")
+
+
 def main() raises:
+    pressure_curves()
     taper_contracts()
     tilt_correction()
     var responses = rp.Response()

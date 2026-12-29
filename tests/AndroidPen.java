@@ -279,6 +279,28 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         check(ink(.45f) == 0 && ink(.65f) == 0,"Undo failed");
         click("Brushes, Ink");
+        click("Tune",true);
+        click("Curve");
+        click("Soft");
+        click("Done");
+        click("Brushes, Ink");
+        stroke(PEN,.45f,.5f,false,false);
+        int soft = ink(.45f);
+        click("Undo");
+        click("Brushes, Ink");
+        click("Tune",true);
+        click("Curve");
+        click("Firm");
+        click("Done");
+        click("Brushes, Ink");
+        stroke(PEN,.45f,.5f,false,false);
+        int firm = ink(.45f);
+        check(firm > 0 && soft > firm,"Half pressure widths "+soft+" / "+firm);
+        click("Undo");
+        click("Brushes, Ink");
+        click("Tune",true);
+        click("Reset");
+        click("Done");
         click("Tilt");
         view.draw(new Canvas(pixels));
         orientation = (float)Math.PI/2;
@@ -429,7 +451,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

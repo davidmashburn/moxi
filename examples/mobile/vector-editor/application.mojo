@@ -538,7 +538,7 @@ struct App(h.HostedApp):
     var showing_layers: Bool
     var showing_brushes: Bool
     var tilt: TiltState
-    var tuning_ends: Bool
+    var tune_page: rp.TunePage
     var tuning: Bool
     var favorites: favorites.Favorites
     var presets: List[BrushPreset]
@@ -655,7 +655,7 @@ struct App(h.HostedApp):
         self.paper_top = 0
         self.paper_bottom = 0
         self.wide_tune = False
-        self.tuning_ends = False
+        self.tune_page = rp.TunePage.BASIC
         self.compact_brushes = False
         self.recent = RecentInk(0, -1, 0, 0)
         self.prefix = InkPrefix(0, 0, 0, 0, -1, 0, 0)
@@ -2115,7 +2115,7 @@ struct App(h.HostedApp):
         if self.tuning:
             self.favorites.controls(left,y-Float32(150 if self.preset == BLOB_PRESET and not self.wide_tune else 50),
                                     rail,idle,CHROME,PANEL,PAPER,ACCENT)
-            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.preset == BLOB_PRESET,self.wide_tune,self.tuning_ends)
+            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.preset == BLOB_PRESET,self.wide_tune,self.tune_page)
             return
         var lift = Float32(50 if self.compact_brushes else 0)
         var snap_height = Float32(50 if self.guides.enabled else 0)
@@ -2181,7 +2181,7 @@ struct App(h.HostedApp):
 
     def choose_brush(mut self, next_index: Int):
         self.tuning = False
-        self.tuning_ends = False
+        self.tune_page = rp.TunePage.BASIC
         self.rays.picking = False
         self.presets[self.preset].color = self.studio.color
         self.presets[self.preset].diameter = self.studio.diameter
@@ -2560,7 +2560,7 @@ struct App(h.HostedApp):
                 self.studio.tip = BrushTip.ROUND
             return (len(self.studio.marks) < log.MAX_MARKS
                     and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
-                                          profile.speed,Float64(self.page.scale),profile.steady))
+                                          profile.speed,Float64(self.page.scale),profile.steady,profile.midpoint))
         var radius = Float64(self.eraser.diameter/2)/Float64(self.page.scale)
         if self.eraser.begin(self.studio, sample, radius):
             self.layer_epoch += 1
@@ -3897,20 +3897,26 @@ struct App(h.HostedApp):
                 self.presets[item.tool].response = item.response
                 self.tuning = True
         elif rp.ENDS <= Int(id) <= rp.CLEAR_ENDS and self.tuning and self.showing_brushes and self.width_brush():
-            if id == rp.ENDS:
-                self.tuning_ends = not self.tuning_ends
-                self.status = "Taper on lift" if self.tuning_ends else "Moxi Ink"
-            elif self.tuning_ends:
+            if id == rp.ENDS and self.tune_page != rp.TunePage.CURVE:
+                self.tune_page = rp.TunePage.ENDS if self.tune_page == rp.TunePage.BASIC else rp.TunePage.BASIC
+                self.status = "Taper on lift" if self.tune_page == rp.TunePage.ENDS else "Moxi Ink"
+            elif self.tune_page == rp.TunePage.ENDS:
+                self.presets[self.preset].response.action(Int(id),x)
+        elif rp.CURVE <= Int(id) <= rp.FIRM and self.tuning and self.showing_brushes and self.width_brush():
+            if id == rp.CURVE and self.tune_page != rp.TunePage.ENDS:
+                self.tune_page = rp.TunePage.CURVE if self.tune_page == rp.TunePage.BASIC else rp.TunePage.BASIC
+                self.status = "Width at half pressure" if self.tune_page == rp.TunePage.CURVE else "Moxi Ink"
+            elif self.tune_page == rp.TunePage.CURVE:
                 self.presets[self.preset].response.action(Int(id),x)
         elif ((id == rp.ANGLE or id == rp.ROUNDNESS) and self.tuning and self.showing_brushes
               and self.preset == BLOB_PRESET):
             self.presets[self.preset].response.action(Int(id),x)
         elif (rp.SHOW <= Int(id) <= rp.DONE or id == rp.STEADY) and self.showing_brushes and self.width_brush():
-            if id == rp.SHOW or id == rp.DONE:
+            if (id == rp.SHOW and not self.tuning) or (id == rp.DONE and self.tuning):
                 self.tuning = id == rp.SHOW
-                self.tuning_ends = False
+                self.tune_page = rp.TunePage.BASIC
                 self.status = self.favorites.refresh() if self.tuning else String("Moxi Ink")
-            elif self.tuning and not self.tuning_ends:
+            elif self.tuning and self.tune_page == rp.TunePage.BASIC:
                 self.presets[self.preset].response.action(Int(id),x)
         elif id == SMOOTH:
             self.studio.smooth = Float64(h.clamp(x, 0, 1))

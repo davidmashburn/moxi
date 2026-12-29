@@ -1,5 +1,5 @@
 """Settings must round-trip independently of painting and document history."""
-from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES
+from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES, CURVE_BYTES
 import swatches as sw
 from response_panel import Response
 
@@ -42,6 +42,39 @@ def swatch_records() raises:
     print("Swatch storage keys, versions, lengths, RGB and corrupt records passed")
 
 
+def curves(item: Favorite) raises:
+    var original = item.encode()
+    var setting = item
+    for level in [10,25,49,51,75,90]:
+        setting.response.midpoint = level
+        var data = setting.encode()
+        assert len(data) == CURVE_BYTES and Int(data[42]) == level
+        assert Int(data[0]) == (6 if item.response.steady else 5)
+        var restored = Favorite.decode(data)
+        assert restored.response.midpoint == level
+        assert restored.response.steady == item.response.steady
+        assert restored.encode() == data
+        restored.response.midpoint = 50
+        assert restored.encode() == original
+        for k in range(CURVE_BYTES):
+            var broken = data.copy()
+            broken[k] ^= 1
+            rejected(broken)
+        for value in [0,9,50,91,255]:
+            var bad = data.copy()
+            bad[42] = UInt8(value)
+            var sum = checksum(bad,CURVE_BYTES)
+            for j in range(4):
+                bad[CURVE_BYTES-4+j] = UInt8((sum >> UInt32(j*8)) & 255)
+            rejected(bad)
+        data.append(0)
+        rejected(data)
+        while len(data) > 1:
+            _ = data.pop()
+            if len(data) < CURVE_BYTES:
+                rejected(data)
+
+
 def main() raises:
     swatch_records()
     var r = Response()
@@ -60,6 +93,7 @@ def main() raises:
             assert failed
             continue
         var data = item.encode()
+        curves(item)
         assert len(data) == BYTES
         var restored = Favorite.decode(data)
         assert not restored.response.steady
@@ -72,6 +106,7 @@ def main() raises:
             item.response.steady = steady
             item.response.taper.start = 50
             item.response.taper.end = 13
+            curves(item)
             var extended = item.encode()
             assert len(extended) == TAPER_BYTES
             var decoded = Favorite.decode(extended)

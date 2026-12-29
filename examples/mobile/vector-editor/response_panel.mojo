@@ -1,8 +1,16 @@
 """Pressure and nib controls. Only widths or the resulting outline enter the drawing."""
+from moxi_vector.ink import LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT, pressure_response
 from moxi_vector.taper import Taper
 from moxi_vector.nib import Nib
 from moxi import app_host as h
 
+comptime CURVE = 754
+comptime MIDPOINT = 755
+comptime SOFT = 756
+comptime LINEAR = 757
+comptime FIRM = 758
+comptime SOFT_PRESSURE = 75
+comptime FIRM_PRESSURE = 25
 comptime ENDS = 733
 comptime START_LENGTH = 734
 comptime END_LENGTH = 735
@@ -15,6 +23,14 @@ comptime DONE = 364
 comptime STEADY = 434
 comptime ANGLE = 383
 comptime ROUNDNESS = 384
+
+
+@fieldwise_init
+struct TunePage(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime BASIC = Self(0)
+    comptime ENDS = Self(1)
+    comptime CURVE = Self(2)
 
 
 def impression(x: Float32, y: Float32, ux: Float32, uy: Float32, vx: Float32, vy: Float32):
@@ -30,6 +46,7 @@ def impression(x: Float32, y: Float32, ux: Float32, uy: Float32, vx: Float32, vy
 
 struct Response(ImplicitlyCopyable):
     var taper: Taper
+    var midpoint: Int
     var minimum: Float64
     var speed: Float64
     var steady: Bool
@@ -38,6 +55,7 @@ struct Response(ImplicitlyCopyable):
 
     def __init__(out self):
         self.taper = Taper()
+        self.midpoint = LINEAR_PRESSURE
         self.minimum = 0.1
         self.speed = 0
         self.steady = False
@@ -49,7 +67,15 @@ struct Response(ImplicitlyCopyable):
 
     def action(mut self, id: Int, value: Float32):
         var percent = Int(h.clamp(value,0,1)*100+0.5)
-        if id == MINIMUM:
+        if id == MIDPOINT:
+            self.midpoint = MIN_MIDPOINT+Int(h.clamp(value,0,1)*Float32(MAX_MIDPOINT-MIN_MIDPOINT)+0.5)
+        elif id == SOFT:
+            self.midpoint = SOFT_PRESSURE
+        elif id == LINEAR:
+            self.midpoint = LINEAR_PRESSURE
+        elif id == FIRM:
+            self.midpoint = FIRM_PRESSURE
+        elif id == MINIMUM:
             self.minimum = Float64(max(1,percent))/100
         elif id == SPEED:
             self.speed = Float64(percent-50)/50 if abs(percent-50) > 2 else 0
@@ -91,8 +117,42 @@ struct Response(ImplicitlyCopyable):
         h.control_state(ANGLE,idle,False)
         h.control_state(ROUNDNESS,idle,False)
 
+    def curve_controls(self, x: Float32, y: Float32, rail: Float32, idle: Bool,
+                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var compact = rail < 400
+        var graph = Float32(60 if compact else 96)
+        var label = Float32(44 if compact else 136)
+        var right = Float32(60 if compact else 96)
+        var w = graph-12
+        h.rect(x,y,graph,44,8,panel)
+        h.line(x+6,y+38,x+graph-6,y+6,1,chrome)
+        var last = y+38
+        for i in range(1,25):
+            var level = Float32(pressure_response(Float64(i)/24,self.midpoint))
+            var next_y = y+38-level*32
+            h.line(x+6+w*Float32(i-1)/24,last,x+6+w*Float32(i)/24,next_y,2,accent)
+            last = next_y
+        h.rect(x+graph/2-3,y+35-Float32(self.midpoint)*0.32,6,6,3,paper)
+        h.text(4,x+graph+6,y,label-6,44,String("" if compact else "At half · ",self.midpoint,"%"),
+               14,weight=h.WEIGHT_BOLD,color=paper)
+        var value = Float32(self.midpoint-MIN_MIDPOINT)/Float32(MAX_MIDPOINT-MIN_MIDPOINT)
+        h.slider(MIDPOINT,x+graph+label,y,rail-graph-label-right-8,44,"Half pressure response",value,accent,panel)
+        h.control_state(MIDPOINT,idle,False)
+        h.button(DONE,x+rail-right,y,right,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
+        h.control_state(DONE,idle,False)
+        var step = (rail+4)/4
+        for i in range(3):
+            var key = Int32(SOFT+i)
+            var selected = self.midpoint == (SOFT_PRESSURE if i == 0 else LINEAR_PRESSURE if i == 1 else FIRM_PRESSURE)
+            h.button(key,x+step*Float32(i),y+50,step-4,44,"Soft" if i == 0 else "Linear" if i == 1 else "Firm",
+                     "",h.STYLE_TOOL,accent if selected else panel,chrome if selected else paper,14)
+            h.control_state(key,idle,selected)
+        h.button(CURVE,x+step*3,y+50,step-4,44,"Tune","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(CURVE,idle,False)
+
     def controls(self, left: Float32, y: Float32, span: Float32, idle: Bool,
-                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False, ends: Bool = False):
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False,
+                 page: TunePage = TunePage.BASIC):
         var split = blob and wide
         var extra = Float32(100 if blob and not split else 0)
         var rail = min((span-8)/2,span-276) if split else span
@@ -110,6 +170,10 @@ struct Response(ImplicitlyCopyable):
         # a 44-point track for both sliders, including speed and pressure.
         if rail < 276:
             right = 60
+        if page == TunePage.CURVE:
+            self.curve_controls(x,y,rail,idle,chrome,panel,paper,accent)
+            return
+        var ends = page == TunePage.ENDS
         var active = self.taper.enabled()
         h.button(ENDS,x+rail-2*right-4,y+50,right,44,"Tune" if ends else "Ends","",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
@@ -145,12 +209,19 @@ struct Response(ImplicitlyCopyable):
             h.path_close()
             h.path_paint_rgba(accent)
             return
-        var pressure = String("Min " if compact else "Light pressure ",Int(100*self.minimum+0.5),"%")
+        var curved = self.midpoint != LINEAR_PRESSURE
+        var button = Float32(50 if compact else 76)
+        h.button(CURVE,x,y,button,44,"Curve","",h.STYLE_TOOL,accent if curved else panel,chrome if curved else paper,14)
+        h.control_state(CURVE,idle,curved)
+        var pressure = String("" if compact else "Min ",Int(100*self.minimum+0.5),"%")
         var mode = "Thin" if self.speed > 0 else "Bold" if self.speed < 0 else "Off"
         var speed = String("" if compact else "Fast · ",mode)
         if self.speed != 0:
             speed += String(" ",Int(100*abs(self.speed)+0.5),"%")
-        h.text(4,x+4,y,label-4,44,pressure,14,weight=h.WEIGHT_BOLD,color=paper)
+        if compact:
+            h.text(12,x+button+4,y+4,label-button-4,16,"Min",12,color=paper)
+        h.text(4,x+button+4,y+Float32(19 if compact else 0),label-button-4,Float32(22 if compact else 44),
+               pressure,13,weight=h.WEIGHT_BOLD,color=paper)
         h.text(5,x+4,y+50,label-4,44,speed,14,weight=h.WEIGHT_BOLD,color=paper)
         h.slider(MINIMUM,x+label,y,rail-label-2*right-12,44,"Minimum pressure width",Float32(self.minimum),accent,panel)
         h.slider(SPEED,x+label,y+50,track,44,"Speed response",Float32(0.5+self.speed*0.5),accent,panel)

@@ -26,7 +26,7 @@ from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
 from moxi.compositing import BlendMode
-from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, ink_quad
+from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
 
 
 struct Mark(Movable):
@@ -640,11 +640,13 @@ struct Studio(Movable):
         self.revision = 0
 
     def start(mut self, sample: InkSample, uniform: Bool = False, minimum: Float64 = 0.1,
-              speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False) -> Bool:
+              speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False,
+              midpoint: Int = LINEAR_PRESSURE) -> Bool:
         if self.active or not self.editable(self.current_layer) or not sample.valid():
             return False
         self.live.brush = InkBrush(self.diameter, self.diameter if uniform else self.diameter * minimum,
-                                   self.tip, self.smooth, 0 if uniform else speed, scale, steady)
+                                   self.tip, self.smooth, 0 if uniform else speed, scale, steady,
+                                   LINEAR_PRESSURE if uniform else midpoint)
         self.live.begin()
         self.active = self.live.append(sample)
         return self.active

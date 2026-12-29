@@ -4761,6 +4761,84 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed timed velocity in both directions, per-brush settings, pressure floor and recovery")
 
+    # The midpoint controls only the available travel above the pressure floor.
+    load(LEAF)
+    def at_half(y, width):
+        click("Done","Brushes, Ink")
+        timed_line(y,0.5)
+        doc = export()
+        line = ET.fromstring(doc).findall(".//{*}path")[-1]
+        assert abs(float(line.get("stroke-width"))-width) < 0.001, line.attrib
+        return doc
+    half = "Half pressure response"
+    click("Brushes, Ink")
+    tune()
+    button("Reset").evaluate("node => { window.staleReset = node; }")
+    click("Curve","Soft")
+    expect(button(half)).to_have_value("0.8125")
+    # Simulate queued events from the previous panel.
+    page.evaluate("window.staleReset.click()")
+    button("Firm").evaluate("node => { window.staleFirm = node; }")
+    click("Tune","Ends")
+    page.evaluate("window.staleFirm.click()")
+    click("Tune","Curve")
+    expect(button(half)).to_have_value("0.8125")
+    capture("soft-curve")
+    click("Store","1")
+    soft = at_half(225,4.65)
+    click("Brushes, Ink","Sketch")
+    tune()
+    click("Curve")
+    expect(button(half)).to_have_value("0.5")
+    click("Done","Ink")
+    tune()
+    click("Curve")
+    expect(button(half)).to_have_value("0.8125")
+    click("Firm")
+    firm = at_half(300,1.95)
+    click("Undo")
+    assert export() == soft
+    click("Redo")
+    reload()
+    assert export() == firm
+    click("Brushes, Ink")
+    tune()
+    click("1 Ink","Curve")
+    expect(button(half)).to_have_value("0.8125")
+    click("Clear","1 Ink")
+    nib_value(half,0.75)
+    custom = at_half(375,4.38)
+    assert custom != firm
+    click("Brushes, Ink")
+    tune()
+    click("Curve","Linear")
+    expect(button(half)).to_have_value("0.5")
+    linear = at_half(450,3.3)
+    reload()
+    assert export() == linear
+    click("Brushes, Ink","Blob")
+    tune()
+    click("Curve","Firm")
+    for w,h in ((360,760),(760,360),(568,320),(486,320)):
+        page.set_viewport_size(dict(width=w,height=h))
+        expect(page.locator("canvas")).to_have_attribute("width",str(w))
+        for label in (half,"Soft","Linear","Firm","Tune","Done","Nib angle","Nib roundness"):
+            expect(button(label)).to_be_in_viewport()
+            bounds = button(label).bounding_box()
+            assert min(bounds["width"],bounds["height"]) >= 44, (label,bounds)
+        capture(f"curve-{w}")
+        click("Tune")
+        for label in ("Curve","Minimum pressure width","Speed response"):
+            expect(button(label)).to_be_in_viewport()
+            assert button(label).bounding_box()["width"] >= 44
+        capture(f"curve-tune-{w}")
+        click("Curve")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Tune","Reset","Curve")
+    expect(button(half)).to_have_value("0.5")
+    click("Done","Brushes, Blob")
+    print("Passed per-brush midpoint, slider, favorite, exported widths, undo, recovery and compact controls")
+
     # Taper by measured distance even with just two pointer positions.
     load(LEAF)
     clean = export()
