@@ -1364,3 +1364,14 @@ A storage comparison exposed a pre-existing out-of-bounds read. The old convenie
 460. Retain the sliced, cancellable active-layer scan. Capture the reference and tolerance once. Measure exact and approximate matching over a million marks and a gradient-heavy scene. Avoid per-candidate allocation and preserve previous selections until publication.
 461. Test at, inside and outside the limit, including channel extremes, missing paint, variable pressure, gradient interiors and alpha. Test a nonzero layer, hidden marks, generation changes and reference ordering.
 462. Use browser and native controls to edit only the matching objects. Verify reset, cancel, compact controls, undo, redo and recovery. Document how to use the picker and the scope of the comparison.
+
+## 463–468. Draw a spiral from its center
+
+[Inkscape’s spiral tool](https://inkscape-manuals.readthedocs.io/en/1.3/spirals.html) supports changing the number and tightness of turns. [Illustrator’s Spiral](https://helpx.adobe.com/illustrator/desktop/draw-shapes-and-paths/draw-shapes/draw-spirals.html) counts quarter turns and lets the artist choose the radius retained at each winding. Use both an evenly spaced coil for diagrams and a geometric coil for a fern or scroll. Reuse Ink’s ordinary editable curve representation.
+
+463. Drag from center to the outside endpoint in any direction, including horizontal and vertical. Use the same snapped points and page transform as other shapes. Allow clockwise and counterclockwise winding, one quarter through twelve turns. Suppress taps and cancel without recording an edit.
+464. For even spacing, let the artist leave a center opening as a fraction of the outer radius. For a geometric coil, specify the percentage of radius retained per full turn inward. Keep the final endpoint fixed and the two settings independent.
+465. Fit open cubics from analytic positions and tangents. Limit the approximation error at creation zoom and bound the number of knots. Reject invalid inputs and excessive work cleanly. Check the edge, radius, turn direction, tangent continuity and independent dense samples, including the most tightly wound setting.
+466. Offer the tool in Shape. Keep stroke color and width and temporarily disable fill and equal sides. Show useful values on a narrow phone. Preserve the existing shape settings when switching away, including ellipse arc controls and Type.
+467. Exercise both coils with a stylus or pointer, a cancelled drag, rotation, a compact viewport and a later node edit. Test undo and redo, journal reopening and editable SVG. Independently compare the visible paths with a reference rendering.
+468. Record construction and preview cost separately from app display time, check the app boundaries and native builds, and document the workflow and limits. The artist can edit the resulting nodes. Live spiral parameters after creation are outside this step.
