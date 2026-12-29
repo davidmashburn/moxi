@@ -6,6 +6,7 @@ from moxi_vector.ink import InkSample, InkVertex
 from moxi_vector.archive import encode_mark
 from recovery import Recovery, LAYER_MARK
 from nodes import Nodes
+from color_wire import ALL_PAINT_RANGES
 import path_wire
 
 
@@ -86,7 +87,7 @@ def insertion() raises:
 def main() raises:
     insertion()
     # All possible first bytes of a legacy mark frame, including 48
-    # (radial paint) and 56 (Pen to pressure conversion). Test both layers.
+    # (radial paint), 56 (Pen to pressure) and 80 (palette ranges).
     for layer in range(2):
         var journal = Recovery()
         journal.has_header = True
@@ -105,6 +106,21 @@ def main() raises:
             journal.apply(legacy,record^)
             assert len(legacy.marks) == n and len(legacy.marks[n-1].points) == n
             assert legacy.marks[n-1].layer == layer
+        # Larger marks can also match the layer and low pair-count bytes.
+        # 16 + 24*2744 = 65872. Its prefix is [80,1,1,0].
+        for filled in range(2):
+            var points = List[InkVertex]()
+            for i in range(2744):
+                points.append(InkVertex(Float64(i),Float64(i%2),3))
+            var record = encode_mark(Mark(points^,0xFF4455FF,filled=Bool(filled)))
+            assert record[0] == ALL_PAINT_RANGES and record[1] == 1 and record[2] == 1
+            if layer:
+                record.append(LAYER_MARK)
+                record.append(UInt8(layer))
+            journal.apply(legacy,record^)
+            assert legacy.marks[32+filled].layer == layer
+            assert legacy.marks[32+filled].filled == Bool(filled)
+            assert len(legacy.marks[32+filled].points) == 2744
     var book = fixture()
     var replay = fixture()
     var before = book.curves[0]._knots.copy()

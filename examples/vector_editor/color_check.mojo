@@ -400,7 +400,20 @@ def dense_paints(n: Int) raises:
     book.undo()
     for i in range(n):
         assert book.path_paint(i).ramp == before.ramp and book.path_paint(i).outline == before.outline
-    decode_colors(book,data)
+    var replay = Recovery()
+    replay.has_header = True
+    var revision = book.revision
+    for i in range(2,6):
+        var bad = data.copy()
+        bad[i] = 0 if i == 2 else 1
+        var failed = False
+        try:
+            replay.apply(book,bad^)
+        except:
+            failed = True
+        assert failed and book.revision == revision and book.can_redo()
+    assert data[0] == ALL_PAINT_RANGES
+    replay.apply(book,data^)
     assert book.path_paint(n-1).ramp.end == 0x11AA77FF
 
 
