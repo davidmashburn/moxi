@@ -56,6 +56,7 @@ struct Mark(Movable):
 
 # Only RGB changes. Each object retains its own alpha, including imported art.
 comptime RGB_MASK = RGB_BITS
+comptime COLOR_PAINTS = -1
 comptime COLOR_PALETTE = 0
 comptime COLOR_UNIFORM = 1
 comptime COLOR_MIXED = 2
@@ -75,11 +76,46 @@ struct ColorEdit(Movable):
         # Charge small edits for their descriptor and separate allocation too.
         return len(self.words) + 16
 
+    @always_inline
+    def _paint(self, rows: UInt64, color: UInt32, reverse: Bool) -> UInt32:
+        var index = Int(rows & swatch.ROW_MASK)
+        if not index:
+            return color
+        return self.words[2*(index-1)+Int(not reverse)] | (color & 255)
+
     def apply(self, mut marks: List[Mark], mut info: List[CurveInfo], mut gradients: Gradients, reverse: Bool):
         if self.stride == COLOR_PALETTE:
-            # Each occurrence packs a 20-bit slot, 3-bit paint part and 5-bit swatch.
-            for row in range(Int(self.before),len(self.words)):
+            for i in range(Int(self.before),len(self.words)):
+                var key = self.words[i]
+                var target = Int(key >> swatch.SLOT_SHIFT)
+                var index = 2*Int(key & (MAX_SWATCHES-1))
+                marks[target].color = self.words[index+Int(not reverse)] | (marks[target].color & 255)
+            return
+        if self.stride == COLOR_PAINTS:
+            var row = Int(self.before)
+            while row < len(self.words):
                 var packed = self.words[row]
+                row += 1
+                if packed & swatch.GROUP:
+                    var grouped_slot = Int(packed & swatch.SLOT_MASK)
+                    var rows = (UInt64((packed ^ swatch.GROUP) >> swatch.SLOT_BITS) << 32) | UInt64(self.words[row])
+                    row += 1
+                    var path = Int(marks[grouped_slot].curve)
+                    marks[grouped_slot].color = self._paint(rows,marks[grouped_slot].color,reverse)
+                    rows >>= swatch.ROW_BITS
+                    info[path].outline = self._paint(rows,info[path].outline,reverse)
+                    rows >>= swatch.ROW_BITS
+                    if rows:
+                        var gradient = gradients.get(path)
+                        gradient.end = self._paint(rows,gradient.end,reverse)
+                        rows >>= swatch.ROW_BITS
+                        var j = 0
+                        while rows:
+                            gradient.stops.colors[j] = self._paint(rows,gradient.stops.colors[j],reverse)
+                            rows >>= swatch.ROW_BITS
+                            j += 1
+                        gradients.put(path,gradient)
+                    continue
                 var slot = Int(packed >> swatch.SLOT_SHIFT)
                 var part = Int(packed >> SWATCH_BITS) & ((1 << swatch.PART_BITS)-1)
                 var pair = 2*Int(packed & (MAX_SWATCHES-1))
@@ -1051,11 +1087,23 @@ struct Studio(Movable):
         if palette.ready():
             palette.finish_paints()
 
+    @always_inline
+    def _palette_row(self, palette: Palette, slot: Int, previous: Int) -> Int:
+        # remap already checked the current layer once for the whole selection.
+        if (slot <= previous or slot >= len(palette.ids) or slot >= len(self.marks)
+                or self.marks[slot].hidden or self.marks[slot].layer != self.current_layer):
+            return -1
+        var i = Int(palette.ids[slot])-1
+        if not 0 <= i < len(palette.rows) or palette.rows[i].source != (self.marks[slot].color & RGB_MASK):
+            return -1
+        return i
+
     def remap(mut self, slots: List[Int], palette: Palette) -> Bool:
         """Resolve every replacement against original colors before publishing."""
         var n = len(palette.rows)
         if (self.active or self.revision != palette.revision or self.current_layer != palette.layer
-                or not palette.ready() or len(slots) != palette.total or len(slots) > MAX_DRAWING_MARKS
+                or not self.editable(self.current_layer) or not palette.ready()
+                or len(slots) != palette.total or len(slots) > MAX_DRAWING_MARKS
                 or not 1 <= n <= MAX_SWATCHES):
             return False
         var limit = len(slots)*(swatch.MAX_PARTS if palette.extended() else 1)
@@ -1065,40 +1113,82 @@ struct Studio(Movable):
                 return False
             if row.source != row.target:
                 changed += row.count
-        var size = 2*n+changed
-        if not 1 <= changed <= limit or self.color_cost+size+16 > COLOR_BUDGET_WORDS:
+        comptime assert MAX_DRAWING_MARKS <= 1 << swatch.SLOT_BITS
+        if not 1 <= changed <= limit:
             return False
+        var available = COLOR_BUDGET_WORDS-self.color_cost-16
+        var size = 2*n+changed
+        if palette.extended():
+            size = min(available,2*n+min(changed,2*len(slots)))
+        if size <= 2*n or size > available:
+            return False
+        var counts = List[Int](length=n,fill=0)
         var words = List[UInt32](capacity=size)
         for row in palette.rows:
             words.append(row.source)
             words.append(row.target)
         var previous = -1
+        if not palette.extended():
+            for slot in slots:
+                var i = self._palette_row(palette,slot,previous)
+                if i < 0:
+                    return False
+                previous = slot
+                counts[i] += 1
+                if palette.rows[i].source != palette.rows[i].target:
+                    if len(words) == size:
+                        return False
+                    words.append((UInt32(slot) << swatch.SLOT_SHIFT) | UInt32(i))
+            if len(words) != size or not palette.counts_match(counts):
+                return False
+            return self._publish_color(ColorEdit(words^,COLOR_PALETTE,UInt32(2*n),0))
+        # All paints retains the main-only scan in alternate. Its IDs are
+        # unique by slot. Checking the full strictly increasing selection and
+        # its RGBs below accounts for each main paint exactly once.
+        if len(palette.alternate) > n:
+            return False
+        for i in range(len(palette.alternate)):
+            var main = palette.alternate[i]
+            if main.source != palette.rows[i].source or not 1 <= main.count <= len(slots):
+                return False
+            counts[i] = main.count
         for slot in slots:
-            if slot <= previous or slot >= len(palette.ids) or not self.can_touch(slot):
+            var i = self._palette_row(palette,slot,previous)
+            if i < 0:
                 return False
             previous = slot
-            var i = Int(palette.ids[slot])-1
-            if not 0 <= i < n or palette.rows[i].source != (self.marks[slot].color & RGB_MASK):
-                return False
-            if palette.rows[i].source != palette.rows[i].target:
-                if len(words) >= size:
-                    return False
-                words.append((UInt32(slot) << swatch.SLOT_SHIFT) | UInt32(i))
+            var edit = palette.rows[i].source != palette.rows[i].target
             var curve = Int(self.marks[slot].curve)
-            if palette.extended() and curve >= 0:
-                var outline = self.curve_info[curve].outline
-                if outline and not palette.append_match(words,size,slot,swatch.BORDER,outline):
-                    return False
-                var ramp = self.gradients.get(curve)
-                if ramp.end:
-                    if not palette.append_match(words,size,slot,swatch.END,ramp.end):
+            if curve < 0:
+                if edit:
+                    if len(words) >= size:
                         return False
-                    for j in range(ramp.stops.count()):
-                        if not palette.append_match(words,size,slot,swatch.INTERIOR+j,ramp.stops.colors[j]):
-                            return False
-        if len(words) != size:
+                    words.append((UInt32(slot) << swatch.SLOT_SHIFT) | UInt32(i))
+                continue
+            var parts = swatch.PaintChanges()
+            if edit:
+                parts.take(swatch.MAIN,i)
+            var outline = self.curve_info[curve].outline
+            if outline and not palette.collect(parts,counts,swatch.BORDER,outline):
+                return False
+            var ramp = self.gradients.get(curve)
+            if ramp.end:
+                if not palette.collect(parts,counts,swatch.END,ramp.end):
+                    return False
+                for j in range(ramp.stops.count()):
+                    if not palette.collect(parts,counts,swatch.INTERIOR+j,ramp.stops.colors[j]):
+                        return False
+            if not parts.append_to(words,size,slot):
+                return False
+        if not palette.counts_match(counts):
             return False
-        return self._publish_color(ColorEdit(words^,COLOR_PALETTE,UInt32(2*n),0))
+        if len(words) < size:
+            # The upper bound includes marks with no changes. Release spare
+            # capacity before retaining the record for the life of the undo.
+            var tight = List[UInt32](capacity=len(words))
+            tight.extend(words^)
+            words = tight^
+        return self._publish_color(ColorEdit(words^,COLOR_PAINTS,UInt32(2*n),0))
 
     def recolor(mut self, slots: List[Int], rgba: UInt32) -> Bool:
         """A whole selected set gets one undo step. No-op and invalid edits preserve redo."""

@@ -12,6 +12,11 @@ comptime INTERIOR = 3
 comptime MAX_PARTS = INTERIOR+MAX_INTERIOR
 comptime PART_BITS = 3
 comptime SLOT_SHIFT = SWATCH_BITS+PART_BITS
+comptime SLOT_BITS = 20
+comptime SLOT_MASK = UInt32((1 << SLOT_BITS)-1)
+comptime GROUP = UInt32(1 << 31)
+comptime ROW_BITS = SWATCH_BITS+1
+comptime ROW_MASK = UInt64((1 << ROW_BITS)-1)
 comptime PALETTE_SLICE = 16384
 
 
@@ -23,6 +28,7 @@ struct Assignment(ImplicitlyCopyable):
     var pinned: Bool
 
 
+@always_inline
 def _find(rows: List[Assignment], color: UInt32) -> Int:
     var rgb = color & RGB_BITS
     for i in range(len(rows)):
@@ -41,6 +47,42 @@ def _register(mut rows: List[Assignment], color: UInt32, count: Int = 1) raises 
         rows.append(Assignment(rgb,rgb,0,False))
     rows[i].count += count
     return i
+
+
+struct PaintChanges(ImplicitlyCopyable):
+    """One zero-based row for a single change, or seven optional rows in 42 bits."""
+    var count: Int
+    var single: UInt32
+    var rows: UInt64
+
+    def __init__(out self):
+        self.count = 0
+        self.single = 0
+        self.rows = 0
+
+    @always_inline
+    def take(mut self, part: Int, index: Int):
+        self.count += 1
+        self.single = (UInt32(part) << SWATCH_BITS) | UInt32(index)
+        self.rows |= UInt64(index+1) << UInt64(ROW_BITS*part)
+
+    @always_inline
+    def append_to(self, mut words: List[UInt32], limit: Int, slot: Int) -> Bool:
+        comptime assert 1+SLOT_BITS+MAX_PARTS*ROW_BITS <= 64
+        comptime assert 1+SLOT_BITS+SLOT_SHIFT <= 32
+        comptime assert MAX_SWATCHES == 1 << SWATCH_BITS
+        comptime assert MAX_PARTS <= 1 << PART_BITS
+        if not self.count:
+            return True
+        if len(words)+min(self.count,2) > limit:
+            return False
+        if self.count == 1:
+            words.append((UInt32(slot) << SLOT_SHIFT) | self.single)
+        else:
+            # High bit tags the pair. Low SLOT_BITS identify the mark.
+            words.append(GROUP | UInt32(slot) | (UInt32(self.rows >> 32) << SLOT_BITS))
+            words.append(UInt32(self.rows))
+        return True
 
 
 struct Palette(Movable):
@@ -87,6 +129,7 @@ struct Palette(Movable):
         swap(self.rows,self.alternate)
         self.include_paints = not self.include_paints
 
+    @always_inline
     def find(self, color: UInt32) -> Int:
         return _find(self.rows,color)
 
@@ -176,14 +219,20 @@ struct Palette(Movable):
         if last >= 0:
             self.rows[last].target = saved
 
-    def append_match(self, mut words: List[UInt32], limit: Int, slot: Int, part: Int, color: UInt32) -> Bool:
+    @always_inline
+    def collect(self, mut parts: PaintChanges, mut counts: List[Int], part: Int, color: UInt32) -> Bool:
         var i = self.find(color)
         if i < 0:
             return False
+        counts[i] += 1
         if self.rows[i].target != self.rows[i].source:
-            if len(words) >= limit:
+            parts.take(part,i)
+        return True
+
+    def counts_match(self, counts: List[Int]) -> Bool:
+        for i in range(len(self.rows)):
+            if counts[i] != self.rows[i].count:
                 return False
-            words.append((UInt32(slot) << SLOT_SHIFT) | (UInt32(part) << SWATCH_BITS) | UInt32(i))
         return True
 
     def reset(mut self):

@@ -7,6 +7,7 @@ from recovery import Recovery
 from color_wire import ALL_PAINT_SLOTS, ALL_PAINT_RANGES
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, COLOR_UNIFORM, COLOR_MIXED, COLOR_RUNS, COLOR_BUDGET_WORDS
+from moxi_vector.palette import PaintChanges, SLOT_MASK, SLOT_SHIFT, GROUP, MAX_PARTS
 from moxi_vector.color_limit import ColorLimit, can_limit, Lab
 from moxi_vector.harmony import Harmony, adjust_rgb
 from moxi_vector.palette import Palette, PALETTE_SLICE, MAX_SWATCHES
@@ -279,7 +280,7 @@ def paint_test(n: Int) raises:
     var elapsed = perf_counter_ns()-t
     var after = book.path_paint(n-1)
     assert after.ramp == want and after.outline == preview.outline and after.color == before.color
-    assert after.width == before.width and book.color_cost == 16+10+4
+    assert after.width == before.width and book.color_cost == 16+10+2
     print("All paints",n,"scan us",(main-start)//1000,"mean switch ns",(stopped-opened)//10000,
           "apply us",elapsed//1000,"history bytes",book.color_cost*4,"wire bytes",len(data))
     shaded(book)
@@ -328,11 +329,13 @@ def sparse_paints() raises:
     book.layers[0].style.locked = True
     reject(book,data)
     book.layers[0].style.locked = False
-    book.color_cost = COLOR_BUDGET_WORDS-(16+6+14)+1
+    book.color_cost = COLOR_BUDGET_WORDS-(16+6+4)+1
     reject(book,data)
     book.color_cost = 0
     map.rows[2].count -= 1
     assert not book.remap(slots,map) and book.path_paint(0).ramp == before.ramp
+    map.rows[1].count += 1  # Same total number of changes, wrong source distribution.
+    assert not book.remap(slots,map) and not book.can_redo()
     var replay = Recovery()
     replay.has_header = True
     replay.apply(book,legacy^)
@@ -386,7 +389,7 @@ def dense_paints(n: Int) raises:
     var t = perf_counter_ns()
     assert book.remap(slots,map)
     var applied = perf_counter_ns()
-    assert book.color_cost == 22+7*n and len(data) == 32
+    assert book.color_cost == 22+2*n and len(data) == 32
     for i in range(n):
         var p = book.path_paint(i)
         assert p.color == 0x11AA77AA and p.outline == 0x0000FFFF and p.ramp.end == 0x11AA77FF
@@ -470,8 +473,119 @@ def limit_test(n: Int) raises:
     assert weighted.colors[0] == 0xFF000000
 
 
+def mixed_words() raises:
+    var book = Studio()
+    for i in range(9):
+        if i % 4 == 2:
+            shaded(book)
+        else:
+            var dot: List[InkVertex] = [InkVertex(Float64(i),0,3)]
+            book.append_mark(Mark(dot^,UInt32(0x55779966 if i % 2 else 0x11223355)))
+    var slots: List[Int] = [0,1,2,3,4,5,6,7,8]
+    var map = Palette(0,book.revision,9,slots)
+    book.scan_palette(slots,map)
+    map.switch_paints()
+    for i in range(len(map.rows)):
+        if map.rows[i].source != 0x55779900:
+            map.rows[i].target = 0x44112200
+    var data = encode_palette(slots,map)
+    var before = book.path_paint(2)
+    decode_colors(book,data)
+    for replay in range(2):
+        assert book.color_cost == 16+8+7
+        for i in range(9):
+            if i % 4 == 2:
+                var p = book.path_paint(i)
+                assert p.color == 0x441122AA and p.ramp.end == 0x441122FF
+                assert p.ramp.stops.colors[3] == 0x441122FF and p.outline == 0x441122FF
+            elif i % 2:
+                assert book.marks[i].color == 0x55779966
+            else:
+                assert book.marks[i].color == 0x44112255
+        book.undo()
+        for i in range(9):
+            if i % 4 == 2:
+                assert book.path_paint(i).ramp == before.ramp
+                assert book.path_paint(i).outline == before.outline and book.marks[i].color == before.color
+            elif i % 2:
+                assert book.marks[i].color == 0x55779966
+            else:
+                assert book.marks[i].color == 0x11223355
+        book.redo()
+
+
+def paint_subsets() raises:
+    # 25 unrelated rows put the path's endpoint in the last swatch (row 32).
+    var book = fixture(25,False)
+    var slots = List[Int]()
+    for i in range(25):
+        book.marks[i].color = (UInt32(i) << 8) | 255
+        slots.append(i)
+    slots.append(25)
+    var path = import_svg_path("M10 10H50V50H10Z")
+    var ramp = Gradient(0x770000FF,0,0,50,0)
+    for j in range(4):
+        ramp.stops.insert(j,0.2*Float64(j+1),0x330000FF+0x11000000*UInt32(j),UInt32(63*j))
+    book.append_curve(path^,0x11000099,4,0,True,True,0x220000FF,ramp)
+    var before = book.path_paint(25)
+    for mask in range(1 << MAX_PARTS):
+        var map = Palette(0,book.revision,26,slots)
+        book.scan_palette(slots,map)
+        map.switch_paints()
+        assert len(map.rows) == MAX_SWATCHES
+        var count = 0
+        var want = before
+        for i in range(MAX_PARTS):
+            if not (mask & (1 << i)):
+                continue
+            count += 1
+            var color = (UInt32(i)+1) << 16
+            map.rows[25+i].target = color
+            if not i:
+                want.color = color | 0x99
+            elif i == 1:
+                want.outline = color | 255
+            elif i == 6:
+                want.ramp.end = color | 255
+            else:
+                want.ramp.stops.colors[i-2] = color | 255
+        if not count:
+            assert not book.remap(slots,map)
+            continue
+        var data = encode_palette(slots,map)
+        var cost = 16+2*MAX_SWATCHES+min(count,2)
+        book.color_cost = COLOR_BUDGET_WORDS-cost+1
+        assert not book.remap(slots,map)
+        book.color_cost -= 1
+        assert book.remap(slots,map) and book.color_cost == COLOR_BUDGET_WORDS
+        assert book.colors[0].words.capacity() == cost-16
+        book.undo()
+        assert book.can_redo() and book.path_paint(25).ramp == before.ramp
+        book.color_cost = 0
+        book.redo()
+        for replay in range(2):
+            if replay:
+                decode_colors(book,data)
+            var actual = book.path_paint(25)
+            assert actual.color == want.color and actual.outline == want.outline and actual.ramp == want.ramp
+            book.undo()
+            var restored = book.path_paint(25)
+            assert restored.color == before.color and restored.outline == before.outline and restored.ramp == before.ramp
+            assert book.color_cost == 0
+    var packed = PaintChanges()
+    var words = List[UInt32]()
+    packed.take(MAX_PARTS-1,MAX_SWATCHES-1)
+    assert packed.append_to(words,1,Int(SLOT_MASK))
+    assert (words[0] >> SLOT_SHIFT) == SLOT_MASK and not (words[0] & GROUP)
+    packed.take(0,MAX_SWATCHES-1)
+    assert packed.append_to(words,3,Int(SLOT_MASK))
+    assert (words[1] & SLOT_MASK) == SLOT_MASK and (words[1] & GROUP) != 0
+
+
 def main() raises:
     var n = 1000000 if len(argv()) > 1 and argv()[1] == "--million" else 256
+    mixed_words()
+    paint_subsets()
     limit_test(n)
     dense_paints(65536 if n > 256 else 256)
     sparse_paints()
