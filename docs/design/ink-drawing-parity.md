@@ -1301,3 +1301,14 @@ On a 140-point circle the five-contact pressure test left obvious corners. A den
 427. Reserve room for actual vertices before optional refinement. Preserve the ability to undo, save and edit a stroke when the journal, mirror, taper, brush outline or selection budget is tight. Validate fallback behavior at exact capacities and across repeated edits.
 428. Check positive and negative sweeps, quarter turns, oblique ellipses, reversal, dead zone, pressure peaks and restarts at different radii. Compare the maximum chord error with the prior implementation and inspect the live and saved results in both browsers.
 429. Test on native hosts and record any remaining limits, especially very large guides, outlines, predictions and pressure-dependent marks. Keep the Ellipse tool available for analytic shapes.
+
+## 430–435. Avoid moving the artwork table when the artist adds a stroke
+
+The visibility index uses bounded pages. The editable document still keeps all its marks in a single growing array. Appending to that table can relocate hundreds of thousands of records at once. This matters for the pen-up path and for incremental recovery. Imported paths and history also build many tiny temporary documents, so a large minimum allocation could cost more than it saves.
+
+430. Measure retained record capacity and the slowest 256 appends before and after the large growth boundaries. Separate table costs from vertex allocation, spatial indexing, replay, display and disk I/O. Include a small drawing, a half-full final allocation and a million objects.
+431. Compare growable pages with the current table, including random reads, sequential color edits, grouped transfers, repeated undo at a page boundary and actual mixed artwork. Keep small allocations small. Bound relocation per append and account for the directory and partially used pages.
+432. Keep global slots stable across growth. Make cursor ownership checks independent of a contiguous buffer. Preserve invalidation on intervening edits, document replacement and cancellation. Exercise empty documents, borrowed rows, swaps and history changes on both sides of a boundary.
+433. Preserve the history charges and working limits of existing tools. Verify whole mark transfers, curve indices, clipping, stacking, selections, truncation, redo after a multi-page removal and the first new edit after undo. Do not leave detached geometry in unused capacity.
+434. Compare old and new recovery and SVG output, count memory under load and replay, and check hit tests and offscreen skips. Measure whether any win survives integrated work. Keep the prior representation if the tradeoff is poor.
+435. Run native contracts, portable app and browser workflows and platform builds. Document observed costs and residual risks, including other arrays that can still move. Keep the document format unchanged.
