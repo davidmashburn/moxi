@@ -73,8 +73,11 @@ void moxi_app_text_input(int32_t id, const char *value);
 void *moxi_host_app_state(void);
 
 /* Replaceable app preferences. Read returns length, zero if absent, -1 on
- * failure. Write returns nonzero on acceptance. A zero size clears a key.
+ * access failure or short buffer. A full-capacity read may distinguish a
+ * malformed stored value with MOXI_PREFERENCE_DAMAGED.
+ * Write returns nonzero on acceptance. A zero size clears a key.
  * Hosts copy bytes during the call and may flush to disk asynchronously. */
+#define MOXI_PREFERENCE_DAMAGED (-2)
 #define MOXI_PREFERENCE_KEYS 32
 #define MOXI_PREFERENCE_BYTES 256
 #define MOXI_PRESET_BASE 64

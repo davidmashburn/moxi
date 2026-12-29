@@ -105,7 +105,9 @@ static int preference(int key, int save, void *data, int size) {
 }
 
 int32_t moxi_host_preference_read(int32_t key,uint8_t *data,int32_t limit) {
-    return preference(key,0,data,limit);
+    int result = preference(key,0,data,limit);
+    if (result == MOXI_PREFERENCE_DAMAGED && limit != moxi_preference_capacity(key)) return -1;
+    return result;
 }
 
 int32_t moxi_host_preference_write(int32_t key,const uint8_t *data,int32_t size) {

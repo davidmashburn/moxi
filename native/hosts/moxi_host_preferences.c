@@ -18,7 +18,8 @@ int32_t moxi_host_preference_read(int32_t key, uint8_t *data, int32_t limit) {
     CFIndex n = CFGetTypeID(item) == CFDataGetTypeID() ? CFDataGetLength(item) : -1;
     if (n > 0 && n <= limit) memcpy(data, CFDataGetBytePtr(item), (size_t)n);
     CFRelease(item);
-    return n > 0 && n <= limit ? (int32_t)n : -1;
+    if (n > 0 && n <= limit) return (int32_t)n;
+    return limit == moxi_preference_capacity(key) ? MOXI_PREFERENCE_DAMAGED : -1;
 }
 
 int32_t moxi_host_preference_write(int32_t key, const uint8_t *data, int32_t size) {

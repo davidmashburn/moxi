@@ -42,6 +42,7 @@ import stamp_panel as stamp_ui
 import along_panel as route_ui
 import blend_panel as bp
 from moxi_vector.blend import compatible
+import swatches as sw
 import sample_panel as sample_ui
 import paint_panel as paint_ui
 import paint_wire
@@ -518,7 +519,7 @@ struct App(h.HostedApp):
     var stamp_slot: Int
     var along: Optional[OwnedPointer[route_ui.AlongPanel]]
     var blending: Optional[OwnedPointer[bp.BlendPanel]]
-    var sampler: Optional[sample_ui.Sampler]
+    var sampler: Optional[OwnedPointer[sample_ui.Sampler]]
     var paint_draft: Optional[paint_ui.PaintPanel]
     var width_stamp: WidthStamp
     var width_draft: Optional[wp.WidthPanel]
@@ -713,9 +714,9 @@ struct App(h.HostedApp):
         if self.cycling:
             self.advance_cycle()
             keep_loading = keep_loading or Bool(self.cycling)
-        if self.sampler and self.sampler.value().probe:
+        if self.sampler and self.sampler.value()[].probe:
             self.advance_sample()
-            keep_loading = keep_loading or (Bool(self.sampler) and Bool(self.sampler.value().probe))
+            keep_loading = keep_loading or (Bool(self.sampler) and Bool(self.sampler.value()[].probe))
         if self.matching:
             self.advance_match()
             keep_loading = keep_loading or Bool(self.matching)
@@ -966,7 +967,7 @@ struct App(h.HostedApp):
         elif self.blending:
             title = self.blending.value()[].title()
         elif self.sampler:
-            title = self.sampler.value().title()
+            title = self.sampler.value()[].title()
         elif self.opacity_draft:
             title = String("Layer ",self.studio.current_layer+1)
         elif self.contour_draft:
@@ -1139,7 +1140,7 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.sampler:
-            self.sampler.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
+            self.sampler.value()[].controls(self.sample_color(),left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.opacity_draft:
@@ -2154,7 +2155,7 @@ struct App(h.HostedApp):
         h.control_state(MIRROR,idle and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET,active)
         h.button(sample_ui.SHOW,left+rail-148,y+50,44,44,"Eyedropper",icons.SAMPLE_COLOR,
                  h.STYLE_TOOL,PANEL,PAPER,14)
-        h.control_state(sample_ui.SHOW,idle and self.studio.visible_count() > 0,False)
+        h.control_state(sample_ui.SHOW,idle,False)
         h.slider(SMOOTH,left+label,y+50,max(Float32(20),rail-label-218),44,
                  "Smoothing", Float32(self.studio.smooth), ACCENT, PANEL)
         h.control_state(SMOOTH, idle, False)
@@ -3618,8 +3619,8 @@ struct App(h.HostedApp):
             self.path_action(Int(id))
             return
         if id == sample_ui.SHOW:
-            if self.showing_brushes and self.studio.visible_count():
-                self.sampler = sample_ui.Sampler()
+            if self.showing_brushes:
+                self.sampler = OwnedPointer(sample_ui.Sampler())
             return
         if id == op.SHOW:
             if self.showing_layers and self.journal.writable():
@@ -4388,7 +4389,7 @@ struct App(h.HostedApp):
         if self.paint_draft.value().grip != paint_ui.Grip.NONE and id != paint_ui.CANCEL:
             return
         if id == sample_ui.SHOW:
-            self.sampler = sample_ui.Sampler(allow_style=True)
+            self.sampler = OwnedPointer(sample_ui.Sampler(allow_style=True))
             self.refresh_path_preview()
         elif id == paint_ui.CANCEL:
             self.cancel()
@@ -4525,28 +4526,35 @@ struct App(h.HostedApp):
         except:
             self.status = "Blend too large"
 
+    def sample_color(self) -> UInt32:
+        return self.paint_draft.value().color() if self.paint_draft else self.studio.color
+
     def tap_sample(mut self, x: Float32, y: Float32):
+        if self.sampler.value()[].library:
+            return
         if self.paper_top <= y < self.paper_bottom and self.page.contains(x,y):
             var p = self.page.sample(1,x,y)
-            self.sampler.value().begin(self.studio,p.x,p.y)
+            self.sampler.value()[].begin(self.studio,p.x,p.y)
 
     def advance_sample(mut self):
-        var current = self.paint_draft.value().color() if self.paint_draft else self.studio.color
-        var color = self.sampler.value().advance(self.studio,current)
-        if not color:
-            return
+        var current = self.sample_color()
+        var color = self.sampler.value()[].advance(self.studio,current)
+        if color:
+            self.finish_sample(color.value(),self.sampler.value()[].mode == sample_ui.STYLE)
+
+    def finish_sample(mut self, color: UInt32, style: Bool):
         if self.paint_draft:
-            if self.sampler.value().mode == sample_ui.STYLE:
+            if style:
                 try:
-                    self.paint_draft.value().sample_style(self.studio,self.sampler.value().source)
+                    self.paint_draft.value().sample_style(self.studio,self.sampler.value()[].source)
                 except:
-                    self.sampler.value().incompatible = True
+                    self.sampler.value()[].incompatible = True
                     return
             else:
-                self.paint_draft.value().set_color(color.value())
+                self.paint_draft.value().set_color(color)
             self.refresh_path_preview()
         else:
-            self.studio.color = color.value()
+            self.studio.color = color
             self.showing_brushes = False
         self.sampler = None
         self.status = "Moxi Ink"
@@ -4795,7 +4803,18 @@ struct App(h.HostedApp):
                 if self.paint_draft:
                     self.refresh_path_preview()
             elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
-                self.sampler.value().choose(Int(id))
+                if self.sampler.value()[].library:
+                    if Int(id) == sw.BACK:
+                        self.sampler.value()[].library = None
+                    else:
+                        var current = self.sample_color()
+                        var picked = self.sampler.value()[].library.value().action(Int(id),current)
+                        if picked:
+                            self.finish_sample(picked.value(),False)
+                elif id == sw.SHOW and not self.sampler.value()[].probe:
+                    self.sampler.value()[].library = sw.Swatches()
+                else:
+                    self.sampler.value()[].choose(Int(id))
             return
         if self.opacity_draft:
             if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:

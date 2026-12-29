@@ -79,6 +79,7 @@ tests/spatial/native.m	backend-test	examples/spatial-explorer/check.sh, scripts/
 tests/spatial/panel_native.m	backend-test	examples/spatial-world-panel/check.sh	panel native
 tests/spatial/resize_close.m	backend-test	scripts/spatial_native_sanitizers.sh	resize close
 tests/vector_export_stream.m	backend-test	scripts/test_vector_editor.sh	SVG staging files, backpressure and cleanup
+tests/host_preferences.c	backend-test	scripts/test_vector_editor.sh	Check Core Foundation preference decoding and recovery from malformed values
 tests/vector_gradient.c	backend-test	scripts/test_vector_editor.sh	Check CoreGraphics path gradient clipping, border and opacity
 tests/vector_ink_cache.c	backend-test	scripts/test_vector_editor.sh	Offscreen pixel parity and ink cache timing
 native/ios/MoxiInkCommands.h	backend	native/ios/MoxiInkCommands.m, native/ios/MoxiAppViewController.m	Canvas keyboard focus and command interface

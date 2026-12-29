@@ -1,5 +1,6 @@
 /* Run as a standalone process with its own preferences domain. */
 #include "moxi_app.h"
+#include <CoreFoundation/CoreFoundation.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,10 @@ int main(void) {
     assert(!moxi_host_preference_write(a,src,sizeof src+1));
     assert(moxi_host_preference_read(a,dst,sizeof dst) == 0);
     assert(moxi_host_preference_read(b,dst,sizeof dst) == 0);
+    CFPreferencesSetAppValue(CFSTR("moxi.preference.0"),CFSTR("wrong type"),kCFPreferencesCurrentApplication);
+    assert(moxi_host_preference_read(a,dst,sizeof dst) == MOXI_PREFERENCE_DAMAGED);
+    assert(moxi_host_preference_write(a,NULL,0));
+    assert(moxi_host_preference_read(a,dst,sizeof dst) == 0);
     assert(moxi_host_preference_write(a,src,sizeof src));
     assert(moxi_host_preference_write(b,src+1,1));
     assert(moxi_host_preference_read(a,dst,sizeof dst-1) == -1);

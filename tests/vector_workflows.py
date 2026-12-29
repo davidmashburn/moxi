@@ -2973,6 +2973,155 @@ def exercise(page, args):
     assert export()==gray
     print("Passed linked and local HSL, snapshots, pins, cancel, opacity, branching, compact and replay")
 
+    # Swatches travel between documents independently of brush favorites.
+    load(ART)
+    click(FILES,"Drawings")
+    with page.expect_navigation():
+        page.get_by_role("button",name="New drawing").click()
+    expect(button("Undo")).to_be_disabled()
+    button("Ink color").fill("#125e98")
+    ink_blue = "Swatch 1 · RGB 18, 94, 152"
+    paper_white = "Swatch 12 · RGB 255, 255, 255"
+    copper = "Swatch 2 · RGB 182, 77, 28"
+    click("Brushes, Ink","Eyedropper","Swatches")
+    expect(button("Clear")).to_be_disabled()
+    click("Store","1")
+    expect(button(ink_blue)).to_be_enabled()
+    click("Back","Cancel","Brushes, Ink")
+    button("Ink color").fill("#ffffff")
+    click("Brushes, Ink","Eyedropper","Swatches","Store","12")
+    expect(button(paper_white)).to_be_enabled()
+    click("Back","Cancel")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    click("Eyedropper","Colors")
+    for label in (ink_blue,paper_white,"2","11","Store","Clear","Back"):
+        expect(button(label)).to_be_in_viewport()
+        bounds = button(label).bounding_box()
+        assert bounds["height"] >= 44 and bounds["width"] >= 44
+    capture("swatches-compact")
+    page.keyboard.press("Escape")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    expect(button("Undo")).to_be_disabled()
+    expect(button("Ink color")).to_have_value("#ffffff")
+    load(SVG+b'<rect x="100" y="80" width="260" height="200" fill="#003388" opacity="0.5019607843137255"/></svg>')
+    click("Brushes, Ink","Eyedropper","With alpha")
+    page.mouse.click(180,210)
+    click("Brushes, Ink","Eyedropper","Swatches")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const type of ["pointerdown","pointerup"])
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:99,
+                clientX:180,clientY:210,button:0,buttons:type==="pointerdown"?1:0,pressure:.5}));
+    }""")
+    page.mouse.click(180,210)
+    click(ink_blue)
+    expect(button("Ink color")).to_have_value("#125e98")
+    drag(420,230,850,230)
+    stroke = ET.fromstring(export()).findall(".//{*}path")[-1]
+    assert stroke.get("stroke") == "rgb(18,94,152)" and math.isclose(float(stroke.get("opacity")),128/255)
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    swatch_art = (SVG+b'<defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/>'
+                  b'<stop offset=".5" stop-color="#009977" stop-opacity=".4"/>'
+                  b'<stop offset="1" stop-color="#0000ff"/></linearGradient></defs>'
+                  b'<rect x="100" y="70" width="200" height="200" fill="url(#g)" stroke="#402280" '
+                  b'stroke-opacity=".6" stroke-width="12" stroke-linejoin="round"/></svg>')
+    load(swatch_art)
+    initial = export()
+    click("Edit")
+    page.mouse.click(100,126)
+    click("Path","Paint","Stroke")
+    button("Path color").fill("#b64d1c")
+    click("Eyedropper","Swatches","Store","2","Back","Cancel","Cancel","Done")
+    assert export() == initial
+    page.reload()
+    expect(button("Undo")).to_be_disabled()
+    click("Edit")
+    page.mouse.click(100,126)
+    click("Path","Paint","Stops","Eyedropper","Style","Swatches",ink_blue)
+    expect(button("Path color")).to_have_value("#125e98")
+    click("Stroke","Eyedropper","Swatches",copper,"Apply","Done")
+    result = export("swatches")
+    assert result != initial
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == result
+    load(export(title=EDITABLE))
+    assert export() == result
+
+    # An external change while the panel is open requires another choice.
+    click("Brushes, Ink","Eyedropper","Swatches")
+    page.evaluate("""() => {
+        const key="moxi.preference.vector-editor.";
+        localStorage.setItem(key+"4",localStorage.getItem(key+"15"));
+    }""")
+    click(ink_blue)
+    expect(page.get_by_text("Swatch changed · Choose again",exact=True)).to_be_visible()
+    changed = "Swatch 1 · RGB 255, 255, 255"
+    click("Store",changed)
+    midnight = "Swatch 1 · RGB 32, 35, 50"
+    expect(button(midnight)).to_be_enabled()
+    page.evaluate("""() => {
+        localStorage.setItem("moxi.preference.vector-editor.6","AAAA");
+        window.swatchSet=Storage.prototype.setItem;
+        window.swatchRemove=Storage.prototype.removeItem;
+        for (const method of ["setItem","removeItem"]) {
+            const original=Storage.prototype[method];
+            Storage.prototype[method]=function(k,...args) {
+                if (k.startsWith("moxi.preference.")) throw new Error("quota");
+                return original.call(this,k,...args);
+            };
+        }
+    }""")
+    click("Back","Swatches")
+    expect(button("3 ?")).to_be_disabled()
+    click("Store","4")
+    expect(page.get_by_text("Cannot save swatches",exact=True)).to_be_visible()
+    expect(button("4")).to_be_disabled()
+    click("Clear",copper)
+    expect(button(copper)).to_be_enabled()
+    page.evaluate("""() => {
+        Storage.prototype.setItem=window.swatchSet;
+        Storage.prototype.removeItem=window.swatchRemove;
+        delete window.swatchSet;
+        delete window.swatchRemove;
+    }""")
+    page.evaluate("""() => {
+        window.swatchGet=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(k) {
+            if (k.startsWith("moxi.preference.")) throw new Error("blocked");
+            return window.swatchGet.call(this,k);
+        };
+    }""")
+    click("Back","Swatches")
+    expect(page.get_by_text("Swatch storage unavailable",exact=True)).to_be_visible()
+    click("Store")
+    expect(button("1 ?")).to_be_disabled()
+    page.evaluate("Storage.prototype.getItem=window.swatchGet; delete window.swatchGet")
+    click("Back","Swatches")
+    expect(button(midnight)).to_be_enabled()
+    page.evaluate("""() => {
+        const base="moxi.preference.vector-editor.";
+        localStorage.setItem(base+"7","!");
+        localStorage.setItem(base+"8","");
+        localStorage.setItem(base+"9","a".repeat(345));
+    }""")
+    click("Back","Swatches")
+    expect(page.get_by_text("Unreadable swatch",exact=True)).to_be_visible()
+    for slot in ("4","5","6"):
+        expect(button(slot+" ?")).to_be_disabled()
+        click("Clear",slot+" ?")
+        expect(button(slot)).to_be_disabled()
+    click("Clear","3 ?","Clear",midnight,"Clear",paper_white,"Clear",copper)
+    expect(button("Clear")).to_be_disabled()
+    click("Back","Cancel","Brushes, Ink")
+    assert export() == result
+    print("Passed swatch storage, stale and damaged colors, pen, blank page, opacity, paint, cancellation and replay")
+
     # Half-opacity paint on white must produce the same red channel on an
     # imported path, a join under a live nib, a fill and a converted path.
     translucent = SVG+b'<path fill="#003388" opacity="0.5019607843137255" d="M100 100 L300 100 L300 300 L100 300 Z"/></svg>'

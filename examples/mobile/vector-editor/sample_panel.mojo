@@ -1,4 +1,5 @@
 """Sample source color into the current brush or a pending paint edit."""
+import swatches as sw
 from moxi import app_host as h
 from moxi_vector.hit_probe import HitProbe
 from moxi_vector.studio import Studio, RGB_MASK
@@ -10,7 +11,8 @@ comptime CANCEL = 296
 comptime STYLE = 601
 
 
-struct Sampler(ImplicitlyCopyable):
+struct Sampler(Movable):
+    var library: Optional[sw.Swatches]
     var probe: Optional[HitProbe]
     var mode: Int
     var allow_style: Bool
@@ -20,6 +22,7 @@ struct Sampler(ImplicitlyCopyable):
 
     def __init__(out self, allow_style: Bool = False):
         self.probe = None
+        self.library = None
         self.mode = RGB
         self.allow_style = allow_style
         self.source = -1
@@ -59,6 +62,8 @@ struct Sampler(ImplicitlyCopyable):
         return None
 
     def title(self) -> String:
+        if self.library:
+            return self.library.value().message.copy()
         if self.probe:
             return String("Sampling…")
         if self.incompatible:
@@ -69,10 +74,13 @@ struct Sampler(ImplicitlyCopyable):
             return String("Tap a path to copy its style")
         return String("Tap artwork to sample")
 
-    def controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+    def controls(self, current: UInt32, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
+        if self.library:
+            self.library.value().controls(current,x,bottom,rail,chrome,panel,paper,accent)
+            return
         var modes = 3 if self.allow_style else 2
-        var step = (rail+4)/Float32(modes+1)
+        var step = (rail+4)/Float32(modes+2)
         for i in range(modes):
             var id = Int32(STYLE if i == 2 else RGB+i)
             var chosen = self.mode == Int(id)
@@ -80,4 +88,7 @@ struct Sampler(ImplicitlyCopyable):
             h.button(id,x+Float32(i)*step,bottom+8,step-4,44,label,"",
                      h.STYLE_TOOL,accent if chosen else panel,chrome if chosen else paper,14)
             h.control_state(id,not self.probe,chosen)
-        h.button(CANCEL,x+Float32(modes)*step,bottom+8,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
+        h.button(sw.SHOW,x+Float32(modes)*step,bottom+8,step-4,44,
+                 "Swatches" if step >= 78 else "Colors","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(sw.SHOW,not self.probe,False)
+        h.button(CANCEL,x+Float32(modes+1)*step,bottom+8,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)

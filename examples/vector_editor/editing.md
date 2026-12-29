@@ -98,6 +98,12 @@ A filled style needs a closed target. An ink stroke can supply a color only. Swi
 
 In **Brushes** or **Path → Paint**, tap **Eyedropper**, choose **RGB** or **With alpha**, then tap the artwork. RGB leaves your current opacity alone. With alpha copies the source object's own opacity. Ink samples the foremost painted object, even on a locked reference layer. Paper, layer opacity and the blended appearance of several objects are excluded. A miss lets you try again. Paint temporarily shows the saved colors while sampling. Apply to commit the new color or cancel to discard the draft.
 
+### Keep colors across drawings
+
+Open **Brushes → Eyedropper → Swatches** or **Path → Paint → Eyedropper → Swatches**. On narrow screens the button reads **Colors**. The circle beside **Store** shows the current color. Tap **Store**, then one of the twelve slots to save there, replacing its previous color. Tap a saved color to use it. To remove one, tap **Clear** and then the color.
+
+A swatch changes only the red, green and blue channels of your brush or the active fill, stroke or gradient stop. Opacity, stop fades and brush settings stay as they were. In Paint, tap **Apply** to keep the edit or **Cancel** to discard it. Saved colors stay on this device or in this browser across documents, even if you cancel the edit. Undo affects the drawing. Changing or clearing a swatch leaves existing artwork alone.
+
 ## Recolor a selection
 
 Drag a **Box** or **Lasso** around the artwork and tap **Palette** (**RGB** on a narrow screen). Each row groups the same RGB across different opacities. The left swatch shows the original, the right well changes its replacement and the title counts uses. Move between rows with **Previous** and **Next**. **Pin** protects a replacement from edits and from **Cycle colors**, which rotates the remaining assignments. **Reset** restores the source colors and clears pins. Compare **Original** with **Preview**, then **Apply** to commit all assignments in one edit. Colors outside the selection stay unchanged.

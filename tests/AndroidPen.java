@@ -64,7 +64,8 @@ public final class AndroidPen extends Instrumentation {
         for (int i=0;i<view.getChildCount();i++) {
             View child = view.getChildAt(i);
             String label = String.valueOf(child.getContentDescription());
-            if ((label.equals(title) || (allowSuffix && label.startsWith(title+" ")))
+            if ((label.equals(title) || ("Swatches".equals(title) && "Colors".equals(label))
+                    || (allowSuffix && label.startsWith(title+" ")))
                     && child.performClick()) return;
         }
         throw new AssertionError("Control unavailable: "+title);
@@ -237,6 +238,30 @@ public final class AndroidPen extends Instrumentation {
         pixels = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         time = SystemClock.uptimeMillis();
         check(ink(.5f) == 0,"Expected empty page");
+        android.content.SharedPreferences prefs = activity.getSharedPreferences(
+            "moxi.preferences",android.content.Context.MODE_PRIVATE);
+        prefs.edit().putString("4","!").apply();
+        click("Blue");
+        click("Brushes, Ink");
+        click("Eyedropper");
+        click("Swatches");
+        click("Clear");
+        click("1 ?");
+        check(!prefs.contains("4"),"Damaged swatch could not be removed");
+        click("Store");
+        click("1");
+        click("Back");
+        click("Cancel");
+        click("Midnight");
+        click("Eyedropper");
+        click("Swatches");
+        click("Swatch 1",true);
+        stroke(PEN,.5f,1,false,false);
+        view.draw(new Canvas(pixels));
+        int blue = pixels.getPixel(width/2,height/2);
+        check(Color.blue(blue)-Color.red(blue)>80,"Stored color was not recalled");
+        click("Undo");
+        click("Midnight");
         stroke(PEN,.5f,.8f,true,false);
         check(ink(.5f) == 0,"Cancelled stroke persisted");
         stroke(PEN,.5f,.9f,false,true);
@@ -395,7 +420,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, Warp, undo, tilt, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

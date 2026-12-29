@@ -318,6 +318,12 @@ def references():
         "select-corners": '<path fill="#125e98" d="M180 220L220 180H500L540 220V420H180Z"/>',
         "select-contour": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460L500 375L200 360Z"/>',
         "points-compound": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M260 195H520V375H260Z"/>',
+        "swatches": ('<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="100" y1="70" x2="300" y2="70">'
+                     '<stop offset="0" stop-color="red"/>'
+                     '<stop offset=".5" stop-color="#125e98" stop-opacity=".4"/>'
+                     '<stop offset="1" stop-color="blue"/></linearGradient></defs>'
+                     '<rect x="100" y="70" width="200" height="200" fill="url(#g)" stroke="#b64d1c" '
+                     'stroke-opacity=".6" stroke-width="12" stroke-linejoin="round"/>'),
         "sample-style": ('<defs><radialGradient id="r"><stop offset="0" stop-color="#ff0000"/>'
                          '<stop offset=".5" stop-color="#009977" stop-opacity=".4"/>'
                          '<stop offset="1" stop-color="#0000ff"/></radialGradient></defs>'

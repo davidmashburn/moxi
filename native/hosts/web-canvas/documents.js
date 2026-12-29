@@ -1,5 +1,6 @@
 // Small device-local values are independent of document selection and history.
 function createPreferences(api) {
+  const DAMAGED = -2;
   const capacity = key => key>=0 && key<32 ? 256 : key>=64 && key<68 ? 64*1024 : 0;
   const name = key => 'moxi.preference.' + appName + '.' + key;
   return {
@@ -8,9 +9,11 @@ function createPreferences(api) {
       try {
         const encoded=localStorage.getItem(name(key));
         if (encoded===null) return 0;
-        if (encoded.length>4*Math.ceil(limit/3)) return -1;
-        const value=atob(encoded);
-        if (!value.length || value.length>limit) return -1;
+        const invalid = limit===capacity(key) ? DAMAGED : -1;
+        if (encoded.length>4*Math.ceil(limit/3)) return invalid;
+        let value;
+        try { value=atob(encoded); } catch { return invalid; }
+        if (!value.length || value.length>limit || btoa(value)!==encoded) return invalid;
         const bytes=new Uint8Array(api.memory.buffer,Number(ptr),value.length);
         for (let i=0;i<value.length;i++) bytes[i]=value.charCodeAt(i);
         return bytes.length;

@@ -159,6 +159,7 @@ final class HostView extends ViewGroup {
         if (c != null) c.state(enabled != 0,selected != 0);
         else node.setEnabled(enabled != 0);
     }
+    private static final int PREFERENCE_DAMAGED = -2;
     private int preference(int key,boolean save,ByteBuffer bytes) {
         try {
             android.content.SharedPreferences values =
@@ -175,11 +176,18 @@ final class HostView extends ViewGroup {
                 edit.apply();
                 return 1;
             }
-            String encoded = values.getString(name,null);
-            if (encoded == null) return 0;
-            if (encoded.length() > 4*((bytes.remaining()+2)/3)) return -1;
-            byte[] data = Base64.decode(encoded,Base64.NO_WRAP);
-            if (data.length == 0 || data.length > bytes.remaining()) return -1;
+            byte[] data;
+            try {
+                String encoded = values.getString(name,null);
+                if (encoded == null) return 0;
+                if (encoded.length() > 4*((bytes.remaining()+2)/3)) return PREFERENCE_DAMAGED;
+                data = Base64.decode(encoded,Base64.NO_WRAP);
+                if (data.length == 0 || data.length > bytes.remaining()
+                        || !encoded.equals(Base64.encodeToString(data,Base64.NO_WRAP)))
+                    return PREFERENCE_DAMAGED;
+            } catch (ClassCastException | IllegalArgumentException damaged) {
+                return PREFERENCE_DAMAGED;
+            }
             bytes.put(data);
             return data.length;
         } catch (RuntimeException unavailable) {

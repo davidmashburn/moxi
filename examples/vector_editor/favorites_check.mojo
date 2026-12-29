@@ -1,5 +1,6 @@
 """Settings must round-trip independently of painting and document history."""
 from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum
+import swatches as sw
 from response_panel import Response
 
 
@@ -11,7 +12,38 @@ def rejected(data: List[UInt8]) raises:
     raise Error("Accepted an invalid favorite")
 
 
+def swatch_records() raises:
+    assert sw.key(0) == 4 and sw.key(sw.COUNT-1) == 15
+    for slot in [-1,sw.COUNT]:
+        var rejected_key = False
+        try:
+            _ = sw.key(slot)
+        except:
+            rejected_key = True
+        assert rejected_key
+    assert sw.decode(List[UInt8]()) == sw.EMPTY
+    for color in [UInt32(0),UInt32(0xFFFFFFFF),UInt32(0x12853A60)]:
+        var data = sw.encode(color)
+        assert len(data) == 8 and sw.decode(data) == (color | 255)
+        assert sw.encode(color | 255) == data
+        for i in range(len(data)):
+            var bad = data.copy()
+            bad[i] ^= 1
+            assert sw.decode(bad) == sw.DAMAGED
+        data[0] += 1
+        data[4] = ~data[0]
+        assert sw.decode(data) == sw.DAMAGED
+    var record = sw.encode(0x00FFFFFF)
+    record.append(255)
+    while len(record):
+        if len(record) != 8:
+            assert sw.decode(record) == sw.DAMAGED
+        _ = record.pop()
+    print("Swatch storage keys, versions, lengths, RGB and corrupt records passed")
+
+
 def main() raises:
+    swatch_records()
     var r = Response()
     r.speed = -0.86
     r.minimum = 0.01
