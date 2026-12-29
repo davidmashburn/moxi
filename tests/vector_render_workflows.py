@@ -315,6 +315,7 @@ def references():
         "points-handles": '<path fill="#125e98" d="M240 230C310 290 330 110 380 200L540 180V420H180Z"/>',
         "points-flip": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M460 180H200L280 360H460Z"/>',
         "points-align": '<path fill="#125e98" d="M180 180C240 110 310 90 360 180H540V420H180Z"/>',
+        "select-contour": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460L500 375L200 360Z"/>',
         "points-compound": '<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M260 195H520V375H260Z"/>',
         "sample-style": ('<defs><radialGradient id="r"><stop offset="0" stop-color="#ff0000"/>'
                          '<stop offset=".5" stop-color="#009977" stop-opacity=".4"/>'

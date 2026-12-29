@@ -1,6 +1,7 @@
 """One path can have thousands of anchors. Save just the ones that move."""
 from std.sys import argv
 from std.time import perf_counter_ns
+from moxi_vector.anchor_set import AnchorSet, PointSelection
 from moxi_vector.handle_pull import HandlePull, HandleScope, Grip
 from handle_guides import guides
 import simplify_wire as sw
@@ -14,6 +15,79 @@ import point_transform as turn
 import points_panel as pts
 import anchor_wire as wire
 from recovery import Recovery
+
+
+def masks(path: BezierPath, split: Int = 0) raises:
+    var draft = AnchorSet(path,0)
+    var n = path.count()
+    for bits in range(1 << n):
+        for op in range(PointSelection.INVERT_ALL.value+1):
+            var mode = PointSelection(op)
+            draft.count = 0
+            for i in range(n):
+                draft.chosen[i] = Bool(bits & (1 << i))
+                draft.count += Int(draft.chosen[i])
+            var old = draft.chosen.copy()
+            var blocked = not path.closed and ((mode == PointSelection.PREVIOUS and old[0])
+                            or (mode == PointSelection.NEXT and old[n-1]))
+            draft.step(mode)
+            var count = 0
+            for i in range(n):
+                var lo = split if i >= split else 0
+                var hi = n if i >= split else split
+                var any_selected = False
+                for j in range(lo,hi):
+                    any_selected = any_selected or old[j]
+                var have_left = path.closed or i > lo
+                var have_right = path.closed or i+1 < hi
+                var left = old[path.previous_index(i)] and have_left
+                var right = old[path.next_index(i)] and have_right
+                var want = old[i]
+                if blocked:
+                    pass
+                elif mode == PointSelection.GROW:
+                    want = old[i] or left or right
+                elif mode == PointSelection.SHRINK:
+                    want = old[i] and (left or not have_left) and (right or not have_right)
+                elif mode == PointSelection.NEXT:
+                    want = left
+                elif mode == PointSelection.PREVIOUS:
+                    want = right
+                elif mode == PointSelection.CONTOUR:
+                    want = any_selected
+                elif mode == PointSelection.INVERT:
+                    want = any_selected and not old[i]
+                else:
+                    want = not old[i]
+                assert draft.chosen[i] == want
+                count += Int(want)
+            assert draft.count == count and draft.changed == 0 and draft.focus == 0
+    assert draft.path._knots == path._knots
+
+
+def selections() raises:
+    masks(import_svg_path("M10 10H30"))
+    masks(import_svg_path("M10 10H30L40 20V40H10"))
+    masks(import_svg_path("M10 10H30L40 20V40H10Z"))
+    masks(import_svg_path("M0 0H100V100H0Z M20 20H50V50Z",filled=True),4)
+    # Grow across the seam, transform only those points and replay the edit.
+    var book = Studio()
+    var square = import_svg_path("M0 0H100V100H0Z",filled=True)
+    var before = square._knots.copy()
+    book.append_curve(square^,0x225588FF,1,0,filled=True)
+    var d = pts.PointsPanel(book,0,0)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.SELECT)
+    d.action(book,pts.GROW)
+    d.action(book,turn.SHOW)
+    d.action(book,turn.HALF)
+    d.action(book,turn.SET)
+    assert d.edit.changed == 3 and d.edit.path._knots[2] == before[2]
+    var data = wire.encode(book,0,d.edit)
+    wire.decode(book,data)
+    assert book.curves[0]._knots == d.edit.path._knots
+    book.undo()
+    assert book.curves[0]._knots == before
 
 
 def cases() raises:
@@ -426,6 +500,22 @@ def double_ring(mut book: Studio, n: Int) raises:
     var first = d.edit.path._knots.copy()
     d.action(book,pts.MID)
     assert d.message and d.edit.path._knots == first and d.edit.count == 4096
+    # Operate on the expanded draft, including the new seam vertex.
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.SELECT)
+    assert d.section == pts.SELECT
+    d.edit.select(False)
+    d.edit.toggle(0,0,0.1)
+    assert d.edit.count == 1
+    var step_start = perf_counter_ns()
+    for _ in range(100):
+        d.action(book,pts.GROW)
+        assert d.edit.count == 3 and d.edit.chosen[4095] and d.edit.chosen[0] and d.edit.chosen[1]
+        d.action(book,pts.SHRINK)
+    print("Mean selection step ns",(perf_counter_ns()-step_start)//200)
+    assert d.edit.count == 1 and d.edit.chosen[0] and d.edit.changed == 4096
+    assert d.edit.path._knots == first
     var t2 = perf_counter_ns()
     var data = sw.encode(n,d.edit.path,sw.WARP)
     var t3 = perf_counter_ns()
@@ -814,6 +904,7 @@ def large(n: Int) raises:
 
 
 def main() raises:
+    selections()
     cases()
     spacing()
     sculpting()

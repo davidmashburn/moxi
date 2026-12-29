@@ -321,6 +321,60 @@ def exercise(page, args):
     assert export()==spaced
     print("Passed align and distribute points across both layouts, controls, no-op, undo and replay")
 
+    # Follow a single boundary through a seam without touching its neighbor.
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H640V460H100Z M200 180H460V360H200Z"/></svg>')
+    baseline = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Points","Clear")
+    page.mouse.click(200,236)
+    click("Align","Select","Grow")
+    expect(page.get_by_text("3 of 8 · Select along path",exact=True)).to_be_visible()
+    click("Shrink","Next","Contour")
+    expect(page.get_by_text("4 of 8 · Select along path",exact=True)).to_be_visible()
+    click("Invert")
+    expect(button("Grow")).to_be_disabled()
+    expect(button("Invert all")).to_be_enabled()
+    click("Invert all")
+    expect(page.get_by_text("8 of 8 · Select along path",exact=True)).to_be_visible()
+    expect(button("Apply")).to_be_disabled()
+    click("Align","Clear")
+    page.mouse.click(200,236)
+    click("Align","Select","Previous","Next","Grow","Invert")
+    expect(page.get_by_text("1 of 8 · Select along path",exact=True)).to_be_visible()
+    capture("select-contour")
+    click("Align","Move")
+    drag(300,280,340,295)
+    click("Apply","Done")
+    shifted = export("select-contour")
+    check_close(numbers(paths(shifted)[0]),[100,100,640,100,640,460,100,460,200,180,460,180,500,375,200,360])
+    reload()
+    assert export()==shifted
+    click("Undo")
+    assert export()==baseline
+    click("Redo")
+    assert export()==shifted
+    load(SVG+b'<path d="M100 100H440L680 400" fill="none" stroke="#445599" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","Align","Select")
+    for name in ("Grow","Shrink","Prev","Next","Path","Invert","Inv all"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    expect(button("Prev")).to_be_disabled()
+    click("Next","Next")
+    expect(button("Next")).to_be_disabled()
+    expect(button("Prev")).to_be_enabled()
+    capture("select-compact")
+    click("Cancel","Done")
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    print("Passed Grow, Shrink, shift, contour, invert, compact endpoints and replay")
+
     # Sculpt one connected row and retain the pen's last measured pressure at lift.
     ridge = (SVG+b'<path d="M100 220H200H300H400H500" fill="none" stroke="#125e98" '
              b'stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>')

@@ -6,7 +6,7 @@ from handle_guides import guides
 import point_transform as turn
 from moxi_vector.point_shape import PointShape, shape_points
 from moxi_vector.point_insert import Insertion, insert_points
-from moxi_vector.anchor_set import AnchorSet, AnchorTransform
+from moxi_vector.anchor_set import AnchorSet, AnchorTransform, PointSelection
 from moxi_vector.ink import InkSample, InkVertex
 from moxi_vector.lasso import Lasso
 from moxi_vector.studio import Studio
@@ -46,6 +46,14 @@ comptime SYMMETRIC = 648
 comptime LINE = 649
 comptime CURVE = 650
 comptime SCOPE = 651
+comptime SELECT = 657
+comptime GROW = 658
+comptime SHRINK = GROW+PointSelection.SHRINK.value
+comptime PREVIOUS = GROW+PointSelection.PREVIOUS.value
+comptime NEXT = GROW+PointSelection.NEXT.value
+comptime CONTOUR = GROW+PointSelection.CONTOUR.value
+comptime INVERT = GROW+PointSelection.INVERT.value
+comptime INVERT_ALL = GROW+PointSelection.INVERT_ALL.value
 comptime GUIDE = UInt32(0x6333D8FF)
 comptime WHITE = UInt32(0xFFFFFFFF)
 comptime REGION_LIMIT = 256
@@ -57,8 +65,10 @@ def control(column: Int, upper: Bool, section: Int) -> Int:
             return SCOPE if column == 5 else CORNER+column
         if section == INSERT:
             return MID+column
+        if section == SELECT:
+            return GROW+column
         if section == ALIGN:
-            return LEFT+column
+            return SELECT if column == 6 else LEFT+column
         return SCULPT if column == 6 else BOX+column
     if section != SHOW and column < 3:
         if column == 0:
@@ -72,6 +82,22 @@ def control(column: Int, upper: Bool, section: Int) -> Int:
 
 
 def label(id: Int, compact: Bool) -> String:
+    if id == SELECT:
+        return "Select"
+    if id == GROW:
+        return "Grow"
+    if id == SHRINK:
+        return "Shrink"
+    if id == PREVIOUS:
+        return "Prev" if compact else "Previous"
+    if id == NEXT:
+        return "Next"
+    if id == CONTOUR:
+        return "Path" if compact else "Contour"
+    if id == INVERT:
+        return "Invert"
+    if id == INVERT_ALL:
+        return "Inv all" if compact else "Invert all"
     if id == BOX:
         return "Box"
     if id == LOOP:
@@ -186,6 +212,8 @@ struct PointsPanel(Movable):
             return self.message.copy()
         if self.turning:
             return "Tap or drag to set pivot"
+        if self.section == SELECT:
+            return String(self.edit.count," of ",self.edit.path.count()," · Select along path")
         if self.section == HANDLES:
             return String(self.edit.count," of ",self.edit.path.count()," · Drag a round handle")
         if self.section == INSERT:
@@ -228,9 +256,11 @@ struct PointsPanel(Movable):
             self.mode = id
         elif id == ALIGN:
             self.section = ALIGN if self.section == SHOW else SHOW
-        elif id == INSERT or id == HANDLES:
+        elif id == INSERT or id == HANDLES or id == SELECT:
             self.section = ALIGN if self.section == id else id
             self.mode = BOX
+        elif GROW <= id <= INVERT_ALL and self.section == SELECT:
+            self.edit.step(PointSelection(id-GROW))
         elif id == SCOPE:
             if self.scope == HandleScope.SINGLE:
                 self.scope = HandleScope.SIDE
@@ -472,7 +502,7 @@ struct PointsPanel(Movable):
             turn.controls(self.turning.value(),x,bottom,width,chrome,panel,paper,accent,self.active)
             return
         h.rect(x-8,bottom-54,width+16,114,12,chrome)
-        var tools = 7 if self.section == SHOW else 6
+        var tools = 6 if self.section == INSERT or self.section == HANDLES else 7
         for i in range(tools+7):
             var upper = i < tools
             var step = (width+4)/Float32(tools if upper else 7)
@@ -485,6 +515,8 @@ struct PointsPanel(Movable):
                 enabled = enabled and self.edit.count >= 3
             if id == MOVE or id == SCULPT or id == turn.SHOW or CORNER <= id <= SYMMETRIC:
                 enabled = enabled and self.edit.count > 0
+            if GROW <= id <= INVERT_ALL:
+                enabled = enabled and self.edit.can_step(PointSelection(id-GROW))
             if id == APPLY:
                 enabled = enabled and self.edit.changed > 0 and writable
             var chosen = (self.mode == id or (id == ADD and self.add and self.mode != MOVE and self.mode != SCULPT)

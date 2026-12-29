@@ -48,6 +48,18 @@ def _edge_length(path: BezierPath, edge: Int) -> Float64:
     return distance
 
 
+@fieldwise_init
+struct PointSelection(ImplicitlyCopyable, Equatable):
+    var value: Int
+    comptime GROW = Self(0)
+    comptime SHRINK = Self(1)
+    comptime PREVIOUS = Self(2)
+    comptime NEXT = Self(3)
+    comptime CONTOUR = Self(4)
+    comptime INVERT = Self(5)
+    comptime INVERT_ALL = Self(6)
+
+
 struct AnchorSet(Movable):
     var path: BezierPath
     var focus: Int
@@ -88,6 +100,54 @@ struct AnchorSet(Movable):
         for i in range(self.path.count()):
             self.chosen[i] = all_points
         self.count = self.path.count() if all_points else 0
+
+    def can_step(self, mode: PointSelection) -> Bool:
+        if mode == PointSelection.INVERT_ALL:
+            return True
+        if not self.count or not PointSelection.GROW.value <= mode.value <= PointSelection.INVERT.value:
+            return False
+        if not self.path.closed:
+            if mode == PointSelection.PREVIOUS:
+                return not self.chosen[0]
+            if mode == PointSelection.NEXT:
+                return not self.chosen[self.path.count()-1]
+        return True
+
+    def step(mut self, mode: PointSelection):
+        """Update one contour at a time, reading each neighbor before overwriting it."""
+        if not self.can_step(mode):
+            return
+        self.count = 0
+        var start = 0
+        var touched = False
+        for last in range(self.path.count()):
+            touched = touched or self.chosen[last]
+            if last+1 < self.path.count() and not self.path._knots[last].loop:
+                continue
+            if touched or mode == PointSelection.INVERT_ALL:
+                var first = self.chosen[start]
+                var prev = self.chosen[last] if self.path.closed else first
+                for i in range(start,last+1):
+                    var here = self.chosen[i]
+                    var after = first if self.path.closed else here
+                    if i < last:
+                        after = self.chosen[i+1]
+                    var selected = not here
+                    if mode == PointSelection.GROW:
+                        selected = here or prev or after
+                    elif mode == PointSelection.SHRINK:
+                        selected = here and prev and after
+                    elif mode == PointSelection.PREVIOUS:
+                        selected = after and (i < last or self.path.closed)
+                    elif mode == PointSelection.NEXT:
+                        selected = prev and (i > start or self.path.closed)
+                    elif mode == PointSelection.CONTOUR:
+                        selected = True
+                    self.chosen[i] = selected
+                    self.count += Int(selected)
+                    prev = here
+            start = last+1
+            touched = False
 
     def closest(self, x: Float64, y: Float64, radius: Float64, selected: Bool) -> Int:
         var best = radius*radius
