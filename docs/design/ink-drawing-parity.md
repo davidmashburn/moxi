@@ -1387,7 +1387,7 @@ A storage comparison exposed a pre-existing out-of-bounds read. The old convenie
 473. Test cold reload, damaged records, full storage, cross-drawing reuse, replacement and clearing. Check that managing profiles adds no drawing history and that committed widths, undo, redo and editable SVG survive removing a profile.
 474. Verify the portable API, browser flows and native hosts. Document that local slots can be evicted, that the drawing owns its applied widths, and that the error bound describes the saved envelope. A target with few vertices still samples that envelope sparsely.
 
-## Preserve width points on sparse strokes
+## 475–480. Preserve width points on sparse strokes
 
 [Illustrator’s Width tool](https://helpx.adobe.com/illustrator/using/tool-techniques/width-tool.html) lets the artist vary thickness between the ends of a path. In Ink, copying a pronounced pressure peak to a two-point stroke currently samples only the ends. Give artists a choice between keeping the current point count and carrying the profile’s interior changes onto the destination.
 
@@ -1397,3 +1397,14 @@ A storage comparison exposed a pre-existing out-of-bounds read. The old convenie
 478. Use a single undo step for inserted points. Preserve placement, color, layer, paint order and bounds. Keep the smaller width-only edit when no insertions are needed. Journal final widths and insertion positions independently of the library. Validate malformed records before changing the drawing.
 479. Exercise two-point targets, repeated positions, precise reversals, sample and history limits, rollback, cold replay, editable SVG and Pen conversion. Verify that a narrow tip and a broad interior survive closing and reopening without access to the source profile.
 480. Measure the full-size merge in optimized native code. Check actual browser and native controls, the portability boundary and unrelated drawing flows. Describe the storage cost and explain when to use Detail.
+
+## 481–486. Place a width grip between samples
+
+[Illustrator’s Width tool](https://helpx.adobe.com/illustrator/using/tool-techniques/width-tool.html) lets an artist drag on a stroke to create a width point. Ink’s Local tool picks existing samples within 22 screen points. A long straight segment between two pen events leaves most of the stroke unreachable.
+
+481. In Width → Local, let a pen, finger or mouse pick a place on a segment. Project onto the nearest part of the centerline in screen space, respect the existing hit radius and give existing samples a small snap region. Resolve crossings and stationary samples deterministically. Keep taps outside the hit radius inert.
+482. Center the grips on the chosen position and interpolate the original width there. Keep the two-sided drag and scale slider. Let a user start a pull directly on the line and drag out to widen it. Avoid an accidental edit on a tap or small hand movement.
+483. Preserve the existing reach control. On a sparse segment introduce a center point and delimit its influence with interpolated samples at the two reach limits where needed. Work from the original line on every change. Never move a corner or resample the whole drawing.
+484. Preserve the previous placement, percentage and preview on pointer cancellation and stylus takeover. A plain tap must leave Apply disabled at 100%. Discard provisional points on Cancel, on a profile switch or after a failed calculation. Explain when a stroke has no room for a new point.
+485. Reuse the bounded detail transaction for inserted samples, the smaller width-only edit when possible and the existing To ink operation for open Pen paths. Verify single undo, redo, cold restore, saved profile capture and editable SVG.
+486. Check sparse, dense, repeated, reversed and translated strokes, extreme zoom, compact screens, mouse and pen input and the 32,768-sample boundary. Measure the cost of picking the center separately from reshaping at each subsequent motion. Check host builds and portable behavior.
