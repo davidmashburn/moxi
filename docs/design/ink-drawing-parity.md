@@ -1312,3 +1312,22 @@ The visibility index uses bounded pages. The editable document still keeps all i
 433. Preserve the history charges and working limits of existing tools. Verify whole mark transfers, curve indices, clipping, stacking, selections, truncation, redo after a multi-page removal and the first new edit after undo. Do not leave detached geometry in unused capacity.
 434. Compare old and new recovery and SVG output, count memory under load and replay, and check hit tests and offscreen skips. Measure whether any win survives integrated work. Keep the prior representation if the tradeoff is poor.
 435. Run native contracts, portable app and browser workflows and platform builds. Document observed costs and residual risks, including other arrays that can still move. Keep the document format unchanged.
+
+## 436–441. Draw buildings with two vanishing points
+
+[Illustrator’s perspective grid](https://helpx.adobe.com/uk/illustrator/desktop/manage-objects/reshape-transform-objects/about-perspective-drawing.html) offers one, two and three vanishing points and plane controls. [Inkscape’s 3D Box toolbar](https://wiki.inkscape.org/wiki/index.php/3D_Box_Toolbar) distinguishes parallel axes from axes that converge. Start with hand-drawn edges. With one hand on the tablet the artist should be able to switch between both sides of a building and its verticals without leaving the brush. Explicit axis choice makes the very first pressure sample usable. Transforming finished artwork onto perspective planes is separate work.
+
+436. Offer **2-pt** from Point. Keep Left, Right and Up available while drawing. Remember the active direction and the pair during this session, separately from the center shared by Point and Rings. Return to Point and then the normal snapping controls.
+437. Store both finite foci on a common page-space horizon in the portable drawing core. Start at quarter and three-quarter width halfway down the page. Move one focus and adjust both heights in a single drag. Keep the sides ordered, allow off-page foci and make Reset restore the default geometry.
+438. Freeze one axis at contact. Project real and predicted samples through the chosen point, or parallel to the page vertical for Up. Preserve pressure, tilt, eraser routing and unassisted strokes at degenerate starts. Keep guides out of authored geometry, undo history, journals and SVG.
+439. Show the shared horizon, both foci and a restrained preview of the chosen direction. Check page rotation, zoom, an offscreen focus, one-handed controls at 360 points and contrast against the drawing. Cancel a draft without moving either point or inking.
+440. Exercise pressure, placement and direction changes across flips, undo, redo and reopening. Compare the exported stroke coordinates with an independent geometric expectation. Cover the portable contract and real editor in Chrome and WebKit.
+441. Run the native Android pen sequence and Apple builds, check the application boundary and record what still needs physical hardware. Keep camera projection, measuring grids and object warps outside this first drawing aid.
+
+## 442–444. Guard the older in-memory SVG helper on mixed drawings
+
+A storage comparison exposed a pre-existing out-of-bounds read. The old convenience writer reads the first ink vertex of a Pen path, which only has knots. Both streaming exports already handle these paths. Preserve the independent comparison for simple ink while removing the unsafe assumption.
+
+442. Reproduce with a translated two-anchor path among pressure marks. Check which callers depend on the exact historical spelling, shape, alpha or layer order.
+443. Route mixed documents through the existing plain projection where possible. Avoid introducing a dependency cycle, partial output, a second curve renderer or a new platform dependency. Check malformed or empty rows and explicit failure behavior.
+444. Compare plain export with the shipped projection on curves, clips, paint, order and hidden marks. Keep existing tests for older opaque ink, and document which APIs are intended for large exports.
