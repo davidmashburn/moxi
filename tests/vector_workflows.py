@@ -5034,7 +5034,7 @@ def exercise(page, args):
     click("Brushes, Ink","Snapping","Point","Rings")
     capture("rings-idle")
     page.set_viewport_size(dict(width=360,height=720))
-    for label in ("Move","Center","Point","Ruler","Back"):
+    for label in ("Move","Center","Point","Ruler","Oval","Back"):
         expect(button(label)).to_be_in_viewport()
         assert button(label).bounding_box()["width"] >= 44,label
     capture("rings-compact")
@@ -5121,6 +5121,74 @@ def exercise(page, args):
         return max(tips,key=lambda point:point[0])[2]
     assert ring_tip(0) > 4*ring_tip(math.pi/2)
     print("Passed Rings with tapered ends, Steady restoration and Tilt along the tangent")
+
+    # Draw concentric ovals with the page ruler tilted 30 degrees.
+    load(LEAF)
+    source = export()
+    click("Brushes, Ink","Snapping","Ruler","+15°","+15°","Back","Point","Rings","Oval")
+    for w,h in ((320,690),(360,720),(568,320),(1024,768)):
+        page.set_viewport_size(dict(width=w,height=h))
+        for label in ("Wide","Ring ratio","100%","30°","Done"):
+            expect(button(label)).to_be_in_viewport()
+            assert button(label).bounding_box()["width"] >= 44,(w,label)
+        capture(f"oval-{w}")
+    click("100%")
+    expect(button("50%")).to_be_visible()
+    capture("oval-wide")
+    click("Brushes, Ink")
+    def ellipse_points(cx,cy,r,ratio,degrees):
+        t = math.radians(degrees)
+        c,s = math.cos(t),math.sin(t)
+        points = []
+        for i in range(49):
+            a = i*math.tau/48
+            wobble = r+26*math.sin(3*a)
+            u,v = wobble*math.cos(a),wobble*ratio*math.sin(a)
+            points.append((cx+c*u-s*v,cy+s*u+c*v,.2+i/80))
+        return points
+    def on_ellipse(d,cx,cy,r,ratio,degrees):
+        t = math.radians(degrees)
+        c,s = math.cos(t),math.sin(t)
+        pts = discs(d)
+        assert len(pts) >= 49 and pts[0][2] < pts[-1][2],pts
+        for x,y,_ in pts:
+            u,v = (x-cx)*c+(y-cy)*s,(y-cy)*c-(x-cx)*s
+            assert abs(math.hypot(u,v/ratio)-r) < .015,(x,y,u,v,r)
+    guided_pen(ellipse_points(512,382,160,.5,30))
+    wide = export("oval-wide")
+    on_ellipse(paths(wide)[-1],512,326,160,.5,30)
+    click("Brushes, Ink","Wide")
+    nib_value("Ring ratio",0)
+    expect(button("25%")).to_be_visible()
+    capture("oval-tall")
+    click("Done","Move point")
+    page.mouse.click(450,360)
+    click("Brushes, Ink","Mirror","Brushes, Ink")
+    guided_pen(ellipse_points(450,360,127,.25,120))
+    tall = export("oval-tall")
+    assert len(paths(tall)) == len(paths(wide))+2
+    for d,cx,angle in zip(paths(tall)[-2:],(450,574),(120,-120)):
+        on_ellipse(d,cx,304,127,.25,angle)
+    click("Undo")
+    assert export() == wide
+    click("Redo")
+    editable = export(title=EDITABLE)
+    click("Brushes, Ink","Oval","30°","25%")
+    expect(button("100%")).to_be_visible()
+    click("Done","Ruler")
+    expect(page.get_by_role("button", name="0°", exact=True)).to_have_attribute("aria-pressed","true")
+    reload()
+    assert export() == tall
+    load(editable)
+    assert export() == tall
+    click("Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Snapping","Point","Rings","Oval")
+    expect(button("Wide")).to_be_visible()
+    click("100%","Brushes, Ink")
+    guided_pen(ellipse_points(512,382,140,.5,90))
+    on_ellipse(paths(export())[-1],512,326,140,.5,0)
+    click("Undo")
+    assert export() == tall
+    print("Passed rotated oval guides, ratio, tall and wide, center, mirrored pressure, replay and reset")
 
     # Taper by measured distance even with just two pointer positions.
     load(LEAF)

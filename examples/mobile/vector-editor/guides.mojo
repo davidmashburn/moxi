@@ -3,7 +3,7 @@ from std.time import perf_counter_ns
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from moxi_vector.ink import InkSample, LiveInk
-from moxi_vector.stroke_ring import StrokeRing
+from moxi_vector.stroke_ring import StrokeRing, RingShape, MIN_RATIO
 from moxi_vector.stroke_axis import StrokeAxis
 from moxi_vector.studio import Studio
 from moxi_vector.grid import DrawingGrid, GRID_MIN, GRID_MAX
@@ -33,6 +33,11 @@ comptime PLACE_POINT = 766
 comptime CENTER_POINT = 767
 comptime CANCEL_POINT = 768
 comptime RINGS = 769
+comptime OVAL = 770
+comptime RATIO = 771
+comptime QUICK_RATIO = 772
+comptime TALL = 773
+comptime CLOSE_OVAL = 774
 comptime SNAP_INPUT_NS = 750_000
 comptime SNAP_RADIUS = 10
 
@@ -43,6 +48,9 @@ struct Guides(Movable):
     var angle: Int
     var axis: StrokeAxis
     var ring: StrokeRing
+    var oval_panel: Bool
+    var ratio: Int
+    var tall: Bool
     var focus: InkSample
     var draft: InkSample
     var placing: Bool
@@ -60,6 +68,9 @@ struct Guides(Movable):
         self.angle = 0
         self.axis = StrokeAxis()
         self.ring = StrokeRing()
+        self.oval_panel = False
+        self.ratio = 100
+        self.tall = False
         self.focus = InkSample(-1,0,0)
         self.draft = self.focus
         self.placing = False
@@ -175,22 +186,42 @@ struct Guides(Movable):
         elif self.mode == RULER:
             self.axis = StrokeAxis.parallel(contact,self.angle)
         elif self.mode == RINGS:
-            self.ring = StrokeRing.through(contact,self.focus,scale)
+            self.ring = StrokeRing.through(contact,self.focus,scale,self.shape())
 
     def project(self, sample: InkSample, ink: LiveInk, predicted: Bool = False) -> InkSample:
         if self.ring.enabled():
             return self.ring.project(sample,ink,predicted)
         return self.axis.project(sample)
 
+    def shape(self) -> RingShape:
+        return RingShape(self.ratio,self.tall,self.angle)
+
     def accepts(self, id: Int) -> Bool:
         if self.mode == ART:
             return id == RULER or id == POINT
+        if self.mode == RINGS and self.oval_panel:
+            return RATIO <= id <= CLOSE_OVAL or id == LEVEL
+        if self.mode == RINGS and id == OVAL:
+            return True
         if self.mode == POINT or self.mode == RINGS:
             return (id == PLACE_POINT or id == CENTER_POINT or id == EXIT_RULER
                     or id == RULER or id == RINGS or id == POINT)
         return self.mode == RULER and ANGLE <= id <= EXIT_RULER
 
     def ruler_action(mut self, id: Int, value: Float32, width: Float32, height: Float32) -> String:
+        if self.mode == RINGS and (id == OVAL or self.oval_panel):
+            if id == OVAL or id == CLOSE_OVAL:
+                self.oval_panel = id == OVAL
+            elif id == RATIO:
+                self.ratio = MIN_RATIO+Int(h.clamp(value,0,1)*Float32(100-MIN_RATIO)+0.5)
+            elif id == QUICK_RATIO:
+                self.ratio = 50 if self.ratio == 100 else 100
+            elif id == TALL:
+                self.tall = not self.tall
+            elif id == LEVEL:
+                self.angle = 0
+            return String("Ring ratio ",self.ratio,"%")
+        self.oval_panel = False
         if id == EXIT_RULER:
             self.mode = ART
             return "Snap to artwork"
@@ -240,14 +271,22 @@ struct Guides(Movable):
         var x = left+Float32(target.x)*scale
         var y = top+Float32(target.y)*scale
         if self.mode == RINGS:
+            var oval = self.ring.shape if live else self.shape()
+            var c = Float32(oval.c)
+            var s = Float32(oval.s)
+            # Rotate the unscaled ellipse so its outline stays one point thick.
+            h.push_transform(c,s,-s,c,x,y)
             if live:
                 if self.ring.enabled():
                     var r = Float32(self.ring.radius)*scale
-                    h.stroke_ellipse(x-r,y-r,2*r,2*r,1,0x2262D8B0)
+                    var b = r*Float32(oval.ratio)
+                    h.stroke_ellipse(-r,-b,2*r,2*b,1,0x2262D8B0)
             else:
                 for i in range(1,6):
                     var r = Float32(i)*48
-                    h.stroke_ellipse(x-r,y-r,2*r,2*r,1,0x2262D855)
+                    var b = r*Float32(oval.ratio)
+                    h.stroke_ellipse(-r,-b,2*r,2*b,1,0x2262D855)
+            h.pop_transform()
         elif not live:
             # Covers the visible page even when the focus is off screen.
             var span = Float32(max(abs(view.x1-target.x),abs(view.x0-target.x))
@@ -265,9 +304,23 @@ struct Guides(Movable):
 
     def controls(self, x: Float32, y: Float32, rail: Float32, idle: Bool, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, pressure: Bool):
+        if self.mode == RINGS and self.oval_panel:
+            var edge = x+rail
+            h.button(TALL,x,y,54,44,"Tall" if self.tall else "Wide","",h.STYLE_TOOL,panel,paper,14)
+            h.slider(RATIO,x+58,y,rail-226,44,"Ring ratio",Float32(self.ratio-MIN_RATIO)/Float32(100-MIN_RATIO),accent,panel)
+            h.button(QUICK_RATIO,edge-164,y,54,44,String(self.ratio,"%"),"",h.STYLE_TOOL,panel,paper,14)
+            h.button(LEVEL,edge-106,y,52,44,String(self.angle,"°"),"",h.STYLE_TOOL,panel,paper,14)
+            h.button(CLOSE_OVAL,edge-50,y,50,44,"Done","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(TALL,idle,self.tall)
+            h.control_state(RATIO,idle,False)
+            h.control_state(QUICK_RATIO,idle,False)
+            h.control_state(LEVEL,idle,False)
+            h.control_state(CLOSE_OVAL,idle,False)
+            return
         if self.mode == POINT or self.mode == RINGS:
-            var cell = (rail+4)/5
-            for i in range(5):
+            var count = 6 if self.mode == RINGS else 5
+            var cell = (rail+4)/Float32(count)
+            for i in range(count):
                 var key = Int32(EXIT_RULER)
                 var label = String("Back")
                 if i == 0:
@@ -282,6 +335,9 @@ struct Guides(Movable):
                 elif i == 3:
                     key = RULER
                     label = "Ruler"
+                elif i == 4 and self.mode == RINGS:
+                    key = OVAL
+                    label = "Oval"
                 h.button(key,x+cell*Float32(i),y,cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(key,idle,False)
             return

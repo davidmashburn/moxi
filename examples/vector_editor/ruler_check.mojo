@@ -1,7 +1,7 @@
 """Drawing constraints preserve the input stream and require no artwork lookup."""
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkSample, InkBrush, LiveInk
-from moxi_vector.stroke_ring import StrokeRing
+from moxi_vector.stroke_ring import StrokeRing, RingShape
 from moxi_vector.stroke_axis import StrokeAxis
 
 
@@ -48,8 +48,56 @@ def rings() raises:
     print("Million circular samples ns",perf_counter_ns()-start,"checksum",total)
 
 
+def ovals() raises:
+    var center = InkSample(0,15,-20)
+    var shape = RingShape(50)
+    var contact = InkSample(1,115,-20,0.3)
+    var ring = StrokeRing.through(contact,center,1,shape)
+    var live = LiveInk()
+    live.begin()
+    assert live.append(contact)
+    assert ring.radius == 100
+    var end = ring.project(InkSample(2,15,140,0.6),live)
+    assert end.x == 15 and end.y == 30 and end.pressure == 0.6
+    assert not StrokeRing.through(InkSample(1,15,-19),center,1,shape).enabled()
+    assert StrokeRing.through(InkSample(1,15,-19),center,2,shape).radius == 2
+    assert RingShape(10).ratio == 0.25 and RingShape(110).ratio == 1
+    for angle in range(-90,91,15):
+        for orientation in range(2):
+            for ratio in range(25,101,25):
+                var s = RingShape(ratio,orientation == 1,angle)
+                for size in range(10,1011,500):
+                    var r = Float64(size)
+                    var a = InkSample(1,center.x+r*s.c,center.y+r*s.s)
+                    var guide = StrokeRing.through(a,center,3,s)
+                    assert abs(r-guide.radius) < 1e-9
+                    live.begin()
+                    assert live.append(a)
+                    # Independent 3:4:5 triangle in the ellipse frame.
+                    var b = guide.project(InkSample(2,center.x+6*s.c-8*s.s*s.ratio,
+                                                  center.y+6*s.s+8*s.c*s.ratio),live)
+                    var u = (b.x-center.x)*s.c+(b.y-center.y)*s.s
+                    var v = (b.y-center.y)*s.c-(b.x-center.x)*s.s
+                    assert abs(u-r*0.6) < 1e-9 and abs(v-r*0.8*s.ratio) < 1e-9
+                    assert live.append(b)
+                    var c = guide.project(InkSample(3,center.x-8*s.c-6*s.s*s.ratio,
+                                                     center.y-8*s.s+6*s.c*s.ratio),live)
+                    assert abs(c.x-(center.x-0.8*r*s.c-0.6*r*s.s*s.ratio)) < 1e-9
+                    assert abs(c.y-(center.y-0.8*r*s.s+0.6*r*s.c*s.ratio)) < 1e-9
+    live.begin()
+    assert live.append(contact)
+    ring = StrokeRing.through(contact,center,1,RingShape(40,False,30))
+    var total: Float64 = 0
+    var start = perf_counter_ns()
+    for i in range(1_000_000):
+        var q = ring.project(InkSample(i+2,Float64(i%727)+35,-Float64(i%113)),live)
+        total += q.x+q.y
+    print("Million oval samples ns",perf_counter_ns()-start,"checksum",total)
+
+
 def main() raises:
     rings()
+    ovals()
     var contact = InkSample(1,-130,273,0.25,0.25)
     var move = InkSample(2,370,173,0.75,1.25)
     assert StrokeAxis().project(move).y == 173

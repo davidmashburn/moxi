@@ -52,6 +52,14 @@ Start within two screen points of the center for freehand. During a guided strok
 
 Rings temporarily bypasses smoothing and Steady so the sampled positions stay on the circle. Widely spaced samples can leave visible straight edges between them. Draw slowly for a smoother arc. Use the Ellipse shape for a complete geometric circle. Only the brush marks appear in the saved drawing.
 
+## Trace nested ellipses
+
+Open **Rings → Oval**. Tap **100%** to start at half height, or drag the slider to set the short axis from 25% to 100% of the long axis. Tap the percentage again for circles. **Wide** switches to **Tall** and vice versa. You can draw directly with the settings open. **Done** brings back the center and guide controls.
+
+To tilt the ellipses, choose **Ruler**, change the angle, then choose **Back → Point → Rings**. Both tools share this angle. Tap the degree value in Oval to level them. The center, proportions and angle stay fixed as you lift and draw another arc. They reset when you reopen the document.
+
+The two-point center zone stays circular. The quarter-turn limit applies after stretching the ellipse into a circle. Blue outlines use one rotated ellipse per ring at any zoom. Saved pressure, taper and tilt work as on a circular guide.
+
 ## Tune a pressure brush
 
 Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Min** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum and linear pressure, turns speed and Steady off and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.

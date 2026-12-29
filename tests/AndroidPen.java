@@ -49,6 +49,17 @@ public final class AndroidPen extends Instrumentation {
         event(tool,MotionEvent.ACTION_MOVE,.50f,history ? .35f : y,pressure,history);
         event(tool,cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP,.80f,y,0,false);
     }
+    private void traceRing() {
+        float ringRadius = .12f*height/width;
+        event(PEN,MotionEvent.ACTION_DOWN,.50f+ringRadius,.50f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f+ringRadius,.62f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f,.75f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.75f,0,false);
+        click("Brushes, Ink");
+        click("Back");
+        click("Snapping");
+        click("Brushes, Ink");
+    }
     private int ink(float y) {
         view.draw(new Canvas(pixels));
         int dark = 0;
@@ -336,16 +347,19 @@ public final class AndroidPen extends Instrumentation {
         click("Move",true);
         event(PEN,MotionEvent.ACTION_DOWN,.50f,.50f,.7f,false);
         event(PEN,MotionEvent.ACTION_UP,.50f,.50f,0,false);
-        float ringRadius = .12f*height/width;
-        event(PEN,MotionEvent.ACTION_DOWN,.50f+ringRadius,.50f,.7f,false);
-        event(PEN,MotionEvent.ACTION_MOVE,.50f+ringRadius,.62f,.7f,false);
-        event(PEN,MotionEvent.ACTION_MOVE,.50f,.75f,.7f,false);
-        event(PEN,MotionEvent.ACTION_UP,.50f,.75f,0,false);
-        click("Brushes, Ink");
-        click("Back");
-        click("Snapping");
-        click("Brushes, Ink");
+        traceRing();
         check(ink(.62f) > 0 && ink(.75f) == 0,"Rings missed the contact radius");
+        click("Undo");
+        click("Brushes, Ink");
+        click("Snapping");
+        click("Point");
+        click("Rings");
+        click("Oval");
+        click("100%");
+        click("Done");
+        click("Brushes, Ink");
+        traceRing();
+        check(ink(.51f) > 0 && ink(.65f) == 0,"Oval missed the half-height radius");
         click("Undo");
         click("Brushes, Ink");
         click("Tilt");
@@ -498,7 +512,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, Rings, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {
