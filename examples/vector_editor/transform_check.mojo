@@ -5,6 +5,7 @@ from std.math import sin, cos
 from std.memory import bitcast
 from std.sys import argv, size_of
 from std.time import perf_counter_ns
+from moxi_vector.symmetry import Mirror
 from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath, BezierKnot, BezierKind, encode_bezier
 from moxi_vector.studio import Studio, Mark, LayerStyle, Translation, Placement
@@ -599,7 +600,37 @@ def stretch() raises:
     print("Passed independent axes, reflection, both shears, inverse, weights, controls and replay")
 
 
+def reflections() raises:
+    var x = Float64(320)
+    var y = Float64(240)
+    for angle in range(-90,91):
+        var m = Affine.reflection(x,y,Float64(angle))
+        var image = Mirror.Y.image(1,x,y,angle)
+        var p = m.point(x+70,y-40)
+        close(p.x,x+70*image.a-40*image.c)
+        close(p.y,y+70*image.b-40*image.d)
+        var q = m.point(p.x,p.y)
+        close(q.x,x+70)
+        close(q.y,y-40)
+        var radians = Float64(angle)*3.141592653589793/180
+        var a = x+120*cos(radians)
+        var b = y+120*sin(radians)
+        var fixed = m.point(a,b)
+        close(fixed.x,a)
+        close(fixed.y,b)
+        var dx = p.x-x
+        var dy = p.y-y
+        close(dx*dx+dy*dy,6500)
+        assert m.width(22) == 22
+    var vertical = Affine.reflection(x,y,90).point(390,200)
+    var diagonal = Affine.reflection(x,y,45).point(390,200)
+    assert vertical.x == 250 and vertical.y == 200
+    assert diagonal.x == 280 and diagonal.y == 310
+    print("PASS reflection, fixed axis, involution, lengths and brush symmetry")
+
+
 def main() raises:
+    reflections()
     stretch()
     originals()
     contracts()

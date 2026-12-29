@@ -6869,6 +6869,90 @@ def exercise(page, args):
     assert len(paths(export()))==2
     print("Passed arbitrary pivot, recenter, width policy, cancel, apply, copy, undo and replay")
 
+    # Reflect a motif around its whole painted bounds or a line through the page.
+    wing = SVG+b'<path fill="#1C8875" d="M400 280H440L400 320Z"/></svg>'
+    for side, points in (("",[480,280,440,280,480,320]),
+                         ("Left",[400,280,360,280,400,320]),
+                         ("Top",[400,280,440,280,400,240]),
+                         ("Bottom",[400,360,440,360,400,320])):
+        load(wing)
+        initial = export()
+        click("Edit","Box","Select all","Transform","Mirror")
+        if side:
+            click(side)
+        click("Copy")
+        pair = paths(export())
+        assert len(pair)==2 and pair[0] == paths(initial)[0]
+        check_close(numbers(pair[1]),points)
+        click("Undo")
+        assert export()==initial
+
+    painted = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="400" y1="150" x2="550" y2="150">'
+               b'<stop offset="0" stop-color="#ED6240"/><stop offset="1" stop-color="#4C32BA"/></linearGradient></defs>'
+               b'<path fill="url(#g)" fill-rule="evenodd" d="M400 120C450 90 510 110 550 220L400 200Z M420 140H460V170H420Z"/>'
+               b'<path fill="none" stroke="#175842" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M478 165Q510 175 510 185"/></svg>')
+    load(painted)
+    initial = export()
+    click("Edit","Box","Select all","Transform","Mirror","45°","Page")
+    expect_guide(507,377,10,10,8)
+    page.mouse.click(300,306)
+    expect_guide(295,301,10,10,8)
+    click("Radial","Mirror")
+    expect_guide(295,301,10,10,8)
+    capture("mirror-selection")
+    click("Copy")
+    result = export("mirror-wing")
+    pair = paths(result)
+    assert len(pair)==4 and pair[:2]==paths(initial)
+    for original, reflected in zip(pair[:2],pair[2:]):
+        values = numbers(original)
+        check_close(numbers(reflected),[n for x,y in zip(values[::2],values[1::2]) for n in (y+50,x-50)])
+    gradients = ET.fromstring(result).findall(".//{*}linearGradient")
+    assert len(gradients)==2
+    check_close([float(gradients[1].get(k)) for k in ("x1","y1","x2","y2")],[200,350,200,500])
+    reload()
+    assert export()==result
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export()==result
+    click("Edit")
+    page.mouse.click(170,406)
+    click("Delete selection")
+    assert len(paths(export()))==3
+
+    load(wing)
+    initial = export()
+    click("Edit","Box","Select all","Transform","Mirror","135°","90°","Center")
+    expect_guide(415,351,10,10,8)
+    nib_value("Mirror axis in degrees",0.25)
+    click("Decrease angle","Increase angle","Increase angle","Apply")
+    changed = export()
+    assert len(paths(changed))==1
+    c,s = math.cos(math.radians(92)), math.sin(math.radians(92))
+    check_close(numbers(paths(changed)[0]),[v for x,y in ((-20,-20),(20,-20),(-20,20))
+                                          for v in (420+x*c+y*s,300+x*s-y*c)])
+    reload()
+    assert export()==changed
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    assert export()==changed
+
+    load(painted)
+    page.set_viewport_size(dict(width=360,height=780))
+    click("Edit","Box","All","Transform","Mirror","Right","0°")
+    expect(button("Decrease angle")).to_be_disabled()
+    for name in ("Mirror","Along","Left","Bottom","90°","Increase angle","Center","Page","Apply","Copy"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    capture("mirror-selection-compact")
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed mirror edges, placement, angle, stroke and gradient reflection, independent edit and replay")
+
     # Pick an independent radial center. Open sweeps include both ends.
     pointer = SVG + b'<path fill="#1C8875" d="M400 280H440L400 320Z"/></svg>'
     for ccw in (False,True):

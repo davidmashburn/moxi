@@ -76,6 +76,13 @@ struct Affine(ImplicitlyCopyable):
             var radians = self.angle*(3.14159265358979323846/180)
             self._cos, self._sin = cos(radians), sin(radians)
 
+    @staticmethod
+    def reflection(x: Float64, y: Float64, degrees: Float64) raises -> Self:
+        """Reflect across a line measured clockwise from the page X axis."""
+        # R(theta) diag(1,-1) R(-theta) = R(2 theta) diag(1,-1).
+        # Keep this decomposed form for the ordinary affine history record.
+        return Self(2*degrees,1,x,y,WidthPolicy.KEEP,axes=Axes(1,-1,0,False))
+
     def identity(self) -> Bool:
         return (self.axes.identity() and self.angle == 0 and self.scale == 1
                 and self.translate_x == 0 and self.translate_y == 0)

@@ -7,6 +7,7 @@ from moxi_vector.bezier import BezierKind
 from moxi_vector.radial_layout import RadialLayout, MIN_TOTAL, MAX_TOTAL, FULL_TURN
 from moxi_vector.repeat_grid import Grid, GridFlip, Stagger, GRID_LIMIT, MIN_GAP, MAX_GAP
 from moxi_vector.affine import Affine, WidthPolicy, Axes
+import mirror_panel as mp
 import along_panel as ap
 from along import candidates, MAX_SELECTION
 from transform import selection_bounds
@@ -76,6 +77,7 @@ struct TransformPanel(Movable):
     var vertices: Int
     var mode: Int
     var grid: Grid
+    var axis: mp.Axis
     var radial: RadialLayout
     var page_x: Float64
     var page_y: Float64
@@ -105,6 +107,7 @@ struct TransformPanel(Movable):
         self.page_x = width/2
         self.page_y = height/2
         self.radial = RadialLayout(self.page_x,self.page_y)
+        self.axis = mp.Axis(self.box.x1,self.pivot_y,90)
         self.total = 8
         self.along = False
         if 2 <= len(slots) <= MAX_SELECTION:
@@ -115,7 +118,7 @@ struct TransformPanel(Movable):
         self.slots = slots^
 
     def editable(self) -> Bool:
-        return self.mode == SINGLE or self.mode == STRETCH
+        return self.mode == SINGLE or self.mode == STRETCH or self.mode == mp.SHOW
 
     def changed(self) -> Bool:
         if self.mode == RADIAL:
@@ -128,6 +131,8 @@ struct TransformPanel(Movable):
         return 142 if self.mode == SINGLE else 192
 
     def matrix(self) raises -> Affine:
+        if self.mode == mp.SHOW:
+            return self.axis.matrix()
         if self.mode == STRETCH:
             var axes = Axes(Float64(self.x_percent)/100,Float64(self.y_percent)/100,
                             Float64(self.shear),self.vertical)
@@ -138,8 +143,10 @@ struct TransformPanel(Movable):
             WidthPolicy.SCALE if self.widths else WidthPolicy.KEEP)
 
     def action(mut self, id: Int32, x: Float32):
-        if id == RADIAL or id == SINGLE or id == GRID or id == STRETCH:
+        if id == RADIAL or id == SINGLE or id == GRID or id == STRETCH or id == mp.SHOW:
             self.mode = Int(id)
+        elif self.mode == mp.SHOW:
+            self.axis.action(Int(id),x,self.box,self.page_x,self.page_y)
         elif self.mode == GRID:
             if id == FEWER_COLUMNS and self.grid.columns > 1 and self.grid.total() > 2:
                 self.grid.columns -= 1
@@ -246,14 +253,14 @@ struct TransformPanel(Movable):
             return
         var y0 = bottom-Float32(self.panel_height())
         h.rect(x-8,y0-7,rail+16,bottom-y0+9,14,chrome)
-        var modes = 5 if self.along else 4
+        var modes = 6 if self.along else 5
         var tab = (rail+4)/Float32(modes)
         for i in range(modes):
-            var mode = Int32(SINGLE if i == 0 else (STRETCH if i == 1 else (RADIAL if i == 2 else (GRID if i == 3 else ap.SHOW))))
+            var mode = Int32(SINGLE if i == 0 else (STRETCH if i == 1 else (RADIAL if i == 2 else (GRID if i == 3 else (mp.SHOW if i == 4 else ap.SHOW)))))
             var chosen = self.mode == Int(mode)
             var first = "Rotate & scale" if tab >= 128 else "Rotate"
             h.button(mode,x+Float32(i)*tab,y0,tab-4,44,
-                     first if i == 0 else ("Stretch" if i == 1 else ("Radial" if i == 2 else ("Grid" if i == 3 else "Along"))),"",h.STYLE_TOOL,
+                     first if i == 0 else ("Stretch" if i == 1 else ("Radial" if i == 2 else ("Grid" if i == 3 else ("Mirror" if i == 4 else "Along")))),"",h.STYLE_TOOL,
                      accent if chosen else panel,chrome if chosen else paper,15)
             h.control_state(mode,True,chosen)
         h.button(COPY,right-side,bottom+8,side,44,"Copy","",h.STYLE_TOOL,accent,chrome,15)
@@ -331,6 +338,10 @@ struct TransformPanel(Movable):
                 distance = "Pick center"
             h.text(11,x+side+5,bottom+8,rail-2*side-10,44,distance^,14,align=h.ALIGN_CENTER,color=paper)
             return
+        if self.mode == mp.SHOW:
+            self.axis.controls(x,bottom,rail,side,chrome,panel,paper,accent)
+            h.button(APPLY,x+3*(side+4),bottom+8,side,44,"Apply","",h.STYLE_TOOL,accent,chrome,15)
+            return
         if self.mode == STRETCH:
             self.stretch_controls(x,bottom,rail,chrome,panel,paper,accent)
         for row in range(2 if self.mode == SINGLE else 0):
@@ -392,6 +403,10 @@ struct TransformPanel(Movable):
         if self.mode != GRID:
             var cx = x+zoom*Float32(self.radial.x if self.mode == RADIAL else self.pivot_x)
             var cy = y+zoom*Float32(self.radial.y if self.mode == RADIAL else self.pivot_y)
+            if self.mode == mp.SHOW:
+                cx = x+zoom*Float32(self.axis.x)
+                cy = y+zoom*Float32(self.axis.y)
+                self.axis.guide(x,y,zoom,2*zoom*Float32(self.page_x+self.page_y))
             h.ellipse(cx-5,cy-5,10,10,0xFFFFFFFF)
             h.ellipse(cx-3,cy-3,6,6,GHOST)
         try:

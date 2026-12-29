@@ -81,6 +81,8 @@ def references():
                  +''.join(f'<line x1="{a}" y1="304" x2="{b}" y2="304" stroke="#202332" stroke-width="22" stroke-linecap="round"/>'
                           for a,b in ((100,385),(924,639))))
     loop = blob+'<rect x="300" y="244" width="400" height="205" fill="none" stroke="#202332" stroke-width="22" stroke-linejoin="round"/>'
+    wing = ('<path fill="url(#g)" fill-rule="evenodd" d="M400 120C450 90 510 110 550 220L400 200Z M420 140H460V170H420Z"/>'
+            '<path fill="none" stroke="#175842" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M478 165Q510 175 510 185"/>')
     return {
         "layer-blend": ('<rect x="100" y="100" width="400" height="260" fill="#805030"/>'
                         '<g style="mix-blend-mode:multiply">'
@@ -480,6 +482,9 @@ def references():
         "opacity": '<g opacity=".49">'+"".join(ART)+"</g>",
         "key": translate(ART[0],68,-120)+ART[1]+translate(ART[2],-38,-180),
         "arranged": translate(ART[0],0,60)+translate(ART[1],-15,180)+ART[2],
+        "mirror-wing": ('<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="400" y1="150" x2="550" y2="150">'
+                        '<stop offset="0" stop-color="#ED6240"/><stop offset="1" stop-color="#4C32BA"/></linearGradient></defs>'
+                        +wing+'<g transform="matrix(0 1 1 0 50 -50)">'+wing+'</g>'),
         "fan-cw": '<path fill="#1c8875" d="M400 280H440L400 320Z M320 400V440L280 400Z M200 320H160L200 280Z"/>',
         "fan-ccw": '<path fill="#1c8875" d="M400 280H440L400 320Z M280 200V160L320 200Z M200 320H160L200 280Z"/>',
         "fan-upright": ''.join(translate('<path fill="#1c8875" d="M280 280H320L280 320Z"/>',x,y)

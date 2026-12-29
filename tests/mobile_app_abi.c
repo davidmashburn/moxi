@@ -1783,6 +1783,14 @@ int main(void) {
     assert(!frame(0) && (ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_DUPLICATE)));
     moxi_app_input(MOXI_APP_ACTION, 159, 0, 0);
     assert(!frame(0) && ink_records == 18 && ink_keys == moxi_ink_command_mask(MOXI_INK_COMMAND_ESCAPE));
+    // Preview an angled mirror on the touch surface. Leaving it must
+    // preserve the rotation pivot, selection, and available history.
+    moxi_app_input(MOXI_APP_ACTION, 709, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 51, 145, 280);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 51, 145, 280);
+    moxi_app_input(MOXI_APP_ACTION, 718, .25f, 0);
+    assert(!frame(0) && ink_records == 18 && cubic_count > 32);
+    moxi_app_input(MOXI_APP_ACTION, 170, 0, 0);
     moxi_app_input(MOXI_APP_ACTION, 165, 0, 0);
     moxi_app_input(MOXI_APP_ACTION, 164, 0, 0);
     assert(!frame(0) && ink_records == 18);

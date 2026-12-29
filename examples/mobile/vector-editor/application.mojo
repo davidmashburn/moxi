@@ -76,6 +76,7 @@ import recovery as log
 import space_label as room
 import replica
 import transform
+import mirror_panel as mp
 import transform_panel as tp
 from patterns import RepeatDraft
 from trace_copy import TraceCopy
@@ -995,6 +996,8 @@ struct App(h.HostedApp):
         elif self.transform_draft:
             var mode = self.transform_draft.value().mode
             title = "Grid repeat" if mode == tp.GRID else ("Tap to set center" if mode == tp.RADIAL else "Tap to set pivot")
+            if mode == mp.SHOW:
+                title = "Tap to move axis"
         elif self.choosing_match:
             title = "Match first selected object" if selection_size > 1 else "Select same on this layer"
         elif self.matching:
@@ -2904,6 +2907,10 @@ struct App(h.HostedApp):
             return
         var p = self.page.sample(1,x,y)
         if p.valid():
+            if self.transform_draft.value().mode == mp.SHOW:
+                self.transform_draft.value().axis.x = p.x
+                self.transform_draft.value().axis.y = p.y
+                return
             if self.transform_draft.value().mode == tp.RADIAL:
                 self.transform_draft.value().radial.x = p.x
                 self.transform_draft.value().radial.y = p.y

@@ -80,6 +80,12 @@ To draw a face at a tilt, open **Brushes** and tap **Mirror**. Tap **Place** and
 
 Open **Brushes** and tap **Mirror** to cycle through **Flip X**, **Flip Y**, **Both** and off. Try **Both** with Pencil in a corner of the page. The guides and reflected preview follow the gesture. On lift each reflection becomes an independent object. Undo removes the whole gesture. Symmetry applies to brushes, freehand Fill and Pencil. Pen, Shape and erasing work normally. When the reflections exceed capacity Ink tries to keep the source alone.
 
+## Reflect a finished selection
+
+Draw one wing, then use **Edit → Box → Transform → Mirror**. Ink places a blue line at the right edge of the whole selection, including the strokes. **Left** and **Right** set a vertical axis. **Top** and **Bottom** set a horizontal one. Tap on the page to move the line to the body of the butterfly. **Center** runs it through the middle of the selection and **Page** through the middle of the sheet. Neither changes its angle.
+
+Use a preset, drag the angle slider or tap **−** and **+** for one-degree steps. Angles run clockwise from horizontal. At 45° the line slopes down to the right. **Copy** adds the other wing. **Apply** replaces the first. Each command takes one undo step. The halves stay independently editable, so a spot added later appears only on the wing you edit. Ink reflects everything you selected, including parts across the line. For a reflection as you draw, use **Brushes → Mirror** instead.
+
 ## Turn a stroke into a shape
 
 In **Edit → Nodes**, tap a short Pen or Pencil stroke and choose **Outline**. A flat **Butt** end stops on the anchor. **Round cap** and **Square** extend half the stroke width beyond it. Choose **Round join**, **Bevel** or **Miter** at corners. Miter switches to bevel where the tip would exceed the selected limit, initially four times the stroke width measured across the join. A closed stroke makes a ring with a transparent center. Choose **Inside** to preserve the outside dimensions of a badge or **Outside** to leave the whole interior clear. **Center** puts half the width on each side. Inside and Outside accept widths through 128 page units. Reversing the path preserves the selected side.
