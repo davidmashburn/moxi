@@ -916,7 +916,7 @@ struct App(h.HostedApp):
             return keep_loading or exporting or self.pending_total > 0
         if self.guides.placing:
             shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
-            var prompt = String("Place ring center" if self.guides.mode == guide_ui.RINGS else "Place vanishing point")
+            var prompt = self.guides.placement_prompt()
             h.text(1,12,top,width-110,44,prompt,15,weight=h.WEIGHT_BOLD,color=PAPER)
             h.button(guide_ui.CANCEL_POINT,width-90,top,82,44,"Cancel","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.end()
@@ -4877,7 +4877,8 @@ struct App(h.HostedApp):
     def place_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
                     begin: Bool, end: Bool, cancel: Bool):
         if begin:
-            if (not self.paper_top <= y < self.paper_bottom or not self.page.contains(x,y)
+            if (not self.paper_top <= y < self.paper_bottom
+                    or (self.guides.mode != guide_ui.TWO_POINT and not self.page.contains(x,y))
                     or (self.guides.dragging and (self.stylus or not pen))):
                 return
             self.guides.dragging = True
@@ -4889,12 +4890,7 @@ struct App(h.HostedApp):
         if cancel or not sample.valid():
             self.guides.cancel_point()
             return
-        sample.x = max(0.0,min(sample.x,Float64(self.page.width)))
-        sample.y = max(0.0,min(sample.y,Float64(self.page.height)))
-        self.guides.draft = sample
-        if end:
-            self.guides.focus = sample
-            self.guides.cancel_point()
+        self.guides.place(sample,self.page.width,self.page.height,self.page.scale,end)
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         if kind == h.MEMORY_PRESSURE:

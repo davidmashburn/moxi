@@ -5,7 +5,7 @@ from moxi_vector.symmetry import Mirror
 from moxi_vector.widths import WIDTH_LIMIT
 from moxi_vector.ring_detail import RingDetail
 from moxi_vector.stroke_ring import StrokeRing, RingShape
-from moxi_vector.stroke_axis import StrokeAxis
+from moxi_vector.stroke_axis import Bearing, Perspective, StrokeAxis
 
 
 def rings() raises:
@@ -217,7 +217,43 @@ def refinement() raises:
     assert total == 0
 
 
+def perspective() raises:
+    var pair = Perspective(1024,652)
+    assert pair.left == 256 and pair.right == 768 and pair.horizon == 326
+    var p = InkSample(7,500,200,0.35,1.125)
+    var sample = InkSample(8,660,500,0.8,1.250)
+    var left = pair.axis(p,1)
+    var draft = pair.moved(InkSample(1,900,10),2)
+    assert draft.left == 756 and draft.right == 768 and draft.horizon == 10
+    assert pair.left == 256 and pair.horizon == 326
+    pair = pair.moved(InkSample(1,-150,180),1)
+    assert pair.left == -150 and pair.focus(Bearing.RIGHT).y == 180
+    assert not pair.axis(pair.focus(Bearing.LEFT),1).enabled
+    pair.bearing = Bearing.RIGHT
+    pair = pair.moved(InkSample(2,1290,-12),1)
+    assert pair.right == 1290 and pair.focus(Bearing.LEFT).y == -12
+    assert pair.moved(InkSample(2,-999,5),0.5).right == -102
+    assert pair.moved(InkSample(2,2e12,0),1).horizon == -12
+    var q = pair.axis(p,2).project(sample)
+    assert abs((q.x-p.x)*(-12-p.y)-(q.y-p.y)*(1290-p.x)) < 1e-8
+    assert q.id == 8 and q.pressure == 0.8 and q.time == 1.250
+    pair.bearing = Bearing.UP
+    assert pair.moved(p,1).right == 1290
+    var upright = pair.axis(p,1)
+    assert upright.project(sample).x == 500 and upright.project(sample).y == 500
+    # The original bearing is independent of later moves and switches.
+    q = left.project(sample)
+    assert abs((q.x-p.x)*(326-p.y)-(q.y-p.y)*(256-p.x)) < 1e-8
+    var ink = LiveInk(InkBrush(10,0))
+    ink.begin()
+    assert ink.append(p)
+    assert ink.append_prediction(q)
+    assert ink.append(upright.project(sample))
+    assert len(ink.samples) == 2 and ink.samples[1].x == 500
+
+
 def main() raises:
+    perspective()
     rings()
     refinement()
     ovals()

@@ -343,6 +343,28 @@ public final class AndroidPen extends Instrumentation {
         click("Brushes, Ink");
         click("Snapping");
         click("Point");
+        click("2-pt");
+        click("Right");
+        click("Move");
+        event(PEN,MotionEvent.ACTION_DOWN,.70f,.55f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.85f,.45f,0,false);
+        click("Brushes, Ink");
+        click("Left");
+        click("Brushes, Ink");
+        event(PEN,MotionEvent.ACTION_DOWN,.80f,.45f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f,.65f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.20f,.65f,0,false);
+        click("Brushes, Ink");
+        click("Back");
+        click("Back");
+        click("Snapping");
+        click("Brushes, Ink");
+        check(ink(.45f) > 0 && ink(.65f) == 0,"Left point missed the shared horizon");
+        click("Undo");
+        check(ink(.45f) == 0,"Editing the horizon left a mark");
+        click("Brushes, Ink");
+        click("Snapping");
+        click("Point");
         click("Rings");
         click("Move",true);
         event(PEN,MotionEvent.ACTION_DOWN,.50f,.50f,.7f,false);
@@ -522,7 +544,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

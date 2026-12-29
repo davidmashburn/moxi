@@ -44,6 +44,12 @@ Choose **Move point** (**Move** on smaller screens). Tap or drag to position the
 
 This is one vanishing point for pressure brushes. There are no additional horizon points, perspective planes or automatic changes to existing artwork. The point and its reference lines disappear when you reopen the drawing. The strokes remain editable.
 
+## Draw in two-point perspective
+
+For a street corner, open **Brushes → Snapping → Point → 2-pt**. Start at the corner and draw a roofline toward the **Left** crosshair. Switch to **Right** for the other roofline and **Up** for a vertical edge. Draw in either direction. You can leave the controls open while sketching. Up stays vertical on the page when you rotate the view.
+
+Select **Left** or **Right**, tap **Move** and drag the point. Both points follow the horizon up or down. You can drag beyond the page edge. The handles stop short of crossing. Use **Cancel** or Escape to keep the old horizon. **Reset** restores the two points halfway up the page and selects Left. **Back** returns to the separate single point. Only the strokes are saved.
+
 ## Draw concentric arcs
 
 With a pressure brush, open **Brushes → Snapping → Point → Rings**. The five blue circles show the center and scale. Start anywhere between them or beyond them. The single circle that appears under your pen passes through the spot where you touched down. Draw part of a circle, reverse direction or bring the pen back to the start. Lift and touch down at another distance to change the radius. Use **Move point** or **Center** to move the shared center for both Rings and Point.

@@ -4999,6 +4999,94 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed vanishing point, cancellation, palm transfer, mirror, pressure, zoom, rotation and replay")
 
+    def expect_moving_point(x,y):
+        # Only the active crosshair turns purple while placing a point.
+        page.wait_for_function("""([x,y]) => {
+            const p = document.querySelector('canvas').getContext('2d').getImageData(x-12,y-12,24,24).data;
+            let count = 0;
+            for (let i=0; i<p.length; i+=4) if (p[i]-p[i+1]>60 && p[i+2]-p[i+1]>60) count++;
+            return count >= 24;
+        }""",arg=[x,y])
+
+    # Both walls share a horizon. The independent Point center survives.
+    load(LEAF)
+    source = export()
+    click("Brushes, Ink","Snapping","Point","Move point")
+    page.mouse.click(405,330)
+    click("Brushes, Ink","2-pt")
+    expect(button("Left")).to_have_attribute("aria-pressed","true")
+    expect_guide(244,370,24,24,24)
+    capture("perspective-left")
+    click("Right","Move")
+    page.mouse.move(665,210)
+    page.mouse.down()
+    page.mouse.move(852,248)
+    expect_moving_point(852,248)
+    capture("perspective-draft")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(button("Undo")).to_be_disabled()
+    assert export() == source
+    drag(514,275,690,450)
+    converges(line_points(paths(export())[-1]),768,326)
+    click("Undo","Brushes, Ink","Move")
+    drag(730,322,855,255)
+    expect(button("Undo")).to_be_disabled()
+    guided_pen([(460,432,.2),(571,410,.9),(644,357,.7),(760,265,.4)])
+    right = export("perspective-pressure")
+    rays = discs(paths(right)[-1])
+    assert len(rays) == 4 and rays[0][2] < rays[1][2],rays
+    converges([(x,y) for x,y,_ in rays],855,199)
+    click("Brushes, Ink","Left")
+    expect_guide(244,243,24,24,24)
+    drag(460,432,240,285)
+    expect(button("Left")).to_have_attribute("aria-pressed","true")
+    click("Up")
+    expect(button("Move")).to_be_disabled()
+    drag(460,432,399,284)
+    capture("perspective-up")
+    click("Brushes, Ink")
+    building = export("perspective-building")
+    converges(line_points(paths(building)[-2]),256,199)
+    assert all(x == 460 for x,_ in line_points(paths(building)[-1]))
+    click("Undo")
+    assert len(paths(export())) == len(paths(right))+1
+    click("Redo")
+    assert export() == building
+    click("Brushes, Ink","Reset","Back","Brushes, Ink")
+    drag(240,350,470,430)
+    converges(line_points(paths(export())[-1]),405,274)
+    click("Undo","Brushes, Ink","2-pt","Mirror","Brushes, Ink")
+    drag(380,228,571,350)
+    reflected = export()
+    for d,cx in zip(paths(reflected)[-2:],(256,768)):
+        converges(line_points(d),cx,326)
+    editable = export(title=EDITABLE)
+    reload()
+    assert export() == reflected
+    load(editable)
+    assert export() == reflected
+    # At +90°, x=100 sits in the margin below the rotated page.
+    click("Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Snapping","Point","2-pt","Move")
+    page.mouse.click(100,245)
+    expect(button("Undo")).to_be_disabled()
+    drag(585,450,370,307)
+    converges(line_points(paths(export())[-1]),375,738)
+    load(editable)
+    click("2×","Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Snapping","Point","2-pt","Right","Move")
+    page.mouse.click(540,470)
+    drag(330,270,530,355)
+    converges(line_points(paths(export())[-1]),556,312)
+    page.set_viewport_size(dict(width=360,height=720))
+    click("Brushes, Ink")
+    for label in ("Left","Right","Up","Move","Reset","Back"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("perspective-compact")
+    click("Left","Move","Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed two-point pressure, horizon, cancel, verticals, mirror, compact controls, rotation and recovery")
+
     # Rotate the view under a horizontal page ruler. A tilted stylus points
     # either along or across the projected line, despite sideways hand motion.
     load(LEAF)
