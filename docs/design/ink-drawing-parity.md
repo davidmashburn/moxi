@@ -1259,3 +1259,34 @@ A row of hatched shadows needs the same direction on each pass, while retaining 
 403. Reuse the portable projection and keep the assistant local to the drawing session. Limit guide cost even when the document has a million objects. Keep unrelated tools free of its constraints.
 404. Test off-axis and nearly coincident contact, moving the center, cancellation, mirrored strokes, pressure variation, undo and editable reopen. Check the live guide separately from the saved drawing.
 405. Describe single-point operation and which parts of a full perspective grid remain open. Verify the same hosts as the parallel ruler.
+
+## 406–411. Keep large visibility indexes exact and limit allocation spikes
+
+A brush, selection or eraser query needs to stay responsive as the page fills. The existing index doubles its contiguous array of four Float64 coordinates per object. At 524,289 objects a single new mark can ask the allocator for roughly 31 MiB of rows and move 16 MiB of prior data. Reducing coordinate precision would change the bounds returned during edits and transfers. Measure the allocation strategy before changing any geometry.
+
+406. Run the existing ordered culling comparison and a focused growth trial from an empty layer to one million rows. Capture retained capacity just past doubling boundaries, slowest growth batch, build and query cost. Compare identical scenes and digests on the same machine.
+407. Trial fixed-size pages of exact bounds, with geometric growth for small layers. Charge page directories, boundary boxes and per-block unions to the current budget. Keep conservative uncached tails and handle a temporarily reduced budget without dropping existing rows.
+408. Preserve the order and exact bounds of every cached row through updates, rotations, partial pages, transfers, truncation, clear, reuse and release. Reject a query cursor after mutation or a change of backing store. Keep bounded single-step access for the input tools.
+409. Test capacities below a single page and across many pages, exact and near thresholds, invalid geometry and both block and flat traversal. Compare candidates with an independent scan in both directions. Include the one-million-row case with the editor’s default shared budget.
+410. Verify native Studio, brush, snapping, erasing and selection contracts, plus the portable app, browsers and platform builds. Retain the trial only if the memory and latency evidence justifies the query cost.
+411. Document what the measurements cover, including occupied rows versus retained capacity and transient growth. Distinguish index results from total resident memory or physical Pencil performance.
+
+## 412–417. Pressure drawing on concentric circles
+
+[Krita’s concentric ellipse assistant](https://docs.krita.org/en/user_manual/painting_with_assistants.html) lets a single guide serve nested outlines. [Fresco drawing aids](https://helpx.adobe.com/fresco/desktop/draw-paint-animate-and-share/shapes.html) let a brush trace a shape. In Ink the existing Ellipse tool makes a complete geometric object. A brush assistant should also draw a partial arc, change width, turn back, lift, and start a second ring without moving the center.
+
+412. Add Rings beside the vanishing-point controls. Share its movable center and reuse the placement, cancellation and recenter interactions. Offer a direct way back to freehand. Show a small number of reference rings at rest and the actual radius during contact.
+413. Freeze the circle through contact in page coordinates. Resolve later samples by direction from the center. Inside a small screen-space dead zone use freehand for a new stroke, or hold the last stable position during an existing guided stroke. Avoid drawing a diameter after an ambiguous crossing.
+414. Preserve pressure, time, tilt, speed response and taper. Exclude positional smoothing for constrained arcs so it cannot pull the stroke off the circle. Keep the selected brush’s preferences unchanged. Do not let predictions alter committed positions or let an out-of-order correction change the origin.
+415. Limit work per input independently of scene size. Keep the guide outside history, cache contents, copy and export. Saved arcs remain ordinary editable variable-width marks. Document how sparse pen events affect chords.
+416. Exercise radius changes between strokes, pressure, reversal, near-center ambiguity, prediction, late updates, cancellation, mirror and navigation. Check compact controls and actual exported vertices on both web engines, native Android instrumentation and Apple builds.
+417. Compare dense and sparse input visually. Keep manual closure under the artist’s control and distinguish freehand assistance from an analytic circle tool.
+
+## 418–423. Extend the circular guide to nested ellipses
+
+418. Offer an explicit aspect ratio with circle reset and a choice of wide or tall ellipses. Carry the parallel ruler’s page angle into the guide with a visible angle readout and a simple return to level.
+419. Rotate contact into local axes and normalize before capturing radius. Apply the inverse mapping on output. Check the ellipse equation, circular equivalence and rotation symmetry for multiple sizes and page rotations.
+420. Keep the contact and the preview on the same ellipse. Tie degenerate contact and jump protection to visible distance. Bound the work and clipping cost of a very large offscreen guide.
+421. Draw at several pressures with both axes and oblique angles. Test changes to guide settings between strokes, redraw, mirror, undo, editable export and recovery. Check for pressure and tilt regressions on the shared circular path.
+422. Test guide placement, return to the previous center and parallel ruler, session reset, compact and regular layouts, and switch between assisted and ordinary brushes without losing tool preferences.
+423. Record the input and preview limits, test cross-platform builds and measure the per-sample cost. A transformed ellipse is a construction aid. A perspective grid with scene-aware vanishing points remains separate.
