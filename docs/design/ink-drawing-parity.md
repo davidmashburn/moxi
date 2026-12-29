@@ -1290,3 +1290,14 @@ A brush, selection or eraser query needs to stay responsive as the page fills. T
 421. Draw at several pressures with both axes and oblique angles. Test changes to guide settings between strokes, redraw, mirror, undo, editable export and recovery. Check for pressure and tilt regressions on the shared circular path.
 422. Test guide placement, return to the previous center and parallel ruler, session reset, compact and regular layouts, and switch between assisted and ordinary brushes without losing tool preferences.
 423. Record the input and preview limits, test cross-platform builds and measure the per-sample cost. A transformed ellipse is a construction aid. A perspective grid with scene-aware vanishing points remains separate.
+
+## 424–429. Smooth out sparse arcs without adding pen events
+
+On a 140-point circle the five-contact pressure test left obvious corners. A denser gesture on an 83-point circle looked smooth. At 45° between events, a straight chord misses the first circle by about 10.7 points midway. Correcting the radius at the contacts alone cannot fix this.
+
+424. Subdivide only the parts that need it. Use a screen-space error target and a hard cap per interval. For rotated ellipses, use a bound that accounts for the longer axis. Preserve exact contact positions, direction changes and repeated positions.
+425. Interpolate width between the shaped vertices, leaving the hardware sample sequence, timing, tilt, speed and correction window intact. Treat prediction as disposable geometry. Measure both sparse-input improvement and extra work on dense input.
+426. Keep preview and committed geometry consistent for ordinary pressure strokes. Bound temporary storage and avoid reprocessing an entire long stroke on each input. Check interaction with cached prefixes, pressure updates and redraw after cancellation.
+427. Reserve room for actual vertices before optional refinement. Preserve the ability to undo, save and edit a stroke when the journal, mirror, taper, brush outline or selection budget is tight. Validate fallback behavior at exact capacities and across repeated edits.
+428. Check positive and negative sweeps, quarter turns, oblique ellipses, reversal, dead zone, pressure peaks and restarts at different radii. Compare the maximum chord error with the prior implementation and inspect the live and saved results in both browsers.
+429. Test on native hosts and record any remaining limits, especially very large guides, outlines, predictions and pressure-dependent marks. Keep the Ellipse tool available for analytic shapes.
