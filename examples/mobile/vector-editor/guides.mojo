@@ -3,6 +3,7 @@ from std.time import perf_counter_ns
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from moxi_vector.ink import InkSample, LiveInk
+from moxi_vector.ring_detail import RingDetail
 from moxi_vector.stroke_ring import StrokeRing, RingShape, MIN_RATIO
 from moxi_vector.stroke_axis import StrokeAxis
 from moxi_vector.studio import Studio
@@ -47,6 +48,7 @@ struct Guides(Movable):
     var mode: Int
     var angle: Int
     var axis: StrokeAxis
+    var detail: RingDetail
     var ring: StrokeRing
     var oval_panel: Bool
     var ratio: Int
@@ -68,6 +70,7 @@ struct Guides(Movable):
         self.angle = 0
         self.axis = StrokeAxis()
         self.ring = StrokeRing()
+        self.detail = RingDetail()
         self.oval_panel = False
         self.ratio = 100
         self.tall = False
@@ -178,6 +181,7 @@ struct Guides(Movable):
 
     def begin_stroke(mut self, contact: InkSample, pressure: Bool, scale: Float64):
         self.axis = StrokeAxis()
+        self.detail.reset()
         self.ring = StrokeRing()
         if not pressure or not self.enabled:
             return

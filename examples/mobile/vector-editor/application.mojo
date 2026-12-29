@@ -88,6 +88,7 @@ import base
 import shortcuts
 from moxi import host_documents as docs
 from moxi import host_file_export as files
+from moxi_vector.ring_detail import RingDetail
 from moxi_vector.ink import BrushTip, InkSample, InkVertex, InkQuad, ink_quad, LiveInk
 from moxi_vector.visibility import InkBounds, VisibilityCursor, paint_position
 from moxi_vector.stacking import STACK_LIMIT
@@ -121,7 +122,7 @@ comptime IDLE_NS = 10_000_000
 comptime CLOCK_STRIDE = 32
 # Leave the entire late-correction window and its neighboring joins live.
 # Splitting opaque display paths can change edge AA. Never split exports.
-comptime LIVE_PREFIX_MARGIN = LiveInk.CORRECTION_WINDOW + max(8,LiveInk.STEADY_RADIUS+1)
+comptime LIVE_PREFIX_MARGIN = RingDetail.MARGIN
 comptime LIVE_PREFIX_CHUNK = 256
 comptime BATCH_THRESHOLD = LIVE_PREFIX_MARGIN + LIVE_PREFIX_CHUNK
 comptime PRIMARY_IMAGE = 0
@@ -352,7 +353,7 @@ struct Page(ImplicitlyCopyable):
             return
         self.display_tail(points, color, 0)
 
-    def display_tail(self, points: List[InkVertex], color: UInt32, start: Int):
+    def display_tail(self, points: List[InkVertex], color: UInt32, start: Int, cap: Bool = True):
         var n = len(points)
         for first in range(start, n-1, LIVE_PREFIX_CHUNK):
             var stop = min(first+LIVE_PREFIX_CHUNK, n-1)
@@ -362,7 +363,8 @@ struct Page(ImplicitlyCopyable):
             h.path_paint(color, 1, 0, 0, 0)
             for p in range(first, stop):
                 self.disc(points[p], color)
-        self.disc(points[n-1], color)
+        if cap:
+            self.disc(points[n-1], color)
 
     def solid(self, points: List[InkVertex], color: UInt32):
         self.closed_polyline(points)
@@ -758,6 +760,8 @@ struct App(h.HostedApp):
             if not self.along and not self.stamps and not (self.redraw and
                     (self.redraw.value()[].edges or (self.redraw.value()[].corners and not self.redraw.value()[].active))):
                 self.cancel()
+        if self.studio.active:
+            self.refresh_rings()
         # The inverse viewport is a rotated rectangle. Use its enclosing
         # bounds for the visibility index and the screen clip for exact edges.
         var low_x = Float32(0)
@@ -1718,10 +1722,14 @@ struct App(h.HostedApp):
                 var prefix_from = 0 if promoting else max(0, skip-count)
                 while prefix_from < stable:
                     var prefix_stop = min(stable, prefix_from+LIVE_PREFIX_CHUNK)
+                    var arc = self.guides.detail.collect(self.studio.live,prefix_from,prefix_stop+1)
                     for i in range(self.mirror.count()):
                         var view = self.page
                         view.reflection = self.brush_image(i)
-                        view.preview_prefix(self.studio.live,self.studio.color,prefix_from,prefix_stop)
+                        if len(arc):
+                            view.display_tail(arc,self.studio.color,0,False)
+                        else:
+                            view.preview_prefix(self.studio.live,self.studio.color,prefix_from,prefix_stop)
                     prefix_from = prefix_stop
                 if clipped:
                     h.pop_clip()
@@ -2095,11 +2103,16 @@ struct App(h.HostedApp):
 
     def paint_live(self):
         var clipped = self.push_boundary(self.studio.current_layer,self.outline_cache)
+        var arc = self.guides.detail.collect(self.studio.live,self.live_prefix_from,
+                                             len(self.studio.live.points),True)
         var closing = (self.preset == PENCIL_PRESET and
                        self.pencil.near(self.studio.live.points,Float64(self.page.scale)))
         for i in range(self.mirror.count()):
             var view = self.page
             view.reflection = self.brush_image(i)
+            if len(arc):
+                view.draw_display(arc,self.studio.color)
+                continue
             if (self.preset == BLOB_PRESET and self.presets[self.preset].response.roundness < 100
                     and len(self.studio.live.points) <= OUTLINE_POINTS):
                 view.broad_preview(self.studio.live.points,self.studio.color,self.presets[self.preset].response.nib(),
@@ -2770,19 +2783,42 @@ struct App(h.HostedApp):
         self.status = "Separate fill" if blob and self.merging() else "Moxi Ink"
         return True
 
+    def brush_limit(self, count: Int) -> Int:
+        var limit = log.mark_capacity(self.studio.current_layer)
+        if self.mirror != Mirror.OFF:
+            limit = min(limit,self.mirror.source_limit())
+        if self.behind:
+            limit = min(limit,MAX_SOURCE)
+        if self.preset == BLOB_PRESET:
+            limit = min(limit,OUTLINE_POINTS)
+        return min(limit,WIDTH_LIMIT) if count <= WIDTH_LIMIT else limit
+
+    def refresh_rings(mut self):
+        # Blob fits an outline with its own point and contour limits.
+        if self.guides.ring.enabled() and self.preset != BLOB_PRESET:
+            var limit = min(WIDTH_LIMIT,self.brush_limit(len(self.studio.live.points)))
+            if self.presets[self.preset].response.taper.enabled():
+                limit -= 2
+            if self.guides.detail.refresh(self.guides.ring,self.studio.live,limit) and self.prefix.points:
+                self.invalidate_prefix()
+
     def commit(mut self):
+        self.refresh_rings()
+        if self.guides.detail.actual:
+            var size = len(self.studio.live.points)+self.guides.detail.actual
+            var grouped = self.behind or self.mirror != Mirror.OFF
+            if self.presets[self.preset].response.taper.enabled():
+                size += 2
+            if self.journal.admit_mark(size,self.studio.current_layer,grouped):
+                var arc = self.guides.detail.collect(self.studio.live,0,len(self.studio.live.points))
+                swap(arc,self.studio.live.points)
+            # Cached ordinals refer to source samples, even on fallback.
+            if self.prefix.points:
+                self.invalidate_prefix()
         if self.width_brush() and self.presets[self.preset].response.taper.enabled():
-            var limit = log.mark_capacity(self.studio.current_layer)
-            if self.mirror != Mirror.OFF:
-                limit = min(limit,self.mirror.source_limit())
-            if self.behind:
-                limit = min(limit,MAX_SOURCE)
-            if self.preset == BLOB_PRESET:
-                limit = min(limit,OUTLINE_POINTS)
             # Do not spend the last journal bytes on optional shoulders.
             var count = len(self.studio.live.points)
-            if count <= WIDTH_LIMIT:
-                limit = min(limit,WIDTH_LIMIT)
+            var limit = self.brush_limit(count)
             var grouped = self.behind or self.mirror != Mirror.OFF
             if count < limit and not self.journal.admit_mark(min(limit,count+2),self.studio.current_layer,grouped):
                 limit = count

@@ -356,3 +356,9 @@ For an angled 35° nib at 25% roundness, three local assert-enabled native runs 
 Each sector adds a rotation and optionally a reflection. Both use the same authored pressure samples. The high bit of the radial count enables the second set without growing the journal. The total pressure sample budget stays at 65,536. A 4,096-point stroke therefore fits at all counts. Eight paired sectors create sixteen editable marks. The per-image matrix also transforms the nib and handles.
 
 In a local Apple M4 run of `symmetry_check.mojo` with assertions enabled, the 4,096-point source used 98,339 journal bytes for either eight rotations or eight pairs. After one warmup, ten decodes and publications averaged 0.30 ms for eight rotations and 0.46 ms for eight pairs. Each trial started with the previous group undone. The timer excludes Undo, file I/O, rendering and input delivery. Device latency needs separate measurement.
+
+### Sparse pressure arcs
+
+Rings adds detail after pressure and velocity shaping. A five-contact browser test at a radius of 140 screen points produced 33 vertices. The largest measured inward error at the midpoint of a segment was 0.169 points, compared with 10.7 points for an unsubdivided 45° chord. The test also checks that a sparse turn looks the same in a cached prefix, after lift, after Redo and on reopening.
+
+The quarter-point target is approximate. Ink caps each edge at 16 segments and each stroke at 2,048 extra vertices. Very large or sparse arcs can still show corners. When an original sample needs that space, Ink discards the added detail and invalidates the cached prefix. A dense 4,096-point stroke needed no extra vertices. In one local optimized run of `ruler_check.mojo` with assertions enabled, 10,000 refreshes of its trailing samples took 16.1 ms total. This measures the geometry calculation only. It excludes rendering, input delivery and device latency.

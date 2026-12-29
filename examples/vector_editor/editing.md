@@ -50,7 +50,9 @@ With a pressure brush, open **Brushes → Snapping → Point → Rings**. The fi
 
 Start within two screen points of the center for freehand. During a guided stroke, moving into that zone or jumping more than a quarter turn in a single event holds the last position. Pressure can still change. Turn off **Snapping** for ordinary drawing, or choose **Back** to snap to artwork.
 
-Rings temporarily bypasses smoothing and Steady so the sampled positions stay on the circle. Widely spaced samples can leave visible straight edges between them. Draw slowly for a smoother arc. Use the Ellipse shape for a complete geometric circle. Only the brush marks appear in the saved drawing.
+Rings temporarily bypasses smoothing and Steady so the sampled positions stay on the circle. For pressure strokes, Ink adds points between widely spaced contacts and blends the two widths along the arc. Predictions disappear when the pen lifts. Blob keeps its own outline fitting.
+
+Ink aims for a quarter point of error at drawing zoom. It uses at most 16 segments per gap and 2,048 extra points per stroke. Very large sweeps can still show straight edges. If a stroke runs up against editing, symmetry or recovery limits, Ink drops extra detail to keep the original contacts. Use the Ellipse shape for a complete geometric circle. Only the brush marks appear in the saved drawing.
 
 ## Trace nested ellipses
 

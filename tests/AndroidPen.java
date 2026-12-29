@@ -348,6 +348,16 @@ public final class AndroidPen extends Instrumentation {
         event(PEN,MotionEvent.ACTION_DOWN,.50f,.50f,.7f,false);
         event(PEN,MotionEvent.ACTION_UP,.50f,.50f,0,false);
         traceRing();
+        // The first two events span 45 degrees. Sample halfway along the
+        // intended arc and at the old chord, well away from both contacts.
+        view.draw(new Canvas(pixels));
+        double mid = Math.PI/8;
+        double dx = .12*height*Math.cos(mid), dy = .12*height*Math.sin(mid);
+        check(Color.red(pixels.getPixel((int)(width/2+dx),(int)(height/2+dy))) < 160,
+              "Sparse ring missed the arc");
+        check(Color.red(pixels.getPixel((int)(width/2+dx*Math.cos(mid)),
+                                       (int)(height/2+dy*Math.cos(mid)))) > 200,
+              "Sparse ring kept the chord");
         check(ink(.62f) > 0 && ink(.75f) == 0,"Rings missed the contact radius");
         click("Undo");
         click("Brushes, Ink");

@@ -5051,11 +5051,52 @@ def exercise(page, args):
     def on_ring(pts, cx, cy, radius):
         assert len(pts) >= 2,pts
         assert all(abs(math.hypot(x-cx,y-cy)-radius) < .005 for x,y in pts),pts
+    # The first sparse turn enters a cached prefix. Its midpoint must stay
+    # on the circle while drawing, after lift, and after rebuilding the page.
+    def long_ring(cancel):
+        page.locator("canvas").evaluate("""async canvas => {
+            const pen = (type,x,y) => canvas.dispatchEvent(new PointerEvent(type,{
+                pointerType:"pen",pointerId:78,clientX:x,clientY:y,button:0,
+                buttons:type==="pointerup"?0:1,pressure:.8,bubbles:true}));
+            pen("pointerdown",652,382);
+            for(let i=0;i<512;i++) {
+                const a = Math.PI/2+i/512;
+                pen("pointermove",512+140*Math.cos(a),382+140*Math.sin(a));
+                if (i%64===0) await new Promise(requestAnimationFrame);
+            }
+            window.liftRing = () => pen("pointerup",394,458);
+        }""")
+        expect_red((611,481,0,140),(582,452,245,255))
+        capture("ring-prefix")
+        if cancel:
+            page.keyboard.press("Escape")
+        page.evaluate("liftRing()")
+    long_ring(True)
+    expect_red((611,481,245,255))
+    assert export() == source
+    long_ring(False)
+    expect(button("Undo")).to_be_enabled()
+    expect_red((611,481,0,140),(582,452,245,255))
+    committed_arc = export()
+    click("Undo")
+    assert export() == source
+    click("Redo")
+    assert export() == committed_arc
+    reload()
+    assert export() == committed_arc
+    expect_red((611,481,0,140),(582,452,245,255))
+    click("Undo")
+    click("Brushes, Ink","Snapping","Point","Rings")
     guided_pen([(652,382,.2),(602,472,.8),(512,510,.4),(450,460,.4),(512,510,.5)])
     ring = export("ring-pressure")
     arc = discs(paths(ring)[-1])
     on_ring([(x,y) for x,y,_ in arc],512,326,140)
-    assert len(arc) == 5 and arc[0][2] < arc[1][2] and arc[3][0] < arc[4][0],arc
+    peak = max(arc,key=lambda p:p[2])
+    assert len(arc) > 5 and arc[0][2] < peak[2] and min(x for x,_,_ in arc) < arc[-1][0],arc
+    assert math.dist(peak[:2],(512+140/math.sqrt(2),326+140/math.sqrt(2))) < .005,peak
+    errors_at_midpoints = [140-math.hypot((a[0]+b[0])/2-512,(a[1]+b[1])/2-326)
+                           for a,b in zip(arc,arc[1:])]
+    assert max(errors_at_midpoints) < .255,errors_at_midpoints
     capture("rings-sparse")
     def trace_circle(cx,cy,radius):
         page.mouse.move(cx+radius,cy)

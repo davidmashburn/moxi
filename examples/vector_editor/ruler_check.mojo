@@ -1,6 +1,9 @@
 """Drawing constraints preserve the input stream and require no artwork lookup."""
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkSample, InkBrush, LiveInk
+from moxi_vector.symmetry import Mirror
+from moxi_vector.widths import WIDTH_LIMIT
+from moxi_vector.ring_detail import RingDetail
 from moxi_vector.stroke_ring import StrokeRing, RingShape
 from moxi_vector.stroke_axis import StrokeAxis
 
@@ -95,8 +98,128 @@ def ovals() raises:
     print("Million oval samples ns",perf_counter_ns()-start,"checksum",total)
 
 
+def refinement() raises:
+    var detail = RingDetail()
+    var center = InkSample(0,0,0)
+    var contact = InkSample(1,140,0,0.2)
+    var ring = StrokeRing.through(contact,center,1)
+    var ink = LiveInk(InkBrush(10,1))
+    ink.begin()
+    assert ink.append(contact)
+    assert ink.append_prediction(InkSample(2,0,140,0.8))
+    assert not detail.refresh(ring,ink,17)
+    assert detail.actual == 0
+    assert not len(detail.collect(ink,0,1))
+    assert len(detail.collect(ink,0,1,True)) == 17
+    assert ink.append(InkSample(2,0,-140,0.8))
+    assert not detail.refresh(ring,ink,17)
+    var arc = detail.collect(ink,0,2,True)
+    assert len(arc) == 17 and len(ink.samples) == 2 and len(ink.quads) == 1
+    assert arc[0].x == 140 and arc[16].y == -140 and arc[8].y < 0
+    for i in range(1,len(arc)):
+        var p = arc[i-1]
+        var q = arc[i]
+        assert abs(q.width-(arc[0].width+(arc[16].width-arc[0].width)*Float64(i)/16)) < 1e-8
+        assert 140-ring.shape.distance((p.x+q.x)/2,(p.y+q.y)/2) < 0.25
+    # Replacing the second sample changes both direction and width.
+    assert ink.append(InkSample(2,0,140,0.6))
+    assert not detail.refresh(ring,ink,17)
+    arc = detail.collect(ink,0,2)
+    assert arc[8].y > 0 and abs(arc[8].width-ink.brush.pressure_width(0.4)) < 1e-8
+    assert ink.append(InkSample(3,0,140))
+    assert detail.refresh(ring,ink,17)
+    assert not len(detail.collect(ink,0,3)) and len(ink.points) == 3
+    detail.reset()
+    assert not detail.refresh(ring,ink,17)
+    assert detail.actual == 0  # one short, never omit a real endpoint
+    assert ink.append(InkSample(4,140,0))
+    assert not detail.refresh(ring,ink,34)
+    arc = detail.collect(ink,0,4)
+    assert len(arc) == 34 and arc[16].y == 140 and arc[17].y == 140 and arc[33].x == 140
+    assert not len(detail.collect(ink,1,3))
+    assert len(detail.collect(ink,1,4)) == 18
+    var shape = RingShape(25,True,37)
+    contact = InkSample(1,100*shape.c,100*shape.s)
+    ring = StrokeRing.through(contact,center,2,shape)
+    ink.begin()
+    detail.reset()
+    assert ink.append(contact)
+    assert ink.append(InkSample(2,-25*shape.s,25*shape.c))
+    assert not detail.refresh(ring,ink,4096)
+    arc = detail.collect(ink,0,2)
+    assert len(arc) == 17
+    for i in range(1,len(arc)):
+        var p = arc[i-1]
+        var q = arc[i]
+        assert abs(shape.distance(q.x,q.y)-100) < 1e-9
+        assert 2*(100-shape.distance((p.x+q.x)/2,(p.y+q.y)/2)) < 0.25
+    # Fill the budget across several stable prefix chunks.
+    for i in range(2,600):
+        var x = contact.x if i%2 == 0 else -25*shape.s
+        var y = contact.y if i%2 == 0 else 25*shape.c
+        assert ink.append(InkSample(i+1,x,y))
+        if i%8 == 0:
+            assert not detail.refresh(ring,ink,4096)
+    assert not detail.refresh(ring,ink,4096)
+    assert detail.actual == RingDetail.CAPACITY//15*15
+    assert len(detail.collect(ink,0,257)) == 257+detail.actual
+    assert not len(detail.collect(ink,256,600))
+    # Reserve every sample at both the paired-sector and tapered width limits.
+    for mode in range(2):
+        var limit = Mirror.radial(8,True).source_limit() if mode == 0 else WIDTH_LIMIT-2
+        ink.begin()
+        detail.reset()
+        assert ink.append(contact)
+        for i in range(1,limit-15):
+            assert ink.append(InkSample(i+1,-25*shape.s,25*shape.c))
+        assert not detail.refresh(ring,ink,limit)
+        assert detail.actual == 15 and len(detail.collect(ink,0,len(ink.points))) == limit
+        assert ink.append(InkSample(limit-14,-25*shape.s,25*shape.c))
+        assert detail.refresh(ring,ink,limit)
+        assert detail.actual == 0 and len(ink.samples) == limit-14
+        assert not detail.refresh(ring,ink,limit)
+        assert not len(detail.collect(ink,0,len(ink.points)))
+    # Compare incremental output and a single refresh after an old correction.
+    ink.begin()
+    detail.reset()
+    for i in range(600):
+        var x = contact.x if (i//32)%2 == 0 else -25*shape.s
+        var y = contact.y if (i//32)%2 == 0 else 25*shape.c
+        assert ink.append(InkSample(i+1,x,y))
+        if i%8 == 0:
+            assert not detail.refresh(ring,ink,4096)
+    assert not detail.refresh(ring,ink,4096)
+    var correction = ink.samples[600-LiveInk.CORRECTION_WINDOW]
+    correction.pressure = 0.3
+    correction.x = -25*shape.s
+    correction.y = 25*shape.c
+    assert ink.append(correction)
+    assert not detail.refresh(ring,ink,4096)
+    var batch = RingDetail()
+    assert not batch.refresh(ring,ink,4096)
+    var whole = batch.collect(ink,0,600)
+    arc = detail.collect(ink,0,600)
+    assert len(arc) == len(whole)
+    for i in range(len(arc)):
+        assert arc[i].x == whole[i].x and arc[i].y == whole[i].y and arc[i].width == whole[i].width
+    ink.begin()
+    detail.reset()
+    ring = StrokeRing.through(InkSample(1,140,0),center,1)
+    for i in range(4096):
+        assert ink.append(ring.project(InkSample(i+1,140,Float64(i%2)),ink))
+    assert not detail.refresh(ring,ink,8192)
+    assert not len(detail.collect(ink,0,4096))
+    var start = perf_counter_ns()
+    var total = 0
+    for _ in range(10_000):
+        total += Int(detail.refresh(ring,ink,8192))+detail.actual
+    print("Dense 4096-point arc, 10000 tail refreshes ns",perf_counter_ns()-start,"extras",total)
+    assert total == 0
+
+
 def main() raises:
     rings()
+    refinement()
     ovals()
     var contact = InkSample(1,-130,273,0.25,0.25)
     var move = InkSample(2,370,173,0.75,1.25)
