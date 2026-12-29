@@ -398,7 +398,7 @@ struct LassoScan(Movable):
         if self.total_count>0:
             ref cache = studio.layers[self._layer].visibility
             if (self._cursor.generation != cache._generation
-                    or self._cursor.storage_identity != Int(cache._boxes.unsafe_ptr())):
+                    or self._cursor.storage_identity != cache.storage_identity()):
                 raise Error("Layer geometry changed; restart selection")
         if self.done:
             return True

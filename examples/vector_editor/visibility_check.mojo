@@ -11,7 +11,7 @@ from std.testing import assert_equal, assert_true
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkVertex, ink_quad
 from moxi_vector.studio import Studio, Mark, LayerStyle
-from moxi_vector.visibility import InkBounds, PaintVisibility, VisibilityCursor, ink_bounds, paint_position
+from moxi_vector.visibility import InkBounds, PaintVisibility, VisibilityCursor, ink_bounds, paint_position, BOUNDS_PAGE, VISIBILITY_BLOCK
 from visibility_grid import FixtureGrid, QueryDigest
 
 
@@ -248,6 +248,101 @@ def memory_contracts() raises:
     print("PASS geometric growth, 121 byte budgets, conservative uncached tail, clear/release, invalid viewport and inclusive edge")
 
 
+def page_box(i: Int) -> InkBounds:
+    var x = Float64(i)+0.1
+    return InkBounds(x,-0.1,x+0.125,1.25)
+
+
+def page_contracts(blocks: Bool) raises:
+    var index = PaintVisibility(use_blocks=blocks)
+    var n = 3*BOUNDS_PAGE+13
+    for i in range(BOUNDS_PAGE):
+        assert_true(index.append(page_box(i)))
+    var before = index.retained_bytes()
+    var extra = size_of[List[InkBounds]]()+size_of[InkBounds]()
+    if blocks:
+        extra += (BOUNDS_PAGE//VISIBILITY_BLOCK)*size_of[InkBounds]()
+    var edge = BOUNDS_PAGE
+    assert_true(not index.append(page_box(edge),before+extra-1))
+    assert_equal(index.retained_bytes(),before)
+    assert_equal(index.count(),edge)
+    assert_true(index.append(page_box(edge),before+extra))
+    assert_equal(index.retained_bytes(),before+extra)
+    for i in range(edge+1,n):
+        assert_true(index.append(page_box(i)))
+    for i in range(n):
+        assert_true(index.cached_bounds(i) == page_box(i))
+    var retained = index.retained_bytes()
+    var view = InkBounds(Float64(edge-35),-2,Float64(edge+98),2)
+    var stale = VisibilityCursor(index,view,n)
+    var foreign = PaintVisibility(use_blocks=blocks)
+    for i in range(n):
+        assert_true(foreign.append(page_box(i)))
+    var rejected = False
+    try:
+        _ = stale.next(foreign)
+    except:
+        rejected = True
+    assert_true(rejected)
+    assert_true(index.update(edge+5,InkBounds.empty()))
+    assert_true(index.invalidate(2*edge))
+    rejected = False
+    try:
+        _ = stale.next(index)
+    except:
+        rejected = True
+    assert_true(rejected)
+    # Check every ordinal against an independent forward and reverse scan,
+    # with an uncached tail beyond the last page.
+    var cursor = VisibilityCursor(index,view,n+4,start=edge-79)
+    var stop = n+4
+    for i in range(n+4):
+        var expected = page_box(i).overlaps(view) and i != edge+5
+        if i == 2*edge or i >= n:
+            expected = True
+        if expected:
+            assert_equal(cursor.next(index),i)
+        var j = n+3-i
+        if (j >= n or j == 2*edge or (j != edge+5 and page_box(j).overlaps(view))):
+            stop = index.previous_candidate(stop,view)
+            assert_equal(stop,j)
+    assert_equal(cursor.next(index),-1)
+    assert_equal(index.previous_candidate(stop,view),-1)
+    var carry = page_box(0)
+    index.exchange_box(edge-1,carry)
+    index.exchange_box(edge,carry)
+    index.exchange_box(edge-1,carry)
+    index.finish_rotation(edge-1,n)
+    assert_true(index.cached_bounds(edge-1) == page_box(edge))
+    assert_true(index.cached_bounds(edge) == page_box(edge-1))
+    assert_equal(cached_query(index,page_box(edge),n).hits,2)  # plus invalidated row
+    index.truncate(edge-1)
+    assert_equal(index.retained_bytes(),retained)
+    for i in range(edge-1,n):
+        assert_true(index.append(page_box(i)))
+    assert_equal(cached_query(index,page_box(2*edge),n).hits,1)
+    index.clear()
+    for i in range(n):
+        assert_true(index.append(page_box(n-1-i)))
+    assert_equal(index.retained_bytes(),retained)
+    var sliced = VisibilityCursor(index,view,n)
+    var visited = 0
+    for base in range(0,n,17):
+        sliced.total_count = min(n,base+17)
+        sliced.cached_count = sliced.total_count
+        while True:
+            var pos = sliced.next(index)
+            if pos < 0:
+                break
+            assert_true(base <= pos < sliced.total_count)
+            assert_equal(n-1-pos,edge+97-visited)
+            visited += 1
+    assert_equal(visited,133)
+    index.release()
+    assert_equal(index.retained_bytes(),0)
+    print("PASS page boundaries, exact cap, cursors, permutation, empty rows and reuse, blocks=",blocks)
+
+
 def scene(count: Int, interleaved: Bool) -> Studio:
     var studio = Studio()
     for i in range(count):
@@ -352,6 +447,8 @@ def main() raises:
     geometry_contracts()
     model_contracts()
     memory_contracts()
+    page_contracts(False)
+    page_contracts(True)
     var args = argv()
     if len(args)<2 or args[1] != "--contracts":
         compare(False)

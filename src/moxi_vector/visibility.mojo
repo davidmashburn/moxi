@@ -12,6 +12,8 @@ from std.sys import size_of
 from .ink import InkVertex
 
 comptime VISIBILITY_BLOCK = 32
+comptime _PAGE_SHIFT = 12
+comptime BOUNDS_PAGE = 1 << _PAGE_SHIFT
 comptime VISIBILITY_MAX_BYTES = 64*1024*1024
 
 
@@ -94,8 +96,70 @@ def paint_position(slots: List[Int], global_slot: Int) -> Int:
     return -1
 
 
+struct _BoundPages(Movable, Sized):
+    """Exact rows. Only the final page may have fewer than BOUNDS_PAGE slots."""
+    var pages: List[List[InkBounds]]
+    var count: Int
+    var capacity: Int
+    # A whole block inside the view is a contiguous run of hits unless
+    # it could contain an empty row. Stale True only disables that shortcut.
+    var may_have_empty: Bool
+
+    def __init__(out self):
+        self.pages = List[List[InkBounds]]()
+        self.count = 0
+        self.capacity = 0
+        self.may_have_empty = False
+
+    def __len__(self) -> Int:
+        return self.count
+
+    @always_inline
+    def __getitem__(self, i: Int) -> InkBounds:
+        return self.pages[i >> _PAGE_SHIFT][i & (BOUNDS_PAGE-1)]
+
+    def __setitem__(mut self, i: Int, box: InkBounds):
+        self.may_have_empty |= box.is_empty()
+        self.pages[i >> _PAGE_SHIFT][i & (BOUNDS_PAGE-1)] = box
+
+    def retained_bytes(self) -> Int:
+        return self.capacity*size_of[InkBounds]() + self.pages.capacity()*size_of[List[InkBounds]]()
+
+    def grow(mut self, limit: Int) -> Bool:
+        var page = self.count >> _PAGE_SHIFT
+        var directory = self.pages.capacity()
+        if page == directory:
+            directory = max(1,2*directory)
+        var available = (limit-directory*size_of[List[InkBounds]]())//size_of[InkBounds]()
+        if available <= self.count:
+            return False
+        var target = min(BOUNDS_PAGE,available-page*BOUNDS_PAGE)
+        if page == 0:
+            target = min(target,max(32,2*self.capacity))
+        if page == len(self.pages):
+            self.pages.reserve(directory)
+            self.pages.append(List[InkBounds](capacity=target))
+        else:
+            self.pages[page].reserve(target)
+        self.capacity = page*BOUNDS_PAGE+self.pages[page].capacity()
+        return True
+
+    @always_inline
+    def append(mut self, box: InkBounds):
+        ref page = self.pages[self.count >> _PAGE_SHIFT]
+        var row = self.count & (BOUNDS_PAGE-1)
+        # Clear and truncate only change the logical length. Never read a
+        # retained row again until an append overwrites it.
+        if row < len(page):
+            page[row] = box
+        else:
+            page.append(box)
+        self.may_have_empty |= box.is_empty()
+        self.count += 1
+
+
 struct PaintVisibility(Movable):
-    var _boxes: List[InkBounds]
+    var _boxes: _BoundPages
     var _blocks: List[InkBounds]
     var _all: InkBounds
     var _generation: UInt64
@@ -103,7 +167,7 @@ struct PaintVisibility(Movable):
     var use_blocks: Bool
 
     def __init__(out self, max_bytes: Int = 8*1024*1024, use_blocks: Bool = True):
-        self._boxes = List[InkBounds]()
+        self._boxes = _BoundPages()
         self._blocks = List[InkBounds]()
         self._all = InkBounds.empty()
         self._generation = 0
@@ -116,7 +180,7 @@ struct PaintVisibility(Movable):
         return self._generation
 
     def storage_identity(self) -> Int:
-        return Int(self._boxes.unsafe_ptr())
+        return Int(self._boxes.pages.unsafe_ptr())
 
     def prefix_overlaps(self, view: InkBounds) -> Bool:
         return self._all.overlaps(view)
@@ -131,18 +195,19 @@ struct PaintVisibility(Movable):
         return len(self._boxes)
 
     def retained_bytes(self) -> Int:
-        return (self._boxes.capacity()+self._blocks.capacity())*size_of[InkBounds]()
+        return self._boxes.retained_bytes()+self._blocks.capacity()*size_of[InkBounds]()
 
     def clear(mut self):
         """Discard cached rows, retain allocated capacity for reuse."""
-        self._boxes.clear()
+        self._boxes.count = 0
+        self._boxes.may_have_empty = False
         self._blocks.clear()
         self._all = InkBounds.empty()
         self._generation += 1
 
     def release(mut self):
-        """Discard all cached rows and release both backing allocations."""
-        self._boxes = List[InkBounds]()
+        """Discard all cached rows and release the directory, pages and blocks."""
+        self._boxes = _BoundPages()
         self._blocks = List[InkBounds]()
         self._all = InkBounds.empty()
         self._generation += 1
@@ -177,18 +242,17 @@ struct PaintVisibility(Movable):
             return False
         var rows = len(self._boxes)+1
         var blocks = (rows+31)//32 if self.use_blocks else 0
-        var row_cap = self._boxes.capacity()
         var block_cap = self._blocks.capacity()
-        if rows>row_cap:
-            row_cap = max(32,2*row_cap)
-        if blocks>block_cap:
+        if rows <= self._boxes.capacity and blocks <= block_cap:
+            return True
+        if blocks > block_cap:
             block_cap = max(1,2*block_cap)
-        # If geometric growth would exceed the byte budget, use only the room
-        # remaining after the required block capacity. Failure keeps the prefix.
-        row_cap = min(row_cap,max(0,limit//size_of[InkBounds]()-block_cap))
-        if row_cap<rows or (row_cap+block_cap)*size_of[InkBounds]()>limit:
+        var remaining = limit-block_cap*size_of[InkBounds]()
+        if rows > self._boxes.capacity:
+            if not self._boxes.grow(remaining):
+                return False
+        elif self._boxes.retained_bytes() > remaining:
             return False
-        self._boxes.reserve(row_cap)
         self._blocks.reserve(block_cap)
         if self.retained_bytes()>limit:
             # Defensive against a future stdlib capacity-rounding change.
@@ -233,7 +297,9 @@ struct PaintVisibility(Movable):
     def exchange_box(mut self, position: Int, mut carry: InkBounds):
         """Part of one rotation. Uncached sources must always survive culling."""
         if position < len(self._boxes):
-            swap(carry,self._boxes[position])
+            var previous = self._boxes[position]
+            self._boxes[position] = carry
+            carry = previous
         else:
             carry = InkBounds.uncullable()
 
@@ -303,8 +369,7 @@ struct PaintVisibility(Movable):
         if keep == 0:
             self.clear()
             return
-        while len(self._boxes)>keep:
-            _ = self._boxes.pop()
+        self._boxes.count = keep
         while len(self._blocks)>(keep+31)//32:
             _ = self._blocks.pop()
         if self.use_blocks:
@@ -321,6 +386,7 @@ struct VisibilityCursor(ImplicitlyCopyable):
     var storage_identity: Int
     var all_visible: Bool
     var use_blocks: Bool
+    var inside_until: Int
     var bounds_tested: Int
     var blocks_tested: Int
     var fallback_rows: Int
@@ -331,8 +397,9 @@ struct VisibilityCursor(ImplicitlyCopyable):
         self.position = max(0,min(start,self.total_count))
         self.cached_count = min(index.count(),self.total_count)
         self.generation = index._generation
-        self.storage_identity = Int(index._boxes.unsafe_ptr())
+        self.storage_identity = index.storage_identity()
         self.use_blocks = index.use_blocks
+        self.inside_until = 0
         self.bounds_tested = 0
         self.blocks_tested = 0
         self.fallback_rows = 0
@@ -345,7 +412,7 @@ struct VisibilityCursor(ImplicitlyCopyable):
     @always_inline
     def next(mut self, index: PaintVisibility) raises -> Int:
         """Next candidate paint position or -1. No mutation during a query."""
-        if self.generation != index._generation or self.storage_identity != Int(index._boxes.unsafe_ptr()):
+        if self.generation != index._generation or self.storage_identity != index.storage_identity():
             raise Error("Visibility changed during query; restart the frame")
         while self.position<self.total_count:
             var i = self.position
@@ -353,16 +420,28 @@ struct VisibilityCursor(ImplicitlyCopyable):
                 self.position += 1
                 self.fallback_rows += 1
                 return i
-            if self.all_visible:
+            if self.all_visible or i < self.inside_until:
                 self.position += 1
                 return i
-            if self.use_blocks and i%32 == 0:
+            # Never scan beyond a temporarily shortened lasso slice.
+            # Each aligned block is wholly contained in a single page.
+            var end = min(self.cached_count,(i | (VISIBILITY_BLOCK-1))+1)
+            if self.use_blocks and (i & (VISIBILITY_BLOCK-1)) == 0:
                 self.blocks_tested += 1
-                if not index._blocks[i//32].overlaps(self.view):
-                    self.position = min(self.cached_count,i+32)
+                var block = index._blocks[i//VISIBILITY_BLOCK]
+                if not block.overlaps(self.view):
+                    self.position = end
                     continue
-            self.position += 1
-            self.bounds_tested += 1
-            if index._boxes[i].overlaps(self.view):
-                return i
+                if not index._boxes.may_have_empty and self.view.contains(block):
+                    self.inside_until = end
+                    self.position += 1
+                    return i
+            ref page = index._boxes.pages[i >> _PAGE_SHIFT]
+            var offset = i & (BOUNDS_PAGE-1)
+            for j in range(i,end):
+                self.position += 1
+                self.bounds_tested += 1
+                if page[offset].overlaps(self.view):
+                    return j
+                offset += 1
         return -1

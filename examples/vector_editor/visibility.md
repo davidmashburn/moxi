@@ -1,10 +1,31 @@
 # Paint-order visibility trial
 
-`PaintVisibility` stores a contiguous per-layer prefix of width-expanded `InkBounds` in `Layer.slots` order. `VisibilityCursor(index, view, total_count, start=0, padding=0)` yields paint positions without allocating results. Map positions through `Layer.slots`; read hidden and layer style state from the current model. Invalid bounds and an uncached tail are conservative candidates. Padding is in page units.
+`PaintVisibility` stores a gap-free per-layer prefix of width-expanded `InkBounds` in `Layer.slots` order. `VisibilityCursor(index, view, total_count, start=0, padding=0)` yields paint positions without allocating results. Map positions through `Layer.slots`; read hidden and layer style state from the current model. Invalid bounds and an uncached tail are conservative candidates. Padding is in page units.
 
-Use `append_at(position, bounds, max_bytes=-1)` and stop caching later rows after a cap failure. Growth is incremental, not reserved for the whole layer. `max_bytes` is also a public index limit; a smaller append limit prevents growth but does not shrink existing memory. `clear()` retains capacity; `release()` frees backing allocations. Payload accounting excludes list headers and allocator overhead. Use `truncate(layer_length)` for append undo and `update(position, bounds)` for point changes and their undo/redo. A cursor must be restarted after mutation. `paint_position(slots, global_slot)` binary-searches Studio's ascending layer slots.
+Use `append_at(position, bounds, max_bytes=-1)` and stop caching later rows after a cap failure. Growth is incremental, not reserved for the whole layer. `max_bytes` is also a public index limit; a smaller append limit prevents growth but does not shrink existing memory. `clear()` retains capacity; `release()` frees backing allocations. Payload accounting includes the allocated page directory, row and union capacities. It excludes fixed fields on the index and allocator overhead. Use `truncate(layer_length)` for append undo and `update(position, bounds)` for point changes and their undo/redo. A cursor must be restarted after mutation. `paint_position(slots, global_slot)` binary-searches Studio's ascending layer slots.
 
 The default is a union per 32 bounds. A row update merges at most 32 cached bounds, but computing a new source bound remains O(mark points). For a giant transient edit use `invalidate(position)` before changing geometry, then replace the bound after a background or resumable computation; this keeps rendering conservative. The whole-page shortcut retains a grow-only superset after updates and truncation. This can reduce shortcut effectiveness but cannot omit marks. Do not change `use_blocks` on a populated cache.
+
+## Growth from one mark to a million
+
+Small layers grow geometrically through the first 4,096 rows. Later rows occupy separate 128 KiB pages of exact Float64 bounds. A budget can end partway through a page. The next page never moves earlier pages. The page directory and the much smaller block-union array can still reallocate. Truncation keeps the allocated pages for redo. Each reused row is overwritten before it becomes visible. A query can pass through an entire block without testing individual bounds if the view encloses its union and the index has seen no empty rows since clearing.
+
+Run `mojo run -j 2 -O3 -I src examples/vector_editor/visibility_growth.mojo` from the repository root. The trial builds one million exact bounds, checks ordered candidate counts and digests against direct scans and times 12 queries per view. These are wall-clock medians of seven alternating optimized runs per version on an Apple silicon Mac. The baseline used the contiguous index at `99b5f8bb`. The scenes use a grid in row order and the same coordinates in a scattered order.
+
+| One layer | Contiguous | Paged |
+|---|---:|---:|
+| Retained at 524,544 rows | 32 MiB | 17.13 MiB |
+| Retained at 786,688 rows | 32 MiB | 25.13 MiB |
+| Retained at one million rows | 32 MiB | 31.63 MiB |
+| Build one million rows in order | 18.84 ms | 15.25 ms |
+| Slowest 256-row append batch per run, in order | 1.765 ms | 0.080 ms |
+| Two hits, in order / scattered | 67 / 75 µs | 73 / 81 µs |
+| 62,750 hits, in order / scattered | 0.256 / 2.91 ms | 0.222 / 3.22 ms |
+| All rows hit, view clips the top edge, in order / scattered | 2.50 / 2.50 ms | 1.45 / 1.60 ms |
+
+The biggest memory saving comes just after a former doubling boundary. Sparse queries and the scattered medium view got slower. The median worst batch improved in both scenes, but one scattered batch still took 5.71 ms. The index has a shared budget across layers and can leave an uncached tail. These numbers exclude source geometry, undo, display lists, allocator overhead, drawing and input. They measure retained capacity, without counting the transient peak while an allocation moves.
+
+## Original comparison with a mutable grid
 
 Measured 2026-12-27 on this contended macOS host, optimized installed Mojo. Both scenes contain 131,072 actual Studio marks with four pressure vertices. Twelve viewports at each zoom were checked before and after 1,024 point edits. Candidate counts and ordered rolling digests match source bounds exactly. CPU times use macOS `clock()`; wall scheduling was unstable, so these are observations rather than latency guarantees.
 
