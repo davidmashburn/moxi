@@ -295,6 +295,65 @@ def sized_exports() raises:
     print("PASS bounded SVG measurement, exact/one-short caps, small job bypass, stale revision")
 
 
+def check_visible(studio: Studio) raises:
+    var stream = SvgStream[MemorySink](MemorySink(13),chunk_bytes=97,exact=True,compact_integrals=True)
+    stream.begin_page(256,192)
+    var projection = DrawingSvgProjection()
+    while not projection.advance(stream,studio,1,1):
+        pass
+    assert_equal(plain_svg(studio,256,192),stream.sink.text)
+
+
+def invalid_plain(studio: Studio) raises:
+    var failed = False
+    try:
+        _ = plain_svg(studio,256,192)
+    except:
+        failed = True
+    assert_true(failed)
+
+
+def mixed_plain() raises:
+    var studio = fixture()
+    var ink = plain_svg(studio,256,192)
+    var line = BezierPath()
+    line.append_line(20,35)
+    line.append_cubic(38,82,80,27,115,62)
+    var slot = len(studio.marks)
+    studio.append_curve(line^,0x13ec8380,2,2)
+    studio.undo()
+    assert_equal(plain_svg(studio,256,192),ink)
+    studio.redo()
+    var slots: List[Int] = [slot]
+    assert studio.move_marks(slots,5,-7)
+    assert studio.move_layer(2,0)
+    check_visible(studio)
+    var visible = plain_svg(studio,256,192)
+    assert index_of(visible,'id="layer3"') < index_of(visible,'id="layer1"')
+    assert index_of(visible,'id="layer2"') < 0
+    assert index_of(visible,'rgb(19,236,131)') >= 0
+    assert index_of(visible,'M20 35C38 82 80 27 115 62') >= 0
+    studio.marks[slot].curve = 100
+    invalid_plain(studio)
+    var broken = Studio()
+    broken.append_mark(Mark(vertices(2),0xABCDEF80))
+    broken.marks[0].points.clear()
+    invalid_plain(broken)
+    var frame = BezierPath()
+    frame.append_line(15,15)
+    frame.append_line(150,15)
+    frame.append_line(120,90)
+    frame.set_closed(True)
+    var clipped = Studio()
+    clipped.append_curve(frame^,0x224488ff,1,0,filled=True)
+    var content = Studio()
+    content.append_mark(Mark(vertices(32,True),0xABCDEF80))
+    clipped.draw_inside(0,content^)
+    clipped.marks[0].hidden = True
+    check_visible(clipped)
+    assert index_of(plain_svg(clipped,256,192),'<clipPath') >= 0
+
+
 def dual_paint() raises:
     var studio = Studio()
     var p = BezierPath()
@@ -319,6 +378,7 @@ def dual_paint() raises:
     style.ramp = Gradient(0xEE0011FF,50,25,63,81,True,32,-14)
     studio.set_path_paint(0,style)
     var radial = encoded(studio,1,1)
+    check_visible(studio)
     assert index_of(radial,'<radialGradient') >= 0
     var disk = decoded(radial,1)
     assert disk.studio.path_paint(0) == style and encoded(disk.studio) == radial
@@ -584,6 +644,7 @@ def main() raises:
     minimal()
     sized_exports()
     dual_paint()
+    mixed_plain()
     roundtrips()
     failures()
     print("drawing_svg checks PASS")

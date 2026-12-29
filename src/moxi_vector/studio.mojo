@@ -1,6 +1,8 @@
 """An editable stroke list. Only the active stroke needs preview geometry."""
 from std.sys import size_of
 from std.collections import List
+from .bezier import BezierSvgCursor
+from .svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
 from .visibility import InkBounds, PaintVisibility, ink_bounds, paint_position
 from .fill import fill_bounds, fill_valid
 from .bezier import BezierPath, BezierKnot, BezierKind, flatten_bezier, bezier_fill_valid, bezier_bounds
@@ -8,7 +10,8 @@ from .stacking import Depth, StackEdit, STACK_LIMIT, STACK_HISTORY_WORDS, plan_s
 from .gradient import Gradient, Gradients
 from . import palette as swatch
 from .palette import Palette, MAX_SWATCHES, SWATCH_BITS, PALETTE_SLICE, RGB_BITS
-from .trim import Span, trim_ink, Gap, surviving_sections, MAX_CUTS, CUT_SAMPLES
+from .trim import Span as TrimSpan
+from .trim import trim_ink, Gap, surviving_sections, MAX_CUTS, CUT_SAMPLES
 from .reduce import selected_ink
 from .widths import WidthEdit, WIDTH_LIMIT, WIDTH_HISTORY
 from .outline import OUTLINE_POINTS, OUTLINE_EDGES, stroke_outline
@@ -1784,7 +1787,7 @@ struct Studio(Movable):
         self.geometry_cursor += 1
         self.geometry_bytes += cost
 
-    def trim_stroke(mut self, slot: Int, span: Span) raises:
+    def trim_stroke(mut self, slot: Int, span: TrimSpan) raises:
         """Replace the buffer. A second piece inherits the next paint position."""
         if self.active or not 0 <= slot < len(self.marks):
             raise Error("Invalid trim target")
@@ -2987,6 +2990,134 @@ struct Studio(Movable):
         self.revision += 1
 
 
+struct DrawingSvgProjection(Movable):
+    """Visible projection only, into an already-open canonical SvgStream.
+
+    Public for testing plain-vs-editable projection identity. It finishes the
+    root and flushes the stream. max_points counts classify+emit, max_marks
+    bounds visited slots/empty layers. Hidden layers are skipped altogether.
+    """
+    var layer: Int
+    var position: Int
+    var active: Bool
+    var cursor: SvgMarkCursor
+    var pen: Optional[BezierSvgCursor]
+    var done: Bool
+    var last_points: Int
+    var last_marks: Int
+
+    def __init__(out self) raises:
+        self.layer = 0
+        self.position = 0
+        self.active = False
+        self.cursor = SvgMarkCursor(1,0)
+        self.pen = None
+        self.done = False
+        self.last_points = 0
+        self.last_marks = 0
+
+    def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
+                               max_points: Int = 256, max_marks: Int = 64) raises -> Bool:
+        self.last_points = 0
+        self.last_marks = 0
+        while self.last_marks<max_marks:
+            if self.done:
+                return True
+            if self.layer == len(studio.layers):
+                stream.finish_page()
+                self.done = True
+                return True
+            var id = studio.order.at(self.layer)
+            ref layer = studio.layers[id]
+            if not layer.style.visible:
+                self.layer += 1
+                self.last_marks += 1
+                continue
+            if not stream.layer_open:
+                if layer.boundary.count():
+                    if self.last_points >= max_points:
+                        return False
+                    if not self.pen:
+                        stream._emit(String('<defs><clipPath clipPathUnits="userSpaceOnUse" id="inkClip',id+1,'">'))
+                        self.pen = BezierSvgCursor(layer.boundary,255,filled=True)
+                        self.pen.value().clipping = True
+                    var complete = self.pen.value().advance(stream,layer.boundary,max_points-self.last_points)
+                    self.last_points += self.pen.value().last_segments
+                    if not complete:
+                        return False
+                    self.pen = None
+                    stream._emit('</clipPath></defs>\n')
+                stream.begin_layer(id,layer.style.opacity,layer.boundary.count() > 0,layer.style.mode)
+            if self.position == len(layer.slots):
+                stream.end_layer()
+                self.layer += 1
+                self.position = 0
+                self.last_marks += 1
+                continue
+            var slot = layer.slots[self.position]
+            if slot<0 or slot>=len(studio.marks) or studio.marks[slot].layer != id:
+                raise Error("Invalid drawing display list")
+            ref mark = studio.marks[slot]
+            if mark.hidden:
+                self.position += 1
+                self.last_marks += 1
+                continue
+            if not self.active:
+                if (Int(mark.placement) >= len(studio.placements)
+                        or Int(mark.curve) >= len(studio.curves)
+                        or Int(mark.curve) >= len(studio.curve_info)):
+                    raise Error("Invalid SVG mark reference")
+                var offset = studio.offset(slot)
+                if mark.curve >= 0:
+                    self.pen = Optional(BezierSvgCursor(studio.curves[Int(mark.curve)],mark.color,
+                                        studio.curve_info[Int(mark.curve)].width,mark.filled,offset.x,offset.y,
+                                        studio.curve_info[Int(mark.curve)].outline,studio.gradients.get(Int(mark.curve))))
+                else:
+                    self.cursor = SvgMarkCursor(len(mark.points),mark.color,offset.x,offset.y,mark.filled)
+                self.active = True
+            var budget = max_points-self.last_points
+            if budget<=0:
+                return False
+            var done: Bool
+            if self.pen:
+                done = self.pen.value().advance(stream,studio.curves[Int(mark.curve)],budget)
+                self.last_points += self.pen.value().last_segments
+                if done:
+                    self.pen = None
+            else:
+                done = self.cursor.advance(stream,mark.points,budget)
+                self.last_points += self.cursor.last_classified+self.cursor.last_emitted
+            if not done:
+                return False
+            self.active = False
+            self.position += 1
+            self.last_marks += 1
+        return False
+
+
+struct _SvgText(SvgByteSink):
+    var text: String
+
+    def __init__(out self):
+        self.text = String()
+
+    def write(mut self, data: Span[UInt8, _]) raises -> Int:
+        # The visible projection emits only ASCII, even at chunk boundaries.
+        self.text += String(from_utf8_lossy=data)
+        return len(data)
+
+
+def _projected_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
+    var stream = SvgStream[_SvgText](_SvgText(),exact=True,compact_integrals=True)
+    stream.begin_page(width,height)
+    var projection = DrawingSvgProjection()
+    while not projection.advance(stream,studio):
+        pass
+    var result = String()
+    swap(result,stream.sink.text)
+    return result^
+
+
 def _xy(v: InkVertex) -> String:
     return String(v.x, " ", v.y)
 
@@ -3029,8 +3160,24 @@ def _svg_mark(mut out_svg: String, mark: Mark):
     out_svg += '"/>\n'
 
 
-def plain_svg(studio: Studio, width: Float64, height: Float64) -> String:
-    """Plain interchange SVG. Predicted, active and undone marks are excluded."""
+def plain_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
+    """In-memory SVG. Use DrawingSvgProjection directly for large drawings."""
+    # Preserve legacy ink spelling for the independent raster and size
+    # comparisons. Curves have knots instead of points. Clips also need the
+    # layer machinery used by the editor, even if no Pen marks are visible.
+    for index in range(len(studio.layers)):
+        ref visible = studio.layers[index]
+        if not visible.style.visible:
+            continue
+        if visible.boundary.count():
+            return _projected_svg(studio,width,height)
+        if len(studio.curves):
+            for slot in visible.slots:
+                if not 0 <= slot < len(studio.marks):
+                    raise Error("Invalid drawing display list")
+                ref source = studio.marks[slot]
+                if not source.hidden and source.curve >= 0:
+                    return _projected_svg(studio,width,height)
     var result = String('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ',
                         width, " ", height, '">\n')
     for i in range(len(studio.layers)):
@@ -3044,11 +3191,16 @@ def plain_svg(studio: Studio, width: Float64, height: Float64) -> String:
                 result += String(' style="mix-blend-mode:',layer.style.mode.css(),'"')
             result += ">\n"
         for slot in layer.slots:
+            if not 0 <= slot < len(studio.marks) or studio.marks[slot].layer != studio.order.at(i):
+                raise Error("Invalid drawing display list")
             if not studio.marks[slot].hidden:
+                ref mark = studio.marks[slot]
+                if mark.curve >= 0 or not len(mark.points) or Int(mark.placement) >= len(studio.placements):
+                    raise Error("Invalid SVG ink mark")
                 var delta = studio.offset(slot)
                 if delta.x != 0 or delta.y != 0:
                     result += String('<g transform="translate(',delta.x,' ',delta.y,')">')
-                _svg_mark(result, studio.marks[slot])
+                _svg_mark(result, mark)
                 if delta.x != 0 or delta.y != 0:
                     result += "</g>\n"
         if grouped:

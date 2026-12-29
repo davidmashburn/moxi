@@ -25,12 +25,12 @@ from moxi.compositing import BlendMode
 from .ink import InkVertex
 from .studio import MAX_CLIP_KNOTS, validate_clip
 from .bezier import encode_bezier, decode_bezier, bezier_frame_bytes, bezier_frame_length
-from .studio import MAX_PATH_KNOTS
-from .bezier import BezierPath, BezierKnot, BezierKind, BezierSvgCursor
+from .studio import DrawingSvgProjection, MAX_PATH_KNOTS
+from .bezier import BezierPath, BezierKnot, BezierKind
 from .studio import MAX_DRAWING_MARKS, Studio, Mark, Layer, LayerStyle, Placement, Translation
 from .visibility import PaintVisibility
 from .archive import _page_valid, _vertex_valid
-from .svg_stream import SvgByteSink, SvgStream, SvgStreamState, SvgMarkCursor, SVG_STREAM_MAX_BURST
+from .svg_stream import SvgByteSink, SvgStream, SvgStreamState, SVG_STREAM_MAX_BURST
 
 comptime DRAWING_SVG_MAX_ARCHIVE_BYTES = 110*1024*1024
 comptime DRAWING_SVG_MAX_MARK_POINTS = 600000
@@ -217,107 +217,6 @@ struct _Base64Writer(Movable):
             stream._emit(String(from_utf8_lossy=Span(self.line)))
             stream._emit("\n")
             self.line.clear()
-
-
-struct DrawingSvgProjection(Movable):
-    """Visible projection only, into an already-open canonical SvgStream.
-
-    Public for testing plain-vs-editable projection identity. It finishes the
-    root and flushes the stream. max_points counts classify+emit, max_marks
-    bounds visited slots/empty layers. Hidden layers are skipped altogether.
-    """
-    var layer: Int
-    var position: Int
-    var active: Bool
-    var cursor: SvgMarkCursor
-    var pen: Optional[BezierSvgCursor]
-    var done: Bool
-    var last_points: Int
-    var last_marks: Int
-
-    def __init__(out self) raises:
-        self.layer = 0
-        self.position = 0
-        self.active = False
-        self.cursor = SvgMarkCursor(1,0)
-        self.pen = None
-        self.done = False
-        self.last_points = 0
-        self.last_marks = 0
-
-    def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
-                               max_points: Int = 256, max_marks: Int = 64) raises -> Bool:
-        self.last_points = 0
-        self.last_marks = 0
-        while self.last_marks<max_marks:
-            if self.done:
-                return True
-            if self.layer == len(studio.layers):
-                stream.finish_page()
-                self.done = True
-                return True
-            var id = studio.order.at(self.layer)
-            ref layer = studio.layers[id]
-            if not layer.style.visible:
-                self.layer += 1
-                self.last_marks += 1
-                continue
-            if not stream.layer_open:
-                if layer.boundary.count():
-                    if self.last_points >= max_points:
-                        return False
-                    if not self.pen:
-                        stream._emit(String('<defs><clipPath clipPathUnits="userSpaceOnUse" id="inkClip',id+1,'">'))
-                        self.pen = BezierSvgCursor(layer.boundary,255,filled=True)
-                        self.pen.value().clipping = True
-                    var complete = self.pen.value().advance(stream,layer.boundary,max_points-self.last_points)
-                    self.last_points += self.pen.value().last_segments
-                    if not complete:
-                        return False
-                    self.pen = None
-                    stream._emit('</clipPath></defs>\n')
-                stream.begin_layer(id,layer.style.opacity,layer.boundary.count() > 0,layer.style.mode)
-            if self.position == len(layer.slots):
-                stream.end_layer()
-                self.layer += 1
-                self.position = 0
-                self.last_marks += 1
-                continue
-            var slot = layer.slots[self.position]
-            if slot<0 or slot>=len(studio.marks) or studio.marks[slot].layer != id:
-                raise Error("Invalid drawing display list")
-            ref mark = studio.marks[slot]
-            if mark.hidden:
-                self.position += 1
-                self.last_marks += 1
-                continue
-            if not self.active:
-                var offset = studio.offset(slot)
-                if mark.curve >= 0:
-                    self.pen = Optional(BezierSvgCursor(studio.curves[Int(mark.curve)],mark.color,
-                                        studio.curve_info[Int(mark.curve)].width,mark.filled,offset.x,offset.y,
-                                        studio.curve_info[Int(mark.curve)].outline,studio.gradients.get(Int(mark.curve))))
-                else:
-                    self.cursor = SvgMarkCursor(len(mark.points),mark.color,offset.x,offset.y,mark.filled)
-                self.active = True
-            var budget = max_points-self.last_points
-            if budget<=0:
-                return False
-            var done: Bool
-            if self.pen:
-                done = self.pen.value().advance(stream,studio.curves[Int(mark.curve)],budget)
-                self.last_points += self.pen.value().last_segments
-                if done:
-                    self.pen = None
-            else:
-                done = self.cursor.advance(stream,mark.points,budget)
-                self.last_points += self.cursor.last_classified+self.cursor.last_emitted
-            if not done:
-                return False
-            self.active = False
-            self.position += 1
-            self.last_marks += 1
-        return False
 
 
 struct BoundaryFrames(Movable):

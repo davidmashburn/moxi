@@ -79,6 +79,10 @@ can configure and rebuild them separately. The normal uncached fallback remains
 correct. No import is published until complete visible projection and EOF
 verification succeed. Keep the source stable until that verification finishes.
 
+### Plain SVG in memory
+
+For small drawings, `studio.plain_svg(studio,width,height)` returns a complete string. It now raises on invalid mark references or empty visible ink. Ink-only drawings keep the original path spelling for comparison. Visible Pen paths and layer clips use the same projection as the editor and preserve curves, paint, placement and clipping. The helper keeps the entire result in memory. For large files, use `DrawingSvgProjection` and a bounded `SvgStream` with a staged destination.
+
 ## How the app keeps large saves bounded
 
 The app wraps the writer in [SizedDrawingSvg](../../src/moxi_vector/sized_svg.mojo)
@@ -241,8 +245,8 @@ specified. The loader rejected a real Inkscape plain-SVG re-save.
 Independent Inkscape CLI renders at 1,024 × 768 (4× page scale) yielded **zero
 pixel differences** for the layered alpha fixture versus a separate host-style
 `SvgStream` traversal, and for the opaque fixture versus existing
-`studio.plain_svg`. The legacy helper drops per-mark alpha, so only the opaque
-comparison is meaningful against that helper; this trial leaves it unchanged.
+`studio.plain_svg`. That comparison used opaque ink. The current helper
+also writes per-mark alpha.
 Raster evidence covers deterministic fixtures, not every geometry or zoom.
 These standalone codec measurements exclude UI operations and general XML fuzzing. The full 110 MiB
 payload boundary and a 600,000-point pressure-file import were not allocated;

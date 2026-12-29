@@ -116,6 +116,7 @@ def raster_checks() raises:
     var context = builtins.dict()
     builtins.exec(String("""
 import json, math, pathlib, shutil, subprocess, tempfile
+import xml.etree.ElementTree as ET
 from PIL import Image, ImageChops
 inkscape=shutil.which('inkscape')
 assert inkscape, 'Inkscape CLI required'
@@ -139,7 +140,10 @@ def compare(name, compact, points_text, color, exact, baseline):
     with tempfile.TemporaryDirectory(prefix='moxi-svg-ink-') as folder:
         folder=pathlib.Path(folder)
         images=[]
-        baseline=baseline.replace('<path ',f'<path opacity="{(color&255)/255!r}" ',1)
+        # Render the actual writer output. Adding a second opacity attribute
+        # produces invalid XML which a tolerant renderer may still accept.
+        path=ET.fromstring(baseline).find('.//{http://www.w3.org/2000/svg}path')
+        assert path is not None and float(path.get('opacity','1')) == (color&255)/255
         for label,svg in [('reference',reference),('compact',candidate),('baseline',baseline)]:
             source=folder/(label+'.svg');target=folder/(label+'.png')
             source.write_text(svg)
