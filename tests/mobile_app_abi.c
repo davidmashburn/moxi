@@ -1332,6 +1332,7 @@ int main(void) {
     ink_status = ink_cursor = ink_records = 0;
     moxi_app_reset();
     assert(!frame(0));
+    enum { SELECT_SAME = 169, MATCH_RGB = 674 };
     for (int mark=0;mark<3;++mark) {
         moxi_app_input(MOXI_APP_ACTION, mark==1 ? 204 : 200, 0, 0);
         moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 1, 100, 200+60*mark);
@@ -1342,11 +1343,13 @@ int main(void) {
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 1, 100, 200);
     moxi_app_input(MOXI_HOST_TOUCH_END, 1, 100, 200);
     assert(!frame(0));
-    moxi_app_input(MOXI_APP_ACTION, 169, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, SELECT_SAME, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, MATCH_RGB, 0, 0);
     moxi_app_input(MOXI_APP_ACTION, 153, 0, 0);
     moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_ESCAPE, 0, 0);
     assert(!frame(0) && ink_records==4 && ink_points==6);
-    moxi_app_input(MOXI_APP_ACTION, 169, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, SELECT_SAME, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, MATCH_RGB, 0, 0);
     moxi_app_input(MOXI_APP_MEMORY_PRESSURE, 0, 0, 0);
     assert(!frame(0) && ink_records==4);
     moxi_app_input(MOXI_APP_ACTION, 153, 0, 0);
