@@ -974,3 +974,24 @@ The clipped-layer experiment has 4,608 green paths, one merged fill and six pen 
 248. Compute the order once. Scrubbing the count must work on the palette alone. Store only the resulting assignments in history, with no new file format, floating-point decisions on replay or object-sized scratch buffers. Respect Cancel, Original, Back, Apply, Undo and reload.
 249. Cross-check known color distances, duplicate targets, all-pinned palettes, zero change, non-monotonic slider movement, gradients, hidden paint, a million-mark selection, the 32-color limit and all count endpoints. Report the preparation and per-change costs separately.
 250. Test the wide and phone-size controls, compare export to an independent SVG render, reopen editable output, and check clipped and ordinary layer isolation. Verify on both web engines and rebuild native hosts.
+
+## 251–255. Keep complex recoloring within the undo budget
+
+The first dense Palette check changes 458,752 paint occurrences on 65,536 paths. The initial Mac measurements are 12.26–12.62 ms per synchronous edit before painting and 1,835,096 bytes charged to history. The old loop fetches and rewrites the same gradient separately for each changed stop.
+
+251. Keep one history word for a mark with one changed paint and cap the rest at two per affected mark. Reserve a format flag outside the 20-bit slot range. Store up to seven source-row indices and distinguish unchanged positions, including row 32. Derive the layout from named constants and assert its limits.
+252. Preserve legacy and extended journal tags and bytes. Build the entire edit before applying it. Reject stale source counts and over-budget actions without losing redo. A tightly fitting packed edit must succeed even if the old unpacked form would overflow.
+253. Update the gradient at most once per path in either direction. Leave unrelated components and per-stop opacity alone. Keep the simple main-only case fast. Bound construction scratch and avoid retaining extra capacity for lightly changed selections.
+254. Check every subset of the seven positions with independent expected colors, including unchanged gaps and the last interior stop, a high slot, and the highest legal swatch. Exercise sparse edits in a large selection, exact budget boundaries, cold recovery, redo and reversal.
+255. Compare the dense and million-object checks before and after, report both time and charged memory, and retain only changes with measured benefit. Review the packed format and recheck the browser workflows, independent SVG and native builds.
+
+## 256–261. Follow a contour with the point selection
+
+A box or lasso can catch both sides of a narrow ribbon. [Inkscape’s selection notes](https://wiki.inkscape.org/wiki/ReleaseNotes045) describe growth along a path as well as by distance. [Illustrator’s Direct Selection tool](https://helpx.adobe.com/illustrator/using/tool-techniques/direct-selection-tool.html) supports building a selection one anchor at a time. Extend Ink’s tap and lasso interaction with discrete pen-friendly steps along the path. The unit of growth here is one adjacent knot at each boundary, independent of zoom or sampling.
+
+256. Enter Select from Points → Align. Keep the existing two-row height and all gesture modes. Preview the new count and the affected points without changing the preview geometry or marking a drawing dirty.
+257. Grow by one edge at every boundary in parallel. Shrink by removing selected nodes next to an unselected neighbor. A wholly selected contour stays selected. Respect the two real ends of an open path and the closing edge of each separate loop.
+258. Shift the set by one point with Previous or Next. Stop the whole shift at an open end so a group cannot lose points or distort its spacing. Closed paths cycle within each subpath.
+259. Offer complete contour selection and inversion within touched contours separately from whole-path inversion. In a counter or a stack of nearby loops, keep unaffected outlines out of the local result. Make whole-path inversion available even after clearing.
+260. Use linear time and constant extra storage, without repeatedly looking up a preceding loop boundary. Exercise every mask for small open, closed and compound paths. Include the largest path, selection after insertion and a transformed edit followed by undo.
+261. Verify ordinary and compact controls in both browser engines, SVG geometry against an independent renderer and native builds. Leave the selection itself ephemeral. Only a subsequent drawing edit belongs in history or recovery.
