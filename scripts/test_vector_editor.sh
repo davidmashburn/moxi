@@ -123,6 +123,7 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_e
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/stack_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/simplify_ink_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/warp_ink_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/edge_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/warp_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/redraw_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/outline_check.mojo

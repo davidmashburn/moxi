@@ -40,6 +40,10 @@ def references():
         return (f'<path fill="{color}" d="M{endpoint(135,begin)} A135 135 0 0 1 {endpoint(135,end)} '
                 f'L{endpoint(105,end)} A105 105 0 0 0 {endpoint(105,begin)}Z"/>')
 
+    # Three complete cycles on a 720-unit line. The smooth version has
+    # horizontal tangents at each peak, with handles one third of a span long.
+    edge_ink = '<path fill="none" stroke="#125e98" stroke-width="8" stroke-linejoin="round" stroke-linecap="round" d="M120 200'
+    edge_top = '"/><rect fill="#eb7740" x="400" y="175" width="40" height="50"/>'
     # Rotate about (450,174), independently sampling the unwarped top.
     twist = []
     for i in range(-384,385):
@@ -394,6 +398,10 @@ def references():
         "clipped": '<path fill="#1c8875" d="M200 250 C200 200 250 175 300 175 L300 310 400 310 400 350 200 350 Z"/>',
         "local-ink": LEAF+'<line x1="120" y1="224" x2="880" y2="224" stroke="#202332" stroke-linecap="round" stroke-width="6"/>',
         "reduce-ink": LEAF+'<line x1="120" y1="224" x2="880" y2="224" stroke="#202332" stroke-linecap="round" stroke-width="6"/>',
+        "edge-zigzag": edge_ink+'L180 188 300 212 420 188 540 212 660 188 780 212 840 200'+edge_top,
+        "edge-wave": (edge_ink+'C140 200 160 188 180 188 C220 188 260 212 300 212 '
+                      'C340 212 380 188 420 188 S500 212 540 212 S620 188 660 188 '
+                      'S740 212 780 212 C800 212 820 200 840 200'+edge_top),
         "warp-ink": LEAF+'<polyline fill="none" stroke="#202332" stroke-linecap="round" stroke-linejoin="round" '
                     'stroke-width="6" points="120,224 '+' '.join(
                         f"{424+i/4},{224+75*(1-(i/384)**2)**3}" for i in range(-384,385))+' 880,224"/>',

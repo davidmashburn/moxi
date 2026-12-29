@@ -5485,6 +5485,100 @@ def exercise(page, args):
     assert export() == shaped
     print("Passed pressure Warp, sparse sweep, comparison, Width, Trim, undo and recovery")
 
+    # Decorate a straight path underneath an opaque foreground rectangle.
+    load(SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M120 200H840"/><rect x="400" y="175" width="40" height="50" fill="#eb7740"/></svg>')
+    plain_edge = export()
+    click("Edit")
+    page.mouse.click(120,256)
+    click("Path","Redraw","Edges")
+    expect_red((180,244,0,64),(180,256,245,255),(420,244,220,244))
+    expect(button(FILES)).to_be_disabled()
+    capture("edge-zigzag")
+    click("Original")
+    expect(button("Apply")).to_be_disabled()
+    expect_red((180,244,245,255),(180,256,0,64))
+    click("Preview","Flip")
+    expect_red((180,268,0,64))
+    click("Smooth","Roughen","Shuffle")
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    expect(button("Flip")).to_have_attribute("aria-pressed","true")
+    for label in ["Roughen","Smooth","Flip","Shuffle","Edge size","Cycles per segment","Apply","Back"]:
+        control = button(label)
+        expect(control).to_be_in_viewport()
+        control.click(trial=True)
+        assert min(control.bounding_box()[k] for k in ("width","height")) >= 44
+    slider("Edge size",0.20)
+    slider("Cycles per segment",0.15)
+    expect(button("Apply")).to_be_enabled()
+    capture("edge-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    expect(button("Shuffle")).to_be_enabled()
+    click("Back")
+    expect(button("Apply")).to_be_disabled()
+    click("Edges","Cancel","Done")
+    assert export() == plain_edge
+    click("Path","Redraw","Edges","Apply","Done")
+    zigzag = export("edge-zigzag")
+    check_close(numbers(paths(zigzag)[0]),[120,200,180,188,300,212,420,188,540,212,660,188,780,212,840,200])
+    reload()
+    assert export() == zigzag
+    click("Undo")
+    assert export() == plain_edge
+    click("Edit")
+    page.mouse.click(120,256)
+    click("Path","Redraw","Edges","Smooth","Apply","Done")
+    wave = export("edge-wave")
+    assert paths(wave)[0].count("C") == 7
+    click("Undo")
+    assert export() == plain_edge
+    click("Redo")
+    assert export() == wave
+
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H650V450H100Z M240 150H510V400H240Z"/></svg>')
+    ring = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Warp","Edges","Roughen","Smooth","Shuffle")
+    expect_red((360,316,245,255),(180,316,0,64))
+    capture("edge-rough")
+    click("Apply","Done")
+    rough = export("edge-rough")
+    loops = paths(rough)[0].split("M")[1:]
+    assert len(loops) == 2 and all(p.count("C") == 28 for p in loops)
+    reload()
+    assert export() == rough
+    click("Undo")
+    assert export() == ring
+
+    load(OUTLINE)
+    stroke_source = export()
+    click("Edit")
+    page.mouse.click(140,356)
+    click("Path","Redraw","Edges","Smooth","Apply","Done")
+    scallop = export()
+    assert paths(scallop)[0].count("C") == 21
+    reload()
+    assert export() == scallop
+    click("Undo")
+    assert export() == stroke_source
+
+    # One cycle would require 4,099 nodes. A refused preview cannot be saved.
+    dense_line = " ".join(f"L{120+i/2} {200+i%2}" for i in range(1,1367))
+    load(SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M120 200 '+dense_line.encode()+b'"/></svg>')
+    dense_source = export()
+    click("Edit")
+    page.mouse.click(120,256)
+    click("Path","Redraw","Edges")
+    expect(page.get_by_text("Simplify the path first",exact=True)).to_be_visible()
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    assert export() == dense_source
+    print("Passed Zig Zag, wave, compact controls, Roughen, comparison, paint order, undo and recovery")
+
     # Warp a long edge without moving the corner nodes.
     load(SVG+b'<rect fill="#125e98" x="150" y="200" width="600" height="250"/></svg>')
     straight = export()

@@ -1,0 +1,61 @@
+"""Controls for expanding the selected path into ordinary editable nodes."""
+from moxi import app_host as h
+from moxi_vector.edge_effect import EdgeEffect, MAX_SIZE, SEED_PERIOD
+
+comptime SHOW = 740
+comptime ZIGZAG = 741
+comptime ROUGHEN = 742
+comptime SMOOTH = 743
+comptime FLIP = 744
+comptime SIZE = 745
+comptime CYCLES = 746
+comptime SHUFFLE = 747
+
+
+struct EdgePanel(ImplicitlyCopyable):
+    var settings: EdgeEffect
+    var maximum: Int
+
+    def __init__(out self, maximum: Int):
+        self.maximum = maximum
+        self.settings = EdgeEffect(min(3,maximum),12,False,False,False,17351)
+
+    def adjust(mut self, id: Int, x: Float32) -> Bool:
+        if id == ZIGZAG or id == ROUGHEN:
+            self.settings.rough = id == ROUGHEN
+        elif id == SMOOTH:
+            self.settings.smooth = not self.settings.smooth
+        elif id == FLIP:
+            self.settings.flip = not self.settings.flip
+        elif id == SHUFFLE and self.settings.rough:
+            self.settings.seed = 1+Int((Int64(self.settings.seed)*48271)%Int64(SEED_PERIOD-1))
+        elif id == SIZE and x >= 0 and x <= 1:
+            self.settings.size = Float64(1+Int(x*Float32(MAX_SIZE-1)+0.5))
+        elif id == CYCLES and self.maximum > 1 and x >= 0 and x <= 1:
+            self.settings.cycles = 1+Int(x*Float32(self.maximum-1)+0.5)
+        else:
+            return False
+        return True
+
+    def controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+                 panel: UInt32, paper: UInt32, accent: UInt32):
+        var step = (rail+4)/4
+        var s = self.settings
+        for i in range(4):
+            var id = ZIGZAG+i
+            var chosen = (not s.rough if id == ZIGZAG else s.rough if id == ROUGHEN
+                          else s.smooth if id == SMOOTH else s.flip)
+            var label = String("Zig Zag" if id == ZIGZAG else "Roughen" if id == ROUGHEN
+                               else "Smooth" if id == SMOOTH else "Flip")
+            h.button(Int32(id),x+Float32(i)*step,bottom-146,step-4,44,label,"",h.STYLE_TOOL,
+                     accent if chosen else panel,chrome if chosen else paper,13)
+            h.control_state(Int32(id),True,chosen)
+        h.text(5,x,bottom-96,86,44,String("Size ",Int(s.size)),14,color=paper)
+        h.slider(SIZE,x+86,bottom-96,rail-86,44,"Edge size",Float32(s.size-1)/Float32(MAX_SIZE-1),accent,panel)
+        h.text(6,x,bottom-48,86,44,String("Cycles ",s.cycles),14,color=paper)
+        var width = rail-86-(step if s.rough else 0)
+        h.slider(CYCLES,x+86,bottom-48,width,44,"Cycles per segment",
+                 Float32(s.cycles-1)/Float32(max(1,self.maximum-1)),accent,panel)
+        h.control_state(CYCLES,self.maximum > 1,False)
+        if s.rough:
+            h.button(SHUFFLE,x+3*step,bottom-48,step-4,44,"Shuffle","",h.STYLE_TOOL,panel,paper,13)

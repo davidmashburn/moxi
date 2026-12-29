@@ -35,6 +35,7 @@ import knife_wire
 import point_corner_panel as pc
 import points_panel as pts
 import anchor_wire
+import edge_panel as edges
 import redraw_panel as rd
 import simplify_panel as simple
 import simplify_wire
@@ -511,7 +512,7 @@ struct App(h.HostedApp):
     var contour_draft: Optional[contour.ContourPanel]
     var knife: Optional[blade.KnifePanel]
     var anchors_draft: Optional[OwnedPointer[pts.PointsPanel]]
-    var redraw: Optional[rd.RedrawPanel]
+    var redraw: Optional[OwnedPointer[rd.RedrawPanel]]
     var simplify_draft: Optional[simple.SimplifyPanel]
     var cycling: Optional[HitProbe]
     var palette: Optional[OwnedPointer[palette_ui.PalettePanel]]
@@ -750,8 +751,8 @@ struct App(h.HostedApp):
         var page = self.page
         if page.x != old.x or page.y != old.y or page.scale != old.scale or page.view.angle != old.view.angle:
             self.layer_epoch += 1
-            # Both previews live entirely in page coordinates.
-            if not self.along and not self.stamps:
+            # These previews live entirely in page coordinates.
+            if not self.along and not self.stamps and not (self.redraw and self.redraw.value()[].edges):
                 self.cancel()
         # The inverse viewport is a rotated rectangle. Use its enclosing
         # bounds for the visibility index and the screen clip for exact edges.
@@ -840,8 +841,8 @@ struct App(h.HostedApp):
                 self.anchors_draft.value()[].overlay(page.x+page.scale*Float32(offset.x),
                                                    page.y+page.scale*Float32(offset.y),page.scale)
             elif self.redraw:
-                var offset = self.studio.offset(self.redraw.value().slot)
-                self.redraw.value().overlay(self.studio,page.x+page.scale*Float32(offset.x),
+                var offset = self.studio.offset(self.redraw.value()[].slot)
+                self.redraw.value()[].overlay(self.studio,page.x+page.scale*Float32(offset.x),
                                             page.y+page.scale*Float32(offset.y),page.scale)
             elif self.simplify_draft:
                 var offset = self.studio.offset(self.simplify_draft.value().slot)
@@ -978,7 +979,7 @@ struct App(h.HostedApp):
         elif self.anchors_draft:
             title = self.anchors_draft.value()[].title()
         elif self.redraw:
-            title = self.redraw.value().title
+            title = self.redraw.value()[].title
         elif self.simplify_draft:
             title = self.simplify_draft.value().title()
         elif self.paint_draft:
@@ -1163,7 +1164,7 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.redraw:
-            self.redraw.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            self.redraw.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.simplify_draft:
@@ -1459,16 +1460,16 @@ struct App(h.HostedApp):
                                 if mark.curve >= 0 else len(mark.points))
                     var converting = (mark.curve >= 0 and not exporting and self.width_draft
                                       and self.width_draft.value().edit.slot == layer.slots[pos])
-                    var sculpting = (not exporting and self.redraw and self.redraw.value().ink
-                        and self.redraw.value().available and not self.redraw.value().original
-                        and self.redraw.value().slot == layer.slots[pos])
+                    var sculpting = (not exporting and self.redraw and self.redraw.value()[].ink
+                        and self.redraw.value()[].available and not self.redraw.value()[].original
+                        and self.redraw.value()[].slot == layer.slots[pos])
                     var reducing = (not exporting and self.simplify_draft and self.simplify_draft.value().count
                         and self.simplify_draft.value().available and not self.simplify_draft.value().original
                         and self.simplify_draft.value().slot == layer.slots[pos])
                     if reducing:
                         cost = len(self.simplify_draft.value().kept)
                     if sculpting:
-                        cost = len(self.redraw.value().stroke)
+                        cost = len(self.redraw.value()[].stroke)
                     if converting:
                         cost = len(self.width_draft.value().preview)
                     if (not exporting and self.contour_draft and self.contour_draft.value().available
@@ -1486,7 +1487,7 @@ struct App(h.HostedApp):
                     if not exporting and self.palette and not self.palette.value()[].original:
                         displayed = self.palette.value()[].mapping.paint(layer.slots[pos],mark.color)
                     if sculpting:
-                        positioned.preview_stroke(self.redraw.value().stroke,mark.color,wire)
+                        positioned.preview_stroke(self.redraw.value()[].stroke,mark.color,wire)
                     elif reducing:
                         positioned.preview_stroke(self.simplify_draft.value().kept,mark.color,wire)
                     elif converting and not wire:
@@ -1530,9 +1531,9 @@ struct App(h.HostedApp):
                         elif (not exporting and self.anchors_draft and self.anchors_draft.value()[].slot == layer.slots[pos]):
                             draw_path(self.anchors_draft.value()[].shown(),positioned.x,positioned.y,
                                       positioned.scale,style.color,style.width,style.filled,style.outline,style.ramp,wire)
-                        elif (not exporting and self.redraw and self.redraw.value().available
-                                and not self.redraw.value().original and self.redraw.value().slot == layer.slots[pos]):
-                            draw_path(self.redraw.value().path, positioned.x, positioned.y,
+                        elif (not exporting and self.redraw and self.redraw.value()[].available
+                                and not self.redraw.value()[].original and self.redraw.value()[].slot == layer.slots[pos]):
+                            draw_path(self.redraw.value()[].path, positioned.x, positioned.y,
                                       positioned.scale, style.color, style.width, style.filled, style.outline,style.ramp,wire)
                         elif (not exporting and self.simplify_draft and self.simplify_draft.value().available
                                 and not self.simplify_draft.value().original and self.simplify_draft.value().slot == layer.slots[pos]):
@@ -1938,7 +1939,7 @@ struct App(h.HostedApp):
             return self.knife.value().slot
         if self.anchors_draft:
             return self.anchors_draft.value()[].slot
-        return self.redraw.value().slot if self.redraw else self.simplify_draft.value().slot
+        return self.redraw.value()[].slot if self.redraw else self.simplify_draft.value().slot
 
     def refresh_path_preview(mut self):
         var slot = self.preview_slot()
@@ -2447,7 +2448,7 @@ struct App(h.HostedApp):
             self.anchors_draft = None
             self.layer_epoch += 1
         if self.redraw:
-            self.studio.refresh_bounds(self.redraw.value().slot)
+            self.studio.refresh_bounds(self.redraw.value()[].slot)
             self.redraw = None
             self.layer_epoch += 1
         if self.simplify_draft:
@@ -3703,7 +3704,7 @@ struct App(h.HostedApp):
                         self.status = "Select a point on a path"
                 elif id == rd.SHOW:
                     ref path = self.studio.curves[Int(self.studio.marks[slot].curve)]
-                    self.redraw = rd.RedrawPanel(slot,compound,open_path=not path.closed)
+                    self.redraw = OwnedPointer(rd.RedrawPanel(slot,compound,open_path=not path.closed))
                     self.studio.refresh_bounds(slot,True)
                     self.layer_epoch += 1
                 elif not compound:
@@ -4221,7 +4222,9 @@ struct App(h.HostedApp):
                      end: Bool, cancel: Bool, pressure: Float32, measured: Bool):
         if begin and (not self.paper_top <= y < self.paper_bottom or not self.page.contains(x,y)):
             return
-        ref draft = self.redraw.value()
+        ref draft = self.redraw.value()[]
+        if draft.edges:
+            return
         if begin and y >= self.paper_bottom-Float32(rd.WARP_HEIGHT+6 if draft.push else 54):
             return
         var before = draft.available
@@ -4230,11 +4233,12 @@ struct App(h.HostedApp):
             self.refresh_path_preview()
 
     def redraw_action(mut self, id: Int, x: Float32):
-        ref draft = self.redraw.value()
+        ref draft = self.redraw.value()[]
         var slot = draft.slot
         if id == rd.CANCEL:
             self.cancel()
         elif (id == rd.WARP or id == rd.PRESSURE or id == rd.RADIUS or id == rd.STRENGTH
+              or edges.SHOW <= id <= edges.SHUFFLE
               or rd.MODE <= id < rd.MODE+rd.MODES or id == rd.CHOOSE_END or id == rd.STRAIGHT
               or (id == rd.OTHER and draft.can_extend)):
             draft.adjust(id,x,self.studio,Float64(self.page.scale))
@@ -4359,11 +4363,11 @@ struct App(h.HostedApp):
             var data = simplify_wire.encode(slot,path,operation)
             if not self.journal.admit(len(data)):
                 if self.redraw:
-                    if self.redraw.value().extending:
-                        swap(path,self.redraw.value().piece)
+                    if self.redraw.value()[].extending:
+                        swap(path,self.redraw.value()[].piece)
                     else:
-                        swap(path,self.redraw.value().path)
-                    self.redraw.value().title = "Cannot save · Retry after saving"
+                        swap(path,self.redraw.value()[].path)
+                    self.redraw.value()[].title = "Cannot save · Retry after saving"
                 else:
                     self.cancel()
                 return
@@ -4683,7 +4687,7 @@ struct App(h.HostedApp):
         if id == wp.WARP and not len(draft.baseline) and not draft.changed:
             var slot = draft.edit.slot
             self.width_draft = None
-            self.redraw = rd.RedrawPanel(slot,False,True)
+            self.redraw = OwnedPointer(rd.RedrawPanel(slot,False,True))
             self.layer_epoch += 1
             return
         if id == trim_ui.SHOW and not len(draft.baseline) and draft.distinct and not draft.changed:

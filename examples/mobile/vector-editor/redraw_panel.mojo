@@ -1,4 +1,6 @@
 """Capture one replacement in author coordinates. Nothing mutates until Apply."""
+from moxi_vector.edge_effect import cycle_limit, decorate
+import edge_panel as edges
 from moxi import app_host as h
 from moxi_vector.bezier import BezierPath
 from moxi_vector.ink import InkVertex, InkSample
@@ -48,6 +50,7 @@ struct RedrawPanel(Movable):
     var tip: Tip
     var straight: Bool
     var piece: BezierPath
+    var edges: Optional[edges.EdgePanel]
     var warp_only: Bool
     var ink: Bool
     var stroke: List[InkVertex]
@@ -76,6 +79,7 @@ struct RedrawPanel(Movable):
         self.tip = Tip.NEAREST
         self.straight = False
         self.piece = BezierPath()
+        self.edges = None
         self.warp_only = compound or ink
         self.ink = ink
         self.stroke = List[InkVertex]()
@@ -173,8 +177,45 @@ struct RedrawPanel(Movable):
         except:
             self.title = "Try a closer or simpler edge"
 
+    def edge_action(mut self, id: Int, x: Float32, book: Studio):
+        if self.ink or self.active or self.extending:
+            return
+        ref source = book.curves[Int(book.marks[self.slot].curve)]
+        if id == edges.SHOW:
+            self.edit = None
+            self.points.clear()
+            self.push = True
+            self.edges = edges.EdgePanel(cycle_limit(source,MAX_PATH_KNOTS))
+        elif not self.edges or not self.edges.value().adjust(id,x):
+            return
+        self.original = False
+        self.available = False
+        if not self.edges.value().maximum:
+            self.title = "Simplify the path first"
+            return
+        try:
+            var effect = self.edges.value().settings
+            self.path = decorate(source,effect,MAX_PATH_KNOTS)
+            var style = book.path_paint(self.slot)
+            _ = measure_curve(self.path,style.width,style.filled,style.outline)
+            self.title = String("Roughen" if effect.rough else "Zig Zag"," · ",self.path.count()," nodes")
+            self.available = True
+        except:
+            self.title = "Try fewer cycles or less size"
+
     def adjust(mut self, id: Int, x: Float32, book: Studio, scale: Float64):
         if self.active:
+            return
+        if edges.SHOW <= id <= edges.SHUFFLE:
+            self.edge_action(id,x,book)
+            return
+        if self.edges:
+            if id == WARP:
+                self.edges = None
+                self.push = self.warp_only
+                self.available = False
+                self.original = False
+                self.title = self.instruction()
             return
         if id == STRAIGHT and self.extending:
             self.straight = not self.straight
@@ -283,6 +324,8 @@ struct RedrawPanel(Movable):
                 self.title = "Draw between two edges"
 
     def overlay(self, book: Studio, x: Float32, y: Float32, scale: Float32):
+        if self.edges:
+            return
         var ax = Float32(0)
         var ay = Float32(0)
         if self.extending and not self.available:
@@ -326,10 +369,14 @@ struct RedrawPanel(Movable):
                  panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
         var y = bottom+8
         var step = (rail+4)/4
-        var action = (rail+4)/Float32(3 if self.warp_only else 4)
+        var action = (rail+4)/Float32(3 if self.ink else 4)
         h.button(CANCEL,x,y,action-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         if self.push:
             h.rect(x-8,bottom-WARP_HEIGHT-6,rail+16,WARP_HEIGHT+10,12,chrome)
+        if self.edges:
+            self.edges.value().controls(x,bottom,rail,chrome,panel,paper,accent)
+            h.button(WARP,x+step,y,step-4,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+        elif self.push:
             for i in range(MODES):
                 var selected = self.mode == WarpMode(i)
                 h.button(Int32(MODE+i),x+Float32(i)*step,bottom-WARP_HEIGHT,step-4,44,mode_name(WarpMode(i)),"",
@@ -344,10 +391,17 @@ struct RedrawPanel(Movable):
             h.control_state(PRESSURE,not self.active,self.pressure)
             if not self.warp_only:
                 h.button(WARP,x+step,y,step-4,44,"Redraw","",h.STYLE_TOOL,panel,paper,14)
+            elif not self.ink:
+                h.button(edges.SHOW,x+step,y,step-4,44,"Edges","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(edges.SHOW,not self.active,False)
         else:
             h.rect(x-8,bottom-54,rail+16,58,12,chrome)
             var unit = (rail+4)/3
-            h.button(WARP,x,bottom-48,unit-4 if self.extending else rail,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
+            var half = (rail+4)/2
+            h.button(WARP,x,bottom-48,unit-4 if self.extending else half-4,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
+            if not self.extending:
+                h.button(edges.SHOW,x+half,bottom-48,half-4,44,"Edges","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(edges.SHOW,not self.active,False)
             if self.extending:
                 var which = String("Nearest" if self.tip == Tip.NEAREST else "Start" if self.tip == Tip.START else "End")
                 h.button(CHOOSE_END,x+unit,bottom-48,unit-4,44,which,"",h.STYLE_TOOL,panel,paper,14)
