@@ -133,8 +133,15 @@ async function createDocuments(api,heap,painter,invalidate) {
   async function publish(title,records) {
     const id = crypto.randomUUID();
     const tx = db.transaction(['names','records'],'readwrite');
-    tx.objectStore('names').add(title,id);
-    records.forEach((bytes,i) => tx.objectStore('records').add(bytes,[id,i]));
+    try {
+      tx.objectStore('names').add(title,id);
+      const store = tx.objectStore('records');
+      records.forEach((bytes,i) => store.add(bytes,[id,i]));
+    } catch (error) {
+      // A synchronous exception can leave earlier requests queued for commit.
+      tx.abort();
+      throw error;
+    }
     await new Promise((resolve,reject) => {
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error);
@@ -175,10 +182,10 @@ async function createDocuments(api,heap,painter,invalidate) {
         const load = kind === EDITABLE ? api.moxi_app_import_drawing : api.moxi_app_import_paths;
         if (!load(1n)) throw Error('Cannot import this SVG. No drawing was changed.');
       } else {
-        let result = api.moxi_app_drawing_copy(1n,1);
+        let result = api.moxi_app_drawing_copy_slice(1n,1);
         while (result === MORE) {
           await new Promise(requestAnimationFrame);
-          result = api.moxi_app_drawing_copy(1n,0);
+          result = api.moxi_app_drawing_copy_slice(1n,0);
         }
         if (result !== DONE) throw Error('Copy failed.');
       }

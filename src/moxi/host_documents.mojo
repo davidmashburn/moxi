@@ -14,6 +14,18 @@ comptime IMPORT_TOO_LARGE = 3
 comptime COPY_FAILED = 0
 comptime COPY_MORE = 1
 comptime COPY_DONE = 2
+
+
+# Multi-record sinks may ask for one bounded turn instead of a single step.
+# A step can validate input without writing a record. Count those steps too.
+comptime COPY_SLICE_STEPS = 32
+comptime COPY_SLICE_NS = 2_000_000
+
+
+def continue_copy(status: Int32, steps: Int, elapsed_ns: Int) -> Bool:
+    return status == COPY_MORE and steps < COPY_SLICE_STEPS and 0 <= elapsed_ns < COPY_SLICE_NS
+
+
 comptime _LIST = 0
 comptime _IMPORT = 1
 comptime _COPY = 2

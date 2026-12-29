@@ -172,6 +172,7 @@ static unsigned ink_points;
 static float first_ink_x, first_ink_y, first_ink_width;
 static uint8_t ink_journal[32][32768];
 static int32_t ink_lengths[32], ink_records, ink_cursor, ink_status;
+static int32_t reject_copy_record = -1;
 #include "../native/hosts/moxi_ink_quota.h"
 static int64_t ink_room = INT64_MAX;
 static char ink_notice[160], ink_capacity[96], ink_counts[96];
@@ -220,6 +221,7 @@ int32_t moxi_host_recovery_write(const void *bytes, int32_t size) {
 }
 int32_t moxi_host_drawing_write(intptr_t context, const void *bytes, int32_t count) {
     assert(context == 42);
+    if (ink_records == reject_copy_record) return 0;
     return moxi_host_recovery_write(bytes, count);
 }
 #endif
@@ -1475,6 +1477,23 @@ int main(void) {
     assert(moxi_app_drawing_copy(42, 0) == MOXI_COPY_MORE);
     assert(moxi_app_drawing_copy(42, 0) == MOXI_COPY_DONE);
     assert(ink_records == 3 && ink_journal[2][0] == 10);
+    // A multi-record sink must receive the exact same frames. A rejected
+    // write terminates the burst and the next first call starts from the page.
+    uint8_t single[3][32768];
+    int32_t lengths[3];
+    memcpy(single, ink_journal, sizeof single);
+    memcpy(lengths, ink_lengths, sizeof lengths);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        ink_cursor = ink_records = 0;
+        reject_copy_record = attempt ? -1 : 1;
+        int result = MOXI_COPY_MORE;
+        for (int n = 0; n < 3 && result == MOXI_COPY_MORE; ++n)
+            result = moxi_app_drawing_copy_slice(42, n == 0);
+        assert(result == (attempt ? MOXI_COPY_DONE : MOXI_COPY_FAILED));
+        assert(ink_records == (attempt ? 3 : 1));
+        for (int i = 0; i < ink_records; ++i)
+            assert(ink_lengths[i] == lengths[i] && !memcmp(single[i], ink_journal[i], lengths[i]));
+    }
     ink_cursor = 0;
     moxi_app_reset();
     assert(!frame(0) && cubic_count == 1 && cubic_handle_x == 168);

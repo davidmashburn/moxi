@@ -126,6 +126,14 @@ The Apple and Android hosts write copies and imports to a private file. The nati
 
 With the same compact fixture, five more paired Mac runs measured median copy time of **198 ms** with staging versus **623 ms** with immediate sync. Both writers reproduced all 60,099,567 bytes. A separate native counter check showed two syncs instead of 3,909 for 3,908 records. Median process CPU across open, replay and copy was 420 ms user and 100 ms system with staging, compared with 420 ms user and 420 ms system before. Peak resident memory stayed between 166 and 168 MiB. These fresh processes alternated order without cache eviction. They exclude host scheduling, publication and reopening. Each record still takes a separate editor call. Android also performs the final copy sync on the UI thread.
 
+### Scheduling a copy
+
+Android and the browser now group up to 32 editor calls in a turn. They check elapsed time after every call, including steps that validate artwork without writing it. After 2 ms they yield until the next display frame. A single large record, a slow write or the final Android sync can still exceed that target. Apple's background writer continues to accept one record at a time.
+
+With 2,048 Pen paths imported from SVG, Chrome 159 and WebKit 27.2 needed 65 turns to produce 2,050 records in one instrumented run, down from 2,050 turns. From the first call through IndexedDB commit, Chrome took 1.10 s and WebKit took 1.15 s, down from 34.19 s and 34.21 s respectively. Producing the records took about 1.06 s of that time, including waits for display frames. These local browser timings exclude reopening and rendering. They do not predict performance on a tablet. The browser still holds all staged records in memory and submits the entire transaction in one turn.
+
+Run `tests/vector_copy.py --engine chrome` or `--engine webkit` with Python and Playwright after building the hosted editor. The test checks for a frame between turns, injects both a synchronous request failure and an asynchronous duplicate key, then retries, reopens and checks the exported paths.
+
 ## Pen copy
 
 Pen copy keeps the pressure stroke and fits a second, constant-width line. It preserves the chosen sample as a node and requires a continuous centerline error bound of 0.5 display points at the fitting zoom. It can change tangents, close crossings and fine detail. Five synthetic comparisons against Inkscape at 1× matched a sharp corner and a cusp exactly. The other three fixtures needed up to two pixels of antialias allowance. Keep the original when the distinction matters.

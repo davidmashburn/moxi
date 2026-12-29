@@ -1,10 +1,11 @@
 """C entry points shared by all Mojo apps implementing the portable host contract."""
 from std.ffi import external_call
 from std.memory import Pointer
+from std.time import perf_counter_ns
 from std.sys import align_of, size_of
 from application import App
 from moxi import app_host
-from moxi.host_documents import DocumentTransfer
+from moxi.host_documents import COPY_FAILED, DocumentTransfer, continue_copy
 
 comptime _STATE_HEADER_BYTES = app_host.STATE_ALIGNMENT
 comptime _STATE_EMPTY = UInt8(0)
@@ -51,6 +52,21 @@ def moxi_app_drawing_copy(context: Int, first: Int32) abi("C") -> Int32:
     if _initialized():
         return _state[App]()[].drawing_copy(DocumentTransfer(context), first != 0)
     return 0
+
+
+@export
+def moxi_app_drawing_copy_slice(context: Int, first: Int32) abi("C") -> Int32:
+    """Advance on the window thread until a terminal result or a frame budget."""
+    if not _initialized():
+        return COPY_FAILED
+    var start = perf_counter_ns()
+    var app = _state[App]()
+    var steps = 0
+    while True:
+        var result = app[].drawing_copy(DocumentTransfer(context), first != 0 and steps == 0)
+        steps += 1
+        if not continue_copy(result, steps, perf_counter_ns()-start):
+            return result
 
 
 @export

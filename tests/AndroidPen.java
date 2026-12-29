@@ -396,6 +396,15 @@ public final class AndroidPen extends Instrumentation {
         click("Clear stamp");
         click("Done");
         click("Undo");
+        final int failed = 0, more = 1, done = 2;
+        File copy = File.createTempFile("copy-", ".stage",activity.getCacheDir());
+        int status = more;
+        for (int turn=0;status==more && turn<128;turn++)
+            status = view.copyTo(copy,turn==0);
+        check(status==done && copy.length()>16,"Failed native drawing copy");
+        long length = copy.length();
+        check(view.copyTo(copy,true)==failed && copy.length()==length,
+              "Existing drawing accepted as a fresh stage");
         File svg = new File(activity.getCacheDir(),"sample.svg");
         try (InputStream in=activity.getAssets().open("moth.svg"); OutputStream out=new FileOutputStream(svg)) {
             byte[] buffer = new byte[8192];
@@ -420,7 +429,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

@@ -321,7 +321,7 @@ jint JNI(copy)(JNIEnv *env,jobject view,jlong handle,jstring path,jboolean first
     SELECT();
     Transfer *t = &host->copy;
     if (first && !stage(env,t,path,storage_limit(host->storage))) return MOXI_COPY_FAILED;
-    int result = moxi_app_drawing_copy((intptr_t)t,first);
+    int result = moxi_app_drawing_copy_slice((intptr_t)t,first);
     if (result != MOXI_COPY_MORE) {
         if (result == MOXI_COPY_DONE && moxi_ink_journal_prepare_publication(t->output) != MOXI_INK_JOURNAL_OK)
             result = MOXI_COPY_FAILED;

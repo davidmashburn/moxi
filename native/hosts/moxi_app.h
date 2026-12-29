@@ -247,7 +247,11 @@ intptr_t moxi_host_drawing_read(intptr_t context, void *bytes, intptr_t capacity
 int32_t moxi_host_drawing_write(intptr_t context, const void *bytes, int32_t count);
 enum { MOXI_DRAWINGS_LIST, MOXI_DRAWINGS_IMPORT, MOXI_DRAWINGS_COPY };
 enum { MOXI_COPY_FAILED, MOXI_COPY_MORE, MOXI_COPY_DONE };
+/* Window thread only. Use the single step for a one-record sink, or a
+ * bounded slice when the sink accepts successive records. Both may return
+ * MORE without writing. Pass first only once and yield between slices. */
 int32_t moxi_app_drawing_copy(intptr_t context, int32_t first);
+int32_t moxi_app_drawing_copy_slice(intptr_t context, int32_t first);
 void moxi_host_drawings(int32_t action);
 int32_t moxi_host_svg_begin(int32_t editable);
 /* The host pushes a transparent, page-space drawing context only when
