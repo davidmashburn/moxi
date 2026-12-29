@@ -247,6 +247,8 @@ struct Recovery(Movable):
         elif (len(data) >= width_wire.HEADER and len(data)%8 == 1
               and (data[0] == width_wire.TO_INK or data[0] == width_wire.WARP_INK)):
             width_wire.read_ink(studio,data)
+        elif len(data) >= 2 and data[0] == width_wire.DETAIL:
+            width_wire.read_detail(studio,data)
         elif len(data) >= 2 and data[0] == width_wire.REDUCE:
             width_wire.read_reduction(studio,data)
         elif len(data) >= 2 and data[0] == width_wire.RECORD:

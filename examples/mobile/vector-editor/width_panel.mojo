@@ -3,8 +3,9 @@ import profile_panel as profiles
 import trim_panel as tr
 from moxi import app_host as h
 from moxi_vector.ink import InkVertex
-from moxi_vector.widths import Profile, WidthEdit, profile_widths, WIDTH_LIMIT, WidthStamp, WidthGrips
+from moxi_vector.widths import Profile, WidthEdit, profile_widths, WIDTH_LIMIT, WidthStamp, WidthGrips, WidthSplit, refine_widths
 
+comptime DETAIL = profiles.BACK+1
 comptime REDUCE = 501
 comptime WARP = 499
 comptime CAPTURE = 345
@@ -41,6 +42,8 @@ struct WidthPanel(Movable):
     var trimming: Optional[tr.TrimPanel]
     var profile: Profile
     var borrowed: Bool
+    var detail: Bool
+    var splits: List[WidthSplit]
     var reverse: Bool
     var percent: Int
     var center: Int
@@ -65,6 +68,8 @@ struct WidthPanel(Movable):
         self.trimming = None
         self.profile = Profile.PRESSURE
         self.borrowed = False
+        self.detail = False
+        self.splits = List[WidthSplit]()
         self.reverse = False
         self.percent = 100
         self.center = center
@@ -93,6 +98,8 @@ struct WidthPanel(Movable):
             self.profile = Profile.PRESSURE
             self.borrowed = True
             self.reverse = id == REVERSE
+        elif id == DETAIL and self.borrowed:
+            self.detail = not self.detail
         elif id == REACH and x >= 0 and x <= 1:
             self.reach = 1+Int(x*99+0.5)
         elif id == SCALE and x >= 0 and x <= 1:
@@ -103,20 +110,33 @@ struct WidthPanel(Movable):
             return
         if not self.borrowed:
             self.number = 0
+            self.detail = False
         self.changed = False
+        self.splits = List[WidthSplit]()
+        ref source = self.baseline if len(self.baseline) else author
         try:
-            ref source = self.baseline if len(self.baseline) else author
             if self.borrowed:
                 ref active = self.recalled if self.number else stamp
-                self.edit.widths = active.fit(source,self.percent,self.reverse)
+                if self.detail:
+                    self.edit.widths = active.detailed(source,self.percent,self.reverse,self.splits)
+                else:
+                    self.edit.widths = active.fit(source,self.percent,self.reverse)
             else:
                 self.edit.widths = profile_widths(source,self.profile,self.percent,self.tip,self.center,self.reach)
+            if len(self.splits):
+                self.preview = refine_widths(source,self.edit.widths,self.splits)
+                self.changed = True
+            else:
+                if len(self.preview) != len(source):
+                    self.preview = source.copy()
+                for i in range(len(source)):
+                    self.preview[i].width = self.edit.widths[i]
+                    self.changed = self.changed or self.preview[i].width != source[i].width
             self.available = True
-            for i in range(len(source)):
-                self.preview[i].width = self.edit.widths[i]
-                self.changed = self.changed or self.preview[i].width != source[i].width
         except:
             self.available = False
+            self.preview = source.copy()
+            self.splits = List[WidthSplit]()
 
     def retarget(mut self, x: Float64, y: Float64, scale: Float64, source: List[InkVertex], stamp: WidthStamp) -> Bool:
         if self.profile != Profile.LOCAL:
@@ -239,9 +259,14 @@ struct WidthPanel(Movable):
         var top = y-100 if split else y-50
         if split:
             group = (rail+4)/3
-        h.button(tr.SHOW,left,top,group-4,44,"Trim","",h.STYLE_TOOL,panel,paper,14)
-        var plain = not len(self.baseline) and not self.changed
-        h.control_state(tr.SHOW,plain and self.distinct,False)
+        var plain = not len(self.baseline) and not self.changed and not self.borrowed
+        if self.borrowed:
+            h.button(DETAIL,left,top,group-4,44,"Detail","",h.STYLE_TOOL,
+                     accent if self.detail else panel,chrome if self.detail else paper,14)
+            h.control_state(DETAIL,True,self.detail)
+        else:
+            h.button(tr.SHOW,left,top,group-4,44,"Trim","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(tr.SHOW,plain and self.distinct,False)
         h.button(WARP,left+group,top,group-4,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(WARP,plain,False)
         h.button(REDUCE,left+2*group,top,group-4,44,"Simplify","",h.STYLE_TOOL,panel,paper,14)

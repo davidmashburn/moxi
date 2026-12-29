@@ -1024,6 +1024,11 @@ struct App(h.HostedApp):
                 title = String("Node ",self.nodes.vertex+1," / ",self.studio.curves[row].count())
         elif self.width_draft:
             title = "Stroke width" if self.width_draft.value().available else "Try a smaller width"
+            if self.width_draft.value().detail:
+                var added = len(self.width_draft.value().splits)
+                title = String("Detail · +",added," point" if added == 1 else " points")
+                if not self.width_draft.value().available:
+                    title = "Reduce width or disable Detail"
             if self.width_draft.value().available and len(self.width_draft.value().baseline):
                 title = "To ink replaces Pen nodes"
             if self.width_draft.value().available and self.width_draft.value().profile == Profile.LOCAL:
@@ -1502,7 +1507,8 @@ struct App(h.HostedApp):
                         cost = len(self.simplify_draft.value().kept)
                     if sculpting:
                         cost = len(self.redraw.value()[].stroke)
-                    if converting:
+                    if converting or (not exporting and self.width_draft and self.width_draft.value().changed
+                                      and self.width_draft.value().edit.slot == layer.slots[pos]):
                         cost = len(self.width_draft.value().preview)
                     if (not exporting and self.contour_draft and self.contour_draft.value().available
                             and not self.contour_draft.value().original and self.contour_draft.value().slot == layer.slots[pos]):
@@ -4790,6 +4796,8 @@ struct App(h.HostedApp):
                 self.status = "Trim limit reached"
             self.layer_epoch += 1
             return
+        if draft.borrowed and (id == wp.REDUCE or id == wp.WARP or id == trim_ui.SHOW):
+            return
         if id == wp.REDUCE and not len(draft.baseline) and not draft.changed and len(draft.preview) > 3:
             var slot = draft.edit.slot
             self.width_draft = None
@@ -4840,6 +4848,25 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
             return
         if not draft.changed:
+            return
+        if len(draft.splits):
+            var target = draft.edit.slot
+            var record = width_wire.detail(draft.edit,draft.splits)
+            if not self.journal.admit(len(record)):
+                self.cancel()
+                return
+            try:
+                self.studio.detail_stroke(draft.edit,draft.splits)
+                self.journal.write(record^)
+                self.nodes = Nodes()
+                self.nodes.selected = True
+                self.nodes.slot = target
+                self.status = "Moxi Ink"
+            except:
+                self.studio.refresh_bounds(target)
+                self.status = "Width detail limit reached"
+            self.width_draft = None
+            self.layer_epoch += 1
             return
         var data = width_wire.encode(draft.edit)
         if not self.journal.admit(len(data)):

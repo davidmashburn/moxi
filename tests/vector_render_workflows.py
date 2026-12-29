@@ -138,6 +138,11 @@ def references():
         "dots-frame": ''.join(f'<circle fill="#125e98" r="4" cx="{x}" cy="{y}"/>'
                               for x,y in ([(x,y) for y in (200,360) for x in range(200,601,16)]
                                           +[(x,y) for x in (200,600) for y in range(216,360,16)])),
+        "detail-width": (LEAF+'<line stroke="#202332" stroke-width="6" stroke-linecap="round" '
+                         'x1="120" y1="194" x2="720" y2="194"/><g fill="#202332">'
+                         '<polygon points="120,333.7 270,331 720,333.7 720,334.3 270,337 120,334.3"/>'
+                         '<circle cx="120" cy="334" r=".3"/><circle cx="270" cy="334" r="3"/>'
+                         '<circle cx="720" cy="334" r=".3"/></g>'),
         "grip-width": (LEAF+f'<g fill="#202332"><polygon points="{edge}"/>'
                        +''.join(f'<circle cx="{x}" cy="224" r="{r}"/>' for x,r in pull)+'</g>'),
         "to-ink": (f'<g fill="#125e98"><polygon points="{envelope}"/>'

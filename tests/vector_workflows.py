@@ -7167,6 +7167,75 @@ def exercise(page, args):
     assert export() == result
     print("Passed saved width profiles, storage failures, cold reuse, independent copy, compact controls and history")
 
+    # A sparse destination samples only the two tips until Detail adds the shoulder.
+    load(LEAF)
+    page.mouse.move(120,250)
+    page.mouse.down()
+    page.mouse.move(270,250)
+    page.mouse.move(720,250)
+    page.mouse.up()
+    page.mouse.move(120,390)
+    page.mouse.down()
+    page.mouse.move(720,390)
+    page.mouse.up()
+    sparse = export()
+    click("Edit")
+    page.mouse.click(120,250)
+    click("Width","Both tips","Profiles","Store","1 · Empty","Back","Copy width")
+    page.mouse.click(120,390)
+    click("Width","Recall")
+    slider("Stroke width scale",.91)
+    expect_red((270,397,236,255),(570,397,236,255))
+    click("Detail")
+    expect(button("Detail")).to_have_attribute("aria-pressed","true")
+    expect_red((270,397,0,64),(570,397,236,255))
+    click("Reverse")
+    expect_red((270,397,236,255),(570,397,0,64))
+    capture("detail-reverse")
+    click("Detail")
+    expect_red((270,397,236,255),(570,397,236,255))
+    click("Detail","Pressure")
+    expect(button("Detail")).to_be_hidden()
+    expect_red((270,397,0,64),(570,397,0,64))
+    click("Recall","Detail")
+    page.keyboard.press("Escape")
+    assert export() == sparse
+    click("Width","Recall","Detail","Apply")
+    shaped = export("detail-width")
+    assert paths(shaped)[:-1] == paths(sparse)[:-1]
+    check_close([float(r) for r in re.findall(r"a([0-9.]+) ",paths(shaped)[-1])][::2],[.3,3,.3])
+    click("Undo")
+    assert export() == sparse
+    click("Redo")
+    reload()
+    assert export() == shaped
+    load(export(title=EDITABLE))
+    assert export() == shaped
+    load(SVG + b'<path fill="none" stroke="#125e98" stroke-width="24" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M200 200H712"/></svg>')
+    before = export()
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path")
+    page.set_viewport_size(dict(width=320,height=680))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    click("Width","Profiles","1 · Saved","Detail")
+    expect(button("Detail")).to_be_in_viewport()
+    assert button("Detail").bounding_box()["width"] >= 44
+    capture("detail-compact")
+    click("Profiles","Clear","1 · Saved","Back","Reverse","To ink")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    pen_detail = export()
+    radii = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(pen_detail)[0])][::2]
+    assert len(radii)==130 and max(radii)==12 and radii.index(12) in (96,97), radii
+    click("Undo")
+    assert export() == before
+    click("Redo")
+    reload()
+    assert export() == pen_detail
+    print("Passed sparse width detail, peak, reversal, cancel, editable replay and compact Pen conversion")
+
     # Borrow a taper without applying it to the source.
     load(LEAF)
     drag(120,200,895,200)

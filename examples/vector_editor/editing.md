@@ -349,7 +349,7 @@ For a precise centerline, start with Pen. Select the open stroke in **Edit → P
 
 In **Width → Local**, tap near a sample to move the blue ring. Pull either blue dot away from the ring to thicken the stroke, or toward it to thin the stroke. The dots sit outside the ink and give extra travel on hairlines. If a dot is off the page or under a control, use the other dot or the slider. **Reach** sets the distance on each side as a fraction of the entire stroke length. The scale slider changes pressure most at the ring and fades to the original width. A crossing farther along the line can stay untouched. The change affects existing samples, so widely spaced samples can give a coarse transition.
 
-In **Width**, use **Copy width** to remember the visible taper and leave the original untouched. Select another line, open **Width** again, then try **Recall** or **Reverse**. Ink matches distance along the line, starts from the destination’s widest nib and scales by the percentage shown. Repeated positions use the largest source nib. A sparse line can miss a narrow peak, so check the preview. Ink keeps one profile in memory until you replace it or reopen the app. The applied widths survive reopening without the profile.
+In **Width**, use **Copy width** to remember the visible taper and leave the original untouched. Select another line, open **Width** again, then try **Recall** or **Reverse**. Ink matches distance along the line, starts from the destination’s widest nib and scales by the percentage shown. Repeated positions use the largest source nib. Ink keeps one profile in memory until you replace it or reopen the app. The applied widths survive reopening without the profile.
 
 ### Reuse a pressure profile across drawings
 
@@ -358,7 +358,13 @@ In **Width**, use **Copy width** to remember the visible taper and leave the ori
 3. On a different stroke, choose **Width → Profiles** and tap a saved slot beside its miniature. Try **Reverse**, tap the profile number to return to the forward direction, and set the scale. **Apply** writes the widths into the drawing. Use **To ink** on an open Pen path.
 4. To use the session copy again, choose **Pressure** (**Ink** on a phone) and **Recall**. In **Profiles**, choose **Clear** and tap a slot to remove a saved profile. This leaves applied widths and Undo intact.
 
-Slots are local to this app on this device and may be evicted. Each stores the shape of the stroke’s width along its length, independent of size, color or location. If a detailed profile cannot fit within 0.5% of the widest sample, the slot stays unchanged. Use **Copy width** to keep that profile at full precision for this session. Both methods sample at the destination’s existing vertices, so inspect sparse strokes before applying.
+Slots are local to this app on this device and may be evicted. Each stores the shape of the stroke’s width along its length, independent of size, color or location. If a detailed profile cannot fit within 0.5% of the widest sample, the slot stays unchanged. Use **Copy width** to keep that profile at full precision for this session. By default both methods sample at the destination’s existing vertices.
+
+### Keep the peaks on a sparse line
+
+Try copying **Both tips** from a stroke with a broad middle onto a line drawn with only two samples. Ordinary **Recall** reads just the thin ends. Tap **Detail** to see the middle swell again. The same switch works with saved profiles and **Reverse**. Try changing the scale or switching Detail off before applying. Each preview starts from the original line.
+
+Detail keeps your existing samples and adds points along the line where the borrowed profile changes. The new points are editable after **Apply** or **To ink**. Undo restores the whole stroke in one step. If the result needs more than 32,768 points or two points would land together, turn Detail off or try a simpler profile.
 
 ## Make a dotted or dashed outline
 

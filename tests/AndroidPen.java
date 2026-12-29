@@ -255,6 +255,31 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
     }
+    private void detailPressure() {
+        stroke(PEN,.30f,1,false,false);
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,1,false);
+        event(PEN,MotionEvent.ACTION_UP,.80f,.50f,0,false);
+        click("Edit");
+        event(PEN,MotionEvent.ACTION_DOWN,.50f,.30f,.5f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.30f,0,false);
+        click("Width");
+        click("Both",true);
+        click("Copy width");
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,.5f,false);
+        event(PEN,MotionEvent.ACTION_UP,.20f,.50f,0,false);
+        click("Width");
+        click("Recall");
+        int thin = ink(.50f);
+        click("Detail");
+        check(ink(.50f) > thin,"Detail missed the pressure peak");
+        click("Apply");
+        click("Edit");
+        check(ink(.50f) > thin,"Applied pressure peak missing");
+        click("Undo");
+        click("Undo");
+        check(ink(.50f) == 0 && ink(.30f) > 0,"Pressure detail undo order");
+        click("Undo");
+    }
     private void warpPressure() {
         click("Edit");
         event(PEN,MotionEvent.ACTION_DOWN,.5f,.45f,.5f,false);
@@ -269,8 +294,10 @@ public final class AndroidPen extends Instrumentation {
         click("Width");
         click("Profiles");
         click("1 · Saved");
+        click("Detail");
         click("Reverse");
         click("Profile 1");
+        click("Detail");
         click("Profiles");
         click("Clear");
         click("1 · Saved");
@@ -325,6 +352,7 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
         similarInk();
+        detailPressure();
         stroke(PEN,.5f,.8f,true,false);
         check(ink(.5f) == 0,"Cancelled stroke persisted");
         stroke(PEN,.5f,.9f,false,true);
@@ -640,7 +668,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, width profiles, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

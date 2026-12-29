@@ -1,4 +1,4 @@
-"""Width envelopes in author space. The brush samples keep their coordinates."""
+"""Width envelopes in author space. Only Detail adds new brush samples."""
 from std.math import sqrt
 from .ink import InkVertex
 
@@ -50,6 +50,53 @@ def _measure(points: List[InkVertex], mut positions: List[Float64]) raises -> Fl
             distance += sqrt(dx*dx+dy*dy)
         positions.append(distance)
     return peak
+
+
+@fieldwise_init
+struct WidthSplit(ImplicitlyCopyable):
+    var index: Int  # Final sample index.
+    var fraction: Float64  # Relative to the original surrounding samples.
+
+
+def refine_widths(points: List[InkVertex], widths: List[Float64],
+                  splits: List[WidthSplit]) raises -> List[InkVertex]:
+    """Shared by preview, commit and replay. Keep every author point in order."""
+    var n = len(widths)
+    if not 2 <= len(points) < n <= WIDTH_LIMIT or len(splits) != n-len(points):
+        raise Error("Invalid width subdivision")
+    var result = List[InkVertex](capacity=n)
+    var next = 0
+    var previous: Float64 = 0
+    for i in range(n):
+        var width = widths[i]
+        if not (width > 0 and width <= 1e6):
+            raise Error("Width out of range")
+        var j = i-next
+        if j >= len(points):
+            raise Error("Missing width subdivision")
+        var p = points[j]
+        if next < len(splits) and splits[next].index == i:
+            var u = splits[next].fraction
+            if not j or not previous < u < 1:
+                raise Error("Invalid width position")
+            var a = points[j-1]
+            var x = a.x+u*(p.x-a.x)
+            var y = a.y+u*(p.y-a.y)
+            if (not (abs(x) <= 1e12 and abs(y) <= 1e12)
+                    or (x == result[i-1].x and y == result[i-1].y)
+                    or (x == p.x and y == p.y)):
+                raise Error("Width points too close")
+            p.x = x
+            p.y = y
+            previous = u
+            next += 1
+        else:
+            previous = 0
+        p.width = width
+        result.append(p)
+    if next != len(splits):
+        raise Error("Unordered width positions")
+    return result^
 
 
 struct WidthStamp(Movable):
@@ -114,6 +161,59 @@ struct WidthStamp(Movable):
             if not (width > 0 and width <= 1e6):
                 raise Error("Width out of range")
             values[i] = width
+        return values^
+
+    def detailed(self, points: List[InkVertex], percent: Int, reverse: Bool,
+                 mut splits: List[WidthSplit]) raises -> List[Float64]:
+        """Merge both sorted sets of arc distances without walking any edge twice."""
+        var sampled = self.fit(points,percent,reverse)
+        var distances = List[Float64]()
+        var scale = _measure(points,distances)*(Float64(percent)/100)
+        var n = len(points)
+        var total = distances[n-1]
+        var count = len(self.positions)
+        var values = List[Float64](capacity=min(WIDTH_LIMIT,n+count-2))
+        var added = List[WidthSplit]()
+        var j = 1
+        values.append(sampled[0])
+        for k in range(1,count-1):
+            var index = count-1-k if reverse else k
+            var t = self.positions[index]
+            if reverse:
+                t = 1-t
+            var width = scale*self.levels[index]
+            if (not (t > 0 and t < 1 and width > 0 and width <= 1e6)
+                    or (reverse and t <= 1-self.positions[index+1])):
+                raise Error("Width point out of range")
+            # Reversing can move a match by a few ulps. Only allow that
+            # correction for isolated knots so two peaks cannot coalesce.
+            var slack: Float64 = 0
+            if (reverse and self.positions[index]-self.positions[index-1] > 1e-15
+                    and self.positions[index+1]-self.positions[index] > 1e-15):
+                slack = 4e-16
+            while j < n-1 and distances[j]/total < t-slack:
+                values.append(sampled[j])
+                j += 1
+            var matched = False
+            while j < n-1 and distances[j]/total <= t+slack:
+                sampled[j] = width
+                values.append(width)
+                matched = True
+                j += 1
+            if matched:
+                continue
+            var a = distances[j-1]/total
+            var b = distances[j]/total
+            if n+len(added) >= WIDTH_LIMIT or not a < t < b:
+                raise Error("Too many or coincident width points")
+            added.append(WidthSplit(len(values),(t-a)/(b-a)))
+            values.append(width)
+        if not len(added):
+            splits = List[WidthSplit]()
+            return sampled^
+        for i in range(j,n):
+            values.append(sampled[i])
+        splits = added^
         return values^
 
 

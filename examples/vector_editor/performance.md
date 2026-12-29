@@ -416,3 +416,11 @@ Each of the four profile preferences uses 14–254 payload bytes, including the 
 Run `mojo run -j 2 -O3 -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/profile_check.mojo` for two 32,768-sample triangular waves. The 62-knot case filled 254 bytes and the 63-knot case was refused. In nine local Apple M4 runs the median times to fit and encode the normalized input or refuse it were 2.69 ms and 5.97 ms respectively.
 
 A separate comparison alternated two fitters 11 times with browser tests running. Rescanning the whole stroke after each split took median times of 15.76 and 15.80 ms. Skipping completed intervals took 3.25 and 7.22 ms. The fitters also agreed on all knot values for 269 generated waves and refused the same 731 others. Those synthetic counts do not estimate acceptance for artists’ strokes. Timings exclude source capture, device storage, UI and rendering.
+
+## Detail on a sparse stroke
+
+Ordinary width transfer changes only widths. Detail walks the two ordered lists of distances in linear time and inserts missing profile points on the original segments. Both inputs and the output are capped at 32,768 samples. Recomputing from the original stroke keeps slider changes from accumulating samples.
+
+With added points, a pressure stroke uses one geometry undo entry charged at 512 bytes plus 24 times the larger sample capacity. Recovery stores an 11-byte header, eight bytes per final width and ten per new point for its index and fractional distance along the old segment. For a two-point stroke expanded to 32,768 samples, that is 589,815 bytes before journal framing. With no additions, the ordinary width record and width undo budget still apply. Pen conversion continues to store the full converted stroke.
+
+Build `examples/vector_editor/width_detail_check.mojo` with `mojo build -j 2 -O3 -D ASSERT=all -I src -I examples/mobile/vector-editor`. In nine local Apple M4 runs, merging an alternating 32,768-knot profile onto a two-point stroke and reconstructing its preview took a median 0.991 ms (range 0.752–2.585 ms). This includes allocating the new arrays and excludes profile capture, rendering, undo and storage. Physical tablet timings remain unmeasured.

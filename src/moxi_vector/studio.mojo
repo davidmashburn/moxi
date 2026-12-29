@@ -13,7 +13,7 @@ from .palette import Palette, MAX_SWATCHES, SWATCH_BITS, PALETTE_SLICE, RGB_BITS
 from .trim import Span as TrimSpan
 from .trim import trim_ink, Gap, surviving_sections, MAX_CUTS, CUT_SAMPLES
 from .reduce import selected_ink
-from .widths import WidthEdit, WIDTH_LIMIT, WIDTH_HISTORY
+from .widths import WidthEdit, WidthSplit, refine_widths, WIDTH_LIMIT, WIDTH_HISTORY
 from .outline import OUTLINE_POINTS, OUTLINE_EDGES, stroke_outline
 from .parallel import MAX_PARALLEL, JoinStyle
 from .markers import Markers
@@ -1730,6 +1730,22 @@ struct Studio(Movable):
         var points = selected_ink(source.points,mask)
         if len(points) >= len(source.points):
             raise Error("No removable samples")
+        var first = Mark(points^,source.color,source.layer)
+        first.placement = source.placement
+        var slots: List[Int] = [slot]
+        self._publish_stroke(slots^,first^,cost,EDIT_GEOMETRY)
+
+    def detail_stroke(mut self, edit: WidthEdit, splits: List[WidthSplit]) raises:
+        var slot = edit.slot
+        if self.active or not 0 <= slot < len(self.marks):
+            raise Error("Invalid pressure target")
+        ref source = self.marks[slot]
+        if source.hidden or source.filled or source.curve >= 0 or not self.editable(source.layer):
+            raise Error("Select an editable pressure stroke")
+        var cost = 512+24*max(source.points.capacity(),len(edit.widths))
+        if self.geometry_bytes+cost > GEOMETRY_HISTORY_BYTES:
+            raise Error("Geometry history full")
+        var points = refine_widths(source.points,edit.widths,splits)
         var first = Mark(points^,source.color,source.layer)
         first.placement = source.placement
         var slots: List[Int] = [slot]
