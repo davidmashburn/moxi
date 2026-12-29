@@ -9,20 +9,11 @@ from std.math import isfinite
 from moxi_vector.studio import Studio, MAX_DRAWING_MARKS, MAX_DOCUMENT_KNOTS
 from moxi_vector.visibility import InkBounds
 from moxi_vector.repeat_grid import Grid
-from moxi_vector.affine import Affine, WidthPolicy
+from moxi_vector.affine import Affine
+from moxi_vector.radial_layout import RadialLayout, MIN_TOTAL, MAX_TOTAL
 from transform import TransformLimits, selection_bounds, stage_transform
 import base
 import replica
-
-comptime MIN_TOTAL = 3
-comptime MAX_TOTAL = 16
-
-
-def radial_matrix(index: Int, total: Int, pivot_x: Float64, pivot_y: Float64) raises -> Affine:
-    if not MIN_TOTAL <= total <= MAX_TOTAL or not 1 <= index < total:
-        raise Error("Invalid radial count or index")
-    return Affine(360*Float64(index)/Float64(total), 1, pivot_x, pivot_y, WidthPolicy.KEEP)
-
 
 @fieldwise_init
 struct RepeatPhase(ImplicitlyCopyable, Equatable):
@@ -39,8 +30,7 @@ struct RepeatDraft(Movable):
     var total: Int
     var grid: Optional[Grid]
     var box: InkBounds
-    var pivot_x: Float64
-    var pivot_y: Float64
+    var radial: RadialLayout
     var revision: UInt64
     var layer: Int
     var limits: TransformLimits
@@ -54,9 +44,9 @@ struct RepeatDraft(Movable):
     def __init__(out self, source: Studio, slots: List[Int], total: Int,
                  page_width: Float64, page_height: Float64,
                  limits: TransformLimits = TransformLimits(),
-                 grid: Optional[Grid] = None) raises:
+                 grid: Optional[Grid] = None, radial: Optional[RadialLayout] = None) raises:
         if grid:
-            if total < 2 or total != grid.value().total():
+            if radial or total < 2 or total != grid.value().total():
                 raise Error("Invalid grid size or gap")
         elif not MIN_TOTAL <= total <= MAX_TOTAL:
             raise Error("Invalid radial count")
@@ -99,8 +89,9 @@ struct RepeatDraft(Movable):
             raise Error("Repeat journal budget")
         self.slots = slots.copy()
         self.total = total
-        self.pivot_x = page_width/2
-        self.pivot_y = page_height/2
+        self.radial = radial.value() if radial else RadialLayout(page_width/2,page_height/2)
+        if not grid and not self.radial.usable(self.box):
+            raise Error("Invalid radial layout")
         self.revision = source.revision
         self.layer = source.current_layer
         self.limits = limits
@@ -115,7 +106,7 @@ struct RepeatDraft(Movable):
         """Also usable by existing read-only transform preview geometry."""
         if self.grid:
             return self.grid.value().matrix(copy, self.box)
-        return radial_matrix(copy, self.total, self.pivot_x, self.pivot_y)
+        return self.radial.matrix(copy,self.total,self.box)
 
     def current(self, source: Studio) -> Bool:
         return (self.revision == source.revision and self.layer == source.current_layer

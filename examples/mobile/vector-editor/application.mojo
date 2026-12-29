@@ -805,8 +805,7 @@ struct App(h.HostedApp):
             if self.pen.draft.count():
                 anchors(self.pen.draft,self.pen.draft.count()-1,page.x,page.y,page.scale,drafting=True)
             if self.transform_draft:
-                self.transform_draft.value().overlay(self.studio, page.x, page.y, page.scale,
-                                                     Float64(page.width), Float64(page.height))
+                self.transform_draft.value().overlay(self.studio, page.x, page.y, page.scale)
             elif self.paint_draft and not self.sampler:
                 var offset = self.studio.offset(self.paint_draft.value().slot)
                 self.paint_draft.value().overlay(page.x+page.scale*Float32(offset.x),
@@ -995,7 +994,7 @@ struct App(h.HostedApp):
                 title = "Tap stroke · Drag a dot"
         elif self.transform_draft:
             var mode = self.transform_draft.value().mode
-            title = "Grid repeat" if mode == tp.GRID else ("Radial repeat" if mode == tp.RADIAL else "Tap to set pivot")
+            title = "Grid repeat" if mode == tp.GRID else ("Tap to set center" if mode == tp.RADIAL else "Tap to set pivot")
         elif self.choosing_match:
             title = "Match first selected object" if selection_size > 1 else "Select same on this layer"
         elif self.matching:
@@ -2893,18 +2892,22 @@ struct App(h.HostedApp):
                 slots = self.selection.result.slots.copy()
             else:
                 slots.append(target)
-            self.transform_draft = tp.TransformPanel(self.studio, slots^)
+            self.transform_draft = tp.TransformPanel(self.studio,slots^,Float64(self.page.width),Float64(self.page.height))
             self.status = "Moxi Ink"
         except:
             self.status = "Select fewer marks"
 
     def pick_pivot(mut self, x: Float32, y: Float32):
-        if (self.repeating or not self.transform_draft.value().editable()
+        if (self.repeating or self.transform_draft.value().mode == tp.GRID
                 or not self.paper_top <= y < self.paper_bottom-Float32(self.transform_draft.value().panel_height()+7)
                 or not self.page.contains(x,y)):
             return
         var p = self.page.sample(1,x,y)
         if p.valid():
+            if self.transform_draft.value().mode == tp.RADIAL:
+                self.transform_draft.value().radial.x = p.x
+                self.transform_draft.value().radial.y = p.y
+                return
             self.transform_draft.value().pivot_x = p.x
             self.transform_draft.value().pivot_y = p.y
             self.transform_draft.value().custom = True
@@ -2936,8 +2939,10 @@ struct App(h.HostedApp):
                     Float64(self.page.width),Float64(self.page.height),grid=draft.grid))
                 return
             if draft.mode == tp.RADIAL:
+                if not draft.changed():
+                    return
                 self.repeating = OwnedPointer(RepeatDraft(self.studio,draft.slots,draft.total,
-                    Float64(self.page.width),Float64(self.page.height)))
+                    Float64(self.page.width),Float64(self.page.height),radial=draft.radial))
                 return
             var matrix = draft.matrix()
             if matrix.identity():

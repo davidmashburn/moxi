@@ -1860,6 +1860,11 @@ int main(void) {
     assert(!frame(0) && ink_keys & moxi_ink_command_mask(MOXI_INK_COMMAND_DUPLICATE));
     moxi_app_input(MOXI_APP_ACTION, 159, 0, 0);
     moxi_app_input(MOXI_APP_ACTION, 171, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 60, 220, 255);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 60, 220, 255);
+    moxi_app_input(MOXI_APP_ACTION, 704, .5f, 0);
+    moxi_app_input(MOXI_APP_ACTION, 705, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 706, 0, 0);
     moxi_app_input(MOXI_APP_ACTION, 172, 1, 0);
     assert(!frame(0) && ink_records == 2 && ink_keys == moxi_ink_command_mask(MOXI_INK_COMMAND_ESCAPE));
     moxi_app_input(MOXI_APP_ACTION, 164, 0, 0);

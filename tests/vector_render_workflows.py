@@ -480,6 +480,10 @@ def references():
         "opacity": '<g opacity=".49">'+"".join(ART)+"</g>",
         "key": translate(ART[0],68,-120)+ART[1]+translate(ART[2],-38,-180),
         "arranged": translate(ART[0],0,60)+translate(ART[1],-15,180)+ART[2],
+        "fan-cw": '<path fill="#1c8875" d="M400 280H440L400 320Z M320 400V440L280 400Z M200 320H160L200 280Z"/>',
+        "fan-ccw": '<path fill="#1c8875" d="M400 280H440L400 320Z M280 200V160L320 200Z M200 320H160L200 280Z"/>',
+        "fan-upright": ''.join(translate('<path fill="#1c8875" d="M280 280H320L280 320Z"/>',x,y)
+                               for x,y in [(120,0),(60*sqrt(2),)*2,(0,120)]),
         "brick-flip": ('<g fill="#1c8875"><path d="M100 100H180L100 160Z"/>'
                        '<path d="M196 160H276L196 100Z"/><path d="M292 100H372L292 160Z"/>'
                        '<path d="M228 172H148L228 232Z"/><path d="M324 232H244L324 172Z"/>'

@@ -4,7 +4,7 @@ from moxi import tool_icons as icons
 from moxi_vector.studio import Studio
 from moxi_vector.visibility import InkBounds
 from moxi_vector.bezier import BezierKind
-from patterns import MIN_TOTAL, MAX_TOTAL, radial_matrix
+from moxi_vector.radial_layout import RadialLayout, MIN_TOTAL, MAX_TOTAL, FULL_TURN
 from moxi_vector.repeat_grid import Grid, GridFlip, Stagger, GRID_LIMIT, MIN_GAP, MAX_GAP
 from moxi_vector.affine import Affine, WidthPolicy, Axes
 import along_panel as ap
@@ -36,6 +36,11 @@ comptime ROW_GAP = 221
 comptime STAGGER = 701
 comptime FLIP_ROWS = 702
 comptime FLIP_COLUMNS = 703
+comptime SWEEP = 704
+comptime DIRECTION = 705
+comptime UPRIGHT = 706
+comptime FULL_CIRCLE = 707
+comptime RESET_RADIAL = 708
 comptime APPLY = 251
 comptime CENTER = 252
 comptime STRETCH = 311
@@ -71,9 +76,12 @@ struct TransformPanel(Movable):
     var vertices: Int
     var mode: Int
     var grid: Grid
+    var radial: RadialLayout
+    var page_x: Float64
+    var page_y: Float64
     var total: Int
 
-    def __init__(out self, source: Studio, var slots: List[Int]) raises:
+    def __init__(out self, source: Studio, var slots: List[Int], width: Float64, height: Float64) raises:
         self.box = selection_bounds(source, slots, replacing=True)
         self.pivot_x = (self.box.x0+self.box.x1)/2
         self.pivot_y = (self.box.y0+self.box.y1)/2
@@ -94,6 +102,9 @@ struct TransformPanel(Movable):
         self.vertices = vertices
         self.mode = SINGLE
         self.grid = Grid(3,2,20,20)
+        self.page_x = width/2
+        self.page_y = height/2
+        self.radial = RadialLayout(self.page_x,self.page_y)
         self.total = 8
         self.along = False
         if 2 <= len(slots) <= MAX_SELECTION:
@@ -107,12 +118,14 @@ struct TransformPanel(Movable):
         return self.mode == SINGLE or self.mode == STRETCH
 
     def changed(self) -> Bool:
+        if self.mode == RADIAL:
+            return self.radial.usable(self.box)
         if self.mode == STRETCH:
             return self.x_percent != 100 or self.y_percent != 100 or self.shear != 0
         return self.mode != SINGLE or self.degrees != 0 or self.percent != 100
 
     def panel_height(self) -> Int:
-        return 192 if self.mode == STRETCH or self.mode == GRID else (92 if self.mode == RADIAL else 142)
+        return 142 if self.mode == SINGLE else 192
 
     def matrix(self) raises -> Affine:
         if self.mode == STRETCH:
@@ -168,6 +181,17 @@ struct TransformPanel(Movable):
                 self.total = max(MIN_TOTAL, self.total-1)
             elif id == MORE:
                 self.total = min(MAX_TOTAL, self.total+1)
+            elif id == SWEEP and x >= 0 and x <= 1:
+                self.radial.sweep = max(1,Int(x*Float32(FULL_TURN)+0.5))
+            elif id == DIRECTION:
+                self.radial.reverse = not self.radial.reverse
+            elif id == UPRIGHT:
+                self.radial.upright = not self.radial.upright
+            elif id == RESET_RADIAL:
+                self.radial.x = self.page_x
+                self.radial.y = self.page_y
+            elif id == FULL_CIRCLE:
+                self.radial.sweep = FULL_TURN
         elif id == CENTER:
             self.pivot_x = (self.box.x0+self.box.x1)/2
             self.pivot_y = (self.box.y0+self.box.y1)/2
@@ -275,6 +299,24 @@ struct TransformPanel(Movable):
                    align=h.ALIGN_CENTER,color=paper)
             return
         if self.mode == RADIAL:
+            var step = (rail+4)/3
+            var custom = self.radial.x != self.page_x or self.radial.y != self.page_y
+            var ccw = self.radial.reverse
+            var upright = self.radial.upright
+            var sweep = self.radial.sweep
+            h.button(RESET_RADIAL,x,bottom-142,step-4,44,"Page center","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(RESET_RADIAL,custom,False)
+            h.button(DIRECTION,x+step,bottom-142,step-4,44,"CCW" if ccw else "Clockwise","",h.STYLE_TOOL,
+                     accent if ccw else panel,chrome if ccw else paper,14)
+            h.control_state(DIRECTION,True,ccw)
+            h.button(UPRIGHT,x+2*step,bottom-142,step-4,44,"Upright" if upright else "Turn copies","",h.STYLE_TOOL,
+                     accent if upright else panel,chrome if upright else paper,14)
+            h.control_state(UPRIGHT,True,upright)
+            h.text(12,x+2,bottom-92,70,44,String(sweep,"°"),15,weight=h.WEIGHT_BOLD,color=paper)
+            h.slider(SWEEP,x+73,bottom-92,rail-176,44,"Radial sweep in degrees",
+                     Float32(sweep)/Float32(FULL_TURN),accent,panel)
+            h.button(FULL_CIRCLE,right-92,bottom-92,92,44,"Full circle","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(FULL_CIRCLE,sweep != FULL_TURN,False)
             var count_y = bottom-42
             h.text(10,x+2,count_y,70,44,String(self.total," total"),15,weight=h.WEIGHT_BOLD,color=paper)
             h.slider(TOTAL,x+73,count_y,rail-176,44,"Total including original",
@@ -283,7 +325,11 @@ struct TransformPanel(Movable):
             h.button(MORE,right-44,count_y,44,44,"More repeats",icons.INCREASE,h.STYLE_TOOL,panel,paper,15)
             h.control_state(FEWER,self.total > MIN_TOTAL,False)
             h.control_state(MORE,self.total < MAX_TOTAL,False)
-            h.text(11,x+side+5,bottom+8,rail-2*side-10,44,"Page center",14,align=h.ALIGN_CENTER,color=paper)
+            var radius = self.radial.radius(self.box)
+            var distance = String("R ",Int(radius+0.5)) if radius >= 1 or radius == 0 else String("R < 1")
+            if not self.changed():
+                distance = "Pick center"
+            h.text(11,x+side+5,bottom+8,rail-2*side-10,44,distance^,14,align=h.ALIGN_CENTER,color=paper)
             return
         if self.mode == STRETCH:
             self.stretch_controls(x,bottom,rail,chrome,panel,paper,accent)
@@ -338,27 +384,26 @@ struct TransformPanel(Movable):
                      icons.ROTATE_LEFT,h.STYLE_TOOL,panel,paper,14)
             h.control_state(Int32(RESET_X+row),amount != (0 if skew else 100),False)
 
-    def overlay(self, source: Studio, x: Float32, y: Float32, zoom: Float32,
-                width: Float64, height: Float64):
+    def overlay(self, source: Studio, x: Float32, y: Float32, zoom: Float32):
         if self.revision != source.revision:
             return
         var count = self.total-1 if self.mode == RADIAL else (self.grid.total()-1 if self.mode == GRID else 1)
         var detail = len(self.slots)*count <= PREVIEW_MARKS and self.vertices*count <= PREVIEW_POINTS
+        if self.mode != GRID:
+            var cx = x+zoom*Float32(self.radial.x if self.mode == RADIAL else self.pivot_x)
+            var cy = y+zoom*Float32(self.radial.y if self.mode == RADIAL else self.pivot_y)
+            h.ellipse(cx-5,cy-5,10,10,0xFFFFFFFF)
+            h.ellipse(cx-3,cy-3,6,6,GHOST)
         try:
             for i in range(count):
                 var t: Affine
                 if self.mode == GRID:
                     t = self.grid.matrix(i+1,self.box)
                 elif self.mode == RADIAL:
-                    t = radial_matrix(i+1,self.total,width/2,height/2)
+                    t = self.radial.matrix(i+1,self.total,self.box)
                 else:
                     t = self.matrix()
                 self.ghost(source,x,y,zoom,t,detail)
-                if i == 0 and self.mode != GRID:
-                    var cx = x+zoom*Float32(t.pivot_x)
-                    var cy = y+zoom*Float32(t.pivot_y)
-                    h.ellipse(cx-5,cy-5,10,10,0xFFFFFFFF)
-                    h.ellipse(cx-3,cy-3,6,6,GHOST)
         except:
             return
 

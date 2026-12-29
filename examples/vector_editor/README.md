@@ -62,7 +62,7 @@ With a hardware keyboard, focus the canvas. Use B for the brush, E for the erase
 1. Open a new portrait page. In the top half, layer three narrow filled ellipses in gold, red and black. Place their lower tips just above the page center. Add a small green circle beside the top.
 2. Use **Edit → Box** to select the four shapes. Choose **Transform → Radial** and set the count to **10 total**. The original counts as one. The outlines show where the other petals will land.
 3. Tap **Copy**. The nine rotations add 36 independently editable shapes. Undo removes them together, including after a relaunch. Add three concentric dots at the center to complete the [43-path drawing](fixtures/marigold.svg).
-4. Try 3–16 repeats. The pivot is the page center. Anything beyond the page is clipped. The copy limits apply to all new objects together, including derived curve samples. Cancel or Escape discards the preview or an unfinished repeat.
+4. Try 3–16 repeats. Tap to move the center, or tap **Page center** to restore it. Shorten the sweep to make a fan. Anything beyond the page is clipped. The copy limits apply to all new objects together, including derived curve samples. Cancel or Escape discards the preview or an unfinished repeat.
 
 Open [the editable Marigold](fixtures/marigold.ink.svg) with **Files → Open SVG** to try changing individual petals. This copy has all 43 shapes. It starts a new undo history.
 

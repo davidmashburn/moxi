@@ -13,6 +13,7 @@ from moxi_vector.affine import Affine, WidthPolicy
 from transform import TransformLimits,stage_transform,encode_transform
 from moxi_vector.visibility import InkBounds
 from moxi_vector.gradient import Gradient
+from moxi_vector.radial_layout import RadialLayout
 from moxi_vector.repeat_grid import Grid, GridFlip, Stagger
 from patterns import RepeatDraft,RepeatPhase,stage_radial
 import replica
@@ -466,6 +467,64 @@ def focused() raises:
     print('PASS selected subset, odd page center, zero-width fill vertices, redo invalidation, centered translucent repeat, overflow staging rollback')
 
 
+def fans() raises:
+    var box = InkBounds(14,30,26,50)
+    for degrees in [1,60,90,180,270,359,360]:
+        for total in range(3,17):
+            for side in range(2):
+                for fixed in range(2):
+                    var fan = RadialLayout(10,20,degrees,Bool(side),Bool(fixed))
+                    for i in range(1,total):
+                        var angle = Float64(degrees*i)*3.141592653589793/180
+                        angle /= Float64(total if degrees == 360 else total-1)
+                        if side:
+                            angle = -angle
+                        var m = fan.matrix(i,total,box)
+                        var center = m.point(20,40)
+                        close(center.x,10+10*cos(angle)-20*sin(angle))
+                        close(center.y,20+10*sin(angle)+20*cos(angle))
+                        var edge = m.point(26,40)
+                        close(edge.x-center.x,6.0 if fixed else 6*cos(angle))
+                        close(edge.y-center.y,0.0 if fixed else 6*sin(angle))
+    var source = fixture()
+    var slots: List[Int] = [0,1,2,3,4]
+    var job = RepeatDraft(source,slots,3,256,256,radial=RadialLayout(10,30,180,True,True))
+    var dx = (job.box.x0+job.box.x1)/2-10
+    var dy = (job.box.y0+job.box.y1)/2-30
+    while not job.advance(source):
+        pass
+    var stage = job.take(source)
+    var data = encode_transform(stage,1)
+    assert len(data) <= job.encoded_upper_bytes
+    replica.decode(source,data)
+    for i in range(1,3):
+        var tx = dy-dx if i == 1 else -2*dx
+        var ty = -dx-dy if i == 1 else -2*dy
+        ref ctrl = source.curves[Int(source.marks[5*i+2].curve)]._knots[0]
+        close(ctrl.out_x,73+tx)
+        close(ctrl.out_y,56+ty)
+        ref v = source.marks[5*i].points[0]
+        close(v.x,28+tx)
+        close(v.y,31+ty)
+        assert v.width == 2
+    source.undo()
+    assert len(source.marks) == 5
+    var stationary = RadialLayout(20,40)
+    close(stationary.radius(box),0)
+    assert stationary.usable(box)
+    stationary.upright = True
+    assert not stationary.usable(box)
+    for invalid in [RadialLayout(10,20,0),RadialLayout(10,20,361),RadialLayout(1e13,5),
+                    RadialLayout(0,Float64(0)/Float64(0))]:
+        var rejected = False
+        try:
+            _ = RepeatDraft(source,slots,5,256,256,radial=invalid)
+        except:
+            rejected = True
+        assert rejected and source.can_redo()
+    print("PASS open arcs, whole turns, upright groups, both directions and invalid layouts")
+
+
 def alternate_grids() raises:
     var box = InkBounds(100,-30,180,10)
     for kind in range(3):
@@ -617,6 +676,7 @@ def main() raises:
     contracts()
     grid_contracts()
     alternate_grids()
+    fans()
     safety()
     focused()
     wire_safety()

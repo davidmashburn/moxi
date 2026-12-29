@@ -6869,6 +6869,78 @@ def exercise(page, args):
     assert len(paths(export()))==2
     print("Passed arbitrary pivot, recenter, width policy, cancel, apply, copy, undo and replay")
 
+    # Pick an independent radial center. Open sweeps include both ends.
+    pointer = SVG + b'<path fill="#1C8875" d="M400 280H440L400 320Z"/></svg>'
+    for ccw in (False,True):
+        load(pointer)
+        initial = export()
+        click("Edit","Box","Select all","Transform","Radial")
+        expect(button("Page center")).to_be_disabled()
+        page.mouse.click(300,356)
+        expect_guide(295,351,10,10,8)
+        click("Page center")
+        expect_guide(295,351,10,10,0)
+        expect_guide(507,377,10,10,8)
+        page.mouse.click(300,356)
+        click(*(["Fewer repeats"]*5))
+        expect(button("Fewer repeats")).to_be_disabled()
+        nib_value("Radial sweep in degrees",0.5)
+        if ccw:
+            click("Clockwise")
+        click("Grid","Radial")
+        expect(button("CCW" if ccw else "Clockwise")).to_be_visible()
+        capture("fan-preview")
+        click("Copy")
+        expect(button("Undo")).to_be_enabled()
+        result = export("fan-ccw" if ccw else "fan-cw")
+        fan = paths(result)
+        assert len(fan) == 3
+        check_close(numbers(fan[1])[:2],[280,200] if ccw else [320,400])
+        check_close(numbers(fan[2])[:2],[200,320])
+        reload()
+        assert export() == result
+        click("Undo")
+        assert export() == initial
+        click("Redo")
+        load(export(title=EDITABLE))
+        assert export() == result
+        click("Edit")
+        page.mouse.click(190,366)
+        click("Delete selection")
+        assert paths(export()) == fan[:2]
+    load(pointer)
+    click("Edit","Box","Select all","Transform","Radial","Turn copies")
+    page.mouse.click(420,356)
+    expect(button("Copy")).to_be_disabled()
+    page.mouse.click(300,356)
+    click(*(["Fewer repeats"]*5))
+    nib_value("Radial sweep in degrees",0.25)
+    expect_guide(295,351,10,10,8)
+    click("Copy")
+    expect(button("Undo")).to_be_enabled()
+    upright = paths(export("fan-upright"))
+    assert len(upright) == 3
+    for path, delta in zip(upright,[(120,0),(60*math.sqrt(2),)*2,(0,120)]):
+        dx, dy = delta
+        check_close(numbers(path),[280+dx,280+dy,320+dx,280+dy,280+dx,320+dy])
+    load(pointer)
+    page.set_viewport_size(dict(width=360,height=780))
+    click("Edit","Box","All","Transform","Radial","Clockwise","Turn copies")
+    nib_value("Radial sweep in degrees",0.5)
+    page.mouse.click(135,380)
+    for name in ("Page center","CCW","Upright","Full circle","Fewer repeats","Copy"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    expect(button("Page center")).to_be_enabled()
+    capture("fan-compact")
+    click("Full circle","Page center")
+    expect(button("Full circle")).to_be_disabled()
+    expect(button("Page center")).to_be_disabled()
+    click("Cancel")
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed radial pivot, reset, half circles, direction, upright, compact cancel and independent copies")
+
     # Mirror the entire motif and offset alternate pitches.
     triangle = SVG + b'<path fill="#1C8875" d="M100 100H180L100 160Z"/></svg>'
     load(triangle)
