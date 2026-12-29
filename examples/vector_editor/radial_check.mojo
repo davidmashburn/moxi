@@ -11,7 +11,10 @@ from moxi_vector.studio import Studio,Mark,LayerStyle
 from moxi_vector.svg_stream import SvgByteSink,SvgStream,SvgMarkCursor
 from moxi_vector.affine import Affine, WidthPolicy
 from transform import TransformLimits,stage_transform,encode_transform
-from patterns import Grid,RepeatDraft,RepeatPhase,stage_radial
+from moxi_vector.visibility import InkBounds
+from moxi_vector.gradient import Gradient
+from moxi_vector.repeat_grid import Grid, GridFlip, Stagger
+from patterns import RepeatDraft,RepeatPhase,stage_radial
 import replica
 
 def close(a: Float64, b: Float64, eps: Float64 = 1e-9):
@@ -463,6 +466,77 @@ def focused() raises:
     print('PASS selected subset, odd page center, zero-width fill vertices, redo invalidation, centered translucent repeat, overflow staging rollback')
 
 
+def alternate_grids() raises:
+    var box = InkBounds(100,-30,180,10)
+    for kind in range(3):
+        for rows in range(4):
+            for columns in range(4):
+                var layout = Grid(3,3,-50,25,Stagger(kind),GridFlip(rows),GridFlip(columns))
+                for i in range(1,9):
+                    var r = i//3
+                    var c = i%3
+                    var a = rows if r == 1 else 0
+                    var b = columns if c == 1 else 0
+                    var x = 170 if (a%2 != b%2) else 110
+                    var y = 5 if (a//2 != b//2) else -25
+                    x += 40*c+(20 if kind == 1 and r == 1 else 0)
+                    y += 50*r+(25 if kind == 2 and c == 1 else 0)
+                    var m = layout.matrix(i,box)
+                    var p = m.point(110,-25)
+                    assert p.x == Float64(x) and p.y == Float64(y)
+                    var q = m.inverse(p.x,p.y)
+                    assert q.x == 110 and q.y == -25 and m.width(7) == 7
+    assert not Grid(3,2,0,0,Stagger(3)).total()
+    assert not Grid(3,2,0,0,flip_rows=GridFlip(-1)).total()
+    assert not Grid(3,2,0,0,flip_columns=GridFlip(4)).total()
+    var source = fixture()
+    var tile = BezierPath()
+    tile.append_line(20,20)
+    tile.append_line(80,20)
+    tile.append_line(20,80)
+    tile.set_closed(True)
+    source.append_curve(tile^,0xF54433FF,3,1,filled=True,outline=0x111111FF,
+                        ramp=Gradient(0x1299BBFF,20,20,80,20,True,0,40))
+    var slots: List[Int] = [0,1,2,3,4,5]
+    var grid = Grid(8,8,25,-50,Stagger.ROWS,GridFlip.X,GridFlip.Y)
+    var start = perf_counter_ns()
+    var job = RepeatDraft(source,slots,64,256,256,grid=grid)
+    while not job.advance(source):
+        pass
+    var stage = job.take(source)
+    var data = encode_transform(stage,1)
+    var elapsed = perf_counter_ns()-start
+    assert len(data) <= job.encoded_upper_bytes and len(stage.marks) == 378
+    for i in range(1,64):
+        var at = (i-1)*6
+        var t = job.matrix(i)
+        var pressure = t.point(28,31)
+        ref v = stage.marks[at].points[0]
+        close(v.x,pressure.x)
+        close(v.y,pressure.y)
+        assert v.width == 2
+        var ctrl = t.point(73,56)
+        ref k = stage.curves[Int(stage.marks[at+2].curve)]._knots[0]
+        close(k.out_x,ctrl.x)
+        close(k.out_y,ctrl.y)
+        var paint = stage.path_paint(at+5)
+        var ramp = paint.ramp
+        var origin = t.point(20,20)
+        close(ramp.x,origin.x)
+        close(ramp.y,origin.y)
+        assert paint.outline == 0x111111FF and ramp.radial
+        close(ramp.u-ramp.x,-60.0 if i//8%2 else 60.0)
+        close(ramp.sy,-40.0 if i%2 else 40.0)
+    replica.decode(source,data)
+    assert len(source.marks) == 384
+    var art = svg(source)
+    source.undo()
+    assert len(source.marks) == 6
+    source.redo()
+    assert svg(source) == art
+    print("PASS alternating 8x8, 378 copies, staged and encoded ns",elapsed,"bytes",len(data))
+
+
 def grid_contracts() raises:
     var source = fixture()
     var original = digest(source,5)
@@ -542,6 +616,7 @@ def grid_contracts() raises:
 def main() raises:
     contracts()
     grid_contracts()
+    alternate_grids()
     safety()
     focused()
     wire_safety()

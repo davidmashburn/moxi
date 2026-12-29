@@ -8,6 +8,7 @@ from std.collections import List
 from std.math import isfinite
 from moxi_vector.studio import Studio, MAX_DRAWING_MARKS, MAX_DOCUMENT_KNOTS
 from moxi_vector.visibility import InkBounds
+from moxi_vector.repeat_grid import Grid
 from moxi_vector.affine import Affine, WidthPolicy
 from transform import TransformLimits, selection_bounds, stage_transform
 import base
@@ -15,37 +16,6 @@ import replica
 
 comptime MIN_TOTAL = 3
 comptime MAX_TOTAL = 16
-
-
-comptime GRID_LIMIT = 8
-comptime MIN_GAP = -50
-comptime MAX_GAP = 150
-
-
-@fieldwise_init
-struct Grid(ImplicitlyCopyable):
-    """Row-major pitch based on painted bounds. Cell zero is the original."""
-    var columns: Int
-    var rows: Int
-    var gap_x: Int
-    var gap_y: Int
-
-    def total(self) -> Int:
-        if (not 1 <= self.columns <= GRID_LIMIT or not 1 <= self.rows <= GRID_LIMIT
-                or not MIN_GAP <= self.gap_x <= MAX_GAP or not MIN_GAP <= self.gap_y <= MAX_GAP):
-            return 0
-        return self.columns*self.rows
-
-    def matrix(self, index: Int, box: InkBounds) raises -> Affine:
-        if not 1 <= index < self.total():
-            raise Error("Invalid grid cell")
-        var width = box.x1-box.x0
-        var height = box.y1-box.y0
-        # Permit a one-dimensional motif without stacking every copy on it.
-        var dx = (width if width > 0 else 1.0)*Float64(100+self.gap_x)/100
-        var dy = (height if height > 0 else 1.0)*Float64(100+self.gap_y)/100
-        return Affine(0, 1, 0, 0, WidthPolicy.KEEP,
-                          dx*Float64(index%self.columns), dy*Float64(index//self.columns))
 
 
 def radial_matrix(index: Int, total: Int, pivot_x: Float64, pivot_y: Float64) raises -> Affine:

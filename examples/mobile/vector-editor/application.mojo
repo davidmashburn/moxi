@@ -525,7 +525,8 @@ struct App(h.HostedApp):
     var width_stamp: WidthStamp
     var width_draft: Optional[wp.WidthPanel]
     var transform_draft: Optional[tp.TransformPanel]
-    var repeating: Optional[RepeatDraft]
+    # A repeat owns a private staging Studio only while creating the copies.
+    var repeating: Optional[OwnedPointer[RepeatDraft]]
     var focused: Bool
     var outlines: Bool
     var outline_cache: Bool
@@ -2931,12 +2932,12 @@ struct App(h.HostedApp):
             if replace and not draft.editable():
                 return
             if draft.mode == tp.GRID:
-                self.repeating = RepeatDraft(self.studio, draft.slots, draft.grid.total(),
-                                             Float64(self.page.width), Float64(self.page.height), grid=draft.grid)
+                self.repeating = OwnedPointer(RepeatDraft(self.studio,draft.slots,draft.grid.total(),
+                    Float64(self.page.width),Float64(self.page.height),grid=draft.grid))
                 return
             if draft.mode == tp.RADIAL:
-                self.repeating = RepeatDraft(self.studio, draft.slots, draft.total,
-                                             Float64(self.page.width), Float64(self.page.height))
+                self.repeating = OwnedPointer(RepeatDraft(self.studio,draft.slots,draft.total,
+                    Float64(self.page.width),Float64(self.page.height)))
                 return
             var matrix = draft.matrix()
             if matrix.identity():
@@ -2964,7 +2965,7 @@ struct App(h.HostedApp):
         try:
             if not self.journal.writable():
                 raise Error("Journal unavailable")
-            ref job = self.repeating.value()
+            ref job = self.repeating.value()[]
             if not job.advance(self.studio):
                 return
             var copies = job.take(self.studio)

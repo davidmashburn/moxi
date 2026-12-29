@@ -4,7 +4,8 @@ from moxi import tool_icons as icons
 from moxi_vector.studio import Studio
 from moxi_vector.visibility import InkBounds
 from moxi_vector.bezier import BezierKind
-from patterns import MIN_TOTAL, MAX_TOTAL, radial_matrix, Grid, GRID_LIMIT, MIN_GAP, MAX_GAP
+from patterns import MIN_TOTAL, MAX_TOTAL, radial_matrix
+from moxi_vector.repeat_grid import Grid, GridFlip, Stagger, GRID_LIMIT, MIN_GAP, MAX_GAP
 from moxi_vector.affine import Affine, WidthPolicy, Axes
 import along_panel as ap
 from along import candidates, MAX_SELECTION
@@ -32,6 +33,9 @@ comptime FEWER_ROWS = 218
 comptime MORE_ROWS = 219
 comptime COLUMN_GAP = 220
 comptime ROW_GAP = 221
+comptime STAGGER = 701
+comptime FLIP_ROWS = 702
+comptime FLIP_COLUMNS = 703
 comptime APPLY = 251
 comptime CENTER = 252
 comptime STRETCH = 311
@@ -108,7 +112,7 @@ struct TransformPanel(Movable):
         return self.mode != SINGLE or self.degrees != 0 or self.percent != 100
 
     def panel_height(self) -> Int:
-        return 192 if self.mode == STRETCH else (92 if self.mode == RADIAL else 142)
+        return 192 if self.mode == STRETCH or self.mode == GRID else (92 if self.mode == RADIAL else 142)
 
     def matrix(self) raises -> Affine:
         if self.mode == STRETCH:
@@ -126,12 +130,31 @@ struct TransformPanel(Movable):
         elif self.mode == GRID:
             if id == FEWER_COLUMNS and self.grid.columns > 1 and self.grid.total() > 2:
                 self.grid.columns -= 1
+                if self.grid.columns == 1:
+                    self.grid.flip_columns = GridFlip.NONE
+                    if self.grid.stagger == Stagger.COLUMNS:
+                        self.grid.stagger = Stagger.STRAIGHT
             elif id == FEWER_ROWS and self.grid.rows > 1 and self.grid.total() > 2:
                 self.grid.rows -= 1
+                if self.grid.rows == 1:
+                    self.grid.flip_rows = GridFlip.NONE
+                    if self.grid.stagger == Stagger.ROWS:
+                        self.grid.stagger = Stagger.STRAIGHT
             elif id == MORE_COLUMNS:
                 self.grid.columns = min(GRID_LIMIT,self.grid.columns+1)
             elif id == MORE_ROWS:
                 self.grid.rows = min(GRID_LIMIT,self.grid.rows+1)
+            elif id == STAGGER:
+                if self.grid.stagger == Stagger.STRAIGHT and self.grid.rows > 1:
+                    self.grid.stagger = Stagger.ROWS
+                elif self.grid.stagger != Stagger.COLUMNS and self.grid.columns > 1:
+                    self.grid.stagger = Stagger.COLUMNS
+                else:
+                    self.grid.stagger = Stagger.STRAIGHT
+            elif id == FLIP_ROWS and self.grid.rows > 1:
+                self.grid.flip_rows = self.grid.flip_rows.next()
+            elif id == FLIP_COLUMNS and self.grid.columns > 1:
+                self.grid.flip_columns = self.grid.flip_columns.next()
             elif (id == COLUMN_GAP or id == ROW_GAP) and x >= 0 and x <= 1:
                 var percent = MIN_GAP+Int(x*Float32(MAX_GAP-MIN_GAP)+0.5)
                 if id == COLUMN_GAP:
@@ -212,8 +235,25 @@ struct TransformPanel(Movable):
         h.button(COPY,right-side,bottom+8,side,44,"Copy","",h.STYLE_TOOL,accent,chrome,15)
         h.control_state(COPY,self.changed(),False)
         if self.mode == GRID:
+            var step = (rail+4)/3
+            var kind = self.grid.stagger
+            var label = "Straight" if kind == Stagger.STRAIGHT else ("Brick rows" if kind == Stagger.ROWS else "Brick cols")
+            var offset = kind != Stagger.STRAIGHT
+            h.button(STAGGER,x,bottom-142,step-4,44,label,"",h.STYLE_TOOL,
+                     accent if offset else panel,chrome if offset else paper,14)
+            h.control_state(STAGGER,True,offset)
             for row in range(2):
                 var cols = row == 0
+                var flip = self.grid.flip_columns if cols else self.grid.flip_rows
+                var active = flip != GridFlip.NONE
+                var action = Int32(FLIP_COLUMNS if cols else FLIP_ROWS)
+                var axis = "X" if flip == GridFlip.X else ("Y" if flip == GridFlip.Y else "XY")
+                var title = String("Flip cols" if cols else "Flip rows")
+                if active:
+                    title = String("Cols " if cols else "Rows ",axis)
+                h.button(action,x+step*Float32(2-row),bottom-142,step-4,44,title^,"",h.STYLE_TOOL,
+                         accent if active else panel,chrome if active else paper,14)
+                h.control_state(action,(self.grid.columns if cols else self.grid.rows) > 1,active)
                 var y = bottom-92+50*Float32(row)
                 var n = self.grid.columns if cols else self.grid.rows
                 var gap = self.grid.gap_x if cols else self.grid.gap_y

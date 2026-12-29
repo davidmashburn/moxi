@@ -480,6 +480,10 @@ def references():
         "opacity": '<g opacity=".49">'+"".join(ART)+"</g>",
         "key": translate(ART[0],68,-120)+ART[1]+translate(ART[2],-38,-180),
         "arranged": translate(ART[0],0,60)+translate(ART[1],-15,180)+ART[2],
+        "brick-flip": ('<g fill="#1c8875"><path d="M100 100H180L100 160Z"/>'
+                       '<path d="M196 160H276L196 100Z"/><path d="M292 100H372L292 160Z"/>'
+                       '<path d="M228 172H148L228 232Z"/><path d="M324 232H244L324 172Z"/>'
+                       '<path d="M420 172H340L420 232Z"/></g>'),
         "grid": "".join(translate(LEAF,96*col,pitch*row)
                         for row in range(3) for col in range(4)),
         "shapes": (polygon(240,[120]*7)+polygon(525,[120,60]*6)

@@ -6869,6 +6869,57 @@ def exercise(page, args):
     assert len(paths(export()))==2
     print("Passed arbitrary pivot, recenter, width policy, cancel, apply, copy, undo and replay")
 
+    # Mirror the entire motif and offset alternate pitches.
+    triangle = SVG + b'<path fill="#1C8875" d="M100 100H180L100 160Z"/></svg>'
+    load(triangle)
+    original = export()
+    click("Edit","Box","Select all","Transform","Grid","Straight","Flip rows","Flip cols","Cols X")
+    expect_guide(325,205,110,106,40)
+    capture("brick-preview")
+    click("Radial","Grid")
+    for title in ("Brick rows","Rows X","Cols Y"):
+        expect(button(title)).to_be_visible()
+    click("Cancel")
+    expect_guide(325,205,110,106,0)
+    expect(button("Undo")).to_be_disabled()
+    click("Transform","Grid","Straight","Flip rows","Flip cols","Cols X","Copy")
+    expect(button("Undo")).to_be_enabled()
+    repeated = export("brick-flip")
+    assert len(paths(repeated)) == 6
+    for path, start in zip(paths(repeated),[(100,100),(196,160),(292,100),(228,172),(324,232),(420,172)]):
+        check_close(numbers(path)[:2],start)
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == repeated
+    load(export(title=EDITABLE))
+    assert export() == repeated
+    click("Edit")
+    page.mouse.click(405,240)
+    click("Delete selection")
+    assert paths(export()) == paths(repeated)[:-1]
+    click("Undo")
+    assert export() == repeated
+    load(triangle)
+    page.set_viewport_size(dict(width=360,height=780))
+    click("Edit","Box","All","Transform","Grid","Straight","Brick rows","Flip rows","Rows X","Rows Y","Flip cols")
+    for title in ("Brick cols","Rows XY","Cols X"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    capture("brick-compact")
+    click("Fewer columns","Fewer columns")
+    expect(button("Flip cols")).to_be_disabled()
+    click("Straight","More columns","Fewer rows")
+    expect(button("Flip rows")).to_be_disabled()
+    click("Straight","Flip cols","Copy")
+    expect(button("Undo")).to_be_enabled()
+    column = paths(export())
+    assert len(column) == 2
+    check_close(numbers(column[1])[:2],[276,136])
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed staggered repeat, flips, cancel, undo, replay, independent copies and compact controls")
+
     load(LEAF)
     click("Edit","Box","Select all","Transform","Grid","More rows","More columns")
     expect_guide(405,145,110,105,101)
