@@ -4861,14 +4861,17 @@ def exercise(page, args):
     page.keyboard.press("Escape")
     page.mouse.up()
     assert export() == source
-    def guided_pen(points):
-        page.locator("canvas").evaluate("""(canvas,points) => {
+    def guided_pen(points,azimuth=None):
+        page.locator("canvas").evaluate("""(canvas,[points,a]) => {
             for (const [i,[x,y,p]] of points.entries()) {
                 const type = i===0 ? "pointerdown" : i===points.length-1 ? "pointerup" : "pointermove";
-                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:72,
-                    clientX:x,clientY:y,button:0,buttons:1,pressure:p,bubbles:true}));
+                const event = new PointerEvent(type,{pointerType:"pen",pointerId:72,
+                    clientX:x,clientY:y,button:0,buttons:1,pressure:p,bubbles:true});
+                if (a!==null)
+                    Object.defineProperties(event,{altitudeAngle:{value:.45},azimuthAngle:{value:a}});
+                canvas.dispatchEvent(event);
             }
-        }""",points)
+        }""",[points,azimuth])
     guided_pen([(230,245,.2),(490,340,.9),(460,225,.5),(360,365,.5)])
     horizontal = export("ruler-pressure")
     def discs(d):
@@ -5024,6 +5027,100 @@ def exercise(page, args):
     thick = ruled_tilt(530,0)
     assert thick > 4*thin > 0,(thin,thick)
     print("Passed rotated page ruler with Tilt width along and across the projected line")
+
+    # Each contact sets its own radius. Guide rings never enter the document.
+    load(LEAF)
+    source = export()
+    click("Brushes, Ink","Snapping","Point","Rings")
+    capture("rings-idle")
+    page.set_viewport_size(dict(width=360,height=720))
+    for label in ("Move","Center","Point","Ruler","Back"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44,label
+    capture("rings-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Move point","Cancel")
+    page.mouse.move(652,382)
+    page.mouse.down()
+    page.mouse.move(515,540,steps=16)
+    capture("rings-live")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert export() == source
+    expect(button("Undo")).to_be_disabled()
+    def on_ring(pts, cx, cy, radius):
+        assert len(pts) >= 2,pts
+        assert all(abs(math.hypot(x-cx,y-cy)-radius) < .005 for x,y in pts),pts
+    guided_pen([(652,382,.2),(602,472,.8),(512,510,.4),(450,460,.4),(512,510,.5)])
+    ring = export("ring-pressure")
+    arc = discs(paths(ring)[-1])
+    on_ring([(x,y) for x,y,_ in arc],512,326,140)
+    assert len(arc) == 5 and arc[0][2] < arc[1][2] and arc[3][0] < arc[4][0],arc
+    capture("rings-sparse")
+    def trace_circle(cx,cy,radius):
+        page.mouse.move(cx+radius,cy)
+        page.mouse.down()
+        for i in range(1,73):
+            a = math.tau*i/72
+            r = radius+12*math.sin(4*a)
+            page.mouse.move(cx+r*math.cos(a),cy+r*math.sin(a))
+        page.mouse.up()
+    trace_circle(512,382,83)
+    nested = line_points(paths(export())[-1])
+    on_ring(nested,512,326,83)
+    assert len(nested) >= 70 and math.dist(nested[0],nested[-1]) < .005,nested
+    capture("rings-dense")
+    click("Undo")
+    assert export() == ring
+    click("Brushes, Ink","Move point")
+    page.mouse.click(390,326)
+    click("Brushes, Ink","Mirror","Brushes, Ink")
+    drag(510,326,390,510)
+    pair = export("rings-mirror")
+    assert len(paths(pair)) == len(paths(ring))+2
+    for d,cx in zip(paths(pair)[-2:],(390,634)):
+        on_ring(line_points(d),cx,270,120)
+    click("Undo")
+    assert export() == ring
+    click("Redo")
+    editable = export(title=EDITABLE)
+    reload()
+    assert export() == pair
+    load(editable)
+    assert export() == pair
+    click("2×","Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Snapping","Point","Rings","Move point")
+    page.mouse.click(540,370)
+    drag(700,370,540,560)
+    on_ring(line_points(paths(export())[-1]),506,312,80)
+    click("Brushes, Ink","Snapping","Brushes, Ink")
+    drag(700,370,540,610)
+    assert math.dist(line_points(paths(export())[-1])[-1],(506,312)) > 115
+    print("Passed Rings, pressure reversal, nested circles, cancel, mirror, zoom, rotation, recovery and freehand")
+
+    # Steady is suspended only for this gesture. Pressure ends and tilt
+    # still operate on the positions after projection.
+    load(LEAF)
+    click("Brushes, Ink","Snapping","Point","Rings")
+    page.get_by_title(re.compile("^Tune")).click()
+    click("Steady","Ends")
+    nib_value("Start taper",1)
+    nib_value("End taper",1)
+    click("Done","Brushes, Ink")
+    trace_circle(512,382,100)
+    tapered_ring = discs(paths(export())[-1])
+    on_ring([(x,y) for x,y,_ in tapered_ring],512,326,100)
+    assert 3*max(tapered_ring[0][2],tapered_ring[-1][2]) < max(r for _,_,r in tapered_ring)
+    click("Brushes, Ink")
+    page.get_by_title(re.compile("^Tune")).click()
+    expect(button("Steady")).to_have_attribute("aria-pressed","true")
+    click("Reset","Done","Tilt","Brushes, Tilt")
+    def ring_tip(azimuth):
+        guided_pen([(612,282,.7),(660,382,.7),(612,482,.7),(512,542,.7)],azimuth)
+        tips = discs(paths(export())[-1])
+        on_ring([(x,y) for x,y,_ in tips],512,326,math.sqrt(20000))
+        return max(tips,key=lambda point:point[0])[2]
+    assert ring_tip(0) > 4*ring_tip(math.pi/2)
+    print("Passed Rings with tapered ends, Steady restoration and Tilt along the tangent")
 
     # Taper by measured distance even with just two pointer positions.
     load(LEAF)

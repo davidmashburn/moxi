@@ -316,7 +316,7 @@ public final class AndroidPen extends Instrumentation {
         click("Brushes, Ink");
         click("Snapping");
         click("Point");
-        click("Move point");
+        click("Move",true);
         event(PEN,MotionEvent.ACTION_DOWN,.70f,.55f,.7f,false);
         event(PEN,MotionEvent.ACTION_UP,.75f,.45f,0,false);
         event(PEN,MotionEvent.ACTION_DOWN,.20f,.45f,.7f,false);
@@ -329,6 +329,24 @@ public final class AndroidPen extends Instrumentation {
         check(ink(.45f) > 0 && ink(.65f) == 0,"Vanishing point missed contact line");
         click("Undo");
         check(ink(.45f) == 0,"Placing the point left a mark");
+        click("Brushes, Ink");
+        click("Snapping");
+        click("Point");
+        click("Rings");
+        click("Move",true);
+        event(PEN,MotionEvent.ACTION_DOWN,.50f,.50f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.50f,0,false);
+        float ringRadius = .12f*height/width;
+        event(PEN,MotionEvent.ACTION_DOWN,.50f+ringRadius,.50f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f+ringRadius,.62f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f,.75f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.75f,0,false);
+        click("Brushes, Ink");
+        click("Back");
+        click("Snapping");
+        click("Brushes, Ink");
+        check(ink(.62f) > 0 && ink(.75f) == 0,"Rings missed the contact radius");
+        click("Undo");
         click("Brushes, Ink");
         click("Tilt");
         view.draw(new Canvas(pixels));
@@ -480,7 +498,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, Rings, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

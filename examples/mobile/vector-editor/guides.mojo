@@ -2,7 +2,8 @@
 from std.time import perf_counter_ns
 from moxi import app_host as h
 from moxi import tool_icons as icons
-from moxi_vector.ink import InkSample
+from moxi_vector.ink import InkSample, LiveInk
+from moxi_vector.stroke_ring import StrokeRing
 from moxi_vector.stroke_axis import StrokeAxis
 from moxi_vector.studio import Studio
 from moxi_vector.grid import DrawingGrid, GRID_MIN, GRID_MAX
@@ -31,6 +32,7 @@ comptime POINT = 765
 comptime PLACE_POINT = 766
 comptime CENTER_POINT = 767
 comptime CANCEL_POINT = 768
+comptime RINGS = 769
 comptime SNAP_INPUT_NS = 750_000
 comptime SNAP_RADIUS = 10
 
@@ -40,6 +42,7 @@ struct Guides(Movable):
     var mode: Int
     var angle: Int
     var axis: StrokeAxis
+    var ring: StrokeRing
     var focus: InkSample
     var draft: InkSample
     var placing: Bool
@@ -56,6 +59,7 @@ struct Guides(Movable):
         self.mode = ART
         self.angle = 0
         self.axis = StrokeAxis()
+        self.ring = StrokeRing()
         self.focus = InkSample(-1,0,0)
         self.draft = self.focus
         self.placing = False
@@ -155,7 +159,7 @@ struct Guides(Movable):
         return "Snap to guides" if self.mode == LINES else "Snap to grid" if self.mode == GRID else "Snap to artwork"
 
     def assisting(self) -> Bool:
-        return self.mode == RULER or self.mode == POINT
+        return self.mode == RULER or self.mode == POINT or self.mode == RINGS
 
     def cancel_point(mut self):
         self.placing = False
@@ -163,18 +167,27 @@ struct Guides(Movable):
 
     def begin_stroke(mut self, contact: InkSample, pressure: Bool, scale: Float64):
         self.axis = StrokeAxis()
+        self.ring = StrokeRing()
         if not pressure or not self.enabled:
             return
         if self.mode == POINT:
             self.axis = StrokeAxis.toward(contact,self.focus,scale)
         elif self.mode == RULER:
             self.axis = StrokeAxis.parallel(contact,self.angle)
+        elif self.mode == RINGS:
+            self.ring = StrokeRing.through(contact,self.focus,scale)
+
+    def project(self, sample: InkSample, ink: LiveInk, predicted: Bool = False) -> InkSample:
+        if self.ring.enabled():
+            return self.ring.project(sample,ink,predicted)
+        return self.axis.project(sample)
 
     def accepts(self, id: Int) -> Bool:
         if self.mode == ART:
             return id == RULER or id == POINT
-        if self.mode == POINT:
-            return id == PLACE_POINT or id == CENTER_POINT or id == EXIT_RULER or id == RULER
+        if self.mode == POINT or self.mode == RINGS:
+            return (id == PLACE_POINT or id == CENTER_POINT or id == EXIT_RULER
+                    or id == RULER or id == RINGS or id == POINT)
         return self.mode == RULER and ANGLE <= id <= EXIT_RULER
 
     def ruler_action(mut self, id: Int, value: Float32, width: Float32, height: Float32) -> String:
@@ -183,12 +196,13 @@ struct Guides(Movable):
             return "Snap to artwork"
         if id == RULER:
             self.mode = RULER
-        elif id == POINT or id == CENTER_POINT or id == PLACE_POINT:
-            self.mode = POINT
+        elif id == POINT or id == RINGS or id == CENTER_POINT or id == PLACE_POINT:
+            if id == POINT or id == RINGS:
+                self.mode = id
             if id == CENTER_POINT or self.focus.id < 0:
                 self.focus = InkSample(0,Float64(width)/2,Float64(height)/2)
             self.placing = id == PLACE_POINT
-            return "Vanishing point"
+            return "Concentric rings" if self.mode == RINGS else "Vanishing point"
         elif self.mode == RULER:
             if id == ANGLE:
                 self.angle = Int(h.clamp(value,0,1)*180+0.5)-90
@@ -203,9 +217,9 @@ struct Guides(Movable):
     def draw_axis(self, view: InkBounds, left: Float32, top: Float32, scale: Float32, live: Bool):
         if not self.enabled or not self.assisting():
             return
-        if self.mode == POINT:
+        if self.mode == POINT or self.mode == RINGS:
             self.draw_point(view,left,top,scale,live)
-            if not live or not self.axis.enabled:
+            if self.mode == RINGS or not live or not self.axis.enabled:
                 return
         var center = InkSample(0,(view.x0+view.x1)/2,(view.y0+view.y1)/2)
         var line = self.axis if live else StrokeAxis.parallel(center,self.angle)
@@ -225,7 +239,16 @@ struct Guides(Movable):
         var target = self.draft if self.dragging else self.focus
         var x = left+Float32(target.x)*scale
         var y = top+Float32(target.y)*scale
-        if not live:
+        if self.mode == RINGS:
+            if live:
+                if self.ring.enabled():
+                    var r = Float32(self.ring.radius)*scale
+                    h.stroke_ellipse(x-r,y-r,2*r,2*r,1,0x2262D8B0)
+            else:
+                for i in range(1,6):
+                    var r = Float32(i)*48
+                    h.stroke_ellipse(x-r,y-r,2*r,2*r,1,0x2262D855)
+        elif not live:
             # Covers the visible page even when the focus is off screen.
             var span = Float32(max(abs(view.x1-target.x),abs(view.x0-target.x))
                                +max(abs(view.y1-target.y),abs(view.y0-target.y)))*scale
@@ -242,11 +265,23 @@ struct Guides(Movable):
 
     def controls(self, x: Float32, y: Float32, rail: Float32, idle: Bool, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, pressure: Bool):
-        if self.mode == POINT:
-            var cell = (rail+4)/4
-            for i in range(4):
-                var key = Int32(PLACE_POINT if i == 0 else CENTER_POINT if i == 1 else RULER if i == 2 else EXIT_RULER)
-                var label = String("Move point" if cell >= 90 else "Move") if i == 0 else String("Center" if i == 1 else "Ruler" if i == 2 else "Back")
+        if self.mode == POINT or self.mode == RINGS:
+            var cell = (rail+4)/5
+            for i in range(5):
+                var key = Int32(EXIT_RULER)
+                var label = String("Back")
+                if i == 0:
+                    key = PLACE_POINT
+                    label = "Move point" if cell >= 90 else "Move"
+                elif i == 1:
+                    key = CENTER_POINT
+                    label = "Center"
+                elif i == 2:
+                    key = POINT if self.mode == RINGS else RINGS
+                    label = "Point" if self.mode == RINGS else "Rings"
+                elif i == 3:
+                    key = RULER
+                    label = "Ruler"
                 h.button(key,x+cell*Float32(i),y,cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(key,idle,False)
             return

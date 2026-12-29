@@ -44,6 +44,14 @@ Choose **Move point** (**Move** on smaller screens). Tap or drag to position the
 
 This is one vanishing point for pressure brushes. There are no additional horizon points, perspective planes or automatic changes to existing artwork. The point and its reference lines disappear when you reopen the drawing. The strokes remain editable.
 
+## Draw concentric arcs
+
+With a pressure brush, open **Brushes → Snapping → Point → Rings**. The five blue circles show the center and scale. Start anywhere between them or beyond them. The single circle that appears under your pen passes through the spot where you touched down. Draw part of a circle, reverse direction or bring the pen back to the start. Lift and touch down at another distance to change the radius. Use **Move point** or **Center** to move the shared center for both Rings and Point.
+
+Start within two screen points of the center for freehand. During a guided stroke, moving into that zone or jumping more than a quarter turn in a single event holds the last position. Pressure can still change. Turn off **Snapping** for ordinary drawing, or choose **Back** to snap to artwork.
+
+Rings temporarily bypasses smoothing and Steady so the sampled positions stay on the circle. Widely spaced samples can leave visible straight edges between them. Draw slowly for a smoother arc. Use the Ellipse shape for a complete geometric circle. Only the brush marks appear in the saved drawing.
+
 ## Tune a pressure brush
 
 Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Min** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum and linear pressure, turns speed and Steady off and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.

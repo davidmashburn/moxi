@@ -912,7 +912,8 @@ struct App(h.HostedApp):
             return keep_loading or exporting or self.pending_total > 0
         if self.guides.placing:
             shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
-            h.text(1,12,top,width-110,44,"Place vanishing point",15,weight=h.WEIGHT_BOLD,color=PAPER)
+            var prompt = String("Place ring center" if self.guides.mode == guide_ui.RINGS else "Place vanishing point")
+            h.text(1,12,top,width-110,44,prompt,15,weight=h.WEIGHT_BOLD,color=PAPER)
             h.button(guide_ui.CANCEL_POINT,width-90,top,82,44,"Cancel","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
@@ -2571,9 +2572,15 @@ struct App(h.HostedApp):
             self.studio.tip = self.presets[self.preset].tip
             if self.studio.tip == BrushTip.TAPER and profile.taper.enabled():
                 self.studio.tip = BrushTip.ROUND
-            return (len(self.studio.marks) < log.MAX_MARKS
-                    and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
-                                          profile.speed,Float64(self.page.scale),profile.steady,profile.midpoint))
+            var started = (len(self.studio.marks) < log.MAX_MARKS
+                           and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
+                                                 profile.speed,Float64(self.page.scale),profile.steady,profile.midpoint))
+            if started and self.guides.ring.enabled():
+                # Filtered positions would pull chords inside the guide.
+                # Only change this live stroke, leaving the brush preset intact.
+                self.studio.live.brush.smooth = 0
+                self.studio.live.brush.steady = False
+            return started
         var radius = Float64(self.eraser.diameter/2)/Float64(self.page.scale)
         if self.eraser.begin(self.studio, sample, radius):
             self.layer_epoch += 1
@@ -5148,7 +5155,7 @@ struct App(h.HostedApp):
                     self.sweep(self.page.sample(1, x, y), kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 var n = len(self.studio.live.samples)
-                var point = self.guides.axis.project(self.pointer_sample(n+1,x,y))
+                var point = self.guides.project(self.pointer_sample(n+1,x,y),self.studio.live)
                 var last = self.studio.live.samples[n-1]
                 if (point.x != last.x or point.y != last.y) and not self.stroke_full():
                     if not self.studio.live.append(point):
@@ -5165,7 +5172,7 @@ struct App(h.HostedApp):
         return self.page.sample(id,x,y,1,time)
 
     def append_ink(mut self, original: InkSample, event: h.InkInput, predicted: Bool = False) -> Bool:
-        var sample = self.guides.axis.project(original)
+        var sample = self.guides.project(original,self.studio.live,predicted)
         if self.preset == TILT_PRESET:
             if predicted:
                 return self.tilt.append_prediction(self.studio.live, sample, Float64(event.altitude),
