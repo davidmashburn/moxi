@@ -3958,6 +3958,87 @@ def exercise(page, args):
     assert export() == before_extension
     print("Passed Pencil continuation at both ends, fitted and straight, cancel, undo and recovery")
 
+    # Sketch a line or a closed shape in one pass with opt-in correction.
+    load(LEAF)
+    sketch_source = export()
+    click("Brushes, Ink","Pencil")
+    expect(button("Shapes")).to_have_attribute("aria-pressed","false")
+    button("Smoothing").fill("0")
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    for label in ["Open","Loop","Fill loop","12 pt","Shapes"]:
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    click("Shapes")
+    expect(button("Shapes")).to_have_attribute("aria-pressed","true")
+    capture("sketch-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Brushes, Pencil")
+
+    def sketch(points, cancel=False):
+        page.evaluate("""([points,cancel]) => {
+            const canvas = document.querySelector("canvas");
+            points.forEach(([x,y],i) => {
+                const type = !i ? "pointerdown" : i+1 < points.length ? "pointermove"
+                    : cancel ? "pointercancel" : "pointerup";
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:63,
+                    clientX:x,clientY:y+56,button:0,buttons:1,pressure:.6}));
+            });
+        }""",[points,cancel])
+
+    sketch([(300,260),(430,262),(530,258),(600,260)])
+    check_close(numbers(paths(export())[1]),[300,260,600,260])
+    click("Undo")
+    sketch([(300,260),(430,262),(530,220),(600,260)])
+    check_close(numbers(paths(export())[1]),[300,260,430,262,530,220,600,260])
+    click("Undo")
+    click("Brushes, Pencil","Fill loop","Brushes, Pencil")
+    corners = [(300,200),(398,203),(600,200),(598,306),(600,400),(431,398),(300,400),(303,308),(300,203)]
+    sketch(corners,True)
+    assert export() == sketch_source
+    sketch(corners)
+    box = export("sketch-box")
+    check_close(numbers(paths(box)[1]),[300,200,600,200,600,400,300,400])
+    expect_red((400,322,25,40))
+    click("Undo")
+    assert export() == sketch_source
+    click("Redo")
+    reload()
+    assert export() == box
+    load(export(title=EDITABLE))
+    assert export() == box
+    click("Edit")
+    page.mouse.click(300,256)
+    drag(300,256,280,246)
+    assert paths(export())[1] != paths(box)[1]
+    click("Undo")
+    assert export() == box
+    load(LEAF)
+    click("Brushes, Ink","Pencil","Loop","Shapes")
+    button("Smoothing").fill("0")
+    click("Brushes, Pencil")
+    sketch([(500+120*math.cos(i*math.pi/32),300+70*math.sin(i*math.pi/32)) for i in range(65)])
+    oval = export("sketch-oval")
+    assert paths(oval)[1].count("C") == 8 and paths(oval)[1].endswith("Z")
+    reload()
+    assert export() == oval
+    load(LEAF)
+    click("Layers, layer 1","Draw behind","Layers, layer 1")
+    click("Brushes, Ink","Pencil","Fill loop","Shapes","Mirror")
+    button("Smoothing").fill("0")
+    click("Brushes, Pencil")
+    sketch([(310,210),(356,291),(410,370),(308,368),(210,370),(258,288),(311,211)])
+    twins = export("sketch-twins")
+    assert len(paths(twins)) == 3 and paths(twins)[-1] == paths(sketch_source)[0]
+    assert all(d.count("L") == 2 and d.endswith("Z") for d in paths(twins)[:2])
+    click("Undo")
+    assert export() == sketch_source
+    click("Redo")
+    reload()
+    assert export() == twins
+    print("Passed Pencil shape correction, opt-in, miss, box, ellipse, mirrored triangles and recovery")
+
     # Close pencil paths only after crossing the target and returning.
     load(LEAF)
     original = export()

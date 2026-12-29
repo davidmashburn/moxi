@@ -1,4 +1,5 @@
 """Bounded conversion on Pencil lift. The caller still owns the live mark."""
+from .sketch_shape import recognize
 from .ink import InkVertex
 from .bezier import BezierPath, bezier_fill_valid
 from .fill import fill_valid
@@ -72,11 +73,11 @@ def _seal(mut path: BezierPath) -> Bool:
 
 def pencil_path(points: List[InkVertex], scale: Float64, smooth: Float64,
                 work: Int = PENCIL_FIT_WORK,
-                closure: PencilClosure = PencilClosure.disabled()) raises -> BezierPath:
+                closure: PencilClosure = PencilClosure.disabled(), shapes: Bool = False) raises -> BezierPath:
     """One uniform stroke to editable nodes. Empty asks to keep the original.
 
     Tolerance applies to the locally filtered live centerline in screen points.
-    At zero smoothing, retain all distinct consecutive sample positions.
+    Without shape correction, zero smoothing retains all distinct consecutive positions.
     A fit which runs out of work uses the same exact polyline fallback.
     """
     var path = BezierPath(MAX_PATH_KNOTS)
@@ -87,6 +88,15 @@ def pencil_path(points: List[InkVertex], scale: Float64, smooth: Float64,
     if not (0 <= closure.mode.value <= PencilMode.SOLID.value and 1 <= closure.radius <= 32):
         raise Error("Invalid Pencil closure")
     var close = closure.near(points,scale)
+    if shapes:
+        try:
+            var cleaned = recognize(points,scale,close)
+            if cleaned.count():
+                return cleaned^
+        except:
+            # A fit can move a handle outside the authoring range. Keep
+            # the exact same freehand fallback as a recognition miss.
+            pass
     if smooth > 0 and len(points) > 2:
         var options = SmoothOptions(error_px=0.1+2.9*smooth*smooth,zoom=scale,
                                     max_knots=len(points),max_window=min(512,len(points)),

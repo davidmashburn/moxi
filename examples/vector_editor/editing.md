@@ -58,9 +58,13 @@ Open **Layers** and enable **Draw behind** (**Below** on phones). Each new brush
 
 ## Draw editable curves freehand
 
-In **Brushes**, choose **Pencil** and set smoothing, then close the brush panel. Pencil keeps the chosen width as pressure varies. On lift it fits the actual stroke to a path. Try a smooth arc, tap **Edit**, then move one handle. At zero smoothing the distinct consecutive positions become straight segments. Higher smoothing filters the live stroke and allows more fitting error, up to three screen points at full strength. The stored result contains the fitted path. Use a pressure brush when you want to keep the original widths.
+In **Brushes**, choose **Pencil** and set smoothing, then close the brush panel. Pencil keeps the chosen width as pressure varies. On lift it fits the actual stroke to a path. Try a smooth arc, tap **Edit**, then move one handle. With Shapes off and smoothing at zero, distinct consecutive positions become straight segments. Higher smoothing filters the live stroke and allows more fitting error, up to three screen points at full strength. The stored result contains the fitted path. Use a pressure brush when you want to keep the original widths.
 
 Choose **Open** to keep the ends separate, **Loop** to close a stroke or **Fill loop** to make a solid shape. In either loop mode, start a stroke, leave the blue ring and return until its center turns green. Lift there to close. Moving away opens the preview again. A retrace stays open if it strays less than one screen point from the line to the farthest contact. Tap the distance to cycle through 12, 24 and 4 screen points. Zoom in for a smaller target on the drawing. The ring stays off the artwork. The setting lasts for this session.
+
+Turn on **Shapes** beside **Open** to straighten a nearly straight stroke on lift. Choose **Loop** or **Fill loop** and return to the green target to sketch a triangle, rectangle or oval. Try starting midway along a side. A tilted rectangle keeps its angle. An oval gets eight editable curve points. To keep a deliberate wobble, switch Shapes off before drawing.
+
+Ink checks the entire stroke. A bent line, a retraced edge or a loop it cannot recognize goes through ordinary Pencil fitting. Draw larger or zoom in for small shapes. **Shapes** starts off each time you open a drawing. The saved artwork contains only the finished nodes. Use Undo and redraw to try a different fit.
 
 Ink fits up to 4,096 positions. A difficult short stroke can keep its line segments. Dots, longer strokes and failed path publication fall back to ordinary ink, subject to document capacity.
 

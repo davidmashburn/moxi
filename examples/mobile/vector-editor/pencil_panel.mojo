@@ -4,6 +4,7 @@ from moxi_vector.pencil import PencilMode, PencilClosure
 
 comptime OPEN = 585
 comptime RADIUS = OPEN+3
+comptime SHAPES = 753
 
 
 def change(mut settings: PencilClosure, id: Int):
@@ -13,9 +14,9 @@ def change(mut settings: PencilClosure, id: Int):
         settings.mode = PencilMode(id-OPEN)
 
 
-def controls(settings: PencilClosure, x: Float32, y: Float32, rail: Float32, idle: Bool,
+def controls(settings: PencilClosure, shapes: Bool, x: Float32, y: Float32, rail: Float32, idle: Bool,
              chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-    var step = (rail+4)/4
+    var step = (rail+4)/5
     for i in range(4):
         var id = OPEN+i
         var active = i == settings.mode.value
@@ -25,6 +26,9 @@ def controls(settings: PencilClosure, x: Float32, y: Float32, rail: Float32, idl
         h.button(Int32(id),x+Float32(i)*step,y,step-4,44,label,"",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
         h.control_state(Int32(id),idle and (id != RADIUS or settings.mode != PencilMode.OPEN),active)
+    h.button(SHAPES,x+4*step,y,step-4,44,"Shapes","",h.STYLE_TOOL,
+             accent if shapes else panel,chrome if shapes else paper,14)
+    h.control_state(SHAPES,idle,shapes)
 
 
 def target(x: Float32, y: Float32, radius: Int, ready: Bool):

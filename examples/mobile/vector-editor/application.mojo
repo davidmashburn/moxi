@@ -546,6 +546,7 @@ struct App(h.HostedApp):
     var mirror: Mirror
     var merge_blobs: Bool
     var uncached_blob: Int
+    var sketch_shapes: Bool
     var pencil: PencilClosure
     var rays: spokes.Spokes
     var preset: Int
@@ -620,6 +621,7 @@ struct App(h.HostedApp):
         self.mirror = Mirror.OFF
         self.merge_blobs = False
         self.uncached_blob = -1
+        self.sketch_shapes = False
         self.pencil = PencilClosure.disabled()
         self.rays = spokes.Spokes()
         self.preset = 0
@@ -2124,7 +2126,7 @@ struct App(h.HostedApp):
         if self.show_symmetry():
             self.rays.controls(self.mirror,left,y-lift-50-snap_height,rail,idle,CHROME,PANEL,PAPER,ACCENT)
         if self.preset == PENCIL_PRESET:
-            pencil_ui.controls(self.pencil,left,y-lift-extra,rail,idle,CHROME,PANEL,PAPER,ACCENT)
+            pencil_ui.controls(self.pencil,self.sketch_shapes,left,y-lift-extra,rail,idle,CHROME,PANEL,PAPER,ACCENT)
         elif self.preset == BLOB_PRESET:
             var width = min(Float32(144),rail/3)
             h.button(MERGE_BLOB,left,y-lift-extra,width,44,"Merge","",h.STYLE_TOOL,
@@ -2729,7 +2731,8 @@ struct App(h.HostedApp):
         # If either fails, the ordinary mark still has all actual samples.
         try:
             var path = (self.presets[self.preset].response.nib().outline(self.studio.live.points,MAX_PATH_KNOTS) if blob else
-                        pencil_path(self.studio.live.points,Float64(self.page.scale),self.studio.smooth,closure=self.pencil))
+                        pencil_path(self.studio.live.points,Float64(self.page.scale),self.studio.smooth,
+                                    closure=self.pencil,shapes=self.sketch_shapes))
             var filled = blob or (path.closed and self.pencil.mode == PencilMode.SOLID)
             if blob and self.merging() and self.try_merge_blob(path):
                 return True
@@ -3861,6 +3864,8 @@ struct App(h.HostedApp):
             self.status = "Moxi Ink"
         elif id == MERGE_BLOB and self.showing_brushes and not self.tuning and self.preset == BLOB_PRESET:
             self.merge_blobs = not self.merge_blobs
+        elif self.showing_brushes and self.preset == PENCIL_PRESET and id == pencil_ui.SHAPES:
+            self.sketch_shapes = not self.sketch_shapes
         elif self.showing_brushes and self.preset == PENCIL_PRESET and pencil_ui.OPEN <= Int(id) <= pencil_ui.RADIUS:
             pencil_ui.change(self.pencil,Int(id))
         elif id == MIRROR:
