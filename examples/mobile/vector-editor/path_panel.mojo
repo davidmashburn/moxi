@@ -4,6 +4,7 @@ import knife_panel as blade
 import dash_panel as dp
 import width_panel as wp
 import path_type as pt
+import distort_panel as dist
 import redraw_panel as redraw
 import paint_panel as paint
 import contour_panel as contour
@@ -66,13 +67,15 @@ def controls(path: BezierPath, vertex: Int, filled: Bool, tangent: Tangent,
              x: Float32, bottom: Float32, width: Float32, idle: Bool, writable: Bool,
              chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
     if path.compound():
-        var step = (width+4)/3
+        var step = (width+4)/4
         h.rect(x-8,bottom-98,width+16,158,12,chrome)
         h.button(contour.SHOW,x,bottom-92,step-4,44,"Corners","",h.STYLE_TOOL,panel,paper,14)
         h.button(contour.OFFSET,x+step,bottom-92,step-4,44,"Offset","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(contour.OFFSET,idle and writable and path.count() <= MAX_OFFSET_KNOTS,False)
         h.button(pts.SHOW,x+2*step,bottom-92,step-4,44,"Points","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(pts.SHOW,idle and writable,False)
+        h.button(dist.SHOW,x+3*step,bottom-92,step-4,44,"Distort","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(dist.SHOW,idle and writable,False)
         step = (width+4)/Float32(3 if filled else 2)
         if filled:
             h.button(blade.SHOW,x+2*step,bottom-42,step-4,44,"Knife","",h.STYLE_TOOL,panel,paper,14)

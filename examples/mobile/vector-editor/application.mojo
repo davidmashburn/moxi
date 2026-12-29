@@ -35,6 +35,7 @@ import knife_wire
 import point_corner_panel as pc
 import points_panel as pts
 import anchor_wire
+import distort_panel as dist
 import edge_panel as edges
 import redraw_panel as rd
 import simplify_panel as simple
@@ -752,7 +753,8 @@ struct App(h.HostedApp):
         if page.x != old.x or page.y != old.y or page.scale != old.scale or page.view.angle != old.view.angle:
             self.layer_epoch += 1
             # These previews live entirely in page coordinates.
-            if not self.along and not self.stamps and not (self.redraw and self.redraw.value()[].edges):
+            if not self.along and not self.stamps and not (self.redraw and
+                    (self.redraw.value()[].edges or (self.redraw.value()[].corners and not self.redraw.value()[].active))):
                 self.cancel()
         # The inverse viewport is a rotated rectangle. Use its enclosing
         # bounds for the visibility index and the screen clip for exact edges.
@@ -841,6 +843,11 @@ struct App(h.HostedApp):
                 self.anchors_draft.value()[].overlay(page.x+page.scale*Float32(offset.x),
                                                    page.y+page.scale*Float32(offset.y),page.scale)
             elif self.redraw:
+                if self.redraw.value()[].corners:
+                    # A grip can move off the sheet. Keep it visible in the
+                    # surrounding workspace, under the same view rotation.
+                    h.pop_clip()
+                    h.clip(low_x,low_y,high_x-low_x,high_y-low_y,0)
                 var offset = self.studio.offset(self.redraw.value()[].slot)
                 self.redraw.value()[].overlay(self.studio,page.x+page.scale*Float32(offset.x),
                                             page.y+page.scale*Float32(offset.y),page.scale)
@@ -3683,7 +3690,7 @@ struct App(h.HostedApp):
                 self.studio.refresh_bounds(slot,True)
                 self.layer_epoch += 1
             return
-        if id == simple.SHOW or id == rd.SHOW or id == blade.SHOW or id == pts.SHOW:
+        if id == simple.SHOW or id == rd.SHOW or id == dist.SHOW or id == blade.SHOW or id == pts.SHOW:
             var slot = self.nodes.slot
             if (self.nodes.panel and not self.selection.enabled and self.journal.writable()
                     and self.selected_slot() == slot and slot >= 0 and self.studio.marks[slot].curve >= 0):
@@ -3702,9 +3709,11 @@ struct App(h.HostedApp):
                         self.layer_epoch += 1
                     except:
                         self.status = "Select a point on a path"
-                elif id == rd.SHOW:
+                elif id == rd.SHOW or id == dist.SHOW:
                     ref path = self.studio.curves[Int(self.studio.marks[slot].curve)]
                     self.redraw = OwnedPointer(rd.RedrawPanel(slot,compound,open_path=not path.closed))
+                    if id == dist.SHOW:
+                        self.redraw.value()[].adjust(dist.SHOW,0,self.studio,Float64(self.page.scale))
                     self.studio.refresh_bounds(slot,True)
                     self.layer_epoch += 1
                 elif not compound:
@@ -4220,12 +4229,12 @@ struct App(h.HostedApp):
 
     def redraw_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
                      end: Bool, cancel: Bool, pressure: Float32, measured: Bool):
-        if begin and (not self.paper_top <= y < self.paper_bottom or not self.page.contains(x,y)):
-            return
         ref draft = self.redraw.value()[]
+        if begin and (not self.paper_top <= y < self.paper_bottom or (not draft.corners and not self.page.contains(x,y))):
+            return
         if draft.edges:
             return
-        if begin and y >= self.paper_bottom-Float32(rd.WARP_HEIGHT+6 if draft.push else 54):
+        if begin and y >= self.paper_bottom-Float32(rd.WARP_HEIGHT+6 if draft.push and not draft.corners else 54):
             return
         var before = draft.available
         draft.sample(self.studio,self.page.sample(id,x,y,pressure),Float64(self.page.scale),id,stylus,begin,end,cancel,measured)
@@ -4238,6 +4247,7 @@ struct App(h.HostedApp):
         if id == rd.CANCEL:
             self.cancel()
         elif (id == rd.WARP or id == rd.PRESSURE or id == rd.RADIUS or id == rd.STRENGTH
+              or dist.SHOW <= id <= dist.BACK
               or edges.SHOW <= id <= edges.SHUFFLE
               or rd.MODE <= id < rd.MODE+rd.MODES or id == rd.CHOOSE_END or id == rd.STRAIGHT
               or (id == rd.OTHER and draft.can_extend)):
@@ -4247,7 +4257,7 @@ struct App(h.HostedApp):
             draft.edit.value().wrap = not draft.edit.value().wrap
             draft.preview(self.studio)
             self.refresh_path_preview()
-        elif id == rd.COMPARE and draft.available:
+        elif id == rd.COMPARE and draft.available and not draft.active:
             draft.original = not draft.original
             self.refresh_path_preview()
         elif id == rd.APPLY and draft.available and not draft.active and not draft.original and self.journal.writable():

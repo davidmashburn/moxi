@@ -240,6 +240,15 @@ Switch on **Pressure** next to **Force** for lighter pen gestures. The highest m
 
 Choose **Edit → Path → Redraw → Warp** to bend an outline without finding its nodes. For a compound path, use **Edit → Path → Warp**. A brush that overlaps two outlines bends both. This lets you reshape letters with holes without breaking them apart. Drag from the edge in the direction you want to push. Adjust the radius in screen points and the force after lifting the pen. Moving the brush away from the edge softens its effect. Another drag starts over from the original. Tap **Original** to compare, **Apply** to keep the new nodes or **Cancel** to discard them. Choose **Twirl** and drag horizontally to twist in either direction. **Pinch** pulls toward the brush center and **Swell** pushes outward. Both use drag distance in any direction. A drag near the end of an open path can move the endpoint.
 
+### Fit a sign to four corners
+
+Select a path in **Edit → Path → Redraw → Distort** (**Draw** on narrow screens). For a path with holes, choose **Path → Distort**. Drag the blue rings to line up your artwork with four points in the drawing. The box fits the geometry inside the stroke.
+
+- **Perspective** keeps straight lines straight. Try pulling the bottom two corners of a sign toward each other to make it recede.
+- **Envelope** interpolates between opposite edges. A diagonal can bow while the top and bottom stay straight. Switch between the two modes to try both with the same corners.
+
+Keep the frame convex. If it turns red, move the last ring back or tap **Reset**. If a green Apply button stays disabled on a blue frame, try a smaller change or simplify the path. **Original** hides the handles for comparison. **Back** discards the frame. **Apply** saves editable nodes in one undo step. All loops move together. Stroke width, paint coordinates and layer clipping stay fixed. The corner handles are temporary.
+
 ### Add a zigzag, wave or rough edge
 
 Select a line or shape in **Edit**. Choose **Path → Redraw → Edges** (**Draw** on narrow screens). For a shape with holes, choose **Path → Warp → Edges**. Start with a straight Pen line for evenly spaced peaks. Use **Pen copy** first if you want to decorate a pressure stroke.
@@ -373,6 +382,7 @@ For example, select one outlined shape and choose **Stroke color** to move every
 | Edge targeting | 14 screen points, up to 16,384 subdivision visits. A failed search offers no custom split. |
 | Local curve edit | At most 4,096 nodes and 32,768 derived samples per path. The journal stores adjacent controls or a structural command. Smart delete stores the fitted result. |
 | Simplify | At most 128 fit attempts per update and 12 passes. Each pass charges its worst fit against the remaining tolerance. Final tessellation and publication are synchronous. The journal saves the chosen curve and Undo shares the contour history budget. |
+| Distort | One path with both width and height. Use **Pen copy** first for pressure ink. The result must fit in 4,096 nodes. |
 | Edges | One open, closed or compound path. Size 1–128 page units. Up to 32 cycles per original segment. Two new nodes per cycle must fit within 4,096 nodes in total. Simplify first if even one cycle would exceed the limit. |
 | Warp | One open, closed or compound path. Radius 12–256 screen points. Push moves by at most four radii. Twirl reaches a half turn at the center, Pinch and Swell change the local scale there by up to 90%. Paths allow up to 16,384 subdivision visits and 4,096 output nodes. Pressure strokes allow 32,768 samples including inserted points. Strong bends can cross another edge. |
 | Extend | Start within 14 screen points of the chosen end. Move at least two points from the contact and endpoint. Up to 4,096 samples and 4,096 total knots after joining. Recovery stores only the new section with its shared anchor. |

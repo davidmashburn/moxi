@@ -5485,6 +5485,99 @@ def exercise(page, args):
     assert export() == shaped
     print("Passed pressure Warp, sparse sweep, comparison, Width, Trim, undo and recovery")
 
+    # Fit a path to four corners. Its closing diagonal distinguishes the maps.
+    load(SVG+b'<path fill="#125e98" d="M100 100H400V400Z"/></svg>')
+    sign = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Redraw","Distort")
+    expect(button("Apply")).to_be_disabled()
+    expect(button("Perspective")).to_have_attribute("aria-pressed","true")
+    expect_guide(90,446,20,20,35)
+    drag(101,455,451,455)
+    expect(page.get_by_text("Uncross the corners",exact=True)).to_be_visible()
+    expect(button("Apply")).to_be_disabled()
+    click("Reset")
+    expect(button("Reset")).to_be_disabled()
+    drag(101,455,151,455)
+    drag(400,456,350,456)
+    expect(button("Apply")).to_be_enabled()
+    expect_red((246,306,0,64))
+    capture("distort-perspective")
+    click("Original")
+    expect(button("Apply")).to_be_disabled()
+    expect_red((240,306,245,255))
+    click("Preview","Envelope")
+    expect_red((240,306,245,255))
+    capture("distort-envelope")
+    page.set_viewport_size(dict(width=320,height=620))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    expect(button("Envelope")).to_have_attribute("aria-pressed","true")
+    for label in ["Perspective","Envelope","Reset","Cancel","Back","Original","Apply"]:
+        control = button(label)
+        expect(control).to_be_in_viewport()
+        control.click(trial=True)
+        assert min(control.bounding_box()[k] for k in ("width","height")) >= 44
+    # Pull a grip into the margin, find it again and put it back.
+    drag(125,237,125,145)
+    expect_guide(115,135,20,20,35)
+    drag(125,145,125,237)
+    expect_guide(115,135,20,20,0)
+    capture("distort-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Perspective")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x] of [["pointerdown",350],["pointermove",230],["pointercancel",230]]) {
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:42,
+                clientX:x,clientY:456,button:0,buttons:1,pressure:.5}));
+        }
+    }""")
+    click("Apply","Done")
+    projected = export("distort-perspective")
+    check_close(numbers(paths(projected)[0]),[100,100,400,100,350,400])
+    reload()
+    assert export() == projected
+    click("Undo")
+    assert export() == sign
+    click("Redo")
+    assert export() == projected
+    click("Undo","Edit")
+    page.mouse.click(100,156)
+    click("Path","Redraw","Distort","Envelope")
+    drag(100,456,150,456)
+    drag(400,456,350,456)
+    click("Apply","Done")
+    draped = export("distort-envelope")
+    assert paths(draped)[0].count("C") == 1
+    reload()
+    assert export() == draped
+    click("Undo")
+    assert export() == sign
+
+    load(SVG+b'<path fill="#125e98" fill-rule="evenodd" d="M100 100H400V400H100Z M180 180H320V320H180Z"/></svg>')
+    original_ring = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Path","Distort")
+    drag(400,456,350,456)
+    click("Back")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    assert export() == original_ring
+    click("Path","Distort")
+    drag(400,456,350,456)
+    expect_red((230,306,245,255),(145,306,0,64))
+    click("Apply","Done")
+    window = export("distort-ring")
+    assert window != original_ring and paths(window)[0].count("M") == 2
+    reload()
+    assert export() == window
+    click("Undo")
+    assert export() == original_ring
+    print("Passed four-corner Perspective, Envelope, crossing, pen cancellation, narrow layout and hole recovery")
+
     # Decorate a straight path underneath an opaque foreground rectangle.
     load(SVG+b'<path fill="none" stroke="#125e98" stroke-width="8" stroke-linecap="round" '
          b'stroke-linejoin="round" d="M120 200H840"/><rect x="400" y="175" width="40" height="50" fill="#eb7740"/></svg>')

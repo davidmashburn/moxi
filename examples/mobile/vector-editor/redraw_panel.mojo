@@ -1,5 +1,7 @@
 """Capture one replacement in author coordinates. Nothing mutates until Apply."""
 from moxi_vector.edge_effect import cycle_limit, decorate
+import distort_panel as dist
+from moxi_vector.distort import Mapping, distort
 import edge_panel as edges
 from moxi import app_host as h
 from moxi_vector.bezier import BezierPath
@@ -50,6 +52,7 @@ struct RedrawPanel(Movable):
     var tip: Tip
     var straight: Bool
     var piece: BezierPath
+    var corners: Optional[dist.DistortPanel]
     var edges: Optional[edges.EdgePanel]
     var warp_only: Bool
     var ink: Bool
@@ -79,6 +82,7 @@ struct RedrawPanel(Movable):
         self.tip = Tip.NEAREST
         self.straight = False
         self.piece = BezierPath()
+        self.corners = None
         self.edges = None
         self.warp_only = compound or ink
         self.ink = ink
@@ -177,6 +181,30 @@ struct RedrawPanel(Movable):
         except:
             self.title = "Try a closer or simpler edge"
 
+    def corner_preview(mut self, book: Studio):
+        self.available = False
+        self.original = False
+        var corners = self.corners.value()
+        if corners.frame == corners.source:
+            self.title = "Drag a corner"
+            return
+        if not corners.frame.convex():
+            self.title = "Uncross the corners"
+            return
+        try:
+            ref source = book.curves[Int(book.marks[self.slot].curve)]
+            self.path = distort(source,corners.frame,corners.mode,MAX_PATH_KNOTS)
+            var style = book.path_paint(self.slot)
+            _ = measure_curve(self.path,style.width,style.filled,style.outline)
+            if self.path._knots == source._knots:
+                self.title = "Move another corner"
+                return
+            self.available = True
+            self.title = String("Perspective" if corners.mode == Mapping.PERSPECTIVE else "Envelope",
+                                " · ",self.path.count()," nodes")
+        except:
+            self.title = "Drag less or simplify first"
+
     def edge_action(mut self, id: Int, x: Float32, book: Studio):
         if self.ink or self.active or self.extending:
             return
@@ -205,6 +233,32 @@ struct RedrawPanel(Movable):
 
     def adjust(mut self, id: Int, x: Float32, book: Studio, scale: Float64):
         if self.active:
+            return
+        if id == dist.SHOW and not (self.ink or self.extending or self.edges or self.corners):
+            try:
+                self.corners = dist.DistortPanel(book.curves[Int(book.marks[self.slot].curve)])
+                self.edit = None
+                self.points.clear()
+                self.push = True
+                self.corner_preview(book)
+            except:
+                self.title = "Choose a wider or taller path"
+            return
+        if self.corners:
+            if id == dist.BACK:
+                self.corners = None
+                self.push = self.warp_only
+                self.original = False
+                self.available = False
+                self.title = self.instruction()
+                return
+            if id == dist.RESET:
+                self.corners.value().frame = self.corners.value().source
+            elif id == dist.PERSPECTIVE or id == dist.ENVELOPE:
+                self.corners.value().mode = Mapping(id-dist.PERSPECTIVE)
+            else:
+                return
+            self.corner_preview(book)
             return
         if edges.SHOW <= id <= edges.SHUFFLE:
             self.edge_action(id,x,book)
@@ -254,6 +308,23 @@ struct RedrawPanel(Movable):
         var delta = book.offset(self.slot)
         var v = InkVertex(p.x-delta.x,p.y-delta.y,1)
         var row = Int(book.marks[self.slot].curve)
+        if self.corners:
+            if begin:
+                if (not self.active and not self.original and not cancel and p.valid()
+                        and self.corners.value().begin(v,scale)):
+                    self.active = True
+                    self.pointer = id
+                    self.stylus = stylus
+                return
+            if not self.active or self.stylus != stylus or self.pointer != id:
+                return
+            var changed = self.corners.value().move(v,cancel)
+            if cancel or end:
+                self.active = False
+                self.corners.value().grip = -1
+            if changed:
+                self.corner_preview(book)
+            return
         if begin:
             if self.active and (not stylus or self.stylus):
                 return
@@ -324,6 +395,10 @@ struct RedrawPanel(Movable):
                 self.title = "Draw between two edges"
 
     def overlay(self, book: Studio, x: Float32, y: Float32, scale: Float32):
+        if self.corners:
+            if not self.original:
+                self.corners.value().overlay(x,y,scale)
+            return
         if self.edges:
             return
         var ax = Float32(0)
@@ -371,9 +446,11 @@ struct RedrawPanel(Movable):
         var step = (rail+4)/4
         var action = (rail+4)/Float32(3 if self.ink else 4)
         h.button(CANCEL,x,y,action-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
-        if self.push:
+        if self.push and not self.corners:
             h.rect(x-8,bottom-WARP_HEIGHT-6,rail+16,WARP_HEIGHT+10,12,chrome)
-        if self.edges:
+        if self.corners:
+            self.corners.value().controls(x,bottom,rail,chrome,panel,paper,accent)
+        elif self.edges:
             self.edges.value().controls(x,bottom,rail,chrome,panel,paper,accent)
             h.button(WARP,x+step,y,step-4,44,"Back","",h.STYLE_TOOL,panel,paper,14)
         elif self.push:
@@ -397,11 +474,12 @@ struct RedrawPanel(Movable):
         else:
             h.rect(x-8,bottom-54,rail+16,58,12,chrome)
             var unit = (rail+4)/3
-            var half = (rail+4)/2
-            h.button(WARP,x,bottom-48,unit-4 if self.extending else half-4,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
+            h.button(WARP,x,bottom-48,unit-4,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
             if not self.extending:
-                h.button(edges.SHOW,x+half,bottom-48,half-4,44,"Edges","",h.STYLE_TOOL,panel,paper,14)
+                h.button(edges.SHOW,x+unit,bottom-48,unit-4,44,"Edges","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(edges.SHOW,not self.active,False)
+                h.button(dist.SHOW,x+2*unit,bottom-48,unit-4,44,"Distort","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(dist.SHOW,not self.active,False)
             if self.extending:
                 var which = String("Nearest" if self.tip == Tip.NEAREST else "Start" if self.tip == Tip.START else "End")
                 h.button(CHOOSE_END,x+unit,bottom-48,unit-4,44,which,"",h.STYLE_TOOL,panel,paper,14)
@@ -416,10 +494,10 @@ struct RedrawPanel(Movable):
             else:
                 h.button(OTHER,x+step,y,step-4,44,"Other side" if step >= 90 else "Other","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(OTHER,Bool(self.edit) and self.edit.value().source.closed,False)
-        if not self.warp_only:
+        if not self.warp_only and not self.corners:
             h.control_state(WARP,not self.active,False)
         h.button(COMPARE,x+rail+4-2*action,y,action-4,44,"Preview" if self.original else "Original","",
                  h.STYLE_TOOL,panel,paper,14)
-        h.control_state(COMPARE,self.available,False)
+        h.control_state(COMPARE,self.available and not self.active,False)
         h.button(APPLY,x+rail+4-action,y,action-4,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY,writable and self.available and not self.original and not self.active,False)
