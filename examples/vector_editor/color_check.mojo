@@ -7,6 +7,7 @@ from recovery import Recovery
 from color_wire import ALL_PAINT_SLOTS, ALL_PAINT_RANGES
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, COLOR_UNIFORM, COLOR_MIXED, COLOR_RUNS, COLOR_BUDGET_WORDS
+from moxi_vector.studio import COLOR_DENSE, COLOR_PALETTE
 from moxi_vector.palette import PaintChanges, SLOT_MASK, SLOT_SHIFT, GROUP, MAX_PARTS
 from moxi_vector.color_limit import ColorLimit, can_limit, Lab, match_colors
 from moxi_vector.harmony import Harmony, adjust_rgb
@@ -171,7 +172,7 @@ def remap_test(n: Int) raises:
     var now = perf_counter_ns()
     assert book.remap(slots,map)
     var elapsed = perf_counter_ns()-now
-    assert book.color_cost == n+20 and book.colors[0].cost() == book.color_cost
+    assert book.color_cost == (n+31)//32+21 and book.colors[0].cost() == book.color_cost
     for i in range(n):
         var target = UInt32(0x77334400) if i%2 else UInt32(0x142E9200)
         assert book.marks[i].color == (target | UInt32(i%256))
@@ -625,8 +626,172 @@ def paint_subsets() raises:
     assert (words[1] & SLOT_MASK) == SLOT_MASK and (words[1] & GROUP) != 0
 
 
+def packed_palette() raises:
+    # Offset the first selected slot, leave a partial word and include transparent marks.
+    for rows in [1,2,3,4,5,8,9,16,17,32]:
+        var group = 32 if rows <= 2 else 16 if rows <= 4 else 10 if rows <= 8 else 8 if rows <= 16 else 6
+        for count in [480,481,479]:
+            var book = fixture(count+6,False)
+            var slots = List[Int](capacity=count)
+            var original = List[UInt32]()
+            var expected = List[UInt32]()
+            for i in range(count+6):
+                var value = book.marks[i].color
+                var result = value
+                if 3 <= i < count+3:
+                    slots.append(i)
+                    var row = (i-3)%rows
+                    value = (UInt32(row+1) << 16) | UInt32(i%256)
+                    result = value if row%3 == 1 else (0xFE000000 | UInt32(i%256))
+                    book.marks[i].color = value
+                original.append(value)
+                expected.append(result)
+            var map = Palette(0,book.revision,len(book.marks),slots)
+            book.scan_palette(slots,map)
+            for i in range(rows):
+                if i%3 != 1:
+                    map.rows[i].target = 0xFE000000
+            var data = encode_palette(slots,map)
+            var cost = 16+2*rows+1+(count+group-1)//group
+            var rev = book.revision
+            book.color_cost = COLOR_BUDGET_WORDS-cost+1
+            assert not book.remap(slots,map)
+            book.color_cost -= 1
+            slots[7] = slots[6]
+            assert not book.remap(slots,map)
+            slots[7] += 1
+            map.rows[0].count -= 1
+            assert not book.remap(slots,map)
+            map.rows[0].count += 1
+            book.marks[37].hidden = True
+            assert not book.remap(slots,map)
+            book.marks[37].hidden = False
+            map.ids[64] = 0
+            assert not book.remap(slots,map)
+            map.ids[64] = UInt8(1+61%rows)
+            assert book.revision == rev and not len(book.colors)
+            for i in range(count+6):
+                assert book.marks[i].color == original[i]
+            assert book.remap(slots,map) and book.color_cost == COLOR_BUDGET_WORDS
+            assert book.colors[0].stride == COLOR_DENSE
+            assert book.colors[0].words.capacity() == cost-16
+            book.undo()
+            assert book.color_cost == COLOR_BUDGET_WORDS-cost
+            book.color_cost = 0
+            for i in range(count+6):
+                assert book.marks[i].color == original[i]
+            book.redo()
+            assert book.color_cost == cost
+            for i in range(count+6):
+                assert book.marks[i].color == expected[i]
+            book.undo()
+            decode_colors(book,data)
+            assert not book.can_redo() and book.color_cost == cost
+            for i in range(count+6):
+                assert book.marks[i].color == expected[i]
+            assert book.recolor(slots,NEW)
+            book.undo()
+            book.undo()
+            for i in range(count+6):
+                assert book.marks[i].color == original[i]
+    # One changed slot in a long contiguous range should still cost one word.
+    var book = fixture(300,False)
+    book.marks[277].color = NEW
+    var slots = List[Int]()
+    for i in range(300):
+        slots.append(i)
+    var map = Palette(0,book.revision,300,slots)
+    book.scan_palette(slots,map)
+    map.rows[1].target = 0x12345600
+    assert book.remap(slots,map)
+    assert book.colors[0].stride == COLOR_PALETTE and book.color_cost == 21
+    assert book.marks[277].color == 0x123456FF
+    book.undo()
+    assert book.marks[277].color == NEW
+
+    # A saving of one word should not require rewriting 1,024 marks for 34 edits.
+    # Preserve the packed fallback when that one word would block the edit.
+    for changed in [34,511,512]:
+        var sample = fixture(1024,False)
+        var all_slots = List[Int]()
+        for i in range(1024):
+            all_slots.append(i)
+            if i < changed:
+                sample.marks[i].color = NEW
+        for tight in range(2):
+            var colors = Palette(0,sample.revision,1024,all_slots)
+            sample.scan_palette(all_slots,colors)
+            colors.rows[0].target = 0x11223300
+            sample.color_cost = COLOR_BUDGET_WORDS-53 if tight else 0
+            assert sample.remap(all_slots,colors)
+            var dense = tight != 0 or changed == 512
+            assert sample.colors[0].stride == (COLOR_DENSE if dense else COLOR_PALETTE)
+            assert sample.color_cost == (COLOR_BUDGET_WORDS if tight else 53 if dense else 20+changed)
+            assert sample.marks[changed-1].color == 0x112233FF
+            assert sample.marks[changed].color == (0x142E9200 | UInt32(changed%256))
+            assert not sample.can_redo()
+            sample.undo()
+            assert sample.marks[changed-1].color == NEW
+
+
+def repeated_swaps(n: Int) raises:
+    var book = fixture(n,True)
+    var slots = List[Int](capacity=n)
+    for i in range(n):
+        slots.append(i)
+    for turn in range(16):
+        var map = Palette(0,book.revision,n,slots)
+        while not map.ready():
+            book.scan_palette(slots,map)
+        map.rotate()
+        assert book.remap(slots,map)
+        assert book.color_cost == (turn+1)*(21+(n+31)//32)
+    for turn in range(16):
+        book.undo()
+        assert book.marks[0].color == UInt32(0x142E9200 if turn%2 == 0 else 0x77334400)
+    assert not book.color_cost
+    for turn in range(16):
+        book.redo()
+        assert book.marks[0].color == UInt32(0x142E9200 if turn%2 == 0 else 0x77334400)
+    print("16 palette swaps",n,"marks, history bytes",4*book.color_cost)
+
+
+def history_trial(n: Int) raises:
+    var book = fixture(n,False)
+    for rows in [2,4,16,32,1]:
+        var stride = 3 if rows == 1 else 1
+        var slots = List[Int](capacity=n)
+        for i in range(0,n,stride):
+            slots.append(i)
+            book.marks[i].color = (UInt32(i%rows+1) << 16) | UInt32(i%256)
+        var map = Palette(0,book.revision,n,slots)
+        while not map.ready():
+            book.scan_palette(slots,map)
+        for i in range(rows):
+            map.rows[i].target = UInt32(rows+1+i) << 16
+        var data = encode_palette(slots,map)
+        var t = perf_counter_ns()
+        assert book.remap(slots,map)
+        var applied = perf_counter_ns()
+        var charge = book.color_cost
+        book.undo()
+        var undone = perf_counter_ns()
+        book.redo()
+        var redone = perf_counter_ns()
+        for i in slots:
+            assert book.marks[i].color == ((UInt32(rows+1+i%rows) << 16) | UInt32(i%256))
+        book.undo()
+        for i in slots:
+            assert book.marks[i].color == ((UInt32(i%rows+1) << 16) | UInt32(i%256))
+        print("Rows",rows,"stride",stride,"apply us",(applied-t)//1000,"undo us",(undone-applied)//1000,
+              "redo us",(redone-undone)//1000,"history bytes",charge*4,"wire bytes",len(data))
+
+
 def main() raises:
     var n = 1000000 if len(argv()) > 1 and argv()[1] == "--million" else 256
+    packed_palette()
+    history_trial(n)
+    repeated_swaps(n)
     mixed_words()
     paint_subsets()
     limit_test(n)

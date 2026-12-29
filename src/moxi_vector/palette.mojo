@@ -20,6 +20,13 @@ comptime ROW_MASK = UInt64((1 << ROW_BITS)-1)
 comptime PALETTE_SLICE = 16384
 
 
+@always_inline
+def row_width(rows: Int) -> Int:
+    """Smallest whole number of bits for a zero-based palette index."""
+    comptime assert MAX_SWATCHES == 32
+    return 1 if rows <= 2 else 2 if rows <= 4 else 3 if rows <= 8 else 4 if rows <= 16 else 5
+
+
 @fieldwise_init
 struct Assignment(ImplicitlyCopyable):
     var source: UInt32

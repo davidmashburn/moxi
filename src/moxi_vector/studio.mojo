@@ -56,6 +56,9 @@ struct Mark(Movable):
 
 # Only RGB changes. Each object retains its own alpha, including imported art.
 comptime RGB_MASK = RGB_BITS
+# Limit undo/redo to two visited slots per change unless only packing fits.
+comptime DENSE_VISIT_LIMIT = 2
+comptime COLOR_DENSE = -2
 comptime COLOR_PAINTS = -1
 comptime COLOR_PALETTE = 0
 comptime COLOR_UNIFORM = 1
@@ -84,6 +87,23 @@ struct ColorEdit(Movable):
         return self.words[2*(index-1)+Int(not reverse)] | (color & 255)
 
     def apply(self, mut marks: List[Mark], mut info: List[CurveInfo], mut gradients: Gradients, reverse: Bool):
+        if self.stride == COLOR_DENSE:
+            # Palette pairs, first slot, then row indices in ascending slot order.
+            # Include unchanged rows. Every slot retains its original alpha.
+            var head = Int(self.before)
+            var slot = Int(self.words[head])
+            var stop = slot+Int(self.after)
+            var bits = swatch.row_width(head//2)
+            var mask = UInt32((1 << bits)-1)
+            var group = 32//bits
+            for j in range(head+1,len(self.words)):
+                var packed = self.words[j]
+                for _ in range(min(group,stop-slot)):
+                    var index = 2*Int(packed & mask)+Int(not reverse)
+                    marks[slot].color = self.words[index] | (marks[slot].color & 255)
+                    packed >>= UInt32(bits)
+                    slot += 1
+            return
         if self.stride == COLOR_PALETTE:
             for i in range(Int(self.before),len(self.words)):
                 var key = self.words[i]
@@ -1124,8 +1144,17 @@ struct Studio(Movable):
             return False
         var available = COLOR_BUDGET_WORDS-self.color_cost-16
         var size = 2*n+changed
+        var dense = False
+        var bits = swatch.row_width(n)
         if palette.extended():
             size = min(available,2*n+min(changed,2*len(slots)))
+        elif 0 <= slots[0] < MAX_DRAWING_MARKS and slots[len(slots)-1] == slots[0]+len(slots)-1:
+            # Candidate only. Strict ordering and source assignments are checked below.
+            var group = 32//bits
+            var packed = 1+(len(slots)+group-1)//group
+            if packed < changed and (DENSE_VISIT_LIMIT*changed >= len(slots) or size > available):
+                dense = True
+                size = 2*n+packed
         if size <= 2*n or size > available:
             return False
         var counts = List[Int](length=n,fill=0)
@@ -1134,6 +1163,27 @@ struct Studio(Movable):
             words.append(row.source)
             words.append(row.target)
         var previous = -1
+        if dense:
+            words.append(UInt32(slots[0]))
+            var packed = UInt32(0)
+            var shift = 0
+            for slot in slots:
+                var index = self._palette_row(palette,slot,previous)
+                if index < 0:
+                    return False
+                previous = slot
+                counts[index] += 1
+                packed |= UInt32(index) << UInt32(shift)
+                shift += bits
+                if shift+bits > 32:
+                    words.append(packed)
+                    shift = 0
+                    packed = 0
+            if shift:
+                words.append(packed)
+            if len(words) != size or not palette.counts_match(counts):
+                return False
+            return self._publish_color(ColorEdit(words^,COLOR_DENSE,UInt32(2*n),UInt32(len(slots))))
         if not palette.extended():
             for slot in slots:
                 var i = self._palette_row(palette,slot,previous)
