@@ -5823,6 +5823,10 @@ def exercise(page, args):
     click("Original")
     expect_red((430,280,0,65),(430,354,245,255))
     click("Preview","Twirl")
+    # The vertical Push drag has no horizontal component for Twirl.
+    expect(button("Twirl")).to_have_attribute("aria-pressed","true")
+    expect(button("Apply")).to_be_disabled()
+    drag(424,280,484,280)
     expect(button("Apply")).to_be_enabled()
     click("Cancel")
     assert export() == whole
