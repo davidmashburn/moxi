@@ -1,4 +1,5 @@
 """Preview a replacement contour in place, with no document mutations."""
+from corner_guide import draw_grip
 import marker_panel as mp
 import dash_panel as dp
 from moxi import app_host as h
@@ -125,19 +126,7 @@ struct ContourPanel(Movable):
         if not g:
             return
         var grip = g.value()
-        var r = Float32(grip.reach(self.spec.size,Float64(scale)))*scale
-        var cx = x+Float32(grip.x)*scale
-        var cy = y+Float32(grip.y)*scale
-        var nx = Float32(grip.nx)
-        var ny = Float32(grip.ny)
-        var gx = cx+nx*r
-        var gy = cy+ny*r
-        h.line(cx+nx*5,cy+ny*5,gx,gy,3,0xFFFFFFFF)
-        h.line(cx+nx*5,cy+ny*5,gx,gy,1,0x225DD8FF)
-        h.ellipse(cx-5,cy-5,10,10,0xFFFFFFFF)
-        h.ellipse(cx-3,cy-3,6,6,0x225DD8FF)
-        h.ellipse(gx-9,gy-9,18,18,0xFFFFFFFF)
-        h.ellipse(gx-7,gy-7,14,14,0x225DD8FF)
+        draw_grip(grip,self.spec.size,x,y,scale)
 
     def restore(mut self, book: Studio):
         var drag = self.drag.value()

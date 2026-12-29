@@ -3,6 +3,9 @@ from moxi import app_host as h
 from moxi_vector.arrange import Alignment
 from moxi_vector.handle_pull import HandlePull, HandleScope
 from handle_guides import guides
+from moxi_vector.point_corners import SelectedCorners
+from moxi_vector.bezier import BezierPath
+import point_corner_panel as pc
 import point_transform as turn
 from moxi_vector.point_shape import PointShape, shape_points
 from moxi_vector.point_insert import Insertion, insert_points
@@ -62,7 +65,7 @@ comptime REGION_LIMIT = 256
 def control(column: Int, upper: Bool, section: Int) -> Int:
     if upper:
         if section == HANDLES:
-            return SCOPE if column == 5 else CORNER+column
+            return pc.SHOW if column == 6 else CORNER+column
         if section == INSERT:
             return MID+column
         if section == SELECT:
@@ -82,6 +85,8 @@ def control(column: Int, upper: Bool, section: Int) -> Int:
 
 
 def label(id: Int, compact: Bool) -> String:
+    if id == pc.SHOW:
+        return "Round" if compact else "Corners"
     if id == SELECT:
         return "Select"
     if id == GROW:
@@ -166,6 +171,8 @@ struct PointsPanel(Movable):
     var first: Int
     var edit: AnchorSet
     var turning: Optional[AnchorTransform]
+    var rounding: Optional[SelectedCorners]
+    var old_size: Int
     var old_pivot: InkVertex
     var mode: Int
     var pulling: Optional[HandlePull]
@@ -189,6 +196,8 @@ struct PointsPanel(Movable):
         self.first = first
         self.edit = AnchorSet(book.curves[Int(book.marks[slot].curve)],first)
         self.turning = None
+        self.rounding = None
+        self.old_size = 0
         self.old_pivot = InkVertex(0,0,0)
         self.mode = BOX
         self.pulling = None
@@ -210,6 +219,10 @@ struct PointsPanel(Movable):
     def title(self) -> String:
         if self.message:
             return self.message.copy()
+        if self.rounding:
+            ref d = self.rounding.value()
+            return String(d.size," · ",len(d.sites)," corner" if len(d.sites) == 1 else " corners",
+                          " · ",d.limited," limited")
         if self.turning:
             return "Tap or drag to set pivot"
         if self.section == SELECT:
@@ -222,6 +235,18 @@ struct PointsPanel(Movable):
             return String(self.edit.count," of ",self.edit.path.count()," · Pull a selected point")
         return String(self.edit.count," of ",self.edit.path.count(),
                       " · Drag to move" if self.mode == MOVE else " · Tap or drag to select")
+
+    def shown(self) -> ref[origin_of(self.edit.path,self.rounding.value().path)] BezierPath:
+        if self.rounding and self.rounding.value().ready:
+            return self.rounding.value().path
+        return self.edit.path
+
+    def update_corners(mut self, book: Studio):
+        self.message = ""
+        try:
+            self.rounding.value().preview(self.edit,book,self.slot)
+        except:
+            self.message = "Try a smaller corner"
 
     def update_turn(mut self, book: Studio):
         self.message = ""
@@ -245,6 +270,23 @@ struct PointsPanel(Movable):
             elif turn.ANGLE <= id <= turn.FLIP_Y:
                 turn.adjust(self.turning.value(),id,value)
                 self.update_turn(book)
+            return
+        if self.rounding:
+            if id == pc.BACK:
+                self.rounding = None
+            elif id == pc.SET and self.rounding.value().ready:
+                self.rounding.value().accept(self.edit)
+                self.rounding = None
+            elif pc.ROUND <= id <= pc.SLIDER:
+                pc.adjust(self.rounding.value(),id,value)
+                self.update_corners(book)
+            return
+        if id == pc.SHOW and self.section == HANDLES:
+            try:
+                self.rounding = SelectedCorners(self.edit)
+                self.update_corners(book)
+            except error:
+                self.message = String(error)
             return
         if id == turn.SHOW:
             try:
@@ -343,6 +385,11 @@ struct PointsPanel(Movable):
             self.dragged = False
             self.message = ""
             self.loop.clear()
+            if self.rounding:
+                self.grip = pc.grip_at(self.rounding.value(),v.x,v.y,scale)
+                self.old_size = self.rounding.value().size
+                self.active = self.grip >= 0
+                return False
             if self.turning:
                 self.old_pivot = self.turning.value().pivot
                 self.turning.value().pivot = v
@@ -373,6 +420,18 @@ struct PointsPanel(Movable):
         if not self.active or p.id != self.pointer or stylus != self.stylus:
             return False
         self.active = not (end or cancel)
+        if self.rounding:
+            var size = self.old_size
+            if cancel or not p.valid():
+                self.active = False
+            else:
+                var g = self.rounding.value().sites[self.grip].grip
+                size = g.adjust(size,v.x-self.start.x,v.y-self.start.y)
+            if size == self.rounding.value().size:
+                return False
+            self.rounding.value().size = size
+            self.update_corners(book)
+            return True
         if self.turning:
             if cancel or not p.valid():
                 self.active = False
@@ -438,6 +497,9 @@ struct PointsPanel(Movable):
         return False
 
     def overlay(self, x: Float32, y: Float32, scale: Float32):
+        if self.rounding:
+            pc.overlay(self.rounding.value(),x,y,scale)
+            return
         if self.section == HANDLES and not self.turning:
             _ = guides[True](self.edit,Float64(scale),Float64(x),Float64(y))
         var selected = 0
@@ -498,11 +560,14 @@ struct PointsPanel(Movable):
 
     def controls(self, x: Float32, bottom: Float32, width: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
+        if self.rounding:
+            pc.controls(self.rounding.value(),x,bottom,width,chrome,panel,paper,accent,self.active)
+            return
         if self.turning:
             turn.controls(self.turning.value(),x,bottom,width,chrome,panel,paper,accent,self.active)
             return
         h.rect(x-8,bottom-54,width+16,114,12,chrome)
-        var tools = 6 if self.section == INSERT or self.section == HANDLES else 7
+        var tools = 6 if self.section == INSERT else 7
         for i in range(tools+7):
             var upper = i < tools
             var step = (width+4)/Float32(tools if upper else 7)
@@ -513,7 +578,7 @@ struct PointsPanel(Movable):
                 enabled = enabled and self.edit.count >= 2
             if id == SPACE_X or id == SPACE_Y:
                 enabled = enabled and self.edit.count >= 3
-            if id == MOVE or id == SCULPT or id == turn.SHOW or CORNER <= id <= SYMMETRIC:
+            if id == MOVE or id == SCULPT or id == turn.SHOW or id == pc.SHOW or CORNER <= id <= SYMMETRIC:
                 enabled = enabled and self.edit.count > 0
             if GROW <= id <= INVERT_ALL:
                 enabled = enabled and self.edit.can_step(PointSelection(id-GROW))

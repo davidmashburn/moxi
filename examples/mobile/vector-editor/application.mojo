@@ -29,6 +29,7 @@ import offset_wire
 import corner_wire
 import knife_panel as blade
 import knife_wire
+import point_corner_panel as pc
 import points_panel as pts
 import anchor_wire
 import redraw_panel as rd
@@ -1513,7 +1514,7 @@ struct App(h.HostedApp):
                                 draw_path(blade_preview.shown(i),positioned.x,positioned.y,positioned.scale,
                                           style.color,style.width,True,style.outline,style.ramp,wire)
                         elif (not exporting and self.anchors_draft and self.anchors_draft.value()[].slot == layer.slots[pos]):
-                            draw_path(self.anchors_draft.value()[].edit.path,positioned.x,positioned.y,
+                            draw_path(self.anchors_draft.value()[].shown(),positioned.x,positioned.y,
                                       positioned.scale,style.color,style.width,style.filled,style.outline,style.ramp,wire)
                         elif (not exporting and self.redraw and self.redraw.value().available
                                 and not self.redraw.value().original and self.redraw.value().slot == layer.slots[pos]):
@@ -4131,8 +4132,8 @@ struct App(h.HostedApp):
         ref draft = self.anchors_draft.value()[]
         if draft.active:
             return
-        if id != pts.APPLY or draft.turning:
-            var transform = Bool(draft.turning)
+        if id != pts.APPLY or draft.turning or draft.rounding:
+            var transform = Bool(draft.turning) or Bool(draft.rounding) or id == pc.SHOW
             draft.action(self.studio,id,value)
             if (transform or pts.MEAN_X <= id <= pts.RESET or pts.LEFT <= id <= pts.SPACE_Y
                     or pts.MID <= id <= pts.AT_BOTTOM or pts.CORNER <= id <= pts.CURVE):

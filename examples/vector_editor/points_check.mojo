@@ -11,6 +11,7 @@ from moxi_vector.ink import InkVertex, InkSample
 from moxi_vector.svg_import import import_svg_path
 from moxi_vector.gradient import Gradient
 from moxi_vector.studio import Studio, Mark, CONTOUR_HISTORY
+import point_corner_panel as pc
 import point_transform as turn
 import points_panel as pts
 import anchor_wire as wire
@@ -483,6 +484,111 @@ def insertion() raises:
     assert parameter(slow.segment(1),Insertion.BOTTOM) == 0.5
 
 
+def selected_corners() raises:
+    var book = Studio()
+    var path = import_svg_path("M0 0H100V100H0Z M20 20H50V50H20Z",filled=True)
+    path.even_odd = True
+    var before = path._knots.copy()
+    var ramp = Gradient(0xAA55CCFF,0,0,100,40)
+    book.append_curve(path^,0x441199FF,3,0,True,True,0x11AA77FF,ramp)
+    assert book.move_marks([0],50,10)
+    var d = pts.PointsPanel(book,0,7)
+    d.edit.toggle(0,0,1)
+    d.edit.toggle(20,20,1)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    d.action(book,pc.SHOW)
+    assert d.shown().count() == 11 and d.rounding.value().limited == 2
+    assert d.shown()._knots[4].loop == 5 and d.shown()._knots[10].loop == 6
+    var initial = d.shown()._knots.copy()
+    _ = d.sample(book,InkSample(2,300,300),1,True,True,False,False)
+    assert not d.active
+    _ = d.sample(book,InkSample(2,78,38),1,True,True,False,False)
+    assert d.active and d.grip == 0
+    assert not d.sample(book,InkSample(3,95,55),1,True,False,True,False)
+    assert d.sample(book,InkSample(2,95,55),1,True,False,False,False)
+    assert d.rounding.value().size == 40 and d.shown()._knots[0].y == 40
+    assert d.sample(book,InkSample(2,95,55),1,True,False,False,True)
+    assert d.shown()._knots == initial and not d.active
+    d.action(book,pc.SLIDER,1)
+    assert d.rounding.value().limited == 3
+    d.action(book,pc.INVERTED)
+    d.action(book,pc.SLIDER,0)
+    assert d.rounding.value().limited == 0
+    d.action(book,pc.BACK)
+    assert d.shown()._knots == before and d.edit.count == 3 and d.edit.focus == 7
+    d.action(book,pc.SHOW)
+    d.rounding.value().size = 0
+    d.update_corners(book)
+    assert not d.rounding.value().ready and d.shown()._knots == before
+    d.action(book,pc.SET)
+    assert d.rounding and not d.edit.changed
+    d.action(book,pc.MORE)
+    d.action(book,pc.BEVEL)
+    d.action(book,pc.SET)
+    assert not d.rounding and d.edit.count == 6 and d.edit.focus == 9
+    assert d.edit.path._knots[0].y == 1 and d.edit.path._knots[1].x == 1
+    for i in range(11):
+        assert d.edit.chosen[i] == (i < 2 or i == 5 or i == 6 or i >= 9)
+    assert d.edit.path.closed and d.edit.path.even_odd
+    assert d.edit.path._knots[2] == before[1]
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.MOVE)
+    _ = d.sample(book,InkSample(4,20,20),1,False,True,False,False)
+    _ = d.sample(book,InkSample(4,24,25),1,False,False,True,False)
+    assert d.edit.path._knots[0].x == 4 and d.edit.path._knots[0].y == 6
+    assert d.edit.path._knots[2] == before[1]
+    var replay = Recovery()
+    replay.has_header = True
+    replay.apply(book,sw.encode(0,d.edit.path,sw.WARP))
+    assert book.curves[0]._knots == d.edit.path._knots and book.curves[0].even_odd
+    assert book.path_paint(0).outline == 0x11AA77FF and book.offset(0).x == 50
+    book.undo()
+    assert book.curves[0]._knots == before
+    book.redo()
+    assert book.curves[0]._knots == d.edit.path._knots
+
+    var line = import_svg_path("M0 0H30H60V40C70 40 70 10 80 10V80")
+    book.append_curve(line^,0x551133FF,3,0)
+    var edge = pts.PointsPanel(book,1,0)
+    edge.action(book,pts.ALIGN)
+    edge.action(book,pts.HANDLES)
+    edge.action(book,pc.SHOW)
+    assert not edge.rounding and edge.message
+    edge.action(book,pts.ALL)
+    edge.action(book,pc.SHOW)
+    assert len(edge.rounding.value().sites) == 1 and edge.rounding.value().sites[0].source == 2
+    edge.action(book,pc.SET)
+    assert edge.edit.count == 7 and edge.edit.path.count() == 7
+    assert edge.edit.path._knots[4] == book.curves[1]._knots[3]
+
+
+def corner_cost(mut book: Studio, n: Int) raises:
+    var path = BezierPath()
+    for i in range(2048):
+        path.append_line(Float64(i),Float64(i%2))
+    path.set_closed(True)
+    book.append_curve(path^,0x125e98FF,2,0)
+    var d = pts.PointsPanel(book,n,0)
+    d.action(book,pts.ALL)
+    d.action(book,pts.ALIGN)
+    d.action(book,pts.HANDLES)
+    var t = perf_counter_ns()
+    d.action(book,pc.SHOW)
+    var t1 = perf_counter_ns()
+    assert d.shown().count() == 4096
+    assert pc.stride(d.rounding.value()) == 32
+    for i in range(32):
+        d.action(book,pc.SLIDER,Float32(i)/31)
+        assert d.rounding.value().ready
+    var t2 = perf_counter_ns()
+    d.action(book,pc.SET)
+    assert d.edit.count == 4096
+    d.action(book,pc.SHOW)
+    assert d.message == "Select corners between straight lines" and not d.rounding
+    print(n,"older marks. 2048 corners first, mean preview ns",t1-t,(t2-t1)//32)
+
+
 def double_ring(mut book: Studio, n: Int) raises:
     var ring = BezierPath()
     for i in range(2048):
@@ -500,6 +606,10 @@ def double_ring(mut book: Studio, n: Int) raises:
     var first = d.edit.path._knots.copy()
     d.action(book,pts.MID)
     assert d.message and d.edit.path._knots == first and d.edit.count == 4096
+    d.action(book,pts.HANDLES)
+    d.action(book,pc.SHOW)
+    assert d.message == "Too many points for corners" and not d.rounding
+    assert d.edit.path._knots == first
     # Operate on the expanded draft, including the new seam vertex.
     d.action(book,pts.ALIGN)
     d.action(book,pts.ALIGN)
@@ -901,9 +1011,11 @@ def large(n: Int) raises:
     shape_cost(book,n,False)
     shape_cost(book,n,True)
     double_ring(book,n+1)
+    corner_cost(book,n+2)
 
 
 def main() raises:
+    selected_corners()
     selections()
     cases()
     spacing()

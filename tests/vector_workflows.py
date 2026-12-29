@@ -375,6 +375,61 @@ def exercise(page, args):
     page.wait_for_function("document.querySelector('canvas').width === 1024")
     print("Passed Grow, Shrink, shift, contour, invert, compact endpoints and replay")
 
+    # Soften just the crown. A cancelled drag must restore the prior radius.
+    load(SVG+b'<path fill="#125e98" d="M180 180H540V420H180Z"/></svg>')
+    baseline = export()
+    click("Edit")
+    page.mouse.click(180,236)
+    click("Path","Points","Clear")
+    drag(145,185,580,284)
+    click("Align","Handles","Corners")
+    expect(page.get_by_text("16 · 2 corners · 0 limited",exact=True)).to_be_visible()
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        for (const [type,x,y] of [["pointerdown",208,264],["pointermove",225,281],["pointercancel",225,281]])
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:75,
+                clientX:x,clientY:y,button:0,buttons:type==="pointercancel"?0:1,pressure:.5}));
+    }""")
+    expect(page.get_by_text("16 · 2 corners · 0 limited",exact=True)).to_be_visible()
+    slider("Corner size",.99)
+    expect(page.get_by_text("2 limited",exact=False)).to_be_visible()
+    click("Invert","Back")
+    expect(button("Apply")).to_be_disabled()
+    click("Corners")
+    drag(208,264,225,281)
+    expect(page.get_by_text("40 · 2 corners · 0 limited",exact=True)).to_be_visible()
+    capture("select-rounded")
+    click("Smaller corner","Larger corner","Bevel","Set")
+    expect(page.get_by_text("4 of 6 · Drag a round handle",exact=True)).to_be_visible()
+    click("Apply","Done")
+    bevel = export("select-corners")
+    check_close(numbers(paths(bevel)[0]),[180,220,220,180,500,180,540,220,540,420,180,420])
+    reload()
+    assert export()==bevel
+    click("Undo")
+    assert export()==baseline
+    click("Redo")
+    assert export()==bevel
+    click("Undo","Edit")
+    page.mouse.click(180,236)
+    click("Path")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    click("Points","All","Align","Nodes")
+    for name in ("Corner","Smooth","Equal","Line","Curve","Single","Round"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    click("Round","Invert")
+    for name in ("Smaller corner","Larger corner","Corner size","Round","Bevel","Invert","Back","Set"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    capture("select-corners-compact")
+    click("Back","Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    assert export()==baseline
+    print("Passed shared corner grip, cancel, clamp, bevel, both layouts and replay")
+
     # Sculpt one connected row and retain the pen's last measured pressure at lift.
     ridge = (SVG+b'<path d="M100 220H200H300H400H500" fill="none" stroke="#125e98" '
              b'stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg>')
