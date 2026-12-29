@@ -3933,6 +3933,114 @@ def exercise(page, args):
     expect_red((320,263,250,255))
     print("Passed grid display, pen, node drag, shape, freehand exclusion, zoom, undo and cold reopen")
 
+    # Tilt the mirror around a point on the zoomed page.
+    load(LEAF)
+    plain_leaf = export()
+    click("2×","Brushes, Ink","Mirror","Place")
+    page.mouse.click(420,350)
+    button("Mirror angle").fill("0.75")
+    click("Radial")
+    expect(button("Reset")).to_be_disabled()
+    click("Radial","Flip X","Flip Y")
+    expect(button("Reset")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    capture("tilted-guides")
+    click("Brushes, Ink")
+    page.mouse.move(530,320)
+    page.mouse.down()
+    page.mouse.move(690,320,steps=5)
+    expect_red(*[(x,y,0,65) for x,y in ((610,320),(450,160),(390,540),(230,380))])
+    capture("tilted-live")
+    page.mouse.up()
+    diagonal = export("tilted-mirror")
+    assert len(paths(diagonal)) == 5
+    click("Undo")
+    assert export() == plain_leaf
+    click("Redo")
+    reload()
+    assert export() == diagonal
+    load(export(title=EDITABLE))
+    assert export() == diagonal
+
+    load(LEAF)
+    click("Layers, layer 1","Draw behind","Layers, layer 1","Brushes, Ink","Pencil","Mirror","Flip X","Place")
+    page.mouse.click(400,300)
+    button("Mirror angle").fill("0.25")
+    click("Brushes, Pencil")
+    drag(120,280,300,280)
+    under = export()
+    assert len(paths(under)) == 3 and paths(under)[2:] == paths(plain_leaf)
+    check_close(numbers(paths(under)[1]),[420,524,420,344])
+    click("Undo")
+    assert export() == plain_leaf
+    click("Redo")
+    reload()
+    assert export() == under
+
+    load(LEAF)
+    click("Brushes, Ink","Mirror")
+    button("Mirror angle").fill("0.75")
+    click("Brushes, Ink")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        window.mirrorPen = (type,x) => canvas.dispatchEvent(new PointerEvent(type,
+            {pointerType:"pen",pointerId:86,clientX:x,clientY:330,button:0,buttons:1,pressure:1}));
+        mirrorPen("pointerdown",560);
+        for (let i=1;i<=1024;i++) mirrorPen("pointermove",560+i/8);
+    }""")
+    checks = [(px,py,0,65) for x in (582,685) for px,py in ((x,330),(564,382-x+512))]
+    expect_red(*checks)
+    page.evaluate('mirrorPen("pointercancel",688)')
+    expect_red(*[(x,y,245,255) for x,y,_,_ in checks])
+    assert export() == plain_leaf
+    click("Brushes, Ink","Fill","Brushes, Fill")
+    page.mouse.move(620,300)
+    page.mouse.down()
+    for x,y in ((670,300),(670,340),(620,340),(620,300)):
+        page.mouse.move(x,y,steps=4)
+    page.mouse.up()
+    squares = export()
+    assert len(paths(squares)) == 3 and all(d.endswith("Z") for d in paths(squares)[1:])
+    click("Brushes, Fill","Blob","Brushes, Blob")
+    drag(535,242,629,242)
+    ribbons = export()
+    assert len(paths(ribbons)) == 5 and all("C" in d and d.endswith("Z") for d in paths(ribbons)[3:])
+    click("Undo")
+    assert export() == squares
+    click("Redo")
+    reload()
+    assert export() == ribbons
+    page.set_viewport_size(dict(width=370,height=800))
+    click("Brushes, Ink","Mirror","Place")
+    page.mouse.click(120,352)
+    expect(button("Reset")).to_be_enabled()
+    button("Mirror angle").fill("0.35")
+    for title in ("Mirror angle","Place","Reset","Radial","Flip X"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    capture("tilted-compact")
+    click("Reset")
+    expect(button("Reset")).to_be_disabled()
+    click("Flip X","Flip Y","Both","Brushes, Ink")
+    page.set_viewport_size(dict(width=1024,height=768))
+    # The contact patch must follow the same reflection as the contour.
+    load(LEAF)
+    click("Brushes, Ink","Blob","Mirror")
+    button("Mirror angle").fill("0.75")
+    page.get_by_title(re.compile("^Tune")).click()
+    nib_value("Nib angle",0.75)
+    nib_value("Nib roundness",0.25)
+    click("Done","Brushes, Blob")
+    page.mouse.move(240,410)
+    page.mouse.down()
+    tips = [(245,415,0,65),(489,659,0,65),(489,649,235,255)]
+    expect_red(*tips)
+    page.mouse.up()
+    expect_red(*tips)
+    click("Undo")
+    assert export() == plain_leaf
+    print("Passed tilted reflections, pivot at 2×, Pencil behind, pen cancel, Fill, Blob and compact reset")
+
     # Radial drawing uses a document-space pivot. Test live previews too.
     load(LEAF)
     original_petal = export()

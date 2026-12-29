@@ -21,7 +21,7 @@ import trim_wire
 import width_panel as wp
 import dash_panel as dp
 import contour_panel as contour
-from moxi_vector.symmetry import Mirror, BrushImage, expand_gesture, reflect_gesture, MAX_SOURCE
+from moxi_vector.symmetry import Mirror, BrushImage, expand_gesture, MAX_SOURCE
 import spokes
 import symmetry_wire
 import brush_favorites as favorites
@@ -382,8 +382,8 @@ struct Page(ImplicitlyCopyable):
         var v = tip.point(0,p.width/2)
         var m = self.reflection
         rp.impression(self.px(p),self.py(p),
-                      self.scale*Float32(m.a*u.x-m.b*u.y),self.scale*Float32(m.b*u.x+m.d*u.y),
-                      self.scale*Float32(m.a*v.x-m.b*v.y),self.scale*Float32(m.b*v.x+m.d*v.y))
+                      self.scale*Float32(m.vector_x(u.x,u.y)),self.scale*Float32(m.vector_y(u.x,u.y)),
+                      self.scale*Float32(m.vector_x(v.x,v.y)),self.scale*Float32(m.vector_y(v.x,v.y)))
 
     def broad_preview(self, points: List[InkVertex], color: UInt32, tip: Nib,
                       predicted: List[InkVertex] = List[InkVertex]()):
@@ -791,14 +791,7 @@ struct App(h.HostedApp):
                 self.guides.draw_lines(self.viewport,page.x,page.y,page.scale)
                 if (self.mirror != Mirror.OFF and not self.nodes.selected and not self.eraser.selected
                         and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET and not self.sampler):
-                    var cx = page.x+page.width*page.scale/2
-                    var cy = page.y+page.height*page.scale/2
-                    if self.mirror.rotating():
-                        self.rays.guides(self.mirror,page.x,page.y,page.scale,page.width,page.height)
-                    elif self.mirror.value & 1:
-                        h.line(cx,min_y,cx,min_y+ht,1,0x2059CD88)
-                    if not self.mirror.rotating() and self.mirror.value & 2:
-                        h.line(min_x,cy,min_x+w,cy,1,0x2059CD88)
+                    self.rays.guides(self.mirror,page.x,page.y,page.scale,page.width,page.height)
             if self.eraser.active:
                 if self.eraser.cutting:
                     page.draw(self.eraser.trail,0xF06E454D)
@@ -2065,7 +2058,7 @@ struct App(h.HostedApp):
 
     def brush_image(self, index: Int) -> BrushImage:
         return self.mirror.image(index,self.rays.cx(self.mirror,self.page.width),
-                                 self.rays.cy(self.mirror,self.page.height))
+                                 self.rays.cy(self.mirror,self.page.height),self.rays.tilt(self.mirror))
 
     def show_symmetry(self) -> Bool:
         return self.mirror != Mirror.OFF and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET
@@ -2490,10 +2483,8 @@ struct App(h.HostedApp):
             return accepted
         if not self.journal.writable() or not self.studio.editable(self.studio.current_layer):
             return False
-        if self.rays.picking and self.showing_brushes and self.mirror.rotating() and not inverted:
-            self.rays.x = sample.x
-            self.rays.y = sample.y
-            self.rays.picking = False
+        if self.rays.picking and self.showing_brushes and self.show_symmetry() and not inverted:
+            self.rays.place(self.mirror,sample.x,sample.y)
             self.status = "Moxi Ink"
             return False
         # Erasing and node drags mutate the preview before the history
@@ -2650,11 +2641,12 @@ struct App(h.HostedApp):
         try:
             var cx = self.rays.cx(mode,self.page.width)
             var cy = self.rays.cy(mode,self.page.height)
-            var data = symmetry_wire.encode(stage,mode,layer,w,hgt,self.behind,cx,cy)
-            if mode.rotating():
-                expand_gesture(stage,mode,cx,cy)
-            elif mode != Mirror.OFF:
-                reflect_gesture(stage,mode,w,hgt)
+            var tilt: Optional[Int] = None
+            if self.rays.custom(mode):
+                tilt = self.rays.angle
+            var data = symmetry_wire.encode(stage,mode,layer,w,hgt,self.behind,cx,cy,tilt)
+            if mode != Mirror.OFF:
+                expand_gesture(stage,mode,cx,cy,self.rays.tilt(mode))
             if not self.journal.admit(len(data)):
                 return False
             self.journal.header(self.page.width,self.page.height)
@@ -3822,10 +3814,11 @@ struct App(h.HostedApp):
         elif id == MIRROR:
             self.mirror = Mirror.OFF if self.mirror.rotating() else Mirror((self.mirror.value+1)%4)
             self.status = "Mirror both axes" if self.mirror == Mirror.BOTH else "Mirror left/right" if self.mirror == Mirror.X else "Mirror up/down" if self.mirror == Mirror.Y else "Moxi Ink"
-        elif (spokes.RADIAL <= Int(id) <= spokes.RESET and self.showing_brushes
+        elif ((spokes.RADIAL <= Int(id) <= spokes.RESET or id == spokes.ANGLE) and self.showing_brushes
               and not self.tuning and self.show_symmetry()):
-            self.mirror = self.rays.action(Int(id),self.mirror)
-            self.status = "Tap rotation center" if self.rays.picking else "Moxi Ink"
+            self.mirror = self.rays.action(Int(id),self.mirror,x)
+            self.status = (("Tap rotation center" if self.mirror.rotating() else "Tap mirror pivot")
+                           if self.rays.picking else "Moxi Ink")
         elif id == SNAP:
             self.guides.enabled = not self.guides.enabled
             self.status = "Snap on" if self.guides.enabled else "Moxi Ink"

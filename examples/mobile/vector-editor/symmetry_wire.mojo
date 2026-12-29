@@ -4,20 +4,23 @@ from moxi_vector.archive import ArchiveLimits, _source_mark_bytes, _append_mark,
 from moxi_vector.drawing_svg import DRAWING_SVG_MAX_MARK_POINTS
 from moxi_vector.studio import Studio
 from moxi_vector.fill import fill_valid
-from moxi_vector.symmetry import Mirror, reflect_gesture, expand_gesture, MAX_SOURCE, MIN_SPOKES, MAX_SPOKES
+from moxi_vector.symmetry import Mirror, reflect_gesture, expand_gesture, MAX_SOURCE, MIN_SPOKES, MAX_SPOKES, MAX_TILT
 import base
 
 comptime RADIAL = UInt8(43)
 comptime RADIAL_BEHIND = UInt8(44)
 comptime BEHIND = UInt8(41)
 comptime RECORD = UInt8(31)
+# Custom axes reuse the two page dimensions for the pivot. A biased,
+# signed whole-degree angle follows the header. Old records are unchanged.
+comptime CUSTOM = UInt8(128)
 comptime HEADER = 19
 # Accommodate the largest pressure stroke or 4,096 fully controlled knots.
 comptime LIMIT = HEADER+MAX_SOURCE*24+128
 
 
 def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Float64, behind: Bool = False,
-           cx: Float64 = 0, cy: Float64 = 0) raises -> List[UInt8]:
+           cx: Float64 = 0, cy: Float64 = 0, tilt: Optional[Int] = None) raises -> List[UInt8]:
     if len(stage.marks) != 1 or not 0 <= layer < 64:
         raise Error("Invalid gesture")
     ref mark = stage.marks[0]
@@ -31,8 +34,14 @@ def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Floa
         size = _source_mark_bytes(mark,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
     if HEADER+size > LIMIT and (path or not behind or mode != Mirror.OFF):
         raise Error("Mirrored gesture too large")
-    var data = List[UInt8](capacity=HEADER+size)
-    if mode.rotating():
+    var data = List[UInt8](capacity=HEADER+size+Int(Bool(tilt)))
+    if tilt:
+        if (not Mirror.X.value <= mode.value <= Mirror.BOTH.value or not -MAX_TILT <= tilt.value() <= MAX_TILT
+                or not (Float64(0) <= cx <= 1e5 and Float64(0) <= cy <= 1e5)):
+            raise Error("Invalid mirror axis")
+        data.append(BEHIND if behind else RECORD)
+        data.append(CUSTOM | UInt8(mode.value))
+    elif mode.rotating():
         if not MIN_SPOKES <= mode.count() <= MAX_SPOKES:
             raise Error("Invalid radial count")
         data.append(RADIAL_BEHIND if behind else RADIAL)
@@ -41,8 +50,11 @@ def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Floa
         data.append(BEHIND if behind else RECORD)
         data.append(UInt8(mode.value))
     data.append(UInt8(layer))
-    _put_float(data,cx if mode.rotating() else width)
-    _put_float(data,cy if mode.rotating() else height)
+    var pivot = mode.rotating() or Bool(tilt)
+    _put_float(data,cx if pivot else width)
+    _put_float(data,cy if pivot else height)
+    if tilt:
+        data.append(UInt8(tilt.value()+MAX_TILT))
     if path:
         data.extend(payload^)
     else:
@@ -58,24 +70,31 @@ def decode(mut book: Studio, data: List[UInt8]) raises:
         raise Error("Invalid brush record")
     var stage = Studio()
     var behind = data[0] == BEHIND or data[0] == RADIAL_BEHIND
-    var path = (len(data)-HEADER)%8 == 3 and data[HEADER] == base.PEN
-    if len(data) > LIMIT and (path or not behind or data[1] != 0):
+    var custom = not radial and (data[1] & CUSTOM) != 0
+    var header = HEADER+Int(custom)
+    if custom and (len(data) <= header or not 1 <= Int(data[1] ^ CUSTOM) <= Mirror.BOTH.value
+                   or Int(data[HEADER]) > MAX_TILT*2):
+        raise Error("Invalid mirror axis")
+    var path = (len(data)-header)%8 == 3 and data[header] == base.PEN
+    if len(data) > LIMIT+Int(custom) and (path or not behind or data[1] != 0):
         raise Error("Oversized brush record")
     if path:
-        var payload = List[UInt8](capacity=len(data)-HEADER)
-        for i in range(HEADER,len(data)):
+        var payload = List[UInt8](capacity=len(data)-header)
+        for i in range(header,len(data)):
             payload.append(data[i])
         base.read_pen(stage,payload,True)
     else:
         # Validate in place so a long underpainting needs no payload copy.
-        _ = _validate_frame(data,HEADER,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
-        if Int(_unsigned(data,HEADER,4)) != len(data)-HEADER:
+        _ = _validate_frame(data,header,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
+        if Int(_unsigned(data,header,4)) != len(data)-header:
             raise Error("Trailing brush data")
-        stage.append_mark(_decode_frame(data,HEADER))
+        stage.append_mark(_decode_frame(data,header))
     var w = _float(data,3)
     var h = _float(data,11)
     if radial:
         expand_gesture(stage,Mirror.radial(Int(data[1])),w,h)
+    elif custom:
+        expand_gesture(stage,Mirror(Int(data[1] ^ CUSTOM)),w,h,Int(data[HEADER])-MAX_TILT)
     elif behind and data[1] == 0:
         ref mark = stage.marks[0]
         if (not (Float64(1) <= w <= 1e5 and Float64(1) <= h <= 1e5) or mark.layer != 0

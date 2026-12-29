@@ -74,6 +74,8 @@ Blob uses the same limits as Outline. If a gesture has a difficult contact or ex
 
 ## Draw with symmetry
 
+To draw a face at a tilt, open **Brushes** and tap **Mirror**. Tap **Place** and touch a point on the bridge of the nose. Slide **Mirror angle** until the blue line follows the face. Positive angles turn clockwise. Close Brushes and draw one eye. **Flip X** starts with a vertical guide, **Flip Y** with a horizontal one. **Both** turns the two perpendicular guides together. **Reset** recenters and straightens them. Radial keeps a separate center. Moving a guide affects only future strokes and takes no undo step.
+
 Open **Brushes** and tap **Mirror** to cycle through **Flip X**, **Flip Y**, **Both** and off. Try **Both** with Pencil in a corner of the page. The guides and reflected preview follow the gesture. On lift each reflection becomes an independent object. Undo removes the whole gesture. Symmetry applies to brushes, freehand Fill and Pencil. Pen, Shape and erasing work normally. When the reflections exceed capacity Ink tries to keep the source alone.
 
 ## Turn a stroke into a shape
@@ -329,7 +331,7 @@ For example, select one outlined shape and choose **Stroke color** to move every
 | Work | Bound or storage choice |
 | --- | --- |
 | Radial brush | 2–8 images including the original. At most 16,384 source pressure samples, with at most 65,536 across all images. At eight images that allows 8,192 per stroke. The journal stores the original plus 19 bytes for mode, count, layer and center. |
-| Mirror | Up to 16,384 input points or 65,536 derived path samples across the copies. Recovery stores the source once plus the page dimensions and axes. |
+| Mirror | Up to 16,384 input points or 65,536 derived path samples across the copies. Recovery stores the source once plus the page dimensions and axes. A placed or tilted mirror stores a pivot instead of dimensions and adds one byte for the angle (−90° to 90°). |
 | To path | 3–4,096 freehand Fill samples. The five-byte command identifies the original mark. The points and path share the contour history budget. |
 | Outline | Up to 256 samples after subdivision at 0.05 page units, 1,536 boundary fragments and 65,536 separation checks after bounding box rejection. Recovery stores the resulting path. Alternate samples or controls share the contour history budget. |
 | Edge targeting | 14 screen points, up to 16,384 subdivision visits. A failed search offers no custom split. |

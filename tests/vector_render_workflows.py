@@ -273,6 +273,9 @@ def references():
                     'd="M350 100 A100 100 0 0 1 450 200"/>'
                     '<path fill="#e69d23" d="M600 100 A100 100 0 0 1 700 200 L600 200Z"/>'
                     '<path fill="#e69d23" d="M850 100 A100 100 0 0 0 750 200Z"/>'),
+        "tilted-mirror": LEAF+''.join(
+            f'<line x1="{a}" y1="{b}" x2="{c}" y2="{d}" stroke="#202332" stroke-linecap="round" stroke-width="6"/>'
+            for a,b,c,d in ((521,295,601,295),(481,255,481,175),(451,365,451,445),(411,325,331,325))),
         "petals": LEAF+''.join(
             f'<line x1="521" y1="295" x2="601" y2="295" stroke="#202332" stroke-linecap="round" stroke-width="6" transform="rotate({angle} 466 310)"/>'
             for angle in (0,90,180,270)),

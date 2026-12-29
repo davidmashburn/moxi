@@ -1,4 +1,7 @@
 """One compact history entry for reflected pressure, filled and Pencil gestures."""
+from std.math import cos, sin
+from moxi_vector.gradient import Gradient
+from moxi_vector.symmetry import expand_gesture
 from std.time import perf_counter_ns
 from moxi_vector.bezier import BezierPath
 from moxi_vector.ink import InkVertex
@@ -6,6 +9,91 @@ from moxi_vector.studio import Studio, Mark
 from moxi_vector.symmetry import Mirror, reflect_gesture, MAX_SOURCE
 from recovery import Recovery
 import symmetry_wire
+
+
+def turned() raises:
+    var angles: List[Int] = [-90,-45,-29,0,37,45,90]
+    for angle in angles:
+        var radians = Float64(angle)*3.141592653589793/180
+        var u = cos(radians)
+        var v = sin(radians)
+        var projection = 2*(2*u+7*v)
+        for i in range(1,4):
+            var m = Mirror.BOTH.image(i,10,20,angle)
+            var x = m.x(12,27)
+            var y = m.y(12,27)
+            var sign = Float64(1 if i == 2 else -1)
+            assert abs(x-(8 if i == 3 else 10+sign*(projection*u-2))) < 1e-10
+            assert abs(y-(13 if i == 3 else 20+sign*(projection*v-7))) < 1e-10
+            assert m.reversed() == (i != 3)
+            assert abs(m.x(x,y)-12) < 1e-10 and abs(m.y(x,y)-27) < 1e-10
+
+    var replay = Recovery()
+    replay.has_header = True
+    var pen = Studio()
+    var path = BezierPath()
+    path.append_line(10,20)
+    path.append_cubic(10,30,40,40,50,60)
+    pen.append_curve(path^,0x223344FF,3,0)
+    var book = Studio()
+    book.append_mark(Mark([InkVertex(1,2,3)],0x123456FF,0))
+    var data = symmetry_wire.encode(pen,Mirror.BOTH,0,200,300,True,10,20,45)
+    replay.apply(book,data.copy())
+    assert len(book.marks) == 5 and book.marks[4].color == 0x123456FF
+    ref knots = book.curves[Int(book.marks[1].curve)]._knots
+    assert knots[0].out_x == 0 and knots[0].out_y == 20
+    assert knots[1].in_x == -10 and knots[1].in_y == -10
+    book.undo()
+    var revision = book.revision
+    for i in range(8):
+        var bad = data.copy()
+        if i < 2:
+            bad[1] = symmetry_wire.CUSTOM | UInt8(i*4)
+        elif i == 2:
+            bad[symmetry_wire.HEADER] = 181
+        elif i < 5:
+            for j in range(3+(i-3)*8,11+(i-3)*8):
+                bad[j] = 255
+        elif i == 5:
+            _ = bad.pop()
+        elif i == 6:
+            bad[symmetry_wire.HEADER+1] = 0
+        else:
+            while len(bad) > symmetry_wire.HEADER+1:
+                _ = bad.pop()
+        var refused = False
+        try:
+            replay.apply(book,bad^)
+        except:
+            refused = True
+        assert refused and book.revision == revision and book.can_redo() and len(book.marks) == 1
+    replay.apply(book,symmetry_wire.encode(pen,Mirror.X,0,200,300,False,10,20,0))
+    assert book.curves[Int(book.marks[2].curve)]._knots[1].x == -30
+    var fill = Studio()
+    var triangle = BezierPath()
+    triangle.append_line(10,20)
+    triangle.append_line(40,20)
+    triangle.append_line(10,60)
+    triangle.set_closed(True)
+    fill.append_curve(triangle^,0xFF0000FF,1,0,False,True,0,Gradient(0x00FF00FF,10,20,30,20,True,0,10))
+    expand_gesture(fill,Mirror.Y,10,20,45)
+    var ramp = fill.gradients.get(1)
+    assert ramp.x == 10 and ramp.y == 20 and ramp.u == 10 and ramp.v == 40
+    assert ramp.sx == 10 and ramp.sy == 0
+
+
+def timed(data: List[UInt8], label: String) raises:
+    var book = Studio()
+    symmetry_wire.decode(book,data)
+    book.undo()
+    var total = Int(0)
+    for _ in range(10):
+        var start = perf_counter_ns()
+        symmetry_wire.decode(book,data)
+        total += Int(perf_counter_ns()-start)
+        assert len(book.marks) == 4 and book.marks[1].points[7].width == 1
+        book.undo()
+    print(label,"16384 samples decode and publish mean ns",total//10)
 
 
 def spinning() raises:
@@ -77,6 +165,7 @@ def spinning() raises:
 
 
 def main() raises:
+    turned()
     spinning()
     var stage = Studio()
     var points = List[InkVertex](capacity=MAX_SOURCE)
@@ -85,6 +174,10 @@ def main() raises:
     stage.append_mark(Mark(points^,0xFF5555AA,0))
     var data = symmetry_wire.encode(stage,Mirror.BOTH,0,200,300)
     assert len(data) == 19+16+MAX_SOURCE*24
+    var tilted = symmetry_wire.encode(stage,Mirror.BOTH,0,200,300,False,100,150,33)
+    assert len(tilted) == len(data)+1
+    timed(data,"Centered")
+    timed(tilted,"Tilted")
     var start = perf_counter_ns()
     reflect_gesture(stage,Mirror.BOTH,200,300)
     print("Four-way expansion, 16384 samples (ns)",perf_counter_ns()-start)
