@@ -1331,3 +1331,14 @@ A storage comparison exposed a pre-existing out-of-bounds read. The old convenie
 442. Reproduce with a translated two-anchor path among pressure marks. Check which callers depend on the exact historical spelling, shape, alpha or layer order.
 443. Route mixed documents through the existing plain projection where possible. Avoid introducing a dependency cycle, partial output, a second curve renderer or a new platform dependency. Check malformed or empty rows and explicit failure behavior.
 444. Compare plain export with the shipped projection on curves, clips, paint, order and hidden marks. Keep existing tests for older opaque ink, and document which APIs are intended for large exports.
+
+## 445–450. Make upright edges converge above or below the horizon
+
+[Illustrator’s perspective grid settings](https://helpx.adobe.com/uk/illustrator/desktop/manage-objects/reshape-transform-objects/modify-perspective-grid-settings.html) distinguish a third vanishing point from the two on the horizon. Looking up at a tower and down into a street should both be possible without changing brushes. Leave ordinary two-point verticals parallel until the artist explicitly opts in.
+
+445. Offer **3-pt** when Up is selected. Provide Left, Right and Third directions without covering the drawing with a new panel. Make it possible to switch back to parallel verticals and recover the last third point without losing either wall.
+446. Keep the third point in page coordinates, initially above the horizon. Move it to either side of the horizon, including beyond the canvas. Prevent collinear triples when moving either the horizon or the third point. Keep preview and committed placement consistent at different zoom levels.
+447. Use the existing stroke projection and pressure pipeline. Freeze a single axis at contact, including for predictions. A stroke starting too close to its target remains free. Preserve unassisted drawing, two-point mode and the independent Point and Rings center.
+448. Show the selected direction and the two inactive targets. Cancel without authoring a mark or changing the drawing aid. Define Reset and Back consistently, including what happens if the horizon crosses a dormant third point.
+449. Compare exported coordinates with independently computed targets above and below the horizon. Check undo, redo, reopening, cancellation, rotation and compact controls in Chrome and WebKit. Include direct geometry, pressure and degeneracy checks.
+450. Exercise the new direction in the native Android pen workflow. Build for Apple targets, check portable application boundaries and separate simulator evidence from physical tablet results. Automatic plane detection and perspective transformation of existing paths remain separate work.
