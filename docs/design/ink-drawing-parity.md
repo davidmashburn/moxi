@@ -1342,3 +1342,14 @@ A storage comparison exposed a pre-existing out-of-bounds read. The old convenie
 448. Show the selected direction and the two inactive targets. Cancel without authoring a mark or changing the drawing aid. Define Reset and Back consistently, including what happens if the horizon crosses a dormant third point.
 449. Compare exported coordinates with independently computed targets above and below the horizon. Check undo, redo, reopening, cancellation, rotation and compact controls in Chrome and WebKit. Include direct geometry, pressure and degeneracy checks.
 450. Exercise the new direction in the native Android pen workflow. Build for Apple targets, check portable application boundaries and separate simulator evidence from physical tablet results. Automatic plane detection and perspective transformation of existing paths remain separate work.
+
+## 451–456. Keep sparse Select Same results small on a dense layer
+
+[Illustrator’s matching commands](https://helpx.adobe.com/illustrator/desktop/manage-objects/select-objects/select-objects-by-characteristics.html) let an artist work on objects that share an appearance. Ink already offers matching by paint and kind on the editable layer. Its current scan reserves eight megabytes of slot indices for one million potential matches on a 64-bit host even when only one object matches. Changing the selection can keep two such allocations alive. Improve this without copying paths or stalling input at publication.
+
+451. Measure one, a few thousand, a dense subset and a million matches. Include clustered and scattered matches and whole-layer selection. Keep duration, slowest callback, reserved slot capacity and resident memory distinct.
+452. Grow small results on demand with a bound on how many entries a growth step moves. Retain a fast path for dense results. When most of the layer has already been rejected, bound further growth by what could still match.
+453. Release disproportionate spare capacity before publishing a selection. Charge any substantial copy to a bounded, cancellable step. Keep progress, selection order, aggregate bounds, existing selection and the result limit correct throughout.
+454. Test cancellation, opening a replacement drawing, stale cache or layer generations, late matches and a giant last stroke. Compare the selected slots against an independent scan. Keep work bounded for a one-row budget.
+455. Measure the new implementation against the same cases and report increases in temporary storage or time. Preserve the dense gradient and stroke cases and document any added scheduling cost.
+456. Exercise the real editor with a sparse match followed by edits, undo and reopening. Run the native and browser checks and keep all allocation policy below the application boundary.
