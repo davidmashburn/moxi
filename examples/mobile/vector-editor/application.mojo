@@ -104,7 +104,7 @@ from guides import Guides
 from nodes import Nodes, GRIP_OFFSET, EDGE
 import path_type as pt
 import letter_tool as lt
-from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE
+from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE, SPIRAL, SPIRAL_LAST
 from pen import Pen, PEN_BACK, PEN_CANCEL, PEN_CLOSE, PEN_FINISH, PEN_FILL, connect, draw_path, emit_path, anchors, HAIRLINE
 from moxi_vector.bezier import BezierPath
 import selection as choose
@@ -946,7 +946,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.studio.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.studio.active or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -3998,7 +3998,7 @@ struct App(h.HostedApp):
                 self.showing_brushes = False
         elif lt.TYPE <= Int(id) <= lt.LAST and self.preset == SHAPE_PRESET:
             self.shape.letters.action(Int(id),x)
-        elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE:
+        elif SHAPE_FIRST <= Int(id) <= SHAPE_FILL or SHAPE_POLYGON <= Int(id) <= SHAPE_LAST or ARC_FIRST <= Int(id) <= ARC_REVERSE or SPIRAL <= Int(id) <= SPIRAL_LAST:
             self.shape.action(Int(id),x)
         elif self.showing_layers and id == VIEW_OUTLINE:
             self.outlines = not self.outlines
@@ -4069,7 +4069,7 @@ struct App(h.HostedApp):
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
     def shortcut(mut self, key: Int32):
-        if (self.studio.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
+        if (self.studio.active or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
             self.cancel()
             return
         if self.guides.armed() and key == shortcuts.KEY_ESCAPE:

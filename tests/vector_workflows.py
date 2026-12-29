@@ -2498,6 +2498,88 @@ def exercise(page, args):
     assert paths(export()) == [face,wave]
     print("Passed rotated SVG arcs through ordinary and editable import and export")
 
+    # Editable spirals. Clockwise increases page angle from the inside out.
+    load(LEAF)
+    click("Brushes, Ink","Shape","Equal sides","Arc","Spiral")
+    expect(button("Equal sides")).to_be_disabled()
+    expect(button("Outlined shape")).to_be_disabled()
+    page.mouse.click(350,306)
+    expect(button("Undo")).to_be_disabled()
+    page.mouse.move(350,306)
+    page.mouse.down()
+    page.mouse.move(490,306,steps=5)
+    expect_red((489,306,215,245))
+    capture("spiral-preview")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(button("Undo")).to_be_disabled()
+    expect_red((489,306,255,255))
+    drag(350,306,490,306)
+    even = export()
+    first = paths(even)[-1]
+    assert len(paths(even)) == 2 and not first.endswith("Z") and first.count("C") >= 24
+    check_close(numbers(first)[:2]+numbers(first)[-2:],[350,250,490,250])
+    click("Coil","CW","More turns")
+    expect(page.get_by_text("3.25 turns",exact=True)).to_be_visible()
+    drag(746,306,746,446)
+    coils = export("spirals")
+    second = paths(coils)[-1]
+    assert len(paths(coils)) == 3 and not second.endswith("Z") and second.count("C") >= 26
+    check_close(numbers(second)[:2]+numbers(second)[-2:],[746-140*.8**3.25,250,746,390])
+    capture("spiral-coil")
+    click("Undo")
+    assert export() == even
+    click("Redo","Ellipse")
+    expect(button("Arc start")).to_be_visible()
+    expect(button("Equal sides")).to_have_attribute("aria-pressed","true")
+    click("Full")
+    expect(button("Filled shape")).to_be_enabled()
+    click("Spiral")
+    expect(button("CCW")).to_be_visible()
+    nib_value("Radius retained",1)
+    click("Even","Fewer turns")
+    nib_value("Center opening",1)
+    click("Coil")
+    expect(button("Radius retained")).to_have_value("1")
+    click("Even")
+    expect(button("Center opening")).to_have_value("1")
+    click("Layers, layer 1","+90°","Layers, layer 1")
+    drag(300,310,450,310)
+    points = numbers(paths(export())[-1])
+    check_close(points[:2]+points[-2:],[440,403,440,388])
+    click("Undo","Fit")
+    assert export() == coils
+    reload()
+    assert export() == coils
+    load(export(title=EDITABLE))
+    assert export() == coils
+    click("Edit")
+    page.mouse.click(490,306)
+    click("Path")
+    drag(490,306,530,330)
+    click("Done")
+    edited = export()
+    check_close(numbers(paths(edited)[1])[-2:],[530,274])
+    assert paths(edited)[2] == second
+    click("Undo")
+    assert export() == coils
+    load(coils)
+    page.set_viewport_size(dict(width=320,height=680))
+    click("Brushes, Ink","Shape","Spiral")
+    nib_value("Spiral turns",1)
+    expect(button("More turns")).to_be_disabled()
+    for label in ("Spiral","Even","Coil","CW","Fewer turns","More turns","Spiral turns","Center opening","Type"):
+        expect(button(label)).to_be_in_viewport(ratio=1)
+        rect = button(label).bounding_box()
+        assert min(rect["width"],rect["height"]) >= 44
+    capture("spiral-compact")
+    nib_value("Spiral turns",0)
+    expect(button("Fewer turns")).to_be_disabled()
+    click("Type","Cancel")
+    expect(button("Spiral turns")).to_be_enabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed editable spirals, winding, preview, cancel, rotation, settings, compact, undo, recovery and nodes")
+
     # Ellipse sectors share the ordinary editable path format.
     load(LEAF)
     click("Brushes, Ink","Shape","Arc")

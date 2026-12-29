@@ -33,6 +33,22 @@ def polygon(cx, radii):
     return '<polygon fill="#e69d23" points="'+' '.join(points)+'"/>'
 
 
+def spiral(cx, turns, clockwise):
+    # Dense polyline from polar coordinates, independent of the cubic fitter.
+    points = []
+    for i in range(4097):
+        t = i/4096
+        a = 2*pi*(t-1)*turns
+        if clockwise:
+            r = 140*t
+        else:
+            r = 140*.8**((1-t)*turns)
+            a = pi/2-a
+        points.append(f"{cx+r*cos(a)},{250+r*sin(a)}")
+    return ('<polyline fill="none" stroke="#e69d23" stroke-width="3" stroke-linecap="round" '
+            'stroke-linejoin="round" points="'+' '.join(points)+'"/>')
+
+
 def references():
     def sector(begin,end,color):
         def endpoint(radius,turn):
@@ -278,6 +294,7 @@ def references():
                      '<g fill="#1c8875" stroke="#eb7740" stroke-width="8" stroke-linejoin="round">'
                      '<path fill-rule="evenodd" d="M100 100h330v320h-330Z M180 180h180v160h-180Z"/>'
                      '<rect x="550" y="100" width="170" height="185"/></g>'),
+        "spirals": LEAF+spiral(350,3,True)+spiral(746,3.25,False),
         "sectors": (LEAF+'<path fill="none" stroke="#e69d23" stroke-width="3" stroke-linecap="round" '
                     'd="M350 100 A100 100 0 0 1 450 200"/>'
                     '<path fill="#e69d23" d="M600 100 A100 100 0 0 1 700 200 L600 200Z"/>'
@@ -558,6 +575,10 @@ def compare(name, expected, actual):
         # differently by one premultiplied channel level. Only antialiased
         # edges of the foreground disk may differ by more than that.
         assert delta.getextrema()[1] <= 1 and sum(histogram[2:]) <= 600
+        return
+    if name == "spirals":
+        # Both sides of about 3350 points of curved stroke at 2x.
+        assert delta.getextrema()[1] <= 2 and peak.getextrema()[1] <= 64 and changed < 18000
         return
     if name == "arch":
         # Compare the flattened baseline to an independently integrated cubic.

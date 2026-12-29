@@ -397,3 +397,14 @@ Run `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/mark_storage_
 At 524,544 rows, capacity fell from 48 MiB to 24.19 MiB. At one million it fell from 48 MiB to 45.94 MiB. At 25 marks it rose from 1,536 to 1,560 bytes. These figures include the directory and unused mark slots. They exclude point buffers, allocator overhead, layers and undo records. The main gain is smaller growth spikes. Random access costs more, and layer slot lists and command arrays can still relocate. Pages of 1,024 and 16,384 rows also reduced spikes. The middle size kept the indexed slowest batch below 1 ms at both large counts in this comparison.
 
 A separate replay and copy test used 999,900 marks including 1,000 two-anchor paths among pressure strokes. All seven pairs produced the same 36,191,505 journal bytes. Median peak resident memory was 148,062,208 bytes for both layouts. Replay times overlapped substantially. Plain and editable SVG bytes also matched for 8,199 marks with a move across a page boundary. These tests do not measure iPad frame times or stylus latency.
+
+### Spiral construction and preview
+
+On an Apple M4, `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/spiral_check.mojo` timed 101 batches of 128 paths at unit zoom with radii from 600 to 605 points. The even spiral had a 90% center opening. The coil kept 95% of its radius on each inward turn.
+
+| Turns | Knots per path | Even median / p95 (µs per batch) | Coil median / p95 (µs per batch) |
+| ---: | ---: | ---: | ---: |
+| 3 | 49 | 163 / 445 | 160 / 317 |
+| 12 | 193 | 550 / 1,121 | 540 / 914 |
+
+With `MOXI_BENCH_SPIRAL=1`, the native app ABI test sends 4,096 drag updates for a twelve-turn coil, varying the radius from 140 to 155 points and requesting a frame after every update. Across nine runs, median process CPU time for the full loop was 19.0 ms (range 16.0–20.8 ms). The test counts emitted cubics and checks that the preview stays out of history. It skips host rasterization, storage and display. Neither measurement captures iPad input latency.

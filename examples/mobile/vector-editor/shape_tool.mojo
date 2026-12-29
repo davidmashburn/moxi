@@ -2,6 +2,8 @@
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from moxi_vector.arcs import ArcMode, arc_path
+from std.math import sqrt
+from moxi_vector.spiral import Spiral, SpiralMode, MAX_QUARTERS, MAX_OPENING, MIN_RETAIN, MAX_RETAIN
 from moxi_vector.ink import InkSample
 from moxi_vector.shapes import ShapeKind, shape_path, SHAPE_MAX_STAR_POINTS
 from moxi_vector.bezier import BezierPath
@@ -22,6 +24,15 @@ comptime ARC_FIRST = 398
 comptime ARC_START = ARC_FIRST+4
 comptime ARC_SWEEP = ARC_START+1
 comptime ARC_REVERSE = ARC_SWEEP+1
+comptime SPIRAL = 786
+comptime EVEN = SPIRAL+1
+comptime COIL = SPIRAL+2
+comptime WINDING = SPIRAL+3
+comptime SPACING = SPIRAL+4
+comptime LESS_TURN = SPIRAL+5
+comptime MORE_TURN = SPIRAL+6
+comptime QUARTERS = SPIRAL+7
+comptime SPIRAL_LAST = QUARTERS
 comptime SHAPE_LAST = SIDES
 
 
@@ -33,6 +44,8 @@ def _snap_angle(degree: Int) -> Int:
 
 struct ShapeTool(Movable):
     var letters: LetterTool
+    var winding: Bool
+    var spiral: Spiral
     var kind: ShapeKind
     var equal: Bool
     var filled: Bool
@@ -51,6 +64,8 @@ struct ShapeTool(Movable):
 
     def __init__(out self):
         self.letters = LetterTool()
+        self.winding = False
+        self.spiral = Spiral()
         self.kind = ShapeKind.ELLIPSE
         self.equal = False
         self.filled = True
@@ -81,6 +96,12 @@ struct ShapeTool(Movable):
             return
         var dx = abs(point.x-self.origin.x)
         var dy = abs(point.y-self.origin.y)
+        if self.winding:
+            if not point.valid() or sqrt(dx*dx+dy*dy)*Float64(scale) < 2:
+                self.path = BezierPath()
+            else:
+                self.path = self.spiral.path(self.origin.x,self.origin.y,point.x,point.y,Float64(scale))
+            return
         var side = max(dx,dy) if self.equal else min(dx,dy)
         if not point.valid() or side*Float64(scale) < 2:
             self.path = BezierPath()
@@ -111,17 +132,34 @@ struct ShapeTool(Movable):
         return self.kind == ShapeKind.ELLIPSE and self.arc == ArcMode.OPEN
 
     def use_fill(self) -> Bool:
-        return self.letters.selected or (self.filled and not self.open_arc())
+        return self.letters.selected or (not self.winding and self.filled and not self.open_arc())
 
     def height(self) -> Float32:
         if self.letters.selected:
             return 105
+        if self.winding:
+            return 205 if self.narrow else 155
         var options = self.kind != ShapeKind.RECTANGLE
         var angles = self.kind == ShapeKind.ELLIPSE and self.arc != ArcMode.FULL
         return 55+Float32(50 if options else 0)+Float32(50 if self.narrow else 0)+Float32(50 if angles else 0)
 
     def action(mut self, id: Int, x: Float32):
-        if ARC_FIRST <= id < ARC_START:
+        if id == SPIRAL:
+            self.winding = True
+        elif id == EVEN or id == COIL:
+            self.spiral.mode = SpiralMode.EVEN if id == EVEN else SpiralMode.COIL
+        elif id == WINDING:
+            self.spiral.reverse = not self.spiral.reverse
+        elif id == SPACING and x >= 0 and x <= 1:
+            if self.spiral.mode == SpiralMode.EVEN:
+                self.spiral.opening = Int(x*Float32(MAX_OPENING)+0.5)
+            else:
+                self.spiral.retain = MIN_RETAIN+Int(x*Float32(MAX_RETAIN-MIN_RETAIN)+0.5)
+        elif id == QUARTERS and x >= 0 and x <= 1:
+            self.spiral.quarters = 1+Int(x*Float32(MAX_QUARTERS-1)+0.5)
+        elif id == LESS_TURN or id == MORE_TURN:
+            self.spiral.quarters = max(1,min(MAX_QUARTERS,self.spiral.quarters+(1 if id == MORE_TURN else -1)))
+        elif ARC_FIRST <= id < ARC_START:
             self.arc = ArcMode(id-ARC_FIRST)
         elif id == ARC_REVERSE:
             self.reverse = not self.reverse
@@ -129,14 +167,16 @@ struct ShapeTool(Movable):
             self.start = _snap_angle(Int(x*359+0.5))
         elif id == ARC_SWEEP and x >= 0 and x <= 1:
             self.sweep = _snap_angle(1+Int(x*358+0.5))
-        elif id == SHAPE_EQUAL:
+        elif id == SHAPE_EQUAL and not self.winding:
             self.equal = not self.equal
-        elif id == SHAPE_FILL and not self.open_arc():
+        elif id == SHAPE_FILL and not self.winding and not self.open_arc():
             self.filled = not self.filled
         elif SHAPE_FIRST <= id < SHAPE_FIRST + SHAPE_COUNT:
+            self.winding = False
             self.kind = ShapeKind(id - SHAPE_FIRST)
 
         elif id == SHAPE_POLYGON:
+            self.winding = False
             self.kind = ShapeKind.POLYGON
         elif id == MORE or id == FEWER or id == SIDES:
             var n = self.sides if self.kind == ShapeKind.POLYGON else self.tips
@@ -161,15 +201,15 @@ struct ShapeTool(Movable):
         if self.letters.selected:
             self.letters.controls(left,bottom,rail,idle,panel,paper,accent,chrome)
             return
-        self.narrow = rail < 380
+        self.narrow = rail < 428
         h.rect(left-8, bottom-self.height(), rail+16, self.height()+7, 14, chrome)
-        for i in range(8):
+        for i in range(9):
             var toggle = self.narrow and i >= 5
-            var columns = (3 if toggle else 5) if self.narrow else 8
+            var columns = (4 if toggle else 5) if self.narrow else 9
             var step = (rail+4)/Float32(columns)
             var x = left+Float32(i-5 if toggle else i)*step
-            var id = SHAPE_FIRST+i if i < 4 else SHAPE_POLYGON if i == 4 else TYPE if i == 7 else SHAPE_EQUAL+i-5
-            var chosen = self.kind.value == i
+            var id = SHAPE_FIRST+i if i < 4 else SHAPE_POLYGON if i == 4 else TYPE if i == 7 else SPIRAL if i == 8 else SHAPE_EQUAL+i-5
+            var chosen = not self.winding and self.kind.value == i
             var name = String("Rectangle")
             var icon = String(icons.RECTANGLE)
             if i == ShapeKind.ROUNDED_RECTANGLE.value:
@@ -182,25 +222,60 @@ struct ShapeTool(Movable):
                 name = "Star"
                 icon = icons.STAR
             elif id == SHAPE_POLYGON:
-                name = "Poly" if step < 76 else "Polygon"
+                name = "Poly" if step < 70 else "Polygon"
                 icon = ""
+            elif id == SPIRAL:
+                name = "Spiral"
+                icon = ""
+                chosen = self.winding
             elif id == TYPE:
                 name = "Type"
                 icon = ""
             elif id == SHAPE_EQUAL:
                 name = "Equal sides"
                 icon = icons.CONSTRAIN
-                chosen = self.equal
+                chosen = self.equal and not self.winding
             elif id == SHAPE_FILL:
                 chosen = self.use_fill()
                 name = "Filled shape" if chosen else "Outlined shape"
                 icon = icons.FILLED if chosen else icons.OUTLINE
+            var size = Float32(12 if id == SHAPE_POLYGON and step < 76 else 14)
             h.button(Int32(id), x, y-50 if toggle else y, step-4, 44, name, icon,
-                     h.STYLE_TOOL, accent if chosen else panel, chrome if chosen else paper, 14)
-            h.control_state(Int32(id), idle and (id != SHAPE_FILL or not self.open_arc()), chosen)
+                     h.STYLE_TOOL, accent if chosen else panel, chrome if chosen else paper, size)
+            var enabled = not (self.winding and (id == SHAPE_FILL or id == SHAPE_EQUAL))
+            h.control_state(Int32(id), idle and enabled and (id != SHAPE_FILL or not self.open_arc()), chosen)
 
         var row = y-100 if self.narrow else y-50
         var right = left+rail
+        if self.winding:
+            var even = self.spiral.mode == SpiralMode.EVEN
+            var wide = rail >= 420
+            var cell = Float32(58 if wide else 48)
+            var size = Float32(14 if wide else 12)
+            for i in range(3):
+                var chosen = even if i == 0 else not even if i == 1 else self.spiral.reverse
+                var title = "Even" if i == 0 else "Coil" if i == 1 else "CCW" if self.spiral.reverse else "CW"
+                h.button(Int32(EVEN+i),left+cell*Float32(i),row,cell-4,44,title,"",
+                         h.STYLE_TOOL,accent if chosen else panel,chrome if chosen else paper,size)
+                h.control_state(Int32(EVEN+i),idle,chosen)
+            var label = Float32(102 if wide else 69)
+            var start = left+3*cell
+            var title = String("Opening " if wide else "Gap ",self.spiral.opening,"%") if even else String("Keep ",self.spiral.retain,"%")
+            var pos = Float32(self.spiral.opening)/Float32(MAX_OPENING) if even else Float32(self.spiral.retain-MIN_RETAIN)/Float32(MAX_RETAIN-MIN_RETAIN)
+            h.text(10,start,row,label,44,title,size,color=paper,align=h.ALIGN_CENTER)
+            h.slider(SPACING,start+label,row,right-start-label,44,"Center opening" if even else "Radius retained",pos,accent,panel)
+            h.control_state(SPACING,idle,False)
+            var n = self.spiral.quarters
+            var part = n%4
+            var suffix = "" if not part else ".25" if part == 1 else ".5" if part == 2 else ".75"
+            h.text(11,left,row-50,86,44,String(n//4,suffix," turn" if n == 4 else " turns"),size,color=paper)
+            h.button(LESS_TURN,left+86,row-50,44,44,"Fewer turns",icons.DECREASE,h.STYLE_TOOL,panel,paper,14)
+            h.button(MORE_TURN,left+134,row-50,44,44,"More turns",icons.INCREASE,h.STYLE_TOOL,panel,paper,14)
+            h.control_state(LESS_TURN,idle and n>1,False)
+            h.control_state(MORE_TURN,idle and n<MAX_QUARTERS,False)
+            h.slider(QUARTERS,left+186,row-50,rail-186,44,"Spiral turns",Float32(n-1)/Float32(MAX_QUARTERS-1),accent,panel)
+            h.control_state(QUARTERS,idle,False)
+            return
         if self.kind == ShapeKind.ELLIPSE:
             var partial = self.arc != ArcMode.FULL
             var cell = (rail+4)/Float32(5 if partial else 4)

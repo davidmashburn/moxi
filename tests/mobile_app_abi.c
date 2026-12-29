@@ -12,6 +12,7 @@
 #define MOXI_TEST_VECTOR_EDITOR 0
 #endif
 #if MOXI_TEST_VECTOR_EDITOR
+#include <time.h>
 #include "../native/hosts/moxi_ink_input.h"
 extern void moxi_app_ink_input(const MoxiInkSample *sample);
 #include "vector_shortcuts.h"
@@ -1690,6 +1691,29 @@ int main(void) {
     moxi_app_input(MOXI_APP_ACTION, 143, 0x1000000, 0);
     assert(!frame(0) && well_color == 0xFE258DFF);
     ink_cursor = ink_records = 0;
+    moxi_app_reset();
+    assert(!frame(0));
+    // A live spiral is a path preview only. Escape also has to invalidate
+    // the captured contact, so the subsequent lift cannot commit the path.
+    moxi_app_input(MOXI_APP_ACTION, 126, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 786, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 788, 0, 0);
+    moxi_app_input(MOXI_APP_ACTION, 793, 1, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 40, 201, 345);
+    const int preview_count = getenv("MOXI_BENCH_SPIRAL") ? 4096 : 1;
+    clock_t spiral_start = clock();
+    for (int i=0; i<preview_count; ++i) {
+        moxi_app_input(MOXI_HOST_TOUCH_UPDATE, 40, 341+i%16, 345);
+        (void)frame(0);
+        assert(!ink_records && cubic_count >= 96 && cubic_count <= 1024 && !path_closures);
+        assert(ink_keys == moxi_ink_command_mask(MOXI_INK_COMMAND_ESCAPE));
+    }
+    if (preview_count > 1)
+        printf("%d spiral previews CPU ms %.3f\n",preview_count,
+               1000.0*(clock()-spiral_start)/CLOCKS_PER_SEC);
+    moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_ESCAPE, 0, 0);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 40, 341, 345);
+    assert(!frame(0) && !ink_records && !cubic_count);
     moxi_app_reset();
     assert(!frame(0));
     moxi_app_input(MOXI_APP_ACTION, 126, 0, 0);

@@ -476,6 +476,29 @@ public final class AndroidPen extends Instrumentation {
         click("Brushes, Tilt");
         click("Brushes, Tilt");
         click("Shape");
+        click("Spiral");
+        click("Coil");
+        click("More turns");
+        click("CW");
+        view.draw(new Canvas(pixels));
+        int[] original = new int[width*height];
+        pixels.getPixels(original,0,width,0,0,width,height);
+        for (int attempt=0;attempt<3;attempt++) {
+            if (attempt == 2) {
+                click("Undo");
+            } else {
+                event(PEN,MotionEvent.ACTION_DOWN,.50f,.42f,.5f,false);
+                event(PEN,MotionEvent.ACTION_MOVE,.68f,.42f,.5f,false);
+                event(PEN,attempt==0 ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP,.77f,.42f,0,false);
+            }
+            view.draw(new Canvas(pixels));
+            int different = 0;
+            for (int y=height/3;y<height/2;y+=2)
+                for (int x=width/5;x<width*4/5;x+=2)
+                    if (pixels.getPixel(x,y) != original[y*width+x]) different++;
+            check(attempt==1 ? different>100 : different==0,"Spiral cancel, lift or undo");
+        }
+        click("Ellipse");
         click("Type");
         view.draw(new Canvas(pixels));
         android.widget.EditText field = null;
@@ -600,7 +623,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

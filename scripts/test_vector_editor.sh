@@ -100,6 +100,7 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_e
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/stamps_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/along_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/lettering_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/spiral_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/arcs_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/camera_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/cut_check.mojo

@@ -56,6 +56,15 @@ From **2-pt**, choose **Up → 3-pt**. Draw from the base of a tower toward the 
 
 **2-pt** returns to parallel verticals. **3-pt** recalls the third point unless the horizon now runs exactly through it, in which case the crosshair shifts clear. **Reset** restores the default points for the current mode and selects Left. The guides disappear when you reopen the drawing.
 
+## Draw an editable spiral
+
+Choose **Brushes → Shape → Spiral**. Drag from the center to the outer tip. Move farther out to increase the radius. The tip stays under the pointer, subject to snapping. Adjust the number of turns with the slider or change it by a quarter turn with **−** and **+**. Tap **CW** or **CCW** to change direction, measured from the inside out.
+
+* **Even** leaves equal space between windings. **Opening** (**Gap** on a phone) sets the inner radius from zero to 90% of the outer radius.
+* **Coil** draws a tightening curl. **Keep** sets the radius retained each full turn inward. At 50%, successive turns have half, then a quarter, then an eighth of the outer radius.
+
+Spirals use the stroke color and width. Equal sides and fill become available again on supported shapes. Lift to finish, then use **Edit → Path** to adjust individual nodes. The finished object is an open cubic path. Changing spiral settings affects future drags. The tool allows a quarter turn through twelve turns and targets 0.1 point of interpolation error at creation zoom. If it would need more than 1,024 cubic segments, try a smaller radius or fewer turns.
+
 ## Draw concentric arcs
 
 With a pressure brush, open **Brushes → Snapping → Point → Rings**. The five blue circles show the center and scale. Start anywhere between them or beyond them. The single circle that appears under your pen passes through the spot where you touched down. Draw part of a circle, reverse direction or bring the pen back to the start. Lift and touch down at another distance to change the radius. Use **Move point** or **Center** to move the shared center for both Rings and Point.
