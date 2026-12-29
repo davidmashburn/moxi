@@ -1,5 +1,6 @@
 """A page header, then append-only completed marks and one-byte history commands."""
 import base
+import ink_wire
 import symmetry_wire
 import offset_wire
 import corner_wire
@@ -21,7 +22,7 @@ import color_wire
 import replica
 from moxi import host_documents as docs
 from std.time import perf_counter_ns
-from moxi_vector.archive import encode_archive, decode_archive, encode_mark, decode_mark
+from moxi_vector.archive import encode_archive, decode_archive, decode_mark
 from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, PointEdit, LayerStyle
 from moxi_vector.ink import InkVertex
@@ -169,6 +170,12 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
+        elif len(data) >= 2 and data[0] == ink_wire.RECORD:
+            if len(studio.marks) >= MAX_MARKS or not studio.editable(Int(data[1])):
+                raise Error("Invalid freehand destination")
+            var mark = ink_wire.decode(data)
+            studio.current_layer = mark.layer
+            studio.append_mark(mark^)
         elif len(data) == 5 and data[0] == DRAW_INSIDE:
             studio.draw_inside(Int(_unsigned(data,1,4)))
         elif len(data) == 2 and data[0] == RELEASE_CLIP:
@@ -393,23 +400,36 @@ struct Recovery(Movable):
         except:
             self.status = FAILED
 
-    def mark(mut self, studio: Studio, width: Float32, height: Float32):
+    def prepare_ink(mut self, studio: Studio, filled: Bool) -> List[UInt8]:
+        # Measure only actual vertices. LiveInk.finish clears predictions
+        # without changing them. Reserve no record buffer on refusal.
+        self.admission = INVALID
+        if studio.active and studio.editable(studio.current_layer) and len(studio.marks) < MAX_MARKS:
+            try:
+                ref points = studio.live.points
+                var flags = ink_wire.measure(points,filled)
+                var size = ink_wire.size(len(points),flags)
+                if self.admit(size):
+                    var data = List[UInt8](capacity=size)
+                    ink_wire._append(data,points,studio.current_layer,studio.color,flags)
+                    return data^
+            except:
+                self.admission = INVALID
+        return List[UInt8]()
+
+    def publish_ink(mut self, var data: List[UInt8], width: Float32, height: Float32):
+        try:
+            self.header(width,height)
+            self.write(data^)
+        except:
+            self.status = FAILED
+
+    def curve(mut self, studio: Studio, width: Float32, height: Float32):
         if not self.writable():
             return
         try:
             self.header(width, height)
-            if len(studio.marks) > MAX_MARKS:
-                self.status = FAILED
-                return
-            ref mark = studio.marks[len(studio.marks)-1]
-            if mark.curve >= 0:
-                self.write(base.pen_record(studio, len(studio.marks)-1))
-                return
-            var data = encode_mark(mark)
-            if mark.layer:
-                data.append(LAYER_MARK)
-                data.append(UInt8(mark.layer))
-            self.write(data^)
+            self.write(base.pen_record(studio, len(studio.marks)-1))
         except:
             self.status = FAILED
 

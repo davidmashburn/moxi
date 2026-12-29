@@ -1178,7 +1178,7 @@ int main(void) {
     moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_EXPORT_SVG, 0, 0);
     assert(moxi_host_test_last_file_export(svg, sizeof svg) > 0);
     assert(strstr(svg, "Z\"/>") && strstr(svg, "M60") && !strstr(svg, "stroke-width="));
-    assert(ink_records == 2 && ink_journal[1][4] == 2 && ink_journal[1][6] == 1);
+    assert(ink_records == 2 && ink_journal[1][0] == 81 && (ink_journal[1][2] & 1));
     // Tap to place a spot, then reopen. A sweep wholly inside the first
     // shape must erase it even when the outline is far away.
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 7, 170, 500);
@@ -1839,12 +1839,12 @@ int main(void) {
     ink_records = ink_cursor = 0;
     moxi_app_reset();
     assert(!frame(0));
-    // Initial header 32+24, two vertices plus envelope 16+48+24.
-    ink_room = 143;
+    // Initial header 32+24, two xy pairs and a flat nib 11+16+4+24.
+    ink_room = 110;
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 54, 100, 180);
     moxi_app_input(MOXI_HOST_TOUCH_END, 54, 109, 199);
     assert(!frame(0) && !ink_points && !ink_records && strstr(ink_notice, "Edit too large"));
-    ink_room = 144;
+    ink_room = 111;
     ink_admission = MIQ_BUSY;
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 55, 100, 180);
     moxi_app_input(MOXI_HOST_TOUCH_END, 55, 109, 199);
@@ -1853,6 +1853,7 @@ int main(void) {
     moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 56, 100, 380);
     moxi_app_input(MOXI_HOST_TOUCH_END, 56, 109, 399);
     assert(!frame(0) && ink_points == 2 && ink_records == 2);
+    assert(ink_lengths[1] == 31 && ink_journal[1][0] == 81 && ink_journal[1][2] == 30);
     moxi_app_input(MOXI_APP_ACTION, 130, 0, 0);
     assert(!frame(0) && !strcmp(ink_counts, "1 mark · 1 layer"));
     assert(!strcmp(ink_capacity, "Journal <1 KiB left"));
@@ -1860,6 +1861,21 @@ int main(void) {
     ink_cursor = 0;
     moxi_app_reset();
     assert(!frame(0) && ink_points == 2 && ink_records == 2);
+    // Refusing a replacement stroke after Undo must preserve Redo.
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
+    assert(!frame(0) && !ink_points && ink_records == 3);
+    ink_room = 54;
+    moxi_app_input(MOXI_HOST_TOUCH_BEGIN, 56, 120, 380);
+    moxi_app_input(MOXI_HOST_TOUCH_END, 56, 129, 399);
+    assert(!frame(0) && !ink_points && ink_records == 3 && strstr(ink_notice, "Edit too large"));
+    ink_room = INT64_MAX;
+    moxi_app_input(MOXI_APP_ACTION, 102, 0, 0);
+    assert(!frame(0) && ink_points == 2 && ink_records == 4 && first_ink_x == 100);
+    // Restore the two-record fixture for the following history checks.
+    ink_records = 2;
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && ink_points == 2);
     // Radial preview never changes history. A queued slider event cannot
     // mutate a building draft. Cancel discards every staged rotation.
     moxi_app_input(MOXI_APP_SHORTCUT, MOXI_INK_COMMAND_BOX, 0, 0);

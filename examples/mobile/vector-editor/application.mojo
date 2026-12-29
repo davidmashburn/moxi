@@ -2579,7 +2579,7 @@ struct App(h.HostedApp):
                         return
                     self.studio.append_curve(path^, self.studio.color, self.studio.diameter,
                                              self.studio.current_layer, filled=self.shape.use_fill())
-                    self.journal.mark(self.studio, self.page.width, self.page.height)
+                    self.journal.curve(self.studio, self.page.width, self.page.height)
                     self.status = "Moxi Ink"
         except:
             self.shape.cancel()
@@ -2607,7 +2607,7 @@ struct App(h.HostedApp):
                 return
             self.studio.append_curve(path^, self.studio.color, self.studio.diameter,
                                      self.studio.current_layer, filled=filled)
-            self.journal.mark(self.studio, self.page.width, self.page.height)
+            self.journal.curve(self.studio, self.page.width, self.page.height)
             self.pen = Pen()
             self.status = "Moxi Ink"
         except:
@@ -2746,7 +2746,7 @@ struct App(h.HostedApp):
         except:
             return False
         self.cancel_live()
-        self.journal.mark(self.studio,self.page.width,self.page.height)
+        self.journal.curve(self.studio,self.page.width,self.page.height)
         self.status = "Separate fill" if blob and self.merging() else "Moxi Ink"
         return True
 
@@ -2821,7 +2821,8 @@ struct App(h.HostedApp):
             elif fallback:
                 self.status = "Kept freehand ink"
             return
-        if not self.journal.admit_mark(len(self.studio.live.points), self.studio.current_layer):
+        var record = self.journal.prepare_ink(self.studio,filled)
+        if not len(record):
             self.cancel_live()
             return
         var slot = len(self.studio.marks)
@@ -2835,7 +2836,7 @@ struct App(h.HostedApp):
                 self.prefix.revision = self.studio.revision
             else:
                 self.invalidate_prefix()
-        self.journal.mark(self.studio, self.page.width, self.page.height)
+        self.journal.publish_ink(record^,self.page.width,self.page.height)
 
     def selected_slot(self) -> Int:
         if not self.nodes.selected:
@@ -2909,7 +2910,7 @@ struct App(h.HostedApp):
                 self.tracing = None
                 return
             var anchor = fitted^.publish(self.studio)
-            self.journal.mark(self.studio, self.page.width, self.page.height)
+            self.journal.curve(self.studio, self.page.width, self.page.height)
             self.nodes = Nodes()
             self.nodes.selected = True
             self.nodes.slot = len(self.studio.marks)-1
@@ -4788,7 +4789,7 @@ struct App(h.HostedApp):
             path.set_closed(True)
             self.studio.append_curve(path^,self.studio.color,self.studio.diameter,
                                      self.studio.current_layer,filled=True)
-            self.journal.mark(self.studio,self.page.width,self.page.height)
+            self.journal.curve(self.studio,self.page.width,self.page.height)
             self.layer_epoch += 1
             self.nodes.panel = False
             self.status = "Added outlines"

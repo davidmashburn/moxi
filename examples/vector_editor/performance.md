@@ -52,6 +52,29 @@ Only the on-screen renderer splits strokes. It retains the old path for 392 or f
 
 New strokes pause at 600,000 samples so a single stroke still fits the editable SVG limit. Cancel or lift to finish. A count-only test cancelled one oversized stroke, committed another, then added a two-point line. Peak RSS was about 221 MiB. Older journals can contain larger marks. Their original samples are preserved, though a very large mark may prevent editing through SVG or saving a copy. The journal and available disk must still have room.
 
+## Recovery space for freehand strokes
+
+Ink chooses a precision for each column of a completed stroke. Every x must survive conversion to Float32 and back bit for bit before Ink uses four bytes for x. The same test applies separately to y and width. Tiny nonzero values below the normal Float32 range stay at eight bytes. A constant width, including its zero sign, appears only once. Each stroke has an 11-byte header. The host adds its own framing.
+
+| Single stroke on layer 1 | Previous payload | Current payload |
+| --- | ---: | ---: |
+| One point, simple coordinates and width | 40 B | 23 B |
+| Two points, flat six-point brush | 64 B | 31 B |
+| Three pressure samples through the editor | 88 B | 59 B |
+| 32-point fill, simple coordinates and flat width | 784 B | 271 B |
+| 32 points, all values need Float64 and width varies | 784 B | 779 B |
+| 600,000 pressure samples through the editor | 14,400,016 B | 9,600,011 B |
+
+In the Mac workspace benchmark, adding 100 three-point strokes to 999,900 marks wrote 5,900 payload bytes. Including the native 24-byte envelope per record, the burst used 8,300 bytes instead of 11,200. The stroke-limit check cancelled one oversized gesture, kept exactly 600,000 actual points from the next and accepted another stroke. Peak process RSS was about 225 MiB. The editor retains the same Float64 vertices in memory. A smaller file can now hold more of them.
+
+Run `ink_wire_check.mojo --million` with assertions enabled to repeat a two-point record a million times without retaining a scene. One Mac run averaged 54 ns to measure and encode versus 62 ns before, and 65 ns to decode versus 132 ns. For 600,000 samples with all three columns exactly representable in Float32, five passes averaged 4.4 ms to encode and 4.9 ms to decode. Those payloads used 7,200,011 bytes. These timings exclude drawing, history, host queues and disk access.
+
+For a 32-point filled outline with constant width, 10,000 repetitions averaged 770 ns to encode and 616 ns to decode, compared with 764 ns and 2,164 ns for the old format in the same run. The compact writer tests precision and checks the fill area. It can cost more CPU even when the result is smaller.
+
+History-free copies use separate blocks. A two-point stroke costs 88 bytes in the original block including 24 bytes for the layer and translation. That extra placement alone can exceed the payload of a compact tap. Packing those blocks would benefit copies and editable imports independently of ongoing drawing.
+
+The editor checks the actual size before committing a single stroke. Optional taper points still use the conservative legacy estimate. Mirrored and behind gestures, Pen paths, archive interchange and editable SVG keep their existing formats. Old journals open without conversion. Earlier builds may stop reading at the first new stroke. Export editable SVG before switching to one.
+
 ## Large selections
 
 Same RGB scans at most 131,072 layer entries and 131,072 freehand vertices per callback. A single long mark can span callbacks. The result keeps slot indices and aggregate bounds, leaving original curves and pressure samples in place. It reserves eight bytes per potential match on a 64-bit build, even if few match. While scanning, the old selection can still occupy another eight bytes per slot. Editing waits for completion or cancellation.

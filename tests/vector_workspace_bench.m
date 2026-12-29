@@ -231,6 +231,24 @@ int32_t moxi_host_recovery_write(const void *bytes, int32_t size) {
         }
     }
     const uint8_t *command=bytes;
+    if (size >= 11 && command[0] == 81) {
+        enum { X32=2, Y32=4, Width32=8, Flat=16 };
+        unsigned flags=command[2], n=get32(command+7);
+        unsigned xy=(flags & X32 ? 4 : 8)+(flags & Y32 ? 4 : 8);
+        unsigned width=flags & Width32 ? 4 : 8;
+        unsigned widths=flags & Flat ? 1 : n;
+        assert(n && n <= 600000 && (unsigned)size == 11+n*xy+widths*width);
+        appended_points+=n;
+        for (unsigned i=0;i<widths;i++) {
+            const uint8_t *field=command+11+xy+i*(xy+width);
+            double w;
+            if (flags & Width32) {
+                float value; memcpy(&value,field,4); w=value;
+            } else w=get_double(field);
+            if (w < appended_min_width) appended_min_width=w;
+            if (w > appended_max_width) appended_max_width=w;
+        }
+    }
     if (size >= 5 && size%4 == 1 && command[0] == 3) {
         erase_count=(uint64_t)(size-1)/4; erase_sum=erase_xor=0;
         memset(erase_set,0,sizeof erase_set);
@@ -710,6 +728,7 @@ static void stroke_limit_scenario(void) {
     loop_samples(1,limit+20);
     sample(MOXI_INK_END,limit+21,524,398,.3f);
     assert(appended_points-before==limit);
+    report("stroke_payload_bytes",0,0,0,appended_bytes);
     run_frame();assert(!strstr(ink_notice,"Stroke full"));
     sample(MOXI_INK_BEGIN,1,512,386,.8f);
     sample(MOXI_INK_END,2,520,388,.7f);
