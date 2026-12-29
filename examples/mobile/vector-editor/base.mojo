@@ -3,16 +3,18 @@
 The ordinary page header stays first. One manifest and a bounded sequence of
 mark blocks follow it. Subsequent commands can only undo post-import changes.
 """
+import ink_wire
 import paint_wire
+from moxi_vector.ink import InkVertex
 from moxi_vector.gradient import Gradient
 from moxi import host_documents as docs
 from std.memory import bitcast
 from moxi_vector.archive import (
     ArchiveLimits, MARK_HEADER_BYTES, VERTEX_BYTES, encode_archive, _put, _put_float,
-    _unsigned, _float, _append_mark, _validate_frame, _decode_frame,
+    _unsigned, _float, _validate_frame, _decode_frame,
 )
 from moxi.compositing import BlendMode
-from moxi_vector.studio import Studio, Layer, LayerStyle, LayerOrder, Translation, Placement, MAX_LAYERS, MAX_DRAWING_MARKS
+from moxi_vector.studio import Studio, Mark, Layer, LayerStyle, LayerOrder, Translation, Placement, MAX_LAYERS, MAX_DRAWING_MARKS
 from moxi_vector.drawing_svg import DrawingSvgDecoder, DrawingSvgSource
 
 from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length, bezier_frame_bytes
@@ -31,6 +33,9 @@ comptime BLENDED_MANIFEST = UInt8(65)
 comptime CLIPPED_MANIFEST = UInt8(55)
 comptime MANIFEST = UInt8(8)
 comptime BLOCK = UInt8(9)
+comptime PACKED_BLOCK = UInt8(82)
+comptime AT_ORIGIN = UInt8(0)
+comptime TRANSLATED = UInt8(1)
 comptime BLOCK_MARKS = 256
 comptime BLOCK_TARGET = 256*1024
 comptime BLOCK_HEADER = 3
@@ -218,6 +223,12 @@ struct CopyCursor(Movable):
             self.slot = 0
             return not len(studio.marks)
 
+        var data = self.next_block(studio)
+        if len(data):
+            context.write(data)
+        return self.slot == len(studio.marks)
+
+    def next_block(mut self, studio: Studio) raises -> List[UInt8]:
         # Skip erased slots but retain artwork on hidden and locked layers.
         var stop = min(len(studio.marks), self.slot+COPY_SCAN)
         var data = List[UInt8](length=BLOCK_HEADER, fill=0)
@@ -229,25 +240,38 @@ struct CopyCursor(Movable):
                 continue
             if mark.curve >= 0:
                 if not count:
-                    context.write(pen_record(studio, self.slot))
+                    var path = pen_record(studio, self.slot)
                     self.slot += 1
+                    return path^
                 break
-            var size = PLACEMENT_BYTES+MARK_HEADER_BYTES+VERTEX_BYTES*len(mark.points)
-            if count and len(data)+size > BLOCK_TARGET:
+            # Don't scan a giant outline twice at a block boundary. Even
+            # the smallest layout must store two coordinates per vertex.
+            if count and len(data)+1+ink_wire.size(len(mark.points),ink_wire.OPTIONS) > BLOCK_TARGET:
                 break
             var offset = studio.offset(self.slot)
-            _put(data, UInt64(mark.layer), 8)
-            _put_float(data, offset.x)
-            _put_float(data, offset.y)
-            _append_mark(data, mark)
+            var moved = ink_wire._bits(offset.x) != 0 or ink_wire._bits(offset.y) != 0
+            if not (abs(offset.x) <= 1e10 and abs(offset.y) <= 1e10):
+                raise Error("Invalid placement")
+            var flags = ink_wire._measure(mark.points,mark.filled,MAX_COPY_POINTS,standalone=False)
+            var size = 1+(16 if moved else 0)+ink_wire.size(len(mark.points),flags)
+            if count and len(data)+size > BLOCK_TARGET:
+                break
+            if not count:
+                data.reserve(BLOCK_HEADER+size)
+            data.append(TRANSLATED if moved else AT_ORIGIN)
+            if moved:
+                _put_float(data, offset.x)
+                _put_float(data, offset.y)
+            ink_wire._append(data,mark.points,mark.layer,mark.color,flags)
             count += 1
             self.slot += 1
         if count:
-            data[0] = BLOCK
+            data[0] = PACKED_BLOCK
             data[1] = UInt8(count & 255)
             data[2] = UInt8(count >> 8)
-            context.write(data)
-        return self.slot == len(studio.marks)
+        else:
+            data.clear()
+        return data^
 
 
 def read_manifest(mut studio: Studio, data: List[UInt8]) raises -> Int:
@@ -308,7 +332,54 @@ def read_manifest(mut studio: Studio, data: List[UInt8]) raises -> Int:
     return count
 
 
+def _read_packed(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> Int:
+    if not BLOCK_HEADER <= len(data) <= MAX_RECORD_BYTES:
+        raise Error("Invalid compact block header")
+    var count = Int(_unsigned(data,1,2))
+    if (not 1 <= count <= min(BLOCK_MARKS,remaining,MAX_MARKS-len(studio.marks))
+            or (count > 1 and len(data) > BLOCK_TARGET)):
+        raise Error("Invalid compact block size")
+    # Stage one bounded block. A bad last member must not publish a prefix.
+    var staged = List[Mark](capacity=count)
+    var offsets = List[Translation](capacity=count)
+    var pos = BLOCK_HEADER
+    for _ in range(count):
+        if pos >= len(data) or data[pos] > TRANSLATED:
+            raise Error("Invalid placement flag")
+        var moved = data[pos] == TRANSLATED
+        pos += 1
+        var offset = Translation(0,0)
+        if moved:
+            if len(data)-pos < 16:
+                raise Error("Missing placement")
+            offset = Translation(_float(data,pos),_float(data,pos+8))
+            if not (abs(offset.x) <= 1e10 and abs(offset.y) <= 1e10):
+                raise Error("Invalid placement")
+            pos += 16
+        var mark = ink_wire._read(data,pos,MAX_COPY_POINTS,standalone=False)
+        if mark.layer >= len(studio.layers):
+            raise Error("Missing mark layer")
+        staged.append(mark^)
+        offsets.append(offset)
+    if pos != len(data):
+        raise Error("Unexpected trailing drawing data")
+    for i in range(count):
+        var mark = Mark(List[InkVertex](),0)
+        swap(mark,staged[i])
+        var slot = len(studio.marks)
+        var offset = offsets[i]
+        studio._index_append(mark)
+        studio.marks.append(mark^)
+        if ink_wire._bits(offset.x) or ink_wire._bits(offset.y):
+            studio.marks[slot].placement = Int32(len(studio.placements))
+            studio.placements.append(Placement(Int32(slot),-1,offset))
+            studio.refresh_bounds(slot)
+    return remaining-count
+
+
 def read_block(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> Int:
+    if len(data) and data[0] == PACKED_BLOCK:
+        return _read_packed(studio,data,remaining)
     if len(data) and data[0] == PEN:
         read_pen(studio, data, False)
         return remaining-1

@@ -1251,7 +1251,7 @@ int main(void) {
     streamed_svg[streamed_size-1] ^= 1;
     import_cursor = 0;
     assert(moxi_app_import_drawing(42) && ink_records == 3);
-    assert(ink_journal[1][0] == 8 && ink_journal[2][0] == 9);
+    assert(ink_journal[1][0] == 8 && ink_journal[2][0] == 82);
     ink_records = 2;
     ink_cursor = 0;
     moxi_app_reset();

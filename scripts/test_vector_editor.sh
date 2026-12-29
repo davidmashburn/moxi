@@ -90,6 +90,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/selection_set_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/arrange_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/dashes_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/ink_wire_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/packed_copy_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/widths_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/compound_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/knife_check.mojo

@@ -71,7 +71,7 @@ Run `ink_wire_check.mojo --million` with assertions enabled to repeat a two-poin
 
 For a 32-point filled outline with constant width, 10,000 repetitions averaged 770 ns to encode and 616 ns to decode, compared with 764 ns and 2,164 ns for the old format in the same run. The compact writer tests precision and checks the fill area. It can cost more CPU even when the result is smaller.
 
-History-free copies use separate blocks. A two-point stroke costs 88 bytes in the original block including 24 bytes for the layer and translation. That extra placement alone can exceed the payload of a compact tap. Packing those blocks would benefit copies and editable imports independently of ongoing drawing.
+History-free copies use separate blocks. A two-point stroke costs 88 bytes in the original block including 24 bytes for the layer and translation. That extra placement alone can exceed the payload of a compact tap. The compact block format below applies to copies and editable imports independently of ongoing drawing.
 
 The editor checks the actual size before committing a single stroke. Optional taper points still use the conservative legacy estimate. Mirrored and behind gestures, Pen paths, archive interchange and editable SVG keep their existing formats. Old journals open without conversion. Earlier builds may stop reading at the first new stroke. Export editable SVG before switching to one.
 
@@ -108,9 +108,17 @@ Four streamed comparisons matched byte for byte. The editable case includes a co
 
 The spread-out 999,900-mark stress drawing above has longer coordinates. Its editable projection plus model would need 642,875,312 bytes. The counting pass rejects it without submitting any bytes to the writer. In the simulator, after two additional strokes and a delete/undo cycle, the journal stayed at 90,097,421 bytes across the failed save. Plain SVG reached the picker with 999,902 paths in 229,224,611 bytes. Cancelling removed the staged file. That SVG exceeds the ordinary import limit. Preserve the native drawing for editing.
 
-After those edits, Files reported 42 MiB of journal capacity left. **Save a copy without history** opened an 88,097,471-byte drawing with 43.9 MiB left and no available Undo or Redo. The 999,902 marks and the visible page pixels matched. The 90,097,421-byte original remained on disk. This recovered space inside the journal at the cost of a second file.
+In the original simulator test, Files reported 42 MiB of journal capacity left. **Save a copy without history** opened an 88,097,471-byte drawing with 43.9 MiB left and no available Undo or Redo. The 999,902 marks and the visible page pixels matched. The 90,097,421-byte original remained on disk. This recovered space inside the journal at the cost of a second file.
 
-A history-free copy of the original stress drawing reloaded and encoded again with all 88,096,767 bytes identical. The copy writer checks up to 2,048 slots at a time before writing the page. A legacy freehand mark above 699,048 points cannot fit the 16 MiB copy record with placement data. This check avoids allocating the record or producing a partial copy.
+### Compact history-free copies
+
+The same 999,900-mark fixture now saves in **60,099,567 bytes**, down 31.8% from 88,096,767 bytes. That leaves 70.7 MiB under the 128 MiB journal limit. Each two-point mark needs all three Float64 columns. Its 60 bytes include one placement flag and an 11-byte header. Two translation doubles follow the flag only when needed, including for negative zero. The original drawing stays on disk. Allow enough free space for both files. Older versions can stop at the first compact block.
+
+An independent reader unpacked each mark, reconstructed the original frames and checked them byte for byte, including layer, color, placement and sample bits. Reopening the compact file and saving a second copy reproduced the entire file exactly. A block holds up to 256 marks and targets 256 KiB. The reader validates all members before moving their geometry into the drawing. Pen records still stand alone. Erased marks are omitted, while hidden and locked layers survive.
+
+Five paired Mac runs alternated the old and new executables. Each process opened the file, replayed the marks and wrote another file through the native journal. Median replay after opening fell from 559 ms to 260 ms. Median copy time rose from 552 ms to 755 ms, with a file sync for every record in both cases. Median user CPU for the whole process fell from 740 to 450 ms and median system CPU rose from 320 to 530 ms. Peak resident memory ranged from 166 to 168 MiB for both formats. These are fresh processes with no filesystem cache eviction, UI, rendering or device measurements.
+
+The writer checks up to 2,048 slots at a time before writing the page. It keeps the original ceiling of 699,048 points for a single mark, so even a fully translated Float64 stroke fits the 16 MiB record limit. It rejects larger legacy strokes before allocating a record or starting a partial copy. A single mark can exceed the usual block target.
 
 ## Pen copy
 

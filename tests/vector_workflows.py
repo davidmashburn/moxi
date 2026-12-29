@@ -181,6 +181,31 @@ def exercise(page, args):
     assert paths(export()) == shapes
     print("Passed dot preview, polygon sides, star tips, corner radius, layer hit region and replay")
 
+    # A copy mixes Pen records with a pressure block. After reopening,
+    # only subsequent strokes belong to its history.
+    drag(150,510,440,560)
+    mixed_copy = export()
+    assert len(paths(mixed_copy)) == 4
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == mixed_copy
+    drag(300,612,450,612)
+    edited_copy = export()
+    assert edited_copy != mixed_copy
+    reload()
+    assert export() == edited_copy
+    click("Undo")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == mixed_copy
+    click("Redo")
+    assert export() == edited_copy
+    load(export(title=EDITABLE))
+    assert export() == edited_copy
+    expect(button("Undo")).to_be_disabled()
+    print("Passed mixed pressure and Pen copy, cold edit history and editable import")
+
     # Select anchor positions independently of segments and control handles.
     cuff = (SVG+b'<path fill="#125e98" d="M180 180C240 110 330 110 380 200L540 180L540 420H180Z"/></svg>')
     load(cuff)

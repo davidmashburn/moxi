@@ -37,13 +37,18 @@ def _valid(p: InkVertex) -> Bool:
     return abs(p.x) <= 1e12 and abs(p.y) <= 1e12 and Float64(0) <= p.width <= 1e6
 
 
-def _count(n: Int, filled: Bool) -> Bool:
-    return (3 if filled else 1) <= n <= DRAWING_SVG_MAX_MARK_POINTS
+def _count(n: Int, filled: Bool, limit: Int) -> Bool:
+    return (3 if filled else 1) <= n <= limit
 
 
 def measure(points: List[InkVertex], filled: Bool) raises -> UInt8:
     """Choose one layout for the whole stroke without making a copy."""
-    if not _count(len(points),filled) or (filled and not fill_valid(points)):
+    return _measure(points,filled,DRAWING_SVG_MAX_MARK_POINTS,standalone=True)
+
+
+def _measure(points: List[InkVertex], filled: Bool, limit: Int, standalone: Bool) raises -> UInt8:
+    # Imported archives predate the live input cap and the fill area test.
+    if not _count(len(points),filled,limit) or (standalone and filled and not fill_valid(points)):
         raise Error("Invalid freehand outline")
     var flags = OPTIONS
     var width = _bits(points[0].width)
@@ -102,15 +107,25 @@ def _number(data: List[UInt8], mut pos: Int, narrow: UInt8) raises -> Float64:
 
 
 def decode(data: List[UInt8]) raises -> Mark:
-    if len(data) < HEADER or data[0] != RECORD or Int(data[1]) >= MAX_LAYERS:
+    var pos = 0
+    return _read(data,pos,DRAWING_SVG_MAX_MARK_POINTS,standalone=True)
+
+
+def _read(data: List[UInt8], mut pos: Int, limit: Int, standalone: Bool) raises -> Mark:
+    var start = pos
+    if (start < 0 or len(data)-start < HEADER or data[start] != RECORD
+            or Int(data[start+1]) >= MAX_LAYERS):
         raise Error("Invalid freehand header")
-    var flags = data[2]
+    var flags = data[start+2]
     var filled = Bool(flags & FILLED)
-    var n = Int(_unsigned(data,7,4))
-    if flags & ~(OPTIONS | FILLED) or not _count(n,filled) or len(data) != size(n,flags):
+    var n = Int(_unsigned(data,start+7,4))
+    if flags & ~(OPTIONS | FILLED) or not _count(n,filled,limit):
         raise Error("Invalid freehand layout")
+    var bytes = size(n,flags)
+    if bytes > len(data)-start or (standalone and bytes != len(data)-start):
+        raise Error("Invalid freehand size")
     var points = List[InkVertex](capacity=n)
-    var pos = HEADER
+    pos += HEADER
     var width = Float64(0)
     for i in range(n):
         var x = _number(data,pos,flags & X32)
@@ -121,6 +136,6 @@ def decode(data: List[UInt8]) raises -> Mark:
         if not _valid(p):
             raise Error("Invalid freehand vertex")
         points.append(p)
-    if filled and not fill_valid(points):
+    if standalone and filled and not fill_valid(points):
         raise Error("Invalid freehand area")
-    return Mark(points^,UInt32(_unsigned(data,3,4)),Int(data[1]),filled)
+    return Mark(points^,UInt32(_unsigned(data,start+3,4)),Int(data[start+1]),filled)
