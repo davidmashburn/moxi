@@ -13,7 +13,10 @@ comptime TILT_PRESET = 7
 comptime BLOB_PRESET = 9
 comptime STEADY_VERSION = UInt8(2)
 comptime VERSION = UInt8(1)
+comptime TAPER_VERSION = UInt8(3)
+comptime STEADY_TAPER_VERSION = UInt8(4)
 comptime BYTES = 44
+comptime TAPER_BYTES = BYTES+2
 comptime COUNT = 4
 comptime FIRST = 417
 comptime STORE = FIRST+COUNT
@@ -26,8 +29,8 @@ def supported(tool: Int) -> Bool:
     return INK <= tool <= ANGLE or tool == TILT_PRESET or tool == BLOB_PRESET
 
 
-def checksum(data: List[UInt8]) -> UInt32:
-    return preferences.preference_checksum(data,BYTES-4)
+def checksum(data: List[UInt8], size: Int = BYTES) -> UInt32:
+    return preferences.preference_checksum(data,size-4)
 
 
 @fieldwise_init
@@ -43,13 +46,18 @@ struct Favorite(ImplicitlyCopyable):
         if (not supported(self.tool) or not (self.color & 255) or not 1.0 <= self.diameter <= 24.0
                 or not 0.0 <= self.smooth <= 1.0 or not 0.01 <= r.minimum <= 1.0
                 or not -1.0 <= r.speed <= 1.0 or not -90 <= r.angle <= 90
-                or not 5 <= r.roundness <= 100):
+                or not 5 <= r.roundness <= 100 or not r.taper.valid()):
             raise Error("Invalid brush settings")
 
     def encode(self) raises -> List[UInt8]:
         self.validate()
-        var data = List[UInt8](capacity=BYTES)
-        data.append(STEADY_VERSION if self.response.steady else VERSION)
+        var extended = self.response.taper.enabled()
+        var size = TAPER_BYTES if extended else BYTES
+        var data = List[UInt8](capacity=size)
+        if extended:
+            data.append(STEADY_TAPER_VERSION if self.response.steady else TAPER_VERSION)
+        else:
+            data.append(STEADY_VERSION if self.response.steady else VERSION)
         data.append(UInt8(self.tool))
         data.append(UInt8(self.response.angle+90))
         data.append(UInt8(self.response.roundness))
@@ -58,15 +66,24 @@ struct Favorite(ImplicitlyCopyable):
         _put_float(data,self.smooth)
         _put_float(data,self.response.minimum)
         _put_float(data,self.response.speed)
-        _put(data,UInt64(checksum(data)),4)
+        if extended:
+            data.append(UInt8(self.response.taper.start))
+            data.append(UInt8(self.response.taper.end))
+        _put(data,UInt64(checksum(data,size)),4)
         return data^
 
     @staticmethod
     def decode(data: List[UInt8]) raises -> Self:
-        if len(data) != BYTES or (data[0] != VERSION and data[0] != STEADY_VERSION) or UInt64(checksum(data)) != _unsigned(data,BYTES-4,4):
+        var n = len(data)
+        var old = n == BYTES and (data[0] == VERSION or data[0] == STEADY_VERSION)
+        var extended = n == TAPER_BYTES and (data[0] == TAPER_VERSION or data[0] == STEADY_TAPER_VERSION)
+        if (not old and not extended) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
             raise Error("Unreadable brush")
         var r = Response()
-        r.steady = data[0] == STEADY_VERSION
+        r.steady = data[0] == STEADY_VERSION or data[0] == STEADY_TAPER_VERSION
+        if extended:
+            r.taper.start = Int(data[40])
+            r.taper.end = Int(data[41])
         r.angle = Int(data[2])-90
         r.roundness = Int(data[3])
         r.minimum = _float(data,24)

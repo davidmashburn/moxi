@@ -34,7 +34,11 @@ Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap *
 
 For slow inking with a shaky hand, turn on **Steady**. It softens tiny side-to-side movements while you draw. The tip stays under the pen. The smoothing slider adjusts the strength, and the last few points settle as the next samples arrive. Turn Steady off to keep very small corners and deliberate texture. **Reset** also turns it off.
 
-To keep a favorite, tap **Store** in Tune, then a number from 1 to 4. Storing into an occupied slot replaces it. **Back** cancels that choice. Tap an occupied number directly to recall the tool, color, opacity, diameter, smoothing, Steady, pressure response and nib. You can keep two versions of Blob and switch between them. **Clear** followed by a number frees that slot. These actions leave existing marks and undo history alone.
+To finish a strand of hair or a pointed leaf, tap **Tune → Ends**. Start and End each control up to half the stroke length. For a long flick, set Start to 0% and End to 40%. The small silhouette previews constant pressure, from left to right. **Tune** returns to pressure controls. **Off** removes both lengths and keeps the rest of the settings. **Reset** in Tune also clears both lengths.
+
+While you draw you see the pressure stroke. On lift, Ink narrows the chosen tips to a tenth of their pressure width, keeping dots intact. Ink measures distance along the finished stroke. On sparse input it can insert up to two points so the middle stays wide, subject to the stroke and recovery limits. The **Taper** preset uses its original sample-based ends whenever both lengths are zero. Set either length to replace that behavior. Edit a finished ink stroke with Width, or use Nodes on a finished Blob. The saved marks already include the taper.
+
+To keep a favorite, tap **Store** in Tune, then a number from 1 to 4. Storing into an occupied slot replaces it. **Back** cancels that choice. Tap an occupied number directly to recall the tool, color, opacity, diameter, smoothing, Steady, pressure response, end lengths and nib. You can keep two versions of Blob and switch between them. **Clear** followed by a number frees that slot. These actions leave existing marks and undo history alone.
 
 Favorites are local to the app on this device or browser origin. You can use them in another drawing. Neither the SVG nor the recovery log carries them. Removing app or browser data can remove favorites. A question mark means a slot could not be read. Try reopening Tune before replacing it.
 

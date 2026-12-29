@@ -4578,6 +4578,78 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed timed velocity in both directions, per-brush settings, pressure floor and recovery")
 
+    # Taper by measured distance even with just two pointer positions.
+    load(LEAF)
+    clean = export()
+    click("Brushes, Ink","Blob")
+    page.get_by_title(re.compile("^Tune")).click()
+    click("Ends")
+    nib_value("Start taper",0.5)
+    nib_value("End taper",1)
+    capture("taper-ends")
+    for w,h in ((360,760),(760,360),(568,320),(486,320)):
+        page.set_viewport_size(dict(width=w,height=h))
+        expect(page.locator("canvas")).to_have_attribute("width",str(w))
+        for label in ("Start taper","End taper","Nib angle","Nib roundness","Tune","Off","Done"):
+            expect(button(label)).to_be_in_viewport()
+            assert button(label).bounding_box()["width"] >= 44
+        capture(f"taper-ends-{w}")
+        click("Tune")
+        for label in ("Minimum pressure width","Speed response"):
+            expect(button(label)).to_be_in_viewport()
+            assert button(label).bounding_box()["width"] >= 44
+        click("Ends")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    click("Store","1","Off")
+    expect(button("End taper")).to_have_value("0")
+    click("1 Blob","Ends")
+    expect(button("End taper")).to_have_value("1")
+    click("Done","Brushes, Blob")
+    def flick(cancel=False):
+        page.evaluate("""cancel => {
+            const c = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",200],[cancel?"pointercancel":"pointerup",600]]) {
+                c.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:98,clientX:x,
+                    clientY:360,button:0,buttons:1,pressure:1}));
+            }
+        }""",cancel)
+    flick(True)
+    assert export() == clean
+    flick()
+    expect_red((203,366,235,255),(301,369,0,65),(401,369,0,65),(595,365,235,255))
+    tapered = export("taper-blob")
+    assert len(paths(tapered)) == 2 and paths(tapered)[1].endswith("Z")
+    click("Undo")
+    assert export() == clean
+    click("Redo")
+    reload()
+    assert export() == tapered
+    load(export(title=EDITABLE))
+    assert export() == tapered
+    click("Brushes, Ink")
+    page.get_by_title(re.compile("^Tune")).click()
+    click("1 Blob","Ends")
+    expect(button("Start taper")).to_have_value("0.5")
+    expect(button("End taper")).to_have_value("1")
+    click("Clear","1 Blob","Tune","Reset","Ends")
+    expect(button("Start taper")).to_have_value("0")
+    click("Done","Ink","Mirror")
+    page.get_by_title(re.compile("^Tune")).click()
+    click("Ends")
+    nib_value("End taper",1)
+    click("Done","Brushes, Ink")
+    drag(150,260,350,260)
+    expect_red((156,261,0,65),(344,262,235,255),(868,261,0,65),(680,262,235,255))
+    mirrored_ends = export()
+    assert len(paths(mirrored_ends)) == 4
+    click("Undo")
+    assert export() == tapered
+    click("Redo")
+    reload()
+    assert export() == mirrored_ends
+    print("Passed taper lengths, sparse Blob, cancel, both layouts, favorites, mirror and replay")
+
     # Steady holds the pen tip and attenuates fine alternating displacement.
     load(LEAF)
     clean = export()

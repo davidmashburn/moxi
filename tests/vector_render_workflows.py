@@ -102,6 +102,9 @@ def references():
                        '<path d="M200 280H600V440"/><path d="M600 440H200" stroke-dashoffset="48"/>'
                        '<path d="M200 440V280"/></g></g>'),
         "dash-butt": '<path fill="none" stroke="#125e98" stroke-width="8" stroke-dasharray="24 16" d="M200 200H710"/>',
+        "taper-blob": LEAF+'<g fill="#202332"><polygon points="200,302.9 300,293 400,293 600,302.9 '
+                      '600,305.1 400,315 300,315 200,305.1"/>'
+                      +''.join(f'<circle cx="{x}" cy="304" r="{r}"/>' for x,r in [(200,1.1),(300,11),(400,11),(600,1.1)])+'</g>',
         "dash-square": '<path fill="none" stroke="#125e98" stroke-width="8" stroke-dasharray="24 16" stroke-linecap="square" d="M200 200H710"/>',
         "dash-corners": '<path fill="none" stroke="#125e98" stroke-width="8" stroke-dasharray="24 16" stroke-dashoffset="12" d="M200 200H600V360H200Z"/>',
         "dash-import": ('<g fill="none" stroke="#125e98" stroke-width="8" stroke-dasharray="24 16">'

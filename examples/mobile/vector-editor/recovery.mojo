@@ -133,8 +133,10 @@ struct Recovery(Movable):
     def admit_curve(mut self, path: BezierPath) raises -> Bool:
         return self.admit(base.pen_payload_bytes(path))
 
-    def admit_mark(mut self, count: Int, layer: Int) -> Bool:
-        return self.admit(MARK_HEADER_BYTES+count*VERTEX_BYTES+(LAYER_SUFFIX_BYTES if layer else 0))
+    def admit_mark(mut self, count: Int, layer: Int, grouped: Bool = False) -> Bool:
+        # A group carries the layer in its own header and may have one angle byte.
+        var extra = symmetry_wire.HEADER+1 if grouped else (LAYER_SUFFIX_BYTES if layer else 0)
+        return self.admit(MARK_HEADER_BYTES+count*VERTEX_BYTES+extra)
 
     def admit_erase(mut self, count: Int) -> Bool:
         return not count or self.admit(1+4*count)

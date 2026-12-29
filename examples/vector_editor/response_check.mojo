@@ -1,6 +1,8 @@
 """Velocity, pressure, prediction, correction and preset response contracts."""
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkSample, InkBrush, BrushTip, LiveInk
+from moxi_vector.taper import Taper
+from moxi_vector.ink import InkVertex
 from moxi_vector.tilt import TiltState
 from moxi_vector.studio import Studio
 import response_panel as rp
@@ -117,7 +119,46 @@ def tilt_correction() raises:
     assert straight.points[8].x == 60 and straight.points[8].y == 120
 
 
+def taper_contracts() raises:
+    var line: List[InkVertex] = [InkVertex(0,0,10),InkVertex(60,80,20)]
+    var ends = Taper(20,30)
+    var sparse = line.copy()
+    assert ends.apply(sparse,4)
+    assert len(sparse) == 4 and sparse[0].width == 1 and sparse[3].width == 2
+    assert sparse[1].x == 12 and sparse[1].y == 16 and sparse[1].width == 12
+    assert sparse[2].x == 42 and sparse[2].y == 56 and sparse[2].width == 17
+    var dense = List[InkVertex]()
+    for distance in [0,0,10,20,45,70,85,100,100]:
+        var d = Float64(distance)
+        dense.append(InkVertex(0.6*d,0.8*d,10+d/10))
+    assert ends.apply(dense,15) and len(dense) == 9
+    for i in range(len(dense)):
+        var d = dense[i].x/0.6
+        assert abs(dense[i].width-(10+d/10)*ends.factor(d/100)) < 1e-10
+    var elbow: List[InkVertex] = [InkVertex(0,0,8),InkVertex(0,25,4),InkVertex(75,25,8)]
+    assert Taper(50,50).apply(elbow,6) and len(elbow) == 4
+    assert elbow[1].width == 2.2 and elbow[2].x == 25 and elbow[2].y == 25
+    var bounded = line.copy()
+    assert Taper(0,10).apply(bounded,2) and len(bounded) == 2
+    assert bounded[0].width == 10 and bounded[1].width == 2
+    var dot: List[InkVertex] = [InkVertex(0,0,10),InkVertex(0,0,4)]
+    assert not ends.apply(dot,4) and dot[0].width == 10 and dot[1].width == 4
+    _ = dot.pop()
+    assert not ends.apply(dot,4) and dot[0].width == 10
+    assert not Taper().apply(line,4) and not Taper(51,0).apply(line,4)
+    assert not Taper(0,-1).apply(line,4) and len(line) == 2 and line[1].width == 20
+    var long = List[InkVertex](capacity=65536)
+    for i in range(65536):
+        long.append(InkVertex(Float64(i),Float64(i%2),10))
+    var before = perf_counter_ns()
+    var changed = Taper(21,31).apply(long,65538)
+    var elapsed = perf_counter_ns()-before
+    assert changed and len(long) == 65538 and long[65537].width == 1
+    print("Taper 65536 vertices on lift us",Float64(elapsed)/1000,"capacity",long.capacity())
+
+
 def main() raises:
+    taper_contracts()
     tilt_correction()
     var responses = rp.Response()
     responses.action(rp.MINIMUM,0.5)

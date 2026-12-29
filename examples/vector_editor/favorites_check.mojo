@@ -1,5 +1,5 @@
 """Settings must round-trip independently of painting and document history."""
-from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum
+from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES
 import swatches as sw
 from response_panel import Response
 
@@ -67,6 +67,30 @@ def main() raises:
         var stabilized = Favorite.decode(item.encode())
         assert stabilized.response.steady and stabilized.encode() == item.encode()
         assert restored.tool == tool and restored.encode() == data
+        assert not restored.response.taper.enabled()
+        for steady in [False,True]:
+            item.response.steady = steady
+            item.response.taper.start = 50
+            item.response.taper.end = 13
+            var extended = item.encode()
+            assert len(extended) == TAPER_BYTES
+            var decoded = Favorite.decode(extended)
+            assert decoded.response.steady == steady and decoded.response.taper.start == 50
+            assert decoded.response.taper.end == 13 and decoded.encode() == extended
+            for k in range(TAPER_BYTES):
+                var broken = extended.copy()
+                broken[k] ^= 1
+                rejected(broken)
+            for k in [0,40,41]:
+                var invalid = extended.copy()
+                invalid[k] = 51
+                var sum = checksum(invalid,TAPER_BYTES)
+                for j in range(4):
+                    invalid[TAPER_BYTES-4+j] = UInt8((sum >> UInt32(j*8)) & 255)
+                rejected(invalid)
+            while len(extended):
+                _ = extended.pop()
+                rejected(extended)
         for i in range(BYTES):
             var bad = data.copy()
             bad[i] ^= 1

@@ -536,6 +536,7 @@ struct App(h.HostedApp):
     var showing_layers: Bool
     var showing_brushes: Bool
     var tilt: TiltState
+    var tuning_ends: Bool
     var tuning: Bool
     var favorites: favorites.Favorites
     var presets: List[BrushPreset]
@@ -650,6 +651,7 @@ struct App(h.HostedApp):
         self.paper_top = 0
         self.paper_bottom = 0
         self.wide_tune = False
+        self.tuning_ends = False
         self.compact_brushes = False
         self.recent = RecentInk(0, -1, 0, 0)
         self.prefix = InkPrefix(0, 0, 0, 0, -1, 0, 0)
@@ -2101,7 +2103,7 @@ struct App(h.HostedApp):
         if self.tuning:
             self.favorites.controls(left,y-Float32(150 if self.preset == BLOB_PRESET and not self.wide_tune else 50),
                                     rail,idle,CHROME,PANEL,PAPER,ACCENT)
-            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.preset == BLOB_PRESET,self.wide_tune)
+            self.presets[self.preset].response.controls(left,y,rail,idle,CHROME,PANEL,PAPER,ACCENT,self.preset == BLOB_PRESET,self.wide_tune,self.tuning_ends)
             return
         var lift = Float32(50 if self.compact_brushes else 0)
         var snap_height = Float32(50 if self.guides.enabled else 0)
@@ -2167,6 +2169,7 @@ struct App(h.HostedApp):
 
     def choose_brush(mut self, next_index: Int):
         self.tuning = False
+        self.tuning_ends = False
         self.rays.picking = False
         self.presets[self.preset].color = self.studio.color
         self.presets[self.preset].diameter = self.studio.diameter
@@ -2539,6 +2542,10 @@ struct App(h.HostedApp):
                 self.status = "Layer full · Turn off Below"
                 return False
             var profile = self.presets[self.preset].response
+            # Explicit end lengths replace the Taper preset’s sample-count falloff.
+            self.studio.tip = self.presets[self.preset].tip
+            if self.studio.tip == BrushTip.TAPER and profile.taper.enabled():
+                self.studio.tip = BrushTip.ROUND
             return (len(self.studio.marks) < log.MAX_MARKS
                     and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
                                           profile.speed,Float64(self.page.scale),profile.steady))
@@ -2731,6 +2738,23 @@ struct App(h.HostedApp):
         return True
 
     def commit(mut self):
+        if self.width_brush() and self.presets[self.preset].response.taper.enabled():
+            var limit = log.mark_capacity(self.studio.current_layer)
+            if self.mirror != Mirror.OFF:
+                limit = min(limit,self.mirror.source_limit())
+            if self.behind:
+                limit = min(limit,MAX_SOURCE)
+            if self.preset == BLOB_PRESET:
+                limit = min(limit,OUTLINE_POINTS)
+            # Do not spend the last journal bytes on optional shoulders.
+            var count = len(self.studio.live.points)
+            if count <= WIDTH_LIMIT:
+                limit = min(limit,WIDTH_LIMIT)
+            var grouped = self.behind or self.mirror != Mirror.OFF
+            if count < limit and not self.journal.admit_mark(min(limit,count+2),self.studio.current_layer,grouped):
+                limit = count
+            if self.presets[self.preset].response.taper.apply(self.studio.live.points,limit) and self.prefix.points:
+                self.invalidate_prefix()
         var fallback = self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET
         if fallback:
             if self.finish_brush_path(self.preset == BLOB_PRESET):
@@ -3854,14 +3878,21 @@ struct App(h.HostedApp):
                 self.studio.smooth = item.smooth
                 self.presets[item.tool].response = item.response
                 self.tuning = True
+        elif rp.ENDS <= Int(id) <= rp.CLEAR_ENDS and self.tuning and self.showing_brushes and self.width_brush():
+            if id == rp.ENDS:
+                self.tuning_ends = not self.tuning_ends
+                self.status = "Taper on lift" if self.tuning_ends else "Moxi Ink"
+            elif self.tuning_ends:
+                self.presets[self.preset].response.action(Int(id),x)
         elif ((id == rp.ANGLE or id == rp.ROUNDNESS) and self.tuning and self.showing_brushes
               and self.preset == BLOB_PRESET):
             self.presets[self.preset].response.action(Int(id),x)
         elif (rp.SHOW <= Int(id) <= rp.DONE or id == rp.STEADY) and self.showing_brushes and self.width_brush():
             if id == rp.SHOW or id == rp.DONE:
                 self.tuning = id == rp.SHOW
+                self.tuning_ends = False
                 self.status = self.favorites.refresh() if self.tuning else String("Moxi Ink")
-            elif self.tuning:
+            elif self.tuning and not self.tuning_ends:
                 self.presets[self.preset].response.action(Int(id),x)
         elif id == SMOOTH:
             self.studio.smooth = Float64(h.clamp(x, 0, 1))

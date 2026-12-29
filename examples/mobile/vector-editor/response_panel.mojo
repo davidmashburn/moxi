@@ -1,7 +1,12 @@
 """Pressure and nib controls. Only widths or the resulting outline enter the drawing."""
+from moxi_vector.taper import Taper
 from moxi_vector.nib import Nib
 from moxi import app_host as h
 
+comptime ENDS = 733
+comptime START_LENGTH = 734
+comptime END_LENGTH = 735
+comptime CLEAR_ENDS = 736
 comptime SHOW = 360
 comptime MINIMUM = 361
 comptime SPEED = 362
@@ -24,6 +29,7 @@ def impression(x: Float32, y: Float32, ux: Float32, uy: Float32, vx: Float32, vy
 
 
 struct Response(ImplicitlyCopyable):
+    var taper: Taper
     var minimum: Float64
     var speed: Float64
     var steady: Bool
@@ -31,6 +37,7 @@ struct Response(ImplicitlyCopyable):
     var roundness: Int
 
     def __init__(out self):
+        self.taper = Taper()
         self.minimum = 0.1
         self.speed = 0
         self.steady = False
@@ -52,6 +59,12 @@ struct Response(ImplicitlyCopyable):
             self.roundness = max(5,percent)
         elif id == STEADY:
             self.steady = not self.steady
+        elif id == START_LENGTH:
+            self.taper.start = (percent+1)//2
+        elif id == END_LENGTH:
+            self.taper.end = (percent+1)//2
+        elif id == CLEAR_ENDS:
+            self.taper = Taper()
         elif id == RESET:
             self = Self()
 
@@ -79,7 +92,7 @@ struct Response(ImplicitlyCopyable):
         h.control_state(ROUNDNESS,idle,False)
 
     def controls(self, left: Float32, y: Float32, span: Float32, idle: Bool,
-                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False):
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32, blob: Bool = False, wide: Bool = False, ends: Bool = False):
         var split = blob and wide
         var extra = Float32(100 if blob and not split else 0)
         var rail = min((span-8)/2,span-276) if split else span
@@ -93,6 +106,45 @@ struct Response(ImplicitlyCopyable):
             if split:
                 x += rail+8
                 rail = span-rail-8
+        # The split landscape pane can be just 268 points wide. Preserve
+        # a 44-point track for both sliders, including speed and pressure.
+        if rail < 276:
+            right = 60
+        var active = self.taper.enabled()
+        h.button(ENDS,x+rail-2*right-4,y+50,right,44,"Tune" if ends else "Ends","",h.STYLE_TOOL,
+                 accent if active else panel,chrome if active else paper,14)
+        h.control_state(ENDS,idle,ends)
+        h.button(DONE,x+rail-right,y+50,right,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
+        h.control_state(DONE,idle,False)
+        var track = rail-label-2*right-12
+        if ends:
+            h.text(4,x+4,y,label-4,44,String("Start ",self.taper.start,"%"),14,weight=h.WEIGHT_BOLD,color=paper)
+            h.text(5,x+4,y+50,label-4,44,String("End ",self.taper.end,"%"),14,weight=h.WEIGHT_BOLD,color=paper)
+            h.slider(START_LENGTH,x+label,y,track,44,"Start taper",Float32(self.taper.start)/50,accent,panel)
+            h.slider(END_LENGTH,x+label,y+50,track,44,"End taper",Float32(self.taper.end)/50,accent,panel)
+            h.button(CLEAR_ENDS,x+rail-right,y,right,44,"Off","",h.STYLE_TOOL,panel,paper,14)
+            for id in range(START_LENGTH,CLEAR_ENDS+1):
+                h.control_state(Int32(id),idle,False)
+            # A constant-pressure stroke, drawn left to right.
+            var u = x+rail-2*right
+            var w = right-12
+            var cy = y+22
+            var start = u+w*Float32(self.taper.start)/100
+            var end = u+w*(1-Float32(self.taper.end)/100)
+            var a = Float32(self.taper.factor(0))*9
+            var b = Float32(self.taper.factor(1))*9
+            h.path_begin()
+            h.path_move(u,cy-a)
+            h.path_line(start,cy-9)
+            h.path_line(end,cy-9)
+            h.path_line(u+w,cy-b)
+            h.path_line(u+w,cy+b)
+            h.path_line(end,cy+9)
+            h.path_line(start,cy+9)
+            h.path_line(u,cy+a)
+            h.path_close()
+            h.path_paint_rgba(accent)
+            return
         var pressure = String("Min " if compact else "Light pressure ",Int(100*self.minimum+0.5),"%")
         var mode = "Thin" if self.speed > 0 else "Bold" if self.speed < 0 else "Off"
         var speed = String("" if compact else "Fast · ",mode)
@@ -101,11 +153,10 @@ struct Response(ImplicitlyCopyable):
         h.text(4,x+4,y,label-4,44,pressure,14,weight=h.WEIGHT_BOLD,color=paper)
         h.text(5,x+4,y+50,label-4,44,speed,14,weight=h.WEIGHT_BOLD,color=paper)
         h.slider(MINIMUM,x+label,y,rail-label-2*right-12,44,"Minimum pressure width",Float32(self.minimum),accent,panel)
-        h.slider(SPEED,x+label,y+50,rail-label-right-8,44,"Speed response",Float32(0.5+self.speed*0.5),accent,panel)
+        h.slider(SPEED,x+label,y+50,track,44,"Speed response",Float32(0.5+self.speed*0.5),accent,panel)
         h.button(STEADY,x+rail-2*right-4,y,right,44,"Steady","",h.STYLE_TOOL,
                  accent if self.steady else panel,chrome if self.steady else paper,14)
         h.control_state(STEADY,idle,self.steady)
         h.button(RESET,x+rail-right,y,right,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
-        h.button(DONE,x+rail-right,y+50,right,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
-        for id in range(MINIMUM,DONE+1):
+        for id in range(MINIMUM,RESET+1):
             h.control_state(Int32(id),idle,False)
