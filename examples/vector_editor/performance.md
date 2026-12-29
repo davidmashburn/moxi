@@ -126,6 +126,10 @@ The same test reports **Harmony** for a linked HSL adjustment. In three local Ma
 
 **All paints** gathers the extra colors during the same scan. The benchmark selects 999,999 single-point marks and one bordered path with six gradient stops, then replaces just four occurrences on that path. In three local Mac runs with assertions, building and scanning the map took 14.74–15.90 ms total. Switching between three main and five combined colors averaged 10–11 ns over 10,000 switches. Validating the million slots and applying the four changes took 2.33–2.70 ms. History charged 120 bytes and the contiguous journal entry used 44 bytes. The slot map itself uses a million bytes. This sparse edit does not estimate throughput for a canvas full of gradients or measure iPad frame times.
 
+The same command also checks a dense selection of 65,536 bordered paths, each with six gradient stops. Across three runs, the scan took 7.63–8.00 ms over 28 slices. Changing all 458,752 occurrences took 12.26–12.62 ms synchronously. History charged 1,835,096 bytes, with a 32-byte command for three colors and one contiguous range. This commit alone exceeded a 120 Hz frame budget.
+
+**Limit** precomputes the color choices after the palette scan. The largest table has 32 × 32 one-byte entries, plus the colors, and construction uses a temporary 32 × 32 distance matrix. For a million contiguous marks in 32 shades, preparing the table took 21–22 µs across three runs. Switching counts averaged 53 ns per update over 10,000 changes. Applying the two-color result took 4.49–4.51 ms, with 3,750,320 bytes charged to history and a 206-byte journal record. These Mac measurements exclude rendering and disk I/O.
+
 On drawings of at least 1,000 marks, Palette can isolate a span of up to 16 positions on the active layer. Marks between the first and last selected objects draw again in their original order. The layer ranges outside that span can stay cached. Dispersed selections still use sliced redraws. When four busy ranges compete for three images around a transparency group, Ink redraws that active group.
 
 ### Repeating a small gesture over existing artwork

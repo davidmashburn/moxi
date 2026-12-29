@@ -104,6 +104,14 @@ Drag a **Box** or **Lasso** around the artwork and tap **Palette** (**RGB** on a
 
 By default Palette changes each mark’s main color, including the first stop of a gradient. If the selection has borders or gradients, tap **All paints** (**Paints** on narrow screens) to include every border and stop. Each use counts, even a transparent stop. A red fill with a red border counts twice. The new rows follow the main colors. Tap again to leave the extra paints out. Switching back brings back their edits and pins. If including them would exceed 32 colors, the switch shows **Over 32** and your main-color changes stay intact.
 
+### Limit the selection to fewer colors
+
+Pin any colors you need to keep. Choose **Limit** to try one fewer color. Drag **Color count** or tap **Fewer** and **More** to see different palettes. The strip shows the colors you’ll keep. Each distinct pinned color reserves one place, and other rows can use it too. **Limit** is disabled when every remaining color is required or only one is left.
+
+Ink chooses from your pending replacements. At each step it adds the color that most reduces the total squared distance in Oklab. Repeated uses count more, regardless of shape size or opacity. **All paints** includes border and stop colors in that calculation. A gradient still blends between the resulting stops, so the number of colors on screen can exceed the setting.
+
+**Reset** inside Limit restores the replacements you had when you entered. **Back** keeps the new assignments and lets you refine individual rows. **Apply** commits one edit. **Cancel** discards the whole palette preview.
+
 ### Shift several colors together
 
 Choose **Adjust** to change all unpinned replacements. **Hue** rotates them up to 180° in either direction. Increasing **Saturation** moves each chromatic color toward full saturation. Decreasing it moves toward gray. **Lightness** moves toward white or black. For example, halfway to white takes a 20% lightness to 60%. Grays stay neutral. These are relative HSL adjustments in display RGB.

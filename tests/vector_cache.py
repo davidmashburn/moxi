@@ -748,33 +748,37 @@ def exercise(page, args):
             b'<stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs>')
     edged = (b'<path d="M180 254H700V380H180Z" fill="url(#r)" stroke="#00ff00" stroke-width="16" '
              b'stroke-linejoin="round" stroke-linecap="round"/>')
-    open_drawing(SVG+ramp+dots+clip+edged+dots+b'</g></svg>')
-    page.wait_for_function("n => gridPaints >= n",arg=2*total)
-    button("Edit").click()
-    button("Box").click()
-    page.mouse.move(155,270)
-    page.mouse.down()
-    page.mouse.move(520,407,steps=5)
-    page.mouse.up()
-    expect(button("Apply · 1")).to_be_visible()
-    page.evaluate("gridPaints=0")
-    button("Palette").click()
-    page.wait_for_function("n => gridPaints >= n",arg=2*total)
-    counts()
-    page.evaluate("gridPaints=gridClears=0")
-    for action,left,right in (("All paints",255,127),("Cycle colors",127,255),("Original",255,127),
-                              ("Preview",127,255),("All paints",127,127),("All paints",127,255)):
-        button(action).click()
+    for clipped in (False,True):
+        open_drawing(SVG+ramp+dots+(clip if clipped else b"<g>")+edged+dots+b'</g></svg>')
+        page.wait_for_function("n => gridPaints >= n",arg=2*total)
+        button("Edit").click()
+        button("Box").click()
+        page.mouse.move(155,270)
+        page.mouse.down()
+        page.mouse.move(520,407,steps=5)
+        page.mouse.up()
+        expect(button("Apply · 1")).to_be_visible()
+        page.evaluate("gridPaints=0")
+        button("Palette").click()
+        page.wait_for_function("n => gridPaints >= n",arg=2*total)
         counts()
-        observed = page.evaluate("""() => {
-            const ctx = document.querySelector('canvas').getContext('2d');
-            const r = x => ctx.getImageData(x,370,1,1).data[0];
-            return [r(195), r(490), r(650), gridPaints, gridClears];
-        }""")
-        assert all(abs(a-b)<=1 for a,b in zip(observed[:3],[left,right,255])), (action,observed)
-        assert observed[3:] == [0,0], (action,observed)
-    button("Cancel").click()
-    print("Clipped all-paint preview retains the background and respects the clip")
+        page.evaluate("gridPaints=gridClears=0")
+        dark = 127 if clipped else 0
+        for action,left,right in (("All paints",255,dark),("Cycle colors",dark,255),("Original",255,dark),
+                                  ("Preview",dark,255),("All paints",dark,dark),("All paints",dark,255),
+                                  ("Pin",dark,255),("Limit",dark,dark),("Fewer",dark,dark),
+                                  ("Original",255,dark),("Preview",dark,dark),("Reset",dark,255)):
+            button(action).click()
+            counts()
+            observed = page.evaluate("""() => {
+                const ctx = document.querySelector('canvas').getContext('2d');
+                const r = x => ctx.getImageData(x,370,1,1).data[0];
+                return [r(195), r(490), r(650), gridPaints, gridClears];
+            }""")
+            assert all(abs(a-b)<=1 for a,b in zip(observed[:3],[left,right,255 if clipped else right])), (action,observed)
+            assert observed[3:] == [0,0], (action,observed)
+        button("Cancel").click()
+        print("Palette and Limit retained the background, clipped",clipped)
 
     # Two selected paths straddle an unselected green bar. The bar must
     # still cover red and stay underneath blue through every adjustment.

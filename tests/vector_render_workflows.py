@@ -328,6 +328,11 @@ def references():
                     '<rect x="500" y="100" width="180" height="120" fill="yellow"/>'
                     '<line x1="510" y1="330" x2="680" y2="330" stroke="cyan" opacity="0.5019607843137255" stroke-width="16" stroke-linecap="round"/>'
                     '<rect x="800" y="100" width="120" height="100" fill="#444444"/>'),
+        "limit": ('<rect x="100" y="100" width="130" height="200" fill="#ff0000"/>'
+                  '<rect x="240" y="100" width="130" height="200" fill="#0000ff"/>'
+                  '<rect x="380" y="100" width="130" height="200" fill="#ff0000"/>'
+                  '<rect x="520" y="100" width="130" height="200" fill="#0000ff" opacity=".5019607843137255"/>'
+                  '<rect x="800" y="100" width="100" height="200" fill="#e01310"/>'),
         "all-paints": ('<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
                        '<stop offset="0" stop-color="#660066"/><stop offset=".5" stop-color="#0000ff" stop-opacity="0"/>'
                        '<stop offset="1" stop-color="#ff0000"/></linearGradient></defs>'

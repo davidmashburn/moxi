@@ -505,7 +505,7 @@ struct App(h.HostedApp):
     var redraw: Optional[rd.RedrawPanel]
     var simplify_draft: Optional[simple.SimplifyPanel]
     var cycling: Optional[HitProbe]
-    var palette: Optional[palette_ui.PalettePanel]
+    var palette: Optional[OwnedPointer[palette_ui.PalettePanel]]
     var bucket: Optional[OwnedPointer[bk.BucketPanel]]
     var builder: Optional[bu.Builder]
     var mixing: Optional[mix_ui.MixPanel]
@@ -698,10 +698,10 @@ struct App(h.HostedApp):
             except:
                 self.cancel()
                 self.status = "Cannot simplify this path"
-        if self.palette and not self.palette.value().mapping.ready():
+        if self.palette and not self.palette.value()[].mapping.ready():
             try:
-                self.studio.scan_palette(self.selection.result.slots,self.palette.value().mapping)
-                keep_loading = keep_loading or not self.palette.value().mapping.ready()
+                self.studio.scan_palette(self.selection.result.slots,self.palette.value()[].mapping)
+                keep_loading = keep_loading or not self.palette.value()[].mapping.ready()
             except:
                 self.palette = None
                 self.status = "Choose up to 32 colors"
@@ -949,7 +949,7 @@ struct App(h.HostedApp):
         elif self.builder:
             title = self.builder.value().title()
         elif self.palette:
-            title = self.palette.value().title()
+            title = self.palette.value()[].title()
         elif self.mixing:
             title = self.mixing.value().title()
         elif self.path_type:
@@ -1111,7 +1111,7 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.palette:
-            self.palette.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            self.palette.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.mixing:
@@ -1468,8 +1468,8 @@ struct App(h.HostedApp):
                         positioned.x += positioned.scale*Float32(delta.x)
                         positioned.y += positioned.scale*Float32(delta.y)
                     var displayed = mark.color
-                    if not exporting and self.palette and not self.palette.value().original:
-                        displayed = self.palette.value().mapping.paint(layer.slots[pos],mark.color)
+                    if not exporting and self.palette and not self.palette.value()[].original:
+                        displayed = self.palette.value()[].mapping.paint(layer.slots[pos],mark.color)
                     if sculpting:
                         positioned.preview_stroke(self.redraw.value().stroke,mark.color,wire)
                     elif reducing:
@@ -1479,8 +1479,8 @@ struct App(h.HostedApp):
                     elif mark.curve >= 0:
                         var style = self.studio.path_paint(layer.slots[pos])
                         style.color = displayed
-                        if not exporting and self.palette and not self.palette.value().original:
-                            self.palette.value().mapping.preview(layer.slots[pos],style.outline,style.ramp)
+                        if not exporting and self.palette and not self.palette.value()[].original:
+                            self.palette.value()[].mapping.preview(layer.slots[pos],style.outline,style.ramp)
                         if not exporting and not self.sampler and self.paint_draft and self.paint_draft.value().slot == layer.slots[pos]:
                             style = self.paint_draft.value().value
                         if (not exporting and self.mixing and self.mixing.value().showing()
@@ -1832,7 +1832,7 @@ struct App(h.HostedApp):
             if clipped:
                 h.pop_clip()
         else:
-            var end = self.palette.value().stop if self.palette else before+1
+            var end = self.palette.value()[].stop if self.palette else before+1
             _ = self.paint_range(index,index+1,before,False,inside,finish=end)
 
     def paint_inserted(self, index: Int, before: Int, var start: Int, count: Int, limited: Bool) -> Int:
@@ -1853,8 +1853,8 @@ struct App(h.HostedApp):
         # span can include intervening unselected marks in the same order.
         var active = self.studio.current_layer
         var stop = len(self.studio.layers)
-        var before = self.palette.value().first if self.palette else paint_position(self.studio.layers[active].slots,slot)
-        var resume = self.palette.value().stop if self.palette else (before if self.bucket else before+1)
+        var before = self.palette.value()[].first if self.palette else paint_position(self.studio.layers[active].slots,slot)
+        var resume = self.palette.value()[].stop if self.palette else (before if self.bucket else before+1)
         var after = len(self.studio.layers[active].slots)-resume
         var lower = 0
         var upper = 0
@@ -1973,7 +1973,7 @@ struct App(h.HostedApp):
             self.pending_epoch = self.layer_epoch
             self.cache_upper = self.expensive_upper_stack(index+1)
         self.uncached_blob = -1
-        if self.bucket or (self.stamps and self.stamps.value()[].replacing) or (self.palette and self.palette.value().first >= 0):
+        if self.bucket or (self.stamps and self.stamps.value()[].replacing) or (self.palette and self.palette.value()[].first >= 0):
             self.paint_isolated(self.selection.result.slots[0],index)
             return
         if self.paint_draft or self.contour_draft or self.width_draft or self.knife or self.redraw or self.anchors_draft or self.simplify_draft:
@@ -3499,9 +3499,9 @@ struct App(h.HostedApp):
             if (self.selection.enabled and not self.selection.pending and not self.selection.merging
                     and self.journal.writable() and self.selected_slot() >= 0):
                 try:
-                    self.palette = palette_ui.PalettePanel(
-                        self.studio,self.selection.result.slots,len(self.studio.marks)>=UPPER_CACHE_THRESHOLD)
-                    if self.palette.value().first >= 0:
+                    self.palette = OwnedPointer(palette_ui.PalettePanel(
+                        self.studio,self.selection.result.slots,len(self.studio.marks)>=UPPER_CACHE_THRESHOLD))
+                    if self.palette.value()[].first >= 0:
                         self.layer_epoch += 1
                 except:
                     self.status = "Choose an editable selection"
@@ -4336,20 +4336,20 @@ struct App(h.HostedApp):
         if id == palette_ui.CANCEL:
             self.cancel()
             return
-        if not self.palette.value().mapping.ready():
+        if not self.palette.value()[].mapping.ready():
             return
         if id != palette_ui.APPLY:
-            if self.palette.value().action(id,x):
-                if self.palette.value().first >= 0:
+            if self.palette.value()[].action(id,x):
+                if self.palette.value()[].first >= 0:
                     self.batch_dirty = True
                 else:
                     self.layer_epoch += 1
             return
-        if not self.journal.writable() or not self.palette.value().mapping.changed():
+        if not self.journal.writable() or not self.palette.value()[].mapping.changed():
             return
         try:
             ref slots = self.selection.result.slots
-            ref mapping = self.palette.value().mapping
+            ref mapping = self.palette.value()[].mapping
             var command = color_wire.encode_palette(slots,mapping)
             if self.journal.admit(len(command)):
                 if self.studio.remap(slots,mapping):

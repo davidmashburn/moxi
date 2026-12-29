@@ -1,5 +1,6 @@
 """Assign several source colors in one reversible edit."""
 from moxi import app_host as h
+from moxi_vector.color_limit import ColorLimit, can_limit
 from moxi_vector.harmony import Harmony
 from moxi_vector.visibility import paint_position
 from moxi_vector.palette import Palette
@@ -22,6 +23,10 @@ comptime LIGHTNESS = 598
 comptime SCOPE = 599
 comptime BACK = 600
 comptime EXTRAS = 652
+comptime LIMIT = 653
+comptime QUANTITY = 654
+comptime FEWER = 655
+comptime MORE = 656
 comptime SHORT_SPAN = 16
 
 
@@ -30,6 +35,7 @@ struct PalettePanel(Movable):
     var index: Int
     var original: Bool
     var harmony: Optional[Harmony]
+    var reduction: Optional[ColorLimit]
     var single: Bool
     var first: Int
     var stop: Int
@@ -39,6 +45,7 @@ struct PalettePanel(Movable):
         self.index = 0
         self.original = False
 
+        self.reduction = None
         self.harmony = None
         self.single = False
         self.first = -1
@@ -55,6 +62,9 @@ struct PalettePanel(Movable):
     def title(self) -> String:
         if not self.mapping.ready():
             return String("Reading colors…")
+        if self.reduction:
+            ref limit = self.reduction.value()
+            return String("Limit · ",limit.count," of ",len(limit.colors)," colors")
         if self.harmony:
             if self.single:
                 return String("Adjust color ",self.index+1)
@@ -65,6 +75,23 @@ struct PalettePanel(Movable):
     def action(mut self, id: Int, x: Float32) -> Bool:
         if id == COMPARE:
             self.original = not self.original
+            return True
+        if self.reduction:
+            if id == BACK:
+                self.reduction = None
+                return False
+            ref limit = self.reduction.value()
+            var count = limit.count
+            if id == FEWER or id == MORE:
+                count += -1 if id == FEWER else 1
+            elif id == QUANTITY and x >= 0 and x <= 1:
+                count = limit.minimum+Int(x*Float32(len(limit.colors)-limit.minimum)+0.5)
+            elif id == RESET:
+                count = len(limit.colors)
+            else:
+                return False
+            limit.update(self.mapping,count)
+            self.original = False
             return True
         if self.harmony:
             if id == BACK:
@@ -87,6 +114,12 @@ struct PalettePanel(Movable):
             else:
                 return False
             change.update(self.mapping,self.index if self.single else -1)
+            self.original = False
+            return True
+        if id == LIMIT and can_limit(self.mapping):
+            var limit = ColorLimit(self.mapping)
+            limit.update(self.mapping,len(limit.colors)-1)
+            self.reduction = limit^
             self.original = False
             return True
         if id == ADJUST and self.mapping.unlocked():
@@ -121,7 +154,9 @@ struct PalettePanel(Movable):
         if not self.mapping.ready():
             h.button(CANCEL,x,bottom+8,rail,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
             return
-        if self.harmony:
+        if self.reduction:
+            self.limits(x,bottom,rail,chrome,panel,paper,accent)
+        elif self.harmony:
             self.adjustments(x,bottom,rail,chrome,panel,paper,accent)
         else:
             self.assignments(x,bottom,rail,chrome,panel,paper,accent)
@@ -131,6 +166,26 @@ struct PalettePanel(Movable):
                  h.STYLE_TOOL,panel,paper,14)
         h.button(APPLY,x+2*step,bottom+8,step-4,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY,writable and self.mapping.changed(),False)
+
+    def limits(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+               panel: UInt32, paper: UInt32, accent: UInt32):
+        ref limit = self.reduction.value()
+        var y = bottom-98
+        h.rect(x-8,y-42,rail+16,196,12,chrome)
+        var swatch = rail/Float32(limit.count)
+        for i in range(limit.count):
+            h.rect(x+Float32(i)*swatch,y-34,swatch-1,24,3,limit.colors[i] | 255)
+        var width = len(limit.colors)-limit.minimum
+        var fraction = Float32(limit.count-limit.minimum)/Float32(width)
+        h.text(8,x,y,110,44,String("Colors ",limit.count),14,color=paper)
+        h.slider(QUANTITY,x+96,y,rail-96,44,"Color count",fraction,accent,panel)
+        var step = (rail+4)/4
+        h.button(BACK,x,y+52,step-4,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+        h.button(FEWER,x+step,y+52,step-4,44,"Fewer","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(FEWER,limit.count>limit.minimum,False)
+        h.button(MORE,x+2*step,y+52,step-4,44,"More","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(MORE,limit.count<len(limit.colors),False)
+        h.button(RESET,x+3*step,y+52,step-4,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
 
     def adjustments(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                     panel: UInt32, paper: UInt32, accent: UInt32):
@@ -174,7 +229,7 @@ struct PalettePanel(Movable):
         h.text(5,cx-20,y,40,44,"→",20,align=h.ALIGN_CENTER,color=paper)
         h.button(COLOR,cx+21,y,44,44,"Replacement color","",h.STYLE_COLOR_WELL,row.target | 255,paper,0)
         h.control_state(COLOR,not row.pinned,False)
-        var step = (rail+4)/Float32(5 if self.mapping.available else 4)
+        var step = (rail+4)/Float32(6 if self.mapping.available else 5)
         h.button(PIN,x,y+52,step-4,44,"Unpin" if row.pinned else "Pin","",h.STYLE_TOOL,
                  accent if row.pinned else panel,chrome if row.pinned else paper,14)
         h.control_state(PIN,True,row.pinned)
@@ -183,11 +238,13 @@ struct PalettePanel(Movable):
         h.button(RESET,x+2*step,y+52,step-4,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
         h.button(ADJUST,x+3*step,y+52,step-4,44,"Adjust","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(ADJUST,self.mapping.unlocked()>0,False)
+        h.button(LIMIT,x+4*step,y+52,step-4,44,"Limit","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(LIMIT,can_limit(self.mapping),False)
         if self.mapping.available:
             var active = self.mapping.extended()
             var label = String("All paints" if step >= 88 else "Paints")
             if self.mapping.overflow:
                 label = "Over 32" if step >= 78 else ">32"
-            h.button(EXTRAS,x+4*step,y+52,step-4,44,label,"",h.STYLE_TOOL,
+            h.button(EXTRAS,x+5*step,y+52,step-4,44,label,"",h.STYLE_TOOL,
                      accent if active else panel,chrome if active else paper,14)
             h.control_state(EXTRAS,not self.mapping.overflow,active)

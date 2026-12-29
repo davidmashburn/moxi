@@ -7,6 +7,7 @@ from recovery import Recovery
 from color_wire import ALL_PAINT_SLOTS, ALL_PAINT_RANGES
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, COLOR_UNIFORM, COLOR_MIXED, COLOR_RUNS, COLOR_BUDGET_WORDS
+from moxi_vector.color_limit import ColorLimit, can_limit, Lab
 from moxi_vector.harmony import Harmony, adjust_rgb
 from moxi_vector.palette import Palette, PALETTE_SLICE, MAX_SWATCHES
 from color_wire import encode_palette, PALETTE_SLOTS, PALETTE_RANGES
@@ -364,8 +365,115 @@ def sparse_paints() raises:
     assert full.rows[0].pinned and many.remap(slots,full) and many.marks[0].color == 0x995500FF
 
 
+def dense_paints(n: Int) raises:
+    var book = Studio()
+    var slots = List[Int](capacity=n)
+    for i in range(n):
+        slots.append(i)
+        shaded(book)
+    var before = book.path_paint(0)
+    var start = perf_counter_ns()
+    var map = Palette(0,book.revision,n,slots)
+    var slices = 0
+    while not map.ready():
+        book.scan_palette(slots,map)
+        slices += 1
+    map.switch_paints()
+    var scanned = perf_counter_ns()
+    assert map.rows[0].count == 3*n and map.rows[1].count == 2*n and map.rows[2].count == 2*n
+    map.rotate()
+    var data = encode_palette(slots,map)
+    var t = perf_counter_ns()
+    assert book.remap(slots,map)
+    var applied = perf_counter_ns()
+    assert book.color_cost == 22+7*n and len(data) == 32
+    for i in range(n):
+        var p = book.path_paint(i)
+        assert p.color == 0x11AA77AA and p.outline == 0x0000FFFF and p.ramp.end == 0x11AA77FF
+        assert p.ramp.stops.colors[0] == 0x112233FF and p.ramp.stops.colors[3] == 0x11AA77FF
+        assert p.ramp.stops.fades == before.ramp.stops.fades
+    print("Dense paints",n,"scan us",(scanned-start)//1000,"slices",slices,
+          "apply us",(applied-t)//1000,"history bytes",book.color_cost*4,"wire bytes",len(data))
+    book.undo()
+    for i in range(n):
+        assert book.path_paint(i).ramp == before.ramp and book.path_paint(i).outline == before.outline
+    decode_colors(book,data)
+    assert book.path_paint(n-1).ramp.end == 0x11AA77FF
+
+
+def limit_test(n: Int) raises:
+    # CSS Color reference values for sRGB primaries and neutral endpoints.
+    var red = Lab(0xFF000000)
+    assert abs(red.light-0.62795536) < 1e-6 and abs(red.a-0.22486306) < 1e-6
+    assert abs(red.b-0.12584630) < 1e-6 and abs(Lab(0).distance2(Lab(0xFFFFFF00))-1) < 1e-6
+    var book = fixture(n,True)
+    var slots = List[Int](capacity=n)
+    for i in range(n):
+        slots.append(i)
+        book.marks[i].color = (UInt32(i%MAX_SWATCHES)*0x08000000) | UInt32(i%256)
+    var map = Palette(0,book.revision,n,slots)
+    while not map.ready():
+        book.scan_palette(slots,map)
+    assert can_limit(map)
+    var start = perf_counter_ns()
+    var limit = ColorLimit(map)
+    var ready = perf_counter_ns()
+    assert limit.count == MAX_SWATCHES and limit.minimum == 1
+    var checksum = UInt64(0)
+    for i in range(10000):
+        limit.update(map,1+(i*17)%MAX_SWATCHES)
+        checksum += UInt64(map.rows[0].target)
+    var adjusted = perf_counter_ns()
+    for count in range(1,MAX_SWATCHES+1):
+        limit.update(map,count)
+        var used = UInt32(0)
+        for row in map.rows:
+            used |= UInt32(1) << (row.target >> 27)
+        var distinct = 0
+        for i in range(MAX_SWATCHES):
+            distinct += Int((used >> UInt32(i)) & 1)
+        assert distinct == count
+    assert not map.changed()
+    limit.update(map,2)
+    var data = encode_palette(slots,map)
+    var t = perf_counter_ns()
+    assert book.remap(slots,map)
+    var elapsed = perf_counter_ns()-t
+    print("Limit",n,"prepare us",(ready-start)//1000,"adjust ns",(adjusted-ready)//10000,
+          "apply us",elapsed//1000,"history bytes",book.color_cost*4,"wire bytes",len(data),"checksum",checksum)
+    for i in range(n):
+        assert book.marks[i].color == (map.rows[i%MAX_SWATCHES].target | UInt32(i%256))
+    book.undo()
+    decode_colors(book,data)
+    assert book.marks[n-1].color == (map.rows[(n-1)%MAX_SWATCHES].target | UInt32((n-1)%256))
+    for i in range(MAX_SWATCHES):
+        map.rows[i].pinned = True
+    assert not can_limit(map)
+    map.rows[0].pinned = False
+    assert not can_limit(map)  # another pinned row already holds this replacement
+    map.rows[0].target = 0xFE000000
+    assert can_limit(map)
+    var fixed = ColorLimit(map)
+    assert fixed.minimum == 2 and len(fixed.colors) == 3
+    fixed.update(map,0)
+    assert fixed.count == 2 and not can_limit(map)
+    fixed.update(map,40)
+    assert fixed.count == 3 and map.rows[0].target == 0xFE000000
+    # Equally weighted pair breaks ties in row order. One extra use reverses it.
+    for i in range(MAX_SWATCHES):
+        map.rows[i].target = 0xFF000000 if i%2 else 0x0000FF00
+        map.rows[i].pinned = False
+    var tie = ColorLimit(map)
+    assert tie.colors[0] == 0x0000FF00
+    map.rows[1].count += 1
+    var weighted = ColorLimit(map)
+    assert weighted.colors[0] == 0xFF000000
+
+
 def main() raises:
     var n = 1000000 if len(argv()) > 1 and argv()[1] == "--million" else 256
+    limit_test(n)
+    dense_paints(65536 if n > 256 else 256)
     sparse_paints()
     paint_test(n)
     color_math()

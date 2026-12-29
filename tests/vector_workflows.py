@@ -2678,6 +2678,61 @@ def exercise(page, args):
     assert export() == result
     print("Passed all paints, border, invisible stop, preview, compact controls and replay")
 
+    # Limit pending colors. Keep pinned warm and cool inks, including the
+    # blue well chosen by hand before reducing the rest of the selection.
+    limited = (SVG+b'<rect x="100" y="100" width="130" height="200" fill="#ff0000"/>'
+        b'<rect x="240" y="100" width="130" height="200" fill="#111177"/>'
+        b'<rect x="380" y="100" width="130" height="200" fill="#e01310"/>'
+        b'<rect x="520" y="100" width="130" height="200" fill="#3311ef" opacity=".5019607843137255"/>'
+        b'<rect x="800" y="100" width="100" height="200" fill="#e01310"/></svg>')
+    load(limited)
+    initial = export()
+    click("Edit","Box")
+    drag(75,130,690,395)
+    click("Palette","Limit")
+    expect(button("More")).to_be_enabled()
+    click("More")
+    expect(button("Apply")).to_be_disabled()
+    expect(button("More")).to_be_disabled()
+    slider("Color count",.01)
+    expect(button("Fewer")).to_be_disabled()
+    click("Reset","Back","Pin","Next")
+    button("Replacement color").fill("#0000ff")
+    click("Pin","Limit","Fewer")
+    expect(button("Fewer")).to_be_disabled()
+    expect_red((150,230,255,255),(280,230,0,0),(460,230,255,255),(620,230,126,128),(840,230,224,224))
+    click("Original")
+    expect_red((280,230,17,17),(460,230,224,224))
+    click("Preview","More","More","Back")
+    expect(button("Replacement color")).to_have_value("#0000ff")
+    expect(button("Unpin")).to_be_enabled()
+    click("Limit","Fewer","Back")
+    expect(button("Limit")).to_be_disabled()
+    click("Cancel")
+    assert export() == initial
+    page.set_viewport_size(dict(width=360,height=700))
+    click("RGB","Pin","Next")
+    button("Replacement color").fill("#0000ff")
+    click("Pin","Limit")
+    button("Color count").fill("0")
+    expect(button("Fewer")).to_be_disabled()
+    capture("limit-compact")
+    click("Apply")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Clear")
+    result = export("limit")
+    colors = ET.fromstring(result).findall(".//{*}path")
+    assert [p.get("fill") for p in colors] == ["rgb(255,0,0)","rgb(0,0,255)"]*2+["rgb(224,19,16)"]
+    assert math.isclose(float(colors[3].get("opacity")),128/255)
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    load(export(title=EDITABLE))
+    assert export()==result
+    print("Passed limited palettes, protected colors, manual edits, count scrub, replay and re-import")
+
     # Relative HSL starts from the pending replacements on each visit.
     harmony = (SVG + b'<rect fill="#ff0000" x="100" y="100" width="220" height="200"/>'
         b'<rect fill="#00ff00" x="260" y="200" width="180" height="160"/>'
