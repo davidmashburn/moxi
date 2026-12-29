@@ -408,3 +408,11 @@ On an Apple M4, `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/s
 | 12 | 193 | 550 / 1,121 | 540 / 914 |
 
 With `MOXI_BENCH_SPIRAL=1`, the native app ABI test sends 4,096 drag updates for a twelve-turn coil, varying the radius from 140 to 155 points and requesting a frame after every update. Across nine runs, median process CPU time for the full loop was 19.0 ms (range 16.0–20.8 ms). The test counts emitted cubics and checks that the preview stays out of history. It skips host rasterization, storage and display. Neither measurement captures iPad input latency.
+
+### Reusable pressure profiles
+
+Each of the four profile preferences uses 14–254 payload bytes, including the version and checksum. The library reads them when opened and checks a chosen slot again before use. Saving measures the current stroke and fits at most 62 pairs of 16-bit distances and widths. Ink checks the width at every original and stored knot. The difference is linear between those knots, so the maximum deviation across the complete saved envelope is at most 0.5% of peak width. The fitter can refuse a profile even if another choice of knots could fit.
+
+Run `mojo run -j 2 -O3 -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/profile_check.mojo` for two 32,768-sample triangular waves. The 62-knot case filled 254 bytes and the 63-knot case was refused. In nine local Apple M4 runs the median times to fit and encode the normalized input or refuse it were 2.69 ms and 5.97 ms respectively.
+
+A separate comparison alternated two fitters 11 times with browser tests running. Rescanning the whole stroke after each split took median times of 15.76 and 15.80 ms. Skipping completed intervals took 3.25 and 7.22 ms. The fitters also agreed on all knot values for 269 generated waves and refused the same 731 others. Those synthetic counts do not estimate acceptance for artists’ strokes. Timings exclude source capture, device storage, UI and rendering.

@@ -19,6 +19,7 @@ import opacity_panel as op
 import trim_panel as trim_ui
 import cut_wire
 import trim_wire
+import profile_panel as profiles
 import width_panel as wp
 import dash_panel as dp
 import contour_panel as contour
@@ -1009,6 +1010,8 @@ struct App(h.HostedApp):
             title = self.simplify_draft.value().title()
         elif self.paint_draft:
             title = self.paint_draft.value().title()
+        elif self.width_draft and self.width_draft.value().library:
+            title = self.width_draft.value().library.value().message
         elif self.width_draft and self.width_draft.value().trimming:
             ref trim = self.width_draft.value().trimming.value()
             title = trim.title()
@@ -4725,6 +4728,8 @@ struct App(h.HostedApp):
 
     def width_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool, end: Bool, cancel: Bool):
         ref draft = self.width_draft.value()
+        if draft.library:
+            return
         var inset = Float32(52) if draft.trimming else draft.inset
         if begin and not self.paper_top <= y < self.paper_bottom-inset:
             return
@@ -4743,10 +4748,22 @@ struct App(h.HostedApp):
             self.refresh_path_preview()
 
     def width_action(mut self, id: Int, x: Float32):
+        ref draft = self.width_draft.value()
+        if draft.library:
+            if id == profiles.BACK:
+                draft.library = None
+                return
+            var recalled = draft.library.value().action(id,draft.preview)
+            if recalled:
+                draft.library = None
+                draft.recalled = recalled.take()
+                draft.number = id-profiles.FIRST+1
+                draft.action(wp.RECALL,0,self.studio.marks[draft.edit.slot].points,self.width_stamp)
+                self.refresh_path_preview()
+            return
         if id == wp.CANCEL:
             self.cancel()
             return
-        ref draft = self.width_draft.value()
         if draft.drag:
             return
         if draft.trimming:
@@ -4786,6 +4803,9 @@ struct App(h.HostedApp):
             return
         if id == trim_ui.SHOW and not len(draft.baseline) and draft.distinct and not draft.changed:
             draft.trimming = trim_ui.TrimPanel()
+            return
+        if id == profiles.SHOW and draft.available and draft.distinct:
+            draft.library = profiles.Library()
             return
         if id == wp.CAPTURE and draft.available and draft.distinct:
             try:

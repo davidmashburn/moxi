@@ -1,4 +1,5 @@
 """Preview one bounded pressure profile in paint order, separate from author ink."""
+import profile_panel as profiles
 import trim_panel as tr
 from moxi import app_host as h
 from moxi_vector.ink import InkVertex
@@ -34,6 +35,9 @@ struct WidthDrag(ImplicitlyCopyable):
 struct WidthPanel(Movable):
     var drag: Optional[WidthDrag]
     var inset: Float32
+    var library: Optional[profiles.Library]
+    var recalled: WidthStamp
+    var number: Int
     var trimming: Optional[tr.TrimPanel]
     var profile: Profile
     var borrowed: Bool
@@ -55,6 +59,9 @@ struct WidthPanel(Movable):
             raise Error("Stroke too long")
         self.drag = None
         self.inset = 152
+        self.library = None
+        self.recalled = WidthStamp()
+        self.number = 0
         self.trimming = None
         self.profile = Profile.PRESSURE
         self.borrowed = False
@@ -82,7 +89,7 @@ struct WidthPanel(Movable):
         elif id == LOCAL and self.distinct:
             self.profile = Profile.LOCAL
             self.borrowed = False
-        elif (id == RECALL or id == REVERSE) and self.distinct and stamp.ready():
+        elif (id == RECALL or id == REVERSE) and self.distinct and (self.number or stamp.ready()):
             self.profile = Profile.PRESSURE
             self.borrowed = True
             self.reverse = id == REVERSE
@@ -94,11 +101,14 @@ struct WidthPanel(Movable):
             self.tip = 1+Int(x*99+0.5)
         else:
             return
+        if not self.borrowed:
+            self.number = 0
         self.changed = False
         try:
             ref source = self.baseline if len(self.baseline) else author
             if self.borrowed:
-                self.edit.widths = stamp.fit(source,self.percent,self.reverse)
+                ref active = self.recalled if self.number else stamp
+                self.edit.widths = active.fit(source,self.percent,self.reverse)
             else:
                 self.edit.widths = profile_widths(source,self.profile,self.percent,self.tip,self.center,self.reach)
             self.available = True
@@ -167,6 +177,8 @@ struct WidthPanel(Movable):
         return changed
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, author: List[InkVertex]):
+        if self.library:
+            return
         if self.trimming:
             self.trimming.value().overlay(x,y,scale)
             return
@@ -192,6 +204,9 @@ struct WidthPanel(Movable):
 
     def controls(mut self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool, saved: Bool):
+        if self.library:
+            self.library.value().controls(x,bottom,rail,chrome,panel,paper,accent)
+            return
         if self.trimming:
             self.trimming.value().controls(x,bottom,rail,chrome,panel,paper,accent,writable,CANCEL,APPLY)
             return
@@ -199,21 +214,31 @@ struct WidthPanel(Movable):
         var narrow = step < 86
         var taper = self.profile.value >= Profile.GROW.value
         var y = bottom-96 if taper else bottom-46
-        var split = rail < 516
+        var split = rail < 610
         var rise = 106 if split else 56
         self.inset = bottom-y+Float32(rise)
         h.rect(x-8,y-Float32(rise),rail+16,bottom-y+Float32(rise+8),12,chrome)
-        var group = (rail+4)/Float32(3 if split else 6)
-        h.button(CAPTURE,x,y-50,group-4,44,"Copy width","",h.STYLE_TOOL,panel,paper,14)
+        var group = (rail+4)/Float32(4 if split else 7)
+        var first = max(group,Float32(88))
+        var next = (group*4-first)/3
+        var font = Float32(12 if next < 90 else 14)
+        h.button(CAPTURE,x,y-50,first-4,44,"Copy width","",h.STYLE_TOOL,panel,paper,font)
         h.control_state(CAPTURE,self.distinct and self.available,False)
         for j in range(2):
             var active = self.borrowed and self.reverse == (j == 1)
             var key = Int32(RECALL if j == 0 else REVERSE)
-            h.button(key,x+group*Float32(j+1),y-50,group-4,44,"Recall" if j == 0 else "Reverse","",
-                     h.STYLE_TOOL,accent if active else panel,chrome if active else paper,14)
-            h.control_state(key,self.distinct and saved,active)
-        var left = x if split else x+3*group
+            var label = String("Reverse" if j else "Recall")
+            if not j and self.number:
+                label = String("Profile ",self.number)
+            h.button(key,x+first+next*Float32(j),y-50,next-4,44,label,"",
+                     h.STYLE_TOOL,accent if active else panel,chrome if active else paper,font)
+            h.control_state(key,self.distinct and (saved or self.number),active)
+        h.button(profiles.SHOW,x+first+next*2,y-50,next-4,44,"Profiles","",h.STYLE_TOOL,panel,paper,font)
+        h.control_state(profiles.SHOW,self.distinct and self.available and not self.drag,False)
+        var left = x if split else x+4*group
         var top = y-100 if split else y-50
+        if split:
+            group = (rail+4)/3
         h.button(tr.SHOW,left,top,group-4,44,"Trim","",h.STYLE_TOOL,panel,paper,14)
         var plain = not len(self.baseline) and not self.changed
         h.control_state(tr.SHOW,plain and self.distinct,False)

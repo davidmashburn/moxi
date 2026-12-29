@@ -260,6 +260,23 @@ public final class AndroidPen extends Instrumentation {
         event(PEN,MotionEvent.ACTION_DOWN,.5f,.45f,.5f,false);
         event(PEN,MotionEvent.ACTION_UP,.5f,.45f,0,false);
         click("Width");
+        click("Grow");
+        click("Profiles");
+        click("Store");
+        click("1 · Empty");
+        click("Back");
+        click("Cancel");
+        click("Width");
+        click("Profiles");
+        click("1 · Saved");
+        click("Reverse");
+        click("Profile 1");
+        click("Profiles");
+        click("Clear");
+        click("1 · Saved");
+        click("Back");
+        click("Cancel");
+        click("Width");
         click("Warp");
         click("Pressure");
         event(PEN,MotionEvent.ACTION_DOWN,.5f,.45f,.25f,false);
@@ -623,7 +640,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, width profiles, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

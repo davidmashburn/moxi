@@ -7009,6 +7009,164 @@ def exercise(page, args):
     assert 'stroke-width="24' in export().decode()
     print("Passed Pen width preview, local retarget, borrowed taper, conversion, undo and reload")
 
+    # Save a pending taper, then reuse it on another drawing after a cold load.
+    def profile_line(size, y):
+        return SVG + (f'<path fill="none" stroke="#125e98" stroke-width="{size}" stroke-linecap="round" '
+                      f'stroke-linejoin="round" d="M200 {y}H712"/></svg>').encode()
+
+    load(profile_line(24,200))
+    initial = export()
+    click("Edit")
+    page.mouse.click(200,256)
+    click("Path","Width","Grow","Profiles","Store","1 · Empty")
+    expect(page.get_by_text("Saved profile 1",exact=True)).to_be_visible()
+    click("Back","Fade","Profiles","Store","2 · Empty")
+    capture("width-profiles")
+    # A different tab can replace a slot between the tap on Store and placement.
+    key = "moxi.preference.vector-editor.22"
+    page.evaluate("""k => {
+        window.originalProfile=localStorage.getItem(k);
+        localStorage.setItem(k,localStorage.getItem("moxi.preference.vector-editor.23"));
+    }""",key)
+    click("Clear","1 · Saved")
+    expect(page.get_by_text("Profile changed · Try again",exact=True)).to_be_visible()
+    assert page.evaluate("k=>localStorage.getItem(k)!==window.originalProfile",key)
+    click("Back","Grow","Profiles","Store","1 · Saved")
+    assert page.evaluate("k=>localStorage.getItem(k)===window.originalProfile",key)
+    click("Back","Cancel")
+    expect(button("Undo")).to_be_disabled()
+    assert export() == initial
+    # Local grips and retargeting stay inert while browsing, for both pen and mouse.
+    load(LEAF)
+    page.mouse.move(120,280)
+    page.mouse.down()
+    page.mouse.move(900,280,steps=26)
+    page.mouse.up()
+    click("Edit")
+    page.mouse.click(120,280)
+    click("Width","Local")
+    page.mouse.click(510,280)
+    click("Profiles")
+    drag(510,320,510,352)
+    page.evaluate("""() => {
+        const c = document.querySelector("canvas");
+        for (const [type,y] of [["pointerdown",320],["pointermove",352],["pointerup",352]])
+            c.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:54,
+                clientX:510,clientY:y,button:0,buttons:1,pressure:.5}));
+    }""")
+    click("Back")
+    expect(button("Apply")).to_be_disabled()
+    page.evaluate("""key => {
+        window.originalRead=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(k) {
+            if (k === key) throw new Error("blocked");
+            return window.originalRead.call(this,k);
+        };
+    }""",key)
+    click("Profiles")
+    expect(button("1 · Offline")).to_be_disabled()
+    click("Store")
+    expect(button("1 · Offline")).to_be_disabled()
+    click("Clear")
+    expect(button("1 · Offline")).to_be_disabled()
+    page.evaluate("Storage.prototype.getItem=window.originalRead; delete window.originalRead")
+    click("Back","Profiles")
+    expect(button("1 · Saved")).to_be_enabled()
+    click("Back","Cancel")
+
+    # Deliberately draw more pressure peaks than can fit in a single slot.
+    load(LEAF)
+    page.evaluate("""() => {
+        const c = document.querySelector("canvas");
+        for (let i=0; i<=100; i++) {
+            const type=i===0?"pointerdown":i===100?"pointerup":"pointermove";
+            c.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:89,
+                clientX:120+7*i,clientY:260,button:0,buttons:1,pressure:i%2?.2:1}));
+        }
+    }""")
+    detailed = export()
+    click("Edit")
+    page.mouse.click(120,260)
+    previous = page.evaluate("k=>localStorage.getItem(k)",key)
+    click("Width","Profiles","Store","1 · Saved")
+    expect(page.get_by_text("Too detailed · Use Copy width",exact=True)).to_be_visible()
+    assert page.evaluate("k=>localStorage.getItem(k)",key) == previous
+    click("Back","Copy width","Width","Recall")
+    expect(button("Reverse")).to_be_enabled()
+    click("Cancel")
+    assert export() == detailed
+    load(profile_line(16,250))
+    other = export()
+    click("Edit")
+    page.mouse.click(200,306)
+    click("Path","Width")
+    expect(button("Recall")).to_be_disabled()
+    click("Both tips","Copy width","Width","Profiles")
+    page.evaluate("""() => {
+        window.widthReads=0;
+        window.origRead=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(k) {
+            if (k.startsWith("moxi.preference.")) ++window.widthReads;
+            return window.origRead.call(this,k);
+        };
+    }""")
+    click("1 · Saved","Reverse")
+    expect_red((210,310,0,64),(700,310,236,255))
+    click("Profile 1")
+    expect_red((210,310,236,255),(700,310,0,64))
+    slider("Stroke width scale",0.5)
+    expect_red((700,318,0,64),(210,318,236,255))
+    assert page.evaluate("window.widthReads") == 1
+    page.evaluate("Storage.prototype.getItem=window.origRead; delete window.origRead")
+    click("Pressure","Recall")
+    expect_red((210,312,236,255),(700,312,236,255),(450,312,0,64))
+    click("Profiles","Store")
+    page.keyboard.press("Escape")
+    expect(button("Width")).to_be_visible()
+    assert export() == other
+    click("Width","Profiles","1 · Saved","Reverse","To ink")
+    result = export()
+    widths = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(result)[0])][::2]
+    assert len(widths)==129 and widths==sorted(widths,reverse=True)
+    assert abs(widths[0]-8)<1e-6 and abs(widths[-1]-.8)<.001
+    page.evaluate("""() => {
+        localStorage.setItem("moxi.preference.vector-editor.24","AAAA");
+        window.origWrite=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v) {
+            if (k.startsWith("moxi.preference.")) throw new Error("quota");
+            return window.origWrite.call(this,k,v);
+        };
+    }""")
+    click("Width","Fade","Profiles","Store")
+    expect(button("3 · Damaged")).to_be_disabled()
+    old = page.evaluate("k=>localStorage.getItem(k)",key)
+    click("1 · Saved")
+    expect(page.get_by_text("Cannot save profiles",exact=True)).to_be_visible()
+    assert page.evaluate("k=>localStorage.getItem(k)",key) == old
+    page.evaluate("Storage.prototype.setItem=window.origWrite; delete window.origWrite")
+    click("Clear","3 · Damaged","Back","Cancel")
+    page.set_viewport_size(dict(width=320,height=680))
+    click("Width")
+    for title in ("Copy width","Recall","Reverse","Profiles","Cancel","Apply"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    click("Profiles")
+    for title in ("1 · Saved","2 · Saved","3 · Empty","4 · Empty","Clear","Store","Back"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    capture("width-profiles-compact")
+    click("Clear","1 · Saved","Clear","2 · Saved","Back","Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    assert export() == result
+    click("Undo")
+    assert export() == other
+    click("Redo")
+    reload()
+    assert export() == result
+    load(export(title=EDITABLE))
+    assert export() == result
+    print("Passed saved width profiles, storage failures, cold reuse, independent copy, compact controls and history")
+
     # Borrow a taper without applying it to the source.
     load(LEAF)
     drag(120,200,895,200)
