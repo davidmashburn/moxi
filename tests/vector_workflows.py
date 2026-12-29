@@ -3122,6 +3122,80 @@ def exercise(page, args):
     assert export() == result
     print("Passed swatch storage, stale and damaged colors, pen, blank page, opacity, paint, cancellation and replay")
 
+    # Match a drawing to a palette saved from an earlier selection.
+    donor = (SVG+b'<rect x="90" y="90" width="150" height="120" fill="#e64422"/>'
+        b'<rect x="290" y="90" width="150" height="120" fill="#125e98"/></svg>')
+    load(donor)
+    warm = "Swatch 1 · RGB 230, 68, 34"
+    cool = "Swatch 2 · RGB 18, 94, 152"
+    click("Edit","Box","Select all","Palette","Swatches")
+    expect(button("Match all")).to_be_disabled()
+    click("Store","1","Back","Next","Pin","Swatches","Store","2")
+    expect(button(warm)).to_be_disabled()
+    expect(button(cool)).to_be_disabled()
+    click("Back","Next","Pin","Swatches")
+    expect(button("Match all")).to_be_disabled()
+    click("Back","Cancel","Clear")
+    expect(button("Undo")).to_be_disabled()
+    target_art = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
+        b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#44aa00" stop-opacity=".4"/>'
+        b'<stop offset="1" stop-color="#0022cc"/></linearGradient></defs>'
+        b'<path fill="url(#g)" stroke="#124480" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" '
+        b'd="M100 100H420V320H100Z"/><rect x="750" y="100" width="140" height="140" fill="#ff0000"/></svg>')
+    load(target_art)
+    initial = export()
+    click("Edit","Box")
+    drag(70,125,490,410)
+    click("Palette","All paints","Swatches",cool)
+    expect(button("Replacement color")).to_have_value("#125e98")
+    click("Reset","Swatches")
+    page.evaluate("""() => {
+        const base="moxi.preference.vector-editor.";
+        localStorage.setItem(base+"6",localStorage.getItem(base+"4"));
+    }""")
+    click("Match all")
+    expect(page.get_by_text("Swatch changed · Choose again",exact=True)).to_be_visible()
+    click("Clear","Swatch 3 · RGB 230, 68, 34","Back")
+    expect(button("Apply")).to_be_disabled()
+    click("Next","Next","Pin")
+    expect(button("Replacement color")).to_have_value("#44aa00")
+    click("Swatches","Match all")
+    expect_red((116,221,229,231),(405,245,17,19),(202,156,17,19),(790,220,254,255))
+    click("Original")
+    expect_red((116,221,254,255),(405,245,0,2))
+    click("Preview","Cancel")
+    assert export() == initial
+    page.set_viewport_size(dict(width=320,height=700))
+    click("RGB","Paints","Next","Next","Pin")
+    for label in ("Prev","Next","Replacement color","Colors","Paints","Adjust"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("match-row")
+    click("Colors")
+    for label in ("Match all","Store","Clear","Back",warm,cool):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("match-library")
+    click("Match all","Colors","Match all","Apply")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Clear")
+    result = export("match-library")
+    root = ET.fromstring(result)
+    stops = root.findall(".//{*}stop")
+    assert [s.get("stop-color") for s in stops] == ["rgb(230,68,34)","rgb(68,170,0)","rgb(18,94,152)"]
+    assert math.isclose(float(stops[1].get("stop-opacity")),.4)
+    assert root.findall(".//{*}path")[0].get("stroke") == "rgb(18,94,152)"
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == result
+    click("Edit","Box","Select all","Palette","Swatches","Clear",warm,"Clear",cool,"Back","Cancel","Clear")
+    assert export() == result
+    load(export(title=EDITABLE))
+    assert export() == result
+    print("Passed library match, stale colors, pinned stop, compact controls, cancellation and replay")
+
     # Half-opacity paint on white must produce the same red channel on an
     # imported path, a join under a live nib, a fill and a converted path.
     translucent = SVG+b'<path fill="#003388" opacity="0.5019607843137255" d="M100 100 L300 100 L300 300 L100 300 Z"/></svg>'

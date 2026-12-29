@@ -10,6 +10,7 @@ comptime COUNT = 12
 comptime STORE = FIRST+COUNT
 comptime CLEAR = STORE+1
 comptime BACK = CLEAR+1
+comptime MATCH = BACK+1
 comptime VERSION = UInt8(1)
 # Occupied slots always have their low byte set to 255.
 comptime EMPTY = UInt32(0)
@@ -87,6 +88,37 @@ struct Swatches(Movable):
                 self.colors.append(UNAVAILABLE)
                 self.message = "Swatch storage unavailable"
 
+    def can_match(self) -> Bool:
+        var any_saved = False
+        for color in self.colors:
+            if color == DAMAGED or color == UNAVAILABLE:
+                return False
+            any_saved = any_saved or color != EMPTY
+        return any_saved and self.mode == Mode.PICK
+
+    def choices(mut self) -> List[UInt32]:
+        var result = List[UInt32](capacity=COUNT)
+        if not self.can_match():
+            return result^
+        # Read on the command, never while previewing the drawing. If the set
+        # changed, refresh the grid and require a new tap before applying it.
+        var current = Swatches()
+        if current.colors != self.colors:
+            self.message = "Swatch changed · Choose again"
+            for i in range(COUNT):
+                var color = current.colors[i]
+                if color == UNAVAILABLE:
+                    self.message = "Swatch storage unavailable"
+                else:
+                    self.colors[i] = color
+                    if color == DAMAGED:
+                        self.message = "Unreadable swatch"
+            return result^
+        for color in self.colors:
+            if color != EMPTY:
+                result.append(color)
+        return result^
+
     def enabled(self, color: UInt32) -> Bool:
         if self.mode == Mode.SAVE:
             return color != UNAVAILABLE and color != DAMAGED
@@ -130,7 +162,8 @@ struct Swatches(Movable):
         return None
 
     def controls(self, current: UInt32, x: Float32, bottom: Float32, rail: Float32,
-                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32,
+                 palette: Bool = False, pinned: Bool = False, unlocked: Bool = True):
         h.rect(x-8,bottom-104,rail+16,164,12,chrome)
         var step = (rail+4)/6
         var any_saved = False
@@ -149,11 +182,12 @@ struct Swatches(Movable):
                     h.rect(left-1,top-1,46,46,17,0x767F98FF)
             h.button(id,left,top,44,44,caption(i,color),"",Int32(h.STYLE_SWATCH if saved else h.STYLE_TOOL),
                      color if saved else panel,paper,Float32(16 if saved else 14))
-            h.control_state(id,self.enabled(color),chosen)
+            h.control_state(id,self.enabled(color) and (not pinned or self.mode != Mode.PICK),chosen)
         var y = bottom+8
         h.ellipse(x+2,y+2,40,40,paper)
         h.ellipse(x+5,y+5,34,34,current | 255)
-        step = (rail-48+4)/3
+        var match_width = min(Float32(110),rail/4) if palette else Float32(0)
+        step = (rail-48+4-match_width)/3
         for i in range(3):
             var id = Int32(STORE+i)
             var saving = self.mode == Mode.SAVE
@@ -163,3 +197,6 @@ struct Swatches(Movable):
             h.button(id,x+48+Float32(i)*step,y,step-4,44,label,"",h.STYLE_TOOL,
                      accent if selected else panel,chrome if selected else paper,14)
             h.control_state(id,i != 1 or any_saved,selected)
+        if palette:
+            h.button(MATCH,x+rail+4-match_width,y,match_width-4,44,"Match all","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(MATCH,unlocked and self.can_match(),False)

@@ -1,9 +1,10 @@
 """Assign several source colors in one reversible edit."""
+import swatches as sw
 from moxi import app_host as h
-from moxi_vector.color_limit import ColorLimit, can_limit
+from moxi_vector.color_limit import ColorLimit, can_limit, match_colors
 from moxi_vector.harmony import Harmony
 from moxi_vector.visibility import paint_position
-from moxi_vector.palette import Palette
+from moxi_vector.palette import Palette, RGB_BITS
 from moxi_vector.studio import Studio
 
 comptime SHOW = 335
@@ -35,6 +36,7 @@ struct PalettePanel(Movable):
     var index: Int
     var original: Bool
     var harmony: Optional[Harmony]
+    var library: Optional[sw.Swatches]
     var reduction: Optional[ColorLimit]
     var single: Bool
     var first: Int
@@ -45,6 +47,7 @@ struct PalettePanel(Movable):
         self.index = 0
         self.original = False
 
+        self.library = None
         self.reduction = None
         self.harmony = None
         self.single = False
@@ -60,6 +63,8 @@ struct PalettePanel(Movable):
                 self.stop = end
 
     def title(self) -> String:
+        if self.library:
+            return self.library.value().message.copy()
         if not self.mapping.ready():
             return String("Reading colors…")
         if self.reduction:
@@ -73,6 +78,28 @@ struct PalettePanel(Movable):
                       " · ×",self.mapping.rows[self.index].count)
 
     def action(mut self, id: Int, x: Float32) -> Bool:
+        if self.library:
+            if id == sw.BACK:
+                self.library = None
+                return False
+            var row = self.mapping.rows[self.index]
+            if id == sw.MATCH:
+                if not self.mapping.unlocked():
+                    return False
+                var colors = self.library.value().choices()
+                if not len(colors):
+                    return False
+                _ = match_colors(self.mapping,colors)
+            else:
+                if row.pinned and self.library.value().mode == sw.Mode.PICK and sw.FIRST <= id < sw.STORE:
+                    return False
+                var picked = self.library.value().action(id,row.target | 255)
+                if not picked or row.pinned:
+                    return False
+                self.mapping.rows[self.index].target = picked.value() & RGB_BITS
+            self.original = False
+            self.library = None
+            return True
         if id == COMPARE:
             self.original = not self.original
             return True
@@ -116,6 +143,11 @@ struct PalettePanel(Movable):
             change.update(self.mapping,self.index if self.single else -1)
             self.original = False
             return True
+        if id == sw.SHOW:
+            self.library = sw.Swatches()
+            if self.mapping.rows[self.index].pinned and self.library.value().can_match():
+                self.library.value().message = "Pinned · Store or match other colors"
+            return False
         if id == LIMIT and can_limit(self.mapping):
             var limit = ColorLimit(self.mapping)
             limit.update(self.mapping,len(limit.colors)-1)
@@ -153,6 +185,11 @@ struct PalettePanel(Movable):
                  panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
         if not self.mapping.ready():
             h.button(CANCEL,x,bottom+8,rail,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
+            return
+        if self.library:
+            var row = self.mapping.rows[self.index]
+            self.library.value().controls(row.target | 255,x,bottom,rail,chrome,panel,paper,accent,
+                                          True,row.pinned,self.mapping.unlocked() > 0)
             return
         if self.reduction:
             self.limits(x,bottom,rail,chrome,panel,paper,accent)
@@ -218,16 +255,19 @@ struct PalettePanel(Movable):
         var y = bottom-98
         h.rect(x-8,y-6,rail+16,160,12,chrome)
         var row = self.mapping.rows[self.index]
-        var side = min(Float32(108),(rail-144)/2)
-        var cx = x+rail/2
+        var saved = min(Float32(110),rail/5)
+        var group = rail-saved-4
+        var side = min(Float32(108),(group-120)/2)
+        var cx = x+group/2
         h.button(PREVIOUS,x,y,side,44,"Previous" if side >= 78 else "Prev","",h.STYLE_TOOL,panel,paper,14)
-        h.button(NEXT,x+rail-side,y,side,44,"Next","",h.STYLE_TOOL,panel,paper,14)
+        h.button(NEXT,x+group-side,y,side,44,"Next","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(PREVIOUS,len(self.mapping.rows)>1,False)
         h.control_state(NEXT,len(self.mapping.rows)>1,False)
-        h.rect(cx-65,y,44,44,10,paper)
-        h.rect(cx-63,y+2,40,40,8,row.source | 255)
-        h.text(5,cx-20,y,40,44,"→",20,align=h.ALIGN_CENTER,color=paper)
-        h.button(COLOR,cx+21,y,44,44,"Replacement color","",h.STYLE_COLOR_WELL,row.target | 255,paper,0)
+        h.button(sw.SHOW,x+rail-saved,y,saved,44,"Swatches" if saved >= 80 else "Colors","",h.STYLE_TOOL,panel,paper,14)
+        h.rect(cx-54,y,44,44,10,paper)
+        h.rect(cx-52,y+2,40,40,8,row.source | 255)
+        h.text(5,cx-10,y,20,44,"→",18,align=h.ALIGN_CENTER,color=paper)
+        h.button(COLOR,cx+10,y,44,44,"Replacement color","",h.STYLE_COLOR_WELL,row.target | 255,paper,0)
         h.control_state(COLOR,not row.pinned,False)
         var step = (rail+4)/Float32(6 if self.mapping.available else 5)
         h.button(PIN,x,y+52,step-4,44,"Unpin" if row.pinned else "Pin","",h.STYLE_TOOL,

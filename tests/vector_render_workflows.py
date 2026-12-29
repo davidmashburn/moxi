@@ -341,6 +341,11 @@ def references():
                   '<rect x="380" y="100" width="130" height="200" fill="#ff0000"/>'
                   '<rect x="520" y="100" width="130" height="200" fill="#0000ff" opacity=".5019607843137255"/>'
                   '<rect x="800" y="100" width="100" height="200" fill="#e01310"/>'),
+        "match-library": ('<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
+                          '<stop offset="0" stop-color="#e64422"/><stop offset=".5" stop-color="#44aa00" stop-opacity=".4"/>'
+                          '<stop offset="1" stop-color="#125e98"/></linearGradient></defs>'
+                          '<rect x="100" y="100" width="320" height="220" fill="url(#g)" stroke="#125e98" '
+                          'stroke-width="16" stroke-linejoin="round"/><rect x="750" y="100" width="140" height="140" fill="#ff0000"/>'),
         "all-paints": ('<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
                        '<stop offset="0" stop-color="#660066"/><stop offset=".5" stop-color="#0000ff" stop-opacity="0"/>'
                        '<stop offset="1" stop-color="#ff0000"/></linearGradient></defs>'

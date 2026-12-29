@@ -8,7 +8,7 @@ from color_wire import ALL_PAINT_SLOTS, ALL_PAINT_RANGES
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, COLOR_UNIFORM, COLOR_MIXED, COLOR_RUNS, COLOR_BUDGET_WORDS
 from moxi_vector.palette import PaintChanges, SLOT_MASK, SLOT_SHIFT, GROUP, MAX_PARTS
-from moxi_vector.color_limit import ColorLimit, can_limit, Lab
+from moxi_vector.color_limit import ColorLimit, can_limit, Lab, match_colors
 from moxi_vector.harmony import Harmony, adjust_rgb
 from moxi_vector.palette import Palette, PALETTE_SLICE, MAX_SWATCHES
 from color_wire import encode_palette, PALETTE_SLOTS, PALETTE_RANGES
@@ -417,6 +417,35 @@ def dense_paints(n: Int) raises:
     assert book.path_paint(n-1).ramp.end == 0x11AA77FF
 
 
+def match_test(mut mapping: Palette):
+    var choices = List[UInt32]()
+    assert not match_colors(mapping,choices)
+    assert not match_colors(mapping,List[UInt32](length=MAX_SWATCHES+1,fill=0))
+    assert not mapping.changed()
+    # Oklab puts this gray closer to white than black, despite its RGB midpoint.
+    choices.append(0x000000FF)
+    choices.append(0xFFFFFFFF)
+    choices.append(0x000000FF)
+    mapping.rows[0].target = 0x77777700
+    mapping.rows[1].pinned = True
+    mapping.rows[2].target = 0x00000000
+    assert match_colors(mapping,choices)
+    assert mapping.rows[0].target == 0xFFFFFF00 and mapping.rows[1].target == 0x08000000
+    assert mapping.rows[2].target == 0 and not match_colors(mapping,choices)
+    mapping.reset()
+    for i in range(9):
+        choices.append(UInt32(i)*0x1E071100)
+    var start = perf_counter_ns()
+    var checksum = UInt64(0)
+    for i in range(1000):
+        mapping.reset()
+        _ = match_colors(mapping,choices)
+        checksum += UInt64(mapping.rows[i%MAX_SWATCHES].target)
+    var elapsed = perf_counter_ns()-start
+    print("Match",mapping.total,"marks",len(mapping.rows),"rows",len(choices),"swatches, reset and match ns",elapsed//1000,"checksum",checksum)
+    mapping.reset()
+
+
 def limit_test(n: Int) raises:
     # CSS Color reference values for sRGB primaries and neutral endpoints.
     var red = Lab(0xFF000000)
@@ -430,6 +459,7 @@ def limit_test(n: Int) raises:
     var map = Palette(0,book.revision,n,slots)
     while not map.ready():
         book.scan_palette(slots,map)
+    match_test(map)
     assert can_limit(map)
     var start = perf_counter_ns()
     var limit = ColorLimit(map)

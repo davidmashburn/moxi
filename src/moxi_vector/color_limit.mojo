@@ -1,6 +1,6 @@
-"""Reduce the pending swatches using weighted distances in Oklab."""
+"""Match or reduce the pending palette using distances in Oklab."""
 from std.math import pow
-from .palette import Palette
+from .palette import Palette, MAX_SWATCHES, RGB_BITS
 
 
 def _linear(byte: UInt32) -> Float64:
@@ -31,6 +31,33 @@ struct Lab(ImplicitlyCopyable):
         var da = self.a-other.a
         var db = self.b-other.b
         return dl*dl+da*da+db*db
+
+
+def match_colors(mut mapping: Palette, colors: List[UInt32]) -> Bool:
+    """Map unpinned replacements to the nearest supplied RGB, in library order."""
+    if not mapping.ready() or not 0 < len(colors) <= MAX_SWATCHES:
+        return False
+    var labs = List[Lab](capacity=len(colors))
+    for color in colors:
+        labs.append(Lab(color))
+    var changed = False
+    for i in range(len(mapping.rows)):
+        var row = mapping.rows[i]
+        if row.pinned:
+            continue
+        var source = Lab(row.target)
+        var best = 0
+        var cost = source.distance2(labs[0])
+        for j in range(1,len(colors)):
+            var d = source.distance2(labs[j])
+            if d < cost:
+                cost = d
+                best = j
+        var rgb = colors[best] & RGB_BITS
+        if rgb != row.target:
+            mapping.rows[i].target = rgb
+            changed = True
+    return changed
 
 
 def can_limit(mapping: Palette) -> Bool:

@@ -110,6 +110,14 @@ Drag a **Box** or **Lasso** around the artwork and tap **Palette** (**RGB** on a
 
 By default Palette changes each mark’s main color, including the first stop of a gradient. If the selection has borders or gradients, tap **All paints** (**Paints** on narrow screens) to include every border and stop. Each use counts, even a transparent stop. A red fill with a red border counts twice. The new rows follow the main colors. Tap again to leave the extra paints out. Switching back brings back their edits and pins. If including them would exceed 32 colors, the switch shows **Over 32** and your main-color changes stay intact.
 
+### Use colors from another drawing
+
+Select artwork in the first drawing and open **Palette → Swatches**. Choose **Store** and a slot to save the row’s pending replacement. Use **Back** and **Next** to collect other colors. You can save from a pinned row. **Cancel** leaves the saved colors intact.
+
+In the second drawing, open **Palette** on the selection. Turn on **All paints** to include borders and gradient stops. Pin any rows to protect. In **Swatches**, tap a saved color to replace just the current unlocked row, or choose **Match all** to find the nearest saved color for each unlocked row. Ink compares the pending replacements in Oklab. Several colors can end up the same. Use **Original** to compare, then refine individual rows or **Apply**.
+
+Match all needs at least one saved color, an unlocked row and a readable set. If a slot is damaged, use **Clear** and tap the numbered **?** slot. If another window changes a color, check the refreshed set before trying again.
+
 ### Limit the selection to fewer colors
 
 Pin any colors you need to keep. Choose **Limit** to try one fewer color. Drag **Color count** or tap **Fewer** and **More** to see different palettes. The strip shows the colors you’ll keep. Each distinct pinned color reserves one place, and other rows can use it too. **Limit** is disabled when every remaining color is required or only one is left.
