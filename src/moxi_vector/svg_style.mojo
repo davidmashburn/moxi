@@ -98,11 +98,21 @@ def _paint(value: String) raises -> UInt32:
     return (rgb << 8) | 255
 
 
-def _alpha(rgb: UInt32, opacity: Float64) raises -> UInt32:
+@fieldwise_init
+struct PaintAlpha(ImplicitlyCopyable, Equatable):
+    """Precision for resolved SVG paints. Gradient stops have their own decoder."""
+    var value: Int
+    comptime EXACT = Self(0)
+    comptime NEAREST = Self(1)
+
+
+def _alpha(rgb: UInt32, opacity: Float64, precision: PaintAlpha) raises -> UInt32:
     var a = opacity*255
     var byte = Int(a+0.5)
     if abs(a-Float64(byte)) > 1e-10:
-        raise Error("SVG opacity cannot be stored exactly")
+        # A vanishing mark or a newly opaque one can change edit semantics.
+        if precision != PaintAlpha.NEAREST or byte == 0 or byte == 255:
+            raise Error("SVG opacity cannot be stored at this precision")
     return (rgb & 0xffffff00) | UInt32(byte)
 
 
@@ -228,7 +238,7 @@ struct Presentation(ImplicitlyCopyable):
         pattern.lengths *= matrix.stroke_scale()
         return pattern
 
-    def resolve(self, matrix: SvgImportTransform) raises -> PathPaint:
+    def resolve(self, matrix: SvgImportTransform, precision: PaintAlpha = PaintAlpha.EXACT) raises -> PathPaint:
         if not self.stroke and not self.fill:
             raise Error("Missing SVG paint")
         var width = Float64(1)
@@ -237,11 +247,11 @@ struct Presentation(ImplicitlyCopyable):
             width = self.width*matrix.stroke_scale()
             if width <= 0 or width > 1e6:
                 raise Error("SVG stroke width bound")
-            border = _alpha(self.stroke,self.stroke_alpha*self.opacity)
+            border = _alpha(self.stroke,self.stroke_alpha*self.opacity,precision)
             if not self.fill:
                 return PathPaint(border,width,False)
             # Compositing both paints then applying opacity is distinct from
             # multiplying the alphas of two overlapping paints.
             if self.opacity != 1 or not (border & 255):
                 raise Error("Unsupported SVG object opacity or invisible outline")
-        return PathPaint(_alpha(self.fill,self.fill_alpha*self.opacity),width,True,border)
+        return PathPaint(_alpha(self.fill,self.fill_alpha*self.opacity,precision),width,True,border)

@@ -358,6 +358,10 @@ def references():
                        '<stop offset="1" stop-color="#ff0000"/></linearGradient></defs>'
                        '<rect x="100" y="100" width="320" height="220" fill="url(#g)" stroke="#00ff00" '
                        'stroke-width="16" stroke-linejoin="round"/><rect x="750" y="100" width="140" height="140" fill="#660066"/>'),
+        "decimal-alpha": ('<rect x="100" y="100" width="120" height="120" fill="blue" fill-opacity=".5"/>'
+                          '<rect x="300" y="100" width="120" height="120" fill="green" opacity=".5"/>'
+                          '<path d="M100 300H420" fill="none" stroke="black" stroke-width="24" '
+                          'stroke-opacity=".125" stroke-linecap="round"/>'),
         "same-stroke": ('<g stroke="#773344" stroke-width="8" fill="#125e98" stroke-linejoin="round">'
                         '<rect x="110" y="110" width="110" height="110"/>'
                         '<rect x="310" y="110" width="110" height="110"/></g>'

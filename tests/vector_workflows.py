@@ -2742,6 +2742,43 @@ def exercise(page, args):
     assert export() == result
     print("Passed grouped palette, pinned rotation, overlap preview, cancel, opacity, undo and replay")
 
+    # Decimal paint opacity on ordinary art. A bad final shape must not replace it.
+    translucent = (SVG + b'<rect x="100" y="100" width="120" height="120" fill="blue" fill-opacity=".5"/>'
+                   b'<rect x="300" y="100" width="120" height="120" fill="green" opacity=".5"/>'
+                   b'<path d="M100 300H420" fill="none" stroke="black" stroke-width="24" '
+                   b'stroke-opacity=".125" stroke-linecap="round"/></svg>')
+    load(translucent)
+    expect_red((150,206,125,129),(350,206,125,129),(200,356,221,225))
+    initial = export("decimal-alpha")
+    load(initial)
+    assert export() == initial
+    load(export(title=EDITABLE))
+    assert export() == initial
+    click("Edit")
+    page.mouse.click(150,206)
+    click("Select same","Opacity")
+    expect(button("Apply · 2")).to_be_visible()
+    drag(150,206,300,206)
+    shifted = export()
+    expect_red((150,206,250,255),(300,206,125,129),(500,206,125,129),(200,356,221,225))
+    reload()
+    assert export() == shifted
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open SVG")
+    bad = translucent.replace(b'</svg>', b'<rect width="10" height="10" stroke="blue" opacity=".5"/></svg>')
+    chooser.value.set_files(dict(name="Unsupported.svg",mimeType="image/svg+xml",buffer=bad))
+    expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
+    # A failed import queues no journal writes, so aria-busy stays unset.
+    expect(button("Undo")).to_be_enabled()
+    expect_red((150,206,250,255),(500,206,125,129))
+    page.reload()
+    expect(button("Undo")).to_be_enabled()
+    assert export() == shifted
+    click("Undo")
+    assert export() == initial
+    print("Passed numeric opacity, selection, both SVG forms, rejected replacement, undo and recovery")
+
     # Select same, then move only the intended artwork.
     match_art = (SVG+
         b'<path fill="#125e98" stroke="#773344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M100 100H210V210H100Z"/>'

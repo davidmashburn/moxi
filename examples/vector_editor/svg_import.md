@@ -229,10 +229,15 @@ unopened; do not fall back to a partial document.
 The installed Inkscape renders CSS4 #RGBA/#RRGGBBAA as black, so those color
 spellings explicitly reject even though other SVG consumers may implement them.
 For example, use `fill='#ff0033' fill-opacity='0.5333333333333333'` for alpha 136.
-A single paint opacity of 0.5 cannot be represented exactly by the current byte-alpha Studio
-model and rejects. This restriction can widen when author style stores Float64
-alpha. Stroke defaults in ordinary Inkscape SVG are often butt/miter and reject
-until those styles work throughout the editor.
+Ink’s Open SVG and the conversion driver use `PaintAlpha.NEAREST` for numeric
+paint opacity in 0…1. For example, .5 becomes 128/255. A single paint with
+.5 fill opacity and .7 object opacity becomes 89/255 after multiplying once.
+For gradients, this strength scales the separately stored stop alpha. Interior
+values that would round to 0 or 255 reject, subject to the existing numerical
+tolerance of 1e-10 byte units. Percentages still reject. This choice leaves
+group isolation and layer opacity rules unchanged. Plain SVG writes back the
+stored fraction, so re-import preserves it. Callers of `read_ordinary` default
+to `PaintAlpha.EXACT` and still reject .5. Editable SVG has a separate reader.
 
 ## Reproduction
 

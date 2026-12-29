@@ -15,7 +15,7 @@ from .parallel import JoinStyle
 from .stroke_style import expand_uniform, CapStyle
 from .bezier import BezierPath
 from .dashes import DashGuide
-from .svg_style import Presentation
+from .svg_style import PaintAlpha, Presentation
 from .svg_import import SvgImportTransform, import_svg_path
 from moxi.compositing import BlendMode
 from .studio import MAX_PATH_KNOTS, Layer, LayerStyle, MAX_LAYERS
@@ -224,7 +224,8 @@ def _property(mut style: Presentation, mut stops: Stops, mut clip: String, inher
 
 def _enter(mut doc: DrawingSvgDocument, stack: List[_Frame], mut ns: _Namespaces,
            tag: String, a: Attributes, mut defs: Definitions, mut clips: ClipDefinitions,
-           mut layers: _Layers, mut dash_samples: Int, mut comparisons: Int, instance: Bool = False) raises -> _Frame:
+           mut layers: _Layers, mut dash_samples: Int, mut comparisons: Int,
+           precision: PaintAlpha, instance: Bool = False) raises -> _Frame:
     var scope = len(ns.prefixes)
     ns.declare(a)
     var uri: String
@@ -341,7 +342,7 @@ def _enter(mut doc: DrawingSvgDocument, stack: List[_Frame], mut ns: _Namespaces
     if mode == _Content.SHAPE:
         if len(doc.studio.marks) >= 100000:
             raise Error("SVG object cap")
-        var paint = style.resolve(m)
+        var paint = style.resolve(m,precision)
         var data = primitive(name,a)
         var path = import_svg_path(data,m,paint.filled,MAX_PATH_KNOTS)
         path.even_odd = style.even_odd
@@ -397,7 +398,7 @@ def _enter(mut doc: DrawingSvgDocument, stack: List[_Frame], mut ns: _Namespaces
     return _Frame(tag,scope,mode,style,m,stops,owner,isolated)
 
 
-def read_ordinary[R: DrawingSvgSource](var source: R) raises -> DrawingSvgDocument:
+def read_ordinary[R: DrawingSvgSource](var source: R, precision: PaintAlpha = PaintAlpha.EXACT) raises -> DrawingSvgDocument:
     var p = Markup(source^)
     var doc = DrawingSvgDocument()
     doc.studio.layers.clear()
@@ -452,7 +453,7 @@ def read_ordinary[R: DrawingSvgSource](var source: R) raises -> DrawingSvgDocume
         nodes += 1
         var tag = p.name()
         var attrs = p.attributes()
-        var frame = _enter(doc,stack,ns,tag,attrs,defs,clips,layers,dash_samples,comparisons)
+        var frame = _enter(doc,stack,ns,tag,attrs,defs,clips,layers,dash_samples,comparisons,precision)
         if frame.content == _Content.USE:
             templates.invalidate()
             var index = attrs.index("href")
@@ -479,7 +480,7 @@ def read_ordinary[R: DrawingSvgSource](var source: R) raises -> DrawingSvgDocume
                     raise Error("Excessive SVG instance depth")
                 while len(stack) > target:
                     _ = stack.pop()
-                var child = _enter(doc,stack,ns,entry.name,entry.a,defs,clips,layers,dash_samples,comparisons,True)
+                var child = _enter(doc,stack,ns,entry.name,entry.a,defs,clips,layers,dash_samples,comparisons,precision,True)
                 if child.content == _Content.GROUP:
                     stack.append(child^)
             while len(stack) > depth:

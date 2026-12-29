@@ -4,6 +4,7 @@ from std.time import perf_counter_ns
 from std.sys import argv
 from moxi_vector.drawing_svg import DrawingSvgSource, DrawingSvgDocument
 from moxi_vector.studio import PathPaint
+from moxi_vector.svg_style import PaintAlpha
 from moxi_vector.svg_document import read_ordinary
 from moxi_vector.svg_stream import SvgByteSink, SvgStream
 from moxi_vector.drawing_svg import DrawingSvgProjection
@@ -374,7 +375,42 @@ def reuse_contracts() raises:
     print("Passed local SVG instances, independent styles, placement, XLink and rejection")
 
 
+def paint_alpha_contracts() raises:
+    var art = String(ROOT,'<defs><path id="tile" d="M0 0H24V24H0Z"/>',
+        '<linearGradient id="r"><stop stop-color="red" stop-opacity=".5"/>',
+        '<stop offset="1" stop-color="blue"/></linearGradient></defs>',
+        '<g fill="red" style="fill-opacity:.5"><use href="#tile"/>',
+        '<rect x="35" width="24" height="24" opacity=".7"/>',
+        '<rect x="70" width="24" height="24" stroke="blue" stroke-opacity=".125" stroke-linejoin="round"/>',
+        '<rect x="105" width="24" height="24" fill="url(#r)"/></g>',
+        '<path d="M10 80H210" fill="none" stroke="blue" stroke-opacity=".749"/>',
+        '</svg>')
+    reject(art)
+    var doc = read_ordinary(Source(art,0,1),PaintAlpha.NEAREST)
+    ref s = doc.studio
+    assert len(s.marks) == 5
+    assert s.marks[0].color == 0xFF000080 and s.marks[1].color == 0xFF000059
+    assert s.marks[2].color == 0xFF000080 and s.path_paint(2).outline == 0x0000FF20
+    assert s.marks[3].color == 0xFF000080 and s.path_paint(3).ramp.stops.alpha(0) == 128
+    assert s.marks[4].filled and s.marks[4].color == 0x0000FFBF
+    var again = read_ordinary(Source(convert(doc),0,1))
+    for i in range(5):
+        assert s.path_paint(i) == again.studio.path_paint(i)
+    for attr in ['opacity=".001"','opacity=".999"','opacity="50%"','opacity="1.01"',
+                 'opacity="-.1"','opacity=".5."','stroke="blue" opacity=".5"',
+                 'stroke="blue" stroke-opacity=".001"','stroke="blue" stroke-opacity="0"']:
+        var failed = False
+        try:
+            var bad = String(ROOT,TRIANGLE,'<path d="M0 0H20V20Z" ',attr,'/></svg>')
+            _ = read_ordinary(Source(bad,0,1),PaintAlpha.NEAREST)
+        except:
+            failed = True
+        assert failed
+    print("Passed exact and rounded paint opacity, use, outlines and plain re-import")
+
+
 def contracts() raises:
+    paint_alpha_contracts()
     group_contracts()
     reuse_contracts()
     stroke_contracts()
@@ -521,7 +557,7 @@ def main() raises:
     var args = argv()
     if len(args) == 4 and args[1] == "--convert":
         with open(args[2],"r") as source:
-            var d = read_ordinary(Source(source.read(),0,8192))
+            var d = read_ordinary(Source(source.read(),0,8192),PaintAlpha.NEAREST)
             with open(args[3],"w") as output:
                 output.write(convert(d))
     elif len(args) == 2 and args[1] == "--strokes":
