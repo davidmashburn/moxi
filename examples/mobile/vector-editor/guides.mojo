@@ -45,6 +45,8 @@ comptime RIGHT_POINT = 777
 comptime UP = 778
 comptime RESET_PAIR = 779
 comptime EXIT_PAIR = 780
+comptime THREE_POINT = 781
+comptime PARALLEL_UP = 782
 comptime SNAP_INPUT_NS = 750_000
 comptime SNAP_RADIUS = 10
 
@@ -189,6 +191,8 @@ struct Guides(Movable):
 
     def placement_prompt(self) -> String:
         if self.mode == TWO_POINT:
+            if self.pair.bearing == Bearing.UP:
+                return "Place third point"
             return "Place left point" if self.pair.bearing == Bearing.LEFT else "Place right point"
         return "Place ring center" if self.mode == RINGS else "Place vanishing point"
 
@@ -234,8 +238,11 @@ struct Guides(Movable):
         if self.mode == RINGS and self.oval_panel:
             return RATIO <= id <= CLOSE_OVAL or id == LEVEL
         if self.mode == TWO_POINT:
-            return (LEFT_POINT <= id <= EXIT_PAIR
-                    or (id == PLACE_POINT and self.pair.bearing != Bearing.UP))
+            return (LEFT_POINT <= id <= RESET_PAIR
+                    or (id == EXIT_PAIR and not self.pair.three_point)
+                    or (id == PARALLEL_UP and self.pair.three_point)
+                    or (id == THREE_POINT and self.pair.parallel_up())
+                    or (id == PLACE_POINT and not self.pair.parallel_up()))
         if self.mode == POINT and id == TWO_POINT:
             return True
         if self.mode == RINGS and id == OVAL:
@@ -252,11 +259,15 @@ struct Guides(Movable):
                 return "Vanishing point"
             self.mode = TWO_POINT
             if id == RESET_PAIR or self.pair.left == self.pair.right:
+                var keep_third = self.pair.three_point
                 self.pair = Perspective(Float64(width),Float64(height))
-            if LEFT_POINT <= id <= UP:
+                self.pair.three_point = keep_third
+            if id == THREE_POINT or id == PARALLEL_UP:
+                self.pair.verticals(id == THREE_POINT)
+            elif LEFT_POINT <= id <= UP:
                 self.pair.bearing = Bearing(id-LEFT_POINT)
-            self.placing = id == PLACE_POINT and self.pair.bearing != Bearing.UP
-            return "Two-point perspective"
+            self.placing = id == PLACE_POINT and not self.pair.parallel_up()
+            return "Three-point perspective" if self.pair.three_point else "Two-point perspective"
         if self.mode == RINGS and (id == OVAL or self.oval_panel):
             if id == OVAL or id == CLOSE_OVAL:
                 self.oval_panel = id == OVAL
@@ -300,7 +311,7 @@ struct Guides(Movable):
             self.draw_pair(view,left,top,scale,live)
             if live and not self.axis.enabled:
                 return
-            if not live and self.pair.bearing != Bearing.UP:
+            if not live and not self.pair.parallel_up():
                 return
         elif self.mode == POINT or self.mode == RINGS:
             self.draw_point(view,left,top,scale,live)
@@ -325,10 +336,11 @@ struct Guides(Movable):
         var pair = self.pair.moved(self.draft,Float64(scale)) if self.dragging else self.pair
         var y = top+Float32(pair.horizon)*scale
         h.line(left+Float32(view.x0)*scale,y,left+Float32(view.x1)*scale,y,1,0x2262D88C)
-        for i in range(2):
+        for i in range(3 if pair.three_point else 2):
             var side = Bearing(i)
             var target = pair.focus(side)
             var x = left+Float32(target.x)*scale
+            y = top+Float32(target.y)*scale
             if pair.bearing == side:
                 if not live:
                     self.fan(target,view,x,y,scale)
@@ -403,16 +415,16 @@ struct Guides(Movable):
                 if i == 1:
                     label = "Right"
                 elif i == 2:
-                    label = "Up"
+                    label = "Third" if self.pair.three_point else "Up"
                 elif i == 3:
-                    key = PLACE_POINT
-                    label = "Move"
+                    key = THREE_POINT if self.pair.parallel_up() else PLACE_POINT
+                    label = "3-pt" if self.pair.parallel_up() else "Move"
                 elif i == 4:
                     key = RESET_PAIR
                     label = "Reset"
                 elif i == 5:
-                    key = EXIT_PAIR
-                    label = "Back"
+                    key = PARALLEL_UP if self.pair.three_point else EXIT_PAIR
+                    label = "2-pt" if self.pair.three_point else "Back"
                 h.button(key,x+cell*Float32(i),y,cell-4,44,label,"",h.STYLE_TOOL,
                          accent if chosen else panel,chrome if chosen else paper,14)
                 h.control_state(key,idle and self.accepts(Int(key)),chosen)

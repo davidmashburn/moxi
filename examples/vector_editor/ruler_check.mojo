@@ -252,7 +252,48 @@ def perspective() raises:
     assert len(ink.samples) == 2 and ink.samples[1].x == 500
 
 
+def third_point() raises:
+    var view = Perspective(1024,652)
+    view.verticals(True)
+    assert view.three_point and not view.parallel_up() and view.bearing == Bearing.UP
+    var target = view.focus(Bearing.UP)
+    assert target.x == 512 and target.y == 163
+    assert not view.axis(target,1).enabled
+    var start = InkSample(1,300,340,0.07,1)
+    var end = InkSample(2,500,200,0.88,2)
+    var frozen = view.axis(start,1)
+    var draft = view.moved(InkSample(1,712,326),2)
+    assert draft.third_x == 712 and draft.third_y == 314
+    assert draft.moved(InkSample(1,712,325),0.25).third_y == 314
+    assert view.third_x == 512 and view.third_y == 163
+    view = view.moved(InkSample(1,800,327),1)
+    assert view.third_y == 350 and view.horizon == 326
+    view = view.moved(InkSample(1,800,804),1)
+    assert view.third_y == 804 and view.third_x == 800
+    var q = view.axis(start,1).project(end)
+    assert abs((q.x-300)*464-(q.y-340)*500) < 1e-8
+    assert q.pressure == 0.88 and q.id == 2 and q.time == 2
+    var prediction = frozen.project(end)
+    assert abs((prediction.x-300)*177+(prediction.y-340)*212) < 1e-8
+    view.bearing = Bearing.LEFT
+    view = view.moved(InkSample(1,-50,804),1)
+    assert view.horizon == 780 and view.third_y == 804
+    view = view.moved(InkSample(1,-50,805),1)
+    assert view.horizon == 828 and view.third_y == 804
+    view.verticals(False)
+    assert view.parallel_up() and view.axis(start,1).project(end).x == start.x
+    view.bearing = Bearing.RIGHT
+    view = view.moved(InkSample(1,912,804),1)
+    assert view.horizon == 804
+    view.verticals(True)
+    assert view.third_x == 800 and view.third_y == 780 and view.horizon == 804
+    assert view.left == -50 and view.right == 912
+    assert view.moved(InkSample(1,0,2e12),1).third_y == 780
+    assert view.moved(InkSample(1,0,10),0).third_y == 780
+
+
 def main() raises:
+    third_point()
     perspective()
     rings()
     refinement()

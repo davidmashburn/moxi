@@ -42,13 +42,19 @@ In **Brushes**, turn on **Snapping** and choose **Point** beside Ruler. The blue
 
 Choose **Move point** (**Move** on smaller screens). Tap or drag to position the purple crosshair anywhere on the page, even over a painted object. Lift to set the point. **Cancel** or Escape leaves it where it was. **Center** returns the point to the middle of the page. **Ruler** recalls the parallel angle and **Back** returns to artwork snapping.
 
-This is one vanishing point for pressure brushes. There are no additional horizon points, perspective planes or automatic changes to existing artwork. The point and its reference lines disappear when you reopen the drawing. The strokes remain editable.
+Point on its own guides pressure brushes toward one target. It leaves existing artwork unchanged. The point and its reference lines disappear when you reopen the drawing. The strokes remain editable.
 
 ## Draw in two-point perspective
 
 For a street corner, open **Brushes → Snapping → Point → 2-pt**. Start at the corner and draw a roofline toward the **Left** crosshair. Switch to **Right** for the other roofline and **Up** for a vertical edge. Draw in either direction. You can leave the controls open while sketching. Up stays vertical on the page when you rotate the view.
 
 Select **Left** or **Right**, tap **Move** and drag the point. Both points follow the horizon up or down. You can drag beyond the page edge. The handles stop short of crossing. Use **Cancel** or Escape to keep the old horizon. **Reset** restores the two points halfway up the page and selects Left. **Back** returns to the separate single point. Only the strokes are saved.
+
+## Look up at a tower or down into a street
+
+From **2-pt**, choose **Up → 3-pt**. Draw from the base of a tower toward the **Third** crosshair. The two wall directions still use **Left** and **Right**. To look down instead, select **Third → Move** and drag below the horizon. The third point and horizon can cross but stop short of landing on each other. If you start a stroke directly on a crosshair, the brush moves freely for that stroke.
+
+**2-pt** returns to parallel verticals. **3-pt** recalls the third point unless the horizon now runs exactly through it, in which case the crosshair shifts clear. **Reset** restores the default points for the current mode and selects Left. The guides disappear when you reopen the drawing.
 
 ## Draw concentric arcs
 

@@ -5042,7 +5042,7 @@ def exercise(page, args):
     drag(460,432,240,285)
     expect(button("Left")).to_have_attribute("aria-pressed","true")
     click("Up")
-    expect(button("Move")).to_be_disabled()
+    expect(button("3-pt")).to_be_enabled()
     drag(460,432,399,284)
     capture("perspective-up")
     click("Brushes, Ink")
@@ -5086,6 +5086,72 @@ def exercise(page, args):
     click("Left","Move","Cancel")
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed two-point pressure, horizon, cancel, verticals, mirror, compact controls, rotation and recovery")
+
+    # Look up, then down. The two wall points stay on the same horizon.
+    load(LEAF)
+    source = export()
+    click("Brushes, Ink","Snapping","Point","2-pt","Up","3-pt")
+    expect(button("Third")).to_have_attribute("aria-pressed","true")
+    expect_guide(500,207,24,24,24)
+    capture("perspective-tower")
+    click("Move")
+    page.mouse.move(635,330)
+    page.mouse.down()
+    page.mouse.move(750,490)
+    expect_moving_point(750,490)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(button("Undo")).to_be_disabled()
+    assert export() == source
+    guided_pen([(320,470,.2),(342,388,.8),(431,325,.5),(545,230,.4)])
+    tower = export("perspective-tower")
+    rays = discs(paths(tower)[-1])
+    assert len(rays) == 4 and rays[1][2] > rays[0][2],rays
+    converges([(x,y) for x,y,_ in rays],512,163)
+    click("Brushes, Ink","Move")
+    drag(630,310,750,490)
+    drag(330,255,630,371)
+    street = export("perspective-street")
+    converges(line_points(paths(street)[-1]),750,434)
+    click("Undo")
+    assert export() == tower
+    click("Redo")
+    assert export() == street
+    click("Brushes, Ink","Left")
+    drag(442,210,280,363)
+    click("Right")
+    drag(442,210,710,360)
+    click("2-pt")
+    expect(button("Up")).to_have_attribute("aria-pressed","true")
+    drag(442,280,535,412)
+    click("3-pt","Brushes, Ink")
+    drag(442,280,585,334)
+    building = export()
+    edges = paths(building)[-4:]
+    converges(line_points(edges[0]),256,326)
+    converges(line_points(edges[1]),768,326)
+    assert all(x == 442 for x,_ in line_points(edges[2]))
+    converges(line_points(edges[3]),750,434)
+    editable = export(title=EDITABLE)
+    reload()
+    assert export() == building
+    load(editable)
+    assert export() == building
+    click("Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Snapping","Point","2-pt","Up","3-pt","Move")
+    page.mouse.click(910,402)
+    drag(330,270,530,355)
+    converges(line_points(paths(export())[-1]),532,-72)
+    page.set_viewport_size(dict(width=360,height=720))
+    click("Brushes, Ink")
+    for label in ("Left","Right","Third","Move","Reset","2-pt"):
+        expect(button(label)).to_be_in_viewport(ratio=1)
+        assert button(label).bounding_box()["width"] >= 44
+    capture("perspective-street-compact")
+    click("Reset")
+    expect(button("Left")).to_have_attribute("aria-pressed","true")
+    click("Third","Move","Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed three-point drawing, towers, streets, pressure, switch, compact, rotation and replay")
 
     # Rotate the view under a horizontal page ruler. A tilted stylus points
     # either along or across the projected line, despite sideways hand motion.
