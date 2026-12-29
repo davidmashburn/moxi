@@ -376,7 +376,7 @@ struct DrawingSvgEncoder(Movable):
         self.width = width
         self.height = height
         self.revision = studio.revision
-        self.source_identity = Int(studio.marks.unsafe_ptr())
+        self.source_identity = studio.marks.storage_identity()
         self.source_count = len(studio.marks)
         self.layer_count = len(studio.layers)
         self.current_layer = studio.current_layer
@@ -463,7 +463,7 @@ struct DrawingSvgEncoder(Movable):
         self.last_marks = 0
         try:
             if (self.phase != DrawingSvgPhase.PREFLIGHT or max_marks < 1 or max_marks > 4096
-                    or studio.revision != self.revision or Int(studio.marks.unsafe_ptr()) != self.source_identity
+                    or studio.revision != self.revision or studio.marks.storage_identity() != self.source_identity
                     or len(studio.marks) != self.source_count or len(studio.layers) != self.layer_count
                     or studio.current_layer != self.current_layer):
                 raise Error("Editable drawing changed, failed or invalid prepare budget")
@@ -487,7 +487,7 @@ struct DrawingSvgEncoder(Movable):
         try:
             if (self.phase == DrawingSvgPhase.FAILED or max_points<1 or max_points>SVG_STREAM_MAX_BURST
                     or max_marks<1 or max_marks>4096 or studio.revision != self.revision
-                    or Int(studio.marks.unsafe_ptr()) != self.source_identity or len(studio.marks) != self.source_count
+                    or studio.marks.storage_identity() != self.source_identity or len(studio.marks) != self.source_count
                     or len(studio.layers) != self.layer_count or studio.current_layer != self.current_layer):
                 raise Error("Editable drawing changed, failed or invalid work budget")
             if self.phase == DrawingSvgPhase.DONE:

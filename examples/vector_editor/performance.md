@@ -362,3 +362,24 @@ In a local Apple M4 run of `symmetry_check.mojo` with assertions enabled, the 4,
 Rings adds detail after pressure and velocity shaping. A five-contact browser test at a radius of 140 screen points produced 33 vertices. The largest measured inward error at the midpoint of a segment was 0.169 points, compared with 10.7 points for an unsubdivided 45° chord. The test also checks that a sparse turn looks the same in a cached prefix, after lift, after Redo and on reopening.
 
 The quarter-point target is approximate. Ink caps each edge at 16 segments and each stroke at 2,048 extra vertices. Very large or sparse arcs can still show corners. When an original sample needs that space, Ink discards the added detail and invalidates the cached prefix. A dense 4,096-point stroke needed no extra vertices. In one local optimized run of `ruler_check.mojo` with assertions enabled, 10,000 refreshes of its trailing samples took 16.1 ms total. This measures the geometry calculation only. It excludes rendering, input delivery and device latency.
+
+### Artwork table growth
+
+Ink keeps the editable marks and their redo stack in pages of 4,096 rows. The first page grows with the drawing. After that, adding a page moves at most a directory of small list descriptors. A full page can move directly into a group at a page boundary. A shifted group moves row by row. Geometry history still uses a flat list and charges its reserved rows before publication.
+
+Run `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/mark_storage_check.mojo --million` to check the page boundaries and measure a local build. The report uses nanoseconds. The table below gives medians in milliseconds across 12 interleaved runs on an Apple M4. Each slowest batch is the maximum time for 256 consecutive appends in one build. The indexed case adds a one-vertex stroke, visibility bounds, layer membership and history for each mark.
+
+| Rows | Work | Flat list | Paged |
+| ---: | --- | ---: | ---: |
+| 524,544 | Table only, slowest batch | 3.558 | 0.021 |
+| 524,544 | Indexed, slowest batch | 2.982 | 0.931 |
+| 524,544 | Indexed, total build | 41.488 | 44.185 |
+| 1,000,000 | Table only, slowest batch | 1.347 | 0.029 |
+| 1,000,000 | Indexed, slowest batch | 3.244 | 0.791 |
+| 1,000,000 | Indexed, total build | 80.703 | 80.279 |
+| 1,000,000 | Sequential color changes | 3.969 | 4.426 |
+| 1,000,000 | Random color reads with replacement | 7.982 | 16.240 |
+
+At 524,544 rows, capacity fell from 48 MiB to 24.19 MiB. At one million it fell from 48 MiB to 45.94 MiB. At 25 marks it rose from 1,536 to 1,560 bytes. These figures include the directory and unused mark slots. They exclude point buffers, allocator overhead, layers and undo records. The main gain is smaller growth spikes. Random access costs more, and layer slot lists and command arrays can still relocate. Pages of 1,024 and 16,384 rows also reduced spikes. The middle size kept the indexed slowest batch below 1 ms at both large counts in this comparison.
+
+A separate replay and copy test used 999,900 marks including 1,000 two-anchor paths among pressure strokes. All seven pairs produced the same 36,191,505 journal bytes. Median peak resident memory was 148,062,208 bytes for both layouts. Replay times overlapped substantially. Plain and editable SVG bytes also matched for 8,199 marks with a move across a page boundary. These tests do not measure iPad frame times or stylus latency.

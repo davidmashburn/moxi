@@ -45,7 +45,7 @@ def main() raises:
         assert book.change_layer(i,plain)
         dot(book,i)
     assert base.manifest(book)[1] == MAX_LAYERS
-    var storage = Int(book.marks.unsafe_ptr())
+    var storage = book.marks.storage_identity()
     var generation = book.layers[0].visibility.generation()
     foreground(book,63,63)
     var cursor = SnapCursor(book,25,25,1)
@@ -74,7 +74,7 @@ def main() raises:
             book.undo()
             checks += 1
     assert not cursor.is_current(book)
-    assert Int(book.marks.unsafe_ptr()) == storage
+    assert book.marks.storage_identity() == storage
     assert book.layers[0].visibility.generation() == generation
     assert book.move_layer(0,63)
     foreground(book,0,0)
@@ -144,12 +144,12 @@ def main() raises:
     if len(argv()) > 1 and argv()[1] == "--many":
         while len(book.marks) < 1000000:
             dot(book,1)
-        storage = Int(book.marks.unsafe_ptr())
+        storage = book.marks.storage_identity()
         generation = book.layers[1].visibility.generation()
         var t = perf_counter_ns()
         for i in range(10000):
             assert book.move_layer(1,63 if i%2 == 0 else 0)
         var ns = perf_counter_ns()-t
-        assert Int(book.marks.unsafe_ptr()) == storage
+        assert book.marks.storage_identity() == storage
         assert book.layers[1].visibility.generation() == generation
         print("1M marks, 10000 moves total ns",ns)

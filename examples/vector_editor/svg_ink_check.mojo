@@ -99,7 +99,8 @@ def benchmark(variable: Bool) raises:
         var writer = SvgInkWriter()
         writer.begin_page(800, 600)
         for i in range(len(studio.marks)):
-            _ = writer.append_mark(studio.marks[i].points, studio.marks[i].color)
+            ref source = studio.marks[i]
+            _ = writer.append_mark(source.points, source.color)
         writer.finish_page()
         var end = perf_counter_ns()
         compact_bytes = writer.text.byte_length()

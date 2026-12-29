@@ -596,6 +596,29 @@ def alternate_grids() raises:
     print("PASS alternating 8x8, 378 copies, staged and encoded ns",elapsed,"bytes",len(data))
 
 
+def check_grid_copy(source: Studio, cell: Int, tx: Float64, ty: Float64) raises:
+    for i in range(5):
+        ref a = source.marks[i]
+        ref b = source.marks[5*cell+i]
+        assert a.color==b.color and a.filled==b.filled
+        if a.curve>=0:
+            ref curve = source.curves[Int(a.curve)]
+            ref copy = source.curves[Int(b.curve)]
+            assert curve.closed==copy.closed
+            for k in range(curve.count()):
+                var u = curve.knot(k)
+                var v = copy.knot(k)
+                close(v.x,u.x+13+tx)
+                close(v.y,u.y-4+ty)
+                close(v.in_x,u.in_x+13+tx)
+                close(v.out_y,u.out_y-4+ty)
+        else:
+            for j in range(len(a.points)):
+                close(b.points[j].x,a.points[j].x+13+tx)
+                close(b.points[j].y,a.points[j].y-4+ty)
+                assert b.points[j].width==a.points[j].width
+
+
 def grid_contracts() raises:
     var source = fixture()
     var original = digest(source,5)
@@ -622,26 +645,7 @@ def grid_contracts() raises:
         var p = preview.inverse(tx+20,ty+3)
         close(p.x,20)
         close(p.y,3)
-        for i in range(5):
-            ref a = source.marks[i]
-            ref b = source.marks[5*cell+i]
-            assert a.color==b.color and a.filled==b.filled
-            if a.curve>=0:
-                ref curve = source.curves[Int(a.curve)]
-                ref copy = source.curves[Int(b.curve)]
-                assert curve.closed==copy.closed
-                for k in range(curve.count()):
-                    var u = curve.knot(k)
-                    var v = copy.knot(k)
-                    close(v.x,u.x+13+tx)
-                    close(v.y,u.y-4+ty)
-                    close(v.in_x,u.in_x+13+tx)
-                    close(v.out_y,u.out_y-4+ty)
-            else:
-                for j in range(len(a.points)):
-                    close(b.points[j].x,a.points[j].x+13+tx)
-                    close(b.points[j].y,a.points[j].y-4+ty)
-                    assert b.points[j].width==a.points[j].width
+        check_grid_copy(source,cell,tx,ty)
     var replay = fixture()
     replica.decode(replay,data)
     assert digest(replay,30)==digest(source,30) and svg(replay)==svg(source)

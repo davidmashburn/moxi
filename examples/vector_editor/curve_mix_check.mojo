@@ -163,7 +163,9 @@ def replay() raises:
     # Paint slots rotate, while the underlying curve rows stay in append order.
     assert book.marks[1].curve == 3 and book.marks[2].curve == 1 and book.marks[3].curve == 2
     assert book.offset(1).x == 200 and book.offset(2).x == 300 and book.offset(3).x == 300
-    assert book.marks[1].color == book.marks[0].color and book.marks[2].color == book.marks[3].color
+    var back_color = book.marks[0].color
+    var front_color = book.marks[3].color
+    assert book.marks[1].color == back_color and book.marks[2].color == front_color
     book.undo()
     assert book.visible_count() == 2 and not book.marks[0].hidden
     book.redo()

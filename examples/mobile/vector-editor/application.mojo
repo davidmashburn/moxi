@@ -1315,7 +1315,7 @@ struct App(h.HostedApp):
                 var x = left+3*first+12
                 var color = self.selection_color
                 if not color:
-                    color = self.studio.marks[target].color | 255
+                    color = source.color | 255
                 h.button(SELECTION_WELL, x, bottom+8, 44, 44, "Selection color", "",
                          h.STYLE_COLOR_WELL, color, PAPER, 0)
                 h.control_state(SELECTION_WELL, idle and self.journal.writable(), False)

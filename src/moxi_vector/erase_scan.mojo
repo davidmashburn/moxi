@@ -54,7 +54,7 @@ struct ProgressiveEraser(Movable):
         self.layer = studio.current_layer
         ref layer = studio.layers[self.layer]
         self.revision = studio.revision
-        self.owner = Int(studio.marks.unsafe_ptr())
+        self.owner = studio.marks.storage_identity()
         self.visibility_generation = layer.visibility.generation()
         self.visibility_owner = layer.visibility.storage_identity()
         self.total = len(layer.slots)
@@ -93,7 +93,7 @@ struct ProgressiveEraser(Movable):
         if self.state >= ERASER_FAILED:
             raise Error("Eraser failed, cancelled or consumed")
         if (studio.active or studio.revision != self.revision or studio.current_layer != self.layer
-                or Int(studio.marks.unsafe_ptr()) != self.owner
+                or studio.marks.storage_identity() != self.owner
                 or len(studio.layers[self.layer].slots) != self.total
                 or studio.layers[self.layer].visibility.generation() != self.visibility_generation
                 or studio.layers[self.layer].visibility.storage_identity() != self.visibility_owner):

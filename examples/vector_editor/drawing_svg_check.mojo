@@ -554,7 +554,8 @@ def compare_buffered() raises:
     start = cpu()
     var per_mark = String('<svg xmlns="http://www.w3.org/2000/svg">\n')
     for i in range(len(studio.marks)):
-        var mark = encode_editable_ink(studio.marks[i].points,studio.marks[i].color)
+        ref source = studio.marks[i]
+        var mark = encode_editable_ink(source.points,source.color)
         per_mark += mark.fragment(i)
     per_mark += '</svg>\n'
     print("COMPARE buffered canonical",buffered.byte_length(),"cpu_us",buffered_us,

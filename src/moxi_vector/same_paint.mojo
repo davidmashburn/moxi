@@ -74,7 +74,7 @@ struct SamePaintScan(Movable):
         ref layer = studio.layers[self._layer]
         self._style = layer.style
         self._mark_count = len(studio.marks)
-        self._mark_owner = Int(studio.marks.unsafe_ptr())
+        self._mark_owner = studio.marks.storage_identity()
         self._slot_owner = Int(layer.slots.unsafe_ptr())
         self._cache_generation = layer.visibility.generation()
         self._max_results = max_results
@@ -133,7 +133,7 @@ struct SamePaintScan(Movable):
             or studio.revision != self._revision
             or studio.current_layer != self._layer
             or len(studio.marks) != self._mark_count
-            or Int(studio.marks.unsafe_ptr()) != self._mark_owner
+            or studio.marks.storage_identity() != self._mark_owner
             or not 0 <= self._layer < len(studio.layers)
         ):
             self.state = SamePaintState.FAILED

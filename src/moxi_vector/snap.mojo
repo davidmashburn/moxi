@@ -135,7 +135,7 @@ struct SnapCursor(Movable):
         self._revision = studio.revision
         self._current_layer = studio.current_layer
         self._marks_count = len(studio.marks)
-        self._marks_owner = Int(studio.marks.unsafe_ptr())
+        self._marks_owner = studio.marks.storage_identity()
         self._layers_count = len(studio.layers)
         self._generations = 0
         self._styles = 0
@@ -186,7 +186,7 @@ struct SnapCursor(Movable):
         """At most 64 layer checks. Direct unannounced geometry writes are forbidden."""
         if (studio.revision != self._revision or studio.current_layer != self._current_layer
                 or len(studio.marks) != self._marks_count or len(studio.layers) != self._layers_count
-                or Int(studio.marks.unsafe_ptr()) != self._marks_owner):
+                or studio.marks.storage_identity() != self._marks_owner):
             return False
         for i in range(self._layers_count):
             if (studio.layers[i].visibility.generation() != self._generations[i]

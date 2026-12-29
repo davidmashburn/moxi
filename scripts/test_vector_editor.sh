@@ -180,6 +180,7 @@ for check in ink reduce curve_storage archive pick curve fill bezier shapes; do
 done
 mojo build -D ASSERT=all -I src examples/vector_editor/svg_ink_check.mojo -o "$build/svg_ink"
 "$build/svg_ink" --bench
+mojo run -D ASSERT=all -I src examples/vector_editor/mark_storage_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/studio_check.mojo > "$build/studio.svg"
 python3 - "$build/studio.svg" <<'PY'
 import sys, xml.etree.ElementTree as ET

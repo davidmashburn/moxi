@@ -7,6 +7,7 @@ from .pick import InkSweep, checked_mark_paint, sweep_bounds
 
 struct HitProbe(ImplicitlyCopyable):
     var revision: UInt64
+    var mark_count: Int
     var owner: Int
     var layer: Int
     var before: Int
@@ -25,7 +26,8 @@ struct HitProbe(ImplicitlyCopyable):
         if book.active or not self.sweep.valid():
             raise Error("Need a stable drawing and a valid tap")
         self.revision = book.revision
-        self.owner = Int(book.marks.unsafe_ptr())
+        self.mark_count = len(book.marks)
+        self.owner = book.marks.storage_identity()
         self.layer = book.order.at(len(book.layers)-1) if len(book.layers) else -1
         self.before = len(book.layers[self.layer].slots) if self.layer >= 0 else 0
         self.checked_layer = -1
@@ -50,7 +52,8 @@ struct HitProbe(ImplicitlyCopyable):
         the cursor stores only a layer and display ordinal. All bounds are
         read again on each visit. Discard before entering a gesture preview.
         """
-        if (book.active or book.revision != self.revision or self.owner != Int(book.marks.unsafe_ptr())
+        if (book.active or book.revision != self.revision or self.owner != book.marks.storage_identity()
+                or len(book.marks) != self.mark_count
                 or positions <= 0 or samples <= 0):
             raise Error("Invalid hit query")
         var work = 0

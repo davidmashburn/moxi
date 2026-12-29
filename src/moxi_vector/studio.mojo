@@ -1,4 +1,5 @@
 """An editable stroke list. Only the active stroke needs preview geometry."""
+from std.sys import size_of
 from std.collections import List
 from .visibility import InkBounds, PaintVisibility, ink_bounds, paint_position
 from .fill import fill_bounds, fill_valid
@@ -54,6 +55,111 @@ struct Mark(Movable):
         return fill_bounds(self.points) if self.filled else ink_bounds(self.points)
 
 
+struct MarkTable(Movable, Sized):
+    """Own movable rows in slot order. Only the directory grows past a page."""
+    comptime SHIFT = 12
+    comptime PAGE = 1 << Self.SHIFT
+
+    var _pages: List[List[Mark]]
+    var _count: Int
+
+    def __init__(out self):
+        self._pages = List[List[Mark]]()
+        self._count = 0
+
+    def __len__(self) -> Int:
+        return self._count
+
+    @always_inline
+    def __getitem__[o: Origin](ref[o] self, i: Int) -> ref[self._pages[0][0]] Mark:
+        return self._pages[i >> Self.SHIFT][i & (Self.PAGE-1)]
+
+    def __setitem__(mut self, i: Int, var row: Mark):
+        self._pages[i >> Self.SHIFT][i & (Self.PAGE-1)] = row^
+
+    def storage_identity(self) -> Int:
+        # Only for comparing live owners alongside revision and length.
+        return Int(self._pages[0].unsafe_ptr()) if len(self._pages) else 0
+
+    def capacity(self) -> Int:
+        if not len(self._pages):
+            return 0
+        var last = len(self._pages)-1
+        return last*Self.PAGE+self._pages[last].capacity()
+
+    def retained_bytes(self) -> Int:
+        return self.capacity()*size_of[Mark]()+self._pages.capacity()*size_of[List[Mark]]()
+
+    def reserve(mut self, count: Int):
+        if count <= self.capacity():
+            return
+        var end = (count+Self.PAGE-1) >> Self.SHIFT
+        self._pages.reserve(end)
+        if not len(self._pages):
+            self._pages.append(List[Mark]())
+        self._pages[0].reserve(min(count,Self.PAGE))
+        while len(self._pages) < end:
+            self._pages.append(List[Mark](capacity=Self.PAGE))
+
+    @always_inline
+    def append(mut self, var row: Mark):
+        var i = self._count >> Self.SHIFT
+        if i == len(self._pages):
+            self._pages.append(List[Mark](capacity=Self.PAGE if i else 1))
+        ref page = self._pages[i]
+        # A non-power-of-two reservation must not grow past the page size.
+        if not i and len(page) == page.capacity() and len(page) > Self.PAGE//2:
+            page.reserve(Self.PAGE)
+        page.append(row^)
+        self._count += 1
+
+    def pop(mut self) -> Mark:
+        self._count -= 1
+        var i = self._count >> Self.SHIFT
+        # Retain one empty page only while sitting on the boundary. Redo
+        # can put the mark back without allocating. No removed rows survive.
+        while len(self._pages) > i+1:
+            _ = self._pages.pop()
+        return self._pages[i].pop()
+
+    def clear(mut self):
+        if self._count:
+            self._pages.clear()
+            self._count = 0
+
+    def transfer(mut self, mut source: Self):
+        if not self._count:
+            swap(self,source)
+            return
+        var pages = List[List[Mark]]()
+        swap(pages,source._pages)
+        source._count = 0
+        for var page in pages^:
+            if self._count == len(self._pages)*Self.PAGE and len(page) == Self.PAGE:
+                self._pages.append(page^)
+                self._count += Self.PAGE
+            else:
+                for var row in page^:
+                    self.append(row^)
+
+    def history_capacity(self) -> Int:
+        return self.capacity() if len(self._pages) == 1 else self._count
+
+    def take_history(mut self) -> List[Mark]:
+        # Geometry edits retain a flat list. Preflight its capacity before
+        # committing. Most edits can simply move their single buffer.
+        if len(self._pages) == 1:
+            self._count = 0
+            return self._pages.pop()
+        var rows = List[Mark](capacity=self._count)
+        var pages = List[List[Mark]]()
+        swap(pages,self._pages)
+        self._count = 0
+        for var page in pages^:
+            rows.extend(page^)
+        return rows^
+
+
 # Only RGB changes. Each object retains its own alpha, including imported art.
 comptime RGB_MASK = RGB_BITS
 # Limit undo/redo to two visited slots per change unless only packing fits.
@@ -86,7 +192,7 @@ struct ColorEdit(Movable):
             return color
         return self.words[2*(index-1)+Int(not reverse)] | (color & 255)
 
-    def apply(self, mut marks: List[Mark], mut info: List[CurveInfo], mut gradients: Gradients, reverse: Bool):
+    def apply(self, mut marks: MarkTable, mut info: List[CurveInfo], mut gradients: Gradients, reverse: Bool):
         if self.stride == COLOR_DENSE:
             # Palette pairs, first slot, then row indices in ascending slot order.
             # Include unchanged rows. Every slot retains its original alpha.
@@ -521,8 +627,8 @@ struct _CutRun(ImplicitlyCopyable):
 
 
 struct Studio(Movable):
-    var marks: List[Mark]
-    var undone: List[Mark]
+    var marks: MarkTable
+    var undone: MarkTable
     var curves: List[BezierPath]
     var curve_info: List[CurveInfo]
     var gradients: Gradients
@@ -580,8 +686,8 @@ struct Studio(Movable):
     var revision: UInt64
 
     def __init__(out self):
-        self.marks = List[Mark]()
-        self.undone = List[Mark]()
+        self.marks = MarkTable()
+        self.undone = MarkTable()
         self.curves = List[BezierPath]()
         self.curve_info = List[CurveInfo]()
         self.gradients = Gradients()
@@ -1375,11 +1481,9 @@ struct Studio(Movable):
                 mark.curve += Int32(len(self.curves))
             self._index_append(mark, i)
         var curves_in = List[BezierPath]()
-        var marks_in = List[Mark]()
         swap(curves_in, stage.curves)
-        swap(marks_in, stage.marks)
         self.curves.extend(curves_in^)
-        self.marks.extend(marks_in^)
+        self.marks.transfer(stage.marks)
 
     def append_mark(mut self, var mark: Mark):
         self._record(APPEND_MARK)
@@ -1730,7 +1834,7 @@ struct Studio(Movable):
         var previous = -1
         var count = 0
         # Include retained array capacity on either side of every exchange.
-        var cost = 256+8*len(slots)+80*stage.marks.capacity()
+        var cost = 256+8*len(slots)+80*stage.marks.history_capacity()
         cost += 64*stage.curves.capacity()+64*stage.curve_info.capacity()+256*len(stage.gradients.rows)
         for i in range(len(slots)):
             var slot = slots[i]
@@ -1759,7 +1863,7 @@ struct Studio(Movable):
         if count != len(stage.curves) or self.geometry_bytes+cost > GEOMETRY_HISTORY_BYTES:
             raise Error("Geometry history full")
         var edit = GeometryEdit(slots.copy(),List[Mark](),List[BezierPath](),List[CurveInfo](),Gradients(),cost,List[Int]())
-        swap(edit.marks,stage.marks)
+        edit.marks = stage.marks.take_history()
         swap(edit.curves,stage.curves)
         swap(edit.info,stage.curve_info)
         swap(edit.gradients,stage.gradients)
