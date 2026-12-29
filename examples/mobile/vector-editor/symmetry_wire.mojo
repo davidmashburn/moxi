@@ -11,6 +11,8 @@ comptime RADIAL = UInt8(43)
 comptime RADIAL_BEHIND = UInt8(44)
 comptime BEHIND = UInt8(41)
 comptime RECORD = UInt8(31)
+# On radial records the high bit pairs each rotation with a reflection.
+comptime PAIRED = UInt8(128)
 # Custom axes reuse the two page dimensions for the pivot. A biased,
 # signed whole-degree angle follows the header. Old records are unchanged.
 comptime CUSTOM = UInt8(128)
@@ -42,10 +44,10 @@ def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Floa
         data.append(BEHIND if behind else RECORD)
         data.append(CUSTOM | UInt8(mode.value))
     elif mode.rotating():
-        if not MIN_SPOKES <= mode.count() <= MAX_SPOKES:
+        if not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES:
             raise Error("Invalid radial count")
         data.append(RADIAL_BEHIND if behind else RADIAL)
-        data.append(UInt8(mode.count()))
+        data.append(UInt8(mode.sectors()) | (PAIRED if mode.paired() else UInt8(0)))
     else:
         data.append(BEHIND if behind else RECORD)
         data.append(UInt8(mode.value))
@@ -65,7 +67,7 @@ def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Floa
 def decode(mut book: Studio, data: List[UInt8]) raises:
     var radial = len(data) > HEADER and (data[0] == RADIAL or data[0] == RADIAL_BEHIND)
     if (len(data) <= HEADER or (not radial and data[0] != RECORD and data[0] != BEHIND)
-            or (radial and not MIN_SPOKES <= Int(data[1]) <= MAX_SPOKES)
+            or (radial and not MIN_SPOKES <= Int(data[1] & ~PAIRED) <= MAX_SPOKES)
             or not book.editable(Int(data[2]))):
         raise Error("Invalid brush record")
     var stage = Studio()
@@ -92,7 +94,7 @@ def decode(mut book: Studio, data: List[UInt8]) raises:
     var w = _float(data,3)
     var h = _float(data,11)
     if radial:
-        expand_gesture(stage,Mirror.radial(Int(data[1])),w,h)
+        expand_gesture(stage,Mirror.radial(Int(data[1] & ~PAIRED),(data[1] & PAIRED) != 0),w,h)
     elif custom:
         expand_gesture(stage,Mirror(Int(data[1] ^ CUSTOM)),w,h,Int(data[HEADER])-MAX_TILT)
     elif behind and data[1] == 0:

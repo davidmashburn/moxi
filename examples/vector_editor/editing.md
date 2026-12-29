@@ -44,6 +44,8 @@ The response uses screen travel before smoothing. At 600 screen points per secon
 
 In **Brushes**, turn on **Mirror**, then choose **Radial**. Four guides meet at the middle of the page. Use **−** or **+** for two through eight copies including your own stroke. Tap **Place**, then touch the drawing to move the center. **Reset** restores the page center. Close Brushes and paint a petal between two guides. Each copy keeps your pressure changes. After lift you can reshape one petal separately. Undo removes the group. Use **Stop** to return to ordinary drawing.
 
+For snowflakes and rosettes, tap **Pair 4×** between the minus and plus buttons. The count changes to **Pair 8×**. The highlighted button shows the total images. Each dark blue spoke now has a reflected twin of your stroke on the other side. Try drawing a curve between a dark spoke and a pale one. Adjust the spoke count for two through eight pairs. Tap the count again to return to rotations. The center stays where you placed it.
+
 The guides, count and center are session settings. Each gesture records its own rotation, so reopening retains the artwork. Large gestures can exceed the copy budget. In that case Ink tries to keep just your own stroke and shows **Kept original only**.
 
 ## Paint underneath a sketch
@@ -330,7 +332,7 @@ For example, select one outlined shape and choose **Stroke color** to move every
 
 | Work | Bound or storage choice |
 | --- | --- |
-| Radial brush | 2–8 images including the original. At most 16,384 source pressure samples, with at most 65,536 across all images. At eight images that allows 8,192 per stroke. The journal stores the original plus 19 bytes for mode, count, layer and center. |
+| Radial brush | 2–8 rotations or 2–8 mirrored pairs including the original. At most 16,384 source pressure samples, with at most 65,536 across all images. Eight images allow 8,192 per stroke. Sixteen allow 4,096. The journal stores the original plus 19 bytes for mode, count, layer and center. |
 | Mirror | Up to 16,384 input points or 65,536 derived path samples across the copies. Recovery stores the source once plus the page dimensions and axes. A placed or tilted mirror stores a pivot instead of dimensions and adds one byte for the angle (−90° to 90°). |
 | To path | 3–4,096 freehand Fill samples. The five-byte command identifies the original mark. The points and path share the contour history budget. |
 | Outline | Up to 256 samples after subdivision at 0.05 page units, 1,536 boundary fragments and 65,536 separation checks after bounding box rejection. Recovery stores the resulting path. Alternate samples or controls share the contour history budget. |

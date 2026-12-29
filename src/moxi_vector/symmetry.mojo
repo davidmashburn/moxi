@@ -62,16 +62,24 @@ struct Mirror(ImplicitlyCopyable, Equatable):
     comptime Y = Self(2)
     comptime BOTH = Self(3)
 
+    comptime PAIRED = 16
+
     @staticmethod
-    def radial(spokes: Int) -> Self:
-        return Self(Self.BOTH.value+spokes-MIN_SPOKES+1)
+    def radial(spokes: Int, paired: Bool = False) -> Self:
+        return Self(Self.BOTH.value+spokes-MIN_SPOKES+1+(Self.PAIRED if paired else 0))
+
+    def paired(self) -> Bool:
+        return (self.value & Self.PAIRED) != 0
+
+    def sectors(self) -> Int:
+        return (self.value & ~Self.PAIRED)-Self.BOTH.value-1+MIN_SPOKES
 
     def rotating(self) -> Bool:
         return self.value > Self.BOTH.value
 
     def count(self) -> Int:
         if self.rotating():
-            return self.value-Self.BOTH.value-1+MIN_SPOKES
+            return self.sectors()*(2 if self.paired() else 1)
         return 1 if not self.value else (4 if self == Self.BOTH else 2)
 
     def source_limit(self) -> Int:
@@ -99,7 +107,18 @@ struct Mirror(ImplicitlyCopyable, Equatable):
                 diagonal = sign*cos(turn)
                 cross = sign*sin(turn)
             return BrushImage(index,cx,cy,diagonal,cross,cross,-diagonal)
-        var n = self.count()
+        var n = self.sectors()
+        if index < n:
+            return Self.rotation(index,n,cx,cy)
+        # Apply the vertical reflection first, then rotate. Negating
+        # the first column also turns the zero-sector identity into Flip X.
+        var m = Self.rotation(index-n,n,cx,cy)
+        return BrushImage(index,cx,cy,-m.a,-m.b,m.c,m.d)
+
+    @staticmethod
+    def rotation(index: Int, n: Int, cx: Float64, cy: Float64) -> BrushImage:
+        if not index:
+            return BrushImage.original()
         if 2*index == n:
             return BrushImage(index,cx,cy,-1,0,0,-1)
         if 4*index == n or 4*index == 3*n:
@@ -119,7 +138,7 @@ def reflect_gesture(mut stage: Studio, mode: Mirror, width: Float64, height: Flo
 
 def expand_gesture(mut stage: Studio, mode: Mirror, cx: Float64, cy: Float64, tilt: Int = 0) raises:
     """Private batch only. Discard the entire batch if any image fails."""
-    if (not 1 <= mode.value <= Mirror.radial(MAX_SPOKES).value
+    if (mode.value < 1 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
             or not -MAX_TILT <= tilt <= MAX_TILT or (mode.rotating() and tilt != 0)
             or not (Float64(0) <= cx <= 1e5 and Float64(0) <= cy <= 1e5)
             or len(stage.marks) != 1 or not stage.can_touch(0) or stage.marks[0].placement >= 0):

@@ -82,7 +82,7 @@ def turned() raises:
     assert ramp.sx == 10 and ramp.sy == 0
 
 
-def timed(data: List[UInt8], label: String) raises:
+def timed(data: List[UInt8], label: String, images: Int = 4) raises:
     var book = Studio()
     symmetry_wire.decode(book,data)
     book.undo()
@@ -91,9 +91,9 @@ def timed(data: List[UInt8], label: String) raises:
         var start = perf_counter_ns()
         symmetry_wire.decode(book,data)
         total += Int(perf_counter_ns()-start)
-        assert len(book.marks) == 4 and book.marks[1].points[7].width == 1
+        assert len(book.marks) == images and book.marks[1].points[7].width == 1
         book.undo()
-    print(label,"16384 samples decode and publish mean ns",total//10)
+    print(label,"record bytes",len(data),"decode and publish mean ns",total//10)
 
 
 def spinning() raises:
@@ -164,7 +164,86 @@ def spinning() raises:
         assert len(book.marks) == 1 and book.can_redo()
 
 
+def paired() raises:
+    # Pair at a quarter turn maps (dx,dy) to (-dy,-dx).
+    var art = Studio()
+    var leaf = BezierPath()
+    leaf.append_line(10,20)
+    leaf.append_cubic(14,23,18,25,21,30)
+    leaf.append_line(10,35)
+    leaf.set_closed(True)
+    art.append_curve(leaf^,0xFF0000FF,1,0,False,True,0,Gradient(0x00FF00FF,12,23,20,23,True,0,6))
+    expand_gesture(art,Mirror.radial(4,True),10,20)
+    ref knots = art.curves[Int(art.marks[5].curve)]._knots
+    assert knots[0].out_x == 7 and knots[0].out_y == 16
+    assert knots[1].in_x == 5 and knots[1].in_y == 12
+    var ramp = art.gradients.get(5)
+    assert ramp.radial and ramp.x == 7 and ramp.y == 18 and ramp.u == 7 and ramp.v == 10
+    assert ramp.sx == -6 and ramp.sy == 0
+
+    var replay = Recovery()
+    replay.has_header = True
+    var book = Studio()
+    book.append_mark(Mark([InkVertex(1,2,3)],0x123456FF,0))
+    for n in range(2,9):
+        var mode = Mirror.radial(n,True)
+        assert mode.count() == 2*n and mode.sectors() == n
+        var stage = Studio()
+        stage.append_mark(Mark([InkVertex(12,27,3),InkVertex(22,47,5)],0x335577CC,0))
+        var data = symmetry_wire.encode(stage,mode,0,200,300,True,10,20)
+        replay.apply(book,data.copy())
+        assert len(book.marks) == 2*n+1 and book.marks[2*n].color == 0x123456FF
+        for i in range(2*n):
+            var a = Float64(i%n)*6.283185307179586/Float64(n)
+            var x = Float64(2 if i < n else -2)
+            ref p = book.marks[i].points[0]
+            assert abs(p.x-10-(x*cos(a)-7*sin(a))) < 1e-10
+            assert abs(p.y-20-(x*sin(a)+7*cos(a))) < 1e-10
+            assert p.width == 3 and book.marks[i].points[1].width == 5
+            assert mode.image(i,10,20).reversed() == (i >= n)
+            assert book.layers[0].visibility.cached_bounds(i) == book.bounds(i)
+        book.undo()
+        assert len(book.marks) == 1
+        book.redo()
+        assert len(book.marks) == 2*n+1 and book.marks[2*n].color == 0x123456FF
+        book.undo()
+        var revision = book.revision
+        for j in range(3):
+            var bad = data.copy()
+            bad[1] = symmetry_wire.PAIRED | UInt8(1 if j == 0 else 9 if j == 1 else 66)
+            var refused = False
+            try:
+                replay.apply(book,bad^)
+            except:
+                refused = True
+            assert refused and book.can_redo() and book.revision == revision
+
+    var mode = Mirror.radial(8,True)
+    assert mode.source_limit() == 4096
+    for count in range(4096,4098):
+        var stage = Studio()
+        var pts = List[InkVertex](capacity=count)
+        for i in range(count):
+            pts.append(InkVertex(Float64(i),50,Float64(i%7+1)))
+        stage.append_mark(Mark(pts^,0x123456FF,0))
+        var data = symmetry_wire.encode(stage,mode,0,200,300,False,10,20)
+        if count == 4096:
+            var plain = symmetry_wire.encode(stage,Mirror.radial(8),0,200,300,False,10,20)
+            assert len(data) == len(plain) and len(data) == 19+16+count*24
+            timed(plain,"Eight rotations",8)
+            timed(data,"Eight pairs",16)
+        else:
+            var failed = False
+            var revision = book.revision
+            try:
+                replay.apply(book,data^)
+            except:
+                failed = True
+            assert failed and book.can_redo() and book.revision == revision and len(book.marks) == 1
+
+
 def main() raises:
+    paired()
     turned()
     spinning()
     var stage = Studio()

@@ -281,3 +281,9 @@ Each **Next cut** moves the current contour into a stack of at most 15 saved con
 Three local native runs of `erase_fill_check.mojo --million` with assertions enabled punched a four-by-four grid of 24-unit holes in a 240-unit square above 1,000,001 marks. Sampling, computing and keeping the 16 proposals took 2.21–2.28 ms in total. Knot buffers held 45,248 bytes by capacity, excluding list headers, samples and temporary overlay memory. The final record was 3,241 bytes. Those timings exclude replay, painting and disk I/O. In the clipped-layer browser test the second cut and its local undo caused no grid repaints or background clears in Chrome or WebKit.
 
 For an angled 35° nib at 25% roundness, three local assert-enabled native runs measured 112–113 µs to subtract one tapered two-point sweep from a curved fill with two holes over a million earlier marks. The resulting knot buffer occupied 1,792 bytes by capacity. The timing includes reduction, outline construction and subtraction. It excludes hit testing, drawing and history. The journal contains only the replacement contour.
+
+### Mirrored radial strokes
+
+Each sector adds a rotation and optionally a reflection. Both use the same authored pressure samples. The high bit of the radial count enables the second set without growing the journal. The total pressure sample budget stays at 65,536. A 4,096-point stroke therefore fits at all counts. Eight paired sectors create sixteen editable marks. The per-image matrix also transforms the nib and handles.
+
+In a local Apple M4 run of `symmetry_check.mojo` with assertions enabled, the 4,096-point source used 98,339 journal bytes for either eight rotations or eight pairs. After one warmup, ten decodes and publications averaged 0.30 ms for eight rotations and 0.46 ms for eight pairs. Each trial started with the previous group undone. The timer excludes Undo, file I/O, rendering and input delivery. Device latency needs separate measurement.

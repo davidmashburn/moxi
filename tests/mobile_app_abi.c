@@ -1327,6 +1327,42 @@ int main(void) {
         moxi_app_reset();
         assert(!frame(0) && ink_points==2 && first_ink_width==width);
     }
+    // A prediction temporarily adds one sample per image. Clearing it leaves
+    // only the authored contact and its images, then lift persists one record.
+    enum { BRUSH_TOOLS = 115, MIRROR = 321, ROTATE = 372, TILT_AXIS = 699, PAIR = 700 };
+    for (int paired=0; paired<2; ++paired) {
+        ink_status = ink_cursor = ink_records = 0;
+        moxi_app_reset();
+        assert(!frame(0));
+        moxi_app_input(MOXI_APP_ACTION, BRUSH_TOOLS, 0, 0);
+        moxi_app_input(MOXI_APP_ACTION, MIRROR, 0, 0);
+        if (paired) {
+            moxi_app_input(MOXI_APP_ACTION, ROTATE, 0, 0);
+            moxi_app_input(MOXI_APP_ACTION, PAIR, 0, 0);
+        } else {
+            moxi_app_input(MOXI_APP_ACTION, TILT_AXIS, .75f, 0);
+        }
+        moxi_app_input(MOXI_APP_ACTION, BRUSH_TOOLS, 0, 0);
+        assert(!frame(0));
+        const unsigned guides = ink_points, images = paired ? 8 : 2;
+        MoxiInkSample tip = {.pointer_id=14,.sample_id=1,.phase=MOXI_INK_BEGIN,
+            .timestamp=1,.x=155,.y=310,.pressure=.5f,.flags=MOXI_INK_PENCIL | MOXI_INK_PRESSURE};
+        moxi_app_ink_input(&tip);
+        tip.phase=MOXI_INK_UPDATE; tip.sample_id=2; tip.timestamp=2; tip.x=165;
+        tip.flags |= MOXI_INK_PREDICTED;
+        moxi_app_ink_input(&tip);
+        assert(!frame(0) && ink_points==guides+2*images);
+        tip.phase=MOXI_INK_PREDICTIONS_CLEAR;
+        moxi_app_ink_input(&tip);
+        assert(!frame(0) && ink_points==guides+images && !ink_records);
+        tip.flags &= ~MOXI_INK_PREDICTED;
+        tip.phase=MOXI_INK_END; tip.x=170; tip.sample_id=3; tip.timestamp=3;
+        moxi_app_ink_input(&tip);
+        assert(!frame(0) && ink_points==guides+2*images && ink_records==2);
+        ink_cursor=0;
+        moxi_app_reset();
+        assert(!frame(0) && ink_points==2*images);
+    }
     // Match the picked color, preserve the previous selection during a
     // cancelled query, and apply one reversible change to nonadjacent hits.
     ink_status = ink_cursor = ink_records = 0;

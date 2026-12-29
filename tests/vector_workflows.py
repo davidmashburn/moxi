@@ -3933,6 +3933,96 @@ def exercise(page, args):
     expect_red((320,263,250,255))
     print("Passed grid display, pen, node drag, shape, freehand exclusion, zoom, undo and cold reopen")
 
+    # Pair each rotated petal with a reflected twin.
+    load(LEAF)
+    flower_base = export()
+    click("Brushes, Ink","Mirror","Radial","Pair 4×","Place")
+    page.mouse.click(400,300)
+    expect(button("Pair 8×")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    capture("paired-guides")
+    click("Brushes, Ink")
+    page.mouse.move(440,180)
+    page.mouse.down()
+    page.mouse.move(475,180,steps=4)
+    tips = [(x,y,0,65) for x,y in ((455,180),(520,355),(345,420),(280,245),
+                                    (345,180),(520,245),(455,420),(280,355))]
+    expect_red(*tips)
+    capture("paired-live")
+    page.mouse.up()
+    expect_red(*tips)
+    petals = export("paired-petals")
+    assert len(paths(petals)) == 9
+    click("Undo")
+    assert export() == flower_base
+    click("Redo")
+    reload()
+    assert export() == petals
+    load(export(title=EDITABLE))
+    assert export() == petals
+    click("Edit")
+    page.mouse.click(345,180)
+    click("Delete selection")
+    assert len(paths(export())) == 8
+    expect_red((345,180,235,255),(455,180,0,65))
+    click("Undo","Edit")
+    assert export() == petals
+    click("Layers, layer 1","Draw behind","Layers, layer 1","Brushes, Ink","Pencil","Mirror","Radial")
+    click(*(["More spokes"]*4),"Pair 8×")
+    expect(button("More spokes")).to_be_disabled()
+    click("Brushes, Pencil")
+    drag(530,265,545,226)
+    under = export()
+    assert len(paths(under)) == 25 and paths(under)[16:] == paths(petals)
+    click("Undo")
+    assert export() == petals
+    click("Redo")
+    reload()
+    assert export() == under
+    print("Passed paired 4-sector preview, placement, 16 Pencil images behind, one undo and replay")
+
+    load(LEAF)
+    click("Brushes, Ink","Mirror","Radial","Pair 4×","Brushes, Ink")
+    page.evaluate("""() => {
+        const canvas = document.querySelector("canvas");
+        window.pairPen = (type,x) => canvas.dispatchEvent(new PointerEvent(type,
+            {pointerType:"pen",pointerId:86,clientX:x,clientY:330,button:0,buttons:1,pressure:1}));
+        pairPen("pointerdown",580);
+        for (let i=1;i<=1024;i++) pairPen("pointermove",580+i/8);
+    }""")
+    checks = [(x,y,0,65) for dx in (92,193) for i in (1,-1) for j in (1,-1)
+              for x,y in ((512+i*dx,382+j*52),(512+i*52,382+j*dx))]
+    expect_red(*checks)
+    page.evaluate('pairPen("pointercancel",708)')
+    expect_red(*[(x,y,245,255) for x,y,_,_ in checks])
+    assert export() == flower_base
+    click("Brushes, Ink","Blob")
+    page.get_by_title(re.compile("^Tune")).click()
+    nib_value("Nib angle",0.75)
+    nib_value("Nib roundness",0.25)
+    click("Done","Brushes, Blob")
+    page.mouse.move(582,260)
+    page.mouse.down()
+    tips = [(587,265,0,65),(437,265,0,65),(447,265,235,255),(629,377,235,255)]
+    expect_red(*tips)
+    page.mouse.up()
+    expect_red(*tips)
+    assert len(paths(export())) == 9
+    click("Undo")
+    assert export() == flower_base
+    page.set_viewport_size(dict(width=360,height=800))
+    click("Brushes, Blob","Ink",*(["More spokes"]*4))
+    for title in ("Pair 16×","Fewer spokes","More spokes","Place","Reset","Radial","Stop"):
+        expect(button(title)).to_be_in_viewport()
+        assert button(title).bounding_box()["width"] >= 44
+    capture("paired-compact")
+    click("Pair 16×","Fewer spokes","Pair 7×","Place")
+    page.mouse.click(110,355)
+    expect(button("Reset")).to_be_enabled()
+    click("Reset","Stop","Brushes, Ink")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed paired pen prefix, cancel, chisel tip and compact controls")
+
     # Tilt the mirror around a point on the zoomed page.
     load(LEAF)
     plain_leaf = export()

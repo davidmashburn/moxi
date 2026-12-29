@@ -150,8 +150,10 @@ comptime APPEND_MARK = 0
 comptime EDIT_POINT = -1
 comptime EDIT_LAYER = -2
 comptime MOVE_MARKS = -3
-# One to eight brush images can enter below existing artwork.
-comptime BEHIND_GROUP = -16
+# Draw behind reserves a separate range for up to eight mirrored pairs.
+# The smaller interior insertion and bucket bounds remain unchanged.
+comptime BEHIND_GROUP = -32
+comptime MAX_UNDERPAINT = 16
 comptime BEHIND_IMAGES = 8
 comptime EDIT_CLIP = -26
 comptime MAX_CLIP_KNOTS = 1024
@@ -233,6 +235,10 @@ struct LayerOrder(ImplicitlyCopyable):
             self.ids[i] = self.ids[j]
             i = j
         self.ids[target] = layer
+
+
+def _appended(count: Int) -> Bool:
+    return count == APPEND_MARK or count < APPEND_GROUP or BEHIND_GROUP-MAX_UNDERPAINT <= count < BEHIND_GROUP
 
 
 def _group_position(count: Int) -> Tuple[Int,Int]:
@@ -1283,7 +1289,7 @@ struct Studio(Movable):
             ref guide = self.marks[self.layers[layer].slots[first-1]]
             if guide.hidden or (guide.curve >= 0 and self.curves[Int(guide.curve)].compound()):
                 raise Error("Expected a visible single contour")
-        elif behind and (n > BEHIND_IMAGES or end-first > STACK_LIMIT):
+        elif behind and (n > (BEHIND_IMAGES if first else MAX_UNDERPAINT) or end-first > STACK_LIMIT):
             raise Error("Move fewer objects for Draw Behind")
         var operation = (BEHIND_GROUP if behind else APPEND_GROUP)-n
         if replace_guide:
@@ -2617,7 +2623,7 @@ struct Studio(Movable):
             return
         self.cursor -= 1
         var count = self.history[self.cursor]
-        if count == APPEND_MARK or count < APPEND_GROUP or BEHIND_GROUP-BEHIND_IMAGES <= count < BEHIND_GROUP:
+        if _appended(count):
             var first, n = _group_position(count)
             if first >= 0:
                 self._rotate_tail(first,n,True)
@@ -2728,7 +2734,7 @@ struct Studio(Movable):
         if self.active or not self.can_redo():
             return
         var count = self.history[self.cursor]
-        if count == APPEND_MARK or count < APPEND_GROUP or BEHIND_GROUP-BEHIND_IMAGES <= count < BEHIND_GROUP:
+        if _appended(count):
             var first, n = _group_position(count)
             for _ in range(n):
                 self._redo_append()

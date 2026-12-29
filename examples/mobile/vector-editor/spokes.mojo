@@ -8,6 +8,7 @@ comptime FEWER = 373
 comptime MORE = 374
 comptime PLACE = 375
 comptime ANGLE = 699
+comptime PAIR = 700
 comptime RESET = 376
 
 
@@ -72,7 +73,7 @@ struct Spokes(ImplicitlyCopyable):
         elif id == RESET:
             self.x = -1
             self.y = -1
-        return Mirror.radial(self.count)
+        return Mirror.radial(self.count,mode.paired() != (id == PAIR))
 
     def guides(self, mode: Mirror, x: Float32, y: Float32, scale: Float32,
                width: Float32, height: Float32):
@@ -81,8 +82,9 @@ struct Spokes(ImplicitlyCopyable):
         var length = (width+height)*scale
         if mode.rotating():
             for i in range(mode.count()):
-                var image = mode.image(i,0,0)
-                h.line(cx,cy,cx+Float32(image.b)*length,cy-Float32(image.d)*length,1,0x2059CD66)
+                var image = Mirror.rotation(i,mode.count(),0,0)
+                var color = UInt32(0x2059CD44 if mode.paired() and i%2 else 0x2059CD88)
+                h.line(cx,cy,cx-Float32(image.c)*length,cy-Float32(image.d)*length,1,color)
         else:
             # I + reflection projects onto the fixed line at twice scale.
             # Use its longer column so the guide always spans the page.
@@ -108,7 +110,10 @@ struct Spokes(ImplicitlyCopyable):
         if radial:
             h.button(FEWER,left+cell,y,cell-4,44,"Fewer spokes",icons.DECREASE,h.STYLE_TOOL,panel,paper,18)
             h.control_state(FEWER,idle and self.count > MIN_SPOKES,False)
-            h.text(4,left+2*cell,y,cell-4,44,String(self.count,"×"),16,weight=h.WEIGHT_BOLD,align=h.ALIGN_CENTER,color=paper)
+            var label = String("Pair ",mode.count(),"×")
+            h.button(PAIR,left+2*cell,y,cell-4,44,label^,"",h.STYLE_TOOL,
+                     accent if mode.paired() else panel,chrome if mode.paired() else paper,14)
+            h.control_state(PAIR,idle,mode.paired())
             h.button(MORE,left+3*cell,y,cell-4,44,"More spokes",icons.INCREASE,h.STYLE_TOOL,panel,paper,18)
             h.control_state(MORE,idle and self.count < MAX_SPOKES,False)
         else:

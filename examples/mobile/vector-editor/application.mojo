@@ -3814,7 +3814,7 @@ struct App(h.HostedApp):
         elif id == MIRROR:
             self.mirror = Mirror.OFF if self.mirror.rotating() else Mirror((self.mirror.value+1)%4)
             self.status = "Mirror both axes" if self.mirror == Mirror.BOTH else "Mirror left/right" if self.mirror == Mirror.X else "Mirror up/down" if self.mirror == Mirror.Y else "Moxi Ink"
-        elif ((spokes.RADIAL <= Int(id) <= spokes.RESET or id == spokes.ANGLE) and self.showing_brushes
+        elif ((spokes.RADIAL <= Int(id) <= spokes.RESET or id == spokes.ANGLE or id == spokes.PAIR) and self.showing_brushes
               and not self.tuning and self.show_symmetry()):
             self.mirror = self.rays.action(Int(id),self.mirror,x)
             self.status = (("Tap rotation center" if self.mirror.rotating() else "Tap mirror pivot")
