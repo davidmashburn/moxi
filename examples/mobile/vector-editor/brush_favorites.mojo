@@ -27,10 +27,7 @@ def supported(tool: Int) -> Bool:
 
 
 def checksum(data: List[UInt8]) -> UInt32:
-    var value = UInt32(2166136261)
-    for i in range(BYTES-4):
-        value = (value ^ UInt32(data[i]))*16777619
-    return value
+    return preferences.preference_checksum(data,BYTES-4)
 
 
 @fieldwise_init

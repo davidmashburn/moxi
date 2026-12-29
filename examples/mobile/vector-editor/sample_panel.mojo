@@ -1,4 +1,5 @@
 """Sample source color into the current brush or a pending paint edit."""
+import style_panel as styles
 import swatches as sw
 from moxi import app_host as h
 from moxi_vector.hit_probe import HitProbe
@@ -12,6 +13,7 @@ comptime STYLE = 601
 
 
 struct Sampler(Movable):
+    var saved: Optional[styles.Library]
     var library: Optional[sw.Swatches]
     var probe: Optional[HitProbe]
     var mode: Int
@@ -22,6 +24,7 @@ struct Sampler(Movable):
 
     def __init__(out self, allow_style: Bool = False):
         self.probe = None
+        self.saved = None
         self.library = None
         self.mode = RGB
         self.allow_style = allow_style
@@ -62,6 +65,8 @@ struct Sampler(Movable):
         return None
 
     def title(self) -> String:
+        if self.saved:
+            return self.saved.value().message.copy()
         if self.library:
             return self.library.value().message.copy()
         if self.probe:
@@ -76,9 +81,16 @@ struct Sampler(Movable):
 
     def controls(self, current: UInt32, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
+        if self.saved:
+            self.saved.value().controls(x,bottom,rail,chrome,panel,paper,accent)
+            return
         if self.library:
             self.library.value().controls(current,x,bottom,rail,chrome,panel,paper,accent)
             return
+        if self.mode == STYLE:
+            var width = min(rail,Float32(164))
+            h.button(styles.SHOW,x+rail-width,bottom-44,width,44,"Saved styles","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(styles.SHOW,not self.probe,False)
         var modes = 3 if self.allow_style else 2
         var step = (rail+4)/Float32(modes+2)
         for i in range(modes):

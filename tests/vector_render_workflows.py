@@ -333,6 +333,11 @@ def references():
                      '<stop offset="1" stop-color="blue"/></linearGradient></defs>'
                      '<rect x="100" y="70" width="200" height="200" fill="url(#g)" stroke="#b64d1c" '
                      'stroke-opacity=".6" stroke-width="12" stroke-linejoin="round"/>'),
+        "saved-style": ('<defs><radialGradient id="r"><stop offset="0" stop-color="#ff0000"/>'
+                        '<stop offset=".5" stop-color="#009977" stop-opacity=".4"/>'
+                        '<stop offset="1" stop-color="#0000ff"/></radialGradient></defs>'
+                        '<rect x="400" y="130" width="420" height="110" fill="url(#r)" '
+                        'stroke="#402280" stroke-opacity=".6" stroke-width="12.25" stroke-linejoin="round"/>'),
         "sample-style": ('<defs><radialGradient id="r"><stop offset="0" stop-color="#ff0000"/>'
                          '<stop offset=".5" stop-color="#009977" stop-opacity=".4"/>'
                          '<stop offset="1" stop-color="#0000ff"/></radialGradient></defs>'

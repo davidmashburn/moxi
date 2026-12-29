@@ -91,7 +91,7 @@ def encode(slot: Int, paint: PathPaint) -> List[UInt8]:
     return data^
 
 
-def decode(mut studio: Studio, data: List[UInt8]) raises:
+def read_paint(data: List[UInt8]) raises -> PathPaint:
     if len(data) < SIZE:
         raise Error("Truncated paint record")
     var multi = data[0] == LINEAR_STOPS or data[0] == RADIAL_STOPS
@@ -109,4 +109,9 @@ def decode(mut studio: Studio, data: List[UInt8]) raises:
         value.outline = UInt32(_unsigned(data,SIZE,4))
         if data[1] != 1 or (both and not value.outline):
             raise Error("Invalid border paint")
+    return value
+
+
+def decode(mut studio: Studio, data: List[UInt8]) raises:
+    var value = read_paint(data)
     studio.set_path_paint(Int(_unsigned(data,2,4)),value)

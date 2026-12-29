@@ -17,6 +17,15 @@ comptime PRESET_LIMIT = 64*1024
 comptime _PRESET_BASE = 64
 
 
+def preference_checksum(data: List[UInt8], size: Int) -> UInt32:
+    """FNV-1a corruption check over the payload preceding a record trailer."""
+    assert 0 <= size <= len(data)
+    var value = UInt32(2166136261)
+    for i in range(size):
+        value = (value ^ UInt32(data[i]))*16777619
+    return value
+
+
 def read_preset(slot: Int) raises -> List[UInt8]:
     if not 0 <= slot < PRESETS:
         raise Error("Invalid preset slot")

@@ -1,5 +1,5 @@
 """A replaceable stamp stores only selected author geometry in page coordinates."""
-from moxi.host_preferences import PRESET_LIMIT
+from moxi.host_preferences import PRESET_LIMIT, preference_checksum
 from moxi_vector.archive import _put, _unsigned
 from moxi_vector.affine import Affine
 from moxi_vector.studio import Studio
@@ -11,20 +11,13 @@ comptime VERSION = UInt8(1)
 comptime TRAILER = 5
 
 
-def _checksum(data: List[UInt8], size: Int) -> UInt32:
-    var value = UInt32(2166136261)
-    for i in range(size):
-        value = (value ^ UInt32(data[i]))*16777619
-    return value
-
-
 def capture(book: Studio, slots: List[Int]) raises -> List[UInt8]:
     var limits = TransformLimits(OBJECTS,replica.COPY_POINTS,PRESET_LIMIT-TRAILER)
     # Saving a preset needs no extra slots in the source document.
     var batch = stage_transform(book,slots,Affine(0),limits,replacing=True,allow_identity=True)
     var data = encode_transform(batch,0,limits)
     data.append(VERSION)
-    var check = _checksum(data,len(data))
+    var check = preference_checksum(data,len(data))
     _put(data,UInt64(check),4)
     return data^
 
@@ -41,7 +34,7 @@ struct Stamp(Movable):
         var n = len(data)
         if (not replica.HEADER+TRAILER < n <= PRESET_LIMIT or data[n-TRAILER] != VERSION
                 or data[1] != 0 or _unsigned(data,2,4) > OBJECTS
-                or UInt64(_checksum(data,n-4)) != _unsigned(data,n-4,4)):
+                or UInt64(preference_checksum(data,n-4)) != _unsigned(data,n-4,4)):
             raise Error("Invalid stamp")
         var frame = data.copy()
         for _ in range(TRAILER):

@@ -102,6 +102,12 @@ Pressure outlines follow the round nib and strips between samples. On vector str
 
 ## Reuse a color
 
+To keep an appearance for other drawings, select a path and open **Path → Paint → Eyedropper → Style → Saved styles**. The circle beside **Store** shows your pending paint. Tap **Store**, then one of six slots to save or replace it. The thumbnails show the color sequence and border on a standard circle. A saved style includes exact stroke weight, opacity, gradient direction, stop positions and transparency. **Clear** removes a slot. If Ink reports a damaged slot, clear it before reuse.
+
+On another path, open **Saved styles** and tap a numbered button. Ink fits the gradient to the new curve bounds, keeps the target's geometry and fill rule and returns to Paint. Check the preview and tap **Apply** or **Cancel**. An open path can take a stroke. Close it before applying a fill. To reuse a single RGB color, choose **Swatches**. Use brush favorites for pen response and stamps for whole shapes.
+
+Styles are local preferences. Saving survives cancelling the paint edit. Clearing a style has no effect on artwork, Undo or saved SVGs. Devices and browser profiles have separate libraries. Keep an editable drawing of important styles in case local preferences are cleared.
+
 To copy a complete appearance, choose **Path → Paint → Eyedropper → Style**. Tap the border or interior of another vector path. Its fill or stroke, opacity, border and gradient replace the pending paints together. The gradient fits the new shape’s bounds, even when one shape is much wider. Stroke width stays in page units. Tap **Apply** once to keep it. The two paths remain independent.
 
 A filled style needs a closed target. An ink stroke can supply a color only. Switch to **RGB** or **With alpha** for those cases, or cancel the sampler to keep your pending edits.

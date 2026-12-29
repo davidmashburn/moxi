@@ -13,6 +13,9 @@ from transform import selection_transform, stage_transform
 import base
 import replica
 import paint_panel as ui
+import style_wire
+from moxi_vector.gradient import Gradient
+from moxi_vector.appearance import capture_style
 import paint_wire
 
 
@@ -119,7 +122,58 @@ def both() raises:
     print("Passed dual paint transfer, border selection, sampler, blend and copies. CurveInfo bytes",size_of[CurveInfo]())
 
 
+def saved_styles() raises:
+    var source = fixture()
+    var ramp = Gradient(0x003388FF,55,105,100,105,True,0,95)
+    for i in range(4):
+        ramp.stops.insert(i,0.2*Float64(i+1),UInt32(0x137FEAFF),UInt32(40*i))
+    ramp.stops.set_alpha(5,190)
+    var paint = PathPaint(0x909090AB,7,True,0x00AA3399,ramp)
+    var style = capture_style(source,0,paint)
+    var data = style_wire.encode(style)
+    assert len(data)==166
+    assert style_wire.decode(data)==style
+    assert style.fit(source,0)==paint
+    var target = Studio()
+    var path = BezierPath()
+    path.append_line(20,20)
+    path.append_line(380,20)
+    path.append_line(380,115)
+    path.set_closed(True)
+    target.append_curve(path^,0x112233FF,4,0)
+    var fitted = style.fit(target,0)
+    assert abs(fitted.ramp.x-200)<1e-7 and abs(fitted.ramp.y-67.5)<1e-7
+    assert abs(fitted.ramp.u-380)<1e-7 and abs(fitted.ramp.sy-47.5)<1e-7
+    assert fitted.ramp.stops==ramp.stops and fitted.outline==paint.outline
+    var back = capture_style(target,0,fitted).fit(source,0)
+    assert abs(back.ramp.u-100)<1e-7 and abs(back.ramp.sy-95)<1e-7
+    var open = fixture(False)
+    var refused = False
+    try:
+        _ = style.fit(open,0)
+    except:
+        refused = True
+    assert refused
+    var stroke = capture_style(open,0,open.path_paint(0))
+    assert style_wire.decode(style_wire.encode(stroke)).fit(target,0)==stroke.paint
+    var cut = List[UInt8]()
+    for i in range(len(data)):
+        for kind in range(2):
+            var bad = cut.copy() if kind == 0 else data.copy()
+            if kind == 1:
+                bad[i] ^= 1
+            var rejected = False
+            try:
+                _ = style_wire.decode(bad)
+            except:
+                rejected = True
+            assert rejected
+        cut.append(data[i])
+    print("PASS saved paint, six stops, anisotropic fit, stroke, open refusal and all corrupt bytes",len(data))
+
+
 def main() raises:
+    saved_styles()
     var book = fixture()
     var cold = fixture()
     var journal = Recovery()

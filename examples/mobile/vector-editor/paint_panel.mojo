@@ -247,7 +247,9 @@ struct PaintPanel(ImplicitlyCopyable):
         return self.value.outline if self.editing_border else self.value.color
 
     def sample_style(mut self, book: Studio, source: Int) raises:
-        var replacement = borrow_paint(book,source,self.slot)
+        self.replace_style(borrow_paint(book,source,self.slot))
+
+    def replace_style(mut self, replacement: PathPaint):
         self.value = replacement
         self.editing_border = False
         self.interior = -1

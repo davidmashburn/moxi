@@ -41,6 +41,11 @@ def draw_path(path: BezierPath, x: Float32, y: Float32, scale: Float32,
         return
     h.path_begin(filled and path.even_odd)
     emit_path(path, x, y, scale)
+    finish_path(x,y,scale,color,width,filled,outline,ramp,wire)
+
+
+def finish_path(x: Float32, y: Float32, scale: Float32, color: UInt32, width: Float64,
+                filled: Bool, outline: UInt32, ramp: Gradient, wire: Bool = False):
     if wire:
         h.path_paint_rgba(0,HAIRLINE,1)
     elif filled:

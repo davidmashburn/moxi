@@ -43,6 +43,8 @@ import stamp_panel as stamp_ui
 import along_panel as route_ui
 import blend_panel as bp
 from moxi_vector.blend import compatible
+import style_panel as styles
+from moxi_vector.appearance import capture_style
 import swatches as sw
 import sample_panel as sample_ui
 import paint_panel as paint_ui
@@ -4537,11 +4539,35 @@ struct App(h.HostedApp):
         return self.paint_draft.value().color() if self.paint_draft else self.studio.color
 
     def tap_sample(mut self, x: Float32, y: Float32):
-        if self.sampler.value()[].library:
+        if self.sampler.value()[].library or self.sampler.value()[].saved:
             return
         if self.paper_top <= y < self.paper_bottom and self.page.contains(x,y):
             var p = self.page.sample(1,x,y)
             self.sampler.value()[].begin(self.studio,p.x,p.y)
+
+    def saved_style_action(mut self, id: Int):
+        ref sampler = self.sampler.value()[]
+        if not self.paint_draft or sampler.probe or sampler.mode != sample_ui.STYLE:
+            return
+        ref draft = self.paint_draft.value()
+        if not sampler.saved:
+            try:
+                sampler.saved = styles.Library(capture_style(self.studio,draft.slot,draft.value))
+            except:
+                sampler.incompatible = True
+        elif id == styles.BACK:
+            sampler.saved = None
+        else:
+            var picked = sampler.saved.value().action(id)
+            if picked:
+                try:
+                    var value = picked.value().fit(self.studio,draft.slot)
+                    draft.replace_style(value)
+                    self.sampler = None
+                    self.refresh_path_preview()
+                    self.status = "Moxi Ink"
+                except:
+                    sampler.saved.value().message = "Style needs a compatible path"
 
     def advance_sample(mut self):
         var current = self.sample_color()
@@ -4810,7 +4836,9 @@ struct App(h.HostedApp):
                 if self.paint_draft:
                     self.refresh_path_preview()
             elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
-                if self.sampler.value()[].library:
+                if self.sampler.value()[].saved:
+                    self.saved_style_action(Int(id))
+                elif self.sampler.value()[].library:
                     if Int(id) == sw.BACK:
                         self.sampler.value()[].library = None
                     else:
@@ -4818,6 +4846,8 @@ struct App(h.HostedApp):
                         var picked = self.sampler.value()[].library.value().action(Int(id),current)
                         if picked:
                             self.finish_sample(picked.value(),False)
+                elif id == styles.SHOW:
+                    self.saved_style_action(Int(id))
                 elif id == sw.SHOW and not self.sampler.value()[].probe:
                     self.sampler.value()[].library = sw.Swatches()
                 else:

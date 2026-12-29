@@ -3265,6 +3265,114 @@ def exercise(page, args):
     expect_red(*nibs,(525,405,125,129),(170,240,125,129))
     print("Passed sampled alpha, nib, strip, Fill, To path and recovery pixel checks")
 
+    # Carry a path appearance into a different document without a live link.
+    source = (SVG+b'<defs><radialGradient id="r">'
+        b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#009977" stop-opacity="0.4"/>'
+        b'<stop offset="1" stop-color="#0000ff"/></radialGradient></defs>'
+        b'<rect x="100" y="70" width="200" height="200" fill="url(#r)" stroke="#402280" '
+        b'stroke-opacity=".6" stroke-width="12" stroke-linejoin="round"/></svg>')
+    load(source)
+    initial = export()
+    click("Edit")
+    page.mouse.click(100,126)
+    click("Path","Paint","Stroke","Thicker stroke","Eyedropper","Style","Saved styles")
+    expect(button("1 · Empty")).to_be_disabled()
+    click("Store","1 · Empty")
+    expect(button("1 · Radial")).to_be_enabled()
+    click("Back","Cancel","Cancel","Done")
+    assert export()==initial
+    page.reload()
+    expect(button("Undo")).to_be_disabled()
+    load(OUTLINE)
+    initial = export()
+    click("Edit")
+    page.mouse.click(140,356)
+    click("Path","Paint","Eyedropper","Style","Saved styles","1 · Radial")
+    expect(page.get_by_text("Style needs a compatible path",exact=True)).to_be_visible()
+    click("Store","6 · Empty","Back","Cancel")
+    expect(button("Apply")).to_be_disabled()
+    click("Cancel","Done")
+    assert export()==initial
+    target = SVG+b'<rect x="400" y="130" width="420" height="110" fill="#eb7740"/></svg>'
+    load(target)
+    initial = export()
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    click("Edit")
+    page.mouse.click(125,287)
+    click("Path","Paint","Eyedropper","Style","Saved styles")
+    for name in ("Store","Clear","Back","1 · Radial","6 · Stroke","2 · Empty"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    capture("saved-styles-compact")
+    click("6 · Stroke")
+    expect(button("Path color")).to_have_value("#125e98")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    click("Path","Paint","Eyedropper","Style","Saved styles","1 · Radial")
+    expect(button("Path color")).to_have_value("#ff0000")
+    capture("saved-style-preview")
+    click("Apply","Done")
+    result = export("saved-style")
+    root = ET.fromstring(result)
+    assert paths(result)==paths(initial)
+    shape = root.find(".//{*}path")
+    assert shape.get("stroke")=="rgb(64,34,128)" and float(shape.get("stroke-opacity"))==.6
+    assert float(shape.get("stroke-width"))==12.25, shape.attrib
+    assert len(root.find(".//{*}radialGradient"))==3
+    reload()
+    assert export()==result
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    assert export()==result
+
+    # Concurrent slot replacement must not silently overwrite the new style.
+    click("Edit")
+    page.mouse.click(400,186)
+    click("Path","Paint","Eyedropper","Style","Saved styles","Store")
+    page.evaluate("""() => {
+        const base="moxi.preference.vector-editor.";
+        localStorage.setItem(base+"16",localStorage.getItem(base+"21"));
+    }""")
+    click("1 · Radial")
+    expect(page.get_by_text("Style changed · Choose again",exact=True)).to_be_visible()
+    click("Store","1 · Stroke")
+    expect(button("1 · Radial")).to_be_enabled()
+    click("Back")
+    page.evaluate("""() => {
+        localStorage.setItem("moxi.preference.vector-editor.17","AAAA");
+        window.styleSet=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v) {
+            if (k.startsWith("moxi.preference.")) throw new Error("quota");
+            return window.styleSet.call(this,k,v);
+        };
+    }""")
+    click("Saved styles","Store")
+    expect(button("2 · Damaged")).to_be_disabled()
+    click("6 · Stroke")
+    expect(page.get_by_text("Cannot save styles",exact=True)).to_be_visible()
+    page.evaluate("Storage.prototype.setItem=window.styleSet; delete window.styleSet")
+    click("Clear","2 · Damaged","Clear","1 · Radial","Clear","6 · Stroke")
+    expect(button("Clear")).to_be_disabled()
+    click("Back")
+    page.evaluate("""() => {
+        window.styleGet=Storage.prototype.getItem;
+        Storage.prototype.getItem=function(k) {
+            if (k.startsWith("moxi.preference.")) throw new Error("blocked");
+            return window.styleGet.call(this,k);
+        };
+    }""")
+    click("Saved styles","Store")
+    expect(button("1 · Offline")).to_be_disabled()
+    page.evaluate("Storage.prototype.getItem=window.styleGet; delete window.styleGet")
+    click("Back","Cancel","Cancel","Done")
+    assert export()==result
+    load(export(title=EDITABLE))
+    assert export()==result
+    print("Passed saved styles, pending paint, independent history, two documents, refusal, storage damage and replay")
+
     # Borrow a shaded appearance, even when the hit is on the border.
     styles = (SVG+b'<defs><radialGradient id="r">'
         b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#009977" stop-opacity="0.4"/>'
