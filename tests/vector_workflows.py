@@ -2633,6 +2633,51 @@ def exercise(page, args):
     assert export() == result
     print("Passed grouped palette, pinned rotation, overlap preview, cancel, opacity, undo and replay")
 
+    # Recolor complete gradients without pulling in similar, unselected paint.
+    shaded = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
+        b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#00ff00" stop-opacity="0"/>'
+        b'<stop offset="1" stop-color="#0000ff"/></linearGradient></defs>'
+        b'<path fill="url(#g)" stroke="#660066" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" '
+        b'd="M100 100H420V320H100Z"/><rect x="750" y="100" width="140" height="140" fill="#660066"/></svg>')
+    load(shaded)
+    initial = export()
+    click("Edit","Box")
+    drag(70,125,490,410)
+    click("Palette","All paints","Cycle colors")
+    expect_red((116,221,100,104),(405,245,253,255),(202,156,0,2),(790,220,100,104))
+    click("Original")
+    expect_red((116,221,253,255),(405,245,0,2),(202,156,100,104))
+    click("Preview","Next","Pin","All paints")
+    expect_red((116,221,100,104),(405,245,0,2),(202,156,100,104))
+    click("All paints","Next")
+    expect(button("Unpin")).to_be_visible()
+    expect(button("Replacement color")).to_have_value("#00ff00")
+    click("Adjust","Back")
+    capture("all-paints")
+    click("Cancel")
+    assert export() == initial
+    page.set_viewport_size(dict(width=360,height=700))
+    click("RGB","Paints","Cycle")
+    expect(button("Replacement color")).to_have_value("#660066")
+    capture("paints-compact")
+    click("Apply")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Clear")
+    result = export("all-paints")
+    root = ET.fromstring(result)
+    stops = root.findall(".//{*}stop")
+    assert [s.get("stop-color") for s in stops] == ["rgb(102,0,102)","rgb(0,0,255)","rgb(255,0,0)"]
+    assert float(stops[1].get("stop-opacity")) == 0
+    assert root.findall(".//{*}path")[0].get("stroke") == "rgb(0,255,0)"
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    reload()
+    assert export() == result
+    load(export(title=EDITABLE))
+    assert export() == result
+    print("Passed all paints, border, invisible stop, preview, compact controls and replay")
+
     # Relative HSL starts from the pending replacements on each visit.
     harmony = (SVG + b'<rect fill="#ff0000" x="100" y="100" width="220" height="200"/>'
         b'<rect fill="#00ff00" x="260" y="200" width="180" height="160"/>'

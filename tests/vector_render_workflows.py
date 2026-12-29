@@ -328,6 +328,11 @@ def references():
                     '<rect x="500" y="100" width="180" height="120" fill="yellow"/>'
                     '<line x1="510" y1="330" x2="680" y2="330" stroke="cyan" opacity="0.5019607843137255" stroke-width="16" stroke-linecap="round"/>'
                     '<rect x="800" y="100" width="120" height="100" fill="#444444"/>'),
+        "all-paints": ('<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
+                       '<stop offset="0" stop-color="#660066"/><stop offset=".5" stop-color="#0000ff" stop-opacity="0"/>'
+                       '<stop offset="1" stop-color="#ff0000"/></linearGradient></defs>'
+                       '<rect x="100" y="100" width="320" height="220" fill="url(#g)" stroke="#00ff00" '
+                       'stroke-width="16" stroke-linejoin="round"/><rect x="750" y="100" width="140" height="140" fill="#660066"/>'),
         "palette": ('<rect x="100" y="100" width="220" height="200" fill="#5b29bf"/>'
                     '<rect x="260" y="200" width="180" height="160" fill="#3757aa"/>'
                     '<rect x="500" y="100" width="180" height="120" fill="#eb7740"/>'

@@ -124,6 +124,8 @@ Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor example
 
 The same test reports **Harmony** for a linked HSL adjustment. In three local Mac runs with a million contiguous marks and two colors, building and scanning the row map took 7.96–8.49 ms total. Computing the two replacement colors averaged 14–15 ns per turn in a 10,000-step loop with a checksum. Applying them took 4.11–4.54 ms, with a 26-byte journal command. The loop measures only the color arithmetic and row updates. It excludes hit testing, control handling and painting the million marks.
 
+**All paints** gathers the extra colors during the same scan. The benchmark selects 999,999 single-point marks and one bordered path with six gradient stops, then replaces just four occurrences on that path. In three local Mac runs with assertions, building and scanning the map took 14.74–15.90 ms total. Switching between three main and five combined colors averaged 10–11 ns over 10,000 switches. Validating the million slots and applying the four changes took 2.33–2.70 ms. History charged 120 bytes and the contiguous journal entry used 44 bytes. The slot map itself uses a million bytes. This sparse edit does not estimate throughput for a canvas full of gradients or measure iPad frame times.
+
 On drawings of at least 1,000 marks, Palette can isolate a span of up to 16 positions on the active layer. Marks between the first and last selected objects draw again in their original order. The layer ranges outside that span can stay cached. Dispersed selections still use sliced redraws. When four busy ranges compete for three images around a transparency group, Ink redraws that active group.
 
 ### Repeating a small gesture over existing artwork

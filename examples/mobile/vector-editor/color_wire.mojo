@@ -8,6 +8,8 @@ comptime COLOR_SLOTS_RECORD = UInt8(13)
 comptime COLOR_RANGES_RECORD = UInt8(14)
 comptime PALETTE_SLOTS = UInt8(37)
 comptime PALETTE_RANGES = UInt8(38)
+comptime ALL_PAINT_SLOTS = UInt8(79)
+comptime ALL_PAINT_RANGES = UInt8(80)
 comptime PAIR_BYTES = 6
 comptime COLOR_HEADER = 6
 comptime MAX_RECORD = 16*1024*1024
@@ -55,7 +57,10 @@ def encode_palette(slots: List[Int], palette: Palette) raises -> List[UInt8]:
     # Same selection encoding as a single recolor. The header now gives
     # the number of 24-bit source/target pairs appended after the slots.
     var data = encode_colors(slots,UInt32(len(palette.rows)),palette.layer)
-    data[0] = PALETTE_SLOTS if data[0] == COLOR_SLOTS_RECORD else PALETTE_RANGES
+    if palette.extended():
+        data[0] = ALL_PAINT_SLOTS if data[0] == COLOR_SLOTS_RECORD else ALL_PAINT_RANGES
+    else:
+        data[0] = PALETTE_SLOTS if data[0] == COLOR_SLOTS_RECORD else PALETTE_RANGES
     for row in palette.rows:
         _put(data,UInt64(row.source >> 8),3)
         _put(data,UInt64(row.target >> 8),3)
@@ -67,10 +72,11 @@ def decode_colors(mut book: Studio, data: List[UInt8]) raises:
         raise Error("Invalid color record length")
     var tag = data[0]
     var stride = 4
-    var multi = tag == PALETTE_SLOTS or tag == PALETTE_RANGES
-    if tag == COLOR_RANGES_RECORD or tag == PALETTE_RANGES:
+    var extra = tag == ALL_PAINT_SLOTS or tag == ALL_PAINT_RANGES
+    var multi = extra or tag == PALETTE_SLOTS or tag == PALETTE_RANGES
+    if tag == COLOR_RANGES_RECORD or tag == PALETTE_RANGES or tag == ALL_PAINT_RANGES:
         stride = 8
-    elif tag != COLOR_SLOTS_RECORD and tag != PALETTE_SLOTS:
+    elif tag != COLOR_SLOTS_RECORD and tag != PALETTE_SLOTS and tag != ALL_PAINT_SLOTS:
         raise Error("Unknown color record")
     var pairs = Int(_unsigned(data,2,4)) if multi else 0
     if multi and not 1 <= pairs <= MAX_SWATCHES:
@@ -117,6 +123,10 @@ def decode_colors(mut book: Studio, data: List[UInt8]) raises:
             var palette = Palette(layer,book.revision,len(book.marks),slots)
             while not palette.ready():
                 book.scan_palette(slots,palette)
+            if extra:
+                palette.switch_paints()
+                if not palette.extended():
+                    raise Error("Cannot recover border and stop colors")
             if len(palette.rows) != pairs:
                 raise Error("Palette count changed")
             for i in range(pairs):

@@ -5,6 +5,7 @@ from .fill import fill_bounds, fill_valid
 from .bezier import BezierPath, BezierKnot, BezierKind, flatten_bezier, bezier_fill_valid, bezier_bounds
 from .stacking import Depth, StackEdit, STACK_LIMIT, STACK_HISTORY_WORDS, plan_stack
 from .gradient import Gradient, Gradients
+from . import palette as swatch
 from .palette import Palette, MAX_SWATCHES, SWATCH_BITS, PALETTE_SLICE, RGB_BITS
 from .trim import Span, trim_ink, Gap, surviving_sections, MAX_CUTS, CUT_SAMPLES
 from .reduce import selected_ink
@@ -74,15 +75,28 @@ struct ColorEdit(Movable):
         # Charge small edits for their descriptor and separate allocation too.
         return len(self.words) + 16
 
-    def apply(self, mut marks: List[Mark], reverse: Bool):
+    def apply(self, mut marks: List[Mark], mut info: List[CurveInfo], mut gradients: Gradients, reverse: Bool):
         if self.stride == COLOR_PALETTE:
-            # Source/target pairs followed by packed (slot, source index).
+            # Each occurrence packs a 20-bit slot, 3-bit paint part and 5-bit swatch.
             for row in range(Int(self.before),len(self.words)):
                 var packed = self.words[row]
-                var slot = Int(packed >> SWATCH_BITS)
+                var slot = Int(packed >> swatch.SLOT_SHIFT)
+                var part = Int(packed >> SWATCH_BITS) & ((1 << swatch.PART_BITS)-1)
                 var pair = 2*Int(packed & (MAX_SWATCHES-1))
                 var paint = self.words[pair+Int(not reverse)]
-                marks[slot].color = paint | (marks[slot].color & 255)
+                if part == swatch.MAIN:
+                    marks[slot].color = paint | (marks[slot].color & 255)
+                    continue
+                var curve = Int(marks[slot].curve)
+                if part == swatch.BORDER:
+                    info[curve].outline = paint | (info[curve].outline & 255)
+                else:
+                    var ramp = gradients.get(curve)
+                    if part == swatch.END:
+                        ramp.end = paint | 255
+                    else:
+                        ramp.stops.colors[part-swatch.INTERIOR] = paint | 255
+                    gradients.put(curve,ramp)
             return
         for row in range(0, len(self.words), self.stride):
             var first = Int(self.words[row])
@@ -1019,11 +1033,23 @@ struct Studio(Movable):
         if (self.active or palette.revision != self.revision or palette.layer != self.current_layer
                 or palette.total != len(slots)):
             raise Error("Palette selection expired")
-        for i in range(palette.next,min(palette.total,palette.next+PALETTE_SLICE)):
-            var slot = slots[i]
+        if palette.ready():
+            return
+        var remaining = PALETTE_SLICE
+        while palette.next < palette.total and remaining > 0:
+            var slot = slots[palette.next]
             if not self.can_touch(slot):
                 raise Error("Invalid palette source")
             palette.add(slot,self.marks[slot].color)
+            remaining -= 1
+            var curve = Int(self.marks[slot].curve)
+            if curve >= 0 and not palette.overflow:
+                var outline = self.curve_info[curve].outline
+                if outline or curve in self.gradients.rows:
+                    palette.add_extras(outline,self.gradients.get(curve))
+                    remaining -= swatch.MAX_PARTS-1
+        if palette.ready():
+            palette.finish_paints()
 
     def remap(mut self, slots: List[Int], palette: Palette) -> Bool:
         """Resolve every replacement against original colors before publishing."""
@@ -1032,14 +1058,15 @@ struct Studio(Movable):
                 or not palette.ready() or len(slots) != palette.total or len(slots) > MAX_DRAWING_MARKS
                 or not 1 <= n <= MAX_SWATCHES):
             return False
+        var limit = len(slots)*(swatch.MAX_PARTS if palette.extended() else 1)
         var changed = 0
         for row in palette.rows:
-            if (row.source | row.target) & 255 or not 1 <= row.count <= len(slots):
+            if (row.source | row.target) & 255 or not 1 <= row.count <= limit:
                 return False
             if row.source != row.target:
                 changed += row.count
         var size = 2*n+changed
-        if not 1 <= changed <= len(slots) or self.color_cost+size+16 > COLOR_BUDGET_WORDS:
+        if not 1 <= changed <= limit or self.color_cost+size+16 > COLOR_BUDGET_WORDS:
             return False
         var words = List[UInt32](capacity=size)
         for row in palette.rows:
@@ -1054,7 +1081,21 @@ struct Studio(Movable):
             if not 0 <= i < n or palette.rows[i].source != (self.marks[slot].color & RGB_MASK):
                 return False
             if palette.rows[i].source != palette.rows[i].target:
-                words.append((UInt32(slot) << SWATCH_BITS) | UInt32(i))
+                if len(words) >= size:
+                    return False
+                words.append((UInt32(slot) << swatch.SLOT_SHIFT) | UInt32(i))
+            var curve = Int(self.marks[slot].curve)
+            if palette.extended() and curve >= 0:
+                var outline = self.curve_info[curve].outline
+                if outline and not palette.append_match(words,size,slot,swatch.BORDER,outline):
+                    return False
+                var ramp = self.gradients.get(curve)
+                if ramp.end:
+                    if not palette.append_match(words,size,slot,swatch.END,ramp.end):
+                        return False
+                    for j in range(ramp.stops.count()):
+                        if not palette.append_match(words,size,slot,swatch.INTERIOR+j,ramp.stops.colors[j]):
+                            return False
         if len(words) != size:
             return False
         return self._publish_color(ColorEdit(words^,COLOR_PALETTE,UInt32(2*n),0))
@@ -1117,7 +1158,7 @@ struct Studio(Movable):
         self._record(RECOLOR_MARKS)
         self.color_cost += change.cost()
         self.color_cursor += 1
-        change.apply(self.marks, False)
+        change.apply(self.marks,self.curve_info,self.gradients,False)
         self.colors.append(change^)
         return True
 
@@ -2536,7 +2577,7 @@ struct Studio(Movable):
             self.refresh_bounds(slot)
         elif count == RECOLOR_MARKS:
             self.color_cursor -= 1
-            self.colors[self.color_cursor].apply(self.marks, True)
+            self.colors[self.color_cursor].apply(self.marks,self.curve_info,self.gradients,True)
             self.color_cost -= self.colors[self.color_cursor].cost()
         elif count == PATCH_PATH:
             var edit = self.patches[self.patch_cursor-1]
@@ -2646,7 +2687,7 @@ struct Studio(Movable):
             self.profile_cursor += 1
             self.refresh_bounds(slot)
         elif count == RECOLOR_MARKS:
-            self.colors[self.color_cursor].apply(self.marks, False)
+            self.colors[self.color_cursor].apply(self.marks,self.curve_info,self.gradients,False)
             self.color_cost += self.colors[self.color_cursor].cost()
             self.color_cursor += 1
         elif count == PATCH_PATH:

@@ -192,7 +192,8 @@ struct Recovery(Movable):
         elif len(data)%8 == 3 and data[0] == base.PEN:
             base.read_pen(studio, data, True)
         elif len(data) >= 2 and (data[0] == color_wire.COLOR_SLOTS_RECORD or data[0] == color_wire.COLOR_RANGES_RECORD
-                                  or data[0] == color_wire.PALETTE_SLOTS or data[0] == color_wire.PALETTE_RANGES):
+                                  or data[0] == color_wire.PALETTE_SLOTS or data[0] == color_wire.PALETTE_RANGES
+                                  or data[0] == color_wire.ALL_PAINT_SLOTS or data[0] == color_wire.ALL_PAINT_RANGES):
             color_wire.decode_colors(studio, data)
         elif len(data) >= 2 and (data[0] == offset_wire.RECORD or data[0] == offset_wire.CURVES):
             offset_wire.decode(studio,data)

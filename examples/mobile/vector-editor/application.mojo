@@ -1479,6 +1479,8 @@ struct App(h.HostedApp):
                     elif mark.curve >= 0:
                         var style = self.studio.path_paint(layer.slots[pos])
                         style.color = displayed
+                        if not exporting and self.palette and not self.palette.value().original:
+                            self.palette.value().mapping.preview(layer.slots[pos],style.outline,style.ramp)
                         if not exporting and not self.sampler and self.paint_draft and self.paint_draft.value().slot == layer.slots[pos]:
                             style = self.paint_draft.value().value
                         if (not exporting and self.mixing and self.mixing.value().showing()

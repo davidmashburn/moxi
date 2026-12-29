@@ -21,6 +21,7 @@ comptime SATURATION = 597
 comptime LIGHTNESS = 598
 comptime SCOPE = 599
 comptime BACK = 600
+comptime EXTRAS = 652
 comptime SHORT_SPAN = 16
 
 
@@ -58,7 +59,7 @@ struct PalettePanel(Movable):
             if self.single:
                 return String("Adjust color ",self.index+1)
             return String("Adjust · ",self.mapping.unlocked()," unlocked")
-        return String("Palette · ",self.index+1,"/",len(self.mapping.rows),
+        return String("All paints · " if self.mapping.extended() else "Palette · ",self.index+1,"/",len(self.mapping.rows),
                       " · ×",self.mapping.rows[self.index].count)
 
     def action(mut self, id: Int, x: Float32) -> Bool:
@@ -92,6 +93,11 @@ struct PalettePanel(Movable):
             self.harmony = Harmony(self.mapping)
             self.single = False
             return False
+        if id == EXTRAS:
+            self.mapping.switch_paints()
+            self.original = False
+            self.index = min(self.index,len(self.mapping.rows)-1)
+            return True
         var n = len(self.mapping.rows)
         if id == PREVIOUS or id == NEXT:
             self.index = (self.index+n+(1 if id == NEXT else -1))%n
@@ -168,7 +174,7 @@ struct PalettePanel(Movable):
         h.text(5,cx-20,y,40,44,"→",20,align=h.ALIGN_CENTER,color=paper)
         h.button(COLOR,cx+21,y,44,44,"Replacement color","",h.STYLE_COLOR_WELL,row.target | 255,paper,0)
         h.control_state(COLOR,not row.pinned,False)
-        var step = (rail+4)/4
+        var step = (rail+4)/Float32(5 if self.mapping.available else 4)
         h.button(PIN,x,y+52,step-4,44,"Unpin" if row.pinned else "Pin","",h.STYLE_TOOL,
                  accent if row.pinned else panel,chrome if row.pinned else paper,14)
         h.control_state(PIN,True,row.pinned)
@@ -177,3 +183,11 @@ struct PalettePanel(Movable):
         h.button(RESET,x+2*step,y+52,step-4,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
         h.button(ADJUST,x+3*step,y+52,step-4,44,"Adjust","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(ADJUST,self.mapping.unlocked()>0,False)
+        if self.mapping.available:
+            var active = self.mapping.extended()
+            var label = String("All paints" if step >= 88 else "Paints")
+            if self.mapping.overflow:
+                label = "Over 32" if step >= 78 else ">32"
+            h.button(EXTRAS,x+4*step,y+52,step-4,44,label,"",h.STYLE_TOOL,
+                     accent if active else panel,chrome if active else paper,14)
+            h.control_state(EXTRAS,not self.mapping.overflow,active)

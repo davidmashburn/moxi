@@ -743,6 +743,39 @@ def exercise(page, args):
         assert values == [32,expected,expected], (action,values)
     print("Clipped and ordinary Blob histories retain the background image")
 
+    # The border and far gradient stop must refresh inside the isolated span.
+    ramp = (b'<defs><linearGradient id="r" gradientUnits="userSpaceOnUse" x1="200" x2="460" y1="254" y2="254">'
+            b'<stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient></defs>')
+    edged = (b'<path d="M180 254H700V380H180Z" fill="url(#r)" stroke="#00ff00" stroke-width="16" '
+             b'stroke-linejoin="round" stroke-linecap="round"/>')
+    open_drawing(SVG+ramp+dots+clip+edged+dots+b'</g></svg>')
+    page.wait_for_function("n => gridPaints >= n",arg=2*total)
+    button("Edit").click()
+    button("Box").click()
+    page.mouse.move(155,270)
+    page.mouse.down()
+    page.mouse.move(520,407,steps=5)
+    page.mouse.up()
+    expect(button("Apply · 1")).to_be_visible()
+    page.evaluate("gridPaints=0")
+    button("Palette").click()
+    page.wait_for_function("n => gridPaints >= n",arg=2*total)
+    counts()
+    page.evaluate("gridPaints=gridClears=0")
+    for action,left,right in (("All paints",255,127),("Cycle colors",127,255),("Original",255,127),
+                              ("Preview",127,255),("All paints",127,127),("All paints",127,255)):
+        button(action).click()
+        counts()
+        observed = page.evaluate("""() => {
+            const ctx = document.querySelector('canvas').getContext('2d');
+            const r = x => ctx.getImageData(x,370,1,1).data[0];
+            return [r(195), r(490), r(650), gridPaints, gridClears];
+        }""")
+        assert all(abs(a-b)<=1 for a,b in zip(observed[:3],[left,right,255])), (action,observed)
+        assert observed[3:] == [0,0], (action,observed)
+    button("Cancel").click()
+    print("Clipped all-paint preview retains the background and respects the clip")
+
     # Two selected paths straddle an unselected green bar. The bar must
     # still cover red and stay underneath blue through every adjustment.
     bars = (b'<rect x="130" y="210" width="250" height="160" fill="#ff0000"/>'

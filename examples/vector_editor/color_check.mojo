@@ -1,6 +1,10 @@
 """RGB transaction checks against real marks, layers, history and encoded commands."""
 from std.sys import argv
 from std.time import perf_counter_ns
+from moxi_vector.gradient import Gradient
+from moxi_vector.svg_import import import_svg_path
+from recovery import Recovery
+from color_wire import ALL_PAINT_SLOTS, ALL_PAINT_RANGES
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, COLOR_UNIFORM, COLOR_MIXED, COLOR_RUNS, COLOR_BUDGET_WORDS
 from moxi_vector.harmony import Harmony, adjust_rgb
@@ -213,8 +217,157 @@ def remap_test(n: Int) raises:
     assert refused and len(full.rows) == MAX_SWATCHES and not full.ready() and book.can_redo()
 
 
+def shaded(mut book: Studio) raises:
+    var path = import_svg_path("M20 20H70V80H20Z")
+    var ramp = Gradient(0x112233FF,0,0,60,40)
+    ramp.stops.insert(0,0.25,0x0000FFFF,0)
+    ramp.stops.insert(1,0.4,0x11AA77FF,127)
+    ramp.stops.insert(2,0.65,0x0000FFFF,96)
+    ramp.stops.insert(3,0.9,0x112233FF)
+    book.append_curve(path^,0x112233AA,3,0,True,True,0x11AA77FF,ramp)
+
+
+def paint_test(n: Int) raises:
+    var book = fixture(n-1,True)
+    shaded(book)
+    var slots = List[Int](capacity=n)
+    for i in range(n):
+        slots.append(i)
+    var before = book.path_paint(n-1)
+    var start = perf_counter_ns()
+    var map = Palette(0,book.revision,n,slots)
+    while not map.ready():
+        book.scan_palette(slots,map)
+    var main = perf_counter_ns()
+    assert map.available and len(map.rows) == 3 and not map.extended()
+    map.rows[2].target = 0xFF221100
+    map.rows[2].pinned = True
+    var legacy = encode_palette(slots,map)
+    assert legacy[0] == PALETTE_RANGES
+    var opened = perf_counter_ns()
+    var uses = 0
+    for i in range(10000):
+        map.switch_paints()
+        uses += map.rows[2].count
+    var stopped = perf_counter_ns()
+    assert uses == 20000
+    map.switch_paints()
+    assert map.ready() and map.extended()
+    assert len(map.rows) == 5 and map.rows[2].count == 3 and map.rows[2].pinned
+    assert map.rows[3].count == 2 and map.rows[3].source == 0x11AA7700
+    assert map.rows[4].count == 2 and map.rows[4].source == 0x0000FF00
+    map.rows[3].target = 0x99991100
+    map.rows[3].pinned = True
+    map.switch_paints()
+    assert map.ready() and not map.extended() and map.rows[2].count == 1
+    map.rows[2].target = map.rows[2].source
+    map.switch_paints()
+    assert map.rows[3].pinned and map.rows[3].target == 0x99991100
+    map.rows[4].target = 0x99991100
+    var data = encode_palette(slots,map)
+    assert data[0] == ALL_PAINT_RANGES and len(data) == 44
+    var want = before.ramp
+    want.stops.colors[0] = 0x999911FF
+    want.stops.colors[1] = 0x999911FF
+    want.stops.colors[2] = 0x999911FF
+    var preview = before
+    map.preview(n-1,preview.outline,preview.ramp)
+    assert preview.outline == 0x999911FF and preview.ramp == want
+    var t = perf_counter_ns()
+    assert book.remap(slots,map)
+    var elapsed = perf_counter_ns()-t
+    var after = book.path_paint(n-1)
+    assert after.ramp == want and after.outline == preview.outline and after.color == before.color
+    assert after.width == before.width and book.color_cost == 16+10+4
+    print("All paints",n,"scan us",(main-start)//1000,"mean switch ns",(stopped-opened)//10000,
+          "apply us",elapsed//1000,"history bytes",book.color_cost*4,"wire bytes",len(data))
+    shaded(book)
+    book.undo()
+    book.undo()
+    assert book.path_paint(n-1).ramp == before.ramp and book.path_paint(n-1).outline == before.outline
+    book.redo()
+    assert book.path_paint(n-1).ramp == want
+    book.undo()
+    decode_colors(book,legacy)
+    assert book.path_paint(n-1).ramp == before.ramp and book.marks[n-1].color == 0xFF2211AA
+    book.undo()
+    map.switch_paints()
+    map.reset()
+    map.switch_paints()
+    assert not map.changed() and map.unlocked() == 5
+
+
+def sparse_paints() raises:
+    var book = Studio()
+    for i in range(3):
+        shaded(book)
+    var slots: List[Int] = [0,2]
+    var map = Palette(0,book.revision,3,slots)
+    book.scan_palette(slots,map)
+    map.rows[0].target = 0x55117700
+    var legacy = encode_palette(slots,map)
+    assert legacy[0] == PALETTE_SLOTS
+    map.switch_paints()
+    map.rows[1].target = 0x55117700
+    map.rows[2].target = 0x55117700
+    var data = encode_palette(slots,map)
+    assert data[0] == ALL_PAINT_SLOTS
+    var before = book.path_paint(0)
+    for i in range(len(data)):
+        var cut = List[UInt8]()
+        for j in range(i):
+            cut.append(data[j])
+        reject(book,cut)
+    var stale = data.copy()
+    stale[14] ^= 1
+    reject(book,stale)
+    book.layers[0].style.visible = False
+    reject(book,data)
+    book.layers[0].style.visible = True
+    book.layers[0].style.locked = True
+    reject(book,data)
+    book.layers[0].style.locked = False
+    book.color_cost = COLOR_BUDGET_WORDS-(16+6+14)+1
+    reject(book,data)
+    book.color_cost = 0
+    map.rows[2].count -= 1
+    assert not book.remap(slots,map) and book.path_paint(0).ramp == before.ramp
+    var replay = Recovery()
+    replay.has_header = True
+    replay.apply(book,legacy^)
+    assert book.marks[0].color == 0x551177AA and book.path_paint(0).ramp == before.ramp
+    book.undo()
+    replay.apply(book,data^)
+    assert book.path_paint(1).ramp == before.ramp and book.path_paint(1).outline == before.outline
+    for i in slots:
+        var p = book.path_paint(i)
+        assert p.color == 0x551177AA and p.outline == 0x551177FF and p.ramp.end == 0x551177FF
+        for j in range(4):
+            assert p.ramp.stops.colors[j] == 0x551177FF
+        assert p.ramp.stops.fades == before.ramp.stops.fades
+    book.undo()
+    for i in slots:
+        assert book.path_paint(i).ramp == before.ramp and book.path_paint(i).outline == before.outline
+    var many = fixture(MAX_SWATCHES-1,True)
+    slots.clear()
+    for i in range(MAX_SWATCHES-1):
+        many.marks[i].color = (UInt32(i) << 8) | 255
+        slots.append(i)
+    shaded(many)
+    slots.append(MAX_SWATCHES-1)
+    var full = Palette(0,many.revision,MAX_SWATCHES,slots)
+    many.scan_palette(slots,full)
+    full.rows[0].target = 0x99550000
+    full.rows[0].pinned = True
+    full.switch_paints()
+    assert full.ready() and full.overflow and not full.extended() and len(full.rows) == MAX_SWATCHES
+    assert full.rows[0].pinned and many.remap(slots,full) and many.marks[0].color == 0x995500FF
+
+
 def main() raises:
     var n = 1000000 if len(argv()) > 1 and argv()[1] == "--million" else 256
+    sparse_paints()
+    paint_test(n)
     color_math()
     harmony_test(n)
     remap_test(max(n,65536))
