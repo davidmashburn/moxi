@@ -27,6 +27,10 @@ comptime LESS = 761
 comptime MORE = 762
 comptime LEVEL = 763
 comptime EXIT_RULER = 764
+comptime POINT = 765
+comptime PLACE_POINT = 766
+comptime CENTER_POINT = 767
+comptime CANCEL_POINT = 768
 comptime SNAP_INPUT_NS = 750_000
 comptime SNAP_RADIUS = 10
 
@@ -36,6 +40,10 @@ struct Guides(Movable):
     var mode: Int
     var angle: Int
     var axis: StrokeAxis
+    var focus: InkSample
+    var draft: InkSample
+    var placing: Bool
+    var dragging: Bool
     var rulers: Rulers
     var grid: DrawingGrid
     var showing: Bool
@@ -48,6 +56,10 @@ struct Guides(Movable):
         self.mode = ART
         self.angle = 0
         self.axis = StrokeAxis()
+        self.focus = InkSample(-1,0,0)
+        self.draft = self.focus
+        self.placing = False
+        self.dragging = False
         self.rulers = Rulers()
         self.grid = DrawingGrid()
         self.enabled = False
@@ -62,7 +74,7 @@ struct Guides(Movable):
         self.showing = False
         self.dx = 0
         self.dy = 0
-        if not self.enabled or self.mode == RULER:
+        if not self.enabled or self.assisting():
             return point
         if self.mode == GRID or self.mode == LINES:
             var x = point.x
@@ -142,18 +154,42 @@ struct Guides(Movable):
                 return "Tap a guide to remove it"
         return "Snap to guides" if self.mode == LINES else "Snap to grid" if self.mode == GRID else "Snap to artwork"
 
-    def begin_stroke(mut self, contact: InkSample, pressure: Bool):
+    def assisting(self) -> Bool:
+        return self.mode == RULER or self.mode == POINT
+
+    def cancel_point(mut self):
+        self.placing = False
+        self.dragging = False
+
+    def begin_stroke(mut self, contact: InkSample, pressure: Bool, scale: Float64):
         self.axis = StrokeAxis()
-        if pressure and self.enabled and self.mode == RULER:
+        if not pressure or not self.enabled:
+            return
+        if self.mode == POINT:
+            self.axis = StrokeAxis.toward(contact,self.focus,scale)
+        elif self.mode == RULER:
             self.axis = StrokeAxis.parallel(contact,self.angle)
 
-    def ruler_action(mut self, id: Int, value: Float32) -> String:
-        if self.mode == ART and id == RULER:
+    def accepts(self, id: Int) -> Bool:
+        if self.mode == ART:
+            return id == RULER or id == POINT
+        if self.mode == POINT:
+            return id == PLACE_POINT or id == CENTER_POINT or id == EXIT_RULER or id == RULER
+        return self.mode == RULER and ANGLE <= id <= EXIT_RULER
+
+    def ruler_action(mut self, id: Int, value: Float32, width: Float32, height: Float32) -> String:
+        if id == EXIT_RULER:
+            self.mode = ART
+            return "Snap to artwork"
+        if id == RULER:
             self.mode = RULER
+        elif id == POINT or id == CENTER_POINT or id == PLACE_POINT:
+            self.mode = POINT
+            if id == CENTER_POINT or self.focus.id < 0:
+                self.focus = InkSample(0,Float64(width)/2,Float64(height)/2)
+            self.placing = id == PLACE_POINT
+            return "Vanishing point"
         elif self.mode == RULER:
-            if id == EXIT_RULER:
-                self.mode = ART
-                return "Snap to artwork"
             if id == ANGLE:
                 self.angle = Int(h.clamp(value,0,1)*180+0.5)-90
             elif id == LESS:
@@ -165,8 +201,12 @@ struct Guides(Movable):
         return String("Ruler ",self.angle,"°")
 
     def draw_axis(self, view: InkBounds, left: Float32, top: Float32, scale: Float32, live: Bool):
-        if not self.enabled or self.mode != RULER:
+        if not self.enabled or not self.assisting():
             return
+        if self.mode == POINT:
+            self.draw_point(view,left,top,scale,live)
+            if not live or not self.axis.enabled:
+                return
         var center = InkSample(0,(view.x0+view.x1)/2,(view.y0+view.y1)/2)
         var line = self.axis if live else StrokeAxis.parallel(center,self.angle)
         var span = Float32((view.x1-view.x0)+(view.y1-view.y0))*scale
@@ -181,8 +221,35 @@ struct Guides(Movable):
             h.line(x-span*dx,y-span*dy,x+span*dx,y+span*dy,1,
                    UInt32(0x2262D8B0) if live else UInt32(0x2262D855))
 
+    def draw_point(self, view: InkBounds, left: Float32, top: Float32, scale: Float32, live: Bool):
+        var target = self.draft if self.dragging else self.focus
+        var x = left+Float32(target.x)*scale
+        var y = top+Float32(target.y)*scale
+        if not live:
+            # Covers the visible page even when the focus is off screen.
+            var span = Float32(max(abs(view.x1-target.x),abs(view.x0-target.x))
+                               +max(abs(view.y1-target.y),abs(view.y0-target.y)))*scale
+            for angle in range(-90,90,15):
+                var line = StrokeAxis.parallel(target,angle)
+                var dx = span*Float32(line.dx)
+                var dy = span*Float32(line.dy)
+                h.line(x-dx,y-dy,x+dx,y+dy,1,0x2262D84D)
+        var color = UInt32(0xA22AA2FF) if self.placing else UInt32(0x2262D8FF)
+        h.stroke_ellipse(x-8,y-8,16,16,4,0xFFFFFFFF)
+        h.stroke_ellipse(x-8,y-8,16,16,2,color)
+        h.line(x-12,y,x+12,y,1,color)
+        h.line(x,y-12,x,y+12,1,color)
+
     def controls(self, x: Float32, y: Float32, rail: Float32, idle: Bool, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, pressure: Bool):
+        if self.mode == POINT:
+            var cell = (rail+4)/4
+            for i in range(4):
+                var key = Int32(PLACE_POINT if i == 0 else CENTER_POINT if i == 1 else RULER if i == 2 else EXIT_RULER)
+                var label = String("Move point" if cell >= 90 else "Move") if i == 0 else String("Center" if i == 1 else "Ruler" if i == 2 else "Back")
+                h.button(key,x+cell*Float32(i),y,cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(key,idle,False)
+            return
         if self.mode == RULER:
             var edge = x+rail
             h.button(LESS,x,y,44,44,"−15°","",h.STYLE_TOOL,panel,paper,14)
@@ -216,7 +283,7 @@ struct Guides(Movable):
                 h.control_state(key,idle and (i == 4 or self.rulers.can_use(tool)),chosen)
             return
         var offer = pressure and self.mode == ART
-        var step = (rail+4)/4 if offer else (rail-146)/3
+        var step = (rail+4)/5 if offer else (rail-146)/3
         for i in range(3):
             var key = Int32(ART if i == 0 else GRID if i == 1 else LINES)
             var chosen = self.mode == Int(key)
@@ -236,6 +303,8 @@ struct Guides(Movable):
             h.text(5,edge-102,y,58,44,text,13,align=h.ALIGN_CENTER,color=paper)
         elif offer:
             h.button(RULER,x+step*3,y,step-4,44,"Ruler","",h.STYLE_TOOL,panel,paper,13)
+            h.button(POINT,x+step*4,y,step-4,44,"Point","",h.STYLE_TOOL,panel,paper,13)
+            h.control_state(POINT,idle,False)
             h.control_state(RULER,idle,False)
         else:
             h.text(5,edge-146,y,146,44,"Anchors + centers",14,align=h.ALIGN_CENTER,color=paper)

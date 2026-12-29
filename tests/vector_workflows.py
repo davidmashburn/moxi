@@ -4918,6 +4918,113 @@ def exercise(page, args):
     assert pts[-1][1]-pts[0][1] > 100,pts
     print("Passed parallel ruler, variable pressure, reversal, cancel, mirror, undo, reopen and compact controls")
 
+    # Place one vanishing point without marking the page or capturing a palm.
+    load(LEAF)
+    source = export()
+    click("Brushes, Ink","Snapping","Ruler","+15°","Back","Point")
+    capture("point-guides")
+    click("Move point")
+    page.mouse.move(210,206)
+    page.mouse.down()
+    page.mouse.move(530,245)
+    capture("point-moving")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(button("Undo")).to_be_disabled()
+    assert export() == source
+    def converges(pts, cx, cy):
+        assert len(pts) >= 2,pts
+        x,y = pts[0]
+        normal = math.hypot(cx-x,cy-y)
+        assert normal > 2 and math.dist(pts[-1],pts[0]) > 10,pts
+        assert all(abs((v-y)*(cx-x)-(u-x)*(cy-y))/normal < .005 for u,v in pts),pts
+    drag(225,220,390,412)
+    first = export()
+    converges(line_points(paths(first)[-1]),512,326)
+    click("Brushes, Ink","Move point","Cancel")
+    assert export() == first
+    click("Brushes, Ink","Move point")
+    page.locator("canvas").evaluate("""canvas => {
+        const event = (type,pointerType,pointerId,clientX,clientY) =>
+            canvas.dispatchEvent(new PointerEvent(type,{pointerType,pointerId,
+                clientX,clientY,pressure:.6,bubbles:true}));
+        event("pointerdown","touch",60,416,215);
+        event("pointerdown","pen",61,172,180);
+        event("pointermove","pen",61,580,325);
+        event("pointerup","touch",60,419,216);
+        event("pointerup","pen",61,620,326);
+    }""")
+    assert export() == first
+    guided_pen([(300,470,.2),(440,320,.8),(660,370,.4),(450,460,.4)])
+    placed = export("point-pressure")
+    rays = discs(paths(placed)[-1])
+    converges([(x,y) for x,y,_ in rays],620,270)
+    assert len(rays) == 4 and rays[0][2] < rays[1][2],rays
+    drag(621,326,630,442)
+    free = line_points(paths(export())[-1])
+    assert free[-1][1]-free[0][1] > 110,free
+    click("Undo","Brushes, Ink","Mirror","Brushes, Ink")
+    drag(240,380,400,440)
+    paired = export("point-pair")
+    assert len(paths(paired)) == len(paths(placed))+2
+    for d,cx in zip(paths(paired)[-2:],(620,404)):
+        converges(line_points(d),cx,270)
+    click("Undo")
+    assert export() == placed
+    click("Redo")
+    editable = export(title=EDITABLE)
+    click("Brushes, Ink","Center","Ruler")
+    expect(button("15°")).to_be_visible()
+    click("Brushes, Ink")
+    reload()
+    assert export() == paired
+    load(editable)
+    assert export() == paired
+    click("2×","Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Snapping","Point","Move point")
+    page.mouse.click(540,370)
+    drag(370,215,560,360)
+    rotated = line_points(paths(export())[-1])
+    # At 2x and +90°, the screen offset (+28,-12) maps to (-6,-14).
+    converges(rotated,506,312)
+    page.set_viewport_size(dict(width=360,height=720))
+    click("Brushes, Ink")
+    for label in ("Move","Center","Ruler","Back"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    capture("point-compact")
+    click("Move","Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed vanishing point, cancellation, palm transfer, mirror, pressure, zoom, rotation and replay")
+
+    # Rotate the view under a horizontal page ruler. A tilted stylus points
+    # either along or across the projected line, despite sideways hand motion.
+    load(LEAF)
+    click("Layers, layer 1","+90°","Layers, layer 1","Brushes, Ink","Tilt",
+          "Snapping","Ruler","Brushes, Tilt")
+    def ruled_tilt(x,azimuth):
+        page.locator("canvas").evaluate("""(canvas,[x,a]) => {
+            for (const [type,dx,y] of [["pointerdown",0,220],["pointermove",70,315],
+                    ["pointermove",100,430],["pointerup",125,510]]) {
+                const event = new PointerEvent(type,{pointerType:"pen",pointerId:83,
+                    clientX:x+dx,clientY:y,button:0,buttons:1,pressure:.65,bubbles:true});
+                Object.defineProperties(event,{altitudeAngle:{value:.45},azimuthAngle:{value:a}});
+                canvas.dispatchEvent(event);
+            }
+        }""",[x,azimuth])
+        doc = export()
+        d = paths(doc)[-1]
+        radii = discs(d)
+        if radii:
+            assert max(y for _,y,_ in radii)-min(y for _,y,_ in radii) < .005,radii
+            return radii[1][2]*2
+        pts = line_points(d)
+        assert all(abs(y-pts[0][1]) < .005 for _,y in pts),pts
+        return float(ET.fromstring(doc).findall(".//{*}path")[-1].get("stroke-width"))
+    thin = ruled_tilt(380,math.pi/2)
+    thick = ruled_tilt(530,0)
+    assert thick > 4*thin > 0,(thin,thick)
+    print("Passed rotated page ruler with Tilt width along and across the projected line")
+
     # Taper by measured distance even with just two pointer positions.
     load(LEAF)
     clean = export()

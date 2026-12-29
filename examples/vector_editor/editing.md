@@ -36,6 +36,14 @@ Use **−15°** and **+15°** for quick changes or drag the slider for individua
 
 Turn off **Snapping** to draw freely without losing the setting. Node drags and erasing stay free while the ruler is selected. **Back** returns to artwork snapping. Choosing Pen, Pencil, Shape or Fill also leaves the ruler. The angle and guide lines stay in this session and never enter undo or exports.
 
+## Draw toward a vanishing point
+
+In **Brushes**, turn on **Snapping** and choose **Point** beside Ruler. The blue crosshair starts at page center. Draw from anywhere on the page toward the crosshair or away from it. Each stroke follows its own line through the same vanishing point. You can continue past the crosshair or reverse direction. Starting less than two screen points from the center leaves that stroke freehand.
+
+Choose **Move point** (**Move** on smaller screens). Tap or drag to position the purple crosshair anywhere on the page, even over a painted object. Lift to set the point. **Cancel** or Escape leaves it where it was. **Center** returns the point to the middle of the page. **Ruler** recalls the parallel angle and **Back** returns to artwork snapping.
+
+This is one vanishing point for pressure brushes. There are no additional horizon points, perspective planes or automatic changes to existing artwork. The point and its reference lines disappear when you reopen the drawing. The strokes remain editable.
+
 ## Tune a pressure brush
 
 Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Min** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum and linear pressure, turns speed and Steady off and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.

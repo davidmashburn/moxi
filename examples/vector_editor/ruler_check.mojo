@@ -35,6 +35,19 @@ def main() raises:
         var q = line.project(move)
         assert abs((q.x-contact.x)*line.dy-(q.y-contact.y)*line.dx) < 1e-10
         assert abs((q.x-move.x)*line.dx+(q.y-move.y)*line.dy) < 1e-10
+    var center = InkSample(0,170,673)
+    var ray = StrokeAxis.toward(contact,center,2)
+    var projected = ray.project(move)
+    assert abs(projected.x-2) < 1e-10 and abs(projected.y-449) < 1e-10
+    assert projected.id == move.id and projected.pressure == move.pressure
+    assert ray.project(center).y == center.y
+    var beyond = ray.project(InkSample(3,470,1073))
+    assert beyond.x == 470 and beyond.y == 1073
+    assert not StrokeAxis.toward(center,center,1).enabled
+    var near = InkSample(3,170.5,673)
+    assert StrokeAxis.toward(near,center,3).project(move).y == move.y
+    assert StrokeAxis.toward(near,center,4).project(move).y == center.y
+    assert not StrokeAxis.toward(contact,center,0).enabled
     var total: Float64 = 0
     var start = perf_counter_ns()
     for i in range(1_000_000):

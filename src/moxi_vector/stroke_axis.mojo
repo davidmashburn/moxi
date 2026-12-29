@@ -1,5 +1,5 @@
 """A page-space drawing constraint fixed at contact for one live stroke."""
-from std.math import cos, sin
+from std.math import cos, sin, sqrt
 from .ink import InkSample
 
 
@@ -31,6 +31,25 @@ struct StrokeAxis(ImplicitlyCopyable):
             var t = Float64(angle)*0.017453292519943295
             line.dx = cos(t)
             line.dy = sin(t)
+        return line
+
+    @staticmethod
+    def toward(contact: InkSample, focus: InkSample, scale: Float64) -> Self:
+        var line = Self()
+        if not contact.valid() or not focus.valid() or not 1e-6 <= scale <= 1e6:
+            return line
+        var dx = focus.x-contact.x
+        var dy = focus.y-contact.y
+        var length = sqrt(dx*dx+dy*dy)
+        # There is no reliable bearing when the starting point is inside
+        # the crosshair. Keep this entire stroke unassisted in that case.
+        if length*scale < 2:
+            return line
+        line.enabled = True
+        line.x = contact.x
+        line.y = contact.y
+        line.dx = dx/length
+        line.dy = dy/length
         return line
 
     def project(self, var sample: InkSample) -> InkSample:

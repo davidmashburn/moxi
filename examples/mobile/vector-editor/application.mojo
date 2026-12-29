@@ -910,6 +910,12 @@ struct App(h.HostedApp):
             self.shape.letters.editor(width,top,PANEL,PAPER,ACCENT,CHROME)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
+        if self.guides.placing:
+            shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
+            h.text(1,12,top,width-110,44,"Place vanishing point",15,weight=h.WEIGHT_BOLD,color=PAPER)
+            h.button(guide_ui.CANCEL_POINT,width-90,top,82,44,"Cancel","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
         var keys = Int(shortcuts.ALL) if idle else 0
         if not self.studio.cursor or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
@@ -2189,7 +2195,7 @@ struct App(h.HostedApp):
         self.presets[self.preset].color = self.studio.color
         self.presets[self.preset].diameter = self.studio.diameter
         self.presets[self.preset].smooth = self.studio.smooth
-        if self.guides.mode == guide_ui.RULER and not favorites.supported(next_index):
+        if self.guides.assisting() and not favorites.supported(next_index):
             self.guides.mode = guide_ui.ART
         self.preset = next_index
         self.studio.color = self.presets[next_index].color
@@ -2423,6 +2429,7 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
 
     def cancel(mut self):
+        self.guides.cancel_point()
         self.close_stamps()
         if self.guides.armed():
             self.guides.rulers.cancel()
@@ -2559,7 +2566,7 @@ struct App(h.HostedApp):
                 self.status = "Layer full · Turn off Below"
                 return False
             var profile = self.presets[self.preset].response
-            self.guides.begin_stroke(sample,self.width_brush())
+            self.guides.begin_stroke(sample,self.width_brush(),Float64(self.page.scale))
             # Explicit end lengths replace the Taper preset’s sample-count falloff.
             self.studio.tip = self.presets[self.preset].tip
             if self.studio.tip == BrushTip.TAPER and profile.taper.enabled():
@@ -3886,14 +3893,15 @@ struct App(h.HostedApp):
         elif id == SNAP:
             self.guides.enabled = not self.guides.enabled
             self.status = "Snap on" if self.guides.enabled else "Moxi Ink"
-        elif (guide_ui.RULER <= Int(id) <= guide_ui.EXIT_RULER and self.guides.enabled
-              and self.showing_brushes and not self.tuning and self.width_brush()
-              and ((self.guides.mode == guide_ui.ART and id == guide_ui.RULER)
-                   or (self.guides.mode == guide_ui.RULER and id != guide_ui.RULER))):
-            self.status = self.guides.ruler_action(Int(id),x)
+        elif (self.guides.accepts(Int(id)) and self.guides.enabled and self.showing_brushes
+              and not self.tuning and self.width_brush()):
+            self.status = self.guides.ruler_action(Int(id),x,self.page.width,self.page.height)
+            if self.guides.placing:
+                self.showing_brushes = False
+                self.camera.tracking = False
         elif ((guide_ui.ART <= Int(id) <= guide_ui.COARSER or guide_ui.LINES <= Int(id) <= guide_ui.BACK)
               and self.guides.enabled and self.showing_brushes and not self.tuning
-              and self.guides.mode != guide_ui.RULER):
+              and not self.guides.assisting()):
             self.status = self.guides.action(Int(id))
         elif (favorites.FIRST <= Int(id) <= favorites.CLEAR and self.tuning
               and self.showing_brushes and self.width_brush()):
@@ -4823,11 +4831,42 @@ struct App(h.HostedApp):
             else:
                 self.shape.letters.input(value)
 
+    def place_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
+                    begin: Bool, end: Bool, cancel: Bool):
+        if begin:
+            if (not self.paper_top <= y < self.paper_bottom or not self.page.contains(x,y)
+                    or (self.guides.dragging and (self.stylus or not pen))):
+                return
+            self.guides.dragging = True
+            self.stylus = pen
+            self.pointer = id
+        if not self.guides.dragging or self.stylus != pen or self.pointer != id:
+            return
+        var sample = self.page.sample(0,x,y)
+        if cancel or not sample.valid():
+            self.guides.cancel_point()
+            return
+        sample.x = max(0.0,min(sample.x,Float64(self.page.width)))
+        sample.y = max(0.0,min(sample.y,Float64(self.page.height)))
+        self.guides.draft = sample
+        if end:
+            self.guides.focus = sample
+            self.guides.cancel_point()
+
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         if kind == h.MEMORY_PRESSURE:
             self.trim()
             return
         if self.journal.status == log.WAITING:
+            return
+        if self.guides.placing:
+            if ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE) or
+                    ((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == guide_ui.CANCEL_POINT)):
+                self.guides.cancel_point()
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.place_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                 kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
             return
         if self.path_type:
             if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
@@ -5137,6 +5176,14 @@ struct App(h.HostedApp):
         return self.studio.live.append(sample)
 
     def ink_input(mut self, event: h.InkInput):
+        if self.guides.placing:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    self.place_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                     event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+            return
         if self.path_type:
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
                     (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
