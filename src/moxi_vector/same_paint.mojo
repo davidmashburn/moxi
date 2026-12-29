@@ -7,7 +7,7 @@ No partial selection is published. Existing selection can remain visible.
 from std.sys import size_of
 from std.math import isfinite
 from moxi_vector.studio import Studio, LayerStyle
-from moxi_vector.paint_match import Attribute, PaintReference
+from moxi_vector.paint_match import Attribute, PaintReference, MAX_TOLERANCE
 from moxi_vector.visibility import InkBounds
 from moxi_vector.fill import FILL_MAX_POINTS
 from moxi_vector.lasso import LassoSelection, LASSO_MAX_RESULTS
@@ -38,6 +38,7 @@ struct SamePaintScan(Movable):
     var _packed: List[Int]
     var whole_layer: Bool
     var _attribute: Attribute
+    var _tolerance: Int
     var _reference: PaintReference
     var _generation: UInt64
     var _revision: UInt64
@@ -74,6 +75,7 @@ struct SamePaintScan(Movable):
         self._packed = List[Int]()
         self.whole_layer = whole_layer
         self._attribute = Attribute.RGB
+        self._tolerance = 0
         self._reference = PaintReference(rgb)
         self._generation = document_generation
         self._revision = studio.revision
@@ -96,7 +98,9 @@ struct SamePaintScan(Movable):
 
     @staticmethod
     def from_slot(studio: Studio, slot: Int, attr: Attribute, document_generation: UInt64,
-                  max_results: Int = LASSO_MAX_RESULTS) raises -> Self:
+                  max_results: Int = LASSO_MAX_RESULTS, tolerance: Int = 0) raises -> Self:
+        if not 0 <= tolerance <= MAX_TOLERANCE:
+            raise Error("Invalid selection tolerance")
         if not studio.can_touch(slot):
             raise Error("Select a reference on this layer")
         var reference = PaintReference(studio,slot)
@@ -104,6 +108,7 @@ struct SamePaintScan(Movable):
             raise Error("Reference has no matching attribute")
         var scan = Self(studio,reference.primary,document_generation,max_results)
         scan._attribute = attr
+        scan._tolerance = tolerance
         scan._reference = reference
         return scan^
 
@@ -226,7 +231,9 @@ struct SamePaintScan(Movable):
                 rows += 1
                 if (
                     not studio.can_touch(slot)
-                    or (not self.whole_layer and not self._reference.matches(studio,slot,self._attribute))
+                    or (not self.whole_layer and not self._reference.matches(
+                        studio, slot, self._attribute, self._tolerance
+                    ))
                 ):
                     continue
                 if len(self._result.slots) >= self._max_results:

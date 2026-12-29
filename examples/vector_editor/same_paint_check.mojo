@@ -300,8 +300,8 @@ def rectangle(mut doc: Studio, color: UInt32, border: UInt32 = 0,
     doc.append_curve(p^,color,width,0,False,True,border,ramp)
 
 
-def verify_slots(doc: Studio, slot: Int, attr: Attribute, want: List[Int]) raises:
-    var scan = SamePaintScan.from_slot(doc,slot,attr,GENERATION)
+def verify_slots(doc: Studio, slot: Int, attr: Attribute, want: List[Int], tolerance: Int = 0) raises:
+    var scan = SamePaintScan.from_slot(doc,slot,attr,GENERATION,tolerance=tolerance)
     while not scan.advance(doc,GENERATION,2,3):
         pass
     var got = scan.take_result(doc,GENERATION)
@@ -380,11 +380,75 @@ def attributes() raises:
     shifted.stops.offsets[0] = 0.500001
     rectangle(doc,0x123456FF,0x773344FF,4,shifted)
     verify_slots(doc,0,Attribute.FILL,[0,1,2])
+    verify_slots(doc,0,Attribute.FILL,[0,1,2],255)
     doc.append_mark(Mark(points(12),0))
     rectangle(doc,0)
     verify_slots(doc,12,Attribute.STROKE,[12])
     assert not PaintReference(doc,13).supports(Attribute.STROKE)
     print("PASS select same attributes, gradients, pressure and stroke roles")
+
+
+def similar_paints() raises:
+    var doc = Studio()
+    assert_true(doc.change_layer(1, LayerStyle(True, False, 100)))
+    doc.current_layer = 1
+    # Local per-channel difference, never chained through the second shade.
+    for color in [
+        UInt32(0x0080FF7F), 0x1070EF8F, 0x0F8FF180, 0x1180FF90,
+        0x006FFF6F, 0x0080EE6E, 0x2060DF00, 0xFF8000FF,
+    ]:
+        doc.append_mark(Mark(points(len(doc.marks)), color, 1))
+    doc.append_mark(Mark(points(8), 0x0080FF7F, 0))
+    doc.append_mark(Mark(points(9), 0x0080FF7F, 1))
+    doc.marks[9].hidden = True
+    verify_slots(doc,0,Attribute.RGB,[0],0)
+    verify_slots(doc,0,Attribute.RGB,[0,2],15)
+    verify_slots(doc,0,Attribute.RGB,[0,1,2],16)
+    verify_slots(doc,1,Attribute.RGB,[0,1,3,4,5,6],16)
+    verify_slots(doc,0,Attribute.STROKE,[0,1,2],16)
+    verify_slots(doc,0,Attribute.OPACITY,[0,1,2,4],16)
+    verify_slots(doc,0,Attribute.RGB,[0,1,2,3,4,5,6],254)
+    verify_slots(doc,7,Attribute.STROKE,[0,1,2,3,4,5,6,7],255)
+    for limit in [-1,256]:
+        var rejected = False
+        try:
+            _ = SamePaintScan.from_slot(doc,0,Attribute.RGB,GENERATION,tolerance=limit)
+        except:
+            rejected = True
+        assert_true(rejected)
+    var stale_scan = SamePaintScan.from_slot(doc,0,Attribute.RGB,GENERATION,tolerance=16)
+    assert_true(not stale_scan.advance(doc,GENERATION,1,1))
+    var stale_result = False
+    try:
+        _ = stale_scan.advance(doc,GENERATION+1)
+    except:
+        stale_result = True
+    assert_true(stale_result and stale_scan.state == SamePaintState.FAILED)
+
+    var fills = Studio()
+    var ramp = Gradient(0x112244FF,0,0,40,0)
+    ramp.stops.insert(0,0.5,0x778899FF,128)
+    rectangle(fills,0xA0B0C0FF,0x778899FF,4,ramp)
+    var close = ramp
+    close.stops.colors[0] = 0x748B96FF
+    close.end = 0x142247FF
+    rectangle(fills,0xA3ADC380,0x778596FF,5,close)
+    close.stops.colors[0] = 0x738899FF
+    rectangle(fills,0xA0B0C0FF,ramp=close)
+    close = ramp
+    close.end = 0x112240FF
+    rectangle(fills,0xA0B0C0FF,ramp=close)
+    rectangle(fills,0xA0B0C0FF)
+    fills.append_mark(Mark(points(5,17),0x748B96AA))
+    verify_slots(fills,0,Attribute.FILL,[0,1],3)
+    verify_slots(fills,0,Attribute.FILL,[0,1,2,3],255)
+    verify_slots(fills,4,Attribute.FILL,[4],255)
+    verify_slots(fills,0,Attribute.STROKE,[0,1,5],3)
+    verify_slots(fills,0,Attribute.STROKE,[0,1,5],255)
+    verify_slots(fills,0,Attribute.PAINT,[0],255)
+    verify_slots(fills,0,Attribute.WEIGHT,[0],255)
+    verify_slots(fills,0,Attribute.KIND,[0,1,2,3,4],255)
+    print("PASS independent color and alpha tolerances, ramps, borders, limits and generation")
 
 
 def sparse_results() raises:
@@ -503,13 +567,13 @@ def sparse_results() raises:
 
 def cost(
     doc: Studio, attr: Attribute, n: Int, label: String,
-    slot: Int = 0, whole_layer: Bool = False,
+    slot: Int = 0, whole_layer: Bool = False, tolerance: Int = 0,
 ) raises:
     var t = perf_counter_ns()
     var scan = (
         SamePaintScan(doc, 0, GENERATION, whole_layer=True)
         if whole_layer
-        else SamePaintScan.from_slot(doc, slot, attr, GENERATION)
+        else SamePaintScan.from_slot(doc, slot, attr, GENERATION, tolerance=tolerance)
     )
     var steps = 0
     var slowest = 0
@@ -540,6 +604,8 @@ def large_scans() raises:
     cost(doc, Attribute.RGB, ROWS, "dense")
     cost(doc, Attribute.STROKE, ROWS, "stroke")
     cost(doc, Attribute.RGB, ROWS, "layer", whole_layer=True)
+    cost(doc, Attribute.RGB, ROWS, "near-rgb", tolerance=16)
+    cost(doc, Attribute.STROKE, ROWS, "near-stroke", tolerance=16)
     for count in [1, 4096, 4097, 250000, 500000]:
         for i in range(count):
             doc.marks[i].color = RGB
@@ -556,6 +622,8 @@ def large_scans() raises:
     for _ in range(65536):
         rectangle(fills, 0x773344FF, 0x125e98FF, 7, ramp)
     cost(fills, Attribute.PAINT, 65536, "gradient")
+    cost(fills, Attribute.FILL, 65536, "fill")
+    cost(fills, Attribute.FILL, 65536, "near-fill", tolerance=16)
 
 
 def main() raises:
@@ -565,3 +633,4 @@ def main() raises:
     contracts()
     sparse_results()
     attributes()
+    similar_paints()

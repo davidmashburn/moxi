@@ -2969,6 +2969,70 @@ def exercise(page, args):
     assert export() == initial
     print("Passed sparse fill matching, independent movement, undo, redo and reopen")
 
+    # A shade can match a neighbor without matching the reference.
+    shades = (SVG+
+        b'<path fill="#204080" stroke="#993355" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M100 100H210V210H100Z"/>'
+        b'<path fill="#23437d" stroke="#963658" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M300 100H410V210H300Z"/>'
+        b'<path fill="#244080" fill-opacity=".99" d="M500 100H610V210H500Z"/>'
+        b'<path fill="none" stroke="#963658" stroke-opacity=".5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" d="M100 350H300"/>'
+        b'<path fill="#993355" fill-opacity=".9" d="M690 100H800V210H690Z"/>'
+        b'<path fill="none" stroke="#21427f" stroke-opacity=".5" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M450 350H650"/></svg>')
+    for name, slots in (("Similar RGB",(0,1,5)),("Similar fill",(0,1)),
+                        ("Similar stroke",(0,1,3)),("Similar opacity",(0,1,2)),
+                        ("Fill & stroke",(0,))):
+        load(shades)
+        initial = export()
+        click("Edit")
+        page.mouse.click(100,156)
+        click("Select same")
+        expect(button("Lower tolerance")).to_be_disabled()
+        click("Raise tolerance","Raise tolerance","Raise tolerance","Raise tolerance","Lower tolerance")
+        expect(page.get_by_text("Tolerance 3",exact=True)).to_be_visible()
+        click(name)
+        expect(button(f"Apply · {len(slots)}")).to_be_visible()
+        drag(145,205,155,215)
+        moved = export()
+        check_selection_move(initial,moved,6,slots)
+        click("Undo")
+        assert export() == initial
+        if name == "Similar fill":
+            click("Redo")
+            assert export() == moved
+            reload()
+            assert export() == moved
+    load(shades)
+    click("Edit","Box","Select all","Select same")
+    slider("Match tolerance",.5)
+    button("Match tolerance").focus()
+    expect(button("Similar fill")).to_be_visible()
+    capture("similar")
+    page.keyboard.press("Escape")
+    expect(button("Apply · 6")).to_be_visible()
+    click("Select same")
+    expect(button("Lower tolerance")).to_be_disabled()
+    nib_value("Match tolerance",1)
+    expect(button("Raise tolerance")).to_be_disabled()
+    click("Back","Select same","Raise tolerance")
+    page.mouse.click(900,180)
+    expect(button("Apply · 6")).to_be_visible()
+    click("Select same","Raise tolerance","Raise tolerance","Raise tolerance")
+    page.set_viewport_size(dict(width=320,height=640))
+    # Resizing abandons the transient chooser but retains the selection.
+    expect(button("Apply · 6")).to_be_visible()
+    click("Select same")
+    expect(button("Lower tolerance")).to_be_disabled()
+    click("Raise tolerance","Raise tolerance","Raise tolerance")
+    for name in ("Match tolerance","Lower tolerance","Raise tolerance","± RGB","± Fill",
+                 "± Stroke","± Opacity","Weight","Kind","Paint","Back"):
+        expect(button(name)).to_be_in_viewport(ratio=1)
+        box = button(name).bounding_box()
+        assert min(box["width"],box["height"]) >= 44
+    capture("similar-compact")
+    click("± Fill")
+    expect(button("Apply · 2")).to_be_visible()
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed tolerance threshold, colors, alpha, fixed paint, first reference, cancellation, compact, edit and recovery")
+
     # Recolor complete gradients without pulling in similar, unselected paint.
     shaded = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'
         b'<stop offset="0" stop-color="#ff0000"/><stop offset=".5" stop-color="#00ff00" stop-opacity="0"/>'

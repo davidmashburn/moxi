@@ -221,6 +221,40 @@ public final class AndroidPen extends Instrumentation {
         }
         target.recycle();
     }
+    private void similarInk() {
+        stroke(PEN,.35f,.9f,false,false);
+        click("Blue");
+        stroke(PEN,.55f,.9f,false,false);
+        click("Edit");
+        event(PEN,MotionEvent.ACTION_DOWN,.5f,.35f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.5f,.35f,0,false);
+        click("Select same");
+        click("Raise tolerance");
+        click("Lower tolerance");
+        click("Same RGB");
+        click("Select same");
+        view.draw(new Canvas(pixels));
+        boolean changed = false;
+        for (int i=0;i<view.getChildCount();i++) {
+            View child = view.getChildAt(i);
+            if (!"Match tolerance".contentEquals(String.valueOf(child.getContentDescription()))) continue;
+            Bundle args = new Bundle();
+            args.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,1);
+            changed = child.performAccessibilityAction(
+                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args);
+            break;
+        }
+        check(changed,"Could not adjust matching tolerance");
+        click("± RGB");
+        click("Delete selection");
+        click("Edit");
+        check(ink(.35f) == 0 && ink(.55f) == 0,"Full RGB tolerance missed a stroke");
+        click("Undo");
+        check(ink(.35f) > 0 && ink(.55f) > 0,"Matching stroke deletion did not undo together");
+        click("Undo");
+        click("Undo");
+        click("Midnight");
+    }
     private void warpPressure() {
         click("Edit");
         event(PEN,MotionEvent.ACTION_DOWN,.5f,.45f,.5f,false);
@@ -273,6 +307,7 @@ public final class AndroidPen extends Instrumentation {
         check(Color.blue(blue)-Color.red(blue)>80,"Stored color was not recalled");
         click("Undo");
         click("Midnight");
+        similarInk();
         stroke(PEN,.5f,.8f,true,false);
         check(ink(.5f) == 0,"Cancelled stroke persisted");
         stroke(PEN,.5f,.9f,false,true);
@@ -565,7 +600,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

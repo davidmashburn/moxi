@@ -72,7 +72,8 @@ function connectInput(canvas, api, heap, invalidate) {
   window.addEventListener('keydown', e => {
     // An app can explicitly enable Escape to abandon a captured drag.
     if (e.isComposing || e.altKey || (active.size && e.key !== 'Escape') || document.querySelector('dialog[open]') ||
-        e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLInputElement && !(e.target.type === 'range' && e.key === 'Escape'))) return;
     const key = e.key.length === 1 ? e.key.toLowerCase().charCodeAt(0) :
       ({Escape: 27, Delete: 127, Backspace: 127, Tab: 9})[e.key];
     const mods = (e.shiftKey ? 1 : 0) | (e.metaKey || e.ctrlKey ? 2 : 0);

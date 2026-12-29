@@ -403,6 +403,14 @@ In **Edit**, tap a path or select a group with Box or Lasso. Open **Select same*
 
 For example, select one outlined shape and choose **Stroke color** to move every matching border and line together while leaving solid fills of that color alone. Only editable artwork on the active layer participates.
 
+### Pick up nearby shades
+
+Select a blue object, open **Select same** and raise **Tolerance** to 3. Choose **Similar fill** (**± Fill** on narrow screens) to include fills within three steps of the reference in **each** red, green and blue channel. The slider goes from 0 to 255. Use the minus and plus buttons to change one step at a time. Reopening the picker resets it to zero for exact matches.
+
+For example, a fill of `#204080` picks up `#23437d` but leaves `#244080` alone. The comparison always starts from the reference color. With a gradient, every corresponding stop must be close enough, with the same gradient kind, stop positions and fades. A gradient never matches a solid by fill. Use **Similar RGB** to compare just the primary color across fills and lines.
+
+**Similar stroke** checks the border or line color. **Similar opacity** checks the primary alpha byte on the same 0–255 scale. Stroke weight, object kind and combined paint always match exactly.
+
 ## Arrange and repeat the motif
 
 1. Drag a Box or Lasso. Use **Add** or **Subtract** for the next gesture. The tool then returns to **Replace**, so you can drag the result. **Select all** scans the editable layer. **Select same** finds related objects on that layer. The previous set remains available until the scan finishes. **Clear** drops the selection.

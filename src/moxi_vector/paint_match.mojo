@@ -52,6 +52,19 @@ def gradient(book: Studio, mark: Mark) -> Gradient:
     return Gradient()
 
 
+comptime MAX_TOLERANCE = 255
+
+
+def _within_rgb(a: UInt32, b: UInt32, tolerance: Int) -> Bool:
+    if tolerance == 0:
+        return (a & RGB_MASK) == (b & RGB_MASK)
+    # Compare encoded channels independently. Convert to signed integers
+    # before subtraction so black and white can never wrap into neighbors.
+    return (abs(Int(a >> 24) - Int(b >> 24)) <= tolerance
+            and abs(Int((a >> 16) & 255) - Int((b >> 16) & 255)) <= tolerance
+            and abs(Int((a >> 8) & 255) - Int((b >> 8) & 255)) <= tolerance)
+
+
 struct PaintReference(ImplicitlyCopyable):
     var primary: UInt32
     var kind: ObjectKind
@@ -88,30 +101,42 @@ struct PaintReference(ImplicitlyCopyable):
             return self.kind != ObjectKind.INK
         return attr == Attribute.RGB or attr == Attribute.OPACITY or attr == Attribute.KIND
 
-    def same_ramp(self, book: Studio, mark: Mark) -> Bool:
+    def same_ramp(self, book: Studio, mark: Mark, tolerance: Int = 0) -> Bool:
         # Compare the authored swatch sequence, stop spacing and fades.
         # A translated, resized or rotated copy should still match.
         if not self.ramp.end:
             return mark.curve < 0 or Int(mark.curve) not in book.gradients.rows
         var other = gradient(book,mark)
-        return (self.ramp.end == other.end and self.ramp.radial == other.radial
-                and self.ramp.stops == other.stops)
+        if not other.end or self.ramp.radial != other.radial:
+            return False
+        if tolerance == 0:
+            return self.ramp.end == other.end and self.ramp.stops == other.stops
+        var n = self.ramp.stops.count()
+        if (n != other.stops.count() or self.ramp.stops.fades != other.stops.fades
+                or not _within_rgb(self.ramp.end, other.end, tolerance)):
+            return False
+        for i in range(n):
+            if (self.ramp.stops.offsets[i] != other.stops.offsets[i]
+                    or not _within_rgb(self.ramp.stops.colors[i], other.stops.colors[i], tolerance)):
+                return False
+        return True
 
-    def matches(self, book: Studio, slot: Int, attr: Attribute) -> Bool:
+    def matches(self, book: Studio, slot: Int, attr: Attribute, tolerance: Int = 0) -> Bool:
         ref m = book.marks[slot]
         if attr == Attribute.RGB:
-            return (self.primary & RGB_MASK) == (m.color & RGB_MASK)
+            return _within_rgb(self.primary, m.color, tolerance)
         if attr == Attribute.OPACITY:
-            return (self.primary & 255) == (m.color & 255)
+            return abs(Int(self.primary & 255) - Int(m.color & 255)) <= tolerance
         if attr == Attribute.KIND:
             return ObjectKind.of(m) == self.kind
         if attr == Attribute.STROKE:
             var stroke = stroke_color(book,m)
-            return (not m.filled or stroke != 0) and (stroke & RGB_MASK) == (self.stroke & RGB_MASK)
+            return (not m.filled or stroke != 0) and _within_rgb(self.stroke, stroke, tolerance)
         if attr == Attribute.WEIGHT:
             return self.width == weight(book,m)
         if attr == Attribute.FILL:
-            return m.filled and (self.primary & RGB_MASK) == (m.color & RGB_MASK) and self.same_ramp(book,m)
+            return (m.filled and _within_rgb(self.primary, m.color, tolerance)
+                    and self.same_ramp(book, m, tolerance))
         return (attr == Attribute.PAINT and m.filled == self.filled and m.color == self.primary
                 and ObjectKind.of(m) != ObjectKind.INK and self.stroke == stroke_color(book,m)
                 and self.width == weight(book,m) and (not self.filled or self.same_ramp(book,m)))

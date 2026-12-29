@@ -508,6 +508,7 @@ struct App(h.HostedApp):
     var page: Page
     var selection: Selection
     var tracing: Optional[TraceCopy]
+    var match_tolerance: Int
     var choosing_match: Bool
     var matching: Optional[SamePaintScan]
     var opacity_draft: Int
@@ -610,6 +611,7 @@ struct App(h.HostedApp):
         self.width_stamp = WidthStamp()
         self.width_draft = None
         self.tracing = None
+        self.match_tolerance = 0
         self.choosing_match = False
         self.matching = None
         self.transform_draft = None
@@ -1222,7 +1224,8 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         if self.choosing_match and self.selected_slot() >= 0:
-            match_ui.controls(PaintReference(self.studio,self.selected_slot()),left,bottom,rail,CHROME,PANEL,PAPER)
+            match_ui.controls(PaintReference(self.studio,self.selected_slot()),self.match_tolerance,
+                              left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.nodes.selected:
@@ -2926,7 +2929,9 @@ struct App(h.HostedApp):
         if slot < 0 or not self.studio.can_touch(slot):
             return
         try:
-            self.matching = SamePaintScan.from_slot(self.studio,slot,attr,self.layer_epoch)
+            self.matching = SamePaintScan.from_slot(
+                self.studio, slot, attr, self.layer_epoch, tolerance=self.match_tolerance
+            )
         except:
             self.status = "Choose a different property"
 
@@ -3818,6 +3823,7 @@ struct App(h.HostedApp):
             self.open_transform()
             return
         if id == SELECT_SAME:
+            self.match_tolerance = 0
             self.choosing_match = self.studio.can_touch(self.selected_slot())
             return
         if id == PEN_COPY:
@@ -4933,6 +4939,8 @@ struct App(h.HostedApp):
                     self.begin_match(Attribute(Int(id)-match_ui.FIRST))
                 elif Int(id) == match_ui.BACK:
                     self.choosing_match = False
+                else:
+                    self.match_tolerance = match_ui.adjusted(self.match_tolerance,Int(id),x)
             elif ((kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)
                   or kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN):
                 self.choosing_match = False
