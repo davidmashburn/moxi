@@ -77,17 +77,31 @@ The editor checks the actual size before committing a single stroke. Optional ta
 
 ## Large selections
 
-Same RGB scans at most 131,072 layer entries and 131,072 freehand vertices per callback. A single long mark can span callbacks. The result keeps slot indices and aggregate bounds, leaving original curves and pressure samples in place. It reserves eight bytes per potential match on a 64-bit build, even if few match. While scanning, the old selection can still occupy another eight bytes per slot. Editing waits for completion or cancellation.
+**Select same** and **Select all** visit up to 131,072 layer entries and 131,072 freehand vertices per callback. A single long mark can span callbacks. Fill color and combined paint read gradient stops and use smaller limits of 16,384 entries and 16,384 vertices. Editing waits for completion or cancellation. The previous selection remains usable on cancellation.
 
-In five runs of the isolated scan over one million matching two-point marks, the median synchronous scan took 8.27 ms. The incremental scan took 10.35 ms of work over 16 calls. Its slowest call took 1.87 ms. The display adds time between calls. Move, recolor, delete and history commands have separate costs. Copy and Transform are limited to 4,096 marks.
+The result holds ordered slot indices and aggregate bounds. Original curves and pressure samples stay in place. Indices grow on demand until 4,096 matches. The next match reserves enough space for every remaining candidate, subject to the result limit. At most 4,096 existing indices move in a growth step. When capacity exceeds twice the final count, the scan copies into an exact-size list before handing it to the editor. Each copied index costs one unit of the entry budget.
 
-**Select same** uses the same limits for stroke color, weight, opacity and object kind. Fill color and combined paint read gradient stops and use a smaller allowance of 16,384 marks and 16,384 points. Three runs of `same_paint_check.mojo --million` on an Apple M4 with assertions enabled gave these results. Timings include selection allocation and publication, excluding scene setup, frame scheduling and rendering. Bytes count the reserved result slots only.
+### Memory and time on a million-object layer
 
-| All matching | Median total | Calls | Slowest call across runs | Slot bytes |
+The older scan reserved 8,000,000 bytes for indices even for a single match. The table compares that scan with the new one on the same M4 Mac in nine alternating pairs on December 29. Build `examples/vector_editor/same_paint_check.mojo` with `-O3 -D ASSERT=all -I src` and run with `--million`. The first ten cases share a layer of one million single-sample marks. The last uses 65,536 bordered three-stop gradients. Times cover allocation through publication, excluding scene setup, display scheduling and rendering. The slowest column gives the largest individual callback observed across the nine runs. Slot bytes are reserved capacity after publication on a 64-bit host.
+
+| Matches | Median ms, old → new | Slowest ms, old → new | Calls, old → new | New slot bytes |
 | --- | ---: | ---: | ---: | ---: |
-| 1,000,000 single-sample marks, primary RGB | 11.06 ms | 8 | 1.48 ms | 8,000,000 |
-| Same marks, stroke color | 10.67 ms | 8 | 1.58 ms | 8,000,000 |
-| 65,536 bordered three-stop gradients, combined paint | 6.23 ms | 4 | 1.69 ms | 524,288 |
+| First mark only | 10.47 → 9.13 | 2.52 → 2.38 | 8 → 8 | 8 |
+| First 4,096 | 9.34 → 10.06 | 2.54 → 2.50 | 8 → 8 | 32,768 |
+| First 4,097 | 10.35 → 10.20 | 2.55 → 2.21 | 8 → 8 | 32,776 |
+| Last 4,097 | 9.20 → 9.83 | 2.36 → 2.26 | 8 → 8 | 32,776 |
+| Every tenth | 19.52 → 15.78 | 3.77 → 4.07 | 8 → 9 | 800,000 |
+| First quarter | 15.46 → 14.40 | 7.01 → 5.02 | 8 → 10 | 2,000,000 |
+| First half | 18.63 → 17.23 | 5.33 → 4.20 | 8 → 8 | 8,000,000 |
+| All by RGB | 31.66 → 30.39 | 6.56 → 13.52 | 8 → 8 | 8,000,000 |
+| All by stroke color | 28.39 → 24.82 | 5.70 → 10.74 | 8 → 8 | 8,000,000 |
+| Whole layer | 25.09 → 24.30 | 4.64 → 4.55 | 8 → 8 | 8,000,000 |
+| All gradients by combined paint | 17.40 → 16.63 | 5.47 → 5.40 | 4 → 4 | 524,288 |
+
+**Temporary costs.** The first-quarter case held 10,000,000 bytes of indices while copying and needed two extra callbacks. The first 4,097 hits briefly needed 8,032,776 bytes across both lists. That copy fits inside one callback, so the benchmark’s `sampled` count at callback boundaries misses the overlap. The last 4,097 hits avoided the large reservation entirely. A previous selection can still hold another 8,000,000 bytes. Across each full benchmark process, median peak RSS from `/usr/bin/time -l` rose from 147,374,080 to 150,011,904 bytes.
+
+The dense RGB run’s median worst callback was 4.86 ms before and 4.75 ms after, despite the larger single maximum. These measurements show substantial timing variation. They establish neither a general speedup nor a frame deadline on an iPad. Move, recolor, delete and history commands have separate costs. Copy and Transform are limited to 4,096 marks.
 
 ## Simulator stress document
 

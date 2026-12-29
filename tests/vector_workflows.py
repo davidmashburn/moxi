@@ -2881,6 +2881,18 @@ def exercise(page, args):
     assert export() == initial
     print("Passed numeric opacity, selection, both SVG forms, rejected replacement, undo and recovery")
 
+    def check_selection_move(initial,moved,count,slots):
+        assert len(paths(initial)) == count and paths(initial) == paths(moved)
+        root = ET.fromstring(moved)
+        parents = {child: parent for parent in root.iter() for child in parent}
+        for i,path in enumerate(root.findall(".//{*}path")):
+            transform = parents[path].get("transform")
+            if i in slots:
+                assert transform and transform.startswith("translate(")
+                check_close(numbers(transform),[10,10])
+            else:
+                assert transform is None
+
     # Select same, then move only the intended artwork.
     match_art = (SVG+
         b'<path fill="#125e98" stroke="#773344" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M100 100H210V210H100Z"/>'
@@ -2901,16 +2913,7 @@ def exercise(page, args):
         expect(button(f"Apply · {len(slots)}")).to_be_visible()
         drag(145,205,155,215)
         moved = export("same-stroke" if name == "Stroke color" else None)
-        assert len(paths(initial)) == 6 and paths(initial) == paths(moved)
-        root = ET.fromstring(moved)
-        parents = {child: parent for parent in root.iter() for child in parent}
-        for i,path in enumerate(root.findall(".//{*}path")):
-            transform = parents[path].get("transform")
-            if i in slots:
-                assert transform and transform.startswith("translate(")
-                check_close(numbers(transform),[10,10])
-            else:
-                assert transform is None
+        check_selection_move(initial,moved,6,slots)
         if name == "Stroke color":
             reload()
             assert export() == moved
@@ -2940,6 +2943,31 @@ def exercise(page, args):
     click("Back")
     page.set_viewport_size(dict(width=1024,height=768))
     print("Passed Select same by seven properties, cancellation, compact controls, undo and replay")
+
+    # Two distant hits separated by a field of unrelated objects.
+    tiles = b"".join(
+        f'<rect x="{50+(i%64)*14}" y="{300+(i//64)*14}" width="9" height="9" fill="#887766"/>'.encode()
+        for i in range(1024)
+    )
+    load(SVG+b'<rect x="100" y="100" width="110" height="110" fill="#125e98"/>'+tiles+
+         b'<rect x="300" y="100" width="110" height="110" fill="#125e98"/></svg>')
+    initial = export()
+    click("Edit")
+    page.mouse.click(100,156)
+    click("Select same","Fill color")
+    expect(button("Apply · 2")).to_be_visible()
+    drag(145,205,155,215)
+    moved = export()
+    check_selection_move(initial,moved,1026,(0,1025))
+    click("Undo")
+    assert export() == initial
+    click("Redo")
+    assert export() == moved
+    reload()
+    assert export() == moved
+    click("Undo")
+    assert export() == initial
+    print("Passed sparse fill matching, independent movement, undo, redo and reopen")
 
     # Recolor complete gradients without pulling in similar, unselected paint.
     shaded = (SVG+b'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="120" y1="100" x2="400" y2="100">'

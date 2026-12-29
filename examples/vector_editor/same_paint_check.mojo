@@ -1,4 +1,4 @@
-from std.sys import argv
+from std.sys import argv, size_of
 from std.time import perf_counter_ns
 from moxi_vector.gradient import Gradient
 from moxi_vector.paint_match import Attribute, PaintReference
@@ -10,7 +10,7 @@ from moxi_vector.studio import Studio, Mark, LayerStyle, RGB_MASK
 from moxi_vector.bezier import BezierPath
 from moxi_vector.visibility import InkBounds
 from moxi_vector.lasso import LassoSelection
-from moxi_vector.same_paint import SamePaintScan, SamePaintState
+from moxi_vector.same_paint import SamePaintScan, SamePaintState, SPARSE_SLOTS
 
 comptime RGB = UInt32(0x12345600)
 comptime GENERATION = UInt64(73)
@@ -387,42 +387,181 @@ def attributes() raises:
     print("PASS select same attributes, gradients, pressure and stroke roles")
 
 
-def cost(doc: Studio, attr: Attribute, n: Int) raises:
+def sparse_results() raises:
+    comptime ROWS = 16384
+    comptime MATCHES = SPARSE_SLOTS + 1
+    comptime OTHER = UInt32(0x554422FF)
+    var doc = Studio()
+    for i in range(ROWS):
+        doc.append_mark(Mark(points(i), OTHER))
+
+    # Empty and small results never need the layer's worth of indices.
+    for count in [0, 1, 3, SPARSE_SLOTS]:
+        for i in range(count):
+            doc.marks[i].color = RGB
+        var small = SamePaintScan(doc, RGB, GENERATION)
+        assert_equal(small.retained_bytes(), 0)
+        assert_true(small.advance(doc, GENERATION, ROWS, ROWS * 2))
+        assert_true(small.retained_bytes() <= 2 * count * size_of[Int]())
+        check_equal(oracle(doc, RGB), small.take_result(doc, GENERATION))
+
+    # One more early hit switches to the dense allocation. The final
+    # row uses the entire budget, so no copying can happen in that call.
+    doc.marks[SPARSE_SLOTS].color = RGB
+    var expected = oracle(doc, RGB)
+    for mode in range(6):
+        var scan = SamePaintScan(doc, RGB, GENERATION)
+        assert_true(not scan.advance(doc, GENERATION, ROWS, ROWS * 2))
+        assert_equal(scan.position, ROWS)
+        assert_equal(scan.hits(), MATCHES)
+        assert_equal(scan.retained_bytes(), ROWS * size_of[Int]())
+        assert_true(not scan.advance(doc, GENERATION, 1, 1))
+        assert_true(not scan.advance(doc, GENERATION, 0, 1))
+        assert_true(not scan.advance(doc, GENERATION, 1, 0))
+        assert_equal(len(scan._packed), 1)
+        assert_equal(scan.retained_bytes(), (ROWS + MATCHES) * size_of[Int]())
+        if mode == 0:
+            assert_true(not scan.advance(doc, GENERATION, MATCHES - 2, 1))
+            assert_true(scan.advance(doc, GENERATION, 1, 1))
+            assert_equal(scan.retained_bytes(), MATCHES * size_of[Int]())
+            var published = scan.take_result(doc, GENERATION)
+            check_equal(expected, published)
+            assert_equal(published.candidates, ROWS)
+            assert_equal(published.marks_tested, MATCHES)
+            assert_equal(scan.retained_bytes(), 0)
+        elif mode == 1:
+            scan.cancel()
+            assert_equal(scan.retained_bytes(), 0)
+        else:
+            var caught = False
+            try:
+                if mode == 2:
+                    var replacement = Studio()
+                    replacement.revision = doc.revision
+                    _ = scan.advance(replacement, GENERATION + 1)
+                else:
+                    if mode == 3:
+                        doc.revision += 1
+                    elif mode == 4:
+                        doc.layers[0].style.locked = True
+                    else:
+                        doc.release_visibility()
+                    _ = scan.advance(doc, GENERATION)
+            except:
+                caught = True
+            assert_true(caught and scan.state == SamePaintState.FAILED)
+            doc.layers[0].style.locked = False
+            scan.cancel()
+            assert_equal(scan.retained_bytes(), 0)
+    compare(doc, 1, 1)
+
+    var limited = SamePaintScan(doc, RGB, GENERATION, SPARSE_SLOTS)
+    var rejected = False
+    try:
+        _ = limited.advance(doc, GENERATION)
+    except:
+        rejected = True
+    assert_true(rejected and limited.state == SamePaintState.FAILED)
+    assert_equal(limited.hits(), SPARSE_SLOTS)
+
+    # Hidden marks cannot force a whole-layer selection to retain an
+    # oversized buffer either.
+    for i in range(MATCHES, ROWS):
+        doc.marks[i].hidden = True
+    var layer = SamePaintScan(doc, OTHER, GENERATION, whole_layer=True)
+    assert_true(layer.advance(doc, GENERATION))
+    assert_equal(layer.retained_bytes(), MATCHES * size_of[Int]())
+    check_equal(expected, layer.take_result(doc, GENERATION))
+    for i in range(ROWS):
+        doc.marks[i].hidden = False
+        doc.marks[i].color = RGB if i >= ROWS - MATCHES else OTHER
+    var late = SamePaintScan(doc, RGB, GENERATION)
+    assert_true(late.advance(doc, GENERATION, ROWS, ROWS * 2))
+    assert_equal(late.retained_bytes(), MATCHES * size_of[Int]())
+    check_equal(oracle(doc, RGB), late.take_result(doc, GENERATION))
+
+    # Do not compact while still visiting a long final mark.
+    for i in range(ROWS):
+        doc.marks[i].color = RGB if i % 3 == 0 else OTHER
+    compare(doc, 1, 1)
+    for i in range(ROWS):
+        doc.marks[i].color = RGB if i < MATCHES else OTHER
+    doc.append_mark(Mark(points(ROWS, 8192), RGB))
+    var tail = SamePaintScan(doc, RGB, GENERATION)
+    assert_true(not tail.advance(doc, GENERATION, ROWS + 8, 2 * MATCHES + 8191))
+    assert_equal(tail.position, ROWS + 1)
+    assert_equal(tail.hits(), MATCHES)
+    assert_equal(len(tail._packed), 0)
+    assert_true(not tail.advance(doc, GENERATION, 1, 1))
+    assert_equal(tail.hits(), MATCHES + 1)
+    assert_equal(len(tail._packed), 1)
+    assert_true(tail.advance(doc, GENERATION, MATCHES, 1))
+    check_equal(oracle(doc, RGB), tail.take_result(doc, GENERATION))
+    compare(doc, 1, 1)
+    print("PASS sparse, dense, late, hidden and bounded selection publication")
+
+
+def cost(
+    doc: Studio, attr: Attribute, n: Int, label: String,
+    slot: Int = 0, whole_layer: Bool = False,
+) raises:
     var t = perf_counter_ns()
-    var scan = SamePaintScan.from_slot(doc,0,attr,GENERATION)
+    var scan = (
+        SamePaintScan(doc, 0, GENERATION, whole_layer=True)
+        if whole_layer
+        else SamePaintScan.from_slot(doc, slot, attr, GENERATION)
+    )
     var steps = 0
     var slowest = 0
+    var sampled = scan.retained_bytes()
     while True:
         var start = perf_counter_ns()
-        var done = scan.advance_frame(doc,GENERATION)
-        slowest = max(slowest,Int(perf_counter_ns()-start))
+        var done = scan.advance_frame(doc, GENERATION)
+        slowest = max(slowest, Int(perf_counter_ns() - start))
         steps += 1
+        sampled = max(sampled, scan.retained_bytes())
         if done:
             break
     var bytes = scan.retained_bytes()
-    var result = scan.take_result(doc,GENERATION)
-    var elapsed = perf_counter_ns()-t
-    assert len(result.slots) == n
-    print("Attribute",attr.value,"matches",n,"us",elapsed//1000,
-          "slices",steps,"max us",slowest//1000,"slot bytes",bytes)
+    var result = scan.take_result(doc, GENERATION)
+    var elapsed = perf_counter_ns() - t
+    assert_equal(len(result.slots), n)
+    assert_equal(result.slots.capacity() * size_of[Int](), bytes)
+    print(label, "matches", n, "us", elapsed // 1000, "slices", steps,
+          "max us", slowest // 1000, "slot bytes", bytes, "sampled", sampled)
 
 
 def large_scans() raises:
+    comptime ROWS = 1000000
+    comptime OTHER = UInt32(0x773344FF)
     var doc = Studio()
-    for i in range(1000000):
-        doc.append_mark(Mark([InkVertex(Float64(i),30,4)],0x773344FF))
-    cost(doc,Attribute.RGB,1000000)
-    cost(doc,Attribute.STROKE,1000000)
+    for i in range(ROWS):
+        doc.append_mark(Mark([InkVertex(Float64(i), 30, 4)], OTHER))
+    cost(doc, Attribute.RGB, ROWS, "dense")
+    cost(doc, Attribute.STROKE, ROWS, "stroke")
+    cost(doc, Attribute.RGB, ROWS, "layer", whole_layer=True)
+    for count in [1, 4096, 4097, 250000, 500000]:
+        for i in range(count):
+            doc.marks[i].color = RGB
+        cost(doc, Attribute.RGB, count, "first")
+    for i in range(ROWS):
+        doc.marks[i].color = RGB if i >= ROWS - 4097 else OTHER
+    cost(doc, Attribute.RGB, 4097, "late", ROWS - 1)
+    for i in range(ROWS):
+        doc.marks[i].color = RGB if i % 10 == 0 else OTHER
+    cost(doc, Attribute.RGB, ROWS // 10, "scattered")
     var fills = Studio()
-    var ramp = Gradient(0xF0C012FF,1,3,20,5)
-    ramp.stops.insert(0,0.5,0x1412DDFF,181)
+    var ramp = Gradient(0xF0C012FF, 1, 3, 20, 5)
+    ramp.stops.insert(0, 0.5, 0x1412DDFF, 181)
     for _ in range(65536):
-        rectangle(fills,0x773344FF,0x125e98FF,7,ramp)
-    cost(fills,Attribute.PAINT,65536)
+        rectangle(fills, 0x773344FF, 0x125e98FF, 7, ramp)
+    cost(fills, Attribute.PAINT, 65536, "gradient")
 
 
 def main() raises:
-    contracts()
-    attributes()
     if len(argv()) > 1 and argv()[1] == "--million":
         large_scans()
+        return
+    contracts()
+    sparse_results()
+    attributes()

@@ -1032,7 +1032,10 @@ struct App(h.HostedApp):
             title = "Match first selected object" if selection_size > 1 else "Select same on this layer"
         elif self.matching:
             ref scan = self.matching.value()
-            title = String("Selecting " if scan.whole_layer else "Matching ", scan.position*100//max(1,scan.total_count), "%")
+            # The final mark or selection can still be in progress after
+            # the last layer slot has been visited.
+            var percent = min(99, scan.position*100//max(1,scan.total_count))
+            title = String("Selecting " if scan.whole_layer else "Matching ", percent, "%")
         elif self.tracing:
             title = "Fitting Pen copy…"
         elif self.eraser.finishing:

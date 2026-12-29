@@ -23,6 +23,11 @@ struct SamePaintState(Equatable, ImplicitlyCopyable):
     comptime TAKEN = Self(4)
 
 
+# At most 32 KiB of existing indices move in a growth step on 64-bit
+# hosts. After this, reserve once for the remaining possible matches.
+comptime SPARSE_SLOTS = 4096
+
+
 struct SamePaintScan(Movable):
     var state: SamePaintState
     var position: Int
@@ -30,6 +35,7 @@ struct SamePaintScan(Movable):
     var points_tested: Int
     var marks_tested: Int
     var _result: LassoSelection
+    var _packed: List[Int]
     var whole_layer: Bool
     var _attribute: Attribute
     var _reference: PaintReference
@@ -65,6 +71,7 @@ struct SamePaintScan(Movable):
         self.points_tested = 0
         self.marks_tested = 0
         self._result = LassoSelection()
+        self._packed = List[Int]()
         self.whole_layer = whole_layer
         self._attribute = Attribute.RGB
         self._reference = PaintReference(rgb)
@@ -84,9 +91,6 @@ struct SamePaintScan(Movable):
         self.total_count = len(layer.slots) if studio.editable(
             self._layer
         ) else 0
-        # Actual resident slot count is trusted; never use an archive manifest.
-        # Reserve before scanning to avoid geometric growth or final flattening.
-        self._result.slots.reserve(min(self.total_count, max_results))
         if self.total_count == 0:
             self.state = SamePaintState.READY
 
@@ -114,10 +118,12 @@ struct SamePaintScan(Movable):
         return len(self._result.slots)
 
     def retained_bytes(self) -> Int:
-        return self._result.slots.capacity() * size_of[Int]()
+        var slots = self._result.slots.capacity() + self._packed.capacity()
+        return slots * size_of[Int]()
 
     def cancel(mut self):
         self._result = LassoSelection()
+        self._packed = List[Int]()
         self._slot = -1
         self.state = SamePaintState.CANCELLED
 
@@ -159,8 +165,35 @@ struct SamePaintScan(Movable):
                 b.x0 + delta.x, b.y0 + delta.y, b.x1 + delta.x, b.y1 + delta.y
             )
         )
+        var n = len(self._result.slots)
+        if n == self._result.slots.capacity():
+            # Position already includes the mark being finished.
+            var bound = min(self._max_results, n + 1 + self.total_count - self.position)
+            if n < SPARSE_SLOTS:
+                bound = min(bound, max(1, 2 * n))
+            self._result.slots.reserve(bound)
         self._result.slots.append(self._slot)
         self._slot = -1
+
+    def _publish(mut self, budget: Int):
+        # A cluster at the front can leave most of a large reservation
+        # unused. Keep the ordered result intact until the tight copy is
+        # complete. Every subsequent advance still validates the document.
+        var n = len(self._result.slots)
+        if self._result.slots.capacity() > 2 * n:
+            if budget <= 0:
+                return
+            if not len(self._packed):
+                self._packed.reserve(n)
+            var start = len(self._packed)
+            var stop = start + min(n - start, budget)
+            for i in range(start, stop):
+                self._packed.append(self._result.slots[i])
+            if len(self._packed) < n:
+                return
+            swap(self._result.slots, self._packed)
+            self._packed = List[Int]()
+        self.state = SamePaintState.READY
 
     def advance(
         mut self,
@@ -172,6 +205,7 @@ struct SamePaintScan(Movable):
         """Hard work limits include a partially scanned giant source mark.
 
         Checks budgets per row / vertex, including hidden and nonmatching rows.
+        Each index copied at publication uses one unit of the row budget.
         Curves use exact CurveInfo bounds, without flattened proxy materialization.
         Cancel or bump generation on all transient writes bypassing Studio.revision.
         Cache epochs are an additional guard, not a replacement for that rule.
@@ -259,7 +293,7 @@ struct SamePaintScan(Movable):
         self._result.candidates = self.position
         self._result.marks_tested = self.marks_tested
         if self.position == self.total_count and self._slot < 0:
-            self.state = SamePaintState.READY
+            self._publish(max_marks - rows)
         return self.state == SamePaintState.READY
 
     def take_result(
