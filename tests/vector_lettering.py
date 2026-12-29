@@ -64,6 +64,20 @@ def arch(font):
     return "".join(body)
 
 
+def slide(font):
+    # The midpoint travels a quarter of the free space along a vertical trail.
+    key = font.getBestCmap()[ord("O")]
+    scale = 96/font["head"].unitsPerEm
+    advance = font["hmtx"][key][0]*scale
+    x = 400-advance/2
+    y = 120+(400-advance)/4+advance/2
+    glyphs = font.getGlyphSet()
+    pen = SVGPathPen(glyphs)
+    glyphs[key].draw(pen)
+    return ('<path fill="none" stroke="#135684" stroke-width="3" stroke-linecap="round" d="M400 120V520"/>'
+            f'<path fill="#202332" transform="translate({x} {y}) scale({scale} {-scale})" d="{pen.getCommands()}"/>')
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("evidence",type=Path)
@@ -73,7 +87,7 @@ if __name__ == "__main__":
         tmp = Path(directory)
         with TTFont(Path(__file__).resolve().parents[1]/"assets/math/STIXTwoMath-Regular.otf") as font:
             source = tmp/"font.svg"
-            for name, generate in (("lettering",reference),("arch",arch)):
+            for name, generate in (("lettering",reference),("arch",arch),("slide",slide)):
                 source.write_text(PAGE+generate(font)+"</svg>")
                 compare(name,render(ink,source,tmp/"font.png"),
                         render(ink,args.evidence/f"{name}.svg",tmp/"actual.png"))

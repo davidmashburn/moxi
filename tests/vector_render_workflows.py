@@ -527,11 +527,11 @@ def compare(name, expected, actual):
     alpha = expected.getchannel(3)
     edge = ImageChops.difference(alpha.filter(ImageFilter.MaxFilter(3)),
                                  alpha.filter(ImageFilter.MinFilter(3)))
-    if name in ("imported","arch","stroke-import"):
+    if name in ("imported","arch","slide","stroke-import"):
         # The inner edge of an opaque stroke over a solid fill has constant
         # alpha. Use the reference red channel to locate that edge too.
-        # Dark letters cross a blue guide in the arch comparison.
-        channel = expected.getchannel(2 if name == "arch" else 0)
+        # Dark letters cross a blue guide in both path lettering comparisons.
+        channel = expected.getchannel(2 if name in ("arch","slide") else 0)
         edge = ImageChops.lighter(edge,ImageChops.difference(
             channel.filter(ImageFilter.MaxFilter(3)),channel.filter(ImageFilter.MinFilter(3))))
         assert peak.getextrema()[1] <= 32

@@ -96,6 +96,29 @@ struct PathMeasure(Movable):
         var t = max(Float64(0),min(Float64(1),(distance-a.distance)/(b.distance-a.distance)))
         return GuidePoint(a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),distance)
 
+    def nearest(self, x: Float64, y: Float64) raises -> GuidePoint:
+        """Closest point on the measured polyline. Ties use the first segment."""
+        if not len(self._samples) or not (abs(x) <= 1e12 and abs(y) <= 1e12):
+            raise Error("Invalid guide projection")
+        var best = self._samples[0]
+        var error = (best.x-x)**2+(best.y-y)**2
+        for i in range(1,len(self._samples)):
+            var a = self._samples[i-1]
+            var b = self._samples[i]
+            var dx = b.x-a.x
+            var dy = b.y-a.y
+            var norm = dx*dx+dy*dy
+            if norm == 0:
+                continue
+            var t = max(0.0,min(1.0,((x-a.x)*dx+(y-a.y)*dy)/norm))
+            var px = a.x+t*dx
+            var py = a.y+t*dy
+            var cost = (px-x)**2+(py-y)**2
+            if cost < error:
+                best = GuidePoint(px,py,a.distance+t*(b.distance-a.distance))
+                error = cost
+        return best
+
     def heading(self, d: Float64, radius: Float64) raises -> Direction:
         """Follow a trail through cusps. A single dab faces right."""
         if not len(self._samples) or not (d >= 0 and d <= self.length and radius > 0):

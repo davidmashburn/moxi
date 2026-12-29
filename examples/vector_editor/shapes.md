@@ -224,12 +224,27 @@ then choose **Use outlines** to preview it along the guide. Closed paths
 include the closing edge. Compound paths cannot serve as a guide.
 
 **Left**, **Center** and **Right** align the line with the start, middle
-or end of the path in its drawing direction. **Flip** reverses travel
-and switches sides. **Lift** shifts the baseline by up to one em either
-way. Reduce the size or spacing if the line won't fit. A sharp turn may
-leave a letter without a direction or make neighboring letters overlap.
-Inspect the preview before choosing **Add**. The source path stays in
-place as an independent object. Undo removes only the new lettering.
+or end in reading order. **Fit** chooses the largest whole size from 8 to
+320 that fits the path at the current spacing. If even 8 is too large,
+reduce **Gap**, shorten the line or use a longer guide.
+
+* **Along a wave**, drag the blue ring or touch anywhere on the guide.
+  The ring marks the midpoint of the line, including spaces. **At** moves
+  it through the room left after the full line fits. At 0% the line starts
+  at the first point. At 100% it ends at the last point.
+* **Around a badge**, set **At** to 0% to center the line over the path's
+  first point. Slide through that point in either direction by dragging
+  along the outline. Here the percentage measures a full lap, so 100% and
+  0% meet. Tap an alignment to return to a preset.
+
+**Flip** reverses travel and turns the letters to the other side. **Lift**
+moves the baseline by up to one em toward or away from the tops of the
+letters. **Upright** keeps every letter horizontal, even after Flip, so
+positive lift always moves up the page. Spacing follows distance along
+the path. Steep sections can crowd upright letters, and a sharp turn can
+leave a rotating letter without a direction. Inspect the preview before
+choosing **Add**. The guide and new outlines are independent paths.
+Undo removes only the new lettering.
 
 The preview measures the guide once with a 0.005 page-unit flattening
 tolerance and a 16,384-point limit. Each glyph turns around the midpoint

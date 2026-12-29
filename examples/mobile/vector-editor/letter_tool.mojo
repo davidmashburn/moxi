@@ -114,13 +114,13 @@ struct LetterTool(Movable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
                  panel: UInt32, paper: UInt32, accent: UInt32, chrome: UInt32,
-                 on_path: Bool = False):
+                 on_path: Bool = False, sliding: Bool = False):
         var y = bottom-47
         var step = (rail+4)/5
         h.rect(left-8,bottom-105,rail+16,112,14,chrome)
         for i in range(5):
             var name = String(("Cancel" if on_path else "Shapes") if i == 0 else "Text" if i == 1 else "Left" if i == 2 else "Center" if i == 3 else "Right")
-            var selected = i == 2+self.anchor.value
+            var selected = not sliding and i == 2+self.anchor.value
             var key = Int32((CANCEL if on_path else SHAPES) if i == 0 else EDIT if i == 1 else ALIGN+i-2)
             h.button(key,left+Float32(i)*step,y,step-4,44,name,"",h.STYLE_TOOL,
                      accent if selected else panel,chrome if selected else paper,14)

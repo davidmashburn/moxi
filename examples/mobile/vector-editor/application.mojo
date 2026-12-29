@@ -570,7 +570,7 @@ struct App(h.HostedApp):
     var selection_color: UInt32
     var nodes: Nodes
     var pen: Pen
-    var path_type: Optional[pt.PathType]
+    var path_type: Optional[OwnedPointer[pt.PathType]]
     var shape: ShapeTool
     var export_job: Export
     var raster: Raster
@@ -809,7 +809,9 @@ struct App(h.HostedApp):
                 h.stroke_ellipse(x, y, 2*r, 2*r, 1, CHROME)
             if self.pen.draft.count():
                 anchors(self.pen.draft,self.pen.draft.count()-1,page.x,page.y,page.scale,drafting=True)
-            if self.transform_draft:
+            if self.path_type:
+                self.path_type.value()[].overlay(page.x,page.y,page.scale)
+            elif self.transform_draft:
                 self.transform_draft.value().overlay(self.studio, page.x, page.y, page.scale)
             elif self.paint_draft and not self.sampler:
                 var offset = self.studio.offset(self.paint_draft.value().slot)
@@ -885,9 +887,9 @@ struct App(h.HostedApp):
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING
-        if self.path_type and self.path_type.value().tool.editing:
+        if self.path_type and self.path_type.value()[].tool.editing:
             shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
-            self.path_type.value().tool.editor(width,top,PANEL,PAPER,ACCENT,CHROME)
+            self.path_type.value()[].tool.editor(width,top,PANEL,PAPER,ACCENT,CHROME)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.shape.letters.editing:
@@ -958,7 +960,7 @@ struct App(h.HostedApp):
         elif self.mixing:
             title = self.mixing.value().title()
         elif self.path_type:
-            title = self.path_type.value().title
+            title = self.path_type.value()[].title
         elif self.stamps:
             title = self.stamps.value()[].title.copy()
         elif self.along:
@@ -1098,7 +1100,7 @@ struct App(h.HostedApp):
         var rail = min(width-16, Float32(650))
         var left = (width - rail)/2
         if self.path_type:
-            self.path_type.value().controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
+            self.path_type.value()[].controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT)
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         if self.bucket:
@@ -2016,9 +2018,9 @@ struct App(h.HostedApp):
             self.cached_range(index, index+1, boundary, AUXILIARY_IMAGE, True, True)
         if tail:
             _ = self.paint_range(index, index+1, boundary, False, separate)
-        if self.path_type and style.visible and not self.path_type.value().tool.editing:
+        if self.path_type and style.visible and not self.path_type.value()[].tool.editing:
             var clipped = self.push_boundary(active,self.outline_cache)
-            draw_path(self.path_type.value().path,self.page.x,self.page.y,self.page.scale,
+            draw_path(self.path_type.value()[].path,self.page.x,self.page.y,self.page.scale,
                       self.studio.color,self.studio.diameter,True)
             if clipped:
                 h.pop_clip()
@@ -3437,7 +3439,7 @@ struct App(h.HostedApp):
         if id == pt.SHOW:
             try:
                 var delta = self.studio.offset(slot)
-                self.path_type = pt.PathType(self.studio.curves[row],delta.x,delta.y)
+                self.path_type = OwnedPointer(pt.PathType(self.studio.curves[row],delta.x,delta.y))
             except:
                 self.status = "Choose a simpler guide"
             return
@@ -4737,11 +4739,20 @@ struct App(h.HostedApp):
             self.status = "Width history full"
         self.layer_epoch += 1
 
+    def type_point(mut self, id: Int, x: Float32, y: Float32, stylus: Bool, begin: Bool,
+                   end: Bool, cancel: Bool):
+        if begin and (not self.paper_top <= y < self.paper_bottom-pt.INSET or not self.page.contains(x,y)):
+            return
+        var p = self.page.sample(id,x,y)
+        self.path_type.value()[].point(id,stylus,p.x,p.y,Float64(self.page.scale),begin,end,cancel or not p.valid())
+
     def type_action(mut self, id: Int, x: Float32):
-        ref draft = self.path_type.value()
+        ref draft = self.path_type.value()[]
         if id == lt.CANCEL and (not draft.tool.editing or not draft.tool.selected):
             self.path_type = None
             self.status = "Moxi Ink"
+            return
+        if draft.dragging:
             return
         if id != pt.APPLY:
             draft.adjust(id,x)
@@ -4770,7 +4781,7 @@ struct App(h.HostedApp):
     def text_input(mut self, id: Int32, value: String):
         if id == lt.FIELD:
             if self.path_type:
-                self.path_type.value().tool.input(value)
+                self.path_type.value()[].tool.input(value)
             else:
                 self.shape.letters.input(value)
 
@@ -4785,6 +4796,10 @@ struct App(h.HostedApp):
                 self.type_action(lt.CANCEL,0)
             elif kind == h.ACTION or kind == h.SEMANTIC_ACTION:
                 self.type_action(Int(id),x)
+            elif (kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.type_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
             return
         if self.shape.letters.editing:
             if kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE:
@@ -5083,7 +5098,14 @@ struct App(h.HostedApp):
         return self.studio.live.append(sample)
 
     def ink_input(mut self, event: h.InkInput):
-        if self.path_type or self.shape.letters.editing:
+        if self.path_type:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                self.type_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+            return
+        if self.shape.letters.editing:
             return
         if self.choosing_match:
             if event.phase == h.INK_BEGIN and (event.flags & h.INK_PREDICTED) == 0:
