@@ -1061,3 +1061,25 @@ An illustrator wants to recolor all blue outlines without touching blue fills, o
 295. Store the sector count and one authored gesture in the radial record, distinguishing paired mode in the count byte. Reject malformed counts and oversized sources before publication. Preserve previous rotation and mirror records.
 296. Test ordinary and chisel brushes, Pencil or Fill, cancellation of a long cached stroke, placement, compact controls, Draw behind and independent edits. Compare a four-pair stroke against eight independently positioned SVG strokes in Inkscape. Build native hosts and run the shared browser workflows.
 297. Measure the maximum eight pairs with a 4,096-sample input against eight rotations with the same input. Record journal sizes and replay time. Keep trigonometry outside the point loop, with no images of the entire canvas retained per reflection.
+
+## 298–303. Open everyday translucent vector art
+
+A half-opacity rectangle failed while preparing the Select same workflow. [SVG 2 paint](https://www.w3.org/TR/SVG2/painting.html#FillOpacity) distinguishes individual paint opacity from [the opacity of the composed object](https://www.w3.org/TR/SVG2/render.html#ObjectAndGroupOpacityProperties). Inkscape 1.4.4 rendered numeric .5, .125 and .749 on solid paint with alpha 128, 32 and 191 in a local transparent PNG. Its percentage results differed from SVG 2 in that probe. Keep the supported numeric syntax explicit.
+
+298. Give ordinary SVG readers an explicit choice between exact byte alpha and nearest byte. Keep existing callers strict by default. Use nearest in Ink’s Open SVG and the independent conversion driver. Preserve existing decoding of editable drawings.
+299. Multiply single-paint object and inherited paint opacity before rounding once. Keep two paints independent. Continue to reject fractional object opacity across both paints and unsupported group isolation. Reject interior values that would round to fully transparent or fully opaque. Keep the existing numerical tolerance for exact round trips.
+300. Check styles, templates, gradient fill strength, outlined and expanded paths, one-byte reads and strict re-import of plain output. Reject invalid numbers, unsupported percentages, invisible borders and late failures atomically.
+301. Open real snippets, match equal paint alpha, move or delete, undo and recover. Reopen both editable and plain exports. Verify a rejected replacement leaves the drawing intact.
+302. Compare rendered plain exports with Inkscape on solid, inherited, outlined and gradient examples. Distinguish edge or one-byte differences from geometry errors. Exercise the shared browser workflows and portable builds.
+303. Document the precision choice, stroke expansion and composition boundaries. Keep streaming import, object and knot caps, and per-mark storage unchanged. Recheck a large input on the local host.
+
+## 304–309. Alternate and stagger copies in Grid repeat
+
+[Illustrator’s iPad repeat controls](https://helpx.adobe.com/illustrator/ipad/work-with-colors-and-patterns/repeat-patterns.html) and [desktop Grid Repeat](https://helpx.adobe.com/illustrator/desktop/paint-and-fill/create-and-edit-patterns/create-grid-repeats.html) offer grid types and independent row and column flips. Ink already stages cell-major editable copies. Use that transaction to make textile layouts from hand-drawn motifs. The copies remain independent.
+
+304. Offer straight rows, a half-pitch offset on alternate rows and a half-pitch offset on alternate columns. Compute pitch including each user gap. Keep cell zero and the page origin unchanged.
+305. Cycle alternate rows and alternate columns separately through no reflection, X, Y and both. Reflect each whole motif around its painted center before moving it into the cell. Two reflections on the same axis cancel at intersections. Preserve pressure, strokes, controls, fill winding, gradient axes and order inside each motif.
+306. Add a single row of controls to the shared Transform panel. Keep 44-point targets, show the active type and both reflection choices, and preserve settings while switching transforms within one draft. Disable options that require a second row or column when that dimension is one. Verify live previews, cancellation and compact labels.
+307. Use the same matrix function for the ghost preview and staged copies. Keep the existing pitch and translation path for plain grids, the sliced build, the 8×8 limit and the two MiB journal ceiling. Check all combinations, invalid values, intersections, negative gaps and a displaced motif.
+308. Commit one group. Compare with an independently placed SVG example in Inkscape. Exercise undo, redo, reload, editable SVG and individual edits on copies through the real application.
+309. Check a full grid with pressure and curves, document paint bounds and offsets, verify the portable host boundary and build native targets. Report host measurements separately from device performance.
