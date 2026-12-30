@@ -2594,6 +2594,10 @@ def exercise(page, args):
         chooser.value.set_files(dict(name="Bands.png",mimeType="image/png",buffer=image))
     expect(button("Pixel brush")).to_be_enabled()
     expect(button("Undo")).to_be_disabled()
+    pixel_svg = export("pixels-only")
+    assert not paths(pixel_svg)
+    assert len(ET.fromstring(pixel_svg).findall(".//{*}image")) == 1
+    expect(button("Undo")).to_be_disabled()
     expect_red((180,240,32,32),(320,240,236,242),(420,240,253,255))
     click("Red")
     drag(160,240,460,240)
@@ -4103,25 +4107,36 @@ def exercise(page, args):
     expect_red((300,278,0,0),(319,315,127,129),(320,316,127,129),(370,310,238,241))
     capture("mixed-stack")
     click(FILES)
-    for title in (PLAIN,"SVG cannot preserve pixel layers"):
-        expect(button(title)).to_be_disabled()
+    expect(button("Editable SVG · vector layers only")).to_be_disabled()
+    expect(button(PLAIN)).to_be_enabled()
+    capture("mixed-export")
     click(FILES)
+    svg = export("mixed-visible")
+    root = ET.fromstring(svg)
+    assert [layer.get("id") for layer in root] == ["layer1","layer2","layer3"]
+    assert len(paths(svg)) == 2 and len(root[1]) == 1
+    bitmap = root[1][0]
+    assert bitmap.tag == "{http://www.w3.org/2000/svg}image"
+    assert [bitmap.get(k) for k in ("x","y","width","height")] == ["256","192","128","128"]
+    assert bitmap.get("{http://www.w3.org/1999/xlink}href").startswith("data:image/png;base64,")
     png = export(title="PNG  2048×1304")
-    colors = page.evaluate("""async data => {
-        const image = new Image();
-        image.src = 'data:image/png;base64,'+data;
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width=image.width;
-        canvas.height=image.height;
-        const c=canvas.getContext('2d');
-        c.drawImage(image,0,0);
-        return [[600,436],[639,511],[640,512],[740,500],[820,480]].map(
-            ([x,y])=>[...c.getImageData(x,y,1,1).data]);
-    }""",base64.b64encode(png).decode())
-    for actual,expected in zip(colors,([0,240,144,255],[128,48,96,255],[128,48,96,255],
-                                       [224,32,64,128],[0,0,0,0])):
-        assert all(abs(a-b)<=2 for a,b in zip(actual,expected)),colors
+    for mime,data in (("image/png",png),("image/svg+xml",svg)):
+        colors = page.evaluate("""async ([mime,data]) => {
+            const image = new Image();
+            image.src = 'data:'+mime+';base64,'+data;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width=2048;
+            canvas.height=1304;
+            const c=canvas.getContext('2d');
+            c.drawImage(image,0,0,2048,1304);
+            return [[600,436],[639,511],[640,512],[740,500],[820,480]].map(
+                ([x,y])=>[...c.getImageData(x,y,1,1).data]);
+        }""",[mime,base64.b64encode(data).decode()])
+        for actual,expected in zip(colors,([0,240,144,255],[128,48,96,255],[128,48,96,255],
+                                           [224,32,64,128],[0,0,0,0])):
+            assert all(abs(a-b)<=2 for a,b in zip(actual,expected)),(mime,colors)
+    print("Passed mixed SVG and PNG rendering, vector paths and embedded layer geometry")
     click("2×")
     expect_red((128,242,127,129),(88,166,0,0))
     click("Fit","Layers, layer 3","+90°","Layers, layer 3")
