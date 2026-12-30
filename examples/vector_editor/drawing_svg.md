@@ -108,10 +108,13 @@ configuration. The first scan counts the model without emitting any bytes.
 An estimate combines wrapped base64 length, 1,024 bytes per vertex, 512 bytes
 per mark and per layer, and 16 KiB for framing. This only selects the strategy.
 
-- Small vector estimates reuse the scan and continue writing directly.
-- Large vector estimates and all drawings with pixel layers run the same
-  encoder into a 4 KiB counting stream. Sparse tile counts alone do not
-  predict the size of a rectangular PNG. If the
+For mixed drawings add 512 bytes per stored tile and eight bytes per pixel
+in the page intersection of each visible, nonempty plane. Even sparse images
+may contain transparent gaps. The PNG rectangles on each layer are disjoint,
+so this estimate needs no extra tile scan or image encoding.
+
+- Small estimates reuse the scan and continue writing directly.
+- Large estimates run the same encoder into a 4 KiB counting stream. If the
   stream exceeds the cap, the host receives zero data bytes. Otherwise a fresh
   encoder writes the file and checks its length against the measurement.
   The additional scan and encoding work can roughly double CPU time.

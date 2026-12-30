@@ -17,6 +17,10 @@ def pixel_extent(length: Float64) raises -> Int:
     return Int(ceil(min(length,Float64(2*MAX_SIDE))))
 
 
+def pixel_clip(plane: PixelPlane, x: Int, y: Int, width: Int, height: Int) -> TileBounds:
+    return TileBounds(max(0,-x),max(0,-y),min(plane.width,width-x),min(plane.height,height-y))
+
+
 struct _DataUrl(Movable):
     var output: List[UInt8]
     var word: Int
@@ -93,7 +97,7 @@ struct SvgPixels(Movable):
         self._index = 0
         self._pending = List[List[TileBounds]]()
         self._pending.append(List[TileBounds](capacity=len(self._keys)))
-        self._clip = TileBounds(max(0,-x),max(0,-y),min(plane.width,width-x),min(plane.height,height-y))
+        self._clip = pixel_clip(plane,x,y,width,height)
         self._writer = None
         self._url = _DataUrl()
 
