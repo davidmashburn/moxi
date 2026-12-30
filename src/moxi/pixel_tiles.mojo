@@ -1,4 +1,5 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
+from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.memory import ArcPointer
 from std.collections import Dict, List
@@ -80,6 +81,7 @@ struct PixelPlane(Movable):
     var _index: Dict[Int, Int]
     var _coverage: Dict[Int, List[UInt8]]
     var _editing: Bool
+    var _selection: PixelMarquee
     var _alpha_locked: Bool
     var _tracking: Bool
     var _dirty: Dict[Int,Bool]
@@ -102,6 +104,7 @@ struct PixelPlane(Movable):
         self._tracking = False
         self._dirty = Dict[Int,Bool]()
         self._last_dirty = -1
+        self._selection = PixelMarquee.all()
         self._alpha_locked = False
         self._editing = False
         self._history = List[List[_Version]]()
@@ -139,7 +142,8 @@ struct PixelPlane(Movable):
             return _sample(self._tiles[key][],offset)
         return 0
 
-    def begin(mut self, available: Int = -1, alpha_locked: Bool = False) raises:
+    def begin(mut self, available: Int = -1, alpha_locked: Bool = False,
+              selection: PixelMarquee = PixelMarquee.all()) raises:
         """Optionally limit additional allocation to a shared budget."""
         if self._editing:
             raise Error("Finish the current pixel edit first")
@@ -147,6 +151,7 @@ struct PixelPlane(Movable):
         if available >= 0:
             self._edit_limit = self.payload_bytes()+min(available,self._limit-self.payload_bytes())
         self._editing = True
+        self._selection = selection
         self._alpha_locked = alpha_locked
 
     def cancel(mut self):
@@ -240,7 +245,11 @@ struct PixelPlane(Movable):
         for j in range(n):
             _store(dest,offset+j*4,values[j])
 
-    def paint(mut self, x: Int, y: Int, source: UInt32, coverage: UInt8 = 255,
+    def paint_coverage(self, x: Int, y: Int) -> UInt8:
+        """Selection applies to painting only. Recovery writes final samples."""
+        return self._selection.coverage(x,y)
+
+    def paint(mut self, x: Int, y: Int, source: UInt32, var coverage: UInt8 = 255,
               erase: Bool = False, once: Bool = False) raises:
         """Source-over in encoded sRGB, or reduce alpha and retain hidden RGB.
 
@@ -250,6 +259,8 @@ struct PixelPlane(Movable):
         if not self.contains(x,y) or not self._editing:
             self.cancel()
             raise Error("Invalid pixel paint target")
+        if self._selection.active():
+            coverage = UInt8((Int(coverage)*Int(self.paint_coverage(x,y))+127)//255)
         if not coverage or (not erase and not (source & 255)):
             return
         # Source-atop preserves the destination alpha. Skip invisible
@@ -325,7 +336,22 @@ struct PixelPlane(Movable):
         if not sa or not mask:
             return
         var key, offset = _address(x,y)
-        var selected = mask
+        # Only partial cells need individual blending. Interior runs keep
+        # the uniform-color fast path. No edge pixel is painted twice.
+        var full = mask
+        if self._selection.active():
+            for i in range(TILE_SIDE):
+                var bit = UInt64(1) << UInt64(i)
+                if not (full & bit):
+                    continue
+                var amount = self.paint_coverage(x+i,y)
+                if amount < 255:
+                    full &= ~bit
+                    if amount:
+                        self.paint(x+i,y,source)
+            if not full:
+                return
+        var selected = full
         if key in self._tiles:
             ref data = self._tiles[key][]
             for i in range(TILE_SIDE):

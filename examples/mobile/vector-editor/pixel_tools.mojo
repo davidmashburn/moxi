@@ -4,6 +4,7 @@ from std.time import perf_counter_ns
 from moxi.pixel_flood import PixelFlood
 from std.math import ceil, floor
 from moxi import app_host as h
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import MAX_SIDE
 from moxi_vector.studio import Studio, PixelOrigin
@@ -24,6 +25,12 @@ comptime FILL = 908
 comptime THRESHOLD = 909
 comptime STOP_FILL = 910
 comptime DUPLICATE = 911
+comptime SELECT_BOX = 912
+comptime SELECT_OVAL = 913
+comptime INVERT = 914
+comptime DESELECT = 915
+comptime NO_MARQUEE = 0
+comptime TOOL_HEIGHT = 102
 comptime FILL_ROWS = 128
 comptime ENCODE_TILES = 4
 comptime MAX_BATCHES = 24
@@ -104,7 +111,79 @@ struct FillJob(Movable):
         return False
 
 
+struct MarqueeTool(ImplicitlyCopyable):
+    """A transient selection in page coordinates, shared by pixel layers."""
+    var region: PixelMarquee
+    var draft: PixelMarquee
+    var armed: Int32
+    var dragging: Bool
+    var start: InkSample
+
+    def __init__(out self):
+        self.region = PixelMarquee.all()
+        self.draft = self.region
+        self.armed = NO_MARQUEE
+        self.dragging = False
+        self.start = InkSample(0,0,0)
+
+    def action(mut self, id: Int32):
+        if id == SELECT_BOX or id == SELECT_OVAL:
+            self.armed = NO_MARQUEE if self.armed == id else id
+        else:
+            self.armed = NO_MARQUEE
+            if id == INVERT and self.region.active():
+                self.region.inverted = not self.region.inverted
+            elif id == DESELECT:
+                self.region = PixelMarquee.all()
+
+    def begin(mut self, point: InkSample):
+        self.start = point
+        self.draft = PixelMarquee.all()
+        self.dragging = True
+
+    def drag(mut self, point: InkSample, end: Bool) raises:
+        if not point.valid():
+            raise Error("Invalid selection bounds")
+        self.draft = PixelMarquee(min(self.start.x,point.x),min(self.start.y,point.y),
+                                  max(self.start.x,point.x),max(self.start.y,point.y),
+                                  self.armed == SELECT_OVAL,False)
+        if end:
+            if self.draft.active():
+                self.region = self.draft
+            self.dragging = False
+            self.armed = NO_MARQUEE
+
+    def overlay(self, x: Float32, y: Float32, scale: Float32, light: UInt32, dark: UInt32):
+        var r = self.draft if self.dragging else self.region
+        if not r.active():
+            return
+        var left = x+Float32(r.left)*scale
+        var top = y+Float32(r.top)*scale
+        var w = Float32(r.right-r.left)*scale
+        var height = Float32(r.bottom-r.top)*scale
+        for i in range(2):
+            var weight = Float32(3 if i == 0 else 1)
+            var color = dark if i == 0 else light
+            if r.ellipse:
+                h.stroke_ellipse(left,top,w,height,weight,color)
+            else:
+                h.stroke_rounded_rect(left,top,w,height,0,weight,color)
+
+    def controls(self, left: Float32, y: Float32, rail: Float32, idle: Bool,
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var span = (rail+4)/4
+        for i in range(4):
+            var id = Int32(SELECT_BOX+i)
+            var title = ("Rectangle" if id == SELECT_BOX else "Ellipse" if id == SELECT_OVAL
+                         else "Invert" if id == INVERT else "Deselect")
+            var selected = self.armed == id or (id == INVERT and self.region.inverted)
+            h.button(id,left+Float32(i)*span,y,span-4,44,title,"",h.STYLE_TOOL,
+                     accent if selected else panel,chrome if selected else paper,14)
+            h.control_state(id,idle and (id <= SELECT_OVAL or self.region.active()),selected)
+
+
 struct PixelTools(Movable):
+    var marquee: MarqueeTool
     var cache_epoch: UInt64
     var cache_count: Int
     var stroke: PixelBrush
@@ -122,6 +201,7 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.marquee = MarqueeTool()
         self.cache_epoch = 0
         self.cache_count = 0
         self.positioning = False
@@ -139,12 +219,14 @@ struct PixelTools(Movable):
         self.diameter = 12
 
     def abort(mut self, mut book: Studio):
+        self.marquee.dragging = False
         self.job = None
         self.dragging = False
         self.choosing_seed = False
         book.cancel_pixels()
 
     def close(mut self):
+        self.marquee.armed = NO_MARQUEE
         self.bucket = False
         self.positioning = False
         self.panel = False
@@ -173,11 +255,13 @@ struct PixelTools(Movable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        h.rect(left-8,bottom-52,rail+16,58,12,chrome)
         if self.job:
+            h.rect(left-8,bottom-52,rail+16,58,12,chrome)
             h.button(STOP_FILL,left,bottom-44,110,44,"Cancel fill","",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(STOP_FILL,True,False)
             return
+        h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
+        self.marquee.controls(left,bottom-94,rail,idle,chrome,panel,paper,accent)
         h.button(SAMPLE,left,bottom-44,104,44,"Cancel" if self.picking else "Sample pixel","",
                  h.STYLE_TOOL,accent if self.picking else panel,chrome if self.picking else paper,14)
         h.control_state(SAMPLE,idle,self.picking)
@@ -212,7 +296,7 @@ struct PixelTools(Movable):
         return True
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32) raises:
-        book.begin_pixels(book.current_layer)
+        book.begin_pixels(book.current_layer,self.marquee.region)
         if self.bucket and not erase:
             self.choosing_seed = True
             return

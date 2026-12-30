@@ -30,6 +30,7 @@ from .boolean import BooleanOp, MAX_BOOLEAN_VERTICES, MAX_BOOLEAN_INPUT, combine
 from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
@@ -913,12 +914,14 @@ struct Studio(Movable):
         else:
             _ = self.planes[self.layers[self.current_layer].plane].redo()
 
-    def begin_pixels(mut self, layer: Int) raises:
+    def begin_pixels(mut self, layer: Int, selection: PixelMarquee = PixelMarquee.all()) raises:
         if self.active or self.pixel_target >= 0 or not self.pixel_editable(layer):
             raise Error("Choose an unlocked visible pixel layer")
         var free = self.pixel_budget-self.pixel_bytes()
         var plane = self.layers[layer].plane
-        self.planes[plane].begin(max(0,free),self.layers[layer].style.alpha_locked)
+        var origin = self.layers[layer].origin
+        self.planes[plane].begin(max(0,free),self.layers[layer].style.alpha_locked,
+                                 selection.local(origin.x,origin.y))
         self.pixel_target = layer
 
     def cancel_pixels(mut self):
