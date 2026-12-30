@@ -305,19 +305,26 @@ profile must each fit in 64 KiB. Ink rejects animation, 16-bit samples,
 EXIF, conflicting profiles and unsupported color metadata. Convert those
 files to non-interlaced 8-bit sRGB first.
 
-The [JPEG reader](../../src/moxi/jpeg.mojo) opens baseline 8-bit grayscale
-and YCbCr images with a single scan and 8-bit quantization tables. Grayscale
+The [JPEG reader](../../src/moxi/jpeg.mojo) opens baseline and progressive
+8-bit grayscale and YCbCr images with 8-bit quantization tables. Grayscale
 uses 1×1 sampling. Color images need Y, Cb and Cr in that order (IDs 1, 2,
 3), with 1×1 chroma and 1×1, 2×1, 1×2 or 2×2 luma sampling. Ink applies all
 eight Exif orientations, including reflections. It uses nearest chroma
 samples, so fine color edges can look different from viewers that smooth
 the chroma channels. A color JPEG can include a single-segment ICC v4
 display profile with the [supported sRGB matrix and parametric curves](../../src/moxi/srgb_profile.mojo).
-Other profiles, progressive JPEG, CMYK and non-sRGB Exif color spaces
-are unsupported. For those images, export a
-baseline sRGB copy with standard 4:2:0 sampling and no embedded profile,
-or convert to a supported PNG. The reader decodes one group of blocks at a
-time into the final orientation, without a second full-size copy.
+Other profiles, CMYK and non-sRGB Exif color spaces are unsupported.
+For those images, export a baseline sRGB copy with standard 4:2:0 sampling
+and no embedded profile, or convert to a supported PNG.
+
+Baseline JPEGs must use a single scan. Ink decodes one group of blocks
+at a time directly into the final orientation. Progressive JPEGs can use
+up to 64 Huffman scans with all quantization tables and metadata before
+the first scan. Ink stores two bytes per coefficient, including padded
+edge blocks, and releases each row of blocks as it writes the final tiles.
+This temporary store must fit within the available image budget, up to
+64 MiB. For example, a 4096 × 4096 progressive color image needs 48 MiB
+with 4:2:0 sampling and exceeds the limit at 96 MiB with 4:4:4 sampling.
 
 Input is limited to 64 MiB and 32,768 pixels on either axis. The image must
 fit the 64 MiB pixel budget after rounding each dimension up to a multiple

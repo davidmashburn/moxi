@@ -1,4 +1,4 @@
-"""Synthetic baseline JPEGs. No external image packages or binary assets."""
+"""Synthetic baseline and progressive JPEGs. No external image packages or binary assets."""
 import math
 import struct
 import sys
@@ -78,6 +78,133 @@ def source(w, h, horizontal, vertical, count, restart, color_detail=False):
                     bits += block(dc-previous[c], c if color_detail else 0)
                     previous[c] = dc
     return image+packed(bits)+EOI
+
+
+def band(ids, first=0, last=0, high=0, low=0):
+    header = bytes([len(ids)])+b"".join(bytes([i, 0]) for i in ids)
+    return segment(0xda, header+bytes([first, last, high*16+low]))
+
+
+def scan_bits(units, restart):
+    interval = restart or len(units)
+    result = bytearray()
+    for i in range(0, len(units), interval):
+        if i:
+            result.extend([255, 208+(i//interval-1) % 8])
+        result.extend(packed("".join(units[i:i+interval])))
+    return result
+
+
+def progressive(w, h, horizontal, vertical, count, restart, color_detail=False):
+    """Same samples as source(), split across DC and AC approximation scans."""
+    image = SOI+QUANT+frame(w, h, horizontal*16+vertical, count).replace(b"\xff\xc0", b"\xff\xc2", 1)+TABLES
+    if restart:
+        image += segment(0xdd, struct.pack(">H", restart))
+    ids = range(1, count+1)
+    coarse, fine = [], []
+    previous = [0]*3
+    for y in range(0, h, 8*vertical):
+        for x in range(0, w, 8*horizontal):
+            if restart and not len(coarse) % restart:
+                previous = [0]*3
+            values = [(0, ((x//8+i)*13+(y//8+j)*17) % 192-96)
+                      for j in range(vertical) for i in range(horizontal)]
+            if count == 3:
+                values += [(1, 24+(x//(8*horizontal) % 3)*3*color_detail),
+                           (2, -10+y//(8*vertical)*3*color_detail)]
+            bits = ""
+            for c, dc in values:
+                bits += block((dc >> 1)-previous[c], False)[:-2]
+                previous[c] = dc >> 1
+            coarse.append(bits)
+            fine.append("".join(str(dc & 1) for _, dc in values))
+    image += band(ids, low=1)+scan_bits(coarse, restart)
+    # AC scans skip the frame's padded blocks, even with restart markers.
+    blocks = ((w+7)//8)*((h+7)//8)
+    image += band([1], 1, 63, low=1)+scan_bits(["00"]*blocks, restart)
+    for c in range(1, count):
+        wave = "011"*c if color_detail else ""
+        image += band([c+1], 1, 63)+scan_bits([wave+"00"]*len(coarse), restart)
+    image += band(ids, high=1)+scan_bits(fine, restart)
+    return image+band([1], 1, 63, high=1)+scan_bits(["01100"]*blocks, restart)+EOI
+
+
+def progressive_cases():
+    for a, b, count in [(2,2,3), (1,2,3), (2,1,3), (1,1,3), (1,1,1)]:
+        image = progressive(129, 67, a, b, count, 3, color_detail=True)
+        for o in range(1, 9):
+            yield SOI+exif(o)+image[2:], *expected(129, 67, count, o, a, b)
+        yield image.replace(b"\xff\xd0", b"\xff\xd1", 1), 0, 0, b""
+
+    # A 4:4:4 image needs six coefficient bytes per pixel, distinct from
+    # the four-byte output budget. Both images fit in six output tiles.
+    for w in (128, 129):
+        image = progressive(w, 128, 1, 1, 3, 0, color_detail=True)
+        if w == 128:
+            yield image, *expected(w, 128, 3, 1)
+        else:
+            yield image, 0, 0, b""
+
+    # Two opposite waves. A single end-of-band run refines both amplitudes
+    # from ±2 to ±3, consuming one correction bit from each block.
+    ac = b"\x10"+bytes([0, 3])+bytes(14)+bytes([0, 1, 0x10])
+    head = SOI+QUANT+frame(16, 8, 17, 1).replace(b"\xff\xc0", b"\xff\xc2")+segment(0xc4, DC+ac)
+    dc = band([1])+packed("0000"*2)
+    first = band([1], 1, 63, low=1)+packed("01100"+"01000")
+    refine = band([1], 1, 63, high=1)
+    image = head+dc+first+refine+packed("10011")+EOI
+    row = bytearray()
+    for sign in (1, -1):
+        for x in range(8):
+            level = 128+round(sign*3*math.sqrt(2)*math.cos((2*x+1)*math.pi/16))
+            row.extend([level]*3+[255])
+    yield image, 16, 8, row*8
+    for cut in range(len(image)):
+        yield image[:cut], 0, 0, b""
+    # One DC plus 63 separate AC scans reaches the reader's limit.
+    bands = b"".join(band([1], i, i, low=1)+packed("100") for i in range(1, 64))
+    yield head+dc+bands+EOI, 16, 8, b"\x80\x80\x80\xff"*128
+    yield head+dc+bands+refine+packed("100")+EOI, 0, 0, b""
+    # A constant block exactly halfway between levels rounds up.
+    half = head.replace(QUANT, segment(0xdb, b"\0"+bytes([4])*64))
+    yield half+band([1])+packed("00010"+"0000")+EOI, 16, 8, b"\x80\x80\x80\xff"*128
+
+    # Refinement skips sixteen *zero* coefficients, correcting an existing
+    # one on the way. Insert k=19 after correcting k=18 in the same block.
+    part = frame(8, 8, 17, 1).replace(b"\xff\xc0", b"\xff\xc2")
+    mixed = SOI+QUANT+part+TABLES+band([1])+packed("0000")
+    mixed += band([1], 1, 63, low=1)+packed("011"+"10"+"010"+"00")
+    mixed += refine+packed("10"+"1"+"011"+"1"+"00")+EOI
+    pixels = bytearray()
+    for y in range(8):
+        for x in range(8):
+            u, v = (2*x+1)*math.pi/16, (2*y+1)*math.pi/16
+            delta = (3*math.sqrt(2)*math.cos(u)-6*math.cos(2*u)*math.cos(3*v)
+                     +2*math.cos(u)*math.cos(4*v))
+            pixels.extend([128+round(delta)]*3+[255])
+    yield mixed, 8, 8, pixels
+
+    # One DC scan per component. 3x3 luma blocks must not be rounded up
+    # to the 4x4 luma grid of an interleaved scan.
+    part = frame(19, 17, 34, 3).replace(b"\xff\xc0", b"\xff\xc2")
+    separate = SOI+QUANT+part+TABLES+band([1])+packed("00011"*9)
+    for c in (2, 3):
+        separate += band([c])+packed("0000"*4)
+    pixels = b"".join(bytes([129+y//8*3+x//8]*3+[255]) for y in range(17) for x in range(19))
+    yield separate+EOI, 19, 17, pixels
+
+    for scans in [
+            first, dc*2, dc+first*2, dc+refine+packed("100"),
+            dc+first+refine+packed("10111"), dc+first+band([1], 1, 63, 2, 1)+packed("10011"),
+            dc+band([1], 0, 1)+packed("0000"), dc+band([1], 1, 64)+packed("0000"),
+            dc+band([1], 3, 2)+packed("0000"), dc+band([1], 1, 63, 1, 1)+packed("0000"),
+            dc+band([1], 1, 63, low=14)+packed("0000"), dc+band([2], 1, 63)+packed("0000"),
+            dc+first+segment(0xc4, ac[:-2]+b"\x02\x10")+refine+packed("011100"*2),
+            dc+segment(0xdd, b"\0\1")+band([1], 1, 63)+packed("100")+b"\xff\xd0"+packed("00"),
+            dc+QUANT, dc+exif(6), dc+b"\xff\xd0"]:
+        yield head+scans+EOI, 0, 0, b""
+    color = head.replace(frame(16, 8, 17, 1)[2:], frame(16, 8, 17, 3)[2:])
+    yield color+dc+EOI, 0, 0, b""
 
 
 def expected(w, h, count, o, horizontal=1, vertical=1):
@@ -212,6 +339,7 @@ def frequencies():
 
 def fixtures():
     yield frequencies()
+    yield from progressive_cases()
     yield from profile_cases()
     for a, b, count in [(2,2,3), (1,2,3), (2,1,3), (1,1,3), (1,1,1)]:
         image = source(129, 67, a, b, count, 3, color_detail=True)

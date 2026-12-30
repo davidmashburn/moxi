@@ -1,80 +1,20 @@
-"""Bounded baseline JPEG decoding into opaque sRGB pixel tiles.
+"""Bounded JPEG decoding into opaque sRGB pixel tiles.
 
-ITU-T T.81 Annexes A, E and F. Use the JFIF YCbCr matrix, nearest
-chroma samples and a separable integer inverse transform. Only one
-minimum coded unit is buffered. Reorient while writing the final tiles.
+ITU-T T.81 Annexes A, E, F and G. Use the JFIF YCbCr matrix, nearest
+chroma samples and a separable integer inverse transform. Baseline needs
+one minimum coded unit. Progressive scans share a bounded coefficient
+store. Reorient while writing the final tiles in either case.
 """
 from std.sys import size_of
 from .image_stream import ImageSource, ImageStream
-from .jpeg_header import Frame, Codes, marker
+from .jpeg_header import Frame, RESTART, END
+from .jpeg_entropy import Entropy
+from .jpeg_progressive import Coefficients
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
-comptime _RESTART = 0xD0
-comptime _END = 0xD9
 comptime _EOB = 0
 comptime _ZEROS = 240
 comptime _BLOCK = 64
-
-
-struct _Entropy[R: ImageSource](Movable):
-    var input: ImageStream[Self.R]
-    var _bits: Int
-    var _left: Int
-
-    def __init__(out self, var input: ImageStream[Self.R]):
-        self.input = input^
-        self._bits = 0
-        self._left = 0
-
-    @always_inline
-    def read(mut self, count: Int) raises -> Int:
-        while self._left < count:
-            var b = Int(self.input.byte())
-            if b == 255 and self.input.byte():
-                raise Error("Premature JPEG marker")
-            self._bits = self._bits*256+b
-            self._left += 8
-        self._left -= count
-        var value = self._bits >> self._left
-        self._bits &= (1 << self._left)-1
-        return value
-
-    def symbol(mut self, table: Codes) raises -> Int:
-        # Don't prefetch through a marker. Stuffed FF bytes and the last
-        # few bits before a restart or EOI use the ordinary bit reader.
-        if self._left < 8 and self.input.peek() != 255:
-            self._bits = self._bits*256+Int(self.input.byte())
-            self._left += 8
-        var code = 0
-        var length = 0
-        if self._left >= 8:
-            code = self._bits >> (self._left-8)
-            var entry = Int(table.prefix[code])
-            if entry:
-                self._left -= entry >> 8
-                self._bits &= (1 << self._left)-1
-                return entry & 255
-            length = 8
-            self._left -= length
-            self._bits &= (1 << self._left)-1
-        for i in range(length,16):
-            code = code*2+self.read(1)
-            if code < table.limit[i]:
-                return Int(table.symbols[code+table.bias[i]])
-        raise Error("Unknown JPEG Huffman code")
-
-    def signed(mut self, n: Int) raises -> Int:
-        if not n:
-            return 0
-        var magnitude = self.read(n)
-        return magnitude if magnitude >= 1 << (n-1) else magnitude+1-(1 << n)
-
-    def boundary(mut self, expected: Int) raises:
-        if (self._left >= 8 or self._bits != (1 << self._left)-1
-                or marker(self.input) != expected):
-            raise Error("Invalid JPEG padding or restart sequence")
-        self._bits = 0
-        self._left = 0
 
 
 def _order() -> List[Int]:
@@ -145,7 +85,7 @@ struct _Unit(Movable):
         self.previous = List[Int](length=3,fill=0)
         self.row = List[UInt32](length=16,fill=0)
 
-    def block[R: ImageSource](mut self, mut bits: _Entropy[R], frame: Frame, c: Int, start: Int) raises:
+    def block[R: ImageSource](mut self, mut bits: Entropy[R], frame: Frame, c: Int, start: Int) raises:
         var size = bits.symbol(frame.tables[frame.dc[c]])
         var dc = self.previous[c]+bits.signed(size)
         if not -1024 <= dc <= 1023:
@@ -170,12 +110,25 @@ struct _Unit(Movable):
                 raise Error("JPEG coefficient outside block")
             self.coef[self.order[pos]] = bits.signed(symbol & 15)*frame.scales[q+pos]
             pos += 1
-        if pos == 1:
+        self._render(start,pos == 1)
+
+    def _render(mut self, start: Int, flat: Bool):
+        if flat:
             var constant = _clip(128+((self.coef[0]+4) >> 3))
             for i in range(start,start+_BLOCK):
                 self.blocks[i] = constant
         else:
             _inverse(self.coef,self.work,self.blocks,start)
+
+    def restore(mut self, frame: Frame, c: Int, row: List[Int16], offset: Int, start: Int):
+        var q = frame.quant[c]
+        self.coef[0] = Int(row[offset])*frame.scales[q]
+        var ac = 0
+        for i in range(1,_BLOCK):
+            var value = Int(row[offset+i])
+            ac |= value
+            self.coef[self.order[i]] = value*frame.scales[q+i]
+        self._render(start,not ac)
 
     def color(self, frame: Frame, x: Int, y: Int) -> UInt32:
         var block = (y//8)*frame.horizontal+x//8
@@ -225,16 +178,33 @@ def decode_jpeg[R: ImageSource](var input: ImageStream[R], budget: Int) raises -
     var transpose = frame.orientation >= 5
     var plane = PixelPlane(frame.height if transpose else frame.width,
                            frame.width if transpose else frame.height,budget)
-    var bits = _Entropy[R](input^)
+    var bits = Entropy[R](input^)
     var unit = _Unit()
     var countdown = frame.interval
     var restart = 0
     plane.begin()
+    if frame.progressive:
+        var store = Coefficients(frame,budget)
+        store.read(bits,frame,budget)
+        # Release compressed-domain rows as their output tiles take shape.
+        while len(store.rows):
+            var row = store.rows.pop()
+            var y = len(store.rows)*8*frame.vertical
+            for x in range(store.across):
+                var start = 0
+                for c in range(frame.components):
+                    var count = frame.horizontal*frame.vertical if not c else 1
+                    for _ in range(count):
+                        unit.restore(frame,c,row,x*store.stride+start,start)
+                        start += _BLOCK
+                unit.write(plane,frame,x*8*frame.horizontal,y)
+        plane.install_initial()
+        return plane^
     for y in range(0,frame.height,8*frame.vertical):
         for x in range(0,frame.width,8*frame.horizontal):
             if frame.interval:
                 if not countdown:
-                    bits.boundary(_RESTART+restart)
+                    bits.boundary(RESTART+restart)
                     restart = (restart+1)%8
                     for c in range(frame.components):
                         unit.previous[c] = 0
@@ -247,7 +217,7 @@ def decode_jpeg[R: ImageSource](var input: ImageStream[R], budget: Int) raises -
                     unit.block(bits,frame,c,start)
                     start += _BLOCK
             unit.write(plane,frame,x,y)
-    bits.boundary(_END)
+    bits.boundary(END)
     if not bits.input.at_end():
         raise Error("Data after JPEG end marker")
     plane.install_initial()
