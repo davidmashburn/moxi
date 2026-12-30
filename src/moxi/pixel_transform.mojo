@@ -1,7 +1,8 @@
-"""Lossless whole-layer crops, flips and quarter turns on a sparse pixel grid."""
+"""Whole-layer crops, scaling, flips and quarter turns on a sparse pixel grid."""
 from std.collections import Dict, List
 from std.math import ceil, floor
 from .pixel_marquee import PixelMarquee
+from .pixel_scale import PixelScaler
 from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
 
@@ -10,6 +11,8 @@ comptime FLIP_Y = 1
 comptime LEFT = 2
 comptime RIGHT = 3
 comptime CROP = 4
+comptime SMOOTH = 5
+comptime NEAREST = 6
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
 
 
@@ -67,10 +70,12 @@ struct PixelTransform(Movable):
     var _cursor: Int
     var _seen: Dict[Int,Bool]
     var _dest: List[Int]
+    var _scale: Optional[PixelScaler]
+    var _failed: Bool
 
     def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
-                 box: TileBounds = TileBounds(0,0,0,0)) raises:
-        if not FLIP_X <= kind <= CROP or not source.tile_count():
+                 box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0) raises:
+        if not FLIP_X <= kind <= NEAREST or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
         self._width = source.width
@@ -80,7 +85,14 @@ struct PixelTransform(Movable):
         # tie exactly when one dimension is odd and the other is even.
         self.dx = source.width//2-source.height//2 if turn else 0
         self.dy = -self.dx
-        if kind == CROP:
+        self._scale = None
+        self._failed = False
+        if kind == SMOOTH or kind == NEAREST:
+            self._scale = PixelScaler(source,width,height,kind == NEAREST)
+            self.dx = source.width//2-width//2
+            self.dy = source.height//2-height//2
+            self.result = PixelPlane(width,height,budget)
+        elif kind == CROP:
             if not (0 <= box.x < box.right <= source.width and 0 <= box.y < box.bottom <= source.height):
                 raise Error("Crop must overlap the layer")
             if box.right-box.x == source.width and box.bottom-box.y == source.height:
@@ -108,14 +120,37 @@ struct PixelTransform(Movable):
         elif self.kind == CROP:
             u -= self.dx
             v -= self.dy
-        var key = (v//TILE_SIDE)*_STRIDE+u//TILE_SIDE
+        self._queue(u//TILE_SIDE,v//TILE_SIDE)
+
+    def _queue(mut self, col: Int, row: Int):
+        var key = row*_STRIDE+col
         if key not in self._seen:
             self._seen[key] = True
             self._dest.append(key)
 
+    def _scaled_tiles(mut self, box: TileBounds):
+        # Map only stored source tiles. One cell of support covers the
+        # linear kernel in either axis. Area reduction needs no extra cells.
+        var w = self.result.width
+        var h = self.result.height
+        var l = max(0,box.x-1)*w//self._width
+        var t = max(0,box.y-1)*h//self._height
+        var r = (min(self._width,box.right+1)*w-1)//self._width
+        var b = (min(self._height,box.bottom+1)*h-1)//self._height
+        for row in range(t//TILE_SIDE,b//TILE_SIDE+1):
+            for col in range(l//TILE_SIDE,r//TILE_SIDE+1):
+                self._queue(col,row)
+
     def advance(mut self, source: PixelPlane, tiles: Int) raises -> Bool:
+        if self._failed:
+            raise Error("Discard the failed pixel transform")
+        # Any error can discard a whole pending batch. Never resume from
+        # the middle of that batch and silently omit earlier tiles.
+        self._failed = True
         if source.width != self._width or source.height != self._height:
             raise Error("Pixel layer changed during transform")
+        if self._scale:
+            self.result.begin()
         for _ in range(tiles):
             if not len(self._dest):
                 if self._cursor == len(self._keys):
@@ -129,27 +164,42 @@ struct PixelTransform(Movable):
                     box.bottom = min(box.bottom,self.dy+self.result.height)
                     if box.x >= box.right or box.y >= box.bottom:
                         continue
-                # A transformed source tile overlaps at most four tiles.
-                self._schedule(box.x,box.y)
-                self._schedule(box.right-1,box.y)
-                self._schedule(box.x,box.bottom-1)
-                self._schedule(box.right-1,box.bottom-1)
+                if self._scale:
+                    self._scaled_tiles(box)
+                else:
+                    # A rotated or cropped source spans at most four tiles.
+                    self._schedule(box.x,box.y)
+                    self._schedule(box.right-1,box.y)
+                    self._schedule(box.x,box.bottom-1)
+                    self._schedule(box.right-1,box.bottom-1)
                 # An adjacent tile can map entirely into destinations that
                 # were already gathered from both sides of a source seam.
                 if not len(self._dest):
                     continue
-            var key = self._dest.pop()
+            var key = self._dest[len(self._dest)-1]
             var x = key%_STRIDE*TILE_SIDE
             var y = key//_STRIDE*TILE_SIDE
-            if self.kind == CROP:
+            if self._scale:
+                self._scale.value().tile(source,self.result,x,y)
+            elif self.kind == CROP:
                 self.result.crop_tile(source,x,y,self.dx,self.dy)
-                continue
-            var swap_axes = self.kind == LEFT or self.kind == RIGHT
-            var reverse_x = self.kind == FLIP_X or self.kind == RIGHT
-            self.result.copy_axis_tile(source,x,y,swap_axes,reverse_x)
+            else:
+                var swap_axes = self.kind == LEFT or self.kind == RIGHT
+                var reverse_x = self.kind == FLIP_X or self.kind == RIGHT
+                self.result.copy_axis_tile(source,x,y,swap_axes,reverse_x)
+            _ = self._dest.pop()
+        # Publish into the private result in bounded batches. Avoid a
+        # final pass over all output pixels when the preview becomes ready.
+        if self._scale:
+            if self.result.pending_count():
+                self.result.install_initial()
+            else:
+                self.result.cancel()
+        self._failed = False
         return self._cursor == len(self._keys) and not len(self._dest)
 
     def finish(deinit self) raises -> PixelPlane:
-        if self._cursor != len(self._keys) or len(self._dest) or (self.kind != CROP and not self.result.tile_count()):
+        if (self._failed or self._cursor != len(self._keys) or len(self._dest)
+                or (self.kind < CROP and not self.result.tile_count())):
             raise Error("Incomplete pixel transform")
         return self.result^

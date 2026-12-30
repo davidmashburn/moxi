@@ -350,6 +350,58 @@ def check_turn_batches() raises:
     assert book.planes[0].width == width and book.cursor == cursor
 
 
+def check_scale() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,128,64))
+    book.add_pixel_layer(128,64)
+    book.begin_pixels(1)
+    book.planes[0].put(63,0,0xFF0000FF)
+    book.planes[0].put(64,0,0x00FF0000)
+    assert book.commit_pixels()
+    var origin = PixelOrigin(-8,7)
+    book.move_pixels(1,origin)
+    var before = book.pixel_bytes()
+    for kind in [turns.SMOOTH,turns.NEAREST]:
+        var op = turns.PixelTransform(book.planes[0],kind,8*TILE_BYTES,width=256,height=64)
+        var record = pixel_wire.transform(1,op)
+        assert len(record) == pixel_wire.SCALE_BYTES
+        for failure in range(7):
+            var bad = record.copy()
+            if failure == 0:
+                _ = bad.pop()
+            elif failure == 1:
+                bad.append(0)
+            elif failure == 2:
+                bad[3] = turns.CROP
+            elif failure == 3:
+                bad[5] = 0
+            elif failure == 4:
+                bad[5] = 0
+                bad[4] = 128
+            elif failure == 5:
+                bad[8] = 15
+            else:
+                bad[5] = 3
+            refused(book,cold,bad^)
+        cold.apply(book,record^)
+        assert book.layers[1].origin == PixelOrigin(-72,7)
+        assert book.planes[0].width == 256 and book.planes[0].height == 64
+        if kind == turns.NEAREST:
+            assert book.planes[0].sample(127,0) == 0xFF0000FF
+            assert book.planes[0].sample(128,0) == 0x00FF0000
+        else:
+            assert book.planes[0].sample(127,0) == 0xFF0000BF
+            assert book.planes[0].sample(128,0) == 0xFF000040
+        assert book.pixel_bytes() == before+2*TILE_BYTES
+        cold.apply(book,[UNDO_RECORD])
+        assert book.layers[1].origin == origin and book.planes[0].width == 128
+        assert book.planes[0].sample(64,0) == 0x00FF0000
+        cold.apply(book,[REDO_RECORD])
+        assert book.planes[0].width == 256
+        cold.apply(book,[UNDO_RECORD])
+
+
 def check_crop() raises:
     var book = Studio()
     var cold = Recovery()
@@ -753,6 +805,7 @@ def main() raises:
     check_patch_batches()
     check_layer_batches()
     check_crop()
+    check_scale()
     check_turn_batches()
     check_transform()
     check_selection()
