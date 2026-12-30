@@ -1,5 +1,6 @@
 """Avoid writing a partial large editable SVG when its projection cannot fit."""
 from .drawing_svg import DrawingSvgEncoder, DrawingSvgLimits
+from .svg_pixels import pixel_clip
 from .studio import Studio
 from .svg_stream import SvgByteSink, SvgStream, SVG_STREAM_VERTEX_BYTES, SVG_STREAM_MAX_BURST
 
@@ -43,15 +44,30 @@ struct SizedDrawingSvg(Movable):
     def measuring(self) -> Bool:
         return self.phase == SizePhase.SCAN or self.phase == SizePhase.COUNT
 
-    def _at_risk(self) -> Bool:
+    def _at_risk(self, studio: Studio) -> Bool:
         ref e = self.encoder
-        # Sparse compressed models can project to much larger PNGs.
-        if len(e.images.table):
-            return True
         var chars = 4*((e.archive_bytes+2)//3)
         var metadata = chars + (chars+75)//76
         var estimate = (metadata + 16384 + 512*e.layer_count + 16*e.boundaries.total
                         + SVG_STREAM_VERTEX_BYTES*e.point_count + 512*e.mark_count)
+        if len(e.images.keys):
+            # Each image has at least one tile. Cuts are on tile boundaries,
+            # so image rectangles never overlap within one layer. A filter
+            # byte per row costs at most one byte per pixel. Eight bytes per
+            # pixel covers RGBA, filter, stored-block overhead and base64.
+            # Allow 512 bytes per tile for fixed PNG and SVG framing.
+            estimate += 512*len(e.images.keys)
+            for i in range(len(studio.layers)):
+                ref layer = studio.layers[i]
+                if layer.plane < 0 or not layer.style.visible:
+                    continue
+                ref plane = studio.planes[layer.plane]
+                if not plane.tile_count():
+                    continue
+                var box = pixel_clip(plane,layer.origin.x,layer.origin.y,
+                                     e.projection.width,e.projection.height)
+                if box.right > box.x and box.bottom > box.y:
+                    estimate += 8*(box.right-box.x)*(box.bottom-box.y)
         return estimate > e.limits.max_file_bytes
 
     def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
@@ -65,7 +81,7 @@ struct SizedDrawingSvg(Movable):
                 if stream.accepted or stream.max_bytes != self.encoder.limits.max_file_bytes:
                     raise Error("Size check needs a fresh matching output stream")
                 if self.encoder.prepare(studio, max_marks):
-                    if self._at_risk():
+                    if self._at_risk(studio):
                         self.counter = Optional(SvgStream[_CountBytes](_CountBytes(), stream.max_bytes))
                         self.phase = SizePhase.COUNT
                     else:

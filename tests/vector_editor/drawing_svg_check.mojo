@@ -544,7 +544,7 @@ def mixed_editable() raises:
     assert book.planes[0].sample(0,0) == 0x33333380
     rejected(replace_once(text,'data:image/png;base64,i','data:image/png;base64,j'))
     rejected(text,DrawingSvgLimits(max_archive_bytes=1024))
-    for cap in [text.byte_length()-1,text.byte_length()]:
+    for cap in [text.byte_length()-1,text.byte_length(),256*1024*1024]:
         var stream = SvgStream[MemorySink](MemorySink(),max_bytes=cap)
         var plan = SizedDrawingSvg(studio,256,192,cap)
         var failed = False
@@ -559,6 +559,16 @@ def mixed_editable() raises:
             assert not stream.accepted
         else:
             assert_equal(stream.sink.text,text)
+            assert_equal(plan.expected_bytes,text.byte_length() if cap == text.byte_length() else -1)
+    # A huge visible plane on a huge page still takes the counting path.
+    # A page-sized backing buffer would be prohibitive in either case.
+    var cap = 256*1024*1024
+    var large_stream = SvgStream[MemorySink](MemorySink(),max_bytes=cap)
+    var sized = SizedDrawingSvg(studio,Float64(MAX_SIDE),Float64(MAX_SIDE),cap)
+    while not sized.advance(large_stream,studio):
+        if sized.measuring():
+            assert not large_stream.accepted
+    assert sized.expected_bytes == large_stream.accepted and large_stream.accepted > 0
     var blank = Studio()
     blank.add_pixel_layer(1,1)
     var reopened = decoded(encoded(blank))
