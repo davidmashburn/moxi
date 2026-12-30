@@ -2,6 +2,7 @@
 from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_lasso import MaskRow, MASK_SPAN
+from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.utils import StaticTuple
@@ -173,6 +174,7 @@ struct PixelPlane(Movable):
     """
     var width: Int
     var height: Int
+    var mask: LayerMask
     var _limit: Int
     var _edit_limit: Int
     var _buffers: Int
@@ -195,6 +197,7 @@ struct PixelPlane(Movable):
             raise Error("Invalid pixel extent or budget")
         self.width = width
         self.height = height
+        self.mask = LayerMask()
         self._limit = budget
         self._edit_limit = self._limit
         self._buffers = 0
@@ -213,15 +216,31 @@ struct PixelPlane(Movable):
         self._cursor = 0
 
     def payload_bytes(self) -> Int:
-        return self._buffers * TILE_BYTES + self._delta_bytes + len(self._coverage) * TILE_SIDE * TILE_SIDE
+        return (self._buffers*TILE_BYTES + self._delta_bytes
+                + len(self._coverage)*TILE_SIDE*TILE_SIDE + self.mask.payload_bytes())
+
+    def _exchange_mask(mut self, mut other: LayerMask):
+        """Owner has validated the mask and charged both sides of history."""
+        assert not self._editing and other.fits(self.width,self.height)
+        swap(self.mask,other)
+        self._tracking = False
+        self._last_dirty = -1
+        self._dirty = Dict[Int,Bool]()
+
+    def install_mask(mut self, var mask: LayerMask) raises:
+        if (self._editing or not mask.fits(self.width,self.height)
+                or self.payload_bytes()-self.mask.payload_bytes()+mask.payload_bytes() > self._limit):
+            raise Error("Invalid or oversized layer mask")
+        self._exchange_mask(mask)
 
     def duplicate(self, available: Int) raises -> Self:
         """Share only current tiles. Charge the full logical size so an
         independent saved copy can reload even without sharing.
         """
-        if self._editing or available < len(self._tiles)*TILE_BYTES:
+        if self._editing or available < len(self._tiles)*TILE_BYTES+self.mask.payload_bytes():
             raise Error("Cannot duplicate an active or oversized pixel layer")
         var result = Self(self.width,self.height,self._limit)
+        result.mask = self.mask
         result._buffers = len(self._tiles)
         result._tiles = self._tiles.copy()
         return result^
@@ -903,6 +922,14 @@ struct PixelPlane(Movable):
         self._dirty[key] = True
         self._last_dirty = key
 
+    def _present[S: PixelTileSink](self, mut sink: S, box: TileBounds,
+                                   data: List[UInt8], mut scratch: List[UInt8]) raises:
+        if self.mask.enabled:
+            self.mask.project_tile(box.x,box.y,data,scratch)
+            sink.tile(box,scratch)
+        else:
+            sink.tile(box,data)
+
     def visit_updates[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
                                         right: Float64, bottom: Float64) raises -> Bool:
         """Replace whole changed tiles, including clears, in a fixed viewport.
@@ -914,6 +941,7 @@ struct PixelPlane(Movable):
             return False
         if not (left < right and top < bottom):
             return True
+        var scratch = List[UInt8]()
         var blank = List[UInt8]()
         for key in self._dirty.keys():
             var box = self._bounds(key)
@@ -922,9 +950,9 @@ struct PixelPlane(Movable):
                 continue
             var i = self._index.get(key,-1)
             if i >= 0:
-                sink.tile(box,self._pending[i].data)
+                self._present(sink,box,self._pending[i].data,scratch)
             elif key in self._tiles:
-                sink.tile(box,self._tiles[key][])
+                self._present(sink,box,self._tiles[key][],scratch)
             else:
                 if not len(blank):
                     blank = List[UInt8](length=TILE_BYTES,fill=0)
@@ -945,6 +973,7 @@ struct PixelPlane(Movable):
         var y0 = Int(max(top,0.0))//TILE_SIDE
         var x1 = (Int(ceil(min(right,Float64(self.width))))+TILE_SIDE-1)//TILE_SIDE
         var y1 = (Int(ceil(min(bottom,Float64(self.height))))+TILE_SIDE-1)//TILE_SIDE
+        var scratch = List[UInt8]()
         var live = preview and self._editing
         if (x1-x0)*(y1-y0) <= len(self._tiles)+(len(self._pending) if live else 0):
             for y in range(y0,y1):
@@ -952,19 +981,19 @@ struct PixelPlane(Movable):
                     var key = y*_STRIDE+x
                     var index = self._index.get(key,-1) if live else -1
                     if index >= 0:
-                        sink.tile(self._bounds(key),self._pending[index].data)
+                        self._present(sink,self._bounds(key),self._pending[index].data,scratch)
                     elif key in self._tiles:
-                        sink.tile(self._bounds(key),self._tiles[key][])
+                        self._present(sink,self._bounds(key),self._tiles[key][],scratch)
             return
         for key in self._tiles.keys():
             if (x0 <= key%_STRIDE < x1 and y0 <= key//_STRIDE < y1
                     and not (live and key in self._index)):
-                sink.tile(self._bounds(key),self._tiles[key][])
+                self._present(sink,self._bounds(key),self._tiles[key][],scratch)
         if live:
             for i in range(len(self._pending)):
                 ref change = self._pending[i]
                 if x0 <= change.key%_STRIDE < x1 and y0 <= change.key//_STRIDE < y1:
-                    sink.tile(self._bounds(change.key),change.data)
+                    self._present(sink,self._bounds(change.key),change.data,scratch)
 
     def stored_keys(self) -> List[Int]:
         """Opaque addresses valid until the next edit. Never copy tile data."""
@@ -985,6 +1014,14 @@ struct PixelPlane(Movable):
                 and area.right >= box.right and area.bottom >= box.bottom):
             return
         ref data = self._tiles[key][]
+        if self.mask.enabled:
+            var scratch = List[UInt8]()
+            self.mask.project_tile(box.x,box.y,data,scratch)
+            self._include_alpha(scratch,box,area)
+        else:
+            self._include_alpha(data,box,area)
+
+    def _include_alpha(self, data: List[UInt8], box: TileBounds, mut area: TileBounds):
         for y in range(box.y,box.bottom):
             var row = (y-box.y)*TILE_SIDE*4+3
             var left = 0

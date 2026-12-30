@@ -153,6 +153,7 @@ struct LayerReader(Movable):
             if len(data) < HEADER or not book.pixel_editable(layer) or len(book.layers) >= MAX_LAYERS:
                 raise Error("Invalid selection copy")
             ref source = book.planes[book.layers[layer].plane]
+            free -= source.mask.payload_bytes()
             self._cursor = HEADER
             self._remaining = Int(_unsigned(data,3,4))
             if (not 1 <= self._remaining <= min(source.tile_count(),free//TILE_BYTES)
@@ -326,6 +327,8 @@ def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -
     """One self-contained layer. Store pixels only, independent of source metadata."""
     if not PLACE_HEADER <= limit <= MAX_RECORD_BYTES:
         raise Error("Invalid image record limit")
+    if plane.mask.present():
+        raise Error("Cannot place masked image data")
     var data = create(layer,plane.width,plane.height)
     data[0] = PLACE
     _put(data,UInt64(plane.tile_count()),4)
@@ -362,7 +365,7 @@ struct SelectionCopy(Movable):
         self.layer = layer
         self._selection = region.local(origin.x,origin.y)
         self._limit = limit
-        self._plane = PixelPlane(source.width,source.height,book.pixel_budget-book.pixel_bytes())
+        self._plane = PixelPlane(source.width,source.height,book.pixel_budget-book.pixel_bytes()-source.mask.payload_bytes())
         self._keys = source.stored_keys()
         self._next = 0
         self._mask = List[UInt8](capacity=SAMPLES)
