@@ -156,7 +156,16 @@ It preserves alpha. Both sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and
 repeat edge pixels at the layer boundary.
 
-Use the slider to change the amount. Switching effects starts again from
+Choose **Levels** to set the darkest and lightest input values and their
+output colors. Use **RGB** for a common correction or **Red**, **Green**
+and **Blue** to correct a color cast. Raising **Gamma** above 1.00 lightens
+midtones. Lowering it darkens them. Values at or beyond **Input black**
+and **Input white** map to **Output black** and **Output white**. Reverse
+the output values to make a negative. **Reset** clears the selected channel
+only. Ink applies each channel first and the shared RGB curve second in
+encoded sRGB, rounding once. Levels leaves alpha and hidden colors intact.
+
+For other adjustments, use the slider to change the amount. Switching effects starts again from
 the original pixels. **Cancel** or Escape discards the preview. **Apply**
 writes the resulting pixels as one undoable edit. To keep an editable
 original alongside the result, duplicate the layer before adjusting it.
