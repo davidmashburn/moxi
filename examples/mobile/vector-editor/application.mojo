@@ -765,6 +765,15 @@ struct App(h.HostedApp):
             # A queued write may fail while a second gesture is in progress.
             # Roll back the preview, leaving the last completed edit exportable.
             self.cancel()
+        if self.pixel.job:
+            try:
+                if self.pixel.job.value()[].advance(self.studio,self.journal,INTERACTIVE_NS):
+                    self.pixel.job = None
+                else:
+                    keep_loading = True
+            except error:
+                self.pixel.abort(self.studio)
+                self.status = String(error)
         if loading:
             # Undo followed by append can replace a prefix at equal count.
             self.layer_epoch += 1
@@ -828,7 +837,7 @@ struct App(h.HostedApp):
         if page.x != old.x or page.y != old.y or page.scale != old.scale or page.view.angle != old.view.angle:
             self.layer_epoch += 1
             # These previews live entirely in page coordinates.
-            if not self.along and not self.stamps and not (self.redraw and
+            if not self.pixel.job and not self.along and not self.stamps and not (self.redraw and
                     (self.redraw.value()[].edges or (self.redraw.value()[].corners and not self.redraw.value()[].active))):
                 self.cancel()
         if self.studio.active:
@@ -1110,6 +1119,8 @@ struct App(h.HostedApp):
             title = String("Selecting " if scan.whole_layer else "Matching ", percent, "%")
         elif self.tracing:
             title = "Fitting Pen copy…"
+        elif self.pixel.job:
+            title = "Saving fill…" if self.pixel.job.value()[].writer else "Filling…"
         elif self.eraser.finishing:
             title = "Erasing…"
         elif not painting and len(self.studio.marks) >= log.MAX_MARKS:
@@ -1122,6 +1133,7 @@ struct App(h.HostedApp):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
         if title == "Moxi Ink" and painting:
             title = ("Tap a pixel to sample" if self.pixel.picking else
+                     String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
                      String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
         if title == "Moxi Ink" and self.selection.enabled and selection_size:
@@ -1509,6 +1521,12 @@ struct App(h.HostedApp):
             h.text(8,start,bottom+8,left+rail-start,44,"Outlines",13,color=PAPER)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
+        if painting and self.pixel.bucket:
+            h.slider(pixels.ALPHA,start,bottom+8,max(Float32(20),left+rail-start),44,
+                     "Fill opacity",Float32(self.pixel.alpha-1)/254,ACCENT,PANEL)
+            h.control_state(pixels.ALPHA,idle,False)
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
         var d = Float32(self.pixel.diameter if painting else self.studio.diameter)
         var tool_size = max(Float32(12), d) if self.eraser.selected else d
         h.ellipse(start+12-tool_size/2, bottom+30-tool_size/2, tool_size, tool_size, PAPER)
@@ -2694,12 +2712,20 @@ struct App(h.HostedApp):
                     var position = self.pixel.preview
                     self.position_pixels(position)
                 return
+            if self.pixel.choosing_seed:
+                if end:
+                    self.pixel.choosing_seed = False
+                    if not point.valid():
+                        self.studio.cancel_pixels()
+                        return
+                    var color = (self.studio.color & 0xFFFFFF00) | UInt32(self.pixel.alpha)
+                    self.pixel.job = OwnedPointer(pixels.FillJob(self.studio,point,color,self.pixel.threshold))
+                return
             self.pixel.draw(self.studio,point)
             if end:
                 self.pixel.finish(self.studio,self.journal)
         except error:
-            self.pixel.dragging = False
-            self.studio.cancel_pixels()
+            self.pixel.abort(self.studio)
             self.status = String(error)
 
     def busy(self) -> Bool:
@@ -2713,8 +2739,7 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
 
     def cancel(mut self):
-        self.pixel.dragging = False
-        self.studio.cancel_pixels()
+        self.pixel.abort(self.studio)
         self.guides.cancel_point()
         self.close_stamps()
         if self.guides.armed():
@@ -3924,7 +3949,16 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                 return
+            if id == pixels.FILL and self.pixel.panel:
+                self.pixel.bucket = not self.pixel.bucket
+                self.pixel.picking = False
+                self.status = "Moxi Ink"
+                return
+            if id == pixels.THRESHOLD and self.pixel.bucket:
+                self.pixel.threshold = Int(h.clamp(x,0,1)*255+0.5)
+                return
             if id == pixels.SAMPLE and self.pixel.panel:
+                self.pixel.bucket = False
                 self.pixel.picking = not self.pixel.picking
                 self.status = "Moxi Ink"
                 return
@@ -3936,13 +3970,15 @@ struct App(h.HostedApp):
                 return
             if id == BRUSHES:
                 self.pixel.positioning = False
+                self.pixel.bucket = False
                 self.pixel.panel = not self.pixel.panel and not self.eraser.selected
                 self.pixel.picking = False
                 self.showing_layers = False
                 self.eraser.selected = False
                 self.status = "Moxi Ink"
                 return
-            self.pixel.close()
+            if not (self.pixel.bucket and (id == COLOR_WELL or SWATCH <= Int(id) < SWATCH+SWATCH_COUNT)):
+                self.pixel.close()
         if self.guides.armed() and not guide_ui.ADD_X <= Int(id) <= guide_ui.REMOVE_LINE:
             self.guides.rulers.cancel()
             self.status = "Moxi Ink"
@@ -5528,6 +5564,11 @@ struct App(h.HostedApp):
                     or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)):
                 self.cancel()
             return
+        if self.pixel.job:
+            if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == pixels.STOP_FILL)
+                    or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)):
+                self.cancel()
+            return
         if self.eraser.finishing:
             if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == ERASE)
                     or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)):
@@ -5713,7 +5754,7 @@ struct App(h.HostedApp):
         if self.transform_draft and event.phase == h.INK_BEGIN and (event.flags & h.INK_INVERTED) == 0:
             self.pick_pivot(event.x,event.y)
             return
-        if self.palette or self.mixing or self.cycling or self.along or self.blending or self.opacity_draft or self.contour_draft or self.paint_draft or self.width_draft or self.transform_draft or self.tracing or self.matching or self.eraser.finishing or self.journal.status == log.WAITING:
+        if self.palette or self.mixing or self.cycling or self.along or self.blending or self.opacity_draft or self.contour_draft or self.paint_draft or self.width_draft or self.transform_draft or self.tracing or self.matching or self.pixel.job or self.eraser.finishing or self.journal.status == log.WAITING:
             return
         if self.on_pixels() and (event.flags & h.INK_PREDICTED) != 0:
             return

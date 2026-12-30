@@ -23,6 +23,24 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+Choose **Move layer** and drag anywhere on the page to reposition the
+active image. The X and Y values show the top left corner in page pixels.
+Negative values move part of the image off the page. The layer keeps all
+its pixels, including those outside the page. **Center** aligns the image
+bounds with the page center. **Reset** returns the corner to (0, 0).
+Press Escape during a drag to cancel it. Tap **Move layer** again to paint.
+
+Choose **Pixel brush → Fill** and tap a region on the active pixel layer.
+Fill spreads across matching pixels that share an edge. Other layers do
+not act as boundaries. At threshold 0 the colors must match exactly, with
+all fully transparent pixels treated alike. Raise the threshold to include
+nearby shades. The comparison uses the largest difference in alpha or in
+a color channel multiplied by alpha, on a scale of 0 to 255.
+
+Set the fill opacity with the slider beside the swatches. Choose **Cancel
+fill** or press Escape during processing to undo the preview. A finished
+fill takes one Undo. Touch **Fill** again to return to the brush.
+
 To recolor existing pixels, choose **Layers → Lock alpha** (**Alpha** on
 compact screens). Brush color and opacity change the tint without changing
 how much of the background shows through. Transparent areas stay untouched.
@@ -38,7 +56,8 @@ drawing contains pixel layers.
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
 budget per drawing. This excludes vector data, rendering surfaces and file
-buffers. If a brush stroke exceeds the budget, Ink cancels that stroke.
+buffers. Fill also tracks visited and waiting rows for up to 8,192 tiles
+in temporary memory. A stroke or fill that exceeds a limit is cancelled.
 Saving a copy can free room for edits when history occupies most of the budget.
 
 ## Open a PNG
