@@ -14,7 +14,7 @@ from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_o
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
-from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin
+from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin, ApplyMask
 from moxi_vector.archive import _put, _unsigned
 from ink_wire import MAX_RECORD_BYTES
 
@@ -46,6 +46,13 @@ comptime REPLACE_MASK = UInt8(1)
 comptime DISCARD_MASK = UInt8(2)
 comptime ENABLE_MASK = UInt8(3)
 comptime DISABLE_MASK = UInt8(4)
+comptime APPLY_MASK = UInt8(5)
+
+
+def apply_mask(layer: Int) raises -> List[UInt8]:
+    if not 0 < layer < MAX_LAYERS:
+        raise Error("Invalid pixel layer index")
+    return [MASK_CHANGE,SRGB8_V1,UInt8(layer),APPLY_MASK]
 
 
 struct MaskChange(Movable):
@@ -162,6 +169,7 @@ struct LayerReader(Movable):
     var _data: List[UInt8]
     var _cursor: Int
     var _remaining: Int
+    var _apply: Optional[ApplyMask]
     var _mask: Optional[MaskReader]
     var _patch: Optional[PixelPatch]
     var _revision: UInt64
@@ -173,6 +181,7 @@ struct LayerReader(Movable):
             raise Error("Invalid pixel record")
         var layer = Int(data[2])
         var free = book.pixel_budget-book.pixel_bytes()
+        self._apply = None
         self._mask = None
         self._patch = None
         self._revision = book.revision
@@ -211,6 +220,8 @@ struct LayerReader(Movable):
             if command == REPLACE_MASK:
                 self._mask = MaskReader(data,MASK_PREFIX,source.width,source.height,free)
                 self._cursor += MASK_HEADER
+            elif command == APPLY_MASK and len(data) == MASK_PREFIX:
+                self._apply = ApplyMask(book,layer)
             elif (len(data) != MASK_PREFIX or not source.mask.present()
                     or (command != DISCARD_MASK and command != ENABLE_MASK and command != DISABLE_MASK)):
                 raise Error("Invalid layer mask command")
@@ -249,6 +260,8 @@ struct LayerReader(Movable):
         var layer = Int(self._data[2])
         if self._turn:
             return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
+        if self._apply:
+            return self._apply.value().advance(book,TILES_PER_BLOCK)
         if self._mask:
             ref mask = self._mask.value()
             for _ in range(TILES_PER_BLOCK):
@@ -289,6 +302,10 @@ struct LayerReader(Movable):
                 if not self._mask or self._mask.value().pending():
                     raise Error("Incomplete or consumed layer mask")
                 book.set_mask(layer,self._mask.take().finish())
+            elif command == APPLY_MASK:
+                if not self._apply:
+                    raise Error("Consumed layer mask transfer")
+                self._apply.take().publish(book)
             elif command == DISCARD_MASK:
                 book.set_mask(layer,LayerMask())
             else:

@@ -6,7 +6,7 @@ from moxi.pixel_transform import PixelTransform, LEFT
 from moxi.png_writer import PngWriter
 from moxi.image_stream import ImageSource
 from moxi.image_reader import read_image
-from moxi_vector.studio import Studio, PixelOrigin, LayerStyle
+from moxi_vector.studio import Studio, PixelOrigin, LayerStyle, ApplyMask
 
 
 @fieldwise_init
@@ -178,8 +178,149 @@ def budget() raises:
     reject(book,1,mask)
 
 
+def apply_over_redo() raises:
+    var book = Studio()
+    picture(book)
+    book.set_mask(1,soft())
+    var writer = PngWriter(book.planes[0],TileBounds(0,0,65,1))
+    assert writer.advance(book.planes[0])
+    book.move_pixels(1,PixelOrigin(17,-5))
+    book.undo()
+    var before = book.pixel_bytes()
+    var op = ApplyMask(book,1)
+    assert op.advance(book,2)
+    book.pixel_budget = before+2*TILE_BYTES-1
+    var failed = False
+    try:
+        op^.publish(book)
+    except:
+        failed = True
+    assert failed and book.can_redo() and book.pixel_bytes() == before
+    assert book.planes[0].mask.enabled and book.planes[0].sample(0,0) == 0xFF22117F
+    book.pixel_budget += 1
+    var retry = ApplyMask(book,1)
+    assert retry.advance(book,2)
+    retry^.publish(book)
+    assert not book.can_redo() and before < book.pixel_bytes() < before+TILE_BYTES
+    var applied = PngWriter(book.planes[0],TileBounds(0,0,65,1))
+    assert applied.advance(book.planes[0]) and applied.output == writer.output
+    for _ in range(3):
+        book.undo()
+        assert book.planes[0].mask.enabled and book.planes[0].sample(0,0) == 0xFF22117F
+        book.redo()
+        assert not book.planes[0].mask.present() and book.planes[0].sample(0,0) == 0xFF221140
+
+
+def apply() raises:
+    var book = Studio()
+    picture(book)
+    var mask = soft()
+    book.set_mask(1,mask)
+    book.duplicate_pixels(1)
+    var before = book.pixel_bytes()
+    var failed = False
+    var short = ApplyMask(book,2)
+    assert not short.advance(book,1)
+    try:
+        short^.publish(book)
+    except:
+        failed = True
+    assert failed and book.pixel_bytes() == before
+    var stale = ApplyMask(book,2)
+    assert stale.advance(book,2)
+    book.undo()
+    book.redo()
+    failed = False
+    try:
+        stale^.publish(book)
+    except:
+        failed = True
+    assert failed and book.planes[1].mask == mask
+    book.pixel_budget = before+2*TILE_BYTES-1
+    var over = ApplyMask(book,2)
+    failed = False
+    try:
+        _ = over.advance(book,2)
+    except:
+        failed = True
+    assert failed and book.planes[1].mask == mask
+    assert book.planes[1].sample(64,0) == 0x112233FF and book.pixel_bytes() == before
+    book.pixel_budget += 1
+    book.begin_pixels(2)
+    var transfer = ApplyMask(book,2)
+    assert not transfer.advance(book,1)
+    assert transfer.advance(book,1)
+    assert book.planes[1].sample(0,0) == 0xFF22117F
+    book.cancel_pixels()
+    transfer^.publish(book)
+    assert book.pixel_bytes() == book.pixel_budget and not book.planes[1].mask.present()
+    assert book.planes[1].sample(0,0) == 0xFF221140
+    assert book.planes[1].sample(1,0) == 0xABCDEF00
+    assert book.planes[1].sample(64,0) == 0x11223300
+    assert book.planes[0].mask == mask and book.planes[0].sample(64,0) == 0x112233FF
+    book.undo()
+    assert book.planes[1].mask == mask and book.planes[1].sample(0,0) == 0xFF22117F
+    assert book.planes[1].sample(64,0) == 0x112233FF
+    book.redo()
+    assert not book.planes[1].mask.present() and book.planes[1].sample(0,0) == 0xFF221140
+    book.undo()
+    book.set_mask(2,LayerMask(mask.channel,False))
+    assert not book.can_redo() and book.pixel_bytes() == before
+    failed = False
+    try:
+        _ = ApplyMask(book,2)
+    except:
+        failed = True
+    assert failed
+    book.undo()
+    assert book.change_layer(2,LayerStyle(True,False,100,alpha_locked=True))
+    failed = False
+    try:
+        _ = ApplyMask(book,2)
+    except:
+        failed = True
+    assert failed
+    book.undo()
+    var white = LayerMask(ChannelRef(PixelChannel(65,1,True)))
+    book.set_mask(2,white)
+    book.pixel_budget = book.pixel_bytes()
+    var same = ApplyMask(book,2)
+    assert same.advance(book,2)
+    same^.publish(book)
+    assert not book.planes[1].mask.present() and book.pixel_bytes() == before
+    book.undo()
+    assert book.planes[1].mask == white and book.planes[1].sample(0,0) == 0xFF22117F
+    book.undo()
+    assert book.planes[1].mask == mask
+
+    # Alpha-only black can become a truly absent tile at a full budget.
+    var zero = Studio()
+    zero.add_pixel_layer(1048576,1048576)
+    zero.begin_pixels(1)
+    zero.planes[0].put(1048575,1048575,255)
+    assert zero.commit_pixels()
+    zero.set_mask(1,LayerMask(ChannelRef(PixelChannel(1048576,1048576,False))))
+    zero.pixel_budget = zero.pixel_bytes()
+    var erase = ApplyMask(zero,1)
+    assert erase.advance(zero,1)
+    erase^.publish(zero)
+    assert zero.planes[0].tile_count() == 0 and zero.pixel_bytes() == TILE_BYTES
+    zero.undo()
+    assert zero.planes[0].mask.present() and zero.planes[0].sample(1048575,1048575) == 255
+    zero.redo()
+    assert zero.planes[0].tile_count() == 0
+    zero.set_mask(1,LayerMask(ChannelRef(PixelChannel(1048576,1048576,True))))
+    var clear = ApplyMask(zero,1)
+    assert clear.advance(zero,0)
+    clear^.publish(zero)
+    zero.undo()
+    assert zero.planes[0].mask.enabled and zero.planes[0].tile_count() == 0
+
+
 def main() raises:
     display()
     timeline()
     budget()
+    apply()
+    apply_over_redo()
     print("Layer mask rendering, PNG, source preservation, copy, history, redo truncation and budgets passed")
