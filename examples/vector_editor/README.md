@@ -122,6 +122,13 @@ at or above the chosen luma (0–255) and black below it. All these effects
 preserve alpha. **Clear** reduces alpha while retaining the hidden color
 and requires unlocked alpha.
 
+**Blur** averages a square neighborhood up to 16 pixels in each direction.
+It softens the outline too, unless alpha is locked. **Sharpen** raises
+local contrast by adding up to 200% of the difference from a 5×5 average.
+It preserves alpha. Both sample the active layer across selection edges
+and change only the selected area. They weight colors by opacity and
+repeat edge pixels at the layer boundary.
+
 Use the slider to change the amount. Switching effects starts again from
 the original pixels. **Cancel** or Escape discards the preview. **Apply**
 writes the resulting pixels as one undoable edit. To keep an editable
