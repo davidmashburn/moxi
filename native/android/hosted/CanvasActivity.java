@@ -120,9 +120,11 @@ public final class CanvasActivity extends Activity {
             case IMPORT:
             case PLACE:
                 try {
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType(action == PLACE ? "image/png" : "*/*"),
-                        action == PLACE ? INSERT_IMAGE : OPEN);
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(action == PLACE ? "image/*" : "*/*");
+                    if (action == PLACE) picker.putExtra(Intent.EXTRA_MIME_TYPES,
+                        new String[]{"image/png","image/jpeg"});
+                    startActivityForResult(picker,action == PLACE ? INSERT_IMAGE : OPEN);
                 } catch (ActivityNotFoundException e) { message("No document provider available"); }
                 break;
             case COPY:
@@ -183,7 +185,7 @@ public final class CanvasActivity extends Activity {
                     resumeView();
                     boolean active = !isDestroyed() && !isFinishing() && owner.equals(current);
                     if (!view.placeImage(image,active) && active)
-                        message("Cannot add image. Check PNG format, size and drawing space.");
+                        message("Cannot add image. Check PNG or JPEG format, size and drawing space.");
                 });
             }
         });

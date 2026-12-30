@@ -820,6 +820,8 @@ public final class AndroidPen extends Instrumentation {
         check(stage.length() > 16,"Empty import");
         File png = File.createTempFile("image-", ".png",activity.getCacheDir());
         File imageStage = File.createTempFile("image-", ".stage",activity.getCacheDir());
+        File jpeg = File.createTempFile("image-", ".jpg",activity.getCacheDir());
+        File jpegStage = File.createTempFile("image-", ".stage",activity.getCacheDir());
         Bitmap tile = Bitmap.createBitmap(129,65,Bitmap.Config.ARGB_8888);
         try {
             tile.eraseColor(0x80e02040);
@@ -840,10 +842,24 @@ public final class AndroidPen extends Instrumentation {
             click("Redo");
             click("Undo");
             check(imageStage.length() > 64,"Empty PNG import");
+            tile.eraseColor(0xff204080);
+            tile.setPixel(128,64,0xffe02040);
+            try (OutputStream out = new FileOutputStream(jpeg)) {
+                check(tile.compress(Bitmap.CompressFormat.JPEG,90,out),"JPEG encode");
+            }
+            check(HostView.load(jpeg.getPath(),jpegStage.getPath(),view.fileLimit())
+                && jpegStage.length() > 64,"Native JPEG rejected");
+            click("Layers, layer",true);
+            prepared = HostView.prepareImage(jpeg.getPath(),view.availablePixels());
+            check(prepared != 0 && view.placeImage(prepared,true),"Place JPEG layer");
+            click("Pixel brush");
+            click("Undo");
         } finally {
             tile.recycle();
             png.delete();
             imageStage.delete();
+            jpeg.delete();
+            jpegStage.delete();
         }
     }
     @Override public void onStart() {
@@ -860,7 +876,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG and SVG");
+            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG, JPEG and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

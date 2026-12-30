@@ -112,7 +112,7 @@ def exercise(page, args):
         for i in range(total)) + b'</svg>'
     button(FILES).click()
     with page.expect_file_chooser() as chooser:
-        button("Open SVG / PNG").click()
+        button("Open artwork").click()
     with page.expect_navigation():
         chooser.value.set_files(dict(name="Grid.svg", mimeType="image/svg+xml", buffer=art))
     expect(button("Edit")).to_be_enabled()

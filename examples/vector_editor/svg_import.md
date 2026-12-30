@@ -229,7 +229,7 @@ unopened; do not fall back to a partial document.
 The installed Inkscape renders CSS4 #RGBA/#RRGGBBAA as black, so those color
 spellings explicitly reject even though other SVG consumers may implement them.
 For example, use `fill='#ff0033' fill-opacity='0.5333333333333333'` for alpha 136.
-Ink’s **Open SVG / PNG** and the conversion driver use `PaintAlpha.NEAREST` for numeric
+Ink’s **Open artwork** and the conversion driver use `PaintAlpha.NEAREST` for numeric
 paint opacity in 0…1. For example, .5 becomes 128/255. A single paint with
 .5 fill opacity and .7 object opacity becomes 89/255 after multiplying once.
 For gradients, this strength scales the separately stored stop alpha. Interior
