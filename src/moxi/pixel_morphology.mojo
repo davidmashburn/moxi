@@ -5,6 +5,7 @@ from .pixel_lasso import MASK_SPAN, MaskRow
 from .pixel_marquee import PixelMarquee
 
 
+comptime SNAPSHOT = -1
 comptime GROW = 0
 comptime SHRINK = 1
 comptime BORDER = 2
@@ -52,7 +53,7 @@ struct _Disk(Movable):
                 level += _PITCH
             self._stride = max(self._stride,level+_PITCH)
             self._bands.append(_Band(level+radius-half,level+radius+half+1-length))
-        var size = self._stride*(SIDE+2*radius)
+        var size = self._stride*(SIDE+2*radius) if radius else 0
         # At the largest radius both tables together occupy 252 KiB.
         self._low = List[UInt8](length=size,fill=0)
         self._high = List[UInt8](length=size,fill=0)
@@ -160,8 +161,8 @@ struct SelectionFilter(Movable):
 
     def __init__(out self, source: PixelMarquee, width: Int, height: Int,
                  mode: Int, radius: Int, extend: Bool = False) raises:
-        if (not source.active() or not 0 < width <= LIMIT or not 0 < height <= LIMIT
-                or not GROW <= mode <= BORDER or not 1 <= radius <= MAX_RADIUS):
+        var valid = (mode == SNAPSHOT and radius == 0) or (GROW <= mode <= BORDER and 1 <= radius <= MAX_RADIUS)
+        if not source.active() or not 0 < width <= LIMIT or not 0 < height <= LIMIT or not valid:
             raise Error("Invalid selection filter")
         self._source = source
         self._mode = mode
@@ -183,7 +184,7 @@ struct SelectionFilter(Movable):
         self._level = 0
         self._start()
         var grid = self._stack[0]
-        if grid.right*grid.bottom > MAX_CHANNEL_TILES:
+        if grid.right*grid.bottom > MAX_CHANNEL_TILES or mode == SNAPSHOT:
             self._probe = min(8,grid.right)*min(8,grid.bottom)
 
     def _start(mut self):
@@ -231,7 +232,10 @@ struct SelectionFilter(Movable):
             self._empty_tiles += (right-x)*(bottom-y)
         elif level == 255:
             self._full_tiles += (right-x)*(bottom-y)
-        if not self._probe and self._full_tiles > MAX_CHANNEL_TILES:
+        # A proven majority of full tiles makes the full base no
+        # larger than the empty one, even if every other tile is empty.
+        if not self._probe and (self._full_tiles > MAX_CHANNEL_TILES
+                                or 2*self._full_tiles > grid.right*grid.bottom):
             self._retry()
 
     def _next(mut self) raises:
@@ -264,7 +268,7 @@ struct SelectionFilter(Movable):
             self._end = bottom-y
             # Negative indices count down the input rows to load, including
             # both halos. Nonnegative indices publish one filtered row.
-            self._row = -(self._end+2*r) if level < 0 else 0
+            self._row = -(self._end+2*r) if level < 0 and r else 0
 
     def _step(mut self) raises:
         if self._probe:
@@ -278,7 +282,14 @@ struct SelectionFilter(Movable):
             self._disk.read(self._source,self._x-self._radius,self._y+i-self._radius,
                             i,self._data.width,self._data.height,self._extend)
         elif self._level < 0:
-            self._disk.write(self._row,self._values)
+            if self._mode == SNAPSHOT:
+                var row = MaskRow(0)
+                var n = min(SIDE,self._data.width-self._x)
+                var level = self._source.row(self._x,self._y+self._row,n,row)
+                for i in range(n):
+                    self._values[i] = UInt32(row[i]) if level < 0 else UInt32(level)
+            else:
+                self._disk.write(self._row,self._values)
             if not self._data.try_row(self._x,self._y+self._row,self._values):
                 self._retry()
                 return
