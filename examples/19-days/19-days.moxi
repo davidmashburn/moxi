@@ -1,0 +1,45 @@
+MOXI-MINDMAP	1	1	45	0
+T	1	-1	1	0	0	0	19 Days Ideas				
+T	2	1	-1	0	0	0	bullet journaling				
+T	3	2	-1	0	0	0	tioga				
+T	4	2	-1	0	0	0	org				
+T	5	2	-1	0	0	0	vim				
+T	6	2	-1	0	0	0	Almanah				
+T	7	2	-1	0	0	0	lifeograph				
+T	8	1	-1	0	0	0	note-taking				
+T	9	8	-1	0	0	0	vim				
+T	10	8	-1	0	0	0	joplin				
+T	11	8	-1	0	0	0	emacs				
+T	12	11	-1	0	0	0	spacemacs?				
+T	13	8	-1	0	0	0	almanah				
+T	14	8	-1	0	0	0	org				
+T	15	1	-1	0	0	0	Consoles/Terminals				
+T	16	15	-1	0	0	0	eDEX-UI				
+T	17	15	-1	0	0	0	WTF				
+T	18	15	-1	0	0	0	tilix				
+T	19	15	-1	0	0	0	roland				
+T	20	1	-1	0	0	0	Storage/Orgnaization				
+T	21	20	-1	0	0	0	LogicalDock				
+T	22	20	-1	0	0	0	Sandstorm				
+T	23	20	-1	0	0	0	homebank				
+T	24	1	1	0	0	0	Mind Mapping				
+T	25	24	1	0	0	0	Freemind				
+T	26	24	1	0	0	0	Freeplane				
+T	27	1	1	0	0	0	calendaring				
+T	28	27	1	0	0	0	Online/Connected				
+T	29	28	1	0	0	0	Lightning				
+T	30	28	1	0	0	0	KOrganizer				
+T	31	28	1	0	0	0	Evolution				
+T	32	27	1	0	0	0	Local-Ish No Sync				
+T	33	32	1	0	0	0	Orage				
+T	34	32	1	0	0	0	Osmo				
+T	35	1	1	0	0	0	email				
+T	36	35	1	0	0	0	cypht				
+T	37	35	1	0	0	0	isotope				
+T	38	1	1	0	0	0	Task Tracking				
+T	39	38	1	0	0	0	sandstorm				
+T	40	38	1	0	0	0	wekan				
+T	41	38	1	0	0	0	Go-For-It				
+T	42	38	1	0	0	0	taskboard				
+T	43	1	1	0	0	0	Other				
+T	44	43	1	0	0	0	tint2				

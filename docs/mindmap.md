@@ -8,6 +8,10 @@ The implementation supplies the core N0–N4 workflows, with the implementation 
 
 ## Run and consume
 
+Choose **Open** and select [19 Days Ideas](../examples/19-days/19-days.moxi)
+to explore a two-sided map with 44 topics. Use **Save As** for your own copy.
+The editor lays out the branches automatically.
+
 All tasks have D04-specific names; existing tasks and galleries remain separate.
 
 | Task | Purpose |

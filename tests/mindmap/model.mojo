@@ -32,6 +32,12 @@ def check_escaped_forest() raises:
 
 def main() raises:
     check_escaped_forest()
+    with open("examples/19-days/19-days.moxi", "r") as sample:
+        var original = sample.read()
+        var ideas = decode(original)
+        ideas.validate()
+        check(len(ideas.topics) == 44 and len(ideas.children(ideas.root)) == 9, "19 Days hierarchy")
+        check(encode(ideas) == original, "19 Days round trip")
     var doc = MindMapDocument("思考 · أفكار · ideas")
     var a = doc.create(1, 0, "A")
     var b = doc.create(1, 1, "B")

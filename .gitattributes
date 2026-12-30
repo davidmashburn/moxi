@@ -1,2 +1,5 @@
 # SCM syntax highlighting & preventing 3-way merges
 pixi.lock merge=binary linguist-language=YAML linguist-generated=true -diff
+
+# Empty final topic fields are significant tab delimiters.
+*.moxi whitespace=-blank-at-eol
