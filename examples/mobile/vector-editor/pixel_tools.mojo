@@ -35,6 +35,8 @@ comptime DESELECT = 915
 comptime ADJUST = 916
 comptime APPLY_ADJUST = 917
 comptime STRENGTH = 918
+comptime FEATHER = 919
+comptime MAX_FEATHER = 64
 comptime ADJUST_TILES = 2
 comptime CLONE = 924
 comptime SOURCE = 925
@@ -342,7 +344,7 @@ struct MarqueeTool(ImplicitlyCopyable):
             raise Error("Invalid selection bounds")
         self.draft = PixelMarquee(min(self.start.x,point.x),min(self.start.y,point.y),
                                   max(self.start.x,point.x),max(self.start.y,point.y),
-                                  self.armed == SELECT_OVAL,False)
+                                  self.armed == SELECT_OVAL,False,self.region.feather)
         if end:
             if self.draft.active():
                 self.region = self.draft
@@ -538,6 +540,9 @@ struct PixelTools(Movable):
         self.preview = PixelOrigin(_shift(origin.x,point.x-self.anchor.x),
                                    _shift(origin.y,point.y-self.anchor.y))
 
+    def panel_height(self) -> Float32:
+        return Float32(TOOL_HEIGHT+50 if self.marquee.region.active() else TOOL_HEIGHT)
+
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.job:
@@ -546,7 +551,14 @@ struct PixelTools(Movable):
             h.button(STOP_JOB,left,bottom-44,110,44,label,"",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(STOP_JOB,True,False)
             return
-        h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
+        var height = self.panel_height()
+        h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.marquee.region.active():
+            var radius = self.marquee.region.feather
+            h.text(5,left+6,bottom-144,112,44,String("Feather ",radius," px"),14,color=paper)
+            h.slider(FEATHER,left+118,bottom-144,rail-118,44,"Feather radius",
+                     Float32(radius)/MAX_FEATHER,accent,panel)
+            h.control_state(FEATHER,idle,False)
         var width = Float32(106 if rail >= 442 else 44) if self.marquee.region.active() else Float32(0)
         self.marquee.controls(left,bottom-94,rail-(width+4 if width else 0),idle,chrome,panel,paper,accent)
         if width:

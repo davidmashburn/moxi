@@ -50,7 +50,8 @@ preview and choose **Apply transform** to keep them.
 
 To crop one layer, make a selection, open **Move layer** and tap **Crop**.
 Ink keeps the rectangular bounds of the selection, rounded outward to whole
-pixels and clipped to the layer. This also applies to an ellipse. Use
+pixels and clipped to the layer. This includes the feather radius and
+also applies to an ellipse. Use
 **Copy to layer** for a shaped cutout. Crop is hidden for inverted
 selections. Check the dimensions and preview before applying. The remaining
 pixels stay in place, the page size stays the same, and Undo restores the
@@ -61,6 +62,11 @@ To limit painting, open **Pixel brush**, choose **Rectangle** or
 fill. **Invert** swaps the inside and outside. **Deselect** restores the
 whole layer. Escape during a drag keeps the previous selection. With the
 panels closed, Escape clears it.
+
+Use **Feather** to soften a selection by up to 64 pixels on each side of
+the outline. A radius of 4 averages the selected area over a 9 × 9 pixel
+square at each pixel. Thin regions can fade throughout. **Invert** preserves
+the softness. A new selection keeps the radius until you deselect.
 
 The selection stays on the page when you move a layer or switch layers.
 It limits the pixel brush, eraser and flood fill, including fractional
