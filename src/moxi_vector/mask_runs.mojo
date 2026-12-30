@@ -9,7 +9,7 @@ with bit zero on the left for binary rows. Use byte runs only when smaller.
 from std.bit import pop_count
 from moxi.pixel_channel import (
     ChannelRef, PixelChannel, SIDE, STRIDE, MAX_CHANNEL_TILES, FRACTIONAL_UNITS,
-    low_bits, _MaskTile,
+    low_bits, _MaskTile, _SharedTile,
 )
 from moxi.pixel_mask import LayerMask
 from .archive import _put, _unsigned
@@ -112,7 +112,7 @@ struct MaskWriter(Movable):
         if not self.pending():
             raise Error("No more mask tiles")
         var key = self.keys[self.index]
-        ref tile = self.mask.channel._data.value()[]._tiles[key]
+        ref tile = self.mask.channel._data.value()[]._tiles[key][]
         var soft = len(tile.samples) != 0
         if not soft:
             self._binary.clear()
@@ -223,7 +223,7 @@ struct MaskReader(Movable):
             for j in range(size):
                 if data[start+j] != self._packed[j]:
                     raise Error("Noncanonical mask runs")
-        self._channel._tiles[key] = _tile(raw^,soft,w,h)
+        self._channel._tiles[key] = _SharedTile(_tile(raw^,soft,w,h))
         self._channel.units += cost
         self._remaining -= 1
         self._previous = key

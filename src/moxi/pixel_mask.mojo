@@ -91,7 +91,7 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
                 for i in range(3,len(dest),4):
                     dest[i] = 0
             return
-        ref tile = data._tiles[key]
+        ref tile = data._tiles[key][]
         if len(tile.samples):
             var flip = UInt8(255) if self.channel.base else UInt8(0)
             for i in range(SIDE*SIDE):

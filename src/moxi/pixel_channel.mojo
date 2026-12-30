@@ -34,6 +34,11 @@ struct _MaskTile(Copyable, Movable):
         self.total = 0
         self.partial = 0
 
+    def units(self) -> Int:
+        if not self.total:
+            return 0
+        return FRACTIONAL_UNITS if len(self.samples) else 1
+
     def column_sums(self, x: Int, first: Int, last: Int) -> SIMD[DType.uint16,16]:
         """Sum sixteen adjacent columns of a fractional tile in parallel."""
         # Each lane holds at most 64 * 255. The last unaligned load fits
@@ -82,6 +87,11 @@ struct _MaskTile(Copyable, Movable):
             self.bits[y] |= differences
 
 
+# Builders exclusively own their tiles. Once frozen, a mask edit can share
+# untouched tiles with a selection, duplicate or previous layer snapshot.
+comptime _SharedTile = ArcPointer[_MaskTile]
+
+
 struct PixelChannel(Movable):
     """Each bit flips the default within the finite source layer.
     Fractional tiles store the distance from this same default.
@@ -92,7 +102,7 @@ struct PixelChannel(Movable):
     var width: Int
     var height: Int
     var _base: Bool
-    var _tiles: Dict[Int,_MaskTile]
+    var _tiles: Dict[Int,_SharedTile]
     var units: Int
 
     def __init__(out self, width: Int, height: Int, base: Bool) raises:
@@ -101,14 +111,22 @@ struct PixelChannel(Movable):
         self.width = width
         self.height = height
         self._base = base
-        self._tiles = Dict[Int,_MaskTile]()
+        self._tiles = Dict[Int,_SharedTile]()
+        self.units = 0
+
+    def __init__(out self, like: Self, base: Bool):
+        """Empty channel with already validated dimensions."""
+        self.width = like.width
+        self.height = like.height
+        self._base = base
+        self._tiles = Dict[Int,_SharedTile]()
         self.units = 0
 
     def _ensure(mut self, key: Int) raises:
         if key not in self._tiles:
             if self.units >= MAX_CHANNEL_TILES:
                 raise Error("Selection mask exceeds memory limit")
-            self._tiles[key] = _MaskTile()
+            self._tiles[key] = _SharedTile(_MaskTile())
             self.units += 1
 
     def add(mut self, x: Int, y: Int, differences: UInt64) raises:
@@ -122,7 +140,7 @@ struct PixelChannel(Movable):
         if not clipped:
             return
         self._ensure(key)
-        ref tile = self._tiles[key]
+        ref tile = self._tiles[key][]
         tile.merge(y%SIDE,clipped)
         self.units -= tile.compact()
 
@@ -149,14 +167,14 @@ struct PixelChannel(Movable):
             elif a:
                 var cost = FRACTIONAL_UNITS
                 if key in self._tiles:
-                    ref existing = self._tiles[key]
+                    ref existing = self._tiles[key][]
                     if not len(existing.samples) and existing.bits[y%SIDE] & (UInt64(1) << UInt64(i)):
                         continue
                     cost = 0 if len(existing.samples) else FRACTIONAL_UNITS-1
                 if self.units+cost > MAX_CHANNEL_TILES:
                     return False
                 self._ensure(key)
-                ref tile = self._tiles[key]
+                ref tile = self._tiles[key][]
                 if not len(tile.samples):
                     tile.promote()
                     self.units += FRACTIONAL_UNITS-1
@@ -183,7 +201,7 @@ struct PixelChannel(Movable):
             var bits = ~UInt64(0) if base else UInt64(0)
             var stop = min(end,at+SIDE-at%SIDE)
             if key in self._tiles:
-                ref tile = self._tiles[key]
+                ref tile = self._tiles[key][]
                 if len(tile.samples):
                     for i in range(at,stop):
                         values[i-x] = tile.samples[y%SIDE*SIDE+i%SIDE] ^ UInt8(bits & 255)
@@ -212,7 +230,7 @@ struct PixelChannel(Movable):
             for ty in range(y0//SIDE,(y1-1)//SIDE+1):
                 var key = ty*STRIDE+x//SIDE
                 if key in self._tiles:
-                    ref tile = self._tiles[key]
+                    ref tile = self._tiles[key][]
                     var first = max(0,y0-ty*SIDE)
                     var last = min(SIDE,y1-ty*SIDE)
                     if len(tile.samples):
@@ -246,7 +264,7 @@ struct PixelChannel(Movable):
         var mask = low_bits(right) ^ low_bits(left)
         # Both callers supply a known key. Borrow instead of copying the list.
         try:
-            ref tile = self._tiles[key]
+            ref tile = self._tiles[key][]
             var first = max(y0-y,0)
             var last = min(y1-y,SIDE)
             if left == 0 and right == SIDE and first == 0 and last == SIDE:
