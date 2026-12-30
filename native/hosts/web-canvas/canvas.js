@@ -156,10 +156,10 @@ function createPainter(controls,read,api) {
     }
     ctx.restore();
   }
-  function surface(w,h) {
+  function surface(w,h,options) {
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
-    return c.getContext('2d');
+    return c.getContext('2d',options);
   }
   function push(next) { stack.push(ctx); ctx = next; }
   function pop() { ctx = stack.pop(); }
@@ -270,7 +270,11 @@ function createPainter(controls,read,api) {
     vertical_gradient: (x,y,w,h,a,b) => linear_gradient(x,y,w,h,x,y,x,y+h,a,b,1),
     bitmap(ptr,count,pw,ph,x,y,w,h,opacity) {
       if (pw<=0 || ph<=0 || count!==pw*ph*4 || count>64*1024*1024) return;
-      if (!raster || raster.canvas.width!==pw || raster.canvas.height!==ph) raster=surface(pw,ph);
+      // Rewriting a GPU-backed source immediately after drawImage can
+      // substitute a later tile on WebKit. Keep only this upload buffer
+      // CPU-backed. The drawing destination retains its normal acceleration.
+      if (!raster || raster.canvas.width!==pw || raster.canvas.height!==ph)
+        raster=surface(pw,ph,{willReadFrequently:true});
       const pixels=new Uint8ClampedArray(api.memory.buffer,Number(ptr),count);
       raster.putImageData(new ImageData(pixels,pw,ph),0,0);
       ctx.save(); ctx.globalAlpha=opacity; ctx.drawImage(raster.canvas,x,y,w,h); ctx.restore();

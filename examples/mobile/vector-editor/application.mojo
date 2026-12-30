@@ -1,4 +1,5 @@
 """Portable native ink workspace. App state belongs to one document window."""
+import pixel_tools as pixels
 from moxi.host_pixels import PixelPresenter
 from moxi import app_host as h
 from moxi import tool_icons as icons
@@ -506,6 +507,7 @@ struct App(h.HostedApp):
             return docs.COPY_FAILED
 
     var copy_cursor: base.CopyCursor
+    var pixel: pixels.PixelTools
     var studio: Studio
     var page: Page
     var selection: Selection
@@ -679,6 +681,7 @@ struct App(h.HostedApp):
         self.pending_from = 0
         self.pending_total = 0
         self.journal = log.Recovery()
+        self.pixel = pixels.PixelTools()
         self.studio = Studio()
         self.selection_color = 0
         self.page = Page()
@@ -695,6 +698,13 @@ struct App(h.HostedApp):
         var bottom = height - bottom_inset - Float32(0 if self.focused else 60)
         var loading = self.journal.status == log.WAITING
         var keep_loading = self.journal.refresh(self.studio)
+        var painting = self.on_pixels()
+        if painting:
+            self.nodes.selected = False
+            self.selection.enabled = False
+            self.showing_brushes = False
+        else:
+            self.pixel.close()
         if not self.journal.writable() and self.busy():
             self.path_type = None
             # A queued write may fail while a second gesture is in progress.
@@ -811,10 +821,10 @@ struct App(h.HostedApp):
                     pencil_ui.target(page.px(start),page.py(start),self.pencil.radius,
                               self.pencil.near(self.studio.live.points,Float64(page.scale)))
                 self.guides.draw_lines(self.viewport,page.x,page.y,page.scale)
-                if (self.width_brush() and not self.nodes.selected and not self.eraser.selected
+                if (not painting and self.width_brush() and not self.nodes.selected and not self.eraser.selected
                         and not self.selection.enabled and not self.sampler):
                     self.guides.draw_axis(self.viewport,page.x,page.y,page.scale,self.studio.active)
-                if (self.mirror != Mirror.OFF and not self.nodes.selected and not self.eraser.selected
+                if (not painting and self.mirror != Mirror.OFF and not self.nodes.selected and not self.eraser.selected
                         and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET and not self.sampler):
                     self.rays.guides(self.mirror,page.x,page.y,page.scale,page.width,page.height)
             if self.eraser.active:
@@ -928,6 +938,9 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or exporting or self.pending_total > 0
         var keys = Int(shortcuts.ALL) if idle else 0
+        if painting:
+            keys &= ~((1 << (shortcuts.KEY_NODES-1)) | (1 << (shortcuts.KEY_PEN-1))
+                      | (1 << (shortcuts.KEY_BOX-1)))
         if not self.studio.cursor or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
         if not self.studio.can_redo() or not self.journal.writable():
@@ -950,7 +963,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.studio.active or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.studio.active or self.studio.pixel_target >= 0 or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -974,11 +987,11 @@ struct App(h.HostedApp):
         if self.journal.status == log.WAITING:
             title = String("Opening · ", len(self.studio.marks), " strokes")
         elif self.journal.status == log.READ_ONLY:
-            title = "Recovered · Export SVG"
+            title = "Recovered · Export PNG" if self.studio.has_pixels() else "Recovered · Export SVG"
         elif self.journal.status == log.NO_SPACE:
-            title = "Disk full · Export SVG"
+            title = "Disk full · Export PNG" if self.studio.has_pixels() else "Disk full · Export SVG"
         elif self.journal.status == log.FAILED:
-            title = "Unsaved · Export SVG"
+            title = "Unsaved · Export PNG" if self.studio.has_pixels() else "Unsaved · Export SVG"
         elif self.cycling:
             title = "Selecting behind…"
         elif self.bucket:
@@ -1044,14 +1057,16 @@ struct App(h.HostedApp):
             title = "Fitting Pen copy…"
         elif self.eraser.finishing:
             title = "Erasing…"
-        elif len(self.studio.marks) >= log.MAX_MARKS:
+        elif not painting and len(self.studio.marks) >= log.MAX_MARKS:
             title = "Stroke limit · Start a new drawing"
         elif self.pending_total:
             title = String("Drawing ", self.pending_from*100//self.pending_total, "%")
         var index = self.studio.current_layer
         var style = self.studio.layers[index].style
-        if title == "Moxi Ink" and not self.studio.editable(index):
+        if title == "Moxi Ink" and not (self.studio.editable(index) or self.studio.pixel_editable(index)):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
+        if title == "Moxi Ink" and painting:
+            title = "Tap a pixel to sample" if self.pixel.picking else String("Pixels · Layer ",index+1)
         if title == "Moxi Ink" and self.selection.enabled and selection_size:
             title = String(selection_size, " selected")
         if title == "Moxi Ink" and self.preset == PEN_PRESET and not self.nodes.selected and not self.eraser.selected:
@@ -1075,13 +1090,13 @@ struct App(h.HostedApp):
             elif denied:
                 warning = True
                 if self.journal.admission == log.FILE_LIMIT:
-                    title = "Edit too large · Save a copy in Files"
+                    title = "Edit too large · Export PNG" if self.studio.has_pixels() else "Edit too large · Save a copy in Files"
                 elif self.journal.admission == log.QUEUE_LIMIT:
                     title = "Edit skipped · Retry after saving"
                 else:
                     title = "Edit skipped · Check drawing"
             elif self.journal.remaining() <= log.CAPACITY_WARNING:
-                title = "Drawing nearly full · Save a copy in Files"
+                title = "Drawing nearly full · Export PNG" if self.studio.has_pixels() else "Drawing nearly full · Save a copy in Files"
                 warning = True
         # A full or recovered journal can still be exported. Keep progress
         # and the result of the rescue attempt visible above capacity advice.
@@ -1108,13 +1123,13 @@ struct App(h.HostedApp):
         var drawing = not self.eraser.selected and not self.nodes.selected
         var brush_bg = ACCENT if drawing else PANEL
         var brush_fg = CHROME if drawing else PAPER
-        h.button(BRUSHES, tool_x+2*step_top, top, step_top-4, 44, String("Brushes, ", self.presets[self.preset].name),
-                 icons.SHAPES if self.preset == SHAPE_PRESET else icons.PEN if self.preset == PEN_PRESET else (icons.FILL if self.preset == FILL_PRESET else icons.BRUSH), h.STYLE_TOOL, brush_bg, brush_fg, 14)
+        h.button(BRUSHES, tool_x+2*step_top, top, step_top-4, 44, String("Pixel brush") if painting else String("Brushes, ", self.presets[self.preset].name),
+                 icons.BRUSH if painting else icons.SHAPES if self.preset == SHAPE_PRESET else icons.PEN if self.preset == PEN_PRESET else (icons.FILL if self.preset == FILL_PRESET else icons.BRUSH), h.STYLE_TOOL, brush_bg, brush_fg, 14)
         h.control_state(BRUSHES, idle, drawing)
         var edit_bg = ACCENT if self.nodes.selected else PANEL
         var edit_fg = CHROME if self.nodes.selected else PAPER
         h.button(EDIT, tool_x+3*step_top, top, step_top-4, 44, "Edit", icons.EDIT_NODES, h.STYLE_TOOL, edit_bg, edit_fg, 14)
-        h.control_state(EDIT, idle, self.nodes.selected)
+        h.control_state(EDIT, idle and not painting, self.nodes.selected)
         h.button(ERASE, tool_x+4*step_top, top, step_top-4, 44,
                  "Cancel" if self.eraser.finishing else "Eraser",
                  icons.CANCEL if self.eraser.finishing else icons.ERASE, h.STYLE_TOOL, tool_bg, tool_fg, 14)
@@ -1374,7 +1389,17 @@ struct App(h.HostedApp):
             h.text(2, left+3*first+16, bottom+8, rail-3*first-16, 44, hint, 13, weight=h.WEIGHT_BOLD, color=PAPER)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
-        if self.showing_brushes:
+        if painting:
+            if self.pixel.panel:
+                self.pixel.controls(left,bottom,rail,idle,CHROME,PANEL,PAPER,ACCENT)
+            if self.eraser.selected:
+                var d = self.eraser.diameter
+                h.text(2,left,bottom+8,146,44,String("Pixel eraser · ",Int(d)),14,color=PAPER)
+                h.slider(ERASE_SIZE,left+146,bottom+8,rail-146,44,"Eraser diameter",(d-4)/60,ACCENT,PANEL)
+                h.control_state(ERASE_SIZE,idle,False)
+                h.end()
+                return keep_loading or exporting or self.pending_total > 0
+        elif self.showing_brushes:
             self.brush_controls(left, bottom, rail, idle)
         elif self.preset == SHAPE_PRESET and not self.eraser.selected:
             self.shape.controls(left, bottom, rail, idle, PANEL, PAPER, ACCENT, CHROME)
@@ -1412,11 +1437,11 @@ struct App(h.HostedApp):
                  h.STYLE_COLOR_WELL, self.studio.color, PAPER, 0)
         h.control_state(COLOR_WELL, idle, False)
         var start = well + 54
-        if self.shape.letters.selected and self.preset == SHAPE_PRESET and not self.showing_brushes:
+        if not painting and self.shape.letters.selected and self.preset == SHAPE_PRESET and not self.showing_brushes:
             h.text(8,start,bottom+8,left+rail-start,44,"Outlines",13,color=PAPER)
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
-        var d = Float32(self.studio.diameter)
+        var d = Float32(self.pixel.diameter if painting else self.studio.diameter)
         var tool_size = max(Float32(12), d) if self.eraser.selected else d
         h.ellipse(start+12-tool_size/2, bottom+30-tool_size/2, tool_size, tool_size, PAPER)
         h.slider(SIZE, start+32, bottom+8, max(Float32(20), left+rail-start-32), 44,
@@ -2294,11 +2319,12 @@ struct App(h.HostedApp):
                 or (not self.focused and self.selection.enabled and not self.selection.layout.shown
                     and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
-                or (self.showing_layers and y >= self.paper_bottom-Float32(152 if len(self.studio.layers) > 1 else 102))
+                or (self.showing_layers and y >= self.paper_bottom-152)
+                or (self.pixel.panel and y >= self.paper_bottom-52)
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
                     Float32(156 if self.compact_brushes else 106)+Float32(50 if self.guides.enabled else 0)
                     +Float32(50 if self.show_symmetry() else 0)+Float32(50 if self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET else 0)))
-                or (self.preset == SHAPE_PRESET and not self.focused and not self.nodes.selected
+                or (not self.on_pixels() and self.preset == SHAPE_PRESET and not self.focused and not self.nodes.selected
                     and not self.showing_layers and not self.showing_brushes and not self.file_menu
                     and not self.eraser.selected and y >= self.paper_bottom-self.shape.height()))
 
@@ -2308,11 +2334,15 @@ struct App(h.HostedApp):
         var style = self.studio.layers[index].style
         var y = bottom-44
         var pos = self.studio.order.position(index)
-        var extra = Float32(50 if n > 1 else 0)
-        h.rect(left-8, y-58-extra, rail+16, 162+extra, 12, CHROME)
-        if n > 1:
-            var width = (rail+4)/4
-            var ready = idle and self.journal.writable()
+        h.rect(left-8, y-108, rail+16, 212, 12, CHROME)
+        var add = min(Float32(100),rail/4)
+        var ready = idle and self.journal.writable()
+        h.button(pixels.NEW_PIXELS,left+rail-add,y-100,add,44,"+ Pixels","",h.STYLE_TOOL,ACCENT,CHROME,14)
+        h.control_state(pixels.NEW_PIXELS,ready and n < MAX_LAYERS,False)
+        if n == 1:
+            h.text(4,left+6,y-100,rail-add-12,44,"Add a transparent pixel layer",14,color=PAPER)
+        else:
+            var width = (rail-add)/4
             h.button(LAYER_BOTTOM,left,y-100,width-4,44,"Bottom","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.button(LAYER_LOWER,left+width,y-100,width-4,44,"Lower","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.button(LAYER_RAISE,left+2*width,y-100,width-4,44,"Raise","",h.STYLE_TOOL,PANEL,PAPER,14)
@@ -2340,7 +2370,7 @@ struct App(h.HostedApp):
         h.control_state(LAYER_DOWN, idle and pos > 0, False)
         h.button(LAYER_UP, left+54, y, 50, 44, "↑", "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(LAYER_UP, idle and pos+1 < n, False)
-        var title = String("Layer " if rail >= 390 else "L", index+1, " · ", pos+1, "/", n)
+        var title = String("Pixels " if self.on_pixels() else "Layer " if rail >= 390 else "L", index+1, " · ", pos+1, "/", n)
         if self.studio.layers[index].boundary.count():
             var width = min(Float32(86),rail-194)
             if rail >= 396:
@@ -2368,7 +2398,7 @@ struct App(h.HostedApp):
 
         h.button(DRAW_BEHIND,left+4*step,y+50,step-4,44,"Draw behind" if step >= 108 else "Below","",
                  h.STYLE_TOOL,ACCENT if self.behind else PANEL,CHROME if self.behind else PAPER,14)
-        h.control_state(DRAW_BEHIND,idle and (self.behind or len(self.studio.layers[index].slots) <= STACK_LIMIT),self.behind)
+        h.control_state(DRAW_BEHIND,idle and not self.on_pixels() and (self.behind or len(self.studio.layers[index].slots) <= STACK_LIMIT),self.behind)
 
     def layer_action(mut self, id: Int32):
         self.nodes.deselect()
@@ -2410,6 +2440,17 @@ struct App(h.HostedApp):
                     self.export_job.cancel()
                 self.studio.current_layer = next_index
                 self.layer_epoch += 1
+            return
+        if id == pixels.NEW_PIXELS:
+            if self.showing_layers:
+                try:
+                    if pixels.create(self.studio,self.journal,self.page.width,self.page.height):
+                        self.layer_epoch += 1
+                        self.showing_layers = False
+                        self.eraser.selected = False
+                        self.status = "Moxi Ink"
+                except error:
+                    self.status = String(error)
             return
         if id == NEW_LAYER:
             index = len(self.studio.layers)
@@ -2498,8 +2539,20 @@ struct App(h.HostedApp):
             # Cancelled or rejected drags must drop any cached preview.
             self.layer_epoch += 1
 
+    def on_pixels(self) -> Bool:
+        return self.studio.is_pixel(self.studio.current_layer)
+
+    def pixel_to(mut self, point: InkSample, end: Bool):
+        try:
+            self.pixel.draw(self.studio,point)
+            if end:
+                self.pixel.finish(self.studio,self.journal)
+        except error:
+            self.studio.cancel_pixels()
+            self.status = String(error)
+
     def busy(self) -> Bool:
-        return (Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
+        return (self.studio.pixel_target >= 0 or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
                 or self.nodes.active or self.selection.active or Bool(self.tracing) or self.choosing_match or Bool(self.matching) or Bool(self.transform_draft)
                 or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
@@ -2509,6 +2562,7 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
 
     def cancel(mut self):
+        self.studio.cancel_pixels()
         self.guides.cancel_point()
         self.close_stamps()
         if self.guides.armed():
@@ -2587,6 +2641,21 @@ struct App(h.HostedApp):
     def begin(mut self, sample: InkSample, inverted: Bool = False) -> Bool:
         if self.busy() or not sample.valid():
             return False
+        if self.on_pixels():
+            try:
+                if self.pixel.picking and not inverted:
+                    self.status = "Moxi Ink" if self.pixel.pick(self.studio,sample) else "No visible pixel"
+                    return False
+                if not self.journal.writable() or not self.studio.pixel_editable(self.studio.current_layer):
+                    return False
+                self.export_job.cancel()
+                self.raster.cancel()
+                self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter)
+                return True
+            except error:
+                self.studio.cancel_pixels()
+                self.status = String(error)
+                return False
         if self.guides.armed() and self.showing_brushes:
             if inverted:
                 return False
@@ -3670,6 +3739,28 @@ struct App(h.HostedApp):
     def action(mut self, id: Int32, x: Float32):
         if self.busy() or self.camera.navigating:
             return
+        if self.on_pixels():
+            if (id == EDIT or id == POINTS or id == LASSO or id == BOX_SELECT or id == DRAW_BEHIND
+                    or PRESET <= Int(id) < PRESET+len(self.presets)):
+                return
+            if id == pixels.SAMPLE and self.pixel.panel:
+                self.pixel.picking = not self.pixel.picking
+                self.status = "Moxi Ink"
+                return
+            if id == pixels.ALPHA and self.pixel.panel:
+                self.pixel.alpha = 1+Int(h.clamp(x,0,1)*254+0.5)
+                return
+            if id == SIZE:
+                self.pixel.diameter = 1+Float64(h.clamp(x,0,1))*23
+                return
+            if id == BRUSHES:
+                self.pixel.panel = not self.pixel.panel and not self.eraser.selected
+                self.pixel.picking = False
+                self.showing_layers = False
+                self.eraser.selected = False
+                self.status = "Moxi Ink"
+                return
+            self.pixel.close()
         if self.guides.armed() and not guide_ui.ADD_X <= Int(id) <= guide_ui.REMOVE_LINE:
             self.guides.rulers.cancel()
             self.status = "Moxi Ink"
@@ -3684,7 +3775,7 @@ struct App(h.HostedApp):
             elif id == PEN_CLOSE or id == PEN_FINISH or id == PEN_FILL:
                 self.finish_path(id != PEN_FINISH, id == PEN_FILL)
             return
-        if not self.journal.writable() and (id == UNDO or id == REDO or id == NEW_LAYER
+        if not self.journal.writable() and (id == UNDO or id == REDO or id == NEW_LAYER or id == pixels.NEW_PIXELS
                                             or id == LOCK or id == VISIBILITY or id == OPACITY
                                             or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE):
             return
@@ -3990,7 +4081,7 @@ struct App(h.HostedApp):
             self.eraser.selected = False
             self.showing_layers = False
             self.showing_brushes = False
-        elif LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
+        elif id == pixels.NEW_PIXELS or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
             self.selection.clear()
             self.layer_action(id)
         elif id == BRUSHES:
@@ -4158,11 +4249,11 @@ struct App(h.HostedApp):
                 _ = self.export_job.advance(self.studio)
 
     def dismissible(self) -> Bool:
-        return (self.file_menu or self.showing_layers or self.showing_brushes
+        return (self.file_menu or self.showing_layers or self.showing_brushes or self.pixel.panel
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
     def shortcut(mut self, key: Int32):
-        if (self.studio.active or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
+        if (self.studio.active or self.studio.pixel_target >= 0 or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
             self.cancel()
             return
         if self.guides.armed() and key == shortcuts.KEY_ESCAPE:
@@ -4176,6 +4267,8 @@ struct App(h.HostedApp):
                 self.action(PEN_CANCEL, 0)
             elif self.file_menu:
                 self.file_menu = False
+            elif self.pixel.panel:
+                self.pixel.close()
             elif self.showing_layers or self.showing_brushes:
                 self.showing_layers = False
                 self.showing_brushes = False
@@ -4205,7 +4298,11 @@ struct App(h.HostedApp):
         elif key == shortcuts.KEY_REDO:
             self.action(REDO, 0)
         elif key == shortcuts.KEY_BRUSH:
-            self.action(Int32(PRESET+self.preset), 0)
+            if self.on_pixels():
+                self.pixel.close()
+                self.eraser.selected = False
+            else:
+                self.action(Int32(PRESET+self.preset), 0)
             self.showing_brushes = False
             self.showing_layers = False
         elif key == shortcuts.KEY_ERASER:
@@ -5310,6 +5407,9 @@ struct App(h.HostedApp):
             if kind == h.POINTER_CANCEL:
                 self.cancel()
             elif kind == h.TOUCH_UPDATE or kind == h.POINTER_MOVE or kind == h.TOUCH_END or kind == h.POINTER_UP:
+                if self.studio.pixel_target >= 0:
+                    self.pixel_to(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
+                    return
                 if self.guides.rulers.active:
                     self.guides.rulers.drag(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
@@ -5433,6 +5533,8 @@ struct App(h.HostedApp):
             return
         if self.palette or self.mixing or self.cycling or self.along or self.blending or self.opacity_draft or self.contour_draft or self.paint_draft or self.width_draft or self.transform_draft or self.tracing or self.matching or self.eraser.finishing or self.journal.status == log.WAITING:
             return
+        if self.on_pixels() and (event.flags & h.INK_PREDICTED) != 0:
+            return
         if event.phase == h.INK_BEGIN:
             if self.file_menu:
                 if not self.below_panel(event.y):
@@ -5462,6 +5564,11 @@ struct App(h.HostedApp):
             return
         if event.phase == h.INK_CANCEL:
             self.cancel()
+            return
+        if self.studio.pixel_target >= 0:
+            if event.phase == h.INK_UPDATE or event.phase == h.INK_END:
+                self.pixel_to(self.page.sample(Int(event.sample_id),event.x,event.y,event.pressure,event.timestamp),
+                              event.phase == h.INK_END)
             return
         if self.guides.rulers.active:
             if (event.flags & h.INK_PREDICTED) == 0 and (event.phase == h.INK_UPDATE or event.phase == h.INK_END):

@@ -454,6 +454,30 @@ public final class AndroidPen extends Instrumentation {
         view.draw(new Canvas(pixels));
         check(Color.red(pixels.getPixel(width/2,height/2)) > 230,"Warp undo failed");
     }
+    private void pixelLayer() {
+        click("Layers, layer 1");
+        click("+ Pixels");
+        click("Blue");
+        stroke(PEN,.5f,1,true,false);
+        check(ink(.5f)==0,"Cancelled pixel stroke left paint");
+        stroke(PEN,.5f,1,false,false);
+        int broad = ink(.5f);
+        check(broad>0,"Missing pixel brush");
+        int c = pixels.getPixel(width/2,height/2);
+        check(Color.blue(c)-Color.red(c)>80,"Pixel tile channel order");
+        click("Undo");
+        check(ink(.5f)==0,"Undo pixel paint");
+        click("Redo");
+        check(ink(.5f)==broad,"Redo pixel paint");
+        stroke(ERASER,.5f,1,false,false);
+        check(ink(.5f)==0,"Inverted stylus did not erase the pixel layer");
+        click("Undo");
+        check(ink(.5f)==broad,"Undo pixel erasure");
+        click("Undo");
+        click("Undo");
+        check(ink(.5f)==0,"Undo pixel layer");
+    }
+
     private void verify() throws Exception {
         gradient();
         blending();
@@ -462,6 +486,7 @@ public final class AndroidPen extends Instrumentation {
         pixels = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
         time = SystemClock.uptimeMillis();
         check(ink(.5f) == 0,"Expected empty page");
+        pixelLayer();
         android.content.SharedPreferences prefs = activity.getSharedPreferences(
             "moxi.preferences",android.content.Context.MODE_PRIVATE);
         prefs.edit().putString("4","!").apply();
@@ -808,7 +833,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {
