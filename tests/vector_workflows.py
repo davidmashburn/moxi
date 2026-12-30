@@ -2421,6 +2421,41 @@ def exercise(page, args):
     expect_red((245,236,52,52))
     print("Passed new pixel layer, paint, erase, sample, preview, cancel, pressure, opacity, lock, mixed undo and reopen")
 
+    # A pixel pencil should land in exactly one row even across two seams.
+    load(SVG+b'<rect x="100" y="100" width="450" height="340" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush")
+    nib_value("Brush hardness",0)
+    click("Pencil")
+    expect(button("Brush hardness")).to_be_disabled()
+    nib_value("Brush diameter",0)
+    drag(181,240,420,240)
+    expect_red((255,240,210,210),(256,240,210,210),(384,240,210,210),
+               (256,239,32,32),(256,241,32,32))
+    click("Pencil")
+    expect(button("Brush hardness")).to_be_enabled()
+    assert float(button("Brush hardness").input_value()) == 0
+    nib_value("Brush diameter",math.sqrt(10/255))
+    drag(181,290,420,290)
+    expect_red((256,290,190,204),(256,292,133,139),(256,296,32,32))
+    nib_value("Brush diameter",1)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    capture("pixel-hardness-compact")
+    click("Pencil")
+    expect(button("Brush hardness")).to_be_disabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    capture("pixel-pencil")
+    reload()
+    expect_red((256,240,210,210),(256,241,32,32),(256,292,133,139))
+    click("Undo")
+    expect_red((256,240,210,210),(256,292,32,32))
+    click("Undo")
+    expect_red((256,240,32,32))
+    click("Redo","Redo")
+    expect_red((256,240,210,210),(256,292,133,139))
+    print("Passed single pixel pencil, brush hardness, size, compact controls and replay")
+
     # Open an independent PNG as artwork and paint over it without changing the source.
     import zlib
 
