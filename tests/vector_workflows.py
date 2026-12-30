@@ -3162,6 +3162,90 @@ def exercise(page, args):
     expect_red(*weighted)
     print("Passed layer alpha selection, fractional cross-layer edit, compact controls and replay")
 
+    # Layer masks affect the whole image independently of the selection.
+    # The vector layer below is green (red=28) and the source blue (red=32).
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Layers, layer 2")
+    expect(button("From selection")).to_be_disabled()
+    click("Black")
+    expect_red((175,240,28,28),(320,240,235,235))
+    click("Discard","White")
+    expect_red((175,240,32,32),(320,240,228,231))
+    click("Discard","Layers, layer 2","Pixel brush","Ellipse")
+    drag(60,150,960,460)
+    nib_value("Feather radius",1)
+    click("Layers, layer 2")
+    page.evaluate("""() => {
+        const frame = window.requestAnimationFrame;
+        window.requestAnimationFrame = callback => frame.call(window,time => {
+            if (document.querySelector('[title="Cancel mask"]')) {
+                window.requestAnimationFrame = frame;
+                window.resumeMask = () => requestAnimationFrame(callback);
+            } else callback(time);
+        });
+    }""")
+    click("From selection")
+    page.wait_for_function("!!window.resumeMask",polling=10)
+    click("Cancel mask")
+    page.evaluate("window.resumeMask()")
+    expect(button("From selection")).to_be_enabled()
+    expect_red((175,240,32,32),(320,240,228,231))
+    click("Layers, layer 2","Pixel brush","Deselect","Rectangle")
+    drag(132,180,218,316)
+    nib_value("Feather radius",0.25)
+    click("Layers, layer 2","From selection")
+    masked = [(80,240,253,255),(175,240,32,32),(240,240,28,28),(320,240,235,235)]
+    unmasked = [(80,240,32,32),(175,240,32,32),(240,240,32,32),(320,240,228,231)]
+    expect_red(*masked)
+    click("Lock")
+    for command in ("Disable","Replace","Discard"):
+        expect(button(command)).to_be_disabled()
+    click("Unlock")
+    expect(page.get_by_text("Layer mask",exact=True)).to_be_visible()
+    expect(page.get_by_text("Pixels 2 · 2/2",exact=True)).to_be_visible()
+    capture("layer-mask")
+    click("Disable")
+    expect_red(*unmasked)
+    click("Enable")
+    expect_red(*masked)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    capture("layer-mask-compact")
+    click("Disable","Enable")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Layers, layer 2","Pixel brush","Invert","Layers, layer 2","Replace")
+    expect_red((80,240,32,32),(175,240,28,28),(240,240,32,32))
+    click("Undo")
+    expect_red(*masked)
+    reload()
+    expect_red(*masked)
+    click("Redo")
+    expect_red((80,240,32,32),(175,240,28,28),(240,240,32,32))
+    click("Undo")
+    expect_red(*masked)
+    saved_mask = export("layer-mask-editable",MIXED_EDITABLE)
+    load(saved_mask,"Pixels · Layer 2")
+    expect_red(*masked)
+    assert export(title=MIXED_EDITABLE) == saved_mask
+    click("Move layer")
+    expect(button("Scale")).to_be_hidden()
+    drag(160,240,260,240)
+    click("Move layer")
+    expect_red((175,240,28,28),(242,240,31,32),(275,240,32,32))
+    click("Layers, layer 2","To selection")
+    expect(button("Mask")).to_have_attribute("aria-pressed","true")
+    click("Mask","Layers, layer 2","Discard","Layers, layer 2","Red")
+    drag(150,240,350,240)
+    expect_red((175,240,32,32),(232,240,100,150),(275,240,210,210),(340,240,32,32))
+    reload()
+    expect_red((175,240,32,32),(232,240,100,150),(275,240,210,210),(340,240,32,32))
+    click("Undo","Undo","Undo")
+    expect_red(*masked)
+    print("Passed layer mask creation, replacement, bypass, replay, SVG, move, selection and discard")
+
     # Selection edges always restart from the original shape. Previewing,
     # canceling and applying the mask must never commit a pixel edit.
     load(PAIR)

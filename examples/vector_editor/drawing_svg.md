@@ -158,6 +158,11 @@ Little-endian payload:
   Each entry has a one-byte stable layer ID with alpha lock in the high bit,
   then UInt32 width, height and tile count. Version 2 adds two UInt32 origins
   offset by 1,048,576 to each entry. Version 1 omits them when all are zero.
+  Version 3 requires at least one layer mask. Each entry has both origins
+  and a six-byte [mask header](../../src/moxi_vector/mask_runs.mojo).
+  Six zeros mean no mask. Otherwise the first byte is 1 and the next byte
+  records a white default in bit 0 and enabled state in bit 1. Two UInt16
+  fields give tile count and uncompressed storage in 512-byte units.
   IDs increase strictly from 1 or higher. Layer zero stays a vector layer.
   Pixel layers cannot contain vector marks or clipping paths.
 - For each nonzero clip length in stable layer order, one complete checked
@@ -166,14 +171,21 @@ Little-endian payload:
   The visible projection emits a user-space clip path with an explicit
   clipping rule and references it from the layer group. Older readers
   reject files using unrecognized features.
-- After clips, each stored tile has a UInt32 byte length and one
+- After clips, each layer's mask tiles precede its RGBA tiles. Each mask
+  frame starts with a UInt32 byte length, followed by a UInt32 tile key and
+  a UInt16 payload length with bit 15 set for fractional coverage. Sorted
+  frames encode differences from the default value. Binary tiles use 512
+  bytes and fractional tiles use 4,096 bytes before compression. The
+  decoder checks the declared storage and a 4 MiB limit per mask.
+- Each stored RGBA tile has a UInt32 byte length and one
   [tile frame](../../src/moxi_vector/pixel_runs.mojo), in table order and
   then row-major tile order. Frames contain a UInt16 tile column, row and
   span count. A span stores its UInt16 cell offset, a UInt16 count with a
   two-bit mode, and samples as literals, repeated color, shared RGB or
   shared alpha. Missing cells are transparent black. Decoding re-encodes each
-  tile to check canonical spans. The combined limit of 4,096 tiles charges
-  64 MiB at 64 × 64 RGBA8 samples per tile, independent of compression.
+  tile to check canonical spans. RGBA tiles and masks share a 64 MiB limit.
+  Without masks this fits 4,096 tiles at 64 × 64 RGBA8 samples per tile,
+  independent of compression.
 - One 64-byte tagged record per retained mark, including layer, exact UInt32
   RGBA, appearance kind, point count and Float64 translation. Each point
   then occupies 24 bytes for exact x/y/width Float64 bits. Bit 4 (mask 0x10) on a curve stores even-odd winding. Clear that flag before interpreting the kind. For kinds 2 through
@@ -203,7 +215,7 @@ Little-endian payload:
 
 Raw payload length is `72 + 16*layers + clip_bytes + pixel_bytes + 64*marks + 24*points`. The 110 MiB cap
 includes the 64-byte per-mark allowance and all framing. Here `pixel_bytes`
-counts the optional table, tile lengths and compressed spans. Limits can be lowered,
+counts the optional table, frame lengths, mask data and compressed RGBA spans. Limits can be lowered,
 never raised above 600,000 points per mark, 110 MiB raw payload, or 64 layers.
 Maximum file length is separately bounded; base64 and ordinary SVG make the
 file larger than its raw author payload. File buffers are bounded independently
