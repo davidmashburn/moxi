@@ -1507,3 +1507,14 @@ The Live Paint and Inkscape sweep workflows in #511–516 motivate a larger test
 538. Test nine panes in one sparse sweep and a full 64-pane preview in the real editor. Verify Same, Remove, cancellation, a compact screen, the exported colors and order, editable reopen, recovery and undo as a single operation.
 539. With a million earlier marks, measure filling all panes, recoloring them together, serialized bytes, publication and undo. Keep preview work local to the selected boundaries and measure the cost of rebuilding the preview.
 540. Update the user guide and performance notes with the verified workflow and limits. Check host builds and the portable boundary.
+
+## 541–546. Reuse fill geometry during color changes
+
+Changing the color of one already painted pane currently recreates every filled path. On the 64-pane million-object test in #539, a tap with Same took a median 115.67 µs including the preview rebuild. One process averaged 2.22 ms. The measurements do not establish a cause for the outlier. A color change can leave all the existing curves, bounds and paint order intact.
+
+541. Distinguish a change of paint from the addition or removal of a face. For paint alone, update only the preview colors and corresponding mark colors. Respect the compact path order across unpainted holes and preserve the alpha channel.
+542. Let a cancelable sweep keep just its starting colors until it actually changes membership. When a gesture first recolors a filled pane and later enters an empty one, preserve the original geometry for cancellation. Reverting must restore both preview pixels and the exact encoded bytes.
+543. Keep Same tied to colors at the start of the gesture even after two groups merge. Exercise cancellation, pen takeover, clearing, restoring and continued painting. An invalid or ambiguous gesture must never half-commit a color.
+544. Verify retained geometry by comparing the live mark storage across repeated taps. Test sparse and full masks including bit 63, gestures that mix replacement and insertion, and one-step publication, undo and replay.
+545. Compare old and new optimized binaries on the same machine and grid, including the eight-pane case. Alternate the order, report distributions and distinguish affected work from hit testing, display and journal I/O.
+546. Check the browser preview and independent export renderings, native hosts and portable boundary. Record the observed costs and remaining rebuild cases in the performance guide.
