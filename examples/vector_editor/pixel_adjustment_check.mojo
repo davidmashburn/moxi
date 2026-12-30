@@ -1,4 +1,5 @@
 from moxi.pixel_adjustment import PixelAdjustment, BRIGHTNESS, CONTRAST, GRAYSCALE, NEGATIVE, CLEAR
+import moxi.pixel_adjustment as adjust
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE, TILE_BYTES
 
@@ -57,6 +58,53 @@ def colors() raises:
     assert denied and plane.can_redo() and not plane.pending_count()
 
 
+def adjustments() raises:
+    var plane = PixelPlane(5,1,4*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0xFF000080)
+    plane.put(1,0,0x204080FF)
+    plane.put(2,0,0x7F7F7F01)
+    plane.put(3,0,0x808080CC)
+    plane.put(4,0,0x11223300)
+    assert plane.commit()
+    for kind in range(adjust.COUNT):
+        for amount in [adjust.minimum(kind)-1,adjust.maximum(kind)+1]:
+            var rejected = False
+            try:
+                _ = PixelAdjustment(plane,kind,amount)
+            except:
+                rejected = True
+            assert rejected
+        if kind < adjust.HUE:
+            continue
+        for amount in [adjust.minimum(kind),adjust.default_amount(kind),adjust.maximum(kind),0]:
+            plane.begin(alpha_locked=True)
+            var edit = PixelAdjustment(plane,kind,amount)
+            assert edit.advance(plane,1)
+            assert plane.sample(4,0) == 0x11223300
+            if kind == adjust.THRESHOLD:
+                assert plane.sample(2,0) == (UInt32(0xFFFFFF01) if amount == 0 else UInt32(1))
+                assert plane.sample(3,0) == (UInt32(0x000000CC) if amount == 255 else UInt32(0xFFFFFFCC))
+            else:
+                assert plane.sample(2,0) == 0x7F7F7F01
+                if not amount:
+                    assert not plane.pending_count()
+                elif kind == adjust.HUE:
+                    assert plane.sample(0,0) == (UInt32(0xFFFF0080) if amount == 60 else UInt32(0x00FFFF80))
+                    assert plane.sample(1,0) == (UInt32(0x602080FF) if amount == 60 else UInt32(0x806020FF))
+                elif amount == -100:
+                    assert plane.sample(1,0) == 0x505050FF
+                elif amount == 100:
+                    assert plane.sample(1,0) == 0x0035A0FF
+            plane.cancel()
+    plane.begin(selection=PixelMarquee(0,0,0.5,1,False,False))
+    var half = PixelAdjustment(plane,adjust.HUE,120)
+    assert half.advance(plane,1) and plane.commit()
+    assert plane.sample(0,0) == 0x7F800080 and plane.sample(1,0) == 0x204080FF
+    assert plane.undo() and plane.sample(0,0) == 0xFF000080
+    assert plane.redo() and plane.sample(0,0) == 0x7F800080
+
+
 def sparse() raises:
     var plane = PixelPlane(MAX_SIDE,MAX_SIDE,3*TILE_BYTES)
     plane.begin()
@@ -84,5 +132,6 @@ def sparse() raises:
 
 def main() raises:
     colors()
+    adjustments()
     sparse()
     print("Sparse color adjustments, edge coverage, alpha lock, rollback and history passed")

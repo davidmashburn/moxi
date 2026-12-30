@@ -35,7 +35,6 @@ comptime DESELECT = 915
 comptime ADJUST = 916
 comptime APPLY_ADJUST = 917
 comptime STRENGTH = 918
-comptime EFFECT = 919
 comptime ADJUST_TILES = 2
 comptime CLONE = 924
 comptime SOURCE = 925
@@ -44,9 +43,11 @@ comptime COPY_SELECTION = 927
 comptime TURN = 928
 comptime LAST_TURN = TURN+turns.RIGHT
 comptime APPLY_TURN = LAST_TURN+1
+comptime EFFECT = APPLY_TURN+1
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
+comptime ADJUST_HEIGHT = TOOL_HEIGHT+50
 comptime FILL_ROWS = 128
 comptime ENCODE_TILES = 4
 comptime MAX_BATCHES = 24
@@ -110,11 +111,12 @@ def transform_label(kind: Int) -> String:
 def adjustment_label(kind: Int) -> String:
     return ("Brightness" if kind == adjust.BRIGHTNESS else "Contrast" if kind == adjust.CONTRAST
             else "Grayscale" if kind == adjust.GRAYSCALE else "Invert RGB" if kind == adjust.NEGATIVE
-            else "Clear")
+            else "Clear" if kind == adjust.CLEAR else "Hue" if kind == adjust.HUE
+            else "Saturation" if kind == adjust.SATURATION else "Threshold")
 
 
-def signed_adjustment(kind: Int) -> Bool:
-    return kind == adjust.BRIGHTNESS or kind == adjust.CONTRAST
+def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
+    return String(effect.amount,"°" if effect.kind == adjust.HUE else "" if effect.kind == adjust.THRESHOLD else "%")
 
 
 struct PixelJob(Movable):
@@ -142,7 +144,7 @@ struct PixelJob(Movable):
         self.extraction = None
         self.fill = None
         self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
-                                             adjust.BRIGHTNESS,20)
+                                             adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
         self.ready = False
         self.writer = None
 
@@ -187,7 +189,7 @@ struct PixelJob(Movable):
             return "Saving fill…" if self.writer else "Filling…"
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
-                      adjustment_label(effect.kind)," ",effect.amount,"%")
+                      adjustment_label(effect.kind)," ",adjustment_amount(effect))
 
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
         if not self.effect or self.writer:
@@ -200,15 +202,15 @@ struct PixelJob(Movable):
                 self.ready = False
             return
         if id == STRENGTH:
-            var signed = signed_adjustment(kind)
-            amount = Int(h.clamp(value,0,1)*Float32(200 if signed else 100)+0.5)-(100 if signed else 0)
-        elif EFFECT <= Int(id) <= EFFECT+adjust.CLEAR:
+            var low = adjust.minimum(kind)
+            amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
+        elif EFFECT <= Int(id) < EFFECT+adjust.COUNT:
             kind = Int(id)-EFFECT
             if kind == self.effect.value().kind:
                 return
             if kind == adjust.CLEAR and book.layers[book.current_layer].style.alpha_locked:
                 return
-            amount = 20 if signed_adjustment(kind) else 100
+            amount = adjust.default_amount(kind)
         else:
             return
         if amount == self.effect.value().amount and kind == self.effect.value().kind:
@@ -255,20 +257,20 @@ struct PixelJob(Movable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
+        h.rect(left-8,bottom-ADJUST_HEIGHT,rail+16,ADJUST_HEIGHT+6,12,chrome)
         ref effect = self.effect.value()
         var span = (rail+4)/4
-        for i in range(adjust.CLEAR+1):
+        for i in range(adjust.COUNT):
             var id = Int32(EFFECT+i)
             var selected = effect.kind == i
-            h.button(id,left+Float32(i%4)*span,bottom-94+Float32(i//4)*50,span-4,44,
+            h.button(id,left+Float32(i%4)*span,bottom-144+Float32(i//4)*50,span-4,44,
                      adjustment_label(i),"",h.STYLE_TOOL,accent if selected else panel,
                      chrome if selected else paper,14)
             h.control_state(id,not self.writer and not (i == adjust.CLEAR and locked),selected)
-        var signed = signed_adjustment(effect.kind)
-        var value = Float32(effect.amount+100)/200 if signed else Float32(effect.amount)/100
-        h.text(4,left+span+6,bottom-44,60,44,String(effect.amount,"%"),14,color=paper)
-        h.slider(STRENGTH,left+span+66,bottom-44,rail-span-66,44,"Adjustment amount",value,accent,panel)
+        var low = adjust.minimum(effect.kind)
+        var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
+        h.text(4,left+6,bottom-44,60,44,adjustment_amount(effect),14,color=paper)
+        h.slider(STRENGTH,left+66,bottom-44,rail-66,44,"Adjustment amount",value,accent,panel)
         h.control_state(STRENGTH,not self.writer,False)
         h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)

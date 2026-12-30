@@ -1,5 +1,6 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
+from .hsl import adjust_rgb
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
@@ -8,6 +9,28 @@ comptime CONTRAST = 1
 comptime GRAYSCALE = 2
 comptime NEGATIVE = 3
 comptime CLEAR = 4
+comptime HUE = 5
+comptime SATURATION = 6
+comptime THRESHOLD = 7
+comptime COUNT = THRESHOLD+1
+
+
+def minimum(kind: Int) -> Int:
+    if kind == HUE:
+        return -180
+    return -100 if kind == BRIGHTNESS or kind == CONTRAST or kind == SATURATION else 0
+
+
+def maximum(kind: Int) -> Int:
+    return 180 if kind == HUE else 255 if kind == THRESHOLD else 100
+
+
+def default_amount(kind: Int) -> Int:
+    if kind == HUE:
+        return 60
+    if kind == THRESHOLD:
+        return 128
+    return 20 if minimum(kind) < 0 else 100
 
 
 def _mix(a: Int, b: Int, weight: Int) -> Int:
@@ -18,8 +41,9 @@ struct PixelAdjustment(Movable):
     """Work against the pre-edit tiles. Publication belongs to the caller.
 
     Brightness interpolates toward black or white. Contrast scales encoded
-    channels about 127.5 by 0..2. The other operations take a positive
-    percentage. Selection coverage interpolates the final sample once.
+    channels about 127.5 by 0..2. Hue and saturation use the same HSL
+    adjustments as the vector palette. Threshold includes the cutoff.
+    Selection coverage interpolates the final sample once.
     """
     var kind: Int
     var amount: Int
@@ -29,8 +53,7 @@ struct PixelAdjustment(Movable):
     var _row: List[UInt32]
 
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int) raises:
-        var low = -100 if kind == BRIGHTNESS or kind == CONTRAST else 0
-        if not (BRIGHTNESS <= kind <= CLEAR and low <= amount <= 100):
+        if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         self.kind = kind
         self.amount = amount
@@ -55,7 +78,11 @@ struct PixelAdjustment(Movable):
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
         var gray = 0
-        if self.kind == GRAYSCALE:
+        var rgb = UInt32(0)
+        if self.kind == HUE or self.kind == SATURATION:
+            rgb = adjust_rgb(old & 0xFFFFFF00,self.amount if self.kind == HUE else 0,
+                             self.amount if self.kind == SATURATION else 0,0)
+        elif self.kind == GRAYSCALE or self.kind == THRESHOLD:
             # Rec. 709 luma coefficients on encoded RGB, rounded to nearest.
             gray = (2126*Int(old >> 24)+7152*Int((old >> 16) & 255)
                     +722*Int((old >> 8) & 255)+5000)//10000
@@ -66,6 +93,10 @@ struct PixelAdjustment(Movable):
             var after = self._curve[before]
             if self.kind == GRAYSCALE:
                 after = (before*(100-self.amount)+gray*self.amount+50)//100
+            elif self.kind == THRESHOLD:
+                after = 255 if gray >= self.amount else 0
+            elif self.kind == HUE or self.kind == SATURATION:
+                after = Int((rgb >> shift) & 255)
             result |= UInt32(_mix(before,after,weight)) << shift
         return result
 
