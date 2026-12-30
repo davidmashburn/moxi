@@ -1,10 +1,14 @@
 """Immutable binary pixel selections with an editable box feather."""
+from .pixel_lasso import MaskRow, MASK_SPAN
+from std.utils import StaticTuple
 from std.bit import pop_count
 from std.collections import Dict, List, Optional
 from std.memory import ArcPointer, Pointer
 
 
 comptime SIDE = 64
+comptime _ROW_RADIUS = 64
+comptime _Columns = StaticTuple[UInt8,MASK_SPAN+2*_ROW_RADIUS]
 comptime LIMIT = 1 << 20
 comptime STRIDE = LIMIT//SIDE
 # 4 MiB of row bits across a composed selection. Directories cost extra.
@@ -46,6 +50,51 @@ struct PixelChannel(Movable):
                 raise Error("Color selection covers too many tiles")
             self._tiles[key] = List[UInt64](length=SIDE,fill=0)
         self._tiles[key][y%SIDE] |= differences
+
+    def _hard_row(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises:
+        for i in range(n):
+            values[i] = 0
+        if y < 0 or y >= self.height:
+            return
+        var at = max(0,x)
+        var end = min(x+n,self.width)
+        while at < end:
+            var key = (y//SIDE)*STRIDE+at//SIDE
+            var bits = ~UInt64(0) if self._base else UInt64(0)
+            if key in self._tiles:
+                bits ^= self._tiles[key][y%SIDE]
+            var stop = min(end,at+SIDE-at%SIDE)
+            for i in range(at,stop):
+                values[i-x] = UInt8((bits >> UInt64(i%SIDE)) & 1)*255
+            at = stop
+
+    def _columns(self, left: Int, top: Int, right: Int, bottom: Int,
+                 mut sums: _Columns) raises:
+        """Count exceptions vertically. Eight byte lanes fit in a row word.
+        At most 129 rows contribute, so addition cannot carry between lanes.
+        """
+        var y0 = max(top,0)
+        var y1 = min(bottom,self.height)
+        if y0 >= y1:
+            return
+        var at = max(left,0)
+        var end = min(right,self.width)
+        while at < end:
+            var x = at-at%SIDE
+            var stop = min(x+SIDE,end)
+            var counts = StaticTuple[UInt64,8](0)
+            for ty in range(y0//SIDE,(y1-1)//SIDE+1):
+                var key = ty*STRIDE+x//SIDE
+                if key in self._tiles:
+                    ref rows = self._tiles[key]
+                    for row in range(max(0,y0-ty*SIDE),min(SIDE,y1-ty*SIDE)):
+                        var bits = rows[row]
+                        comptime for shift in range(8):
+                            counts[shift] += (bits >> UInt64(shift)) & 0x0101010101010101
+            for i in range(at,stop):
+                var count = UInt8(counts[i%8] >> UInt64((i-x)//8*8))
+                sums[i-left] = UInt8(y1-y0)-count if self._base else count
+            at = stop
 
     def _count(self, key: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> Int:
         var x = (key%STRIDE)*SIDE
@@ -115,6 +164,29 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
         if area == 0:
             return 0
         return 255 if area == (right-left)*(bottom-top) else -1
+
+    def _row(self, x: Int, y: Int, radius: Int, n: Int, mut values: MaskRow) raises:
+        ref data = self._data.value()[]
+        if radius <= 0:
+            data._hard_row(x,y,n,values)
+            return
+        if n < 8 or radius > _ROW_RADIUS:
+            for i in range(n):
+                values[i] = self.coverage(x+i,y,radius)
+            return
+        # Slide one filter window through the column sums. Each incoming
+        # column replaces one outgoing column, including zero padding.
+        var columns = _Columns(0)
+        data._columns(x-radius,y-radius,x+n+radius,y+1+radius,columns)
+        var span = 2*radius+1
+        var size = span*span
+        var area = 0
+        for i in range(span):
+            area += Int(columns[i])
+        values[0] = UInt8((area*255+size//2)//size)
+        for i in range(1,n):
+            area += Int(columns[i+span-1])-Int(columns[i-1])
+            values[i] = UInt8((area*255+size//2)//size)
 
     def coverage(self, x: Int, y: Int, radius: Int) -> UInt8:
         var area = self._data.value()[]._area(x-radius,y-radius,x+radius+1,y+radius+1)

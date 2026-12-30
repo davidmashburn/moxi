@@ -252,6 +252,32 @@ def feathered_fill() raises:
                 oval.inverted = False
 
 
+def channel_rows() raises:
+    # Exercise all 129 rows of the widest box filter, unaligned tile edges,
+    # missing tiles and the scalar fallback on either side of its cutoffs.
+    for base in [False,True]:
+        var data = PixelChannel(205,161,base)
+        for y in range(161):
+            data.add(0,y,~UInt64(0))
+            data.add(64,y,UInt64(0x842198740128624A) ^ UInt64(y))
+            data.add(192,y,UInt64(1) << UInt64(y%13))
+        var mask = PixelMarquee.from_channel(data^,-14,19)
+        var box = PixelMarquee(54.25,19,90.22,735,False,False,0)
+        for compound in [False,True]:
+            var current = box.combined(mask,ADD) if compound else mask
+            current.inverted = compound
+            for r in [0,1,16,64,65]:
+                current.feather = r
+                for y in [0,19,99,179,184]:
+                    for x in [-36,19,91,151]:
+                        for n in [7,8,43,64]:
+                            var row = MaskRow(23)
+                            var level = current.row(x,y,n,row)
+                            for i in range(n):
+                                var value = level if level >= 0 else Int(row[i])
+                                assert value == Int(current.coverage(x+i,y))
+
+
 def compare_rows() raises:
     # Match individual paint calls even at partial opacity, with a partial
     # final tile, preserved hidden RGB, and barely visible source alpha.
@@ -409,6 +435,7 @@ def main() raises:
     sparse_color()
     selected_fill()
     feathered_fill()
+    channel_rows()
     compare_rows()
     threshold()
     print("Contiguous fill and selection, sparse color masks, tolerance, locked alpha, memory limits and undo passed")
