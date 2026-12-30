@@ -48,6 +48,17 @@ coverage at the edges. Fill cannot cross unselected pixels. Sampling and
 vector edits still work anywhere. The outline is a temporary guide and
 disappears when you reopen the drawing. PNG exports the entire page.
 
+With a selection active, choose **Copy to layer** beside **Deselect**
+(the overlapping squares on a small screen). The copy appears on top,
+aligned with the source, with the same layer settings. It includes only
+the selected part of the active pixel layer. Soft edges reduce opacity.
+The original stays intact. Move the new layer to use the cutout elsewhere.
+**Layers → Duplicate** still copies the entire layer.
+
+Copies share unchanged tiles in memory. The document budget counts the
+full size of each layer so saved copies remain within the same limit.
+Cancel a large copy before it finishes or use Undo afterward.
+
 Choose **Pixel brush → Fill** and tap a region on the active pixel layer.
 Fill spreads across matching pixels that share an edge. Other layers do
 not act as boundaries. At threshold 0 the colors must match exactly, with

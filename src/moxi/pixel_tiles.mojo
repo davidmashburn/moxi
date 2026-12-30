@@ -124,6 +124,65 @@ struct PixelPlane(Movable):
         result._tiles = self._tiles.copy()
         return result^
 
+    def tile_mask(self, key: Int, selection: PixelMarquee, mut mask: List[UInt8]) raises -> Bool:
+        """False skips this tile. An empty mask on success means full coverage."""
+        var box = self.stored_bounds(key)
+        mask.clear()
+        var coverage = selection.uniform(box.x,box.y,box.right,box.bottom)
+        if coverage >= 0:
+            return coverage == 255
+        var any_selected = False
+        for j in range(TILE_SIDE):
+            var y = box.y+j
+            for i in range(TILE_SIDE):
+                var x = box.x+i
+                var value = (selection.coverage(x,y) if x < box.right and y < box.bottom
+                             else UInt8(0))
+                mask.append(value)
+                any_selected |= value != 0
+        return any_selected
+
+    def copy_masked_tile(mut self, source: Self, tx: Int, ty: Int,
+                         coverage: List[UInt8]) raises -> Bool:
+        """Append a disjoint tile to a new plane. Use only committed source
+        bytes. An empty coverage array shares the immutable source tile.
+        Zero coverage removes even hidden RGB. Otherwise only alpha changes.
+        """
+        if (self._editing or len(self._history) or self.width != source.width
+                or self.height != source.height or not 0 <= tx < _STRIDE
+                or not 0 <= ty < _STRIDE or (len(coverage) and len(coverage) != TILE_SIDE*TILE_SIDE)):
+            raise Error("Invalid masked pixel copy")
+        var key = ty*_STRIDE+tx
+        if key not in source._tiles or key in self._tiles:
+            raise Error("Missing or repeated source tile")
+        var fits = self.payload_bytes()+TILE_BYTES <= self._limit
+        if not len(coverage):
+            if not fits:
+                raise Error("Not enough memory to copy selected pixels")
+            self._tiles[key] = source._tiles[key].copy()
+        else:
+            ref before = source._tiles[key][]
+            var data = List[UInt8]()
+            for i in range(len(coverage)):
+                var weight = Int(coverage[i])
+                if not weight:
+                    continue
+                var color = _sample(before,i*4)
+                var alpha = (Int(color & 255)*weight+127)//255
+                var result = (color & 0xFFFFFF00) | UInt32(alpha)
+                if not result:
+                    continue
+                if not len(data):
+                    if not fits:
+                        raise Error("Not enough memory to copy selected pixels")
+                    data = List[UInt8](length=TILE_BYTES,fill=0)
+                _store(data,i*4,result)
+            if not len(data):
+                return False
+            self._tiles[key] = _Tile(data^)
+        self._buffers += 1
+        return True
+
     def tile_count(self) -> Int:
         return len(self._tiles)
 

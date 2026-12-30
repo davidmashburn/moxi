@@ -882,6 +882,18 @@ struct Studio(Movable):
             raise Error("Cannot duplicate this pixel layer")
         var free = self.pixel_budget-self.pixel_bytes()
         var plane = self.planes[self.layers[layer].plane].duplicate(free)
+        self.place_pixel_copy(layer,plane^)
+
+    def place_pixel_copy(mut self, layer: Int, var plane: PixelPlane) raises:
+        """Keep a complete or masked copy registered to its source on redo."""
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
+                or len(self.layers) >= MAX_LAYERS):
+            raise Error("Cannot copy this pixel layer")
+        ref source = self.planes[self.layers[layer].plane]
+        if (plane.width != source.width or plane.height != source.height
+                or plane.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
+            raise Error("Invalid or oversized pixel copy")
+        plane.adopt_initial(self.pixel_budget)
         self._record(DUPLICATE_PIXELS)
         self.planes.append(plane^)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
