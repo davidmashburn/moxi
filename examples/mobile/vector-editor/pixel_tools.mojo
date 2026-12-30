@@ -14,6 +14,7 @@ from moxi import tool_icons as icons
 from moxi import app_host as h
 import moxi.pixel_marquee as modes
 from moxi.pixel_preview import MaskPreview
+from moxi.pixel_lasso import MAX_LASSO_POINTS, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_smudge import PixelSmudge
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
@@ -66,6 +67,7 @@ comptime BAND = SMUDGE+1
 comptime SELECT_MODE = BAND+1
 comptime LAST_MODE = SELECT_MODE+modes.INTERSECT
 comptime SHOW_MASK = LAST_MODE+1
+comptime SELECT_LASSO = SHOW_MASK+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
@@ -407,6 +409,8 @@ struct MarqueeTool(Movable):
     """A transient selection in page coordinates, shared by pixel layers."""
     var preview: Optional[MaskPreview]
     var region: PixelMarquee
+    var trail: List[PixelVertex]
+    var spacing2: Float64
     var draft: PixelMarquee
     var mode: Int
     var armed: Int32
@@ -417,6 +421,8 @@ struct MarqueeTool(Movable):
         self.preview = None
         self.region = PixelMarquee.all()
         self.mode = modes.REPLACE
+        self.trail = List[PixelVertex]()
+        self.spacing2 = 0
         self.draft = self.region
         self.armed = NO_MARQUEE
         self.dragging = False
@@ -431,7 +437,7 @@ struct MarqueeTool(Movable):
         elif SELECT_MODE <= Int(id) <= LAST_MODE:
             if self.armed and self.region.active():
                 self.mode = Int(id)-SELECT_MODE
-        elif id == SELECT_BOX or id == SELECT_OVAL:
+        elif id == SELECT_BOX or id == SELECT_OVAL or id == SELECT_LASSO:
             self.armed = NO_MARQUEE if self.armed == id else id
         else:
             self.armed = NO_MARQUEE
@@ -442,7 +448,13 @@ struct MarqueeTool(Movable):
                 self.mode = modes.REPLACE
                 self.region = PixelMarquee.all()
 
-    def begin(mut self, point: InkSample):
+    def begin(mut self, point: InkSample, scale: Float32):
+        self.trail.clear()
+        if self.armed == SELECT_LASSO:
+            self.trail.append(PixelVertex(point.x,point.y))
+            # Keep subpixel detail at the current zoom, independent of page size.
+            var spacing = 0.75/Float64(scale)
+            self.spacing2 = spacing*spacing
         self.start = point
         self.draft = PixelMarquee.all()
         self.dragging = True
@@ -450,9 +462,20 @@ struct MarqueeTool(Movable):
     def drag(mut self, point: InkSample, end: Bool) raises:
         if not point.valid():
             raise Error("Invalid selection bounds")
-        self.draft = PixelMarquee(min(self.start.x,point.x),min(self.start.y,point.y),
-                                  max(self.start.x,point.x),max(self.start.y,point.y),
-                                  self.armed == SELECT_OVAL,False,self.region.feather)
+        if self.armed == SELECT_LASSO:
+            var last = self.trail[len(self.trail)-1]
+            var dx = point.x-last.x
+            var dy = point.y-last.y
+            if (dx != 0 or dy != 0) and (end or dx*dx+dy*dy >= self.spacing2):
+                if len(self.trail) == MAX_LASSO_POINTS:
+                    raise Error("Lasso too long. Try adding shorter outlines")
+                self.trail.append(PixelVertex(point.x,point.y))
+            if end and len(self.trail) >= 3:
+                self.draft = PixelMarquee.polygon(self.trail,self.region.feather)
+        else:
+            self.draft = PixelMarquee(min(self.start.x,point.x),min(self.start.y,point.y),
+                                      max(self.start.x,point.x),max(self.start.y,point.y),
+                                      self.armed == SELECT_OVAL,False,self.region.feather)
         if end:
             if self.draft.active():
                 self.region = self.region.combined(self.draft,self.mode)
@@ -483,11 +506,12 @@ struct MarqueeTool(Movable):
             for i in range(self.region.count()):
                 self._outline(self.region.part(i),self.region.mode(i),x,y,scale,light,dark)
         if self.dragging:
-            self._outline(self.draft,self.mode,x,y,scale,light,dark)
+            self._outline(self.draft,self.mode,x,y,scale,light,dark,self.armed == SELECT_LASSO)
 
     def _outline(self, r: PixelMarquee, mode: Int, x: Float32, y: Float32,
-                 scale: Float32, light: UInt32, dark: UInt32):
-        if not r.active():
+                 scale: Float32, light: UInt32, dark: UInt32, live: Bool = False):
+        var count = len(self.trail) if live else r.lasso.count()
+        if count < 2 and not r.active():
             return
         var left = x+Float32(r.left)*scale
         var top = y+Float32(r.top)*scale
@@ -498,7 +522,19 @@ struct MarqueeTool(Movable):
             var color = (dark if i == 0 else UInt32(0xB8F3CBFF) if mode == modes.ADD
                          else UInt32(0xFF9B87FF) if mode == modes.SUBTRACT
                          else UInt32(0x99CEFFFF) if mode == modes.INTERSECT else light)
-            if r.ellipse:
+            if count:
+                h.path_begin()
+                for j in range(count):
+                    var point = self.trail[j] if live else r.lasso.point(j)
+                    var u = x+Float32(point.x)*scale
+                    var v = y+Float32(point.y)*scale
+                    if j:
+                        h.path_line(u,v)
+                    else:
+                        h.path_move(u,v)
+                h.path_close()
+                h.path_paint_rgba(0,color,weight)
+            elif r.ellipse:
                 h.stroke_ellipse(left,top,w,height,weight,color)
             else:
                 h.stroke_rounded_rect(left,top,w,height,0,weight,color)
@@ -517,16 +553,18 @@ struct MarqueeTool(Movable):
 
     def controls(self, left: Float32, y: Float32, rail: Float32, idle: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var span = (rail+4)/4
-        for i in range(4):
-            var id = Int32(SELECT_BOX+i)
+        var span = (rail+4)/5
+        for i in range(5):
+            var id = Int32(SELECT_BOX+i if i < 2 else SELECT_LASSO if i == 2 else SELECT_BOX+i-1)
             var title = ("Rectangle" if id == SELECT_BOX else "Ellipse" if id == SELECT_OVAL
-                         else "Invert" if id == INVERT else "Deselect")
+                         else "Lasso" if id == SELECT_LASSO else "Invert" if id == INVERT else "Deselect")
             var selected = self.armed == id or (id == INVERT and self.region.inverted)
-            var icon = icons.BOX_SELECT if id == SELECT_BOX and span < 84 else ""
+            var icon = (icons.BOX_SELECT if id == SELECT_BOX and span < 84
+                        else icons.FREE_SELECT if id == SELECT_LASSO and span < 72
+                        else icons.CANCEL if id == DESELECT and span < 70 else "")
             h.button(id,left+Float32(i)*span,y,span-4,44,title,icon,h.STYLE_TOOL,
                      accent if selected else panel,chrome if selected else paper,14)
-            h.control_state(id,idle and (id <= SELECT_OVAL or self.region.active()),selected)
+            h.control_state(id,idle and (i < 3 or self.region.active()),selected)
 
 
 struct CloneTool(ImplicitlyCopyable):
@@ -800,7 +838,7 @@ struct PixelTools(Movable):
             h.slider(FEATHER,left+118,bottom-144,rail-190,44,"Feather radius",
                      Float32(radius)/MAX_FEATHER,accent,panel)
             h.control_state(FEATHER,idle,False)
-        var width = Float32(106 if rail >= 442 else 44) if self.marquee.region.active() else Float32(0)
+        var width = Float32(106 if rail >= 530 else 44) if self.marquee.region.active() else Float32(0)
         self.marquee.controls(left,bottom-94,rail-(width+4 if width else 0),idle,chrome,panel,paper,accent)
         if width:
             h.button(COPY_SELECTION,left+rail-width,bottom-94,width,44,"Copy to layer",
