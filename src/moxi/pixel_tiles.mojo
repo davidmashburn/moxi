@@ -16,6 +16,11 @@ def _address(x: Int, y: Int) -> Tuple[Int, Int]:
     return key, ((y % TILE_SIDE) * TILE_SIDE + x % TILE_SIDE) * 4
 
 
+def _erased(dest: UInt32, coverage: UInt8) -> UInt32:
+    var alpha = ((dest & 255)*(255-UInt32(coverage))+127)//255
+    return (dest & 0xFFFFFF00) | alpha
+
+
 def _sample(data: List[UInt8], offset: Int) -> UInt32:
     return ((UInt32(data[offset]) << 24) | (UInt32(data[offset+1]) << 16)
             | (UInt32(data[offset+2]) << 8) | UInt32(data[offset+3]))
@@ -390,6 +395,49 @@ struct PixelPlane(Movable):
         """Selection applies to painting only. Recovery writes final samples."""
         return self._selection.coverage(x,y)
 
+    def _allocate_mask(mut self, key: Int) raises:
+        if self.payload_bytes()+TILE_SIDE*TILE_SIDE > self._edit_limit:
+            self.cancel()
+            raise Error("Brush preview exceeds memory budget")
+        self._coverage[key] = List[UInt8](length=TILE_SIDE*TILE_SIDE,fill=0)
+
+    def _brush_row(mut self, x: Int, y: Int, var bits: UInt64, source: UInt32,
+                   erase: Bool, mut weights: List[UInt8], mut colors: List[UInt32]) raises:
+        """Batch paint(once=True) for one clipped row of a fixed-color tip."""
+        if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
+                or len(weights) != TILE_SIDE or len(colors) != TILE_SIDE
+                or (self.width-x < TILE_SIDE and bits >> UInt64(self.width-x))):
+            self.cancel()
+            raise Error("Invalid brush row")
+        var key, offset = _address(x,y)
+        if (erase and (self._alpha_locked or key not in self._tiles)
+                or (not erase and not (source & 255))):
+            return
+        _ = self.row_before_edit(x,y,colors)
+        if self._selection.active() or self._alpha_locked:
+            for i in range(TILE_SIDE):
+                var bit = UInt64(1) << UInt64(i)
+                if not (bits & bit):
+                    continue
+                weights[i] = UInt8((Int(weights[i])*Int(self.paint_coverage(x+i,y))+127)//255)
+                if not weights[i] or (self._alpha_locked and not (colors[i] & 255)):
+                    bits &= ~bit
+        if not bits:
+            return
+        if key not in self._coverage:
+            self._allocate_mask(key)
+        ref mask = self._coverage[key]
+        for i in range(TILE_SIDE):
+            var bit = UInt64(1) << UInt64(i)
+            if bits & bit:
+                var index = offset//4+i
+                if weights[i] <= mask[index]:
+                    bits &= ~bit
+                else:
+                    mask[index] = weights[i]
+        if bits:
+            self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+
     def paint(mut self, x: Int, y: Int, source: UInt32, var coverage: UInt8 = 255,
               erase: Bool = False, once: Bool = False) raises:
         """Source-over in encoded sRGB, or reduce alpha and retain hidden RGB.
@@ -416,20 +464,15 @@ struct PixelPlane(Movable):
             if key not in self._coverage:
                 if erase and key not in self._tiles:
                     return
-                if self.payload_bytes()+TILE_SIDE*TILE_SIDE > self._edit_limit:
-                    self.cancel()
-                    raise Error("Brush preview exceeds memory budget")
-                self._coverage[key] = List[UInt8](length=TILE_SIDE*TILE_SIDE,fill=0)
+                self._allocate_mask(key)
             ref mask = self._coverage[key]
             if mask[offset//4] >= coverage:
                 return
             mask[offset//4] = coverage
         if not self._alpha_locked:
             dest = self.sample(x,y,not once)
-        var da = dest & 255
         if erase:
-            var alpha = (da*(255-UInt32(coverage))+127)//255
-            self.put(x,y,(dest & 0xFFFFFF00) | alpha)
+            self.put(x,y,_erased(dest,coverage))
             return
         var sa = ((source & 255)*UInt32(coverage)+127)//255
         if not sa:
@@ -489,8 +532,11 @@ struct PixelPlane(Movable):
             raise error^
 
     def _paint_row_once(mut self, x: Int, y: Int, mask: UInt64, source: UInt32,
-                        mut scratch: List[UInt32], level: Int, weights: List[UInt8]) raises:
-        """Pass row_before_edit and selection_row for this same span."""
+                        mut scratch: List[UInt32], level: Int, weights: List[UInt8],
+                        erase: Bool = False) raises:
+        """Blend over row_before_edit. Pass 255 for full strength or -1
+        for per-cell weights, including any selection coverage.
+        """
         comptime assert TILE_SIDE == 64
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(scratch) != TILE_SIDE or len(weights) != TILE_SIDE
@@ -498,12 +544,12 @@ struct PixelPlane(Movable):
             self.cancel()
             raise Error("Invalid layer paint mask")
         var sa = source & 255
-        if not sa or not mask or not level:
+        if not mask or not level or (self._alpha_locked if erase else not sa):
             return
         var key, offset = _address(x,y)
         var selected = mask
         if level == 255 and key not in self._tiles:
-            if self._alpha_locked:
+            if self._alpha_locked or erase:
                 return
             for i in range(TILE_SIDE):
                 scratch[i] = source
@@ -512,14 +558,17 @@ struct PixelPlane(Movable):
                 var bit = UInt64(1) << UInt64(i)
                 if not (selected & bit):
                     continue
-                # A tiny positive weight can connect adjacent pixels even
-                # when the effective paint opacity rounds down to zero.
-                var alpha = sa if level == 255 else (sa*UInt32(weights[i])+127)//255
+                var weight = UInt8(255) if level == 255 else weights[i]
                 var dest = scratch[i]
-                if not alpha or (self._alpha_locked and not (dest & 255)):
-                    selected &= ~bit
-                    continue
-                scratch[i] = source if alpha == 255 and not self._alpha_locked else self._over(dest,source,alpha)
+                if erase:
+                    scratch[i] = _erased(dest,weight)
+                else:
+                    # A tiny positive weight may round to zero opacity.
+                    var alpha = (sa*UInt32(weight)+127)//255
+                    if not alpha or (self._alpha_locked and not (dest & 255)):
+                        selected &= ~bit
+                        continue
+                    scratch[i] = source if alpha == 255 and not self._alpha_locked else self._over(dest,source,alpha)
                 if scratch[i] == dest:
                     selected &= ~bit
         if not selected:

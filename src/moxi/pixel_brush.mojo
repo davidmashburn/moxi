@@ -1,6 +1,6 @@
 """Round pressure brush for sparse RGBA8 planes."""
 from std.math import abs, ceil, floor, isfinite, sqrt
-from .pixel_tiles import PixelPlane, MAX_SIDE
+from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
 
 comptime MAX_DIAMETER = 256
@@ -90,6 +90,16 @@ struct PixelBrush(ImplicitlyCopyable):
         var reach = max(start,r)+0.5
         var top = max(0,Int(floor(min(self._y,y)-reach)))
         var bottom = min(plane.height,Int(ceil(max(self._y,y)+reach)))
+        # Keep the fade width fixed across pressure changes. At full
+        # hardness only the outermost pixel is softened.
+        var fade = 1.0+max(0.0,self.diameter-1)*Float64(100-self.hardness)/200
+        # Wide fixed-color tips amortize tile lookups across a whole row.
+        var batch = not self.cloning and reach >= 16
+        var weights = List[UInt8]()
+        var colors = List[UInt32]()
+        if batch:
+            weights = List[UInt8](length=TILE_SIDE,fill=0)
+            colors = List[UInt32](length=TILE_SIDE,fill=0)
         for row in range(top,bottom):
             var py = Float64(row)+0.5-self._y
             var lo = min(self._x,x)
@@ -107,52 +117,62 @@ struct PixelBrush(ImplicitlyCopyable):
             if work > _MAX_WORK:
                 plane.cancel()
                 raise Error("Brush span exceeds work limit")
-            for col in range(left,right):
-                var px = Float64(col)+0.5-self._x
-                var radius = start
-                if length > abs(dr):
-                    var along = px*ux+py*uy
-                    var normal = abs(px*uy-py*ux)
-                    var t = max(0.0,min(length,along+normal*skew))
-                    radius += t*slope
-                    px -= t*ux
-                    var v = py-t*uy
-                    var dist = sqrt(px*px+v*v)
-                    self._cover(plane,col,row,radius-dist)
-                else:
-                    # One endpoint disk contains the other.
-                    var v = py
-                    if dr > 0:
-                        radius = r
-                        px -= dx
-                        v -= dy
-                    self._cover(plane,col,row,radius-sqrt(px*px+v*v))
+            if left >= right:
+                continue
+            for base in range(left//TILE_SIDE*TILE_SIDE,right,TILE_SIDE):
+                var bits = UInt64(0)
+                for col in range(max(left,base),min(right,base+TILE_SIDE)):
+                    var edge: Float64
+                    var px = Float64(col)+0.5-self._x
+                    var radius = start
+                    if length > abs(dr):
+                        var along = px*ux+py*uy
+                        var normal = abs(px*uy-py*ux)
+                        var t = max(0.0,min(length,along+normal*skew))
+                        radius += t*slope
+                        px -= t*ux
+                        var v = py-t*uy
+                        var dist = sqrt(px*px+v*v)
+                        edge = radius-dist
+                    else:
+                        # One endpoint disk contains the other.
+                        var v = py
+                        if dr > 0:
+                            radius = r
+                            px -= dx
+                            v -= dy
+                        edge = radius-sqrt(px*px+v*v)
+                    if not (edge > -0.5):
+                        continue
+                    var coverage = UInt8(255)
+                    if self.pencil:
+                        if edge < 0:
+                            continue
+                    else:
+                        coverage = UInt8(min(1.0,(edge+0.5)/fade)*255.0+0.5)
+                        if not coverage:
+                            continue
+                    if batch:
+                        weights[col-base] = coverage
+                        bits |= UInt64(1) << UInt64(col-base)
+                    else:
+                        self._cover(plane,col,row,coverage)
+                if bits:
+                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors)
         self._x = x
         self._y = y
         self._radius = raw
 
-    def _cover(self, mut plane: PixelPlane, x: Int, y: Int, edge: Float64) raises:
-        if edge > -0.5:
-            var coverage = UInt8(255)
-            if self.pencil:
-                if edge < 0:
-                    return
-            else:
-                # Fixed fade width keeps pressure sweeps independent of
-                # event rate. At 100% only the outermost pixel is softened.
-                var fade = 1.0+max(0.0,self.diameter-1)*Float64(100-self.hardness)/200
-                coverage = UInt8(min(1.0,(edge+0.5)/fade)*255.0+0.5)
-                if not coverage:
-                    return
-            var color = self.color
-            if self.cloning:
-                var sx = x+self.offset_x
-                var sy = y+self.offset_y
-                if not plane.contains(sx,sy):
-                    return
-                var source = plane.sample(sx,sy,False)
-                var alpha = ((source & 255)*(self.color & 255)+127)//255
-                if not alpha:
-                    return
-                color = (source & 0xFFFFFF00) | alpha
-            plane.paint(x,y,color,coverage,self.erase,once=True)
+    def _cover(self, mut plane: PixelPlane, x: Int, y: Int, coverage: UInt8) raises:
+        var color = self.color
+        if self.cloning:
+            var sx = x+self.offset_x
+            var sy = y+self.offset_y
+            if not plane.contains(sx,sy):
+                return
+            var source = plane.sample(sx,sy,False)
+            var alpha = ((source & 255)*(self.color & 255)+127)//255
+            if not alpha:
+                return
+            color = (source & 0xFFFFFF00) | alpha
+        plane.paint(x,y,color,coverage,self.erase,once=True)
