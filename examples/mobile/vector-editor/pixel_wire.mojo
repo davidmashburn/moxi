@@ -1,0 +1,175 @@
+"""Ink recovery records for lossless, straight sRGB RGBA8 pixel edits.
+
+Each changed tile stores sorted non-overlapping spans in row-major order.
+Uniform runs carry a single sample. All integers use little endian encoding.
+Tags cannot be a legacy mark length (a multiple of eight).
+"""
+from std.collections import Dict, List
+from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TILE_BYTES
+from moxi_vector.studio import Studio, MAX_LAYERS
+from moxi_vector.archive import _put, _unsigned
+from base import MAX_RECORD_BYTES
+
+
+comptime CREATE = UInt8(85)
+comptime PATCH = UInt8(86)
+comptime SRGB8_V1 = UInt8(1)
+comptime CREATE_BYTES = 11
+comptime HEADER = 7
+comptime TILE_HEADER = 6
+comptime RUN_HEADER = 4
+comptime REPEATED = 1 << 15
+comptime SAMPLES = TILE_SIDE*TILE_SIDE
+
+
+def create(layer: Int, width: Int, height: Int) raises -> List[UInt8]:
+    if not (0 < layer < MAX_LAYERS and 1 <= width <= MAX_SIDE and 1 <= height <= MAX_SIDE):
+        raise Error("Invalid pixel layer dimensions or index")
+    var data = List[UInt8](capacity=CREATE_BYTES)
+    data.append(CREATE)
+    data.append(SRGB8_V1)
+    data.append(UInt8(layer))
+    _put(data,UInt64(width),4)
+    _put(data,UInt64(height),4)
+    return data^
+
+
+def _set(mut data: List[UInt8], offset: Int, value: Int, count: Int):
+    for i in range(count):
+        data[offset+i] = UInt8((value >> (8*i)) & 255)
+
+
+def _reserve(data: List[UInt8], extra: Int, limit: Int) raises:
+    if extra > limit-len(data):
+        raise Error("Pixel edit exceeds the recovery record limit")
+
+
+def _tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
+          mut colors: List[UInt32], limit: Int) raises -> Bool:
+    var bounds = plane.pending_bounds(index)
+    var start = len(data)
+    var runs = 0
+    for row in range(bounds.bottom-bounds.y):
+        var mask = plane.pending_row(index,row,colors)
+        var x = 0
+        while mask:
+            if not (mask & 1):
+                x += 1
+                mask >>= 1
+                continue
+            var color = colors[x]
+            if not runs:
+                _reserve(data,TILE_HEADER,limit)
+                _put(data,UInt64(bounds.x//TILE_SIDE),2)
+                _put(data,UInt64(bounds.y//TILE_SIDE),2)
+                _put(data,0,2)
+            var first = x
+            var same = True
+            while mask & 1:
+                same = same and color == colors[x]
+                x += 1
+                mask >>= 1
+            var n = x-first
+            var offset = row*TILE_SIDE+first
+            _reserve(data,RUN_HEADER+(4 if same else n*4),limit)
+            _put(data,UInt64(offset),2)
+            _put(data,UInt64(n | REPEATED if same else n),2)
+            if same:
+                _put(data,UInt64(color),4)
+            else:
+                for col in range(first,x):
+                    _put(data,UInt64(colors[col]),4)
+            runs += 1
+    if runs:
+        _set(data,start+4,runs,2)
+    return runs != 0
+
+
+def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
+    """Build the journal payload before publishing or clearing any redo."""
+    comptime assert TILE_SIDE == 64
+    var layer = book.pixel_target
+    if not book.pixel_editable(layer) or not HEADER <= limit <= MAX_RECORD_BYTES:
+        raise Error("Invalid pixel preview")
+    ref plane = book.planes[book.layers[layer].plane]
+    var data = List[UInt8](capacity=HEADER)
+    data.append(PATCH)
+    data.append(SRGB8_V1)
+    data.append(UInt8(layer))
+    _put(data,0,4)
+    var changes = 0
+    var colors = List[UInt32](length=TILE_SIDE,fill=0)
+    for i in range(plane.pending_count()):
+        if _tile(plane,i,data,colors,limit):
+            changes += 1
+    if not changes:
+        return List[UInt8]()
+    _set(data,3,changes,4)
+    return data^
+
+
+def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
+    var seen = Dict[Int,Bool]()
+    var cursor = HEADER
+    for _ in range(count):
+        if cursor+TILE_HEADER > len(data):
+            raise Error("Missing pixel tile")
+        var tx = Int(_unsigned(data,cursor,2))
+        var ty = Int(_unsigned(data,cursor+2,2))
+        var runs = Int(_unsigned(data,cursor+4,2))
+        cursor += TILE_HEADER
+        var key = tx+ty*(MAX_SIDE//TILE_SIDE)
+        if (not plane.contains(tx*TILE_SIDE,ty*TILE_SIDE) or key in seen
+                or not 1 <= runs <= SAMPLES):
+            raise Error("Invalid or repeated pixel tile")
+        seen[key] = True
+        var end = 0
+        for _ in range(runs):
+            if cursor+RUN_HEADER > len(data):
+                raise Error("Missing pixel span")
+            var first = Int(_unsigned(data,cursor,2))
+            var code = Int(_unsigned(data,cursor+2,2))
+            var n = code & (REPEATED-1)
+            var same = (code & REPEATED) != 0
+            cursor += RUN_HEADER
+            var size = 4 if same else 4*n
+            if (first < end or first >= SAMPLES or n == 0 or n > TILE_SIDE-first%TILE_SIDE
+                    or cursor+size > len(data)):
+                raise Error("Invalid pixel span")
+            var x = tx*TILE_SIDE+first%TILE_SIDE
+            var y = ty*TILE_SIDE+first//TILE_SIDE
+            if not plane.contains(x+n-1,y):
+                raise Error("Pixel span outside layer")
+            for i in range(n):
+                var value = UInt32(_unsigned(data,cursor+(0 if same else 4*i),4))
+                if plane.sample(x+i,y,False) == value:
+                    raise Error("Unchanged pixel in patch")
+                plane.put(x+i,y,value)
+            cursor += size
+            end = first+n
+    if cursor != len(data):
+        raise Error("Trailing pixel data")
+
+
+def decode(mut book: Studio, data: List[UInt8]) raises:
+    comptime assert TILE_SIDE == 64
+    if not HEADER <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
+        raise Error("Invalid pixel record")
+    var layer = Int(data[2])
+    if data[0] == CREATE:
+        if len(data) != CREATE_BYTES or layer != len(book.layers):
+            raise Error("Invalid new pixel layer")
+        book.add_pixel_layer(Int(_unsigned(data,3,4)),Int(_unsigned(data,7,4)))
+        return
+    var count = Int(_unsigned(data,3,4))
+    if (data[0] != PATCH or not 1 <= count <= (len(data)-HEADER)//(TILE_HEADER+RUN_HEADER+4)
+            or count > (book.pixel_budget-book.pixel_bytes())//TILE_BYTES):
+        raise Error("Invalid pixel patch size")
+    book.begin_pixels(layer)
+    try:
+        _apply(book.planes[book.layers[layer].plane],data,count)
+        if not book.commit_pixels():
+            raise Error("Expected changed pixels")
+    except error:
+        book.cancel_pixels()
+        raise error^

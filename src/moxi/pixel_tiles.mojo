@@ -21,6 +21,7 @@ def _sample(data: List[UInt8], offset: Int) -> UInt32:
 @fieldwise_init
 struct _Change(Movable):
     var key: Int
+    var rows: UInt64
     var data: List[UInt8]
 
 
@@ -125,8 +126,9 @@ struct PixelPlane(Movable):
                 data = List[UInt8](length=TILE_BYTES,fill=0)
             i = len(self._pending)
             self._index[key] = i
-            self._pending.append(_Change(key,data^))
+            self._pending.append(_Change(key,0,data^))
             self._buffers += 1
+        self._pending[i].rows |= UInt64(1) << UInt64(y % TILE_SIDE)
         ref dest = self._pending[i].data
         dest[offset] = UInt8(rgba >> 24)
         dest[offset+1] = UInt8((rgba >> 16) & 255)
@@ -197,7 +199,7 @@ struct PixelPlane(Movable):
                     continue
             var next = List[UInt8]()
             swap(next,change.data)
-            changes.append(_Change(change.key,next^))
+            changes.append(_Change(change.key,change.rows,next^))
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._editing = False
@@ -235,15 +237,52 @@ struct PixelPlane(Movable):
         self._cursor += 1
         return True
 
+    def _bounds(self, key: Int) -> TileBounds:
+        var x = (key % _STRIDE) * TILE_SIDE
+        var y = (key // _STRIDE) * TILE_SIDE
+        return TileBounds(x,y,min(x+TILE_SIDE,self.width),min(y+TILE_SIDE,self.height))
+
+    def pending_count(self) -> Int:
+        return len(self._pending)
+
+    def pending_bounds(self, i: Int) raises -> TileBounds:
+        if not 0 <= i < len(self._pending):
+            raise Error("Invalid preview tile")
+        return self._bounds(self._pending[i].key)
+
+    def pending_row(self, i: Int, row: Int, mut colors: List[UInt32]) raises -> UInt64:
+        """Return a changed-column bitset and the corresponding preview samples.
+
+        Padding stays zero in both versions, including partial edge tiles.
+        Look up the old buffer once per row, never once per pixel.
+        """
+        comptime assert TILE_SIDE <= 64
+        if not (0 <= i < len(self._pending) and 0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):
+            raise Error("Invalid preview row")
+        ref change = self._pending[i]
+        if not (change.rows & (UInt64(1) << UInt64(row))):
+            return 0
+        var start = row*TILE_SIDE*4
+        var mask = UInt64(0)
+        if change.key in self._tiles:
+            ref old = self._tiles[change.key]
+            for x in range(TILE_SIDE):
+                var offset = start+4*x
+                var sample = _sample(change.data,offset)
+                colors[x] = sample
+                mask |= UInt64(sample != _sample(old,offset)) << UInt64(x)
+        else:
+            for x in range(TILE_SIDE):
+                var sample = _sample(change.data,start+4*x)
+                colors[x] = sample
+                mask |= UInt64(sample != 0) << UInt64(x)
+        return mask
+
     def damage(self, undone: Bool = False) -> List[TileBounds]:
         """Changed tile rectangles immediately after commit, redo or undo."""
         var result = List[TileBounds]()
         var i = self._cursor if undone else self._cursor-1
         if 0 <= i < len(self._history):
             for j in range(len(self._history[i])):
-                ref change = self._history[i][j]
-                var x = (change.key % _STRIDE) * TILE_SIDE
-                var y = (change.key // _STRIDE) * TILE_SIDE
-                result.append(TileBounds(x,y,min(x+TILE_SIDE,self.width),
-                                         min(y+TILE_SIDE,self.height)))
+                result.append(self._bounds(self._history[i][j].key))
         return result^

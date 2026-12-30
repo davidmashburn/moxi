@@ -1,5 +1,6 @@
 """A page header, then append-only completed marks and one-byte history commands."""
 import base
+import pixel_wire
 import ink_wire
 import symmetry_wire
 import offset_wire
@@ -170,6 +171,8 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
+        elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH):
+            pixel_wire.decode(studio,data)
         elif len(data) >= 2 and data[0] == ink_wire.RECORD:
             if len(studio.marks) >= MAX_MARKS or not studio.editable(Int(data[1])):
                 raise Error("Invalid freehand destination")
