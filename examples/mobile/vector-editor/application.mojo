@@ -3987,12 +3987,12 @@ struct App(h.HostedApp):
                     self.eraser.selected = False
                     self.status = "Moxi Ink"
                 return
-            if self.pixel.positioning and pixels.TURN <= Int(id) <= pixels.LAST_TURN:
+            if self.pixel.positioning and pixels.TURN <= Int(id) <= pixels.TRIM:
                 if self.journal.writable():
                     try:
                         self.studio.begin_pixels(self.studio.current_layer)
                         self.pixel.job = OwnedPointer(pixels.PixelJob(
-                            self.studio,Int(id)-pixels.TURN,self.pixel.marquee.region))
+                            self.studio,id,self.pixel.marquee.region))
                         self.status = "Moxi Ink"
                     except error:
                         self.pixel.abort(self.studio)
