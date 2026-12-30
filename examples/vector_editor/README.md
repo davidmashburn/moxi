@@ -167,6 +167,20 @@ the outline. A radius of 4 averages the selected area over a 9 × 9 pixel
 square at each pixel. Thin regions can fade throughout. **Invert** preserves
 the softness. A new selection keeps the radius until you deselect.
 
+Choose **Edges** to reshape the selection. **Grow** extends it outward
+and **Shrink** cuts it back. **Border** selects a band on both sides
+of the edge. A radius of 4 makes an 8-pixel band along a straight edge.
+The radius ranges from 1 to 32 page pixels. For Shrink and Border,
+**Keep page edge** continues the nearest pixel beyond the page instead of
+treating the outside as empty.
+
+Each preview starts from the original selection. **Cancel** or Escape
+restores it. **Apply** keeps the result as a page-sized mask, including
+any existing feathering, and resets Feather to zero. You can soften the
+result again or combine it with another shape. Only edits to the drawing
+enter undo history. If the result exceeds the mask budget, the original
+selection stays in place.
+
 The selection stays on the page when you move a layer or switch layers.
 It limits the pixel brush, eraser and flood fill, including fractional
 coverage at the edges. Fill cannot cross unselected pixels. Sampling and

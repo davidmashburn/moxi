@@ -967,13 +967,23 @@ struct App(h.HostedApp):
             elif self.nodes.slot >= 0 and not self.along and not self.path_type and not self.palette and not self.width_draft and not self.paint_draft and not self.simplify_draft and not self.contour_draft:
                 self.handles(min_x+w)
             if painting:
-                if self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
+                var edging = self.pixel.job and self.pixel.job.value()[].edges
+                if edging:
+                    if self.pixel.job.value()[].ready:
+                        ref draft = self.pixel.job.value()[].edges.value()
+                        draft.displayed = not pixels.display_mask(draft.preview,draft.region,
+                            page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
+                            self.viewport.x1,self.viewport.y1)
+                        if not draft.displayed:
+                            keep_loading = True
+                elif self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
                         page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
                         self.viewport.x1,self.viewport.y1):
                     keep_loading = True
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
-                self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
+                if not edging:
+                    self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
                 if ((self.pixel.choosing_seed and self.pixel.bucket and self.pixel.gradient.active
                         and not self.pixel.marquee.picking_color()) or (self.pixel.job and
                         self.pixel.job.value()[].gradient and not self.pixel.job.value()[].writer)):
@@ -1517,7 +1527,8 @@ struct App(h.HostedApp):
                 self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
-            if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient):
+            if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient
+                                   or self.pixel.job.value()[].edges):
                 self.pixel.job.value()[].controls(self.pixel.gradient,left,bottom,rail,style.alpha_locked,
                                                  CHROME,PANEL,PAPER,ACCENT)
                 h.end()
@@ -4163,13 +4174,18 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                     return
-            if id == pixels.SELECT_ALPHA and self.pixel.panel and self.pixel.marquee.picking_color():
+            if self.pixel.panel and ((id == pixels.SELECT_ALPHA and self.pixel.marquee.picking_color())
+                    or (id == pixels.EDGES and self.pixel.marquee.region.active() and not self.pixel.marquee.armed)):
                 if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
                     try:
                         self.export_job.cancel()
                         self.raster.cancel()
                         self.studio.begin_pixels(self.studio.current_layer)
-                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,select_alpha=True))
+                        if id == pixels.EDGES:
+                            self.pixel.job = OwnedPointer(pixels.PixelJob(self.pixel.marquee.region,
+                                                                         self.page.width,self.page.height))
+                        else:
+                            self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,select_alpha=True))
                         self.status = "Moxi Ink"
                     except error:
                         self.pixel.abort(self.studio)
@@ -5832,6 +5848,10 @@ struct App(h.HostedApp):
                         if not self.pixel.job.value()[].writer:
                             self.pixel.gradient.change(id,self.studio.color)
                             self.restart_gradient()
+                        return
+                    if self.pixel.job.value()[].edges and id == pixels.APPLY_ADJUST:
+                        if self.pixel.job.value()[].apply_edges(self.studio,self.pixel.marquee):
+                            self.pixel.job = None
                         return
                     if self.pixel.job.value()[].scale and id != pixels.APPLY_TURN:
                         self.pixel.job.value()[].change_scale(self.studio,id,x)
