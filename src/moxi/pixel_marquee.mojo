@@ -1,5 +1,44 @@
 """Analytic pixel selection. No mask allocation for empty space or interiors."""
+from std.collections import List, Optional
+from std.memory import ArcPointer
 from std.math import abs, acos, sqrt
+
+
+comptime REPLACE = 0
+comptime ADD = 1
+comptime SUBTRACT = 2
+comptime INTERSECT = 3
+comptime MAX_SHAPES = 32
+
+
+@fieldwise_init
+struct _Step(ImplicitlyCopyable, Equatable):
+    var left: Float64
+    var top: Float64
+    var right: Float64
+    var bottom: Float64
+    var ellipse: Bool
+    var mode: Int
+    var invert_before: Bool
+
+
+def _combine(a: Int, b: Int, mode: Int) -> Int:
+    """Combine mask values, preserving unknown edges (-1) in tile queries."""
+    if mode == ADD:
+        if a == 255 or b == 255:
+            return 255
+        return -1 if a < 0 or b < 0 else max(a,b)
+    if mode == SUBTRACT:
+        if a == 0 or b == 255:
+            return 0
+        return -1 if a < 0 or b < 0 else max(0,a-b)
+    if a == 0 or b == 0:
+        return 0
+    return -1 if a < 0 or b < 0 else min(a,b)
+
+
+def _flip(value: Int, inverted: Bool) -> Int:
+    return 255-value if inverted and value >= 0 else value
 
 
 def _ellipse_area(x: Float64, y: Float64) -> Float64:
@@ -26,6 +65,9 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
     var ellipse: Bool
     var inverted: Bool
     var feather: Int
+    # Immutable after publication. The scalar fields describe the first
+    # shape. A single selection and its copies need no heap allocation.
+    var _steps: Optional[ArcPointer[List[_Step]]]
 
     def __init__(out self, left: Float64, top: Float64, right: Float64, bottom: Float64,
                  ellipse: Bool, inverted: Bool, feather: Int = 0):
@@ -36,6 +78,50 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         self.ellipse = ellipse
         self.inverted = inverted
         self.feather = max(0,feather)
+        self._steps = None
+
+    def __eq__(self, other: Self) -> Bool:
+        if (self.left != other.left or self.top != other.top or self.right != other.right
+                or self.bottom != other.bottom or self.ellipse != other.ellipse
+                or self.inverted != other.inverted or self.feather != other.feather
+                or Bool(self._steps) != Bool(other._steps)):
+            return False
+        return not self._steps or self._steps.value()[] == other._steps.value()[]
+
+    def count(self) -> Int:
+        return 1+len(self._steps.value()[]) if self._steps else Int(self.active())
+
+    def can_crop(self) -> Bool:
+        return self.active() and not self.inverted and not self._steps
+
+    def combined(self, shape: Self, mode: Int) raises -> Self:
+        """Append a primitive. Inversion applies to the result so far.
+        Feather is shared by all operands and remains editable afterward.
+        """
+        if (mode < REPLACE or mode > INTERSECT or not shape.active()
+                or shape.inverted or shape._steps):
+            raise Error("Invalid selection shape or mode")
+        if mode == REPLACE or not self.active():
+            return shape
+        if self.count() >= MAX_SHAPES:
+            raise Error("Selection full. Replace or deselect first")
+        var steps = self._steps.value()[].copy() if self._steps else List[_Step]()
+        steps.append(_Step(shape.left,shape.top,shape.right,shape.bottom,
+                           shape.ellipse,mode,self.inverted))
+        var result = self
+        result._steps = Optional(ArcPointer(steps^))
+        result.inverted = False
+        return result
+
+    def part(self, index: Int) -> Self:
+        """One primitive for drawing its outline, without the composed inversion."""
+        if index == 0:
+            return Self(self.left,self.top,self.right,self.bottom,self.ellipse,False,self.feather)
+        ref step = self._steps.value()[][index-1]
+        return Self(step.left,step.top,step.right,step.bottom,step.ellipse,False,self.feather)
+
+    def mode(self, index: Int) -> Int:
+        return REPLACE if index == 0 else self._steps.value()[][index-1].mode
 
     @staticmethod
     def all() -> Self:
@@ -45,17 +131,37 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         return self.left < self.right and self.top < self.bottom
 
     def local(self, x: Int, y: Int) -> Self:
-        return Self(self.left-Float64(x),self.top-Float64(y),
-                    self.right-Float64(x),self.bottom-Float64(y),self.ellipse,self.inverted,self.feather)
+        var dx = Float64(x)
+        var dy = Float64(y)
+        var result = Self(self.left-dx,self.top-dy,self.right-dx,self.bottom-dy,
+                          self.ellipse,self.inverted,self.feather)
+        if self._steps:
+            var steps = self._steps.value()[].copy()
+            for i in range(len(steps)):
+                steps[i].left -= dx
+                steps[i].top -= dy
+                steps[i].right -= dx
+                steps[i].bottom -= dy
+            result._steps = Optional(ArcPointer(steps^))
+        return result
 
     def uniform(self, left: Int, top: Int, right: Int, bottom: Int) -> Int:
         """Classify a nonempty, half-open tile. Return -1 for uncertain edges."""
         if not self.active():
             return 255
+        var a = self._single_uniform(left,top,right,bottom)
+        if self._steps:
+            for i in range(len(self._steps.value()[])):
+                ref step = self._steps.value()[][i]
+                var b = self.part(i+1)._single_uniform(left,top,right,bottom)
+                a = _combine(_flip(a,step.invert_before),b,step.mode)
+        return _flip(a,self.inverted)
+
+    def _single_uniform(self, left: Int, top: Int, right: Int, bottom: Int) -> Int:
         var r = Float64(self.feather)
         if (Float64(right)+r <= self.left or Float64(bottom)+r <= self.top
                 or Float64(left)-r >= self.right or Float64(top)-r >= self.bottom):
-            return 255 if self.inverted else 0
+            return 0
         if self.feather:
             # Accept only if the shape contains every filter window.
             var horizontal = min(Float64(left)-self.left,self.right-Float64(right))-r
@@ -67,21 +173,26 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                 var dy = 1-2*vertical/(self.bottom-self.top)
                 if dx*dx+dy*dy > 1:
                     return -1
-            return 0 if self.inverted else 255
+            return 255
         # Both shapes are convex. If all four corner pixels pass in full,
         # every intervening cell also passes, including ellipse subsamples.
         if (self._inside(Float64(left),Float64(top)) == 255
                 and self._inside(Float64(right-1),Float64(top)) == 255
                 and self._inside(Float64(left),Float64(bottom-1)) == 255
                 and self._inside(Float64(right-1),Float64(bottom-1)) == 255):
-            return 0 if self.inverted else 255
+            return 255
         return -1
 
     def coverage(self, x: Int, y: Int) -> UInt8:
         if not self.active():
             return 255
-        var value = self._inside(Float64(x),Float64(y))
-        return 255-value if self.inverted else value
+        var a = Int(self._inside(Float64(x),Float64(y)))
+        if self._steps:
+            for i in range(len(self._steps.value()[])):
+                ref step = self._steps.value()[][i]
+                var b = Int(self.part(i+1)._inside(Float64(x),Float64(y)))
+                a = _combine(_flip(a,step.invert_before),b,step.mode)
+        return UInt8(_flip(a,self.inverted))
 
     def _inside(self, x: Float64, y: Float64) -> UInt8:
         if self.feather:

@@ -655,7 +655,7 @@ struct PixelTools(Movable):
                 return
         else:
             var active = self.marquee.region.active()
-            var last = turns.RIGHT if active and self.marquee.region.inverted else turns.CROP
+            var last = turns.RIGHT if active and not self.marquee.region.can_crop() else turns.CROP
             var cell_width = (rail+4)/Float32(last+2)
             var enabled = idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0
             h.button(SCALE,left+Float32(last+1)*cell_width,bottom-44,cell_width-4,44,

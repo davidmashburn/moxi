@@ -1,4 +1,5 @@
 """Replay mixed recovery and reject malformed spans before changing history."""
+import moxi.pixel_marquee as modes
 from moxi.pixel_marquee import PixelMarquee
 import moxi.pixel_transform as turns
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
@@ -590,7 +591,7 @@ def check_selection() raises:
     assert book.planes[1].sample(65,0) == 0x00FF0040
     # Ellipse and inverse must agree with analytic coverage at every pixel,
     # including partial tiles on the right and bottom.
-    for mode in range(4):
+    for mode in range(6):
         var inverted = mode%2 == 1
         var radius = 17 if mode >= 2 else 0
         var small = Studio()
@@ -604,7 +605,13 @@ def check_selection() raises:
         var bounds = turns.crop_bounds(small.planes[0],PixelMarquee(15.5,20,95,165,True,False,radius))
         assert bounds.x == max(0,15-radius) and bounds.y == 20-radius
         assert bounds.right == 95+radius and bounds.bottom == min(179,165+radius)
-        var area = pixel_wire.SelectionCopy(small,oval)
+        if mode >= 4:
+            var cut = PixelMarquee(23.75,26,137,140,False,False)
+            oval = oval.combined(cut,modes.SUBTRACT)
+            oval = oval.combined(PixelMarquee(172,166,193,179,True,False),modes.ADD)
+            small.move_pixels(1,PixelOrigin(-29,31))
+        var page = oval.local(29,-31) if mode >= 4 else oval
+        var area = pixel_wire.SelectionCopy(small,page)
         assert area.advance(small,16)
         var saved = area^.publish(small)
         small.undo()
