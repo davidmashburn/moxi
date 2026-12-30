@@ -46,7 +46,15 @@ Blur can spread color into transparent areas unless you lock alpha. Sharpen
 always preserves alpha. The selection limits where the brush writes, while
 the filter can sample neighboring pixels outside it on the same layer.
 
-All four tools respect hardness and Pencil settings. Lift and paint again
+Choose **Smudge** to pick up color under the tip and drag it across the
+active layer. **Rate** sets how far the color travels. At 100% the tip keeps
+its starting colors. At 0% the stroke has no effect. Pressure controls how
+strongly the tip deposits color. A tap alone leaves the layer unchanged.
+The tip picks up fresh color when it reenters the selection or layer.
+Dragging transparency over paint can erase it. Lock alpha to keep the
+existing silhouette.
+
+All five tools respect hardness and Pencil settings. Lift and paint again
 to build up the effect. Tap **Retouch** again to restore the paint brush
 and its previous opacity.
 

@@ -13,6 +13,7 @@ from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
 from moxi import app_host as h
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_smudge import PixelSmudge
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import MAX_SIDE, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
@@ -58,7 +59,9 @@ comptime SCALE = TRIM+1
 comptime APPLY_TURN = SCALE+1
 comptime EFFECT = APPLY_TURN+1
 comptime DODGE = EFFECT+adjust.COUNT
-comptime BAND = DODGE+tones.SHARPEN-tones.DODGE+1
+comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
+comptime BAND = SMUDGE+1
+comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
@@ -122,7 +125,10 @@ def transform_label(kind: Int) -> String:
             else "Rotate left" if kind == turns.LEFT else "Rotate right" if kind == turns.RIGHT else "Crop")
 
 
-def retouch_label(kind: Int) -> String:
+def retouch_label(id: Int) -> String:
+    if id == SMUDGE:
+        return "Smudge"
+    var kind = tones.DODGE+id-DODGE
     if kind == tones.BLUR:
         return "Blur"
     if kind == tones.SHARPEN:
@@ -529,7 +535,11 @@ struct PixelTools(Movable):
     var marquee: MarqueeTool
     var cache_epoch: UInt64
     var cache_count: Int
-    var tone: tones.PixelTone
+    var retouch_id: Int
+    var band: Int
+    var exposure: Int
+    var rate: Int
+    var smudge: Optional[PixelSmudge]
     var stroke: PixelBrush
     var panel: Bool
     var bucket: Bool
@@ -559,7 +569,11 @@ struct PixelTools(Movable):
         self.job = None
         self.anchor = InkSample(0,0,0)
         self.preview = PixelOrigin(0,0)
-        self.tone = tones.PixelTone()
+        self.retouch_id = NO_RETOUCH
+        self.band = tones.MIDTONES
+        self.exposure = 35
+        self.rate = 80
+        self.smudge = None
         self.stroke = PixelBrush.start(1,0)
         self.panel = False
         self.picking = False
@@ -569,6 +583,7 @@ struct PixelTools(Movable):
         self.diameter = 12
 
     def abort(mut self, mut book: Studio):
+        self.smudge = None
         self.marquee.dragging = False
         self.job = None
         self.dragging = False
@@ -576,32 +591,42 @@ struct PixelTools(Movable):
         book.cancel_pixels()
 
     def retouching(self) -> Bool:
-        return self.tone.kind != tones.OFF
+        return self.retouch_id != NO_RETOUCH
+
+    def tonal(self) -> Bool:
+        return self.retouch_id == DODGE or self.retouch_id == DODGE+tones.BURN-tones.DODGE
+
+    def amount(self) -> Int:
+        return self.rate if self.retouch_id == SMUDGE else self.exposure
 
     def band_name(self) -> String:
-        return ("Shadows" if self.tone.band == tones.SHADOWS else
-                "Highlights" if self.tone.band == tones.HIGHLIGHTS else "Midtones")
+        return ("Shadows" if self.band == tones.SHADOWS else
+                "Highlights" if self.band == tones.HIGHLIGHTS else "Midtones")
 
     def tone_title(self) -> String:
-        var label = retouch_label(self.tone.kind)
-        if not self.tone.filtering():
+        var label = retouch_label(self.retouch_id)
+        if self.tonal():
             label += String(" · ",self.band_name())
-        return String(label," · ",self.tone.exposure,"%")
+        return String(label," · ",self.amount(),"%")
 
     def tone_action(mut self, id: Int32, x: Float32):
         if id == RETOUCH:
-            self.tone.kind = tones.OFF if self.retouching() else tones.DODGE
+            self.retouch_id = NO_RETOUCH if self.retouching() else DODGE
             self.picking = False
             self.marquee.armed = NO_MARQUEE
         elif id == EXPOSURE:
-            self.tone.exposure = Int(h.clamp(x,0,1)*100+0.5)
+            var value = Int(h.clamp(x,0,1)*100+0.5)
+            if self.retouch_id == SMUDGE:
+                self.rate = value
+            else:
+                self.exposure = value
         elif id == BAND:
-            self.tone.band = (self.tone.band+1)%(tones.HIGHLIGHTS+1)
+            self.band = (self.band+1)%(tones.HIGHLIGHTS+1)
         else:
-            self.tone.kind = tones.DODGE+Int(id)-DODGE
+            self.retouch_id = Int(id)
 
     def close(mut self):
-        self.tone.kind = tones.OFF
+        self.retouch_id = NO_RETOUCH
         self.clone = CloneTool()
         self.marquee.armed = NO_MARQUEE
         self.bucket = False
@@ -716,23 +741,23 @@ struct PixelTools(Movable):
             h.control_state(COPY_SELECTION,idle and editable and can_add,False)
         if self.retouching():
             var span = (rail+4)/Float32(BAND-DODGE)
-            for kind in range(tones.DODGE,tones.SHARPEN+1):
-                var id = Int32(DODGE+kind-tones.DODGE)
-                var on = self.tone.kind == kind
-                h.button(id,left+Float32(kind-tones.DODGE)*span,bottom-height+58,span-4,44,
-                         retouch_label(kind),"",h.STYLE_TOOL,accent if on else panel,
+            for tool in range(DODGE,BAND):
+                var id = Int32(tool)
+                var on = self.retouch_id == tool
+                h.button(id,left+Float32(tool-DODGE)*span,bottom-height+58,span-4,44,
+                         retouch_label(tool),"",h.STYLE_TOOL,accent if on else panel,
                          chrome if on else paper,14)
                 h.control_state(id,idle,on)
             var start = Float32(0)
-            if not self.tone.filtering():
+            if self.tonal():
                 h.button(BAND,left,bottom-44,92,44,self.band_name(),"",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(BAND,idle,False)
                 start += 98
-            var label = String("Strength" if self.tone.filtering() else "Exposure")
-            h.text(4,left+start,bottom-44,110,44,String(label," ",self.tone.exposure,"%"),14,color=paper)
+            var label = String("Rate" if self.retouch_id == SMUDGE else "Exposure" if self.tonal() else "Strength")
+            h.text(4,left+start,bottom-44,110,44,String(label," ",self.amount(),"%"),14,color=paper)
             start += 110
             h.slider(EXPOSURE,left+start,bottom-44,rail-start,44,label,
-                     Float32(self.tone.exposure)/100,accent,panel)
+                     Float32(self.amount())/100,accent,panel)
             h.control_state(EXPOSURE,idle,False)
             return
         if self.clone.active:
@@ -790,8 +815,12 @@ struct PixelTools(Movable):
         if self.bucket and not erase:
             self.choosing_seed = True
             return
-        if self.retouching() and not erase:
-            self.stroke = PixelBrush.retouch(self.diameter,self.tone,self.hardness,self.pencil)
+        if self.retouch_id == SMUDGE and not erase:
+            self.stroke = PixelBrush.start(1,0)
+            self.smudge = PixelSmudge(self.diameter,self.rate,self.hardness,self.pencil)
+        elif self.retouching() and not erase:
+            var tone = tones.PixelTone(tones.DODGE+self.retouch_id-DODGE,self.band,self.exposure)
+            self.stroke = PixelBrush.retouch(self.diameter,tone,self.hardness,self.pencil)
         elif self.clone.active and not erase:
             self.stroke = self.clone.start(point,self.diameter,self.alpha,self.hardness)
         else:
@@ -803,13 +832,21 @@ struct PixelTools(Movable):
     def draw(mut self, mut book: Studio, point: InkSample) raises:
         var plane = book.layers[book.pixel_target].plane
         var origin = book.layers[book.pixel_target].origin
-        self.stroke.draw(book.planes[plane],point.x-Float64(origin.x),point.y-Float64(origin.y),point.pressure)
+        var x = point.x-Float64(origin.x)
+        var y = point.y-Float64(origin.y)
+        if self.smudge:
+            self.smudge.value().draw(book.planes[plane],x,y,point.pressure)
+            return
+        self.stroke.draw(book.planes[plane],x,y,point.pressure)
 
         if self.stroke.cloning:
             self.clone.marker_x = Int(floor(point.x))+self.stroke.offset_x
             self.clone.marker_y = Int(floor(point.y))+self.stroke.offset_y
 
     def finish(mut self, mut book: Studio, mut journal: Recovery) raises:
+        if self.smudge:
+            self.smudge.value().finish(book.planes[book.layers[book.pixel_target].plane])
+            self.smudge = None
         # Encode before publishing so an oversize stroke leaves redo intact.
         var record = pixel_wire.encode(book)
         if _publish(book,journal,record^):
