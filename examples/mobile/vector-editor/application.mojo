@@ -1036,6 +1036,13 @@ struct App(h.HostedApp):
             keys &= ~(1 << (shortcuts.KEY_DUPLICATE-1))
         if not self.dismissible():
             keys &= ~(1 << (shortcuts.KEY_ESCAPE-1))
+        var polygon = self.pixel.marquee.armed == pixels.SELECT_POLYGON
+        if polygon:
+            keys &= ~(1 << (shortcuts.KEY_REDO-1))
+            if idle and self.pixel.marquee.corners():
+                keys |= 1 << (shortcuts.KEY_UNDO-1)
+            else:
+                keys &= ~(1 << (shortcuts.KEY_UNDO-1))
         var drafting = self.pen.draft.count() > 0
         var pen_idle = idle
         if drafting:
@@ -1150,6 +1157,7 @@ struct App(h.HostedApp):
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
                      "Drag to select a rectangle" if self.pixel.marquee.armed == pixels.SELECT_BOX else
                      "Drag to select an ellipse" if self.pixel.marquee.armed == pixels.SELECT_OVAL else
+                     String("Tap corners · ",self.pixel.marquee.corners()," placed") if polygon else
                      "Draw a freehand selection" if self.pixel.marquee.armed == pixels.SELECT_LASSO else
                      "Tap a clone source" if self.pixel.clone.choosing else
                      "Clone · Aligned" if self.pixel.clone.aligned else
@@ -1238,9 +1246,10 @@ struct App(h.HostedApp):
         var can_erase = not self.studio.layers[self.studio.current_layer].style.alpha_locked
         h.control_state(ERASE, (idle and can_erase) or self.eraser.finishing, self.eraser.selected)
         h.button(UNDO, right-step_top*3, top, step_top-4, 44, "Undo", icons.UNDO, h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(UNDO, idle and self.journal.writable() and self.studio.cursor > 0, False)
+        h.control_state(UNDO, idle and (self.pixel.marquee.corners() > 0 if polygon else
+                        self.journal.writable() and self.studio.cursor > 0), False)
         h.button(REDO, right-step_top*2, top, step_top-4, 44, "Redo", icons.REDO, h.STYLE_TOOL, PANEL, PAPER, 14)
-        h.control_state(REDO, idle and self.journal.writable() and self.studio.can_redo(), False)
+        h.control_state(REDO, idle and not polygon and self.journal.writable() and self.studio.can_redo(), False)
         var running = self.export_job.active() or self.raster.active()
         h.button(FILES, right-step_top, top, step_top, 44, "Stop" if running else "Files and export",
                  "" if running else icons.DOCUMENTS, h.STYLE_TOOL,
@@ -4076,8 +4085,21 @@ struct App(h.HostedApp):
                     self.pixel.abort(self.studio)
                     self.status = String(error)
                 return
+            if self.pixel.marquee.armed == pixels.SELECT_POLYGON:
+                if id == UNDO or id == REDO:
+                    if id == UNDO:
+                        self.pixel.marquee.action(pixels.OUTLINE_BACK)
+                        self.status = "Moxi Ink"
+                    return
+                if id == pixels.OUTLINE_FINISH:
+                    try:
+                        self.pixel.marquee.finish_polygon()
+                        self.status = "Moxi Ink"
+                    except error:
+                        self.status = String(error)
+                    return
             if self.pixel.panel and (pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT
-                                     or pixels.SELECT_MODE <= Int(id) <= pixels.SELECT_LASSO):
+                                     or pixels.SELECT_MODE <= Int(id) <= pixels.OUTLINE_CANCEL):
                 self.pixel.marquee.action(id)
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
@@ -4624,6 +4646,9 @@ struct App(h.HostedApp):
                 self.action(PEN_CANCEL, 0)
             elif self.file_menu:
                 self.file_menu = False
+            elif self.pixel.marquee.armed == pixels.SELECT_POLYGON:
+                self.pixel.marquee.action(pixels.OUTLINE_CANCEL)
+                self.status = "Moxi Ink"
             elif self.pixel.panel or self.pixel.positioning:
                 self.pixel.close()
             elif self.showing_layers or self.showing_brushes:

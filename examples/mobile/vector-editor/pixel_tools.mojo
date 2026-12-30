@@ -68,6 +68,10 @@ comptime SELECT_MODE = BAND+1
 comptime LAST_MODE = SELECT_MODE+modes.INTERSECT
 comptime SHOW_MASK = LAST_MODE+1
 comptime SELECT_LASSO = SHOW_MASK+1
+comptime SELECT_POLYGON = SELECT_LASSO+1
+comptime OUTLINE_BACK = SELECT_POLYGON+1
+comptime OUTLINE_FINISH = OUTLINE_BACK+1
+comptime OUTLINE_CANCEL = OUTLINE_FINISH+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
@@ -428,6 +432,19 @@ struct MarqueeTool(Movable):
         self.dragging = False
         self.start = InkSample(0,0,0)
 
+    def outlining(self) -> Bool:
+        return self.armed == SELECT_LASSO or self.armed == SELECT_POLYGON
+
+    def corners(self) -> Int:
+        return len(self.trail) if self.armed == SELECT_POLYGON else 0
+
+    def finish_polygon(mut self) raises:
+        if self.corners() >= 3:
+            var polygon = PixelMarquee.polygon(self.trail,self.region.feather)
+            self.region = self.region.combined(polygon,self.mode)
+            self.armed = NO_MARQUEE
+            self.trail.clear()
+
     def action(mut self, id: Int32):
         if id == SHOW_MASK and self.region.active():
             if self.preview:
@@ -437,8 +454,13 @@ struct MarqueeTool(Movable):
         elif SELECT_MODE <= Int(id) <= LAST_MODE:
             if self.armed and self.region.active():
                 self.mode = Int(id)-SELECT_MODE
-        elif id == SELECT_BOX or id == SELECT_OVAL or id == SELECT_LASSO:
-            self.armed = NO_MARQUEE if self.armed == id else id
+        elif id == OUTLINE_BACK:
+            if self.corners():
+                _ = self.trail.pop()
+        elif id == SELECT_BOX or id == SELECT_OVAL or id == SELECT_LASSO or id == SELECT_POLYGON:
+            if id != SELECT_POLYGON or self.armed != SELECT_POLYGON:
+                self.trail.clear()
+                self.armed = NO_MARQUEE if self.armed == id else id
         else:
             self.armed = NO_MARQUEE
             if id == INVERT and self.region.active():
@@ -449,7 +471,8 @@ struct MarqueeTool(Movable):
                 self.region = PixelMarquee.all()
 
     def begin(mut self, point: InkSample, scale: Float32):
-        self.trail.clear()
+        if self.armed != SELECT_POLYGON:
+            self.trail.clear()
         if self.armed == SELECT_LASSO:
             self.trail.append(PixelVertex(point.x,point.y))
             # Keep subpixel detail at the current zoom, independent of page size.
@@ -462,6 +485,19 @@ struct MarqueeTool(Movable):
     def drag(mut self, point: InkSample, end: Bool) raises:
         if not point.valid():
             raise Error("Invalid selection bounds")
+        if self.armed == SELECT_POLYGON:
+            # Track a provisional point. Cancellation discards only this contact.
+            self.start = point
+            if end:
+                self.dragging = False
+                var vertex = PixelVertex(point.x,point.y)
+                var n = self.corners()
+                if n and self.trail[n-1] == vertex:
+                    return
+                if n == MAX_LASSO_POINTS:
+                    raise Error("Too many corners. Finish or remove a point")
+                self.trail.append(vertex)
+            return
         if self.armed == SELECT_LASSO:
             var last = self.trail[len(self.trail)-1]
             var dx = point.x-last.x
@@ -484,7 +520,7 @@ struct MarqueeTool(Movable):
 
     def show_mask(mut self, x: Float32, y: Float32, scale: Float32,
                   left: Float64, top: Float64, right: Float64, bottom: Float64) -> Bool:
-        if not self.preview or self.dragging:
+        if not self.preview or self.dragging or self.corners():
             return False
         ref image = self.preview.value()
         image.prepare(self.region,max(0,Int(floor(left))),max(0,Int(floor(top))),
@@ -502,15 +538,29 @@ struct MarqueeTool(Movable):
         return False
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, light: UInt32, dark: UInt32):
-        if not self.dragging or self.mode != modes.REPLACE:
+        var drawing = self.dragging or self.corners() > 0
+        if not drawing or self.mode != modes.REPLACE:
             for i in range(self.region.count()):
                 self._outline(self.region.part(i),self.region.mode(i),x,y,scale,light,dark)
-        if self.dragging:
-            self._outline(self.draft,self.mode,x,y,scale,light,dark,self.armed == SELECT_LASSO)
+        if drawing:
+            self._outline(self.draft,self.mode,x,y,scale,light,dark,self.outlining())
+        if self.armed == SELECT_POLYGON:
+            for i in range(len(self.trail)+Int(self.dragging)):
+                var p = self._vertex(i)
+                var u = x+Float32(p.x)*scale
+                var v = y+Float32(p.y)*scale
+                h.ellipse(u-4,v-4,8,8,dark)
+                h.ellipse(u-3,v-3,6,6,light)
+
+    def _vertex(self, i: Int) -> PixelVertex:
+        if i < len(self.trail):
+            return self.trail[i]
+        return PixelVertex(self.start.x,self.start.y)
 
     def _outline(self, r: PixelMarquee, mode: Int, x: Float32, y: Float32,
                  scale: Float32, light: UInt32, dark: UInt32, live: Bool = False):
-        var count = len(self.trail) if live else r.lasso.count()
+        var count = (len(self.trail)+Int(self.armed == SELECT_POLYGON and self.dragging)
+                     if live else r.lasso.count())
         if count < 2 and not r.active():
             return
         var left = x+Float32(r.left)*scale
@@ -525,7 +575,7 @@ struct MarqueeTool(Movable):
             if count:
                 h.path_begin()
                 for j in range(count):
-                    var point = self.trail[j] if live else r.lasso.point(j)
+                    var point = self._vertex(j) if live else r.lasso.point(j)
                     var u = x+Float32(point.x)*scale
                     var v = y+Float32(point.y)*scale
                     if j:
@@ -538,6 +588,29 @@ struct MarqueeTool(Movable):
                 h.stroke_ellipse(left,top,w,height,weight,color)
             else:
                 h.stroke_rounded_rect(left,top,w,height,0,weight,color)
+
+    def outline_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
+                         chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var polygon = self.armed == SELECT_POLYGON
+        var y = bottom-44
+        if polygon:
+            var half = (rail+4)/2
+            h.button(OUTLINE_BACK,left,y,half-4,44,"Remove point","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(OUTLINE_BACK,idle and self.corners() > 0,False)
+            h.button(OUTLINE_FINISH,left+half,y,half-4,44,"Finish outline","",h.STYLE_TOOL,accent,chrome,14)
+            h.control_state(OUTLINE_FINISH,idle and self.corners() >= 3,False)
+            y -= 50
+        var step = (rail+4)/3
+        h.button(SELECT_LASSO,left,y,step-4,44,"Lasso","",h.STYLE_TOOL,
+                 panel if polygon else accent,paper if polygon else chrome,14)
+        h.control_state(SELECT_LASSO,idle,not polygon)
+        h.button(SELECT_POLYGON,left+step,y,step-4,44,"Polygon","",h.STYLE_TOOL,
+                 accent if polygon else panel,chrome if polygon else paper,14)
+        h.control_state(SELECT_POLYGON,idle,polygon)
+        h.button(OUTLINE_CANCEL,left+2*step,y,step-4,44,"Cancel outline","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(OUTLINE_CANCEL,idle,False)
+        if self.region.active():
+            self.mode_controls(left,y-50,rail,idle,chrome,panel,paper,accent)
 
     def mode_controls(self, left: Float32, y: Float32, rail: Float32, idle: Bool,
                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
@@ -796,6 +869,8 @@ struct PixelTools(Movable):
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
     def panel_height(self) -> Float32:
+        if self.marquee.outlining():
+            return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50*Int(not self.bucket)
                        +50*Int(self.retouching()))
 
@@ -809,6 +884,9 @@ struct PixelTools(Movable):
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.marquee.outlining():
+            self.marquee.outline_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            return
         if not self.bucket:
             var y = bottom-height+8
             var pencil = self.pencil and not self.clone.active

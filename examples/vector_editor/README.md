@@ -115,6 +115,13 @@ to check the result. Each outline can contain up to 1,024 sampled points,
 with 4,096 across the selection. If Ink rejects a long or tangled outline,
 the previous selection stays intact. Add smaller sections instead.
 
+For straight edges, choose **Lasso** and then **Polygon**. Tap each corner
+or drag to position it before lifting the pen. **Remove point** and Undo
+step back one corner while Polygon is active. With three or more corners,
+choose **Finish outline** to close the shape. If the outline has no interior,
+remove a point and try again. **Cancel outline** or Escape between taps
+discards the draft and keeps the previous selection.
+
 To combine shapes, choose a selection tool again. Four buttons
 take the place of Feather until you finish the drag. **Replace** starts
 over. **Add** keeps the stronger coverage at each pixel, **Subtract**
