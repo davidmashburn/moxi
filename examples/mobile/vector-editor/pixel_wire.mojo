@@ -7,6 +7,8 @@ as an oversized run. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
+from moxi.pixel_channel import ChannelRef
+from moxi.pixel_mask_paint import MaskPaint
 from moxi.pixel_mask import LayerMask
 from moxi_vector.mask_runs import MASK_HEADER, MaskWriter, MaskReader, header
 from moxi_vector.pixel_runs import TILE_HEADER, RUN_HEADER, SAMPLES, write_tile, read_tiles, reserve_span, set_field
@@ -47,6 +49,8 @@ comptime DISCARD_MASK = UInt8(2)
 comptime ENABLE_MASK = UInt8(3)
 comptime DISABLE_MASK = UInt8(4)
 comptime APPLY_MASK = UInt8(5)
+comptime HIDE_MASK = UInt8(7)
+comptime REVEAL_MASK = UInt8(8)
 comptime INVERT_MASK = UInt8(6)
 
 
@@ -112,6 +116,55 @@ struct MaskChange(Movable):
         return self.data^
 
 
+def _is_paint(command: UInt8) -> Bool:
+    return command == HIDE_MASK or command == REVEAL_MASK
+
+
+def _brush(book: Studio, layer: Int, stroke: LayerMask, reveal: Bool) raises -> MaskPaint:
+    if (book.active or book.pixel_target >= 0 or not book.pixel_editable(layer)
+            or not stroke.enabled or not stroke.channel.tiles()):
+        raise Error("Invalid mask stroke or target")
+    var free = book.pixel_budget-book.pixel_bytes()-stroke.payload_bytes()
+    return MaskPaint(book.planes[book.layers[layer].plane].mask,stroke.channel,reveal,free)
+
+
+struct PaintChange(Movable):
+    """Store the local stroke opacity, independent of future brush settings."""
+    var _layer: Int
+    var _revision: UInt64
+    var _paint: MaskPaint
+    var _writer: MaskWriter
+    var _limit: Int
+    var data: List[UInt8]
+
+    def __init__(out self, book: Studio, layer: Int, stroke: ChannelRef, reveal: Bool,
+                 limit: Int = MAX_RECORD_BYTES) raises:
+        if not MASK_PREFIX+MASK_HEADER <= limit <= MAX_RECORD_BYTES:
+            raise Error("Invalid mask stroke record limit")
+        var mask = LayerMask(stroke)
+        self._paint = _brush(book,layer,mask,reveal)
+        self._writer = MaskWriter(mask)
+        self._limit = limit
+        self._revision = book.revision
+        self._layer = layer
+        self.data = [MASK_CHANGE,SRGB8_V1,UInt8(layer),REVEAL_MASK if reveal else HIDE_MASK]
+        header(self.data,mask)
+
+    def advance(mut self, tiles: Int) raises -> Bool:
+        var remaining = tiles
+        while remaining > 0 and self._writer.pending():
+            self._writer.write(self.data,self._limit)
+            remaining -= 1
+        return not self._writer.pending() and self._paint.advance(remaining)
+
+    def publish(deinit self, mut book: Studio) raises -> List[UInt8]:
+        if self._writer.pending():
+            raise Error("Incomplete mask stroke record")
+        if not book.paint_mask(self._layer,self._paint^,self._revision):
+            return List[UInt8]()
+        return self.data^
+
+
 def transform(layer: Int, kind: Int) raises -> List[UInt8]:
     if not 0 < layer < MAX_LAYERS or not turns.FLIP_X <= kind <= turns.RIGHT:
         raise Error("Invalid pixel transform")
@@ -173,6 +226,7 @@ struct LayerReader(Movable):
     var _cursor: Int
     var _remaining: Int
     var _apply: Optional[ApplyMask]
+    var _paint: Optional[MaskPaint]
     var _mask: Optional[MaskReader]
     var _patch: Optional[PixelPatch]
     var _revision: UInt64
@@ -184,6 +238,7 @@ struct LayerReader(Movable):
             raise Error("Invalid pixel record")
         var layer = Int(data[2])
         var free = book.pixel_budget-book.pixel_bytes()
+        self._paint = None
         self._apply = None
         self._mask = None
         self._patch = None
@@ -220,7 +275,7 @@ struct LayerReader(Movable):
             ref source = book.planes[book.layers[layer].plane]
             var command = data[3]
             self._cursor = MASK_PREFIX
-            if command == REPLACE_MASK:
+            if command == REPLACE_MASK or _is_paint(command):
                 self._mask = MaskReader(data,MASK_PREFIX,source.width,source.height,free)
                 self._cursor += MASK_HEADER
             elif command == APPLY_MASK and len(data) == MASK_PREFIX:
@@ -268,13 +323,23 @@ struct LayerReader(Movable):
             return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
         if self._apply:
             return self._apply.value().advance(book,TILES_PER_BLOCK)
+        if self._paint:
+            return self._paint.value().advance(TILES_PER_BLOCK)
         if self._mask:
             ref mask = self._mask.value()
             for _ in range(TILES_PER_BLOCK):
                 if not mask.pending():
                     break
                 self._cursor = mask.read(self._data,self._cursor)
-            return not mask.pending()
+            if mask.pending():
+                return False
+            if _is_paint(self._data[3]):
+                if self._revision != book.revision:
+                    raise Error("Stale mask stroke")
+                var stroke = self._mask.take().finish()
+                self._paint = _brush(book,layer,stroke,self._data[3] == REVEAL_MASK)
+                return False
+            return True
         var count = min(TILES_PER_BLOCK,self._remaining)
         if count and self._patch:
             ref patch = self._patch.value()
@@ -310,6 +375,9 @@ struct LayerReader(Movable):
                 if not self._mask or self._mask.value().pending():
                     raise Error("Incomplete or consumed layer mask")
                 book.set_mask(layer,self._mask.take().finish())
+            elif _is_paint(command):
+                if not self._paint or not book.paint_mask(layer,self._paint.take(),self._revision):
+                    raise Error("Incomplete or unchanged mask stroke")
             elif command == APPLY_MASK:
                 if not self._apply:
                     raise Error("Consumed layer mask transfer")

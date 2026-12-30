@@ -2,6 +2,7 @@
 from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_lasso import MaskRow, MASK_SPAN
+from .pixel_mask_paint import MaskDelta
 from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
@@ -218,6 +219,12 @@ struct PixelPlane(Movable):
     def payload_bytes(self) -> Int:
         return (self._buffers*TILE_BYTES + self._delta_bytes
                 + len(self._coverage)*TILE_SIDE*TILE_SIDE + self.mask.payload_bytes())
+
+    def _exchange_paint(mut self, mut delta: MaskDelta):
+        assert not self._editing
+        delta.exchange(self.mask)
+        for i in range(delta.count()):
+            self._changed(delta._entries[i].key)
 
     def _exchange_mask(mut self, mut other: LayerMask):
         """Owner has validated the mask and charged both sides of history."""

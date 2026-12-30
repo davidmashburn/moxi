@@ -32,6 +32,7 @@ from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_mask_paint import MaskDelta, MaskPaint
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE, MaskTransfer
 from moxi.compositing import BlendMode
@@ -290,7 +291,8 @@ comptime SET_MASK = -32
 comptime TOGGLE_MASK = -33
 comptime APPLY_MASK = -34
 comptime INVERT_MASK = -35
-comptime BEHIND_GROUP = INVERT_MASK
+comptime PAINT_MASK = -36
+comptime BEHIND_GROUP = PAINT_MASK
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -736,6 +738,8 @@ struct Studio(Movable):
     var planes: List[PixelPlane]
     var parked_planes: List[PixelPlane]
     var parked_cursor: Int
+    var parked_paint: List[MaskDelta]
+    var mask_paint_cursor: Int
     var parked_masks: List[LayerMask]
     var mask_cursor: Int
     var parked_bytes: Int
@@ -806,6 +810,8 @@ struct Studio(Movable):
         self.planes = List[PixelPlane]()
         self.parked_planes = List[PixelPlane]()
         self.parked_cursor = 0
+        self.parked_paint = List[MaskDelta]()
+        self.mask_paint_cursor = 0
         self.parked_masks = List[LayerMask]()
         self.mask_cursor = 0
         self.parked_bytes = 0
@@ -1000,6 +1006,23 @@ struct Studio(Movable):
             raise Error("Not enough memory for this layer mask")
         self._record_mask(layer,mask,operation)
 
+    def paint_mask(mut self, layer: Int, var brush: MaskPaint, revision: UInt64) raises -> Bool:
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
+                or self.revision != revision):
+            raise Error("Mask paint target changed")
+        var delta = brush^.finish(self.planes[self.layers[layer].plane].mask)
+        if not delta.count():
+            return False
+        if delta.payload_bytes() > self.pixel_budget-self.pixel_bytes():
+            raise Error("Not enough memory to retain this mask stroke")
+        self._record(PAINT_MASK)
+        self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
+        self.parked_bytes += delta.payload_bytes()
+        self.parked_paint.append(delta^)
+        self._restore_pixels(PAINT_MASK,False)
+        self.pixel_cursor += 1
+        return True
+
     def _record_mask(mut self, layer: Int, mask: LayerMask, operation: Int):
         self._record(operation)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
@@ -1030,6 +1053,13 @@ struct Studio(Movable):
             else:
                 mask.enabled = not mask.enabled
             plane._exchange_mask(mask)
+        elif operation == PAINT_MASK:
+            self.mask_paint_cursor -= Int(undoing)
+            ref delta = self.parked_paint[self.mask_paint_cursor]
+            var before = delta.payload_bytes()
+            self.planes[self.layers[self.current_layer].plane]._exchange_paint(delta)
+            self.parked_bytes += delta.payload_bytes()-before
+            self.mask_paint_cursor += Int(not undoing)
         elif operation == SET_MASK or operation == APPLY_MASK:
             self.mask_cursor -= Int(undoing)
             ref plane = self.planes[self.layers[self.current_layer].plane]
@@ -1094,6 +1124,8 @@ struct Studio(Movable):
         self.current_layer = layer
 
     def _discard_pixel_redo(mut self):
+        while len(self.parked_paint) > self.mask_paint_cursor:
+            self.parked_bytes -= self.parked_paint.pop().payload_bytes()
         while len(self.parked_masks) > self.mask_cursor:
             self.parked_bytes -= self.parked_masks.pop().payload_bytes()
         while len(self.parked_planes) > self.parked_cursor:
@@ -3213,7 +3245,8 @@ struct Studio(Movable):
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
-              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK or count == INVERT_MASK):
+              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK
+              or count == INVERT_MASK or count == PAINT_MASK):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
@@ -3333,7 +3366,8 @@ struct Studio(Movable):
                 self.refresh_bounds(slot)
             self.move_cursor += 1
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
-              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK or count == INVERT_MASK):
+              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK
+              or count == INVERT_MASK or count == PAINT_MASK):
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:
