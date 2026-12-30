@@ -266,12 +266,23 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                 values[j] = 255-values[j]
         return -1
 
-    def _single_row(self, x: Int, y: Int, n: Int, mut values: MaskRow):
-        if self.lasso.count():
+    def _single_row(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises:
+        if self.channel.active():
+            self.channel._row(x-Int(self.left),y-Int(self.top),self.feather,n,values)
+        elif self.lasso.count():
             self.lasso._row(x,y,self.feather,n,values)
+        elif not self.ellipse:
+            # The vertical overlap is constant across a rectangle row.
+            var r = Float64(self.feather)
+            var span = 2*r+1
+            var h = max(0.0,min(Float64(y)+1+r,self.bottom)-max(Float64(y)-r,self.top))
+            for i in range(n):
+                var p = Float64(x+i)
+                var w = max(0.0,min(p+1+r,self.right)-max(p-r,self.left))
+                values[i] = UInt8(Int(w*h*255/(span*span)+0.5))
         else:
             for i in range(n):
-                values[i] = self._inside(Float64(x+i),Float64(y))
+                values[i] = self._analytic(Float64(x+i),Float64(y))
 
     def coverage(self, x: Int, y: Int) -> UInt8:
         if not self.active():
@@ -293,6 +304,9 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                     or x-radius >= self.right or y-radius >= self.bottom):
                 return 0
             return self.lasso.coverage(x-radius,y-radius,2*radius+1)
+        return self._analytic(x,y)
+
+    def _analytic(self, x: Float64, y: Float64) -> UInt8:
         if self.feather:
             return self._soft(x,y)
         if x >= self.right or x+1 <= self.left or y >= self.bottom or y+1 <= self.top:
