@@ -22,6 +22,8 @@ package-dir = { "" = "python" }
 
 [tool.setuptools.packages.find]
 where = ["python"]
+# The optional math demonstrator runs from its checkout with a separate probe.
+include = ["moxi", "moxi.*"]
 
 [tool.setuptools.package-data]
 moxi = ["py.typed", "licenses/*.txt"]
