@@ -35,6 +35,56 @@ def address(plane: PixelPlane, x: Int) raises -> Int:
     return sink.address
 
 
+def check_trim() raises:
+    var source = PixelPlane(MAX_SIDE,MAX_SIDE-1,12*TILE_BYTES)
+    source.begin()
+    source.put(0,0,0x12345600)
+    source.put(MAX_SIDE-1,MAX_SIDE-2,0xAABBCC00)
+    assert source.commit()
+    var empty = turns.PixelTrim(source)
+    assert empty.advance(source,2)
+    var rejected = False
+    try:
+        _ = empty.bounds()
+    except:
+        rejected = True
+    assert rejected
+    source.begin()
+    source.put(64,67,0x00000001)
+    source.put(65,66,0xFF000080)
+    source.put(MAX_SIDE-2,MAX_SIDE-3,0x00000002)
+    assert source.commit()
+    var trim = turns.PixelTrim(source)
+    assert not trim.advance(source,1)
+    rejected = False
+    try:
+        _ = trim.bounds()
+    except:
+        rejected = True
+    assert rejected
+    assert trim.advance(source,source.tile_count()-1)
+    var box = trim.bounds()
+    assert box.x == 64 and box.y == 66 and box.right == MAX_SIDE-1 and box.bottom == MAX_SIDE-2
+    var single = PixelPlane(65,65,6*TILE_BYTES)
+    single.begin()
+    single.put(64,64,0xFFFFFF01)
+    assert single.commit()
+    var dot = turns.PixelTrim(single)
+    assert dot.advance(single,1)
+    box = dot.bounds()
+    assert box.x == 64 and box.y == 64 and box.right == 65 and box.bottom == 65
+    single.begin()
+    single.put(0,0,0x000000FF)
+    assert single.commit()
+    var full = turns.PixelTrim(single)
+    rejected = False
+    try:
+        _ = full.advance(single,2)
+    except:
+        rejected = True
+    assert rejected
+
+
 def check_crops() raises:
     var source = PixelPlane(195,133,16*TILE_BYTES)
     source.begin()
@@ -434,6 +484,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_trim()
     check_crops()
     check_turns()
     check_duplicate()

@@ -22,6 +22,36 @@ def crop_bounds(source: PixelPlane, selection: PixelMarquee) raises -> TileBound
                       Int(ceil(min(Float64(source.height),selection.bottom))))
 
 
+struct PixelTrim(Movable):
+    """Find a tight crop without visiting absent tiles or decoding colors."""
+    var _keys: List[Int]
+    var _cursor: Int
+    var _area: TileBounds
+
+    def __init__(out self, source: PixelPlane):
+        self._keys = source.stored_keys()
+        self._cursor = 0
+        self._area = TileBounds(source.width,source.height,0,0)
+
+    def advance(mut self, source: PixelPlane, tiles: Int) raises -> Bool:
+        for _ in range(tiles):
+            if self._cursor == len(self._keys):
+                break
+            source.include_visible(self._keys[self._cursor],self._area)
+            self._cursor += 1
+            if (not self._area.x and not self._area.y
+                    and self._area.right == source.width and self._area.bottom == source.height):
+                raise Error("No transparent margins to trim")
+        return self._cursor == len(self._keys)
+
+    def bounds(self) raises -> TileBounds:
+        if self._cursor != len(self._keys):
+            raise Error("Incomplete trim")
+        if not self._area.right:
+            raise Error("No visible pixels to trim")
+        return self._area
+
+
 struct PixelTransform(Movable):
     """Build each occupied destination tile at most once, from committed
     pixels. The caller keeps the source stable until the job is discarded.

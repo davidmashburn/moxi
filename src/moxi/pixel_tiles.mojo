@@ -716,6 +716,28 @@ struct PixelPlane(Movable):
             raise Error("Missing stored tile")
         return self._bounds(key)
 
+    def include_visible(self, key: Int, mut area: TileBounds) raises:
+        """Extend a half-open rectangle by all nonzero-alpha samples in one tile."""
+        var box = self.stored_bounds(key)
+        if (area.x <= box.x and area.y <= box.y
+                and area.right >= box.right and area.bottom >= box.bottom):
+            return
+        ref data = self._tiles[key][]
+        for y in range(box.y,box.bottom):
+            var row = (y-box.y)*TILE_SIDE*4+3
+            var left = 0
+            var end = box.right-box.x
+            while left < end and not data[row+left*4]:
+                left += 1
+            if left == end:
+                continue
+            while end > left+1 and not data[row+(end-1)*4]:
+                end -= 1
+            area.x = min(area.x,box.x+left)
+            area.y = min(area.y,y)
+            area.right = max(area.right,box.x+end)
+            area.bottom = max(area.bottom,y+1)
+
     def stored_row(self, key: Int, row: Int, mut colors: List[UInt32]) raises -> UInt64:
         """Snapshot a row against transparent black, preserving invisible RGB."""
         if not (0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):

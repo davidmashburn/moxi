@@ -43,6 +43,11 @@ choose **Apply transform** or **Cancel transform**. The operation moves
 the entire layer, including pixels beyond the page, without resampling.
 To turn just a selection, use **Copy to layer** first.
 
+With no selection, **Move layer → Trim** removes transparent margins from
+the active layer. Even a faint pixel counts toward the bounds. Hidden color
+in the removed margins returns with Undo. Check the new dimensions in the
+preview and choose **Apply transform** to keep them.
+
 To crop one layer, make a selection, open **Move layer** and tap **Crop**.
 Ink keeps the rectangular bounds of the selection, rounded outward to whole
 pixels and clipped to the layer. This also applies to an ellipse. Use

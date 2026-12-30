@@ -42,7 +42,8 @@ comptime ALIGNED = 926
 comptime COPY_SELECTION = 927
 comptime TURN = 928
 comptime LAST_TURN = TURN+turns.CROP
-comptime APPLY_TURN = LAST_TURN+1
+comptime TRIM = LAST_TURN+1
+comptime APPLY_TURN = TRIM+1
 comptime EFFECT = APPLY_TURN+1
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
@@ -121,6 +122,7 @@ def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
 
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
+    var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
     var fill: Optional[PixelFlood]
@@ -132,6 +134,7 @@ struct PixelJob(Movable):
         ref layer = book.layers[book.pixel_target]
         var x = Int(floor(point.x))-layer.origin.x
         var y = Int(floor(point.y))-layer.origin.y
+        self.trim = None
         self.turn = None
         self.extraction = None
         self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
@@ -140,6 +143,7 @@ struct PixelJob(Movable):
         self.writer = None
 
     def __init__(out self, book: Studio) raises:
+        self.trim = None
         self.turn = None
         self.extraction = None
         self.fill = None
@@ -149,6 +153,7 @@ struct PixelJob(Movable):
         self.writer = None
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
+        self.trim = None
         self.turn = None
         self.extraction = pixel_wire.SelectionCopy(book,region)
         self.fill = None
@@ -156,19 +161,27 @@ struct PixelJob(Movable):
         self.ready = False
         self.writer = None
 
-    def __init__(out self, book: Studio, kind: Int, region: PixelMarquee) raises:
+    def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        var box = TileBounds(0,0,0,0)
-        if kind == turns.CROP:
-            box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
-        self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
+        if command == TRIM:
+            if region.active():
+                raise Error("Deselect before trimming the whole layer")
+            self.trim = turns.PixelTrim(source)
+            self.turn = None
+        else:
+            self.trim = None
+            var kind = Int(command)-TURN
+            var box = TileBounds(0,0,0,0)
+            if kind == turns.CROP:
+                box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
+            self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
         self.extraction = None
         self.fill = None
         self.effect = None
         self.ready = False
         self.writer = None
-        if not self.preview_origin(layer.origin).valid():
+        if self.turn and not self.preview_origin(layer.origin).valid():
             raise Error("Move this layer closer to the page first")
 
     def preview_origin(self, var origin: PixelOrigin) -> PixelOrigin:
@@ -185,9 +198,11 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.trim and not self.turn:
+            return "Finding visible pixels…"
         if self.turn:
             ref turn = self.turn.value()
-            var label = String("Preview · " if self.ready else "Preparing · ",transform_label(turn.kind))
+            var label = String("Preview · " if self.ready else "Preparing · ","Trim" if self.trim else transform_label(turn.kind))
             if turn.kind == turns.CROP:
                 label += String(" ",turn.result.width," × ",turn.result.height)
             return label^
@@ -239,6 +254,12 @@ struct PixelJob(Movable):
                 if self.turn.value().advance(book.planes[plane],ENCODE_TILES):
                     self.ready = True
                     break
+            elif self.trim:
+                if self.trim.value().advance(book.planes[plane],ENCODE_TILES):
+                    self.turn = turns.PixelTransform(book.planes[plane],turns.CROP,
+                        book.pixel_budget-book.pixel_bytes(),self.trim.value().bounds())
+                    if not self.preview_origin(book.layers[book.pixel_target].origin).valid():
+                        raise Error("Move this layer closer to the page first")
             elif self.extraction:
                 if self.extraction.value().advance(book,ENCODE_TILES):
                     # Release the source transaction before adding a layer.
@@ -478,24 +499,26 @@ struct PixelTools(Movable):
         h.rect(left-8,bottom-TURN_HEIGHT,rail+16,TURN_HEIGHT+6,12,chrome)
         if self.job:
             ref job = self.job.value()[]
-            origin = job.preview_origin(origin)
+            if job.turn:
+                origin = job.preview_origin(origin)
             var half = (rail+4)/2
             h.button(STOP_JOB,left,bottom-44,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(STOP_JOB,True,False)
             h.button(APPLY_TURN,left+half,bottom-44,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(APPLY_TURN,job.ready,False)
         else:
-            var crop = self.marquee.region.active() and not self.marquee.region.inverted
-            var last = turns.CROP if crop else turns.RIGHT
+            var active = self.marquee.region.active()
+            var last = turns.RIGHT if active and self.marquee.region.inverted else turns.CROP
             var cell_width = (rail+4)/Float32(last+1)
             var enabled = idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0
             for kind in range(turns.FLIP_X,last+1):
-                var id = Int32(TURN+kind)
+                var trim = kind == turns.CROP and not active
+                var id = Int32(TRIM if trim else TURN+kind)
                 var icon = ""
                 if cell_width < 98 and (kind == turns.LEFT or kind == turns.RIGHT):
                     icon = icons.ROTATE_LEFT if kind == turns.LEFT else icons.ROTATE_RIGHT
                 h.button(id,left+Float32(kind)*cell_width,bottom-44,cell_width-4,44,
-                         transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
+                         "Trim" if trim else transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,enabled,False)
         var cell = min(Float32(104),rail*0.23)
         h.text(2,left,bottom+8,rail-2*cell-4,44,String("X ",origin.x,"   Y ",origin.y),14,color=paper)
