@@ -3,6 +3,7 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
+from edge_tools import EdgePanel
 from scale_tools import ScaleSettings
 import level_tools
 from curve_tools import CurvePanel
@@ -80,6 +81,7 @@ comptime SELECT_COLOR = OUTLINE_CANCEL+1
 comptime SELECT_CONNECTED = SELECT_COLOR+1
 comptime SELECT_THRESHOLD = SELECT_CONNECTED+1
 comptime SELECT_ALPHA = 1002
+comptime EDGES = SELECT_ALPHA+1
 comptime EXACT = gradients.SPREAD+1
 comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
@@ -173,12 +175,29 @@ def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
     return String(effect.amount,"°" if effect.kind == adjust.HUE else "" if effect.kind == adjust.THRESHOLD else "%")
 
 
+def display_mask(mut image: MaskPreview, region: PixelMarquee, x: Float32, y: Float32, scale: Float32,
+                 left: Float64, top: Float64, right: Float64, bottom: Float64) -> Bool:
+    image.prepare(region,max(0,Int(floor(left))),max(0,Int(floor(top))),
+                  Int(ceil(right)),Int(ceil(bottom)))
+    if not image.width:
+        return False
+    if not image.ready():
+        var deadline = Int(perf_counter_ns())+MASK_FRAME_NS
+        while not image.advance(1):
+            if Int(perf_counter_ns()) >= deadline:
+                return True
+    h.bitmap_bytes(image.pixels,image.width,image.height,
+                   x+Float32(image.left)*scale,y+Float32(image.top)*scale,
+                   Float32(image.span_x)*scale,Float32(image.span_y)*scale)
+    return False
+
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
     var scale: Optional[ScaleSettings]
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
+    var edges: Optional[EdgePanel]
     var search: Optional[ColorSelection]
     var gradient: Optional[PixelGradient]
     var fill: Optional[PixelFlood]
@@ -188,34 +207,12 @@ struct PixelJob(Movable):
     var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
 
-    def __init__(out self, book: Studio, ramp: GradientRamp) raises:
+    def __init__(out self):
         self.trim = None
         self.turn = None
         self.extraction = None
         self.fill = None
         self.search = None
-        self.effect = None
-        self.ready = False
-        self.writer = None
-        self.scale = None
-        self.level_channel = levels.RGB
-        self.curves = None
-        self.gradient = PixelGradient(book.planes[book.layers[book.pixel_target].plane],ramp)
-
-    def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int,
-                 selection: Int32 = NO_MARQUEE) raises:
-        ref layer = book.layers[book.pixel_target]
-        var x = Int(floor(point.x))-layer.origin.x
-        var y = Int(floor(point.y))-layer.origin.y
-        self.trim = None
-        self.turn = None
-        self.extraction = None
-        self.fill = None
-        self.search = None
-        if selection == SELECT_COLOR or selection == SELECT_CONNECTED:
-            self.search = ColorSelection(book.planes[layer.plane],x,y,selection == SELECT_CONNECTED,tolerance)
-        else:
-            self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
         self.effect = None
         self.ready = False
         self.writer = None
@@ -223,73 +220,68 @@ struct PixelJob(Movable):
         self.level_channel = levels.RGB
         self.curves = None
         self.gradient = None
+        self.edges = None
+
+    def __init__(out self, region: PixelMarquee, width: Float32, height: Float32) raises:
+        self = Self()
+        self.edges = EdgePanel(region,width,height)
+
+    def __init__(out self, book: Studio, ramp: GradientRamp) raises:
+        self = Self()
+        self.gradient = PixelGradient(book.planes[book.layers[book.pixel_target].plane],ramp)
+
+    def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int,
+                 selection: Int32 = NO_MARQUEE) raises:
+        self = Self()
+        ref layer = book.layers[book.pixel_target]
+        var x = Int(floor(point.x))-layer.origin.x
+        var y = Int(floor(point.y))-layer.origin.y
+        if selection == SELECT_COLOR or selection == SELECT_CONNECTED:
+            self.search = ColorSelection(book.planes[layer.plane],x,y,selection == SELECT_CONNECTED,tolerance)
+        else:
+            self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
 
     def __init__(out self, book: Studio, select_alpha: Bool = False) raises:
-        self.trim = None
-        self.turn = None
-        self.extraction = None
-        self.fill = None
-        self.search = None
-        self.effect = None
+        self = Self()
         ref plane = book.planes[book.layers[book.pixel_target].plane]
         if select_alpha:
             self.search = ColorSelection(plane)
         else:
             self.effect = adjust.PixelAdjustment(plane,adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
-        self.ready = False
-        self.writer = None
-        self.scale = None
-        self.level_channel = levels.RGB
-        self.curves = None
-        self.gradient = None
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
-        self.trim = None
-        self.turn = None
+        self = Self()
         self.extraction = pixel_wire.SelectionCopy(book,region)
-        self.fill = None
-        self.search = None
-        self.effect = None
-        self.ready = False
-        self.writer = None
-        self.scale = None
-        self.level_channel = levels.RGB
-        self.curves = None
-        self.gradient = None
 
     def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
+        self = Self()
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        if command == SCALE:
-            self.trim = None
-            self.turn = None
-        elif command == TRIM:
+        if command == TRIM:
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
             self.trim = turns.PixelTrim(source)
-            self.turn = None
-        else:
-            self.trim = None
+        elif command != SCALE:
             var kind = Int(command)-TURN
             var box = TileBounds(0,0,0,0)
             if kind == turns.CROP:
                 box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
             self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
-        self.extraction = None
-        self.fill = None
-        self.search = None
-        self.effect = None
-        self.ready = False
-        self.writer = None
-        self.scale = None
-        self.level_channel = levels.RGB
-        self.curves = None
-        self.gradient = None
         if command == SCALE:
             self.scale = ScaleSettings(source.width,source.height)
             self.rescale(book)
         if self.turn and not self.preview_origin(layer.origin).valid():
             raise Error("Move this layer closer to the page first")
+
+    def apply_edges(mut self, mut book: Studio, mut marquee: MarqueeTool) -> Bool:
+        ref edges = self.edges.value()
+        if not edges.displayed:
+            return False
+        marquee.region = edges.region
+        marquee.preview = MaskPreview()
+        swap(marquee.preview.value(),edges.preview)
+        book.cancel_pixels()
+        return True
 
     def change_scale(mut self, book: Studio, id: Int32, value: Float32) raises:
         ref source = book.planes[book.layers[book.pixel_target].plane]
@@ -325,6 +317,8 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.edges:
+            return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.scale:
             if not self.turn:
                 return "Scale · Original size"
@@ -366,6 +360,10 @@ struct PixelJob(Movable):
             self.effect = adjust.PixelAdjustment(plane,adjust.CURVES,0,curves=self.curves.value().spec)
 
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
+        if self.edges:
+            if self.edges.value().change(id,value):
+                self.ready = False
+            return
         if (not self.effect and not self.gradient) or self.writer:
             return
         if self.curves and self.curves.value().dragging:
@@ -428,8 +426,12 @@ struct PixelJob(Movable):
             return False
         var deadline = Int(perf_counter_ns())+budget
         var plane = book.layers[book.pixel_target].plane
-        for _ in range(MAX_BATCHES):
-            if self.turn:
+        for _ in range(MAX_BATCHES*4 if self.edges else MAX_BATCHES):
+            if self.edges:
+                if self.edges.value().advance():
+                    self.ready = True
+                    break
+            elif self.turn:
                 if self.turn.value().advance(book.planes[plane],ADJUST_TILES if self.scale else ENCODE_TILES):
                     self.ready = True
                     break
@@ -479,7 +481,9 @@ struct PixelJob(Movable):
 
     def controls(mut self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        if self.gradient:
+        if self.edges:
+            self.edges.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+        elif self.gradient:
             tool.preview(left,bottom,rail,not self.writer and not tool.axis.dragging(),chrome,panel,paper,accent)
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
@@ -512,6 +516,7 @@ struct PixelJob(Movable):
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging()
+                        and (not self.edges or self.edges.value().displayed)
                         and not (self.curves and self.curves.value().dragging),False)
 
 
@@ -635,20 +640,7 @@ struct MarqueeTool(Movable):
                   left: Float64, top: Float64, right: Float64, bottom: Float64) -> Bool:
         if not self.preview or self.dragging or self.corners():
             return False
-        ref image = self.preview.value()
-        image.prepare(self.region,max(0,Int(floor(left))),max(0,Int(floor(top))),
-                      Int(ceil(right)),Int(ceil(bottom)))
-        if not image.width:
-            return False
-        if not image.ready():
-            var deadline = Int(perf_counter_ns())+MASK_FRAME_NS
-            while not image.advance(1):
-                if Int(perf_counter_ns()) >= deadline:
-                    return True
-        h.bitmap_bytes(image.pixels,image.width,image.height,
-                       x+Float32(image.left)*scale,y+Float32(image.top)*scale,
-                       Float32(image.span_x)*scale,Float32(image.span_y)*scale)
-        return False
+        return display_mask(self.preview.value(),self.region,x,y,scale,left,top,right,bottom)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, light: UInt32, dark: UInt32):
         var drawing = self.dragging or self.corners() > 0
@@ -1078,7 +1070,9 @@ struct PixelTools(Movable):
             h.button(SHOW_MASK,left+rail-64,bottom-144,64,44,"Mask","",h.STYLE_TOOL,
                      accent if masked else panel,chrome if masked else paper,14)
             h.control_state(SHOW_MASK,idle,masked)
-            h.slider(FEATHER,left+118,bottom-144,rail-190,44,"Feather radius",
+            h.button(EDGES,left+rail-134,bottom-144,66,44,"Edges","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(EDGES,idle and editable,False)
+            h.slider(FEATHER,left+118,bottom-144,rail-258,44,"Feather radius",
                      Float32(radius)/MAX_FEATHER,accent,panel)
             h.control_state(FEATHER,idle,False)
         var width = Float32(106 if rail >= 530 else 44) if self.marquee.region.active() else Float32(0)
