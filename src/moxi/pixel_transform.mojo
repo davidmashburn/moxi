@@ -18,8 +18,8 @@ comptime _STRIDE = MAX_SIDE//TILE_SIDE
 
 def crop_bounds(source: PixelPlane, selection: PixelMarquee) raises -> TileBounds:
     """Intersect the outward-rounded selection bounds with this layer."""
-    if not selection.active() or selection.inverted:
-        raise Error("Select the area to keep before cropping")
+    if not selection.can_crop():
+        raise Error("Crop requires one non-inverted selection")
     var r = Float64(selection.feather)
     return TileBounds(Int(floor(max(0.0,selection.left-r))),Int(floor(max(0.0,selection.top-r))),
                       Int(ceil(min(Float64(source.width),selection.right+r))),
