@@ -354,8 +354,11 @@ struct PixelJob(Movable):
         book.cancel_pixels()
         book.begin_pixels(book.current_layer,region)
         self.ready = False
-        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
-                                             adjust.CURVES,0,curves=self.curves.value().spec)
+        ref plane = book.planes[book.layers[book.pixel_target].plane]
+        if self.effect.value().kind == adjust.CURVES:
+            self.effect.value().remap(plane,curves=self.curves.value().spec)
+        else:
+            self.effect = adjust.PixelAdjustment(plane,adjust.CURVES,0,curves=self.curves.value().spec)
 
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
         if (not self.effect and not self.gradient) or self.writer:
@@ -379,8 +382,9 @@ struct PixelJob(Movable):
         if kind == adjust.LEVELS and level_tools.CHANNEL <= Int(id) < level_tools.RESET:
             self.level_channel = Int(id)-level_tools.CHANNEL
             return
-        if kind == adjust.LEVELS and level_tools.RESET <= Int(id) <= level_tools.HIGH:
-            if not level_tools.change(spec,self.level_channel,id,value):
+        if kind == adjust.LEVELS and (level_tools.RESET <= Int(id) <= level_tools.HIGH
+                                      or id == level_tools.STRETCH):
+            if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
         elif id == STRENGTH and kind != adjust.LEVELS:
@@ -407,7 +411,11 @@ struct PixelJob(Movable):
         book.cancel_pixels()
         book.begin_pixels(book.current_layer,region)
         self.ready = False
-        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],kind,amount,spec)
+        ref plane = book.planes[book.layers[book.pixel_target].plane]
+        if kind == adjust.LEVELS and self.effect.value().kind == kind:
+            self.effect.value().remap(plane,spec)
+        else:
+            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec)
 
     def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
                 budget: Int) raises -> Bool:
@@ -469,9 +477,11 @@ struct PixelJob(Movable):
         if self.gradient:
             tool.preview(left,bottom,rail,not self.writer and not tool.axis.dragging(),chrome,panel,paper,accent)
         elif self.curves:
-            self.curves.value().controls(not self.writer,left,bottom,rail,chrome,panel,paper,accent)
+            self.curves.value().controls(self.effect.value().histogram,not self.writer,
+                                         left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.LEVELS:
-            level_tools.controls(self.effect.value().levels,self.level_channel,not self.writer,
+            level_tools.controls(self.effect.value().levels,self.level_channel,self.effect.value().histogram,
+                                 not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
