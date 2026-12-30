@@ -187,6 +187,22 @@ coverage at the edges. Fill cannot cross unselected pixels. Sampling and
 vector edits still work anywhere. The outline is a temporary guide and
 disappears when you reopen the drawing. PNG exports the entire page.
 
+To keep a selection for later, open **Layers** on a pixel layer and
+choose **Save selection**. Tap **Selection 1/8** to cycle through eight
+slots shared by the drawing. An occupied slot shows **Overwrite**.
+On smaller screens look for **Slot**, **Save** and **Update**. You can
+save while a layer is locked. The slot records coverage on the page,
+including soft edges, independently of layer positions and masks.
+
+**Recall** shows the selection in red mask view. **Set** replaces the
+current selection. To combine with an existing selection, tap **Set**
+to cycle through **Add**, **Subtract** and **Intersect** before recalling.
+The current Feather setting applies to all shapes in a combination.
+**Clear slot** removes the saved copy and leaves the active selection
+alone. Saving, overwriting and clearing each take one undo step. Recall
+changes only the active selection. Use editable SVG to keep saved slots
+across sessions. They never appear in printed or exported artwork.
+
 To hide pixels without erasing them, make a selection and open **Layers**.
 In the **Layer mask** row, choose **From selection** (**Selection** on a
 phone). Ink keeps the selected part visible and hides the rest. A soft

@@ -3178,22 +3178,24 @@ def exercise(page, args):
     nib_value("Feather radius",1)
     click("Layers, layer 2")
 
-    def cancel_mask(action):
-        page.evaluate("""() => {
+    def cancel_mask(action, label="Cancel mask"):
+        page.evaluate("""label => {
             delete window.resumeMask;
             const frame = window.requestAnimationFrame;
             window.requestAnimationFrame = callback => frame.call(window,time => {
-                if (document.querySelector('[title="Cancel mask"]')) {
+                if (document.querySelector('[title="'+label+'"]')) {
                     window.requestAnimationFrame = frame;
                     window.resumeMask = () => requestAnimationFrame(callback);
                 } else callback(time);
             });
-        }""")
+        }""",label)
         click(action)
         page.wait_for_function("!!window.resumeMask",polling=10)
-        click("Cancel mask")
+        click(label)
         page.evaluate("window.resumeMask()")
 
+    cancel_mask("Save selection","Cancel save")
+    expect(button("Recall")).to_be_disabled()
     cancel_mask("From selection")
     expect(button("From selection")).to_be_enabled()
     expect_red((175,240,32,32),(320,240,228,231))
@@ -3392,6 +3394,75 @@ def exercise(page, args):
     click("Done","Layers, layer 2","Disable")
     expect_red(*unmasked)
     print("Passed layer masks, inversion, application, cancellation, replay, SVG, move and selection")
+
+    # Frozen slots stay on the page even if the layer that supplied the
+    # selection moves. Recalling through a layer lock cannot change the art.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    original_pixels = export()
+    click("Layers, layer 2")
+    for command in ("Save selection","Recall","Clear slot","Set"):
+        expect(button(command)).to_be_disabled()
+    click("Layers, layer 2","Pixel brush","Rectangle")
+    drag(132,180,218,316)
+    nib_value("Feather radius",0.25)
+    click("Layers, layer 2","Lock","Save selection")
+    expect(button("Overwrite")).to_be_enabled()
+    expect(button("Recall")).to_be_enabled()
+    expect_red(*unmasked)
+    click("Selection 1/8")
+    expect(button("Recall")).to_be_disabled()
+    click("Save selection","Clear slot")
+    expect(button("Recall")).to_be_disabled()
+    click("Undo")
+    expect(button("Recall")).to_be_enabled()
+    click("Redo")
+    expect(button("Recall")).to_be_disabled()
+    click("Unlock")
+    reload()
+    expect_red(*unmasked)
+    assert export() == original_pixels
+    saved_slots = export("saved-selections",MIXED_EDITABLE)
+    load(saved_slots,"Pixels · Layer 2")
+    assert export(title=MIXED_EDITABLE) == saved_slots
+    click("Move layer")
+    drag(160,240,260,240)
+    click("Move layer","Layers, layer 2","Recall")
+    expect(button("Mask")).to_have_attribute("aria-pressed","true")
+    click("Mask","Pixel brush","Red")
+    drag(110,240,350,240)
+    expect_red((132,240,100,150),(175,240,210,210),(275,240,32,32))
+    reload()
+    expect_red((132,240,100,150),(175,240,210,210),(275,240,32,32))
+    load(saved_slots,"Pixels · Layer 2")
+    click("Pixel brush","Rectangle")
+    drag(224,180,276,316)
+    click("Layers, layer 2")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    click("Set","Add","Subtract")
+    expect(button("Intersect")).to_be_enabled()
+    capture("saved-selections-compact")
+    click("Intersect","Set")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    capture("saved-selections-add")
+    click("Recall","Mask","Layers, layer 2","From selection")
+    expect_red((80,240,253,255),(175,240,32,32),(240,240,32,32),(320,240,235,235))
+    click("Discard","Overwrite")
+    expect(page.get_by_text("Stored selection 1",exact=True)).to_be_visible()
+    reload()
+    click("Layers, layer 2","Recall","Mask","Layers, layer 2","From selection")
+    expect_red((80,240,253,255),(175,240,32,32),(240,240,32,32),(320,240,235,235))
+    # Use an overlapping box to distinguish subtraction from intersection.
+    for cycle, left, right in [(("Set","Add"),28,32),(("Set","Add","Subtract"),32,28)]:
+        load(saved_slots,"Pixels · Layer 2")
+        click("Pixel brush","Rectangle")
+        drag(160,180,276,316)
+        click("Layers, layer 2",*cycle,"Recall","Mask","Layers, layer 2","From selection")
+        expect_red((175,240,left,left),(240,240,right,right))
+    print("Passed selection slots, locked save, recovery, SVG, page origin and all recall modes")
 
     # Selection edges always restart from the original shape. Previewing,
     # canceling and applying the mask must never commit a pixel edit.

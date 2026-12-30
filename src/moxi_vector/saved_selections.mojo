@@ -36,6 +36,9 @@ struct SavedSelections(Movable):
         self._bytes = 0
         self.count = 0
 
+    def occupied(self, slot: Int) -> Bool:
+        return 0 <= slot < len(self._slots) and self._slots[slot].active()
+
     def get(self, slot: Int) raises -> ChannelRef:
         if not 0 <= slot < SELECTION_SLOTS:
             raise Error("Invalid selection slot")

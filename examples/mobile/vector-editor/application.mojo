@@ -1,5 +1,6 @@
 """Portable native ink workspace. App state belongs to one document window."""
 import gradient_tools as gradients
+import selection_tools as slots
 import mask_tools as masks
 import pixel_tools as pixels
 import pixel_wire
@@ -778,6 +779,10 @@ struct App(h.HostedApp):
             try:
                 var previous = self.studio.current_layer
                 if self.pixel.job.value()[].advance(self.studio,self.journal,self.pixel.marquee,INTERACTIVE_NS):
+                    if self.pixel.job.value()[].saved and self.journal.admission == log.ADMITTED and self.journal.writable():
+                        var slot = self.pixel.job.value()[].saved.value().slot
+                        self.status = String("Stored selection " if self.studio.selections.occupied(slot)
+                                             else "Cleared selection ",slot+1)
                     # Mask strokes already damage just the touched tiles.
                     if self.pixel.job.value()[].mask and self.pixel.mask_layer < 0:
                         self.layer_epoch += 1
@@ -1074,7 +1079,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.pixel.job or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -2575,14 +2580,17 @@ struct App(h.HostedApp):
         var pos = self.studio.order.position(index)
         var extra = Float32(0)
         if self.on_pixels():
-            extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask)
+            extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask)+slots.ROW
         self.layers_top = y-108-extra
         h.rect(left-8, self.layers_top, rail+16, 212+extra, 12, CHROME)
         if self.on_pixels():
-            if self.pixel.job and self.pixel.job.value()[].mask:
-                h.button(pixels.STOP_JOB,left,y-100-extra,rail,44,"Cancel mask","",h.STYLE_TOOL,ACCENT,CHROME,14)
+            if self.pixel.job and (self.pixel.job.value()[].mask or self.pixel.job.value()[].saved):
+                var label = "Cancel save" if self.pixel.job.value()[].saved else "Cancel mask"
+                h.button(pixels.STOP_JOB,left,y-100-extra,rail,44,label,"",h.STYLE_TOOL,ACCENT,CHROME,14)
                 h.control_state(pixels.STOP_JOB,True,False)
             else:
+                self.pixel.slots.controls(self.studio.selections,self.pixel.marquee.region.active(),
+                    idle,self.journal.writable(),left,y-100-slots.ROW,rail,PANEL,PAPER,ACCENT,CHROME)
                 masks.controls(self.studio.planes[self.studio.layers[index].plane].mask,
                                self.pixel.marquee.region.active(),idle,
                                idle and self.journal.writable() and self.studio.pixel_editable(index),
@@ -2672,6 +2680,7 @@ struct App(h.HostedApp):
         var style = self.studio.layers[index].style
         if id == LAYERS:
             self.showing_brushes = False
+            self.pixel.slots.reset_mode()
             self.showing_layers = not self.showing_layers
             return
         if id == RELEASE:
@@ -2893,7 +2902,7 @@ struct App(h.HostedApp):
             self.status = String(error)
 
     def busy(self) -> Bool:
-        return (self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
+        return (Bool(self.pixel.job) or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
                 or self.nodes.active or self.selection.active or Bool(self.tracing) or self.choosing_match or Bool(self.matching) or Bool(self.transform_draft)
                 or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
@@ -4112,6 +4121,29 @@ struct App(h.HostedApp):
                     self.pixel.close()
                     self.status = "Moxi Ink"
                     return
+            if self.showing_layers and slots.NEXT <= Int(id) <= slots.CLEAR:
+                try:
+                    if id == slots.NEXT or id == slots.MODE:
+                        self.pixel.slots.cycle(id)
+                    elif id == slots.RECALL:
+                        var selected = self.pixel.slots.recall(self.studio.selections,self.pixel.marquee.region)
+                        self.pixel.close()
+                        self.pixel.marquee.region = selected
+                        self.pixel.marquee.preview = pixels.MaskPreview()
+                        self.pixel.panel = True
+                        self.showing_layers = False
+                        self.eraser.selected = False
+                    elif self.journal.writable():
+                        self.export_job.cancel()
+                        self.raster.cancel()
+                        var save = slots.SelectionJob(self.studio,self.pixel.slots.slot,self.pixel.marquee.region,
+                                                       self.page.width,self.page.height,id == slots.CLEAR)
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(save^))
+                    self.status = "Moxi Ink"
+                except error:
+                    self.pixel.abort(self.studio)
+                    self.status = String(error)
+                return
             if self.showing_layers and id == masks.PAINT:
                 var layer = self.studio.current_layer
                 if (self.journal.writable() and self.studio.pixel_editable(layer)
@@ -5911,6 +5943,8 @@ struct App(h.HostedApp):
             var action = kind == h.ACTION or kind == h.SEMANTIC_ACTION
             if (action and id == pixels.STOP_JOB) or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE):
                 self.cancel()
+            elif self.pixel.job.value()[].saved:
+                return
             elif (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves) and (
                     kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
                     or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):

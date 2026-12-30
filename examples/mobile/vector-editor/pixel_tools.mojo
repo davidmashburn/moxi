@@ -3,6 +3,7 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
+from selection_tools import SelectionJob, SelectionSlots
 import mask_tools as masks
 from edge_tools import EdgePanel
 from scale_tools import ScaleSettings
@@ -198,6 +199,7 @@ struct PixelJob(Movable):
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
+    var saved: Optional[SelectionJob]
     var mask: Optional[masks.MaskJob]
     var edges: Optional[EdgePanel]
     var search: Optional[ColorSelection]
@@ -222,6 +224,7 @@ struct PixelJob(Movable):
         self.level_channel = levels.RGB
         self.curves = None
         self.gradient = None
+        self.saved = None
         self.mask = None
         self.edges = None
 
@@ -255,6 +258,10 @@ struct PixelJob(Movable):
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
         self = Self()
         self.extraction = pixel_wire.SelectionCopy(book,region)
+
+    def __init__(out self, var saved: SelectionJob):
+        self = Self()
+        self.saved = saved^
 
     def __init__(out self, var stroke: pixel_wire.PaintChange):
         self = Self()
@@ -327,6 +334,8 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.saved:
+            return String("Saving selection ",self.saved.value().slot+1,"…")
         if self.mask:
             if self.mask.value().transfer:
                 return "Applying layer mask…"
@@ -439,6 +448,13 @@ struct PixelJob(Movable):
         if self.ready:
             return False
         var deadline = Int(perf_counter_ns())+budget
+        if self.saved:
+            for _ in range(MAX_BATCHES):
+                if self.saved.value().advance(book,journal,ENCODE_TILES):
+                    return True
+                if Int(perf_counter_ns()) >= deadline:
+                    break
+            return False
         var plane = book.layers[book.pixel_target].plane
         for _ in range(MAX_BATCHES*4 if self.edges else MAX_BATCHES):
             if self.edges:
@@ -852,6 +868,7 @@ struct CloneTool(ImplicitlyCopyable):
 
 
 struct PixelTools(Movable):
+    var slots: SelectionSlots
     var mask_layer: Int
     var reveal: Bool
     var stroke_reveal: Bool
@@ -884,6 +901,7 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.slots = SelectionSlots()
         self.mask_layer = -1
         self.reveal = False
         self.stroke_reveal = False
