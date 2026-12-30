@@ -2891,7 +2891,7 @@ struct App(h.HostedApp):
                 self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter)
                 return True
             except error:
-                self.studio.cancel_pixels()
+                self.pixel.abort(self.studio)
                 self.status = String(error)
                 return False
         if self.guides.armed() and self.showing_brushes:
