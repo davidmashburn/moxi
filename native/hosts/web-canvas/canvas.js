@@ -265,18 +265,87 @@ function createPainter(controls,read,api) {
     ctx.save(); ctx.globalAlpha = opacity; ctx.fillStyle = gradient;
     ctx.fillRect(x,y,w,h); ctx.restore();
   }
-  let raster;
-  return {push,pop,surface,linear_gradient,
+  let raster, border;
+  function upload(ptr,count,pw,ph,pad=false) {
+    if (pw<=0 || ph<=0 || count!==pw*ph*4 || count>64*1024*1024) return false;
+    // Rewriting a GPU-backed source immediately after drawImage can
+    // substitute a later tile on WebKit. Keep only this upload buffer
+    // CPU-backed. The drawing destination retains its normal acceleration.
+    const width=pad ? pw+2 : pw, height=pad ? ph+2 : ph;
+    if (!raster || raster.canvas.width!==width || raster.canvas.height!==height)
+      raster=surface(width,height,{willReadFrequently:true});
+    const pixels=new Uint8ClampedArray(api.memory.buffer,Number(ptr),count);
+    if (pad) {
+      // At an exact edge tie the inverse transform can land at pw or
+      // ph. Extend the edge texels so it cannot wrap to the far edge.
+      if (!border || border.width!==width || border.height!==height)
+        border=new ImageData(width,height);
+      const data=border.data, stride=width*4;
+      for (let j=0;j<ph;j++) {
+        const row=(j+1)*stride;
+        data.set(pixels.subarray(j*pw*4,(j+1)*pw*4),row+4);
+        data.copyWithin(row,row+4,row+8);
+        data.copyWithin(row+stride-4,row+stride-8,row+stride-4);
+      }
+      data.copyWithin(0,stride,2*stride);
+      data.copyWithin((ph+1)*stride,ph*stride,(ph+1)*stride);
+      raster.putImageData(border,0,0);
+    } else {
+      raster.putImageData(new ImageData(pixels,pw,ph),0,0);
+    }
+    return true;
+  }
+  function bitmap_tile(ptr,count,pw,ph,x,y,right,bottom) {
+    const m=ctx.getTransform(), {a,b,c,d,e,f}=m;
+    const aligned=(!b && !c) || (!a && !d);
+    if (right<=x || bottom<=y || !upload(ptr,count,pw,ph,!aligned)) return;
+    const w=right-x, h=bottom-y;
+    ctx.save();
+    if (aligned) {
+      // Round the same two device coordinates on both sides of each
+      // edge. Keep the ordinary, unrotated case on the drawImage path.
+      const sx=a||b, sy=d||c, tx=a ? e : f, ty=d ? f : e;
+      const x0=Math.round(x*sx+tx), x1=Math.round(right*sx+tx);
+      const y0=Math.round(y*sy+ty), y1=Math.round(bottom*sy+ty);
+      if (x1!==x0 && y1!==y0) {
+        ctx.imageSmoothingEnabled=Math.abs(x1-x0)<pw || Math.abs(y1-y0)<ph;
+        ctx.drawImage(raster.canvas,(x0-tx)/sx,(y0-ty)/sy,(x1-x0)/sx,(y1-y0)/sy);
+      }
+    } else {
+      // Canvas antialiases even opaque image edges independently. At
+      // arbitrary angles fill complete device samples inside the tile.
+      // Visit the same edge in the same direction in both neighbors.
+      const p=[[x,y],[right,y],[right,bottom],[x,bottom]].map(
+        ([u,v])=>[a*u+c*v+e,b*u+d*v+f]);
+      const first=Math.max(0,Math.round(Math.min(...p.map(q=>q[1]))));
+      const stop=Math.min(ctx.canvas.height,Math.round(Math.max(...p.map(q=>q[1]))));
+      const spans=new Path2D();
+      for (let row=first;row<stop;row++) {
+        let lo=Infinity, hi=-Infinity;
+        for (let i=0;i<4;i++) {
+          let u=p[i], v=p[(i+1)%4];
+          if (u[1]>v[1]) { const tmp=u; u=v; v=tmp; }
+          if (u[1]>=row+0.5 || v[1]<row+0.5) continue;
+          const edge=Math.round(u[0]+(v[0]-u[0])*(row+0.5-u[1])/(v[1]-u[1]));
+          lo=Math.min(lo,edge); hi=Math.max(hi,edge);
+        }
+        if (hi>lo) spans.rect(lo,row,hi-lo,1);
+      }
+      // A non-repeating pattern adds an antialiased clip on WebKit
+      // when zoomed out. Only the integer spans own coverage here.
+      const pattern=ctx.createPattern(raster.canvas,'repeat');
+      pattern.setTransform(m.translate(x,y).scale(w/pw,h/ph).translate(-1,-1));
+      ctx.resetTransform();
+      ctx.imageSmoothingEnabled=false;
+      ctx.fillStyle=pattern;
+      ctx.fill(spans);
+    }
+    ctx.restore();
+  }
+  return {push,pop,surface,linear_gradient,bitmap_tile,
     vertical_gradient: (x,y,w,h,a,b) => linear_gradient(x,y,w,h,x,y,x,y+h,a,b,1),
     bitmap(ptr,count,pw,ph,x,y,w,h,opacity) {
-      if (pw<=0 || ph<=0 || count!==pw*ph*4 || count>64*1024*1024) return;
-      // Rewriting a GPU-backed source immediately after drawImage can
-      // substitute a later tile on WebKit. Keep only this upload buffer
-      // CPU-backed. The drawing destination retains its normal acceleration.
-      if (!raster || raster.canvas.width!==pw || raster.canvas.height!==ph)
-        raster=surface(pw,ph,{willReadFrequently:true});
-      const pixels=new Uint8ClampedArray(api.memory.buffer,Number(ptr),count);
-      raster.putImageData(new ImageData(pixels,pw,ph),0,0);
+      if (!upload(ptr,count,pw,ph)) return;
       ctx.save(); ctx.globalAlpha=opacity; ctx.drawImage(raster.canvas,x,y,w,h); ctx.restore();
     },
     set_content_extent(width,height) {

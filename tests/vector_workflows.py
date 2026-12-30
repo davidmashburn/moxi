@@ -2450,6 +2450,33 @@ def exercise(page, args):
     place_png(image)
     expect(button("Pixel brush")).to_be_enabled()
     expect_red((180,240,32,32),(320,240,228,231),(420,240,235,235))
+    # Fractional zoom and tilted views must not expose either vector
+    # artwork or the page at the edges of adjacent opaque image tiles.
+    def solid_tile_area(x,y,w,h):
+        page.wait_for_function("""([x,y,w,h]) => {
+            const ctx=document.querySelector("canvas").getContext("2d");
+            const data=ctx.getImageData(x,y,w,h).data;
+            for (let i=0;i<data.length;i+=4) {
+                if (data[i]!==32 || data[i+1]!==64 || data[i+2]!==128) return false;
+            }
+            return true;
+        }""",arg=[x,y,w,h],timeout=5000)
+
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    solid_tile_area(4,261,80,118)
+    capture("png-fit")
+    click("Layers, layer 2")
+    slider("View angle",.625)
+    click("Layers, layer 2")
+    expect(button("Fit")).to_be_visible()
+    expect_red((145,186,32,32))
+    solid_tile_area(30,257,54,47)
+    capture("png-tilted")
+    click("Fit")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((180,240,32,32),(320,240,228,231),(420,240,235,235))
     click("Red")
     drag(160,240,460,240)
     expect_red((180,240,210,210),(420,240,210,210))

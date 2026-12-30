@@ -1,5 +1,5 @@
 """Place sparse pixel tiles with the shared bitmap command."""
-from . import app_host as h
+from std.ffi import external_call
 from .pixel_tiles import PixelTileSink, TileBounds, TILE_SIDE
 
 
@@ -14,4 +14,10 @@ struct PixelPresenter(PixelTileSink):
         var top = self.y + Float32(bounds.y)*self.scale
         var right = self.x + Float32(bounds.x+TILE_SIDE)*self.scale
         var bottom = self.y + Float32(bounds.y+TILE_SIDE)*self.scale
-        h.bitmap_bytes(data,TILE_SIDE,TILE_SIDE,left,top,right-left,bottom-top)
+        # Submit shared edges directly. Reconstructing the right edge from
+        # a rounded width can give two tiles different coverage at a tie.
+        if right > left and bottom > top:
+            external_call["moxi_host_bitmap_tile", NoneType](
+                data.unsafe_ptr(),Int32(len(data)),Int32(TILE_SIDE),Int32(TILE_SIDE),
+                left,top,right,bottom,
+            )

@@ -132,8 +132,8 @@ final class HostView extends ViewGroup {
                           int a,int b,float alpha) {
         painter.gradient(x,y,w,h,sx,sy,ex,ey,a,b,alpha);
     }
-    private void bitmap(ByteBuffer data,int pw,int ph,float x,float y,float w,float h,float alpha) {
-        painter.bitmap(data,pw,ph,x,y,w,h,alpha);
+    private void bitmap(ByteBuffer data,int pw,int ph,float x,float y,float right,float bottom,float alpha,boolean tiled) {
+        painter.bitmap(data,pw,ph,x,y,right,bottom,alpha,tiled);
     }
     private int offer(String name,String mime,ByteBuffer bytes) {
         return activity.export(name,mime,bytes);

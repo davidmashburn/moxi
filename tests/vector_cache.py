@@ -9,6 +9,32 @@ from playwright.sync_api import expect, sync_playwright
 from vector_workflows import FILES, SVG, PLAIN
 
 
+def check_tile_edges(page):
+    # A half-pixel translation places device centers exactly on a diagonal
+    # tile edge. Use contrasting outer columns to catch sampling wraparound.
+    page.set_content('<canvas width="200" height="200"></canvas>')
+    src = Path("native/hosts/web-canvas/canvas.js").read_text()
+    page.add_script_tag(content=src.split("\nrun().catch")[0])
+    samples = page.evaluate("""() => {
+        const data=new Uint8Array(64*64*4);
+        const painter=createPainter(null,null,{memory:data});
+        const ctx=document.querySelector("canvas").getContext("2d");
+        ctx.setTransform(1,1,-1,1,0.5,0.5);
+        for(let tile=0;tile<2;tile++) {
+            for(let i=0;i<64*64;i++) {
+                data[4*i]=tile ? 32 : 224;
+                data[4*i+3]=((i%64===0 && !tile) || (i%64===63 && tile)) ? 0 : 128;
+            }
+            painter.bitmap_tile(0,data.length,64,64,64*tile,0,64*(tile+1),64);
+        }
+        return Array.from({length:60},(_,i)=>
+            [...ctx.getImageData(62-i,66+i,1,1).data]);
+    }""")
+    assert all(a == 128 and (abs(r-224)<=2 or abs(r-32)<=2)
+               for r,g,b,a in samples), samples[:5]
+    page.close()
+
+
 def exercise(page, args):
     # Observe the host at its Canvas boundary without changing the app or
     # bypassing its document import, gesture recognition or undo commands.
@@ -1097,5 +1123,6 @@ if __name__ == "__main__":
         browser = (pw.chromium.launch(channel="chrome") if args.engine == "chrome"
                    else getattr(pw,args.engine).launch())
         print(args.engine,browser.version)
+        check_tile_edges(browser.new_page())
         exercise(browser.new_page(viewport=dict(width=1024,height=768)), args)
         browser.close()

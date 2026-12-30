@@ -45,6 +45,7 @@ final class Painter {
         BlendMode.SOFT_LIGHT, BlendMode.HARD_LIGHT, BlendMode.DIFFERENCE, BlendMode.EXCLUSION,
         BlendMode.HUE, BlendMode.SATURATION, BlendMode.COLOR, BlendMode.LUMINOSITY
     };
+    private final Paint tilePaint = new Paint(0);
     private final Paint groupPaint = new Paint();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path(), clip = new Path();
@@ -267,7 +268,7 @@ final class Painter {
     }
     private Bitmap image;
     private int[] row;
-    void bitmap(ByteBuffer data,int pw,int ph,float x,float y,float w,float h,float opacity) {
+    void bitmap(ByteBuffer data,int pw,int ph,float x,float y,float right,float bottom,float opacity,boolean tiled) {
         if ((long)pw*ph > 16*1024*1024) return;
         if (image == null || image.getWidth() != pw || image.getHeight() != ph) {
             image = Bitmap.createBitmap(pw,ph,Bitmap.Config.ARGB_8888);
@@ -280,7 +281,7 @@ final class Painter {
             image.setPixels(row,0,pw,0,j,pw,1);
         }
         style(0xffffffff,0,opacity);
-        canvas.drawBitmap(image,null,new RectF(x,y,x+w,y+h),paint);
+        canvas.drawBitmap(image,null,new RectF(x,y,right,bottom),tiled ? tilePaint : paint);
     }
     void text(float x,float y,float w,float h,String value,float size,int face,int bold,int align,int rgba,boolean label) {
         style(rgba,0,1);

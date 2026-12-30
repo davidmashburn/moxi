@@ -532,6 +532,13 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
     }
     wave_circles++;
 }
+void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
+                           int32_t pixel_width, int32_t pixel_height,
+                           float left, float top, float right, float bottom) {
+    moxi_host_bitmap(pixels, byte_count, pixel_width, pixel_height,
+                     left, top, right-left, bottom-top, 1);
+}
+
 void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
                       int32_t pixel_width, int32_t pixel_height,
                       float x, float y, float width, float height,

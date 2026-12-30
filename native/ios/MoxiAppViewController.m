@@ -853,10 +853,10 @@ static NSMutableData *moxi_premultiplied_bitmap_copy(const uint8_t *pixels, size
     return copy;
 }
 
-void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
-                      int32_t pixel_width, int32_t pixel_height,
-                      float x, float y, float width, float height,
-                      float opacity) {
+static void drawBitmap(const uint8_t *pixels, int32_t byte_count,
+                       int32_t pixel_width, int32_t pixel_height,
+                       CGFloat x, CGFloat y, CGFloat width, CGFloat height,
+                       CGFloat opacity, BOOL tiled) {
     if (pixels == NULL || pixel_width < 1 || pixel_height < 1 || width <= 0.f || height <= 0.f ||
         byte_count < pixel_width * pixel_height * 4)
         return;
@@ -877,6 +877,10 @@ void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
     CGFloat scale_x = width / (CGFloat)pixel_width;
     CGFloat scale_y = height / (CGFloat)pixel_height;
     CGContextSaveGState(g);
+    if (tiled) {
+        CGContextSetShouldAntialias(g, false);
+        CGContextSetInterpolationQuality(g, kCGInterpolationNone);
+    }
     CGContextSetAlpha(g, fminf(1.f, fmaxf(0.f, opacity)));
     CGContextTranslateCTM(g, x, y);
     CGContextScaleCTM(g, scale_x, scale_y);
@@ -885,6 +889,20 @@ void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
     CGContextDrawImage(g, CGRectMake(0, 0, pixel_width, pixel_height), image);
     CGContextRestoreGState(g);
     CGImageRelease(image);
+}
+
+void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
+                           int32_t pixel_width, int32_t pixel_height,
+                           float left, float top, float right, float bottom) {
+    drawBitmap(pixels, byte_count, pixel_width, pixel_height, left, top,
+               (CGFloat)right-left, (CGFloat)bottom-top, 1, YES);
+}
+
+void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
+                      int32_t pixel_width, int32_t pixel_height,
+                      float x, float y, float width, float height,
+                      float opacity) {
+    drawBitmap(pixels, byte_count, pixel_width, pixel_height, x, y, width, height, opacity, NO);
 }
 
 static UIFont *appFont(float size, int face, int weight) {

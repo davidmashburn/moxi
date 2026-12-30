@@ -170,6 +170,11 @@ void moxi_host_path_gradient(float x1, float y1, float x2, float y2,
 void moxi_host_path_paint(uint32_t fill, float fill_opacity, uint32_t stroke,
                           float stroke_width, float stroke_opacity);
 /* RGBA8 rows, tightly packed. Draw inside the active clip and logical frame. */
+// Adjacent straight RGBA8 tiles share edges. Cover each device sample
+// once, including under magnification, fractional scale and rotation.
+void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
+                           int32_t pixel_width, int32_t pixel_height,
+                           float left, float top, float right, float bottom);
 void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
                       int32_t pixel_width, int32_t pixel_height,
                       float x, float y, float width, float height,
