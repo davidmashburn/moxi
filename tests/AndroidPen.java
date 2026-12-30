@@ -307,6 +307,23 @@ public final class AndroidPen extends Instrumentation {
         click("Brushes, Ink");
         check(pressureAccent() == raw,"Reset did not restore raw pen pressure");
     }
+    private void shortTips() {
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,1,false);
+        event(PEN,MotionEvent.ACTION_UP,.80f,.50f,0,false);
+        int original = ink(.50f);
+        click("Edit");
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,.5f,false);
+        event(PEN,MotionEvent.ACTION_UP,.20f,.50f,0,false);
+        click("Width");
+        click("Both",true);
+        click("Apply");
+        click("Edit");
+        check(ink(.23f,.50f) < original && ink(.50f) == original,"Short stroke taper");
+        click("Undo");
+        check(ink(.23f,.50f) == original,"Undo short taper");
+        click("Undo");
+        check(ink(.50f) == 0,"Short taper undo order");
+    }
     private void pullPressure() {
         event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,1,false);
         event(PEN,MotionEvent.ACTION_UP,.80f,.50f,0,false);
@@ -427,6 +444,7 @@ public final class AndroidPen extends Instrumentation {
         similarInk();
         taperTips();
         smoothPressure();
+        shortTips();
         pullPressure();
         detailPressure();
         stroke(PEN,.5f,.8f,true,false);

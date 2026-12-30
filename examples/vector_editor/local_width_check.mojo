@@ -2,7 +2,7 @@
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark
-from moxi_vector.widths import WidthStamp, WidthGrips, WidthSplit, WIDTH_LIMIT, refine_widths
+from moxi_vector.widths import Profile, WidthStamp, WidthGrips, WidthSplit, WIDTH_LIMIT, refine_widths
 from moxi_vector.local_width import pick_width, between_widths
 from recovery import Recovery
 import width_panel as wp
@@ -105,6 +105,94 @@ def gesture() raises:
     assert p.available and not len(p.splits) and len(p.preview) == 2
 
 
+def shoulders() raises:
+    var points = line()
+    var panel = wp.WidthPanel(0,points)
+    var stamp = WidthStamp()
+    var both = wp.FIRST+Profile.BOTH.value
+    panel.action(both,0,points,stamp)
+    assert panel.available and panel.changed and panel.needs_detail() and len(panel.splits) == 2
+    assert len(width_wire.detail(panel.edit,panel.splits)) == 63
+    for i in range(4):
+        var expected: List[Float64] = [0.4,6,10,1.2]
+        assert panel.preview[i].x == 100*Float64(i+Int(i>=2))
+        assert abs(panel.preview[i].width-expected[i]) < 1e-12
+    panel.action(wp.DETAIL,0,points,stamp)
+    assert panel.uses_detail() and len(panel.splits) == 2
+    stamp.capture(panel.preview)
+    panel.action(wp.RECALL,0,points,stamp)
+    assert not panel.uses_detail() and len(panel.preview) == 2
+    panel.action(both,0,points,stamp)
+    panel.action(wp.TIP,1,points,stamp)
+    assert not panel.changed and panel.available and len(panel.preview) == 2
+    panel.action(wp.SCALE,0.6,points,stamp)
+    assert panel.changed and panel.preview[1].width == 30 and not len(panel.splits)
+    panel.action(wp.LOCAL,0,points,stamp)
+    assert not panel.uses_detail() and len(panel.preview) == 2
+    panel.action(wp.DETAIL,0,points,stamp)
+    assert len(panel.splits) == 1 and panel.preview[0].width == 10 and panel.preview[1].width == 6
+    assert len(width_wire.detail(panel.edit,panel.splits)) == 45
+    _ = panel.point(200,10,1,1,True,True,False,False,points,stamp)
+    assert panel.needs_detail() and len(panel.splits) == 3
+    _ = panel.point(200,20,1,1,True,False,True,True,points,stamp)
+    assert panel.center == 0 and panel.detail and len(panel.splits) == 1
+    _ = panel.point(400,10,1,2,True,True,True,False,points,stamp)
+    assert panel.detail and panel.preview[1].x == 300 and panel.preview[2].width == 30
+    panel.action(wp.SCALE,0.2,points,stamp)
+    assert panel.detail and not panel.changed and not len(panel.splits)
+    panel.action(wp.FIRST,0,points,stamp)
+    assert not panel.has_detail() and not panel.detail
+    var bend: List[InkVertex] = [InkVertex(50,50,8),InkVertex(50,0,4),InkVertex(50,0,12),InkVertex(-100,0,6)]
+    panel = wp.WidthPanel(0,bend,2)
+    panel.action(both,0,bend,stamp)
+    assert not panel.uses_detail() and len(panel.preview) == 4
+    panel.action(wp.DETAIL,0,bend,stamp)
+    assert len(panel.splits) == 1 and abs(panel.preview[3].x+50) < 1e-12 and abs(panel.preview[3].width-8) < 1e-12
+    assert panel.preview[1].width == 4 and panel.preview[2].width == 12
+    panel.action(wp.LOCAL,0,bend,stamp)
+    panel.action(wp.SCALE,0.6,bend,stamp)
+    panel.action(wp.DETAIL,0,bend,stamp)
+    assert len(panel.splits) == 1 and abs(panel.preview[3].x) < 1e-12 and abs(panel.preview[3].width-10) < 1e-12
+    assert panel.preview[1].width == 10 and panel.preview[2].width == 30
+    bend[0].y += 1e-13
+    panel = wp.WidthPanel(0,bend)
+    panel.action(both,0,bend,stamp)
+    panel.action(wp.DETAIL,0,bend,stamp)
+    assert len(panel.splits) == 1
+    bend[2].width = 1e6
+    panel.action(wp.SCALE,1,bend,stamp)
+    assert not panel.available and not panel.changed and len(panel.preview) == 4
+
+
+def full_shoulders() raises:
+    var dense = List[InkVertex](capacity=WIDTH_LIMIT)
+    var stamp = WidthStamp()
+    for i in range(WIDTH_LIMIT-2):
+        dense.append(InkVertex(Float64(i),0,8))
+    for extra in range(3):
+        if extra:
+            dense.append(InkVertex(Float64(len(dense)),0,8))
+        var p = wp.WidthPanel(0,dense)
+        p.action(wp.FIRST+Profile.BOTH.value,0,dense,stamp)
+        var start = perf_counter_ns()
+        p.action(wp.DETAIL,0,dense,stamp)
+        var elapsed = perf_counter_ns()-start
+        if not extra:
+            assert p.available and len(p.splits) == 2 and len(p.preview) == WIDTH_LIMIT
+            print("Detailed Both tips 32766 ns",elapsed,"journal bytes",len(width_wire.detail(p.edit,p.splits)))
+        else:
+            assert not p.available and not p.changed and not len(p.splits)
+            p.action(wp.DETAIL,0,dense,stamp)
+            assert p.available and not len(p.splits) and p.changed
+        if extra == 2:
+            # A full stroke may still match both shoulders without any insertion.
+            dense[0].x = -1
+            p = wp.WidthPanel(0,dense)
+            p.action(wp.FIRST+Profile.BOTH.value,0,dense,stamp)
+            p.action(wp.DETAIL,0,dense,stamp)
+            assert p.available and p.changed and not len(p.splits)
+
+
 def capacity() raises:
     var dense = List[InkVertex](capacity=WIDTH_LIMIT)
     for i in range(WIDTH_LIMIT-3):
@@ -140,4 +228,6 @@ def main() raises:
     placement()
     gesture()
     capacity()
+    shoulders()
+    full_shoulders()
     print("Passed local widths between samples, takeover, cancel, replay and limits")

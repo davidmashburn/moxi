@@ -1023,22 +1023,7 @@ struct App(h.HostedApp):
             if row >= 0:
                 title = String("Node ",self.nodes.vertex+1," / ",self.studio.curves[row].count())
         elif self.width_draft:
-            title = "Stroke width" if self.width_draft.value().available else "Try a smaller width"
-            if self.width_draft.value().detail:
-                var added = len(self.width_draft.value().splits)
-                title = String("Detail · +",added," point" if added == 1 else " points")
-                if not self.width_draft.value().available:
-                    title = "Reduce width or disable Detail"
-            if self.width_draft.value().profile == Profile.LOCAL:
-                ref local = self.width_draft.value()
-                if local.available:
-                    title = "Pull stroke or drag a dot"
-                elif len(local.preview) > WIDTH_LIMIT-3 and local.center != Float64(Int(local.center)):
-                    title = "Point limit · Tap a sample"
-                else:
-                    title = "Try a sample or less width"
-            if self.width_draft.value().available and len(self.width_draft.value().baseline):
-                title = "To ink replaces Pen nodes"
+            title = self.width_draft.value().title()
         elif self.transform_draft:
             var mode = self.transform_draft.value().mode
             title = "Grid repeat" if mode == tp.GRID else ("Tap to set center" if mode == tp.RADIAL else "Tap to set pivot")
@@ -4836,7 +4821,7 @@ struct App(h.HostedApp):
             self.redraw = OwnedPointer(rd.RedrawPanel(slot,False,True))
             self.layer_epoch += 1
             return
-        if id == trim_ui.SHOW and not len(draft.baseline) and draft.distinct and not draft.changed:
+        if id == trim_ui.SHOW and not draft.has_detail() and not len(draft.baseline) and draft.distinct and not draft.changed:
             draft.trimming = trim_ui.TrimPanel()
             return
         if id == profiles.SHOW and draft.available and draft.distinct:

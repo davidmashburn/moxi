@@ -2,7 +2,7 @@
 import profile_panel as profiles
 import trim_panel as tr
 from moxi import app_host as h
-from moxi_vector.local_width import pick_width, between_widths
+from moxi_vector.local_width import pick_width, detailed_widths
 from moxi_vector.trim import ink_at
 from moxi_vector.ink import InkVertex
 from moxi_vector.widths import Profile, WidthEdit, profile_widths, WIDTH_LIMIT, WidthStamp, WidthGrips, WidthSplit, refine_widths
@@ -89,7 +89,40 @@ struct WidthPanel(Movable):
                 self.interior = self.distinct
                 self.distinct = True
 
+    def title(self) -> String:
+        if self.available:
+            if len(self.baseline):
+                return "To ink replaces Pen nodes"
+            if self.profile == Profile.LOCAL and not len(self.splits):
+                return "Pull stroke or drag a dot"
+            if self.uses_detail():
+                var added = len(self.splits)
+                return String("Detail · +",added," point" if added == 1 else " points")
+            return "Stroke width"
+        if self.detail and not self.needs_detail():
+            return "Reduce width or disable Detail"
+        if self.profile == Profile.LOCAL:
+            if self.needs_detail() and len(self.preview) > WIDTH_LIMIT-3:
+                return "Point limit · Tap a sample"
+            return "Try a sample or less width"
+        if self.needs_detail() and len(self.preview) > WIDTH_LIMIT-2:
+            return "Point limit · Try Pressure"
+        return "Try a smaller width"
+
+    def has_detail(self) -> Bool:
+        return self.borrowed or self.profile == Profile.BOTH or self.profile == Profile.LOCAL
+
+    def needs_detail(self) -> Bool:
+        # The grip itself needs a sample. A two-point taper needs a body.
+        return ((self.profile == Profile.BOTH and not self.interior)
+                or (self.profile == Profile.LOCAL and self.center != Float64(Int(self.center))))
+
+    def uses_detail(self) -> Bool:
+        return self.detail or self.needs_detail()
+
     def action(mut self, id: Int, x: Float32, author: List[InkVertex], stamp: WidthStamp):
+        var previous = self.profile
+        var borrowed = self.borrowed
         if FIRST <= id <= FIRST+Profile.BOTH.value:
             self.profile = Profile(id-FIRST)
             self.borrowed = False
@@ -100,7 +133,7 @@ struct WidthPanel(Movable):
             self.profile = Profile.PRESSURE
             self.borrowed = True
             self.reverse = id == REVERSE
-        elif id == DETAIL and self.borrowed:
+        elif id == DETAIL and self.has_detail() and not self.needs_detail():
             self.detail = not self.detail
         elif id == REACH and x >= 0 and x <= 1:
             self.reach = 1+Int(x*99+0.5)
@@ -112,6 +145,7 @@ struct WidthPanel(Movable):
             return
         if not self.borrowed:
             self.number = 0
+        if previous != self.profile or borrowed != self.borrowed:
             self.detail = False
         self.changed = False
         self.splits = List[WidthSplit]()
@@ -123,8 +157,9 @@ struct WidthPanel(Movable):
                     self.edit.widths = active.detailed(source,self.percent,self.reverse,self.splits)
                 else:
                     self.edit.widths = active.fit(source,self.percent,self.reverse)
-            elif self.profile == Profile.LOCAL and self.center != Float64(Int(self.center)) and self.percent != 100:
-                self.edit.widths = between_widths(source,self.center,self.reach,self.percent,self.splits)
+            elif self.uses_detail():
+                self.edit.widths = detailed_widths(source,self.profile,self.percent,self.tip,
+                                                  self.center,self.reach,self.splits)
             else:
                 self.edit.widths = profile_widths(source,self.profile,self.percent,self.tip,Int(self.center),self.reach)
             if len(self.splits):
@@ -262,10 +297,11 @@ struct WidthPanel(Movable):
         if split:
             group = (rail+4)/3
         var plain = not len(self.baseline) and not self.changed and not self.borrowed
-        if self.borrowed:
+        if self.has_detail():
+            var active_detail = self.uses_detail()
             h.button(DETAIL,left,top,group-4,44,"Detail","",h.STYLE_TOOL,
-                     accent if self.detail else panel,chrome if self.detail else paper,14)
-            h.control_state(DETAIL,True,self.detail)
+                     accent if active_detail else panel,chrome if active_detail else paper,14)
+            h.control_state(DETAIL,not self.needs_detail(),active_detail)
         else:
             h.button(tr.SHOW,left,top,group-4,44,"Trim","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(tr.SHOW,plain and self.distinct,False)
@@ -289,7 +325,7 @@ struct WidthPanel(Movable):
                 enabled = self.distinct
             elif profile == Profile.BOTH:
                 name = "Both" if narrow else "Both tips"
-                enabled = self.interior
+                enabled = self.distinct
             elif profile == Profile.LOCAL:
                 name = "Local"
                 enabled = self.distinct

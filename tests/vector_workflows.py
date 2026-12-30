@@ -109,7 +109,9 @@ def exercise(page, args):
             slider.valueAsNumber=value;
             slider.dispatchEvent(new Event('input',{bubbles:true}));
         }""",value)
-        expect(button(label)).to_have_value(str(value))
+        # The host can republish a normalized slider as Float32.
+        actual = float(button(label).input_value())
+        assert math.isclose(actual,value,abs_tol=1e-7), (label,actual,value)
 
     page.goto(args.page.resolve().as_uri())
     expect(button("Edit")).to_be_enabled()
@@ -7103,7 +7105,11 @@ def exercise(page, args):
     click("Edit")
     page.mouse.click(200,256)
     click("Path","Width")
+    expect(button("Detail")).to_be_enabled()
+    expect(button("Trim")).to_be_hidden()
+    click("Pressure")
     expect(button("Trim")).to_be_disabled()
+    click("Both tips")
     expect_red((200,264,236,255),(456,264,0,64),(712,264,236,255))
     capture("to-ink-preview")
     click("Grow","Copy width")
@@ -7298,6 +7304,72 @@ def exercise(page, args):
     load(export(title=EDITABLE))
     assert export() == result
     print("Passed saved width profiles, storage failures, cold reuse, independent copy, compact controls and history")
+
+    # Two pressure events need a body between the thin ends. A local edit
+    # can instead return to the original width at the first reach limit.
+    def short_stroke():
+        load(LEAF)
+        page.mouse.move(120,320)
+        page.mouse.down()
+        page.mouse.move(720,320)
+        page.mouse.up()
+        original = export()
+        click("Edit")
+        page.mouse.click(120,320)
+        click("Width")
+        return original
+
+    def check_shoulders(name,original,radii):
+        click("Apply")
+        shaped = export(name)
+        check_close([float(r) for r in re.findall(r"a([0-9.]+) ",paths(shaped)[-1])][::2],radii)
+        click("Undo")
+        assert export() == original
+        click("Redo")
+        reload()
+        assert export() == shaped
+        load(export(title=EDITABLE))
+        assert export() == shaped
+
+    sparse = short_stroke()
+    click("Both tips")
+    expect(button("Detail")).to_be_disabled()
+    expect(button("Detail")).to_have_attribute("aria-pressed","true")
+    expect_red((140,322,235,255),(420,321,0,64))
+    capture("short-tips")
+    page.set_viewport_size(dict(width=320,height=680))
+    expect(page.locator("canvas")).to_have_attribute("width","320")
+    click("Width","Both")
+    for label in ("Detail","Both","Tip thickness","Apply"):
+        expect(button(label)).to_be_in_viewport()
+        assert button(label).bounding_box()["width"] >= 44
+    nib_value("Tip thickness",1)
+    expect(button("Apply")).to_be_disabled()
+    expect(page.get_by_text("Detail · +0 points",exact=True)).to_be_visible()
+    capture("short-tips-compact")
+    click("Ink")
+    expect(button("Trim")).to_be_enabled()
+    click("Cancel")
+    page.set_viewport_size(dict(width=1024,height=768))
+    assert export() == sparse
+    click("Width","Both tips","Profiles","Store","1 · Empty","Back")
+    check_shoulders("short-tips",sparse,[.3,3,3,.3])
+    sparse = short_stroke()
+    click("Profiles","1 · Saved","Detail")
+    expect_red((140,322,235,255),(420,321,0,64))
+    click("Profiles","Clear","1 · Saved","Back","Local")
+    expect(button("Detail")).to_have_attribute("aria-pressed","false")
+    nib_value("Stroke width scale",.6)
+    expect_red((355,324,0,64))
+    click("Detail")
+    expect_red((355,324,235,255),(145,324,0,64))
+    page.mouse.click(720,320)
+    expect_red((145,324,235,255),(695,324,0,64))
+    page.mouse.click(120,320)
+    expect_red((355,324,235,255),(145,324,0,64))
+    capture("local-end")
+    check_shoulders("local-end",sparse,[7.5,3,3])
+    print("Passed short Both tips, saved shoulders, endpoint reach, retarget, compact and replay")
 
     # Pull directly on a segment between two pen events.
     load(LEAF)

@@ -460,6 +460,12 @@ Build `examples/vector_editor/width_detail_check.mojo` with `mojo build -j 2 -O3
 
 ## Width grips between samples
 
-The initial contact searches the selected stroke once. Subsequent movements project onto the grip’s normal and rebuild the preview only when the displayed percentage changes. An adjustment between samples adds at most three points, with the same geometry undo and journal costs as Detail. Adjusting an existing sample still uses the smaller width-only edit.
+The initial contact searches the selected stroke once. Subsequent movements project onto the grip’s normal and rebuild the preview only when the displayed percentage changes. An adjustment between samples adds at most three points, with the same geometry undo and journal costs as Detail. Adjusting an existing sample uses the smaller width-only edit unless Detail adds a missing reach limit.
 
 Build `examples/vector_editor/local_width_check.mojo` with the options above. In nine local Apple M4 runs with browser checks active, picking the middle of a segment among 32,765 samples took a median 0.223 ms (range 0.193–0.325 ms). Rebuilding widths and reconstructing all 32,768 preview samples took a median 0.636 ms (range 0.386–0.670 ms). These timings include array allocation and exclude drawing, host input handling, undo and storage. They do not measure latency on a tablet.
+
+## Width on a short flick
+
+With two samples, **Both tips** adds two more and stores 63 bytes in the journal. **Local → Detail** at one endpoint with 25% reach adds one and stores 45 bytes. These sizes count the width record before framing. With no added samples Ink uses the original width-only record.
+
+The same test builds a preview on 32,766 samples with two missing shoulders. Across nine local Apple M4 runs the Detail toggle took a median 0.449 ms (range 0.236–0.532 ms), including allocation and reconstruction. The resulting 32,768-sample record took 262,175 bytes. The timing excludes drawing, saving, undo and tablet input. When the stroke is already full, Detail still works if both positions exist. Otherwise the artist can turn it off and keep the original sampling.

@@ -357,6 +357,10 @@ In **Width → Local**, tap on the line to move the blue ring, even between samp
 
 Ink snaps to nearby samples. Between them, a width change adds a point under the ring and up to two more where the adjustment ends. A tap at 100% adds nothing. If the stroke reaches the 32,768-point limit, tap an existing sample or zoom out to make snapping easier. **Undo** restores the original samples in one step.
 
+On a long edge, **Local → Detail** adds a sample at each missing reach limit. Try it on the first point of a two-point line with Reach at 25%. Only the first quarter changes. Turn Detail off to spread that change to the next existing sample instead. Between samples Detail stays on. Move back to a sample to restore your choice.
+
+**Both tips** can also add detail. The stroke returns to its original pressure a quarter of the way along the line and starts thinning again at three quarters. The scale still applies to the whole stroke. With no interior sample, Detail stays on to keep the middle wide. Setting Tip to 100% removes the extra points. For **Trim**, switch back to **Pressure** (or **Ink** on a small screen) at 100% scale.
+
 In **Width**, use **Copy width** to remember the visible taper and leave the original untouched. Select another line, open **Width** again, then try **Recall** or **Reverse**. Ink matches distance along the line, starts from the destination’s widest nib and scales by the percentage shown. Repeated positions use the largest source nib. Ink keeps one profile in memory until you replace it or reopen the app. The applied widths survive reopening without the profile.
 
 ### Reuse a pressure profile across drawings

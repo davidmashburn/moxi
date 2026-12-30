@@ -226,6 +226,14 @@ def local_width(width: Float64, offset: Float64, radius: Float64, percent: Int) 
     return adjusted
 
 
+def taper_factor(profile: Profile, t: Float64, floor_ratio: Float64) -> Float64:
+    # Smooth the slope at the thin tip and at the shoulder.
+    var u = t if profile == Profile.GROW else 1-t
+    if profile == Profile.BOTH:
+        u = min(Float64(1),min(t,1-t)*4)
+    return floor_ratio+(1-floor_ratio)*u*u*(3-2*u)
+
+
 def profile_widths(points: List[InkVertex], profile: Profile, percent: Int,
                    minimum: Int = 10, center: Int = 0, reach: Int = 25) raises -> List[Float64]:
     """Tapers modulate the drawn pressure. Uniform uses the original peak."""
@@ -258,12 +266,8 @@ def profile_widths(points: List[InkVertex], profile: Profile, percent: Int,
         var width = peak if profile == Profile.UNIFORM else points[i].width
         if taper:
             var t = widths[i]/distance
-            var u = t if profile == Profile.GROW else 1-t
-            if profile == Profile.BOTH:
-                u = min(Float64(1),min(t,1-t)*4)
-                interior = interior or u > 0
-            # Smooth the slope at the thin tip and at the shoulder.
-            width *= floor_ratio+(1-floor_ratio)*u*u*(3-2*u)
+            interior = interior or (t > 0 and t < 1)
+            width *= taper_factor(profile,t,floor_ratio)
         width *= scale
         if not (width > 0 and width <= 1e6):
             raise Error("Width out of range")
