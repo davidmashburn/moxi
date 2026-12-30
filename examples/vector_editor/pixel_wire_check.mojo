@@ -169,6 +169,93 @@ def check_move() raises:
     assert book.layers[1].origin == to
 
 
+def check_patch_batches() raises:
+    var book = Studio()
+    var cold = Recovery()
+    var tiles = pixel_wire.TILES_PER_BLOCK+1
+    var width = tiles*64
+    cold.apply(book,encode_archive(book,Float64(width),1))
+    cold.apply(book,pixel_wire.create(1,width,1))
+    book.begin_pixels(1)
+    for i in range(tiles):
+        book.planes[0].put(i*64,0,0xFF000080)
+    assert book.commit_pixels()
+    var flags = pixel_wire.LOCK_ALPHA | UInt8(1)
+    cold.apply(book,[LAYER_RECORD,1,100,flags])
+    book.begin_pixels(1)
+    for i in range(tiles):
+        book.planes[0].put(i*64,0,0x00FF0080)
+    var record = pixel_wire.encode(book)
+    assert book.commit_pixels()
+    book.undo()
+    var cursor = book.cursor
+    var payload = book.pixel_bytes()
+    assert payload == 2*tiles*TILE_BYTES and book.can_redo()
+    var stride = pixel_wire.TILE_HEADER+pixel_wire.RUN_HEADER+4
+    var last = pixel_wire.HEADER+stride*(tiles-1)
+    assert len(record) == last+stride
+    book.planes[0].presented()
+    for failure in range(5):
+        var bad = record.copy()
+        if failure == 0:
+            bad[last] = bad[pixel_wire.HEADER]
+        elif failure == 1:
+            _ = bad.pop()
+        elif failure == 2:
+            bad.append(0)
+        elif failure == 3:
+            bad[len(bad)-4] = 129  # Violates locked alpha in the last tile.
+        else:
+            bad[len(bad)-2] = 0
+            bad[len(bad)-1] = 255  # Restates the committed color.
+        refused(book,cold,bad^)
+        assert not cold.pixel_reader and not book.planes[0].needs_repaint()
+        assert book.planes[0].sample(0,0) == 0xFF000080
+    var limit = book.pixel_budget
+    for failure in range(2):
+        cold.start_record(book,record.copy())
+        assert not cold.resume_pixels(book)
+        assert book.cursor == cursor and book.pixel_target == -1 and book.can_redo()
+        assert book.pixel_bytes() == payload and not book.planes[0].needs_repaint()
+        assert book.planes[0].sample(0,0) == 0xFF000080
+        refused(book,cold,[UNDO_RECORD])
+        if failure == 0:
+            book.pixel_budget = payload+(tiles-1)*TILE_BYTES
+            var rejected = False
+            try:
+                _ = cold.resume_pixels(book)
+            except:
+                rejected = True
+            assert rejected and not cold.pixel_reader and book.cursor == cursor and book.can_redo()
+            assert book.pixel_bytes() == payload and not book.planes[0].needs_repaint()
+            book.pixel_budget = limit
+        else:
+            assert cold.resume_pixels(book)
+    assert book.cursor == cursor+1 and not book.can_redo() and book.pixel_bytes() == payload
+    assert book.planes[0].needs_repaint() and len(book.planes[0].damage()) == tiles
+    for i in range(tiles):
+        assert book.planes[0].sample(i*64,0) == 0x00FF0080
+    book.undo()
+    assert book.planes[0].sample(0,0) == 0xFF000080
+    book.redo()
+    assert book.planes[0].sample(0,0) == 0x00FF0080
+
+    # Fully cleared tiles contribute no new buffer. Keep the old samples
+    # for undo, even when the replacement directory is empty.
+    cold.apply(book,[LAYER_RECORD,1,100,1])
+    book.begin_pixels(1)
+    for i in range(tiles):
+        book.planes[0].put(i*64,0,0)
+    var clear = pixel_wire.encode(book)
+    book.cancel_pixels()
+    cold.apply(book,clear^)
+    assert not book.planes[0].tile_count() and book.pixel_bytes() == payload
+    book.undo()
+    assert book.planes[0].tile_count() == tiles and book.pixel_bytes() == payload
+    book.redo()
+    assert not book.planes[0].tile_count() and book.pixel_bytes() == payload
+
+
 def check_layer_batches() raises:
     var book = Studio()
     var cold = Recovery()
@@ -604,6 +691,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_patch_batches()
     check_layer_batches()
     check_turn_batches()
     check_transform()

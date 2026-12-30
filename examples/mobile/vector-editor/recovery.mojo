@@ -198,7 +198,7 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
-        elif len(data) >= 2 and pixel_wire.staged(data[0]):
+        elif len(data) >= 2 and pixel_wire.staged(data):
             self.pixel_reader = OwnedPointer(pixel_wire.LayerReader(studio,data^))
         elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH
                                  or data[0] == pixel_wire.MOVE or data[0] == pixel_wire.DUPLICATE):

@@ -31,7 +31,7 @@ from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
 from moxi.pixel_marquee import PixelMarquee
-from moxi.pixel_tiles import PixelPlane, MAX_SIDE
+from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
 
@@ -977,11 +977,21 @@ struct Studio(Movable):
         self.pixel_target = -1
         if not self.planes[self.layers[layer].plane].commit():
             return False
+        self._record_pixels(layer)
+        return True
+
+    def apply_patch(mut self, layer: Int, var patch: PixelPatch, revision: UInt64) raises:
+        if self.active or self.pixel_target >= 0 or self.revision != revision or not self.pixel_editable(layer):
+            raise Error("Pixel patch target changed")
+        var free = self.pixel_budget-self.pixel_bytes()
+        patch^.publish(self.planes[self.layers[layer].plane],free,self.layers[layer].style.alpha_locked)
+        self._record_pixels(layer)
+
+    def _record_pixels(mut self, layer: Int):
         self._record(EDIT_PIXELS)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
         self.pixel_cursor += 1
         self.current_layer = layer
-        return True
 
     def _discard_pixel_redo(mut self):
         while len(self.parked_planes) > self.parked_cursor:
