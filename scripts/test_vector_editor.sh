@@ -102,6 +102,8 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_e
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_copy_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/mixed_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_brush_check.mojo
+python3 tests/deflate_fixtures.py "$build/zlib.bin"
+mojo run -D ASSERT=all -I src examples/vector_editor/inflate_check.mojo "$build/zlib.bin"
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/bucket_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/ribbon_check.mojo
