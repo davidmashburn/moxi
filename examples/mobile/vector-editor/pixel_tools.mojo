@@ -30,6 +30,8 @@ def create(mut book: Studio, mut journal: Recovery, width: Float32, height: Floa
 
 
 struct PixelTools(Movable):
+    var cache_epoch: UInt64
+    var cache_count: Int
     var stroke: PixelBrush
     var panel: Bool
     var picking: Bool
@@ -37,6 +39,8 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.cache_epoch = 0
+        self.cache_count = 0
         self.stroke = PixelBrush.start(1,0)
         self.panel = False
         self.picking = False

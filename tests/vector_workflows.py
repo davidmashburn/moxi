@@ -2477,6 +2477,41 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=1024,height=768))
     page.wait_for_function("document.querySelector('canvas').width===1024")
     expect_red((180,240,32,32),(320,240,228,231),(420,240,235,235))
+    # Measure actual 64px source uploads, including preview rollback.
+    page.evaluate("""() => {
+        const proto=CanvasRenderingContext2D.prototype, original=proto.putImageData;
+        window.pixelUploads=0;
+        proto.putImageData=function(data,...args) {
+            if (data.width===64 && data.height===64) pixelUploads++;
+            return original.call(this,data,...args);
+        };
+        const c=document.querySelector("canvas");
+        window.tilePen=(type,x)=>c.dispatchEvent(new PointerEvent(type,
+            {pointerType:"pen",pointerId:63,clientX:x,clientY:220,button:0,
+             buttons:type==="pointerup"?0:1,pressure:1}));
+    }""")
+    def uploads():
+        return page.evaluate("""async () => {
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+            const count=pixelUploads;
+            pixelUploads=0;
+            return count;
+        }""")
+    uploads()
+    click("Red")
+    idle_uploads = uploads()
+    page.evaluate("tilePen('pointerdown',160)")
+    expect_red((160,220,210,210),(320,220,228,231))
+    dab_uploads = uploads()
+    page.evaluate("tilePen('pointermove',270)")
+    expect_red((260,220,210,210),(320,220,228,231))
+    drag_uploads = uploads()
+    page.evaluate("tilePen('pointercancel',270)")
+    expect_red((160,220,32,32),(260,220,228,231),(320,220,228,231))
+    cancel_uploads = uploads()
+    measured = (idle_uploads,dab_uploads,drag_uploads,cancel_uploads)
+    print("Pixel tile uploads for controls, dab, sweep and cancel",measured)
+    assert idle_uploads == 0 and dab_uploads == 1 and 2 <= drag_uploads <= 3 and cancel_uploads == 3, measured
     click("Red")
     drag(160,240,460,240)
     expect_red((180,240,210,210),(420,240,210,210))

@@ -32,6 +32,39 @@ def check_tile_edges(page):
     }""")
     assert all(a == 128 and (abs(r-224)<=2 or abs(r-32)<=2)
                for r,g,b,a in samples), samples[:5]
+    # At each orientation, compare partial replacement (including erased
+    # samples) with an independent full redraw onto a transparent target.
+    for matrix in [[1.5,0,0,1.5,0,0],[0.75,0,0,0.75,0.35,0.5],[0,1.5,-1.5,0,128.5,1],
+                   [1,1,-1,1,0.5,0.5],[.48,-.32,.32,.48,32,66]]:
+        result = page.evaluate("""matrix => {
+            const data=new Uint8Array(64*64*4);
+            const painter=createPainter(null,null,{memory:data});
+            const ctx=document.querySelector("canvas").getContext("2d");
+            function reset() {
+                ctx.resetTransform();
+                ctx.clearRect(0,0,200,200);
+                ctx.setTransform(...matrix);
+            }
+            function tile(i,changed,replace) {
+                for (let j=0;j<4096;j++) {
+                    data[4*j]=changed?16:224;
+                    data[4*j+1]=i?100:200;
+                    data[4*j+3]=changed?(j%3?64:0):128;
+                }
+                painter.bitmap_tile(0,data.length,64,64,64*i,0,64*(i+1),64,replace);
+            }
+            reset();
+            tile(0,false,false);
+            tile(1,false,false);
+            tile(0,true,true);
+            const live=ctx.getImageData(0,0,200,200).data;
+            reset();
+            tile(0,true,false);
+            tile(1,false,false);
+            const cold=ctx.getImageData(0,0,200,200).data;
+            return cold.findIndex((v,i)=>v!==live[i]);
+        }""",matrix)
+        assert result == -1, (matrix,result)
     page.close()
 
 

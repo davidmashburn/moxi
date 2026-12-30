@@ -64,7 +64,7 @@ jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
     h->view = (*env)->NewGlobalRef(env, view);
     jclass cls = (*env)->GetObjectClass(env, view);
     h->gradient = (*env)->GetMethodID(env, cls, "gradient", "(FFFFFFFFIIF)V");
-    h->bitmap = (*env)->GetMethodID(env, cls, "bitmap", "(Ljava/nio/ByteBuffer;IIFFFFFZ)V");
+    h->bitmap = (*env)->GetMethodID(env, cls, "bitmap", "(Ljava/nio/ByteBuffer;IIFFFFFZZ)V");
     h->extent = (*env)->GetMethodID(env, cls, "extent", "(FF)V");
     h->field = (*env)->GetMethodID(env, cls, "field", "(IFFFFLjava/lang/String;Ljava/lang/String;Ljava/lang/String;FIIIFI)V");
     h->clearHints = (*env)->GetMethodID(env, cls, "clearHints", "()V");
@@ -430,21 +430,21 @@ void moxi_host_linear_gradient(float x,float y,float w,float h,float sx,float sy
     (*env)->CallVoidMethod(env,host->view,host->gradient,x,y,w,h,sx,sy,ex,ey,a,b,opacity);
 }
 static void draw_bitmap(const uint8_t *data,int32_t n,int32_t pw,int32_t ph,
-                        float x,float y,float right,float bottom,float opacity,jboolean tiled) {
+                        float x,float y,float right,float bottom,float opacity,jboolean tiled,jboolean replace) {
     if (!data || pw <= 0 || ph <= 0 || n < 0 || (int64_t)pw*ph > n/4) return;
     flush();
     JNIEnv *env = host->env;
     jobject bytes = (*env)->NewDirectByteBuffer(env,(void *)data,n);
-    (*env)->CallVoidMethod(env,host->view,host->bitmap,bytes,pw,ph,x,y,right,bottom,opacity,tiled);
+    (*env)->CallVoidMethod(env,host->view,host->bitmap,bytes,pw,ph,x,y,right,bottom,opacity,tiled,replace);
     (*env)->DeleteLocalRef(env,bytes);
 }
 void moxi_host_bitmap(const uint8_t *data,int32_t n,int32_t pw,int32_t ph,
                       float x,float y,float w,float h,float opacity) {
-    draw_bitmap(data,n,pw,ph,x,y,x+w,y+h,opacity,JNI_FALSE);
+    draw_bitmap(data,n,pw,ph,x,y,x+w,y+h,opacity,JNI_FALSE,JNI_FALSE);
 }
 void moxi_host_bitmap_tile(const uint8_t *data,int32_t n,int32_t pw,int32_t ph,
-                           float left,float top,float right,float bottom) {
-    draw_bitmap(data,n,pw,ph,left,top,right,bottom,1,JNI_TRUE);
+                           float left,float top,float right,float bottom,int32_t replace) {
+    draw_bitmap(data,n,pw,ph,left,top,right,bottom,1,JNI_TRUE,replace ? JNI_TRUE : JNI_FALSE);
 }
 void moxi_host_set_content_extent(float w,float h) {
     JNIEnv *env = host->env;

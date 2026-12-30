@@ -172,9 +172,11 @@ void moxi_host_path_paint(uint32_t fill, float fill_opacity, uint32_t stroke,
 /* RGBA8 rows, tightly packed. Draw inside the active clip and logical frame. */
 // Adjacent straight RGBA8 tiles share edges. Cover each device sample
 // once, including under magnification, fractional scale and rotation.
+// With replace, overwrite the isolated destination even for transparent
+// samples. This never applies to a composited stack or direct page drawing.
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
                            int32_t pixel_width, int32_t pixel_height,
-                           float left, float top, float right, float bottom);
+                           float left, float top, float right, float bottom, int32_t replace);
 void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
                       int32_t pixel_width, int32_t pixel_height,
                       float x, float y, float width, float height,

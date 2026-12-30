@@ -8,6 +8,7 @@ struct PixelPresenter(PixelTileSink):
     var x: Float32
     var y: Float32
     var scale: Float32
+    var replace: Bool
 
     def tile(mut self, bounds: TileBounds, data: List[UInt8]):
         var left = self.x + Float32(bounds.x)*self.scale
@@ -19,5 +20,5 @@ struct PixelPresenter(PixelTileSink):
         if right > left and bottom > top:
             external_call["moxi_host_bitmap_tile", NoneType](
                 data.unsafe_ptr(),Int32(len(data)),Int32(TILE_SIDE),Int32(TILE_SIDE),
-                left,top,right,bottom,
+                left,top,right,bottom,Int32(self.replace),
             )

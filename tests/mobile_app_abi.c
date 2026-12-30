@@ -534,7 +534,8 @@ void moxi_host_stroke_ellipse(float x, float y, float w, float h, float width, u
 }
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
                            int32_t pixel_width, int32_t pixel_height,
-                           float left, float top, float right, float bottom) {
+                           float left, float top, float right, float bottom, int32_t replace) {
+    (void)replace;
     moxi_host_bitmap(pixels, byte_count, pixel_width, pixel_height,
                      left, top, right-left, bottom-top, 1);
 }
@@ -1739,6 +1740,18 @@ int main(void) {
     assert(ink_records == 2 && ink_journal[1][0] == 90 && !moxi_app_image_budget());
     ink_cursor = 0;
     moxi_app_reset();
+    // A rejected active image must draw directly and retry on the next
+    // frame. A successful publication permits a zero-upload cache hit.
+    active_generation = active_committed = 0;
+    cache_enabled = fail_publish = 1;
+    assert(!frame(0) && scene_bitmaps == 2 && !active_committed);
+    fail_publish = 0;
+    assert(!frame(0) && scene_bitmaps == 1 && active_committed == 1);
+    assert(!frame(0) && scene_bitmaps == 0);
+    active_committed = 0;
+    assert(!frame(0) && scene_bitmaps == 1);
+    cache_enabled = 0;
+    assert(!frame(0) && scene_bitmaps == 1);
     assert(!frame(0) && ink_cursor == 2);
     moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
     assert(!frame(0) && ink_records == 3 && ink_journal[2][0] == 1);

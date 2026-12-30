@@ -295,7 +295,7 @@ function createPainter(controls,read,api) {
     }
     return true;
   }
-  function bitmap_tile(ptr,count,pw,ph,x,y,right,bottom) {
+  function bitmap_tile(ptr,count,pw,ph,x,y,right,bottom,replace) {
     const m=ctx.getTransform(), {a,b,c,d,e,f}=m;
     const aligned=(!b && !c) || (!a && !d);
     if (right<=x || bottom<=y || !upload(ptr,count,pw,ph,!aligned)) return;
@@ -308,8 +308,23 @@ function createPainter(controls,read,api) {
       const x0=Math.round(x*sx+tx), x1=Math.round(right*sx+tx);
       const y0=Math.round(y*sy+ty), y1=Math.round(bottom*sy+ty);
       if (x1!==x0 && y1!==y0) {
-        ctx.imageSmoothingEnabled=Math.abs(x1-x0)<pw || Math.abs(y1-y0)<ph;
-        ctx.drawImage(raster.canvas,(x0-tx)/sx,(y0-ty)/sy,(x1-x0)/sx,(y1-y0)/sy);
+        // Preserve the orientation using an exact device-space transform.
+        // Undoing a fractional scale can change nearest-sample ties on replay.
+        if (a) ctx.setTransform(Math.sign(a),0,0,Math.sign(d),x0,y0);
+        else ctx.setTransform(0,Math.sign(b),Math.sign(c),0,y0,x0);
+        const dw=Math.abs(x1-x0), dh=Math.abs(y1-y0);
+        if (replace) ctx.clearRect(0,0,dw,dh);
+        ctx.imageSmoothingEnabled=dw<pw || dh<ph;
+        if (!ctx.imageSmoothingEnabled && (dw%pw || dh%ph)) {
+          // WebKit drawImage can change nearest-sample ties between a
+          // clear and a refresh. Use a pattern for fractional magnification.
+          const pattern=ctx.createPattern(raster.canvas,'repeat');
+          pattern.setTransform(new DOMMatrix().scale(dw/pw,dh/ph));
+          ctx.fillStyle=pattern;
+          ctx.fillRect(0,0,dw,dh);
+        } else {
+          ctx.drawImage(raster.canvas,0,0,dw,dh);
+        }
       }
     } else {
       // Canvas antialiases even opaque image edges independently. At
@@ -337,6 +352,11 @@ function createPainter(controls,read,api) {
       pattern.setTransform(m.translate(x,y).scale(w/pw,h/ph).translate(-1,-1));
       ctx.resetTransform();
       ctx.imageSmoothingEnabled=false;
+      // Canvas "copy" would also erase the rest of the layer.
+      if (replace) {
+        ctx.clip(spans);
+        ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+      }
       ctx.fillStyle=pattern;
       ctx.fill(spans);
     }

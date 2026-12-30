@@ -856,7 +856,7 @@ static NSMutableData *moxi_premultiplied_bitmap_copy(const uint8_t *pixels, size
 static void drawBitmap(const uint8_t *pixels, int32_t byte_count,
                        int32_t pixel_width, int32_t pixel_height,
                        CGFloat x, CGFloat y, CGFloat width, CGFloat height,
-                       CGFloat opacity, BOOL tiled) {
+                       CGFloat opacity, BOOL tiled, BOOL replace) {
     if (pixels == NULL || pixel_width < 1 || pixel_height < 1 || width <= 0.f || height <= 0.f ||
         byte_count < pixel_width * pixel_height * 4)
         return;
@@ -878,6 +878,7 @@ static void drawBitmap(const uint8_t *pixels, int32_t byte_count,
     CGFloat scale_y = height / (CGFloat)pixel_height;
     CGContextSaveGState(g);
     if (tiled) {
+        if (replace) CGContextSetBlendMode(g, kCGBlendModeCopy);
         CGContextSetShouldAntialias(g, false);
         CGContextSetInterpolationQuality(g, kCGInterpolationNone);
     }
@@ -893,16 +894,16 @@ static void drawBitmap(const uint8_t *pixels, int32_t byte_count,
 
 void moxi_host_bitmap_tile(const uint8_t *pixels, int32_t byte_count,
                            int32_t pixel_width, int32_t pixel_height,
-                           float left, float top, float right, float bottom) {
+                           float left, float top, float right, float bottom, int32_t replace) {
     drawBitmap(pixels, byte_count, pixel_width, pixel_height, left, top,
-               (CGFloat)right-left, (CGFloat)bottom-top, 1, YES);
+               (CGFloat)right-left, (CGFloat)bottom-top, 1, YES, replace != 0);
 }
 
 void moxi_host_bitmap(const uint8_t *pixels, int32_t byte_count,
                       int32_t pixel_width, int32_t pixel_height,
                       float x, float y, float width, float height,
                       float opacity) {
-    drawBitmap(pixels, byte_count, pixel_width, pixel_height, x, y, width, height, opacity, NO);
+    drawBitmap(pixels, byte_count, pixel_width, pixel_height, x, y, width, height, opacity, NO, NO);
 }
 
 static UIFont *appFont(float size, int face, int weight) {

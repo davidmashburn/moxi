@@ -1517,13 +1517,47 @@ struct App(h.HostedApp):
         return True
 
     def paint_plane(self, index: Int, preview: Bool):
-        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale)
+        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,False)
         try:
             self.studio.planes[index].visit_tiles(target,self.viewport.x0,self.viewport.y0,
                                                  self.viewport.x1,self.viewport.y1,preview)
         except:
             # A lookup on a key just enumerated in a read-only directory.
             assert False, "Pixel tile disappeared during drawing"
+
+    def paint_active_pixels(mut self, index: Int):
+        # Only this layer uses the active image. Its count advances once per
+        # update, independent of the lower and upper vector ordinals.
+        var previous = self.pixel.cache_count if self.pixel.cache_epoch == self.layer_epoch else 0
+        var count = previous+Int(previous == 0 or self.studio.planes[index].needs_repaint())
+        self.page.push(inverse=True)
+        var skip = h.begin_active_ink_layer(self.layer_epoch,count)
+        if skip < 0:
+            self.page.pop()
+            self.paint_plane(index,True)
+            return
+        if skip < count:
+            self.page.push()
+            if skip == 0:
+                self.paint_plane(index,True)
+            else:
+                var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,True)
+                try:
+                    var updated = self.studio.planes[index].visit_updates(target,self.viewport.x0,
+                        self.viewport.y0,self.viewport.x1,self.viewport.y1)
+                    assert updated and skip == previous, "Unexpected pixel cache prefix"
+                except:
+                    assert False, "Pixel tile disappeared during refresh"
+            self.page.pop()
+        var ok = h.end_active_ink_layer(count)
+        self.page.pop()
+        if ok:
+            self.studio.planes[index].presented()
+            self.pixel.cache_epoch = self.layer_epoch
+            self.pixel.cache_count = count
+        else:
+            # No image was published. Redraw directly and keep damage.
+            self.paint_plane(index,True)
 
     def paint_range(self, first: Int, stop: Int, var skip: Int,
                     limited: Bool = False, inside_group: Bool = False,
@@ -2144,6 +2178,10 @@ struct App(h.HostedApp):
         # Keep the active layer isolated for the whole gesture, even at
         # 100%. Slider ticks only recomposite cached images. Export reads Studio.
         var pixels = self.studio.is_pixel(active)
+        if (pixels and self.pixel.cache_epoch == self.layer_epoch
+                and not self.studio.planes[self.studio.layers[active].plane].tracks_updates()):
+            # An overfull damage directory requires a clean target.
+            self.layer_epoch += 1
         var separate = style.visible and (pixels or self.behind or style.grouped() or self.opacity_draft > 0)
         if self.opacity_draft:
             style.opacity = self.opacity_draft
@@ -2189,7 +2227,7 @@ struct App(h.HostedApp):
         if separate and pixels:
             # The preview replaces committed tiles in place, including erasure.
             # Leave the lower and upper vector images intact throughout a stroke.
-            self.paint_plane(self.studio.layers[active].plane,True)
+            self.paint_active_pixels(self.studio.layers[active].plane)
         elif separate:
             self.cached_range(index, index+1, boundary, AUXILIARY_IMAGE, True, True)
         if tail:
