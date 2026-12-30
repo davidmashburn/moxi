@@ -31,6 +31,27 @@ export function createMemory64Allocator({ memory, heapLimit }) {
       throw new RangeError("invalid memory range");
     return new Uint8Array(memory().buffer, p, n);
   }
+  function ensureCapacity(end) {
+    const wasmMemory = memory();
+    const capacity = wasmMemory.buffer.byteLength;
+    if (end <= capacity) return;
+    // Some engines copy the entire heap on each grow. Reserve at most
+    // 1/16 of existing capacity (up to 2 MiB) for successive small calls.
+    const page = 65536;
+    const required = Math.ceil((end - capacity) / page);
+    const reserve = Math.min(32, Math.floor(capacity / (16 * page)),
+      Math.floor((heapLimit - capacity) / page));
+    if (reserve > required) {
+      try {
+        wasmMemory.grow(BigInt(reserve));
+        return;
+      } catch (error) {
+        // A module maximum or memory pressure can allow just the request.
+        if (!(error instanceof RangeError)) throw error;
+      }
+    }
+    wasmMemory.grow(BigInt(required));
+  }
   function alloc(alignment, size) {
     const a = Number(alignment),
       n = Math.max(1, Number(size));
@@ -47,11 +68,9 @@ export function createMemory64Allocator({ memory, heapLimit }) {
     } else {
       ptr = Math.ceil(top / a) * a;
       if (ptr + n > heapLimit) throw new RangeError("Moxi heap capacity exceeded");
+      ensureCapacity(ptr + n);
       if (ptr > top) freeBlocks.push({ ptr: top, size: ptr - top });
       top = ptr + n;
-      const wasmMemory = memory();
-      if (top > wasmMemory.buffer.byteLength)
-        wasmMemory.grow(BigInt(Math.ceil((top - wasmMemory.buffer.byteLength) / 65536)));
       peak = Math.max(peak, top);
     }
     live.set(ptr, n);
