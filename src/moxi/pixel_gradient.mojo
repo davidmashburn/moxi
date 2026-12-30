@@ -1,0 +1,171 @@
+"""Incremental two-stop gradients on sparse pixel layers."""
+from std.math import floor, sqrt
+from .pixel_lasso import MaskRow
+from .pixel_tiles import PixelPlane, TileBounds, TILE_SIDE
+
+
+comptime EXTEND = 0
+comptime REPEAT = 1
+comptime REFLECT = 2
+# Limit total search work even for enormous, entirely unchanged previews.
+# A binary tree over 4,096 contiguous tiles needs 8,191 nodes.
+comptime MAX_REGIONS = 65536
+
+
+struct GradientRamp(ImplicitlyCopyable):
+    """Straight encoded sRGB and alpha, sampled at pixel centers.
+
+    Coordinates are in layer space. For a fade to transparent, give both
+    stops the same RGB and make one alpha zero. Reversing swaps the stops.
+    """
+    var first: UInt32
+    var last: UInt32
+    var radial: Bool
+    var spread: Int
+    var _x: Float64
+    var _y: Float64
+    var _dx: Float64
+    var _dy: Float64
+    var _length2: Float64
+
+    def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
+                 first: UInt32, last: UInt32, radial: Bool = False, spread: Int = EXTEND) raises:
+        var dx = u-x
+        var dy = v-y
+        var length2 = dx*dx+dy*dy
+        if not (abs(x) <= 1e12 and abs(y) <= 1e12 and abs(u) <= 1e12 and abs(v) <= 1e12
+                and length2 >= 1e-12 and EXTEND <= spread <= REFLECT):
+            raise Error("Choose two distinct gradient points and a valid repeat mode")
+        self._x = x
+        self._y = y
+        self._dx = dx
+        self._dy = dy
+        self._length2 = length2
+        self.first = first
+        self.last = last
+        self.radial = radial
+        self.spread = spread
+
+    def sample(self, x: Int, y: Int) -> UInt32:
+        var dx = Float64(x)+0.5-self._x
+        var dy = Float64(y)+0.5-self._y
+        var t = (sqrt((dx*dx+dy*dy)/self._length2) if self.radial else
+                 (dx*self._dx+dy*self._dy)/self._length2)
+        if self.spread == REPEAT:
+            t -= floor(t)
+        elif self.spread == REFLECT:
+            t = 1-abs(t-2*floor(t*0.5)-1)
+        elif t <= 0:
+            return self.first
+        elif t >= 1:
+            return self.last
+        var color = UInt32(0)
+        comptime for channel in range(4):
+            var shift = UInt32(channel*8)
+            var a = Float64((self.first >> shift) & 255)
+            var b = Float64((self.last >> shift) & 255)
+            color |= UInt32(a+(b-a)*t+0.5) << shift
+        return color
+
+    def _empty(self, box: TileBounds) -> Bool:
+        """Cull clamped transparent tails before subdividing a sparse sheet."""
+        if self.spread != EXTEND or ((self.first & 255) and (self.last & 255)):
+            return False
+        var x0 = Float64(box.x)+0.5-self._x
+        var x1 = Float64(box.right)-0.5-self._x
+        var y0 = Float64(box.y)+0.5-self._y
+        var y1 = Float64(box.bottom)-0.5-self._y
+        if self.radial:
+            var a = max(0.0,max(x0,-x1))
+            var b = max(0.0,max(y0,-y1))
+            return not (self.last & 255) and a*a+b*b >= self._length2
+        if not (self.first & 255):
+            return max(x0*self._dx,x1*self._dx)+max(y0*self._dy,y1*self._dy) <= 0
+        return min(x0*self._dx,x1*self._dx)+min(y0*self._dy,y1*self._dy) >= self._length2
+
+
+struct PixelGradient(Movable):
+    """Use in a fresh plane transaction. Cancel or commit after preview.
+
+    Locked alpha needs only stored tiles. Otherwise split along the longer
+    axis at tile boundaries. Depth-first traversal skips excluded subtrees
+    and retains at most 29 boxes even at the maximum layer dimensions.
+    """
+    var _ramp: GradientRamp
+    var _keys: List[Int]
+    var _stack: List[TileBounds]
+    var _row: List[UInt32]
+    var _visited: Int
+
+    def __init__(out self, plane: PixelPlane, ramp: GradientRamp) raises:
+        if not plane._editing or plane.pending_count():
+            raise Error("Start a fresh gradient preview")
+        self._ramp = ramp
+        self._keys = List[Int]()
+        self._stack = List[TileBounds]()
+        self._row = List[UInt32](length=TILE_SIDE,fill=0)
+        self._visited = 0
+        if (ramp.first | ramp.last) & 255:
+            if plane._alpha_locked:
+                self._keys = plane.stored_keys()
+            else:
+                self._stack.append(TileBounds(0,0,plane.width,plane.height))
+
+    def _split(mut self, box: TileBounds) -> Bool:
+        var cols = (box.right-box.x+TILE_SIDE-1)//TILE_SIDE
+        var rows = (box.bottom-box.y+TILE_SIDE-1)//TILE_SIDE
+        if cols <= 1 and rows <= 1:
+            return False
+        var a = box
+        var b = box
+        if cols >= rows:
+            a.right = box.x+cols//2*TILE_SIDE
+            b.x = a.right
+        else:
+            a.bottom = box.y+rows//2*TILE_SIDE
+            b.y = a.bottom
+        self._stack.append(b)
+        self._stack.append(a)
+        return True
+
+    def _paint(mut self, mut plane: PixelPlane, box: TileBounds) raises:
+        var width = box.right-box.x
+        var weights = MaskRow(0)
+        for y in range(box.y,box.bottom):
+            var level = plane.paint_span(box.x,y,width,weights)
+            if not level:
+                continue
+            var locked = plane.row_before_edit(box.x,y,self._row)
+            var changed = False
+            for i in range(width):
+                var old = self._row[i]
+                var weight = UInt32(level) if level >= 0 else UInt32(weights[i])
+                if not weight or (locked and not (old & 255)):
+                    continue
+                var source = self._ramp.sample(box.x+i,y)
+                var alpha = ((source & 255)*weight+127)//255
+                if alpha:
+                    var result = plane._over(old,source,alpha)
+                    changed = changed or result != old
+                    self._row[i] = result
+            if changed:
+                plane.put_run(box.x,y,self._row,width)
+
+    def advance(mut self, mut plane: PixelPlane, regions: Int) raises -> Bool:
+        """Bound traversal as well as painting. A failed preview rolls back."""
+        try:
+            for _ in range(regions):
+                if not len(self._stack) and not len(self._keys):
+                    return True
+                self._visited += 1
+                if self._visited > MAX_REGIONS:
+                    raise Error("Select a smaller area for the gradient")
+                var box = (self._stack.pop() if len(self._stack) else
+                           plane.stored_bounds(self._keys.pop()))
+                if self._ramp._empty(box) or not plane.may_paint(box) or self._split(box):
+                    continue
+                self._paint(plane,box)
+        except error:
+            plane.cancel()
+            raise error^
+        return not len(self._stack) and not len(self._keys)
