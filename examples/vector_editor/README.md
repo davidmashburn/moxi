@@ -43,6 +43,14 @@ image in pixels. Paint directly, add another transparent layer or select
 the vector layer and raise it above the image to draw on top. Your changes
 stay in the drawing library. They never overwrite the chosen file.
 
+To add an image to the current drawing, choose **Layers → + PNG**.
+Each image becomes a separate layer at the top left at its original
+resolution. The page stays the same size, so it can clip a larger image.
+Undo removes the whole placement in one step. Choose **+ Pixels** for a
+blank layer. All pixel layers and their undo history share 64 MiB of tile
+storage. Each placement must also fit one 16 MiB recovery record, which
+can rule out detailed images even when the compressed file is small.
+
 The [shared reader](../../src/moxi/png.mojo) accepts still, non-interlaced
 PNG with 8-bit RGB, RGBA or grayscale with alpha. Grayscale and indexed
 images can also use 1, 2 or 4 bits per sample. Palette transparency, color

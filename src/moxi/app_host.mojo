@@ -6,7 +6,7 @@ from std.ffi import external_call
 from std.memory import Pointer, stack_allocation
 
 from .compositing import BlendMode
-from .host_documents import DocumentTransfer, IMPORT_REJECT
+from .host_documents import DocumentTransfer, IMPORT_REJECT, PreparedImage
 from .accessibility import ACTION_PRESS, AccessibilitySnapshot
 
 comptime STATE_BYTES = 16384
@@ -174,6 +174,19 @@ trait HostedApp:
     @staticmethod
     def import_image(context: DocumentTransfer) -> Int32:
         """Read an image into a staged drawing without touching live state."""
+        return 0
+
+    def image_budget(self) -> Int:
+        """Remaining decoded bytes for image placement, zero if unavailable."""
+        return 0
+
+    @staticmethod
+    def prepare_image(context: DocumentTransfer, budget: Int) raises -> PreparedImage:
+        """Decode on a worker without touching window state."""
+        raise Error("Image placement unavailable")
+
+    def place_image(mut self, var image: PreparedImage) -> Int32:
+        """Finish a pending image placement on the originating UI thread."""
         return 0
 
     @staticmethod

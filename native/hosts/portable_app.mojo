@@ -1,11 +1,12 @@
 """C entry points shared by all Mojo apps implementing the portable host contract."""
 from std.ffi import external_call
+from std.memory.alloc import alloc, dealloc, Layout, Allocation
 from std.memory import Pointer
 from std.time import perf_counter_ns
 from std.sys import align_of, size_of
 from application import App
 from moxi import app_host
-from moxi.host_documents import COPY_FAILED, DocumentTransfer, continue_copy
+from moxi.host_documents import COPY_FAILED, DocumentTransfer, PreparedImage, continue_copy
 
 comptime _STATE_HEADER_BYTES = app_host.STATE_ALIGNMENT
 comptime _STATE_EMPTY = UInt8(0)
@@ -45,6 +46,41 @@ def moxi_app_import_drawing(context: Int) abi("C") -> Int32:
 @export
 def moxi_app_import_image(context: Int) abi("C") -> Int32:
     return App.import_image(DocumentTransfer(context))
+
+
+@export
+def moxi_app_image_budget() abi("C") -> Int:
+    return _state[App]()[].image_budget() if _initialized() else 0
+
+
+comptime _Image = Optional[PreparedImage]
+
+
+@export
+def moxi_app_prepare_image(context: Int, budget: Int) abi("C") -> Int:
+    if budget <= 0:
+        return 0
+    try:
+        var image = App.prepare_image(DocumentTransfer(context),budget)
+        var slot = alloc(Layout[_Image].single())
+        slot.unsafe_ptr().unsafe_write(_Image(image^))
+        return Int(slot^.unsafe_leak())
+    except:
+        return 0
+
+
+@export
+def moxi_app_finish_image(handle: Int, apply: Int32) abi("C") -> Int32:
+    """Consume exactly once, even if the source window has closed."""
+    if not handle:
+        return 0
+    var slot = Pointer[_Image, MutUntrackedOrigin](unsafe_from_address=handle)
+    var image = slot[].take()
+    slot.unsafe_deinit_pointee()
+    dealloc(Allocation(unsafe_owned_ptr=slot,layout=Layout[_Image].single()))
+    if apply and _initialized():
+        return _state[App]()[].place_image(image^)
+    return 0
 
 
 @export

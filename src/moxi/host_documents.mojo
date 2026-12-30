@@ -4,6 +4,7 @@ Only the host adapter interprets transfer handles. A transfer is borrowed for
 one import or copy call. Read/write and SVG delivery are synchronous. The
 host publishes a staging area only after the producer reports success.
 """
+from .pixel_tiles import PixelPlane
 from std.ffi import external_call
 from std.memory import Pointer
 
@@ -29,6 +30,7 @@ def continue_copy(status: Int32, steps: Int, elapsed_ns: Int) -> Bool:
 
 comptime _LIST = 0
 comptime _IMPORT = 1
+comptime _PLACE = 3
 comptime _COPY = 2
 
 
@@ -44,6 +46,18 @@ def show_library():
 
 def choose_import():
     external_call["moxi_host_drawings", NoneType](Int32(_IMPORT))
+
+
+def choose_image_layer():
+    """Pick an image for insertion into this window's current document."""
+    external_call["moxi_host_drawings", NoneType](Int32(_PLACE))
+
+
+@fieldwise_init
+struct PreparedImage(Movable):
+    """Owned pixels and application payload prepared without borrowing a window."""
+    var plane: PixelPlane
+    var record: List[UInt8]
 
 
 def save_copy():

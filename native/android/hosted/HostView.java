@@ -20,6 +20,9 @@ final class HostView extends ViewGroup {
                             float x,float y,float pressure,float altitude,float azimuth,int flags);
     private native int copy(long handle,String file,boolean first);
     private native long limit(long handle);
+    private native long imageBudget(long handle);
+    static native long prepareImage(String source,long budget);
+    private native boolean finishImage(long handle,long prepared);
     static native boolean load(String source,String destination,long limit);
 
     // Synchronous service calls from host.c.
@@ -64,6 +67,12 @@ final class HostView extends ViewGroup {
         destroy(handle);
         handle = 0;
         painter.release();
+    }
+    long availablePixels() { return handle == 0 ? 0 : imageBudget(handle); }
+    boolean placeImage(long prepared,boolean apply) {
+        boolean added = finishImage(apply ? handle : 0,prepared);
+        if (added) invalidate();
+        return added;
     }
     long fileLimit() { return limit(handle); }
     int copyTo(File file,boolean first) { return copy(handle,file.getPath(),first); }

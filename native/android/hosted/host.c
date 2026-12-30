@@ -337,6 +337,28 @@ jlong JNI(limit)(JNIEnv *env,jobject view,jlong handle) {
     return storage_limit(host->storage);
 }
 
+jlong JNI(imageBudget)(JNIEnv *env,jobject view,jlong handle) {
+    SELECT();
+    return moxi_app_image_budget();
+}
+
+jlong JNI(prepareImage)(JNIEnv *env,jclass cls,jstring source,jlong budget) {
+    (void)cls;
+    const char *file = (*env)->GetStringUTFChars(env,source,NULL);
+    if (!file) return 0;
+    Transfer t = {.input=fopen(file,"rb")};
+    (*env)->ReleaseStringUTFChars(env,source,file);
+    if (!t.input) return 0;
+    intptr_t prepared = moxi_app_prepare_image((intptr_t)&t,budget);
+    fclose(t.input);
+    return prepared;
+}
+
+jboolean JNI(finishImage)(JNIEnv *env,jobject view,jlong handle,jlong prepared) {
+    SELECT();
+    return moxi_app_finish_image(prepared,handle != 0);
+}
+
 jboolean JNI(load)(JNIEnv *env,jclass cls,jstring source,jstring target,jlong limit) {
     (void)cls;
     Transfer t = {.env=env,.source=source};

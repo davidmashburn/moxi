@@ -2439,6 +2439,45 @@ def exercise(page, args):
     row = b"\0"+bg*256+stripe*128+bytes(4)*640
     image = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
              +png_chunk(b"IDAT",zlib.compress(row*652))+png_chunk(b"IEND"))
+
+    def place_png(data):
+        with page.expect_file_chooser() as chooser:
+            click("+ PNG")
+        chooser.value.set_files(dict(name="Placed.png",mimeType="image/png",buffer=data))
+
+    click("Layers, layer 1")
+    capture("image-layer-controls")
+    place_png(image)
+    expect(button("Pixel brush")).to_be_enabled()
+    expect_red((180,240,32,32),(320,240,228,231),(420,240,235,235))
+    click("Red")
+    drag(160,240,460,240)
+    expect_red((180,240,210,210),(420,240,210,210))
+    reload()
+    expect_red((180,240,210,210),(420,240,210,210))
+    click("Undo")
+    expect_red((180,240,32,32),(420,240,235,235))
+    click("Undo")
+    assert export() == before_image
+    click("Layers, layer 1")
+    place_png(image[:-1])
+    expect(page.get_by_text("Could not add this image.",exact=False)).to_be_visible()
+    page.reload()
+    expect(button("Redo")).to_be_enabled()
+    click("Redo","Redo")
+    expect_red((180,240,210,210),(420,240,210,210))
+    click("Layers, layer 2")
+    place_png(image)
+    expect_red((180,240,32,32),(420,240,210,210))
+    click("Layers, layer 3","Lower","Layers, layer 3")
+    expect_red((180,240,210,210))
+    reload()
+    expect_red((180,240,210,210))
+    capture("placed-png")
+    click("Undo","Undo","Undo","Undo")
+    assert export() == before_image
+    print("Passed placing two PNG layers, paint, rejection, reorder, undo, redo and reopen")
+
     click(FILES)
     with page.expect_file_chooser() as chooser:
         click("Open SVG / PNG")

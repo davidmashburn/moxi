@@ -1,6 +1,8 @@
 """Portable native ink workspace. App state belongs to one document window."""
 import pixel_tools as pixels
-from moxi.png import is_png, MAX_PNG_BYTES
+import pixel_wire
+from moxi.pixel_tiles import PixelPlane
+from moxi.png import is_png, read_png, MAX_PNG_BYTES
 from moxi.host_pixels import PixelPresenter
 from moxi import app_host as h
 from moxi import tool_icons as icons
@@ -480,6 +482,46 @@ struct App(h.HostedApp):
             base.stage_image(context)
             return 1
         except:
+            return 0
+
+    def image_budget(self) -> Int:
+        if (not self.showing_layers or self.busy() or self.camera.navigating
+                or self.export_job.active() or self.raster.active()
+                or not self.journal.writable() or len(self.studio.layers) >= MAX_LAYERS):
+            return 0
+        return max(0,self.studio.pixel_budget-self.studio.pixel_bytes())
+
+    @staticmethod
+    def prepare_image(context: docs.DocumentTransfer, budget: Int) raises -> docs.PreparedImage:
+        var plane = read_png(base.DrawingReader(context),budget)
+        # Only the committing window knows the final layer index.
+        var record = pixel_wire.place(plane,1)
+        return docs.PreparedImage(plane^,record^)
+
+    def place_image(mut self, var image: docs.PreparedImage) -> Int32:
+        var available = self.image_budget()
+        if not available or image.plane.payload_bytes() > available:
+            return 0
+        if not self.journal.admit(len(image.record)):
+            return 0
+        try:
+            self.journal.header(self.page.width,self.page.height)
+            if not self.journal.writable():
+                return 0
+            image.record[2] = UInt8(len(self.studio.layers))
+            var plane = PixelPlane(1,1,0)
+            var record = List[UInt8]()
+            swap(plane,image.plane)
+            swap(record,image.record)
+            self.studio.place_pixels(plane^)
+            self.journal.write(record^)
+            self.layer_epoch += 1
+            self.showing_layers = False
+            self.eraser.selected = False
+            self.status = "Moxi Ink"
+            return 1
+        except error:
+            self.status = String(error)
             return 0
 
     @staticmethod
@@ -2346,14 +2388,16 @@ struct App(h.HostedApp):
         var y = bottom-44
         var pos = self.studio.order.position(index)
         h.rect(left-8, y-108, rail+16, 212, 12, CHROME)
-        var add = min(Float32(100),rail/4)
+        var add = min(Float32(100),rail/5)
         var ready = idle and self.journal.writable()
+        h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ PNG","",h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(pixels.PLACE,ready and self.image_budget() > 0,False)
         h.button(pixels.NEW_PIXELS,left+rail-add,y-100,add,44,"+ Pixels","",h.STYLE_TOOL,ACCENT,CHROME,14)
         h.control_state(pixels.NEW_PIXELS,ready and n < MAX_LAYERS,False)
         if n == 1:
-            h.text(4,left+6,y-100,rail-add-12,44,"Add a transparent pixel layer",14,color=PAPER)
+            h.text(4,left+6,y-100,rail-2*add-12,44,"New pixel layer",14,color=PAPER)
         else:
-            var width = (rail-add)/4
+            var width = (rail-2*add)/4
             h.button(LAYER_BOTTOM,left,y-100,width-4,44,"Bottom","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.button(LAYER_LOWER,left+width,y-100,width-4,44,"Lower","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.button(LAYER_RAISE,left+2*width,y-100,width-4,44,"Raise","",h.STYLE_TOOL,PANEL,PAPER,14)
@@ -2451,6 +2495,10 @@ struct App(h.HostedApp):
                     self.export_job.cancel()
                 self.studio.current_layer = next_index
                 self.layer_epoch += 1
+            return
+        if id == pixels.PLACE:
+            if self.image_budget() > 0:
+                docs.choose_image_layer()
             return
         if id == pixels.NEW_PIXELS:
             if self.showing_layers:
@@ -4092,7 +4140,7 @@ struct App(h.HostedApp):
             self.eraser.selected = False
             self.showing_layers = False
             self.showing_brushes = False
-        elif id == pixels.NEW_PIXELS or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
+        elif id == pixels.PLACE or id == pixels.NEW_PIXELS or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
             self.selection.clear()
             self.layer_action(id)
         elif id == BRUSHES:

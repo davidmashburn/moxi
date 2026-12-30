@@ -828,6 +828,17 @@ public final class AndroidPen extends Instrumentation {
                 check(tile.compress(Bitmap.CompressFormat.PNG,100,out),"PNG encode");
             }
             check(HostView.load(png.getPath(),imageStage.getPath(),view.fileLimit()),"Native PNG rejected");
+            click("Layers, layer",true);
+            long budget = view.availablePixels();
+            check(budget > 0,"Missing placement budget");
+            long prepared = HostView.prepareImage(png.getPath(),budget);
+            check(prepared != 0 && !view.placeImage(prepared,false),"Cancel PNG layer");
+            prepared = HostView.prepareImage(png.getPath(),budget);
+            check(prepared != 0 && view.placeImage(prepared,true),"Place PNG layer");
+            click("Pixel brush");
+            click("Undo");
+            click("Redo");
+            click("Undo");
             check(imageStage.length() > 64,"Empty PNG import");
         } finally {
             tile.recycle();

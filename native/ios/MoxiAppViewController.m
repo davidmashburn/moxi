@@ -1464,6 +1464,8 @@ void moxi_host_end_accessibility(void) {
 }
 
 #ifndef MOXI_NO_DOCUMENT_SERVICES
+extern intptr_t moxi_app_image_budget(void) __attribute__((weak_import));
+extern int32_t moxi_app_finish_image(intptr_t, int32_t) __attribute__((weak_import));
 extern int32_t moxi_app_drawing_copy(intptr_t, int32_t) __attribute__((weak_import));
 
 void moxi_host_drawings(int32_t action) {
@@ -1481,6 +1483,30 @@ void moxi_host_drawings(int32_t action) {
             currentApp = previous;
             currentAppState = previousState;
             return status;
+        }];
+    } else if (action == MOXI_DRAWINGS_PLACE && moxi_app_image_budget && moxi_app_finish_image) {
+        __weak MoxiAppViewController *weakApp = currentApp;
+        [currentApp.drawings chooseImageWithBudget:^intptr_t(void) {
+            MoxiAppViewController *owner = weakApp;
+            if (!owner) return 0;
+            MoxiAppViewController *previous = currentApp;
+            void *previousState = currentAppState;
+            currentApp = owner;
+            currentAppState = [owner appState];
+            intptr_t budget = moxi_app_image_budget();
+            currentApp = previous;
+            currentAppState = previousState;
+            return budget;
+        } finish:^BOOL(intptr_t image, BOOL valid) {
+            MoxiAppViewController *owner = weakApp;
+            MoxiAppViewController *previous = currentApp;
+            void *previousState = currentAppState;
+            currentApp = owner;
+            currentAppState = [owner appState];
+            BOOL added = moxi_app_finish_image(image, valid && owner != nil) != 0;
+            currentApp = previous;
+            currentAppState = previousState;
+            return added;
         }];
     } else if (action == MOXI_DRAWINGS_LIST || action == MOXI_DRAWINGS_IMPORT) {
         [currentApp.drawings showLibraryOrImport:action == MOXI_DRAWINGS_IMPORT];

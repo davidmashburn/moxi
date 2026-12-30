@@ -1706,6 +1706,36 @@ int main(void) {
     assert(moxi_app_import_image(42) && ink_records == 3 && import_cursor == streamed_size);
     assert(ink_journal[1][0] == 87 && ink_journal[2][0] == 89);
     ink_cursor = ink_records = 0;
+    // Placement borrows a read-only worker transfer, then consumes it once
+    // on the live window. Closing the picker must not publish any edits.
+    moxi_app_reset();
+    assert(!frame(0) && !moxi_app_image_budget());
+    moxi_app_input(MOXI_APP_ACTION, 108, 0, 0);
+    assert(!frame(0));
+    intptr_t budget = moxi_app_image_budget();
+    assert(budget > 0);
+    moxi_app_input(MOXI_APP_ACTION, 903, 0, 0);
+    assert(import_request == MOXI_DRAWINGS_PLACE);
+    import_cursor = 0;
+    assert(!moxi_app_prepare_image(42, 1) && !ink_records);
+    import_cursor = 0;
+    intptr_t pending = moxi_app_prepare_image(42, budget);
+    assert(pending && !moxi_app_finish_image(pending, 0) && !ink_records);
+    import_cursor = 0;
+    pending = moxi_app_prepare_image(42, budget);
+    ink_room = 1;
+    assert(pending && !moxi_app_finish_image(pending, 1) && !ink_records);
+    ink_room = INT64_MAX;
+    import_cursor = 0;
+    pending = moxi_app_prepare_image(42, budget);
+    assert(pending && moxi_app_finish_image(pending, 1));
+    assert(ink_records == 2 && ink_journal[1][0] == 90 && !moxi_app_image_budget());
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0) && ink_cursor == 2);
+    moxi_app_input(MOXI_APP_ACTION, 101, 0, 0);
+    assert(!frame(0) && ink_records == 3 && ink_journal[2][0] == 1);
+    ink_cursor = ink_records = 0;
     const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
         "<path fill='#E69D23' transform='translate(100 100)' d='M0 0 q60 60 110 0 l-25 35 Z'/>";
     import_cursor = 0;

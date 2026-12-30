@@ -67,7 +67,7 @@ async function createDocuments(api,heap,painter,invalidate) {
   const IDLE = 0, PENDING = 1, SAVED = 2, CANCELLED = 3, EXPORT_FAILED = 4;
   const ACCEPTED = 1, INVALID = -1, FULL = -2, BUSY = -3, READ_ONLY = -4, WRITE_FAILED = -5;
   const MAX_QUEUE = 20*1024*1024, MAX_PENDING = 512;
-  const LIST = 0, IMPORT = 1, COPY = 2, EDITABLE = 1, PATHS = 2, IMAGE = 4;
+  const LIST = 0, IMPORT = 1, COPY = 2, PLACE = 3, EDITABLE = 1, PATHS = 2, IMAGE = 4;
   const MORE = 1, DONE = 2;
   const key = 'moxi-' + appName;
   function request(r) {
@@ -166,7 +166,7 @@ async function createDocuments(api,heap,painter,invalidate) {
     }
   }
   let input,offset,staged,total;
-  async function transfer(file) {
+  async function transfer(file,place=false) {
     dialog.textContent = file ? 'Importing…' : 'Copying…';
     dialog.showModal();
     staged = []; total = 0;
@@ -178,7 +178,15 @@ async function createDocuments(api,heap,painter,invalidate) {
         const kind = api.moxi_app_import_kind(p,BigInt(prefix.length),BigInt(file.size));
         heap.free(p);
         if (kind !== EDITABLE && kind !== PATHS && kind !== IMAGE) throw Error('Unsupported or oversized drawing.');
+        if (place && kind !== IMAGE) throw Error('Choose a PNG for the new layer.');
         input = new Uint8Array(await file.arrayBuffer()); offset = 0;
+        if (place) {
+          const prepared = api.moxi_app_prepare_image(1n,api.moxi_app_image_budget());
+          if (!prepared || !api.moxi_app_finish_image(prepared,1))
+            throw Error('Could not add this image. Check PNG format, size and drawing space.');
+          invalidate();
+          return;
+        }
         const load = kind === IMAGE ? api.moxi_app_import_image :
           kind === EDITABLE ? api.moxi_app_import_drawing : api.moxi_app_import_paths;
         if (!load(1n)) throw Error(kind === IMAGE ?
@@ -198,8 +206,10 @@ async function createDocuments(api,heap,painter,invalidate) {
     }
   }
   dialog.oncancel = e => { if (staged) e.preventDefault(); };
+  const openTypes = picker.accept;
+  let placing = false;
   picker.onchange = () => {
-    if (picker.files.length) transfer(picker.files[0]).catch(report);
+    if (picker.files.length) transfer(picker.files[0],placing).catch(report);
     picker.value = '';
   };
   let status = IDLE, chunks, png, acquired = false;
@@ -249,7 +259,11 @@ async function createDocuments(api,heap,painter,invalidate) {
     },
     drawings(action) {
       if (action === LIST) library().catch(report);
-      if (action === IMPORT) picker.click();
+      if (action === IMPORT || action === PLACE) {
+        placing = action === PLACE;
+        picker.accept = placing ? 'image/png,.png' : openTypes;
+        picker.click();
+      }
       if (action === COPY) queueMicrotask(() => transfer().catch(report));
     },
     drawing_read(handle,p,n) {

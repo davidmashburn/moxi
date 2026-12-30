@@ -11,5 +11,6 @@
 @property(nonatomic, readonly) BOOL busy;
 - (int32_t)nextSize;
 - (void)saveCopyWithReader:(int32_t (^)(intptr_t, BOOL))reader;
+- (void)chooseImageWithBudget:(intptr_t (^)(void))budget finish:(BOOL (^)(intptr_t, BOOL))finish;
 - (void)showLibraryOrImport:(BOOL)importing;
 @end

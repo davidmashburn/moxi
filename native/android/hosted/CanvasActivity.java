@@ -13,8 +13,8 @@ import java.util.concurrent.*;
 
 /** Android document provider, private library and activity lifecycle. */
 public final class CanvasActivity extends Activity {
-    private static final int LIST=0, IMPORT=1, COPY=2, MORE=1, DONE=2;
-    private static final int OPEN=10, SAVE=11;
+    private static final int LIST=0, IMPORT=1, COPY=2, PLACE=3, MORE=1, DONE=2;
+    private static final int OPEN=10, SAVE=11, INSERT_IMAGE=12;
     static final int IDLE=0, PENDING=1, SAVED=2, CANCELLED=3, FAILED=4;
     private static final String SELECTED="selected", EXT=".journal";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -118,9 +118,11 @@ public final class CanvasActivity extends Activity {
                 }).show();
                 break;
             case IMPORT:
+            case PLACE:
                 try {
                     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),OPEN);
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(action == PLACE ? "image/png" : "*/*"),
+                        action == PLACE ? INSERT_IMAGE : OPEN);
                 } catch (ActivityNotFoundException e) { message("No document provider available"); }
                 break;
             case COPY:
@@ -147,27 +149,42 @@ public final class CanvasActivity extends Activity {
         if (stage != null) stage.delete();
         if (!isDestroyed()) message("Cannot open this drawing. The original is unchanged.");
     }
-    private void read(Uri uri) {
-        waitFor("Opening drawing…");
+    private void read(Uri uri,boolean place) {
+        File owner = current;
+        long budget = place ? view.availablePixels() : 0;
+        if (place && budget <= 0) { message("Image layer unavailable"); return; }
+        waitFor(place ? "Adding image…" : "Opening drawing…");
         long limit = view.fileLimit();
         io.execute(() -> {
             File source = null, stage = null;
+            long prepared = 0;
             boolean ok = false;
             try {
                 source = File.createTempFile("open-",".tmp",getCacheDir());
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      FileOutputStream out = new FileOutputStream(source)) {
-                    transfer(in,out,256L<<20);
+                    transfer(in,out,(place ? 64L : 256L)<<20);
                 }
-                stage = File.createTempFile("drawing-",".stage",directory);
-                ok = HostView.load(source.getPath(),stage.getPath(),limit);
+                if (place) {
+                    prepared = HostView.prepareImage(source.getPath(),budget);
+                } else {
+                    stage = File.createTempFile("drawing-",".stage",directory);
+                    ok = HostView.load(source.getPath(),stage.getPath(),limit);
+                }
             } catch (IOException | RuntimeException ignored) {
                 // An unavailable provider or an invalid stream never replaces a drawing.
             } finally {
                 if (source != null) source.delete();
                 File result = stage;
                 boolean valid = ok;
-                runOnUiThread(() -> publish(result,valid));
+                long image = prepared;
+                runOnUiThread(() -> {
+                    if (!place) { publish(result,valid); return; }
+                    resumeView();
+                    boolean active = !isDestroyed() && !isFinishing() && owner.equals(current);
+                    if (!view.placeImage(image,active) && active)
+                        message("Cannot add image. Check PNG format, size and drawing space.");
+                });
             }
         });
     }
@@ -230,7 +247,7 @@ public final class CanvasActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        if (request == OPEN && uri != null) read(uri);
+        if ((request == OPEN || request == INSERT_IMAGE) && uri != null) read(uri,request == INSERT_IMAGE);
         if (request != SAVE || status != PENDING) return;
         if (uri == null) { finishExport(CANCELLED); return; }
         io.execute(() -> {

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 extern int32_t moxi_app_import_kind(const uint8_t *, intptr_t, intptr_t) __attribute__((weak_import));
+extern intptr_t moxi_app_prepare_image(intptr_t, intptr_t) __attribute__((weak_import));
 extern int32_t moxi_app_import_image(intptr_t context) __attribute__((weak_import));
 extern int32_t moxi_app_import_paths(intptr_t context) __attribute__((weak_import));
 extern int32_t moxi_app_import_drawing(intptr_t context) __attribute__((weak_import));
@@ -97,7 +98,8 @@ static int32_t importKind(int fd, off_t size) {
     return moxi_app_import_kind ? moxi_app_import_kind(prefix, (intptr_t)used, size) : MOXI_IMPORT_REJECT;
 }
 
-static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit, NSError **error) {
+static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit, NSError **error,
+                          intptr_t budget, intptr_t *prepared) {
     // Read the chosen file under coordination without ever overwriting it or
     // staging an additional full copy. The writer runs on the library queue.
     BOOL scoped = [source startAccessingSecurityScopedResource];
@@ -113,6 +115,12 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
                 int32_t kind = importKind(fd, info.st_size);
                 if (kind == MOXI_IMPORT_TOO_LARGE) {
                     reason = @"This file exceeds the import size limit.";
+                } else if (prepared) {
+                    if (kind == MOXI_IMPORT_IMAGE && moxi_app_prepare_image) {
+                        DrawingInput input = {fd, (uint64_t)info.st_size, NULL, MOXI_INK_JOURNAL_OK, 0, NULL};
+                        *prepared = moxi_app_prepare_image((intptr_t)&input, budget);
+                        accepted = *prepared && !input.remaining;
+                    }
                 } else if (kind == MOXI_IMPORT_EDITABLE || kind == MOXI_IMPORT_PATHS || kind == MOXI_IMPORT_IMAGE) {
                     DrawingInput input = {fd, (uint64_t)info.st_size, journal, MOXI_INK_JOURNAL_OK, limit, NULL};
                     BOOL editable = kind == MOXI_IMPORT_EDITABLE;
@@ -208,6 +216,8 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     NSString *_displayName;
     void (^_refresh)(void);
     void (^_reset)(void);
+    intptr_t (^_imageBudget)(void);
+    BOOL (^_finishImage)(intptr_t, BOOL);
     UIActivityIndicatorView *_spinner;
 }
 
@@ -240,6 +250,8 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
 
 - (void)finishWithMessage:(NSString *)message {
     _busy = NO;
+    _imageBudget = nil;
+    _finishImage = nil;
     [_spinner removeFromSuperview];
     _spinner = nil;
     _refresh();
@@ -295,7 +307,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     };
     if (!url) [_library createBlankNamed:name completion:completion];
     else [_library createDrawingNamed:name writer:^BOOL(MoxiInkJournal *journal, NSError **error) {
-        return importDrawing(url, journal, self->_limit, error);
+        return importDrawing(url, journal, self->_limit, error, 0, NULL);
     } completion:completion];
 }
 
@@ -337,15 +349,27 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     }];
 }
 
+- (void)chooseImageWithBudget:(intptr_t (^)(void))budget finish:(BOOL (^)(intptr_t, BOOL))finish {
+    if (!budget || !finish || _busy || !_owner || _owner.presentedViewController) return;
+    _busy = YES;
+    _imageBudget = [budget copy];
+    _finishImage = [finish copy];
+    [self pickTypes:@[UTTypePNG]];
+}
+
+- (void)pickTypes:(NSArray<UTType *> *)types {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:types asCopy:NO];
+    picker.delegate = self;
+    picker.presentationController.delegate = self;
+    [_owner presentViewController:picker animated:YES completion:nil];
+}
+
 - (void)showLibraryOrImport:(BOOL)importing {
     if (_busy || !_owner || _owner.presentedViewController || (_log && !_log.canLeave)) return;
     _busy = YES;
     if (importing) {
-        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-            initForOpeningContentTypes:@[UTTypeSVG, UTTypePNG] asCopy:NO];
-        picker.delegate = self;
-        picker.presentationController.delegate = self;
-        [_owner presentViewController:picker animated:YES completion:nil];
+        [self pickTypes:@[UTTypeSVG, UTTypePNG]];
         return;
     }
     [_library refreshWithCompletion:^(MoxiInkLibrarySnapshot *snapshot, NSError *error) {
@@ -379,6 +403,20 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     NSURL *source = urls.firstObject;
     if (!source) { [self finishWithMessage:nil]; return; }
     [self showProgress];
+    if (_finishImage) {
+        BOOL (^finish)(intptr_t, BOOL) = _finishImage;
+        intptr_t budget = _imageBudget();
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            intptr_t prepared = 0;
+            BOOL ok = importDrawing(source, NULL, 0, NULL, budget, &prepared);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                BOOL added = finish(prepared, ok);
+                [self finishWithMessage:added ? nil :
+                    @"Cannot add image. Check PNG format, size and drawing space."];
+            });
+        });
+        return;
+    }
     NSString *name = source.URLByDeletingPathExtension.lastPathComponent;
     [self create:name.length && name.length <= 128 ? name : @"Imported drawing" source:source];
 }

@@ -10,6 +10,7 @@ import pixel_wire
 
 comptime NEW_PIXELS = 900
 comptime SAMPLE = 901
+comptime PLACE = 903
 comptime ALPHA = 902
 
 

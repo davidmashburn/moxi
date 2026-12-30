@@ -238,6 +238,12 @@ int32_t moxi_host_offer_file_export(const char *filename, const char *content_ty
 enum { MOXI_IMPORT_REJECT, MOXI_IMPORT_EDITABLE, MOXI_IMPORT_PATHS, MOXI_IMPORT_TOO_LARGE, MOXI_IMPORT_IMAGE };
 int32_t moxi_app_import_kind(const uint8_t *prefix, intptr_t length, intptr_t size);
 int32_t moxi_app_import_drawing(intptr_t context);
+// Query the originating window before decoding. Preparation needs only a
+// borrowed transfer and may run on a worker. Consume each nonzero handle
+// exactly once on the same window, or use apply=0 without a live window.
+intptr_t moxi_app_image_budget(void);
+intptr_t moxi_app_prepare_image(intptr_t context, intptr_t budget);
+int32_t moxi_app_finish_image(intptr_t handle, int32_t apply);
 int32_t moxi_app_import_image(intptr_t context);
 // The stage and UTF-8 span stay inside this synchronous worker call.
 int32_t moxi_app_import_paths(intptr_t context);
@@ -248,7 +254,7 @@ typedef int32_t (*MoxiSvgPath)(void *stage, const uint8_t *data, intptr_t length
 int32_t moxi_host_svg_parse(intptr_t context, void *stage, MoxiSvgPage page, MoxiSvgPath path);
 intptr_t moxi_host_drawing_read(intptr_t context, void *bytes, intptr_t capacity);
 int32_t moxi_host_drawing_write(intptr_t context, const void *bytes, int32_t count);
-enum { MOXI_DRAWINGS_LIST, MOXI_DRAWINGS_IMPORT, MOXI_DRAWINGS_COPY };
+enum { MOXI_DRAWINGS_LIST, MOXI_DRAWINGS_IMPORT, MOXI_DRAWINGS_COPY, MOXI_DRAWINGS_PLACE };
 enum { MOXI_COPY_FAILED, MOXI_COPY_MORE, MOXI_COPY_DONE };
 /* Window thread only. Use the single step for a one-record sink, or a
  * bounded slice when the sink accepts successive records. Both may return
