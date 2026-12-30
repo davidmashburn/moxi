@@ -79,6 +79,7 @@ comptime OUTLINE_CANCEL = OUTLINE_FINISH+1
 comptime SELECT_COLOR = OUTLINE_CANCEL+1
 comptime SELECT_CONNECTED = SELECT_COLOR+1
 comptime SELECT_THRESHOLD = SELECT_CONNECTED+1
+comptime SELECT_ALPHA = 1002
 comptime EXACT = gradients.SPREAD+1
 comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
@@ -223,14 +224,18 @@ struct PixelJob(Movable):
         self.curves = None
         self.gradient = None
 
-    def __init__(out self, book: Studio) raises:
+    def __init__(out self, book: Studio, select_alpha: Bool = False) raises:
         self.trim = None
         self.turn = None
         self.extraction = None
         self.fill = None
         self.search = None
-        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
-                                             adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
+        self.effect = None
+        ref plane = book.planes[book.layers[book.pixel_target].plane]
+        if select_alpha:
+            self.search = ColorSelection(plane)
+        else:
+            self.effect = adjust.PixelAdjustment(plane,adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
         self.ready = False
         self.writer = None
         self.scale = None
@@ -334,7 +339,7 @@ struct PixelJob(Movable):
                 label += String(" ",turn.result.width," × ",turn.result.height)
             return label^
         if self.search:
-            return "Selecting pixels…"
+            return "Selecting alpha…" if self.search.value().alpha else "Selecting pixels…"
         if self.extraction:
             return "Copying selection…"
         if self.gradient:
@@ -700,7 +705,7 @@ struct MarqueeTool(Movable):
             else:
                 h.stroke_rounded_rect(left,top,w,height,0,weight,color)
 
-    def color_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
+    def color_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool,
                        chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var step = (rail+4)/3
         for i in range(3):
@@ -711,9 +716,11 @@ struct MarqueeTool(Movable):
                      accent if selected else panel,chrome if selected else paper,14)
             h.control_state(id,idle,selected)
         h.text(5,left+6,bottom-94,114,44,String("Threshold ",self.tolerance),14,color=paper)
-        h.slider(SELECT_THRESHOLD,left+120,bottom-94,rail-120,44,"Selection threshold",
+        h.slider(SELECT_THRESHOLD,left+120,bottom-94,rail-232,44,"Selection threshold",
                  Float32(self.tolerance)/255,accent,panel)
         h.control_state(SELECT_THRESHOLD,idle,False)
+        h.button(SELECT_ALPHA,left+rail-106,bottom-94,106,44,"Select alpha","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(SELECT_ALPHA,idle and editable,False)
         if self.region.active():
             self.mode_controls(left,bottom-144,rail,idle,chrome,panel,paper,accent)
 
@@ -1029,7 +1036,7 @@ struct PixelTools(Movable):
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
         if self.marquee.picking_color():
-            self.marquee.color_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            self.marquee.color_controls(left,bottom,rail,idle,editable,chrome,panel,paper,accent)
             return
         if self.marquee.outlining():
             self.marquee.outline_controls(left,bottom,rail,idle,chrome,panel,paper,accent)

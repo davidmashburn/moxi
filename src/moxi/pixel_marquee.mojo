@@ -112,6 +112,13 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                 n += step.channel.tiles()
         return n
 
+    def channel_units(self) -> Int:
+        var n = self.channel.storage_units()
+        if self._steps:
+            for step in self._steps.value()[]:
+                n += step.channel.storage_units()
+        return n
+
     def __eq__(self, other: Self) -> Bool:
         if (self.left != other.left or self.top != other.top or self.right != other.right
                 or self.bottom != other.bottom or self.ellipse != other.ellipse
@@ -138,7 +145,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
             return shape
         if self.count() >= MAX_SHAPES:
             raise Error("Selection full. Replace or deselect first")
-        if shape.channel.tiles() + self.channel_tiles() > MAX_CHANNEL_TILES:
+        if shape.channel.storage_units() + self.channel_units() > MAX_CHANNEL_TILES:
             raise Error("Selection full. Replace or deselect first")
         if shape.lasso.count():
             var points = self.lasso.count()+shape.lasso.count()

@@ -2,7 +2,7 @@
 from std.math import sqrt
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE, TileBounds
 from moxi.pixel_lasso import MaskRow
-from moxi.pixel_marquee import ADD, SUBTRACT
+from moxi.pixel_marquee import ADD, SUBTRACT, INTERSECT
 from moxi.pixel_channel import MAX_CHANNEL_TILES, PixelChannel
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_flood import ColorSelection, PixelFlood
@@ -424,6 +424,101 @@ def sparse_color() raises:
     assert stopped and large.channel_tiles() == MAX_CHANNEL_TILES
 
 
+def source_alpha(x: Int, y: Int) -> Int:
+    if x < 0 or y < 0 or x >= 133 or y >= 129:
+        return 0
+    if x < 64:
+        return 255
+    if x >= 128:
+        return 0 if y < 128 else 1
+    if y%64 == 0:
+        return 255
+    if y%64 == 63:
+        return 0 if x%2 else 255
+    return (x+61*y)%256
+
+
+def alpha_mask() raises:
+    var layer = PixelPlane(133,129,32*TILE_BYTES)
+    layer.begin()
+    for y in range(layer.height):
+        for x in range(layer.width):
+            layer.put(x,y,0xAABBCC00 | UInt32(source_alpha(x,y)))
+    assert layer.commit()
+    var search = ColorSelection(layer)
+    assert not search.advance(layer,0)
+    while not search.advance(layer,7):
+        pass
+    var mask = search^.finish(-7,9)
+    # Four binary, three soft tiles. The other two have only hidden RGB.
+    assert mask.channel_tiles() == 7 and mask.channel_units() == 28
+    assert mask.uniform(-7,9,57,137) == 255
+    assert mask.uniform(57,9,121,73) == -1
+    assert mask.uniform(121,9,126,137) == 0
+    assert mask.uniform(121,137,126,138) == -1
+    var local = mask.local(-7,9)
+    for y in range(-1,130):
+        for x in range(-1,134):
+            assert Int(local.coverage(x,y)) == source_alpha(x,y)
+    assert layer.undo()
+    # The selection stays on the page after a change to the source.
+    for radius in [0,1,7,64,65]:
+        mask.feather = radius
+        var area = (radius*2+1)*(radius*2+1)
+        for y in [-2,63,127]:
+            for x in [-4,49,103]:
+                var row = MaskRow(0)
+                var level = mask.row(x-7,y+9,64,row)
+                for i in range(64):
+                    var a = 0
+                    for v in range(max(0,y-radius),min(129,y+1+radius)):
+                        for u in range(max(0,x+i-radius),min(133,x+i+1+radius)):
+                            a += source_alpha(u,v)
+                    var expected = (a+area//2)//area
+                    assert Int(mask.coverage(x+i-7,y+9)) == expected
+                    assert (level if level >= 0 else Int(row[i])) == expected
+    mask.feather = 0
+    var box = PixelMarquee(50,10,130,90,False,False)
+    var diff = box.combined(mask,SUBTRACT)
+    var joined = box.combined(mask,ADD)
+    var overlap = box.combined(mask,INTERSECT)
+    for y in range(0,129,7):
+        for x in range(133):
+            var a = source_alpha(x,y)
+            var b = Int(box.coverage(x-7,y+9))
+            assert Int(diff.coverage(x-7,y+9)) == max(0,b-a)
+            assert Int(joined.coverage(x-7,y+9)) == max(a,b)
+            assert Int(overlap.coverage(x-7,y+9)) == min(a,b)
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,8*TILE_BYTES)
+    plane.begin()
+    plane.put(MAX_SIDE-1,MAX_SIDE-1,0xFFFFFF80)
+    assert plane.commit()
+    var sparse = ColorSelection(plane)
+    assert sparse.advance(plane,64)
+    var tail = sparse^.finish(0,0)
+    assert tail.channel_tiles() == 1 and tail.coverage(MAX_SIDE-1,MAX_SIDE-1) == 128
+    tail.inverted = True
+    assert tail.coverage(MAX_SIDE-1,MAX_SIDE-1) == 127 and tail.coverage(0,0) == 255
+    var data = PixelChannel(MAX_SIDE,64,False)
+    var pixels = List[UInt32](length=64,fill=128)
+    for i in range(MAX_CHANNEL_TILES//8):
+        data.add_alpha(i*64,0,pixels)
+    var stopped = False
+    try:
+        data.add_alpha(MAX_CHANNEL_TILES//8*64,0,pixels)
+    except:
+        stopped = True
+    assert stopped
+    var full = PixelMarquee.from_channel(data^,0,0)
+    assert full.channel_units() == MAX_CHANNEL_TILES and full.coverage(0,0) == 128
+    stopped = False
+    try:
+        _ = full.combined(mask,ADD)
+    except:
+        stopped = True
+    assert stopped and full.coverage(MAX_CHANNEL_TILES//8*64,0) == 0
+
+
 def main() raises:
     for rows in [1,7,64,1024]:
         reference(131,139,rows)
@@ -435,7 +530,8 @@ def main() raises:
     sparse_color()
     selected_fill()
     feathered_fill()
+    alpha_mask()
     channel_rows()
     compare_rows()
     threshold()
-    print("Contiguous fill and selection, sparse color masks, tolerance, locked alpha, memory limits and undo passed")
+    print("Contiguous fill and selection, sparse color and alpha masks, tolerance, locked alpha, memory limits and undo passed")
