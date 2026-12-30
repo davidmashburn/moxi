@@ -6,7 +6,7 @@ import math
 import operator
 import struct
 import zlib
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass, field as dataclass_field, replace
 from decimal import Decimal
 from enum import Enum
 from html import escape
@@ -161,6 +161,28 @@ def _numeric_or_categories(values: Sequence[Any]) -> List[float]:
         return [float(categories.index(value)) for value in values]
 
 
+def _cartesian_axis(values: Sequence[Any]) -> List[float]:
+    """Keep missing slots without making a numeric axis categorical."""
+    numbers = []
+    categorical = False
+    for value in values:
+        try:
+            number = float(value) if value is not None else math.nan
+        except (TypeError, ValueError):
+            categorical = True
+            number = 0.0  # Present label, ranked below.
+        except OverflowError:
+            number = math.nan
+        numbers.append(number)
+    if categorical:
+        # Rank the whole column before pairing axes, so layers with different
+        # gaps in the other coordinate still agree on each category's position.
+        rows = [i for i, number in enumerate(numbers) if math.isfinite(number)]
+        for row, rank in zip(rows, _numeric_or_categories([values[i] for i in rows])):
+            numbers[row] = rank
+    return numbers
+
+
 def _finite_rows(values: Sequence[Any]) -> Iterable[Tuple[int, float]]:
     """Retain source positions when dropping null or non-finite observations."""
     for row, value in enumerate(values):
@@ -209,6 +231,18 @@ class _Geometry:
             return top + height if (low > 0) != self.reverse_y else top
         offset = _point_scale(0.0, self.y_domain, height, not self.reverse_y)
         return top + max(0.0, min(height, offset))
+
+    def line_runs(self) -> Iterable[_Geometry]:
+        """Split after projection so every stroke keeps the full layer's scales."""
+        start = 0
+        for index in range(1, len(self.point_rows)):
+            if self.point_rows[index] != self.point_rows[index - 1] + 1:
+                yield replace(self, points=self.points[start:index], point_rows=self.point_rows[start:index])
+                start = index
+        if start:
+            yield replace(self, points=self.points[start:], point_rows=self.point_rows[start:])
+        else:
+            yield self
 
     def paint_points(self) -> List[Tuple[float, float]]:
         # Polyline vertices belong to one stroke. Keep the individual segments
@@ -1458,10 +1492,19 @@ class Figure:
             "sunburst", "tree", "treemap", "barbs", "chord", "streamgraph",
         }:
             return self._catalog_geometry(layer)
+        if layer.mark in _SHARED_CARTESIAN_MARKS:
+            xs = _cartesian_axis(self.data.column(layer.x))
+            ys = _cartesian_axis(self.data.column(layer.y))
+            rows = tuple(i for i, (x, y) in enumerate(zip(xs, ys))
+                         if math.isfinite(x) and math.isfinite(y))
+            return _Geometry("line" if layer.mark == "line" else "points",
+                             _point_domain([xs[i] for i in rows]), _point_domain([ys[i] for i in rows]),
+                             points=[(xs[i], ys[i]) for i in rows],
+                             point_rows=rows if len(rows) != len(xs) else ())
         x_values = _numeric_or_categories(self.data.column(layer.x))
         y_values = _numeric_or_categories(self.data.column(layer.y))
         points = list(zip(x_values, y_values))
-        kind = "line" if layer.mark in {"line", "step"} else "points"
+        kind = "line" if layer.mark == "step" else "points"
         return _Geometry(kind, _point_domain(x_values), _point_domain(y_values), points=points)
 
     def _shared_cartesian_domains(self):
@@ -1553,7 +1596,12 @@ class Figure:
         shared_domains = self._shared_cartesian_domains()
         for layer in self.spec.layers:
             if layer.layout_version != LayoutVersion.SPECIALIZED:
-                yield layer, self._screen_geometry(layer, shared_domains)
+                geometry = self._screen_geometry(layer, shared_domains)
+                if layer.mark == "line":
+                    for run in geometry.line_runs():
+                        yield layer, run
+                else:
+                    yield layer, geometry
                 continue
             result = layout(layer, self.data, width, height, for_render=True)
             for glyph in result.glyphs:
