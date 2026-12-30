@@ -3,6 +3,7 @@ from std.sys import size_of
 from std.collections import List
 from .bezier import BezierSvgCursor
 from .svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
+from .svg_pixels import SvgPixels, pixel_extent
 from .layer_slots import LayerSlots
 from .visibility import InkBounds, PaintVisibility, ink_bounds, paint_position
 from .fill import fill_bounds, fill_valid
@@ -835,6 +836,9 @@ struct Studio(Movable):
             if layer.style.visible:
                 n += len(layer.slots)-layer.erased
         return n
+
+    def has_visible_art(self) -> Bool:
+        return self.visible_count() > 0 or self.has_visible_pixels()
 
     def has_pixels(self) -> Bool:
         return self.pixel_count != 0
@@ -3289,6 +3293,10 @@ struct DrawingSvgProjection(Movable):
     def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
                                max_points: Int = 256, max_marks: Int = 64) raises -> Bool:
         studio.require_vectors()
+        return self._vectors(stream,studio,max_points,max_marks)
+
+    def _vectors[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
+                                max_points: Int, max_marks: Int) raises -> Bool:
         self.last_points = 0
         self.last_marks = 0
         while self.last_marks<max_marks:
@@ -3304,6 +3312,8 @@ struct DrawingSvgProjection(Movable):
                 self.layer += 1
                 self.last_marks += 1
                 continue
+            if layer.plane >= 0:
+                return False
             if not stream.layer_open:
                 if layer.boundary.count():
                     if self.last_points >= max_points:
@@ -3366,6 +3376,42 @@ struct DrawingSvgProjection(Movable):
         return False
 
 
+struct PlainSvgProjection(Movable):
+    """Share the vector traversal with editable SVG. Only plain export may
+    substitute embedded images. Leave the studio unchanged until completion.
+    """
+    var vectors: DrawingSvgProjection
+    var pixels: Optional[SvgPixels]
+    var width: Int
+    var height: Int
+
+    def __init__(out self, width: Float64, height: Float64) raises:
+        self.vectors = DrawingSvgProjection()
+        self.pixels = None
+        self.width = pixel_extent(width)
+        self.height = pixel_extent(height)
+
+    def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
+                               max_points: Int = 256, max_marks: Int = 64) raises -> Bool:
+        if self.vectors.layer < len(studio.layers):
+            var id = studio.order.at(self.vectors.layer)
+            ref layer = studio.layers[id]
+            if layer.style.visible and layer.plane >= 0:
+                ref plane = studio.planes[layer.plane]
+                var origin = layer.origin
+                if not self.pixels:
+                    if layer.boundary.count() or len(layer.slots):
+                        raise Error("Invalid pixel layer")
+                    stream.begin_layer(id,layer.style.opacity,False,layer.style.mode)
+                    self.pixels = SvgPixels(plane,origin.x,origin.y,self.width,self.height)
+                if self.pixels.value().advance(stream,plane,origin.x,origin.y):
+                    self.pixels = None
+                    stream.end_layer()
+                    self.vectors.layer += 1
+                return False
+        return self.vectors._vectors(stream,studio,max_points,max_marks)
+
+
 struct _SvgText(SvgByteSink):
     var text: String
 
@@ -3381,7 +3427,7 @@ struct _SvgText(SvgByteSink):
 def _projected_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
     var stream = SvgStream[_SvgText](_SvgText(),exact=True,compact_integrals=True)
     stream.begin_page(width,height)
-    var projection = DrawingSvgProjection()
+    var projection = PlainSvgProjection(width,height)
     while not projection.advance(stream,studio):
         pass
     var result = String()
@@ -3432,8 +3478,9 @@ def _svg_mark(mut out_svg: String, mark: Mark):
 
 
 def plain_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
-    """In-memory SVG. Use DrawingSvgProjection directly for large drawings."""
-    studio.require_vectors()
+    """In-memory SVG. Use PlainSvgProjection directly for large drawings."""
+    if studio.has_pixels():
+        return _projected_svg(studio,width,height)
     # Preserve legacy ink spelling for the independent raster and size
     # comparisons. Curves have knots instead of points. Clips also need the
     # layer machinery used by the editor, even if no Pen marks are visible.
