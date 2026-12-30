@@ -3154,6 +3154,31 @@ def exercise(page, args):
     expect_red((180,240,32,32),(320,240,228,231),(890,240,253,255))
     print("Passed flips and rotations, compact preview, cancellation, off-page data, paint, undo and replay")
 
+    # Every 64-pixel row varies. Literal RGBA would exceed the 16 MiB
+    # placement limit. Shared alpha fits, with all three color channels.
+    load(PAIR)
+    large_header = struct.pack(">IIBBBBB",2048,2048,8,2,0,0,0)
+    detailed_row = b"\0"+b"".join(bytes((24+48*(x//512),x%256,190)) for x in range(2048))
+    detailed = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",large_header)
+                +png_chunk(b"IDAT",zlib.compress(detailed_row*2048))+png_chunk(b"IEND"))
+    click("Layers, layer 1")
+    place_png(detailed)
+    expect(button("Pixel brush")).to_be_enabled(timeout=30000)
+    expect_red((180,240,24,24),(900,240,72,72))
+    click("Move layer","Flip X")
+    expect(button("Apply transform")).to_be_enabled(timeout=30000)
+    click("Apply transform")
+    expect_red((180,240,168,168),(900,240,120,120))
+    reload()
+    expect_red((180,240,168,168),(900,240,120,120))
+    click("Undo")
+    expect_red((180,240,24,24),(900,240,72,72))
+    click("Undo")
+    expect_red((180,240,28,28),(900,240,253,255))
+    click("Redo","Redo")
+    expect_red((180,240,168,168),(900,240,120,120))
+    print("Passed detailed 2048-square PNG placement, off-page flip, replay and history")
+
     # Hand-encode a mixed journal independently of the Mojo writer. The pixel
     # square crosses horizontal and vertical seams, with a vector on each side.
     load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')

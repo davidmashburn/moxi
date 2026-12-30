@@ -136,6 +136,9 @@ Undo removes the whole placement in one step. Choose **+ Pixels** for a
 blank layer. All pixel layers and their undo history share 64 MiB of tile
 storage. Each placement must also fit one 16 MiB recovery record, which
 can rule out detailed images even when the compressed file is small.
+Ink stores a shared opacity or color once per row segment when possible.
+For example, a fully opaque 2048 × 2048 photograph fits the record limit.
+Older builds cannot replay records that use shared color or opacity.
 
 The [shared reader](../../src/moxi/png.mojo) accepts still, non-interlaced
 PNG with 8-bit RGB, RGBA or grayscale with alpha. Grayscale and indexed
@@ -143,8 +146,7 @@ images can also use 1, 2 or 4 bits per sample. Palette transparency, color
 keys and RGB under zero alpha survive import. Ink assumes untagged color
 is sRGB. It rejects animation, 16-bit samples, EXIF, embedded ICC profiles
 and unsupported color metadata. Convert those files to non-interlaced
-8-bit sRGB first. JPEG import and placing an image into an existing drawing
-are still pending.
+8-bit sRGB first. JPEG import is still pending.
 
 Input is limited to 64 MiB and 32,768 pixels on either axis. The image must
 fit the 64 MiB pixel budget after rounding each dimension up to a multiple
