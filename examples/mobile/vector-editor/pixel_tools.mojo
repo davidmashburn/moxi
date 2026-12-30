@@ -2,6 +2,8 @@
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
+from moxi.pixel_scale import scaled
+from scale_tools import ScaleSettings
 import level_tools
 import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
@@ -52,7 +54,8 @@ comptime COPY_SELECTION = 927
 comptime TURN = 928
 comptime LAST_TURN = TURN+turns.CROP
 comptime TRIM = LAST_TURN+1
-comptime APPLY_TURN = TRIM+1
+comptime SCALE = TRIM+1
+comptime APPLY_TURN = SCALE+1
 comptime EFFECT = APPLY_TURN+1
 comptime DODGE = EFFECT+adjust.COUNT
 comptime BAND = DODGE+tones.SHARPEN-tones.DODGE+1
@@ -143,6 +146,7 @@ def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
 
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
+    var scale: Optional[ScaleSettings]
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
@@ -163,6 +167,7 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.scale = None
         self.level_channel = levels.RGB
 
     def __init__(out self, book: Studio) raises:
@@ -174,6 +179,7 @@ struct PixelJob(Movable):
                                              adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
         self.ready = False
         self.writer = None
+        self.scale = None
         self.level_channel = levels.RGB
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
@@ -184,12 +190,16 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.scale = None
         self.level_channel = levels.RGB
 
     def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        if command == TRIM:
+        if command == SCALE:
+            self.trim = None
+            self.turn = None
+        elif command == TRIM:
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
             self.trim = turns.PixelTrim(source)
@@ -206,9 +216,33 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.scale = None
         self.level_channel = levels.RGB
+        if command == SCALE:
+            self.scale = ScaleSettings(source.width,source.height)
+            self.rescale(book)
         if self.turn and not self.preview_origin(layer.origin).valid():
             raise Error("Move this layer closer to the page first")
+
+    def change_scale(mut self, book: Studio, id: Int32, value: Float32) raises:
+        ref source = book.planes[book.layers[book.pixel_target].plane]
+        if self.scale.value().change(id,value,source.width,source.height):
+            self.rescale(book)
+
+    def rescale(mut self, book: Studio) raises:
+        # Drop the previous result before allocating the next preview.
+        self.turn = None
+        ref layer = book.layers[book.pixel_target]
+        ref source = book.planes[layer.plane]
+        var spec = self.scale.value()
+        var w = scaled(source.width,spec.horizontal)
+        var h = scaled(source.height,spec.vertical)
+        self.ready = w == source.width and h == source.height
+        if not self.ready:
+            self.turn = turns.PixelTransform(source,turns.NEAREST if spec.nearest else turns.SMOOTH,
+                book.pixel_budget-book.pixel_bytes(),width=w,height=h)
+            if not self.preview_origin(layer.origin).valid():
+                raise Error("Move this layer closer to the page first")
 
     def preview_origin(self, var origin: PixelOrigin) -> PixelOrigin:
         origin.x += self.turn.value().dx
@@ -224,6 +258,11 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.scale:
+            if not self.turn:
+                return "Scale · Original size"
+            ref result = self.turn.value().result
+            return String("Preview · " if self.ready else "Preparing · ","Scale ",result.width," × ",result.height)
         if self.trim and not self.turn:
             return "Finding visible pixels…"
         if self.turn:
@@ -288,7 +327,7 @@ struct PixelJob(Movable):
         var plane = book.layers[book.pixel_target].plane
         for _ in range(MAX_BATCHES):
             if self.turn:
-                if self.turn.value().advance(book.planes[plane],ENCODE_TILES):
+                if self.turn.value().advance(book.planes[plane],ADJUST_TILES if self.scale else ENCODE_TILES):
                     self.ready = True
                     break
             elif self.trim:
@@ -579,15 +618,24 @@ struct PixelTools(Movable):
             if job.turn:
                 origin = job.preview_origin(origin)
             var half = (rail+4)/2
-            h.button(STOP_JOB,left,bottom-44,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
+            var y = bottom-44
+            if job.scale:
+                job.scale.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+                y = bottom+8
+            h.button(STOP_JOB,left,y,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(STOP_JOB,True,False)
-            h.button(APPLY_TURN,left+half,bottom-44,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
-            h.control_state(APPLY_TURN,job.ready,False)
+            h.button(APPLY_TURN,left+half,y,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
+            h.control_state(APPLY_TURN,job.ready and Bool(job.turn),False)
+            if job.scale:
+                return
         else:
             var active = self.marquee.region.active()
             var last = turns.RIGHT if active and self.marquee.region.inverted else turns.CROP
-            var cell_width = (rail+4)/Float32(last+1)
+            var cell_width = (rail+4)/Float32(last+2)
             var enabled = idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0
+            h.button(SCALE,left+Float32(last+1)*cell_width,bottom-44,cell_width-4,44,
+                     "Scale","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(SCALE,enabled,False)
             for kind in range(turns.FLIP_X,last+1):
                 var trim = kind == turns.CROP and not active
                 var id = Int32(TRIM if trim else TURN+kind)

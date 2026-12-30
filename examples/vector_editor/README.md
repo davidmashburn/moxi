@@ -70,6 +70,16 @@ choose **Apply transform** or **Cancel transform**. The operation moves
 the entire layer, including pixels beyond the page, without resampling.
 To turn just a selection, use **Copy to layer** first.
 
+Use **Move layer → Scale** to resize the whole layer around its center,
+including off-page pixels. Set **Width** or **Height** from 25% to 400%
+within the layer size limit. Turn **Link** off to stretch just one axis.
+Turning it back on uses the width percentage for both axes. **100%** restores
+the original size. **Smooth** averages pixels when shrinking and interpolates
+when enlarging, accounting for transparency. Choose **Nearest** to preserve
+sharp pixel art. Every preview starts with the original pixels. Check the
+dimensions, then choose **Apply transform**. Undo restores the original
+samples and position. The page and other layers keep their size.
+
 With no selection, **Move layer → Trim** removes transparent margins from
 the active layer. Even a faint pixel counts toward the bounds. Hidden color
 in the removed margins returns with Undo. Check the new dimensions in the
