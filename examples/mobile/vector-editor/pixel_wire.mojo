@@ -12,6 +12,8 @@ from moxi.pixel_mask_paint import MaskPaint
 from moxi.pixel_mask import LayerMask
 from moxi_vector.mask_runs import MASK_HEADER, MaskWriter, MaskReader, header
 from moxi_vector.pixel_runs import TILE_HEADER, RUN_HEADER, SAMPLES, write_tile, read_tiles, reserve_span, set_field
+from moxi_vector.saved_selections import SELECTION_SLOTS
+from moxi_vector.pixel_table import SLOT_BYTES, append_selection, read_selection
 from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_origin, read_origin
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
@@ -42,6 +44,12 @@ comptime CREATE_BYTES = 11
 comptime HEADER = 7
 
 
+comptime SELECTION_CHANGE = UInt8(98)
+comptime SELECTION_PREFIX = 4
+comptime STORE_SELECTION = UInt8(1)
+comptime CLEAR_SELECTION = UInt8(2)
+
+
 comptime MASK_CHANGE = UInt8(97)
 comptime MASK_PREFIX = 4
 comptime REPLACE_MASK = UInt8(1)
@@ -58,6 +66,55 @@ def apply_mask(layer: Int) raises -> List[UInt8]:
     if not 0 < layer < MAX_LAYERS:
         raise Error("Invalid pixel layer index")
     return [MASK_CHANGE,SRGB8_V1,UInt8(layer),APPLY_MASK]
+
+
+def _write_channel(mut pending: Optional[MaskWriter], mut data: List[UInt8],
+                   limit: Int, tiles: Int) raises -> Bool:
+    if not pending:
+        return True
+    ref writer = pending.value()
+    for _ in range(tiles):
+        if not writer.pending():
+            break
+        writer.write(data,limit)
+    return not writer.pending()
+
+
+struct SelectionChange(Movable):
+    """Keep a page-space slot independent of the active layer throughout replay."""
+    var data: List[UInt8]
+    var _writer: Optional[MaskWriter]
+    var _revision: UInt64
+    var _slot: Int
+    var _channel: ChannelRef
+    var _limit: Int
+
+    def __init__(out self, book: Studio, slot: Int, channel: ChannelRef,
+                 limit: Int = MAX_RECORD_BYTES) raises:
+        if book.active or not book.has_pixels() or not SELECTION_PREFIX <= limit <= MAX_RECORD_BYTES:
+            raise Error("Invalid selection target or record limit")
+        book.selections.check(slot,channel,book.pixel_budget-book.pixel_bytes())
+        self._revision = book.revision
+        self._slot = slot
+        self._channel = channel
+        self._limit = limit
+        self._writer = None
+        self.data = [SELECTION_CHANGE,SRGB8_V1,UInt8(slot),CLEAR_SELECTION]
+        if channel.active():
+            var mask = LayerMask(channel)
+            reserve_span(self.data,SLOT_BYTES,limit)
+            self.data[3] = STORE_SELECTION
+            append_selection(self.data,mask)
+            self._writer = Optional(MaskWriter(mask))
+
+    def advance(mut self, tiles: Int) raises -> Bool:
+        return _write_channel(self._writer,self.data,self._limit,tiles)
+
+    def publish(deinit self, mut book: Studio) raises -> List[UInt8]:
+        if self._writer and self._writer.value().pending():
+            raise Error("Incomplete saved selection")
+        book.save_selection(self._slot,self._channel,self._revision)
+        return self.data^
 
 
 struct MaskChange(Movable):
@@ -100,14 +157,7 @@ struct MaskChange(Movable):
                 self._writer = Optional(MaskWriter(mask))
 
     def advance(mut self, tiles: Int) raises -> Bool:
-        if not self._writer:
-            return True
-        ref writer = self._writer.value()
-        for _ in range(tiles):
-            if not writer.pending():
-                break
-            writer.write(self.data,self._limit)
-        return not writer.pending()
+        return _write_channel(self._writer,self.data,self._limit,tiles)
 
     def publish(deinit self, mut book: Studio) raises -> List[UInt8]:
         if book.revision != self._revision or (self._writer and self._writer.value().pending()):
@@ -208,6 +258,7 @@ def staged(data: List[UInt8]) -> Bool:
     var tag = data[0]
     # Keep small brush strokes on the direct path. No snapshot needed.
     return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
+            or tag == SELECTION_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -272,6 +323,16 @@ struct LayerReader(Movable):
             else:
                 self._turn = turns.PixelTransform(source,kind,free,box)
             self._cursor = len(data)
+        elif data[0] == SELECTION_CHANGE:
+            if (len(data) < SELECTION_PREFIX or layer >= SELECTION_SLOTS or not book.has_pixels()
+                    or book.active or book.pixel_target >= 0):
+                raise Error("Invalid saved selection record or slot")
+            self._cursor = SELECTION_PREFIX
+            if data[3] == STORE_SELECTION:
+                self._mask = read_selection(data,self._cursor,free)
+                self._cursor += SLOT_BYTES
+            elif data[3] != CLEAR_SELECTION or len(data) != SELECTION_PREFIX:
+                raise Error("Invalid saved selection command")
         elif data[0] == MASK_CHANGE:
             if (len(data) < MASK_PREFIX or book.active or book.pixel_target >= 0
                     or not book.pixel_editable(layer)):
@@ -337,7 +398,7 @@ struct LayerReader(Movable):
                 self._cursor = mask.read(self._data,self._cursor)
             if mask.pending():
                 return False
-            if _is_paint(self._data[3]):
+            if self._data[0] == MASK_CHANGE and _is_paint(self._data[3]):
                 if self._revision != book.revision:
                     raise Error("Stale mask stroke")
                 var stroke = self._mask.take().finish()
@@ -371,6 +432,13 @@ struct LayerReader(Movable):
             if self._revision != book.revision:
                 raise Error("Stale pixel transform")
             finish_turn(book,layer,self._turn.take())
+        elif self._data[0] == SELECTION_CHANGE:
+            var channel = ChannelRef()
+            if self._data[3] == STORE_SELECTION:
+                if not self._mask or self._mask.value().pending():
+                    raise Error("Incomplete or consumed selection")
+                channel = self._mask.take().finish().channel
+            book.save_selection(layer,channel,self._revision)
         elif self._data[0] == MASK_CHANGE:
             if self._revision != book.revision:
                 raise Error("Stale layer mask command")
