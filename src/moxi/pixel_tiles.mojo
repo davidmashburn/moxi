@@ -1,4 +1,5 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
+from std.math import ceil
 from std.collections import Dict, List
 
 
@@ -32,6 +33,16 @@ struct TileBounds(ImplicitlyCopyable):
     var y: Int
     var right: Int
     var bottom: Int
+
+
+trait PixelTileSink(Movable, Deinitable):
+    """Consume a borrowed, zero-padded TILE_SIDE square synchronously.
+
+    The visible extent of an edge tile can be smaller than the buffer.
+    Tiles never overlap. Their order is unspecified.
+    """
+    def tile(mut self, bounds: TileBounds, data: List[UInt8]):
+        ...
 
 
 struct PixelPlane(Movable):
@@ -241,6 +252,41 @@ struct PixelPlane(Movable):
         var x = (key % _STRIDE) * TILE_SIDE
         var y = (key // _STRIDE) * TILE_SIDE
         return TileBounds(x,y,min(x+TILE_SIDE,self.width),min(y+TILE_SIDE,self.height))
+
+    def visit_tiles[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
+                                      right: Float64, bottom: Float64, preview: Bool = True) raises:
+        """Visit only the visible portion of the sparse directory.
+
+        Use direct lookups for a small viewport, even on a huge document.
+        For zoom-to-fit cap work by resident tiles, including pending additions.
+        """
+        if not (left < right and top < bottom and right > 0 and bottom > 0
+                and left < Float64(self.width) and top < Float64(self.height)):
+            return
+        var x0 = Int(max(left,0.0))//TILE_SIDE
+        var y0 = Int(max(top,0.0))//TILE_SIDE
+        var x1 = (Int(ceil(min(right,Float64(self.width))))+TILE_SIDE-1)//TILE_SIDE
+        var y1 = (Int(ceil(min(bottom,Float64(self.height))))+TILE_SIDE-1)//TILE_SIDE
+        var live = preview and self._editing
+        if (x1-x0)*(y1-y0) <= len(self._tiles)+(len(self._pending) if live else 0):
+            for y in range(y0,y1):
+                for x in range(x0,x1):
+                    var key = y*_STRIDE+x
+                    var index = self._index.get(key,-1) if live else -1
+                    if index >= 0:
+                        sink.tile(self._bounds(key),self._pending[index].data)
+                    elif key in self._tiles:
+                        sink.tile(self._bounds(key),self._tiles[key])
+            return
+        for key in self._tiles.keys():
+            if (x0 <= key%_STRIDE < x1 and y0 <= key//_STRIDE < y1
+                    and not (live and key in self._index)):
+                sink.tile(self._bounds(key),self._tiles[key])
+        if live:
+            for i in range(len(self._pending)):
+                ref change = self._pending[i]
+                if x0 <= change.key%_STRIDE < x1 and y0 <= change.key//_STRIDE < y1:
+                    sink.tile(self._bounds(change.key),change.data)
 
     def pending_count(self) -> Int:
         return len(self._pending)

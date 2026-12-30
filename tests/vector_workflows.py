@@ -4,6 +4,7 @@ import argparse
 import math
 from pathlib import Path
 import re
+import struct
 import xml.etree.ElementTree as ET
 
 from playwright.sync_api import expect, sync_playwright
@@ -2357,6 +2358,74 @@ def exercise(page, args):
     expect(button("Apply · 2")).to_be_visible()
     click("Clear")
     print("Passed Inkscape layers, group compositing, plain and editable reopen and hide")
+
+    # Hand-encode a mixed journal independently of the Mojo writer. The pixel
+    # square crosses horizontal and vertical seams, with a vector on each side.
+    load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')
+    patch = struct.pack("<BBBI",86,1,1,4)
+    for ty in (3,4):
+        for tx in (4,5):
+            patch += struct.pack("<HHH",tx,ty,64)
+            for row in range(64):
+                patch += struct.pack("<HHI",64*row,0x8040,0xE0204080)
+    rows = [struct.pack("<BBBII",85,1,1,1024,652), patch, bytes([5,2,100,1]),
+            struct.pack("<IHHIIdddBB",40,1,0,0x00F090FF,1,300,218,20,6,2)]
+    page.evaluate("""async rows => {
+        const key='moxi-vector-editor', id=sessionStorage[key];
+        const db = await new Promise((ok,fail) => {
+            const req=indexedDB.open(key,1);
+            req.onsuccess=()=>ok(req.result);
+            req.onerror=()=>fail(req.error);
+        });
+        await new Promise((ok,fail)=>{
+            const tx=db.transaction('records','readwrite'), store=tx.objectStore('records');
+            const count=store.count(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]));
+            count.onsuccess=()=>rows.forEach((row,i)=>store.add(new Uint8Array(row),[id,count.result+i]));
+            tx.oncomplete=ok;
+            tx.onabort=()=>fail(tx.error);
+        });
+        db.close();
+    }""",[list(row) for row in rows])
+    page.reload()
+    expect(button("Undo")).to_be_enabled()
+    expect_red((300,278,0,0),(319,315,127,129),(320,316,127,129),(370,310,238,241))
+    capture("mixed-stack")
+    click(FILES)
+    for title in (PLAIN,"Pixel layers · Copy unavailable","SVG cannot preserve pixel layers"):
+        expect(button(title)).to_be_disabled()
+    click(FILES)
+    png = export(title="PNG  2048×1304")
+    colors = page.evaluate("""async data => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,'+data;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width=image.width;
+        canvas.height=image.height;
+        const c=canvas.getContext('2d');
+        c.drawImage(image,0,0);
+        return [[600,436],[639,511],[640,512],[740,500],[820,480]].map(
+            ([x,y])=>[...c.getImageData(x,y,1,1).data]);
+    }""",base64.b64encode(png).decode())
+    for actual,expected in zip(colors,([0,240,144,255],[128,48,96,255],[128,48,96,255],
+                                       [224,32,64,128],[0,0,0,0])):
+        assert all(abs(a-b)<=2 for a,b in zip(actual,expected)),colors
+    click("2×")
+    expect_red((128,242,127,129),(88,166,0,0))
+    click("Fit","Layers, layer 3","+90°","Layers, layer 3")
+    expect_red((582,190,127,129),(620,170,0,0))
+    click("Fit","Layers, layer 3","↓","Hide")
+    expect_red((320,316,32,32),(300,278,0,0))
+    click("Show","Opacity 100%")
+    expect_red((320,316,79,81))
+    click("Lower")
+    expect_red((320,316,32,32))
+    click("Layers, layer 2","Undo")
+    expect_red((320,316,79,81))
+    click("Redo")
+    reload()
+    expect_red((320,316,32,32))
+    print("Passed mixed journal, vector stacking, pixel seams, PNG, visibility, opacity, reorder and replay")
 
     # Blend each layer once, against lower artwork and never the paper.
     source = (SVG+b'<rect x="100" y="100" width="400" height="260" fill="#805030"/>'

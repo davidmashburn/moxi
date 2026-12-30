@@ -1,4 +1,5 @@
 """Portable native ink workspace. App state belongs to one document window."""
+from moxi.host_pixels import PixelPresenter
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from std.math import cos, sin
@@ -931,7 +932,7 @@ struct App(h.HostedApp):
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
         if not self.studio.can_redo() or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_REDO-1))
-        if not self.studio.visible_count() or self.export_job.active() or self.raster.active() or result == files.FILE_EXPORT_PENDING:
+        if self.studio.has_pixels() or not self.studio.visible_count() or self.export_job.active() or self.raster.active() or result == files.FILE_EXPORT_PENDING:
             keys &= ~(1 << (shortcuts.KEY_EXPORT-1))
         if not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_FOCUS-1))
@@ -1433,6 +1434,15 @@ struct App(h.HostedApp):
         h.path_clip()
         return True
 
+    def paint_plane(self, index: Int, preview: Bool):
+        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale)
+        try:
+            self.studio.planes[index].visit_tiles(target,self.viewport.x0,self.viewport.y0,
+                                                 self.viewport.x1,self.viewport.y1,preview)
+        except:
+            # A lookup on a key just enumerated in a read-only directory.
+            assert False, "Pixel tile disappeared during drawing"
+
     def paint_range(self, first: Int, stop: Int, var skip: Int,
                     limited: Bool = False, inside_group: Bool = False,
                     exporting: Bool = False, finish: Int = -1) -> Int:
@@ -1447,7 +1457,7 @@ struct App(h.HostedApp):
             ref layer = self.studio.layers[self.studio.order.at(i)]
             if finish >= 0 and base >= finish:
                 return finish
-            var limit = len(layer.slots) if finish < 0 else min(len(layer.slots), finish-base)
+            var limit = layer.paint_count() if finish < 0 else min(layer.paint_count(), finish-base)
             var start = min(skip, limit)
             skip -= start
             if not layer.style.visible or start == limit:
@@ -1460,6 +1470,15 @@ struct App(h.HostedApp):
             if layer.style.grouped() and not inside_group:
                 h.begin_ink_group(layer.style.opacity,layer.style.mode)
             var clipped = self.push_boundary(self.studio.order.at(i),wire)
+            if layer.plane >= 0:
+                self.paint_plane(layer.plane,not exporting)
+                if clipped:
+                    h.pop_clip()
+                if layer.style.grouped() and not inside_group:
+                    h.end_ink_opacity()
+                painted = True
+                base += limit
+                continue
             var paused = False
             # Use the actual paper clip in document coordinates. Two view
             # points cover antialiasing, with a guard for Float32 transforms.
@@ -1629,18 +1648,21 @@ struct App(h.HostedApp):
         var row = panel.row
         var y = panel.top+8
         var step = row+panel.gap
+        var vectors_only = not self.studio.has_pixels()
         var ready = idle and self.studio.visible_count() > 0
         h.rect(left-8, panel.top, rail+16, panel.height, 12, CHROME)
-        h.button(COPY, left, y, rail, row, "Save a copy without history", "", h.STYLE_TOOL, PANEL, PAPER, 15)
-        h.control_state(COPY, idle and self.journal.status != log.SAVING, False)
+        h.button(COPY, left, y, rail, row,
+                 "Save a copy without history" if vectors_only else "Pixel layers · Copy unavailable", "", h.STYLE_TOOL, PANEL, PAPER, 15)
+        h.control_state(COPY, vectors_only and idle and self.journal.status != log.SAVING, False)
         var can_switch = idle and (self.journal.status == log.READY or self.journal.status == log.READ_ONLY)
         var half = (rail+6)/2
         h.button(LIBRARY, left, y+step, half-6, row, "Drawings", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(LIBRARY, can_switch, False)
         h.button(IMPORT, left+half, y+step, half-6, row, "Open SVG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(IMPORT, can_switch, False)
-        h.button(EDITABLE, left, y+2*step, rail, row, "Save editable SVG · includes hidden layers", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
-        h.control_state(EDITABLE, idle, False)
+        h.button(EDITABLE, left, y+2*step, rail, row,
+                 "Save editable SVG · includes hidden layers" if vectors_only else "SVG cannot preserve pixel layers", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
+        h.control_state(EDITABLE, vectors_only and idle, False)
         var live = len(self.studio.marks)-self.studio.hidden_count
         # Count live artwork across all layers, including hidden layers.
         var layers = len(self.studio.layers)
@@ -1654,10 +1676,10 @@ struct App(h.HostedApp):
         h.button(PNG_SCALE, left+rail-80, y+3*step, 80, row, String(self.raster.scale, "× PNG"), "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(PNG_SCALE, idle, False)
         h.button(EXPORT, left, y+4*step, half-6, row, "Plain SVG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
-        h.control_state(EXPORT, ready, False)
+        h.control_state(EXPORT, vectors_only and ready, False)
         var label = String("PNG  ", self.raster.pixels(self.page.width), "×", self.raster.pixels(self.page.height))
         h.button(PNG, left+half, y+4*step, half-6, row, label, "", h.STYLE_TOOL, ACCENT, CHROME, 13)
-        h.control_state(PNG, ready, False)
+        h.control_state(PNG, ready or (idle and self.studio.has_visible_pixels()), False)
 
     def can_cache_live(self) -> Bool:
         # Only cache a prefix once fitting on lift is no longer possible.
@@ -1806,7 +1828,7 @@ struct App(h.HostedApp):
                 var blended = layer.style.visible and layer.style.mode != BlendMode.NORMAL
                 if blended and i > start:
                     break
-                total += len(layer.slots)
+                total += layer.paint_count()
                 i += 1
                 if blended:
                     break
@@ -1833,6 +1855,8 @@ struct App(h.HostedApp):
         var remaining = UPPER_PROBE_LIMIT
         for i in range(first, len(self.studio.layers)):
             ref layer = self.studio.layers[self.studio.order.at(i)]
+            if layer.style.visible and layer.plane >= 0:
+                return True
             var n = len(layer.slots)
             if not layer.style.visible or not n:
                 continue
@@ -1931,9 +1955,9 @@ struct App(h.HostedApp):
         var lower = 0
         var upper = 0
         for i in range(index):
-            lower += len(self.studio.layers[self.studio.order.at(i)].slots)
+            lower += self.studio.layers[self.studio.order.at(i)].paint_count()
         for i in range(index+1,stop):
-            upper += len(self.studio.layers[self.studio.order.at(i)].slots)
+            upper += self.studio.layers[self.studio.order.at(i)].paint_count()
         var style = self.studio.layers[active].style
         if not style.grouped():
             self.cached_range(0,index+1,lower+before,PRIMARY_IMAGE,False)
@@ -2022,7 +2046,7 @@ struct App(h.HostedApp):
             self.invalidate_prefix()
         # A slow callback may include a missed frame. Keep the budget fixed.
         # A zero-delta startup tick still uses the small fixed point limit.
-        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active
+        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0
             or self.eraser.active or self.nodes.active or self.selection.active or self.camera.navigating)
         var quantum = INTERACTIVE_NS if self.interactive_paint else IDLE_NS
         self.paint_deadline = Int(perf_counter_ns()) + quantum if dt > 0 else 0
@@ -2037,14 +2061,15 @@ struct App(h.HostedApp):
         var style = self.studio.layers[active].style
         # Keep the active layer isolated for the whole gesture, even at
         # 100%. Slider ticks only recomposite cached images. Export reads Studio.
-        var separate = style.visible and (self.behind or style.grouped() or self.opacity_draft > 0)
+        var pixels = self.studio.is_pixel(active)
+        var separate = style.visible and (pixels or self.behind or style.grouped() or self.opacity_draft > 0)
         if self.opacity_draft:
             style.opacity = self.opacity_draft
             style.mode = self.mode_draft
         var stop = index if separate else index+1
         var count = 0
         for i in range(stop):
-            count += len(self.studio.layers[self.studio.order.at(i)].slots)
+            count += self.studio.layers[self.studio.order.at(i)].paint_count()
         self.pending_total = 0
         self.pending_from = 0
         if self.pending_epoch != self.layer_epoch:
@@ -2079,7 +2104,11 @@ struct App(h.HostedApp):
             h.begin_ink_group(style.opacity,style.mode)
         if self.behind and self.studio.active and style.visible:
             self.paint_live()
-        if separate:
+        if separate and pixels:
+            # The preview replaces committed tiles in place, including erasure.
+            # Leave the lower and upper vector images intact throughout a stroke.
+            self.paint_plane(self.studio.layers[active].plane,True)
+        elif separate:
             self.cached_range(index, index+1, boundary, AUXILIARY_IMAGE, True, True)
         if tail:
             _ = self.paint_range(index, index+1, boundary, False, separate)
@@ -3925,6 +3954,9 @@ struct App(h.HostedApp):
             self.raster.scale = 1 if self.raster.scale == 4 else 2*self.raster.scale
             return
         self.file_menu = False
+        if (id == COPY or id == EDITABLE or id == EXPORT) and self.studio.has_pixels():
+            self.status = "Pixel layers · Export PNG"
+            return
         if id == COPY:
             if (self.journal.status != log.WAITING and self.journal.status != log.SAVING
                     and not self.export_job.active() and not self.raster.active()):
@@ -3938,7 +3970,7 @@ struct App(h.HostedApp):
                 else:
                     docs.show_library()
             return
-        if id == PNG and self.studio.visible_count() > 0:
+        if id == PNG and (self.studio.visible_count() > 0 or self.studio.has_visible_pixels()):
             if not self.raster.begin(self.page.width, self.page.height, self.studio.revision):
                 self.status = "PNG unavailable"
             return

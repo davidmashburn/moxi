@@ -209,6 +209,21 @@ def set_canvas_captures_pan(enabled: Bool):
     external_call["moxi_host_set_canvas_captures_pan", NoneType](1 if enabled else 0)
 
 
+def bitmap_bytes(
+    pixels: List[UInt8], pixel_width: Int, pixel_height: Int,
+    x: Float32, y: Float32, width: Float32, height: Float32, opacity: Float32 = 1,
+):
+    """Submit a borrowed, tightly packed, straight RGBA8 bitmap."""
+    if (pixel_width <= 0 or pixel_height <= 0 or len(pixels) > 64*1024*1024
+            or pixel_width > len(pixels)//4//pixel_height
+            or len(pixels) != pixel_width*pixel_height*4):
+        return
+    external_call["moxi_host_bitmap", NoneType](
+        pixels.unsafe_ptr(), Int32(len(pixels)), Int32(pixel_width), Int32(pixel_height),
+        x, y, width, height, opacity,
+    )
+
+
 def bitmap(
     pixels: Pointer[UInt8, MutUntrackedOrigin],
     byte_count: Int32,

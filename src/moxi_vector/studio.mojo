@@ -422,6 +422,10 @@ struct Layer(Movable):
         self.erased = 0
         self.visibility = PaintVisibility(VISIBILITY_BUDGET)
 
+    def paint_count(self) -> Int:
+        """Number of cache positions. A pixel plane composites as one unit."""
+        return 1 if self.plane >= 0 else len(self.slots)
+
 
 @fieldwise_init
 struct ClipEdit(Movable):
@@ -803,6 +807,14 @@ struct Studio(Movable):
 
     def has_pixels(self) -> Bool:
         return self.pixel_count != 0
+
+    def has_visible_pixels(self) -> Bool:
+        if self.has_pixels():
+            for i in range(len(self.layers)):
+                ref layer = self.layers[i]
+                if layer.plane >= 0 and layer.style.visible and self.planes[layer.plane].tile_count():
+                    return True
+        return False
 
     def is_pixel(self, layer: Int) -> Bool:
         return 0 <= layer < len(self.layers) and self.layers[layer].plane >= 0

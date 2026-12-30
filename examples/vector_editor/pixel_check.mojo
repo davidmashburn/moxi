@@ -1,7 +1,58 @@
 """Sparse pixel editing, allocation limits and exact history."""
-from moxi.pixel_tiles import PixelPlane, MAX_SIDE, TILE_BYTES
+from moxi.pixel_tiles import PixelPlane, MAX_SIDE, TILE_BYTES, PixelTileSink, TileBounds
 from std.time import perf_counter_ns
 from std.sys import argv
+
+
+@fieldwise_init
+struct Samples(PixelTileSink):
+    var count: Int
+    var total: Int
+
+    def tile(mut self, bounds: TileBounds, data: List[UInt8]):
+        assert len(data) == TILE_BYTES
+        self.count += 1
+        self.total += Int(data[0])
+        if bounds.x == MAX_SIDE-64:
+            assert bounds.right == MAX_SIDE-1
+            assert data[63*4] == 0
+
+
+def check_tiles() raises:
+    var plane = PixelPlane(MAX_SIDE-1,MAX_SIDE,8*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x010000FF)
+    plane.put(64,0,0x020000FF)
+    plane.put(MAX_SIDE-64,0,0x040000FF)
+    assert plane.commit()
+    plane.begin()
+    plane.put(0,0,0x080000FF)
+    plane.put(0,64,0x100000FF)
+    var sink = Samples(0,0)
+    plane.visit_tiles(sink,-1,-1,64,64)
+    assert sink.count == 1 and sink.total == 8
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,63.75,0,64.01,64)
+    assert sink.count == 2 and sink.total == 10
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,0,0,128,128)
+    assert sink.count == 3 and sink.total == 26
+    var infinity = Float64(1)/Float64(0)
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,-infinity,-infinity,infinity,infinity)
+    assert sink.count == 4 and sink.total == 30
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,0,0,infinity,infinity,False)
+    assert sink.count == 3 and sink.total == 7
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,0,0,64,64,False)
+    assert sink.count == 1 and sink.total == 1
+    plane.cancel()
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,0,64,64,128)
+    plane.visit_tiles(sink,1,1,-1,-1)
+    plane.visit_tiles(sink,Float64(MAX_SIDE-1),0,infinity,infinity)
+    assert not sink.count
 
 
 def check_sparse() raises:
@@ -143,6 +194,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_tiles()
     check_sparse()
     check_limits()
     check_seams()
