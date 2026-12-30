@@ -255,6 +255,27 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
     }
+    private void pullPressure() {
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,1,false);
+        event(PEN,MotionEvent.ACTION_UP,.80f,.50f,0,false);
+        int original = ink(.50f);
+        check(original > 0,"Missing two-point stroke");
+        click("Edit");
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,.5f,false);
+        event(PEN,MotionEvent.ACTION_UP,.20f,.50f,0,false);
+        click("Width");
+        click("Local");
+        event(PEN,MotionEvent.ACTION_DOWN,.50f,.50f,.7f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f,.55f,.7f,false);
+        event(PEN,MotionEvent.ACTION_UP,.50f,.55f,0,false);
+        click("Apply");
+        click("Edit");
+        check(ink(.50f) > original,"Missing width pull between samples");
+        click("Undo");
+        check(ink(.50f) == original,"Width pull did not undo in one step");
+        click("Undo");
+        check(ink(.50f) == 0,"Width pull undo order");
+    }
     private void detailPressure() {
         stroke(PEN,.30f,1,false,false);
         event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,1,false);
@@ -352,6 +373,7 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
         similarInk();
+        pullPressure();
         detailPressure();
         stroke(PEN,.5f,.8f,true,false);
         check(ink(.5f) == 0,"Cancelled stroke persisted");

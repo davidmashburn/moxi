@@ -138,6 +138,10 @@ def references():
         "dots-frame": ''.join(f'<circle fill="#125e98" r="4" cx="{x}" cy="{y}"/>'
                               for x,y in ([(x,y) for y in (200,360) for x in range(200,601,16)]
                                           +[(x,y) for x in (200,600) for y in range(216,360,16)])),
+        "local-between": (LEAF+'<g fill="#202332"><polygon points="120,261 270,261 420,255 570,261 720,261 '
+                          '720,267 570,267 420,273 270,267 120,267"/>'
+                          +''.join(f'<circle cx="{x}" cy="264" r="{r}"/>'
+                                   for x,r in zip([120,270,420,570,720],[3,3,9,3,3]))+'</g>'),
         "detail-width": (LEAF+'<line stroke="#202332" stroke-width="6" stroke-linecap="round" '
                          'x1="120" y1="194" x2="720" y2="194"/><g fill="#202332">'
                          '<polygon points="120,333.7 270,331 720,333.7 720,334.3 270,337 120,334.3"/>'

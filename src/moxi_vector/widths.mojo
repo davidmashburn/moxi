@@ -1,4 +1,4 @@
-"""Width envelopes in author space. Only Detail adds new brush samples."""
+"""Width envelopes and pressure sample insertion in author space."""
 from std.math import sqrt
 from .ink import InkVertex
 
@@ -217,6 +217,15 @@ struct WidthStamp(Movable):
         return values^
 
 
+def local_width(width: Float64, offset: Float64, radius: Float64, percent: Int) raises -> Float64:
+    var u = max(Float64(0),1-abs(offset)/radius)
+    var weight = u*u*(3-2*u)
+    var adjusted = width*(1+Float64(percent-100)*0.01*weight)
+    if not (adjusted > 0 and adjusted <= 1e6):
+        raise Error("Width out of range")
+    return adjusted
+
+
 def profile_widths(points: List[InkVertex], profile: Profile, percent: Int,
                    minimum: Int = 10, center: Int = 0, reach: Int = 25) raises -> List[Float64]:
     """Tapers modulate the drawn pressure. Uniform uses the original peak."""
@@ -237,11 +246,7 @@ def profile_widths(points: List[InkVertex], profile: Profile, percent: Int,
         if radius <= 0:
             raise Error("Width region too small")
         for i in range(n):
-            var u = max(Float64(0),1-abs(widths[i]-origin)/radius)
-            var weight = u*u*(3-2*u)
-            widths[i] = points[i].width*(1+Float64(percent-100)*0.01*weight)
-            if not (widths[i] > 0 and widths[i] <= 1e6):
-                raise Error("Width out of range")
+            widths[i] = local_width(points[i].width,widths[i]-origin,radius,percent)
         return widths^
     var taper = profile.value >= Profile.GROW.value
     if taper and (distance == 0 or (profile == Profile.BOTH and widths[n-2] == 0)):
@@ -274,10 +279,20 @@ struct WidthGrips(ImplicitlyCopyable):
     var ny: Float64
     var travel: Float64
 
-    def __init__(out self, points: List[InkVertex], center: Int, scale: Float64):
+    def __init__(out self, points: List[InkVertex], center: Int, scale: Float64, along: Float64 = 0):
         # Use the angle bisector, independent of sampling density. At a
         # reversal use the outgoing segment. Skip stationary pressure events.
         var p = points[center]
+        if along > 0:
+            var b = points[center+1]
+            p.width += along*(b.width-p.width)
+            var dx = b.x-p.x
+            var dy = b.y-p.y
+            var length = sqrt(dx*dx+dy*dy)
+            self.nx = -dy/length
+            self.ny = dx/length
+            self.travel = max(Float64(16),p.width*scale/2)
+            return
         var tx = Float64(0)
         var ty = Float64(0)
         for j in range(2):
@@ -312,6 +327,11 @@ struct WidthGrips(ImplicitlyCopyable):
         var dx = x-Float64(side)*distance*self.nx
         var dy = y-Float64(side)*distance*self.ny
         return side if dx*dx+dy*dy <= 22*22 else 0
+
+    def pull(self, initial: Int, dx: Float64, dy: Float64) -> Int:
+        # A tap or small movement along the stroke only changes the focus.
+        var distance = max(Float64(0),abs(dx*self.nx+dy*self.ny)-4)
+        return Int(min(Float64(400),Float64(initial)+distance*100/self.travel)+0.5)
 
     def adjust(self, initial: Int, side: Int, dx: Float64, dy: Float64) -> Int:
         var change = Float64(side*100)*(dx*self.nx+dy*self.ny)/self.travel

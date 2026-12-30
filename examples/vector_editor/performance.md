@@ -424,3 +424,9 @@ Ordinary width transfer changes only widths. Detail walks the two ordered lists 
 With added points, a pressure stroke uses one geometry undo entry charged at 512 bytes plus 24 times the larger sample capacity. Recovery stores an 11-byte header, eight bytes per final width and ten per new point for its index and fractional distance along the old segment. For a two-point stroke expanded to 32,768 samples, that is 589,815 bytes before journal framing. With no additions, the ordinary width record and width undo budget still apply. Pen conversion continues to store the full converted stroke.
 
 Build `examples/vector_editor/width_detail_check.mojo` with `mojo build -j 2 -O3 -D ASSERT=all -I src -I examples/mobile/vector-editor`. In nine local Apple M4 runs, merging an alternating 32,768-knot profile onto a two-point stroke and reconstructing its preview took a median 0.991 ms (range 0.752–2.585 ms). This includes allocating the new arrays and excludes profile capture, rendering, undo and storage. Physical tablet timings remain unmeasured.
+
+## Width grips between samples
+
+The initial contact searches the selected stroke once. Subsequent movements project onto the grip’s normal and rebuild the preview only when the displayed percentage changes. An adjustment between samples adds at most three points, with the same geometry undo and journal costs as Detail. Adjusting an existing sample still uses the smaller width-only edit.
+
+Build `examples/vector_editor/local_width_check.mojo` with the options above. In nine local Apple M4 runs with browser checks active, picking the middle of a segment among 32,765 samples took a median 0.223 ms (range 0.193–0.325 ms). Rebuilding widths and reconstructing all 32,768 preview samples took a median 0.636 ms (range 0.386–0.670 ms). These timings include array allocation and exclude drawing, host input handling, undo and storage. They do not measure latency on a tablet.

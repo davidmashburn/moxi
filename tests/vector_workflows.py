@@ -7167,6 +7167,80 @@ def exercise(page, args):
     assert export() == result
     print("Passed saved width profiles, storage failures, cold reuse, independent copy, compact controls and history")
 
+    # Pull directly on a segment between two pen events.
+    load(LEAF)
+    page.mouse.move(120,320)
+    page.mouse.down()
+    page.mouse.move(720,320)
+    page.mouse.up()
+    sparse = export()
+    click("Edit")
+    page.mouse.click(120,320)
+    click("Width","Local")
+    drag(420,348,420,392)
+    expect(button("Apply")).to_be_disabled()
+    drag(420,320,455,323)
+    expect(button("Apply")).to_be_disabled()
+    drag(420,320,420,356)
+    expect_red((450,326,0,64),(238,326,236,255),(605,326,236,255))
+    capture("between-grips")
+    page.evaluate("""() => {
+        const c = document.querySelector("canvas");
+        for (const [type,y] of [["pointerdown",320],["pointermove",280],["pointercancel",280]]) {
+            c.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:99,
+                clientX:240,clientY:y,button:0,buttons:1,pressure:.8}));
+        }
+    }""")
+    expect_red((450,326,0,64),(238,326,236,255))
+    click("Profiles","Store","1 · Empty","Back","Apply")
+    peaked = export("local-between")
+    check_close([float(r) for r in re.findall(r"a([0-9.]+) ",paths(peaked)[-1])][::2],[3,3,9,3,3])
+    click("Undo")
+    assert export() == sparse
+    click("Redo")
+    reload()
+    assert export() == peaked
+    load(export(title=EDITABLE))
+    assert export() == peaked
+    click("Edit")
+    page.mouse.click(120,320)
+    click("Width","Profiles","1 · Saved","Profiles","Clear","1 · Saved","Back","Cancel")
+    assert export() == peaked
+    load(SVG + b'<path fill="none" stroke="#125e98" stroke-width="10" stroke-linecap="round" '
+         b'stroke-linejoin="round" d="M120 220H880"/></svg>')
+    before = export()
+    click("Edit")
+    page.mouse.click(120,276)
+    click("Path","Width","Local")
+    drag(500,276,500,256)
+    click("To ink")
+    after = export()
+    widths = [float(r) for r in re.findall(r"a([0-9.]+) ",paths(after)[-1])][::2]
+    assert len(widths)==129 and max(widths)==10 and widths[0]==widths[-1]==5
+    click("Undo")
+    assert export() == before
+    print("Passed direct width pull, reach on two points, pen cancellation, saved profile and Pen conversion")
+
+    load(LEAF)
+    page.mouse.move(112,290)
+    page.mouse.down()
+    page.mouse.move(912,290)
+    page.mouse.up()
+    original = export()
+    click("Edit")
+    page.mouse.click(112,290)
+    page.set_viewport_size(dict(width=320,height=680))
+    page.wait_for_function("document.querySelector('canvas').width === 320")
+    click("Width","Local")
+    drag(160,309,160,289)
+    capture("compact-between-grips")
+    click("Apply")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width === 1024")
+    check_close([float(r) for r in re.findall(r"a([0-9.]+) ",paths(export())[-1])][::2],[3,3,6,3,3])
+    click("Undo")
+    assert export() == original
+
     # A sparse destination samples only the two tips until Detail adds the shoulder.
     load(LEAF)
     page.mouse.move(120,250)

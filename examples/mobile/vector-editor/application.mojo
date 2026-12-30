@@ -1029,10 +1029,16 @@ struct App(h.HostedApp):
                 title = String("Detail · +",added," point" if added == 1 else " points")
                 if not self.width_draft.value().available:
                     title = "Reduce width or disable Detail"
+            if self.width_draft.value().profile == Profile.LOCAL:
+                ref local = self.width_draft.value()
+                if local.available:
+                    title = "Pull stroke or drag a dot"
+                elif len(local.preview) > WIDTH_LIMIT-3 and local.center != Float64(Int(local.center)):
+                    title = "Point limit · Tap a sample"
+                else:
+                    title = "Try a sample or less width"
             if self.width_draft.value().available and len(self.width_draft.value().baseline):
                 title = "To ink replaces Pen nodes"
-            if self.width_draft.value().available and self.width_draft.value().profile == Profile.LOCAL:
-                title = "Tap stroke · Drag a dot"
         elif self.transform_draft:
             var mode = self.transform_draft.value().mode
             title = "Grid repeat" if mode == tp.GRID else ("Tap to set center" if mode == tp.RADIAL else "Tap to set pivot")

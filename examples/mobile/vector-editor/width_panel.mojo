@@ -2,6 +2,8 @@
 import profile_panel as profiles
 import trim_panel as tr
 from moxi import app_host as h
+from moxi_vector.local_width import pick_width, between_widths
+from moxi_vector.trim import ink_at
 from moxi_vector.ink import InkVertex
 from moxi_vector.widths import Profile, WidthEdit, profile_widths, WIDTH_LIMIT, WidthStamp, WidthGrips, WidthSplit, refine_widths
 
@@ -25,7 +27,7 @@ comptime CANCEL = 237
 struct WidthDrag(ImplicitlyCopyable):
     var pointer: Int
     var stylus: Bool
-    var center: Int
+    var center: Float64
     var percent: Int
     var side: Int
     var x: Float64
@@ -46,7 +48,7 @@ struct WidthPanel(Movable):
     var splits: List[WidthSplit]
     var reverse: Bool
     var percent: Int
-    var center: Int
+    var center: Float64
     var reach: Int
     var tip: Int
     var edit: WidthEdit
@@ -72,7 +74,7 @@ struct WidthPanel(Movable):
         self.splits = List[WidthSplit]()
         self.reverse = False
         self.percent = 100
-        self.center = center
+        self.center = Float64(center)
         self.reach = 25
         self.tip = 10
         self.edit = WidthEdit(slot,List[Float64]())
@@ -121,8 +123,10 @@ struct WidthPanel(Movable):
                     self.edit.widths = active.detailed(source,self.percent,self.reverse,self.splits)
                 else:
                     self.edit.widths = active.fit(source,self.percent,self.reverse)
+            elif self.profile == Profile.LOCAL and self.center != Float64(Int(self.center)) and self.percent != 100:
+                self.edit.widths = between_widths(source,self.center,self.reach,self.percent,self.splits)
             else:
-                self.edit.widths = profile_widths(source,self.profile,self.percent,self.tip,self.center,self.reach)
+                self.edit.widths = profile_widths(source,self.profile,self.percent,self.tip,Int(self.center),self.reach)
             if len(self.splits):
                 self.preview = refine_widths(source,self.edit.widths,self.splits)
                 self.changed = True
@@ -138,23 +142,9 @@ struct WidthPanel(Movable):
             self.preview = source.copy()
             self.splits = List[WidthSplit]()
 
-    def retarget(mut self, x: Float64, y: Float64, scale: Float64, source: List[InkVertex], stamp: WidthStamp) -> Bool:
-        if self.profile != Profile.LOCAL:
-            return False
-        var best = -1
-        var distance = (22/scale)**2
-        for i in range(len(self.preview)):
-            var dx = x-self.preview[i].x
-            var dy = y-self.preview[i].y
-            var d = dx*dx+dy*dy
-            if d < distance:
-                best = i
-                distance = d
-        if best < 0 or best == self.center:
-            return False
-        self.center = best
-        self.action(LOCAL,0,source,stamp)
-        return True
+    def grips(self, source: List[InkVertex], scale: Float64) -> WidthGrips:
+        var i = Int(self.center)
+        return WidthGrips(source,i,scale,self.center-Float64(i))
 
     def point(mut self, x: Float64, y: Float64, scale: Float64, id: Int, stylus: Bool,
               begin: Bool, end: Bool, cancel: Bool, author: List[InkVertex], stamp: WidthStamp) -> Bool:
@@ -167,15 +157,24 @@ struct WidthPanel(Movable):
                     return False
                 self.center = self.drag.value().center
                 self.percent = self.drag.value().percent
+                self.drag = None
                 self.action(LOCAL,0,author,stamp)
                 changed = True
             ref source = self.baseline if len(self.baseline) else author
-            var grips = WidthGrips(source,self.center,scale)
-            var focus = source[self.center]
+            var grips = self.grips(source,scale)
+            var focus = ink_at(source,self.center)
             var side = grips.hit((x-focus.x)*scale,(y-focus.y)*scale,self.percent)
-            self.drag = WidthDrag(id,stylus,self.center,self.percent,side,x,y,grips)
+            var prior = self.center
             if not side:
-                changed = self.retarget(x,y,scale,author,stamp) or changed
+                var best = pick_width(source,x,y,scale)
+                if best < 0:
+                    return changed
+                if best != self.center:
+                    self.center = best
+                    self.action(LOCAL,0,author,stamp)
+                    changed = True
+                    grips = self.grips(source,scale)
+            self.drag = WidthDrag(id,stylus,prior,self.percent,side,x,y,grips)
         if not self.drag:
             return False
         var drag = self.drag.value()
@@ -188,12 +187,14 @@ struct WidthPanel(Movable):
             self.percent = drag.percent
             self.action(LOCAL,0,author,stamp)
             return True
-        if drag.side:
-            var target = drag.grips.adjust(drag.percent,drag.side,(x-drag.x)*scale,(y-drag.y)*scale)
-            if target != self.percent:
-                self.percent = target
-                self.action(LOCAL,0,author,stamp)
-                changed = True
+        var dx = (x-drag.x)*scale
+        var dy = (y-drag.y)*scale
+        var target = (drag.grips.adjust(drag.percent,drag.side,dx,dy) if drag.side
+                      else drag.grips.pull(drag.percent,dx,dy))
+        if target != self.percent:
+            self.percent = target
+            self.action(LOCAL,0,author,stamp)
+            changed = True
         return changed
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, author: List[InkVertex]):
@@ -204,10 +205,11 @@ struct WidthPanel(Movable):
             return
         if self.profile != Profile.LOCAL:
             return
-        var cx = x+scale*Float32(self.preview[self.center].x)
-        var cy = y+scale*Float32(self.preview[self.center].y)
         ref source = self.baseline if len(self.baseline) else author
-        var grips = WidthGrips(source,self.center,Float64(scale))
+        var focus = ink_at(source,self.center)
+        var cx = x+scale*Float32(focus.x)
+        var cy = y+scale*Float32(focus.y)
+        var grips = self.grips(source,Float64(scale))
         var reach = Float32(grips.reach(self.percent))
         for j in range(2):
             var side = Float32(2*j-1)
