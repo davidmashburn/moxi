@@ -1,4 +1,5 @@
 """Sparse pixel editing, allocation limits and exact history."""
+import moxi.pixel_transform as turns
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE, TILE_BYTES, PixelTileSink, TileBounds
 from std.time import perf_counter_ns
 from std.sys import argv
@@ -32,6 +33,56 @@ def address(plane: PixelPlane, x: Int) raises -> Int:
     plane.visit_tiles(sink,Float64(x),0,Float64(x+1),1)
     assert sink.address != 0
     return sink.address
+
+
+def check_turns() raises:
+    for width in [1,63,64,65,129]:
+        for height in [1,63,64,65,130]:
+            var source = PixelPlane(width,height,16*TILE_BYTES)
+            source.begin()
+            for y in range(height):
+                for x in range(width):
+                    var value = UInt32(y*width+x+1)*0x10203
+                    source.put(x,y,value if (x+2*y)%3 else value & 0xFFFFFF00)
+            assert source.commit()
+            for kind in range(turns.FLIP_X,turns.RIGHT+1):
+                var op = turns.PixelTurn(source,kind,16*TILE_BYTES)
+                var count = 1
+                while not op.advance(source,1):
+                    count += 1
+                var turned = op^.finish()
+                assert turned.tile_count() <= count <= source.tile_count()+turned.tile_count()
+                assert turned.width == (height if kind >= turns.LEFT else width)
+                assert turned.height == (width if kind >= turns.LEFT else height)
+                for y in range(height):
+                    for x in range(width):
+                        var color = source.sample(x,y)
+                        if kind == turns.FLIP_X:
+                            assert turned.sample(width-1-x,y) == color
+                        elif kind == turns.FLIP_Y:
+                            assert turned.sample(x,height-1-y) == color
+                        elif kind == turns.LEFT:
+                            assert turned.sample(y,width-1-x) == color
+                        else:
+                            assert turned.sample(height-1-y,x) == color
+    var sparse = PixelPlane(MAX_SIDE,MAX_SIDE-1,2*TILE_BYTES)
+    sparse.begin()
+    sparse.put(0,0,0x12345600)
+    sparse.put(MAX_SIDE-1,MAX_SIDE-2,0xFF00FFFE)
+    assert sparse.commit()
+    var fail = turns.PixelTurn(sparse,turns.RIGHT,2*TILE_BYTES-1)
+    var rejected = False
+    try:
+        _ = fail.advance(sparse,8)
+    except:
+        rejected = True
+    assert rejected and sparse.sample(0,0) == 0x12345600
+    var success = turns.PixelTurn(sparse,turns.RIGHT,2*TILE_BYTES)
+    assert success.advance(sparse,8)
+    var output = success^.finish()
+    assert output.sample(MAX_SIDE-2,0) == 0x12345600
+    assert output.sample(0,MAX_SIDE-1) == 0xFF00FFFE
+    assert output.tile_count() == 2
 
 
 def check_duplicate() raises:
@@ -346,6 +397,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_turns()
     check_duplicate()
     check_updates()
     check_tiles()

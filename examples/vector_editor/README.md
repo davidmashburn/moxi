@@ -36,6 +36,13 @@ its pixels, including those outside the page. **Center** aligns the image
 bounds with the page center. **Reset** returns the corner to (0, 0).
 Press Escape during a drag to cancel it. Tap **Move layer** again to paint.
 
+In **Move layer**, use **Flip X** to swap left and right or **Flip Y** to
+swap top and bottom. **Rotate left** and **Rotate right** turn the layer
+90° around its center, rounded to whole pixels. Inspect the preview, then
+choose **Apply transform** or **Cancel transform**. The operation moves
+the entire layer, including pixels beyond the page, without resampling.
+To turn just a selection, use **Copy to layer** first.
+
 To limit painting, open **Pixel brush**, choose **Rectangle** or
 **Ellipse** and drag across the page. Release to return to the brush or
 fill. **Invert** swaps the inside and outside. **Deselect** restores the

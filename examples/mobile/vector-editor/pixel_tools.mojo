@@ -1,6 +1,7 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
+import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_flood import PixelFlood
 from std.math import ceil, floor
@@ -40,6 +41,10 @@ comptime CLONE = 924
 comptime SOURCE = 925
 comptime ALIGNED = 926
 comptime COPY_SELECTION = 927
+comptime TURN = 928
+comptime LAST_TURN = TURN+turns.RIGHT
+comptime APPLY_TURN = LAST_TURN+1
+comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
 comptime FILL_ROWS = 128
@@ -97,6 +102,11 @@ def _publish(mut book: Studio, mut journal: Recovery, var record: List[UInt8]) r
     return True
 
 
+def transform_label(kind: Int) -> String:
+    return ("Flip X" if kind == turns.FLIP_X else "Flip Y" if kind == turns.FLIP_Y
+            else "Rotate left" if kind == turns.LEFT else "Rotate right")
+
+
 def adjustment_label(kind: Int) -> String:
     return ("Brightness" if kind == adjust.BRIGHTNESS else "Contrast" if kind == adjust.CONTRAST
             else "Grayscale" if kind == adjust.GRAYSCALE else "Invert RGB" if kind == adjust.NEGATIVE
@@ -109,6 +119,7 @@ def signed_adjustment(kind: Int) -> Bool:
 
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
+    var turn: Optional[turns.PixelTurn]
     var extraction: Optional[pixel_wire.SelectionCopy]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
@@ -119,6 +130,7 @@ struct PixelJob(Movable):
         ref layer = book.layers[book.pixel_target]
         var x = Int(floor(point.x))-layer.origin.x
         var y = Int(floor(point.y))-layer.origin.y
+        self.turn = None
         self.extraction = None
         self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
         self.effect = None
@@ -126,6 +138,7 @@ struct PixelJob(Movable):
         self.writer = None
 
     def __init__(out self, book: Studio) raises:
+        self.turn = None
         self.extraction = None
         self.fill = None
         self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
@@ -134,13 +147,40 @@ struct PixelJob(Movable):
         self.writer = None
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
+        self.turn = None
         self.extraction = pixel_wire.SelectionCopy(book,region)
         self.fill = None
         self.effect = None
         self.ready = False
         self.writer = None
 
+    def __init__(out self, book: Studio, kind: Int) raises:
+        ref layer = book.layers[book.pixel_target]
+        self.turn = turns.PixelTurn(book.planes[layer.plane],kind,book.pixel_budget-book.pixel_bytes())
+        self.extraction = None
+        self.fill = None
+        self.effect = None
+        self.ready = False
+        self.writer = None
+        if not self.preview_origin(layer.origin).valid():
+            raise Error("Move this layer closer to the page first")
+
+    def preview_origin(self, var origin: PixelOrigin) -> PixelOrigin:
+        origin.x += self.turn.value().shift
+        origin.y -= self.turn.value().shift
+        return origin
+
+    def publish_turn(mut self, mut book: Studio, mut journal: Recovery) raises:
+        var layer = book.pixel_target
+        var record = pixel_wire.transform(layer,self.turn.value().kind)
+        book.cancel_pixels()
+        if journal.admit(len(record)):
+            pixel_wire.finish_turn(book,layer,self.turn.take())
+            journal.write(record^)
+
     def title(self) -> String:
+        if self.turn:
+            return String("Preview · " if self.ready else "Preparing · ",transform_label(self.turn.value().kind))
         if self.extraction:
             return "Copying selection…"
         if self.fill:
@@ -185,7 +225,11 @@ struct PixelJob(Movable):
         var deadline = Int(perf_counter_ns())+budget
         var plane = book.layers[book.pixel_target].plane
         for _ in range(MAX_BATCHES):
-            if self.extraction:
+            if self.turn:
+                if self.turn.value().advance(book.planes[plane],ENCODE_TILES):
+                    self.ready = True
+                    break
+            elif self.extraction:
                 if self.extraction.value().advance(book,ENCODE_TILES):
                     # Release the source transaction before adding a layer.
                     book.cancel_pixels()
@@ -419,8 +463,28 @@ struct PixelTools(Movable):
         self.picking = False
 
     def position_controls(self, book: Studio, left: Float32, bottom: Float32, rail: Float32,
-                          idle: Bool, panel: UInt32, paper: UInt32):
+                          idle: Bool, chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var origin = self.preview if self.dragging else book.layers[book.current_layer].origin
+        h.rect(left-8,bottom-TURN_HEIGHT,rail+16,TURN_HEIGHT+6,12,chrome)
+        if self.job:
+            ref job = self.job.value()[]
+            origin = job.preview_origin(origin)
+            var half = (rail+4)/2
+            h.button(STOP_JOB,left,bottom-44,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(STOP_JOB,True,False)
+            h.button(APPLY_TURN,left+half,bottom-44,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
+            h.control_state(APPLY_TURN,job.ready,False)
+        else:
+            var cell_width = (rail+4)/4
+            var enabled = idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0
+            for kind in range(turns.FLIP_X,turns.RIGHT+1):
+                var id = Int32(TURN+kind)
+                var icon = ""
+                if rail < 388 and kind >= turns.LEFT:
+                    icon = icons.ROTATE_LEFT if kind == turns.LEFT else icons.ROTATE_RIGHT
+                h.button(id,left+Float32(kind)*cell_width,bottom-44,cell_width-4,44,
+                         transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
+                h.control_state(id,enabled,False)
         var cell = min(Float32(104),rail*0.23)
         h.text(2,left,bottom+8,rail-2*cell-4,44,String("X ",origin.x,"   Y ",origin.y),14,color=paper)
         h.button(CENTER,left+rail-2*cell,bottom+8,cell-4,44,"Center","",h.STYLE_TOOL,panel,paper,14)

@@ -1486,7 +1486,7 @@ struct App(h.HostedApp):
             return keep_loading or selecting or exporting or self.pending_total > 0
         if painting:
             if self.pixel.positioning:
-                self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),PANEL,PAPER)
+                self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.job and self.pixel.job.value()[].effect:
@@ -1572,12 +1572,20 @@ struct App(h.HostedApp):
     def paint_plane(self, layer: Int, preview: Bool):
         var index = self.studio.layers[layer].plane
         var origin = self.studio.layers[layer].origin
+        var transformed = (preview and layer == self.studio.current_layer and self.pixel.job
+                           and self.pixel.job.value()[].ready and self.pixel.job.value()[].turn)
+        if transformed:
+            origin = self.pixel.job.value()[].preview_origin(origin)
         if preview and self.pixel.dragging and layer == self.studio.current_layer:
             origin = self.pixel.preview
         var x = Float64(origin.x)
         var y = Float64(origin.y)
         var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,False)
         try:
+            if transformed:
+                self.pixel.job.value()[].turn.value().result.visit_tiles(
+                    target,self.viewport.x0-x,self.viewport.y0-y,self.viewport.x1-x,self.viewport.y1-y,False)
+                return
             self.studio.planes[index].visit_tiles(target,self.viewport.x0-x,self.viewport.y0-y,
                                                  self.viewport.x1-x,self.viewport.y1-y,preview)
         except:
@@ -1585,8 +1593,8 @@ struct App(h.HostedApp):
             assert False, "Pixel tile disappeared during drawing"
 
     def paint_active_pixels(mut self, layer: Int):
-        if self.pixel.dragging:
-            # The retained image stays at its committed position until release.
+        if self.pixel.dragging or (self.pixel.job and self.pixel.job.value()[].ready and self.pixel.job.value()[].turn):
+            # Preserve the committed image during a move or transform preview.
             self.paint_plane(layer,True)
             return
         var index = self.studio.layers[layer].plane
@@ -2482,6 +2490,7 @@ struct App(h.HostedApp):
                     and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
                 or (self.showing_layers and y >= self.paper_bottom-152)
+                or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
                 or (self.pixel.panel and y >= self.paper_bottom-pixels.TOOL_HEIGHT)
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
                     Float32(156 if self.compact_brushes else 106)+Float32(50 if self.guides.enabled else 0)
@@ -3977,6 +3986,16 @@ struct App(h.HostedApp):
                     self.showing_layers = False
                     self.eraser.selected = False
                     self.status = "Moxi Ink"
+                return
+            if self.pixel.positioning and pixels.TURN <= Int(id) <= pixels.LAST_TURN:
+                if self.journal.writable():
+                    try:
+                        self.studio.begin_pixels(self.studio.current_layer)
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,Int(id)-pixels.TURN))
+                        self.status = "Moxi Ink"
+                    except error:
+                        self.pixel.abort(self.studio)
+                        self.status = String(error)
                 return
             if self.pixel.positioning and (id == pixels.RESET or id == pixels.CENTER):
                 if self.journal.writable():
@@ -5659,7 +5678,13 @@ struct App(h.HostedApp):
                 self.cancel()
             elif action:
                 try:
-                    self.pixel.job.value()[].change(self.studio,self.pixel.marquee.region,id,x)
+                    if self.pixel.job.value()[].turn:
+                        if id == pixels.APPLY_TURN and self.pixel.job.value()[].ready:
+                            self.pixel.job.value()[].publish_turn(self.studio,self.journal)
+                            self.pixel.job = None
+                            self.layer_epoch += 1
+                    else:
+                        self.pixel.job.value()[].change(self.studio,self.pixel.marquee.region,id,x)
                 except error:
                     self.pixel.abort(self.studio)
                     self.status = String(error)

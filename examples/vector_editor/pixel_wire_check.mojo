@@ -1,5 +1,6 @@
 """Replay mixed recovery and reject malformed spans before changing history."""
 from moxi.pixel_marquee import PixelMarquee
+import moxi.pixel_transform as turns
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
 from moxi_vector.ink import InkVertex
@@ -123,6 +124,64 @@ def check_move() raises:
     assert not book.can_redo() and not book.pixel_bytes()
     book.undo()
     assert book.layers[1].origin == to
+
+
+def check_transform() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,66,65))
+    book.add_pixel_layer(66,65)
+    preview(book)
+    assert book.commit_pixels()
+    var origin = PixelOrigin(-18,13)
+    book.move_pixels(1,origin)
+    var before = book.pixel_bytes()
+    var right = pixel_wire.transform(1,turns.RIGHT)
+    var left = pixel_wire.transform(1,turns.LEFT)
+    for i in range(4):
+        var bad = right.copy()
+        bad[i] = 255
+        refused(book,cold,bad^)
+    refused(book,cold,pixel_wire.transform(2,turns.RIGHT))
+    book.pixel_budget = before+TILE_BYTES-1
+    refused(book,cold,right.copy())
+    book.pixel_budget = 64*TILE_BYTES
+    cold.apply(book,right.copy())
+    assert book.planes[0].sample(0,65) == 0xABCDEFFF
+    assert book.planes[0].sample(63,1) == 0x12345600
+    assert book.layers[1].origin == PixelOrigin(-17,12)
+    var after = book.pixel_bytes()
+    assert after == before+book.planes[0].payload_bytes()
+    book.begin_pixels(1)
+    book.planes[0].put(0,65,0xF1F2F3FF)
+    assert book.commit_pixels()
+    book.duplicate_pixels(1)
+    cold.apply(book,left.copy())
+    cold.apply(book,pixel_wire.transform(2,turns.FLIP_X))
+    var peak = book.pixel_bytes()
+    for _ in range(2):
+        assert book.layers[1].origin == origin and book.planes[0].width == 66
+        assert book.planes[0].sample(65,64) == 0xF1F2F3FF
+        assert book.planes[1].sample(64,65) == 0xF1F2F3FF
+        for _ in range(4):
+            book.undo()
+        assert book.pixel_bytes() == peak
+        assert book.planes[0].sample(0,65) == 0xABCDEFFF
+        book.undo()
+        assert book.planes[0].sample(65,64) == 0xABCDEFFF
+        assert book.layers[1].origin == origin
+        assert book.pixel_bytes() == peak
+        for _ in range(5):
+            book.redo()
+    for _ in range(5):
+        book.undo()
+    book.move_pixels(1,PixelOrigin(MAX_SIDE,0))
+    assert not book.can_redo() and book.pixel_bytes() == before
+    refused(book,cold,right.copy())
+    book.undo()
+    book.undo()
+    book.undo()
+    assert book.planes[0].tile_count() == 0
 
 
 def check_selection() raises:
@@ -408,6 +467,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_transform()
     check_selection()
     check_duplicate()
     check_move()

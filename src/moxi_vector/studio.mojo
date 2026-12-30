@@ -287,6 +287,7 @@ comptime MOVE_MARKS = -3
 comptime BEHIND_GROUP = -32
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
+comptime REPLACE_PIXELS = -31
 comptime DUPLICATE_PIXELS = -30
 comptime MOVE_PIXELS = -29
 comptime EDIT_PIXELS = -28
@@ -696,6 +697,9 @@ struct Studio(Movable):
     var split_cursor: Int
     var order: LayerOrder
     var planes: List[PixelPlane]
+    var parked_planes: List[PixelPlane]
+    var parked_cursor: Int
+    var parked_bytes: Int
     var pixel_count: Int
     var pixel_edits: List[PixelEdit]
     var pixel_cursor: Int
@@ -761,6 +765,9 @@ struct Studio(Movable):
         self.split_cursor = 0
         self.order = LayerOrder()
         self.planes = List[PixelPlane]()
+        self.parked_planes = List[PixelPlane]()
+        self.parked_cursor = 0
+        self.parked_bytes = 0
         self.pixel_count = 0
         self.pixel_edits = List[PixelEdit]()
         self.pixel_cursor = 0
@@ -848,7 +855,7 @@ struct Studio(Movable):
                 and not self.layers[layer].style.locked)
 
     def pixel_bytes(self) -> Int:
-        var total = 0
+        var total = self.parked_bytes
         # Undone layer creations still own the redo samples.
         for i in range(len(self.planes)):
             total += self.planes[i].payload_bytes()
@@ -907,6 +914,22 @@ struct Studio(Movable):
         self.layers[self.current_layer].style = self.layers[source].style
         self.layers[self.current_layer].origin = self.layers[source].origin
 
+    def replace_pixels(mut self, layer: Int, var plane: PixelPlane, origin: PixelOrigin) raises:
+        """Exchange a whole plane and registration in one chronological edit.
+        Earlier strokes stay with the old plane for undo. Redo swaps the
+        new plane back, including strokes made after the transform.
+        """
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
+                or not origin.valid() or plane.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
+            raise Error("Cannot replace this pixel layer")
+        plane.adopt_initial(self.pixel_budget)
+        self._record(REPLACE_PIXELS)
+        self.pixel_edits.append(PixelEdit(layer,origin))
+        self.parked_bytes += plane.payload_bytes()
+        self.parked_planes.append(plane^)
+        self._restore_pixels(REPLACE_PIXELS,False)
+        self.pixel_cursor += 1
+
     def move_pixels(mut self, layer: Int, origin: PixelOrigin) raises:
         if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
                 or not origin.valid() or self.layers[layer].origin == origin):
@@ -919,8 +942,14 @@ struct Studio(Movable):
 
     def _restore_pixels(mut self, operation: Int, undoing: Bool):
         self.current_layer = self.pixel_edits[self.pixel_cursor].layer
-        if operation == MOVE_PIXELS:
+        if operation == MOVE_PIXELS or operation == REPLACE_PIXELS:
             swap(self.pixel_edits[self.pixel_cursor].alternate,self.layers[self.current_layer].origin)
+            if operation == REPLACE_PIXELS:
+                self.parked_cursor -= Int(undoing)
+                var i = self.layers[self.current_layer].plane
+                self.parked_bytes += self.planes[i].payload_bytes()-self.parked_planes[self.parked_cursor].payload_bytes()
+                swap(self.planes[i],self.parked_planes[self.parked_cursor])
+                self.parked_cursor += Int(not undoing)
         elif undoing:
             _ = self.planes[self.layers[self.current_layer].plane].undo()
         else:
@@ -955,6 +984,9 @@ struct Studio(Movable):
         return True
 
     def _discard_pixel_redo(mut self):
+        while len(self.parked_planes) > self.parked_cursor:
+            var removed = self.parked_planes.pop()
+            self.parked_bytes -= removed.payload_bytes()
         while len(self.planes) > self.pixel_count:
             _ = self.planes.pop()
         while len(self.pixel_edits) > self.pixel_cursor:
@@ -3068,7 +3100,7 @@ struct Studio(Movable):
                 var entry = self.placements[row]
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
-        elif count == EDIT_PIXELS or count == MOVE_PIXELS:
+        elif count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS:
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
@@ -3187,7 +3219,7 @@ struct Studio(Movable):
                 self.marks[slot].placement = Int32(row)
                 self.refresh_bounds(slot)
             self.move_cursor += 1
-        elif count == EDIT_PIXELS or count == MOVE_PIXELS:
+        elif count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS:
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:
