@@ -101,6 +101,8 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_e
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_wire_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_copy_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/mixed_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/mixed_svg_check.mojo "$build/mixed.svg" "$build/sparse.svg"
+python3 tests/mixed_svg_validate.py "$build/mixed.svg" "$build/sparse.svg"
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_adjustment_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_flood_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_gradient_check.mojo

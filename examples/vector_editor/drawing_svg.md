@@ -81,7 +81,19 @@ verification succeed. Keep the source stable until that verification finishes.
 
 ### Plain SVG in memory
 
-For small drawings, `studio.plain_svg(studio,width,height)` returns a complete string. It now raises on invalid mark references or empty visible ink. Ink-only drawings keep the original path spelling for comparison. Visible Pen paths and layer clips use the same projection as the editor and preserve curves, paint, placement and clipping. The helper keeps the entire result in memory. For large files, use `DrawingSvgProjection` and a bounded `SvgStream` with a staged destination.
+For small drawings, `studio.plain_svg(studio,width,height)` returns a complete string. It now raises on invalid mark references or empty visible ink. Ink-only drawings keep the original path spelling for comparison. Visible Pen paths and layer clips use the same projection as the editor and preserve curves, paint, placement and clipping. The helper keeps the entire result in memory. For large files, use `PlainSvgProjection` and a bounded `SvgStream` with a staged destination. The canonical editable encoder and verifier keep their vector-only `DrawingSvgProjection`.
+
+Plain export embeds visible pixel layers as straight sRGB PNG images inside
+the same ordered groups as the vector layers. The projection reads committed
+pixels, clips the raster to the page and clears RGB where alpha is zero.
+Each step scans up to eight stored tiles, partitions one region or feeds
+at most 8 KiB of scanline data to the [PNG writer](../../src/moxi/png_writer.mojo).
+It retains tile bounds and a bounded PNG and base64 buffer. Large empty
+gaps can split one layer into several images. A single image is limited to
+8192 pixels per side and 16,777,216 pixels in total. When continuous art
+must split at this limit, viewers may interpolate along image edges.
+Use the drawing library to keep off-page pixels, hidden layers and exact
+pixel values. Ink's ordinary SVG importer rejects image elements.
 
 ## How the app keeps large saves bounded
 
