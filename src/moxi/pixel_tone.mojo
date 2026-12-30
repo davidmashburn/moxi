@@ -1,10 +1,12 @@
-"""Local dodge and burn in straight, encoded sRGB."""
+"""Local color and focus tools in straight, encoded sRGB."""
 from std.math import abs
 
 
 comptime OFF = 0
 comptime DODGE = 1
 comptime BURN = 2
+comptime BLUR = 3
+comptime SHARPEN = 4
 comptime SHADOWS = 0
 comptime MIDTONES = 1
 comptime HIGHLIGHTS = 2
@@ -27,7 +29,10 @@ struct PixelTone(ImplicitlyCopyable):
         self.exposure = exposure
 
     def valid(self) -> Bool:
-        return OFF <= self.kind <= BURN and SHADOWS <= self.band <= HIGHLIGHTS and 0 <= self.exposure <= 100
+        return OFF <= self.kind <= SHARPEN and SHADOWS <= self.band <= HIGHLIGHTS and 0 <= self.exposure <= 100
+
+    def filtering(self) -> Bool:
+        return self.kind == BLUR or self.kind == SHARPEN
 
     def apply(self, original: UInt32, coverage: UInt8) -> UInt32:
         """Fade toward white or black within overlapping triangular ranges.
@@ -35,7 +40,7 @@ struct PixelTone(ImplicitlyCopyable):
         Measure tone once on the pre-stroke pixel. Leave alpha and hidden
         color intact. Round once after combining exposure and coverage.
         """
-        if not (original & 255) or not coverage or self.kind == OFF:
+        if not (original & 255) or not coverage or self.kind == OFF or self.filtering():
             return original
         var y = luma(original)
         var weight = 255-abs(2*y-255)

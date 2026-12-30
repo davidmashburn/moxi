@@ -1,5 +1,6 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
-from .pixel_tone import OFF, PixelTone
+from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
+from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.memory import ArcPointer
@@ -402,9 +403,25 @@ struct PixelPlane(Movable):
             raise Error("Brush preview exceeds memory budget")
         self._coverage[key] = List[UInt8](length=TILE_SIDE*TILE_SIDE,fill=0)
 
+    def _focus_columns(self, x: Int, y: Int, mut columns: List[ColorSum],
+                       mut scratch: List[UInt32]) raises:
+        """Sum five committed rows, clamping at layer edges, never at tile seams."""
+        comptime r = FOCUS_RADIUS
+        var width = min(TILE_SIDE,self.width-x)
+        for i in range(width+2*r):
+            columns[i] = ColorSum(0)
+        for j in range(y-r,y+r+1):
+            var row = min(self.height-1,max(0,j))
+            _ = self.row_before_edit(x,row,scratch)
+            for i in range(width):
+                columns[r+i] += weighted(scratch[i])
+            for i in range(r):
+                columns[i] += weighted(self.sample(max(0,x-r+i),row,False))
+                columns[r+width+i] += weighted(self.sample(min(self.width-1,x+width+i),row,False))
+
     def _brush_row(mut self, x: Int, y: Int, var bits: UInt64, source: UInt32,
                    erase: Bool, mut weights: List[UInt8], mut colors: List[UInt32],
-                   tone: PixelTone) raises:
+                   tone: PixelTone, mut columns: List[ColorSum]) raises:
         """Apply a brush to one clipped row, keeping maximum coverage."""
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(weights) != TILE_SIDE or len(colors) != TILE_SIDE
@@ -414,9 +431,12 @@ struct PixelPlane(Movable):
         var key, offset = _address(x,y)
         var retouch = tone.kind != OFF
         if ((erase and self._alpha_locked) or (retouch and not tone.exposure)
-                or ((erase or retouch) and key not in self._tiles)
+                or ((erase or retouch) and key not in self._tiles
+                    and (tone.kind != BLUR or self._alpha_locked))
                 or (not erase and not retouch and not (source & 255))):
             return
+        if tone.filtering():
+            self._focus_columns(x,y,columns,colors)
         _ = self.row_before_edit(x,y,colors)
         if self._selection.active() or self._alpha_locked or retouch:
             for i in range(TILE_SIDE):
@@ -429,7 +449,16 @@ struct PixelPlane(Movable):
                 elif retouch:
                     # Skip unmodified pixels before charging a coverage mask.
                     var original = colors[i]
-                    colors[i] = tone.apply(original,weights[i])
+                    if tone.filtering():
+                        comptime side = 2*FOCUS_RADIUS+1
+                        var total = ColorSum(0)
+                        comptime for j in range(side):
+                            total += columns[i+j]
+                        var weight = (Int(weights[i])*tone.exposure+50)//100
+                        colors[i] = filter_color(original,total,side*side,weight,self._alpha_locked,
+                                                 100 if tone.kind == SHARPEN else 0)
+                    else:
+                        colors[i] = tone.apply(original,weights[i])
                     if colors[i] == original:
                         bits &= ~bit
         if not bits:

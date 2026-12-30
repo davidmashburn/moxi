@@ -1,47 +1,13 @@
 """Bounded box filtering of sparse, straight-alpha RGBA8 tiles."""
 from std.collections import Dict, List
+from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_tiles import PixelPlane, TileBounds, MAX_SIDE, TILE_SIDE
 
 
 comptime MAX_RADIUS = 16
 comptime MAX_SHARPEN = 200
-comptime SHARPEN_RADIUS = 2
+comptime SHARPEN_RADIUS = FOCUS_RADIUS
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
-# Even the largest window sums at most 33*33*255*255 per channel.
-comptime _Sum = SIMD[DType.int32,4]
-
-
-def _weighted(color: UInt32) -> _Sum:
-    var a = Int32(color & 255)
-    return _Sum(Int32(color >> 24)*a,Int32((color >> 16) & 255)*a,
-                Int32((color >> 8) & 255)*a,a)
-
-
-def _filter(old: UInt32, total: _Sum, count: Int, weight: Int,
-            locked: Bool, sharpen: Int) -> UInt32:
-    var alpha = Int(old & 255)
-    var mass = Int(total[3])
-    if not weight or not mass or (not alpha and (locked or sharpen)):
-        return old
-    var target = alpha if locked or sharpen else (mass+count//2)//count
-    var divisor = alpha*(255-weight)+target*weight
-    var result = UInt32((divisor+127)//255)
-    if not result:
-        return old & 0xFFFFFF00
-    comptime for c in range(3):
-        var shift = UInt32(24-8*c)
-        var before = Int((old >> shift) & 255)
-        var mean = (Int(total[c])+mass//2)//mass
-        var after = mean
-        if sharpen:
-            after = min(255,max(0,(before*100+(before-mean)*sharpen+50)//100))
-        # Interpolate in premultiplied space so an invisible pixel's
-        # hidden RGB never tints its newly visible neighbors.
-        var value = after
-        if weight < 255 and alpha:
-            value = (before*alpha*(255-weight)+after*target*weight+divisor//2)//divisor
-        result |= UInt32(value) << shift
-    return result
 
 
 struct BoxFilter(Movable):
@@ -56,7 +22,7 @@ struct BoxFilter(Movable):
     var _seen: Dict[Int,Bool]
     var _dest: List[Int]
     var _pixels: List[UInt32]
-    var _columns: List[_Sum]
+    var _columns: List[ColorSum]
     var _row: List[UInt32]
     var _weights: List[UInt8]
 
@@ -70,7 +36,7 @@ struct BoxFilter(Movable):
         self._dest = List[Int]()
         var side = TILE_SIDE+2*radius
         self._pixels = List[UInt32](length=side*side,fill=0)
-        self._columns = List[_Sum](length=side,fill=_Sum(0))
+        self._columns = List[ColorSum](length=side,fill=ColorSum(0))
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._weights = List[UInt8](length=TILE_SIDE,fill=0)
 
@@ -107,21 +73,21 @@ struct BoxFilter(Movable):
         var diameter = 2*r+1
         var locked = self._read(plane,box,stride)
         for x in range(stride):
-            self._columns[x] = _Sum(0)
+            self._columns[x] = ColorSum(0)
         for j in range(diameter-1):
             for x in range(stride):
-                self._columns[x] += _weighted(self._pixels[j*stride+x])
+                self._columns[x] += weighted(self._pixels[j*stride+x])
         for y in range(box.y,box.bottom):
             var top = (y-box.y)*stride
             var last = top+(diameter-1)*stride
             for x in range(stride):
-                self._columns[x] += _weighted(self._pixels[last+x])
+                self._columns[x] += weighted(self._pixels[last+x])
                 if top:
-                    self._columns[x] -= _weighted(self._pixels[top-stride+x])
+                    self._columns[x] -= weighted(self._pixels[top-stride+x])
             var level = plane.selection_row(box.x,y,self._weights)
             if not level:
                 continue
-            var total = _Sum(0)
+            var total = ColorSum(0)
             for i in range(diameter-1):
                 total += self._columns[i]
             var changed = False
@@ -129,7 +95,7 @@ struct BoxFilter(Movable):
                 total += self._columns[i+diameter-1]
                 var old = self._pixels[top+r*stride+r+i]
                 var weight = Int(self._weights[i]) if level < 0 else level
-                var color = _filter(old,total,diameter*diameter,weight,locked,self._sharpen)
+                var color = filter_color(old,total,diameter*diameter,weight,locked,self._sharpen)
                 self._row[i] = color
                 changed = changed or old != color
                 total -= self._columns[i]
