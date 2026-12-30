@@ -1,6 +1,7 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
+import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_flood import PixelFlood
@@ -39,6 +40,8 @@ comptime FEATHER = 919
 comptime MAX_FEATHER = 64
 comptime PENCIL = 920
 comptime HARDNESS = 921
+comptime RETOUCH = 922
+comptime EXPOSURE = 923
 comptime ADJUST_TILES = 2
 comptime CLONE = 924
 comptime SOURCE = 925
@@ -49,6 +52,9 @@ comptime LAST_TURN = TURN+turns.CROP
 comptime TRIM = LAST_TURN+1
 comptime APPLY_TURN = TRIM+1
 comptime EFFECT = APPLY_TURN+1
+comptime DODGE = EFFECT+adjust.COUNT
+comptime BURN = DODGE+1
+comptime BAND = BURN+1
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
@@ -455,6 +461,7 @@ struct PixelTools(Movable):
     var marquee: MarqueeTool
     var cache_epoch: UInt64
     var cache_count: Int
+    var tone: tones.PixelTone
     var stroke: PixelBrush
     var panel: Bool
     var bucket: Bool
@@ -484,6 +491,7 @@ struct PixelTools(Movable):
         self.job = None
         self.anchor = InkSample(0,0,0)
         self.preview = PixelOrigin(0,0)
+        self.tone = tones.PixelTone()
         self.stroke = PixelBrush.start(1,0)
         self.panel = False
         self.picking = False
@@ -499,7 +507,31 @@ struct PixelTools(Movable):
         self.choosing_seed = False
         book.cancel_pixels()
 
+    def retouching(self) -> Bool:
+        return self.tone.kind != tones.OFF
+
+    def band_name(self) -> String:
+        return ("Shadows" if self.tone.band == tones.SHADOWS else
+                "Highlights" if self.tone.band == tones.HIGHLIGHTS else "Midtones")
+
+    def tone_title(self) -> String:
+        return String("Dodge" if self.tone.kind == tones.DODGE else "Burn",
+                      " · ",self.band_name()," · ",self.tone.exposure,"%")
+
+    def tone_action(mut self, id: Int32, x: Float32):
+        if id == RETOUCH:
+            self.tone.kind = tones.OFF if self.retouching() else tones.DODGE
+            self.picking = False
+            self.marquee.armed = NO_MARQUEE
+        elif id == EXPOSURE:
+            self.tone.exposure = Int(h.clamp(x,0,1)*100+0.5)
+        elif id == BAND:
+            self.tone.band = (self.tone.band+1)%(tones.HIGHLIGHTS+1)
+        else:
+            self.tone.kind = tones.DODGE if id == DODGE else tones.BURN
+
     def close(mut self):
+        self.tone.kind = tones.OFF
         self.clone = CloneTool()
         self.marquee.armed = NO_MARQUEE
         self.bucket = False
@@ -579,8 +611,15 @@ struct PixelTools(Movable):
             h.button(PENCIL,left,y,70,44,"Pencil","",h.STYLE_TOOL,
                      accent if pencil else panel,chrome if pencil else paper,14)
             h.control_state(PENCIL,idle and not self.clone.active,pencil)
-            h.text(6,left+78,y,110,44,String("Hardness ",100 if pencil else self.hardness,"%"),14,color=paper)
-            h.slider(HARDNESS,left+188,y,rail-188,44,"Brush hardness",
+            var active = self.retouching()
+            h.button(RETOUCH,left+74,y,74,44,"Retouch","",h.STYLE_TOOL,
+                     accent if active else panel,chrome if active else paper,14)
+            h.control_state(RETOUCH,idle and editable and not self.clone.active,active)
+            var wide = rail >= 384
+            var label = String("Hardness ",100 if pencil else self.hardness,"%") if wide else String("Hardness")
+            var start = Float32(266 if wide else 224)
+            h.text(6,left+156,y,start-156,44,label,14,color=paper)
+            h.slider(HARDNESS,left+start,y,rail-start,44,"Brush hardness",
                      Float32(1) if pencil else Float32(self.hardness)/100,accent,panel)
             h.control_state(HARDNESS,idle and not pencil,False)
         if self.marquee.region.active():
@@ -595,6 +634,24 @@ struct PixelTools(Movable):
             h.button(COPY_SELECTION,left+rail-width,bottom-94,width,44,"Copy to layer",
                      icons.DUPLICATE if width == 44 else "",h.STYLE_TOOL,panel,paper,14)
             h.control_state(COPY_SELECTION,idle and editable and can_add,False)
+        if self.retouching():
+            var dodge = self.tone.kind == tones.DODGE
+            h.button(DODGE,left,bottom-44,62,44,"Dodge","",h.STYLE_TOOL,
+                     accent if dodge else panel,chrome if dodge else paper,14)
+            h.control_state(DODGE,idle,dodge)
+            h.button(BURN,left+66,bottom-44,52,44,"Burn","",h.STYLE_TOOL,
+                     panel if dodge else accent,paper if dodge else chrome,14)
+            h.control_state(BURN,idle,not dodge)
+            h.button(BAND,left+122,bottom-44,86,44,self.band_name(),"",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(BAND,idle,False)
+            var start = Float32(216)
+            if rail >= 414:
+                h.text(4,left+start,bottom-44,110,44,String("Exposure ",self.tone.exposure,"%"),14,color=paper)
+                start += 110
+            h.slider(EXPOSURE,left+start,bottom-44,rail-start,44,"Exposure",
+                     Float32(self.tone.exposure)/100,accent,panel)
+            h.control_state(EXPOSURE,idle,False)
+            return
         if self.clone.active:
             h.button(SOURCE,left,bottom-44,74,44,"Source","",h.STYLE_TOOL,
                      accent if self.clone.choosing else panel,chrome if self.clone.choosing else paper,14)
@@ -650,7 +707,9 @@ struct PixelTools(Movable):
         if self.bucket and not erase:
             self.choosing_seed = True
             return
-        if self.clone.active and not erase:
+        if self.retouching() and not erase:
+            self.stroke = PixelBrush.retouch(self.diameter,self.tone,self.hardness,self.pencil)
+        elif self.clone.active and not erase:
             self.stroke = self.clone.start(point,self.diameter,self.alpha,self.hardness)
         else:
             self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,

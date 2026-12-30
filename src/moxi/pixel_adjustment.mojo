@@ -2,6 +2,7 @@
 from std.collections import List
 from .hsl import adjust_rgb
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
+from .pixel_tone import luma
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
@@ -102,9 +103,7 @@ struct PixelAdjustment(Movable):
             rgb = adjust_rgb(old & 0xFFFFFF00,self.amount if self.kind == HUE else 0,
                              self.amount if self.kind == SATURATION else 0,0)
         elif self.kind == GRAYSCALE or self.kind == THRESHOLD:
-            # Rec. 709 luma coefficients on encoded RGB, rounded to nearest.
-            gray = (2126*Int(old >> 24)+7152*Int((old >> 16) & 255)
-                    +722*Int((old >> 8) & 255)+5000)//10000
+            gray = luma(old)
         var result = UInt32(alpha)
         comptime for c in range(3):
             var shift = UInt32(8+8*c)

@@ -33,6 +33,15 @@ pixel grid. Set the diameter to 1 to edit individual pixels. Opacity and
 selection coverage still apply. Tap **Pencil** again to restore the round
 brush and its previous hardness.
 
+Choose **Pixel brush → Retouch** to lighten with **Dodge** or darken with
+**Burn**. Tap **Midtones** to cycle through highlights, shadows and back.
+The bottom slider sets exposure. The selected range weights the effect by
+the original pixel's brightness in encoded sRGB. Midtones peak at middle
+gray, highlights at white and shadows at black. The brush moves each color
+toward white or black and preserves alpha. It respects the selection,
+hardness and Pencil settings. Lift and paint again to build up the effect.
+Tap **Retouch** again to return to painting at the previous opacity.
+
 Choose **Layers → Duplicate** on a visible, unlocked pixel layer to
 edit a copy. The new layer appears on top, with the same position, opacity,
 blend mode and alpha lock. Undo removes the copy and selects its source.
