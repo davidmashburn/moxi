@@ -67,7 +67,7 @@ async function createDocuments(api,heap,painter,invalidate) {
   const IDLE = 0, PENDING = 1, SAVED = 2, CANCELLED = 3, EXPORT_FAILED = 4;
   const ACCEPTED = 1, INVALID = -1, FULL = -2, BUSY = -3, READ_ONLY = -4, WRITE_FAILED = -5;
   const MAX_QUEUE = 20*1024*1024, MAX_PENDING = 512;
-  const LIST = 0, IMPORT = 1, COPY = 2, EDITABLE = 1, PATHS = 2;
+  const LIST = 0, IMPORT = 1, COPY = 2, EDITABLE = 1, PATHS = 2, IMAGE = 4;
   const MORE = 1, DONE = 2;
   const key = 'moxi-' + appName;
   function request(r) {
@@ -177,10 +177,12 @@ async function createDocuments(api,heap,painter,invalidate) {
         heap.range(p,prefix.length).set(prefix);
         const kind = api.moxi_app_import_kind(p,BigInt(prefix.length),BigInt(file.size));
         heap.free(p);
-        if (kind !== EDITABLE && kind !== PATHS) throw Error('Unsupported or oversized drawing.');
+        if (kind !== EDITABLE && kind !== PATHS && kind !== IMAGE) throw Error('Unsupported or oversized drawing.');
         input = new Uint8Array(await file.arrayBuffer()); offset = 0;
-        const load = kind === EDITABLE ? api.moxi_app_import_drawing : api.moxi_app_import_paths;
-        if (!load(1n)) throw Error('Cannot import this SVG. No drawing was changed.');
+        const load = kind === IMAGE ? api.moxi_app_import_image :
+          kind === EDITABLE ? api.moxi_app_import_drawing : api.moxi_app_import_paths;
+        if (!load(1n)) throw Error(kind === IMAGE ?
+          'Cannot import this image. No drawing was changed.' : 'Cannot import this SVG. No drawing was changed.');
       } else {
         let result = api.moxi_app_drawing_copy_slice(1n,1);
         while (result === MORE) {

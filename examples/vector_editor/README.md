@@ -35,6 +35,30 @@ budget per drawing. This excludes vector data, rendering surfaces and file
 buffers. If a brush stroke exceeds the budget, Ink cancels that stroke.
 Saving a copy can free room for edits when history occupies most of the budget.
 
+## Open a PNG
+
+Choose **Files → Open SVG / PNG**. A PNG opens as a new drawing with one
+editable pixel layer over an empty vector layer. Its page size matches the
+image in pixels. Paint directly, add another transparent layer or select
+the vector layer and raise it above the image to draw on top. Your changes
+stay in the drawing library. They never overwrite the chosen file.
+
+The [shared reader](../../src/moxi/png.mojo) accepts still, non-interlaced
+PNG with 8-bit RGB, RGBA or grayscale with alpha. Grayscale and indexed
+images can also use 1, 2 or 4 bits per sample. Palette transparency, color
+keys and RGB under zero alpha survive import. Ink assumes untagged color
+is sRGB. It rejects animation, 16-bit samples, EXIF, embedded ICC profiles
+and unsupported color metadata. Convert those files to non-interlaced
+8-bit sRGB first. JPEG import and placing an image into an existing drawing
+are still pending.
+
+Input is limited to 64 MiB and 32,768 pixels on either axis. The image must
+fit the 64 MiB pixel budget after rounding each dimension up to a multiple
+of 64. A fully populated 4096 × 4096 image fits but leaves no space for a
+paint stroke. The reader verifies checksums, row lengths and the end of
+the file before staging a new drawing. Native hosts stream from a file.
+The browser keeps the chosen file in memory during import.
+
 ## Run
 
 On an Apple silicon Mac with Xcode, the appropriate SDKs and the repository's Pixi environment, follow the [locked setup](../../README.md#quick-start), then run these commands from the repository root.
@@ -67,7 +91,7 @@ See [Editing artwork](editing.md) for freehand Pencil curves and closed loops, c
    To reuse shading in another drawing, open **Paint → Eyedropper → Style → Saved styles**. **Store** saves the current appearance, including the border and gradient. Select a slot on another path to preview it before applying.
 7. **Repeat.** [Reflect a finished selection](editing.md#reflect-a-finished-selection) across an edge or a line you place with **Transform → Mirror**. Use **Edit → Box or Lasso → Stamps** to save a selection locally and place editable copies in other drawings. Choose **Spray** to paint repeated copies or [Art brush](editing.md#bend-a-stamp-along-a-stroke) to stretch the artwork along a stroke. For a border use **Art brush → Pattern**. For an area select a closed shape and use [Pattern fill](editing.md#fill-a-shape-with-a-pattern). Duplicate offsets a copy. Mirror L/R and Mirror T/B place a reflected copy across the page centerline. **Transform** rotates and resizes artwork around the selection center or a pivot you tap on the page. Use the sliders for an arbitrary angle and 25–200% size, or tap the quarter-turn and half/double buttons. Choose whether to scale stroke widths. The blue preview shows centerlines for small selections and a bounding box for larger ones. Tap Apply to change the originals, Copy for duplicates or Cancel to discard the preview. Each copy operation supports up to 4,096 objects, 65,536 points or knots and a 2 MiB command. The copies become the new selection. For a border or stitch line, select a guide path and the motif together, then use **Transform → Along**. Turn **Follow** off to keep the copies upright. Trash deletes the selection in one step.
 8. **Inspect.** Pinch to zoom, drag two fingers to pan and twist to turn the canvas. For a mouse or pen, open Layers and use the View angle slider or either quarter-turn button. Fit returns to an upright centered page. The view stays out of undo, SVG and PNG. Two- and three-finger taps undo and redo. Use the layer arrows to return to the guide, hide it, then reselect the ink layer.
-9. **Save.** Open Files to choose a drawing or create a new one. Save an editable SVG before exchanging a drawing. Open SVG creates a separate drawing from a supported file. Try selecting a wing in the supplied moth and pulling one of its handles. Quit and relaunch, then undo the edit.
+9. **Save.** Open Files to choose a drawing or create a new one. Use editable SVG for a vector drawing. **Open SVG / PNG** creates a separate drawing from a supported file. Try selecting a wing in the supplied moth and pulling one of its handles. Quit and relaunch, then undo the edit.
 
 Try a different color scheme in **Edit → Box → Select all → Palette**. Pin a color you want to keep, then [adjust the others together](editing.md#shift-several-colors-together) and compare with the original before committing.
 
@@ -86,7 +110,7 @@ With a hardware keyboard, focus the canvas. Use B for the brush, E for the erase
 3. Tap **Copy**. The nine rotations add 36 independently editable shapes. Undo removes them together, including after a relaunch. Add three concentric dots at the center to complete the [43-path drawing](fixtures/marigold.svg).
 4. Try 3–16 repeats. Tap to move the center, or tap **Page center** to restore it. Shorten the sweep to make a fan. Anything beyond the page is clipped. The copy limits apply to all new objects together, including derived curve samples. Cancel or Escape discards the preview or an unfinished repeat.
 
-Open [the editable Marigold](fixtures/marigold.ink.svg) with **Files → Open SVG** to try changing individual petals. This copy has all 43 shapes. It starts a new undo history.
+Open [the editable Marigold](fixtures/marigold.ink.svg) with **Files → Open SVG / PNG** to try changing individual petals. This copy has all 43 shapes. It starts a new undo history.
 
 ## Choose a file
 

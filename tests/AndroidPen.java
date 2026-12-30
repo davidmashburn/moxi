@@ -818,6 +818,22 @@ public final class AndroidPen extends Instrumentation {
         File stage = new File(activity.getCacheDir(),"sample.stage");
         check(HostView.load(svg.getPath(),stage.getPath(),view.fileLimit()),"Fixture SVG rejected");
         check(stage.length() > 16,"Empty import");
+        File png = File.createTempFile("image-", ".png",activity.getCacheDir());
+        File imageStage = File.createTempFile("image-", ".stage",activity.getCacheDir());
+        Bitmap tile = Bitmap.createBitmap(129,65,Bitmap.Config.ARGB_8888);
+        try {
+            tile.eraseColor(0x80e02040);
+            tile.setPixel(128,64,0xff204080);
+            try (OutputStream out = new FileOutputStream(png)) {
+                check(tile.compress(Bitmap.CompressFormat.PNG,100,out),"PNG encode");
+            }
+            check(HostView.load(png.getPath(),imageStage.getPath(),view.fileLimit()),"Native PNG rejected");
+            check(imageStage.length() > 64,"Empty PNG import");
+        } finally {
+            tile.recycle();
+            png.delete();
+            imageStage.delete();
+        }
     }
     @Override public void onStart() {
         Bundle result = new Bundle();
@@ -833,7 +849,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy and SVG");
+            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

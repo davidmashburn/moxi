@@ -1,5 +1,6 @@
 """Portable native ink workspace. App state belongs to one document window."""
 import pixel_tools as pixels
+from moxi.png import is_png, MAX_PNG_BYTES
 from moxi.host_pixels import PixelPresenter
 from moxi import app_host as h
 from moxi import tool_icons as icons
@@ -463,6 +464,8 @@ struct InkPrefix(ImplicitlyCopyable):
 struct App(h.HostedApp):
     @staticmethod
     def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
+        if is_png(prefix):
+            return docs.IMPORT_IMAGE if size <= MAX_PNG_BYTES else docs.IMPORT_TOO_LARGE
         if size > MAX_SVG_BYTES:
             return docs.IMPORT_TOO_LARGE
         if has_drawing_metadata(prefix):
@@ -470,6 +473,14 @@ struct App(h.HostedApp):
         if size > SVG_INPUT_BYTES:
             return docs.IMPORT_TOO_LARGE
         return docs.IMPORT_PATHS
+
+    @staticmethod
+    def import_image(context: docs.DocumentTransfer) -> Int32:
+        try:
+            base.stage_image(context)
+            return 1
+        except:
+            return 0
 
     @staticmethod
     def import_paths(context: docs.DocumentTransfer) -> Int32:
@@ -1683,7 +1694,7 @@ struct App(h.HostedApp):
         var half = (rail+6)/2
         h.button(LIBRARY, left, y+step, half-6, row, "Drawings", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(LIBRARY, can_switch, False)
-        h.button(IMPORT, left+half, y+step, half-6, row, "Open SVG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
+        h.button(IMPORT, left+half, y+step, half-6, row, "Open SVG / PNG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(IMPORT, can_switch, False)
         h.button(EDITABLE, left, y+2*step, rail, row,
                  "Save editable SVG · includes hidden layers" if vectors_only else "SVG cannot preserve pixel layers", "", h.STYLE_TOOL, ACCENT, CHROME, 14)

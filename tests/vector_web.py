@@ -51,7 +51,7 @@ def exercise(page):
     def load(data):
         menu()
         with page.expect_file_chooser() as chooser:
-            button("Open SVG").click()
+            button("Open SVG / PNG").click()
         with page.expect_navigation():
             chooser.value.set_files({"name":"Roundtrip.svg","mimeType":"image/svg+xml","buffer":data})
         expect(button("Undo")).to_be_visible()
@@ -145,7 +145,7 @@ def exercise(page):
         button("Files and export").click()
         page.set_viewport_size(dict(width=412,height=884))
         menu()
-        expect(button("Open SVG")).to_be_in_viewport()
+        expect(button("Open SVG / PNG")).to_be_in_viewport()
         assert not errors, errors
         expect(page.locator("#notice")).to_be_hidden()
         print("Passed copy, library, new drawing and compact layout")

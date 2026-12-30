@@ -66,7 +66,7 @@ def exercise(page, args):
     def load(art, status="Moxi Ink"):
         click(FILES)
         with page.expect_file_chooser() as chooser:
-            click("Open SVG")
+            click("Open SVG / PNG")
         with page.expect_navigation():
             chooser.value.set_files(dict(name="Fixture.svg",mimeType="image/svg+xml",buffer=art))
         expect(page.get_by_text(status,exact=True)).to_be_visible()
@@ -77,7 +77,7 @@ def exercise(page, args):
         with page.expect_download() as download:
             click(title)
         data = download.value.path().read_bytes()
-        expect(button("Open SVG")).to_be_hidden()
+        expect(button("Open SVG / PNG")).to_be_hidden()
         if args.evidence and name:
             (args.evidence / f"{name}.svg").write_bytes(data)
         return data
@@ -2420,6 +2420,71 @@ def exercise(page, args):
     expect_red((245,236,52,52))
     print("Passed new pixel layer, paint, erase, sample, preview, cancel, pressure, opacity, lock, mixed undo and reopen")
 
+    # Open an independent PNG as artwork and paint over it without changing the source.
+    import zlib
+
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open SVG / PNG")
+    with page.expect_navigation():
+        chooser.value.set_files(dict(name="Before image.svg",mimeType="image/svg+xml",buffer=PAIR))
+    before_image = export()
+
+    def png_chunk(tag, data=b""):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+
+    header = struct.pack(">IIBBBBB",1024,652,8,6,0,0,0)
+    bg = bytes.fromhex("204080ff")
+    stripe = bytes.fromhex("e0204080")
+    row = b"\0"+bg*256+stripe*128+bytes(4)*640
+    image = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+             +png_chunk(b"IDAT",zlib.compress(row*652))+png_chunk(b"IEND"))
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open SVG / PNG")
+    with page.expect_navigation():
+        chooser.value.set_files(dict(name="Bands.png",mimeType="image/png",buffer=image))
+    expect(button("Pixel brush")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    expect_red((180,240,32,32),(320,240,236,242),(420,240,253,255))
+    click("Red")
+    drag(160,240,460,240)
+    expect_red((180,240,210,210),(320,240,210,210),(420,240,210,210))
+    click("Undo")
+    expect_red((180,240,32,32),(420,240,253,255))
+    click("Redo")
+    reload()
+    expect_red((180,240,210,210),(320,240,210,210),(420,240,210,210))
+    click("Layers, layer 2","↓","Layers, layer 1")
+    expect(button("Edit")).to_be_enabled()
+    click("Blue")
+    drag(140,320,450,320)
+    expect_red((180,320,32,32),(420,320,0,100))
+    capture("png-open")
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open SVG / PNG")
+    chooser.value.set_files(dict(name="Torn.png",mimeType="image/png",buffer=image[:-1]))
+    expect(page.get_by_text("Cannot import this image.",exact=False)).to_be_visible()
+    expect_red((180,320,32,32),(420,320,0,100))
+    page.reload()
+    expect(button("Undo")).to_be_enabled()
+    expect_red((180,320,32,32),(420,320,0,100))
+    click("Undo")
+    expect_red((420,320,253,255),(420,240,210,210))
+    expect(page.locator("canvas")).to_have_attribute("aria-busy","false")
+    click(FILES,"Drawings")
+    with page.expect_navigation():
+        page.get_by_role("button",name="Before image.svg",exact=True).click()
+    expect(button("Edit")).to_be_enabled()
+    assert export() == before_image
+    click(FILES,"Drawings")
+    with page.expect_navigation():
+        page.get_by_role("button",name="Bands.png",exact=True).click()
+    expect(button("Redo")).to_be_enabled()
+    expect_red((420,320,253,255),(420,240,210,210))
+    print("Passed PNG open, alpha, pixel and vector edits, replay, torn import and library switching")
+
     # Hand-encode a mixed journal independently of the Mojo writer. The pixel
     # square crosses horizontal and vertical seams, with a vector on each side.
     load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')
@@ -3287,7 +3352,7 @@ def exercise(page, args):
     assert export() == shifted
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG")
+        click("Open SVG / PNG")
     bad = translucent.replace(b'</svg>', b'<rect width="10" height="10" stroke="blue" opacity=".5"/></svg>')
     chooser.value.set_files(dict(name="Unsupported.svg",mimeType="image/svg+xml",buffer=bad))
     expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
@@ -8043,7 +8108,7 @@ def exercise(page, args):
     capture("imported")
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG")
+        click("Open SVG / PNG")
     chooser.value.set_files(dict(name="Incomplete.svg",mimeType="image/svg+xml",
         buffer=ART.replace(b"</svg>",b"<path d='M1 2C3'/></svg>")))
     expect(page.locator("#notice")).to_contain_text("No drawing was changed")

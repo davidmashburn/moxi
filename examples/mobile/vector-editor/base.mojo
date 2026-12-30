@@ -4,6 +4,7 @@ The ordinary page header stays first, followed by a manifest, any pixel
 blocks, then vector blocks. Subsequent commands can only undo new changes.
 """
 import pixel_wire
+from moxi.png import PngSource, read_png
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE, MAX_SIDE
 import ink_wire
 import paint_wire
@@ -55,7 +56,7 @@ comptime MAX_COPY_POINTS = (MAX_RECORD_BYTES-BLOCK_HEADER-PLACEMENT_BYTES-MARK_H
 
 
 @fieldwise_init
-struct DrawingReader(DrawingSvgSource):
+struct DrawingReader(DrawingSvgSource, PngSource):
     var context: docs.DocumentTransfer
 
     def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
@@ -135,6 +136,19 @@ def read_pen(mut studio: Studio, data: List[UInt8], record: Bool) raises:
         studio.marks[slot].placement = Int32(len(studio.placements))
         studio.placements.append(Placement(Int32(slot), -1, Translation(dx, dy)))
         studio.refresh_bounds(slot)
+
+
+def stage_image(context: docs.DocumentTransfer) raises:
+    # Decode and validate through EOF before publishing even a page header.
+    var studio = Studio()
+    var image = read_png(DrawingReader(context),studio.pixel_budget)
+    var width = image.width
+    var height = image.height
+    studio.add_pixel_layer(width,height)
+    studio.planes[0] = image^
+    var copy = CopyCursor()
+    while not copy.advance(studio,Float64(width),Float64(height),context):
+        pass
 
 
 def stage(context: docs.DocumentTransfer) raises:

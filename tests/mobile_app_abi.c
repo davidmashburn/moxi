@@ -1687,6 +1687,25 @@ int main(void) {
     moxi_app_reset();
     assert(!frame(0) && gold_shapes == 1 && cubic_count == 3);
     ink_cursor = ink_records = 0;
+    // Decode one translucent pixel through the same short-read transfer as SVG.
+    const uint8_t png[] = {
+        137,80,78,71,13,10,26,10,0,0,0,13,73,72,
+        68,82,0,0,0,1,0,0,0,1,8,6,0,0,
+        0,31,21,196,137,0,0,0,13,73,68,65,84,120,
+        156,99,184,36,82,209,0,0,4,249,1,223,96,104,
+        27,147,0,0,0,0,73,69,78,68,174,66,96,130
+    };
+    assert(moxi_app_import_kind(png, sizeof png, sizeof png) == MOXI_IMPORT_IMAGE);
+    assert(moxi_app_import_kind(png, sizeof png, 64 * 1024 * 1024 + 1) == MOXI_IMPORT_TOO_LARGE);
+    memcpy(streamed_svg, png, sizeof png);
+    import_cursor = 0;
+    streamed_size = sizeof png - 1;
+    assert(!moxi_app_import_image(42) && !ink_records);
+    import_cursor = 0;
+    streamed_size = sizeof png;
+    assert(moxi_app_import_image(42) && ink_records == 3 && import_cursor == streamed_size);
+    assert(ink_journal[1][0] == 87 && ink_journal[2][0] == 89);
+    ink_cursor = ink_records = 0;
     const char *ordinary = "<svg xmlns='http://www.w3.org/2000/svg' width='402' height='662'>"
         "<path fill='#E69D23' transform='translate(100 100)' d='M0 0 q60 60 110 0 l-25 35 Z'/>";
     import_cursor = 0;

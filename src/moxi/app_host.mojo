@@ -172,6 +172,11 @@ trait HostedApp:
         return 0
 
     @staticmethod
+    def import_image(context: DocumentTransfer) -> Int32:
+        """Read an image into a staged drawing without touching live state."""
+        return 0
+
+    @staticmethod
     def import_paths(context: DocumentTransfer) -> Int32:
         """Optional ordinary SVG import on the library worker."""
         return 0

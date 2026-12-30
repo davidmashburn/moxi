@@ -354,6 +354,7 @@ jboolean JNI(load)(JNIEnv *env,jclass cls,jstring source,jstring target,jlong li
         rewind(t.input);
         int kind = moxi_app_import_kind(prefix,n,size);
         if (kind == MOXI_IMPORT_EDITABLE) ok = moxi_app_import_drawing((intptr_t)&t);
+        if (kind == MOXI_IMPORT_IMAGE) ok = moxi_app_import_image((intptr_t)&t);
         if (kind == MOXI_IMPORT_PATHS) ok = moxi_app_import_paths((intptr_t)&t);
         if (ok) ok = moxi_ink_journal_prepare_publication(t.output) == MOXI_INK_JOURNAL_OK;
         moxi_ink_journal_close(t.output);

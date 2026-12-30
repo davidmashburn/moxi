@@ -92,7 +92,7 @@ def exercise(page, args):
         for i in range(total)) + b'</svg>'
     button(FILES).click()
     with page.expect_file_chooser() as chooser:
-        button("Open SVG").click()
+        button("Open SVG / PNG").click()
     with page.expect_navigation():
         chooser.value.set_files(dict(name="Grid.svg", mimeType="image/svg+xml", buffer=art))
     expect(button("Edit")).to_be_enabled()
@@ -247,7 +247,7 @@ def exercise(page, args):
              b'<rect x="300" y="510" width="500" height="96" fill="#4080f0"/></g></svg>')
     button(FILES).click()
     with page.expect_file_chooser() as chooser:
-        button("Open SVG").click()
+        button("Open SVG / PNG").click()
     with page.expect_navigation():
         chooser.value.set_files(dict(name="Blend.svg",mimeType="image/svg+xml",buffer=scene))
     button("Layers, layer 2").click()
@@ -293,7 +293,7 @@ def exercise(page, args):
                   +dots[half:]+b'<rect fill="red" x="360" y="240" width="60" height="70"/></g></svg>')
         button(FILES).click()
         with page.expect_file_chooser() as chooser:
-            button("Open SVG").click()
+            button("Open SVG / PNG").click()
         with page.expect_navigation():
             chooser.value.set_files(dict(name="Bend.svg",mimeType="image/svg+xml",buffer=middle))
         expect(button("Edit")).to_be_enabled()
@@ -362,7 +362,7 @@ def exercise(page, args):
                                   b'stroke-linecap="round" stroke-linejoin="round" d="M128 200H772"/>').replace(b'y="240"',b'y="185"')
         button(FILES).click()
         with page.expect_file_chooser() as chooser:
-            button("Open SVG").click()
+            button("Open SVG / PNG").click()
         with page.expect_navigation():
             chooser.value.set_files(dict(name="Width.svg",mimeType="image/svg+xml",buffer=pressure))
         expect(button("Edit")).to_be_enabled()
@@ -425,7 +425,7 @@ def exercise(page, args):
                   b'stroke-linecap="round" d="M280 515H680V565H280Z"/>'+dots[half:]+b'</g></svg>')
         button(FILES).click()
         with page.expect_file_chooser() as chooser:
-            button("Open SVG").click()
+            button("Open SVG / PNG").click()
         with page.expect_navigation():
             chooser.value.set_files(dict(name="Cell.svg",mimeType="image/svg+xml",buffer=scene))
         button("Edit").click()
@@ -460,7 +460,7 @@ def exercise(page, args):
     def open_drawing(scene):
         button(FILES).click()
         with page.expect_file_chooser() as chooser:
-            button("Open SVG").click()
+            button("Open SVG / PNG").click()
         with page.expect_navigation():
             chooser.value.set_files(dict(name="Middle.svg",mimeType="image/svg+xml",buffer=scene))
 

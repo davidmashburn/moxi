@@ -11,6 +11,7 @@ comptime IMPORT_REJECT = 0
 comptime IMPORT_EDITABLE = 1
 comptime IMPORT_PATHS = 2
 comptime IMPORT_TOO_LARGE = 3
+comptime IMPORT_IMAGE = 4
 comptime COPY_FAILED = 0
 comptime COPY_MORE = 1
 comptime COPY_DONE = 2

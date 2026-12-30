@@ -43,6 +43,11 @@ def moxi_app_import_drawing(context: Int) abi("C") -> Int32:
 
 
 @export
+def moxi_app_import_image(context: Int) abi("C") -> Int32:
+    return App.import_image(DocumentTransfer(context))
+
+
+@export
 def moxi_app_import_paths(context: Int) abi("C") -> Int32:
     return App.import_paths(DocumentTransfer(context))
 

@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 extern int32_t moxi_app_import_kind(const uint8_t *, intptr_t, intptr_t) __attribute__((weak_import));
+extern int32_t moxi_app_import_image(intptr_t context) __attribute__((weak_import));
 extern int32_t moxi_app_import_paths(intptr_t context) __attribute__((weak_import));
 extern int32_t moxi_app_import_drawing(intptr_t context) __attribute__((weak_import));
 
@@ -112,16 +113,19 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
                 int32_t kind = importKind(fd, info.st_size);
                 if (kind == MOXI_IMPORT_TOO_LARGE) {
                     reason = @"This file exceeds the import size limit.";
-                } else if (kind == MOXI_IMPORT_EDITABLE || kind == MOXI_IMPORT_PATHS) {
+                } else if (kind == MOXI_IMPORT_EDITABLE || kind == MOXI_IMPORT_PATHS || kind == MOXI_IMPORT_IMAGE) {
                     DrawingInput input = {fd, (uint64_t)info.st_size, journal, MOXI_INK_JOURNAL_OK, limit, NULL};
                     BOOL editable = kind == MOXI_IMPORT_EDITABLE;
-                    int32_t (*load)(intptr_t) = editable ? moxi_app_import_drawing : moxi_app_import_paths;
+                    int32_t (*load)(intptr_t) = kind == MOXI_IMPORT_IMAGE ? moxi_app_import_image :
+                        editable ? moxi_app_import_drawing : moxi_app_import_paths;
                     accepted = load && load((intptr_t)&input) && !input.remaining &&
                                input.result == MOXI_INK_JOURNAL_OK;
                     if (input.result == MOXI_INK_JOURNAL_FILE_LIMIT)
                         reason = @"This import exceeds the local drawing limit.";
                     else if (input.result != MOXI_INK_JOURNAL_OK)
                         reason = @"Could not save this drawing. Check available storage.";
+                    else if (kind == MOXI_IMPORT_IMAGE)
+                        reason = @"This image is damaged or uses an unsupported format or size.";
                     else if (editable)
                         reason = @"The editable drawing is damaged or was changed outside the editor.";
                     else if ((uint64_t)info.st_size > moxi_svg_import_limits().max_bytes)
@@ -338,7 +342,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     _busy = YES;
     if (importing) {
         UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-            initForOpeningContentTypes:@[UTTypeSVG] asCopy:NO];
+            initForOpeningContentTypes:@[UTTypeSVG, UTTypePNG] asCopy:NO];
         picker.delegate = self;
         picker.presentationController.delegate = self;
         [_owner presentViewController:picker animated:YES completion:nil];

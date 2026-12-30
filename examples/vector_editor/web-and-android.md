@@ -13,7 +13,7 @@ WebView dependency, network permission or general storage permission.
 **Before upgrading a WebView build**, save each drawing as editable SVG.
 The native build uses the same package ID but a separate private library.
 It cannot open the old IndexedDB library directly. Use **Files and export →
-Open SVG** to bring each exported drawing into the new library. Keep the
+Open SVG / PNG** to bring each exported drawing into the new library. Keep the
 debug signing key in the ignored output directory for upgrades. Uninstalling
 can delete local drawings.
 

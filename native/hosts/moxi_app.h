@@ -235,9 +235,10 @@ int32_t moxi_host_offer_file_export(const char *filename, const char *content_ty
 // the staged file. Only the picker reports a confirmed save.
 // The import worker is isolated from the displayed application. Its context
 // owns an open file and an unpublished journal until validation succeeds.
-enum { MOXI_IMPORT_REJECT, MOXI_IMPORT_EDITABLE, MOXI_IMPORT_PATHS, MOXI_IMPORT_TOO_LARGE };
+enum { MOXI_IMPORT_REJECT, MOXI_IMPORT_EDITABLE, MOXI_IMPORT_PATHS, MOXI_IMPORT_TOO_LARGE, MOXI_IMPORT_IMAGE };
 int32_t moxi_app_import_kind(const uint8_t *prefix, intptr_t length, intptr_t size);
 int32_t moxi_app_import_drawing(intptr_t context);
+int32_t moxi_app_import_image(intptr_t context);
 // The stage and UTF-8 span stay inside this synchronous worker call.
 int32_t moxi_app_import_paths(intptr_t context);
 typedef int32_t (*MoxiSvgPage)(void *stage, double width, double height);
