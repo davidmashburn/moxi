@@ -3177,19 +3177,24 @@ def exercise(page, args):
     drag(60,150,960,460)
     nib_value("Feather radius",1)
     click("Layers, layer 2")
-    page.evaluate("""() => {
-        const frame = window.requestAnimationFrame;
-        window.requestAnimationFrame = callback => frame.call(window,time => {
-            if (document.querySelector('[title="Cancel mask"]')) {
-                window.requestAnimationFrame = frame;
-                window.resumeMask = () => requestAnimationFrame(callback);
-            } else callback(time);
-        });
-    }""")
-    click("From selection")
-    page.wait_for_function("!!window.resumeMask",polling=10)
-    click("Cancel mask")
-    page.evaluate("window.resumeMask()")
+
+    def cancel_mask(action):
+        page.evaluate("""() => {
+            delete window.resumeMask;
+            const frame = window.requestAnimationFrame;
+            window.requestAnimationFrame = callback => frame.call(window,time => {
+                if (document.querySelector('[title="Cancel mask"]')) {
+                    window.requestAnimationFrame = frame;
+                    window.resumeMask = () => requestAnimationFrame(callback);
+                } else callback(time);
+            });
+        }""")
+        click(action)
+        page.wait_for_function("!!window.resumeMask",polling=10)
+        click("Cancel mask")
+        page.evaluate("window.resumeMask()")
+
+    cancel_mask("From selection")
     expect(button("From selection")).to_be_enabled()
     expect_red((175,240,32,32),(320,240,228,231))
     click("Layers, layer 2","Pixel brush","Deselect","Rectangle")
@@ -3200,23 +3205,47 @@ def exercise(page, args):
     unmasked = [(80,240,32,32),(175,240,32,32),(240,240,32,32),(320,240,228,231)]
     expect_red(*masked)
     click("Lock")
-    for command in ("Disable","Replace","Discard"):
+    for command in ("Disable","Replace","Invert","Apply","Discard"):
         expect(button(command)).to_be_disabled()
     click("Unlock")
     expect(page.get_by_text("Layer mask",exact=True)).to_be_visible()
     expect(page.get_by_text("Pixels 2 · 2/2",exact=True)).to_be_visible()
     capture("layer-mask")
-    click("Disable")
+    click("Lock alpha")
+    expect(button("Apply")).to_be_disabled()
+    click("Unlock alpha","Disable")
+    expect(button("Apply")).to_be_disabled()
+    expect_red(*unmasked)
+    click("Invert")
     expect_red(*unmasked)
     click("Enable")
+    inverted = [(80,240,32,32),(175,240,28,28),(240,240,32,32)]
+    expect_red(*inverted)
+    reload()
+    expect_red(*inverted)
+    click("Layers, layer 2","Invert")
     expect_red(*masked)
     page.set_viewport_size(dict(width=360,height=700))
     page.wait_for_function("document.querySelector('canvas').width===360")
     capture("layer-mask-compact")
-    click("Disable","Enable")
+    click("Disable","Enable","Invert","Invert","Apply")
+    expect(button("White")).to_be_enabled()
     page.set_viewport_size(dict(width=1024,height=768))
     page.wait_for_function("document.querySelector('canvas').width===1024")
-    click("Layers, layer 2","Pixel brush","Invert","Layers, layer 2","Replace")
+    expect_red(*masked)
+    click("Layers, layer 2","Move layer")
+    expect(button("Scale")).to_be_visible()
+    click("Move layer")
+    reload()
+    expect_red(*masked)
+    click("Undo","Layers, layer 2")
+    expect(button("Apply")).to_be_enabled()
+    click("Disable")
+    expect_red(*unmasked)
+    click("Enable")
+    expect_red(*masked)
+    # Reopening clears the working selection. Recover it from the mask.
+    click("To selection","Mask","Invert","Layers, layer 2","Replace")
     expect_red((80,240,32,32),(175,240,28,28),(240,240,32,32))
     click("Undo")
     expect_red(*masked)
@@ -3244,7 +3273,17 @@ def exercise(page, args):
     expect_red((175,240,32,32),(232,240,100,150),(275,240,210,210),(340,240,32,32))
     click("Undo","Undo","Undo")
     expect_red(*masked)
-    print("Passed layer mask creation, replacement, bypass, replay, SVG, move, selection and discard")
+    # More than one frame of occupied tiles even on a fast host.
+    load(PAIR)
+    click("Layers, layer 1")
+    full = (image[:33]+png_chunk(b"IDAT",zlib.compress((b"\0"+bg*1024)*652))+png_chunk(b"IEND"))
+    place_png(full)
+    click("Layers, layer 2","Black")
+    cancel_mask("Apply")
+    expect(button("Apply")).to_be_enabled()
+    click("Discard")
+    expect_red((175,240,32,32),(920,240,32,32))
+    print("Passed layer masks, inversion, application, cancellation, replay, SVG, move and selection")
 
     # Selection edges always restart from the original shape. Previewing,
     # canceling and applying the mask must never commit a pixel edit.

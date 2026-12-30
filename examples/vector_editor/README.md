@@ -202,10 +202,19 @@ whole image temporarily. **Enable** restores the mask. **To selection**
 the layer's current position and opens the red preview. This works even
 when the mask is disabled.
 
-**Discard** removes a mask and reveals the underlying image. Undo restores
-the mask. While a mask is attached you can move the layer, but you must
-discard the mask before flipping, rotating, trimming, cropping or scaling.
-Duplicates and selection copies keep their own mask. The mask uses the
+**Invert** exchanges hidden and visible areas. A quarter-visible pixel
+becomes three-quarters visible. Invert shares the original mask tiles
+with Undo and works even when the mask is disabled.
+
+Choose **Apply** to keep the current appearance and remove the mask.
+Ink multiplies each pixel’s opacity by its mask coverage, even outside
+the selection. Enable the mask and unlock alpha first. **Discard** removes
+the mask and reveals the original pixels. Undo restores both the mask
+and the previous pixels in one step for either command.
+
+You can move a masked layer. Apply or discard the mask before flipping,
+rotating, trimming, cropping or scaling. Duplicates and selection copies
+keep their own mask. The mask uses the
 same tile sizes and 4 MiB limit as selections and counts toward the drawing's
 pixel budget, including past versions retained for Undo.
 
@@ -331,7 +340,8 @@ the visible image. Each layer keeps its position, dimensions, alpha lock
 and layer mask. PNG and plain SVG include the visible effect of enabled
 masks. Editable SVG includes **masked pixels, hidden layers, pixels outside
 the page and color under fully transparent pixels**. Choose **Plain SVG**
-or **PNG** to leave that pixel data out of a shared file. Keep your library drawing if you need undo history.
+or **PNG** to leave that pixel data out of a shared file. Keep your library
+drawing if you need undo history.
 
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB

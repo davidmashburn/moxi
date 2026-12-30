@@ -260,7 +260,7 @@ struct PixelJob(Movable):
         self = Self()
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        if masks.FROM_SELECTION <= Int(command) <= masks.DISCARD:
+        if masks.FROM_SELECTION <= Int(command) <= masks.INVERT:
             self.mask = masks.MaskJob(book,command,region)
             return
         if source.mask.present():
@@ -326,6 +326,8 @@ struct PixelJob(Movable):
 
     def title(self) -> String:
         if self.mask:
+            if self.mask.value().transfer:
+                return "Applying layer mask…"
             return "Preparing layer mask…" if self.mask.value().snapshot else "Saving layer mask…"
         if self.edges:
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"

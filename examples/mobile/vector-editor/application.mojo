@@ -644,6 +644,7 @@ struct App(h.HostedApp):
     var camera: Camera
     var history_tap: HistoryTap
     var paper_top: Float32
+    var layers_top: Float32
     var paper_bottom: Float32
     var wide_tune: Bool
     var compact_brushes: Bool
@@ -717,6 +718,7 @@ struct App(h.HostedApp):
         self.camera = Camera()
         self.history_tap = HistoryTap()
         self.paper_top = 0
+        self.layers_top = 0
         self.paper_bottom = 0
         self.wide_tune = False
         self.tune_page = rp.TunePage.BASIC
@@ -2540,7 +2542,7 @@ struct App(h.HostedApp):
                 or (not self.focused and self.selection.enabled and not self.selection.layout.shown
                     and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
-                or (self.showing_layers and y >= self.paper_bottom-152-Float32(masks.HEIGHT if self.on_pixels() else 0))
+                or (self.showing_layers and y >= self.layers_top)
                 or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
                 or (self.pixel.panel and y >= self.paper_bottom-self.pixel.panel_height())
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
@@ -2550,14 +2552,17 @@ struct App(h.HostedApp):
                     and not self.showing_layers and not self.showing_brushes and not self.file_menu
                     and not self.eraser.selected and y >= self.paper_bottom-self.shape.height()))
 
-    def layer_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
+    def layer_controls(mut self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
         var index = self.studio.current_layer
         var n = len(self.studio.layers)
         var style = self.studio.layers[index].style
         var y = bottom-44
         var pos = self.studio.order.position(index)
-        var extra = Float32(masks.HEIGHT if self.on_pixels() else 0)
-        h.rect(left-8, y-108-extra, rail+16, 212+extra, 12, CHROME)
+        var extra = Float32(0)
+        if self.on_pixels():
+            extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask,rail)
+        self.layers_top = y-108-extra
+        h.rect(left-8, self.layers_top, rail+16, 212+extra, 12, CHROME)
         if self.on_pixels():
             if self.pixel.job and self.pixel.job.value()[].mask:
                 h.button(pixels.STOP_JOB,left,y-100-extra,rail,44,"Cancel mask","",h.STYLE_TOOL,ACCENT,CHROME,14)
@@ -2566,7 +2571,7 @@ struct App(h.HostedApp):
                 masks.controls(self.studio.planes[self.studio.layers[index].plane].mask,
                                self.pixel.marquee.region.active(),idle,
                                idle and self.journal.writable() and self.studio.pixel_editable(index),
-                               left,y-100-extra,rail,PANEL,PAPER,ACCENT,CHROME)
+                               style.alpha_locked,left,y-100-extra,rail,PANEL,PAPER,ACCENT,CHROME)
         var add = min(Float32(100),rail/5)
         var ready = idle and self.journal.writable()
         h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ Image","",h.STYLE_TOOL,PANEL,PAPER,14)
