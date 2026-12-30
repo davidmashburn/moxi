@@ -1,6 +1,6 @@
 """Editable cubic contracts and bounded resource/performance experiments.
 
-Build: mojo build -O3 -I src examples/vector_editor/bezier_check.mojo -o /tmp/moxi-bezier-check
+Build: mojo build -O3 -I src tests/vector_editor/bezier_check.mojo -o /tmp/moxi-bezier-check
 """
 from std.collections import List
 from std.math import sin, cos, sqrt

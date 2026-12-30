@@ -1,6 +1,6 @@
 """Nonzero fill contracts and 3..100000-point CPU/memory comparison.
 
-mojo build -O3 -I src examples/vector_editor/fill_check.mojo -o /tmp/moxi-fill-check
+mojo build -O3 -I src tests/vector_editor/fill_check.mojo -o /tmp/moxi-fill-check
 Reference digests below were independently generated with macOS CoreGraphics
 CGPathContainsPoint, both winding rules, over the exact off-boundary grid.
 See fill.md for reference reproduction and measured results/limitations.

@@ -46,6 +46,6 @@ Verification covers disc and quad bounds for pressure, retrace, tiny and large c
 Reproduce from the worktree with the installed Mojo environment:
 
 ```sh
-mojo build -O3 -I src -I examples/vector_editor examples/vector_editor/visibility_check.mojo -o /tmp/moxi-visibility-check
+mojo build -O3 -I src -I examples/vector_editor tests/vector_editor/visibility_check.mojo -o /tmp/moxi-visibility-check
 /usr/bin/time -l /tmp/moxi-visibility-check
 ```

@@ -91,7 +91,7 @@ decision. Cancellation means discarding the cursor and its temporary cache.
 Using the repository's existing Mojo 1.1 toolchain:
 
 ```sh
-mojo build -O3 -I src examples/vector_editor/bezier_check.mojo -o /tmp/moxi-bezier-check
+mojo build -O3 -I src tests/vector_editor/bezier_check.mojo -o /tmp/moxi-bezier-check
 /usr/bin/time -l /tmp/moxi-bezier-check
 /usr/bin/time -l /tmp/moxi-bezier-check --giant
 python3 examples/vector_editor/bezier_validate.py /tmp/moxi-bezier-check

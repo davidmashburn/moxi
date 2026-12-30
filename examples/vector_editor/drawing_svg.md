@@ -261,7 +261,7 @@ export CONDA_PREFIX="$PWD/.pixi/envs/default"
 export MODULAR_HOME="$CONDA_PREFIX/share/max"
 export PATH="$CONDA_PREFIX/bin:$PATH"
 scratch=$(mktemp -d)
-mojo build -O3 -I src examples/vector_editor/drawing_svg_check.mojo -o "$scratch/moxi-drawing-svg-check"
+mojo build -O3 -I src tests/vector_editor/drawing_svg_check.mojo -o "$scratch/moxi-drawing-svg-check"
 cd "$scratch"
 ./moxi-drawing-svg-check
 /usr/bin/time -l ./moxi-drawing-svg-check --bench

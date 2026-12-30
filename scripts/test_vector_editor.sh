@@ -69,7 +69,7 @@ if [[ $(uname -s) == Darwin ]]; then
   "$build/xml"
   clang "${objc[@]}" -DMOXI_SVG_IMPORT_NO_MAIN -c tests/vector_svg_import.m -o "$build/svg_test.o"
   mojo build -D ASSERT=all -I src -Xlinker "$build/svg_import.o" -Xlinker "$build/svg_test.o" \
-    -Xlinker -framework -Xlinker Foundation examples/vector_editor/svg_import_check.mojo -o "$build/paths"
+    -Xlinker -framework -Xlinker Foundation tests/vector_editor/svg_import_check.mojo -o "$build/paths"
   "$build/paths"
   if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
     python3 examples/vector_editor/svg_import_validate.py "$build/ordinary" --fixture examples/vector_editor/fixtures/moth.svg --fixture-paths 19
@@ -80,9 +80,9 @@ cc "${flags[@]}" -DMOXI_INK_JOURNAL_TESTING tests/vector_ink_journal.c \
   native/hosts/moxi_ink_journal.c -o "$build/journal"
 "$build/journal"
 cc "${flags[@]}" tests/vector_svg_stream.c -c -o "$build/sink.o"
-mojo build -D ASSERT=all -I src examples/vector_editor/svg_stream_check.mojo -Xlinker "$build/sink.o" -o "$build/stream"
+mojo build -D ASSERT=all -I src tests/vector_editor/svg_stream_check.mojo -Xlinker "$build/sink.o" -o "$build/stream"
 "$build/stream"
-mojo build -D ASSERT=all -I src examples/vector_editor/drawing_svg_check.mojo -o "$build/drawing_svg"
+mojo build -D ASSERT=all -I src tests/vector_editor/drawing_svg_check.mojo -o "$build/drawing_svg"
 (cd "$build" && ./drawing_svg)
 "$build/drawing_svg" --load examples/vector_editor/fixtures/marigold.ink.svg | grep -Fx 'loaded 43'
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/space_check.mojo
@@ -161,23 +161,23 @@ mojo run -D ASSERT=all -I src examples/vector_editor/tilt_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/favorites_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/ruler_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/response_check.mojo
-mojo run -D ASSERT=all -I src examples/vector_editor/snap_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/snap_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/trace_copy_check.mojo
-mojo build -D ASSERT=all -I src examples/vector_editor/smooth_check.mojo -o "$build/smooth"
+mojo build -D ASSERT=all -I src tests/vector_editor/smooth_check.mojo -o "$build/smooth"
 if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
   validator="$PWD/examples/vector_editor/smooth_validate.py"
   (cd "$build" && ./smooth --export && python3 "$validator")
 else
   "$build/smooth"
 fi
-mojo build -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/transform_check.mojo -o "$build/turn"
+mojo build -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/transform_check.mojo -o "$build/turn"
 if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
   validator="$PWD/examples/vector_editor/transform_validate.py"
   (cd "$build" && ./turn --export && python3 "$validator")
 else
   "$build/turn"
 fi
-mojo build -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/radial_check.mojo -o "$build/radial"
+mojo build -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/radial_check.mojo -o "$build/radial"
 if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
   validator="$PWD/examples/vector_editor/radial_validate.py"
   (cd "$build" && ./radial --export && python3 "$validator")
@@ -185,10 +185,13 @@ else
   "$build/radial"
 fi
 for check in visibility lasso; do
-  mojo build -D ASSERT=all -I src -I examples/vector_editor "examples/vector_editor/${check}_check.mojo" -o "$build/$check"
+  mojo build -D ASSERT=all -I src -I examples/vector_editor "tests/vector_editor/${check}_check.mojo" -o "$build/$check"
   "$build/$check" --contracts
 done
-for check in ink reduce curve_storage archive pick curve fill bezier shapes; do
+for check in fill bezier shapes; do
+  mojo run -D ASSERT=all -I src "tests/vector_editor/${check}_check.mojo"
+done
+for check in ink reduce curve_storage archive pick curve; do
   mojo run -D ASSERT=all -I src "examples/vector_editor/${check}_check.mojo"
 done
 mojo build -D ASSERT=all -I src examples/vector_editor/svg_ink_check.mojo -o "$build/svg_ink"

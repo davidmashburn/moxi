@@ -1,6 +1,6 @@
 """Portable lasso contracts, actual Studio edits, 131k-mark comparison.
 
-mojo build -O3 -I src examples/vector_editor/lasso_check.mojo -o /tmp/moxi-lasso-check
+mojo build -O3 -I src tests/vector_editor/lasso_check.mojo -o /tmp/moxi-lasso-check
 No native app or dependencies. Benchmark clock() is macOS CPU microseconds.
 
 2026-12-27 observed full suite:4x131072 actual Studio marks, local/interleaved

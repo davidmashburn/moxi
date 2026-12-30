@@ -14,7 +14,7 @@ clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
   -c "$moxi_dir/native/macos_services.m" -o "$work_dir/save.o"
 clang -O3 -Wall -Wextra -Werror -c "$moxi_dir/native/svg_export.c" -o "$work_dir/export.o"
 mojo build \
-  -I "$moxi_dir/src" -I "$app_dir/src" "$app_dir/tests/test_native_frame.mojo" \
+  -I "$moxi_dir/src" -I "$app_dir/src" "$app_dir/../../tests/fdg/test_native_frame.mojo" \
   -Xlinker "$work_dir/export.o" -Xlinker "$work_dir/host.o" -Xlinker "$work_dir/save.o" \
   -Xlinker -framework -Xlinker Cocoa \
   -Xlinker -framework -Xlinker UniformTypeIdentifiers \

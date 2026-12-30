@@ -60,7 +60,7 @@ Use the existing Mojo environment, with its `bin` directory on PATH and both
 CONDA_PREFIX and MODULAR_HOME set as in the project examples:
 
 ```sh
-mojo build -O3 -I src examples/vector_editor/fill_check.mojo -o /tmp/moxi-fill-check
+mojo build -O3 -I src tests/vector_editor/fill_check.mojo -o /tmp/moxi-fill-check
 /usr/bin/time -l /tmp/moxi-fill-check
 ```
 

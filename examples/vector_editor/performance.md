@@ -152,7 +152,7 @@ Run `tests/vector_copy.py --engine chrome` or `--engine webkit` with Python and 
 
 Pen copy keeps the pressure stroke and fits a second, constant-width line. It preserves the chosen sample as a node and requires a continuous centerline error bound of 0.5 display points at the fitting zoom. It can change tangents, close crossings and fine detail. Five synthetic comparisons against Inkscape at 1× matched a sharp corner and a cusp exactly. The other three fixtures needed up to two pixels of antialias allowance. Keep the original when the distinction matters.
 
-In the [fitting checks](smooth_check.mojo), two 600,000-point lines became 294 and 573 anchors. The second took about 75 ms of CPU in 512-unit steps and used about 859 KiB of temporary cursor storage in addition to the original. The editor checks elapsed time after 1,024 units and targets 1.5 ms per callback. Publishing and journaling the final path are separate costs. The fitter rejects inputs above 600,000 points, 4,096 output knots or 32 million work units. Cancellation and rejection leave the drawing unchanged.
+In the [fitting checks](../../tests/vector_editor/smooth_check.mojo), two 600,000-point lines became 294 and 573 anchors. The second took about 75 ms of CPU in 512-unit steps and used about 859 KiB of temporary cursor storage in addition to the original. The editor checks elapsed time after 1,024 units and targets 1.5 ms per callback. Publishing and journaling the final path are separate costs. The fitter rejects inputs above 600,000 points, 4,096 output knots or 32 million work units. Cancellation and rejection leave the drawing unchanged.
 
 ## Limits and fallback behavior
 
@@ -175,7 +175,7 @@ Run from the repository root with the Pixi environment and Apple toolchain avail
 ```sh
 pixi run bash scripts/test_vector_editor.sh
 pixi run mojo run -I src examples/vector_editor/curve_storage_check.mojo --large
-pixi run mojo run -I src examples/vector_editor/snap_check.mojo --large
+pixi run mojo run -I src tests/vector_editor/snap_check.mojo --large
 pixi run mojo run -I src -I examples/mobile/vector-editor examples/vector_editor/erase_scan_check.mojo --large
 pixi run bash scripts/bench_vector_editor.sh 999900 spread 2 history 1 count queries
 pixi run bash scripts/bench_vector_editor.sh 999900 spread 2 base 1 count match

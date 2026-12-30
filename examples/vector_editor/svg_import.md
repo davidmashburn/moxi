@@ -266,7 +266,7 @@ clang -fobjc-arc -fmodules -Wall -Wextra -Werror native/ios/MoxiSVGImport.m test
 /usr/bin/time -l /tmp/moxi-svg-import-native-check
 clang -fobjc-arc -fmodules -Wall -Wextra -Werror -c native/ios/MoxiSVGImport.m -o /tmp/moxi-svg-import.o
 clang -fobjc-arc -fmodules -Wall -Wextra -Werror -DMOXI_SVG_IMPORT_NO_MAIN -c tests/vector_svg_import.m -o /tmp/moxi-svg-import-test.o
-mojo build -O3 -I src -Xlinker /tmp/moxi-svg-import.o -Xlinker /tmp/moxi-svg-import-test.o -Xlinker -framework -Xlinker Foundation examples/vector_editor/svg_import_check.mojo -o /tmp/moxi-svg-import-check
+mojo build -O3 -I src -Xlinker /tmp/moxi-svg-import.o -Xlinker /tmp/moxi-svg-import-test.o -Xlinker -framework -Xlinker Foundation tests/vector_editor/svg_import_check.mojo -o /tmp/moxi-svg-import-check
 /usr/bin/time -l /tmp/moxi-svg-import-check
 python3 examples/vector_editor/svg_import_validate.py /tmp/moxi-svg-import-check --fixture examples/vector_editor/fixtures/moth.svg --fixture-paths 19
 ```

@@ -1,6 +1,6 @@
 """Independent ascending full scan versus bounded, reverse indexed snapping.
 
-mojo run -I src examples/vector_editor/snap_check.mojo --large
+mojo run -I src tests/vector_editor/snap_check.mojo --large
 Run --large for one-million-mark sparse/dense plus one-million-point stress.
 """
 from std.collections import List

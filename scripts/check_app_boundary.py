@@ -8,15 +8,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTABLE = ("examples", "src/moxi_demo", "src/moxi_vector", "src/moxi_fractal")
-# These executable fixtures measure native behavior (file descriptors, clocks,
-# focus or presentation). Never grant an exception to a whole demo directory.
-PROBES = {
-    "examples/allocation/check.mojo", "examples/fdg/tests/test_native_frame.mojo",
-    *{f"examples/vector_editor/{case}_check.mojo" for case in (
-        "bezier", "drawing_svg", "fill", "lasso", "radial", "shapes", "smooth",
-        "snap", "svg_import", "svg_stream", "transform", "visibility",
-    )},
-}
 # Two existing C++ examples consume Moxi's shared C interfaces.
 CPP = {"examples/foldable-motif/project.cpp"} | {
     f"examples/lived-spaces/{name}" for name in (
@@ -81,8 +72,6 @@ def check(root):
         if not path.is_file():
             continue
         relative = path.relative_to(root)
-        if relative.as_posix() in PROBES:
-            continue
         if relative.as_posix() in CPP:
             if re.search(r'__APPLE__|_WIN32|__linux__|extern "C"|#include.*(?:linux_window|AppKit|windows\.h|gtk/)', path.read_text()):
                 yield f"{relative}: keep platform and ABI definitions in Moxi"

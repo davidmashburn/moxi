@@ -77,7 +77,7 @@ Build and run with the existing toolchain:
 export CONDA_PREFIX="$PWD/.pixi/envs/default"
 export MODULAR_HOME="$CONDA_PREFIX/share/max"
 export PATH="$CONDA_PREFIX/bin:$PATH"
-mojo build -O3 -I src examples/vector_editor/shapes_check.mojo -o /tmp/moxi-shapes-check
+mojo build -O3 -I src tests/vector_editor/shapes_check.mojo -o /tmp/moxi-shapes-check
 /usr/bin/time -l /tmp/moxi-shapes-check
 ```
 
