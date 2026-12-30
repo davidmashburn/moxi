@@ -1,5 +1,6 @@
 """Compare incremental fill with an independent four-neighbor reference."""
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_flood import PixelFlood
 
 
@@ -100,6 +101,87 @@ def threshold() raises:
     assert same.advance(plane,0) and not plane.commit()
 
 
+def selected_fill() raises:
+    var plane = PixelPlane(133,73,24*TILE_BYTES)
+    var box = PixelMarquee(63.5,0,101.25,73,False,False)
+    assert box.coverage(63,0) == 128 and box.coverage(101,1) == 64
+    assert box.local(63,-1).coverage(0,1) == 128
+    plane.begin(selection=box)
+    var flood = PixelFlood(plane,64,10,0x12345680)
+    while not flood.advance(plane,1):
+        pass
+    assert plane.commit()
+    assert plane.sample(62,0) == 0
+    assert plane.sample(63,0) == 0x12345640
+    assert plane.sample(64,72) == 0x12345680
+    assert plane.sample(101,72) == 0x12345620
+    assert plane.sample(102,33) == 0
+    assert plane.undo()
+    box.inverted = True
+    plane.begin(selection=box)
+    var outside = PixelFlood(plane,0,0,0xEE8844FF)
+    assert outside.advance(plane,1000) and plane.commit()
+    assert plane.sample(63,0) == 0xEE88447F
+    # No connection through the excluded stripe to the far side.
+    assert not plane.sample(64,0) and not plane.sample(120,0)
+    assert plane.undo()
+    plane.begin(selection=box)
+    var excluded = PixelFlood(plane,78,13,0xFF00DDFF)
+    assert excluded.advance(plane,1000) and not plane.commit() and plane.can_redo()
+
+    # The second edge tile fails admission after a partial first tile.
+    # Roll back all visible samples and keep the old redo branch.
+    var tiny = PixelPlane(128,1,2*TILE_BYTES)
+    tiny.begin()
+    tiny.put(7,0,0xFFFFFFFF)
+    assert tiny.commit() and tiny.undo()
+    tiny.begin(selection=PixelMarquee(63.5,0,64.5,1,False,False))
+    var narrow = PixelFlood(tiny,63,0,0xFFFFFFFF)
+    assert not narrow.advance(tiny,1) and tiny.sample(63,0) == 0xFFFFFF80
+    var refused = False
+    try:
+        _ = narrow.advance(tiny,1)
+    except:
+        refused = True
+    assert refused and not tiny.pending_count() and not tiny.sample(63,0)
+    assert tiny.redo() and tiny.sample(7,0) == 0xFFFFFFFF
+
+    var oval = PixelMarquee(38.5,3.5,93.5,69.5,True,False)
+    plane.begin(selection=oval)
+    var inside = PixelFlood(plane,64,64,0xFFFFFF80)
+    assert inside.advance(plane,1000) and plane.commit()
+    var partial = 0
+    for y in range(73):
+        for x in range(133):
+            var hits = 0
+            for j in range(8):
+                for i in range(8):
+                    var dx = (Float64(x)+(Float64(i)+0.5)/8-66)/27.5
+                    var dy = (Float64(y)+(Float64(j)+0.5)/8-36.5)/33
+                    hits += Int(dx*dx+dy*dy <= 1)
+            var amount = (255*hits+32)//64
+            partial += Int(amount > 0 and amount < 255)
+            assert Int(oval.coverage(x,y)) == amount
+            assert Int(plane.sample(x,y) & 255) == (amount*128+127)//255
+    assert partial > 100
+    assert plane.undo()
+
+    # Excluded dabs charge no tile or coverage buffer. At a crossing keep
+    # maximum brush coverage, including on a partially selected edge.
+    plane.begin(selection=oval)
+    plane.paint(39,4,0xFF0000FF,once=True)
+    assert not plane.pending_count()
+    for _ in range(3):
+        plane.paint(38,36,0xFF0000FF,once=True)
+    assert plane.commit() and plane.sample(38,36) == 0xFF000080
+    plane.begin(selection=oval)
+    plane.paint(38,36,0,erase=True,once=True)
+    assert plane.commit() and plane.sample(38,36) == 0xFF000040
+    plane.begin(alpha_locked=True,selection=oval)
+    plane.paint(38,36,0x0000FFFF)
+    assert plane.commit() and plane.sample(38,36) == 0x7F008040
+
+
 def main() raises:
     for rows in [1,7,64,1024]:
         reference(131,139,rows)
@@ -107,5 +189,6 @@ def main() raises:
         reference(1,129,rows)
         reference(129,1,rows)
     limits()
+    selected_fill()
     threshold()
     print("Contiguous pixel fill, tolerance, locked alpha, memory limits and undo passed")

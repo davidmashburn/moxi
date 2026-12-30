@@ -36,6 +36,18 @@ its pixels, including those outside the page. **Center** aligns the image
 bounds with the page center. **Reset** returns the corner to (0, 0).
 Press Escape during a drag to cancel it. Tap **Move layer** again to paint.
 
+To limit painting, open **Pixel brush**, choose **Rectangle** or
+**Ellipse** and drag across the page. Release to return to the brush or
+fill. **Invert** swaps the inside and outside. **Deselect** restores the
+whole layer. Escape during a drag keeps the previous selection. With the
+panels closed, Escape clears it.
+
+The selection stays on the page when you move a layer or switch layers.
+It limits the pixel brush, eraser and flood fill, including fractional
+coverage at the edges. Fill cannot cross unselected pixels. Sampling and
+vector edits still work anywhere. The outline is a temporary guide and
+disappears when you reopen the drawing. PNG exports the entire page.
+
 Choose **Pixel brush → Fill** and tap a region on the active pixel layer.
 Fill spreads across matching pixels that share an edge. Other layers do
 not act as boundaries. At threshold 0 the colors must match exactly, with

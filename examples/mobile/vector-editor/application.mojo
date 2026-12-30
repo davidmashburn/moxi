@@ -959,6 +959,8 @@ struct App(h.HostedApp):
                 self.selection.overlay(self.studio, page.x, page.y, page.scale)
             elif self.nodes.slot >= 0 and not self.along and not self.path_type and not self.palette and not self.width_draft and not self.paint_draft and not self.simplify_draft and not self.contour_draft:
                 self.handles(min_x+w)
+            if painting:
+                self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
             if self.pen.active or self.shape.active or self.nodes.active:
                 self.guides.overlay(page.x, page.y, page.scale)
             h.pop_clip()
@@ -1027,7 +1029,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -1134,9 +1136,13 @@ struct App(h.HostedApp):
         if title == "Moxi Ink" and painting:
             title = (String("Pixels ",index+1," · ",self.studio.order.position(index)+1,"/",len(self.studio.layers),
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
+                     "Drag to select a rectangle" if self.pixel.marquee.armed == pixels.SELECT_BOX else
+                     "Drag to select an ellipse" if self.pixel.marquee.armed == pixels.SELECT_OVAL else
                      "Tap a pixel to sample" if self.pixel.picking else
                      String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
+                     "Pixels · Outside selection" if self.pixel.marquee.region.inverted else
+                     "Pixels · Inside selection" if self.pixel.marquee.region.active() else
                      String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
         if title == "Moxi Ink" and self.selection.enabled and selection_size:
             title = String(selection_size, " selected")
@@ -2207,7 +2213,7 @@ struct App(h.HostedApp):
             self.invalidate_prefix()
         # A slow callback may include a missed frame. Keep the budget fixed.
         # A zero-delta startup tick still uses the small fixed point limit.
-        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging
+        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging
             or self.eraser.active or self.nodes.active or self.selection.active or self.camera.navigating)
         var quantum = INTERACTIVE_NS if self.interactive_paint else IDLE_NS
         self.paint_deadline = Int(perf_counter_ns()) + quantum if dt > 0 else 0
@@ -2460,7 +2466,7 @@ struct App(h.HostedApp):
                     and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
                 or (self.showing_layers and y >= self.paper_bottom-152)
-                or (self.pixel.panel and y >= self.paper_bottom-52)
+                or (self.pixel.panel and y >= self.paper_bottom-pixels.TOOL_HEIGHT)
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
                     Float32(156 if self.compact_brushes else 106)+Float32(50 if self.guides.enabled else 0)
                     +Float32(50 if self.show_symmetry() else 0)+Float32(50 if self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET else 0)))
@@ -2715,6 +2721,9 @@ struct App(h.HostedApp):
 
     def pixel_to(mut self, point: InkSample, end: Bool):
         try:
+            if self.pixel.marquee.dragging:
+                self.pixel.marquee.drag(point,end)
+                return
             if self.pixel.dragging:
                 self.pixel.drag(self.studio.layers[self.studio.current_layer].origin,point)
                 if end:
@@ -2739,7 +2748,7 @@ struct App(h.HostedApp):
             self.status = String(error)
 
     def busy(self) -> Bool:
-        return (self.studio.pixel_target >= 0 or self.pixel.dragging or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
+        return (self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
                 or self.nodes.active or self.selection.active or Bool(self.tracing) or self.choosing_match or Bool(self.matching) or Bool(self.transform_draft)
                 or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
@@ -2840,6 +2849,9 @@ struct App(h.HostedApp):
                     return False
                 self.export_job.cancel()
                 self.raster.cancel()
+                if self.pixel.marquee.armed and not inverted:
+                    self.pixel.marquee.begin(sample)
+                    return True
                 if self.pixel.positioning and not inverted:
                     self.pixel.start_move(self.studio.layers[self.studio.current_layer].origin,sample)
                     return True
@@ -3959,7 +3971,13 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                 return
+            if pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT and self.pixel.panel:
+                self.pixel.marquee.action(id)
+                self.pixel.picking = False
+                self.status = "Moxi Ink"
+                return
             if id == pixels.FILL and self.pixel.panel:
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
                 self.pixel.bucket = not self.pixel.bucket
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
@@ -3969,6 +3987,7 @@ struct App(h.HostedApp):
                 return
             if id == pixels.SAMPLE and self.pixel.panel:
                 self.pixel.bucket = False
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
                 self.pixel.picking = not self.pixel.picking
                 self.status = "Moxi Ink"
                 return
@@ -3981,6 +4000,7 @@ struct App(h.HostedApp):
             if id == BRUSHES:
                 self.pixel.positioning = False
                 self.pixel.bucket = False
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
                 self.pixel.panel = not self.pixel.panel and not self.eraser.selected
                 self.pixel.picking = False
                 self.showing_layers = False
@@ -4479,10 +4499,11 @@ struct App(h.HostedApp):
 
     def dismissible(self) -> Bool:
         return (self.file_menu or self.showing_layers or self.showing_brushes or self.pixel.panel or self.pixel.positioning
+                or (self.on_pixels() and self.pixel.marquee.region.active())
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
     def shortcut(mut self, key: Int32):
-        if (self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
+        if (self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
             self.cancel()
             return
         if self.guides.armed() and key == shortcuts.KEY_ESCAPE:
@@ -4503,6 +4524,8 @@ struct App(h.HostedApp):
                 self.showing_brushes = False
             elif self.focused:
                 self.focused = False
+            elif self.on_pixels() and self.pixel.marquee.region.active():
+                self.pixel.marquee.action(pixels.DESELECT)
             elif self.selection.pending or self.selection.merging:
                 self.selection.cancel()
             elif self.selection.layout.transferring:
@@ -5641,7 +5664,7 @@ struct App(h.HostedApp):
             if kind == h.POINTER_CANCEL:
                 self.cancel()
             elif kind == h.TOUCH_UPDATE or kind == h.POINTER_MOVE or kind == h.TOUCH_END or kind == h.POINTER_UP:
-                if self.studio.pixel_target >= 0 or self.pixel.dragging:
+                if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging:
                     self.pixel_to(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 if self.guides.rulers.active:
@@ -5799,7 +5822,7 @@ struct App(h.HostedApp):
         if event.phase == h.INK_CANCEL:
             self.cancel()
             return
-        if self.studio.pixel_target >= 0 or self.pixel.dragging:
+        if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging:
             if event.phase == h.INK_UPDATE or event.phase == h.INK_END:
                 self.pixel_to(self.page.sample(Int(event.sample_id),event.x,event.y,event.pressure,event.timestamp),
                               event.phase == h.INK_END)

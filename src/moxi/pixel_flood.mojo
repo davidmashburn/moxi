@@ -99,7 +99,8 @@ struct PixelFlood(Movable):
         var allowed = UInt64(0)
         for i in range(min(TILE_SIDE,plane.width-x)):
             var color = self._colors[i]
-            if (not locked or color & 255) and _matched(color,self._seed,self._tolerance):
+            if ((not locked or color & 255) and plane.paint_coverage(x+i,y)
+                    and _matched(color,self._seed,self._tolerance)):
                 allowed |= UInt64(1) << UInt64(i)
         ref masks = self._masks[key]
         var reached = _spread(masks[row+TILE_SIDE],allowed & ~masks[row])
