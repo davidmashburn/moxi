@@ -851,6 +851,45 @@ def check_compact_replay() raises:
     assert book.planes[0].sample(0,63) == 6*256 and restored.planes[0].sample(0,63) == 6*256
 
 
+def check_apply_mask() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,1025,1))
+    book.add_pixel_layer(1025,1)
+    book.begin_pixels(1)
+    for x in range(0,1025,64):
+        book.planes[0].put(x,0,0x11223380)
+    assert book.commit_pixels()
+    var record = pixel_wire.apply_mask(1)
+    assert len(record) == 4
+    refused(book,cold,record.copy())
+    var black = LayerMask(ChannelRef(PixelChannel(1025,1,False)))
+    var writer = pixel_wire.MaskChange(book,1,black)
+    _ = writer^.publish(book)
+    var bad = record.copy()
+    bad.append(0)
+    refused(book,cold,bad^)
+    book.pixel_budget = book.pixel_bytes()+17*TILE_BYTES-1
+    refused(book,cold,record.copy())
+    assert book.planes[0].sample(0,0) == 0x11223380
+    book.pixel_budget += 1
+    cold.start_record(book,record.copy())
+    for _ in range(2):
+        assert not cold.resume_pixels(book)
+        assert book.planes[0].sample(0,0) == 0x11223380 and book.planes[0].mask.enabled
+    assert cold.resume_pixels(book)
+    assert not book.planes[0].mask.present()
+    assert book.planes[0].sample(1024,0) == 0x11223300
+    refused(book,cold,record.copy())
+    cold.apply(book,[UNDO_RECORD])
+    assert book.planes[0].mask.enabled and book.planes[0].sample(0,0) == 0x11223380
+    cold.apply(book,[REDO_RECORD])
+    assert not book.planes[0].mask.present() and book.planes[0].sample(0,0) == 0x11223300
+    cold.apply(book,[UNDO_RECORD])
+    cold.apply(book,[UNDO_RECORD])
+    assert not book.planes[0].mask.present() and book.planes[0].sample(0,0) == 0x11223380
+
+
 def check_mask_edits() raises:
     var book = Studio()
     var cold = Recovery()
@@ -969,6 +1008,7 @@ def check_mask_edits() raises:
 
 def main() raises:
     var book = Studio()
+    check_apply_mask()
     check_mask_edits()
     check_compact_replay()
     check_alpha_lock()

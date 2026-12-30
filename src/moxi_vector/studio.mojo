@@ -33,7 +33,7 @@ from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_mask import LayerMask
-from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE
+from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE, MaskTransfer
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
 
@@ -288,7 +288,8 @@ comptime MOVE_MARKS = -3
 # These are in-memory tags. The journal stores placement and size separately.
 comptime SET_MASK = -32
 comptime TOGGLE_MASK = -33
-comptime BEHIND_GROUP = TOGGLE_MASK
+comptime APPLY_MASK = -34
+comptime BEHIND_GROUP = APPLY_MASK
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -669,6 +670,37 @@ struct _CutRun(ImplicitlyCopyable):
     var count: Int
 
 
+struct ApplyMask(Movable):
+    """Commit mask removal and any alpha changes as one history entry."""
+    var _layer: Int
+    var _revision: UInt64
+    var _transfer: MaskTransfer
+
+    def __init__(out self, book: Studio, layer: Int) raises:
+        if (not book.pixel_editable(layer) or book.layers[layer].style.alpha_locked
+                or book.active or (book.pixel_target >= 0 and book.pixel_target != layer)):
+            raise Error("Unlock the layer and its alpha before applying a mask")
+        self._layer = layer
+        self._revision = book.revision
+        self._transfer = MaskTransfer(book.planes[book.layers[layer].plane],book.pixel_budget-book.pixel_bytes())
+
+    def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
+        if book.revision != self._revision:
+            raise Error("Layer changed while applying the mask")
+        return self._transfer.advance(book.planes[book.layers[self._layer].plane],tiles)
+
+    def publish(deinit self, mut book: Studio) raises:
+        var layer = self._layer
+        if (book.revision != self._revision or book.active or book.pixel_target >= 0
+                or not book.pixel_editable(layer) or book.layers[layer].style.alpha_locked):
+            raise Error("Layer changed while applying the mask")
+        var free = book.pixel_budget-book.pixel_bytes()
+        var plane = book.layers[layer].plane
+        var transfer = self._transfer^
+        var changed = transfer^.publish(book.planes[plane],free)
+        book._record_mask(layer,LayerMask(),APPLY_MASK if changed else SET_MASK)
+
+
 struct Studio(Movable):
     var marks: MarkTable
     var undone: MarkTable
@@ -960,13 +992,16 @@ struct Studio(Movable):
         var toggle = mask.channel == prior.channel
         if not toggle and mask.payload_bytes() > self.pixel_budget-self.pixel_bytes():
             raise Error("Not enough memory for this layer mask")
-        var operation = TOGGLE_MASK if toggle else SET_MASK
+        self._record_mask(layer,mask,TOGGLE_MASK if toggle else SET_MASK)
+
+    def _record_mask(mut self, layer: Int, mask: LayerMask, operation: Int):
         self._record(operation)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
-        if not toggle:
+        if operation != TOGGLE_MASK:
             self.parked_masks.append(mask)
             self.parked_bytes += mask.payload_bytes()
-        self._restore_pixels(operation,False)
+        # Apply already published the alpha edits. Exchange just the mask.
+        self._restore_pixels(SET_MASK if operation == APPLY_MASK else operation,False)
         self.pixel_cursor += 1
 
     def move_pixels(mut self, layer: Int, origin: PixelOrigin) raises:
@@ -986,13 +1021,18 @@ struct Studio(Movable):
             var mask = plane.mask
             mask.enabled = not mask.enabled
             plane._exchange_mask(mask)
-        elif operation == SET_MASK:
+        elif operation == SET_MASK or operation == APPLY_MASK:
             self.mask_cursor -= Int(undoing)
             ref plane = self.planes[self.layers[self.current_layer].plane]
             ref other = self.parked_masks[self.mask_cursor]
             self.parked_bytes += plane.mask.payload_bytes()-other.payload_bytes()
             plane._exchange_mask(other)
             self.mask_cursor += Int(not undoing)
+            if operation == APPLY_MASK:
+                if undoing:
+                    _ = plane.undo()
+                else:
+                    _ = plane.redo()
         elif operation == MOVE_PIXELS or operation == REPLACE_PIXELS:
             swap(self.pixel_edits[self.pixel_cursor].alternate,self.layers[self.current_layer].origin)
             if operation == REPLACE_PIXELS:
@@ -3164,7 +3204,7 @@ struct Studio(Movable):
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
-              or count == SET_MASK or count == TOGGLE_MASK):
+              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
@@ -3284,7 +3324,7 @@ struct Studio(Movable):
                 self.refresh_bounds(slot)
             self.move_cursor += 1
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
-              or count == SET_MASK or count == TOGGLE_MASK):
+              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK):
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:

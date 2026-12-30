@@ -1135,6 +1135,69 @@ struct PixelPlane(Movable):
         return result^
 
 
+struct MaskTransfer(Movable):
+    """Stage changed alpha tiles only. The owner keeps the source stable.
+
+    No preview writes reach the source, so presentation never multiplies
+    alpha twice. A white mask can be removed even with no free tile budget.
+    """
+    var _mask: LayerMask
+    var _keys: List[Int]
+    var _cursor: Int
+    var _remaining: Int
+    var _added: Int
+    var _scratch: List[UInt8]
+    var _changes: List[_Version]
+
+    def __init__(out self, source: PixelPlane, available: Int) raises:
+        if not source.mask.enabled or not source.mask.present() or available < 0:
+            raise Error("Enable a layer mask before applying it")
+        self._mask = source.mask
+        self._keys = source.stored_keys()
+        self._cursor = 0
+        self._remaining = available
+        self._added = 0
+        self._scratch = List[UInt8]()
+        self._changes = List[_Version]()
+
+    def advance(mut self, source: PixelPlane, tiles: Int) raises -> Bool:
+        if source.mask != self._mask:
+            raise Error("Layer mask changed")
+        for _ in range(tiles):
+            if self._cursor == len(self._keys):
+                break
+            var key = self._keys[self._cursor]
+            var box = source.stored_bounds(key)
+            ref before = source._tiles[key][]
+            self._mask.project_tile(box.x,box.y,before,self._scratch)
+            if before != self._scratch:
+                var blank = True
+                for byte in self._scratch:
+                    if byte:
+                        blank = False
+                        break
+                var after = List[UInt8]()
+                if not blank:
+                    if self._remaining < TILE_BYTES:
+                        raise Error("Not enough memory to apply this mask")
+                    self._remaining -= TILE_BYTES
+                    self._added += 1
+                    swap(after,self._scratch)
+                self._changes.append(_Version(key,_Tile(after^),~UInt64(0)))
+            self._cursor += 1
+        return self._cursor == len(self._keys)
+
+    def publish(deinit self, mut target: PixelPlane, available: Int) raises -> Bool:
+        if (target._editing or target.mask != self._mask or self._cursor != len(self._keys)
+                or self._added*TILE_BYTES > min(available,target._limit-target.payload_bytes())):
+            raise Error("Incomplete or oversized layer mask transfer")
+        if not len(self._changes):
+            return False
+        target._buffers += self._added
+        target._publish(self._changes^,False)
+        return True
+
+
 struct PixelPatch(Movable):
     """Stage disjoint tile batches against shared, committed samples.
 
