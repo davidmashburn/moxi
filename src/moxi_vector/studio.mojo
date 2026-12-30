@@ -750,12 +750,12 @@ struct Studio(Movable):
 
     def start(mut self, sample: InkSample, uniform: Bool = False, minimum: Float64 = 0.1,
               speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False,
-              midpoint: Int = LINEAR_PRESSURE) -> Bool:
+              midpoint: Int = LINEAR_PRESSURE, smooth_pressure: Bool = False) -> Bool:
         if self.active or not self.editable(self.current_layer) or not sample.valid():
             return False
         self.live.brush = InkBrush(self.diameter, self.diameter if uniform else self.diameter * minimum,
                                    self.tip, self.smooth, 0 if uniform else speed, scale, steady,
-                                   LINEAR_PRESSURE if uniform else midpoint)
+                                   LINEAR_PRESSURE if uniform else midpoint, smooth_pressure and not uniform)
         self.live.begin()
         self.active = self.live.append(sample)
         return self.active

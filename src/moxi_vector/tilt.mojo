@@ -193,7 +193,7 @@ struct TiltState(Movable):
         var b = ink.predictions[min(index + 1, len(ink.predictions) - 1)]
         var p = ink.predicted_points[index]
         p.width = tilt_prediction_width(
-            ink.brush.response(a,ink.predictions[index],b),
+            ink.brush.response(a,ink.predictions[index],b,prediction=True),
             b.x - a.x,
             b.y - a.y,
             nib,

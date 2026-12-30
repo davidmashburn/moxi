@@ -89,8 +89,8 @@ def stable(tip: BrushTip, scale: Float64) raises:
         print("Steady peak after alternating +/- 1pt jitter",worst,"at scale",scale)
 
 
-def tilt_correction() raises:
-    var brush = InkBrush(12,2,BrushTip.ANGLED,0,0.3,1,True,75)
+def tilt_correction(filtered: Bool) raises:
+    var brush = InkBrush(12,2,BrushTip.ANGLED,0,0.3,1,True,75,filtered)
     var direct = LiveInk(brush)
     var late = LiveInk(brush)
     var a = TiltState()
@@ -204,10 +204,96 @@ def pressure_curves() raises:
     print("Pressure curve endpoints, monotonicity, controls, prediction, speed and correction passed")
 
 
+def smooth_pressure() raises:
+    var profile = rp.Response()
+    assert not profile.smooth_pressure
+    profile.action(rp.SMOOTH_PRESSURE,0)
+    profile.action(rp.SOFT,0)
+    assert profile.smooth_pressure and not profile.steady and profile.midpoint == 75
+    profile.action(rp.RESET,0)
+    assert not profile.smooth_pressure
+    var ink = LiveInk(InkBrush(12,2,smooth_pressure=True))
+    var alternating = [0.0,1.0,0.0,1.0,0.0]
+    ink.begin()
+    for i in range(5):
+        var p = InkSample(2*i,Float64(i),0,alternating[i])
+        assert ink.append(p) and ink.points[i].width == 2+10*alternating[i]
+        assert ink.last_geometry_updates <= 8
+        assert ink.append_prediction(InkSample(2*i+1,Float64(i)+0.5,0,0.8))
+        assert ink.points[i].width == 2+10*alternating[i]
+    ink.finish()
+    assert not len(ink.predictions)
+    for i in range(5):
+        assert ink.samples[i].pressure == alternating[i]
+        assert ink.points[i].width == Float64(7 if 0 < i < 4 else 2)
+        assert ink.points[i].x == Float64(i)
+    # The impulse keeps half its height. Linear pressure ramps survive exactly.
+    for accent in [False,True]:
+        ink.begin()
+        for i in range(5):
+            var reading = Float64(i == 2) if accent else Float64(i)/4
+            assert ink.append(InkSample(i,Float64(i),0,reading))
+        for i in range(5):
+            var level = Float64(2-abs(i-2))/4 if accent else Float64(i)/4
+            assert ink.points[i].width == 2+10*level
+    ink.begin()
+    for i in range(500):
+        # Tied timestamps are common in coalesced input.
+        assert ink.append(InkSample(i,Float64(i),0,0.3,1))
+    for i in range(500):
+        assert abs(ink.points[i].width-5) < 1e-12
+    for count in [3,7,8,64]:
+        var taper = LiveInk(InkBrush(12,2,BrushTip.TAPER,smooth_pressure=True))
+        var reference = LiveInk(InkBrush(12,2,BrushTip.TAPER))
+        taper.begin()
+        reference.begin()
+        for i in range(count):
+            assert taper.append(InkSample(i,Float64(i),0,Float64(i%2)))
+            var expected = Float64(i%2) if i == 0 or i == count-1 else 0.5
+            assert reference.append(InkSample(i,Float64(i),0,expected))
+        for i in range(count):
+            assert taper.points[i].width == reference.points[i].width
+    var a = InkSample(0,0,0,-1e308,0)
+    var b = InkSample(1,600,0,1e308,1)
+    var c = InkSample(2,1200,0,-1e308,2)
+    var brush = InkBrush(12,2,speed=1,midpoint=75,smooth_pressure=True)
+    # Clip first, then average, curve, minimum and speed, in that order.
+    assert brush.response(a,b,c) == 5.75 and brush.response(a,b,c,prediction=True) == 7
+    var s = Studio()
+    assert s.start(a,True,smooth_pressure=True) and not s.live.brush.smooth_pressure
+    assert s.live.append(b) and s.live.append(c) and s.live.points[1].width == s.diameter
+    s.cancel()
+    assert s.start(a,smooth_pressure=True) and s.live.brush.smooth_pressure
+    assert s.live.append(b) and s.live.append(c)
+    assert abs(s.live.points[1].width-3.3) < 1e-9
+    s.cancel()
+    assert not s.active and not len(s.live.points) and not len(s.marks)
+    print("Smoothed pressure, alternating input, ramp, impulse, prediction and cancellation passed")
+
+
+def pressure_time(filtered: Bool) raises:
+    var ink = LiveInk(InkBrush(12,2,smooth_pressure=filtered))
+    ink.reserve(100000)
+    for repeat in range(2):
+        ink.begin()
+        var start = perf_counter_ns()
+        for i in range(100000):
+            assert ink.append(InkSample(i,Float64(i),0,Float64(i%2),Float64(i)/240))
+        var elapsed = perf_counter_ns()-start
+        assert ink.points[150].width == Float64(7 if filtered else 2)
+        assert ink.points[99999].width == 12 and ink.geometry_updates < 900000
+        if repeat:
+            print("100000 pressure samples, smoothing",filtered,"ns",elapsed)
+
+
 def main() raises:
+    pressure_time(False)
+    pressure_time(True)
     pressure_curves()
     taper_contracts()
-    tilt_correction()
+    tilt_correction(False)
+    tilt_correction(True)
+    smooth_pressure()
     var responses = rp.Response()
     responses.action(rp.MINIMUM,0.5)
     responses.action(rp.SPEED,0.01)

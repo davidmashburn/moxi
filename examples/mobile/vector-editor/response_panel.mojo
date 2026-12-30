@@ -9,6 +9,7 @@ comptime MIDPOINT = 755
 comptime SOFT = 756
 comptime LINEAR = 757
 comptime FIRM = 758
+comptime SMOOTH_PRESSURE = 802
 comptime SOFT_PRESSURE = 75
 comptime FIRM_PRESSURE = 25
 comptime ENDS = 733
@@ -50,6 +51,7 @@ struct Response(ImplicitlyCopyable):
     var minimum: Float64
     var speed: Float64
     var steady: Bool
+    var smooth_pressure: Bool
     var angle: Int
     var roundness: Int
 
@@ -59,6 +61,7 @@ struct Response(ImplicitlyCopyable):
         self.minimum = 0.1
         self.speed = 0
         self.steady = False
+        self.smooth_pressure = False
         self.angle = -30
         self.roundness = 100
 
@@ -83,6 +86,8 @@ struct Response(ImplicitlyCopyable):
             self.angle = Int(h.clamp(value,0,1)*180+0.5)-90
         elif id == ROUNDNESS:
             self.roundness = max(5,percent)
+        elif id == SMOOTH_PRESSURE:
+            self.smooth_pressure = not self.smooth_pressure
         elif id == STEADY:
             self.steady = not self.steady
         elif id == START_LENGTH:
@@ -140,14 +145,18 @@ struct Response(ImplicitlyCopyable):
         h.control_state(MIDPOINT,idle,False)
         h.button(DONE,x+rail-right,y,right,44,"Done","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(DONE,idle,False)
-        var step = (rail+4)/4
+        var filter_width = Float32(64 if compact else 144)
+        var step = (rail-filter_width)/4
         for i in range(3):
             var key = Int32(SOFT+i)
             var selected = self.midpoint == (SOFT_PRESSURE if i == 0 else LINEAR_PRESSURE if i == 1 else FIRM_PRESSURE)
             h.button(key,x+step*Float32(i),y+50,step-4,44,"Soft" if i == 0 else "Linear" if i == 1 else "Firm",
                      "",h.STYLE_TOOL,accent if selected else panel,chrome if selected else paper,14)
             h.control_state(key,idle,selected)
-        h.button(CURVE,x+step*3,y+50,step-4,44,"Tune","",h.STYLE_TOOL,panel,paper,14)
+        h.button(SMOOTH_PRESSURE,x+step*3,y+50,filter_width,44,"Smooth" if compact else "Smooth pressure",
+                 "",h.STYLE_TOOL,accent if self.smooth_pressure else panel,chrome if self.smooth_pressure else paper,14)
+        h.control_state(SMOOTH_PRESSURE,idle,self.smooth_pressure)
+        h.button(CURVE,x+rail-step+4,y+50,step-4,44,"Tune","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(CURVE,idle,False)
 
     def controls(self, left: Float32, y: Float32, span: Float32, idle: Bool,
@@ -209,7 +218,7 @@ struct Response(ImplicitlyCopyable):
             h.path_close()
             h.path_paint_rgba(accent)
             return
-        var curved = self.midpoint != LINEAR_PRESSURE
+        var curved = self.midpoint != LINEAR_PRESSURE or self.smooth_pressure
         var button = Float32(50 if compact else 76)
         h.button(CURVE,x,y,button,44,"Curve","",h.STYLE_TOOL,accent if curved else panel,chrome if curved else paper,14)
         h.control_state(CURVE,idle,curved)

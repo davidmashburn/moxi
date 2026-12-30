@@ -255,6 +255,33 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
     }
+    private int pressureAccent() {
+        event(PEN,MotionEvent.ACTION_DOWN,.20f,.45f,.1f,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.50f,.45f,1,false);
+        event(PEN,MotionEvent.ACTION_MOVE,.75f,.45f,.1f,false);
+        event(PEN,MotionEvent.ACTION_UP,.80f,.45f,0,false);
+        int thickness = ink(.45f);
+        click("Undo");
+        check(ink(.45f) == 0,"Pressure accent failed to undo");
+        return thickness;
+    }
+    private void smoothPressure() {
+        int raw = pressureAccent();
+        click("Brushes, Ink");
+        click("Tune",true);
+        click("Curve");
+        click("Smooth",true);
+        click("Done");
+        click("Brushes, Ink");
+        int filtered = pressureAccent();
+        check(filtered > 0 && raw > filtered,"Smoothed pen accent "+raw+" / "+filtered);
+        click("Brushes, Ink");
+        click("Tune",true);
+        click("Reset");
+        click("Done");
+        click("Brushes, Ink");
+        check(pressureAccent() == raw,"Reset did not restore raw pen pressure");
+    }
     private void pullPressure() {
         event(PEN,MotionEvent.ACTION_DOWN,.20f,.50f,1,false);
         event(PEN,MotionEvent.ACTION_UP,.80f,.50f,0,false);
@@ -373,6 +400,7 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
         similarInk();
+        smoothPressure();
         pullPressure();
         detailPressure();
         stroke(PEN,.5f,.8f,true,false);

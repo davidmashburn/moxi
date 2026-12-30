@@ -18,6 +18,8 @@ comptime TAPER_VERSION = UInt8(3)
 comptime STEADY_TAPER_VERSION = UInt8(4)
 comptime CURVE_VERSION = UInt8(5)
 comptime STEADY_CURVE_VERSION = UInt8(6)
+comptime FILTER_VERSION = UInt8(7)
+comptime STEADY_FILTER_VERSION = UInt8(8)
 comptime BYTES = 44
 comptime TAPER_BYTES = BYTES+2
 comptime CURVE_BYTES = TAPER_BYTES+1
@@ -56,11 +58,13 @@ struct Favorite(ImplicitlyCopyable):
 
     def encode(self) raises -> List[UInt8]:
         self.validate()
-        var curved = self.response.midpoint != LINEAR_PRESSURE
+        var curved = self.response.midpoint != LINEAR_PRESSURE or self.response.smooth_pressure
         var extended = curved or self.response.taper.enabled()
         var size = CURVE_BYTES if curved else TAPER_BYTES if extended else BYTES
         var data = List[UInt8](capacity=size)
-        if curved:
+        if self.response.smooth_pressure:
+            data.append(STEADY_FILTER_VERSION if self.response.steady else FILTER_VERSION)
+        elif curved:
             data.append(STEADY_CURVE_VERSION if self.response.steady else CURVE_VERSION)
         elif extended:
             data.append(STEADY_TAPER_VERSION if self.response.steady else TAPER_VERSION)
@@ -88,15 +92,18 @@ struct Favorite(ImplicitlyCopyable):
         var old = n == BYTES and (data[0] == VERSION or data[0] == STEADY_VERSION)
         var extended = n == TAPER_BYTES and (data[0] == TAPER_VERSION or data[0] == STEADY_TAPER_VERSION)
         var curved = n == CURVE_BYTES and (data[0] == CURVE_VERSION or data[0] == STEADY_CURVE_VERSION)
-        if (not old and not extended and not curved) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
+        var filtered = n == CURVE_BYTES and (data[0] == FILTER_VERSION or data[0] == STEADY_FILTER_VERSION)
+        if (not old and not extended and not curved and not filtered) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
             raise Error("Unreadable brush")
         var r = Response()
-        r.steady = data[0] == STEADY_VERSION or data[0] == STEADY_TAPER_VERSION or data[0] == STEADY_CURVE_VERSION
-        if curved:
+        r.steady = (data[0] == STEADY_VERSION or data[0] == STEADY_TAPER_VERSION
+                    or data[0] == STEADY_CURVE_VERSION or data[0] == STEADY_FILTER_VERSION)
+        r.smooth_pressure = filtered
+        if curved or filtered:
             r.midpoint = Int(data[42])
-            if r.midpoint == LINEAR_PRESSURE:
+            if curved and r.midpoint == LINEAR_PRESSURE:
                 raise Error("Noncanonical brush curve")
-        if extended or curved:
+        if extended or curved or filtered:
             r.taper.start = Int(data[40])
             r.taper.end = Int(data[41])
         r.angle = Int(data[2])-90

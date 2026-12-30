@@ -2608,7 +2608,8 @@ struct App(h.HostedApp):
                 self.studio.tip = BrushTip.ROUND
             var started = (len(self.studio.marks) < log.MAX_MARKS
                            and self.studio.start(sample,self.preset == PENCIL_PRESET,profile.minimum,
-                                                 profile.speed,Float64(self.page.scale),profile.steady,profile.midpoint))
+                                                 profile.speed,Float64(self.page.scale),profile.steady,
+                                                 profile.midpoint,profile.smooth_pressure))
             if started and self.guides.ring.enabled():
                 # Filtered positions would pull chords inside the guide.
                 # Only change this live stroke, leaving the brush preset intact.
@@ -3989,12 +3990,18 @@ struct App(h.HostedApp):
                 self.status = "Taper on lift" if self.tune_page == rp.TunePage.ENDS else "Moxi Ink"
             elif self.tune_page == rp.TunePage.ENDS:
                 self.presets[self.preset].response.action(Int(id),x)
-        elif rp.CURVE <= Int(id) <= rp.FIRM and self.tuning and self.showing_brushes and self.width_brush():
+        elif ((rp.CURVE <= Int(id) <= rp.FIRM or id == rp.SMOOTH_PRESSURE)
+              and self.tuning and self.showing_brushes and self.width_brush()):
             if id == rp.CURVE and self.tune_page != rp.TunePage.ENDS:
                 self.tune_page = rp.TunePage.CURVE if self.tune_page == rp.TunePage.BASIC else rp.TunePage.BASIC
                 self.status = "Width at half pressure" if self.tune_page == rp.TunePage.CURVE else "Moxi Ink"
             elif self.tune_page == rp.TunePage.CURVE:
-                self.presets[self.preset].response.action(Int(id),x)
+                ref settings = self.presets[self.preset].response
+                settings.action(Int(id),x)
+                if id == rp.SMOOTH_PRESSURE:
+                    self.status = "Smoothed pressure" if settings.smooth_pressure else "Raw pressure"
+                else:
+                    self.status = "Width at half pressure"
         elif ((id == rp.ANGLE or id == rp.ROUNDNESS) and self.tuning and self.showing_brushes
               and self.preset == BLOB_PRESET):
             self.presets[self.preset].response.action(Int(id),x)

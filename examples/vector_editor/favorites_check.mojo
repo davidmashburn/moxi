@@ -45,6 +45,22 @@ def swatch_records() raises:
 def curves(item: Favorite) raises:
     var original = item.encode()
     var setting = item
+    for level in [10,50,75,90]:
+        setting.response.midpoint = level
+        setting.response.smooth_pressure = True
+        var encoded = setting.encode()
+        assert len(encoded) == CURVE_BYTES and Int(encoded[0]) == (8 if item.response.steady else 7)
+        var saved = Favorite.decode(encoded)
+        assert saved.response.midpoint == level and saved.response.smooth_pressure
+        assert saved.response.steady == item.response.steady and saved.encode() == encoded
+        saved.response.smooth_pressure = False
+        saved.response.midpoint = 50
+        assert saved.encode() == original
+        for i in range(len(encoded)):
+            var bad = encoded.copy()
+            bad[i] ^= 1
+            rejected(bad)
+    setting = item
     for level in [10,25,49,51,75,90]:
         setting.response.midpoint = level
         var data = setting.encode()

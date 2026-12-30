@@ -71,7 +71,7 @@ With a pressure brush, open **Brushes → Snapping → Point → Rings**. The fi
 
 Start within two screen points of the center for freehand. During a guided stroke, moving into that zone or jumping more than a quarter turn in a single event holds the last position. Pressure can still change. Turn off **Snapping** for ordinary drawing, or choose **Back** to snap to artwork.
 
-Rings temporarily bypasses smoothing and Steady so the sampled positions stay on the circle. For pressure strokes, Ink adds points between widely spaced contacts and blends the two widths along the arc. Predictions disappear when the pen lifts. Blob keeps its own outline fitting.
+Rings temporarily bypasses position smoothing and Steady so the sampled positions stay on the circle. For pressure strokes, Ink adds points between widely spaced contacts and blends the two widths along the arc. Predictions disappear when the pen lifts. Blob keeps its own outline fitting.
 
 Ink aims for a quarter point of error at drawing zoom. It uses at most 16 segments per gap and 2,048 extra points per stroke. Very large sweeps can still show straight edges. If a stroke runs up against editing, symmetry or recovery limits, Ink drops extra detail to keep the original contacts. Use the Ellipse shape for a complete geometric circle. Only the brush marks appear in the saved drawing.
 
@@ -85,9 +85,11 @@ The two-point center zone stays circular. The quarter-turn limit applies after s
 
 ## Tune a pressure brush
 
-Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Min** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum and linear pressure, turns speed and Steady off and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.
+Choose **Ink**, **Sketch**, **Taper**, **Angle**, **Tilt** or **Blob** and tap **Tune** next to the smoothing slider. Raise **Min** to thicken faint marks. Move the speed slider right to make quick strokes thinner, or left to make quick strokes bolder than slow ones. Center turns the effect off. **Reset** restores the 10% minimum and linear pressure, turns off speed, Steady and pressure smoothing and resets Blob’s nib to a circle with a stored angle of −30°. Try a slow turn followed by a flick. The brush remembers these settings until you reopen Ink. The drawing saves each actual width.
 
 Open **Tune → Curve** to change how hard you need to press. The graph shows pressure from left to right and the fraction of available width from bottom to top. At half pressure, **Soft** gives you 75% of the range from Min to full width, **Linear** gives 50% and **Firm** gives 25%. Drag the slider to choose any midpoint from 10% to 90%. For a 10-unit brush with Min at 20%, half pressure gives 8 units with Soft, 6 with Linear or 4 with Firm. All three still reach 2 units at zero pressure and 10 at full pressure, before speed, tilt or taper. At Min 100% the curve has no effect. Tap **Tune** to return or **Done** to draw.
+
+If a line follows your pen but its weight flickers, try **Tune → Curve → Smooth pressure** (**Smooth** on a small screen). Each interior reading gets half its weight from the pen at that point and a quarter from each neighbor. The tip stays under the pen. The previous width settles as the next reading arrives. The first and last pressure readings stay intact. Turn this off for quick accents. A single spike in pressure loses half its height before the curve is applied.
 
 For slow inking with a shaky hand, turn on **Steady**. It softens tiny side-to-side movements while you draw. The tip stays under the pen. The smoothing slider adjusts the strength, and the last few points settle as the next samples arrive. Turn Steady off to keep very small corners and deliberate texture. **Reset** also turns it off.
 
@@ -95,7 +97,7 @@ To finish a strand of hair or a pointed leaf, tap **Tune → Ends**. Start and E
 
 While you draw you see the pressure stroke. On lift, Ink narrows the chosen tips to a tenth of their pressure width, keeping dots intact. Ink measures distance along the finished stroke. On sparse input it can insert up to two points so the middle stays wide, subject to the stroke and recovery limits. The **Taper** preset uses its original sample-based ends whenever both lengths are zero. Set either length to replace that behavior. Edit a finished ink stroke with Width, or use Nodes on a finished Blob. The saved marks already include the taper.
 
-To keep a favorite, tap **Store** in Tune, then a number from 1 to 4. Storing into an occupied slot replaces it. **Back** cancels that choice. Tap an occupied number directly to recall the tool, color, opacity, diameter, smoothing, Steady, pressure curve, minimum, speed, end lengths and nib. You can keep two versions of Blob and switch between them. **Clear** followed by a number frees that slot. These actions leave existing marks and undo history alone.
+To keep a favorite, tap **Store** in Tune, then a number from 1 to 4. Storing into an occupied slot replaces it. **Back** cancels that choice. Tap an occupied number directly to recall the tool, color, opacity, diameter, smoothing, Steady, pressure curve, pressure smoothing, minimum, speed, end lengths and nib. You can keep two versions of Blob and switch between them. **Clear** followed by a number frees that slot. These actions leave existing marks and undo history alone.
 
 Favorites are local to the app on this device or browser origin. You can use them in another drawing. Neither the SVG nor the recovery log carries them. Removing app or browser data can remove favorites. A question mark means a slot could not be read. Try reopening Tune before replacing it.
 

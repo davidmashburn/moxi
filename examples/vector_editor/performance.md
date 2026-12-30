@@ -239,6 +239,12 @@ The optional Steady filter considers at most four samples either side of a point
 
 In [the response check](response_check.mojo), alternating offsets of ±1 screen point at one-point intervals fell to ±0.028 or less in the interior at 0.5×, 1× and 10×, with Steady and maximum smoothing. A corrected tilt sample and its neighboring widths and quads matched in-order playback. One preallocated 100,000-event run on the development Mac took 9.8 ms with Steady, using 1,199,974 vertex and strip updates. This measures input math on synthetic samples, excluding drawing, dispatch and storage.
 
+### Pressure smoothing
+
+Smooth pressure averages three clamped readings with weights ¼, ½ and ¼. It uses the existing samples and recomputes the preceding width when a new reading arrives. Alternating full and zero pressure becomes half pressure in the interior. A single full-pressure accent surrounded by zeros drops to half height and spreads a quarter to each neighbor. A linear ramp, a constant hold and both endpoints are unchanged. Leave it off for sharp accents.
+
+In nine optimized runs of [the response check](response_check.mojo) on an M4 Mac, appending 100,000 alternating samples to a warmed, preallocated round stroke took a median 4.157 ms (4.140–5.145) with the filter off and 9.806 ms (9.757–10.663) with it on. The difference is about 56 ns per sample. This includes local vertex and strip updates and excludes event dispatch, painting, pen lift and storage. It does not measure tablet latency.
+
 ### Moving a selection between layers
 
 `transfer_check.mojo --many` builds a million single-sample marks. On this machine one local run with assertions enabled took 14 µs to move two widely separated marks into a new layer and 8.005 ms to move 48,576, filling all remaining slots. These measurements include model publication and exclude rendering and file writes. Array growth and cache availability affect timings. The transfer swaps ownership of vertex storage and carries existing curve, placement and paint references. A missing cache entry travels as an uncullable bound. Each source leaves an empty hidden mark, tracked with the same history indices as deletion. The recovery record takes six bytes plus four per selected mark.

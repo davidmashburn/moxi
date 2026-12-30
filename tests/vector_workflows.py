@@ -4996,7 +4996,8 @@ def exercise(page, args):
     for w,h in ((360,760),(760,360),(568,320),(486,320)):
         page.set_viewport_size(dict(width=w,height=h))
         expect(page.locator("canvas")).to_have_attribute("width",str(w))
-        for label in (half,"Soft","Linear","Firm","Tune","Done","Nib angle","Nib roundness"):
+        smoothing = "Smooth pressure" if button("Smooth pressure").is_visible() else "Smooth"
+        for label in (half,"Soft","Linear","Firm",smoothing,"Tune","Done","Nib angle","Nib roundness"):
             expect(button(label)).to_be_in_viewport()
             bounds = button(label).bounding_box()
             assert min(bounds["width"],bounds["height"]) >= 44, (label,bounds)
@@ -5012,6 +5013,71 @@ def exercise(page, args):
     expect(button(half)).to_have_value("0.5")
     click("Done","Brushes, Blob")
     print("Passed per-brush midpoint, slider, favorite, exported widths, undo, recovery and compact controls")
+
+    def guided_pen(points,azimuth=None):
+        page.locator("canvas").evaluate("""(canvas,[points,a]) => {
+            for (const [i,[x,y,p]] of points.entries()) {
+                const type = i===0 ? "pointerdown" : i===points.length-1 ? "pointerup" : "pointermove";
+                const event = new PointerEvent(type,{pointerType:"pen",pointerId:72,
+                    clientX:x,clientY:y,button:0,buttons:1,pressure:p,bubbles:true});
+                if (a!==null)
+                    Object.defineProperties(event,{altitudeAngle:{value:.45},azimuthAngle:{value:a}});
+                canvas.dispatchEvent(event);
+            }
+        }""",[points,azimuth])
+
+    # Smooth the pressure independently of the path or pressure curve.
+    load(LEAF)
+    clean = export()
+    def pressure_row(y):
+        guided_pen([(220+i*120,y,p) for i,p in enumerate((.25,1,.25,1,.25))])
+    pressure_row(245)
+    raw = export()
+    check_close(weights(raw),[.975,3,.975,3,.975])
+    click("Undo")
+    assert export() == clean
+    click("Brushes, Ink")
+    tune()
+    click("Curve")
+    filtering = "Smooth pressure"
+    expect(button(filtering)).to_have_attribute("aria-pressed","false")
+    click(filtering,"Store","1")
+    expect(button(filtering)).to_have_attribute("aria-pressed","true")
+    capture("smooth-pressure")
+    click("Done","Sketch")
+    tune()
+    click("Curve")
+    expect(button(filtering)).to_have_attribute("aria-pressed","false")
+    click("Done","Ink")
+    tune()
+    click("Curve")
+    expect(button(filtering)).to_have_attribute("aria-pressed","true")
+    click("Done","Brushes, Ink")
+    pressure_row(245)
+    smoothed = export("smoothed-pressure")
+    # SVG rounds the interior radius (1.9875) to three decimal places.
+    check_close(weights(smoothed),[.975,1.988,1.988,1.988,.975])
+    click("Undo")
+    assert export() == clean
+    click("Redo")
+    reload()
+    assert export() == smoothed
+    load(export(title=EDITABLE))
+    assert export() == smoothed
+    click("Brushes, Ink")
+    tune()
+    click("1 Ink","Curve")
+    expect(button(filtering)).to_have_attribute("aria-pressed","true")
+    click("Clear","1 Ink","Tune","Reset","Curve")
+    expect(button(filtering)).to_have_attribute("aria-pressed","false")
+    click(filtering,"Done","Snapping","Ruler","Brushes, Ink")
+    guided_pen([(220,340,.25),(340,400,1),(460,410,.25),(580,400,1),(700,340,.25)])
+    constrained = export()
+    check_close(weights(constrained),weights(smoothed))
+    centers = re.findall(r"M(-?[0-9.]+) (-?[0-9.]+)a",paths(constrained)[-1])
+    check_close([float(y) for x,y in centers],[284]*5)
+    check_close([float(x)+r for (x,y),r in zip(centers,weights(constrained))],[220,340,460,580,700])
+    print("Passed pressure smoothing, per-brush reset, favorite, constrained pen, cold and editable reopen")
 
     # Parallel drawing keeps the original pressure sequence, including reversals.
     load(LEAF)
@@ -5035,17 +5101,6 @@ def exercise(page, args):
     page.keyboard.press("Escape")
     page.mouse.up()
     assert export() == source
-    def guided_pen(points,azimuth=None):
-        page.locator("canvas").evaluate("""(canvas,[points,a]) => {
-            for (const [i,[x,y,p]] of points.entries()) {
-                const type = i===0 ? "pointerdown" : i===points.length-1 ? "pointerup" : "pointermove";
-                const event = new PointerEvent(type,{pointerType:"pen",pointerId:72,
-                    clientX:x,clientY:y,button:0,buttons:1,pressure:p,bubbles:true});
-                if (a!==null)
-                    Object.defineProperties(event,{altitudeAngle:{value:.45},azimuthAngle:{value:a}});
-                canvas.dispatchEvent(event);
-            }
-        }""",[points,azimuth])
     guided_pen([(230,245,.2),(490,340,.9),(460,225,.5),(360,365,.5)])
     horizontal = export("ruler-pressure")
     def discs(d):

@@ -67,11 +67,13 @@ struct InkBrush(ImplicitlyCopyable):
     var steady: Bool
     var scale: Float64
     var midpoint: Int
+    var smooth_pressure: Bool
 
     def __init__(out self, width: Float64 = 6, min_width: Float64 = 0.5,
                  tip: BrushTip = BrushTip.ROUND, smooth: Float64 = 0,
                  speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False,
-                 midpoint: Int = LINEAR_PRESSURE):
+                 midpoint: Int = LINEAR_PRESSURE, smooth_pressure: Bool = False):
+        self.smooth_pressure = smooth_pressure
         self.midpoint = midpoint
         self.steady = steady
         self.speed = min(Float64(1),max(Float64(-1),speed)) if isfinite(speed) else 0
@@ -89,9 +91,17 @@ struct InkBrush(ImplicitlyCopyable):
     def pressure_width(self, pressure: Float64) -> Float64:
         return self.min_width + (self.width-self.min_width)*pressure_response(pressure,self.midpoint)
 
-    def response(self, a: InkSample, p: InkSample, b: InkSample) -> Float64:
+    def response(self, a: InkSample, p: InkSample, b: InkSample, *, prediction: Bool = False) -> Float64:
         """Signed speed response in screen points per second, prior to nib shaping."""
-        var width = self.pressure_width(p.pressure)
+        var pressure = p.pressure
+        # The endpoints duplicate a neighbor. Leave those readings and
+        # predictions untouched until two actual neighbors are available.
+        if self.smooth_pressure and not prediction and a.id < p.id < b.id:
+            var center = max(Float64(0),min(Float64(1),p.pressure))
+            var left = max(Float64(0),min(Float64(1),a.pressure))
+            var right = max(Float64(0),min(Float64(1),b.pressure))
+            pressure = center*0.5+(left+right)*0.25
+        var width = self.pressure_width(pressure)
         if self.speed == 0:
             return width
         var dt = b.time-a.time
@@ -368,7 +378,8 @@ struct LiveInk(ImplicitlyCopyable):
             if index+1 < count:
                 self.quads[index] = ink_quad(vertex, self.points[index+1])
                 self.last_geometry_updates += 1
-        if self.brush.steady or self.brush.smooth > 0 or self.brush.tip != BrushTip.ROUND or self.brush.speed != 0:
+        if (self.brush.steady or self.brush.smooth > 0 or self.brush.tip != BrushTip.ROUND
+                or self.brush.speed != 0 or self.brush.smooth_pressure):
             self._reshape(index)
         self.geometry_updates += self.last_geometry_updates
         return True
@@ -393,7 +404,7 @@ struct LiveInk(ImplicitlyCopyable):
             prior = self.predictions[len(self.predictions)-1]
         if sample.time < prior.time:
             return False
-        var point = InkVertex(sample.x,sample.y,self.brush.response(prior,sample,sample))
+        var point = InkVertex(sample.x,sample.y,self.brush.response(prior,sample,sample,prediction=True))
         self.predictions.append(sample)
         self.predicted_points.append(point)
         self.predicted_quads.append(ink_quad(previous, point))
