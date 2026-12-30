@@ -517,9 +517,9 @@ struct PixelPlane(Movable):
                 if len(changes[j].data[]):
                     self._buffers -= 1
 
-    def commit(mut self) raises -> Bool:
-        """Publish changed tiles only. No change keeps the redo branch."""
-        var changes = List[_Version]()
+    def _collect(mut self, mut changes: List[_Version]) raises:
+        # Keep the edit open and its limit unchanged across disjoint
+        # batches. Charge retained versions until publication.
         for i in range(len(self._pending)):
             ref change = self._pending[i]
             var present = change.key in self._tiles
@@ -542,13 +542,21 @@ struct PixelPlane(Movable):
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
+
+    def _publish(mut self, var changes: List[_Version], from_preview: Bool):
+        self.discard_redo()
+        self._exchange(changes,from_preview)
+        self._history.append(changes^)
+        self._cursor += 1
+
+    def commit(mut self) raises -> Bool:
+        """Publish changed tiles only. No change keeps the redo branch."""
+        var changes = List[_Version]()
+        self._collect(changes)
         self._editing = False
         if not len(changes):
             return False
-        self.discard_redo()
-        self._exchange(changes,from_preview=True)
-        self._history.append(changes^)
-        self._cursor += 1
+        self._publish(changes^,True)
         return True
 
     def can_undo(self) -> Bool:
@@ -763,3 +771,44 @@ struct PixelPlane(Movable):
             for j in range(len(self._history[i])):
                 result.append(self._bounds(self._history[i][j].key))
         return result^
+
+
+struct PixelPatch(Movable):
+    """Stage disjoint tile batches against shared, committed samples.
+
+    The owner must serialize edits to the source until publication.
+    An error discards the entire patch, including earlier batches.
+    """
+    var plane: PixelPlane
+    var _seen: Dict[Int,Bool]
+    var _changes: List[_Version]
+
+    def __init__(out self, source: PixelPlane, available: Int, locked: Bool) raises:
+        self.plane = source.duplicate(source.payload_bytes())
+        self.plane.begin(available,locked)
+        self._seen = Dict[Int,Bool]()
+        self._changes = List[_Version]()
+
+    def seal(mut self, count: Int) raises:
+        if not self.plane._editing or count <= 0 or self.plane.pending_count() != count:
+            raise Error("Incomplete pixel patch batch")
+        for i in range(count):
+            var key = self.plane._pending[i].key
+            if key in self._seen:
+                raise Error("Repeated pixel patch tile")
+            self._seen[key] = True
+        self.plane._collect(self._changes)
+        if len(self._changes) != len(self._seen):
+            raise Error("Unchanged pixel patch tile")
+
+    def publish(deinit self, mut target: PixelPlane, available: Int, locked: Bool) raises:
+        # Clearing a tile retains only the old buffer already charged to
+        # the target. Other replacements add one buffer apiece.
+        var added = self.plane._buffers-len(self.plane._tiles)
+        if (target._editing or not self.plane._editing or self.plane.pending_count()
+                or target.width != self.plane.width or target.height != self.plane.height
+                or locked != self.plane._alpha_locked or not len(self._changes)
+                or added*TILE_BYTES > min(available,target._limit-target.payload_bytes())):
+            raise Error("Invalid or oversized pixel patch")
+        target._buffers += added
+        target._publish(self._changes^,False)

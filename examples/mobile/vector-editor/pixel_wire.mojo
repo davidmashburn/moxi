@@ -9,7 +9,7 @@ Tags cannot be a legacy mark length (a multiple of eight).
 from std.collections import Dict, List
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
-from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TILE_BYTES
+from moxi.pixel_tiles import PixelPlane, PixelPatch, TILE_SIDE, MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin
 from moxi_vector.archive import _put, _unsigned
 from ink_wire import MAX_RECORD_BYTES
@@ -76,8 +76,22 @@ def finish_turn(mut book: Studio, layer: Int, var turn: turns.PixelTurn) raises:
     book.replace_pixels(layer,turn^.finish(),origin)
 
 
-def staged(tag: UInt8) -> Bool:
-    return tag == TRANSFORM or tag == PLACE or tag == COPY_AREA
+def staged(data: List[UInt8]) -> Bool:
+    if not len(data):
+        return False
+    var tag = data[0]
+    # Keep small brush strokes on the direct path. No snapshot needed.
+    return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA
+            or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
+
+
+def _patch_count(data: List[UInt8], free: Int) raises -> Int:
+    if len(data) < HEADER or data[0] != PATCH:
+        raise Error("Expected a pixel patch")
+    var count = Int(_unsigned(data,3,4))
+    if not 1 <= count <= (len(data)-HEADER)//(TILE_HEADER+RUN_HEADER+4) or count > free//TILE_BYTES:
+        raise Error("Invalid pixel patch size")
+    return count
 
 
 struct LayerReader(Movable):
@@ -89,6 +103,8 @@ struct LayerReader(Movable):
     var _data: List[UInt8]
     var _cursor: Int
     var _remaining: Int
+    var _patch: Optional[PixelPatch]
+    var _revision: UInt64
     var _turn: Optional[turns.PixelTurn]
     var _plane: Optional[PixelPlane]
 
@@ -97,6 +113,8 @@ struct LayerReader(Movable):
             raise Error("Invalid pixel record")
         var layer = Int(data[2])
         var free = book.pixel_budget-book.pixel_bytes()
+        self._patch = None
+        self._revision = book.revision
         self._turn = None
         self._plane = None
         self._remaining = 0
@@ -107,6 +125,13 @@ struct LayerReader(Movable):
             ref source = book.planes[book.layers[layer].plane]
             self._turn = turns.PixelTurn(source,Int(data[3]),free)
             self._cursor = TRANSFORM_BYTES
+        elif data[0] == PATCH:
+            if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
+                raise Error("Invalid pixel patch target")
+            self._remaining = _patch_count(data,free)
+            self._cursor = HEADER
+            ref target = book.layers[layer]
+            self._patch = PixelPatch(book.planes[target.plane],free,target.style.alpha_locked)
         elif data[0] == PLACE:
             if len(data) < PLACE_HEADER or layer != len(book.layers) or layer >= MAX_LAYERS:
                 raise Error("Invalid image layer")
@@ -135,7 +160,12 @@ struct LayerReader(Movable):
         if self._turn:
             return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
         var count = min(TILES_PER_BLOCK,self._remaining)
-        if count:
+        if count and self._patch:
+            ref patch = self._patch.value()
+            self._cursor = _read_tiles(patch.plane,self._data,count,self._cursor)
+            patch.seal(count)
+            self._remaining -= count
+        elif count:
             ref plane = self._plane.value()
             if self._data[0] == PLACE:
                 plane.begin()
@@ -154,6 +184,8 @@ struct LayerReader(Movable):
         var layer = Int(self._data[2])
         if self._turn:
             finish_turn(book,layer,self._turn.take())
+        elif self._patch:
+            book.apply_patch(layer,self._patch.take(),self._revision)
         elif self._data[0] == PLACE:
             book.place_pixels(self._plane.take())
         else:
@@ -528,7 +560,7 @@ def _read_masks(mut plane: PixelPlane, source: PixelPlane, data: List[UInt8],
 
 def decode(mut book: Studio, var data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
-    if len(data) and staged(data[0]):
+    if staged(data):
         var reader = LayerReader(book,data^)
         while not reader.advance(book):
             pass
@@ -550,10 +582,7 @@ def decode(mut book: Studio, var data: List[UInt8]) raises:
             raise Error("Invalid new pixel layer")
         book.add_pixel_layer(Int(_unsigned(data,3,4)),Int(_unsigned(data,7,4)))
         return
-    var count = Int(_unsigned(data,3,4))
-    if (data[0] != PATCH or not 1 <= count <= (len(data)-HEADER)//(TILE_HEADER+RUN_HEADER+4)
-            or count > (book.pixel_budget-book.pixel_bytes())//TILE_BYTES):
-        raise Error("Invalid pixel patch size")
+    var count = _patch_count(data,book.pixel_budget-book.pixel_bytes())
     book.begin_pixels(layer)
     try:
         _apply(book.planes[book.layers[layer].plane],data,count)
