@@ -11,6 +11,8 @@ from moxi_vector.studio import PathPaint
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
 from moxi_vector.svg_editable import encode_editable_ink
 from moxi_vector.ink import InkVertex
+from moxi.pixel_mask import LayerMask
+from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_tiles import MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import PixelOrigin
 from moxi.compositing import BlendMode
@@ -489,6 +491,54 @@ def roundtrips() raises:
     print("projection/caps/truncation/metadata rejection PASS")
 
 
+def masked_editable() raises:
+    var studio = Studio()
+    studio.add_pixel_layer(65,1)
+    studio.begin_pixels(1)
+    studio.planes[0].put(0,0,0x1020307F)
+    studio.planes[0].put(1,0,0x112233FF)
+    studio.planes[0].put(64,0,0xAABBCC80)
+    assert studio.commit_pixels()
+    studio.move_pixels(1,PixelOrigin(5,7))
+    var mask = PixelChannel(65,1,False)
+    mask.add(64,0,1)
+    var row = List[UInt32](length=64,fill=0)
+    row[0] = 128
+    mask.add_alpha(0,0,row)
+    studio.set_mask(1,LayerMask(ChannelRef(mask^)))
+    studio.add_pixel_layer(3,2)
+    studio.set_mask(2,LayerMask(ChannelRef(PixelChannel(3,2,False))))
+    studio.add_pixel_layer(1,1)
+    studio.add_pixel_layer(MAX_SIDE,MAX_SIDE)
+    var sparse = PixelChannel(MAX_SIDE,MAX_SIDE,True)
+    sparse.add(MAX_SIDE-64,MAX_SIDE-1,UInt64(1) << 63)
+    studio.set_mask(4,LayerMask(ChannelRef(sparse^),False))
+    # Undo focuses the edited layer. Keep that saved field fixed too.
+    studio.current_layer = 1
+    var text = encoded(studio,1,1)
+    var output = FileSink("moxi-drawing-masks.svg")
+    assert output.write(text.as_bytes()) == text.byte_length()
+    output.close()
+    var result = decoded(text,1)
+    ref book = result.studio
+    assert not book.cursor and book.pixel_count == 4 and book.pixel_bytes() == studio.pixel_bytes()
+    assert book.layers[1].origin == PixelOrigin(5,7)
+    assert book.planes[0].sample(1,0) == 0x112233FF
+    assert book.planes[0].mask.enabled and book.planes[0].mask.channel.coverage(0,0,0) == 128
+    assert book.planes[0].mask.channel.coverage(64,0,0) == 255
+    assert book.planes[1].mask.enabled and not book.planes[1].mask.channel.tiles()
+    assert not book.planes[2].mask.present()
+    assert book.planes[3].mask.present() and not book.planes[3].mask.enabled
+    assert book.planes[3].mask.channel.coverage(0,0,0) == 255
+    assert not book.planes[3].mask.channel.coverage(MAX_SIDE-1,MAX_SIDE-1,0)
+    assert encoded(book) == text
+    book.set_mask(1,LayerMask())
+    assert encoded(book) != text
+    book.undo()
+    assert encoded(book) == text
+    print("Editable masks, hidden source pixels, mask-only layers and disabled sparse mask passed")
+
+
 def mixed_editable() raises:
     var studio = Studio()
     studio.append_mark(Mark([InkVertex(2,3,1),InkVertex(32,20,5)],0xFF008080,0))
@@ -747,6 +797,7 @@ def main() raises:
     sized_exports()
     dual_paint()
     mixed_plain()
+    masked_editable()
     mixed_editable()
     roundtrips()
     failures()

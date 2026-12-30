@@ -3,9 +3,11 @@
 Keep projection and source separate. Hidden layers, out-of-page samples and
 RGB behind zero alpha belong to the model, never the visible PNGs.
 """
+from std.collections import Optional
+from .mask_runs import MaskWriter, MAX_FRAME, TILE_PREFIX
 from moxi.pixel_tiles import MAX_SIDE, TILE_SIDE, TILE_BYTES
 from .pixel_runs import write_tile, read_tiles, TILE_HEADER, RUN_HEADER, SAMPLES
-from .pixel_table import append_table, install_table, WITH_ORIGINS
+from .pixel_table import append_table, install_table, WITH_ORIGINS, MaskQueue
 from .studio import Studio, PIXEL_BUDGET
 from .archive import _unsigned
 
@@ -18,6 +20,9 @@ struct PlaneWriter(Movable):
     var keys: List[Int]
     var ends: List[Int]
     var plane: Int
+    var mask: Optional[MaskWriter]
+    var raw: Int
+    var frames: Int
     var tile: Int
     var data: List[UInt8]
     var colors: List[UInt32]
@@ -29,6 +34,9 @@ struct PlaneWriter(Movable):
         self.keys = List[Int]()
         self.ends = List[Int]()
         self.plane = 0
+        self.mask = None
+        self.raw = 0
+        self.frames = 0
         self.tile = 0
         self.index = 0
         self.data = List[UInt8]()
@@ -37,25 +45,35 @@ struct PlaneWriter(Movable):
         if studio.has_pixels():
             append_table(self.table,studio)
             self.colors = List[UInt32](length=TILE_SIDE,fill=0)
+            var free = PIXEL_BUDGET
             for i in range(studio.pixel_count):
                 ref plane = studio.planes[i]
-                if plane.tile_count() > PIXEL_BUDGET//TILE_BYTES-len(self.keys):
+                free -= plane.tile_count()*TILE_BYTES+plane.mask.payload_bytes()
+                if free < 0:
                     raise Error("Editable pixel budget exceeded")
                 var keys = plane.stored_keys()
                 sort(keys)
                 self.keys.extend(keys^)
-                self.ends.append(len(self.keys))
+                self.frames += plane.tile_count()+plane.mask.channel.tiles()
+                self.ends.append(self.frames)
 
     def pending(self) -> Bool:
-        return self.tile < len(self.keys)
+        return self.tile < self.frames
 
     def pack(mut self, studio: Studio) raises:
         while self.tile >= self.ends[self.plane]:
             self.plane += 1
         self.data.clear()
-        if not write_tile(studio.planes[self.plane],self.keys[self.tile],
-                          self.data,self.colors,_MAX_TILE,True):
+        ref source = studio.planes[self.plane]
+        var first = self.ends[self.plane-1] if self.plane else 0
+        if self.tile-first < source.mask.channel.tiles():
+            if self.tile == first:
+                self.mask = Optional(MaskWriter(source.mask))
+            self.mask.value().write(self.data,MAX_FRAME)
+            return
+        if not write_tile(source,self.keys[self.raw],self.data,self.colors,_MAX_TILE,True):
             raise Error("Empty editable tile")
+        self.raw += 1
 
     def measure(mut self, studio: Studio) raises -> Int:
         """Bound preflight work independently of the number of strokes."""
@@ -64,6 +82,8 @@ struct PlaneWriter(Movable):
             if not self.pending():
                 self.measured = True
                 self.plane = 0
+                self.raw = 0
+                self.mask = None
                 self.tile = 0
                 self.data.clear()
                 break
@@ -74,6 +94,7 @@ struct PlaneWriter(Movable):
 
 
 struct PlaneReader(Movable):
+    var masks: MaskQueue
     var counts: List[Int]
     var layer: Int
     var previous: Int
@@ -84,6 +105,7 @@ struct PlaneReader(Movable):
     var colors: List[UInt32]
 
     def __init__(out self):
+        self.masks = MaskQueue()
         self.counts = List[Int]()
         self.layer = 0
         self.previous = -1
@@ -94,7 +116,7 @@ struct PlaneReader(Movable):
         self.colors = List[UInt32]()
 
     def begin(mut self, mut studio: Studio, table: List[UInt8], clips: List[Int], payload: Int) raises:
-        self.counts = install_table(studio,table,0)
+        self.counts = install_table(studio,table,0,self.masks)
         self.colors = List[UInt32](length=TILE_SIDE,fill=0)
         var tiles = 0
         var moved = False
@@ -106,7 +128,9 @@ struct PlaneReader(Movable):
             tiles += self.counts[i]
         if not moved and table[0] == WITH_ORIGINS:
             raise Error("Redundant pixel origins")
-        if not tiles*(4+_MIN_TILE) <= payload <= tiles*(4+_MAX_TILE):
+        var low = tiles*(4+_MIN_TILE)+self.masks.frames*(4+TILE_PREFIX+1)
+        var high = tiles*(4+_MAX_TILE)+self.masks.frames*(4+MAX_FRAME)
+        if not low <= payload <= high:
             raise Error("Invalid editable tile count or size")
         self.remaining = payload
         self._skip()
@@ -115,20 +139,29 @@ struct PlaneReader(Movable):
         return self.layer < len(self.counts)
 
     def _skip(mut self) raises:
-        while self.pending() and not self.counts[self.layer]:
+        while self.pending() and not self.counts[self.layer] and not self.masks.pending(self.layer):
             self.layer += 1
             self.previous = -1
         if not self.pending() and self.remaining:
             raise Error("Unexpected trailing pixel data")
 
     def start(mut self, size: Int) raises:
-        if not _MIN_TILE <= size <= _MAX_TILE or size+4 > self.remaining:
+        var mask = self.masks.pending(self.layer)
+        var low = TILE_PREFIX+1 if mask else _MIN_TILE
+        var high = MAX_FRAME if mask else _MAX_TILE
+        if not low <= size <= high or size+4 > self.remaining:
             raise Error("Invalid editable tile length")
         self.size = size
         self.remaining -= size+4
         self.data.clear()
 
     def install(mut self, mut studio: Studio) raises:
+        if self.masks.pending(self.layer):
+            ref target = studio.planes[studio.layers[self.layer].plane]
+            self.masks.read(target,self.layer,self.data,0,1)
+            self.size = 0
+            self._skip()
+            return
         var address = Int(_unsigned(self.data,0,2))+Int(_unsigned(self.data,2,2))*(MAX_SIDE//TILE_SIDE)
         if address <= self.previous:
             raise Error("Unordered editable tiles")
