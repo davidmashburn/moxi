@@ -26,11 +26,13 @@ struct _MaskTile(Copyable, Movable):
     var bits: List[UInt64]
     var samples: List[UInt8]
     var total: Int
+    var partial: Int
 
     def __init__(out self):
         self.bits = List[UInt64](length=SIDE,fill=0)
         self.samples = List[UInt8]()
         self.total = 0
+        self.partial = 0
 
     def column_sums(self, x: Int, first: Int, last: Int) -> SIMD[DType.uint16,16]:
         """Sum sixteen adjacent columns of a fractional tile in parallel."""
@@ -52,13 +54,29 @@ struct _MaskTile(Copyable, Movable):
                     self.samples[y*SIDE+i] = UInt8((row >> UInt64(i)) & 1)*255
         self.bits = List[UInt64]()
 
+    def raise_sample(mut self, at: Int, value: UInt8):
+        var old = self.samples[at]
+        if value > old:
+            self.total += Int(value-old)
+            self.partial += Int(value != 255)-Int(old != 0)
+            self.samples[at] = value
+
+    def compact(mut self) -> Int:
+        """Union can fill the last fractional pixel. Reclaim its storage."""
+        if not len(self.samples) or self.partial:
+            return 0
+        self.bits = List[UInt64](length=SIDE,fill=0)
+        for j in range(SIDE*SIDE):
+            if self.samples[j]:
+                self.bits[j//SIDE] |= UInt64(1) << UInt64(j%SIDE)
+        self.samples = List[UInt8]()
+        return FRACTIONAL_UNITS-1
+
     def merge(mut self, y: Int, differences: UInt64):
         if len(self.samples):
             for i in range(SIDE):
                 if differences & (UInt64(1) << UInt64(i)):
-                    var at = y*SIDE+i
-                    self.total += 255-Int(self.samples[at])
-                    self.samples[at] = 255
+                    self.raise_sample(y*SIDE+i,255)
         else:
             self.total += Int(pop_count(differences & ~self.bits[y]))*255
             self.bits[y] |= differences
@@ -100,8 +118,13 @@ struct PixelChannel(Movable):
         if x%SIDE or not 0 <= x < self.width or not 0 <= y < self.height:
             raise Error("Invalid pixel channel row")
         var key = (y//SIDE)*STRIDE+x//SIDE
+        var clipped = differences & low_bits(min(SIDE,self.width-x))
+        if not clipped:
+            return
         self._ensure(key)
-        self._tiles[key].merge(y%SIDE,differences & low_bits(min(SIDE,self.width-x)))
+        ref tile = self._tiles[key]
+        tile.merge(y%SIDE,clipped)
+        self.units -= tile.compact()
 
     def add_alpha(mut self, x: Int, y: Int, pixels: List[UInt32]) raises:
         """Union a tile row of raw alpha into a transparent-based channel."""
@@ -126,7 +149,10 @@ struct PixelChannel(Movable):
             elif a:
                 var cost = FRACTIONAL_UNITS
                 if key in self._tiles:
-                    cost = 0 if len(self._tiles[key].samples) else FRACTIONAL_UNITS-1
+                    ref existing = self._tiles[key]
+                    if not len(existing.samples) and existing.bits[y%SIDE] & (UInt64(1) << UInt64(i)):
+                        continue
+                    cost = 0 if len(existing.samples) else FRACTIONAL_UNITS-1
                 if self.units+cost > MAX_CHANNEL_TILES:
                     return False
                 self._ensure(key)
@@ -137,9 +163,8 @@ struct PixelChannel(Movable):
                 for j in range(n):
                     var at = (y%SIDE)*SIDE+j
                     var value = UInt8((pixels[j] & 255) ^ base)
-                    if value > tile.samples[at]:
-                        tile.total += Int(value-tile.samples[at])
-                        tile.samples[at] = value
+                    tile.raise_sample(at,value)
+                self.units -= tile.compact()
                 return True
         if bits and self.units >= MAX_CHANNEL_TILES and key not in self._tiles:
             return False
