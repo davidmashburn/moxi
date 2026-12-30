@@ -66,6 +66,15 @@ struct Export(Movable):
         if self.editable:
             ref plan = self.editable.value()[]
             ref encoder = plan.encoder
+            if studio.has_pixels():
+                if encoder.phase == DrawingSvgPhase.PROJECTION:
+                    var layer = min(encoder.projection.vectors.layer+1,len(studio.layers))
+                    return String("Sizing layer " if plan.measuring() else "Saving layer ",
+                                  layer, " of ", len(studio.layers))
+                if not encoder.images.measured or encoder.images.pending():
+                    var label = String("Checking tiles " if not encoder.images.measured else
+                                       "Sizing tiles " if plan.measuring() else "Saving tiles ")
+                    return String(label,encoder.images.tile," of ",len(encoder.images.keys))
             var position = encoder.scan
             if encoder.phase == DrawingSvgPhase.PROJECTION:
                 position = encoder.projection.vectors.position

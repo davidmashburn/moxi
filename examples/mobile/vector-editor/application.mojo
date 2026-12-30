@@ -1871,7 +1871,7 @@ struct App(h.HostedApp):
         var row = panel.row
         var y = panel.top+8
         var step = row+panel.gap
-        var vectors_only = not self.studio.has_pixels()
+        var mixed = self.studio.has_pixels()
         var ready = idle and self.studio.has_visible_art()
         h.rect(left-8, panel.top, rail+16, panel.height, 12, CHROME)
         h.button(COPY, left, y, rail, row,
@@ -1884,8 +1884,8 @@ struct App(h.HostedApp):
         h.button(IMPORT, left+half, y+step, half-6, row, "Open artwork", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(IMPORT, can_switch, False)
         h.button(EDITABLE, left, y+2*step, rail, row,
-                 "Save editable SVG · includes hidden layers" if vectors_only else "Editable SVG · vector layers only", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
-        h.control_state(EDITABLE, vectors_only and idle, False)
+                 "Save editable SVG · keeps hidden data" if mixed else "Save editable SVG · includes hidden layers", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
+        h.control_state(EDITABLE, idle, False)
         var live = len(self.studio.marks)-self.studio.hidden_count
         # Count live artwork across all layers, including hidden layers.
         var layers = len(self.studio.layers)
@@ -1893,6 +1893,11 @@ struct App(h.HostedApp):
         if self.journal.status != log.WAITING:
             counts = String(live, " mark" if live == 1 else " marks", " · ",
                             layers, " layer" if layers == 1 else " layers")
+            if mixed:
+                if rail >= 500:
+                    counts += " · Includes hidden and off-page pixels"
+                else:
+                    counts = "Includes off-page pixels"
         h.text(5, left+4, y+3*step, rail-96, row/2, counts, 12, color=PAPER)
         h.text(6, left+4, y+3*step+row/2, rail-96, row/2,
                room.journal_label(self.journal.remaining(), self.journal.status), 12, color=PAPER)
@@ -4481,9 +4486,6 @@ struct App(h.HostedApp):
             self.raster.scale = 1 if self.raster.scale == 4 else 2*self.raster.scale
             return
         self.file_menu = False
-        if id == EDITABLE and self.studio.has_pixels():
-            self.status = "Editable SVG · vector layers only"
-            return
         if id == COPY:
             if (self.journal.status != log.WAITING and self.journal.status != log.SAVING
                     and not self.export_job.active() and not self.raster.active()):
