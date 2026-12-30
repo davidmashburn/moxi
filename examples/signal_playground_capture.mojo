@@ -1,12 +1,13 @@
 """Exercise the real interaction model and export its native Metal frames."""
 
-from std.ffi import external_call
+from moxi import wavetable
 from std.math import abs
-from moxi import MacOSMetalRenderer, Point, Rect, test_check
+from moxi.desktop import AcceleratedRenderer
+from moxi import Point, Rect, test_check
 from signal_playground_model import SignalPlayground
 
 
-def capture(mut renderer: MacOSMetalRenderer, model: SignalPlayground, name: String) raises:
+def capture(mut renderer: AcceleratedRenderer, model: SignalPlayground, name: String) raises:
     var scene = model.scene(Rect(0.0, 0.0, 1080.0, 760.0))
     renderer.render_scene(scene)
     test_check(renderer.fallback_command_count() == 0)
@@ -15,16 +16,15 @@ def capture(mut renderer: MacOSMetalRenderer, model: SignalPlayground, name: Str
     for index in range(128):
         test_check(abs(model.samples[index]) <= 1.00001)
         mean += model.samples[index] / 128.0
-        external_call["signal_audio_set_sample", NoneType](Int32(index), model.samples[index])
     test_check(abs(mean) < 0.00001)
-    external_call["signal_audio_commit", NoneType]()
+    wavetable.publish(model.samples)
     var path = String("artifacts/signal-playground/", name, ".wav")
-    test_check(external_call["signal_audio_write_wav", Int32](path.as_c_string_span().ptr()) != 0)
+    test_check(wavetable.write_wav(path))
     print(name, " fundamental=", model.harmonics[0], " second=", model.harmonics[1], " third=", model.harmonics[2])
 
 
 def main() raises:
-    var renderer = MacOSMetalRenderer(1080, 760)
+    var renderer = AcceleratedRenderer(1080, 760)
     test_check(renderer.is_ready())
     var model = SignalPlayground()
     var bounds = Rect(0.0, 0.0, 1080.0, 760.0)

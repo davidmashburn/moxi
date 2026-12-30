@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unset SDKROOT DERIVED_FILE_DIR ARCHS IPHONEOS_DEPLOYMENT_TARGET
+python3 scripts/check_app_boundary.py
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+# Mojo can elide plain assert checks in release builds. Enable them for every
+# contract program. Keep the final C ABI exercise on the shipping configuration.
+flags=(-std=c11 -Wall -Wextra -Werror -O2)
+cc "${flags[@]}" -D_POSIX_C_SOURCE=200809L -pthread -Inative/hosts tests/android_host_storage.c \
+  native/android/hosted/storage.c native/hosts/moxi_ink_{journal,quota}.c -o "$build/android-storage"
+"$build/android-storage"
+if [[ $(uname -s) == Darwin ]]; then
+  cc "${flags[@]}" -Inative/hosts tests/host_preferences.c native/hosts/moxi_host_preferences.c \
+    -framework CoreFoundation -o "$build/moxi-test-preferences"
+  "$build/moxi-test-preferences"
+  cc "${flags[@]}" -Inative/hosts tests/vector_gradient.c native/hosts/moxi_host_scene.c \
+    -framework CoreGraphics -o "$build/gradient-host"
+  "$build/gradient-host"
+fi
+cc "${flags[@]}" tests/vector_input_sequence.c -o "$build/input"
+"$build/input"
+cc "${flags[@]}" tests/vector_ink_commands.c -o "$build/commands"
+"$build/commands"
+mojo build -D ASSERT=all -I src examples/vector_editor/ordinary_check.mojo -o "$build/ordinary"
+"$build/ordinary"
+if [[ $(uname -s) == Darwin ]]; then
+  if [[ $(uname -m) == arm64 ]] && xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+    sdk=$(xcrun --sdk macosx --show-sdk-path)
+    xcrun --sdk macosx clang -target arm64-apple-ios15.0-macabi \
+      -isystem "$sdk/System/iOSSupport/usr/include" \
+      -iframework "$sdk/System/iOSSupport/System/Library/Frameworks" \
+      -fobjc-arc -fblocks -Wall -Wextra -Werror \
+      native/ios/MoxiInkCommands.m tests/vector_ink_commands.m \
+      -framework UIKit -framework Foundation -o "$build/keycommands"
+    "$build/keycommands"
+  fi
+  cc "${flags[@]}" -DCGBitmapContextCreate=test_create_bitmap \
+    -DCGBitmapContextCreateImage=test_create_snapshot \
+    -c native/hosts/moxi_ink_cache.c -o "$build/cache.o"
+  cc "${flags[@]}" -DMOXI_TEST_CACHE_ALLOCATION tests/vector_ink_cache.c "$build/cache.o" \
+    -framework CoreGraphics -o "$build/cache"
+  "$build/cache"
+  clang -std=gnu17 -O2 -Wall -Wextra -Werror -fobjc-arc tests/vector_export_stream.m \
+    native/ios/MoxiExportStream.m -framework Foundation -o "$build/export"
+  "$build/export"
+  clang -std=gnu17 -O2 -Wall -Wextra -Werror -fobjc-arc tests/vector_ink_raster.m \
+    native/ios/MoxiInkRaster.m -framework Foundation -framework CoreGraphics -framework ImageIO -lz -o "$build/raster"
+  "$build/raster"
+  clang "${flags[@]}" -DMOXI_INK_JOURNAL_TESTING -c native/hosts/moxi_ink_journal.c -o "$build/log.o"
+  clang -O2 -fobjc-arc -fblocks -Wall -Wextra -Werror -DMOXI_INK_LIBRARY_TESTING -DMOXI_INK_JOURNAL_TESTING \
+    native/ios/MoxiInkLibrary.m tests/vector_ink_library.m "$build/log.o" -framework Foundation -lz -o "$build/library"
+  "$build/library"
+  clang -O2 -fobjc-arc -fblocks -Wall -Wextra -Werror \
+    tests/vector_ink_journal_host_bench.m native/hosts/moxi_ink_quota.c "$build/log.o" \
+    -framework Foundation -framework CoreFoundation -lz -lm -o "$build/reader"
+  mkdir "$build/quota-fixtures"
+  clang -O2 -fobjc-arc -fblocks -Wall -Wextra -Werror -DMOXI_INK_JOURNAL_TESTING -DNS_BLOCK_ASSERTIONS \
+    tests/vector_ink_quota.m native/hosts/moxi_ink_quota.c "$build/log.o" \
+    -framework Foundation -framework CoreFoundation -o "$build/quota"
+  "$build/quota" "$build/quota-fixtures"
+  "$build/reader" 100000
+  "$build/reader" 10000 giant
+  "$build/reader" 10000 torn
+  objc=(-fobjc-arc -fmodules -Wall -Wextra -Werror)
+  clang "${objc[@]}" -c native/ios/MoxiSVGImport.m -o "$build/svg_import.o"
+  clang "${objc[@]}" tests/vector_svg_import.m "$build/svg_import.o" -framework Foundation -o "$build/xml"
+  "$build/xml"
+  clang "${objc[@]}" -DMOXI_SVG_IMPORT_NO_MAIN -c tests/vector_svg_import.m -o "$build/svg_test.o"
+  mojo build -D ASSERT=all -I src -Xlinker "$build/svg_import.o" -Xlinker "$build/svg_test.o" \
+    -Xlinker -framework -Xlinker Foundation examples/vector_editor/svg_import_check.mojo -o "$build/paths"
+  "$build/paths"
+  if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
+    python3 examples/vector_editor/svg_import_validate.py "$build/ordinary" --fixture examples/vector_editor/fixtures/moth.svg --fixture-paths 19
+    python3 examples/vector_editor/svg_import_validate.py "$build/ordinary" --fixture examples/vector_editor/fixtures/marigold.svg --fixture-only --fixture-paths 43
+  fi
+fi
+cc "${flags[@]}" -DMOXI_INK_JOURNAL_TESTING tests/vector_ink_journal.c \
+  native/hosts/moxi_ink_journal.c -o "$build/journal"
+"$build/journal"
+cc "${flags[@]}" tests/vector_svg_stream.c -c -o "$build/sink.o"
+mojo build -D ASSERT=all -I src examples/vector_editor/svg_stream_check.mojo -Xlinker "$build/sink.o" -o "$build/stream"
+"$build/stream"
+mojo build -D ASSERT=all -I src examples/vector_editor/drawing_svg_check.mojo -o "$build/drawing_svg"
+(cd "$build" && ./drawing_svg)
+"$build/drawing_svg" --load examples/vector_editor/fixtures/marigold.ink.svg | grep -Fx 'loaded 43'
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/space_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/selection_set_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/arrange_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/dashes_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/ink_wire_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/packed_copy_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/profile_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/width_detail_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/local_width_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/widths_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/compound_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/knife_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/erase_fill_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_wire_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pixel_copy_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/mixed_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/pixel_brush_check.mojo
+python3 tests/deflate_fixtures.py "$build/zlib.bin"
+mojo run -D ASSERT=all -I src examples/vector_editor/inflate_check.mojo "$build/zlib.bin"
+python3 tests/png_fixtures.py "$build/png.bin"
+mojo run -D ASSERT=all -I src examples/vector_editor/png_check.mojo "$build/png.bin"
+mojo run -D ASSERT=all -I src examples/vector_editor/pixel_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/bucket_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/ribbon_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/stamps_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/along_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/lettering_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/spiral_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/arcs_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/camera_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/cut_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/trim_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/behind_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/eyedropper_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/blend_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/recent_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/pencil_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/sketch_shape_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/faces_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/curve_mix_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/boolean_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/contours_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/points_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/reshape_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/refit_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/paint_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/gradient_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/bend_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/inside_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/transfer_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/layer_order_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/stack_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/simplify_ink_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/warp_ink_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/edge_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/distort_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/warp_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/redraw_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/outline_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/symmetry_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/markers_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/blob_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/stroke_style_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/parallel_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/offset_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/corners_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/simplify_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/color_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/replica_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/erase_scan_check.mojo
+mojo run -D ASSERT=all -I src tests/host_copy_slice.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/same_paint_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/tilt_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/favorites_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/ruler_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/response_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/snap_check.mojo
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/trace_copy_check.mojo
+mojo build -D ASSERT=all -I src examples/vector_editor/smooth_check.mojo -o "$build/smooth"
+if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
+  validator="$PWD/examples/vector_editor/smooth_validate.py"
+  (cd "$build" && ./smooth --export && python3 "$validator")
+else
+  "$build/smooth"
+fi
+mojo build -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/transform_check.mojo -o "$build/turn"
+if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
+  validator="$PWD/examples/vector_editor/transform_validate.py"
+  (cd "$build" && ./turn --export && python3 "$validator")
+else
+  "$build/turn"
+fi
+mojo build -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/radial_check.mojo -o "$build/radial"
+if [[ "${MOXI_VECTOR_INKSCAPE:-0}" == 1 ]]; then
+  validator="$PWD/examples/vector_editor/radial_validate.py"
+  (cd "$build" && ./radial --export && python3 "$validator")
+else
+  "$build/radial"
+fi
+for check in visibility lasso; do
+  mojo build -D ASSERT=all -I src -I examples/vector_editor "examples/vector_editor/${check}_check.mojo" -o "$build/$check"
+  "$build/$check" --contracts
+done
+for check in ink reduce curve_storage archive pick curve fill bezier shapes; do
+  mojo run -D ASSERT=all -I src "examples/vector_editor/${check}_check.mojo"
+done
+mojo build -D ASSERT=all -I src examples/vector_editor/svg_ink_check.mojo -o "$build/svg_ink"
+"$build/svg_ink" --bench
+mojo run -D ASSERT=all -I src examples/vector_editor/layer_slots_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/mark_storage_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/studio_check.mojo > "$build/studio.svg"
+python3 - "$build/studio.svg" <<'PY'
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+paths = root.findall('{http://www.w3.org/2000/svg}path')
+assert len(paths) == 3
+assert paths[0].get('stroke-linecap') == 'round'
+assert '999.0 999.0' not in paths[1].get('d')
+assert paths[2].get('d').startswith('M41.0 44.0')
+print('Studio history and SVG structure passed')
+PY
+mojo build -I src -I examples/mobile/vector-editor -I examples/mobile --emit object \
+  native/hosts/portable_app.mojo -o "$build/app.o"
+cc "${flags[@]}" -DMOXI_TEST_VECTOR_EDITOR=1 tests/mobile_app_abi.c \
+  tests/host_file_export_host.c native/hosts/mojo_apple_runtime.c tests/mobile_ios_stubs.c \
+  "$build/app.o" -lm -o "$build/abi"
+"$build/abi"

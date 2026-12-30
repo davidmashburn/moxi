@@ -2,19 +2,17 @@
 from moxi.layout_workbench import LayoutWorkbench
 from moxi.layout_workbench_replay import WorkbenchController, layout_workbench_chart
 from moxi.frame import submit_frame
-from moxi.native_frame import NativeFrameRenderer
-from moxi.native_clipboard import NativeClipboard
-from moxi.native_window import NativeWindow
+from moxi.desktop import DesktopFrameRenderer, DesktopClipboard, DesktopWindow
 from moxi.window import WindowConfig
 from moxi.event import NONE_KIND
 
 
-def run_layout_workbench[backend_kind: Int, invert_scroll_y: Bool = False]() raises:
+def run_layout_workbench() raises:
     var screen = LayoutWorkbench()
     var controller = WorkbenchController()
-    var clipboard = NativeClipboard()
-    var window = NativeWindow[backend_kind, invert_scroll_y]()
-    var renderer = NativeFrameRenderer[backend_kind]()
+    var clipboard = DesktopClipboard()
+    var window = DesktopWindow()
+    var renderer = DesktopFrameRenderer()
     var config = WindowConfig("Moxi · Composed layout workbench",1100,800)
     config.set_min_size(500,760)
     window.open(config)

@@ -3,6 +3,26 @@
 Use this guide for the implemented architecture, including the stable 0.5
 contracts and later experimental work. [SPEC.md](SPEC.md) records the longer-term design.
 
+## Application boundary
+
+Applications exercise Moxi's cross-platform core. When a feature needs new
+platform support, add a reusable capability to Moxi and implement its platform
+details in shared backends. Keep the application portable, including its UI
+declarations, commands and document policy. This applies to examples and demos
+too. See the [repository rule](AGENTS.md).
+
+For example, Ink declares shortcuts and requests document operations through
+[app_host](src/moxi/app_host.mojo) and [host_documents](src/moxi/host_documents.mojo).
+The [host adapter](native/hosts/portable_app.mojo) translates callbacks and
+borrows native resources. Shared presenters handle key dispatch, system artwork,
+file access and memory pressure. A [recording host](tests/mobile_app_abi.c)
+exercises the same application without a platform UI.
+
+Run `python3 scripts/check_app_boundary.py` for hosted apps and the vector
+package. It catches common violations in source and checks the Apple artwork
+mapping. Review is still needed for indirect dependencies, application policy
+in backends and applications outside those directories.
+
 ## Packages
 
 The core package, [`moxi`](src/moxi/), owns views, layout, runtime, scene

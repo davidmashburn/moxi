@@ -4,15 +4,15 @@ from moxi.event import (
     DRAG_BEGIN_KIND, DRAG_UPDATE_KIND, DROP_KIND, FOCUS_KIND, NONE_KIND,
     POINTER_CANCEL_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND,
 )
-from std.ffi import external_call
+from moxi import desktop_replay
 from std.sys import argv
 from moxi import App, PlotSelection, Point, Rect, WindowConfig
-from moxi.macos import MacOSCanvasSceneRenderer, MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopCanvasSceneRenderer, DesktopRenderer, DesktopWindow
 from moxi_plot import PlotDataTable, PlotView, altair_plot_theme
 from linked import assay_spec, configure_assay
 
 
-def drain(mut app: App[PlotView], mut window: MacOSWindow) raises -> String:
+def drain(mut app: App[PlotView], mut window: DesktopWindow) raises -> String:
     var trace = String()
     window.pump()
     var event = window.poll_event()
@@ -64,10 +64,10 @@ def main() raises:
     var bounds = Rect(0, 0, width, height)
     var app = App(PlotView(assay_spec(theme, 0), data, bounds, theme=theme), bounds)
     configure_assay(app.component.runtime, PlotSelection())
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     window.open(WindowConfig("Moxi | Assay response by dose", width, height))
-    var renderer = MacOSRenderer(present_on_end_frame=False, canvas_placeholders=False)
-    var canvas = MacOSCanvasSceneRenderer()
+    var renderer = DesktopRenderer(present_on_end_frame=False, canvas_placeholders=False)
+    var canvas = DesktopCanvasSceneRenderer()
     canvas.set_clip(bounds)
     _ = drain(app, window)
     var cancel_return = getenv("MOXI_CANCEL_RETURN", "") == "1"
@@ -143,24 +143,24 @@ def main() raises:
     for step in steps:
         var trace = String()
         if held and (step.at.x != last.x or step.at.y != last.y):
-            external_call["moxi_replay_pointer", NoneType](Int32(DRAG_UPDATE_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(1))
+            desktop_replay.pointer(Int32(DRAG_UPDATE_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(1))
             trace += drain(app, window)
         last = step.at
         if step.down:
             held = True
-            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_DOWN_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
+            desktop_replay.pointer(Int32(POINTER_DOWN_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
             trace += drain(app, window)
         if cancel_return and step.name == "return-away":
             # The replay host routes focus loss through windowDidResignKey.
             # Still send the physical return and up. The host should ignore
             # both after dispatching pointer cancellation.
-            external_call["moxi_replay_inject", NoneType](
+            desktop_replay.inject(
                 Int32(FOCUS_KIND), step.at.x, step.at.y, Int32(0), Int32(0)
             )
             trace += drain(app, window)
         if step.up:
             held = False
-            external_call["moxi_replay_pointer", NoneType](Int32(POINTER_UP_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
+            desktop_replay.pointer(Int32(POINTER_UP_KIND), step.at.x, step.at.y, Int32(step.shift), Int32(step.count))
             trace += drain(app, window)
         app.render(renderer)
         canvas.render_scene(app.component.build_scene())
@@ -169,7 +169,7 @@ def main() raises:
         var capture_dir = getenv("MOXI_COHORT_CAPTURE", "")
         if capture_dir:
             var destination = capture_dir + "/" + filename
-            if not external_call["moxi_replay_capture", Int32](destination.as_c_string_span().ptr()):
+            if not desktop_replay.capture(destination):
                 abort("Frame capture failed")
         var selection = app.component.runtime.selection()
         var keys = String("[")

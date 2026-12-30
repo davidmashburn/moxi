@@ -1,8 +1,9 @@
 """Scoped native regression for full coefficients and allowed-length metadata."""
-from std.ffi import external_call
+from moxi import desktop_replay
+from moxi import desktop_frame
 from moxi import App, Point, Rect
 from moxi.scene import SCENE_TEXT
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer
 from screen import InvestigationScreen, NAME_ID, HYPOTHESIS_ID, MODE_ID, C0_ID, C1_ID, C2_ID, QUADRATIC_ID, APPLY_ID, COMPARE_ID, SAVE_ID, REOPEN_ID, REFIT_ID, INTERNALS_ID, FIT_CANVAS_ID, RESIDUAL_CANVAS_ID
 from model import ModelKind, MembershipMode
 from panel import panel_json
@@ -28,7 +29,7 @@ def layout_fits(app: App[InvestigationScreen]) raises -> Bool:
         if child.id != C0_ID and child.id != C1_ID and child.id != C2_ID:
             continue
         var text = child.text
-        var needed = external_call["moxi_window_text_width", Float32](text.as_c_string_span().ptr(), child.style.font_size) + 24
+        var needed = desktop_frame.text_width(text, child.style.font_size) + 24
         var bounds = child.bounds
         var visible = bounds.width >= needed
         fits = fits and visible
@@ -57,7 +58,7 @@ def layout_fits(app: App[InvestigationScreen]) raises -> Bool:
     if app.component.panel_open:
         for text in [app.component.model.name, app.component.model.hypothesis, "Mode: " + app.component.model.mode.value]:
             var label = text
-            var visible = external_call["moxi_replay_label_fits", Int32](label.as_c_string_span().ptr()) != 0
+            var visible = desktop_replay.label_fits(label) != 0
             print("LABEL", text.count_codepoints(), "characters; all native glyphs fit", visible)
             fits = fits and visible
         var previous = app.view.bounds_for(3)
@@ -76,11 +77,11 @@ def layout_fits(app: App[InvestigationScreen]) raises -> Bool:
     return fits
 
 
-def capture_sizes(mut app: App[InvestigationScreen], mut window: MacOSWindow, mut renderer: MacOSRenderer, mut plots: MacOSCanvasSceneRenderer, prefix: String) raises -> Bool:
+def capture_sizes(mut app: App[InvestigationScreen], mut window: DesktopWindow, mut renderer: DesktopRenderer, mut plots: DesktopCanvasSceneRenderer, prefix: String) raises -> Bool:
     var fits = True
     for width in [980, 1140]:
         var height = 800 if width == 980 else 860
-        external_call["moxi_replay_resize", NoneType](Float32(width), Float32(height))
+        desktop_replay.resize(Float32(width), Float32(height))
         drain(app, window, renderer, plots)
         check(app.root_bounds.width == Float32(width) and app.root_bounds.height == Float32(height), "Actual native content size matches regression viewport")
         print("VIEW", prefix, width, height)
@@ -98,7 +99,7 @@ def check_edited(app: App[InvestigationScreen]) raises:
     check(model.name == wide_text(64) and model.hypothesis == wide_text(140), "Maximum-length name and hypothesis survive without truncation")
 
 
-def replay_layout(mut app: App[InvestigationScreen], mut window: MacOSWindow, mut renderer: MacOSRenderer, mut plots: MacOSCanvasSceneRenderer, reopen: Bool) raises:
+def replay_layout(mut app: App[InvestigationScreen], mut window: DesktopWindow, mut renderer: DesktopRenderer, mut plots: DesktopCanvasSceneRenderer, reopen: Bool) raises:
     check(not app.component.model.fitted and len(app.component.model.members) == 0, "Normal entry creates fresh investigation")
     if reopen:
         click(app, window, renderer, plots, REOPEN_ID)
@@ -124,7 +125,7 @@ def replay_layout(mut app: App[InvestigationScreen], mut window: MacOSWindow, mu
     var fits = capture_sizes(app, window, renderer, plots, "linear")
     click(app, window, renderer, plots, QUADRATIC_ID)
     # Native editing at the minimum size, not only after widening the window.
-    external_call["moxi_replay_resize", NoneType](Float32(980), Float32(800))
+    desktop_replay.resize(Float32(980), Float32(800))
     drain(app, window, renderer, plots)
     before = panel_json(app.component.model)
     edit(app, window, renderer, plots, C2_ID, "oops")
@@ -133,7 +134,7 @@ def replay_layout(mut app: App[InvestigationScreen], mut window: MacOSWindow, mu
     edit(app, window, renderer, plots, C0_ID, EDITED_C0)
     edit(app, window, renderer, plots, C1_ID, "16.123456789012345")
     var replacement = String("4")
-    external_call["moxi_replay_edit_last_character", NoneType](replacement.as_c_string_span().ptr())
+    desktop_replay.edit_last_character(replacement)
     drain(app, window, renderer, plots)
     check(app.component.c1_input.text == EDITED_C1, "Native field editor navigates to the end, deletes and inserts the final digit")
     edit(app, window, renderer, plots, C2_ID, EDITED_C2)
@@ -142,11 +143,11 @@ def replay_layout(mut app: App[InvestigationScreen], mut window: MacOSWindow, mu
     edit(app, window, renderer, plots, NAME_ID, wide_text(64))
     edit(app, window, renderer, plots, HYPOTHESIS_ID, wide_text(140))
     replacement = "Z"
-    external_call["moxi_replay_edit_last_character", NoneType](replacement.as_c_string_span().ptr())
+    desktop_replay.edit_last_character(replacement)
     drain(app, window, renderer, plots)
     check(app.component.hypothesis_input.text == wide_text(139) + "Z", "The end of a maximum-length hypothesis remains normally editable")
     replacement = "W"
-    external_call["moxi_replay_edit_last_character", NoneType](replacement.as_c_string_span().ptr())
+    desktop_replay.edit_last_character(replacement)
     drain(app, window, renderer, plots)
     click(app, window, renderer, plots, APPLY_ID)
     check_edited(app)
@@ -155,7 +156,7 @@ def replay_layout(mut app: App[InvestigationScreen], mut window: MacOSWindow, mu
     before = panel_json(app.component.model)
     click(app, window, renderer, plots, APPLY_ID)
     check(panel_json(app.component.model) == before, "No-op Apply at larger size preserves all edited coefficients")
-    external_call["moxi_replay_resize", NoneType](Float32(980), Float32(800))
+    desktop_replay.resize(Float32(980), Float32(800))
     drain(app, window, renderer, plots)
     click(app, window, renderer, plots, SAVE_ID)
     check(app.component.panel_open and app.component.status.startswith("Saved fixed panel"), "Native Save writes the fixed panel")

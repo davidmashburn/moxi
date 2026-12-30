@@ -136,7 +136,7 @@ def backend_capabilities(kind: Int) -> BackendCapabilities:
     if kind == BACKEND_ANDROID:
         return BackendCapabilities(
             BACKEND_ANDROID,
-            "Android surface + GPU",
+            "Android Canvas",
             False,
             False,
             False,
@@ -146,12 +146,12 @@ def backend_capabilities(kind: Int) -> BackendCapabilities:
             False,
             True,
             False,
-            "Portable Android surface/input bridge is shipped; native SDK host is unavailable.",
+            "Native Android Canvas hosts portable applications. The desktop renderer is unavailable.",
         )
     if kind == BACKEND_WEB:
         return BackendCapabilities(
             BACKEND_WEB,
-            "Web Canvas/WebGPU",
+            "Web Canvas",
             False,
             False,
             False,
@@ -161,7 +161,7 @@ def backend_capabilities(kind: Int) -> BackendCapabilities:
             False,
             True,
             False,
-            "Portable browser event/SVG bridge is shipped; native browser host is unavailable.",
+            "The browser runs hosted applications through WebAssembly and Canvas 2D.",
         )
     return BackendCapabilities(
         BACKEND_HEADLESS,

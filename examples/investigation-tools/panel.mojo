@@ -1,5 +1,5 @@
 """Versioned fixed controls and stable targets, never serialized live components."""
-from std.ffi import external_call
+from moxi import local_files
 from moxi.json import json_quote, json_char, json_document_is_valid, json_skip_whitespace, json_parse_number
 from model import Investigation, MembershipMode, ModelKind, FixtureState, FIXTURE_ID, TARGET_ID, PANEL_CONTROLS
 
@@ -170,7 +170,7 @@ def parse_panel(text: String) raises -> Investigation:
 def save_panel(path: String, model: Investigation) raises:
     var contents = panel_json(model)
     var filename = path
-    if external_call["moxi_file_write_utf8_atomic", Int32](filename.as_c_string_span().ptr(), contents.as_c_string_span().ptr()) == 0:
+    if local_files.write_atomic(filename, contents) == 0:
         raise Error("Could not save panel; previous file was preserved")
 
 

@@ -24,3 +24,11 @@ The desktop Mojo package and platform host artifacts have separate build targets
 `scripts/host_check.sh` checks the mobile artifacts when their SDKs are available
 and runs the web host under Node. The iOS simulator target cross-compiles a
 selected Mojo application object and links it into the UIKit executable.
+
+## Small app preferences
+
+`moxi.host_preferences.read(key)` and `write(key, data)` exchange opaque byte lists for numeric keys 0–31, up to 256 bytes each. Reading a missing key returns an empty list. Writing an empty list removes the key. A failed or oversized operation raises. Use these calls on explicit settings actions, outside paint and pointer loops. Each app owns its key allocation and payload version.
+
+Use `read_preset(slot)` and `write_preset(slot, data)` for larger, optional tool presets. Slots 0–3 map to separate host keys 64–67 and accept up to 64 KiB each. Read on demand. Replacing a preset may require temporary encoding space and local quota. Retain original artwork separately.
+
+Preferences are app-wide on the device, scoped by app name and origin on the web. Each slot is replaced independently. Another window can change a value, so read again before use. A successful write acknowledges acceptance by the local settings service. Native hosts may flush asynchronously and browser data may be evicted. Keep documents, undo records and secrets out of preferences. The Apple adapter uses Core Foundation, Android uses private shared preferences, and the canvas host uses local storage.

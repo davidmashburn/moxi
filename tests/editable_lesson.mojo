@@ -4,6 +4,7 @@ from moxi import Rect, Scene, SoftwareSceneRenderer
 from editable_showcase import EditableShowcase
 from moxi_demo.editable_catalog import EditableHostedDemo
 from moxi_demo.editable_lesson import (
+    EDITABLE_CANVAS_ID,
     EDITABLE_SCENE_BANNER,
     editable_portable_body,
     editable_showcase_scene,
@@ -20,7 +21,9 @@ def main() raises:
     var bounds = Rect(0.0, 0.0, 640.0, 360.0)
     var desktop = EditableShowcase().scene(bounds)
     var hosted = EditableHostedDemo()
-    var portable = hosted.scene(bounds, 3)
+    var portable = hosted.scene(bounds, EDITABLE_CANVAS_ID)
+    assert_equal(hosted.scene(bounds, -1).count(), 0)
+    assert_true("Run" not in EDITABLE_SCENE_BANNER)
     var shared = editable_showcase_scene(bounds, EDITABLE_SCENE_BANNER)
     assert_equal(desktop.count(), portable.count())
     assert_equal(desktop.count(), shared.count())

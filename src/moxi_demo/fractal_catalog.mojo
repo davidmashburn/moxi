@@ -23,6 +23,15 @@ struct FractalHostedDemo(HostedSceneState, FrameAnimatable):
     def update(mut self, event: Event, view: ColumnView) -> Bool:
         return self.fractal.update(event, view)
 
+    def clipboard_copy(mut self, target: Int, view: ColumnView) -> String:
+        return self.fractal.clipboard_copy(target, view)
+
+    def clipboard_cut(mut self, target: Int, view: ColumnView) -> String:
+        return self.fractal.clipboard_cut(target, view)
+
+    def clipboard_paste(mut self, target: Int, text: String, view: ColumnView) -> Bool:
+        return self.fractal.clipboard_paste(target, text, view)
+
     def scene(mut self, bounds: Rect, canvas_id: Int) -> Scene:
         _ = canvas_id
         app_host.set_canvas_captures_pan(True)

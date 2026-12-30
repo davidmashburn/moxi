@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moxi</title>
+<style>
+body{margin:0;overflow:hidden;background:#202428;color:white;font:16px system-ui;user-select:none}
+canvas{position:fixed;inset:0;display:block;width:100vw;height:100dvh;touch-action:none}
+#overlay>*{position:absolute;border:none;padding:0;display:grid;place-items:center;overflow:hidden;white-space:nowrap;font:600 13px system-ui;touch-action:manipulation}
+button{cursor:pointer}button:active{filter:brightness(.82)}button:disabled{opacity:.46;cursor:default}
+#overlay .icon{font:22px system-ui}
+#overlay span{pointer-events:none;color:transparent}
+dialog{border:0;border-radius:15px;max-height:75vh;min-width:240px}
+dialog button{display:block;padding:12px;width:100%;margin:5px 0;border:0;border-radius:8px}
+#notice{position:fixed;bottom:10%;left:10%;right:10%;padding:12px;background:#552829;border-radius:10px;pointer-events:none}
+</style>
+<canvas aria-label="Drawing canvas"></canvas><div id="overlay"></div>
+<dialog></dialog><input type="file" accept=".svg,image/svg+xml,.png,image/png" hidden>
+<div id="notice" role="alert" hidden></div>
+<script type="module">
+const appName = /*APP*/;
+const source = /*MODULE*/;
+/*HOST*/
+</script>

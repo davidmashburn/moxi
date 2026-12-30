@@ -1,7 +1,7 @@
 """Nonblocking bridge shared by the native demo host and its regression check."""
 
 from moxi import App, Rect
-from moxi.macos import MacOSLiveEditor, MacOSLiveScript, LiveBuildStatus
+from moxi.desktop import DesktopLiveEditor, DesktopLiveScript, LiveBuildStatus
 from .demo_browser import DemoBrowserState
 
 
@@ -16,8 +16,8 @@ def live_surface_clip(app: App[DemoBrowserState]) -> Rect:
 
 def sync_live_editor(
     mut app: App[DemoBrowserState],
-    mut editor: MacOSLiveEditor,
-    mut live_script: MacOSLiveScript,
+    mut editor: DesktopLiveEditor,
+    mut live_script: DesktopLiveScript,
 ) -> Bool:
     """Submit a snapshot and consume completion without blocking the UI loop.
 

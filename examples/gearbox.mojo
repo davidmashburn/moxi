@@ -2,7 +2,7 @@
 
 from std.os import getenv
 from std.sys import argv
-from moxi.native_instance import MacOSWindowInstance
+from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig
 from moxi.event import NONE_KIND
 from moxi.session_file import SessionFile
@@ -19,7 +19,7 @@ def main() raises:
     var restored = session.restore(gearbox.state)
     gearbox.session_status = "Restored" if restored else "New session"
     var saved = gearbox.state
-    var window = MacOSWindowInstance()
+    var window = DesktopWindowInstance()
     var config = WindowConfig("Moxi · Gearbox · Mojo", 860, 590)
     config.set_min_size(760, 550)
     window.open(config, 70, 850)

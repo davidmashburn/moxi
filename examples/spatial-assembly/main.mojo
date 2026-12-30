@@ -2,11 +2,14 @@
 from std.math import isfinite
 from moxi.geometry import Point, Rect
 from std.sys.defines import get_defined_int
-from std.ffi import external_call
+from moxi import desktop_replay
+from moxi_spatial import desktop as spatial_window
+from moxi.style import Color
+from moxi import desktop_frame
 from std.sys import argv
 from std.time import perf_counter_ns, sleep
 from std.collections import List
-from moxi.native_instance import MacOSWindowInstance
+from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig
 from moxi.event import (Event, NONE_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND, DRAG_UPDATE_KIND, DROP_KIND, POINTER_CANCEL_KIND, WINDOW_RESIZED_KIND, KEY_DOWN_KIND, TEXT_INPUT_KIND, SCROLL_KIND, KEY_ENTER, KEY_ESCAPE, KEY_LEFT, KEY_RIGHT, MOD_SHIFT, MOD_COMMAND, FOCUS_KIND)
 from moxi_spatial import (SpatialViewport, SpatialNode, SpatialObject, SpatialPoint, SpatialTool, SpatialCommand, SpatialMetric, SpatialComponent, SpatialProjection, SpatialState, SpatialClip, SpatialAnchorPolicy, SpatialTiming)
@@ -46,17 +49,19 @@ struct Control(ImplicitlyCopyable):
 
 
 def label(slot: Int32, var text: String, x: Float32, y: Float32, w: Float32, h: Float32, size: Float32 = 13):
-    external_call["moxi_window_set_label_at", NoneType](
-        slot, text.as_c_string_span().ptr(), x, y, w, h,
-        Float32(0.80), Float32(0.87), Float32(0.95), Float32(1), size, Int32(1),
+    desktop_frame.label(
+        slot,
+        text,
+        Rect(x, y, w, h),
+        Color(Float32(0.80), Float32(0.87), Float32(0.95), Float32(1)),
+        size,
+        Int32(1),
     )
 
 
 def initialize_panel():
-    external_call["moxi_window_set_surface", NoneType](
-        Float32(0.028), Float32(0.045), Float32(0.07), Float32(1),
-    )
-    external_call["moxi_window_begin_frame", NoneType]()
+    desktop_frame.surface(Color(Float32(0.028), Float32(0.045), Float32(0.07), Float32(1)))
+    desktop_frame.begin_frame()
     label(0,"ASSEMBLY / INSPECTOR",22,16,950,38,27)
     label(1,"D07   •   One document / two views   •   Experimental copied-image Metal",24,55,1100,25,13)
     label(2,"TRANSFORM HIERARCHY",24,104,210,24,12)
@@ -68,20 +73,28 @@ def initialize_panel():
 
 
 def set_clip(enabled: Bool, x: Float32 = 0):
-    external_call["moxi_window_set_clip", NoneType](
-        Int32(enabled), x, Float32(140), Float32(440), Float32(390),
-    )
+    desktop_frame.clip(Int32(enabled), Rect(x, Float32(140), Float32(440), Float32(390)))
 
 
 def numeric_field(var text: String, focused: Bool):
     var empty = String()
     var end = Int32(text.byte_length())
-    external_call["moxi_window_set_text_input_at", NoneType](
-        Int32(0), text.as_c_string_span().ptr(), Float32(24), Float32(482),
-        Float32(204), Float32(32), Float32(0.07), Float32(0.1), Float32(0.15),
-        Float32(1), Float32(0.95), Float32(0.95), Float32(1), Float32(1),
-        Float32(4), Float32(16), Int32(0), Int32(focused), end, end, end,
-        empty.as_c_string_span().ptr(), Int32(0), Int32(0),
+    desktop_frame.field(
+        Int32(0),
+        text,
+        Rect(Float32(24), Float32(482), Float32(204), Float32(32)),
+        Color(Float32(0.07), Float32(0.1), Float32(0.15), Float32(1)),
+        Color(Float32(0.95), Float32(0.95), Float32(1), Float32(1)),
+        Float32(4),
+        Float32(16),
+        Int32(0),
+        Int32(focused),
+        end,
+        end,
+        end,
+        empty,
+        Int32(0),
+        Int32(0),
     )
 
 
@@ -100,7 +113,14 @@ def draw_view(view: SpatialViewport, slot: Int32, x: Float32, tool: SpatialTool)
     if ok:
         var lines = view.overlays(tool)
         for line in lines:
-            external_call["moxi_window_add_custom_line", NoneType](Float32(line.x1),Float32(line.y1),Float32(line.x2),Float32(line.y2),Float32(line.color.x),Float32(line.color.y),Float32(line.color.z),Float32(1),Float32(3 if line.handle else 1))
+            desktop_frame.line(
+                Float32(line.x1),
+                Float32(line.y1),
+                Float32(line.x2),
+                Float32(line.y2),
+                Color(Float32(line.color.x), Float32(line.color.y), Float32(line.color.z), Float32(1)),
+                Float32(3 if line.handle else 1),
+            )
 
     set_clip(False)
     return ok
@@ -122,7 +142,7 @@ struct Assembly:
     var selected: UInt64
     var message: String
 
-    def __init__(out self, owner: UInt64, scale: Float64) raises:
+    def __init__(out self, owner: DesktopWindowInstance, scale: Float64) raises:
         self.frames = List[Rect]()
         self.control_builds = 0
         self.left = SpatialViewport()
@@ -155,7 +175,7 @@ struct Assembly:
         camera = self.left.camera()
         camera.distance = 7.5
         _ = self.left.set_camera(camera)
-        if not self.left.mount(owner) or not self.right.mount(owner):
+        if not spatial_window.mount(self.left, owner) or not spatial_window.mount(self.right, owner):
             raise Error("Experimental native renderer unavailable")
         initialize_panel()
 
@@ -163,12 +183,19 @@ struct Assembly:
                width: Float32, active: Bool):
         debug_assert(Int(control.value) == len(self.frames))
         self.frames.append(Rect(x, y, width, 30))
-        external_call["moxi_window_set_button_at", NoneType](
-            control.value, name.as_c_string_span().ptr(), x, y, width, Float32(30),
-            Float32(0.20 if active else 0.085), Float32(0.29 if active else 0.13),
-            Float32(0.37 if active else 0.19), Float32(1), Float32(0.93),
-            Float32(0.96), Float32(1), Float32(1), Float32(5), Float32(13),
-            Int32(0), Int32(0), Int32(0), Int32(0), Int32(1),
+        desktop_frame.button(
+            control.value,
+            name,
+            Rect(x, y, width, Float32(30)),
+            Color(Float32(0.20 if active else 0.085), Float32(0.29 if active else 0.13), Float32(0.37 if active else 0.19), Float32(1)),
+            Color(Float32(0.93), Float32(0.96), Float32(1), Float32(1)),
+            Float32(5),
+            Float32(13),
+            Int32(0),
+            Int32(0),
+            Int32(0),
+            Int32(0),
+            Int32(1),
         )
 
     def hit(self, x: Float32, y: Float32) -> Int32:
@@ -350,7 +377,7 @@ struct Assembly:
             numeric_field(self.numeric, self.numeric_focus)
             self.controls_dirty = False
         self.selected = selected
-        external_call["moxi_window_begin_custom_paint", NoneType]()
+        desktop_frame.begin_custom_paint()
         var left_rendered = draw_view(self.left,0,252,self.tool)
         var right_rendered = draw_view(self.right,1,728,self.tool)
         label(10,String("Selected ",selected,"  /  parent ",self.left.parent(selected),"  /  local X ",number(self.left.transform(selected,SpatialComponent.X)),"  /  world X ",number(self.left.world_transform(selected,SpatialComponent.X)),"  /  world Y ",number(self.left.world_transform(selected,SpatialComponent.Y))),252,84,920,20,11)
@@ -362,12 +389,12 @@ struct Assembly:
         label(15,String("camera ",self.left.metric(SpatialMetric.CAMERA),"  •  doc ",self.left.metric(SpatialMetric.DOCUMENT)),252,532,440,20,11)
         label(16,String("camera ",self.right.metric(SpatialMetric.CAMERA),"  •  doc ",self.right.metric(SpatialMetric.DOCUMENT)),728,532,440,20,11)
         set_clip(False)
-        external_call["moxi_window_end_frame", NoneType]()
+        desktop_frame.end_frame()
         self.dirty = False
         return (left_rendered, right_rendered)
 
 
-def drain(mut window: MacOSWindowInstance, mut app: Assembly) raises:
+def drain(mut window: DesktopWindowInstance, mut app: Assembly) raises:
     window.pump()
     for _ in range(64):
         var event = window.poll_event()
@@ -378,9 +405,9 @@ def drain(mut window: MacOSWindowInstance, mut app: Assembly) raises:
     _ = app.draw()
 
 
-def inject(mut window: MacOSWindowInstance, mut app: Assembly, kind: Int, x: Float32 = 0, y: Float32 = 0, key: Int = 0, modifiers: Int = 0) raises:
+def inject(mut window: DesktopWindowInstance, mut app: Assembly, kind: Int, x: Float32 = 0, y: Float32 = 0, key: Int = 0, modifiers: Int = 0) raises:
     window.activate()
-    external_call["moxi_replay_inject", NoneType](Int32(kind),x,y,Int32(key),Int32(modifiers))
+    desktop_replay.inject(Int32(kind),x,y,Int32(key),Int32(modifiers))
     drain(window,app)
 
 
@@ -388,7 +415,7 @@ def capture(mut app: Assembly, directory: String, name: String) raises:
     app.dirty = True
     _ = app.draw()
     var path = directory+"/"+name+".png"
-    if not external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()):
+    if not desktop_replay.capture(path):
         raise Error(String("Could not capture ", path))
 
 
@@ -406,7 +433,7 @@ def object_point(view: SpatialViewport, id: UInt64) -> SpatialPoint:
     return SpatialPoint(anchor.x,anchor.y,0)
 
 
-def settle(mut window: MacOSWindowInstance, mut app: Assembly) raises:
+def settle(mut window: DesktopWindowInstance, mut app: Assembly) raises:
     var start = perf_counter_ns()
     while app.left.state() == SpatialState.COMPUTING and perf_counter_ns()-start < 3_000_000_000:
         window.wait(0.01)
@@ -415,7 +442,7 @@ def settle(mut window: MacOSWindowInstance, mut app: Assembly) raises:
         raise Error("Shared worker failed to settle")
 
 
-def replay(mut window: MacOSWindowInstance, mut app: Assembly, directory: String) raises:
+def replay(mut window: DesktopWindowInstance, mut app: Assembly, directory: String) raises:
     drain(window,app)
     capture(app,directory,"01-initial")
     if app.left.metric(SpatialMetric.GEOMETRY_ID) != app.right.metric(SpatialMetric.GEOMETRY_ID) or app.left.metric(SpatialMetric.UPLOADS) != 1 or app.left.metric(SpatialMetric.FRAME_BUILDS) != 1:
@@ -493,7 +520,7 @@ def replay(mut window: MacOSWindowInstance, mut app: Assembly, directory: String
     # Numeric editing uses the same operation validator and commit/history as pointer.
     inject(window,app,POINTER_DOWN_KIND,80,495)
     var text: String = "0.25"
-    external_call["moxi_replay_numeric_input", NoneType](text.as_c_string_span().ptr())
+    desktop_replay.numeric_input(text)
     drain(window,app)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ENTER)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ESCAPE)
@@ -555,12 +582,12 @@ def replay(mut window: MacOSWindowInstance, mut app: Assembly, directory: String
 
 
 def main() raises:
-    var window = MacOSWindowInstance()
+    var window = DesktopWindowInstance()
     var config = WindowConfig("Moxi · D07 assembly inspector",1200,790)
     config.resizable = False
     window.open(config,60,850)
-    var scale = external_call["moxi_window_scale_factor", Float32]()
-    var app = Assembly(window.handle,Float64(scale))
+    var scale = desktop_frame.scale_factor()
+    var app = Assembly(window, Float64(scale))
     var args = argv()
     if len(args) >= 3 and args[1] == "--replay":
         comptime if get_defined_int["MOXI_REPLAY", 0]():

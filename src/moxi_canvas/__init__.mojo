@@ -5,3 +5,4 @@ from .interaction import CanvasState, CanvasCommand, command_title
 from .surface import CanvasView
 from .commands import CanvasBinding, HostPlatform, ShortcutModifier, canvas_bindings, resolve_modifier, binding_conflict
 from .runtime import dispatch_canvas, invoke_canvas
+from .native import render_canvas, canvas_accessibility, clip_scene

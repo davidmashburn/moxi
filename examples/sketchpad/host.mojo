@@ -5,8 +5,8 @@ from moxi.scene_text import SceneTextStyle
 from moxi.event import NONE_KIND
 from moxi.constraint_layout import ConstraintRegion
 from moxi.geometry import Size
-from moxi.macos import (
-    MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer,
+from moxi.desktop import (
+    DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer,
     add_menu_command, enable_menu_command,
 )
 from geometry import Hit, HitKind, VertexKind
@@ -99,10 +99,10 @@ struct Host:
     var layout: ConstraintRegion
     var solved_model: ArcPointer[Int]
     var solved_size: Size
-    var paint: MacOSRenderer
-    var graph: MacOSCanvasSceneRenderer
+    var paint: DesktopRenderer
+    var graph: DesktopCanvasSceneRenderer
 
-    def __init__(out self, mut window: MacOSWindow) raises:
+    def __init__(out self, mut window: DesktopWindow) raises:
         var config = WindowConfig("Untitled Sketch", 820, 560)
         config.set_min_size(560, 400)
         window.open(config)
@@ -111,13 +111,13 @@ struct Host:
         self.layout = ConstraintRegion()
         self.solved_model = ArcPointer(0)
         self.solved_size = Size(-1, -1)
-        self.paint = MacOSRenderer(present_on_end_frame=False)
-        self.graph = MacOSCanvasSceneRenderer()
+        self.paint = DesktopRenderer(present_on_end_frame=False)
+        self.graph = DesktopCanvasSceneRenderer()
         add_menu_command("Display", "Show Labels", LABELS)
         add_menu_command("Construct", "Midpoints", MIDPOINTS)
         add_menu_command("Construct", "Segments", SEGMENTS)
 
-    def render(mut self, mut window: MacOSWindow) raises:
+    def render(mut self, mut window: DesktopWindow) raises:
         self.solve()
         self.app.render(self.paint)
         var bounds = self.app.view.bounds_for(CANVAS)
@@ -144,7 +144,7 @@ struct Host:
         self.solved_model = self.app.component.geo.model_identity
         self.solved_size = size
 
-    def drain(mut self, mut window: MacOSWindow) raises:
+    def drain(mut self, mut window: DesktopWindow) raises:
         window.pump()
         var changed = False
         var event = window.poll_event()

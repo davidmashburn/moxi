@@ -1,19 +1,19 @@
 """Executable host and reproducible real-view capture replay shared by both demos."""
-from std.ffi import external_call
+from moxi import desktop_replay
 from std.sys import argv
 from std.time import perf_counter_ns
 from moxi import App, Component, Rect, Point, Event, WindowConfig
 from moxi.event import *
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer, MacOSClipboard
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer, DesktopClipboard
 from moxi_canvas import CanvasView, CanvasCommand, dispatch_canvas, invoke_canvas
-from moxi_canvas.native import render_canvas, canvas_accessibility
+from moxi_canvas import render_canvas, canvas_accessibility
 
 
-def capture[Child: Component & Deinitable](mut app: App[CanvasView[Child]], mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, path: String) raises:
+def capture[Child: Component & Deinitable](mut app: App[CanvasView[Child]], mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, path: String) raises:
     render_canvas(app, paint, graph)
     window.pump()
     var owned = path
-    if external_call["moxi_canvas_capture", Int32](owned.as_c_string_span().ptr()) != 1:
+    if desktop_replay.canvas_capture(owned) != 1:
         raise Error(String("Native view capture failed: ", path))
     print("Captured", path)
 
@@ -28,10 +28,10 @@ def key[Child: Component & Deinitable](mut app: App[CanvasView[Child]], code: In
 
 def run_demo[Child: Component & Deinitable](canvas: CanvasView[Child], title: String) raises:
     var app = App(canvas, Rect(0, 0, 1060, 780))
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     window.open(WindowConfig(title, 1060, 780))
-    var paint = MacOSRenderer()
-    var graph = MacOSCanvasSceneRenderer()
+    var paint = DesktopRenderer()
+    var graph = DesktopCanvasSceneRenderer()
     var args = argv()
     if len(args) == 3 and args[1] == "--capture":
         var path = args[2]
@@ -51,7 +51,7 @@ def run_demo[Child: Component & Deinitable](canvas: CanvasView[Child], title: St
         input.text = " · edited"
         _ = dispatch_canvas(app, input)
         capture(app, window, paint, graph, path + "/05-native-editor.png")
-        var editor_id = external_call["moxi_canvas_editor_identity", UInt64]()
+        var editor_id = desktop_replay.canvas_editor_identity()
         if editor_id == 0:
             raise Error("No native NSTextField in focused canvas node")
         _ = invoke_canvas(app, CanvasCommand.ZOOM_OUT)
@@ -68,10 +68,10 @@ def run_demo[Child: Component & Deinitable](canvas: CanvasView[Child], title: St
         for node in app.view.children:
             if node.id == 11001:
                 font = node.style.font_size
-        if external_call["moxi_canvas_editor_geometry", Int32](bounds.x, bounds.y, bounds.width, bounds.height, clipped.x, clipped.y, clipped.width, clipped.height, font) != 1:
+        if desktop_replay.canvas_editor_geometry(bounds, clipped, font) != 1:
             raise Error("Native editor/clip/font differ from published view and semantics")
         print("Native editor frame, clip, font agree with published geometry and semantics: PASS")
-        if external_call["moxi_canvas_editor_identity", UInt64]() != editor_id:
+        if desktop_replay.canvas_editor_identity() != editor_id:
             raise Error("Camera/scroll replaced native editor")
         print("Native editor identity survives zoom and parent scroll: PASS")
         app.component.parent_scroll = 0
@@ -124,7 +124,7 @@ def run_demo[Child: Component & Deinitable](canvas: CanvasView[Child], title: St
         print("Content builds:", app.component.mounts[0].builds, app.component.mounts[1].builds, "parent publications:", app.component.parent_builds)
         window.close()
         return
-    var clipboard = MacOSClipboard()
+    var clipboard = DesktopClipboard()
     render_canvas(app, paint, graph)
     var prior_tick = perf_counter_ns()
     while window.is_open():

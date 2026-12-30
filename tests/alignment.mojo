@@ -34,6 +34,13 @@ def main():
         Event(ClickEvent(Point(first.bounds.x + 2.0, first.bounds.y + 2.0)))
     ))
     test_check(app.component.selected == 2)
+    test_check(app.view.cross_alignment == ALIGN_START)
+    test_check(app.view.child(1).bounds.x == 24)
+    var end = app.view.child(3).bounds
+    test_check(app.dispatch(Event(ClickEvent(Point(end.x + 2, end.y + 2)))))
+    test_check(app.view.cross_alignment == ALIGN_END)
+    test_check(app.view.child(1).bounds.x == 296)
+    test_check(app.view.child(1).bounds.y == first.bounds.y)
 
     var row = make_row(Rect(0.0, 0.0, 400.0, 100.0), 10.0, 10.0)
     row.add(ButtonControl(10, "One", 40.0).node())

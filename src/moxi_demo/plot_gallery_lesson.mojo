@@ -14,6 +14,7 @@ from moxi import (
     ScrollEvent,
     SoftwareSceneRenderer,
     CLICK_KIND,
+    KEY_DOWN_KIND,
     DRAG_BEGIN_KIND,
     DRAG_UPDATE_KIND,
     DROP_KIND,
@@ -211,6 +212,8 @@ def apply_linked_selection(
 
 
 def plot_canvas_accepts(event: Event, canvas_id: Int, canvas: Rect) -> Bool:
+    if event.kind == KEY_DOWN_KIND:
+        return event.target == canvas_id
     if not (
         event.kind == CLICK_KIND
         or event.kind == POINTER_DOWN_KIND

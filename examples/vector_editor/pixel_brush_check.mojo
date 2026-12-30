@@ -1,0 +1,95 @@
+"""Exercise pressure, off-page clipping, gesture coverage and undo."""
+from moxi.pixel_brush import PixelBrush
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
+
+
+def main() raises:
+    var a = PixelPlane(150,85,16*TILE_BYTES)
+    var b = PixelPlane(150,85,16*TILE_BYTES)
+    var brush = PixelBrush.start(20,0xAABBCC80)
+    var subdivided = brush
+    a.begin()
+    b.begin()
+    brush.draw(a,0.5,5.5,0.25)
+    brush.draw(a,144.5,77.5,1)
+    for i in range(73):
+        subdivided.draw(b,0.5+2*Float64(i),5.5+Float64(i),0.25+Float64(i)/96)
+    for i in range(73):
+        subdivided.draw(b,144.5-2*Float64(i),77.5-Float64(i),1-Float64(i)/96)
+    for y in range(85):
+        for x in range(150):
+            assert a.sample(x,y) == b.sample(x,y)
+    assert a.sample(0,5) == 0xAABBCC80
+    assert a.sample(0,10) == 0
+    assert a.sample(144,70) == 0xAABBCC80
+    assert a.sample(64,37,False) == 0
+    assert a.sample(64,37) == 0xAABBCC80
+    assert a.commit()
+    assert a.payload_bytes() == a.tile_count()*TILE_BYTES
+    b.cancel()
+    assert b.payload_bytes() == 0
+    var eraser = PixelBrush.start(4,0,True)
+    a.begin()
+    eraser.draw(a,64.5,37.5)
+    eraser.draw(a,64.5,37.5)
+    assert a.sample(64,37) == 0xAABBCC00
+    assert a.sample(64,39) == 0xAABBCC40
+    assert a.commit()
+    assert a.undo() and a.sample(64,37) == 0xAABBCC80
+    assert a.redo() and a.sample(64,37) == 0xAABBCC00
+
+    # Linear pressure crosses the subpixel radius floor at the midpoint.
+    var low = PixelBrush.start(2,0xFFFFFFFF)
+    var middle = low
+    var c = PixelPlane(150,85,16*TILE_BYTES)
+    b.begin()
+    c.begin()
+    low.draw(b,0.5,10.5,0)
+    low.draw(b,100.5,10.5,1)
+    middle.draw(c,0.5,10.5,0)
+    middle.draw(c,50.5,10.5,0.5)
+    middle.draw(c,100.5,10.5,1)
+    for x in range(102):
+        assert b.sample(x,11) == c.sample(x,11)
+    b.cancel()
+    c.cancel()
+
+    var line = PixelBrush.start(1,0xABCDEFff)
+    b.begin()
+    line.draw(b,-1000,0.5)
+    line.draw(b,1000,0.5)
+    for i in range(150):
+        assert b.sample(i,0) == 0xABCDEFff and b.sample(i,1) == 0
+    b.cancel()
+
+    var tiny = PixelPlane(65,1,2*TILE_BYTES)
+    tiny.begin()
+    line = PixelBrush.start(1,0xFF)
+    line.draw(tiny,0.5,0.5)
+    assert tiny.payload_bytes() == TILE_BYTES*5//4
+    try:
+        line.draw(tiny,64.5,0.5)
+        assert False
+    except:
+        assert tiny.payload_bytes() == 0 and not tiny.commit()
+    var blank = PixelPlane(64,64,0)
+    blank.begin()
+    eraser.draw(blank,3.5,3.5)
+    assert not blank.commit() and blank.payload_bytes() == 0
+    var exact = PixelPlane(64,64,5*TILE_BYTES//4)
+    exact.begin()
+    line = PixelBrush.start(4,0x101112FF)
+    line.draw(exact,10.5,10.5,0.125)
+    line.draw(exact,10.5,10.5,1)
+    assert exact.sample(10,12) == 0x10111280
+    line.draw(exact,10.5,63.5,1)
+    assert exact.sample(10,40) == 0x101112FF
+    assert exact.commit()
+    var huge = PixelPlane(MAX_SIDE,MAX_SIDE,256*TILE_BYTES)
+    huge.begin()
+    try:
+        line.draw(huge,MAX_SIDE,0.5)
+        assert False
+    except:
+        assert not huge.commit() and huge.payload_bytes() == 0
+    print("Pressure sweeps, coverage, clipping, cancellation and undo passed")

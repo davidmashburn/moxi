@@ -1,7 +1,7 @@
 """Counter screen: portable app-owned state, layout and control declarations."""
 from moxi.app_host import (
     HostedApp,
-    ACTION, FONT_SERIF, WEIGHT_BOLD, ALIGN_CENTER, STYLE_PRIMARY, STYLE_SECONDARY,
+    is_button_press, FONT_SERIF, WEIGHT_BOLD, ALIGN_CENTER, STYLE_PRIMARY, STYLE_SECONDARY,
     begin, end, rect, text, integer_text, button,
 )
 from palette import PAPER, INK, BRASS, WHITE, SECONDARY_FILL
@@ -48,5 +48,5 @@ struct App(HostedApp):
         return False
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
-        if kind == ACTION:
+        if is_button_press(kind, x):
             self.model.action(id)

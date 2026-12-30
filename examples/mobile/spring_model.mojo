@@ -1,5 +1,7 @@
 """Portable spring state; independent of rendering and native controls."""
+from moxi.accessibility import ACTION_INCREMENT, ACTION_DECREMENT
 from moxi.app_host import (
+    ACTION, SEMANTIC_ACTION, is_button_press,
     POINTER_DOWN, POINTER_UP, POINTER_MOVE, TOUCH_BEGIN, TOUCH_UPDATE,
     TOUCH_END, POINTER_CANCEL, clamp,
 )
@@ -33,6 +35,19 @@ struct SpringModel(ImplicitlyCopyable):
         self.pointer = -1
         self.displacement = 0.95
         self.velocity = 0
+
+    def control(mut self, kind: Int32, id: Int32, value: Float32):
+        # Direct slider changes are absolute. Semantic increments are relative.
+        if id == SPRING_DAMPING:
+            if kind == ACTION:
+                self.action(id, value)
+            elif kind == SEMANTIC_ACTION:
+                if value == ACTION_INCREMENT:
+                    self.action(id, self.damping + 0.1)
+                elif value == ACTION_DECREMENT:
+                    self.action(id, self.damping - 0.1)
+        elif is_button_press(kind, value):
+            self.action(id, value)
 
     def action(mut self, id: Int32, value: Float32):
         if id == SPRING_DAMPING:

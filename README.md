@@ -29,6 +29,10 @@ pixi run --locked demo
 [Make the Playground counter yours](examples/authoring/README.md#make-this-counter-yours)
 to edit and test its button action in your own directory, then build a macOS window.
 
+**Vector drawing on iPad, iPhone and Mac.** [Draw and edit a moth in Moxi Ink](examples/vector_editor/README.md)
+with pressure strokes, Bézier curves and layers. The guide includes setup for the
+native prototype and a sample SVG you can open and edit.
+
 **Linked plots with Python.** [Run Source Atlas](examples/coordinated-representations/README.md)
 with Python 3.12 and this checkout. Can raising one reading lower the group
 average? Trace the points back to their rows and try it in your browser.

@@ -1,7 +1,9 @@
-# Portable demos (iOS Simulator and Mac Catalyst)
+# Portable demos
 
-These directories host thin `application.mojo` entrypoints for UIKit /
-Mac Catalyst. Desktop lessons stay in `src/moxi_demo/` and `examples/`; the
+[Read the demos one at a time](SOURCE_GUIDE.md) for a source walkthrough and an experiment for each build.
+
+Each directory defines one `application.mojo` entry point shared by iOS,
+Mac Catalyst, native Android and the browser. Desktop lessons stay in `src/moxi_demo/` and `examples/`; the
 demo browser catalog in `src/moxi_demo/demo_entry.mojo` is the metadata source
 for names, summaries, and `pixi` tasks on macOS.
 
@@ -20,9 +22,54 @@ bash -c 'source scripts/ios_app_registry.sh && ios_app_all_ids'
 | --- | --- |
 | 28 | Desktop catalog entries (each maps to one portable id below) |
 | 2 | Legacy-only hosts (`spring`, `counter`) — not separate catalog rows |
-| **30** | Total `pixi run ios-build <id> simulator` targets |
+| 1 | Moxi Ink (`vector-editor`) |
+| **31** | Total `pixi run ios-build <id> simulator` targets |
 
-## Build and run
+## Android and browser builds
+
+From the repository root, select any registry ID. Omitting the ID selects Ink.
+
+```sh
+pixi run bash scripts/build_hosted_android.sh form
+bash scripts/test_hosted_android.sh --package-only form
+ANDROID_SERIAL=emulator-5554 bash scripts/test_hosted_android.sh form
+pixi run bash scripts/build_hosted_web.sh form
+```
+
+The Android build needs JDK 17, SDK platform 36, build tools 36.0.0 and NDK
+28.2.13676358. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` for custom paths.
+Install the debug APK on an ARM64 device running API 30 or later. The test
+script verifies signing, alignment, native entry points and absence of a web
+runtime. Its device check runs the APK's code in a disposable application.
+It refuses to replace an existing install of that test application.
+
+The web build needs Python 3, Clang with wasm64 support, and LLD. Open the
+self-contained HTML file in a browser with WebAssembly memory64 support.
+Find both builds under `output/hosted/<id>/` as `android/MoxiHost.apk` and
+`web/index.html`. Ink retains `output/vector/` and the APK name `MoxiInk.apk`.
+
+To exercise all web entries, build each ID and run both Playwright suites
+in an environment with Python Playwright and the selected browser installed.
+
+```sh
+source scripts/ios_app_registry.sh
+for id in $(ios_app_all_ids); do pixi run bash scripts/build_hosted_web.sh "$id" || break; done
+python3 tests/hosted_catalog_web.py --engine chrome
+python3 tests/vector_web.py --engine chrome
+```
+
+Repeat with `--engine webkit` to check WebKit. The catalog suite verifies
+a painted frame per demo, both counters, Unicode form submission, axis
+editing and a downloaded SVG. Ink has separate pen, journal and export checks.
+
+Android uses native views, canvas drawing and a linked Mojo library. The
+browser uses Canvas 2D, DOM controls and WebAssembly. On these hosts the
+shaping lessons show estimates, the accelerated scene uses vector primitives,
+and the formula lesson edits axis notation with a parsed preview. They do
+not exercise CoreText, HarfBuzz, Metal or the full math typesetter. Live
+compilation requires a desktop host that provides it.
+
+## iOS and Mac Catalyst builds
 
 From the repo root (locked Pixi env, Xcode, arm64 iOS Simulator SDK):
 
@@ -68,7 +115,7 @@ Bundle paths and IDs are resolved by `scripts/ios_app_registry.sh` (for example
 | `form` | Form · `form-demo` | |
 | *(other ids)* | Same slug as directory · `*-demo` or catalog task | See `ios_app_id_for_catalog_task` in the registry |
 
-Regression: `pixi run demo-catalog-check` asserts 28 catalog tasks, 30 portable
+Regression: `pixi run demo-catalog-check` asserts 28 catalog tasks, 31 portable
 ids, unique bundle ids, existing `examples/mobile/<id>/application.mojo`, and the
 aliases above. `pixi run mobile-app-tests` links each entry through the portable
 host adapter.

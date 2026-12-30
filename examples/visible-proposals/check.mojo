@@ -1,11 +1,11 @@
 """Replay the experiment through the displayed window's native AX buttons."""
-from std.ffi import external_call
+from moxi import desktop_replay
 from model import Workbench
 from window import open_window
 from moxi import App
 from moxi.authoring import HandlerHost
 from moxi.event import NONE_KIND
-from moxi.macos import MacOSWindow, MacOSRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer
 
 comptime FitApp = App[HandlerHost[Workbench]]
 
@@ -18,8 +18,8 @@ def control(app: FitApp, label: String, enabled: Bool = True) raises -> Int:
     raise Error("Missing control or wrong state: " + label)
 
 
-def press(mut app: FitApp, mut window: MacOSWindow, mut renderer: MacOSRenderer, label: String) raises:
-    external_call["moxi_lifecycle_press", NoneType](Int32(control(app, label)))
+def press(mut app: FitApp, mut window: DesktopWindow, mut renderer: DesktopRenderer, label: String) raises:
+    desktop_replay.control_press(Int32(control(app, label)))
     window.pump()
     var event = window.poll_event()
     while event.kind != NONE_KIND:
@@ -29,13 +29,13 @@ def press(mut app: FitApp, mut window: MacOSWindow, mut renderer: MacOSRenderer,
 
 
 def capture(var name: String):
-    external_call["moxi_lifecycle_snapshot", NoneType](name.as_c_string_span().ptr(), Int32(0))
+    desktop_replay.control_snapshot(name, Int32(0))
 
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var app = open_window(window)
-    var renderer = MacOSRenderer()
+    var renderer = DesktopRenderer()
     app.render(renderer)
     _ = control(app, "Apply", False)
     _ = control(app, "Live revision 0    Gain 1    Offset 0")

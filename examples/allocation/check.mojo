@@ -1,10 +1,12 @@
 """Replay the experiment through the displayed window's native AX buttons."""
+from moxi import desktop_replay
+from moxi import desktop_frame
 from std.ffi import external_call
 from std.os import getenv
 from moxi import KEY_ENTER
 from window import AllocationApp, open_window
 from moxi.event import NONE_KIND
-from moxi.macos import MacOSWindow, MacOSRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer
 
 
 def control(app: AllocationApp, label: String, enabled: Bool = True) raises -> Int:
@@ -15,12 +17,12 @@ def control(app: AllocationApp, label: String, enabled: Bool = True) raises -> I
     raise Error("Missing control or wrong state: " + label)
 
 
-def press(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSRenderer, label: String) raises:
-    external_call["moxi_lifecycle_press", NoneType](Int32(control(app, label)))
+def press(mut app: AllocationApp, mut window: DesktopWindow, mut renderer: DesktopRenderer, label: String) raises:
+    desktop_replay.control_press(Int32(control(app, label)))
     drain(app, window, renderer)
 
 
-def drain(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSRenderer) raises:
+def drain(mut app: AllocationApp, mut window: DesktopWindow, mut renderer: DesktopRenderer) raises:
     window.pump()
     var event = window.poll_event()
     while event.kind != NONE_KIND:
@@ -30,19 +32,19 @@ def drain(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSRe
 
 
 def capture(var name: String):
-    external_call["moxi_lifecycle_snapshot", NoneType](name.as_c_string_span().ptr(), Int32(0))
+    desktop_replay.control_snapshot(name, Int32(0))
 
 
 def capture_layout(name: String) raises:
     var directory = getenv("MOXI_ALLOCATION_LAYOUT_DIR", "")
     if directory:
         var path = directory + "/" + name
-        if not external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()):
+        if not desktop_replay.capture(path):
             raise Error("Could not save layout capture")
 
 
-def resize(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSRenderer, width: Int, height: Int) raises:
-    external_call["moxi_replay_resize", NoneType](Float32(width), Float32(height))
+def resize(mut app: AllocationApp, mut window: DesktopWindow, mut renderer: DesktopRenderer, width: Int, height: Int) raises:
+    desktop_replay.resize(Float32(width), Float32(height))
     drain(app, window, renderer)
     if app.root_bounds.width != Float32(width) or app.root_bounds.height != Float32(height):
         raise Error("Native content size did not change")
@@ -52,14 +54,14 @@ def resize(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSR
         if box.y < bottom or box.y + box.height > Float32(height):
             raise Error("Overlapping or offscreen row: " + node.text)
         var text = node.text
-        var needed = external_call["moxi_window_text_width", Float32](text.as_c_string_span().ptr(), node.style.font_size)
+        var needed = desktop_frame.text_width(text, node.style.font_size)
         if needed > box.width:
             raise Error("Clipped row: " + text)
         bottom = box.y + box.height
     print("Layout", width, height, "bottom", bottom)
 
 
-def tab(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSRenderer, var label: String, reverse: Bool = False) raises:
+def tab(mut app: AllocationApp, mut window: DesktopWindow, mut renderer: DesktopRenderer, var label: String, reverse: Bool = False) raises:
     external_call["allocation_tab", NoneType](Int32(reverse))
     drain(app, window, renderer)
     var expected = control(app, label)
@@ -69,9 +71,9 @@ def tab(mut app: AllocationApp, mut window: MacOSWindow, mut renderer: MacOSRend
 
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var app = open_window(window)
-    var renderer = MacOSRenderer()
+    var renderer = DesktopRenderer()
     app.render(renderer)
     _ = control(app, "No allocation promoted.")
     _ = control(app, "Commons    |    4 gardens   /   4 grove   /   4 play    |    Fern short 2   /   Ash short 1   /   Pip met")
@@ -98,7 +100,7 @@ def main() raises:
     _ = control(app, "Promote Commons", False)
     var reason = String("Keep five garden and grove plots; revisit play space.")
     var id = control(app, "Decision reason")
-    external_call["moxi_lifecycle_set_value", NoneType](Int32(id), reason.as_c_string_span().ptr())
+    desktop_replay.control_set_value(Int32(id), reason)
     drain(app, window, renderer)
     press(app, window, renderer, "Promote Commons")
     _ = control(app, reason)
@@ -126,13 +128,13 @@ def main() raises:
     capture_layout("compact-edit.png")
     tab(app, window, renderer, "Commons: move one play plot to grove", True)
     tab(app, window, renderer, "Review a proposal")
-    external_call["moxi_replay_key", NoneType](Int32(KEY_ENTER), Int32(0))
+    desktop_replay.key(Int32(KEY_ENTER), Int32(0))
     drain(app, window, renderer)
     tab(app, window, renderer, "Review Orchard next")
     tab(app, window, renderer, "Decision reason")
     capture_layout("compact-reason.png")
     tab(app, window, renderer, "Promote Commons")
-    external_call["moxi_replay_key", NoneType](Int32(KEY_ENTER), Int32(0))
+    desktop_replay.key(Int32(KEY_ENTER), Int32(0))
     drain(app, window, renderer)
     tab(app, window, renderer, "Undo promotion")
     resize(app, window, renderer, 420, 690)

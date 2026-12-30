@@ -87,7 +87,7 @@ struct App(HostedApp):
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         if kind == ACTION or kind == SEMANTIC_ACTION:
-            self.model.action(id, x if kind == ACTION else Float32(0))
+            self.model.control(kind, id, x)
             return
         var layout = self.layout
         self.model.input(kind, id, x - layout.left, y - layout.stage_top,

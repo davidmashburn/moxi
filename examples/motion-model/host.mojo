@@ -1,14 +1,14 @@
 """One native host for the interactive entry point and its UI replay."""
 from moxi import App, Rect, WindowConfig
 from moxi.event import NONE_KIND, FRAME_TICK_KIND, Event
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer
 from editor import MotionEditor, CANVAS
 from drawing import draw
 
 comptime MotionApp = App[MotionEditor]
 
 
-def open_app(mut window: MacOSWindow) raises -> MotionApp:
+def open_app(mut window: DesktopWindow) raises -> MotionApp:
     var config = WindowConfig("Moxi / Motion from a sketch", 1120, 860)
     config.set_min_size(960, 760)
     window.open(config)
@@ -16,7 +16,7 @@ def open_app(mut window: MacOSWindow) raises -> MotionApp:
     return MotionApp(MotionEditor(), Rect(0, 0, size.width, size.height))
 
 
-def render(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer) raises:
+def render(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer) raises:
     app.render(paint)
     var bounds = app.view.bounds_for(CANVAS)
     var scene = draw(app.component.studio, bounds)
@@ -28,7 +28,7 @@ def render(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer
     window.present()
 
 
-def drain(mut app: MotionApp, mut window: MacOSWindow) raises -> Bool:
+def drain(mut app: MotionApp, mut window: DesktopWindow) raises -> Bool:
     window.pump()
     var changed = False
     var event = window.poll_event()

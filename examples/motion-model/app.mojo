@@ -2,16 +2,16 @@
 from std.sys import argv
 from std.sys.defines import get_defined_int
 from std.time import perf_counter_ns
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer
 from host import open_app, render, drain, tick
 from replay import replay
 
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var app = open_app(window)
-    var paint = MacOSRenderer()
-    var graph = MacOSCanvasSceneRenderer()
+    var paint = DesktopRenderer()
+    var graph = DesktopCanvasSceneRenderer()
     render(app, window, paint, graph)
     var args = argv()
     if len(args) == 3 and args[1] == "--replay":

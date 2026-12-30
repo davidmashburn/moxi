@@ -1,22 +1,22 @@
 """CoreText shaping smoke demo using the shared shaped-run contract."""
 
+from moxi.host_text import inspect_system_text
 from moxi import (
-    MacOSTextShaper,
     canonical_text_coretext_fixture,
     default_label_style,
 )
 
 
 def main() raises:
-    var shaper = MacOSTextShaper()
-    if not shaper.available():
-        print("Moxi CoreText unavailable")
-        return
-    var result = shaper.shape(
+    var inspection = inspect_system_text(
         canonical_text_coretext_fixture(),
         default_label_style(),
         0.0,
         1,
     )
+    if not inspection[1]:
+        print("Moxi CoreText unavailable")
+        return
+    ref result = inspection[0]
     print("Moxi CoreText glyphs: ", result.glyph_count())
     print("Moxi CoreText width: ", result.measurement.size.width)

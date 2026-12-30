@@ -14,7 +14,7 @@ def metal_scene_desktop_body() -> String:
 def metal_scene_portable_body() -> String:
     return (
         "Canvas geometry is shared with examples/metal_scene.mojo. "
-        "Rebuild with pixi run ios-build metal-scene simulator."
+        "The host selects the renderer."
     )
 
 

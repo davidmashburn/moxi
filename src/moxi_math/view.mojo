@@ -1,5 +1,6 @@
 """Native math editor component and shared presentation. No backend dependency."""
 from std.ffi import external_call
+from moxi.host_capabilities import HAS_MATH_TYPESETTING
 from moxi import ColumnView, Rect
 from moxi.component import Component
 from moxi.geometry import Point
@@ -115,7 +116,8 @@ struct MathEditor(Component):
         self.last_caret_id = -1
         self.last_caret_offset = -1
         self.last_revision = -1
-        self.layout.publish(self.state.document)
+        comptime if HAS_MATH_TYPESETTING:
+            self.layout.publish(self.state.document)
     def __init__(out self, *, copy: Self):
         self.keymap=copy.keymap
         self.search=copy.search

@@ -2,13 +2,13 @@
 
 from moxi import App, Rect, WindowConfig
 from moxi_demo.authoring_examples.form import make_form
-from moxi.macos import MacOSClipboard, MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
-    var clipboard = MacOSClipboard()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
+    var clipboard = DesktopClipboard()
     window.open(WindowConfig("Moxi Form", 520.0, 320.0))
     var size = window.size()
     var app = App(

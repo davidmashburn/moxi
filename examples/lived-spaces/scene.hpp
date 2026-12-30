@@ -1,5 +1,5 @@
 #pragma once
-#include "../../native/linux_window.h" // Shared Moxi window and drawing ABI.
+#include "../../native/desktop_window.h" // Shared Moxi window and drawing ABI.
 #include "preview.hpp"
 #include <array>
 #include <cstdint>

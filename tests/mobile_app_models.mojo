@@ -1,6 +1,7 @@
 """Portable app transitions, independent of a presenter or native widgets."""
 from std.testing import assert_equal, assert_true
-from moxi.app_host import TOUCH_BEGIN, TOUCH_UPDATE, TOUCH_END, POINTER_CANCEL
+from moxi.accessibility import ACTION_PRESS, ACTION_INCREMENT, ACTION_DECREMENT
+from moxi.app_host import ACTION, SEMANTIC_ACTION, is_button_press, TOUCH_BEGIN, TOUCH_UPDATE, TOUCH_END, POINTER_CANCEL
 from spring_model import (
     SpringModel, SpringLayout, SPRING_DAMPING, SPRING_PLUCK, SPRING_RESET,
 )
@@ -12,6 +13,9 @@ def near(actual: Float32, expected: Float32) raises:
 
 
 def main() raises:
+    assert_true(is_button_press(ACTION, 0))
+    assert_true(is_button_press(SEMANTIC_ACTION, ACTION_PRESS))
+    assert_true(not is_button_press(SEMANTIC_ACTION, ACTION_INCREMENT))
     var counter = CounterModel()
     for _ in range(12):
         counter.action(COUNTER_INCREMENT)
@@ -22,7 +26,15 @@ def main() raises:
     assert_equal(counter.counter.count, 0)
 
     var spring = SpringModel()
-    spring.action(SPRING_PLUCK, 0)
+    spring.control(ACTION, SPRING_DAMPING, 0.96)
+    spring.control(SEMANTIC_ACTION, SPRING_DAMPING, ACTION_INCREMENT)
+    near(spring.damping, 1)
+    spring.control(SEMANTIC_ACTION, SPRING_DAMPING, ACTION_DECREMENT)
+    spring.control(SEMANTIC_ACTION, SPRING_DAMPING, ACTION_PRESS)
+    near(spring.damping, 0.9)
+    spring.control(SEMANTIC_ACTION, SPRING_RESET, ACTION_PRESS)
+    near(spring.damping, 0.28)
+    spring.control(SEMANTIC_ACTION, SPRING_PLUCK, ACTION_PRESS)
     near(spring.displacement, 0.95)
     spring.advance(1)
     near(spring.velocity, -1.52)

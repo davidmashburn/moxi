@@ -1,11 +1,10 @@
 """Visible Metal scene window demo with an explicit scene component."""
 
+from moxi.desktop import AcceleratedRenderer, AcceleratedWindow
 from moxi import (
     Color,
     ColumnView,
     Component,
-    MacOSMetalRenderer,
-    MacOSMetalWindow,
     Point,
     Rect,
     Scene,
@@ -252,8 +251,8 @@ struct MetalWindowDemo(Component):
 
 def main() raises:
     var component = MetalWindowDemo()
-    var renderer = MacOSMetalRenderer(640, 420)
-    var window = MacOSMetalWindow()
+    var renderer = AcceleratedRenderer(640, 420)
+    var window = AcceleratedWindow()
     window.open(WindowConfig("Moxi Metal wavetable", 640.0, 420.0))
     if not renderer.is_ready() or not window.is_open():
         print("Moxi Metal window unavailable")

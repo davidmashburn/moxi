@@ -69,7 +69,7 @@ def main() raises:
     var live = MacOSLiveScript()
     var original = app.component.source_editor.original
     test_check(app.component.source_editor.available)
-    test_check("moxi_live_frame" in original)
+    test_check("def live_scene(" in original)
 
     var query = Event(TextInputEvent("mojo"))
     query.set_target(DEMO_SEARCH_ID)
@@ -106,7 +106,7 @@ def main() raises:
     # Edit the Source tab; the Demo editor shares the same draft.
     test_check(app.dispatch(action(DEMO_TAB_SOURCE_ID)))
     check_scroll(app, offset, "Source tab retains catalog scroll")
-    var edited = original.replace("range(22)", "range(8)")
+    var edited = original.replace("BANNER, 22)", "BANNER, 8)")
     replace_source(app, DEMO_SOURCE_TEXT_ID, edited)
     check_scroll(app, offset, "Source edit retains catalog scroll")
     test_check(app.dispatch(action(DEMO_TAB_DEMO_ID)))

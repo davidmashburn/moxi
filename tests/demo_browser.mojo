@@ -117,7 +117,7 @@ def main() raises:
     # a mode selector is not a substitute for the example's build code.
     for index in range(catalog.count()):
         test_check("SHOWCASE_" not in catalog.entry(index).source_excerpt)
-    test_check("struct HelloWindow(Component)" in catalog.entry(0).source_excerpt)
+    test_check("struct HelloWindow(HostedComponentState)" in catalog.entry(0).source_excerpt)
     test_check("def build" in catalog.entry(0).source_excerpt)
     var walkthrough_index = catalog.index_for_id(DEMO_CAPABILITY_WALKTHROUGH_ID)
     test_check(walkthrough_index >= 0)
@@ -744,6 +744,8 @@ def main() raises:
         )
     )
     test_check(app.component.theme_showcase.component.theme_mode == 1)
+    test_check(app.component.clipboard_paste(DEMO_THEME_SHOWCASE_ID_OFFSET + 3101, "墨", app.view))
+    test_check(app.component.theme_showcase.component.input.text == "墨")
     var theme_frame = app.paint()
     var theme_surface_found = False
     for index in range(theme_frame.count()):
@@ -779,6 +781,8 @@ def main() raises:
     test_check(app.component.counter.component.root.count == 0)
     test_check(app.component.selected_id == DEMO_COUNTER_ID)
     test_check(app.component.theme_showcase.component.theme_mode == 1)
+    test_check(not app.component.clipboard_paste(DEMO_THEME_SHOWCASE_ID_OFFSET + 3101, "墨", app.view))
+    test_check(app.component.theme_showcase.component.input.text == "墨")
     test_check(not app.component.counter.component.deliver_action(captured_increment))
     test_check(not app.dispatch(action(DEMO_COUNTER_ID_OFFSET + 11)))
     var replacement_increment = app.component.counter.component.ui.controls[2].id

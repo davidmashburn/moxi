@@ -1,17 +1,17 @@
 from model import Workbench
 from moxi import App, Rect, WindowConfig
 from moxi.authoring import HandlerHost
-from moxi.macos import MacOSWindow, MacOSRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer
 
 
-def open_window(mut window: MacOSWindow) raises -> App[HandlerHost[Workbench]]:
+def open_window(mut window: DesktopWindow) raises -> App[HandlerHost[Workbench]]:
     window.open(WindowConfig("Visible proposals", 480, 450))
     var size = window.size()
     return App(HandlerHost(Workbench()), Rect(0, 0, size.width, size.height))
 
 
 def main() raises:
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var app = open_window(window)
-    var renderer = MacOSRenderer()
+    var renderer = DesktopRenderer()
     app.run(window, renderer)

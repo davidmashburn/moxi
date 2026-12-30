@@ -16,7 +16,7 @@ SOURCE = OBJC | {".c", ".C", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp",
                  ".inl", ".swift", ".mojo", ".metal"}
 RECIPE = {".sh", ".bash", ".py", ".cmake", ".toml", ".mk", ".xcconfig", ".pbxproj",
           ".mjs", ".cjs", ".js", ".ninja", ".rsp", ".in", ".patch", ".diff", ".template"}
-APPLE_MODULE = (r"(?:Cocoa|AppKit|UIKit|SwiftUI|Foundation|CoreGraphics|CoreText|"
+APPLE_MODULE = (r"(?:Cocoa|AppKit|UIKit|SwiftUI|(?:Core)?Foundation|CoreGraphics|CoreText|"
                 r"Metal(?:Kit)?|Quartz(?:Core)?|SceneKit|UniformTypeIdentifiers|"
                 r"ApplicationServices|objc)")
 APPLE_API = re.compile(r"(?:#\s*(?:import|include)\s*[<\"]" + APPLE_MODULE

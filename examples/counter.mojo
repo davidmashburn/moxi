@@ -5,12 +5,12 @@ from moxi.palette import light_tokens
 from moxi.style import Theme
 from moxi.authoring import HandlerHost
 from moxi_demo.authoring_examples.counter import Counter
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi Counter", 384.0, 184.0))
     var size = window.size()
     var app = App(

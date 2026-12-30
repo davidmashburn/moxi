@@ -1,11 +1,11 @@
 """Send native events to the mounted sketch. Assertions only read application state."""
-from std.ffi import external_call
+from moxi import desktop_replay
 from std.sys import argv
 from moxi.event import POINTER_DOWN_KIND, DRAG_UPDATE_KIND, POINTER_UP_KIND, FOCUS_KIND
 from std.time import perf_counter_ns
 from std.testing import assert_true, assert_equal
 from moxi import Point
-from moxi.macos import MacOSWindow
+from moxi.desktop import DesktopWindow
 from geometry import Hit, HitKind, Geometry, VertexKind
 from editor import ARROW, SEGMENT, CANVAS, MIDPOINTS, SEGMENTS, LABELS
 from host import Host
@@ -15,37 +15,37 @@ comptime MOVE = 1
 comptime UP = 2
 
 
-def pointer(mut h: Host, mut w: MacOSWindow, phase: Int, p: Point, target: Int = CANVAS) raises:
+def pointer(mut h: Host, mut w: DesktopWindow, phase: Int, p: Point, target: Int = CANVAS) raises:
     var b = h.app.view.bounds_for(target)
     h.drain(w)
     print("pointer", phase, "target", target, "local", p.x, p.y)
     var kind = POINTER_DOWN_KIND if phase == DOWN else (DRAG_UPDATE_KIND if phase == MOVE else POINTER_UP_KIND)
-    external_call["moxi_replay_post_pointer", NoneType](Int32(kind), b.x + p.x, b.y + p.y)
+    desktop_replay.post_pointer(Int32(kind), b.x + p.x, b.y + p.y)
     h.drain(w)
 
 
-def tracking(mut h: Host, mut w: MacOSWindow, entering: Bool, p: Point) raises:
+def tracking(mut h: Host, mut w: DesktopWindow, entering: Bool, p: Point) raises:
     var b = h.app.view.bounds_for(CANVAS)
     print("tracking enter", entering, p.x, p.y)
-    external_call["moxi_replay_tracking", NoneType](Int32(entering), b.x + p.x, b.y + p.y)
+    desktop_replay.tracking(Int32(entering), b.x + p.x, b.y + p.y)
     h.drain(w)
 
 
-def click(mut h: Host, mut w: MacOSWindow, p: Point, target: Int = CANVAS) raises:
+def click(mut h: Host, mut w: DesktopWindow, p: Point, target: Int = CANVAS) raises:
     pointer(h, w, DOWN, p, target)
     pointer(h, w, UP, p, target)
 
 
-def drag(mut h: Host, mut w: MacOSWindow, a: Point, b: Point) raises:
+def drag(mut h: Host, mut w: DesktopWindow, a: Point, b: Point) raises:
     pointer(h, w, DOWN, a)
     pointer(h, w, MOVE, b)
     pointer(h, w, UP, b)
 
 
-def capture(mut h: Host, mut w: MacOSWindow, directory: String, name: String) raises:
+def capture(mut h: Host, mut w: DesktopWindow, directory: String, name: String) raises:
     h.render(w)
     var path = directory + "/" + name + ".png"
-    assert_equal(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()), Int32(1))
+    assert_equal(desktop_replay.capture(path), True)
     ref g = h.app.component.geo
     print(name, "held", h.app.component.held, "edges", len(g.edges), "points", len(g.vertices))
     print(" menu enabled: Midpoints", menu_enabled(MIDPOINTS),
@@ -69,13 +69,13 @@ def capture(mut h: Host, mut w: MacOSWindow, directory: String, name: String) ra
 
 
 def menu_enabled(id: Int) -> Bool:
-    return external_call["moxi_replay_command_enabled", Int32](Int32(id)) != 0
+    return desktop_replay.command_enabled(Int32(id)) != 0
 
 
-def choose(mut h: Host, mut w: MacOSWindow, id: Int, enabled: Bool = True) raises:
+def choose(mut h: Host, mut w: DesktopWindow, id: Int, enabled: Bool = True) raises:
     assert_equal(menu_enabled(id), enabled)
     print("menu", id, "enabled", enabled)
-    external_call["moxi_replay_choose_command", NoneType](Int32(id))
+    desktop_replay.choose_command(Int32(id))
     h.drain(w)
 
 
@@ -124,7 +124,7 @@ def invariant(
         assert_equal(b.y - a.y, c.y - d.y)
 
 
-def replay(mut h: Host, mut w: MacOSWindow, directory: String, irregular: Bool) raises:
+def replay(mut h: Host, mut w: DesktopWindow, directory: String, irregular: Bool) raises:
     h.drain(w)
     ref g = h.app.component.geo
     assert_equal(len(g.vertices), 0)
@@ -288,7 +288,7 @@ def replay(mut h: Host, mut w: MacOSWindow, directory: String, irregular: Bool) 
     # A genuine cancellation must still end capture, unlike a tracking exit.
     pointer(h, w, DOWN, points[3])
     assert_true(h.app.component.held)
-    external_call["moxi_replay_inject", NoneType](
+    desktop_replay.inject(
         Int32(FOCUS_KIND), Float32(0), Float32(0), Int32(0), Int32(0)
     )
     h.drain(w)
@@ -329,13 +329,13 @@ def replay(mut h: Host, mut w: MacOSWindow, directory: String, irregular: Bool) 
     var near_edge = Point(canvas.width - 12, start.y)
     drag(h, w, start, near_edge)
     var original_size = w.size()
-    external_call["moxi_replay_resize", NoneType](Float32(560), original_size.height)
+    desktop_replay.resize(Float32(560), original_size.height)
     h.drain(w)
     var narrow = h.app.view.bounds_for(CANVAS)
     assert_true(narrow.width < near_edge.x)
     invariant(g, order, points, 2, Point(narrow.width, start.y))
     capture(h, w, directory, "14-narrow")
-    external_call["moxi_replay_resize", NoneType](original_size.width, original_size.height)
+    desktop_replay.resize(original_size.width, original_size.height)
     h.drain(w)
     invariant(g, order, points, 2, near_edge)
     builds = h.layout.solver_builds
@@ -369,7 +369,7 @@ def replay(mut h: Host, mut w: MacOSWindow, directory: String, irregular: Bool) 
 
 def main() raises:
     var args = argv()
-    var window = MacOSWindow()
+    var window = DesktopWindow()
     var host = Host(window)
     host.render(window)
     replay(host, window, args[1], args[2] == "irregular")

@@ -24,6 +24,8 @@ struct Draft(Pane):
         self.text = text
 
     def is_dirty(self, document: Document) -> Bool:
+        # Applying a sibling can make this untouched draft dirty. Applying
+        # this draft next overwrites the saved title, even in that case.
         return self.text != document.title
 
     def apply(mut self, mut document: Document):

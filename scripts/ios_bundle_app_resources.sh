@@ -17,6 +17,9 @@ copy_into_bundle() {
 }
 
 case "$app" in
+  vector-editor)
+    copy_into_bundle "$repo_dir/assets/math/OFL.txt" "Lettering-OFL.txt"
+    ;;
   formula-editor)
     copy_into_bundle "$repo_dir/assets/math/STIXTwoMath-Regular.otf" "STIXTwoMath-Regular.otf"
     ;;

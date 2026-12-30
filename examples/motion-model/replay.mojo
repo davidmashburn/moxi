@@ -1,9 +1,9 @@
 """Native UI replay of the normal entry point. No direct model mutations."""
 from moxi.event import POINTER_DOWN_KIND, DRAG_UPDATE_KIND, POINTER_UP_KIND
-from std.ffi import external_call
+from moxi import desktop_replay
 from std.testing import assert_equal, assert_true
 from moxi import Point
-from moxi.macos import MacOSWindow, MacOSRenderer, MacOSCanvasSceneRenderer
+from moxi.desktop import DesktopWindow, DesktopRenderer, DesktopCanvasSceneRenderer
 from host import MotionApp, drain, render, tick
 from editor import CANVAS, Command, knot_point
 from model import SketchKind, SolveState, MotionPhase
@@ -18,29 +18,29 @@ def control(app: MotionApp, command: Command, enabled: Bool = True) raises:
     raise Error("Missing native control " + String(command.value))
 
 
-def settle(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer) raises:
+def settle(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer) raises:
     _ = drain(app, window)
     render(app, window, paint, graph)
 
 
-def press(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, command: Command) raises:
+def press(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, command: Command) raises:
     control(app, command)
-    external_call["moxi_replay_press", NoneType](Int32(command.value))
+    desktop_replay.press(Int32(command.value))
     settle(app, window, paint, graph)
 
 
-def pointer(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, phase: Int, point: Point) raises:
+def pointer(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, phase: Int, point: Point) raises:
     var kind = POINTER_DOWN_KIND if phase == 0 else (DRAG_UPDATE_KIND if phase == 1 else POINTER_UP_KIND)
-    external_call["moxi_replay_pointer", NoneType](Int32(kind), point.x, point.y, Int32(0), Int32(1))
+    desktop_replay.pointer(Int32(kind), point.x, point.y, Int32(0), Int32(1))
     settle(app, window, paint, graph)
 
 
-def key(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, code: Int, modifiers: Int = 0) raises:
-    external_call["moxi_replay_key", NoneType](Int32(code), Int32(modifiers))
+def key(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, code: Int, modifiers: Int = 0) raises:
+    desktop_replay.key(Int32(code), Int32(modifiers))
     settle(app, window, paint, graph)
 
 
-def click(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, command: Command) raises:
+def click(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, command: Command) raises:
     control(app, command)
     var bounds = app.view.bounds_for(command.value)
     var point = Point(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
@@ -48,13 +48,13 @@ def click(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer,
     pointer(app, window, paint, graph, 2, point)
 
 
-def finish(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer) raises:
+def finish(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer) raises:
     for _ in range(40):
         _ = tick(app)
     settle(app, window, paint, graph)
 
 
-def activate_keyboard(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, command: Command) raises:
+def activate_keyboard(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, command: Command) raises:
     control(app, command)
     var count = 0
     while app.runtime.focus_id() != command.value and count < 40:
@@ -64,14 +64,14 @@ def activate_keyboard(mut app: MotionApp, mut window: MacOSWindow, mut paint: Ma
     key(app, window, paint, graph, 32)
 
 
-def capture(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, directory: String, name: String) raises:
+def capture(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, directory: String, name: String) raises:
     settle(app, window, paint, graph)
     var path = directory + "/" + name + ".png"
-    assert_equal(external_call["moxi_replay_capture", Int32](path.as_c_string_span().ptr()), Int32(1))
-    external_call["moxi_replay_assert_host", NoneType]()
+    assert_equal(desktop_replay.capture(path), True)
+    desktop_replay.assert_host()
 
 
-def mixed_input_drafts(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, directory: String) raises:
+def mixed_input_drafts(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, directory: String) raises:
     click(app, window, paint, graph, Command.FORMALIZE)
     while app.component.studio.knot > 0:
         activate_keyboard(app, window, paint, graph, Command.KNOT_PREVIOUS)
@@ -153,7 +153,7 @@ def mixed_input_drafts(mut app: MotionApp, mut window: MacOSWindow, mut paint: M
         assert_equal(app.component.studio.revision, revision)
 
 
-def replay(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer, mut graph: MacOSCanvasSceneRenderer, directory: String) raises:
+def replay(mut app: MotionApp, mut window: DesktopWindow, mut paint: DesktopRenderer, mut graph: DesktopCanvasSceneRenderer, directory: String) raises:
     settle(app, window, paint, graph)
     var original = app.component.studio.doc
     assert_true(original.kind == SketchKind.INFORMAL)
@@ -326,7 +326,7 @@ def replay(mut app: MotionApp, mut window: MacOSWindow, mut paint: MacOSRenderer
     assert_equal(app.component.studio.doc.note_y, original.note_y)
     capture(app, window, paint, graph, directory, "15-sketch-undo")
     control(app, Command.REQUEST, False)
-    external_call["moxi_replay_resize", NoneType](Float32(960), Float32(760))
+    desktop_replay.resize(Float32(960), Float32(760))
     settle(app, window, paint, graph)
     assert_equal(window.size().width, Float32(960))
     assert_equal(window.size().height, Float32(760))

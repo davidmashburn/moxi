@@ -23,8 +23,8 @@ struct EditableHostedDemo(HostedSceneState):
         return build_editable_column(bounds, editable_portable_body())
 
     def scene(mut self, bounds: Rect, canvas_id: Int) -> Scene:
-        _ = canvas_id
-        _ = EDITABLE_CANVAS_ID
+        if canvas_id != EDITABLE_CANVAS_ID:
+            return Scene()
         return editable_showcase_scene(bounds, EDITABLE_SCENE_BANNER)
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:

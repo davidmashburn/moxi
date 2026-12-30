@@ -6,3 +6,4 @@ from .view import MathEditor, draw_math
 from .native import run_math_editor
 from .commands import MathKeymap, MathBinding
 from .input import poll_math_event
+from .native import present_math_frame

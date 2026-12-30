@@ -3,7 +3,7 @@
 from .component import Component
 from .hosted_component import HostedComponentState
 from .controls_basic import ButtonControl
-from .event import CLICK_KIND, Event
+from .event import Event
 from .geometry import Rect
 from .style import default_panel_style, default_surface_style
 from .column_view import ColumnView, make_row
@@ -47,13 +47,15 @@ struct RowState(HostedComponentState):
         row.add_spacer(2, 32.0)
         var next = ButtonControl(NEXT_BUTTON_ID, next_text, 44.0)
         row.add(next.node())
-        row.set_preferred_width(PREVIOUS_BUTTON_ID, 140.0)
-        row.set_preferred_width(NEXT_BUTTON_ID, 140.0)
+        # Share the remaining width after padding, two gaps and the fixed spacer.
+        var width = min(Float32(140), max(Float32(0), (bounds.width - 112) / 2))
+        row.set_preferred_width(PREVIOUS_BUTTON_ID, width)
+        row.set_preferred_width(NEXT_BUTTON_ID, width)
         row.layout()
         return row^
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
-        if event.kind == CLICK_KIND and (
+        if event.is_activation() and (
             event.target == PREVIOUS_BUTTON_ID
             or event.target == NEXT_BUTTON_ID
         ):

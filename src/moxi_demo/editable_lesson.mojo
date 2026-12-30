@@ -7,19 +7,17 @@ comptime EDITABLE_TITLE_ID = 1
 comptime EDITABLE_BODY_ID = 2
 comptime EDITABLE_CANVAS_ID = 3
 
-comptime EDITABLE_SCENE_BANNER = "Edit me · Run to rebuild"
+comptime EDITABLE_SCENE_BANNER = "Editable line study"
 
 
 def editable_desktop_body() -> String:
-    return "This view and its scene come from the same Mojo source file."
+    return "Change the line count in the draft, then choose Run to redraw the scene."
 
 
 def editable_portable_body() -> String:
     return (
-        "Scene geometry is shared with the desktop Playground lesson. "
-        "Edit src/moxi_demo/editable_lesson.mojo, then rebuild this simulator app "
-        "(pixi run ios-build editable-showcase simulator). "
-        "Live draft compile is macOS Playground only."
+        "Change the line count in editable_lesson.mojo and rebuild this app. "
+        "The desktop Playground can run a draft directly."
     )
 
 
@@ -48,7 +46,7 @@ def build_editable_column(bounds: Rect, body: String) -> ColumnView:
     return root^
 
 
-def editable_showcase_scene(bounds: Rect, banner: String) -> Scene:
+def editable_showcase_scene(bounds: Rect, banner: String, lines: Int = 22) -> Scene:
     var scene = Scene()
     scene.append_rounded_rect(
         1,
@@ -62,7 +60,7 @@ def editable_showcase_scene(bounds: Rect, banner: String) -> Scene:
         Rect(bounds.x + 24.0, bounds.y + 22.0, bounds.width - 48.0, 28.0),
         Color(0.80, 0.94, 1.0, 1.0),
     )
-    for index in range(22):
+    for index in range(lines):
         var x = bounds.x + 28.0 + Float32(index) * 12.0
         var y = bounds.y + bounds.height - 34.0 - Float32(index % 6) * 24.0
         scene.append_line(

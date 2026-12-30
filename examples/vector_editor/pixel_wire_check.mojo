@@ -1,0 +1,267 @@
+"""Replay mixed recovery and reject malformed spans before changing history."""
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES
+from moxi_vector.studio import Studio, LayerStyle
+from moxi_vector.ink import InkVertex
+from moxi_vector.archive import encode_archive
+from recovery import Recovery, UNDO_RECORD, REDO_RECORD, LAYER_RECORD
+import pixel_wire
+import ink_wire
+
+
+def preview(mut book: Studio) raises:
+    book.begin_pixels(1)
+    for x in range(62,64):
+        book.planes[0].put(x,0,0xFF00FF80)
+    book.planes[0].put(1,1,0x12345600)
+    book.planes[0].put(2,1,0xABCDEF00)
+    book.planes[0].put(65,64,0xABCDEFFF)
+
+
+def refused(mut book: Studio, mut cold: Recovery, var data: List[UInt8]):
+    var revision = book.revision
+    var cursor = book.cursor
+    var redo = book.can_redo()
+    var payload = book.pixel_bytes()
+    var rejected = False
+    try:
+        cold.apply(book,data^)
+    except:
+        rejected = True
+    assert rejected and book.cursor == cursor and book.revision == revision
+    assert book.pixel_target < 0 and book.can_redo() == redo and book.pixel_bytes() == payload
+
+
+def check_edges() raises:
+    var book = Studio()
+    var restored = Studio()
+    book.add_pixel_layer(129,65)
+    restored.add_pixel_layer(129,65)
+    for pass_index in range(3):
+        book.begin_pixels(1)
+        for y in range(65):
+            for x in range(129):
+                if pass_index != 1 or (x+y)%2:
+                    var value = UInt32(x+y*129+1) * 0x10203
+                    book.planes[0].put(x,y,value if pass_index == 0 else 0)
+        # Undo a single tentative write in an otherwise changed tile.
+        var before = book.planes[0].sample(9,12,False)
+        book.planes[0].put(9,12,0xAA00FF80)
+        book.planes[0].put(9,12,before)
+        var data = pixel_wire.encode(book)
+        assert book.commit_pixels()
+        pixel_wire.decode(restored,data)
+        for y in range(65):
+            for x in range(129):
+                assert restored.planes[0].sample(x,y) == book.planes[0].sample(x,y)
+    assert not restored.planes[0].tile_count()
+
+
+def check_place() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,200,200))
+    var plane = PixelPlane(65,69,2*TILE_BYTES)
+    var empty = pixel_wire.place(plane,1)
+    plane.begin()
+    plane.put(0,0,0x12345600)
+    plane.put(64,68,0xFEDCBA80)
+    plane.install_initial()
+    var data = pixel_wire.place(plane,1)
+    var failed = False
+    try:
+        _ = pixel_wire.place(plane,1,len(data)-1)
+    except:
+        failed = True
+    assert failed
+    book.place_pixels(plane^)
+    assert book.cursor == 1 and book.current_layer == 1
+    book.undo()
+    assert not book.has_pixels() and book.can_redo()
+    for n in range(len(data)):
+        var short = List[UInt8]()
+        for j in range(n):
+            short.append(data[j])
+        refused(book,cold,short^)
+    var bad = data.copy()
+    bad.append(0)
+    refused(book,cold,bad^)
+    bad = data.copy()
+    bad[2] = 2
+    refused(book,cold,bad^)
+    bad = data.copy()
+    bad[11] = 1
+    refused(book,cold,bad^)
+    book.pixel_budget = 4*TILE_BYTES-1
+    refused(book,cold,data.copy())
+    book.redo()
+    assert book.planes[0].sample(64,68) == 0xFEDCBA80
+    book.undo()
+    book.pixel_budget = 4*TILE_BYTES
+    cold.apply(book,data^)
+    assert len(book.planes) == 1 and book.pixel_bytes() == 2*TILE_BYTES
+    assert book.planes[0].sample(0,0) == 0x12345600
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x89ABCDEF)
+    assert book.commit_pixels()
+    book.undo()
+    book.undo()
+    book.redo()
+    assert book.planes[0].sample(0,0) == 0x12345600
+    book.redo()
+    assert book.planes[0].sample(0,0) == 0x89ABCDEF
+    book.undo()
+    book.undo()
+    cold.apply(book,empty^)
+    assert not book.can_redo() and not book.pixel_bytes() and book.is_pixel(1)
+    assert book.planes[0].width == 65 and book.planes[0].height == 69
+
+
+def check_alpha_lock() raises:
+    var book = Studio()
+    var reader = Recovery()
+    reader.apply(book,encode_archive(book,129,1))
+    var flags = pixel_wire.LOCK_ALPHA | UInt8(1)
+    refused(book,reader,[LAYER_RECORD,0,100,flags])
+    refused(book,reader,[LAYER_RECORD,1,100,flags])
+    var plane = PixelPlane(129,1,4*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x12345600)
+    plane.put(1,0,0x0000FF40)
+    plane.put(2,0,0x0000FFFF)
+    plane.install_initial()
+    reader.apply(book,pixel_wire.place(plane,1))
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x10101000)
+    var hidden = pixel_wire.encode(book)
+    book.cancel_pixels()
+    book.begin_pixels(1)
+    book.planes[0].put(1,0,0x0000FF41)
+    var changed = pixel_wire.encode(book)
+    book.cancel_pixels()
+    reader.apply(book,[LAYER_RECORD,1,100,flags])
+    assert book.layers[1].style.alpha_locked
+    refused(book,reader,hidden^)
+    refused(book,reader,changed^)
+    book.begin_pixels(1)
+    assert not book.change_layer(1,LayerStyle(True,False,100))
+    book.planes[0].paint(0,0,0xFFFFFFFF,once=True)
+    book.planes[0].paint(128,0,0xFFFFFFFF,once=True)
+    book.planes[0].paint(1,0,0xFFFFFFFF,erase=True,once=True)
+    assert book.pixel_bytes() == TILE_BYTES
+    assert not book.commit_pixels()
+    book.begin_pixels(1)
+    for x in range(3):
+        book.planes[0].paint(x,0,0xFF000080,once=True)
+        book.planes[0].paint(x,0,0xFF000080,once=True)
+    var paint = pixel_wire.encode(book)
+    assert book.commit_pixels()
+    assert book.planes[0].sample(0,0) == 0x12345600
+    assert book.planes[0].sample(1,0) == 0x80007F40
+    assert book.planes[0].sample(2,0) == 0x80007FFF
+    book.undo()
+    book.undo()
+    assert not book.layers[1].style.alpha_locked
+    book.redo()
+    assert book.layers[1].style.alpha_locked
+    reader.apply(book,paint^)
+    assert not book.can_redo() and book.planes[0].sample(1,0) == 0x80007F40
+    book.begin_pixels(1)
+    var failed = False
+    try:
+        book.planes[0].put(1,0,0x80007F41)
+    except:
+        failed = True
+    book.cancel_pixels()
+    assert failed and book.planes[0].sample(1,0) == 0x80007F40
+
+
+def main() raises:
+    var book = Studio()
+    check_alpha_lock()
+    check_place()
+    check_edges()
+    var cold = Recovery()
+    var header = encode_archive(book,66,65)
+    cold.apply(book,header^)
+    var create = pixel_wire.create(1,66,65)
+    var bad = create.copy()
+    bad[3] = 0
+    refused(book,cold,bad^)
+    cold.apply(book,create.copy())
+    refused(book,cold,create^)
+    assert book.is_pixel(1) and book.pixel_count == 1
+    preview(book)
+    var data = pixel_wire.encode(book)
+    # 7 header bytes, 2 tile headers, 3 run headers and 4 colors.
+    assert len(data) == 47 and data[3] == 2 and data[16] == 128
+    var failed = False
+    try:
+        _ = pixel_wire.encode(book,len(data)-1)
+    except:
+        failed = True
+    assert failed and pixel_wire.encode(book,len(data)) == data
+    book.cancel_pixels()
+    cold.apply(book,data.copy())
+    assert book.pixel_bytes() == 2*TILE_BYTES and book.cursor == 2
+    assert book.planes[0].sample(62,0) == 0xFF00FF80 and book.planes[0].sample(63,0) == 0xFF00FF80
+    assert book.planes[0].sample(1,1) == 0x12345600 and book.planes[0].sample(2,1) == 0xABCDEF00
+    assert book.planes[0].sample(65,64) == 0xABCDEFFF
+    refused(book,cold,data.copy())
+    preview(book)
+    assert not len(pixel_wire.encode(book)) and not book.commit_pixels()
+    var ink = List[UInt8]()
+    var points: List[InkVertex] = [InkVertex(2,3,1)]
+    ink_wire._append(ink,points,0,0xFA0080FF,ink_wire.measure(points,False))
+    cold.apply(book,ink.copy())
+    ink[1] = 1
+    refused(book,cold,ink^)
+    assert book.cursor == 3 and len(book.marks) == 1
+    cold.apply(book,[UNDO_RECORD])
+    cold.apply(book,[UNDO_RECORD])
+    assert book.cursor == 1 and book.can_redo() and not len(book.marks)
+    var prefix = List[UInt8]()
+    for i in range(len(data)):
+        refused(book,cold,prefix.copy())
+        prefix.append(data[i])
+    for i in range(12):
+        bad = data.copy()
+        if i == 0:
+            bad[1] = 2
+        elif i == 1:
+            bad[2] = 0
+        elif i == 2:
+            bad[3] = 255
+        elif i == 3:
+            bad[11] = 0
+        elif i == 4:
+            bad[15] = 0
+        elif i == 5:
+            bad[13] = 63
+        elif i == 6:
+            bad[21] = 63
+        elif i == 7:
+            bad[33] = 0
+            bad[35] = 0
+        elif i == 8:
+            bad[39] = 2
+        elif i == 9:
+            bad[39] = 64
+        elif i == 10:
+            bad[40] = 16
+        else:
+            bad.append(0)
+        refused(book,cold,bad^)
+        assert not book.planes[0].sample(62,0) and not book.planes[0].sample(65,64)
+    book.pixel_budget = 3*TILE_BYTES
+    refused(book,cold,data.copy())
+    cold.apply(book,[REDO_RECORD])
+    cold.apply(book,[REDO_RECORD])
+    assert book.planes[0].sample(65,64) == 0xABCDEFFF and len(book.marks) == 1
+    cold.apply(book,[UNDO_RECORD])
+    cold.apply(book,[UNDO_RECORD])
+    book.pixel_budget = 4*TILE_BYTES
+    cold.apply(book,data^)
+    assert book.cursor == 2 and not book.can_redo() and book.pixel_bytes() == 2*TILE_BYTES
+    assert book.change_layer(1,LayerStyle(True,True,100))
+    refused(book,cold,prefix^)
+    print("Mixed journal, bounded patch encoding, invalid spans and atomic recovery passed")

@@ -9,7 +9,7 @@ from moxi import (
     default_surface_style,
 )
 from moxi.controls_basic import ButtonControl
-from moxi.event import Event, CLICK_KIND
+from moxi.event import Event
 from moxi.hosted_component import HostedSceneState
 from moxi_plot import PlotView, plot_from_spec
 from moxi_plot.fixtures import make_plot_data_fixture
@@ -223,6 +223,15 @@ struct PlotGalleryDemo(HostedSceneState):
         )
         return True
 
+    def owns_arrow_keys(self, target: Int) -> Bool:
+        if target != PLOT_GALLERY_CANVAS_ID:
+            return False
+        if self.panel == PlotGalleryPanel.TELEMETRY:
+            return self.telemetry.runtime.keyboard_enabled
+        if self.panel == PlotGalleryPanel.LINKED:
+            return self.linked.runtime.keyboard_enabled
+        return False
+
     def _step_panel(mut self, delta: Int) -> Bool:
         self.panel = PlotGalleryPanel.from_index(self.panel.value + delta)
         self.status = self.panel.title()
@@ -249,7 +258,7 @@ struct PlotGalleryDemo(HostedSceneState):
                     self.link_ready = True
                 self.linked.set_bounds(_plot_gallery_canvas_local(canvas))
                 return self.linked.dispatch(local_event)
-        if event.kind != CLICK_KIND:
+        if not event.is_activation():
             return False
         if event.target == PLOT_GALLERY_PREV_ID:
             return self._step_panel(-1)
@@ -330,10 +339,7 @@ struct PlotSvgDemo(HostedSceneState):
         return layout_text
 
     def build(self, bounds: Rect) -> ColumnView:
-        var root = build_plot_svg_column(bounds, self._status_text())
-        root.add(ButtonControl(PLOT_SVG_EXPORT_ID, "Export SVG", 36.0).node())
-        root.layout()
-        return root^
+        return build_plot_svg_column(bounds, self._status_text())
 
     def scene(mut self, bounds: Rect, canvas_id: Int) -> Scene:
         _ = canvas_id
@@ -341,19 +347,15 @@ struct PlotSvgDemo(HostedSceneState):
         return plot_svg_scene_for_bounds(bounds)
 
     def update(mut self, event: Event, view: ColumnView) -> Bool:
-        if event.kind == CLICK_KIND and event.target == PLOT_SVG_EXPORT_ID:
+        if event.is_activation() and event.target == PLOT_SVG_EXPORT_ID:
             self._refresh_export_status()
             if hosted_file_export_status() == FILE_EXPORT_PENDING:
                 self.export_status_line = "Export already in progress"
                 return True
             var canvas = view.bounds_for(PLOT_SVG_CANVAS_ID)
-            self._ensure_metrics(canvas)
+            # Serialize the displayed scene once. Preview metrics also rasterize
+            # the plot, which is unnecessary for a vector-only export.
             try:
-                var fresh = export_plot_svg_metrics(
-                    Int(canvas.width), Int(canvas.height), canvas
-                )
-                self.metrics = fresh
-                self.metrics_ready = True
                 var renderer_scene = plot_svg_scene_for_bounds(canvas)
                 var renderer = SvgSceneRenderer(
                     Int(canvas.width), Int(canvas.height)
@@ -362,12 +364,12 @@ struct PlotSvgDemo(HostedSceneState):
                 self.export_markup = renderer.markup()
             except:
                 self.export_status_line = "SVG render failed"
-                return False
+                return True
             if self.export_markup.byte_length() == 0 or not self.export_markup.startswith(
                 "<svg"
             ):
                 self.export_status_line = "SVG render failed"
-                return False
+                return True
             if not offer_hosted_file_export(
                 "moxi-plot-export.svg",
                 "image/svg+xml",

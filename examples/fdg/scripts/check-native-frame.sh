@@ -12,7 +12,7 @@ clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules -I "$moxi_dir/native" \
   -c "$moxi_dir/native/tests/macos_frame_probe.m" -o "$work_dir/host.o"
 clang -O3 -Wall -Wextra -Werror -fobjc-arc -fmodules \
   -c "$moxi_dir/native/macos_services.m" -o "$work_dir/save.o"
-clang -O3 -Wall -Wextra -Werror -c "$app_dir/native/export.c" -o "$work_dir/export.o"
+clang -O3 -Wall -Wextra -Werror -c "$moxi_dir/native/svg_export.c" -o "$work_dir/export.o"
 mojo build \
   -I "$moxi_dir/src" -I "$app_dir/src" "$app_dir/tests/test_native_frame.mojo" \
   -Xlinker "$work_dir/export.o" -Xlinker "$work_dir/host.o" -Xlinker "$work_dir/save.o" \

@@ -1,6 +1,7 @@
 """GPU scene component; links the offscreen Metal renderer."""
 
-from moxi import App, ColumnView, MacOSMetalRenderer, Rect, Scene
+from moxi.desktop import AcceleratedRenderer
+from moxi import App, ColumnView, Rect, Scene
 from moxi.component import Component
 
 from moxi_demo.metal_scene_lesson import (
@@ -29,7 +30,7 @@ def main() raises:
     var bounds = Rect(0.0, 0.0, 320.0, 220.0)
     var app = App[MetalSceneDemo](MetalSceneDemo(), bounds)
     var scene = app.component.scene(bounds)
-    var renderer = MacOSMetalRenderer(320, 220)
+    var renderer = AcceleratedRenderer(320, 220)
     if not renderer.is_ready():
         print("Moxi Metal unavailable")
         return

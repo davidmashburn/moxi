@@ -58,7 +58,7 @@ def main():
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
     sources = [
-        "examples/lived-spaces", "native/spatial", "native/linux_window.h",
+        "examples/lived-spaces", "native/spatial", "native/desktop_window.h",
         "native/host_controls.h", "native/macos_window.m", "native/macos_window_state.h",
         "native/macos_*.inc", "native/macos_window_tables.def", "native/macos_paragraph.h",
         "native/macos_composition.h", "native/button_state.h", "native/moxi_window_events.h",

@@ -1,0 +1,225 @@
+"""Pan, rotate and zoom from the original gesture anchors, without moving the drawing."""
+from std.math import sqrt, sin, cos, atan2
+
+comptime QUARTER = Float32(1.5707963267948966)
+comptime TURN_SLOP = QUARTER/30
+comptime TWIST_SPAN = 24
+
+
+def snapped(angle: Float32) -> Float32:
+    var turn = atan2(sin(angle),cos(angle))
+    for i in range(-2,3):
+        if abs(turn-Float32(i)*QUARTER) < TURN_SLOP:
+            return Float32(i)*QUARTER
+    return turn
+
+
+struct Projection(ImplicitlyCopyable):
+    """Rotation of the fitted paper about its center, in viewport points."""
+    var angle: Float32
+    var cx: Float32
+    var cy: Float32
+    var c: Float32
+    var s: Float32
+
+    def __init__(out self, angle: Float32 = 0, x: Float32 = 0, y: Float32 = 0):
+        self.angle = angle
+        self.cx = x
+        self.cy = y
+        self.c = 0 if abs(angle) == QUARTER else cos(angle)
+        self.s = 0 if abs(angle) == 2*QUARTER else sin(angle)
+
+    def inverse_x(self, x: Float32, y: Float32) -> Float32:
+        return x if self.angle == 0 else self.cx+self.c*(x-self.cx)+self.s*(y-self.cy)
+
+    def inverse_y(self, x: Float32, y: Float32) -> Float32:
+        return y if self.angle == 0 else self.cy-self.s*(x-self.cx)+self.c*(y-self.cy)
+
+
+@fieldwise_init
+struct Contact(ImplicitlyCopyable):
+    var id: Int
+    var x: Float32
+    var y: Float32
+
+
+struct Camera(ImplicitlyCopyable):
+    var first: Contact
+    var second: Contact
+    var tracking: Bool
+    var navigating: Bool
+    var zoom: Float32
+    var dx: Float32
+    var dy: Float32
+    var angle: Float32
+    var _start_angle: Float32
+    var _axis_x: Float32
+    var _axis_y: Float32
+    var _start_zoom: Float32
+    var _distance: Float32
+    var _anchor_x: Float32
+    var _anchor_y: Float32
+    var _center_x: Float32
+    var _center_y: Float32
+
+    def __init__(out self):
+        self.first = Contact(0, 0, 0)
+        self.second = self.first
+        self.tracking = False
+        self.navigating = False
+        self.zoom = 1
+        self.dx = 0
+        self.dy = 0
+        self.angle = 0
+        self._start_angle = 0
+        self._axis_x = 0
+        self._axis_y = 0
+        self._start_zoom = 1
+        self._distance = 1
+        self._anchor_x = 0
+        self._anchor_y = 0
+        self._center_x = 0
+        self._center_y = 0
+
+    def resize(mut self, width: Float32, top: Float32, bottom: Float32,
+               page_width: Float32, page_height: Float32):
+        self._center_x = width/2
+        self._center_y = (top+bottom)/2
+        if self.angle != 0:
+            # Keep the screen center on the paper, even at oblique angles.
+            var basis = Projection(self.angle)
+            if (abs(basis.inverse_x(self.dx,self.dy)) <= page_width/2 and
+                    abs(basis.inverse_y(self.dx,self.dy)) <= page_height/2):
+                return
+            var x = min(page_width/2,max(-page_width/2,basis.inverse_x(self.dx,self.dy)))
+            var y = min(page_height/2,max(-page_height/2,basis.inverse_y(self.dx,self.dy)))
+            self.dx = basis.c*x-basis.s*y
+            self.dy = basis.s*x+basis.c*y
+            return
+        # Allow panning to the edge, but never lose the page offscreen.
+        var max_x = max(Float32(0), (page_width-width)/2)
+        var max_y = max(Float32(0), (page_height-(bottom-top))/2)
+        self.dx = min(max_x, max(-max_x, self.dx))
+        self.dy = min(max_y, max(-max_y, self.dy))
+
+    def toggle(mut self):
+        self.zoom = 2 if self.zoom == 1 and self.angle == 0 else 1
+        self.angle = 0
+        self.dx = 0
+        self.dy = 0
+
+    def span(self) -> Float32:
+        var dx = self.first.x-self.second.x
+        var dy = self.first.y-self.second.y
+        return max(Float32(8), sqrt(dx*dx+dy*dy))
+
+    def begin(mut self, contact: Contact):
+        self.tracking = False
+        self.navigating = True
+        self.second = contact
+        self._distance = self.span()
+        self._start_zoom = self.zoom
+        self._start_angle = self.angle
+        self._axis_x = contact.x-self.first.x
+        self._axis_y = contact.y-self.first.y
+        var basis = Projection(self.angle,self._center_x+self.dx,self._center_y+self.dy)
+        var x = (self.first.x+contact.x)/2
+        var y = (self.first.y+contact.y)/2
+        self._anchor_x = (basis.inverse_x(x,y)-basis.cx)/self.zoom
+        self._anchor_y = (basis.inverse_y(x,y)-basis.cy)/self.zoom
+
+    def move(mut self, contact: Contact):
+        if contact.id == self.first.id:
+            self.first = contact
+        elif contact.id == self.second.id:
+            self.second = contact
+        else:
+            return
+        self.zoom = max(Float32(1), min(Float32(64), self._start_zoom*self.span()/self._distance))
+        if self._distance >= TWIST_SPAN and self.span() >= TWIST_SPAN:
+            var x = self.second.x-self.first.x
+            var y = self.second.y-self.first.y
+            var delta = atan2(self._axis_x*y-self._axis_y*x,self._axis_x*x+self._axis_y*y)
+            self.angle = self._start_angle if abs(delta) < TURN_SLOP else snapped(self._start_angle+delta)
+        var basis = Projection(self.angle)
+        self.dx = (self.first.x+self.second.x)/2-self._center_x-(basis.c*self._anchor_x-basis.s*self._anchor_y)*self.zoom
+        self.dy = (self.first.y+self.second.y)/2-self._center_y-(basis.s*self._anchor_x+basis.c*self._anchor_y)*self.zoom
+
+    def end(mut self, id: Int):
+        if id == self.first.id or id == self.second.id:
+            self.navigating = False
+
+
+comptime TAP_SLOP = 8
+comptime TAP_JOIN_NS = 180_000_000
+comptime TAP_RELEASE_NS = 350_000_000
+comptime UNDO_FINGERS = 2
+comptime REDO_FINGERS = 3
+
+
+struct HistoryTap(ImplicitlyCopyable):
+    """A chord must finish with all fingers up before a history command fires."""
+    var first: Contact
+    var second: Contact
+    var third: Contact
+    var started: Int
+    var count: Int
+    var held: Int
+    var possible: Bool
+
+    def __init__(out self):
+        self.first = Contact(0, 0, 0)
+        self.second = self.first
+        self.third = self.first
+        self.started = 0
+        self.count = 0
+        self.held = 0
+        self.possible = False
+
+    def origin(self, index: Int) -> Contact:
+        if index == 0:
+            return self.first
+        return self.second if index == 1 else self.third
+
+    def start(mut self, contact: Contact, now: Int):
+        self.first = contact
+        self.started = now
+        self.count = 1
+        self.held = 1
+        self.possible = True
+
+    def join(mut self, contact: Contact, now: Int):
+        if (self.count >= REDO_FINGERS or now-self.started > TAP_JOIN_NS
+                or self.held != (1 << self.count)-1):
+            self.possible = False
+            return
+        for i in range(self.count):
+            if contact.id == self.origin(i).id:
+                self.possible = False
+                return
+        if self.count == 1:
+            self.second = contact
+        else:
+            self.third = contact
+        self.held |= 1 << self.count
+        self.count += 1
+
+    def update(mut self, contact: Contact, now: Int, release: Bool = False,
+               cancelled: Bool = False) -> Int:
+        if cancelled or now-self.started > TAP_RELEASE_NS:
+            self.possible = False
+        for i in range(self.count):
+            var origin = self.origin(i)
+            if contact.id != origin.id or (self.held & (1 << i)) == 0:
+                continue
+            var dx = origin.x-contact.x
+            var dy = origin.y-contact.y
+            if dx*dx+dy*dy > TAP_SLOP*TAP_SLOP:
+                self.possible = False
+            if release:
+                self.held &= ~(1 << i)
+                if self.possible and not self.held:
+                    self.possible = False
+                    return self.count
+            break
+        return 0

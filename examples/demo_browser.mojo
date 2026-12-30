@@ -1,6 +1,5 @@
 """Full-scope wxPython-style browser for Moxi's runnable examples."""
 
-from std.ffi import external_call
 from moxi import (
     App,
     NONE_KIND,
@@ -13,22 +12,22 @@ from moxi_demo import (
     DemoWalkthroughDriver,
 )
 from moxi_demo.live_editor_host import live_surface_clip, sync_live_editor
-from moxi.macos import (
-    MacOSCanvasSceneRenderer,
-    MacOSClipboard,
-    MacOSDemoRunner,
-    MacOSLiveEditor,
-    MacOSLiveScript,
-    MacOSRenderer,
-    MacOSWindow,
+from moxi.desktop import (
+    DesktopCanvasSceneRenderer,
+    DesktopClipboard,
+    DesktopDemoRunner,
+    DesktopLiveEditor,
+    DesktopLiveScript,
+    DesktopRenderer,
+    DesktopWindow,
 )
 
 
 def render_frame(
     mut app: App[DemoBrowserState],
-    mut renderer: MacOSRenderer,
-    mut scene_renderer: MacOSCanvasSceneRenderer,
-    mut live_script: MacOSLiveScript,
+    mut renderer: DesktopRenderer,
+    mut scene_renderer: DesktopCanvasSceneRenderer,
+    mut live_script: DesktopLiveScript,
 ) raises:
     """Render retained widgets and the selected component canvas together."""
     app.render(renderer)
@@ -44,9 +43,7 @@ def render_frame(
             _ = live_script.render(surface)
             # The live ABI establishes its own full-canvas clip. Constrain the
             # resulting commands to the same viewport as the retained canvas.
-            external_call["moxi_window_set_custom_clip", NoneType](
-                clip.x, clip.y, clip.width, clip.height,
-            )
+            scene_renderer.apply_viewport_clip(clip)
     else:
         var clip = app.component.selected_surface_clip(app.view, app.runtime.previous_commands)
         scene_renderer.set_clip(clip)
@@ -61,19 +58,19 @@ def run_demo(
     catalog_sweep: Bool = False,
 ) raises:
     """Run the normal Playground, optionally driven through CapabilityBus."""
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer(present_on_end_frame=False)
-    var clipboard = MacOSClipboard()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer(present_on_end_frame=False)
+    var clipboard = DesktopClipboard()
     window.open(WindowConfig("Moxi Playground", 1180.0, 760.0))
     var size = window.size()
     var app = App[DemoBrowserState](
         DemoBrowserState(),
         Rect(0.0, 0.0, size.width, size.height),
     )
-    var scene_renderer = MacOSCanvasSceneRenderer()
-    var live_editor = MacOSLiveEditor()
-    var live_script = MacOSLiveScript()
-    var runner = MacOSDemoRunner()
+    var scene_renderer = DesktopCanvasSceneRenderer()
+    var live_editor = DesktopLiveEditor()
+    var live_script = DesktopLiveScript()
+    var runner = DesktopDemoRunner()
     var walkthrough = DemoWalkthroughDriver()
     if automated:
         walkthrough.start(catalog_sweep)

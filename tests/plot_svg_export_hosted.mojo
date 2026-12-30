@@ -3,7 +3,7 @@
 from std.collections import List
 from std.ffi import external_call
 
-from moxi import CLICK_KIND, Event, Rect, SvgSceneRenderer, test_check
+from moxi import ACTION_PRESS, SemanticActionEvent, CLICK_KIND, Event, Rect, SvgSceneRenderer, test_check
 from moxi.host_file_export import (
     FILE_EXPORT_CANCELLED,
     FILE_EXPORT_IDLE,
@@ -35,7 +35,10 @@ def main() raises:
     var bounds = Rect(0.0, 0.0, 390.0, 720.0)
     var demo = PlotSvgDemo()
     var view = demo.build(bounds)
+    var button = view.bounds_for(PLOT_SVG_EXPORT_ID)
+    test_check(button.height > 0 and button.y + button.height <= bounds.height)
     var canvas = view.bounds_for(PLOT_SVG_CANVAS_ID)
+    test_check(canvas.y + canvas.height <= button.y)
     var expected_renderer = SvgSceneRenderer(
         Int(canvas.width), Int(canvas.height)
     )
@@ -46,6 +49,7 @@ def main() raises:
     export_event.kind = CLICK_KIND
     export_event.target = PLOT_SVG_EXPORT_ID
     test_check(demo.update(export_event, view))
+    test_check(not demo.metrics_ready)
     test_check(demo.export_markup == expected_markup)
     test_check(hosted_file_export_status() == FILE_EXPORT_SAVED)
     var captured = _test_last_export()
@@ -60,7 +64,11 @@ def main() raises:
     _ = demo.hosted_label_text(20, "")
     test_check(hosted_file_export_status() == FILE_EXPORT_IDLE)
 
-    test_check(demo.update(export_event, view))
+    var resized = demo.build(Rect(0, 0, 640, 480))
+    var press = Event(SemanticActionEvent(PLOT_SVG_EXPORT_ID, ACTION_PRESS))
+    test_check(demo.update(press, resized))
+    test_check(demo.export_markup != expected_markup)
+    test_check(_test_last_export() == demo.export_markup)
     test_check(hosted_file_export_status() == FILE_EXPORT_SAVED)
     test_check(not offer_hosted_file_export("x.svg", "image/svg+xml", expected_markup))
     acknowledge_hosted_file_export()

@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
+#include <math.h>
 
 #include "moxi_ios_host.h"
 #include "moxi_host.h"
@@ -50,16 +51,33 @@
 @property(nonatomic, strong) NSMutableArray *moxiChildren;
 @end
 
+@interface MoxiIOSInkContact : NSObject
+@property(nonatomic) MoxiInkSequence sequence;
+@property(nonatomic) uint32_t pointerID;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *estimates;
+@property(nonatomic, strong) NSMutableArray<NSNumber *> *estimateOrder;
+@end
+@implementation MoxiIOSInkContact
+@end
+
 @interface MoxiIOSHostView : MTKView <MTKViewDelegate>
 @property(nonatomic, assign) MoxiHostCallbacks callbacks;
 @property(nonatomic, assign) void *callbackContext;
 @property(nonatomic, strong) NSMapTable<UITouch *, NSNumber *> *pointerIDs;
 @property(nonatomic) uint32_t nextPointerID;
+@property(nonatomic) MoxiInkSampleFn inkCallback;
+@property(nonatomic) void *inkContext;
+@property(nonatomic) BOOL inkHighFrameRate;
+@property(nonatomic) BOOL hostActive;
+@property(nonatomic) BOOL hostAnimating;
+@property(nonatomic, strong) NSMapTable<UITouch *, MoxiIOSInkContact *> *inkContacts;
 @property(nonatomic, assign) CGSize lastReportedSize;
 @property(nonatomic, assign) CGFloat lastReportedScale;
 @property(nonatomic, strong) NSMutableArray *moxiAccessibilityElements;
 @property(nonatomic, strong) NSMutableArray *moxiAccessibilityRootElements;
 - (void)cancelPointers;
+- (void)cancelInkContacts;
+- (void)updateInkCadence;
 - (void)rebuildAccessibilityElements;
 - (void)syncAccessibilityFrames;
 @end
@@ -192,6 +210,9 @@
     self = [super initWithFrame:frame device:device];
     if (self != nil) {
         self.pointerIDs = [NSMapTable strongToStrongObjectsMapTable];
+        self.inkContacts = [NSMapTable strongToStrongObjectsMapTable];
+        self.hostActive = YES;
+        self.hostAnimating = YES;
         self.multipleTouchEnabled = YES;
         self.moxiAccessibilityElements = [[NSMutableArray alloc] initWithCapacity:
             MOXI_IOS_MAX_ACCESSIBILITY_NODES];
@@ -301,6 +322,12 @@
     [self syncAccessibilityFrames];
 }
 
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window) [self cancelInkContacts];
+    if (self.inkCallback || self.inkHighFrameRate) [self updateInkCadence];
+}
+
 - (void)drawInMTKView:(MTKView *)view {
     (void)view;
     if (self.callbacks.frame != NULL) self.callbacks.frame(self.callbackContext);
@@ -312,8 +339,128 @@
     [self emitResizeIfNeeded];
 }
 
+- (void)updateInkCadence {
+    BOOL drawing = self.inkHighFrameRate && self.inkContacts.count > 0;
+    NSInteger maximum = self.window.windowScene.screen.maximumFramesPerSecond;
+    NSInteger requested = moxi_ink_requested_fps(self.inkHighFrameRate,
+        (int)self.inkContacts.count, (int)maximum);
+    if (self.preferredFramesPerSecond != requested) self.preferredFramesPerSecond = requested;
+    self.paused = !self.hostActive || !(self.hostAnimating || drawing);
+}
+
+- (MoxiInkSample)inkSample:(UITouch *)touch contact:(MoxiIOSInkContact *)contact
+                     phase:(uint32_t)phase sampleID:(uint64_t)sampleID predicted:(BOOL)predicted {
+    CGPoint point = [touch locationInView:self];
+    BOOL pressure = touch.maximumPossibleForce > 0;
+    uint32_t flags = MOXI_INK_PENCIL | MOXI_INK_TILT;
+    if (pressure) flags |= MOXI_INK_PRESSURE;
+    if (predicted) flags |= MOXI_INK_PREDICTED;
+    if (touch.estimatedProperties != 0) flags |= MOXI_INK_ESTIMATED;
+    return (MoxiInkSample){
+        .sample_id = sampleID, .timestamp = touch.timestamp,
+        .pointer_id = contact.pointerID, .phase = phase,
+        .x = (float)point.x, .y = (float)point.y,
+        .pressure = pressure ? fminf(1, fmaxf(0, touch.force / touch.maximumPossibleForce)) : 1,
+        .altitude = (float)touch.altitudeAngle,
+        .azimuth = (float)[touch azimuthAngleInView:self], .flags = flags
+    };
+}
+
+- (void)clearInkPredictions:(MoxiIOSInkContact *)contact {
+    MoxiInkSample clear = {.pointer_id = contact.pointerID, .phase = MOXI_INK_PREDICTIONS_CLEAR};
+    if (self.inkCallback) self.inkCallback(self.inkContext, &clear);
+}
+
+- (void)emitInkPoint:(UITouch *)touch contact:(MoxiIOSInkContact *)contact phase:(uint32_t)phase {
+    MoxiInkSequence sequence = contact.sequence;
+    uint64_t sampleID = 0;
+    if (!moxi_ink_sequence_accept(&sequence, touch.timestamp, phase, &sampleID)) return;
+    contact.sequence = sequence;
+    NSNumber *estimate = touch.estimationUpdateIndex;
+    if (estimate && touch.estimatedPropertiesExpectingUpdates != 0) {
+        if (!contact.estimates[estimate]) [contact.estimateOrder addObject:estimate];
+        contact.estimates[estimate] = @(sampleID);
+        if (contact.estimateOrder.count > 128) {
+            [contact.estimates removeObjectForKey:contact.estimateOrder.firstObject];
+            [contact.estimateOrder removeObjectAtIndex:0];
+        }
+    }
+    MoxiInkSample sample = [self inkSample:touch contact:contact phase:phase sampleID:sampleID predicted:NO];
+    if (self.inkCallback) self.inkCallback(self.inkContext, &sample);
+}
+
+- (void)emitInkTouch:(UITouch *)touch kind:(int)kind event:(UIEvent *)event {
+    MoxiIOSInkContact *contact = [self.inkContacts objectForKey:touch];
+    if (kind == MOXI_HOST_TOUCH_BEGIN) {
+        self.nextPointerID = (self.nextPointerID % INT32_MAX) + 1;
+        contact = [MoxiIOSInkContact new];
+        contact.pointerID = self.nextPointerID;
+        contact.estimates = [NSMutableDictionary dictionary];
+        contact.estimateOrder = [NSMutableArray array];
+        [self.inkContacts setObject:contact forKey:touch];
+        [self updateInkCadence];
+    }
+    if (!contact) return;
+    [self clearInkPredictions:contact];
+    if (kind == MOXI_HOST_POINTER_CANCEL) {
+        MoxiInkSample sample = [self inkSample:touch contact:contact phase:MOXI_INK_CANCEL
+                                     sampleID:contact.sequence.last_sample_id predicted:NO];
+        if (self.inkCallback) self.inkCallback(self.inkContext, &sample);
+    } else {
+        NSArray<UITouch *> *actual = [event coalescedTouchesForTouch:touch];
+        for (UITouch *point in actual) {
+            [self emitInkPoint:point contact:contact
+                phase:contact.sequence.last_sample_id ? MOXI_INK_UPDATE : MOXI_INK_BEGIN];
+        }
+        // Coalesced arrays may be absent, include the event touch, or end before it.
+        [self emitInkPoint:touch contact:contact phase:kind == MOXI_HOST_TOUCH_END
+            ? MOXI_INK_END : (contact.sequence.last_sample_id ? MOXI_INK_UPDATE : MOXI_INK_BEGIN)];
+        if (kind != MOXI_HOST_TOUCH_END) {
+            uint64_t predictionID = UINT64_C(1) << 63;
+            for (UITouch *point in [event predictedTouchesForTouch:touch]) {
+                if (point.timestamp <= contact.sequence.last_timestamp) continue;
+                MoxiInkSample sample = [self inkSample:point contact:contact phase:MOXI_INK_UPDATE
+                                             sampleID:++predictionID predicted:YES];
+                if (self.inkCallback) self.inkCallback(self.inkContext, &sample);
+            }
+        }
+    }
+    if (kind == MOXI_HOST_TOUCH_END || kind == MOXI_HOST_POINTER_CANCEL) {
+        [self.inkContacts removeObjectForKey:touch];
+        [self updateInkCadence];
+    }
+}
+
+- (void)touchesEstimatedPropertiesUpdated:(NSSet<UITouch *> *)touches {
+    for (UITouch *touch in touches) {
+        NSNumber *estimate = touch.estimationUpdateIndex;
+        if (!estimate) continue;
+        for (MoxiIOSInkContact *contact in self.inkContacts.objectEnumerator) {
+            NSNumber *sampleID = contact.estimates[estimate];
+            if (!sampleID) continue;
+            [self clearInkPredictions:contact];
+            MoxiInkSample sample = [self inkSample:touch contact:contact phase:MOXI_INK_ESTIMATE_UPDATE
+                                         sampleID:sampleID.unsignedLongLongValue predicted:NO];
+            if (self.inkCallback) self.inkCallback(self.inkContext, &sample);
+            if (touch.estimatedPropertiesExpectingUpdates == 0) {
+                [contact.estimates removeObjectForKey:estimate];
+                [contact.estimateOrder removeObject:estimate];
+            }
+        }
+    }
+}
+
+- (void)cancelInkContacts {
+    for (UITouch *touch in self.inkContacts.keyEnumerator.allObjects) {
+        [self emitInkTouch:touch kind:MOXI_HOST_POINTER_CANCEL event:nil];
+    }
+}
+
 - (void)emitTouch:(UITouch *)touch kind:(int)kind event:(UIEvent *)event {
-    (void)event;
+    if (self.inkCallback && touch.type == UITouchTypePencil) {
+        [self emitInkTouch:touch kind:kind event:event];
+        return;
+    }
     if (self.callbacks.event == NULL) return;
     if (kind == MOXI_HOST_TOUCH_BEGIN) {
         self.nextPointerID = (self.nextPointerID % INT32_MAX) + 1;
@@ -329,6 +476,7 @@
 }
 
 - (void)cancelPointers {
+    [self cancelInkContacts];
     for (UITouch *touch in self.pointerIDs.keyEnumerator.allObjects) {
         [self emitTouch:touch kind:MOXI_HOST_POINTER_CANCEL event:nil];
     }
@@ -380,6 +528,9 @@ void *moxi_ios_host_create(
 void moxi_ios_host_destroy(void *handle) {
     if (handle == NULL) return;
     MoxiIOSHostView *view = CFBridgingRelease(handle);
+    [view cancelInkContacts];
+    view.inkCallback = NULL;
+    view.inkContext = NULL;
     view.paused = YES;
     view.delegate = nil;
     view.callbacks = (MoxiHostCallbacks){0};
@@ -395,13 +546,35 @@ void moxi_ios_host_destroy(void *handle) {
 void moxi_ios_host_set_active(void *handle, int active) {
     if (handle == NULL) return;
     MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    view.hostActive = active != 0;
     if (!active) [view cancelPointers];
     view.paused = !active;
 }
 
 void moxi_ios_host_set_animating(void *handle, int animating) {
+    if (handle == NULL) return;
     MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
-    view.paused = !animating;
+    view.hostAnimating = animating != 0;
+    if (view.inkCallback || view.inkHighFrameRate) [view updateInkCadence];
+    else view.paused = !animating;
+}
+
+void moxi_ios_host_set_ink_callback(void *handle, MoxiInkSampleFn callback, void *context) {
+    if (handle == NULL) return;
+    MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    if (view.inkCallback == callback && view.inkContext == context) return;
+    [view cancelInkContacts];
+    view.inkCallback = callback;
+    view.inkContext = context;
+    [view updateInkCadence];
+}
+
+void moxi_ios_host_set_ink_high_frame_rate(void *handle, int enabled) {
+    if (handle == NULL) return;
+    MoxiIOSHostView *view = (__bridge MoxiIOSHostView *)handle;
+    if (view.inkHighFrameRate == (enabled != 0)) return;
+    view.inkHighFrameRate = enabled != 0;
+    [view updateInkCadence];
 }
 
 void moxi_ios_host_request_frame(void *handle) {

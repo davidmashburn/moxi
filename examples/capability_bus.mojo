@@ -2,12 +2,12 @@
 
 from moxi import App, Rect, WindowConfig
 from moxi_demo.capability_walkthrough import CapabilityWalkthroughState
-from moxi.macos import MacOSRenderer, MacOSWindow
+from moxi.desktop import DesktopRenderer, DesktopWindow
 
 
 def main() raises:
-    var window = MacOSWindow()
-    var renderer = MacOSRenderer()
+    var window = DesktopWindow()
+    var renderer = DesktopRenderer()
     window.open(WindowConfig("Moxi · Capability Bus Walkthrough", 900.0, 680.0))
     var size = window.size()
     var app = App[CapabilityWalkthroughState](

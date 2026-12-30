@@ -52,7 +52,10 @@ def build_plot_svg_column(bounds: Rect, status: String) -> ColumnView:
     root.set_panel(0, plot_scene_panel(bounds), default_panel_style())
     root.add_label(PLOT_SVG_TITLE_ID, "Plot SVG export", 32.0)
     root.add_label(PLOT_SVG_STATUS_ID, status, 22.0)
-    root.add_canvas(PLOT_SVG_CANVAS_ID, "SVG scene", bounds.height - 120.0)
+    # Reserve both insets, three gaps, both labels and the export button.
+    var available = bounds.height - (2 * 20 + 3 * 10 + 32 + 22 + 36)
+    root.add_canvas(PLOT_SVG_CANVAS_ID, "SVG scene", max(Float32(0), available))
+    root.add_button(PLOT_SVG_EXPORT_ID, "Export SVG", 36.0)
     root.layout()
     return root^
 
