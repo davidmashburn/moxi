@@ -40,8 +40,24 @@ struct _Entropy[R: ImageSource](Movable):
         return value
 
     def symbol(mut self, table: Codes) raises -> Int:
+        # Don't prefetch through a marker. Stuffed FF bytes and the last
+        # few bits before a restart or EOI use the ordinary bit reader.
+        if self._left < 8 and self.input.peek() != 255:
+            self._bits = self._bits*256+Int(self.input.byte())
+            self._left += 8
         var code = 0
-        for i in range(16):
+        var length = 0
+        if self._left >= 8:
+            code = self._bits >> (self._left-8)
+            var entry = Int(table.prefix[code])
+            if entry:
+                self._left -= entry >> 8
+                self._bits &= (1 << self._left)-1
+                return entry & 255
+            length = 8
+            self._left -= length
+            self._bits &= (1 << self._left)-1
+        for i in range(length,16):
             code = code*2+self.read(1)
             if code < table.limit[i]:
                 return Int(table.symbols[code+table.bias[i]])
@@ -54,23 +70,11 @@ struct _Entropy[R: ImageSource](Movable):
         return magnitude if magnitude >= 1 << (n-1) else magnitude+1-(1 << n)
 
     def boundary(mut self, expected: Int) raises:
-        if self._bits != (1 << self._left)-1 or marker(self.input) != expected:
+        if (self._left >= 8 or self._bits != (1 << self._left)-1
+                or marker(self.input) != expected):
             raise Error("Invalid JPEG padding or restart sequence")
         self._bits = 0
         self._left = 0
-
-
-def _basis() -> List[Int]:
-    # round(2^14 * C(u)/2 * cos((2*x+1)*u*pi/16)), C(0) = 1/sqrt(2).
-    return [
-        5793,8035,7568,6811,5793,4551,3135,1598,
-        5793,6811,3135,-1598,-5793,-8035,-7568,-4551,
-        5793,4551,-3135,-8035,-5793,1598,7568,6811,
-        5793,1598,-7568,-4551,5793,6811,-3135,-8035,
-        5793,-1598,-7568,4551,5793,-6811,-3135,8035,
-        5793,-4551,-3135,8035,-5793,-1598,7568,-6811,
-        5793,-6811,3135,1598,-5793,8035,-7568,4551,
-        5793,-8035,7568,-6811,5793,-4551,3135,-1598]
 
 
 def _order() -> List[Int]:
@@ -85,27 +89,47 @@ def _clip(value: Int) -> Int:
     return min(255,max(0,value))
 
 
-def _inverse(basis: List[Int], coef: List[Int], mut work: List[Int],
-             mut output: List[Int], start: Int):
+# Symmetry of the eight-point inverse cosine transform. Even frequencies
+# contribute equally to x and 7-x, odd frequencies with opposite signs.
+# Each weight is round(2^14 * C(u)/2 * cos((2*x+1)*u*pi/16)).
+@always_inline
+def _line(src: List[Int], base: Int, mut dest: List[Int], at: Int):
+    var a = (src[base]+src[base+4])*5793
+    var b = (src[base]-src[base+4])*5793
+    var c = src[base+2]*7568+src[base+6]*3135
+    var d = src[base+2]*3135-src[base+6]*7568
+    var p = src[base+1]
+    var q = src[base+3]
+    var r = src[base+5]
+    var s = src[base+7]
+    var odd0 = 8035*p+6811*q+4551*r+1598*s
+    var odd1 = 6811*p-1598*q-8035*r-4551*s
+    var odd2 = 4551*p-8035*q+1598*r+6811*s
+    var odd3 = 1598*p-4551*q+6811*r-8035*s
+    # Transpose between passes, then transpose back into display order.
+    dest[at] = a+c+odd0
+    dest[at+56] = a+c-odd0
+    dest[at+8] = b+d+odd1
+    dest[at+48] = b+d-odd1
+    dest[at+16] = b-d+odd2
+    dest[at+40] = b-d-odd2
+    dest[at+24] = a-c+odd3
+    dest[at+32] = a-c-odd3
+
+
+def _inverse(coef: List[Int], mut work: List[Int], mut output: List[Int], start: Int):
     # Dequantized values are bounded by 1024*255. Even summing 64
     # products of two basis weights and a coefficient fits signed Int64.
     comptime assert size_of[Int]() >= 8
     for v in range(8):
-        for x in range(8):
-            var total = 0
-            comptime for u in range(8):
-                total += coef[8*v+u]*basis[8*x+u]
-            work[8*v+x] = total
-    for y in range(8):
-        for x in range(8):
-            var total = 0
-            comptime for v in range(8):
-                total += work[8*v+x]*basis[8*y+v]
-            output[start+8*y+x] = _clip(128+((total+(1 << 27)) >> 28))
+        _line(coef,8*v,work,v)
+    for x in range(8):
+        _line(work,8*x,output,start+x)
+    for i in range(start,start+_BLOCK):
+        output[i] = _clip(128+((output[i]+(1 << 27)) >> 28))
 
 
 struct _Unit(Movable):
-    var basis: List[Int]
     var order: List[Int]
     var coef: List[Int]
     var work: List[Int]
@@ -114,7 +138,6 @@ struct _Unit(Movable):
     var row: List[UInt32]
 
     def __init__(out self):
-        self.basis = _basis()
         self.order = _order()
         self.coef = List[Int](length=_BLOCK,fill=0)
         self.work = List[Int](length=_BLOCK,fill=0)
@@ -152,7 +175,7 @@ struct _Unit(Movable):
             for i in range(start,start+_BLOCK):
                 self.blocks[i] = constant
         else:
-            _inverse(self.basis,self.coef,self.work,self.blocks,start)
+            _inverse(self.coef,self.work,self.blocks,start)
 
     def color(self, frame: Frame, x: Int, y: Int) -> UInt32:
         var block = (y//8)*frame.horizontal+x//8
