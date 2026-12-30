@@ -77,7 +77,12 @@ def mixed() raises:
             ch.add(128,y,~UInt64(0))
         row[0] = 5
         assert ch.try_row(128,68,row)
-        var data = roundtrip(LayerMask(ChannelRef(ch^),base),195,69)
+        var mask = LayerMask(ChannelRef(ch^),base)
+        var data = roundtrip(mask,195,69)
+        var opposite = roundtrip(mask.inverted(),195,69)
+        assert opposite[2] == data[2] ^ 1
+        opposite[2] = data[2]
+        assert opposite == data
         var first = 1+MASK_HEADER
         assert _unsigned(data,first,4) == 0 and _unsigned(data,first+4,2) == 0x9000
         var second = first+MAX_FRAME

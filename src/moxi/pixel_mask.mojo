@@ -29,6 +29,12 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
     def present(self) -> Bool:
         return self.channel.active()
 
+    def inverted(self) -> Self:
+        var result = self
+        if self.present():
+            result.channel.base = not self.channel.base
+        return result
+
     def fits(self, width: Int, height: Int) -> Bool:
         if not self.present():
             return not self.enabled
@@ -59,7 +65,7 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
         var row = MaskRow(0)
         for start in range(0,count,MASK_SPAN):
             var n = min(count-start,MASK_SPAN)
-            data._hard_row(x+start,y,n,row)
+            data._hard_row(x+start,y,n,row,self.channel.base)
             for i in range(n):
                 var rgb = colors[start+i] & 0xFFFFFF00
                 colors[start+i] = rgb | _masked(colors[start+i] & 255,row[i])
@@ -81,19 +87,19 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
         ref data = self.channel._data.value()[]
         var key = (y//SIDE)*STRIDE+x//SIDE
         if key not in data._tiles:
-            if not data._base:
+            if not self.channel.base:
                 for i in range(3,len(dest),4):
                     dest[i] = 0
             return
         ref tile = data._tiles[key]
         if len(tile.samples):
-            var flip = UInt8(255) if data._base else UInt8(0)
+            var flip = UInt8(255) if self.channel.base else UInt8(0)
             for i in range(SIDE*SIDE):
                 var at = 4*i+3
                 dest[at] = UInt8(_masked(UInt32(source[at]),tile.samples[i] ^ flip))
         else:
             for j in range(SIDE):
-                var bits = tile.bits[j] if data._base else ~tile.bits[j]
+                var bits = tile.bits[j] if self.channel.base else ~tile.bits[j]
                 if bits:
                     for i in range(SIDE):
                         if (bits >> UInt64(i)) & 1:

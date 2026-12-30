@@ -32,7 +32,7 @@ def header(mut data: List[UInt8], mask: LayerMask):
     assert mask.present()
     ref channel = mask.channel._data.value()[]
     data.append(_VERSION)
-    data.append(UInt8(_FULL*Int(channel._base)+_ENABLED*Int(mask.enabled)))
+    data.append(UInt8(_FULL*Int(mask.channel.base)+_ENABLED*Int(mask.enabled)))
     _put(data,UInt64(mask.channel.tiles()),2)
     _put(data,UInt64(channel.units),2)
 
