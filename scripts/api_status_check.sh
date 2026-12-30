@@ -229,7 +229,7 @@ tmp_traits="$tmp_dir/trait-surface.tsv"
       /^[^ \t#]/ { current = "" }
       ' "$module"
     done
-  done | sort -u
+  done | LC_ALL=C sort -u
 } > "$tmp_traits"
 
 if [ "$write_file" = true ]; then

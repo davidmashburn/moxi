@@ -12,6 +12,7 @@ from moxi import (
     DRAG_UPDATE_KIND,
     DROP_KIND,
     Event,
+    KEY_BACKSPACE,
     KEY_ESCAPE,
     KeyEvent,
     MOD_SHIFT,
@@ -820,6 +821,13 @@ def main() raises:
     test_check(app.dispatch(action(DEMO_EMPTY_CLEAR_ID)))
     test_check(app.component.visible_count() == 4)
     test_check(app.dispatch(Event(TextInputEvent("plot"))))
+    test_check(app.dispatch(Event(TextInputEvent("zzzzz"))))
+    test_check(app.component.selected_id == -1)
+    for _ in range(5):
+        test_check(app.dispatch(Event(KeyEvent(KEY_BACKSPACE))))
+    test_check(app.component.search.text == "plot")
+    test_check(app.component.selected_id == DEMO_PLOT_ID)
+    test_check(app.component.status != "No examples match.")
     var escape = Event(KeyEvent(KEY_ESCAPE))
     test_check(app.dispatch(escape))
     test_check(app.component.search.text.count_codepoints() == 0)

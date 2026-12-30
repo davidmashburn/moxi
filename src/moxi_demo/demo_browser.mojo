@@ -525,6 +525,13 @@ struct DemoBrowserState(Component):
         self.selected_id = -1
         self.tab = DEMO_TAB_OVERVIEW
 
+    def _refresh_search_results(mut self):
+        self._select_first_visible()
+        if self.selected_id >= 0:
+            self.status = String("Selected ", self.selected_entry().name, ".")
+        else:
+            self.status = "No examples match."
+
     def clear_search(mut self) -> Bool:
         """Clear the catalog query and restore its first visible example."""
         if self.search.text.count_codepoints() == 0 and not self.search.has_composition():
@@ -1567,29 +1574,20 @@ struct DemoBrowserState(Component):
                         event.replacement_end,
                     )
                     if changed:
-                        self._select_first_visible()
-                        if self.selected_id >= 0:
-                            self.status = String(
-                                "Selected ", self.selected_entry().name, "."
-                            )
-                        else:
-                            self.status = "No examples match."
+                        self._refresh_search_results()
                     return changed
-                else:
-                    var changed = self.search.insert_text(event.text)
-                    if changed:
-                        self._select_first_visible()
-                        if self.selected_id >= 0:
-                            self.status = String(
-                                "Selected ", self.selected_entry().name, "."
-                            )
-                        else:
-                            self.status = "No examples match."
-                    return changed
+                var inserted = self.search.insert_text(event.text)
+                if inserted:
+                    self._refresh_search_results()
+                return inserted
             if event.kind == KEY_DOWN_KIND:
                 if event.key == KEY_ESCAPE and not self.search.has_composition():
                     return self.clear_search()
-                return self.search.handle_key(event.key, event.modifiers)
+                var previous = self.search.text
+                var handled = self.search.handle_key(event.key, event.modifiers)
+                if previous != self.search.text:
+                    self._refresh_search_results()
+                return handled
 
         if event.target == DEMO_NAV_FILTER_LABEL_ID:
             if event.kind == ACTION_KIND and event.action_id == ACTION_EXPAND:
@@ -1734,7 +1732,7 @@ struct DemoBrowserState(Component):
         if target == DEMO_SEARCH_ID:
             var changed = self.search.cut_selection()
             if changed:
-                self._select_first_visible()
+                self._refresh_search_results()
             return self.search.clipboard
         if self.tab == DEMO_TAB_DEMO:
             if self.selected_id == DEMO_FORM_ID and self.form.contains(target, view):
@@ -1768,7 +1766,7 @@ struct DemoBrowserState(Component):
         if target == DEMO_SEARCH_ID:
             var changed = self.search.insert_text(text)
             if changed:
-                self._select_first_visible()
+                self._refresh_search_results()
             return changed
         if self.tab == DEMO_TAB_DEMO:
             if self.selected_id == DEMO_FORM_ID and self.form.contains(target, view):

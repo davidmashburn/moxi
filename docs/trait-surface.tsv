@@ -28,6 +28,7 @@ moxi	Component	localized_dispatch
 moxi	Component	localized_last_child_commands
 moxi	Component	localized_last_child_nodes
 moxi	Component	localized_view
+moxi	Component	owns_arrow_keys
 moxi	Component	reconcile_requests
 moxi	Component	scroll_reset_target
 moxi	Component	supports_localized_execution
@@ -41,8 +42,17 @@ moxi	FrameHost	publish_accessibility
 moxi	FrameRenderer	capabilities
 moxi	FrameRenderer	release_resources
 moxi	FrameRenderer	render
+moxi	HostedApp	drawing_copy
 moxi	HostedApp	frame
+moxi	HostedApp	image_budget
+moxi	HostedApp	import_drawing
+moxi	HostedApp	import_image
+moxi	HostedApp	import_kind
+moxi	HostedApp	import_paths
+moxi	HostedApp	ink_input
 moxi	HostedApp	input
+moxi	HostedApp	place_image
+moxi	HostedApp	prepare_image
 moxi	HostedApp	text_input
 moxi	HostedComponentState	hosted_label_text
 moxi	HostedMathSceneState	math_canvas_id
@@ -58,6 +68,7 @@ moxi	MetalSceneApp	frame
 moxi	MetalSceneApp	pointer_event
 moxi	ParagraphPayload	create
 moxi	ParagraphPayload	metrics
+moxi	PixelTileSink	tile
 moxi	PlatformAdapter	begin_frame
 moxi	PlatformAdapter	close
 moxi	PlatformAdapter	is_available
@@ -66,6 +77,7 @@ moxi	PlatformAdapter	open
 moxi	PlatformAdapter	present
 moxi	PlatformAdapter	resize
 moxi	PlatformAdapter	set_scale_factor
+moxi	PngSource	read
 moxi	Renderer	backend_capabilities
 moxi	Renderer	begin_frame
 moxi	Renderer	clear_region
@@ -117,6 +129,8 @@ moxi	SegmentCanvasPainter	set_canvas_bounds
 moxi	SessionState	validate
 moxi	SessionValue	from_session_json
 moxi	SessionValue	to_session_json
+moxi	SvgReceiver	page
+moxi	SvgReceiver	path
 moxi	TextShaper	shape
 moxi	VirtualItemBuilder	build
 moxi	WebReloadState	restore_reload_state
@@ -137,6 +151,7 @@ moxi	WindowBackend	set_history
 moxi	WindowBackend	size
 moxi	WindowBackend	supports_input_reset
 moxi	WindowBackend	wait_for_work
+moxi	ZlibSource	byte
 moxi	_SessionContainer	_validate_elements
 moxi.authoring	Pane	render
 moxi.authoring	Screen	render
