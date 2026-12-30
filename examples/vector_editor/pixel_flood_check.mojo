@@ -438,6 +438,31 @@ def source_alpha(x: Int, y: Int) -> Int:
     return (x+61*y)%256
 
 
+def fractional_columns() raises:
+    # A nearly full tile stresses lane sums and the wider horizontal
+    # reduction. Test every misalignment and a two-pixel final tile.
+    var data = PixelChannel(194,130,False)
+    var samples = List[UInt32](length=64,fill=254)
+    for y in range(130):
+        for x in range(0,194,64):
+            data.add_alpha(x,y,samples)
+    var mask = PixelMarquee.from_channel(data^,0,0)
+    for radius in [1,7,8,15,16,31,32,63,64]:
+        mask.feather = radius
+        var size = (2*radius+1)*(2*radius+1)
+        for y in [0,64,129]:
+            var h = min(y+1+radius,130)-max(y-radius,0)
+            for shift in range(16):
+                for x in [shift,shift+128]:
+                    var row = MaskRow(0)
+                    var level = mask.row(x,y,64,row)
+                    for i in range(64):
+                        var w = min(x+i+1+radius,194)-max(x+i-radius,0)
+                        var expected = (254*h*max(0,w)+size//2)//size
+                        assert Int(mask.coverage(x+i,y)) == expected
+                        assert (level if level >= 0 else Int(row[i])) == expected
+
+
 def alpha_mask() raises:
     var layer = PixelPlane(133,129,32*TILE_BYTES)
     layer.begin()
@@ -530,6 +555,7 @@ def main() raises:
     sparse_color()
     selected_fill()
     feathered_fill()
+    fractional_columns()
     alpha_mask()
     channel_rows()
     compare_rows()

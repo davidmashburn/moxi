@@ -32,6 +32,17 @@ struct _MaskTile(Copyable, Movable):
         self.samples = List[UInt8]()
         self.total = 0
 
+    def column_sums(self, x: Int, first: Int, last: Int) -> SIMD[DType.uint16,16]:
+        """Sum sixteen adjacent columns of a fractional tile in parallel."""
+        # Each lane holds at most 64 * 255. The last unaligned load fits
+        # entirely within one row, including at the right and bottom edges.
+        assert len(self.samples) == SIDE*SIDE and 0 <= x <= SIDE-16
+        assert 0 <= first < last <= SIDE
+        var sums = SIMD[DType.uint16,16](0)
+        for y in range(first,last):
+            sums += self.samples.unsafe_ptr().unsafe_load[width=16](y*SIDE+x).cast[DType.uint16]()
+        return sums
+
     def promote(mut self):
         self.samples = List[UInt8](length=SIDE*SIDE,fill=0)
         for y in range(SIDE):
@@ -169,9 +180,14 @@ struct PixelChannel(Movable):
                     var first = max(0,y0-ty*SIDE)
                     var last = min(SIDE,y1-ty*SIDE)
                     if len(tile.samples):
-                        for row in range(first,last):
-                            for i in range(at,stop):
-                                sums[i-left] += UInt16(tile.samples[row*SIDE+i-x])
+                        var i = at
+                        while i < stop:
+                            var start = min(i-x,SIDE-16)
+                            var partial = tile.column_sums(start,first,last)
+                            var tail = min(stop,x+start+16)
+                            for j in range(i,tail):
+                                sums[j-left] += partial[j-x-start]
+                            i = tail
                         continue
                     for row in range(first,last):
                         var bits = tile.bits[row]
@@ -199,9 +215,19 @@ struct PixelChannel(Movable):
                 return tile.total
             var total = 0
             if len(tile.samples):
-                for i in range(first,last):
+                if last-first == 1:
                     for j in range(left,right):
-                        total += Int(tile.samples[i*SIDE+j])
+                        total += Int(tile.samples[first*SIDE+j])
+                    return total
+                var i = left
+                while i+16 <= right:
+                    total += Int(tile.column_sums(i,first,last).cast[DType.uint32]().reduce_add())
+                    i += 16
+                if i < right:
+                    var start = min(i,SIDE-16)
+                    var partial = tile.column_sums(start,first,last)
+                    for j in range(i,right):
+                        total += Int(partial[j-start])
                 return total
             for i in range(first,last):
                 total += Int(pop_count(tile.bits[i] & mask))
