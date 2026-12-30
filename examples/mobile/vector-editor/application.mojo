@@ -3984,15 +3984,29 @@ struct App(h.HostedApp):
                 self.studio.smooth = item.smooth
                 self.presets[item.tool].response = item.response
                 self.tuning = True
-        elif rp.ENDS <= Int(id) <= rp.CLEAR_ENDS and self.tuning and self.showing_brushes and self.width_brush():
+        elif ((rp.ENDS <= Int(id) <= rp.CLEAR_ENDS or rp.TIPS <= Int(id) <= rp.END_TIP)
+              and self.tuning and self.showing_brushes and self.width_brush()):
+            ref brush = self.presets[self.preset].response
             if id == rp.ENDS and self.tune_page != rp.TunePage.CURVE:
                 self.tune_page = rp.TunePage.ENDS if self.tune_page == rp.TunePage.BASIC else rp.TunePage.BASIC
                 self.status = "Taper on lift" if self.tune_page == rp.TunePage.ENDS else "Moxi Ink"
-            elif self.tune_page == rp.TunePage.ENDS:
-                self.presets[self.preset].response.action(Int(id),x)
+            elif self.tune_page.at_ends():
+                if id == rp.TIPS:
+                    self.tune_page = rp.TunePage.TIPS if self.tune_page == rp.TunePage.ENDS else rp.TunePage.ENDS
+                elif (id == rp.CLEAR_ENDS or
+                      (self.tune_page == rp.TunePage.ENDS and rp.START_LENGTH <= Int(id) <= rp.END_LENGTH) or
+                      (self.tune_page == rp.TunePage.TIPS and rp.START_TIP <= Int(id) <= rp.END_TIP)):
+                    brush.action(Int(id),x)
+                if self.tune_page == rp.TunePage.TIPS:
+                    self.status = ("Set a taper length first" if not brush.taper.enabled() else
+                                   "Tip widths · start length off" if not brush.taper.start else
+                                   "Tip widths · end length off" if not brush.taper.end else
+                                   "Tip widths · start to end")
+                else:
+                    self.status = "Taper on lift"
         elif ((rp.CURVE <= Int(id) <= rp.FIRM or id == rp.SMOOTH_PRESSURE)
               and self.tuning and self.showing_brushes and self.width_brush()):
-            if id == rp.CURVE and self.tune_page != rp.TunePage.ENDS:
+            if id == rp.CURVE and not self.tune_page.at_ends():
                 self.tune_page = rp.TunePage.CURVE if self.tune_page == rp.TunePage.BASIC else rp.TunePage.BASIC
                 self.status = "Width at half pressure" if self.tune_page == rp.TunePage.CURVE else "Moxi Ink"
             elif self.tune_page == rp.TunePage.CURVE:

@@ -3,6 +3,10 @@ from std.math import isfinite, sqrt
 from .ink import InkVertex
 
 
+comptime MIN_TIP = 10
+comptime MAX_TIP = 90
+
+
 def _distance(a: InkVertex, b: InkVertex) -> Float64:
     var dx = b.x-a.x
     var dy = b.y-a.y
@@ -13,12 +17,23 @@ struct Taper(ImplicitlyCopyable):
     var start: Int
     var end: Int
 
-    def __init__(out self, start: Int = 0, end: Int = 0):
+    # Percent of the local width retained at each tip, independent of length.
+    var start_tip: Int
+    var end_tip: Int
+
+    def __init__(out self, start: Int = 0, end: Int = 0,
+                 start_tip: Int = MIN_TIP, end_tip: Int = MIN_TIP):
         self.start = start
         self.end = end
+        self.start_tip = start_tip
+        self.end_tip = end_tip
+
+    def custom_tips(self) -> Bool:
+        return self.start_tip != MIN_TIP or self.end_tip != MIN_TIP
 
     def valid(self) -> Bool:
-        return 0 <= self.start <= 50 and 0 <= self.end <= 50
+        return (0 <= self.start <= 50 and 0 <= self.end <= 50
+                and MIN_TIP <= self.start_tip <= MAX_TIP and MIN_TIP <= self.end_tip <= MAX_TIP)
 
     def enabled(self) -> Bool:
         return self.valid() and (self.start > 0 or self.end > 0)
@@ -30,7 +45,11 @@ struct Taper(ImplicitlyCopyable):
             amount = min(amount,t*100/Float64(self.start))
         if self.end:
             amount = min(amount,(1-t)*100/Float64(self.end))
-        return 0.1+0.9*amount
+        # Lengths never exceed half the stroke, so the ramps cannot overlap.
+        if amount == 1:
+            return 1
+        var tip = Float64(self.start_tip if t <= 0.5 else self.end_tip)/100
+        return tip+(1-tip)*amount
 
     def apply(self, mut points: List[InkVertex], limit: Int) -> Bool:
         """Consume the real centerline after corrections. Never use for a live append.

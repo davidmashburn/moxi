@@ -157,6 +157,51 @@ def taper_contracts() raises:
     print("Taper 65536 vertices on lift us",Float64(elapsed)/1000,"capacity",long.capacity())
 
 
+def tip_contracts() raises:
+    var profile = rp.Response()
+    profile.action(rp.START_TIP,1)
+    profile.action(rp.END_TIP,0.25)
+    assert profile.taper.start_tip == 90 and profile.taper.end_tip == 30
+    assert profile.taper.custom_tips() and not profile.taper.enabled()
+    assert profile.taper.factor(0) == 1 and profile.taper.factor(1) == 1
+    profile.action(rp.START_LENGTH,1)
+    profile.action(rp.END_LENGTH,1)
+    var varying: List[InkVertex] = [InkVertex(0,0,10),InkVertex(0,0,20),InkVertex(25,0,4),
+                                    InkVertex(75,0,8),InkVertex(100,0,20),InkVertex(100,0,10)]
+    assert profile.taper.apply(varying,8) and len(varying) == 7
+    var expected: List[Float64] = [9,18,3.8,6,5.2,6,3]
+    for i in range(len(expected)):
+        assert abs(varying[i].width-expected[i]) < 1e-10
+    assert varying[3].x == 50
+    profile.action(rp.CLEAR_ENDS,0)
+    assert not profile.taper.custom_tips() and not profile.taper.enabled()
+    profile.action(rp.END_TIP,1)
+    profile.action(rp.END_LENGTH,0.5)
+    assert profile.taper.factor(0) == 1 and profile.taper.factor(1) == 0.9
+    profile.action(rp.RESET,0)
+    assert not profile.taper.custom_tips() and not profile.taper.enabled()
+    for bad in [9,91]:
+        assert not Taper(20,30,bad,45).valid() and not Taper(20,30,45,bad).valid()
+    for limit in [2,3,4]:
+        var flick: List[InkVertex] = [InkVertex(0,0,10),InkVertex(60,80,20)]
+        assert Taper(20,30,80,25).apply(flick,limit) and len(flick) == limit
+        assert flick[0].width == 8 and flick[limit-1].width == 5
+        if limit > 2:
+            assert flick[1].width == 12 and flick[1].x == 12
+        if limit > 3:
+            assert flick[2].width == 17 and flick[2].x == 42
+    for limit in [65536,65538]:
+        var long = List[InkVertex](capacity=limit)
+        for i in range(65536):
+            long.append(InkVertex(Float64(i),Float64(i%2),10))
+        var start = perf_counter_ns()
+        var changed = Taper(21,31,70,30).apply(long,limit)
+        var elapsed = perf_counter_ns()-start
+        assert changed and len(long) == limit and long.capacity() == limit
+        assert long[0].width == 7 and long[limit-1].width == 3
+        print("Custom tips 65536 lift us",Float64(elapsed)/1000,"capacity",limit)
+
+
 def pressure_curves() raises:
     for m in range(10,91):
         var brush = InkBrush(12,2,midpoint=m)
@@ -291,6 +336,7 @@ def main() raises:
     pressure_time(True)
     pressure_curves()
     taper_contracts()
+    tip_contracts()
     tilt_correction(False)
     tilt_correction(True)
     smooth_pressure()

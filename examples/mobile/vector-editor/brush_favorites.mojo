@@ -20,9 +20,13 @@ comptime CURVE_VERSION = UInt8(5)
 comptime STEADY_CURVE_VERSION = UInt8(6)
 comptime FILTER_VERSION = UInt8(7)
 comptime STEADY_FILTER_VERSION = UInt8(8)
+comptime TIP_VERSION = UInt8(9)
+comptime STEADY_FLAG = UInt8(1)
+comptime FILTER_FLAG = UInt8(2)
 comptime BYTES = 44
 comptime TAPER_BYTES = BYTES+2
 comptime CURVE_BYTES = TAPER_BYTES+1
+comptime TIP_BYTES = CURVE_BYTES+3
 comptime COUNT = 4
 comptime FIRST = 417
 comptime STORE = FIRST+COUNT
@@ -58,11 +62,14 @@ struct Favorite(ImplicitlyCopyable):
 
     def encode(self) raises -> List[UInt8]:
         self.validate()
-        var curved = self.response.midpoint != LINEAR_PRESSURE or self.response.smooth_pressure
+        var tips = self.response.taper.custom_tips()
+        var curved = tips or self.response.midpoint != LINEAR_PRESSURE or self.response.smooth_pressure
         var extended = curved or self.response.taper.enabled()
-        var size = CURVE_BYTES if curved else TAPER_BYTES if extended else BYTES
+        var size = TIP_BYTES if tips else CURVE_BYTES if curved else TAPER_BYTES if extended else BYTES
         var data = List[UInt8](capacity=size)
-        if self.response.smooth_pressure:
+        if tips:
+            data.append(TIP_VERSION)
+        elif self.response.smooth_pressure:
             data.append(STEADY_FILTER_VERSION if self.response.steady else FILTER_VERSION)
         elif curved:
             data.append(STEADY_CURVE_VERSION if self.response.steady else CURVE_VERSION)
@@ -83,6 +90,15 @@ struct Favorite(ImplicitlyCopyable):
             data.append(UInt8(self.response.taper.end))
         if curved:
             data.append(UInt8(self.response.midpoint))
+        if tips:
+            data.append(UInt8(self.response.taper.start_tip))
+            data.append(UInt8(self.response.taper.end_tip))
+            var flags = UInt8(0)
+            if self.response.steady:
+                flags |= STEADY_FLAG
+            if self.response.smooth_pressure:
+                flags |= FILTER_FLAG
+            data.append(flags)
         _put(data,UInt64(checksum(data,size)),4)
         return data^
 
@@ -93,17 +109,26 @@ struct Favorite(ImplicitlyCopyable):
         var extended = n == TAPER_BYTES and (data[0] == TAPER_VERSION or data[0] == STEADY_TAPER_VERSION)
         var curved = n == CURVE_BYTES and (data[0] == CURVE_VERSION or data[0] == STEADY_CURVE_VERSION)
         var filtered = n == CURVE_BYTES and (data[0] == FILTER_VERSION or data[0] == STEADY_FILTER_VERSION)
-        if (not old and not extended and not curved and not filtered) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
+        var tips = n == TIP_BYTES and data[0] == TIP_VERSION
+        if not (old or extended or curved or filtered or tips) or UInt64(checksum(data,n)) != _unsigned(data,n-4,4):
             raise Error("Unreadable brush")
         var r = Response()
         r.steady = (data[0] == STEADY_VERSION or data[0] == STEADY_TAPER_VERSION
                     or data[0] == STEADY_CURVE_VERSION or data[0] == STEADY_FILTER_VERSION)
         r.smooth_pressure = filtered
-        if curved or filtered:
+        if tips:
+            r.taper.start_tip = Int(data[43])
+            r.taper.end_tip = Int(data[44])
+            var flags = data[45]
+            if (flags & ~(STEADY_FLAG | FILTER_FLAG)) != 0 or not r.taper.custom_tips():
+                raise Error("Noncanonical brush tips")
+            r.steady = (flags & STEADY_FLAG) != 0
+            r.smooth_pressure = (flags & FILTER_FLAG) != 0
+        if curved or filtered or tips:
             r.midpoint = Int(data[42])
             if curved and r.midpoint == LINEAR_PRESSURE:
                 raise Error("Noncanonical brush curve")
-        if extended or curved or filtered:
+        if extended or curved or filtered or tips:
             r.taper.start = Int(data[40])
             r.taper.end = Int(data[41])
         r.angle = Int(data[2])-90

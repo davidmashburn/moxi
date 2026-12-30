@@ -245,6 +245,14 @@ Smooth pressure averages three clamped readings with weights ¼, ½ and ¼. It u
 
 In nine optimized runs of [the response check](response_check.mojo) on an M4 Mac, appending 100,000 alternating samples to a warmed, preallocated round stroke took a median 4.157 ms (4.140–5.145) with the filter off and 9.806 ms (9.757–10.663) with it on. The difference is about 56 ns per sample. This includes local vertex and strip updates and excludes event dispatch, painting, pen lift and storage. It does not measure tablet latency.
 
+### Taper on lift
+
+Ink applies the two width factors to the finished pressure samples. It scans for total distance and visits the line again to place at most two full-width shoulders. If both ramps reach the midpoint, they share one shoulder. With a full buffer Ink still adjusts the existing widths. A sparse stroke can then miss the wide part of a ramp. With room for one new point, the first missing shoulder along the stroke takes it.
+
+In nine optimized M4 runs of [the response check](response_check.mojo), tapering 65,536 samples to 70% and 30% tip widths took a median 0.620 ms (0.548–1.299) with a full buffer and 0.823 ms (0.763–0.939) with room for both shoulders. The latter shifted the remaining samples twice. Both cases used preallocated buffers. These measurements exclude fitting, painting, storage and device input latency.
+
+A favorite with either tip changed takes 50 bytes, even before setting the lengths. Version 9 stores the two tip percentages and a byte for Steady and pressure smoothing. Default tips continue to use versions 1–8. Drawing files carry the resulting geometry.
+
 ### Moving a selection between layers
 
 `transfer_check.mojo --many` builds a million single-sample marks. On this machine one local run with assertions enabled took 14 µs to move two widely separated marks into a new layer and 8.005 ms to move 48,576, filling all remaining slots. These measurements include model publication and exclude rendering and file writes. Array growth and cache availability affect timings. The transfer swaps ownership of vertex storage and carries existing curve, placement and paint references. A missing cache entry travels as an uncullable bound. Each source leaves an empty hidden mark, tracked with the same history indices as deletion. The recovery record takes six bytes plus four per selected mark.

@@ -1,5 +1,5 @@
 """Settings must round-trip independently of painting and document history."""
-from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES, CURVE_BYTES
+from brush_favorites import Favorite, supported, BYTES, BLOB_PRESET, checksum, TAPER_BYTES, CURVE_BYTES, TIP_BYTES
 import swatches as sw
 from response_panel import Response
 
@@ -42,7 +42,48 @@ def swatch_records() raises:
     print("Swatch storage keys, versions, lengths, RGB and corrupt records passed")
 
 
+def tips(item: Favorite) raises:
+    for filtered in [False,True]:
+        for level in [50,75]:
+            var brush = item
+            brush.response.midpoint = level
+            brush.response.smooth_pressure = filtered
+            var baseline = brush.encode()
+            brush.response.taper.start_tip = 90
+            var data = brush.encode()
+            assert len(data) == TIP_BYTES and data[0] == 9 and data[43] == 90 and data[44] == 10
+            assert Int(data[45]) == Int(item.response.steady)+2*Int(filtered)
+            var saved = Favorite.decode(data)
+            assert saved.response.taper.start_tip == 90 and saved.response.taper.end_tip == 10
+            assert saved.response.taper.enabled() == item.response.taper.enabled()
+            assert saved.encode() == data
+            saved.response.taper.start_tip = 10
+            assert saved.encode() == baseline
+            for k in range(TIP_BYTES):
+                var corrupt = data.copy()
+                corrupt[k] ^= 1
+                rejected(corrupt)
+            for k in [40,41,42,43,44,45]:
+                var bad = data.copy()
+                bad[k] = 91
+                if k == 45:
+                    bad[k] = 4
+                if k == 43:
+                    bad[k] = 10  # Both default tips must use an earlier version.
+                var sum = checksum(bad,TIP_BYTES)
+                for j in range(4):
+                    bad[TIP_BYTES-4+j] = UInt8((sum >> UInt32(j*8)) & 255)
+                rejected(bad)
+            data.append(0)
+            rejected(data)
+            _ = data.pop()
+            while len(data):
+                _ = data.pop()
+                rejected(data)
+
+
 def curves(item: Favorite) raises:
+    tips(item)
     var original = item.encode()
     var setting = item
     for level in [10,50,75,90]:

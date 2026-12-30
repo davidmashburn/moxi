@@ -5686,6 +5686,83 @@ def exercise(page, args):
     assert export() == mirrored_ends
     print("Passed taper lengths, sparse Blob, cancel, both layouts, favorites, mirror and replay")
 
+    # Tip width is independent of length, even in a favorite saved before
+    # either ramp was enabled. The preview reads from start to end.
+    load(LEAF)
+    clean = export()
+    click("Brushes, Ink","Blob")
+    tune()
+    click("Ends","Tips")
+    start_tip,end_tip = "Start tip width","End tip width"
+    expect(page.get_by_text("Set a taper length first",exact=True)).to_be_visible()
+    nib_value(start_tip,.75)
+    nib_value(end_tip,.25)
+    click("Store","1","Off")
+    expect(button(start_tip)).to_have_value("0")
+    expect(button(end_tip)).to_have_value("0")
+    click("1 Blob","Ends")
+    expect(button("Start taper")).to_have_value("0")
+    nib_value("Start taper",.5)
+    nib_value("End taper",1)
+    click("Tips")
+    expect(button(start_tip)).to_have_value("0.75")
+    expect(button(end_tip)).to_have_value("0.25")
+    capture("taper-widths")
+    for w,h in ((360,760),(760,360),(568,320),(486,320)):
+        page.set_viewport_size(dict(width=w,height=h))
+        expect(page.locator("canvas")).to_have_attribute("width",str(w))
+        lengths = "Lengths" if button("Lengths").is_visible() else "Ends"
+        for label in (start_tip,end_tip,"Nib angle","Nib roundness",lengths,"Tune","Off","Done"):
+            expect(button(label)).to_be_in_viewport()
+            box = button(label).bounding_box()
+            assert min(box["width"],box["height"]) >= 44, (w,label,box)
+        capture(f"taper-widths-{w}")
+        click(lengths,"Tips")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    click("Store","1 Blob","Tune","Reset","Ends","Tips")
+    expect(button(start_tip)).to_have_value("0")
+    click("1 Blob","Done","Brushes, Blob")
+    flick(True)
+    assert export() == clean
+    flick()
+    variable = export("custom-tips")
+    assert len(paths(variable)) == 2 and paths(variable)[1].endswith("Z")
+    click("Undo")
+    assert export() == clean
+    click("Redo")
+    reload()
+    assert export() == variable
+    load(export(title=EDITABLE))
+    assert export() == variable
+    click("Brushes, Ink")
+    tune()
+    click("1 Blob","Ends","Tips")
+    expect(button(start_tip)).to_have_value("0.75")
+    expect(button(end_tip)).to_have_value("0.25")
+    click("Clear","1 Blob","Done","Ink")
+    tune()
+    click("Ends","Tips")
+    expect(button(start_tip)).to_have_value("0")
+    nib_value(start_tip,.75)
+    nib_value(end_tip,.25)
+    click("Lengths")
+    nib_value("Start taper",1)
+    nib_value("End taper",1)
+    click("Done","Snapping","Ruler","Brushes, Ink")
+    guided_pen([(220,460,1),(340,500,1),(460,410,1),(580,490,1),(700,460,1)])
+    ruled = export("custom-tips-ruled")
+    check_close(weights(ruled),[2.1,2.55,3,1.95,.9])
+    centers = re.findall(r"M(-?[0-9.]+) (-?[0-9.]+)a",paths(ruled)[-1])
+    check_close([float(y) for x,y in centers],[404]*5)
+    click("Undo")
+    assert export() == variable
+    click("Redo")
+    editable = export(title=EDITABLE)
+    load(editable)
+    assert export() == ruled
+    print("Passed independent tip widths, per-brush defaults, Blob, guide, cancel, compact, favorites and replay")
+
     # Steady holds the pen tip and attenuates fine alternating displacement.
     load(LEAF)
     clean = export()

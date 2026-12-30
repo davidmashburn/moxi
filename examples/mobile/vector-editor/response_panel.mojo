@@ -1,6 +1,6 @@
 """Pressure and nib controls. Only widths or the resulting outline enter the drawing."""
 from moxi_vector.ink import LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT, pressure_response
-from moxi_vector.taper import Taper
+from moxi_vector.taper import Taper, MIN_TIP, MAX_TIP
 from moxi_vector.nib import Nib
 from moxi import app_host as h
 
@@ -10,6 +10,9 @@ comptime SOFT = 756
 comptime LINEAR = 757
 comptime FIRM = 758
 comptime SMOOTH_PRESSURE = 802
+comptime TIPS = 803
+comptime START_TIP = 804
+comptime END_TIP = 805
 comptime SOFT_PRESSURE = 75
 comptime FIRM_PRESSURE = 25
 comptime ENDS = 733
@@ -32,6 +35,10 @@ struct TunePage(ImplicitlyCopyable, Equatable):
     comptime BASIC = Self(0)
     comptime ENDS = Self(1)
     comptime CURVE = Self(2)
+    comptime TIPS = Self(3)
+
+    def at_ends(self) -> Bool:
+        return self == Self.ENDS or self == Self.TIPS
 
 
 def impression(x: Float32, y: Float32, ux: Float32, uy: Float32, vx: Float32, vy: Float32):
@@ -94,6 +101,12 @@ struct Response(ImplicitlyCopyable):
             self.taper.start = (percent+1)//2
         elif id == END_LENGTH:
             self.taper.end = (percent+1)//2
+        elif id == START_TIP or id == END_TIP:
+            var tip = MIN_TIP+Int(h.clamp(value,0,1)*Float32(MAX_TIP-MIN_TIP)+0.5)
+            if id == START_TIP:
+                self.taper.start_tip = tip
+            else:
+                self.taper.end_tip = tip
         elif id == CLEAR_ENDS:
             self.taper = Taper()
         elif id == RESET:
@@ -182,7 +195,7 @@ struct Response(ImplicitlyCopyable):
         if page == TunePage.CURVE:
             self.curve_controls(x,y,rail,idle,chrome,panel,paper,accent)
             return
-        var ends = page == TunePage.ENDS
+        var ends = page.at_ends()
         var active = self.taper.enabled()
         h.button(ENDS,x+rail-2*right-4,y+50,right,44,"Tune" if ends else "Ends","",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
@@ -191,13 +204,30 @@ struct Response(ImplicitlyCopyable):
         h.control_state(DONE,idle,False)
         var track = rail-label-2*right-12
         if ends:
-            h.text(4,x+4,y,label-4,44,String("Start ",self.taper.start,"%"),14,weight=h.WEIGHT_BOLD,color=paper)
-            h.text(5,x+4,y+50,label-4,44,String("End ",self.taper.end,"%"),14,weight=h.WEIGHT_BOLD,color=paper)
-            h.slider(START_LENGTH,x+label,y,track,44,"Start taper",Float32(self.taper.start)/50,accent,panel)
-            h.slider(END_LENGTH,x+label,y+50,track,44,"End taper",Float32(self.taper.end)/50,accent,panel)
+            var tips = page == TunePage.TIPS
+            var toggle = Float32(46 if compact else 76)
+            h.button(TIPS,x,y,toggle,44,("Ends" if compact else "Lengths") if tips else "Tips","",h.STYLE_TOOL,
+                     accent if tips else panel,chrome if tips else paper,14)
+            h.control_state(TIPS,idle,tips)
+            var first = self.taper.start_tip if tips else self.taper.start
+            var last = self.taper.end_tip if tips else self.taper.end
+            var offset = MIN_TIP if tips else 0
+            var span_value = Float32(MAX_TIP-MIN_TIP if tips else 50)
+            var k1 = Int32(START_TIP if tips else START_LENGTH)
+            var k2 = Int32(END_TIP if tips else END_LENGTH)
+            if compact:
+                h.text(12,x+toggle+4,y+4,label-toggle-4,16,"Start",12,color=paper)
+            h.text(4,x+toggle+4,y+Float32(19 if compact else 0),label-toggle-4,Float32(22 if compact else 44),
+                   String("" if compact else "Start ",first,"%"),14,weight=h.WEIGHT_BOLD,color=paper)
+            h.text(5,x+4,y+50,label-4,44,String("End ",last,"%"),14,weight=h.WEIGHT_BOLD,color=paper)
+            h.slider(k1,x+label,y,track,44,"Start tip width" if tips else "Start taper",
+                     Float32(first-offset)/span_value,accent,panel)
+            h.slider(k2,x+label,y+50,track,44,"End tip width" if tips else "End taper",
+                     Float32(last-offset)/span_value,accent,panel)
             h.button(CLEAR_ENDS,x+rail-right,y,right,44,"Off","",h.STYLE_TOOL,panel,paper,14)
-            for id in range(START_LENGTH,CLEAR_ENDS+1):
-                h.control_state(Int32(id),idle,False)
+            h.control_state(k1,idle,False)
+            h.control_state(k2,idle,False)
+            h.control_state(CLEAR_ENDS,idle,False)
             # A constant-pressure stroke, drawn left to right.
             var u = x+rail-2*right
             var w = right-12

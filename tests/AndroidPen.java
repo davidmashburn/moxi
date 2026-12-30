@@ -60,11 +60,12 @@ public final class AndroidPen extends Instrumentation {
         click("Snapping");
         click("Brushes, Ink");
     }
-    private int ink(float y) {
+    private int ink(float y) { return ink(.5f,y); }
+    private int ink(float x,float y) {
         view.draw(new Canvas(pixels));
         int dark = 0;
         for (int i=0;i<height/6;i++) {
-            int color = pixels.getPixel(width/2,(int)(y*height)-height/12+i);
+            int color = pixels.getPixel((int)(width*x),(int)(y*height)-height/12+i);
             if (Color.red(color) < 160) dark++;
         }
         return dark;
@@ -221,6 +222,41 @@ public final class AndroidPen extends Instrumentation {
         }
         target.recycle();
     }
+    private void fullProgress(String title) {
+        view.draw(new Canvas(pixels));
+        boolean changed = false;
+        for (int i=0;i<view.getChildCount();i++) {
+            View child = view.getChildAt(i);
+            if (!title.contentEquals(String.valueOf(child.getContentDescription()))) continue;
+            Bundle args = new Bundle();
+            args.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,1);
+            changed = child.performAccessibilityAction(
+                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args);
+            break;
+        }
+        check(changed,"Could not adjust "+title);
+    }
+    private void taperTips() {
+        click("Brushes, Ink");
+        click("Tune",true);
+        click("Ends");
+        fullProgress("Start taper");
+        fullProgress("End taper");
+        click("Tips");
+        fullProgress("Start tip width");
+        click("Done");
+        click("Brushes, Ink");
+        stroke(PEN,.5f,1,false,false);
+        int start = ink(.23f,.5f), end = ink(.77f,.5f);
+        check(start > end && start > 0,"Tapered start and end widths "+start+" / "+end);
+        click("Undo");
+        check(ink(.5f) == 0,"Custom tips undo");
+        click("Brushes, Ink");
+        click("Tune",true);
+        click("Reset");
+        click("Done");
+        click("Brushes, Ink");
+    }
     private void similarInk() {
         stroke(PEN,.35f,.9f,false,false);
         click("Blue");
@@ -233,18 +269,7 @@ public final class AndroidPen extends Instrumentation {
         click("Lower tolerance");
         click("Same RGB");
         click("Select same");
-        view.draw(new Canvas(pixels));
-        boolean changed = false;
-        for (int i=0;i<view.getChildCount();i++) {
-            View child = view.getChildAt(i);
-            if (!"Match tolerance".contentEquals(String.valueOf(child.getContentDescription()))) continue;
-            Bundle args = new Bundle();
-            args.putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE,1);
-            changed = child.performAccessibilityAction(
-                android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId(),args);
-            break;
-        }
-        check(changed,"Could not adjust matching tolerance");
+        fullProgress("Match tolerance");
         click("± RGB");
         click("Delete selection");
         click("Edit");
@@ -400,6 +425,7 @@ public final class AndroidPen extends Instrumentation {
         click("Undo");
         click("Midnight");
         similarInk();
+        taperTips();
         smoothPressure();
         pullPressure();
         detailPressure();

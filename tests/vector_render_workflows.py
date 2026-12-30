@@ -103,6 +103,11 @@ def references():
     loop = blob+'<rect x="300" y="244" width="400" height="205" fill="none" stroke="#202332" stroke-width="22" stroke-linejoin="round"/>'
     wing = ('<path fill="url(#g)" fill-rule="evenodd" d="M400 120C450 90 510 110 550 220L400 200Z M420 140H460V170H420Z"/>'
             '<path fill="none" stroke="#175842" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" d="M478 165Q510 175 510 185"/>')
+    # 22-unit round Blob, quarter and half length ramps, 70% and 30% tips.
+    custom = (LEAF+'<g fill="#202332"><polygon points="200,296.3 300,293 400,293 600,300.7 '
+              '600,307.3 400,315 300,315 200,311.7"/>'
+              +''.join(f'<circle cx="{x}" cy="304" r="{r}"/>'
+                       for x,r in [(200,7.7),(300,11),(400,11),(600,3.3)])+'</g>')
     return {
         "layer-blend": ('<rect x="100" y="100" width="400" height="260" fill="#805030"/>'
                         '<g style="mix-blend-mode:multiply">'
@@ -122,6 +127,11 @@ def references():
                        '<path d="M200 280H600V440"/><path d="M600 440H200" stroke-dashoffset="48"/>'
                        '<path d="M200 440V280"/></g></g>'),
         "dash-butt": '<path fill="none" stroke="#125e98" stroke-width="8" stroke-dasharray="24 16" d="M200 200H710"/>',
+        "custom-tips": custom,
+        "custom-tips-ruled": (custom+'<g fill="#202332"><polygon points="220,401.9 460,401 700,403.1 '
+                              '700,404.9 460,407 220,406.1"/>'
+                              +''.join(f'<circle cx="{220+120*i}" cy="404" r="{r}"/>'
+                                       for i,r in enumerate([2.1,2.55,3,1.95,.9]))+'</g>'),
         "taper-blob": LEAF+'<g fill="#202332"><polygon points="200,302.9 300,293 400,293 600,302.9 '
                       '600,305.1 400,315 300,315 200,305.1"/>'
                       +''.join(f'<circle cx="{x}" cy="304" r="{r}"/>' for x,r in [(200,1.1),(300,11),(400,11),(600,1.1)])+'</g>',
