@@ -1,5 +1,6 @@
 """Portable native ink workspace. App state belongs to one document window."""
 import gradient_tools as gradients
+import mask_tools as masks
 import pixel_tools as pixels
 import pixel_wire
 from moxi.pixel_tiles import PixelPlane
@@ -770,6 +771,8 @@ struct App(h.HostedApp):
             try:
                 var previous = self.studio.current_layer
                 if self.pixel.job.value()[].advance(self.studio,self.journal,self.pixel.marquee,INTERACTIVE_NS):
+                    if self.pixel.job.value()[].mask:
+                        self.layer_epoch += 1
                     if previous != self.studio.current_layer:
                         self.layer_epoch += 1
                         self.pixel.close()
@@ -2537,7 +2540,7 @@ struct App(h.HostedApp):
                 or (not self.focused and self.selection.enabled and not self.selection.layout.shown
                     and y >= self.paper_bottom-Float32(106 if self.selected_slot() >= 0 else 52))
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
-                or (self.showing_layers and y >= self.paper_bottom-152)
+                or (self.showing_layers and y >= self.paper_bottom-152-Float32(masks.HEIGHT if self.on_pixels() else 0))
                 or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
                 or (self.pixel.panel and y >= self.paper_bottom-self.pixel.panel_height())
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
@@ -2553,7 +2556,17 @@ struct App(h.HostedApp):
         var style = self.studio.layers[index].style
         var y = bottom-44
         var pos = self.studio.order.position(index)
-        h.rect(left-8, y-108, rail+16, 212, 12, CHROME)
+        var extra = Float32(masks.HEIGHT if self.on_pixels() else 0)
+        h.rect(left-8, y-108-extra, rail+16, 212+extra, 12, CHROME)
+        if self.on_pixels():
+            if self.pixel.job and self.pixel.job.value()[].mask:
+                h.button(pixels.STOP_JOB,left,y-100-extra,rail,44,"Cancel mask","",h.STYLE_TOOL,ACCENT,CHROME,14)
+                h.control_state(pixels.STOP_JOB,True,False)
+            else:
+                masks.controls(self.studio.planes[self.studio.layers[index].plane].mask,
+                               self.pixel.marquee.region.active(),idle,
+                               idle and self.journal.writable() and self.studio.pixel_editable(index),
+                               left,y-100-extra,rail,PANEL,PAPER,ACCENT,CHROME)
         var add = min(Float32(100),rail/5)
         var ready = idle and self.journal.writable()
         h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ Image","",h.STYLE_TOOL,PANEL,PAPER,14)
@@ -4068,6 +4081,28 @@ struct App(h.HostedApp):
                     or PRESET <= Int(id) < PRESET+len(self.presets)):
                 return
             if id == ERASE and self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                return
+            if self.showing_layers and masks.FROM_SELECTION <= Int(id) <= masks.SELECT:
+                var layer = self.studio.current_layer
+                try:
+                    if id == masks.SELECT:
+                        var origin = self.studio.layers[layer].origin
+                        var mask = self.studio.planes[self.studio.layers[layer].plane].mask
+                        self.pixel.marquee.region = mask.selection(origin.x,origin.y)
+                        self.pixel.marquee.armed = pixels.NO_MARQUEE
+                        self.pixel.marquee.preview = pixels.MaskPreview()
+                        self.pixel.panel = True
+                        self.showing_layers = False
+                        self.eraser.selected = False
+                    elif self.journal.writable():
+                        self.export_job.cancel()
+                        self.raster.cancel()
+                        self.studio.begin_pixels(layer)
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,id,self.pixel.marquee.region))
+                    self.status = "Moxi Ink"
+                except error:
+                    self.pixel.abort(self.studio)
+                    self.status = String(error)
                 return
             if id == pixels.MOVE:
                 if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):

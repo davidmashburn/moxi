@@ -3,6 +3,7 @@ from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
+import mask_tools as masks
 from edge_tools import EdgePanel
 from scale_tools import ScaleSettings
 import level_tools
@@ -197,6 +198,7 @@ struct PixelJob(Movable):
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
+    var mask: Optional[masks.MaskJob]
     var edges: Optional[EdgePanel]
     var search: Optional[ColorSelection]
     var gradient: Optional[PixelGradient]
@@ -220,6 +222,7 @@ struct PixelJob(Movable):
         self.level_channel = levels.RGB
         self.curves = None
         self.gradient = None
+        self.mask = None
         self.edges = None
 
     def __init__(out self, region: PixelMarquee, width: Float32, height: Float32) raises:
@@ -257,6 +260,11 @@ struct PixelJob(Movable):
         self = Self()
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
+        if masks.FROM_SELECTION <= Int(command) <= masks.DISCARD:
+            self.mask = masks.MaskJob(book,command,region)
+            return
+        if source.mask.present():
+            raise Error("Remove the layer mask before transforming")
         if command == TRIM:
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
@@ -317,6 +325,8 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.mask:
+            return "Preparing layer mask…" if self.mask.value().snapshot else "Saving layer mask…"
         if self.edges:
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.scale:
@@ -431,6 +441,9 @@ struct PixelJob(Movable):
                 if self.edges.value().advance():
                     self.ready = True
                     break
+            elif self.mask:
+                if self.mask.value().advance(book,journal,ENCODE_TILES):
+                    return True
             elif self.turn:
                 if self.turn.value().advance(book.planes[plane],ADJUST_TILES if self.scale else ENCODE_TILES):
                     self.ready = True
@@ -965,6 +978,8 @@ struct PixelTools(Movable):
             h.control_state(APPLY_TURN,job.ready and Bool(job.turn),False)
             if job.scale:
                 return
+        elif book.planes[book.layers[book.current_layer].plane].mask.present():
+            h.text(2,left,bottom-44,rail,44,"Remove the mask to transform · Drag to move",14,color=paper)
         else:
             var active = self.marquee.region.active()
             var last = turns.RIGHT if active and not self.marquee.region.can_crop() else turns.CROP

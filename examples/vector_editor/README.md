@@ -187,6 +187,28 @@ coverage at the edges. Fill cannot cross unselected pixels. Sampling and
 vector edits still work anywhere. The outline is a temporary guide and
 disappears when you reopen the drawing. PNG exports the entire page.
 
+To hide pixels without erasing them, make a selection and open **Layers**.
+In the **Layer mask** row, choose **From selection** (**Selection** on a
+phone). Ink keeps the selected part visible and hides the rest. A soft
+selection fades the image at the edges. **White** reveals the entire
+layer and **Black** hides it. Choose **Replace** to take a new snapshot of
+the selection. You can cancel a large conversion while it runs.
+
+The mask moves with the layer. The selection stays on the page, so use
+**Deselect** if you want to paint anywhere. Painting and **Select alpha**
+still use the original pixels, even in hidden areas. **Disable** shows the
+whole image temporarily. **Enable** restores the mask. **To selection**
+(**Select** on a phone) replaces the current selection with the mask at
+the layer's current position and opens the red preview. This works even
+when the mask is disabled.
+
+**Discard** removes a mask and reveals the underlying image. Undo restores
+the mask. While a mask is attached you can move the layer, but you must
+discard the mask before flipping, rotating, trimming, cropping or scaling.
+Duplicates and selection copies keep their own mask. The mask uses the
+same tile sizes and 4 MiB limit as selections and counts toward the drawing's
+pixel budget, including past versions retained for Undo.
+
 With a selection active, choose **Copy to layer** beside **Deselect**
 (the overlapping squares on a small screen). The copy appears on top,
 aligned with the source, with the same layer settings. It includes only
@@ -305,10 +327,11 @@ several objects to share one opacity or blend group. See the [SVG limits](svg_im
 
 Use **Save editable SVG** to keep the original strokes and pixel layers together.
 Reopen it in Ink to keep painting anywhere in the original layer, even outside
-the visible image. Each layer keeps its position, dimensions and alpha lock.
-The file includes **hidden layers, pixels outside the page and color under
-fully transparent pixels**. Choose **Plain SVG** or **PNG** to leave that pixel
-data out of a shared file. Keep your library drawing if you need undo history.
+the visible image. Each layer keeps its position, dimensions, alpha lock
+and layer mask. PNG and plain SVG include the visible effect of enabled
+masks. Editable SVG includes **masked pixels, hidden layers, pixels outside
+the page and color under fully transparent pixels**. Choose **Plain SVG**
+or **PNG** to leave that pixel data out of a shared file. Keep your library drawing if you need undo history.
 
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
