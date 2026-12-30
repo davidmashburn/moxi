@@ -66,7 +66,7 @@ struct _MaskTile(Copyable, Movable):
 
 struct PixelChannel(Movable):
     """Each bit flips the default within the finite source layer.
-    A fractional tile instead stores absolute coverage with zero base.
+    Fractional tiles store the distance from this same default.
 
     A transparent seed can select a million-square empty plane with no
     tiles. Only the positions which differ from empty space cost storage.
@@ -105,22 +105,30 @@ struct PixelChannel(Movable):
 
     def add_alpha(mut self, x: Int, y: Int, pixels: List[UInt32]) raises:
         """Union a tile row of raw alpha into a transparent-based channel."""
+        if self._base:
+            raise Error("Invalid alpha selection row")
+        if not self.try_row(x,y,pixels):
+            raise Error("Selection mask exceeds memory limit")
+
+    def try_row(mut self, x: Int, y: Int, pixels: List[UInt32]) raises -> Bool:
+        """Supply absolute coverage once per row. False means no space."""
         var n = min(SIDE,self.width-x)
-        if (self._base or x%SIDE or not 0 <= x < self.width
+        if (x%SIDE or not 0 <= x < self.width
                 or not 0 <= y < self.height or len(pixels) < n):
             raise Error("Invalid alpha selection row")
+        var base = UInt32(255) if self._base else UInt32(0)
         var bits = UInt64(0)
+        var key = (y//SIDE)*STRIDE+x//SIDE
         for i in range(n):
-            var a = pixels[i] & 255
+            var a = (pixels[i] & 255) ^ base
             if a == 255:
                 bits |= UInt64(1) << UInt64(i)
             elif a:
-                var key = (y//SIDE)*STRIDE+x//SIDE
                 var cost = FRACTIONAL_UNITS
                 if key in self._tiles:
                     cost = 0 if len(self._tiles[key].samples) else FRACTIONAL_UNITS-1
                 if self.units+cost > MAX_CHANNEL_TILES:
-                    raise Error("Selection mask exceeds memory limit")
+                    return False
                 self._ensure(key)
                 ref tile = self._tiles[key]
                 if not len(tile.samples):
@@ -128,12 +136,15 @@ struct PixelChannel(Movable):
                     self.units += FRACTIONAL_UNITS-1
                 for j in range(n):
                     var at = (y%SIDE)*SIDE+j
-                    var value = UInt8(pixels[j] & 255)
+                    var value = UInt8((pixels[j] & 255) ^ base)
                     if value > tile.samples[at]:
                         tile.total += Int(value-tile.samples[at])
                         tile.samples[at] = value
-                return
+                return True
+        if bits and self.units >= MAX_CHANNEL_TILES and key not in self._tiles:
+            return False
         self.add(x,y,bits)
+        return True
 
     def _hard_row(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises:
         for i in range(n):
@@ -150,7 +161,7 @@ struct PixelChannel(Movable):
                 ref tile = self._tiles[key]
                 if len(tile.samples):
                     for i in range(at,stop):
-                        values[i-x] = tile.samples[y%SIDE*SIDE+i%SIDE]
+                        values[i-x] = tile.samples[y%SIDE*SIDE+i%SIDE] ^ UInt8(bits & 255)
                     at = stop
                     continue
                 bits ^= tile.bits[y%SIDE]
@@ -195,7 +206,9 @@ struct PixelChannel(Movable):
                             counts[shift] += (bits >> UInt64(shift)) & 0x0101010101010101
             for i in range(at,stop):
                 var count = UInt8(counts[i%8] >> UInt64((i-x)//8*8))
-                sums[i-left] += UInt16(UInt8(y1-y0)-count if self._base else count)*255
+                sums[i-left] += UInt16(count)*255
+                if self._base:
+                    sums[i-left] = UInt16(y1-y0)*255-sums[i-left]
             at = stop
 
     def _count(self, key: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> Int:
