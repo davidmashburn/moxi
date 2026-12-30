@@ -1,8 +1,43 @@
 """Pixel gradient sampling, sparse traversal and transactional painting."""
+from moxi_vector.gradient_axis import GradientAxis
+from moxi_vector.ink import InkSample
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi.pixel_channel import PixelChannel
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
 from moxi.pixel_gradient import GradientRamp, PixelGradient, EXTEND, REPEAT, REFLECT
+
+
+def handles():
+    var axis = GradientAxis(InkSample(0,0,0),InkSample(0,100,0))
+    # At 2x the 10-unit offset grabs the end. A second contact cannot finish it.
+    assert not axis.drag(InkSample(1,110,0),2,False,True,False,False)
+    assert not axis.drag(InkSample(2,180,0),2,False,False,True,False)
+    assert axis.drag(InkSample(1,160,0),2,False,False,True,False)
+    assert axis.end.x == 150 and not axis.dragging()
+    assert not axis.drag(InkSample(1,50,10),2,False,True,False,False)
+    assert axis.drag(InkSample(1,60,30),2,False,False,True,False)
+    assert axis.start.x == 10 and axis.end.x == 160 and axis.start.y == axis.end.y == 20
+    # Pen takeover discards an unfinished redraw even for a shared id.
+    assert not axis.drag(InkSample(1,50,32),2,False,True,False,False)
+    assert not axis.drag(InkSample(1,60,33),2,False,False,False,False)
+    assert axis.start.x == 50
+    assert not axis.drag(InkSample(1,10,20),2,True,True,False,False)
+    assert not axis.drag(InkSample(1,77,0),2,False,False,False,True)
+    assert axis.drag(InkSample(1,30,20),2,True,False,True,False)
+    assert axis.start.x == 30 and axis.end.x == 160
+    for x in [30.0,160.0,1e13]:
+        assert not axis.drag(InkSample(4,30,20),1,True,True,False,False)
+        assert not axis.drag(InkSample(4,Float64(x),20),1,True,False,True,False)
+        assert axis.start.x == 30 and not axis.dragging()
+    for cancel in [True,False]:
+        assert not axis.drag(InkSample(4,50,50),1,True,True,False,False)
+        assert axis.drag(InkSample(4,60,60),1,True,False,True,cancel) == (not cancel)
+        assert axis.start.x == Float64(30 if cancel else 50)
+        assert axis.end.x == Float64(160 if cancel else 60)
+    # Nearest handle wins even with overlapping touch targets.
+    assert not axis.drag(InkSample(4,52,52),1,True,True,False,False)
+    assert axis.drag(InkSample(4,42,52),1,True,False,True,False)
+    assert axis.start.x == 40 and axis.end.x == 60
 
 
 def sampling() raises:
@@ -103,6 +138,7 @@ def sparse() raises:
 
 
 def main() raises:
+    handles()
     sampling()
     for locked in [False,True]:
         for radial in [False,True]:
