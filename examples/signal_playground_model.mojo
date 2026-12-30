@@ -101,7 +101,10 @@ struct SignalPlayground:
                 self.selected = min(15, max(0, Int((point.x - wave.x) / wave.width * 16.0 + 0.5)))
                 self.last_edit_y = -100000.0
                 changed = True
-        if down and self.selected >= 0 and abs(point.y - self.last_edit_y) > 0.1:
+        if (
+            down and self.selected >= 0 and wave.width > 0 and wave.height > 0
+            and abs(point.y - self.last_edit_y) > 0.1
+        ):
             self.last_edit_y = point.y
             var value = min(Float32(1.0), max(Float32(-1.0), 1.0 - (point.y - wave.y) / wave.height * 2.0))
             if abs(value - self.knots[self.selected]) > 0.002:

@@ -117,6 +117,7 @@ for test_file in "${tests[@]}"; do
 done
 
 mojo run -I src -I examples tests/gearbox_native.mojo
+mojo run -I src -I examples tests/signal_resize.mojo
 mojo run -I src -I examples tests/editable_lesson.mojo
 
 # The generated fixture driver reaches the compact-pyramid resize assertions.
