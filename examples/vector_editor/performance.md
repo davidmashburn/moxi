@@ -528,3 +528,17 @@ Build `examples/vector_editor/local_width_check.mojo` with the options above. In
 With two samples, **Both tips** adds two more and stores 63 bytes in the journal. **Local → Detail** at one endpoint with 25% reach adds one and stores 45 bytes. These sizes count the width record before framing. With no added samples Ink uses the original width-only record.
 
 The same test builds a preview on 32,766 samples with two missing shoulders. Across nine local Apple M4 runs the Detail toggle took a median 0.449 ms (range 0.236–0.532 ms), including allocation and reconstruction. The resulting 32,768-sample record took 262,175 bytes. The timing excludes drawing, saving, undo and tablet input. When the stroke is already full, Detail still works if both positions exist. Otherwise the artist can turn it off and keep the original sampling.
+
+## Sparse pixel storage
+
+The portable `PixelPlane` stores 64 × 64 straight sRGB RGBA8 tiles. An untouched layer has no pixel buffers. An edit that changes one pixel needs at most one extra 16 KiB buffer per touched tile, including repeated visits. All-zero tiles disappear on commit. Erasing alpha preserves hidden RGB, so only clearing all four channels releases the current tile. Undo can still retain the previous version. The payload budget counts current, staged and historical tile bytes. It excludes index entries, allocator overhead, drawing caches and other layers. A gesture that exceeds the limit cancels without dropping redo. There is no disk paging in this store yet.
+
+Run `mojo build -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/pixel_check.mojo -o /tmp/pixel-check` and run the result with `--measure`. The fixture touches 256 widely separated tiles of a 1,048,576 × 1,048,576 plane, then repaints one sample per tile. Current pixels and undo together occupy 8 MiB of payload after both edits. Nine local M4 processes gave these elapsed times.
+
+| Operation | Median µs | Range µs |
+| --- | ---: | ---: |
+| First writes and commit | 370 | 355–383 |
+| Repaint with alpha and commit | 411 | 398–428 |
+| Undo and redo pair, average of 100 | 8.92 | 8.84–9.24 |
+
+These measurements exercise the core in isolation. They do not measure resident memory, document I/O, rendering or pen latency on iPad.

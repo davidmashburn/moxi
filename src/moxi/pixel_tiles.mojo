@@ -1,0 +1,243 @@
+"""Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
+from std.collections import Dict, List
+
+
+comptime TILE_SIDE = 64
+comptime TILE_BYTES = TILE_SIDE * TILE_SIDE * 4
+comptime MAX_SIDE = 1 << 20
+comptime _STRIDE = MAX_SIDE // TILE_SIDE
+
+
+def _address(x: Int, y: Int) -> Tuple[Int, Int]:
+    var key = (y // TILE_SIDE) * _STRIDE + x // TILE_SIDE
+    return key, ((y % TILE_SIDE) * TILE_SIDE + x % TILE_SIDE) * 4
+
+
+def _sample(data: List[UInt8], offset: Int) -> UInt32:
+    return ((UInt32(data[offset]) << 24) | (UInt32(data[offset+1]) << 16)
+            | (UInt32(data[offset+2]) << 8) | UInt32(data[offset+3]))
+
+
+@fieldwise_init
+struct _Change(Movable):
+    var key: Int
+    var data: List[UInt8]
+
+
+@fieldwise_init
+struct TileBounds(ImplicitlyCopyable):
+    """Half-open layer coordinates, clipped at the right and bottom edges."""
+    var x: Int
+    var y: Int
+    var right: Int
+    var bottom: Int
+
+
+struct PixelPlane(Movable):
+    """One active gesture. The owning document decides when to undo or redo.
+
+    The payload limit includes the preview, committed tiles and both history
+    directions. Directories, list headers and the allocator cost extra. Missing
+    tiles are exactly zero, including RGB. Never discard a hidden color.
+    """
+    var width: Int
+    var height: Int
+    var _limit: Int
+    var _buffers: Int
+    var _tiles: Dict[Int, List[UInt8]]
+    var _pending: List[_Change]
+    var _index: Dict[Int, Int]
+    var _editing: Bool
+    var _history: List[List[_Change]]
+    var _cursor: Int
+
+    def __init__(out self, width: Int, height: Int, budget: Int) raises:
+        if not (0 < width <= MAX_SIDE and 0 < height <= MAX_SIDE and budget >= 0):
+            raise Error("Invalid pixel extent or budget")
+        self.width = width
+        self.height = height
+        self._limit = budget // TILE_BYTES
+        self._buffers = 0
+        self._tiles = Dict[Int, List[UInt8]]()
+        self._pending = List[_Change]()
+        self._index = Dict[Int, Int]()
+        self._editing = False
+        self._history = List[List[_Change]]()
+        self._cursor = 0
+
+    def payload_bytes(self) -> Int:
+        return self._buffers * TILE_BYTES
+
+    def tile_count(self) -> Int:
+        return len(self._tiles)
+
+    def contains(self, x: Int, y: Int) -> Bool:
+        return 0 <= x < self.width and 0 <= y < self.height
+
+    def sample(self, x: Int, y: Int, preview: Bool = True) raises -> UInt32:
+        if not self.contains(x,y):
+            raise Error("Outside pixel layer")
+        var key, offset = _address(x,y)
+        if preview and self._editing:
+            var i = self._index.get(key,-1)
+            if i >= 0:
+                return _sample(self._pending[i].data,offset)
+        if key in self._tiles:
+            return _sample(self._tiles[key],offset)
+        return 0
+
+    def begin(mut self) raises:
+        if self._editing:
+            raise Error("Finish the current pixel edit first")
+        self._editing = True
+
+    def cancel(mut self):
+        self._buffers -= len(self._pending)
+        self._pending = List[_Change]()
+        self._index = Dict[Int, Int]()
+        self._editing = False
+
+    def put(mut self, x: Int, y: Int, rgba: UInt32) raises:
+        """Replace a sample. Any failed write aborts the entire gesture."""
+        if not self._editing:
+            raise Error("Start a pixel edit first")
+        if not self.contains(x,y):
+            self.cancel()
+            raise Error("Outside pixel layer")
+        var key, offset = _address(x,y)
+        var i = self._index.get(key,-1)
+        if i < 0:
+            if self.sample(x,y,False) == rgba:
+                return
+            if self._buffers >= self._limit:
+                self.cancel()
+                raise Error("Pixel edit exceeds memory budget")
+            var data: List[UInt8]
+            if key in self._tiles:
+                data = self._tiles[key].copy()
+            else:
+                data = List[UInt8](length=TILE_BYTES,fill=0)
+            i = len(self._pending)
+            self._index[key] = i
+            self._pending.append(_Change(key,data^))
+            self._buffers += 1
+        ref dest = self._pending[i].data
+        dest[offset] = UInt8(rgba >> 24)
+        dest[offset+1] = UInt8((rgba >> 16) & 255)
+        dest[offset+2] = UInt8((rgba >> 8) & 255)
+        dest[offset+3] = UInt8(rgba & 255)
+
+    def paint(mut self, x: Int, y: Int, source: UInt32, coverage: UInt8 = 255,
+              erase: Bool = False) raises:
+        """Source-over in encoded sRGB, or reduce alpha and retain hidden RGB."""
+        if not self.contains(x,y) or not self._editing:
+            self.cancel()
+            raise Error("Invalid pixel paint target")
+        var dest = self.sample(x,y)
+        var da = dest & 255
+        if erase:
+            var alpha = (da*(255-UInt32(coverage))+127)//255
+            self.put(x,y,(dest & 0xFFFFFF00) | alpha)
+            return
+        var sa = ((source & 255)*UInt32(coverage)+127)//255
+        if not sa:
+            return
+        var front = sa*255
+        var back = da*(255-sa)
+        var total = front+back
+        var result = (total+127)//255
+        comptime for channel in range(3):
+            var shift = UInt32(8+8*channel)
+            var a = (source >> shift) & 255
+            var b = (dest >> shift) & 255
+            result |= ((a*front+b*back+total//2)//total) << shift
+        self.put(x,y,result)
+
+    def _exchange(mut self, mut changes: List[_Change]):
+        # The alternate version is the entire undo/redo payload. Move the
+        # allocation in either direction without copying any samples.
+        for i in range(len(changes)):
+            ref change = changes[i]
+            var old = self._tiles.pop(change.key,List[UInt8]())
+            swap(old,change.data)
+            if len(old):
+                self._tiles[change.key] = old^
+
+    def discard_redo(mut self):
+        while len(self._history) > self._cursor:
+            var changes = self._history.pop()
+            for j in range(len(changes)):
+                if len(changes[j].data):
+                    self._buffers -= 1
+
+    def commit(mut self) raises -> Bool:
+        """Publish changed tiles only. No change keeps the redo branch."""
+        var changes = List[_Change]()
+        for i in range(len(self._pending)):
+            ref change = self._pending[i]
+            var present = change.key in self._tiles
+            if present and self._tiles[change.key] == change.data:
+                self._buffers -= 1
+                continue
+            var empty = True
+            for byte in change.data:
+                if byte:
+                    empty = False
+                    break
+            if empty:
+                change.data = List[UInt8]()
+                self._buffers -= 1
+                if not present:
+                    continue
+            var next = List[UInt8]()
+            swap(next,change.data)
+            changes.append(_Change(change.key,next^))
+        self._pending = List[_Change]()
+        self._index = Dict[Int, Int]()
+        self._editing = False
+        if not len(changes):
+            return False
+        self.discard_redo()
+        self._exchange(changes)
+        self._history.append(changes^)
+        self._cursor += 1
+        return True
+
+    def can_undo(self) -> Bool:
+        return not self._editing and self._cursor > 0
+
+    def can_redo(self) -> Bool:
+        return not self._editing and self._cursor < len(self._history)
+
+    def undo(mut self) -> Bool:
+        if not self.can_undo():
+            return False
+        self._cursor -= 1
+        var changes = List[_Change]()
+        swap(changes,self._history[self._cursor])
+        self._exchange(changes)
+        swap(changes,self._history[self._cursor])
+        return True
+
+    def redo(mut self) -> Bool:
+        if not self.can_redo():
+            return False
+        var changes = List[_Change]()
+        swap(changes,self._history[self._cursor])
+        self._exchange(changes)
+        swap(changes,self._history[self._cursor])
+        self._cursor += 1
+        return True
+
+    def damage(self, undone: Bool = False) -> List[TileBounds]:
+        """Changed tile rectangles immediately after commit, redo or undo."""
+        var result = List[TileBounds]()
+        var i = self._cursor if undone else self._cursor-1
+        if 0 <= i < len(self._history):
+            for j in range(len(self._history[i])):
+                ref change = self._history[i][j]
+                var x = (change.key % _STRIDE) * TILE_SIDE
+                var y = (change.key // _STRIDE) * TILE_SIDE
+                result.append(TileBounds(x,y,min(x+TILE_SIDE,self.width),
+                                         min(y+TILE_SIDE,self.height)))
+        return result^
