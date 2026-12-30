@@ -1,7 +1,7 @@
 """Analytic pixel selection. No mask allocation for empty space or interiors."""
 from std.collections import List, Optional
 from std.memory import ArcPointer
-from .pixel_lasso import LassoRef, PixelLasso, PixelVertex
+from .pixel_lasso import LassoRef, MaskRow, MASK_SPAN, PixelLasso, PixelVertex
 from std.math import abs, acos, sqrt
 
 
@@ -216,6 +216,34 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                 and self._inside(Float64(right-1),Float64(bottom-1)) == 255):
             return 255
         return -1
+
+    def row(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises -> Int:
+        """Return 0 or 255 for uniform spans or fill the first n entries."""
+        if not 0 < n <= MASK_SPAN:
+            raise Error("Invalid mask span")
+        var level = self.uniform(x,y,x+n,y+1)
+        if level >= 0:
+            return level
+        self._single_row(x,y,n,values)
+        if self._steps:
+            var other = MaskRow(0)
+            for i in range(len(self._steps.value()[])):
+                ref step = self._steps.value()[][i]
+                self.part(i+1)._single_row(x,y,n,other)
+                for j in range(n):
+                    var a = _flip(Int(values[j]),step.invert_before)
+                    values[j] = UInt8(_combine(a,Int(other[j]),step.mode))
+        if self.inverted:
+            for j in range(n):
+                values[j] = 255-values[j]
+        return -1
+
+    def _single_row(self, x: Int, y: Int, n: Int, mut values: MaskRow):
+        if self.lasso.count():
+            self.lasso._row(x,y,self.feather,n,values)
+        else:
+            for i in range(n):
+                values[i] = self._inside(Float64(x+i),Float64(y))
 
     def coverage(self, x: Int, y: Int) -> UInt8:
         if not self.active():

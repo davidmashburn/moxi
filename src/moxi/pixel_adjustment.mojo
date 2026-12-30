@@ -1,6 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
 from .hsl import adjust_rgb
+from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
 from .pixel_tone import luma
@@ -147,12 +148,16 @@ struct PixelAdjustment(Movable):
                     var locked = plane.row_before_edit(bounds.x,y,self._row)
                     if locked and self.kind == CLEAR:
                         raise Error("Unlock alpha to clear pixels")
+                    var selected = MaskRow(0)
+                    var level = plane.paint_span(bounds.x,y,width,selected)
+                    if not level:
+                        continue
                     var changed = False
                     for i in range(width):
                         var old = self._row[i]
                         if not (old & 255):
                             continue
-                        var weight = Int(plane.paint_coverage(bounds.x+i,y))
+                        var weight = level if level >= 0 else Int(selected[i])
                         if not weight:
                             continue
                         var color = self._color(old,weight)

@@ -1,6 +1,6 @@
 """Compare compound tile decisions with individual pixel masks and sparse paint."""
 import moxi.pixel_marquee as modes
-from moxi.pixel_lasso import PixelVertex
+from moxi.pixel_lasso import MASK_SPAN, MaskRow, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_preview import MaskPreview, MAX_PREVIEW_SIDE
 from moxi.pixel_brush import PixelBrush
@@ -69,6 +69,42 @@ def preview() raises:
     assert image.advance(1) and len(image.pixels) == 4
     image.prepare(PixelMarquee.all(),0,0,1,1)
     assert image.ready() and len(image.pixels) == 0
+
+
+def rows() raises:
+    var free = PixelMarquee.polygon([PixelVertex(4.25,0.25), PixelVertex(137.75,135),
+                                     PixelVertex(153.5,16.75), PixelVertex(-28,128)])
+    var oval = PixelMarquee(7.75,-11,172,98.5,True,False)
+    var cut = free.combined(oval,modes.SUBTRACT)
+    cut.inverted = True
+    var both = cut.combined(free.local(-50,-4),modes.INTERSECT).local(7,-13)
+    var values = MaskRow(0)
+    # The edge crosses the pixel at heights averaging 21/34.
+    # Its area times 255 is exactly 157.5.
+    var half = PixelMarquee.polygon([PixelVertex(10.25,11.125),PixelVertex(1.75,5.375),
+                                     PixelVertex(-0.625,2.375),PixelVertex(12.5,4.25)])
+    assert half.row(-4,10,18,values) == -1
+    assert half.coverage(9,10) == 158 and values[13] == 158
+    for original in [PixelMarquee.all(),free,oval,cut,both]:
+        for radius in [0,1,16,64]:
+            for flip in [False,True]:
+                var mask = original
+                mask.feather = radius
+                mask.inverted = flip
+                for y in range(-68,200,7):
+                    for x in range(-71,235,38):
+                        for n in [1,19,MASK_SPAN]:
+                            var level = mask.row(x,y,n,values)
+                            for j in range(n):
+                                var actual = level if level >= 0 else Int(values[j])
+                                assert actual == Int(mask.coverage(x+j,y))
+    for n in [-1,0,MASK_SPAN+1]:
+        var failed = False
+        try:
+            _ = free.row(0,0,n,values)
+        except:
+            failed = True
+        assert failed
 
 
 def lasso() raises:
@@ -145,6 +181,7 @@ def lasso() raises:
 
 
 def main() raises:
+    rows()
     lasso()
     preview()
     for radius in [0,3,64]:

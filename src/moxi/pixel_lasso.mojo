@@ -6,9 +6,12 @@ bands touched by the filter window, independent of the layer dimensions.
 """
 from std.collections import List, Optional
 from std.memory import ArcPointer, Pointer
+from std.utils import StaticTuple
 from std.math import isfinite
 
 
+comptime MASK_SPAN = 64
+comptime MaskRow = StaticTuple[UInt8,MASK_SPAN]
 comptime MAX_LASSO_POINTS = 1024
 comptime _MAX_LEVELS = 2048
 comptime _MAX_PIECES = 4096
@@ -38,6 +41,14 @@ struct _Edge(ImplicitlyCopyable):
 struct _Side(ImplicitlyCopyable):
     var start: Float64
     var end: Float64
+
+
+def _quantize(area: Float64, span: Float64) -> UInt8:
+    # Fused arithmetic can put an exact half step on opposite sides of
+    # the rounding boundary in scalar and row loops. Favor half-up within
+    # one billionth of a coverage step.
+    var value = max(0.0,min(255.0,area*255/(span*span)))
+    return UInt8(Int(value+0.5+1e-9))
 
 
 def _width(a: Float64, b: Float64, span: Float64) -> Float64:
@@ -217,6 +228,26 @@ struct PixelLasso(Movable):
                     return 255
         return -1 if touches else 0
 
+    def _row(self, x: Float64, y: Float64, span: Float64, n: Int, mut values: MaskRow):
+        """Reuse the same band search and fully covered strips across a row."""
+        var area = StaticTuple[Float64,MASK_SPAN](0)
+        var end = x+Float64(n-1)+span
+        for i in range(self._first(y),len(self._pieces)):
+            ref part = self._pieces[i]
+            if part.top >= y+span:
+                break
+            if max(part.right.start,part.right.end) <= x or min(part.left.start,part.left.end) >= end:
+                continue
+            if max(part.left.start,part.left.end) <= x and min(part.right.start,part.right.end) >= end:
+                var full = (min(y+span,part.bottom)-max(y,part.top))*span
+                for j in range(n):
+                    area[j] += full
+            else:
+                for j in range(n):
+                    area[j] += part.area(x+Float64(j),y,span)
+        for j in range(n):
+            values[j] = _quantize(area[j],span)
+
     def coverage(self, x: Float64, y: Float64, span: Float64) -> UInt8:
         var area = Float64(0)
         for i in range(self._first(y),len(self._pieces)):
@@ -224,7 +255,7 @@ struct PixelLasso(Movable):
             if part.top >= y+span:
                 break
             area += part.area(x,y,span)
-        return UInt8(Int(max(0.0,min(255.0,area*255/(span*span)))+0.5))
+        return _quantize(area,span)
 
 
 struct LassoRef(ImplicitlyCopyable, Equatable):
@@ -270,6 +301,11 @@ struct LassoRef(ImplicitlyCopyable, Equatable):
     def uniform(self, left: Float64, top: Float64, right: Float64, bottom: Float64) -> Int:
         return self._shape.value()[].uniform(left+Float64(self._dx),top+Float64(self._dy),
                                              right+Float64(self._dx),bottom+Float64(self._dy))
+
+    def _row(self, x: Int, y: Int, radius: Int, n: Int, mut values: MaskRow):
+        self._shape.value()[]._row(Float64(x)+Float64(self._dx)-Float64(radius),
+                                   Float64(y)+Float64(self._dy)-Float64(radius),
+                                   2*Float64(radius)+1,n,values)
 
     def coverage(self, x: Float64, y: Float64, span: Float64) -> UInt8:
         return self._shape.value()[].coverage(x+Float64(self._dx),y+Float64(self._dy),span)

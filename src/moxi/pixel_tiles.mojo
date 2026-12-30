@@ -1,6 +1,7 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
 from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
+from .pixel_lasso import MaskRow, MASK_SPAN
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.utils import StaticTuple
@@ -233,12 +234,13 @@ struct PixelPlane(Movable):
         if coverage >= 0:
             return coverage == 255
         var any_selected = False
+        var values = MaskRow(0)
+        var width = box.right-box.x
         for j in range(TILE_SIDE):
             var y = box.y+j
+            var level = selection.row(box.x,y,width,values) if y < box.bottom else 0
             for i in range(TILE_SIDE):
-                var x = box.x+i
-                var value = (selection.coverage(x,y) if x < box.right and y < box.bottom
-                             else UInt8(0))
+                var value = UInt8(0) if i >= width else UInt8(level) if level >= 0 else values[i]
                 mask.append(value)
                 any_selected |= value != 0
         return any_selected
@@ -491,6 +493,11 @@ struct PixelPlane(Movable):
         """Selection applies to painting only. Recovery writes final samples."""
         return self._selection.coverage(x,y)
 
+    def paint_span(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises -> Int:
+        """Uniform coverage or -1 with the span's weights in values."""
+        comptime assert TILE_SIDE == MASK_SPAN
+        return self._selection.row(x,y,n,values)
+
     def _allocate_mask(mut self, key: Int) raises:
         if self.payload_bytes()+TILE_SIDE*TILE_SIDE > self._edit_limit:
             self.cancel()
@@ -529,15 +536,32 @@ struct PixelPlane(Movable):
                     and (tone.kind != BLUR or self._alpha_locked))
                 or (not erase and not retouch and not (source & 255))):
             return
+        if not bits:
+            return
+        var selected = MaskRow(0)
+        var level = 255
+        var first = 0
+        var end = min(TILE_SIDE,self.width-x)
+        if self._selection.active():
+            # Keep narrow tips and the two ends of a wide tip from paying
+            # for untouched pixels along either side of this tile.
+            while not ((bits >> UInt64(first)) & 1):
+                first += 1
+            while not ((bits >> UInt64(end-1)) & 1):
+                end -= 1
+            level = self.paint_span(x+first,y,end-first,selected)
+            if not level:
+                return
         if tone.filtering():
             self._focus_columns(x,y,columns,colors)
         _ = self.row_before_edit(x,y,colors)
-        if self._selection.active() or self._alpha_locked or retouch:
-            for i in range(TILE_SIDE):
+        if level < 0 or self._alpha_locked or retouch:
+            for i in range(first,end):
                 var bit = UInt64(1) << UInt64(i)
                 if not (bits & bit):
                     continue
-                weights[i] = UInt8((Int(weights[i])*Int(self.paint_coverage(x+i,y))+127)//255)
+                if level < 0:
+                    weights[i] = UInt8((Int(weights[i])*Int(selected[i-first])+127)//255)
                 if not weights[i] or (self._alpha_locked and not (colors[i] & 255)):
                     bits &= ~bit
                 elif retouch:
@@ -664,10 +688,11 @@ struct PixelPlane(Movable):
                 or len(weights) != TILE_SIDE):
             raise Error("Invalid selection row")
         var right = min(self.width,x+TILE_SIDE)
-        var level = self._selection.uniform(x,y,right,y+1)
+        var values = MaskRow(0)
+        var level = self.paint_span(x,y,right-x,values)
         if level < 0:
             for i in range(right-x):
-                weights[i] = self.paint_coverage(x+i,y)
+                weights[i] = values[i]
         return level
 
     def paint_row_once(mut self, x: Int, y: Int, mask: UInt64, source: UInt32,
