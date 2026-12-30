@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createMemory64Allocator} from "../experiments/shared/memory64.mjs";
 import {
   MoxiWebHost,
   MoxiRasterPresenter,
@@ -185,4 +186,67 @@ demand.stop();
 assert.equal(pending.size, 0);
 delete globalThis.requestAnimationFrame;
 delete globalThis.cancelAnimationFrame;
+
+// Use a page-count adapter so hosts without native memory64 can run this
+// test too. Real WebAssembly growth detaches the previous buffer.
+const pageSize = 65536;
+function createHeap(initial, maximum, limit = maximum) {
+  const memory = new WebAssembly.Memory({initial, maximum});
+  const grows = [];
+  const adapter = {
+    get buffer() { return memory.buffer; },
+    grow(pages) {
+      assert.equal(typeof pages, "bigint");
+      grows.push(Number(pages));
+      return BigInt(memory.grow(Number(pages)));
+    },
+  };
+  const heap = createMemory64Allocator({memory: () => adapter, heapLimit: limit * pageSize});
+  heap.initialize(initial * pageSize);
+  return {heap, grows};
+}
+
+{
+  // 16 KiB tiles should not cause a full heap copy every four tiles.
+  const {heap, grows} = createHeap(64, 160);
+  const pointers = [];
+  for (let i = 0; i < 256; ++i) {
+    const ptr = heap.alloc(16, pageSize / 4);
+    heap.range(ptr, 1)[0] = i;
+    pointers.push(ptr);
+  }
+  assert.ok(grows.length <= 16);
+  assert.equal(heap.stats().liveBytes, 64 * pageSize);
+  assert.ok(heap.stats().memoryBytes <= 136 * pageSize);
+  for (const [i, ptr] of pointers.entries()) {
+    assert.equal(heap.range(ptr, 1)[0], i);
+    heap.free(ptr);
+  }
+  assert.equal(heap.stats().heapTop, 64 * pageSize);
+  assert.equal(heap.stats().liveBytes, 0);
+  assert.equal(heap.stats().heapHighWater, 128 * pageSize);
+}
+{
+  // A module maximum below the host budget can still fit the exact request.
+  const {heap, grows} = createHeap(64, 65, 80);
+  const first = heap.alloc(8, 1);
+  assert.deepEqual(grows, [4, 1]);
+  const before = heap.stats();
+  assert.throws(() => heap.alloc(16, pageSize), RangeError);
+  assert.deepEqual(heap.stats(), before);
+  assert.equal(heap.alloc(1, 15), first + 1n);
+  assert.equal(heap.stats().heapTop, 64 * pageSize + 16);
+}
+{
+  const {heap, grows} = createHeap(64, 80, 66);
+  heap.alloc(8, 2 * pageSize - 1);
+  assert.deepEqual(grows, [2]);
+  assert.throws(() => heap.alloc(8, 1), /capacity exceeded/);
+  assert.equal(heap.stats().memoryBytes, 66 * pageSize);
+}
+{
+  const {heap, grows} = createHeap(64, 128);
+  heap.alloc(8, 12 * pageSize);
+  assert.deepEqual(grows, [12]);
+}
 console.log("Moxi Web host test passed");
