@@ -259,6 +259,10 @@ struct PixelPlane(Movable):
         var sa = ((source & 255)*UInt32(coverage)+127)//255
         if not sa:
             return
+        self.put(x,y,self._over(dest,source,sa))
+
+    def _over(self, dest: UInt32, source: UInt32, sa: UInt32) -> UInt32:
+        var da = dest & 255
         var front = sa*(da if self._alpha_locked else 255)
         var back = da*(255-sa)
         var total = front+back
@@ -268,7 +272,66 @@ struct PixelPlane(Movable):
             var a = (source >> shift) & 255
             var b = (dest >> shift) & 255
             result |= ((a*front+b*back+total//2)//total) << shift
-        self.put(x,y,result)
+        return result
+
+    def row_before_edit(self, x: Int, y: Int, mut colors: List[UInt32]) raises -> Bool:
+        """Read one aligned tile row, returning whether alpha is locked."""
+        if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
+                or len(colors) != TILE_SIDE):
+            raise Error("Invalid layer row")
+        var key, offset = _address(x,y)
+        if key in self._tiles:
+            ref data = self._tiles[key]
+            for i in range(TILE_SIDE):
+                colors[i] = _sample(data,offset+i*4)
+        else:
+            for i in range(TILE_SIDE):
+                colors[i] = 0
+        return self._alpha_locked
+
+    def paint_row_once(mut self, x: Int, y: Int, mask: UInt64, source: UInt32,
+                      mut scratch: List[UInt32]) raises:
+        """Blend the indicated bits over the original row, once per edit."""
+        comptime assert TILE_SIDE == 64
+        if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
+                or len(scratch) != TILE_SIDE
+                or (self.width-x < TILE_SIDE and mask >> UInt64(self.width-x))):
+            self.cancel()
+            raise Error("Invalid layer paint mask")
+        var sa = source & 255
+        if not sa or not mask:
+            return
+        var key, offset = _address(x,y)
+        var selected = mask
+        if key in self._tiles:
+            ref data = self._tiles[key]
+            for i in range(TILE_SIDE):
+                if not ((selected >> UInt64(i)) & 1):
+                    continue
+                var dest = _sample(data,offset+4*i)
+                if self._alpha_locked and not (dest & 255):
+                    selected &= ~(UInt64(1) << UInt64(i))
+                    continue
+                var color = source if sa == 255 and not self._alpha_locked else self._over(dest,source,sa)
+                if color == dest:
+                    selected &= ~(UInt64(1) << UInt64(i))
+                scratch[i] = color
+        elif self._alpha_locked:
+            return
+        else:
+            for i in range(TILE_SIDE):
+                scratch[i] = source
+        if not selected:
+            return
+        var index = self._index.get(key,-1)
+        if index < 0:
+            index = self._allocate(key)
+        self._changed(key)
+        self._pending[index].rows |= UInt64(1) << UInt64(y%TILE_SIDE)
+        ref pending = self._pending[index].data
+        for i in range(TILE_SIDE):
+            if (selected >> UInt64(i)) & 1:
+                _store(pending,offset+i*4,scratch[i])
 
     def _exchange(mut self, mut changes: List[_Change], from_preview: Bool = False):
         # The alternate version is the entire undo/redo payload. Move the
