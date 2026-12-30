@@ -23,6 +23,7 @@ comptime CENTER = 907
 comptime FILL = 908
 comptime THRESHOLD = 909
 comptime STOP_FILL = 910
+comptime DUPLICATE = 911
 comptime FILL_ROWS = 128
 comptime ENCODE_TILES = 4
 comptime MAX_BATCHES = 24
@@ -38,6 +39,16 @@ def create(mut book: Studio, mut journal: Recovery, width: Float32, height: Floa
     if not journal.writable():
         return False
     book.add_pixel_layer(w,ht)
+    journal.write(record^)
+    return True
+
+
+def duplicate(mut book: Studio, mut journal: Recovery) raises -> Bool:
+    var layer = book.current_layer
+    var record = pixel_wire.duplicate(layer)
+    if not journal.admit(len(record)):
+        return False
+    book.duplicate_pixels(layer)
     journal.write(record^)
     return True
 

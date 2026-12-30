@@ -1132,7 +1132,9 @@ struct App(h.HostedApp):
         if title == "Moxi Ink" and not (self.studio.editable(index) or self.studio.pixel_editable(index)):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
         if title == "Moxi Ink" and painting:
-            title = ("Tap a pixel to sample" if self.pixel.picking else
+            title = (String("Pixels ",index+1," · ",self.studio.order.position(index)+1,"/",len(self.studio.layers),
+                            " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
+                     "Tap a pixel to sample" if self.pixel.picking else
                      String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
                      String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
@@ -2511,7 +2513,13 @@ struct App(h.HostedApp):
         h.button(LAYER_UP, left+54, y, 50, 44, "↑", "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(LAYER_UP, idle and pos+1 < n, False)
         var title = String("Pixels " if self.on_pixels() else "Layer " if rail >= 390 else "L", index+1, " · ", pos+1, "/", n)
-        if self.studio.layers[index].boundary.count():
+        if self.on_pixels():
+            var width = min(Float32(100),rail-194)
+            if rail >= 396:
+                h.text(3,left+110,y,rail-198-width,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
+            h.button(pixels.DUPLICATE,left+rail-84-width,y,width,44,"Duplicate","",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(pixels.DUPLICATE,ready and n < MAX_LAYERS and self.studio.pixel_editable(index),False)
+        elif self.studio.layers[index].boundary.count():
             var width = min(Float32(86),rail-194)
             if rail >= 396:
                 h.text(3,left+110,y,rail-198-width,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
@@ -2591,10 +2599,12 @@ struct App(h.HostedApp):
             if self.image_budget() > 0:
                 docs.choose_image_layer()
             return
-        if id == pixels.NEW_PIXELS:
+        if id == pixels.NEW_PIXELS or id == pixels.DUPLICATE:
             if self.showing_layers:
                 try:
-                    if pixels.create(self.studio,self.journal,self.page.width,self.page.height):
+                    var created = (pixels.duplicate(self.studio,self.journal) if id == pixels.DUPLICATE
+                                   else pixels.create(self.studio,self.journal,self.page.width,self.page.height))
+                    if created:
                         self.layer_epoch += 1
                         self.showing_layers = False
                         self.eraser.selected = False
@@ -3994,7 +4004,7 @@ struct App(h.HostedApp):
                 self.finish_path(id != PEN_FINISH, id == PEN_FILL)
             return
         if not self.journal.writable() and (id == UNDO or id == REDO or id == NEW_LAYER or id == pixels.NEW_PIXELS
-                                            or id == LOCK or id == pixels.LOCK_ALPHA or id == VISIBILITY or id == OPACITY
+                                            or id == LOCK or id == pixels.LOCK_ALPHA or id == pixels.DUPLICATE or id == VISIBILITY or id == OPACITY
                                             or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE):
             return
         if id == palette_ui.SHOW:
@@ -4299,7 +4309,8 @@ struct App(h.HostedApp):
             self.eraser.selected = False
             self.showing_layers = False
             self.showing_brushes = False
-        elif id == pixels.LOCK_ALPHA or id == pixels.PLACE or id == pixels.NEW_PIXELS or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
+        elif (id == pixels.LOCK_ALPHA or id == pixels.PLACE or id == pixels.NEW_PIXELS or id == pixels.DUPLICATE
+              or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE):
             self.selection.clear()
             self.layer_action(id)
         elif id == BRUSHES:

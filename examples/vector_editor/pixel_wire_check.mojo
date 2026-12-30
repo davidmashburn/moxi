@@ -124,6 +124,70 @@ def check_move() raises:
     assert book.layers[1].origin == to
 
 
+def check_duplicate() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,66,65))
+    cold.apply(book,pixel_wire.create(1,66,65))
+    preview(book)
+    assert book.commit_pixels()
+    var origin = PixelOrigin(-14,71)
+    book.move_pixels(1,origin)
+    var record = pixel_wire.duplicate(1)
+    assert len(record) == pixel_wire.DUPLICATE_BYTES
+    refused(book,cold,[pixel_wire.DUPLICATE,pixel_wire.SRGB8_V1])
+    refused(book,cold,[pixel_wire.DUPLICATE,pixel_wire.SRGB8_V1,1,1])
+    for i in [1,2]:
+        var bad = record.copy()
+        bad[i] = 0
+        refused(book,cold,bad^)
+    refused(book,cold,pixel_wire.duplicate(2))
+    assert book.change_layer(1,LayerStyle(True,True,100))
+    refused(book,cold,record.copy())
+    assert book.change_layer(1,LayerStyle(False,False,100))
+    refused(book,cold,record.copy())
+    var style = LayerStyle(True,False,42,alpha_locked=True)
+    assert book.change_layer(1,style)
+    assert book.change_layer(2,LayerStyle(True,False,100))
+    assert book.move_layer(1,0)
+    var before = book.pixel_bytes()
+    book.pixel_budget = 2*before-1
+    refused(book,cold,record.copy())
+    book.pixel_budget = 2*before
+    cold.apply(book,record.copy())
+    assert book.pixel_bytes() == 2*before and book.order.at(3) == 3
+    assert book.layers[3].plane == 1 and not book.planes[1].can_undo()
+    assert book.planes[1].sample(1,1) == 0x12345600
+    book.pixel_budget += 2*TILE_BYTES
+    book.begin_pixels(3)
+    book.planes[1].put(65,64,0x112233FF)
+    assert book.commit_pixels()
+    book.begin_pixels(1)
+    book.planes[0].put(65,64,0x556677FF)
+    assert book.commit_pixels()
+    for _ in range(2):
+        assert book.planes[1].sample(65,64) == 0x112233FF
+        assert book.planes[0].sample(65,64) == 0x556677FF
+        book.undo()
+        book.undo()
+        assert book.planes[1].sample(65,64) == 0xABCDEFFF
+        book.undo()
+        assert book.current_layer == 1 and len(book.layers) == 3
+        assert book.planes[0].sample(65,64) == 0xABCDEFFF
+        refused(book,cold,record.copy())
+        book.redo()
+        assert book.current_layer == 3 and book.layers[3].origin == origin
+        assert book.layers[3].style == style and book.order.at(0) == 1
+        book.redo()
+        book.redo()
+    book.undo()
+    book.undo()
+    book.undo()
+    book.move_pixels(1,PixelOrigin(1,2))
+    assert not book.can_redo() and book.pixel_bytes() == before
+    assert len(book.planes) == 1 and book.pixel_cursor == len(book.pixel_edits)
+
+
 def check_place() raises:
     var book = Studio()
     var cold = Recovery()
@@ -246,6 +310,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_duplicate()
     check_move()
     check_place()
     check_edges()
