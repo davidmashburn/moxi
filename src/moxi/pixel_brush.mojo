@@ -1,0 +1,114 @@
+"""Round pressure brush for sparse RGBA8 planes."""
+from std.math import abs, ceil, floor, isfinite, sqrt
+from .pixel_tiles import PixelPlane, MAX_SIDE
+
+
+comptime MAX_DIAMETER = 256
+comptime _MAX_WORK = 1 << 20
+
+
+@fieldwise_init
+struct PixelBrush(ImplicitlyCopyable):
+    """A constant-color stroke. Begin a plane transaction before the first dab."""
+    var diameter: Float64
+    var color: UInt32
+    var erase: Bool
+    var _x: Float64
+    var _y: Float64
+    var _radius: Float64
+
+    @staticmethod
+    def start(diameter: Float64, color: UInt32, erase: Bool = False) -> Self:
+        return Self(diameter,color,erase,0,0,-1)
+
+    def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
+             pressure: Float64 = 1) raises:
+        """Sweep a disk with linearly changing radius. Clip each scanline.
+
+        The maximum of radius minus distance gives antialiased coverage
+        independent of the number of intermediate input events.
+        """
+        if not (self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
+                and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
+            plane.cancel()
+            raise Error("Invalid brush sample")
+        var r = 0.5*self.diameter*max(0.0,min(1.0,pressure))
+        if self._radius < 0:
+            self._x = x
+            self._y = y
+            self._radius = r
+        # Interpolate raw radii. Clamping only the input endpoints would
+        # paint a different taper when a device sends intermediate samples.
+        var work = 0
+        if (self._radius-0.5)*(r-0.5) < 0:
+            var t = (0.5-self._radius)/(r-self._radius)
+            var sx = self._x+t*(x-self._x)
+            var sy = self._y+t*(y-self._y)
+            self._sweep(plane,sx,sy,0.5,work)
+        self._sweep(plane,x,y,r,work)
+
+    def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
+               raw: Float64, mut work: Int) raises:
+        var r = max(0.5,raw)
+        var start = max(0.5,self._radius)
+        var dx = x-self._x
+        var dy = y-self._y
+        var dr = r-start
+        var length = sqrt(dx*dx+dy*dy)
+        var ux: Float64 = 0.0
+        var uy: Float64 = 0.0
+        var slope: Float64 = 0.0
+        var skew: Float64 = 0.0
+        if length > abs(dr):
+            ux = dx/length
+            uy = dy/length
+            slope = dr/length
+            skew = dr/sqrt(length*length-dr*dr)
+        var reach = max(start,r)+0.5
+        var top = max(0,Int(floor(min(self._y,y)-reach)))
+        var bottom = min(plane.height,Int(ceil(max(self._y,y)+reach)))
+        for row in range(top,bottom):
+            var py = Float64(row)+0.5-self._y
+            var lo = min(self._x,x)
+            var hi = max(self._x,x)
+            if abs(dy) > reach:
+                var a = (py-reach)/dy
+                var b = (py+reach)/dy
+                var l = self._x+dx*max(0.0,min(a,b))
+                var h = self._x+dx*min(1.0,max(a,b))
+                lo = min(l,h)
+                hi = max(l,h)
+            var left = max(0,Int(floor(lo-reach)))
+            var right = min(plane.width,Int(ceil(hi+reach)))
+            work += 1+max(0,right-left)
+            if work > _MAX_WORK:
+                plane.cancel()
+                raise Error("Brush span exceeds work limit")
+            for col in range(left,right):
+                var px = Float64(col)+0.5-self._x
+                var radius = start
+                if length > abs(dr):
+                    var along = px*ux+py*uy
+                    var normal = abs(px*uy-py*ux)
+                    var t = max(0.0,min(length,along+normal*skew))
+                    radius += t*slope
+                    px -= t*ux
+                    var v = py-t*uy
+                    var dist = sqrt(px*px+v*v)
+                    self._cover(plane,col,row,radius-dist)
+                else:
+                    # One endpoint disk contains the other.
+                    var v = py
+                    if dr > 0:
+                        radius = r
+                        px -= dx
+                        v -= dy
+                    self._cover(plane,col,row,radius-sqrt(px*px+v*v))
+        self._x = x
+        self._y = y
+        self._radius = raw
+
+    def _cover(self, mut plane: PixelPlane, x: Int, y: Int, edge: Float64) raises:
+        if edge > -0.5:
+            var coverage = UInt8(min(1.0,edge+0.5)*255.0+0.5)
+            plane.paint(x,y,self.color,coverage,self.erase,once=True)

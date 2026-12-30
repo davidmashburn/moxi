@@ -60,6 +60,7 @@ struct PixelPlane(Movable):
     var _tiles: Dict[Int, List[UInt8]]
     var _pending: List[_Change]
     var _index: Dict[Int, Int]
+    var _coverage: Dict[Int, List[UInt8]]
     var _editing: Bool
     var _history: List[List[_Change]]
     var _cursor: Int
@@ -69,18 +70,19 @@ struct PixelPlane(Movable):
             raise Error("Invalid pixel extent or budget")
         self.width = width
         self.height = height
-        self._limit = budget // TILE_BYTES
+        self._limit = budget
         self._edit_limit = self._limit
         self._buffers = 0
         self._tiles = Dict[Int, List[UInt8]]()
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
+        self._coverage = Dict[Int, List[UInt8]]()
         self._editing = False
         self._history = List[List[_Change]]()
         self._cursor = 0
 
     def payload_bytes(self) -> Int:
-        return self._buffers * TILE_BYTES
+        return self._buffers * TILE_BYTES + len(self._coverage) * TILE_SIDE * TILE_SIDE
 
     def tile_count(self) -> Int:
         return len(self._tiles)
@@ -106,13 +108,14 @@ struct PixelPlane(Movable):
             raise Error("Finish the current pixel edit first")
         self._edit_limit = self._limit
         if available >= 0:
-            self._edit_limit = min(self._limit,self._buffers+available//TILE_BYTES)
+            self._edit_limit = self.payload_bytes()+min(available,self._limit-self.payload_bytes())
         self._editing = True
 
     def cancel(mut self):
         self._buffers -= len(self._pending)
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
+        self._coverage = Dict[Int, List[UInt8]]()
         self._editing = False
 
     def put(mut self, x: Int, y: Int, rgba: UInt32) raises:
@@ -127,7 +130,7 @@ struct PixelPlane(Movable):
         if i < 0:
             if self.sample(x,y,False) == rgba:
                 return
-            if self._buffers >= self._edit_limit:
+            if self.payload_bytes()+TILE_BYTES > self._edit_limit:
                 self.cancel()
                 raise Error("Pixel edit exceeds memory budget")
             var data: List[UInt8]
@@ -147,12 +150,31 @@ struct PixelPlane(Movable):
         dest[offset+3] = UInt8(rgba & 255)
 
     def paint(mut self, x: Int, y: Int, source: UInt32, coverage: UInt8 = 255,
-              erase: Bool = False) raises:
-        """Source-over in encoded sRGB, or reduce alpha and retain hidden RGB."""
+              erase: Bool = False, once: Bool = False) raises:
+        """Source-over in encoded sRGB, or reduce alpha and retain hidden RGB.
+
+        Use once for a fixed brush color and operation throughout a gesture.
+        Blend its maximum coverage over the original, even at a crossing.
+        """
         if not self.contains(x,y) or not self._editing:
             self.cancel()
             raise Error("Invalid pixel paint target")
-        var dest = self.sample(x,y)
+        if not coverage or (not erase and not (source & 255)):
+            return
+        if once:
+            var key, offset = _address(x,y)
+            if key not in self._coverage:
+                if erase and key not in self._tiles:
+                    return
+                if self.payload_bytes()+TILE_SIDE*TILE_SIDE > self._edit_limit:
+                    self.cancel()
+                    raise Error("Brush preview exceeds memory budget")
+                self._coverage[key] = List[UInt8](length=TILE_SIDE*TILE_SIDE,fill=0)
+            ref mask = self._coverage[key]
+            if mask[offset//4] >= coverage:
+                return
+            mask[offset//4] = coverage
+        var dest = self.sample(x,y,not once)
         var da = dest & 255
         if erase:
             var alpha = (da*(255-UInt32(coverage))+127)//255
@@ -213,6 +235,7 @@ struct PixelPlane(Movable):
             changes.append(_Change(change.key,change.rows,next^))
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
+        self._coverage = Dict[Int, List[UInt8]]()
         self._editing = False
         if not len(changes):
             return False
