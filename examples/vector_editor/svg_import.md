@@ -7,7 +7,7 @@ metadata payloads, including when a metadata id was changed.
 
 The repository's existing `moxi/svg.mojo` serializes scenes. `drawing_svg.mojo`
 and `svg_editable.mojo` intentionally validate their own editable formats.
-Ink opens ordinary files with `moxi_vector.svg_document.read_ordinary`. The
+Ink opens ordinary files with `moxi_vector.svg_document.read_artwork`. The
 reader accepts short reads through the same byte source as editable SVG. It
 uses an 8 KiB buffer, open scopes, the current element, local definitions,
 an ID index and a private drawing. The host may separately buffer a file. A failed final element
@@ -18,10 +18,32 @@ retries as ordinary art.
 The shared limits are 32 MiB of input, 4 MiB of path or point text, 32 levels,
 200,000 elements, 100,000 marks, 4,096 knots per path and 524,288 knots total.
 Use at most 64 attributes per element, 128 bytes per qualified name, 64 active
-namespace declarations, 4 KiB per other attribute and 64 KiB per skipped
+namespace declarations, 4 KiB per other non-image attribute and 64 KiB per skipped
 comment or text node. Names use the ASCII subset. Require the SVG namespace
 and UTF-8. Ink accepts pages from 1 to 100,000 CSS pixels on each axis and
 rounds page dimensions to Float32 for the journal.
+
+## Embedded PNG images
+
+`read_artwork` imports each supported `image` into a separate pixel layer at
+its position in paint order. When an image comes first, Ink keeps a blank
+vector layer beneath it for drawing and recovery. `read_ordinary` remains vector-only. Both use
+the same 32 MiB input cap. The exception to the 4 KiB attribute cap applies
+only to the embedded image reference. Use one `href` or XLink `href` with
+the exact prefix `data:image/png;base64,`. The reader streams standard padded
+Base64 with optional XML whitespace directly into the [PNG decoder](../../src/moxi/png.mojo).
+It charges every image against a shared 64 MiB decoded limit, rounding
+both dimensions up to multiples of 64 pixels at four bytes per pixel.
+Transparent areas count too. Callers can lower this cap with `max_decoded_bytes`.
+
+Supply explicit width and height matching the PNG dimensions. The combined
+placement must be an integer translation at unit scale. An image can have
+whole-percent opacity from 1 to 100 or occupy a group with its own opacity
+and blend mode. A clipped image or an isolated group containing several
+objects cannot be represented and fails the import. Images in definitions,
+references to groups with images, CSS on images and external resources are
+unsupported. A plain export with several fragments can reopen as several
+pixel layers and can exceed import limits, including the 64-layer maximum.
 
 ## Legacy host interface
 
@@ -216,7 +238,7 @@ stage. The host supplies bounded file reads; this adapter accepts memory bytes.
 * Empty defs, nonrendering title/desc, ordinary RDF metadata and Inkscape
   namedview metadata.
 
-Rejected: arcs outside the precision budget, mixed open and closed subpaths, other primitives, text, images,
+Rejected: arcs outside the precision budget, mixed open and closed subpaths, other primitives, text, unsupported image content,
 forward or chained use, symbols, external links/resources, DTD/entities, non-UTF-8 declarations, processing
 instructions, nested clips or compositing, multi-shape clips, object-box clips,
 masks/filters, other gradients and patterns, CSS stylesheets,

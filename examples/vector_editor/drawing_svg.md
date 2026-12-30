@@ -3,7 +3,7 @@
 The whole-document codec is suitable for an explicit **Save editable SVG** and
 its matching reopen action. It writes ordinary visible SVG plus exact author
 metadata, streams through existing `SvgStream`, and accepts only this writer's
-canonical version 1 format. Existing plain export is unchanged.
+canonical version 1 format. This editable format is for vector drawings only.
 
 Hidden layers remain absent from the rendered projection, but their author
 geometry is included in editable metadata. This is an intentional property of
@@ -93,7 +93,9 @@ gaps can split one layer into several images. A single image is limited to
 8192 pixels per side and 16,777,216 pixels in total. When continuous art
 must split at this limit, viewers may interpolate along image edges.
 Use the drawing library to keep off-page pixels, hidden layers and exact
-pixel values. Ink's ordinary SVG importer rejects image elements.
+pixel values. [Open artwork](svg_import.md) reads natural-size embedded PNGs
+within the ordinary import limits. The vector-only `read_ordinary` entry
+point continues to reject image elements.
 
 ## How the app keeps large saves bounded
 

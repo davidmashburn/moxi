@@ -4167,6 +4167,47 @@ def exercise(page, args):
     expect_red((320,316,79,81))
     print("Passed mixed journal, seams, PNG, visibility, opacity, reorder, copy and replay")
 
+    # Reopen the actual downloads. The PNG in the mixed SVG is cropped and
+    # translated, while the two surrounding paths must stay independent.
+    load(pixel_svg,"Pixels · Layer 2")
+    expect(button("Pixel brush")).to_be_enabled()
+    expect_red((180,240,32,32),(320,240,236,242),(420,240,253,255))
+    # An outside editor may start directly with an image and no vector base.
+    first_image = ET.fromstring(pixel_svg).find(".//{*}image")
+    load(SVG+ET.tostring(first_image)+b"</svg>","Pixels · Layer 2")
+    expect_red((180,240,32,32),(320,240,236,242),(420,240,253,255))
+    click("Red")
+    drag(160,240,220,240)
+    reload()
+    expect_red((180,240,210,210))
+    click("Undo")
+    expect_red((180,240,32,32))
+    load(svg)
+    expect_red((300,278,0,0),(319,315,127,129),(320,316,127,129),(370,310,238,241))
+    click("Layers, layer 3","↓","Hide")
+    expect_red((320,316,32,32),(300,278,0,0))
+    click("Show","Layers, layer 2","Red")
+    expect(button("Pixel brush")).to_be_enabled()
+    drag(275,316,360,316)
+    expect_red((320,316,210,210),(300,278,0,0),(240,316,32,32))
+    capture("mixed-reopened")
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open artwork")
+    damaged = svg.replace(b'data:image/png;base64,i',b'data:image/png;base64,j')
+    assert damaged != svg
+    chooser.value.set_files(dict(name="Broken.svg",mimeType="image/svg+xml",buffer=damaged))
+    expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
+    page.reload()
+    expect(button("Undo")).to_be_enabled()
+    expect_red((320,316,210,210),(300,278,0,0))
+    click("Undo")
+    expect_red((320,316,127,129))
+    click("Redo")
+    reload()
+    expect_red((320,316,210,210),(300,278,0,0))
+    print("Passed reopening SVG pixel layers, independent editing, damaged image refusal and replay")
+
     # Blend each layer once, against lower artwork and never the paper.
     source = (SVG+b'<rect x="100" y="100" width="400" height="260" fill="#805030"/>'
               b'<g xmlns:i="http://www.inkscape.org/namespaces/inkscape" i:groupmode="layer">'

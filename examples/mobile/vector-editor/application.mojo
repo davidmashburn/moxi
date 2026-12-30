@@ -9,7 +9,7 @@ from moxi import app_host as h
 from moxi import tool_icons as icons
 from std.math import cos, sin
 from moxi_vector.svg_style import PaintAlpha
-from moxi_vector.svg_document import read_ordinary
+from moxi_vector.svg_document import read_artwork
 from moxi_vector.svg_markup import SVG_INPUT_BYTES
 from moxi_vector.studio import MAX_PATH_KNOTS
 from moxi_vector.guide import PathMeasure
@@ -528,7 +528,7 @@ struct App(h.HostedApp):
     @staticmethod
     def import_paths(context: docs.DocumentTransfer) -> Int32:
         try:
-            var stage = read_ordinary(base.DrawingReader(context),PaintAlpha.NEAREST)
+            var stage = read_artwork(base.DrawingReader(context),PaintAlpha.NEAREST)
             if not (stage.width >= 1 and stage.width <= base.MAX_PAGE
                     and stage.height >= 1 and stage.height <= base.MAX_PAGE):
                 return 0

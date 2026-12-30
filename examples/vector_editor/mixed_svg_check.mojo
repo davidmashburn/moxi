@@ -154,11 +154,16 @@ def images() raises:
     assert free.studio.is_pixel(1) and free.studio.is_pixel(2)
     var data = image.replace("href=", "opacity='.63' x='1px' href=").replace("Jggg==","Jg\ngg= =")
     var doc = read_artwork(source(String('<g transform="translate(-8,2)">',data,'</g>')))
-    assert doc.studio.is_pixel(0) and doc.studio.layers[0].origin == PixelOrigin(-7,2)
-    assert doc.studio.layers[0].style.opacity == 63
+    assert not doc.studio.is_pixel(0) and doc.studio.current_layer == 1
+    assert doc.studio.is_pixel(1) and doc.studio.layers[1].origin == PixelOrigin(-7,2)
+    assert doc.studio.layers[1].style.opacity == 63
     assert doc.studio.planes[0].sample(0,0) == 0x12345678
     var transparent = read_artwork(source(empty),max_decoded_bytes=TILE_BYTES)
     assert transparent.studio.pixel_count == 1 and transparent.studio.pixel_bytes() == 0
+    var group = read_artwork(source(String('<g opacity=".5">',image,'</g>',BOX)))
+    assert len(group.studio.layers) == 3 and group.studio.is_pixel(1)
+    assert group.studio.layers[1].style.opacity == 50 and group.studio.layers[0].style.opacity == 100
+    assert group.studio.current_layer == 2 and group.studio.marks[0].layer == 2
     reject(image,TILE_BYTES-1)
     reject(String(empty,image),TILE_BYTES)
     for bad in [String("Jggg"),String("Jggg="),String("Jggh=="),String("Jggg==="),
