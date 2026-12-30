@@ -1496,3 +1496,14 @@ The editor already draws a live proposal between two retained ranges for Bucket.
 532. Count grid submissions and check artwork in Chrome and WebKit. Cover brush reversal, shape adjustment, palette changes and clipping with four busy ranges. Require zero unrelated grid submissions on warm adjustments with the extra image available. Measure the refusal cost separately.
 533. Exercise the shared application on native hosts. Verify the portable interface, the smaller host without the extra cache, memory pressure and the existing drawing, recovery and export checks.
 534. Update the performance guide with verified workloads, new counts and remaining limits. Distinguish path counts, offscreen times and physical device evidence.
+
+## 535–540. Paint a whole 64-pane drawing in one edit
+
+The Live Paint and Inkscape sweep workflows in #511–516 motivate a larger test. Select eighteen lines forming an eight-by-eight window. Ink can already find all 64 panes, yet crossing a ninth unpainted pane discards the entire gesture. Finishing the window takes at least eight separate edits and prevents Same from acting across all the pending colors. Use the existing 64-cell geometry bound as the preview limit.
+
+535. Paint, clear and replace any combination of the 64 faces. Show how many of the detected faces are painted. Preserve the pre-gesture state on cancellation, loss of contact or an uncertain crossing. A gesture through the last face must include bit 63.
+536. Keep every face as an individually editable path. Publish the colors below the lowest selected line as one operation on empty and populated backgrounds. Preserve layer-local order, clipping, placement, selection and unrelated objects. Keep the document, geometry, stack displacement and journal limits.
+537. Separate the in-memory history codes for tail appends, underpainting, interior insertions and guide replacement across their full ranges. Keep the existing serialized fields. Check old payloads, truncation, 65-object refusals, undo, redo, branching and replay. Earlier readers can refuse a larger group, so give a sharing recommendation.
+538. Test nine panes in one sparse sweep and a full 64-pane preview in the real editor. Verify Same, Remove, cancellation, a compact screen, the exported colors and order, editable reopen, recovery and undo as a single operation.
+539. With a million earlier marks, measure filling all panes, recoloring them together, serialized bytes, publication and undo. Keep preview work local to the selected boundaries and measure the cost of rebuilding the preview.
+540. Update the user guide and performance notes with the verified workflow and limits. Check host builds and the portable boundary.
