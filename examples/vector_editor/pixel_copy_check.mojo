@@ -44,7 +44,7 @@ def check_copy() raises:
     for x in range(0,1025,64):
         source.planes[0].put(x,1,UInt32(0xABCDEF00+x//64))
     assert source.commit_pixels()
-    var locked = LayerStyle(False,True,42,BlendMode.MULTIPLY)
+    var locked = LayerStyle(False,True,42,BlendMode.MULTIPLY,alpha_locked=True)
     assert source.change_layer(1,locked)
     source.add_pixel_layer(64,64)
     source.add_pixel_layer(65,65)

@@ -17,6 +17,9 @@ comptime SNAPSHOT = UInt8(89)
 comptime PLACE = UInt8(90)
 comptime PLACE_HEADER = 15
 comptime TILES_PER_BLOCK = 8
+# The layer id in a mixed prefix and the flags in a style command
+# both reserve their high bit. Old readers reject either extension.
+comptime LOCK_ALPHA = UInt8(128)
 comptime SRGB8_V1 = UInt8(1)
 comptime CREATE_BYTES = 11
 comptime HEADER = 7

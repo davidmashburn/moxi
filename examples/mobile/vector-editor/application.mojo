@@ -753,6 +753,8 @@ struct App(h.HostedApp):
         var keep_loading = self.journal.refresh(self.studio)
         var painting = self.on_pixels()
         if painting:
+            if self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                self.eraser.selected = False
             self.nodes.selected = False
             self.selection.enabled = False
             self.showing_brushes = False
@@ -1119,7 +1121,8 @@ struct App(h.HostedApp):
         if title == "Moxi Ink" and not (self.studio.editable(index) or self.studio.pixel_editable(index)):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
         if title == "Moxi Ink" and painting:
-            title = "Tap a pixel to sample" if self.pixel.picking else String("Pixels · Layer ",index+1)
+            title = ("Tap a pixel to sample" if self.pixel.picking else
+                     String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
         if title == "Moxi Ink" and self.selection.enabled and selection_size:
             title = String(selection_size, " selected")
         if title == "Moxi Ink" and self.preset == PEN_PRESET and not self.nodes.selected and not self.eraser.selected:
@@ -1186,7 +1189,8 @@ struct App(h.HostedApp):
         h.button(ERASE, tool_x+4*step_top, top, step_top-4, 44,
                  "Cancel" if self.eraser.finishing else "Eraser",
                  icons.CANCEL if self.eraser.finishing else icons.ERASE, h.STYLE_TOOL, tool_bg, tool_fg, 14)
-        h.control_state(ERASE, idle or self.eraser.finishing, self.eraser.selected)
+        var can_erase = not self.studio.layers[self.studio.current_layer].style.alpha_locked
+        h.control_state(ERASE, (idle and can_erase) or self.eraser.finishing, self.eraser.selected)
         h.button(UNDO, right-step_top*3, top, step_top-4, 44, "Undo", icons.UNDO, h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(UNDO, idle and self.journal.writable() and self.studio.cursor > 0, False)
         h.button(REDO, right-step_top*2, top, step_top-4, 44, "Redo", icons.REDO, h.STYLE_TOOL, PANEL, PAPER, 14)
@@ -2451,9 +2455,15 @@ struct App(h.HostedApp):
                  "",h.STYLE_TOOL,PANEL,PAPER,14)
         h.control_state(op.SHOW,idle and self.journal.writable(),False)
 
-        h.button(DRAW_BEHIND,left+4*step,y+50,step-4,44,"Draw behind" if step >= 108 else "Below","",
-                 h.STYLE_TOOL,ACCENT if self.behind else PANEL,CHROME if self.behind else PAPER,14)
-        h.control_state(DRAW_BEHIND,idle and not self.on_pixels() and (self.behind or len(self.studio.layers[index].slots) <= STACK_LIMIT),self.behind)
+        if self.on_pixels():
+            var label = ("Unlock alpha" if style.alpha_locked else "Lock alpha") if step >= 108 else "Alpha"
+            h.button(pixels.LOCK_ALPHA,left+4*step,y+50,step-4,44,label,"",h.STYLE_TOOL,
+                     ACCENT if style.alpha_locked else PANEL,CHROME if style.alpha_locked else PAPER,14)
+            h.control_state(pixels.LOCK_ALPHA,idle and self.journal.writable(),style.alpha_locked)
+        else:
+            h.button(DRAW_BEHIND,left+4*step,y+50,step-4,44,"Draw behind" if step >= 108 else "Below","",
+                     h.STYLE_TOOL,ACCENT if self.behind else PANEL,CHROME if self.behind else PAPER,14)
+            h.control_state(DRAW_BEHIND,idle and (self.behind or len(self.studio.layers[index].slots) <= STACK_LIMIT),self.behind)
 
     def layer_action(mut self, id: Int32):
         self.nodes.deselect()
@@ -2516,6 +2526,10 @@ struct App(h.HostedApp):
             style = LayerStyle(True, False, 100)
         elif id == VISIBILITY:
             style.visible = not style.visible
+        elif id == pixels.LOCK_ALPHA:
+            if not self.showing_layers or not self.on_pixels():
+                return
+            style.alpha_locked = not style.alpha_locked
         elif id == LOCK:
             style.locked = not style.locked
         elif id == op.APPLY:
@@ -2525,6 +2539,8 @@ struct App(h.HostedApp):
             style.opacity = 50 if style.opacity == 100 else (25 if style.opacity == 50 else 100)
         if self.journal.admit(log.STYLE_BYTES) and self.studio.change_layer(index, style):
             self.layer_epoch += 1
+            if style.alpha_locked:
+                self.eraser.selected = False
             self.journal.layer(index, style, self.page.width, self.page.height)
             self.status = "Moxi Ink"
 
@@ -2706,6 +2722,9 @@ struct App(h.HostedApp):
                     self.status = "Moxi Ink" if self.pixel.pick(self.studio,sample) else "No visible pixel"
                     return False
                 if not self.journal.writable() or not self.studio.pixel_editable(self.studio.current_layer):
+                    return False
+                if (inverted or self.eraser.selected) and self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                    self.status = "Unlock alpha to erase"
                     return False
                 self.export_job.cancel()
                 self.raster.cancel()
@@ -3802,6 +3821,8 @@ struct App(h.HostedApp):
             if (id == EDIT or id == POINTS or id == LASSO or id == BOX_SELECT or id == DRAW_BEHIND
                     or PRESET <= Int(id) < PRESET+len(self.presets)):
                 return
+            if id == ERASE and self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                return
             if id == pixels.SAMPLE and self.pixel.panel:
                 self.pixel.picking = not self.pixel.picking
                 self.status = "Moxi Ink"
@@ -3835,7 +3856,7 @@ struct App(h.HostedApp):
                 self.finish_path(id != PEN_FINISH, id == PEN_FILL)
             return
         if not self.journal.writable() and (id == UNDO or id == REDO or id == NEW_LAYER or id == pixels.NEW_PIXELS
-                                            or id == LOCK or id == VISIBILITY or id == OPACITY
+                                            or id == LOCK or id == pixels.LOCK_ALPHA or id == VISIBILITY or id == OPACITY
                                             or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE):
             return
         if id == palette_ui.SHOW:
@@ -4140,7 +4161,7 @@ struct App(h.HostedApp):
             self.eraser.selected = False
             self.showing_layers = False
             self.showing_brushes = False
-        elif id == pixels.PLACE or id == pixels.NEW_PIXELS or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
+        elif id == pixels.LOCK_ALPHA or id == pixels.PLACE or id == pixels.NEW_PIXELS or LAYERS <= Int(id) <= OPACITY or LAYER_BOTTOM <= Int(id) <= LAYER_TOP or id == RELEASE:
             self.selection.clear()
             self.layer_action(id)
         elif id == BRUSHES:

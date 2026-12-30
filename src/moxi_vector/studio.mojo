@@ -394,12 +394,15 @@ struct LayerStyle(ImplicitlyCopyable, Equatable):
     var locked: Bool
     var opacity: Int
     var mode: BlendMode
+    var alpha_locked: Bool
 
-    def __init__(out self, visible: Bool, locked: Bool, opacity: Int, mode: BlendMode = BlendMode.NORMAL):
+    def __init__(out self, visible: Bool, locked: Bool, opacity: Int,
+                 mode: BlendMode = BlendMode.NORMAL, alpha_locked: Bool = False):
         self.visible = visible
         self.locked = locked
         self.opacity = opacity
         self.mode = mode
+        self.alpha_locked = alpha_locked
 
     def grouped(self) -> Bool:
         return self.opacity < 100 or self.mode != BlendMode.NORMAL
@@ -856,7 +859,7 @@ struct Studio(Movable):
             raise Error("Choose an unlocked visible pixel layer")
         var free = self.pixel_budget-self.pixel_bytes()
         var plane = self.layers[layer].plane
-        self.planes[plane].begin(max(0,free))
+        self.planes[plane].begin(max(0,free),self.layers[layer].style.alpha_locked)
         self.pixel_target = layer
 
     def cancel_pixels(mut self):
@@ -899,10 +902,12 @@ struct Studio(Movable):
                 and self.marks[slot].layer == self.current_layer and self.editable(self.current_layer))
 
     def change_layer(mut self, index: Int, style: LayerStyle) -> Bool:
-        if (self.active or index < 0 or index >= MAX_LAYERS or index > len(self.layers)
+        if (self.active or self.pixel_target >= 0 or index < 0 or index >= MAX_LAYERS or index > len(self.layers)
                 or not style.mode.valid() or style.opacity < 1 or style.opacity > 100):
             return False
         var added = index == len(self.layers)
+        if style.alpha_locked and (added or not self.is_pixel(index)):
+            return False
         var before = style if added else self.layers[index].style
         if not added and before == style:
             return False

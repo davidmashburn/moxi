@@ -23,6 +23,12 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+To recolor existing pixels, choose **Layers → Lock alpha** (**Alpha** on
+compact screens). Brush color and opacity change the tint without changing
+how much of the background shows through. Transparent areas stay untouched.
+Unlock alpha to extend the silhouette or erase. Each pixel layer remembers
+its own setting, including in copies without history.
+
 Ink saves the drawing in its library. **Files → Save a copy without history**
 creates a separate editable drawing with the current layer contents, including
 hidden layers. The original keeps its undo history. PNG exports a flattened

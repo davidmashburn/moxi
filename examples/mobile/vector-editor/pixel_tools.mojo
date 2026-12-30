@@ -10,8 +10,9 @@ import pixel_wire
 
 comptime NEW_PIXELS = 900
 comptime SAMPLE = 901
-comptime PLACE = 903
 comptime ALPHA = 902
+comptime PLACE = 903
+comptime LOCK_ALPHA = 904
 
 
 def create(mut book: Studio, mut journal: Recovery, width: Float32, height: Float32) raises -> Bool:

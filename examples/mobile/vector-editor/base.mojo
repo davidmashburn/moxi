@@ -175,7 +175,7 @@ def manifest(studio: Studio) raises -> List[UInt8]:
     for i in range(len(studio.layers)):
         if studio.is_pixel(i):
             ref plane = studio.planes[studio.layers[i].plane]
-            prefix.append(UInt8(i))
+            prefix.append(UInt8(i) | (pixel_wire.LOCK_ALPHA if studio.layers[i].style.alpha_locked else UInt8(0)))
             _put(prefix,UInt64(plane.width),4)
             _put(prefix,UInt64(plane.height),4)
             _put(prefix,UInt64(plane.tile_count()),4)
@@ -432,7 +432,7 @@ struct PixelPrefix(Movable):
         var previous = 0
         var available = studio.pixel_budget//TILE_BYTES
         for i in range(3,start,PLANE_BYTES):
-            var id = Int(data[i])
+            var id = Int(data[i] & ~pixel_wire.LOCK_ALPHA)
             var w = Int(_unsigned(data,i+1,4))
             var h = Int(_unsigned(data,i+5,4))
             var tiles = Int(_unsigned(data,i+9,4))
@@ -443,6 +443,7 @@ struct PixelPrefix(Movable):
             previous = id
             counts[id] = tiles
             available -= tiles
+            staged.layers[id].style.alpha_locked = (data[i] & pixel_wire.LOCK_ALPHA) != 0
             staged.layers[id].plane = staged.pixel_count
             staged.planes.append(PixelPlane(w,h,studio.pixel_budget))
             staged.pixel_count += 1

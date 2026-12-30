@@ -195,7 +195,8 @@ struct Recovery(Movable):
                 raise Error("Invalid layer order")
         elif len(data) == 4 and data[0] == LAYER_RECORD:
             var flags = data[3]
-            var style = LayerStyle((flags & 1) != 0, (flags & 2) != 0, Int(data[2]), BlendMode(Int(flags >> 2)))
+            var style = LayerStyle((flags & 1) != 0, (flags & 2) != 0, Int(data[2]),
+                BlendMode(Int((flags & ~pixel_wire.LOCK_ALPHA) >> 2)), (flags & pixel_wire.LOCK_ALPHA) != 0)
             if not studio.change_layer(Int(data[1]), style):
                 raise Error("Invalid layer change")
         elif len(data) >= 2 and (data[0] == symmetry_wire.RECORD or data[0] == symmetry_wire.BEHIND
@@ -407,7 +408,8 @@ struct Recovery(Movable):
             command.append(LAYER_RECORD)
             command.append(UInt8(index))
             command.append(UInt8(style.opacity))
-            command.append(UInt8(style.visible) | (UInt8(style.locked) << 1) | (UInt8(style.mode.value) << 2))
+            var flags = UInt8(style.visible) | (UInt8(style.locked) << 1) | (UInt8(style.mode.value) << 2)
+            command.append(flags | (pixel_wire.LOCK_ALPHA if style.alpha_locked else UInt8(0)))
             self.write(command^)
         except:
             self.status = FAILED

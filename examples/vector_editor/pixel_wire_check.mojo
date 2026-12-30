@@ -3,7 +3,7 @@ from moxi.pixel_tiles import PixelPlane, TILE_BYTES
 from moxi_vector.studio import Studio, LayerStyle
 from moxi_vector.ink import InkVertex
 from moxi_vector.archive import encode_archive
-from recovery import Recovery, UNDO_RECORD, REDO_RECORD
+from recovery import Recovery, UNDO_RECORD, REDO_RECORD, LAYER_RECORD
 import pixel_wire
 import ink_wire
 
@@ -116,8 +116,68 @@ def check_place() raises:
     assert book.planes[0].width == 65 and book.planes[0].height == 69
 
 
+def check_alpha_lock() raises:
+    var book = Studio()
+    var reader = Recovery()
+    reader.apply(book,encode_archive(book,129,1))
+    var flags = pixel_wire.LOCK_ALPHA | UInt8(1)
+    refused(book,reader,[LAYER_RECORD,0,100,flags])
+    refused(book,reader,[LAYER_RECORD,1,100,flags])
+    var plane = PixelPlane(129,1,4*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x12345600)
+    plane.put(1,0,0x0000FF40)
+    plane.put(2,0,0x0000FFFF)
+    plane.install_initial()
+    reader.apply(book,pixel_wire.place(plane,1))
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x10101000)
+    var hidden = pixel_wire.encode(book)
+    book.cancel_pixels()
+    book.begin_pixels(1)
+    book.planes[0].put(1,0,0x0000FF41)
+    var changed = pixel_wire.encode(book)
+    book.cancel_pixels()
+    reader.apply(book,[LAYER_RECORD,1,100,flags])
+    assert book.layers[1].style.alpha_locked
+    refused(book,reader,hidden^)
+    refused(book,reader,changed^)
+    book.begin_pixels(1)
+    assert not book.change_layer(1,LayerStyle(True,False,100))
+    book.planes[0].paint(0,0,0xFFFFFFFF,once=True)
+    book.planes[0].paint(128,0,0xFFFFFFFF,once=True)
+    book.planes[0].paint(1,0,0xFFFFFFFF,erase=True,once=True)
+    assert book.pixel_bytes() == TILE_BYTES
+    assert not book.commit_pixels()
+    book.begin_pixels(1)
+    for x in range(3):
+        book.planes[0].paint(x,0,0xFF000080,once=True)
+        book.planes[0].paint(x,0,0xFF000080,once=True)
+    var paint = pixel_wire.encode(book)
+    assert book.commit_pixels()
+    assert book.planes[0].sample(0,0) == 0x12345600
+    assert book.planes[0].sample(1,0) == 0x80007F40
+    assert book.planes[0].sample(2,0) == 0x80007FFF
+    book.undo()
+    book.undo()
+    assert not book.layers[1].style.alpha_locked
+    book.redo()
+    assert book.layers[1].style.alpha_locked
+    reader.apply(book,paint^)
+    assert not book.can_redo() and book.planes[0].sample(1,0) == 0x80007F40
+    book.begin_pixels(1)
+    var failed = False
+    try:
+        book.planes[0].put(1,0,0x80007F41)
+    except:
+        failed = True
+    book.cancel_pixels()
+    assert failed and book.planes[0].sample(1,0) == 0x80007F40
+
+
 def main() raises:
     var book = Studio()
+    check_alpha_lock()
     check_place()
     check_edges()
     var cold = Recovery()

@@ -68,6 +68,7 @@ struct PixelPlane(Movable):
     var _index: Dict[Int, Int]
     var _coverage: Dict[Int, List[UInt8]]
     var _editing: Bool
+    var _alpha_locked: Bool
     var _history: List[List[_Change]]
     var _cursor: Int
 
@@ -83,6 +84,7 @@ struct PixelPlane(Movable):
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
+        self._alpha_locked = False
         self._editing = False
         self._history = List[List[_Change]]()
         self._cursor = 0
@@ -108,7 +110,7 @@ struct PixelPlane(Movable):
             return _sample(self._tiles[key],offset)
         return 0
 
-    def begin(mut self, available: Int = -1) raises:
+    def begin(mut self, available: Int = -1, alpha_locked: Bool = False) raises:
         """Optionally limit additional allocation to a shared budget."""
         if self._editing:
             raise Error("Finish the current pixel edit first")
@@ -116,6 +118,7 @@ struct PixelPlane(Movable):
         if available >= 0:
             self._edit_limit = self.payload_bytes()+min(available,self._limit-self.payload_bytes())
         self._editing = True
+        self._alpha_locked = alpha_locked
 
     def cancel(mut self):
         self._buffers -= len(self._pending)
@@ -124,6 +127,12 @@ struct PixelPlane(Movable):
         self._coverage = Dict[Int, List[UInt8]]()
         self._editing = False
 
+    def _check_alpha(mut self, x: Int, y: Int, rgba: UInt32) raises:
+        var old = self.sample(x,y,False)
+        if old != rgba and (not (old & 255) or ((old ^ rgba) & 255) != 0):
+            self.cancel()
+            raise Error("Pixel change violates alpha lock")
+
     def put(mut self, x: Int, y: Int, rgba: UInt32) raises:
         """Replace a sample. Any failed write aborts the entire gesture."""
         if not self._editing:
@@ -131,6 +140,8 @@ struct PixelPlane(Movable):
         if not self.contains(x,y):
             self.cancel()
             raise Error("Outside pixel layer")
+        if self._alpha_locked:
+            self._check_alpha(x,y,rgba)
         var key, offset = _address(x,y)
         var i = self._index.get(key,-1)
         if i < 0:
@@ -169,6 +180,9 @@ struct PixelPlane(Movable):
                 or n > TILE_SIDE-x%TILE_SIDE or n > self.width-x):
             self.cancel()
             raise Error("Invalid pixel run")
+        if self._alpha_locked:
+            for j in range(n):
+                self._check_alpha(x+j,y,values[j])
         var key, offset = _address(x,y)
         var i = self._index.get(key,-1)
         if i < 0 or require_changes:
@@ -204,6 +218,13 @@ struct PixelPlane(Movable):
             raise Error("Invalid pixel paint target")
         if not coverage or (not erase and not (source & 255)):
             return
+        # Source-atop preserves the destination alpha. Skip invisible
+        # samples before charging a coverage mask, including hidden RGB.
+        var dest: UInt32 = 0
+        if self._alpha_locked:
+            dest = self.sample(x,y,not once)
+            if erase or not (dest & 255):
+                return
         if once:
             var key, offset = _address(x,y)
             if key not in self._coverage:
@@ -217,7 +238,8 @@ struct PixelPlane(Movable):
             if mask[offset//4] >= coverage:
                 return
             mask[offset//4] = coverage
-        var dest = self.sample(x,y,not once)
+        if not self._alpha_locked:
+            dest = self.sample(x,y,not once)
         var da = dest & 255
         if erase:
             var alpha = (da*(255-UInt32(coverage))+127)//255
@@ -226,7 +248,7 @@ struct PixelPlane(Movable):
         var sa = ((source & 255)*UInt32(coverage)+127)//255
         if not sa:
             return
-        var front = sa*255
+        var front = sa*(da if self._alpha_locked else 255)
         var back = da*(255-sa)
         var total = front+back
         var result = (total+127)//255
