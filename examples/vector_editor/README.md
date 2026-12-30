@@ -97,7 +97,7 @@ To crop one layer, make a selection, open **Move layer** and tap **Crop**.
 Ink keeps the rectangular bounds of the selection, rounded outward to whole
 pixels and clipped to the layer. This includes the feather radius and
 also applies to an ellipse. Use
-**Copy to layer** for a shaped cutout. Crop is hidden for inverted
+**Copy to layer** for a shaped cutout. Crop is hidden for inverted or combined
 selections. Check the dimensions and preview before applying. The remaining
 pixels stay in place, the page size stays the same, and Undo restores the
 original layer and position.
@@ -107,6 +107,16 @@ To limit painting, open **Pixel brush**, choose **Rectangle** or
 fill. **Invert** swaps the inside and outside. **Deselect** restores the
 whole layer. Escape during a drag keeps the previous selection. With the
 panels closed, Escape clears it.
+
+To combine shapes, choose **Rectangle** or **Ellipse** again. Four buttons
+take the place of Feather until you finish the drag. **Replace** starts
+over. **Add** keeps the stronger coverage at each pixel, **Subtract**
+reduces it toward zero and **Intersect** keeps the weaker coverage.
+The guides show each original shape in drawing order, with green for
+additions, coral for cuts and blue for intersections. They stay visible
+even where the result is empty. Invert acts on the entire result so far.
+The mode stays selected until you change it or deselect. You can combine
+up to 32 shapes. Feather adjusts all of them together.
 
 Use **Feather** to soften a selection by up to 64 pixels on each side of
 the outline. A radius of 4 averages the selected area over a 9 × 9 pixel
