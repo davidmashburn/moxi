@@ -538,7 +538,9 @@ def check_selection() raises:
     assert book.planes[1].sample(65,0) == 0x00FF0040
     # Ellipse and inverse must agree with analytic coverage at every pixel,
     # including partial tiles on the right and bottom.
-    for inverted in [False,True]:
+    for mode in range(4):
+        var inverted = mode%2 == 1
+        var radius = 17 if mode >= 2 else 0
         var small = Studio()
         small.add_pixel_layer(193,179)
         small.begin_pixels(1)
@@ -546,7 +548,10 @@ def check_selection() raises:
             for x in range(193):
                 small.planes[0].put(x,y,0xFFFFFFFF)
         assert small.commit_pixels()
-        var oval = PixelMarquee(0.25,-5.1,192.8,184.1,True,inverted)
+        var oval = PixelMarquee(0.25,-5.1,192.8,184.1,True,inverted,radius)
+        var bounds = turns.crop_bounds(small.planes[0],PixelMarquee(15.5,20,95,165,True,False,radius))
+        assert bounds.x == max(0,15-radius) and bounds.y == 20-radius
+        assert bounds.right == 95+radius and bounds.bottom == min(179,165+radius)
         var area = pixel_wire.SelectionCopy(small,oval)
         assert area.advance(small,16)
         var saved = area^.publish(small)

@@ -17,9 +17,10 @@ def crop_bounds(source: PixelPlane, selection: PixelMarquee) raises -> TileBound
     """Intersect the outward-rounded selection bounds with this layer."""
     if not selection.active() or selection.inverted:
         raise Error("Select the area to keep before cropping")
-    return TileBounds(Int(floor(max(0.0,selection.left))),Int(floor(max(0.0,selection.top))),
-                      Int(ceil(min(Float64(source.width),selection.right))),
-                      Int(ceil(min(Float64(source.height),selection.bottom))))
+    var r = Float64(selection.feather)
+    return TileBounds(Int(floor(max(0.0,selection.left-r))),Int(floor(max(0.0,selection.top-r))),
+                      Int(ceil(min(Float64(source.width),selection.right+r))),
+                      Int(ceil(min(Float64(source.height),selection.bottom+r))))
 
 
 struct PixelTrim(Movable):

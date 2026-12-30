@@ -2491,7 +2491,7 @@ struct App(h.HostedApp):
                 or (not self.focused and self.selected_slot() >= 0 and y >= self.paper_bottom-52)
                 or (self.showing_layers and y >= self.paper_bottom-152)
                 or (self.pixel.positioning and y >= self.paper_bottom-pixels.TURN_HEIGHT)
-                or (self.pixel.panel and y >= self.paper_bottom-pixels.TOOL_HEIGHT)
+                or (self.pixel.panel and y >= self.paper_bottom-self.pixel.panel_height())
                 or (self.showing_brushes and y >= self.paper_bottom-(Float32(256 if self.preset == BLOB_PRESET and not self.wide_tune else 156) if self.tuning else
                     Float32(156 if self.compact_brushes else 106)+Float32(50 if self.guides.enabled else 0)
                     +Float32(50 if self.show_symmetry() else 0)+Float32(50 if self.preset == PENCIL_PRESET or self.preset == BLOB_PRESET else 0)))
@@ -4055,6 +4055,9 @@ struct App(h.HostedApp):
                 self.pixel.bucket = not self.pixel.bucket
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
+                return
+            if id == pixels.FEATHER and self.pixel.panel and self.pixel.marquee.region.active():
+                self.pixel.marquee.region.feather = Int(h.clamp(x,0,1)*pixels.MAX_FEATHER+0.5)
                 return
             if id == pixels.THRESHOLD and self.pixel.bucket:
                 self.pixel.threshold = Int(h.clamp(x,0,1)*255+0.5)

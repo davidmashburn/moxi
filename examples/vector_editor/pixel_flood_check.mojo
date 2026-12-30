@@ -1,5 +1,6 @@
 """Compare incremental fill with an independent four-neighbor reference."""
-from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
+from std.math import sqrt
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE, TileBounds
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_flood import PixelFlood
 
@@ -182,6 +183,60 @@ def selected_fill() raises:
     assert plane.commit() and plane.sample(38,36) == 0x7F008040
 
 
+def feathered_fill() raises:
+    var plane = PixelPlane(193,72,24*TILE_BYTES)
+    var box = PixelMarquee(64,0,128,72,False,False,2)
+    assert box.coverage(62,10) == 51 and box.coverage(63,10) == 102
+    assert box.coverage(64,10) == 153 and box.coverage(64,0) == 92
+    assert box.local(62,4).coverage(1,6) == 102
+    assert box.uniform(66,2,126,70) == 255
+    assert box.uniform(0,0,62,72) == 0
+    assert box.uniform(0,0,64,64) == -1
+    for inverted in [False,True]:
+        box.inverted = inverted
+        plane.begin(selection=box)
+        assert plane.may_paint(TileBounds(0,0,64,64))
+        assert plane.may_paint(TileBounds(64,0,128,64))
+        assert plane.may_paint(TileBounds(128,0,192,64))
+        assert plane.may_paint(TileBounds(66,2,126,70)) != inverted
+        var fill = PixelFlood(plane,63,10,0x123456FF)
+        while not fill.advance(plane,3):
+            pass
+        assert plane.commit()
+        for y in range(72):
+            for x in range(193):
+                assert Int(plane.sample(x,y) & 255) == Int(box.coverage(x,y))
+        assert plane.undo()
+
+    # At maximum radius even a single layer corner contributes across
+    # the seam. The remaining filter window lies outside the layer.
+    var edge = PixelMarquee(0,0,65,65,False,False,64)
+    assert edge.coverage(0,0) == 65 and edge.coverage(64,64) == 65
+    assert edge.coverage(128,64) == 1 and edge.coverage(129,64) == 0
+    assert edge.uniform(128,64,193,72) == -1
+    edge.inverted = True
+    assert edge.coverage(128,64) == 254 and edge.coverage(129,64) == 255
+
+    # Independent midpoint integration of vertical chords, including
+    # windows spanning both axes and narrow ellipses near tile seams.
+    for height in [1.5,17.0,39.0]:
+        var oval = PixelMarquee(48.25,30.5-height,80.75,30.5+height,True,False,8)
+        for x in [40,48,57,64,71,80]:
+            for y in [0,21,30,36,46,68]:
+                var total = 0.0
+                for i in range(4096):
+                    var dx = (Float64(x-8)+(Float64(i)+0.5)*17/4096-64.5)/16.25
+                    var half = height*sqrt(max(0.0,1-dx*dx))
+                    total += max(0.0,min(Float64(y+9),30.5+half)-max(Float64(y-8),30.5-half))
+                var expected = Int(total*255/(4096*17)+0.5)
+                var actual = Int(oval.coverage(x,y))
+                assert abs(expected-actual) <= 1
+                assert actual == Int(oval.coverage(128-x,y))
+                oval.inverted = True
+                assert actual+Int(oval.coverage(x,y)) == 255
+                oval.inverted = False
+
+
 def main() raises:
     for rows in [1,7,64,1024]:
         reference(131,139,rows)
@@ -190,5 +245,6 @@ def main() raises:
         reference(129,1,rows)
     limits()
     selected_fill()
+    feathered_fill()
     threshold()
     print("Contiguous pixel fill, tolerance, locked alpha, memory limits and undo passed")

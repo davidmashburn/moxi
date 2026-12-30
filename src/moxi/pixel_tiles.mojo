@@ -378,6 +378,8 @@ struct PixelPlane(Movable):
         var s = self._selection
         if not s.active():
             return True
+        if s.feather:
+            return s.uniform(box.x,box.y,box.right,box.bottom) != 0
         if s.inverted:
             return (s.ellipse or Float64(box.x) < s.left or Float64(box.right) > s.right
                     or Float64(box.y) < s.top or Float64(box.bottom) > s.bottom)
