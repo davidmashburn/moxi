@@ -1,9 +1,9 @@
 """Stream mixed plain SVG through short writes, emit independent fixtures."""
 from std.sys import argv
-from moxi.pixel_tiles import MAX_SIDE
+from moxi.pixel_tiles import MAX_SIDE, TILE_BYTES
 from moxi.compositing import BlendMode
 from moxi_vector.svg_stream import SvgByteSink, SvgStream
-from moxi_vector.svg_document import read_ordinary
+from moxi_vector.svg_document import read_ordinary, read_artwork
 from moxi_vector.drawing_svg import DrawingSvgSource
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, LayerStyle, PlainSvgProjection, PixelOrigin, plain_svg
@@ -26,7 +26,7 @@ struct Source(DrawingSvgSource):
     var at: Int
 
     def read(mut self, dest: Span[UInt8, MutAnyOrigin]) raises -> Int:
-        var count = min(len(dest),len(self.data)-self.at)
+        var count = min(7,min(len(dest),len(self.data)-self.at))
         for i in range(count):
             dest[i] = self.data[self.at+i]
         self.at += count
@@ -83,6 +83,23 @@ def mixed(path: String) raises:
     except:
         rejected = True
     assert rejected
+    var doc = read_artwork(Source(bytes.copy(),0))
+    ref imported = doc.studio
+    assert len(imported.layers) == 3 and len(imported.marks) == 2
+    assert imported.pixel_count == 1 and imported.is_pixel(1)
+    assert imported.layers[1].origin == PixelOrigin(0,5)
+    assert imported.layers[1].style == LayerStyle(True,False,53,BlendMode.MULTIPLY)
+    for y in range(119):
+        for x in range(128):
+            var expected = book.planes[0].sample(x+11,y)
+            if not (expected & 255):
+                expected = 0
+            assert imported.planes[0].sample(x,y) == expected
+    imported.begin_pixels(1)
+    imported.planes[0].put(22,22,0xFFEEDDFF)
+    assert imported.commit_pixels()
+    imported.undo()
+    assert imported.planes[0].sample(22,22) == book.planes[0].sample(33,22)
     rejected = False
     try:
         _ = read_ordinary(Source(bytes^,0))
@@ -104,8 +121,73 @@ def sparse(path: String) raises:
         output.write_bytes(data[:])
 
 
+# Independent 1x1 PNGs made with zlib, including the two padding cases.
+comptime COLOR = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQMgmrAAACDQEVqX6lxgAAAABJRU5ErkJggg=="
+comptime CLEAR = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII="
+comptime ROOT = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+comptime BOX = '<rect width="8" height="8"/>'
+comptime PREFIX = 'data:image/png;base64,'
+
+
+def source(body: String) -> Source:
+    var text = String(ROOT,body,"</svg>")
+    var data = List[UInt8]()
+    for byte in text.as_bytes():
+        data.append(byte)
+    return Source(data^,0)
+
+
+def reject(body: String, limit: Int = 4*TILE_BYTES) raises:
+    var failed = False
+    try:
+        _ = read_artwork(source(body),max_decoded_bytes=limit)
+    except:
+        failed = True
+    assert failed, body
+
+
+def images() raises:
+    var image = String('<image width="1" height="1" href="',PREFIX,COLOR,'"/>')
+    var empty = image.replace(COLOR,CLEAR)
+    var free = read_artwork(source(String(BOX,image,image,BOX)),max_decoded_bytes=2*TILE_BYTES)
+    assert len(free.studio.layers) == 4 and free.studio.pixel_count == 2
+    assert free.studio.is_pixel(1) and free.studio.is_pixel(2)
+    var data = image.replace("href=", "opacity='.63' x='1px' href=").replace("Jggg==","Jg\ngg= =")
+    var doc = read_artwork(source(String('<g transform="translate(-8,2)">',data,'</g>')))
+    assert doc.studio.is_pixel(0) and doc.studio.layers[0].origin == PixelOrigin(-7,2)
+    assert doc.studio.layers[0].style.opacity == 63
+    assert doc.studio.planes[0].sample(0,0) == 0x12345678
+    var transparent = read_artwork(source(empty),max_decoded_bytes=TILE_BYTES)
+    assert transparent.studio.pixel_count == 1 and transparent.studio.pixel_bytes() == 0
+    reject(image,TILE_BYTES-1)
+    reject(String(empty,image),TILE_BYTES)
+    for bad in [String("Jggg"),String("Jggg="),String("Jggh=="),String("Jggg==="),
+                String("Jggg==A"),String("Jggg==&"),String("JgggAA==")]:
+        reject(image.replace("Jggg==",bad))
+    reject(empty.replace("YII=","YIJ="))
+    reject(image.replace("nGMQ","nGM+"))
+    reject(image.replace(PREFIX,"data:image/jpeg;base64,"))
+    reject(image.replace(PREFIX,"https://example.invalid/"))
+    reject(image.replace("href=","bad:href="))
+    reject(image.replace("href=","xmlns:l='urn:wrong' l:href="))
+    reject(image.replace("href=",String("xmlns:l='http://www.w3.org/1999/xlink' l:href='",PREFIX,COLOR,"' href=")))
+    reject(image.replace("width=", "x='0.5' width="))
+    reject(image.replace("width=", "transform='scale(2)' width="))
+    reject(image.replace("width=", "style='opacity:.2' width="))
+    reject(image.replace('width="1"', 'width="2"'))
+    reject(image.replace('width="1"', ''))
+    reject(image.replace('"/>','/>'))
+    reject(String('<g opacity=".5">',BOX,image,'</g>'))
+    reject(String('<g opacity=".5">',image,BOX,'</g>'))
+    reject(String('<g opacity=".5">',image,image,'</g>'))
+    reject(String('<defs><clipPath id="c">',BOX,'</clipPath></defs><g clip-path="url(#c)">',image,'</g>'))
+    reject(String('<g id="item">',image,'</g><use href="#item"/>'))
+    reject(String(image,'<path/>'))
+
+
 def main() raises:
     var args = argv()
     mixed(args[1])
     sparse(args[2])
-    print("Passed mixed SVG byte limits, short writes, sparse projection and import refusal")
+    images()
+    print("Passed mixed SVG limits, sparse export, PNG import, placement, history and refusals")
