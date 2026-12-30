@@ -45,6 +45,9 @@ struct SizedDrawingSvg(Movable):
 
     def _at_risk(self) -> Bool:
         ref e = self.encoder
+        # Sparse compressed models can project to much larger PNGs.
+        if len(e.images.table):
+            return True
         var chars = 4*((e.archive_bytes+2)//3)
         var metadata = chars + (chars+75)//76
         var estimate = (metadata + 16384 + 512*e.layer_count + 16*e.boundaries.total

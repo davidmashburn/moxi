@@ -3377,9 +3377,7 @@ struct DrawingSvgProjection(Movable):
 
 
 struct PlainSvgProjection(Movable):
-    """Share the vector traversal with editable SVG. Only plain export may
-    substitute embedded images. Leave the studio unchanged until completion.
-    """
+    """Visible SVG shared by plain export and editable model verification."""
     var vectors: DrawingSvgProjection
     var pixels: Optional[SvgPixels]
     var width: Int
@@ -3393,6 +3391,8 @@ struct PlainSvgProjection(Movable):
 
     def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
                                max_points: Int = 256, max_marks: Int = 64) raises -> Bool:
+        self.vectors.last_points = 0
+        self.vectors.last_marks = 0
         if self.vectors.layer < len(studio.layers):
             var id = studio.order.at(self.vectors.layer)
             ref layer = studio.layers[id]

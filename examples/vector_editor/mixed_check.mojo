@@ -128,12 +128,15 @@ def check_save() raises:
     book.add_pixel_layer(32,32)
     _ = base.manifest(book)
     assert plain_svg(book,32,32).byte_length() > 0
+    _ = DrawingSvgEncoder(book,32,32)
+    book.begin_pixels(1)
     var blocked = False
     try:
         _ = DrawingSvgEncoder(book,32,32)
     except:
         blocked = True
     assert blocked
+    book.cancel_pixels()
     book.undo()
     assert plain_svg(book,32,32).byte_length() > 0
     _ = DrawingSvgEncoder(book,32,32)
@@ -144,4 +147,4 @@ def main() raises:
     check_history()
     check_budget()
     check_save()
-    print("Mixed history, layer order, document budget and editable SVG guard passed")
+    print("Mixed history, layer order, document budget and pending pixel guard passed")
