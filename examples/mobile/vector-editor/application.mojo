@@ -966,6 +966,10 @@ struct App(h.HostedApp):
             elif self.nodes.slot >= 0 and not self.along and not self.path_type and not self.palette and not self.width_draft and not self.paint_draft and not self.simplify_draft and not self.contour_draft:
                 self.handles(min_x+w)
             if painting:
+                if self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
+                        page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
+                        self.viewport.x1,self.viewport.y1):
+                    keep_loading = True
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
                 self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
@@ -4072,7 +4076,7 @@ struct App(h.HostedApp):
                     self.status = String(error)
                 return
             if self.pixel.panel and (pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT
-                                     or pixels.SELECT_MODE <= Int(id) <= pixels.LAST_MODE):
+                                     or pixels.SELECT_MODE <= Int(id) <= pixels.SHOW_MASK):
                 self.pixel.marquee.action(id)
                 self.pixel.picking = False
                 self.status = "Moxi Ink"

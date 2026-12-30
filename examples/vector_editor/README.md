@@ -118,6 +118,12 @@ even where the result is empty. Invert acts on the entire result so far.
 The mode stays selected until you change it or deselect. You can combine
 up to 32 shapes. Feather adjusts all of them together.
 
+Turn on **Mask** beside Feather to see the result. Red covers protected
+pixels, with a lighter tint where the brush applies only partially. The
+preview samples the visible page at up to 512 × 512 pixels. Zoom in to
+check fine edges. Closing the brush panel clears the preview. It never
+affects the exported image or the full-resolution mask used for editing.
+
 Use **Feather** to soften a selection by up to 64 pixels on each side of
 the outline. A radius of 4 averages the selected area over a 9 × 9 pixel
 square at each pixel. Thin regions can fade throughout. **Invert** preserves
