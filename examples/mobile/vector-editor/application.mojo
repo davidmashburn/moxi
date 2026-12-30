@@ -2788,6 +2788,16 @@ struct App(h.HostedApp):
         var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
 
+    def curve_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
+                    begin: Bool, end: Bool, cancel: Bool):
+        ref job = self.pixel.job.value()[]
+        if not job.writer and job.curves.value().point(id,x,y,pen,begin,end,cancel):
+            try:
+                job.preview_curves(self.studio,self.pixel.marquee.region)
+            except error:
+                self.pixel.abort(self.studio)
+                self.status = String(error)
+
     def pixel_gradient_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
                        begin: Bool, end: Bool, cancel: Bool):
         if self.pixel.job.value()[].writer or (begin and
@@ -5795,9 +5805,13 @@ struct App(h.HostedApp):
             var action = kind == h.ACTION or kind == h.SEMANTIC_ACTION
             if (action and id == pixels.STOP_JOB) or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE):
                 self.cancel()
-            elif self.pixel.job.value()[].gradient and (
+            elif (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves) and (
                     kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
                     or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                if self.pixel.job.value()[].curves:
+                    self.curve_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+                    return
                 self.pixel_gradient_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
             elif action and not self.pixel.gradient.axis.dragging():
@@ -5931,11 +5945,15 @@ struct App(h.HostedApp):
         return self.studio.live.append(sample)
 
     def ink_input(mut self, event: h.InkInput):
-        if self.pixel.job and self.pixel.job.value()[].gradient:
+        if self.pixel.job and (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves):
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
                     (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
                 var inverted = (event.flags & h.INK_INVERTED) != 0
                 if not inverted or event.phase != h.INK_BEGIN:
+                    if self.pixel.job.value()[].curves:
+                        self.curve_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                         event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+                        return
                     self.pixel_gradient_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
                                         event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
             return

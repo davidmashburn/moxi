@@ -3506,6 +3506,75 @@ def exercise(page, args):
     expect_red((180,240,179,179))
     print("Passed selected Levels, master gamma, channel ranges, reset, cancel and replay")
 
+    # The graph edits only its channel. Pen cancel restores both the selected
+    # point and the previous preview. Apply stores exact pixels in the journal.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Pixel brush","Rectangle")
+    drag(130,180,235,270)
+    click("Adjust","Curves","Red")
+    expect(button("Smooth")).to_have_attribute("aria-pressed","true")
+    expect(button("Curve input")).to_be_disabled()
+    expect(button("Delete point")).to_be_disabled()
+
+    def curve_drag(pointer,stop):
+        page.locator("canvas").evaluate("""(canvas,[pointer,stop]) => {
+            for (const [type,x,y] of [["pointerdown",311,611],["pointermove",283,553],[stop,283,553]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:pointer,pointerId:47,
+                    clientX:x,clientY:y,button:0,buttons:type===stop?0:1,pressure:.5}));
+            }
+        }""",[pointer,stop])
+
+    curve_drag("pen","pointercancel")
+    expect(button("Delete point")).to_be_disabled()
+    expect_red((180,240,32,32))
+    curve_drag("touch","pointerup")
+    expect(button("Delete point")).to_be_enabled()
+    expect_red((180,240,86,86))
+    click("Delete point")
+    expect_red((180,240,32,32))
+    curve_drag("pen","pointerup")
+    expect(button("Delete point")).to_be_enabled()
+    expect_red((180,240,86,86))
+    click("Prev","Next")
+    nib_value("Curve input",32/255)
+    nib_value("Curve output",160/255)
+    expect_red((180,240,160,160),(242,240,32,32))
+    capture("pixel-curves")
+    click("RGB","Smooth","Add point")
+    expect(button("Smooth")).to_have_attribute("aria-pressed","false")
+    nib_value("Curve input",160/255)
+    nib_value("Curve output",80/255)
+    expect_red((180,240,80,80),(242,240,32,32))
+    click("Reset")
+    expect_red((180,240,160,160))
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    click("Red","Next")
+    expect(page.get_by_text("Output 160",exact=True)).to_be_visible()
+    capture("pixel-curves-compact")
+    click("Delete point","Add point")
+    nib_value("Curve input",32/255)
+    nib_value("Curve output",140/255)
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((180,240,140,140))
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled()
+    reload()
+    expect_red((180,240,140,140),(242,240,32,32))
+    click("Undo")
+    expect_red((180,240,32,32))
+    click("Redo")
+    expect_red((180,240,140,140))
+    click("Pixel brush","Adjust","Curves","Add point")
+    nib_value("Curve output",0)
+    expect_red((180,240,0,13))
+    page.keyboard.press("Escape")
+    expect_red((180,240,140,140))
+    print("Passed Curves graph input, channel composition, selected pixels, cancellation, replay and undo")
+
     # Both filters read the committed layer across tile boundaries.
     # The opaque and translucent stripes meet at x=256.
     load(PAIR)
