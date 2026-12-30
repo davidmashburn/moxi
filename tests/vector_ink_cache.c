@@ -299,6 +299,139 @@ static uint64_t reserved(const MoxiInkSurfaces *set) {
     return total;
 }
 
+static const uint64_t cap = UINT64_C(96) * 1024 * 1024;
+
+static void compact_layers(double w, double h, unsigned roles, unsigned buffers) {
+    MoxiInkSurfaces set = {0};
+    Surface displayed = surface(w, h, 2), full = surface(w, h, 2);
+    Fixture art = {.width=w, .height=h};
+    uint64_t count[MOXI_INK_SURFACE_COUNT] = {0};
+    MoxiInkCacheUpdate update;
+    for (unsigned i = 0; i < roles; ++i) {
+        MoxiInkCache *cache = moxi_ink_surface(&set, (MoxiInkSurface)i, w, h, 2, 3);
+        assert(cache);
+        art.palette = i;
+        count[i] = 80 + i;
+        clear(&displayed);
+        assert(moxi_ink_cache_begin(cache, displayed.cg, w, h, 2, 3, 200, &update)
+               == MOXI_INK_CACHE_REBUILT);
+        assert(reserved(&set) <= cap);
+        // Neither a resize nor a second role may disturb this open pair.
+        assert(!moxi_ink_surface(&set, MOXI_INK_PRIMARY, 128, 128, 1, 4));
+        MoxiInkCacheUpdate nested;
+        assert(moxi_ink_cache_begin(set.slots[0], displayed.cg, w, h, 2, 3, 1, &nested)
+               == MOXI_INK_CACHE_INVALID);
+        strokes(&art, update.context, 0, count[i]);
+        assert(moxi_ink_cache_end_prefix(cache, count[i]) == MOXI_INK_CACHE_REBUILT);
+        assert(reserved(&set) <= cap);
+    }
+    assert(reserved(&set) == buffers * displayed.bytes);
+    double hits[9], thaw[9], append[9];
+    for (unsigned run = 0; run < 9; ++run) {
+        unsigned i = 0;
+        while (i < roles && moxi_ink_cache_stats(set.slots[i]).reserved_bytes != displayed.bytes) ++i;
+        assert(i < roles);
+        art.palette = i;
+        MoxiInkCache *cache = moxi_ink_surface(&set, (MoxiInkSurface)i, w, h, 2, 3);
+        double t = now();
+        paired(cache, &displayed, &art, 3, count[i], MOXI_INK_CACHE_HIT, 0, 0);
+        hits[run] = now()-t;
+        assert(moxi_ink_cache_stats(cache).reserved_bytes == displayed.bytes);
+        reference(&full, &art, count[i]);
+        equal(&displayed, &full, "retained snapshot");
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            clear(&displayed);
+            t = now();
+            assert(moxi_ink_cache_begin(cache, displayed.cg, w, h, 2, 3, count[i]+2, &update)
+                   == MOXI_INK_CACHE_APPENDED);
+            assert(update.first == count[i] && update.count == 2 && reserved(&set) <= cap);
+            strokes(&art, update.context, update.first, 1);
+            ++count[i];
+            assert(moxi_ink_cache_end_prefix(cache, count[i]) == MOXI_INK_CACHE_APPENDED);
+            (pass ? append : thaw)[run] = now()-t;
+            assert(reserved(&set) == buffers * displayed.bytes);
+            reference(&full, &art, count[i]);
+            equal(&displayed, &full, "resumed partial transparent strokes");
+        }
+    }
+    printf("COMPACT %.2fx%.2f@2 %u layers %llu bytes median9 hit+clear=%.3fms "
+           "restore+append=%.3fms writable+append=%.3fms\n", w, h, roles,
+           (unsigned long long)reserved(&set), median(hits, 9)*1e3,
+           median(thaw, 9)*1e3, median(append, 9)*1e3);
+
+    // Even roles that have not been written since setup must still compose.
+    for (unsigned role = 0; role < roles; ++role) {
+        art.palette = role;
+        paired(set.slots[role], &displayed, &art, 3, count[role], MOXI_INK_CACHE_HIT, 0, 0);
+        reference(&full, &art, count[role]);
+        equal(&displayed, &full, "all retained roles");
+    }
+
+    // Relabel a compact prefix without allocating or changing pixels.
+    unsigned i = 0;
+    while (i < roles && moxi_ink_cache_stats(set.slots[i]).reserved_bytes != displayed.bytes) ++i;
+    assert(i < roles);
+    art.palette = i;
+    MoxiInkCache *cache = set.slots[i];
+    assert(moxi_ink_cache_relabel(cache, 3, count[i], 20));
+    paired(cache, &displayed, &art, 3, 20, MOXI_INK_CACHE_HIT, 0, 0);
+    reference(&full, &art, count[i]);
+    equal(&displayed, &full, "relabel without bitmap");
+    paired(cache, &displayed, &art, 3, 10, MOXI_INK_CACHE_REBUILT, 0, 10);
+    reference(&full, &art, 10);
+    equal(&displayed, &full, "shrink after relabel");
+#ifdef MOXI_TEST_CACHE_ALLOCATION
+    for (i = 0; i < roles; ++i)
+        if (moxi_ink_cache_stats(set.slots[i]).reserved_bytes == displayed.bytes) break;
+    assert(i < roles);
+    art.palette = i;
+    cache = set.slots[i];
+    refuse_snapshot = 1;
+    assert(moxi_ink_cache_begin(cache, displayed.cg, w, h, 2, 3, count[i]+1, &update)
+           == MOXI_INK_CACHE_APPENDED);
+    assert(reserved(&set) <= cap && update.first == count[i]);
+    strokes(&art, update.context, update.first, 1);
+    assert(moxi_ink_cache_end(cache) == MOXI_INK_CACHE_INVALID);
+    assert(!refuse_snapshot && !moxi_ink_cache_stats(cache).reserved_bytes);
+    paired(cache, &displayed, &art, 3, count[i]+1, MOXI_INK_CACHE_BYPASS, 0, count[i]+1);
+    reference(&full, &art, count[i]+1);
+    equal(&displayed, &full, "publication fallback");
+    moxi_ink_cache_purge(cache);
+    paired(cache, &displayed, &art, 3, 20, MOXI_INK_CACHE_REBUILT, 0, 20);
+    for (i = 0; i < roles; ++i)
+        if (moxi_ink_cache_stats(set.slots[i]).reserved_bytes == displayed.bytes) break;
+    assert(i < roles);
+    art.palette = i;
+    cache = set.slots[i];
+    assert(moxi_ink_cache_relabel(cache, 3, moxi_ink_cache_stats(cache).committed_count, 5));
+    refuse_bitmap = 1;
+    paired(cache, &displayed, &art, 3, 5, MOXI_INK_CACHE_HIT, 0, 0);
+    assert(refuse_bitmap);
+    paired(cache, &displayed, &art, 3, 21, MOXI_INK_CACHE_BYPASS, 0, 21);
+    assert(!refuse_bitmap && !moxi_ink_cache_stats(cache).reserved_bytes);
+    reference(&full, &art, 21);
+    equal(&displayed, &full, "allocation fallback");
+    paired(cache, &displayed, &art, 3, 22, MOXI_INK_CACHE_BYPASS, 0, 22);
+    moxi_ink_cache_purge(cache);
+    paired(cache, &displayed, &art, 3, 10, MOXI_INK_CACHE_REBUILT, 0, 10);
+    reference(&full, &art, 10);
+    equal(&displayed, &full, "rebuild");
+#endif
+    assert(reserved(&set) <= cap);
+    MoxiInkCache *overlay = set.slots[MOXI_INK_OVERLAY];
+    moxi_ink_surfaces_pressure(&set);
+    assert(!reserved(&set));
+    assert(moxi_ink_cache_begin(overlay, displayed.cg, w, h, 2, 3, 10, &update)
+           == MOXI_INK_CACHE_INVALID);
+    assert(moxi_ink_surface(&set, MOXI_INK_PRIMARY, 100, 100, 1, 4));
+    assert(moxi_ink_cache_begin(set.slots[0], displayed.cg, w, h, 2, 3, 10, &update)
+           == MOXI_INK_CACHE_INVALID);
+    moxi_ink_surfaces_destroy(&set);
+    assert(!reserved(&set));
+    dispose(&displayed);
+    dispose(&full);
+}
+
 static void surface_budget(void) {
     MoxiInkSurfaces set = {0};
     Surface canvas = surface(128, 64, 2);
@@ -315,10 +448,12 @@ static void surface_budget(void) {
     assert(moxi_ink_surface(&set, MOXI_INK_OVERLAY, 834, 1210, 2, 8));
     assert(reserved(&set) == 0);
     assert(moxi_ink_surface(&set, MOXI_INK_SPLIT, 768, 1024, 2, 9));
-    assert(!moxi_ink_surface(&set, MOXI_INK_SPLIT, 768.1, 1024, 2, 9));
-    assert(moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1024, 1024, 2, 9));
-    assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1024.1, 1024, 2, 9));
-    assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1032, 1376, 2, 10));
+    assert(moxi_ink_surface(&set, MOXI_INK_SPLIT, 1228.5, 1024, 2, 9));
+    assert(!moxi_ink_surface(&set, MOXI_INK_SPLIT, 1228.51, 1024, 2, 9));
+    assert(moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1536, 1024, 2, 9));
+    assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1536.1, 1024, 2, 9));
+    assert(moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1032, 1376, 2, 10));
+    assert(!moxi_ink_surface(&set, MOXI_INK_SPLIT, 1032, 1376, 2, 10));
     assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, INFINITY, 64, 2, 10));
     assert(moxi_ink_surface(&set, MOXI_INK_AUXILIARY, 1032, 1376, 2, 10));
     moxi_ink_surfaces_pressure(&set);
@@ -333,6 +468,9 @@ static void surface_budget(void) {
 
 int main(int argc, char **argv) {
     surface_budget();
+    compact_layers(834, 1210, 4, 6);
+    compact_layers(960.25, 1280.25, 4, 5);
+    compact_layers(1032, 1376, 3, 4);
 #ifdef MOXI_TEST_CACHE_ALLOCATION
     allocation_fallback();
 #endif

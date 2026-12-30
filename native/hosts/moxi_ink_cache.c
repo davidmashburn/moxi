@@ -4,7 +4,11 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+static const uint64_t window_budget = UINT64_C(96) * 1024 * 1024;
+
 struct MoxiInkCache {
+    MoxiInkSurfaces *owner;
+    MoxiInkSurface role;
     CGContextRef bitmap;
     CGImageRef published_image;
     void *pixels;
@@ -38,20 +42,26 @@ static void release_snapshot(MoxiInkCache *cache) {
     cache->published_image = NULL;
 }
 
-void moxi_ink_cache_purge(MoxiInkCache *cache) {
-    if (!cache) return;
-    release_snapshot(cache);
+// A published snapshot survives its bitmap. Only drop writable storage
+// between pairs. A later append can resume from the snapshot's pixels.
+static void release_bitmap(MoxiInkCache *cache) {
     if (cache->bitmap) CGContextRelease(cache->bitmap);
     free(cache->pixels);
     cache->bitmap = NULL;
     cache->pixels = NULL;
+    cache->stats.reserved_bytes = cache->published_image ? cache->stats.pixel_bytes : 0;
+}
+
+void moxi_ink_cache_purge(MoxiInkCache *cache) {
+    if (!cache) return;
+    release_snapshot(cache);
+    release_bitmap(cache);
     cache->pixel_width = 0;
     cache->pixel_height = 0;
     cache->width = cache->height = cache->scale = 0;
     cache->valid_prefix = 0;
     cache->failed = 0;
     cache->stats.pixel_bytes = 0;
-    cache->stats.reserved_bytes = 0;
     cache->stats.committed_count = 0;
 }
 
@@ -93,10 +103,26 @@ void moxi_ink_surfaces_destroy(MoxiInkSurfaces *set) {
     *set = (MoxiInkSurfaces){0};
 }
 
+static int pair_open(const MoxiInkSurfaces *set) {
+    for (unsigned i = 0; i < MOXI_INK_SURFACE_COUNT; ++i)
+        if (set->slots[i] && set->slots[i]->pending_target) return 1;
+    return 0;
+}
+
+static int eligible(const MoxiInkSurfaces *set, MoxiInkSurface role) {
+    if (role < MOXI_INK_OVERLAY) return 1;
+    // Each retained range needs a snapshot. Only one can be written at
+    // a time, so its bitmap can share the remaining space with other roles.
+    unsigned buffers = role == MOXI_INK_SPLIT ? 5 : 4;
+    return !set->disable_overlay &&
+        ceil(set->width * set->scale) * ceil(set->height * set->scale)
+            <= window_budget / (4 * buffers);
+}
+
 MoxiInkCache *moxi_ink_surface(MoxiInkSurfaces *set, MoxiInkSurface role,
         double width, double height, double scale, uint64_t epoch) {
-    const uint64_t budget = UINT64_C(96) * 1024 * 1024;
-    if ((unsigned)role >= MOXI_INK_SURFACE_COUNT || !isfinite(width) || !isfinite(height) ||
+    if (!set || pair_open(set) || (unsigned)role >= MOXI_INK_SURFACE_COUNT ||
+        !isfinite(width) || !isfinite(height) ||
         !isfinite(scale) || width <= 0 || height <= 0 || scale <= 0) return NULL;
     // Discard all old-size bitmaps before creating even the first new one.
     if (set->width != width || set->height != height || set->scale != scale) {
@@ -111,16 +137,14 @@ MoxiInkCache *moxi_ink_surface(MoxiInkSurfaces *set, MoxiInkSurface role,
         moxi_ink_cache_purge(set->slots[MOXI_INK_SPLIT]);
     }
     set->epoch = epoch;
-    // All slots use the same pixel size. Admit three at <=32 MiB each,
-    // or four at <=24 MiB each, including the published snapshots.
-    uint64_t limit = budget / 2;
-    if (role == MOXI_INK_OVERLAY || role == MOXI_INK_SPLIT) {
-        limit = budget / (role == MOXI_INK_SPLIT ? 4 : 3);
-        if (set->disable_overlay || ceil(width * scale) * ceil(height * scale) > limit / 8)
-            return NULL;
+    if (!eligible(set, role)) return NULL;
+    if (!set->slots[role]) set->slots[role] = moxi_ink_cache_create(window_budget / 2);
+    MoxiInkCache *cache = set->slots[role];
+    if (cache) {
+        cache->owner = set;
+        cache->role = role;
     }
-    if (!set->slots[role]) set->slots[role] = moxi_ink_cache_create(limit);
-    return set->slots[role];
+    return cache;
 }
 
 static void draw_range_saved(CGContextRef target, MoxiInkDrawRangeFn draw_range,
@@ -129,6 +153,25 @@ static void draw_range_saved(CGContextRef target, MoxiInkDrawRangeFn draw_range,
     CGContextSaveGState(target);
     draw_range(context, target, first, count);
     CGContextRestoreGState(target);
+}
+
+// Charge the incoming pair for a complete bitmap and snapshot, replacing
+// any snapshot it already owns. Prefer keeping the primary writable for ink.
+static int make_room(MoxiInkCache *cache, uint64_t bytes) {
+    MoxiInkSurfaces *set = cache->owner;
+    if (!set) return 1;
+    uint64_t total = 2 * bytes;
+    for (unsigned i = 0; i < MOXI_INK_SURFACE_COUNT; ++i) {
+        MoxiInkCache *other = set->slots[i];
+        if (other && other != cache) total += other->stats.reserved_bytes;
+    }
+    for (int i = MOXI_INK_SURFACE_COUNT - 1; i >= 0 && total > window_budget; --i) {
+        MoxiInkCache *other = set->slots[i];
+        if (!other || other == cache || !other->bitmap || !other->published_image) continue;
+        release_bitmap(other);
+        total -= other->stats.pixel_bytes;
+    }
+    return total <= window_budget;
 }
 
 static int allocate_bitmap(MoxiInkCache *cache, double width, double height, double scale) {
@@ -141,7 +184,7 @@ static int allocate_bitmap(MoxiInkCache *cache, double width, double height, dou
     size_t row = pw * 4;
     if (ph > SIZE_MAX / row) return 0;
     size_t bytes = row * ph;
-    if (bytes > cache->byte_limit / 2) return 0;
+    if (bytes > cache->byte_limit / 2 || !make_room(cache, bytes)) return 0;
     void *pixels = calloc(1, bytes);
     if (!pixels) return 0;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
@@ -161,6 +204,15 @@ static int allocate_bitmap(MoxiInkCache *cache, double width, double height, dou
     cache->stats.reserved_bytes = bytes * UINT64_C(2);
     if (cache->stats.reserved_bytes > cache->stats.peak_reserved_bytes)
         cache->stats.peak_reserved_bytes = cache->stats.reserved_bytes;
+    if (cache->published_image) {
+        // Restore before installing the top-left transform, including any
+        // fractional viewport padding. Copy replaces alpha instead of blending.
+        CGContextSaveGState(bitmap);
+        CGContextSetBlendMode(bitmap, kCGBlendModeCopy);
+        CGContextSetInterpolationQuality(bitmap, kCGInterpolationNone);
+        CGContextDrawImage(bitmap, CGRectMake(0, 0, pw, ph), cache->published_image);
+        CGContextRestoreGState(bitmap);
+    }
     CGContextTranslateCTM(bitmap, 0, ph);
     CGContextScaleCTM(bitmap, scale, -scale);
     return 1;
@@ -173,6 +225,10 @@ MoxiInkCacheResult moxi_ink_cache_begin(MoxiInkCache *cache, CGContextRef target
         !isfinite(width) || !isfinite(height) ||
         !isfinite(scale) || width <= 0 || height <= 0 || scale <= 0)
         return MOXI_INK_CACHE_INVALID;
+    MoxiInkSurfaces *set = cache->owner;
+    if (set && (pair_open(set) || set->width != width || set->height != height ||
+                set->scale != scale || set->epoch != epoch || !eligible(set, cache->role)))
+        return MOXI_INK_CACHE_INVALID;
     *update = (MoxiInkCacheUpdate){0};
     MoxiInkCacheResult result;
     if (!count) {
@@ -183,6 +239,14 @@ MoxiInkCacheResult moxi_ink_cache_begin(MoxiInkCache *cache, CGContextRef target
     int signature_changed = cache->width != width || cache->height != height || cache->scale != scale;
     if (signature_changed || (cache->failed && cache->epoch != epoch))
         moxi_ink_cache_purge(cache);
+    int rebuild = !cache->valid_prefix || cache->epoch != epoch ||
+                  count < cache->stats.committed_count;
+    if (!rebuild && count == cache->stats.committed_count) {
+        ++cache->stats.hits;
+        result = MOXI_INK_CACHE_HIT;
+        goto ready;
+    }
+    if (rebuild) release_snapshot(cache);
     if (cache->failed || (!cache->bitmap && !allocate_bitmap(cache, width, height, scale))) {
         if (!cache->failed) remember_failure(cache, width, height, scale, epoch);
         ++cache->stats.bypasses;
@@ -192,22 +256,18 @@ MoxiInkCacheResult moxi_ink_cache_begin(MoxiInkCache *cache, CGContextRef target
         goto ready;
     }
     update->context = cache->bitmap;
-    if (!cache->valid_prefix || cache->epoch != epoch || count < cache->stats.committed_count) {
-        release_snapshot(cache);
+    if (rebuild) {
         CGContextClearRect(cache->bitmap, CGRectMake(0, 0,
             cache->pixel_width / scale, cache->pixel_height / scale));
         update->count = count;
         ++cache->stats.rebuilds;
         result = MOXI_INK_CACHE_REBUILT;
-    } else if (count > cache->stats.committed_count) {
+    } else {
         release_snapshot(cache);
         update->first = cache->stats.committed_count;
         update->count = count - cache->stats.committed_count;
         ++cache->stats.appends;
         result = MOXI_INK_CACHE_APPENDED;
-    } else {
-        ++cache->stats.hits;
-        result = MOXI_INK_CACHE_HIT;
     }
 ready:
     cache->pending_target = target;

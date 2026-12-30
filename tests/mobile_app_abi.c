@@ -50,7 +50,8 @@ int32_t moxi_host_end_ink_layer(uint64_t completed) {
     cache_position = completed;
     return 1;
 }
-/* The minimal host and workspace harness use the three-image fallback. */
+#ifndef moxi_host_begin_ink_layer
+/* The minimal host always exercises the three-image fallback. */
 int64_t moxi_host_begin_split_ink_layer(uint64_t epoch, uint64_t count) {
     assert(epoch && count);
     return -1;
@@ -60,6 +61,7 @@ int32_t moxi_host_end_split_ink_layer(uint64_t completed) {
     assert(0);
     return 0;
 }
+#endif
 static int in_group, groups;
 #ifndef moxi_host_begin_ink_layer
 static uint64_t active_generation, active_committed, active_limit;

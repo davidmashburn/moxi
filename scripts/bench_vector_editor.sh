@@ -8,7 +8,7 @@ if [[ "$(uname -s)-$(uname -m)" != Darwin-arm64 ]]; then
   exit 2
 fi
 if [[ $# != 0 && $# != 6 && $# != 7 ]]; then
-  echo 'Usage: bench_vector_editor.sh [MARKS spread|dense|edges|edgegroups POINTS history|base SCALE pixels|count [queries|opacity|upper|long|long-opacity|stroke-limit|match|recent|fixture|translucent]]' >&2
+  echo 'Usage: bench_vector_editor.sh [MARKS spread|dense|edges|edgegroups POINTS history|base SCALE pixels|count [queries|opacity|upper|long|long-opacity|stroke-limit|match|recent|fixture|bucket|translucent]]' >&2
   exit 2
 fi
 if (( $# == 0 )); then set -- 10000 spread 2 history 1 pixels; fi
@@ -16,7 +16,7 @@ if (( $# == 0 )); then set -- 10000 spread 2 history 1 pixels; fi
    $2 =~ ^(spread|dense|edges|edgegroups)$ &&
    $3 =~ ^([2-9]|[12][0-9]|3[0-2])$ && $4 =~ ^(history|base)$ &&
    $5 =~ ^[12]$ && $6 =~ ^(count|pixels)$ &&
-   ${7:-queries} =~ ^(queries|opacity|upper|long(-opacity)?|stroke-limit|match|recent|fixture|translucent(-bypass|-soak|-fresh|-failure|-cold)?)$ ]] ||
+   ${7:-queries} =~ ^(queries|opacity|upper|long(-opacity)?|stroke-limit|match|recent|fixture|bucket|translucent(-bypass|-soak|-fresh|-failure|-cold)?)$ ]] ||
    { echo 'Invalid fixture, stream or display setting' >&2; exit 2; }
 
 if [[ ${7:-} == stroke-limit && "$1 $2 $3 $6" != '1 spread 2 count' ]] ||
@@ -30,6 +30,13 @@ if [[ ${7:-} == recent && ( "$4 $6" != 'base pixels' || $1 -lt 1024 || $1 -gt 99
 fi
 if [[ ${7:-} == match && "$1 $2 $3 $4 $6" != '999900 spread 2 base count' ]]; then
   echo 'Use 999900 spread 2 base with count for match.' >&2
+  exit 2
+fi
+if [[ ${7:-} == bucket ]] && {
+   [[ "$2 $3 $4 $5 $6" != 'spread 2 base 2 pixels' ]] ||
+   (( $1 < 4005 || $1 > 64005 || ($1 - 5) % 4 != 0 ))
+}; then
+  echo 'Use 4N + 5 marks (1000 to 16000 per range) with spread 2 base 2 pixels for bucket.' >&2
   exit 2
 fi
 if [[ ${7:-} == upper && $4 != base ]]; then

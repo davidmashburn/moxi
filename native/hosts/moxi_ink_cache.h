@@ -9,11 +9,12 @@ extern "C" {
 #endif
 
 typedef struct MoxiInkCache MoxiInkCache;
-/* Zero-initialize once per window. All surfaces use the same viewport.
+/* Zero-initialize at a stable address once per window. All surfaces use the same viewport.
  * Primary holds the bottom of the stack. Auxiliary holds either a separate
  * active layer or the upper stack. Overlay is only needed for both at once.
  * Split can hold a prefix inside a group while auxiliary holds its suffix.
- * Each byte allowance covers the backing bitmap and its published image. */
+ * All slots share 96 MiB. An idle slot can keep only its published image.
+ * Slots belong to the set. Do not move it or destroy its slots separately. */
 typedef enum {
     MOXI_INK_PRIMARY, MOXI_INK_AUXILIARY, MOXI_INK_OVERLAY, MOXI_INK_SPLIT, MOXI_INK_SURFACE_COUNT
 } MoxiInkSurface;
@@ -25,7 +26,8 @@ typedef struct {
 } MoxiInkSurfaces;
 
 /* Acquire immediately before begin, outside any open cache pair. NULL means
- * draw directly. A pressure warning disallows the third and fourth images until teardown. */
+ * draw directly. A pressure warning disables the third and fourth images.
+ * Reacquire after a change of viewport or epoch. Only one pair per set. */
 MoxiInkCache *moxi_ink_surface(MoxiInkSurfaces *set, MoxiInkSurface role,
     double width, double height, double scale, uint64_t epoch);
 void moxi_ink_surfaces_purge(MoxiInkSurfaces *set);
@@ -77,7 +79,8 @@ int moxi_ink_cache_relabel(MoxiInkCache *cache, uint64_t epoch,
 
 /* Always pair a successful begin with end, including HIT/EMPTY/BYPASS. Render
  * only update.first..first+count into update.context between them. Its graphics
- * state is saved/restored by the pair. The target must remain alive until end.
+ * state is saved/restored by the pair. When count is zero, context can be
+ * NULL. The target must remain alive until end.
  * begin returns INVALID without opening a pair on invalid/nested calls.
  * end returns INVALID on image snapshot allocation failure after purging; the
  * caller must repaint the full committed range directly in that rare case.

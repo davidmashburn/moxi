@@ -80,7 +80,11 @@ int32_t moxi_bench_unused_import_paths(intptr_t context) {
 typedef enum { LayoutSpread, LayoutDense, LayoutEdges, LayoutEdgeGroups } Layout;
 typedef enum { StreamHistory, StreamBase } Stream;
 typedef enum { PaintFull, PaintCache } Paint;
-enum { CanvasWidth = 1024, CanvasHeight = 768, MaxPoints = 32, BlockMarks = 256,
+static unsigned CanvasWidth = 1024, CanvasHeight = 768;
+static int bucket_fixture;
+static CGContextRef split_target;
+static uint64_t split_count, split_completed;
+enum { MaxPoints = 32, BlockMarks = 256,
        MaximumMarks = 1000000, EraseSetBytes = (MaximumMarks+7)/8 };
 static uint64_t mark_count = 10000, record_cursor, source_bytes, generation_ns;
 static unsigned vertices = 2, pixel_scale = 1;
@@ -137,6 +141,7 @@ static void report(const char *operation, double ms, uint64_t frames, uint64_t p
     MoxiInkCacheStats cache = moxi_ink_cache_stats(ink_cache);
     cache.reserved_bytes += moxi_ink_cache_stats(active_ink_cache).reserved_bytes;
     cache.reserved_bytes += moxi_ink_cache_stats(upper_cache).reserved_bytes;
+    cache.reserved_bytes += moxi_ink_cache_stats(surfaces.slots[MOXI_INK_SPLIT]).reserved_bytes;
     assert(cache.reserved_bytes <= UINT64_C(96)*1024*1024);
     printf("%" PRIu64 ",%s,%u,%s,%u,%s,%.6f,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%ld,%" PRIu64 ",%" PRIu64 "\n",
            mark_count, layout_name, vertices, stream_name, pixel_scale, operation, ms, frames,
@@ -157,7 +162,25 @@ static void put64(uint8_t *p, uint64_t value) { for (unsigned i=0;i<8;i++) p[i]=
 static void put_double(uint8_t *p, double value) { uint64_t bits; memcpy(&bits,&value,8); put64(p,bits); }
 static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24; }
 static double get_double(const uint8_t *p) { double d; memcpy(&d,p,8); return d; }
+// Four busy ranges around five dividers on the half-opacity middle layer.
+// Keep strokes outside the box selection, with at most four per cell.
+static void bucket_point(uint64_t mark, unsigned point, double *x, double *y, double *width) {
+    const uint64_t first = (mark_count - 5) / 2;
+    if (mark >= first && mark < first + 5) {
+        unsigned line = (unsigned)(mark - first);
+        *x = line < 2 ? (point ? 800 : 224) : 256 + (line - 2)*256;
+        *y = line < 2 ? 220 + line*200 : (point ? 450 : 190);
+        *width = 6;
+    } else {
+        unsigned row = (mark/240)%70;
+        *x = 20 + mark%240*4 + point*2;
+        *y = row < 35 ? 20 + row*3 : 510 + (row-35)*3;
+        *width = 1;
+    }
+}
+
 static void point_for(uint64_t mark, unsigned point, double *x, double *y, double *width) {
+    if (bucket_fixture) { bucket_point(mark,point,x,y,width); return; }
     /* Every mark is independently allocated; no repeating path object alias. */
     uint64_t mixed = mark*UINT64_C(6364136223846793005)+UINT64_C(1442695040888963407);
     double u=(double)((mixed>>17)&0xffffff)/16777216.0;
@@ -185,7 +208,7 @@ static void emit_mark(uint8_t *out, uint64_t mark) {
 int32_t moxi_host_recovery_next(void) {
     if (!record_cursor) return 32;
     if (stream == StreamHistory) return record_cursor <= mark_count ? (int32_t)mark_size() : 0;
-    if (record_cursor == 1) return upper_fixture ? 15 : 9;
+    if (record_cursor == 1) return bucket_fixture ? 13 : upper_fixture ? 15 : 9;
     uint64_t first=(record_cursor-2)*BlockMarks;
     if (first >= mark_count) return 0;
     uint64_t n=mark_count-first < BlockMarks ? mark_count-first : BlockMarks;
@@ -199,9 +222,10 @@ int32_t moxi_host_recovery_read(void *bytes, int32_t size) {
         put_double(out+16,1024); put_double(out+24,640);
     } else if (stream == StreamHistory) emit_mark(out,record_cursor-1);
     else if (record_cursor == 1) {
-        memset(out,0,size); out[0]=8; out[1]=upper_fixture ? 4 : 1;
-        out[2]=upper_fixture ? 1 : 0; put32(out+3,(uint32_t)mark_count);
+        memset(out,0,size); out[0]=8; out[1]=bucket_fixture ? 3 : upper_fixture ? 4 : 1;
+        out[2]=(upper_fixture || bucket_fixture) ? 1 : 0; put32(out+3,(uint32_t)mark_count);
         for (unsigned i=0;i<out[1];i++) { out[7+i*2]=1; out[8+i*2]=i==3 ? 50 : 100; }
+        if (bucket_fixture) out[10]=50;
     } else {
         uint64_t first=(record_cursor-2)*BlockMarks;
         unsigned n=(unsigned)(mark_count-first < BlockMarks ? mark_count-first : BlockMarks);
@@ -211,6 +235,10 @@ int32_t moxi_host_recovery_read(void *bytes, int32_t size) {
             if (upper_fixture) {
                 uint64_t bucket=(first+i)*10/mark_count;
                 out[0]=bucket==0 ? 0 : bucket==1 ? 1 : bucket<6 ? 2 : 3;
+            }
+            if (bucket_fixture) {
+                uint64_t n=(mark_count-5)/4;
+                out[0]=first+i<n ? 0 : first+i<mark_count-n ? 1 : 2;
             }
             emit_mark(out+24,first+i);
             out+=24+mark_size();
@@ -419,6 +447,34 @@ int32_t moxi_host_end_active_ink_layer(uint64_t completed) {
     }
     return 1;
 }
+int64_t moxi_host_begin_split_ink_layer(uint64_t epoch,uint64_t count) {
+    assert(!active_open && !cache_open && in_group);
+    if (skip_loading_paint) return (int64_t)count;
+    if (!draw_pixels || paint_mode == PaintFull) return -1;
+    MoxiInkCache *cache = moxi_ink_surface(&surfaces,MOXI_INK_SPLIT,
+        CanvasWidth,CanvasHeight,pixel_scale,epoch);
+    if (!cache) return -1;
+    MoxiInkCacheUpdate update;
+    MoxiInkCacheResult result = moxi_ink_cache_begin(cache,current,
+        CanvasWidth,CanvasHeight,pixel_scale,epoch,count,&update);
+    assert(result != MOXI_INK_CACHE_INVALID);
+    if (result == MOXI_INK_CACHE_BYPASS) {
+        moxi_ink_cache_end(cache);
+        return -1;
+    }
+    split_count=count;
+    split_target=current;
+    if (update.count) current=update.context;
+    return (int64_t)(count-update.count);
+}
+int32_t moxi_host_end_split_ink_layer(uint64_t completed) {
+    if (skip_loading_paint) return 1;
+    assert(split_target && completed<=split_count);
+    current=split_target;
+    split_target=NULL;
+    split_completed=completed;
+    return moxi_ink_cache_end_prefix(surfaces.slots[MOXI_INK_SPLIT],completed) != MOXI_INK_CACHE_INVALID;
+}
 int64_t moxi_host_begin_upper_ink_layer(uint64_t epoch,uint64_t count) {
     assert(!active_open && !cache_open && in_group<=2);
     if (skip_loading_paint) return (int64_t)count;
@@ -457,6 +513,7 @@ static double run_frame(void) {
             CGContextTranslateCTM(target,0,CanvasHeight*pixel_scale);
             CGContextScaleCTM(target,pixel_scale,-(double)pixel_scale);
         }
+        split_count=split_completed=0;
         upper_count=upper_completed=active_count=active_completed=0;
         frame_requests_more=moxi_app_frame(CanvasWidth,CanvasHeight,0,0,1.f/60);
         if (draw_pixels) {
@@ -515,14 +572,15 @@ static void save_preview(const char *label) {
     assert(fclose(file)==0);
 }
 /* Compare this same live app state with all cache hooks bypassed. */
-static uint64_t check_scene(const char *label) {
+static void check_bucket_cells(int red);
+static uint64_t compare_scene(const char *label, int expected_red) {
     char operation[96];
     double first=run_frame();
     if (!strcmp(label,"lift")) assert(frame_discs > 0 && frame_discs < 400);
     snprintf(operation,sizeof operation,"%s_first",label);
     report(operation,first,1,frame_paths,frame_discs);
     uint64_t start=now_ns(),frames=0,before_paths=total_paths,before_discs=total_discs;
-    while (host_completed < host_count || active_completed < active_count || upper_completed < upper_count) {
+    while (host_completed < host_count || active_completed < active_count || upper_completed < upper_count || split_completed < split_count) {
         assert(frame_requests_more && frames < 100000);
         run_frame();frames++;
     }
@@ -532,6 +590,7 @@ static uint64_t check_scene(const char *label) {
         double elapsed=run_frame(); snprintf(operation,sizeof operation,"%s_hit",label);
         report(operation,elapsed,1,frame_paths,frame_discs);
     }
+    if (expected_red) check_bucket_cells(expected_red);
     size_t bytes=CGBitmapContextGetBytesPerRow(target)*CGBitmapContextGetHeight(target);
     uint8_t *cached=malloc(bytes); assert(cached);
     memcpy(cached,CGBitmapContextGetData(target),bytes);
@@ -552,6 +611,68 @@ static uint64_t check_scene(const char *label) {
     free(cached);paint_mode=PaintCache;
     return cached_hash;
 }
+static uint64_t check_scene(const char *label) {
+    return compare_scene(label,0);
+}
+
+// Probe both cells after compositing the half-opacity preview onto white.
+static void check_bucket_cells(int red) {
+    const uint8_t *base=CGBitmapContextGetData(target);
+    size_t row=CGBitmapContextGetBytesPerRow(target);
+    for (unsigned x=300;x<600;x+=230) {
+        const uint8_t *pixel=base+(CanvasHeight-600)*pixel_scale*row+x*pixel_scale*4;
+        assert(abs(pixel[0]-red) <= 1);
+        if (red==255) assert(pixel[0]==255 && pixel[1]==255 && pixel[2]==255);
+    }
+}
+
+static void bucket_scenario(void) {
+    enum { Edit = 107, Box = 152, Bucket = 513, Red = 517, Gold = 518, Cancel = 522 };
+    skip_loading_paint=0;
+    run_frame();
+    action(Edit);
+    action(Box);
+    sample(MOXI_INK_BEGIN,1,145,480,.7f);
+    sample(MOXI_INK_END,2,690,735,.7f);
+    uint64_t frames=0;
+    do {
+        assert(++frames<10000);
+        run_frame();
+    } while (frame_requests_more);
+    action(Bucket);
+    run_frame();
+    while (frame_requests_more) {
+        assert(++frames<10000);
+        run_frame();
+    }
+    uint64_t n=(mark_count-5)/4;
+    assert(host_count==n && active_count==n+5 && upper_count==n && split_count==n);
+    for (unsigned i=0;i<MOXI_INK_SURFACE_COUNT;++i)
+        assert(moxi_ink_cache_stats(surfaces.slots[i]).committed_count >= (mark_count-5)/4);
+    for (int i=0;i<2;++i) {
+        action(i ? Gold : Red);
+        sample(MOXI_INK_BEGIN,3+i*2,175,600,.7f);
+        sample(MOXI_INK_END,4+i*2,655,600,.7f);
+        double elapsed=run_frame();
+        report(i ? "bucket_gold" : "bucket_red",elapsed,1,frame_paths,frame_discs);
+        assert(!frame_requests_more && frame_paths==2 && !frame_discs);
+        check_bucket_cells(i ? 243 : 233);
+    }
+    compare_scene("bucket_warm",243);
+    moxi_ink_surfaces_pressure(&surfaces);
+    compare_scene("bucket_warning",243);
+    assert(!moxi_ink_cache_stats(surfaces.slots[MOXI_INK_SPLIT]).reserved_bytes);
+    check_bucket_cells(243);
+    action(Red);
+    sample(MOXI_INK_BEGIN,7,175,600,.7f);
+    sample(MOXI_INK_END,8,655,600,.7f);
+    compare_scene("bucket_recolor",233);
+    check_bucket_cells(233);
+    action(Cancel);
+    compare_scene("bucket_cancel",255);
+    check_bucket_cells(255);
+}
+
 static void predicted_sample(uint64_t id,float x,float y,float pressure) {
     MoxiInkSample event={.sample_id=id,.timestamp=100+id/240.,.pointer_id=42,.phase=MOXI_INK_UPDATE,
         .x=x,.y=y,.pressure=pressure,.altitude=1,
@@ -930,7 +1051,7 @@ int main(int argc,const char *argv[]) {
     @autoreleasepool {
         if(argc==4 && !strcmp(argv[1],"geometry"))return geometry_probe((unsigned)strtoul(argv[2],NULL,10),argv[3]);
         if (argc != 8 && argc != 9) {
-            fprintf(stderr,"usage: %s MARKS spread|dense|edges|edgegroups POINTS history|base SCALE pixels|count OUTPUT_DIR [queries|opacity|upper|long|long-opacity|stroke-limit|match|recent|fixture|translucent|translucent-bypass]\n",argv[0]); return 2;
+            fprintf(stderr,"usage: %s MARKS spread|dense|edges|edgegroups POINTS history|base SCALE pixels|count OUTPUT_DIR [queries|opacity|upper|long|long-opacity|stroke-limit|match|recent|fixture|bucket|translucent|translucent-bypass]\n",argv[0]); return 2;
         }
         mark_count=strtoull(argv[1],NULL,10); assert(mark_count <= MaximumMarks);
         output_directory=argv[7];
@@ -941,6 +1062,12 @@ int main(int argc,const char *argv[]) {
         pixel_scale=(unsigned)strtoul(argv[5],NULL,10); assert(pixel_scale == 1 || pixel_scale == 2);
         draw_pixels=!strcmp(argv[6],"pixels");
         if(argc==9 && !strcmp(argv[8],"fixture"))return write_fixture();
+        bucket_fixture=argc==9 && !strcmp(argv[8],"bucket");
+        if (bucket_fixture) {
+            assert(draw_pixels && stream==StreamBase && vertices==2 && pixel_scale==2);
+            assert(mark_count>=4005 && mark_count<=64005 && (mark_count-5)%4==0);
+            CanvasWidth=834; CanvasHeight=1210;
+        }
         upper_fixture=argc==9 && !strcmp(argv[8],"upper");
         assert(!upper_fixture || stream==StreamBase);
         uniform_source=argc==9 && !strcmp(argv[8],"uniform");
@@ -965,6 +1092,13 @@ int main(int argc,const char *argv[]) {
         report("replay_max_frame",max_loading_ms,1,frame_paths,frame_discs);
         report("source_generation",generation_ns/1e6,record_cursor,source_bytes,0);
         int queries_only=argc == 9 && !strcmp(argv[8],"queries");
+        if (bucket_fixture) {
+            bucket_scenario();
+            moxi_app_destroy();
+            if(path)CGPathRelease(path);
+            moxi_ink_surfaces_destroy(&surfaces);CGContextRelease(target);
+            return 0;
+        }
         if(argc==9 && !strcmp(argv[8],"recent")) {
             assert(draw_pixels && stream==StreamBase && mark_count>=1024 && mark_count<=MaximumMarks-4);
             recent_scenario();
