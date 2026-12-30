@@ -237,6 +237,42 @@ def feathered_fill() raises:
                 oval.inverted = False
 
 
+def compare_rows() raises:
+    # Match individual paint calls even at partial opacity, with a partial
+    # final tile, preserved hidden RGB, and barely visible source alpha.
+    for locked in [False,True]:
+        for source in [UInt32(0xE16ABA01),UInt32(0x617DB483),UInt32(0x7640FEFF)]:
+            var a = PixelPlane(83,35,8*TILE_BYTES)
+            var b = PixelPlane(83,35,8*TILE_BYTES)
+            a.begin()
+            b.begin()
+            for y in range(35):
+                for x in range(83):
+                    var color = UInt32(0x90827300) | UInt32((x+y*19)%256)
+                    a.put(x,y,color)
+                    b.put(x,y,color)
+            assert a.commit() and b.commit()
+            var oval = PixelMarquee(32.25,-5,86.8,39,True,False,11)
+            a.begin(alpha_locked=locked,selection=oval)
+            b.begin(alpha_locked=locked,selection=oval)
+            var fill = PixelFlood(a,66,16,source,255)
+            while not fill.advance(a,1):
+                pass
+            var scratch = List[UInt32](length=64,fill=0)
+            for y in range(35):
+                for x in range(83):
+                    b.paint(x,y,source)
+                    assert a.sample(x,y) == b.sample(x,y)
+            b.cancel()
+            b.begin(alpha_locked=locked,selection=oval)
+            for y in range(35):
+                b.paint_row_once(0,y,~UInt64(0),source,scratch)
+                b.paint_row_once(64,y,(UInt64(1)<<19)-1,source,scratch)
+                for x in range(83):
+                    assert a.sample(x,y) == b.sample(x,y)
+            assert a.commit() == b.commit()
+
+
 def main() raises:
     for rows in [1,7,64,1024]:
         reference(131,139,rows)
@@ -246,5 +282,6 @@ def main() raises:
     limits()
     selected_fill()
     feathered_fill()
+    compare_rows()
     threshold()
     print("Contiguous pixel fill, tolerance, locked alpha, memory limits and undo passed")
