@@ -1,5 +1,6 @@
 from std.collections import List
 from moxi.pixel_adjustment import PixelAdjustment, BRIGHTNESS, CONTRAST, GRAYSCALE, NEGATIVE, CLEAR
+import moxi.pixel_levels as levels
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE, TILE_BYTES
@@ -215,9 +216,56 @@ def neighborhoods() raises:
     assert huge.sample(63,63) == 0xFFFFFFFF and not huge.sample(64,64)
 
 
+def ranges() raises:
+    var plane = PixelPlane(65,1,12*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x204080FF)
+    plane.put(1,0,0x20408000)
+    plane.put(63,0,0x0040FF80)
+    plane.put(64,0,0xFF8040FF)
+    assert plane.commit()
+    plane.begin()
+    var spec = levels.PixelLevels()
+    var identity = PixelAdjustment(plane,adjust.LEVELS,0,spec)
+    assert identity.advance(plane,2) and not plane.commit()
+    spec[levels.RED] = levels.LevelRange(32,192)
+    spec[levels.GREEN] = levels.LevelRange(gamma=200)
+    spec[levels.BLUE] = levels.LevelRange(low=255,high=0)
+    plane.begin(alpha_locked=True)
+    var edit = PixelAdjustment(plane,adjust.LEVELS,0,spec)
+    assert not edit.advance(plane,1) and edit.advance(plane,1)
+    assert plane.sample(0,0) == 0x00807FFF
+    assert plane.sample(1,0) == 0x20408000
+    assert plane.sample(63,0) == 0x00800080
+    assert plane.sample(64,0) == 0xFFB5BFFF
+    assert plane.commit() and plane.undo() and plane.redo() and plane.undo()
+    # Apply the master after the individual channels, keeping fractional
+    # intermediates through a steep contrast stretch.
+    spec[levels.RGB] = levels.LevelRange(127,128,100,10,210)
+    plane.begin(selection=PixelMarquee(0,0,0.5,1,False,False))
+    edit = PixelAdjustment(plane,adjust.LEVELS,0,spec)
+    assert edit.advance(plane,2)
+    # sqrt(64*255) = 127.74975, mapping to 160 before 128/255 coverage.
+    assert plane.sample(0,0) == 0x157045FF
+    assert plane.sample(63,0) == 0x0040FF80
+    plane.cancel()
+    assert plane.can_redo()
+    for invalid in [levels.LevelRange(-1),levels.LevelRange(2,2),levels.LevelRange(2,1),
+                    levels.LevelRange(0,256),levels.LevelRange(gamma=9),levels.LevelRange(gamma=1001),
+                    levels.LevelRange(low=-1),levels.LevelRange(high=256)]:
+        spec[levels.GREEN] = invalid
+        var rejected = False
+        try:
+            _ = PixelAdjustment(plane,adjust.LEVELS,0,spec)
+        except:
+            rejected = True
+        assert rejected
+
+
 def main() raises:
+    ranges()
     colors()
     adjustments()
     neighborhoods()
     sparse()
-    print("Sparse color adjustments, blur, sharpen, edge coverage, alpha lock, rollback and history passed")
+    print("Sparse color adjustments, levels, blur, sharpen, edge coverage, alpha lock, rollback and history passed")

@@ -1,6 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
 from .hsl import adjust_rgb
+from .pixel_levels import PixelLevels
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
 from .pixel_tone import luma
 from .pixel_tiles import PixelPlane, TILE_SIDE
@@ -16,7 +17,8 @@ comptime SATURATION = 6
 comptime THRESHOLD = 7
 comptime BLUR = 8
 comptime SHARPEN = 9
-comptime COUNT = SHARPEN+1
+comptime LEVELS = SHARPEN+1
+comptime COUNT = LEVELS+1
 
 
 def minimum(kind: Int) -> Int:
@@ -26,6 +28,8 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
+    if kind == LEVELS:
+        return 0
     if kind == BLUR:
         return MAX_RADIUS
     if kind == SHARPEN:
@@ -34,6 +38,8 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
+    if kind == LEVELS:
+        return 0
     if kind == HUE:
         return 60
     if kind == THRESHOLD:
@@ -59,22 +65,28 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var levels: PixelLevels
     var _window: Optional[BoxFilter]
     var _curve: List[Int]
     var _keys: List[Int]
     var _next: Int
     var _row: List[UInt32]
 
-    def __init__(out self, plane: PixelPlane, kind: Int, amount: Int) raises:
+    def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
+                 levels: PixelLevels = PixelLevels()) raises:
         if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         self.kind = kind
         self.amount = amount
+        self.levels = levels
         self._keys = plane.stored_keys()
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
-        self._curve = List[Int](capacity=256)
+        self._curve = List[Int](capacity=768 if kind == LEVELS else 256)
         self._window = None
+        if kind == LEVELS:
+            levels.append_curves(self._curve)
+            return
         if kind == BLUR or kind == SHARPEN:
             if amount:
                 self._window = BoxFilter(amount,0) if kind == BLUR else BoxFilter(SHARPEN_RADIUS,amount)
@@ -108,7 +120,7 @@ struct PixelAdjustment(Movable):
         comptime for c in range(3):
             var shift = UInt32(8+8*c)
             var before = Int((old >> shift) & 255)
-            var after = self._curve[before]
+            var after = self._curve[before+(256*c if self.kind == LEVELS else 0)]
             if self.kind == GRAYSCALE:
                 after = (before*(100-self.amount)+gray*self.amount+50)//100
             elif self.kind == THRESHOLD:

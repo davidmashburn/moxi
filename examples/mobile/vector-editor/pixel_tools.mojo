@@ -1,6 +1,8 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
+import moxi.pixel_levels as levels
+import level_tools
 import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
@@ -130,7 +132,7 @@ def adjustment_label(kind: Int) -> String:
             else "Grayscale" if kind == adjust.GRAYSCALE else "Invert RGB" if kind == adjust.NEGATIVE
             else "Clear" if kind == adjust.CLEAR else "Hue" if kind == adjust.HUE
             else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
-            else "Blur" if kind == adjust.BLUR else "Sharpen")
+            else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN else "Levels")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
@@ -146,6 +148,7 @@ struct PixelJob(Movable):
     var extraction: Optional[pixel_wire.SelectionCopy]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
+    var level_channel: Int
     var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
 
@@ -160,6 +163,7 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.level_channel = levels.RGB
 
     def __init__(out self, book: Studio) raises:
         self.trim = None
@@ -170,6 +174,7 @@ struct PixelJob(Movable):
                                              adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
         self.ready = False
         self.writer = None
+        self.level_channel = levels.RGB
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
         self.trim = None
@@ -179,6 +184,7 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.level_channel = levels.RGB
 
     def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
         ref layer = book.layers[book.pixel_target]
@@ -200,6 +206,7 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.level_channel = levels.RGB
         if self.turn and not self.preview_origin(layer.origin).valid():
             raise Error("Move this layer closer to the page first")
 
@@ -231,7 +238,8 @@ struct PixelJob(Movable):
             return "Saving fill…" if self.writer else "Filling…"
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
-                      adjustment_label(effect.kind)," ",adjustment_amount(effect))
+                      adjustment_label(effect.kind)," ",
+                      level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
         if not self.effect or self.writer:
@@ -243,7 +251,15 @@ struct PixelJob(Movable):
                 self.writer = pixel_wire.PatchWriter(book)
                 self.ready = False
             return
-        if id == STRENGTH:
+        var spec = self.effect.value().levels
+        if kind == adjust.LEVELS and level_tools.CHANNEL <= Int(id) < level_tools.RESET:
+            self.level_channel = Int(id)-level_tools.CHANNEL
+            return
+        if kind == adjust.LEVELS and level_tools.RESET <= Int(id) <= level_tools.HIGH:
+            if not level_tools.change(spec,self.level_channel,id,value):
+                return
+            amount = 0
+        elif id == STRENGTH and kind != adjust.LEVELS:
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
         elif EFFECT <= Int(id) < EFFECT+adjust.COUNT:
@@ -253,15 +269,17 @@ struct PixelJob(Movable):
             if kind == adjust.CLEAR and book.layers[book.current_layer].style.alpha_locked:
                 return
             amount = adjust.default_amount(kind)
+            self.level_channel = levels.RGB
+            spec = levels.PixelLevels()
         else:
             return
-        if amount == self.effect.value().amount and kind == self.effect.value().kind:
+        if kind != adjust.LEVELS and amount == self.effect.value().amount and kind == self.effect.value().kind:
             return
         # Slider changes always start from the same original samples.
         book.cancel_pixels()
         book.begin_pixels(book.current_layer,region)
         self.ready = False
-        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],kind,amount)
+        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],kind,amount,spec)
 
     def advance(mut self, mut book: Studio, mut journal: Recovery, budget: Int) raises -> Bool:
         if self.ready:
@@ -305,25 +323,29 @@ struct PixelJob(Movable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var columns = 5 if rail >= 436 else 4
-        var rows = (adjust.COUNT+columns-1)//columns
-        var height = Float32(52+50*rows)
-        h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
-        ref effect = self.effect.value()
-        for i in range(adjust.COUNT):
-            var id = Int32(EFFECT+i)
-            var selected = effect.kind == i
-            var row = i//columns
-            var span = (rail+4)/Float32(min(columns,adjust.COUNT-row*columns))
-            h.button(id,left+Float32(i%columns)*span,bottom-height+8+Float32(row)*50,span-4,44,
-                     adjustment_label(i),"",h.STYLE_TOOL,accent if selected else panel,
-                     chrome if selected else paper,14)
-            h.control_state(id,not self.writer and not (i == adjust.CLEAR and locked),selected)
-        var low = adjust.minimum(effect.kind)
-        var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
-        h.text(4,left+6,bottom-44,60,44,adjustment_amount(effect),14,color=paper)
-        h.slider(STRENGTH,left+66,bottom-44,rail-66,44,"Adjustment amount",value,accent,panel)
-        h.control_state(STRENGTH,not self.writer,False)
+        if self.effect.value().kind == adjust.LEVELS:
+            level_tools.controls(self.effect.value().levels,self.level_channel,not self.writer,
+                                 left,bottom,rail,chrome,panel,paper,accent)
+        else:
+            var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
+            var rows = (adjust.COUNT+columns-1)//columns
+            var height = Float32(52+50*rows)
+            h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+            ref effect = self.effect.value()
+            for i in range(adjust.COUNT):
+                var id = Int32(EFFECT+i)
+                var selected = effect.kind == i
+                var row = i//columns
+                var span = (rail+4)/Float32(min(columns,adjust.COUNT-row*columns))
+                h.button(id,left+Float32(i%columns)*span,bottom-height+8+Float32(row)*50,span-4,44,
+                         adjustment_label(i),"",h.STYLE_TOOL,accent if selected else panel,
+                         chrome if selected else paper,14)
+                h.control_state(id,not self.writer and not (i == adjust.CLEAR and locked),selected)
+            var low = adjust.minimum(effect.kind)
+            var value = Float32(effect.amount-low)/Float32(adjust.maximum(effect.kind)-low)
+            h.text(4,left+6,bottom-44,60,44,adjustment_amount(effect),14,color=paper)
+            h.slider(STRENGTH,left+66,bottom-44,rail-66,44,"Adjustment amount",value,accent,panel)
+            h.control_state(STRENGTH,not self.writer,False)
         h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
