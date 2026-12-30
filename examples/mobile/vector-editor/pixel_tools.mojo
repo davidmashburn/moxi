@@ -263,8 +263,6 @@ struct PixelJob(Movable):
         if masks.FROM_SELECTION <= Int(command) <= masks.INVERT:
             self.mask = masks.MaskJob(book,command,region)
             return
-        if source.mask.present():
-            raise Error("Remove the layer mask before transforming")
         if command == TRIM:
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
@@ -980,8 +978,6 @@ struct PixelTools(Movable):
             h.control_state(APPLY_TURN,job.ready and Bool(job.turn),False)
             if job.scale:
                 return
-        elif book.planes[book.layers[book.current_layer].plane].mask.present():
-            h.text(2,left,bottom-44,rail,44,"Remove the mask to transform · Drag to move",14,color=paper)
         else:
             var active = self.marquee.region.active()
             var last = turns.RIGHT if active and not self.marquee.region.can_crop() else turns.CROP

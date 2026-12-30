@@ -212,11 +212,14 @@ the selection. Enable the mask and unlock alpha first. **Discard** removes
 the mask and reveals the original pixels. Undo restores both the mask
 and the previous pixels in one step for either command.
 
-You can move a masked layer. Apply or discard the mask before flipping,
-rotating, trimming, cropping or scaling. Duplicates and selection copies
-keep their own mask. The mask uses the
-same tile sizes and 4 MiB limit as selections and counts toward the drawing's
-pixel budget, including past versions retained for Undo.
+Use **Move layer** to flip, rotate, crop or scale the pixels and their
+mask together. The mask stays aligned even while disabled. **Trim** uses
+the visible pixels, so disable the mask first to include pixels it hides.
+Cancel leaves both unchanged. Undo restores both in one step.
+
+Duplicates and selection copies keep their own mask. Masks use the same
+tile sizes and 4 MiB limit as selections. The drawing’s pixel budget
+includes masks and past versions retained for Undo.
 
 With a selection active, choose **Copy to layer** beside **Deselect**
 (the overlapping squares on a small screen). The copy appears on top,
