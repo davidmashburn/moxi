@@ -528,6 +528,19 @@ def exercise(page, args):
         return Math.abs(c.getImageData(460,360,1,1).data[0]-243)<=1 &&
                Math.abs(c.getImageData(460,310,1,1).data[0]-145)<=1
     }""")
+    for name in ("Same","Swatches","Store","1","Back","Blue"):
+        button(name).click()
+    page.mouse.click(460,360)
+    page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
+        .getImageData(460,360,1,1).data[0] < 160""")
+    gold = "Swatch 1 · RGB 230, 157, 35"
+    for name in ("Swatches",gold,"Swatches","Clear",gold,"Back"):
+        button(name).click()
+    page.mouse.click(460,360)
+    page.wait_for_function("""() => Math.abs(document.querySelector('canvas').getContext('2d')
+        .getImageData(460,360,1,1).data[0]-243)<=1""")
+    counts()
+    assert page.evaluate("gridPaints + gridClears") == 0
     for missing,amount in ((True,2*total),(False,total)):
         page.evaluate("v => { window.noSplit=v; gridPaints=0; }",missing)
         button("Blue" if missing else "Red").click()

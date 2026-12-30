@@ -1134,10 +1134,13 @@ struct App(h.HostedApp):
         if self.bucket:
             ref draft = self.bucket.value()[]
             draft.controls(left,bottom,rail,CHROME,PANEL,PAPER,ACCENT,self.journal.writable())
+            if draft.library:
+                h.end()
+                return keep_loading or exporting or self.pending_total > 0
             var gap = (rail+4)/6
             for i in range(SWATCH_COUNT):
                 var x = left+gap*Float32(i)+(gap-48)/2
-                var selected = draft.color == pigment(i)
+                var selected = not draft.removing and draft.color == pigment(i)
                 if selected or not i:
                     h.rect(x-2,bottom-46,48,48,18,PAPER if selected else 0x767F98FF)
                 h.button(Int32(bk.FIRST+i),x,bottom-44,44,44,color_name(i),"",
@@ -3366,6 +3369,9 @@ struct App(h.HostedApp):
         self.apply_mix(upper,lower,op,0)
 
     def bucket_action(mut self, id: Int, x: Float32):
+        if self.bucket.value()[].library:
+            self.bucket.value()[].swatch_action(id)
+            return
         if id == bk.CANCEL:
             self.bucket = None
             self.layer_epoch += 1
@@ -3373,11 +3379,18 @@ struct App(h.HostedApp):
         ref draft = self.bucket.value()[]
         if draft.active:
             return
-        if bk.FIRST <= id < bk.CUSTOM:
-            draft.color = pigment(id-bk.FIRST)
+        if id == sw.SHOW:
+            draft.removing = False
+            draft.library = sw.Swatches()
+        elif id == bk.SAME:
+            draft.same = not draft.same
+        elif bk.FIRST <= id < bk.CUSTOM:
+            draft.choose(pigment(id-bk.FIRST))
+            return
         elif id == bk.CUSTOM and x >= 0 and x <= 16777215:
             draft.custom = (UInt32(x) << 8) | 255
-            draft.color = draft.custom
+            draft.choose(draft.custom)
+            return
         elif bk.GAPS <= id < bk.GAPS_END:
             var distance = bk.gap(id-bk.GAPS)
             try:
@@ -3387,8 +3400,9 @@ struct App(h.HostedApp):
                 draft.title = "Cannot bridge these gaps"
                 return
         elif id == bk.REMOVE:
-            draft.color = 0
+            draft.removing = not draft.removing
         elif id == bk.RESET:
+            self.batch_dirty = True
             draft.tool.colors = List[UInt32](length=len(draft.tool.colors),fill=0)
             draft.tool.batch = Studio()
         elif id == bk.APPLY and len(draft.tool.batch.marks) and self.journal.writable():
@@ -3412,7 +3426,6 @@ struct App(h.HostedApp):
             except:
                 self.bucket.value()[].title = "Unable to add fills"
             return
-        self.batch_dirty = True
         draft.refresh()
 
     def builder_action(mut self, id: Int):

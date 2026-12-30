@@ -1,7 +1,7 @@
 """Color selected line art without modifying the strokes that define it."""
 from moxi_vector.cells import Boundaries, Cells
 from moxi_vector.faces import Faces
-from moxi_vector.studio import Studio, BEHIND_IMAGES
+from moxi_vector.studio import Studio, BEHIND_IMAGES, RGB_MASK
 from moxi_vector.visibility import paint_position
 from moxi_vector.stacking import STACK_LIMIT
 from moxi_vector.cell_fit import BoundaryFit
@@ -31,6 +31,19 @@ def boundaries(book: Studio, slots: List[Int], scale: Float64) raises -> Boundar
 struct FillPreview(Movable):
     var colors: List[UInt32]
     var batch: Studio
+
+
+def matching(colors: List[UInt32], hits: UInt64) -> UInt64:
+    """Group only occupied areas. Equal RGB counts even at different opacity."""
+    var result: UInt64 = 0
+    for i in range(len(colors)):
+        var bit = Faces.bit(i)
+        if not colors[i] or not (hits & bit) or result & bit:
+            continue
+        for j in range(len(colors)):
+            if colors[j] and (colors[j] & RGB_MASK) == (colors[i] & RGB_MASK):
+                result |= Faces.bit(j)
+    return result
 
 
 struct Bucket(Movable):
@@ -72,18 +85,25 @@ struct Bucket(Movable):
         self.colors = List[UInt32](length=len(graph.loops),fill=0)
         self.graph = graph^
 
-    def paint(mut self, x: Float64, y: Float64, color: UInt32) raises -> Bool:
+    def paint(mut self, x: Float64, y: Float64, color: UInt32, same: Bool = False) raises -> Bool:
         if self.fit.uncertain(x,y):
             raise Error("Tap farther inside")
         var cell = self.graph.hit(x,y)
         if cell < 0:
             return False
         var prior = Optional[FillPreview]()
-        _ = self.stage(Faces.bit(cell),color,prior)
+        if same and not self.colors[cell]:
+            raise Error("Tap a painted area")
+        _ = self.stage(Faces.bit(cell),color,prior,same)
         return True
 
-    def stage(mut self, mask: UInt64, color: UInt32, mut prior: Optional[FillPreview]) raises -> Bool:
+    def stage(mut self, var mask: UInt64, color: UInt32, mut prior: Optional[FillPreview],
+              same: Bool = False) raises -> Bool:
         """Build a complete replacement before moving anything out of the preview."""
+        if same:
+            # Use the original colors throughout a gesture, including after
+            # a replacement has merged two formerly distinct color groups.
+            mask = matching(prior.value().colors,mask) if prior else matching(self.colors,mask)
         var changed = False
         for i in range(len(self.colors)):
             if mask & Faces.bit(i) and self.colors[i] != color:

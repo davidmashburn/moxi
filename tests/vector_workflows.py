@@ -1724,6 +1724,66 @@ def exercise(page, args):
     assert export() == swept
     print("Passed sparse multi-cell sweeps, cancellation, recoloring, removal and editable recovery")
 
+    # Store custom paint through Bucket while Remove is selected. Use it
+    # on another drawing, without changing its separate custom well.
+    load(line_art(lines[:4]))
+    click("Edit","Box","Select all","Bucket")
+    button("Bucket color").fill("#8649a2")
+    click("Remove","Swatches","Store","10")
+    violet = "Swatch 10 · RGB 134, 73, 162"
+    expect(button(violet)).to_be_enabled()
+    click("Back")
+    expect(button("Remove")).to_have_attribute("aria-pressed","false")
+    click("Blue","Swatches","Store","11","Back","Cancel")
+    load(line_art(lines))
+    original = export()
+    click("Edit","Box","Select all","Bucket","Red")
+    drag(190,320,840,320)
+    button("Bucket color").fill("#0a8a37")
+    page.mouse.click(350,320)
+    click("Swatches")
+    expect(button("Apply")).to_be_hidden()
+    drag(190,320,840,320)
+    expect_red((245,320,209,211),(350,320,9,11),(620,320,209,211))
+    page.keyboard.press("Escape")
+    expect(button("Same")).to_be_enabled()
+    click("Swatches")
+    page.evaluate("""() => {
+        const key="moxi.preference.vector-editor.";
+        localStorage.setItem(key+"14",localStorage.getItem(key+"13"));
+    }""")
+    click("Swatch 11 · RGB 52, 99, 216")
+    expect(page.get_by_text("Swatch changed · Choose again",exact=True)).to_be_visible()
+    click("Clear","Swatch 11 · RGB 134, 73, 162",violet)
+    expect(button("Bucket color")).to_have_value("#0a8a37")
+    click("Same")
+    page.mouse.click(245,320)
+    expect_red((245,320,133,135),(350,320,9,11),(620,320,133,135))
+    capture("bucket-same")
+    click("Remove")
+    page.mouse.click(620,320)
+    expect_red((245,320,245,255),(350,320,9,11),(620,320,245,255))
+    click("Red")
+    page.mouse.click(245,320)
+    expect(page.get_by_text("Tap a painted area",exact=True)).to_be_visible()
+    click("Same")
+    for x in (245,620):
+        page.mouse.click(x,320)
+    click("Same","Swatches",violet)
+    drag(245,320,405,320)
+    expect_red((245,320,133,135),(350,320,133,135),(620,320,133,135))
+    click("Swatches","Clear",violet,"Back","Apply")
+    matched = export("bucket-same")
+    assert len(paths(matched)) == 9 and paths(matched)[3:] == paths(original)
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == matched
+    load(export(title=EDITABLE))
+    assert export() == matched
+    print("Passed saved Bucket paints, stale slot, Same, removal, multiple colors and recovery")
+
     # Keep a previous tap if the next sweep would overflow the preview.
     load(line_art(["M150 120H870","M150 490H870"]+[f"M{200+i*65} 80V540" for i in range(10)]))
     click("Edit","Box","Select all","Bucket","Blue")
@@ -1741,6 +1801,14 @@ def exercise(page, args):
     click("Edit","Box","All","Bucket","Red")
     drag(50,340,270,340)
     expect(page.get_by_text("Bucket · 3 / 8",exact=True)).to_be_visible()
+    for name in ("Colors","Same","Gaps off","Remove","Bucket color","Apply"):
+        expect(button(name)).to_be_in_viewport()
+        assert button(name).bounding_box()["width"] >= 44
+    click("Same","Colors")
+    capture("bucket-library-compact")
+    click("Back")
+    expect(button("Same")).to_have_attribute("aria-pressed","true")
+    click("Same")
     capture("bucket-sweep-compact")
     click("Apply")
     page.set_viewport_size(dict(width=1024,height=768))

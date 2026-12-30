@@ -152,10 +152,36 @@ def check_gesture(book: Studio, slots: List[Int]) raises:
     assert not w.active and not w.prior and len(w.tool.batch.marks) == 1
     assert not w.sample(InkSample(6,105,205),True,False,True,False)
     assert w.tool.colors[first] == RED
-    w.color = 0
+    w.removing = True
     assert not w.sample(InkSample(7,99,205),True,True,False,False)
     assert w.sample(InkSample(7,131,205),True,False,True,False)
     assert not w.prior and not len(w.tool.batch.marks)
+
+    # Two disconnected pairs. Same must ignore a blank and restore both
+    # groups when the pen takes over or the gesture is cancelled.
+    for x in [105,125]:
+        assert w.tool.paint(Float64(x),205,RED)
+        assert w.tool.paint(Float64(x),215,BLUE)
+    var saved = w.tool.colors.copy()
+    w.same = True
+    assert not w.sample(InkSample(8,115,215),False,True,False,False)
+    assert not w.sample(InkSample(8,115,215),False,False,True,False)
+    assert w.tool.colors == saved
+    assert not w.sample(InkSample(8,105,205),False,True,False,False)
+    assert w.sample(InkSample(8,105,215),False,False,False,False)
+    assert not len(w.tool.batch.marks)
+    assert w.sample(InkSample(9,125,205),True,True,False,False)
+    assert w.tool.colors == saved and len(w.tool.batch.marks) == 4
+    assert not w.sample(InkSample(8,105,215),False,False,True,False)
+    assert w.sample(InkSample(9,125,211),True,False,False,False)
+    assert not len(w.tool.batch.marks)
+    assert w.sample(InkSample(9,125,215),True,False,True,True)
+    assert w.tool.colors == saved and not w.prior
+    w.choose(BLUE)
+    assert not w.sample(InkSample(10,105,205),True,True,False,False)
+    assert w.sample(InkSample(10,105,205),True,False,True,False)
+    for i in range(len(saved)):
+        assert w.tool.colors[i] == (BLUE if saved[i] else 0)
 
 
 def time_sweep() raises:
@@ -201,6 +227,20 @@ def time_sweep() raises:
         swap(a,b)
     var query = (perf_counter_ns()-t)//100
     var payload = replica.encode(w.tool.batch,0,True,w.tool.first)
+    var original = w.color
+    w.same = True
+    var tap = InkSample(2,5,75)
+    t = perf_counter_ns()
+    for i in range(100):
+        w.choose(0xD24E39FF if i%2 == 0 else original)
+        assert not w.sample(tap,True,True,False,False)
+        assert w.sample(tap,True,False,True,False)
+        if not i:
+            for j in range(8):
+                assert w.tool.colors[w.tool.graph.hit(5+10*Float64(j),75)] == w.color
+    var replace = (perf_counter_ns()-t)//100
+    assert len(w.tool.batch.marks) == 8
+    assert payload == replica.encode(w.tool.batch,0,True,w.tool.first)
     var batch = Studio()
     swap(batch,w.tool.batch)
     t = perf_counter_ns()
@@ -212,7 +252,7 @@ def time_sweep() raises:
     book.redo()
     assert len(book.marks) == n+26 and book.marks[n+7].filled
     print(n,"older marks, 8 of 64 cells, ns: graph",graph,"query",query,"first preview",build,
-          "repeat",repeat,"lift",release,"publish",publish,"bytes",len(payload))
+          "repeat",repeat,"lift",release,"replace",replace,"publish",publish,"bytes",len(payload))
 
 
 def main() raises:

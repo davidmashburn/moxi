@@ -284,6 +284,16 @@ public final class AndroidPen extends Instrumentation {
                 check(Color.green(c)>220,"Canceled sweep left a pending fill");
             }
         }
+        click("Same");
+        click("Swatches");
+        click("Swatch 1",true);
+        event(PEN,MotionEvent.ACTION_DOWN,.35f,.48f,.8f,false);
+        event(PEN,MotionEvent.ACTION_UP,.35f,.48f,0,false);
+        view.draw(new Canvas(pixels));
+        for (float x : new float[]{.35f,.65f}) {
+            int c = pixels.getPixel((int)(width*x),(int)(height*.48f));
+            check(Color.blue(c)-Color.red(c)>80,"Same missed matching pane at "+x);
+        }
         click("Apply");
         click("Edit");
         click("Undo");
