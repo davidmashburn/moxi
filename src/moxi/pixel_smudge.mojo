@@ -1,6 +1,7 @@
 """A moving, pressure-sensitive pickup brush for one open pixel edit."""
 from std.math import abs, floor, isfinite, sqrt
 from .pixel_brush import MAX_DIAMETER
+from .pixel_lasso import MaskRow
 from .pixel_kernel import ColorSum, weighted
 from .pixel_tiles import MAX_SIDE, TILE_SIDE, PixelPlane
 
@@ -142,13 +143,15 @@ struct PixelSmudge(Movable):
                 var px = left+start
                 var n = min(last-start,TILE_SIDE-px%TILE_SIDE)
                 var locked = plane.preview_run(px,py,n,self._colors)
+                var selected = MaskRow(0)
+                var level = plane.paint_span(px,py,n,selected)
                 var changed = False
                 for i in range(n):
                     var index = row+start+i
                     if not self._mask[index]:
                         continue
                     ref carry = self._pickup[index]
-                    var selection = Int(plane.paint_coverage(px+i,py))
+                    var selection = level if level >= 0 else Int(selected[i])
                     if not selection:
                         carry = ColorSum(_EMPTY)
                         continue
