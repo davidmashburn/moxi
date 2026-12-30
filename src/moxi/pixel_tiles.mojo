@@ -633,13 +633,28 @@ struct PixelPlane(Movable):
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(colors) != TILE_SIDE):
             raise Error("Invalid layer row")
+        return self._read_run(x,y,TILE_SIDE,colors,False)
+
+    def preview_run(self, x: Int, y: Int, n: Int, mut colors: List[UInt32]) raises -> Bool:
+        """Read n samples including earlier dabs, returning the alpha lock."""
+        if (not self._editing or not self.contains(x,y) or n < 1 or n > len(colors)
+                or n > TILE_SIDE-x%TILE_SIDE or n > self.width-x):
+            raise Error("Invalid pixel preview run")
+        return self._read_run(x,y,n,colors,True)
+
+    def _read_run(self, x: Int, y: Int, n: Int, mut colors: List[UInt32], preview: Bool) raises -> Bool:
         var key, offset = _address(x,y)
-        if key in self._tiles:
+        var index = self._index.get(key,-1) if preview else -1
+        if index >= 0:
+            ref pending = self._pending[index].data
+            for i in range(n):
+                colors[i] = _sample(pending,offset+i*4)
+        elif key in self._tiles:
             ref data = self._tiles[key][]
-            for i in range(TILE_SIDE):
+            for i in range(n):
                 colors[i] = _sample(data,offset+i*4)
         else:
-            for i in range(TILE_SIDE):
+            for i in range(n):
                 colors[i] = 0
         return self._alpha_locked
 
