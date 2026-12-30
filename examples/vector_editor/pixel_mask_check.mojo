@@ -1,6 +1,7 @@
 """Freeze once in layer coordinates and project without changing the source."""
 from moxi.pixel_channel import ChannelRef, PixelChannel, SIDE, LIMIT
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT
+from moxi.pixel_lasso import MaskRow
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_morphology import SelectionFilter, SNAPSHOT
 
@@ -101,9 +102,28 @@ def inverse() raises:
     assert data.try_row(0,63,values)
     var negative = PixelMarquee.from_channel(data^,0,0)
     compare(LayerMask(negative.channel),negative,137,83)
+    var original = LayerMask(negative.channel)
+    var inverted = original.inverted()
+    assert inverted != original and inverted.inverted() == original
+    negative.inverted = True
+    compare(inverted,negative,137,83)
+    var selected = inverted.selection(0,0)
+    assert selected.coverage(-1,0) == 0 and selected.coverage(137,0) == 0
+    assert inverted.channel.uniform(64,65,65,66) == 255
+    assert inverted.channel.uniform(65,65,66,66) == 0
+    assert inverted.channel.uniform(64,65,66,66) == -1
+    var row = MaskRow(0)
+    for r in [0,1,9,63,64]:
+        for y in [-1,0,62,65,83]:
+            for x in [-2,22,125]:
+                inverted.channel._row(x,y,r,64,row)
+                for j in range(64):
+                    assert row[j] == inverted.channel.coverage(x+j,y,r)
     var hole = PixelMarquee(130.25,136.75,161.5,166.25,False,True)
     var mask = freeze(hole,LIMIT,LIMIT)
     assert mask.payload_bytes() == 4096
+    var opposite = mask.inverted().selection(0,0)
+    assert opposite.coverage(LIMIT-1,LIMIT-1) == 0 and opposite.coverage(130,144) == 191
     var saved = mask.selection(0,0)
     assert saved.coverage(0,0) == 255 and saved.coverage(LIMIT-1,LIMIT-1) == 255
     assert saved.coverage(130,144) == 64 and saved.coverage(131,144) == 0

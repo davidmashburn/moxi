@@ -972,6 +972,21 @@ def check_mask_edits() raises:
     assert book.planes[0].sample(0,0) == 0x102030C0
     assert book.pixel_bytes() == empty+17*4096
     book.pixel_budget = book.pixel_bytes()
+    var active = book.planes[0].mask
+    var inverse = pixel_wire.MaskChange(book,1,active.inverted(),4)
+    var flipped = inverse^.publish(book)
+    assert len(flipped) == 4 and book.pixel_bytes() == book.pixel_budget
+    assert not book.planes[0].mask.channel.coverage(-1,0,0)
+    assert book.planes[0].mask.channel.coverage(1024,0,0) == 127
+    assert book.planes[0].mask.channel.coverage(1,0,0) == 255
+    assert active.channel.coverage(1024,0,0) == 128
+    cold.apply(book,[UNDO_RECORD])
+    assert book.planes[0].mask == active
+    cold.apply(book,[REDO_RECORD])
+    assert book.planes[0].mask.channel.coverage(1024,0,0) == 127
+    cold.apply(book,flipped^)
+    assert book.planes[0].mask.channel.coverage(1024,0,0) == 128
+    assert book.pixel_bytes() == book.pixel_budget
     refused(book,cold,on.copy())
     cold.apply(book,off.copy())
     assert not book.planes[0].mask.enabled

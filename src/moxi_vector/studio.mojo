@@ -289,7 +289,8 @@ comptime MOVE_MARKS = -3
 comptime SET_MASK = -32
 comptime TOGGLE_MASK = -33
 comptime APPLY_MASK = -34
-comptime BEHIND_GROUP = APPLY_MASK
+comptime INVERT_MASK = -35
+comptime BEHIND_GROUP = INVERT_MASK
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -989,15 +990,19 @@ struct Studio(Movable):
         var prior = self.planes[i].mask
         if mask == prior or not mask.fits(self.planes[i].width,self.planes[i].height):
             raise Error("Invalid or unchanged layer mask")
-        var toggle = mask.channel == prior.channel
-        if not toggle and mask.payload_bytes() > self.pixel_budget-self.pixel_bytes():
+        var operation = SET_MASK
+        if mask.channel == prior.channel:
+            operation = TOGGLE_MASK
+        elif mask == prior.inverted():
+            operation = INVERT_MASK
+        elif mask.payload_bytes() > self.pixel_budget-self.pixel_bytes():
             raise Error("Not enough memory for this layer mask")
-        self._record_mask(layer,mask,TOGGLE_MASK if toggle else SET_MASK)
+        self._record_mask(layer,mask,operation)
 
     def _record_mask(mut self, layer: Int, mask: LayerMask, operation: Int):
         self._record(operation)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
-        if operation != TOGGLE_MASK:
+        if operation == SET_MASK or operation == APPLY_MASK:
             self.parked_masks.append(mask)
             self.parked_bytes += mask.payload_bytes()
         # Apply already published the alpha edits. Exchange just the mask.
@@ -1016,10 +1021,13 @@ struct Studio(Movable):
 
     def _restore_pixels(mut self, operation: Int, undoing: Bool):
         self.current_layer = self.pixel_edits[self.pixel_cursor].layer
-        if operation == TOGGLE_MASK:
+        if operation == TOGGLE_MASK or operation == INVERT_MASK:
             ref plane = self.planes[self.layers[self.current_layer].plane]
             var mask = plane.mask
-            mask.enabled = not mask.enabled
+            if operation == INVERT_MASK:
+                mask = mask.inverted()
+            else:
+                mask.enabled = not mask.enabled
             plane._exchange_mask(mask)
         elif operation == SET_MASK or operation == APPLY_MASK:
             self.mask_cursor -= Int(undoing)
@@ -3204,7 +3212,7 @@ struct Studio(Movable):
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
-              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK):
+              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK or count == INVERT_MASK):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
@@ -3324,7 +3332,7 @@ struct Studio(Movable):
                 self.refresh_bounds(slot)
             self.move_cursor += 1
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
-              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK):
+              or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK or count == INVERT_MASK):
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:

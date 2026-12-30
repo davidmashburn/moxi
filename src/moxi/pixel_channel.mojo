@@ -171,7 +171,7 @@ struct PixelChannel(Movable):
         self.add(x,y,bits)
         return True
 
-    def _hard_row(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises:
+    def _hard_row(self, x: Int, y: Int, n: Int, mut values: MaskRow, base: Bool) raises:
         for i in range(n):
             values[i] = 0
         if y < 0 or y >= self.height:
@@ -180,7 +180,7 @@ struct PixelChannel(Movable):
         var end = min(x+n,self.width)
         while at < end:
             var key = (y//SIDE)*STRIDE+at//SIDE
-            var bits = ~UInt64(0) if self._base else UInt64(0)
+            var bits = ~UInt64(0) if base else UInt64(0)
             var stop = min(end,at+SIDE-at%SIDE)
             if key in self._tiles:
                 ref tile = self._tiles[key]
@@ -195,7 +195,7 @@ struct PixelChannel(Movable):
             at = stop
 
     def _columns(self, left: Int, top: Int, right: Int, bottom: Int,
-                 mut sums: _Columns) raises:
+                 mut sums: _Columns, base: Bool) raises:
         """Count exceptions vertically. Eight byte lanes fit in a row word.
         At most 129 rows contribute, so addition cannot carry between lanes.
         """
@@ -232,7 +232,7 @@ struct PixelChannel(Movable):
             for i in range(at,stop):
                 var count = UInt8(counts[i%8] >> UInt64((i-x)//8*8))
                 sums[i-left] += UInt16(count)*255
-                if self._base:
+                if base:
                     sums[i-left] = UInt16(y1-y0)*255-sums[i-left]
             at = stop
 
@@ -273,7 +273,7 @@ struct PixelChannel(Movable):
         except:
             return 0
 
-    def _area(self, left: Int, top: Int, right: Int, bottom: Int) -> Int:
+    def _area(self, left: Int, top: Int, right: Int, bottom: Int, base: Bool) -> Int:
         var x0 = max(left,0)
         var y0 = max(top,0)
         var x1 = min(right,self.width)
@@ -294,23 +294,28 @@ struct PixelChannel(Movable):
                     var key = j*STRIDE+i
                     if key in self._tiles:
                         total += self._count(key,x0,y0,x1,y1)
-        return (x1-x0)*(y1-y0)*255-total if self._base else total
+        return (x1-x0)*(y1-y0)*255-total if base else total
 
 
 struct ChannelRef(ImplicitlyCopyable, Equatable):
     """The marquee stores the page origin. Copies share a frozen snapshot."""
     var _data: Optional[ArcPointer[PixelChannel]]
+    # Binary and fractional tiles both store distance from the base.
+    # Each read-only view can therefore invert without copying any tiles.
+    var base: Bool
 
     def __init__(out self):
         self._data = None
+        self.base = False
 
     def __init__(out self, var channel: PixelChannel):
+        self.base = channel._base
         self._data = Optional(ArcPointer(channel^))
 
     def __eq__(self, other: Self) -> Bool:
         if not self._data or not other._data:
             return Bool(self._data) == Bool(other._data)
-        return Pointer(to=self._data.value()[]) == Pointer(to=other._data.value()[])
+        return self.base == other.base and Pointer(to=self._data.value()[]) == Pointer(to=other._data.value()[])
 
     def active(self) -> Bool:
         return Bool(self._data)
@@ -322,7 +327,7 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
         return self._data.value()[].units if self._data else 0
 
     def uniform(self, left: Int, top: Int, right: Int, bottom: Int) -> Int:
-        var area = self._data.value()[]._area(left,top,right,bottom)
+        var area = self._data.value()[]._area(left,top,right,bottom,self.base)
         if area == 0:
             return 0
         return 255 if area == (right-left)*(bottom-top)*255 else -1
@@ -330,7 +335,7 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
     def _row(self, x: Int, y: Int, radius: Int, n: Int, mut values: MaskRow) raises:
         ref data = self._data.value()[]
         if radius <= 0:
-            data._hard_row(x,y,n,values)
+            data._hard_row(x,y,n,values,self.base)
             return
         if n < 8 or radius > _ROW_RADIUS:
             for i in range(n):
@@ -339,7 +344,7 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
         # Slide one filter window through the column sums. Each incoming
         # column replaces one outgoing column, including zero padding.
         var columns = _Columns(0)
-        data._columns(x-radius,y-radius,x+n+radius,y+1+radius,columns)
+        data._columns(x-radius,y-radius,x+n+radius,y+1+radius,columns,self.base)
         var span = 2*radius+1
         var size = span*span
         var area = 0
@@ -351,6 +356,6 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
             values[i] = UInt8((area+size//2)//size)
 
     def coverage(self, x: Int, y: Int, radius: Int) -> UInt8:
-        var area = self._data.value()[]._area(x-radius,y-radius,x+radius+1,y+radius+1)
+        var area = self._data.value()[]._area(x-radius,y-radius,x+radius+1,y+radius+1,self.base)
         var size = (2*radius+1)*(2*radius+1)
         return UInt8((area+size//2)//size)

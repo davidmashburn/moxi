@@ -47,6 +47,7 @@ comptime DISCARD_MASK = UInt8(2)
 comptime ENABLE_MASK = UInt8(3)
 comptime DISABLE_MASK = UInt8(4)
 comptime APPLY_MASK = UInt8(5)
+comptime INVERT_MASK = UInt8(6)
 
 
 def apply_mask(layer: Int) raises -> List[UInt8]:
@@ -58,7 +59,7 @@ def apply_mask(layer: Int) raises -> List[UInt8]:
 struct MaskChange(Movable):
     """Encode an immutable replacement in batches before journal admission.
 
-    Discard and toggle records refer to the current layer mask. These remain
+    Discard, toggle and invert records refer to the current layer mask. These remain
     four bytes even when the underlying channel is at its memory limit.
     """
     var data: List[UInt8]
@@ -84,6 +85,8 @@ struct MaskChange(Movable):
         if mask.present():
             if mask.channel == plane.mask.channel:
                 self.data[3] = ENABLE_MASK if mask.enabled else DISABLE_MASK
+            elif mask == plane.mask.inverted():
+                self.data[3] = INVERT_MASK
             else:
                 if mask.payload_bytes() > book.pixel_budget-book.pixel_bytes():
                     raise Error("Not enough memory for this layer mask")
@@ -223,7 +226,8 @@ struct LayerReader(Movable):
             elif command == APPLY_MASK and len(data) == MASK_PREFIX:
                 self._apply = ApplyMask(book,layer)
             elif (len(data) != MASK_PREFIX or not source.mask.present()
-                    or (command != DISCARD_MASK and command != ENABLE_MASK and command != DISABLE_MASK)):
+                    or (command != DISCARD_MASK and command != ENABLE_MASK
+                        and command != DISABLE_MASK and command != INVERT_MASK)):
                 raise Error("Invalid layer mask command")
         elif data[0] == PATCH:
             if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
@@ -306,6 +310,8 @@ struct LayerReader(Movable):
                 if not self._apply:
                     raise Error("Consumed layer mask transfer")
                 self._apply.take().publish(book)
+            elif command == INVERT_MASK:
+                book.set_mask(layer,book.planes[book.layers[layer].plane].mask.inverted())
             elif command == DISCARD_MASK:
                 book.set_mask(layer,LayerMask())
             else:
