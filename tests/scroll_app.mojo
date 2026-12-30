@@ -19,6 +19,10 @@ from moxi import (
     ScrollEvent,
     Event,
     HistoryOptions,
+    KeyEvent,
+    KEY_DOWN,
+    KEY_TAB,
+    MOD_SHIFT,
     ROOT_SCROLL_ID,
     SCROLLBAR_HORIZONTAL,
     SCROLL_KIND,
@@ -224,6 +228,62 @@ struct ScrollState(Component):
         return False
 
 
+struct KeyboardScrollState(Component):
+    var nested: Bool
+
+    def __init__(out self, nested: Bool):
+        self.nested = nested
+
+    def build(self, bounds: Rect) -> ColumnView:
+        var view = ColumnView(bounds, 0.0, 0.0)
+        if self.nested:
+            var outer = view.add_portal(10, 60.0, 0.0, 0.0)
+            var inner = view.add_portal_to(outer, 20, 80.0, 0.0, 0.0)
+            view.add_button_to(inner, 1, "first", 30.0)
+            view.add_label_to(inner, 2, "gap", 60.0)
+            view.add_button_to(inner, 3, "last", 30.0)
+        else:
+            view.add_button(1, "first", 30.0)
+            view.add_button(2, "middle", 30.0)
+            view.add_button(3, "last", 30.0)
+        view.layout()
+        return view^
+
+    def update(mut self, event: Event, view: ColumnView) -> Bool:
+        return False
+
+
+def check_keyboard_scroll():
+    var root = App(KeyboardScrollState(False), Rect(0, 0, 200, 60))
+    test_check(root.dispatch(Event(KeyEvent(KEY_TAB, 0))))
+    test_check(root.focus_id() == 2)
+    test_check(root.view.scroll_offset_for(ROOT_SCROLL_ID) == 0.0)
+    test_check(root.dispatch(Event(KeyEvent(KEY_DOWN, 0))))
+    test_check(root.focus_id() == 3)
+    test_check(root.view.scroll_offset_for(ROOT_SCROLL_ID) == 30.0)
+    test_check(root.hit_test(Point(20, 45)) == 3)
+
+    # All three viewports must move on the same Tab, including at nonzero y.
+    var app = App(KeyboardScrollState(True), Rect(0, 10, 200, 40))
+    test_check(app.focus_id() == 1)
+    test_check(app.dispatch(Event(KeyEvent(KEY_TAB, 0))))
+    test_check(app.focus_id() == 3)
+    test_check(app.view.scroll_offset_for(20) == 40.0)
+    test_check(app.view.scroll_offset_for(10) == 20.0)
+    test_check(app.view.scroll_offset_for(ROOT_SCROLL_ID) == 20.0)
+    test_check(app.hit_test(Point(20, 35)) == 3)
+    app.rebuild()
+    test_check(app.hit_test(Point(20, 35)) == 3)
+    test_check(app.dispatch(Event(KeyEvent(KEY_TAB, MOD_SHIFT))))
+    test_check(app.focus_id() == 1)
+    test_check(app.view.scroll_offset_for(20) == 0.0)
+    test_check(app.view.scroll_offset_for(10) == 0.0)
+    test_check(app.view.scroll_offset_for(ROOT_SCROLL_ID) == 0.0)
+    test_check(app.hit_test(Point(20, 25)) == 1)
+    app.rebuild()
+    test_check(app.hit_test(Point(20, 25)) == 1)
+
+
 struct NestedScrollState(Component):
     """A nested portal whose inner content extends beyond an outer clip."""
 
@@ -302,6 +362,7 @@ def check_fractional_fit(nested: Bool, modern: Bool):
 
 
 def main():
+    check_keyboard_scroll()
     check_local_scroll()
     check_fractional_fit(False, False)
     check_fractional_fit(True, False)

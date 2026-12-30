@@ -899,6 +899,8 @@ struct App[ComponentType: Component & Deinitable]:
                     if self.end_composition(previous_focus):
                         self.rebuild()
                         rebuilt = True
+                if moved:
+                    self._reveal_keyboard_focus()
                 return moved or rebuilt
             if self.can_move_focus_direction(event.key):
                 var previous_focus = self.runtime.focus_id()
@@ -907,6 +909,7 @@ struct App[ComponentType: Component & Deinitable]:
                     if previous_focus != -1:
                         if self.end_composition(previous_focus):
                             self.rebuild()
+                    self._reveal_keyboard_focus()
                     return True
             var target = self.runtime.focus_id()
             routed.set_target(target)
@@ -1124,6 +1127,62 @@ struct App[ComponentType: Component & Deinitable]:
             self.scrollbar_dragging = False
         self.local_execution.record_parent_build()
         self.pending.invalidate(INVALIDATE_ALL, self.root_bounds)
+
+    def _reveal_keyboard_focus(mut self):
+        """Scroll vertically from the focused control out to the root."""
+        var index = self.runtime.retained_index(self.runtime.focus_id())
+        if index < 0 or self.view.published_geometry:
+            return
+        var bounds = self.runtime.widgets[index].bounds
+        var top = bounds.y
+        var bottom = top + bounds.height
+        var parent_id = self.runtime.widgets[index].parent_id
+        var changed = False
+        for _ in range(self.runtime.widget_count() + 1):
+            if bottom <= top:
+                # A fixed clip can hide the entire control. Keep its eligibility
+                # and avoid scrolling outer containers toward invisible content.
+                break
+            var id = ROOT_SCROLL_ID
+            var viewport = self.runtime.root_bounds
+            var clips = self.runtime.clip_to_bounds
+            if parent_id != -1:
+                id = parent_id
+                index = self.runtime.retained_index(id)
+                if index < 0:
+                    break
+                viewport = self.runtime.widgets[index].bounds
+                clips = self.runtime.widgets[index].clip_children
+                parent_id = self.runtime.widgets[index].parent_id
+            var maximum = self.view.scroll_max_offset(id)
+            var end = viewport.y + viewport.height
+            if maximum > 0.0 and self.view.scroll_axis_for(id) != ROW_AXIS:
+                # Move only as far as necessary. For a control taller than the
+                # viewport, keep the viewport inside the control if possible.
+                var start_delta = top - viewport.y
+                var end_delta = bottom - end
+                var delta = max(min(start_delta, end_delta), 0.0) + min(
+                    max(start_delta, end_delta), 0.0
+                )
+                var current = self.view.scroll_offset_for(id)
+                var next = min(max(current + delta, 0.0), maximum)
+                if next != current:
+                    self.remember_scroll(id, next)
+                    self.view.set_scroll_offset(id, next)
+                    # Account for this translation before checking the next
+                    # ancestor so the whole chain needs just one layout pass.
+                    top -= next - current
+                    bottom -= next - current
+                    changed = True
+            if id == ROOT_SCROLL_ID:
+                break
+            if clips or maximum > 0.0:
+                top = max(top, viewport.y)
+                bottom = min(bottom, end)
+        if changed:
+            self.view.layout()
+            self.runtime.reconcile(self.view)
+            self.pending.invalidate(INVALIDATE_ALL, self.root_bounds)
 
     def scroll_offset_for(self, id: Int) -> Float32:
         """Return the app-owned persistent offset for a scroll container id."""
