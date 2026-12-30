@@ -1,11 +1,12 @@
 """Read independent samples with both short and buffered source reads."""
 from std.sys import argv
-from moxi.png import PngSource, read_png
+from moxi.image_stream import ImageSource
+from moxi.image_reader import read_image, is_image
 from moxi.pixel_tiles import TILE_BYTES
 
 
 @fieldwise_init
-struct Input(PngSource):
+struct Input(ImageSource):
     var data: List[UInt8]
     var at: Int
     var chunk: Int
@@ -29,7 +30,9 @@ def verify(data: List[UInt8], start: Int, size: Int, w: Int, h: Int, chunk: Int,
     var bytes = List[UInt8](capacity=size)
     for i in range(size):
         bytes.append(data[start+i])
-    var plane = read_png(Input(bytes^,0,chunk),budget)
+    if w:
+        assert is_image(bytes[:])
+    var plane = read_image(Input(bytes^,0,chunk),budget)
     assert plane.width == w and plane.height == h
     assert plane.tile_count()*TILE_BYTES == plane.payload_bytes()
     if w == 1:
@@ -42,9 +45,9 @@ def verify(data: List[UInt8], start: Int, size: Int, w: Int, h: Int, chunk: Int,
             assert plane.sample(x,y) == expected
 
 
-def main() raises:
+def check(path: String) raises:
     var data: List[UInt8]
-    with open(argv()[1],"r") as f:
+    with open(path,"r") as f:
         data = f.read_bytes()
     var at = 0
     var total = 0
@@ -62,8 +65,8 @@ def main() raises:
                     print("Failed valid fixture",total,width,height,step)
                     raise error^
                 failed = True
-            assert failed == (width == 0), String("Wrong PNG admission at ",total)
-        if width == 129:
+            assert failed == (width == 0), String("Wrong image admission at ",total)
+        if width == 129 or height == 129:
             var rejected = False
             try:
                 verify(data,at,size,width,height,512,6*TILE_BYTES-1)
@@ -73,4 +76,11 @@ def main() raises:
         at += size+4*width*height
         total += 1
     assert at == len(data) and total > 150
-    print("Passed PNG fixtures with short and buffered reads:",total)
+    print("Passed image fixtures with short and buffered reads:",total)
+
+
+def main() raises:
+    var args = argv()
+    assert len(args) > 1
+    for i in range(1,len(args)):
+        check(args[i])

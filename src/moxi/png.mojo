@@ -5,11 +5,12 @@ row at a time, keeping the previous unfiltered row and a 32 KiB zlib window.
 Unspecified color is treated as sRGB. Refuse unsupported precision, animation,
 orientation metadata or color conversions rather than guessing.
 """
+from .image_stream import ImageStream, ImageSource as PngSource, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE
 from moxi.inflate import ZlibReader, ZlibSource
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES
 
-comptime MAX_PNG_BYTES = 64*1024*1024
-comptime MAX_PNG_SIDE = 32768
+comptime MAX_PNG_BYTES = MAX_IMAGE_BYTES
+comptime MAX_PNG_SIDE = MAX_IMAGE_SIDE
 comptime _MAX_CHUNKS = 65536
 comptime _IHDR = 0x49484452
 comptime _PLTE = 0x504C5445
@@ -37,12 +38,6 @@ comptime _AVERAGE = 3
 comptime _PAETH = 4
 
 
-trait PngSource(Movable, Deinitable):
-    """Positive short reads are allowed. A zero result indicates EOF."""
-    def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
-        ...
-
-
 def is_png(prefix: Span[UInt8, _]) -> Bool:
     return (len(prefix) >= 8 and prefix[0] == 137 and prefix[1] == 80
             and prefix[2] == 78 and prefix[3] == 71 and prefix[4] == 13
@@ -50,23 +45,15 @@ def is_png(prefix: Span[UInt8, _]) -> Bool:
 
 
 struct _Chunks[R: PngSource](ZlibSource):
-    var source: Self.R
-    var buffer: List[UInt8]
-    var index: Int
-    var available: Int
-    var received: Int
+    var stream: ImageStream[Self.R]
     var chunks: Int
     var kind: Int
     var left: Int
     var crc: UInt32
     var table: List[UInt32]
 
-    def __init__(out self, var source: Self.R):
-        self.source = source^
-        self.buffer = List[UInt8](length=16384,fill=0)
-        self.index = 0
-        self.available = 0
-        self.received = 0
+    def __init__(out self, var stream: ImageStream[Self.R]):
+        self.stream = stream^
         self.chunks = 0
         self.kind = 0
         self.left = 0
@@ -78,28 +65,10 @@ struct _Chunks[R: PngSource](ZlibSource):
                 x = (x >> 1) ^ (UInt32(0xEDB88320) if (x & 1) != 0 else UInt32(0))
             self.table[i] = x
 
-    def _refill(mut self) raises -> Bool:
-        var capacity = min(len(self.buffer),MAX_PNG_BYTES-self.received+1)
-        var n = self.source.read(Span[UInt8, MutAnyOrigin](
-            unsafe_ptr=self.buffer.unsafe_ptr().unsafe_origin_cast[MutAnyOrigin](),length=capacity))
-        if n < 0 or n > capacity or n > MAX_PNG_BYTES-self.received:
-            raise Error("Invalid PNG read or file too large")
-        self.index = 0
-        self.available = n
-        self.received += n
-        return n != 0
-
-    @always_inline
-    def raw(mut self) raises -> UInt8:
-        if self.index == self.available and not self._refill():
-            raise Error("Truncated PNG")
-        self.index += 1
-        return self.buffer[self.index-1]
-
     def _word(mut self) raises -> Int:
         var result = 0
         for _ in range(4):
-            result = result*256+Int(self.raw())
+            result = result*256+Int(self.stream.byte())
         return result
 
     def start(mut self) raises:
@@ -123,7 +92,7 @@ struct _Chunks[R: PngSource](ZlibSource):
         if not self.left:
             raise Error("Missing PNG data")
         self.left -= 1
-        var b = self.raw()
+        var b = self.stream.byte()
         self.crc = (self.crc >> 8) ^ self.table[Int((self.crc ^ UInt32(b)) & 255)]
         return b
 
@@ -164,7 +133,7 @@ struct _Chunks[R: PngSource](ZlibSource):
             self.start()
             if self.kind == _IEND:
                 self.end()
-                if self.index != self.available or self._refill():
+                if not self.stream.at_end():
                     raise Error("Data after PNG end marker")
                 return
             if self.kind == _IDAT and adjacent and not self.left:
@@ -195,7 +164,7 @@ struct _Format(Movable):
     def header[R: PngSource](mut self, mut input: _Chunks[R], budget: Int) raises:
         var signature = List[UInt8](capacity=8)
         for _ in range(8):
-            signature.append(input.raw())
+            signature.append(input.stream.byte())
         if not is_png(signature[:]):
             raise Error("Missing PNG signature")
         input.start()
@@ -313,7 +282,11 @@ def _paeth(a: Int, b: Int, c: Int) -> Int:
 
 
 def read_png[R: PngSource](var source: R, budget: Int) raises -> PixelPlane:
-    var input = _Chunks[R](source^)
+    return decode_png(ImageStream[R](source^),budget)
+
+
+def decode_png[R: PngSource](var reader: ImageStream[R], budget: Int) raises -> PixelPlane:
+    var input = _Chunks[R](reader^)
     var info = _Format()
     info.header(input,budget)
     info.metadata(input)
