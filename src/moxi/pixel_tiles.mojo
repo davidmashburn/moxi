@@ -582,6 +582,15 @@ struct PixelPlane(Movable):
                         bits &= ~bit
         if not bits:
             return
+        bits = self._strongest(key,offset,bits,weights)
+        if bits:
+            if retouch:
+                self._write_row(key,offset,y,bits,colors)
+            else:
+                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+
+    def _strongest(mut self, key: Int, offset: Int, var bits: UInt64, weights: List[UInt8]) raises -> UInt64:
+        """Keep the strongest coverage so overlapping dabs do not build up."""
         if key not in self._coverage:
             self._allocate_mask(key)
         ref mask = self._coverage[key]
@@ -593,11 +602,7 @@ struct PixelPlane(Movable):
                     bits &= ~bit
                 else:
                     mask[index] = weights[i]
-        if bits:
-            if retouch:
-                self._write_row(key,offset,y,bits,colors)
-            else:
-                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+        return bits
 
     def paint(mut self, x: Int, y: Int, source: UInt32, var coverage: UInt8 = 255,
               erase: Bool = False, once: Bool = False) raises:
