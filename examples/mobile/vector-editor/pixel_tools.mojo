@@ -50,7 +50,6 @@ comptime EFFECT = APPLY_TURN+1
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
-comptime ADJUST_HEIGHT = TOOL_HEIGHT+50
 comptime FILL_ROWS = 128
 comptime ENCODE_TILES = 4
 comptime MAX_BATCHES = 24
@@ -115,10 +114,13 @@ def adjustment_label(kind: Int) -> String:
     return ("Brightness" if kind == adjust.BRIGHTNESS else "Contrast" if kind == adjust.CONTRAST
             else "Grayscale" if kind == adjust.GRAYSCALE else "Invert RGB" if kind == adjust.NEGATIVE
             else "Clear" if kind == adjust.CLEAR else "Hue" if kind == adjust.HUE
-            else "Saturation" if kind == adjust.SATURATION else "Threshold")
+            else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
+            else "Blur" if kind == adjust.BLUR else "Sharpen")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
+    if effect.kind == adjust.BLUR:
+        return String(effect.amount," px")
     return String(effect.amount,"°" if effect.kind == adjust.HUE else "" if effect.kind == adjust.THRESHOLD else "%")
 
 
@@ -288,13 +290,17 @@ struct PixelJob(Movable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        h.rect(left-8,bottom-ADJUST_HEIGHT,rail+16,ADJUST_HEIGHT+6,12,chrome)
+        var columns = 5 if rail >= 436 else 4
+        var rows = (adjust.COUNT+columns-1)//columns
+        var height = Float32(52+50*rows)
+        h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
         ref effect = self.effect.value()
-        var span = (rail+4)/4
         for i in range(adjust.COUNT):
             var id = Int32(EFFECT+i)
             var selected = effect.kind == i
-            h.button(id,left+Float32(i%4)*span,bottom-144+Float32(i//4)*50,span-4,44,
+            var row = i//columns
+            var span = (rail+4)/Float32(min(columns,adjust.COUNT-row*columns))
+            h.button(id,left+Float32(i%columns)*span,bottom-height+8+Float32(row)*50,span-4,44,
                      adjustment_label(i),"",h.STYLE_TOOL,accent if selected else panel,
                      chrome if selected else paper,14)
             h.control_state(id,not self.writer and not (i == adjust.CLEAR and locked),selected)

@@ -1,6 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
 from .hsl import adjust_rgb
+from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
@@ -12,7 +13,9 @@ comptime CLEAR = 4
 comptime HUE = 5
 comptime SATURATION = 6
 comptime THRESHOLD = 7
-comptime COUNT = THRESHOLD+1
+comptime BLUR = 8
+comptime SHARPEN = 9
+comptime COUNT = SHARPEN+1
 
 
 def minimum(kind: Int) -> Int:
@@ -22,6 +25,10 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
+    if kind == BLUR:
+        return MAX_RADIUS
+    if kind == SHARPEN:
+        return MAX_SHARPEN
     return 180 if kind == HUE else 255 if kind == THRESHOLD else 100
 
 
@@ -30,6 +37,8 @@ def default_amount(kind: Int) -> Int:
         return 60
     if kind == THRESHOLD:
         return 128
+    if kind == BLUR:
+        return 4
     return 20 if minimum(kind) < 0 else 100
 
 
@@ -43,10 +52,13 @@ struct PixelAdjustment(Movable):
     Brightness interpolates toward black or white. Contrast scales encoded
     channels about 127.5 by 0..2. Hue and saturation use the same HSL
     adjustments as the vector palette. Threshold includes the cutoff.
+    Blur uses a square neighborhood. Sharpen adds the difference from
+    a local mean, leaving alpha intact. Both sample across tile edges.
     Selection coverage interpolates the final sample once.
     """
     var kind: Int
     var amount: Int
+    var _window: Optional[BoxFilter]
     var _curve: List[Int]
     var _keys: List[Int]
     var _next: Int
@@ -61,6 +73,13 @@ struct PixelAdjustment(Movable):
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._curve = List[Int](capacity=256)
+        self._window = None
+        if kind == BLUR or kind == SHARPEN:
+            if amount:
+                self._window = BoxFilter(amount,0) if kind == BLUR else BoxFilter(SHARPEN_RADIUS,amount)
+            else:
+                self._next = len(self._keys)
+            return
         for v in range(256):
             var result = v
             if kind == BRIGHTNESS:
@@ -101,8 +120,10 @@ struct PixelAdjustment(Movable):
         return result
 
     def advance(mut self, mut plane: PixelPlane, tiles: Int) raises -> Bool:
-        """Skip absent tiles and invisible RGB. On error discard the preview."""
+        """Skip tiles outside the effect footprint. On error discard the preview."""
         try:
+            if self._window:
+                return self._window.value().advance(plane,self._keys,tiles)
             for _ in range(tiles):
                 if self._next == len(self._keys):
                     break

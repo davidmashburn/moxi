@@ -1,3 +1,4 @@
+from std.collections import List
 from moxi.pixel_adjustment import PixelAdjustment, BRIGHTNESS, CONTRAST, GRAYSCALE, NEGATIVE, CLEAR
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_marquee import PixelMarquee
@@ -75,7 +76,7 @@ def adjustments() raises:
             except:
                 rejected = True
             assert rejected
-        if kind < adjust.HUE:
+        if not adjust.HUE <= kind <= adjust.THRESHOLD:
             continue
         for amount in [adjust.minimum(kind),adjust.default_amount(kind),adjust.maximum(kind),0]:
             plane.begin(alpha_locked=True)
@@ -130,8 +131,93 @@ def sparse() raises:
     assert plane.sample(0,0) == 0xFFFFFFBF
 
 
+def reference(plane: PixelPlane, x: Int, y: Int, kind: Int, amount: Int, locked: Bool) raises -> UInt32:
+    # Direct square scan of committed samples, independent of the rolling window.
+    var radius = amount if kind == adjust.BLUR else 2
+    var alpha = 0
+    var sums = List[Int](length=3,fill=0)
+    for j in range(y-radius,y+radius+1):
+        for i in range(x-radius,x+radius+1):
+            var sample = plane.sample(min(plane.width-1,max(0,i)),min(plane.height-1,max(0,j)),False)
+            var a = Int(sample & 255)
+            alpha += a
+            for c in range(3):
+                sums[c] += a*Int((sample >> UInt32(8*c+8)) & 255)
+    var original = plane.sample(x,y,False)
+    var before = Int(original & 255)
+    var count = (2*radius+1)*(2*radius+1)
+    var after = (alpha+count//2)//count if kind == adjust.BLUR and not locked else before
+    var weight = Int(plane.paint_coverage(x,y))
+    var src = weight*after
+    var dst = (255-weight)*before
+    var result = UInt32((src+dst+127)//255)
+    if not result:
+        return original & 0xFFFFFF00
+    for c in range(3):
+        var shift = UInt32(8*c+8)
+        var old = Int((original >> shift) & 255)
+        var channel = (sums[c]+alpha//2)//alpha
+        if kind == adjust.SHARPEN:
+            channel = max(0,min(255,(100*old+amount*(old-channel)+50)//100))
+        result |= UInt32((src*channel+dst*old+(src+dst)//2)//(src+dst)) << shift
+    return result
+
+
+def neighborhoods() raises:
+    var plane = PixelPlane(131,69,32*TILE_BYTES)
+    plane.begin()
+    for y in range(45,64):
+        for x in range(44,64):
+            plane.put(x,y,UInt32(x*3)<<24 | UInt32(y*4)<<16 | UInt32((x+y)*2)<<8 | UInt32((x*y)%256))
+    plane.put(0,0,0xDEADBE00)
+    plane.put(1,0,0xABCDEF80)
+    plane.put(64,64,0xFF00FF00)
+    plane.put(130,68,0xFFA011FF)
+    assert plane.commit()
+    for kind in [adjust.BLUR,adjust.SHARPEN]:
+        for locked in [True,False]:
+            for amount in [0,adjust.default_amount(kind),adjust.maximum(kind)]:
+                for selection in [PixelMarquee.all(),PixelMarquee(51,51,70,68,True,True,4)]:
+                    plane.begin(alpha_locked=locked,selection=selection)
+                    var edit = PixelAdjustment(plane,kind,amount)
+                    var steps = 0
+                    while not edit.advance(plane,1):
+                        steps += 1
+                        assert steps < 12
+                    if not amount:
+                        assert not plane.pending_count()
+                    else:
+                        for y in [0,1,44,52,60,63,64,65,68]:
+                            for x in [0,1,44,52,59,63,64,65,79,80,115,127,128,130]:
+                                assert plane.sample(x,y) == reference(plane,x,y,kind,amount,locked)
+                    plane.cancel()
+    # Selection may lie entirely in a missing tile next to the source.
+    plane.begin(selection=PixelMarquee(64,55,65,56,False,False))
+    var bleed = PixelAdjustment(plane,adjust.BLUR,1)
+    assert bleed.advance(plane,12) and plane.pending_count() == 1
+    var edge = plane.sample(64,55)
+    assert edge & 255 and plane.commit()
+    assert plane.undo() and not plane.sample(64,55)
+    assert plane.redo() and plane.sample(64,55) == edge
+
+    var huge = PixelPlane(MAX_SIDE,MAX_SIDE,2*TILE_BYTES)
+    huge.begin()
+    huge.put(63,63,0xFFFFFFFF)
+    assert huge.commit()
+    huge.begin()
+    var short = PixelAdjustment(huge,adjust.BLUR,1)
+    var failed = False
+    try:
+        _ = short.advance(huge,8)
+    except:
+        failed = True
+    assert failed and not huge.pending_count() and huge.payload_bytes() == TILE_BYTES
+    assert huge.sample(63,63) == 0xFFFFFFFF and not huge.sample(64,64)
+
+
 def main() raises:
     colors()
     adjustments()
+    neighborhoods()
     sparse()
-    print("Sparse color adjustments, edge coverage, alpha lock, rollback and history passed")
+    print("Sparse color adjustments, blur, sharpen, edge coverage, alpha lock, rollback and history passed")
