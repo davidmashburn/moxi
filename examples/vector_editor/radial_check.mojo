@@ -97,7 +97,8 @@ def svg(source: Studio) raises -> String:
         if not source.layers[layer].style.visible:
             continue
         stream.begin_layer(layer,source.layers[layer].style.opacity)
-        for slot in source.layers[layer].slots:
+        for position in range(len(source.layers[layer].slots)):
+            var slot = source.layers[layer].slots[position]
             ref mark = source.marks[slot]
             if mark.hidden:
                 continue

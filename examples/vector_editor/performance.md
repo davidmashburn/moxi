@@ -400,7 +400,7 @@ Run `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/mark_storage_
 | 1,000,000 | Sequential color changes | 3.969 | 4.426 |
 | 1,000,000 | Random color reads with replacement | 7.982 | 16.240 |
 
-At 524,544 rows, capacity fell from 48 MiB to 24.19 MiB. At one million it fell from 48 MiB to 45.94 MiB. At 25 marks it rose from 1,536 to 1,560 bytes. These figures include the directory and unused mark slots. They exclude point buffers, allocator overhead, layers and undo records. The main gain is smaller growth spikes. Random access costs more, and layer slot lists and command arrays can still relocate. Pages of 1,024 and 16,384 rows also reduced spikes. The middle size kept the indexed slowest batch below 1 ms at both large counts in this comparison.
+At 524,544 rows, capacity fell from 48 MiB to 24.19 MiB. At one million it fell from 48 MiB to 45.94 MiB. At 25 marks it rose from 1,536 to 1,560 bytes. These figures include the directory and unused mark slots. They exclude point buffers, allocator overhead, layers and undo records. The main gain is smaller growth spikes. Random access costs more. These runs predate the change to layer storage below. Command arrays can still relocate. Pages of 1,024 and 16,384 rows also reduced spikes. The middle size kept the indexed slowest batch below 1 ms at both large counts in this comparison.
 
 A separate replay and copy test used 999,900 marks including 1,000 two-anchor paths among pressure strokes. All seven pairs produced the same 36,191,505 journal bytes. Median peak resident memory was 148,062,208 bytes for both layouts. Replay times overlapped substantially. Plain and editable SVG bytes also matched for 8,199 marks with a move across a page boundary. These tests do not measure iPad frame times or stylus latency.
 
@@ -414,6 +414,25 @@ On an Apple M4, `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/s
 | 12 | 193 | 550 / 1,121 | 540 / 914 |
 
 With `MOXI_BENCH_SPIRAL=1`, the native app ABI test sends 4,096 drag updates for a twelve-turn coil, varying the radius from 140 to 155 points and requesting a frame after every update. Across nine runs, median process CPU time for the full loop was 19.0 ms (range 16.0–20.8 ms). The test counts emitted cubics and checks that the preview stays out of history. It skips host rasterization, storage and display. Neither measurement captures iPad input latency.
+
+### Layer membership on large canvases
+
+A layer keeps global mark numbers in ascending order. To get the mark at a given paint position, Ink indexes a directory of 1,024-entry blocks. Initially a block stores its first mark and the step to the next one. This also works for alternating layers. At the first different step, Ink expands just that block into an array of 32-bit mark numbers. Partial undo keeps an expanded block ready for redo. Removing its last entry releases that array. Reverse lookup searches the directory, then uses arithmetic or a binary search inside one block.
+
+On a 64-bit Mac the reserved payload is 32 bytes per directory slot plus four bytes per reserved explicit mark number. A full irregular block costs 4,096 bytes beyond its directory entry. A partial block rounds up to a power of two, and the directory retains spare capacity after undo. Counts exclude the fixed fields on the layer and allocator overhead. This changes neither the drawing limit of 1,048,576 marks nor the journal format.
+
+Run `mojo run -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/layer_slots_check.mojo --million`. These are medians of nine local Apple M4 runs. Each cell compares the flat integer list with the blocks. Times are milliseconds. The batch column gives the slowest 256 appends in each run. Scans visit every position, shuffled reads use the same number of requests, and reverse lookup makes 65,536 queries.
+
+| Layer entries | Reserved KiB | Build | Slowest batch | Scan | Shuffled | Reverse |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 524,289 consecutive | 8,192 → 32 | 1.15 → 1.00 | 0.325 → 0.007 | 0.48 → 0.48 | 1.14 → 1.20 | 7.01 → 2.10 |
+| 1,000,000 consecutive | 8,192 → 32 | 0.97 → 1.90 | 0.090 → 0.007 | 0.91 → 0.91 | 2.40 → 2.28 | 7.44 → 2.42 |
+| 524,288 every second mark | 4,096 → 16 | 0.38 → 0.99 | 0.050 → 0.001 | 0.48 → 0.48 | 1.21 → 1.20 | 7.16 → 1.99 |
+| 524,288 alternating gaps of three and one | 4,096 → 2,064 | 0.51 → 1.84 | 0.040 → 0.005 | 0.48 → 1.43 | 1.15 → 1.47 | 6.66 → 5.35 |
+
+At 25 consecutive entries, reserved storage fell from 256 to 32 bytes. Individual timings were near the clock resolution. On large layers total append work often rose, and irregular scans took longer. The benefit was smaller growth spikes, faster reverse lookup and less memory.
+
+A separate comparison alternated the two builds for nine pairs of runs. Each read the same 999,900-mark single-layer drawing, with 1,000 two-anchor Pen paths among two-sample strokes. Median peak resident memory fell from 148,062,208 to 140,165,120 bytes. Replay times overlapped (134–205 ms versus 145–189 ms), as did copy times. All copies matched the 36,191,505-byte source journal exactly. Both builds also wrote identical plain and editable SVG for 8,199 marks with a move spanning two mark pages. These tests exclude interactive painting and physical tablet latency.
 
 ### Reusable pressure profiles
 

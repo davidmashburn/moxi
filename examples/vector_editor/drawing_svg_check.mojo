@@ -166,7 +166,8 @@ def plain(studio: Studio) raises -> String:
         if not style.visible:
             continue
         stream.begin_layer(layer,style.opacity)
-        for slot in studio.layers[layer].slots:
+        for position in range(len(studio.layers[layer].slots)):
+            var slot = studio.layers[layer].slots[position]
             ref mark = studio.marks[slot]
             if mark.hidden:
                 continue

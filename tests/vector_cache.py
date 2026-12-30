@@ -516,19 +516,25 @@ def exercise(page, args):
     for prefix in (dot,dots):
         open_drawing(SVG+dots+b'<g opacity=".5">'+prefix+shape+dots+
                      b'</g><g opacity=".75">'+dots+b'</g></svg>')
+        # Import and switching the active layer each paint all the grids
+        # in slices. Finish both before counting the corner preview alone.
+        amount = (4 if prefix == dots else 3)*total
+        page.wait_for_function("n => gridPaints >= n",arg=amount)
+        page.evaluate("gridPaints=0")
         for name in ("Layers, layer 3","↓","Layers, layer 2","Edit"):
             button(name).click()
+        page.wait_for_function("n => gridPaints >= n",arg=amount)
         page.mouse.click(180,310)
         button("Path").click()
         page.evaluate("gridPaints=0")
         button("Corners").click()
-        amount = (4 if prefix == dots else 3)*total
         page.wait_for_function("n => gridPaints >= n",arg=amount)
         def probe(red):
             page.wait_for_function("""r => Math.abs(document.querySelector('canvas').getContext('2d')
                 .getImageData(771,421,1,1).data[0]-r) <= 2""",arg=red)
             counts()
         probe(137)
+        assert page.evaluate("gridPaints") == amount
         page.evaluate("gridPaints=0")
         for turn,(name,red) in enumerate((("All",137),("Invert",255),("Original",137),("Preview",255)),1):
             button(name).click()

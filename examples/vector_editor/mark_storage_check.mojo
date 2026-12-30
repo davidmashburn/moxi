@@ -1,6 +1,8 @@
 """Table growth, hot reads, history and whole-document append costs."""
 from std.sys import argv
 from std.time import perf_counter_ns
+from moxi_vector.layer_slots import LayerSlots
+from moxi_vector.studio import LayerStyle
 from moxi_vector.ink import InkVertex
 from moxi_vector.bezier import BezierPath
 from moxi_vector.hit_probe import HitProbe
@@ -151,6 +153,49 @@ def edits() raises:
     assert outside.next(index) == -1 and outside.fallback_rows == 0
 
 
+def check_layers(book: Studio) raises:
+    var counts = [0,0,0]
+    for slot in range(len(book.marks)):
+        var layer = book.marks[slot].layer
+        var index = counts[layer]
+        assert book.layers[layer].slots[index] == slot
+        assert book.layers[layer].slots.position(slot) == index
+        assert book.layers[(layer+1)%3].slots.position(slot) == -1
+        counts[layer] += 1
+    for layer in range(3):
+        assert len(book.layers[layer].slots) == counts[layer]
+
+
+def interleaved() raises:
+    var book = Studio()
+    for i in [1,2]:
+        assert book.change_layer(i,LayerStyle(True,False,100))
+    var n = LayerSlots.BLOCK
+    for i in range(7*n):
+        var mark = dot(i)
+        mark.layer = i%3 if i < 3*n else (i*i+i//19)%3
+        book.append_mark(mark^)
+    check_layers(book)
+    for _ in range(5*n):
+        book.undo()
+    assert len(book.marks) == 2*n
+    check_layers(book)
+    for _ in range(5*n):
+        book.redo()
+    check_layers(book)
+    for _ in range(4*n+2):
+        book.undo()
+    var stage = Studio()
+    populate(stage,0,2*n+3)
+    book.append_group(stage^,1)
+    assert not book.can_redo()
+    check_layers(book)
+    book.undo()
+    check_layers(book)
+    book.redo()
+    check_layers(book)
+
+
 def mixed() raises:
     var book = Studio()
     populate(book,0,PAGE-1)
@@ -223,6 +268,7 @@ def measure(count: Int, indexed: Bool):
 def main() raises:
     page_edges()
     groups()
+    interleaved()
     edits()
     mixed()
     print("Paged artwork, cursor ownership, mixed groups, layer changes and geometry history passed")

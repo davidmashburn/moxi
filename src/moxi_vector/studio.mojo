@@ -3,6 +3,7 @@ from std.sys import size_of
 from std.collections import List
 from .bezier import BezierSvgCursor
 from .svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
+from .layer_slots import LayerSlots
 from .visibility import InkBounds, PaintVisibility, ink_bounds, paint_position
 from .fill import fill_bounds, fill_valid
 from .bezier import BezierPath, BezierKnot, BezierKind, flatten_bezier, bezier_fill_valid, bezier_bounds
@@ -404,14 +405,14 @@ struct LayerStyle(ImplicitlyCopyable, Equatable):
 struct Layer(Movable):
     var boundary: BezierPath
     var style: LayerStyle
-    var slots: List[Int]
+    var slots: LayerSlots
     var erased: Int
     var visibility: PaintVisibility
 
     def __init__(out self, style: LayerStyle):
         self.boundary = BezierPath()
         self.style = style
-        self.slots = List[Int]()
+        self.slots = LayerSlots()
         self.erased = 0
         self.visibility = PaintVisibility(VISIBILITY_BUDGET)
 
@@ -3188,7 +3189,8 @@ def plain_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
         if visible.boundary.count():
             return _projected_svg(studio,width,height)
         if len(studio.curves):
-            for slot in visible.slots:
+            for position in range(len(visible.slots)):
+                var slot = visible.slots[position]
                 if not 0 <= slot < len(studio.marks):
                     raise Error("Invalid drawing display list")
                 ref source = studio.marks[slot]
@@ -3206,7 +3208,8 @@ def plain_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
             if layer.style.mode != BlendMode.NORMAL:
                 result += String(' style="mix-blend-mode:',layer.style.mode.css(),'"')
             result += ">\n"
-        for slot in layer.slots:
+        for position in range(len(layer.slots)):
+            var slot = layer.slots[position]
             if not 0 <= slot < len(studio.marks) or studio.marks[slot].layer != studio.order.at(i):
                 raise Error("Invalid drawing display list")
             if not studio.marks[slot].hidden:

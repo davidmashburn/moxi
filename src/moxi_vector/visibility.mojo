@@ -9,6 +9,7 @@ No points, ids, visibility flags or query-result arrays are copied here.
 from std.collections import List
 from std.math import isfinite
 from std.sys import size_of
+from .layer_slots import LayerSlots
 from .ink import InkVertex
 
 comptime VISIBILITY_BLOCK = 32
@@ -81,8 +82,12 @@ def ink_bounds(points: List[InkVertex]) -> InkBounds:
     return result
 
 
+def paint_position(slots: LayerSlots, global_slot: Int) -> Int:
+    return slots.position(global_slot)
+
+
 def paint_position(slots: List[Int], global_slot: Int) -> Int:
-    """Binary search actual Studio's monotone per-layer slots, or -1."""
+    """Binary search an ascending flat slot list, or -1."""
     var lo = 0
     var hi = len(slots)
     while lo < hi:

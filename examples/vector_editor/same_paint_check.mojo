@@ -5,6 +5,7 @@ from moxi_vector.paint_match import Attribute, PaintReference
 from std.collections import List
 from std.memory import bitcast
 from std.testing import assert_true, assert_equal
+from moxi_vector.layer_slots import LayerSlots
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, LayerStyle, RGB_MASK
 from moxi_vector.bezier import BezierPath
@@ -195,6 +196,20 @@ def contracts() raises:
     doc.undo()
     for mode in [0, 1, 2, 3, 5, 4]:
         stale(doc, mode)
+    compare(doc)
+    # Same row count, order and revision but different layer storage.
+    var old_scan = SamePaintScan(doc, RGB, GENERATION)
+    assert not old_scan.advance(doc, GENERATION, 1, 1)
+    var new_order = LayerSlots()
+    for i in range(len(doc.layers[0].slots)):
+        new_order.append(doc.layers[0].slots[i])
+    swap(new_order,doc.layers[0].slots)
+    var stale_owner = False
+    try:
+        _ = old_scan.advance(doc, GENERATION)
+    except:
+        stale_owner = True
+    assert stale_owner and old_scan.state == SamePaintState.FAILED
     compare(doc)
     var cancelled = SamePaintScan(doc, RGB, GENERATION)
     _ = cancelled.advance(doc, GENERATION, 1, 1)

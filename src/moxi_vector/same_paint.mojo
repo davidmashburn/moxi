@@ -84,7 +84,7 @@ struct SamePaintScan(Movable):
         self._style = layer.style
         self._mark_count = len(studio.marks)
         self._mark_owner = studio.marks.storage_identity()
-        self._slot_owner = Int(layer.slots.unsafe_ptr())
+        self._slot_owner = layer.slots.storage_identity()
         self._cache_generation = layer.visibility.generation()
         self._max_results = max_results
         self._slot = -1
@@ -152,7 +152,7 @@ struct SamePaintScan(Movable):
         ref layer = studio.layers[self._layer]
         if (
             layer.style != self._style
-            or Int(layer.slots.unsafe_ptr()) != self._slot_owner
+            or layer.slots.storage_identity() != self._slot_owner
             or (len(layer.slots) != self.total_count and self.total_count != 0)
             or layer.visibility.generation() != self._cache_generation
         ):
