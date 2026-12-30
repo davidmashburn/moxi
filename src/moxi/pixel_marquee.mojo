@@ -1,6 +1,7 @@
 """Analytic pixel selection. No mask allocation for empty space or interiors."""
 from std.collections import List, Optional
 from std.memory import ArcPointer
+from .pixel_channel import ChannelRef, PixelChannel, MAX_CHANNEL_TILES
 from .pixel_lasso import LassoRef, MaskRow, MASK_SPAN, PixelLasso, PixelVertex
 from std.math import abs, acos, sqrt
 
@@ -24,6 +25,7 @@ struct _Step(ImplicitlyCopyable, Equatable):
     var ellipse: Bool
     var mode: Int
     var lasso: LassoRef
+    var channel: ChannelRef
     var invert_before: Bool
 
 
@@ -71,8 +73,9 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
     var inverted: Bool
     var feather: Int
     # Immutable after publication. The scalar fields describe the first
-    # shape. A single selection and its copies need no heap allocation.
+    # shape. A single rectangle or ellipse needs no heap allocation.
     var lasso: LassoRef
+    var channel: ChannelRef
     var _steps: Optional[ArcPointer[List[_Step]]]
 
     def __init__(out self, left: Float64, top: Float64, right: Float64, bottom: Float64,
@@ -85,6 +88,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         self.inverted = inverted
         self.feather = max(0,feather)
         self.lasso = LassoRef()
+        self.channel = ChannelRef()
         self._steps = None
 
     @staticmethod
@@ -94,11 +98,25 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         result.lasso = LassoRef(shape^)
         return result
 
+    @staticmethod
+    def from_channel(var data: PixelChannel, x: Int, y: Int, feather: Int = 0) -> Self:
+        var result = Self(Float64(x),Float64(y),Float64(x+data.width),Float64(y+data.height),
+                          False,False,feather)
+        result.channel = ChannelRef(data^)
+        return result
+
+    def channel_tiles(self) -> Int:
+        var n = self.channel.tiles()
+        if self._steps:
+            for step in self._steps.value()[]:
+                n += step.channel.tiles()
+        return n
+
     def __eq__(self, other: Self) -> Bool:
         if (self.left != other.left or self.top != other.top or self.right != other.right
                 or self.bottom != other.bottom or self.ellipse != other.ellipse
                 or self.inverted != other.inverted or self.feather != other.feather
-                or self.lasso != other.lasso
+                or self.lasso != other.lasso or self.channel != other.channel
                 or Bool(self._steps) != Bool(other._steps)):
             return False
         return not self._steps or self._steps.value()[] == other._steps.value()[]
@@ -107,7 +125,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         return 1+len(self._steps.value()[]) if self._steps else Int(self.active())
 
     def can_crop(self) -> Bool:
-        return self.active() and not self.inverted and not self._steps
+        return self.active() and not self.inverted and not self._steps and not self.channel.active()
 
     def combined(self, shape: Self, mode: Int) raises -> Self:
         """Append a primitive. Inversion applies to the result so far.
@@ -120,6 +138,8 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
             return shape
         if self.count() >= MAX_SHAPES:
             raise Error("Selection full. Replace or deselect first")
+        if shape.channel.tiles() + self.channel_tiles() > MAX_CHANNEL_TILES:
+            raise Error("Selection full. Replace or deselect first")
         if shape.lasso.count():
             var points = self.lasso.count()+shape.lasso.count()
             var pieces = self.lasso.pieces()+shape.lasso.pieces()
@@ -131,7 +151,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
                 raise Error("Selection outline is too complex")
         var steps = self._steps.value()[].copy() if self._steps else List[_Step]()
         steps.append(_Step(shape.left,shape.top,shape.right,shape.bottom,
-                           shape.ellipse,mode,shape.lasso,self.inverted))
+                           shape.ellipse,mode,shape.lasso,shape.channel,self.inverted))
         var result = self
         result._steps = Optional(ArcPointer(steps^))
         result.inverted = False
@@ -142,10 +162,12 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         if index == 0:
             var first = Self(self.left,self.top,self.right,self.bottom,self.ellipse,False,self.feather)
             first.lasso = self.lasso
+            first.channel = self.channel
             return first
         ref step = self._steps.value()[][index-1]
         var result = Self(step.left,step.top,step.right,step.bottom,step.ellipse,False,self.feather)
         result.lasso = step.lasso
+        result.channel = step.channel
         return result
 
     def mode(self, index: Int) -> Int:
@@ -164,6 +186,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         var result = Self(self.left-dx,self.top-dy,self.right-dx,self.bottom-dy,
                           self.ellipse,self.inverted,self.feather)
         result.lasso = self.lasso
+        result.channel = self.channel
         result.lasso.translate(x,y)
         if self._steps:
             var steps = self._steps.value()[].copy()
@@ -193,6 +216,11 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         if (Float64(right)+r <= self.left or Float64(bottom)+r <= self.top
                 or Float64(left)-r >= self.right or Float64(top)-r >= self.bottom):
             return 0
+        if self.channel.active():
+            var x = Int(self.left)
+            var y = Int(self.top)
+            return self.channel.uniform(left-x-self.feather,top-y-self.feather,
+                                        right-x+self.feather,bottom-y+self.feather)
         if self.lasso.count():
             return self.lasso.uniform(Float64(left)-r,Float64(top)-r,
                                       Float64(right)+r,Float64(bottom)+r)
@@ -257,6 +285,8 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         return UInt8(_flip(a,self.inverted))
 
     def _inside(self, x: Float64, y: Float64) -> UInt8:
+        if self.channel.active():
+            return self.channel.coverage(Int(x-self.left),Int(y-self.top),self.feather)
         if self.lasso.count():
             var radius = Float64(self.feather)
             if (x+1+radius <= self.left or y+1+radius <= self.top

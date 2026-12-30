@@ -1,8 +1,11 @@
 """Compare incremental fill with an independent four-neighbor reference."""
 from std.math import sqrt
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE, TileBounds
+from moxi.pixel_lasso import MaskRow
+from moxi.pixel_marquee import ADD, SUBTRACT
+from moxi.pixel_channel import MAX_CHANNEL_TILES, PixelChannel
 from moxi.pixel_marquee import PixelMarquee
-from moxi.pixel_flood import PixelFlood
+from moxi.pixel_flood import ColorSelection, PixelFlood
 
 
 def reference(width: Int, height: Int, step: Int) raises:
@@ -36,6 +39,18 @@ def reference(width: Int, height: Int, step: Int) raises:
             stack.append(i-width)
         if i+width < n:
             stack.append(i+width)
+    for adjacent in [True,False]:
+        var job = ColorSelection(plane,start%width,start//width,adjacent)
+        while not job.advance(plane,step):
+            pass
+        var selection = job^.finish(-7,21)
+        var local = selection.local(-7,21)
+        assert not local.can_crop()
+        for i in range(n):
+            var expected = seen[i] if adjacent else not wall[i]
+            assert local.coverage(i%width,i//width) == UInt8(255 if expected else 0)
+            assert local.coverage(i%width,i//width) == selection.coverage(i%width-7,i//width+21)
+        assert not local.coverage(-1,0) and not local.coverage(width,height-1)
     plane.begin()
     var flood = PixelFlood(plane,start%width,start//width,0xAA21FF80)
     assert not flood.advance(plane,0)
@@ -273,6 +288,116 @@ def compare_rows() raises:
             assert a.commit() == b.commit()
 
 
+def color_mask() raises:
+    var plane = PixelPlane(131,73,12*TILE_BYTES)
+    plane.begin()
+    for y in range(73):
+        for x in range(131):
+            # Similar red on both sides of a wall. Partial alpha halves
+            # the visible difference. This delta lies between 3 and 4.
+            if x == 64:
+                plane.put(x,y,0xFFFFFF80)
+            elif x%3 == 0:
+                plane.put(x,y,0xF8000080)
+            else:
+                plane.put(x,y,0xFF000080)
+    assert plane.commit()
+    var search = ColorSelection(plane,1,0,False,4)
+    assert not search.advance(plane,0)
+    while not search.advance(plane,17):
+        pass
+    var global_mask = search^.finish(-7,3)
+    var adjacent = ColorSelection(plane,1,0,True,4)
+    while not adjacent.advance(plane,3):
+        pass
+    var left = adjacent^.finish(-7,3)
+    var right = global_mask.combined(left,SUBTRACT)
+    assert right.local(-7,3).local(7,-3) == right
+    assert right.part(1) == left
+    assert not right.coverage(56,4) and right.coverage(58,4) == 255
+    assert not global_mask.coverage(57,4) and global_mask.coverage(56,4) == 255
+    var shape = PixelMarquee(-7,3,57,76,False,False)
+    var joined = shape.combined(right.part(0),ADD)
+    assert joined.coverage(58,4) == 255 and not joined.coverage(57,4)
+    var near = ColorSelection(plane,1,0,False,3)
+    assert near.advance(plane,1000)
+    var strict = near^.finish(0,0)
+    assert not strict.coverage(3,0) and strict.coverage(4,0) == 255
+    assert plane.undo() and plane.tile_count() == 0
+    for radius in [0,1,7,64]:
+        global_mask.feather = radius
+        var size = (2*radius+1)*(2*radius+1)
+        for y in range(-5,85,7):
+            for x in range(-20,140,43):
+                var values = MaskRow(0)
+                var level = global_mask.row(x,y,64,values)
+                for i in range(64):
+                    var lo = max(x+i-radius,-7)
+                    var hi = min(x+i+radius+1,124)
+                    var w = max(0,hi-lo)-Int(lo <= 57 < hi)
+                    var h = max(0,min(y+radius+1,76)-max(y-radius,3))
+                    var expected = (255*w*h+size//2)//size
+                    assert Int(global_mask.coverage(x+i,y)) == expected
+                    assert (level if level >= 0 else Int(values[i])) == expected
+    plane.begin(selection=right.local(-7,3))
+    plane.paint(63,0,0xFF00FFFF)
+    plane.paint(65,0,0xFF00FFFF)
+    assert plane.commit() and not plane.sample(63,0) and plane.sample(65,0) == 0xFF00FFFF
+    assert not plane._selection.active()
+    plane.begin(selection=global_mask)
+    plane.cancel()
+    assert not plane._selection.active()
+
+
+def sparse_color() raises:
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,3*TILE_BYTES)
+    var empty = ColorSelection(plane,1,1,True)
+    assert empty.ready()
+    var full = empty^.finish(0,0)
+    assert full.channel_tiles() == 0 and full.uniform(0,0,MAX_SIDE,MAX_SIDE) == 255
+    plane.begin()
+    plane.put(64,63,0x12345600)
+    plane.put(MAX_SIDE-1,MAX_SIDE-1,0xABCDEFFF)
+    assert plane.commit()
+    var search = ColorSelection(plane,64,63,False)
+    assert not search.advance(plane,127) and search.advance(plane,1)
+    var holes = search^.finish(0,0)
+    assert holes.channel_tiles() == 1 and holes.coverage(64,63) == 255
+    assert not holes.coverage(MAX_SIDE-1,MAX_SIDE-1) and not holes.coverage(MAX_SIDE,0)
+    assert holes.uniform(0,0,MAX_SIDE,MAX_SIDE) == -1
+    holes.inverted = True
+    assert holes.coverage(MAX_SIDE-1,MAX_SIDE-1) == 255 and not holes.coverage(0,0)
+    plane.begin(selection=holes)
+    assert plane.may_paint(TileBounds(MAX_SIDE-64,MAX_SIDE-64,MAX_SIDE,MAX_SIDE))
+    assert not plane.may_paint(TileBounds(0,0,64,64))
+    plane.cancel()
+    var stopped = False
+    var job = ColorSelection(plane,0,0,True,limit=1)
+    try:
+        _ = job.advance(plane,256)
+    except:
+        stopped = True
+    assert stopped and not job.ready() and plane.tile_count() == 2 and not plane.pending_count()
+    var unfinished = ColorSelection(plane,0,0,False)
+    stopped = False
+    try:
+        _ = unfinished^.finish(0,0)
+    except:
+        stopped = True
+    assert stopped
+    var data = PixelChannel(MAX_SIDE,64,False)
+    for i in range(MAX_CHANNEL_TILES):
+        data.add(64*i,0,1)
+    var large = PixelMarquee.from_channel(data^,0,0)
+    holes.inverted = False
+    stopped = False
+    try:
+        _ = large.combined(holes,ADD)
+    except:
+        stopped = True
+    assert stopped and large.channel_tiles() == MAX_CHANNEL_TILES
+
+
 def main() raises:
     for rows in [1,7,64,1024]:
         reference(131,139,rows)
@@ -280,8 +405,10 @@ def main() raises:
         reference(1,129,rows)
         reference(129,1,rows)
     limits()
+    color_mask()
+    sparse_color()
     selected_fill()
     feathered_fill()
     compare_rows()
     threshold()
-    print("Contiguous pixel fill, tolerance, locked alpha, memory limits and undo passed")
+    print("Contiguous fill and selection, sparse color masks, tolerance, locked alpha, memory limits and undo passed")
