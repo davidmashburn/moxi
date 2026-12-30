@@ -69,14 +69,25 @@ def finish_turn(mut book: Studio, layer: Int, var turn: turns.PixelTurn) raises:
     book.replace_pixels(layer,turn^.finish(),origin)
 
 
-def _read_turn(mut book: Studio, layer: Int, kind: Int) raises:
-    if not book.pixel_editable(layer):
-        raise Error("Cannot transform this pixel layer")
-    ref source = book.planes[book.layers[layer].plane]
-    var turn = turns.PixelTurn(source,kind,book.pixel_budget-book.pixel_bytes())
-    while not turn.advance(source,TILES_PER_BLOCK):
-        pass
-    finish_turn(book,layer,turn^)
+struct TurnReader(Movable):
+    """Keep the original plane committed until the last tile succeeds."""
+    var layer: Int
+    var turn: turns.PixelTurn
+
+    def __init__(out self, book: Studio, data: List[UInt8]) raises:
+        if len(data) != TRANSFORM_BYTES or data[0] != TRANSFORM or data[1] != SRGB8_V1:
+            raise Error("Invalid pixel transform record")
+        self.layer = Int(data[2])
+        if not book.pixel_editable(self.layer):
+            raise Error("Cannot transform this pixel layer")
+        ref source = book.planes[book.layers[self.layer].plane]
+        self.turn = turns.PixelTurn(source,Int(data[3]),book.pixel_budget-book.pixel_bytes())
+
+    def advance(mut self, book: Studio) raises -> Bool:
+        return self.turn.advance(book.planes[book.layers[self.layer].plane],TILES_PER_BLOCK)
+
+    def publish(deinit self, mut book: Studio) raises:
+        finish_turn(book,self.layer,self.turn^)
 
 
 def duplicate(layer: Int) raises -> List[UInt8]:
@@ -432,8 +443,11 @@ def _read_selection(mut book: Studio, data: List[UInt8], layer: Int) raises:
 
 def decode(mut book: Studio, data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
-    if len(data) == TRANSFORM_BYTES and data[0] == TRANSFORM and data[1] == SRGB8_V1:
-        _read_turn(book,Int(data[2]),Int(data[3]))
+    if len(data) and data[0] == TRANSFORM:
+        var reader = TurnReader(book,data)
+        while not reader.advance(book):
+            pass
+        reader^.publish(book)
         return
     if len(data) == DUPLICATE_BYTES and data[0] == DUPLICATE and data[1] == SRGB8_V1:
         book.duplicate_pixels(Int(data[2]))
