@@ -3,7 +3,7 @@ from .pixel_channel import (
     ChannelRef, PixelChannel, SIDE, STRIDE, MAX_CHANNEL_TILES, _MaskTile, _SharedTile,
 )
 from .pixel_lasso import MaskRow
-from .pixel_mask import LayerMask
+from .pixel_mask import LayerMask, _copy_tile
 
 
 comptime _UNIT = SIDE*SIDE//8
@@ -15,6 +15,90 @@ def painted(value: UInt8, weight: UInt8, reveal: Bool) -> UInt8:
     if reveal:
         next += 255*Int(weight)
     return UInt8((next+127)//255)
+
+
+struct MaskInk(Movable):
+    """Accumulate maximum opacity in a sparse channel, then freeze for replay.
+
+    Keep the same channel on screen while a long stroke is encoded. This
+    avoids a second copy or flashing back to the old mask after pen-up.
+    """
+    var reveal: Bool
+    var _live: Optional[PixelChannel]
+    var sealed: ChannelRef
+    var _limit: Int
+
+    def __init__(out self, mask: LayerMask, reveal: Bool, available: Int) raises:
+        if not mask.enabled or not mask.present():
+            raise Error("Enable a layer mask to paint it")
+        self.reveal = reveal
+        self._live = PixelChannel(mask.channel._data.value()[],False)
+        self.sealed = ChannelRef()
+        self._limit = min(MAX_CHANNEL_TILES,max(0,available)//_UNIT)
+
+    def payload_bytes(self) -> Int:
+        if self._live:
+            return self._live.value().units*_UNIT
+        return self.sealed.storage_units()*_UNIT
+
+    def seal(mut self) -> ChannelRef:
+        if self._live:
+            self.sealed = ChannelRef(self._live.take())
+        return self.sealed
+
+    def add(mut self, mask: LayerMask, x: Int, y: Int, bits: UInt64, alpha: UInt8,
+            weights: List[UInt8], level: Int, selected: MaskRow, first: Int, end: Int,
+            mut row: List[UInt32]) raises -> Bool:
+        if not self._live:
+            raise Error("Mask stroke already finished")
+        ref stroke = self._live.value()
+        var n = min(SIDE,stroke.width-x)
+        var base = MaskRow(0)
+        mask.channel._row(x+first,y,0,end-first,base)
+        var any = False
+        for i in range(n):
+            row[i] = 0
+            if not (bits & (UInt64(1) << UInt64(i))):
+                continue
+            var clip = level if level >= 0 else Int(selected[i-first])
+            var amount = (Int(weights[i])*clip+127)//255
+            var weight = UInt8((amount*Int(alpha)+127)//255)
+            # No journal or memory charge for painting white on white.
+            if painted(base[i-first],weight,self.reveal) != base[i-first]:
+                row[i] = UInt32(weight)
+                any = True
+        if not any:
+            return False
+        var key = (y//SIDE)*STRIDE+x//SIDE
+        var before = stroke._tiles[key][].total if key in stroke._tiles else 0
+        if not stroke.try_row(x,y,row,self._limit):
+            raise Error("Mask brush preview exceeds memory budget")
+        return stroke._tiles[key][].total != before
+
+    def project(self, mask: LayerMask, x: Int, y: Int, source: List[UInt8],
+                mut dest: List[UInt8]) raises:
+        if self._live:
+            self._project(mask,self._live.value(),x,y,source,dest)
+        else:
+            self._project(mask,self.sealed._data.value()[],x,y,source,dest)
+
+    def _project(self, mask: LayerMask, stroke: PixelChannel, x: Int, y: Int,
+                 source: List[UInt8], mut dest: List[UInt8]) raises:
+        var key = (y//SIDE)*STRIDE+x//SIDE
+        if key not in stroke._tiles:
+            mask.project_tile(x,y,source,dest)
+            return
+        _copy_tile(source,dest)
+        var n = min(SIDE,stroke.width-x)
+        var before = MaskRow(0)
+        var opacity = MaskRow(0)
+        for j in range(min(SIDE,stroke.height-y)):
+            mask.channel._row(x,y+j,0,n,before)
+            stroke._hard_row(x,y+j,n,opacity,False)
+            for i in range(n):
+                var at = (j*SIDE+i)*4+3
+                var value = painted(before[i],opacity[i],self.reveal)
+                dest[at] = UInt8((Int(source[at])*Int(value)+127)//255)
 
 
 @fieldwise_init

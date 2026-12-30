@@ -121,11 +121,15 @@ def _is_paint(command: UInt8) -> Bool:
 
 
 def _brush(book: Studio, layer: Int, stroke: LayerMask, reveal: Bool) raises -> MaskPaint:
-    if (book.active or book.pixel_target >= 0 or not book.pixel_editable(layer)
-            or not stroke.enabled or not stroke.channel.tiles()):
+    if book.active or not book.pixel_editable(layer) or not stroke.enabled or not stroke.channel.tiles():
         raise Error("Invalid mask stroke or target")
-    var free = book.pixel_budget-book.pixel_bytes()-stroke.payload_bytes()
-    return MaskPaint(book.planes[book.layers[layer].plane].mask,stroke.channel,reveal,free)
+    ref plane = book.planes[book.layers[layer].plane]
+    var free = book.pixel_budget-book.pixel_bytes()
+    if book.pixel_target < 0:
+        free -= stroke.payload_bytes()
+    elif book.pixel_target != layer or not plane.holds_stroke(stroke.channel):
+        raise Error("Another pixel edit is active")
+    return MaskPaint(plane.mask,stroke.channel,reveal,free)
 
 
 struct PaintChange(Movable):

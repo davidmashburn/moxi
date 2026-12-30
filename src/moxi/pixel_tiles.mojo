@@ -2,7 +2,8 @@
 from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_lasso import MaskRow, MASK_SPAN
-from .pixel_mask_paint import MaskDelta
+from .pixel_mask_paint import MaskDelta, MaskInk
+from .pixel_channel import ChannelRef
 from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
@@ -184,6 +185,7 @@ struct PixelPlane(Movable):
     var _pending: List[_Change]
     var _index: Dict[Int, Int]
     var _coverage: Dict[Int, List[UInt8]]
+    var _ink: Optional[MaskInk]
     var _editing: Bool
     var _selection: PixelMarquee
     var _alpha_locked: Bool
@@ -207,6 +209,7 @@ struct PixelPlane(Movable):
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
+        self._ink = None
         self._tracking = False
         self._dirty = Dict[Int,Bool]()
         self._last_dirty = -1
@@ -218,7 +221,8 @@ struct PixelPlane(Movable):
 
     def payload_bytes(self) -> Int:
         return (self._buffers*TILE_BYTES + self._delta_bytes
-                + len(self._coverage)*TILE_SIDE*TILE_SIDE + self.mask.payload_bytes())
+                + len(self._coverage)*TILE_SIDE*TILE_SIDE + self.mask.payload_bytes()
+                + (self._ink.value().payload_bytes() if self._ink else 0))
 
     def _exchange_paint(mut self, mut delta: MaskDelta):
         assert not self._editing
@@ -411,7 +415,29 @@ struct PixelPlane(Movable):
         self._selection = selection
         self._alpha_locked = alpha_locked
 
+    def begin_mask(mut self, reveal: Bool) raises:
+        if not self._editing or self._ink or len(self._pending) or len(self._coverage):
+            raise Error("Start a separate edit for the layer mask")
+        self._ink = MaskInk(self.mask,reveal,self._edit_limit-self.payload_bytes())
+
+    def painting_mask(self) -> Bool:
+        return Bool(self._ink)
+
+    def seal_mask(mut self) raises -> ChannelRef:
+        if not self._ink or len(self._pending):
+            raise Error("Expected just a mask stroke")
+        return self._ink.value().seal()
+
+    def holds_stroke(self, stroke: ChannelRef) -> Bool:
+        return Bool(self._ink) and stroke.active() and self._ink.value().sealed == stroke
+
     def cancel(mut self):
+        if self._ink:
+            var ink = self._ink.take()
+            if self._tracking:
+                var stroke = ink.seal()
+                for key in stroke._data.value()[]._tiles.keys():
+                    self._changed(key)
         if self._tracking:
             for i in range(len(self._pending)):
                 self._changed(self._pending[i].key)
@@ -579,6 +605,15 @@ struct PixelPlane(Movable):
             level = self.paint_span(x+first,y,end-first,selected)
             if not level:
                 return
+        if self._ink:
+            try:
+                if self._ink.value().add(self.mask,x,y,bits,UInt8(source & 255),
+                                         weights,level,selected,first,end,colors):
+                    self._changed(key)
+            except error:
+                self.cancel()
+                raise error^
+            return
         if tone.filtering():
             self._focus_columns(x,y,columns,colors)
         _ = self.row_before_edit(x,y,colors)
@@ -862,6 +897,9 @@ struct PixelPlane(Movable):
 
     def commit(mut self) raises -> Bool:
         """Publish changed tiles only. No change keeps the redo branch."""
+        if self._ink:
+            self.cancel()
+            raise Error("A mask stroke needs its own history record")
         var changes = List[_Version]()
         self._collect(changes)
         self._editing = False
@@ -930,8 +968,11 @@ struct PixelPlane(Movable):
         self._last_dirty = key
 
     def _present[S: PixelTileSink](self, mut sink: S, box: TileBounds,
-                                   data: List[UInt8], mut scratch: List[UInt8]) raises:
-        if self.mask.enabled:
+                                   data: List[UInt8], mut scratch: List[UInt8], live: Bool = True) raises:
+        if live and self._ink:
+            self._ink.value().project(self.mask,box.x,box.y,data,scratch)
+            sink.tile(box,scratch)
+        elif self.mask.enabled:
             self.mask.project_tile(box.x,box.y,data,scratch)
             sink.tile(box,scratch)
         else:
@@ -988,19 +1029,19 @@ struct PixelPlane(Movable):
                     var key = y*_STRIDE+x
                     var index = self._index.get(key,-1) if live else -1
                     if index >= 0:
-                        self._present(sink,self._bounds(key),self._pending[index].data,scratch)
+                        self._present(sink,self._bounds(key),self._pending[index].data,scratch,live)
                     elif key in self._tiles:
-                        self._present(sink,self._bounds(key),self._tiles[key][],scratch)
+                        self._present(sink,self._bounds(key),self._tiles[key][],scratch,live)
             return
         for key in self._tiles.keys():
             if (x0 <= key%_STRIDE < x1 and y0 <= key//_STRIDE < y1
                     and not (live and key in self._index)):
-                self._present(sink,self._bounds(key),self._tiles[key][],scratch)
+                self._present(sink,self._bounds(key),self._tiles[key][],scratch,live)
         if live:
             for i in range(len(self._pending)):
                 ref change = self._pending[i]
                 if x0 <= change.key%_STRIDE < x1 and y0 <= change.key//_STRIDE < y1:
-                    self._present(sink,self._bounds(change.key),change.data,scratch)
+                    self._present(sink,self._bounds(change.key),change.data,scratch,live)
 
     def stored_keys(self) -> List[Int]:
         """Opaque addresses valid until the next edit. Never copy tile data."""

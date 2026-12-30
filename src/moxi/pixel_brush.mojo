@@ -55,6 +55,9 @@ struct PixelBrush(ImplicitlyCopyable):
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
             plane.cancel()
             raise Error("Invalid brush sample")
+        if plane.painting_mask() and (self.cloning or self.erase or self.tone.kind != OFF):
+            plane.cancel()
+            raise Error("Choose a brush or pencil for the mask")
         var r = 0.5*self.diameter*max(0.0,min(1.0,pressure))
         if self.pencil:
             # Odd diameters center on a pixel. Even ones straddle the
@@ -102,7 +105,7 @@ struct PixelBrush(ImplicitlyCopyable):
         # hardness only the outermost pixel is softened.
         var fade = 1.0+max(0.0,self.diameter-1)*Float64(100-self.hardness)/200
         # Wide fixed-color tips amortize tile lookups across a whole row.
-        var batch = self.tone.kind != OFF or (not self.cloning and reach >= 16)
+        var batch = plane.painting_mask() or self.tone.kind != OFF or (not self.cloning and reach >= 16)
         var weights = List[UInt8]()
         var colors = List[UInt32]()
         var columns = List[ColorSum]()

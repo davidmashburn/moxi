@@ -151,7 +151,8 @@ struct PixelChannel(Movable):
         if not self.try_row(x,y,pixels):
             raise Error("Selection mask exceeds memory limit")
 
-    def try_row(mut self, x: Int, y: Int, pixels: List[UInt32]) raises -> Bool:
+    def try_row(mut self, x: Int, y: Int, pixels: List[UInt32],
+                limit: Int = MAX_CHANNEL_TILES) raises -> Bool:
         """Supply absolute coverage once per row. False means no space."""
         var n = min(SIDE,self.width-x)
         if (x%SIDE or not 0 <= x < self.width
@@ -171,7 +172,7 @@ struct PixelChannel(Movable):
                     if not len(existing.samples) and existing.bits[y%SIDE] & (UInt64(1) << UInt64(i)):
                         continue
                     cost = 0 if len(existing.samples) else FRACTIONAL_UNITS-1
-                if self.units+cost > MAX_CHANNEL_TILES:
+                if self.units+cost > min(limit,MAX_CHANNEL_TILES):
                     return False
                 self._ensure(key)
                 ref tile = self._tiles[key][]
@@ -184,7 +185,7 @@ struct PixelChannel(Movable):
                     tile.raise_sample(at,value)
                 self.units -= tile.compact()
                 return True
-        if bits and self.units >= MAX_CHANNEL_TILES and key not in self._tiles:
+        if bits and self.units >= min(limit,MAX_CHANNEL_TILES) and key not in self._tiles:
             return False
         self.add(x,y,bits)
         return True

@@ -78,10 +78,7 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
         if self.enabled and (not self.present() or x >= self.channel._data.value()[].width
                              or y >= self.channel._data.value()[].height):
             raise Error("Mask tile outside layer")
-        dest.resize(len(source),fill=0)
-        # Both buffers are a whole RGBA tile with no partial vector.
-        for i in range(0,SIDE*SIDE*4,16):
-            dest.unsafe_ptr().unsafe_store[width=16](i,source.unsafe_ptr().unsafe_load[width=16](i))
+        _copy_tile(source,dest)
         if not self.enabled:
             return
         ref data = self.channel._data.value()[]
@@ -104,3 +101,12 @@ struct LayerMask(ImplicitlyCopyable, Equatable):
                     for i in range(SIDE):
                         if (bits >> UInt64(i)) & 1:
                             dest[4*(j*SIDE+i)+3] = 0
+
+
+def _copy_tile(source: List[UInt8], mut dest: List[UInt8]) raises:
+    if len(source) != SIDE*SIDE*4:
+        raise Error("Invalid mask preview tile")
+    dest.resize(len(source),fill=0)
+    # Both buffers are a whole RGBA tile with no partial vector.
+    for i in range(0,SIDE*SIDE*4,16):
+        dest.unsafe_ptr().unsafe_store[width=16](i,source.unsafe_ptr().unsafe_load[width=16](i))
