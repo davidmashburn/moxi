@@ -1485,3 +1485,14 @@ A four-range Bucket preview at 834 × 1210 points and 2× needs about 123 MiB if
 526. Test fractional viewports, threshold rounding, opacity, repeated changes of writable range, undo, resize, independent windows, partial publication, allocation failure, memory warnings and teardown. Compare cached output byte for byte against full rendering. Check current reservations inside and outside every open pair.
 527. Exercise the real drawing and host boundary. Measure warm hits and alternating appends, including the cost of restoring an image. Separate Mac measurements at tablet resolutions from physical iPad results. Report any remaining cases that require direct drawing.
 528. Document eligibility and measured costs. Verify that pressure and denied allocations preserve correct stacking and recovery, and that Android and web keep the same portable drawing contract.
+
+## 529–534. Keep dense middle-layer previews responsive
+
+The editor already draws a live proposal between two retained ranges for Bucket. The same compositor still submits 9,216 unchanged paths per adjustment for a brush replacement or corner preview with 4,608 marks on each of four sides. The active group needs to receive its opacity and blend mode once. The host owns the decision about space for another image.
+
+529. Move the distinction between a combined image and a retained suffix from Bucket to the shared preview renderer. Keep it scoped to a single cache epoch. A transition in either direction must never reinterpret a partial prefix or blend a proposal twice.
+530. Retain the prefix and suffix for art brush replacements, isolated path edits and short Palette spans. Redraw the changed interval in its original stack position. Preserve unselected marks within a span and the layer clip. Keep the cheaper three-image route for short ranges.
+531. Preserve direct and progressive rendering when a host refuses the extra surface at entry or during a change. Exercise partial suspension, restoration, cancellation, a fresh preview and switching tools. Keep host-specific allocation policies out of the app.
+532. Count grid submissions and check artwork in Chrome and WebKit. Cover brush reversal, shape adjustment, palette changes and clipping with four busy ranges. Require zero unrelated grid submissions on warm adjustments with the extra image available. Measure the refusal cost separately.
+533. Exercise the shared application on native hosts. Verify the portable interface, the smaller host without the extra cache, memory pressure and the existing drawing, recovery and export checks.
+534. Update the performance guide with verified workloads, new counts and remaining limits. Distinguish path counts, offscreen times and physical device evidence.
