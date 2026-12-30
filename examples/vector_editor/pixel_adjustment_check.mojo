@@ -1,5 +1,6 @@
 from std.collections import List
 from moxi.pixel_adjustment import PixelAdjustment, BRIGHTNESS, CONTRAST, GRAYSCALE, NEGATIVE, CLEAR
+from moxi.pixel_histogram import PixelHistogram, OPAQUE
 import moxi.pixel_curves as curves
 import moxi.pixel_levels as levels
 import moxi.pixel_adjustment as adjust
@@ -327,11 +328,73 @@ def tone_curves() raises:
     assert plane.can_redo() and plane.sample(0,0) == 0x80402080
 
 
+def distributions() raises:
+    var hist = PixelHistogram()
+    hist.start()
+    for _ in range(70_000):
+        hist.count(0x121212FF,255)
+    hist.count(0xFFFFFFFF,1)
+    hist.count(0x00000000,255)
+    hist.ready = True
+    var low, high, peak = hist.span(levels.RGB)
+    assert low == 18 and high == 255 and peak == UInt64(70_000)*OPAQUE*3
+    assert hist.weight(levels.BLUE,18) == UInt64(70_000)*OPAQUE
+    assert hist.weight(levels.RGB,255) == 765
+
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,12*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x08404880)
+    plane.put(1,0,0xFF000000)
+    plane.put(64,0,0xA84048FF)
+    plane.put(MAX_SIDE-1,MAX_SIDE-1,0xEEFFBBFF)
+    assert plane.commit()
+    for effect in [adjust.LEVELS,adjust.CURVES]:
+        var box = PixelMarquee(0.5,0,65,1,False,False)
+        plane.begin(selection=box)
+        var edit = PixelAdjustment(plane,effect,0)
+        assert not edit.advance(plane,2)
+        assert not edit.histogram.ready and not edit.histogram.weight(levels.RGB,64)
+        plane.cancel()
+        plane.begin(selection=box)
+        var spec = levels.PixelLevels()
+        spec[levels.RED] = levels.LevelRange(8,168)
+        var c = curves.PixelCurves()
+        var inverse = curves.ToneCurve()
+        assert inverse.drag(0,0,255) and inverse.drag(1,255,0)
+        c[levels.RED] = inverse
+        edit.remap(plane,spec,c)
+        assert not edit.advance(plane,1) and edit.advance(plane,2)
+        assert edit.histogram.ready
+        assert edit.histogram.weight(levels.RED,8) == 128*128
+        assert edit.histogram.weight(levels.RED,168) == OPAQUE
+        assert edit.histogram.weight(levels.GREEN,64) == OPAQUE+128*128
+        assert edit.histogram.weight(levels.BLUE,72) == OPAQUE+128*128
+        assert edit.histogram.weight(levels.RED,255) == 0
+        assert edit.histogram.weight(levels.GREEN,0) == 0
+        assert edit.histogram.weight(levels.RGB,238) == 0
+        var a, b, top = edit.histogram.span(levels.RGB)
+        assert a == 8 and b == 168 and top == OPAQUE+128*128
+        assert plane.sample(64,0) == (0x004048FF | (UInt32(255 if effect == adjust.LEVELS else 87) << 24))
+        plane.cancel()
+        plane.begin(selection=box)
+        edit.remap(plane)
+        assert edit.histogram.ready and edit.advance(plane,0)
+        assert edit.histogram.weight(levels.GREEN,64) == OPAQUE+128*128
+        assert not plane.commit()
+    plane.begin(selection=PixelMarquee(1,0,2,1,False,False))
+    var empty = PixelAdjustment(plane,adjust.LEVELS,0)
+    assert empty.advance(plane,3)
+    var a, b, top = empty.histogram.span(levels.RGB)
+    assert a == -1 and b == -1 and not top
+    plane.cancel()
+
+
 def main() raises:
+    distributions()
     tone_curves()
     ranges()
     colors()
     adjustments()
     neighborhoods()
     sparse()
-    print("Sparse color adjustments, curves, levels, blur, sharpen, edge coverage, alpha lock, rollback and history passed")
+    print("Sparse color adjustments, histograms, curves, levels, blur, sharpen, edge coverage, alpha lock, rollback and history passed")

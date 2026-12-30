@@ -229,6 +229,18 @@ the output values to make a negative. **Reset** clears the selected channel
 only. Ink applies each channel first and the shared RGB curve second in
 encoded sRGB, rounding once. Levels leaves alpha and hidden colors intact.
 
+Levels shows the range of input values next to the histogram. The bars
+count pixels in the active layer before the adjustment. Translucent and
+partially selected pixels contribute proportionally. Transparent pixels
+are ignored. **RGB** counts all three components together. The height
+scale is logarithmic so small peaks stay visible. Curves shows the same
+distribution behind the graph.
+
+Use **Stretch** in Levels to set the input black and white points to the
+darkest and lightest occupied values of the selected channel. Gamma and
+output settings stay as you set them. Stretch is unavailable when there
+are fewer than two distinct values.
+
 Choose **Curves** to adjust a particular range of tones. The graph runs
 from dark on the left to light on the right. Tap the graph to add a point,
 then drag it up to lighten those tones or down to darken them. Release to

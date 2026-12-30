@@ -2,6 +2,7 @@
 from std.math import isfinite
 from moxi import app_host as h
 from moxi import tool_icons as icons
+from moxi.pixel_histogram import PixelHistogram
 from moxi.pixel_curves import PixelCurves, ToneCurve, MAX_POINTS
 import moxi.pixel_levels as levels
 import level_tools
@@ -42,8 +43,11 @@ struct Graph(ImplicitlyCopyable, Equatable):
                 index = i
         return index
 
-    def draw(self, curve: ToneCurve, selected: Int, panel: UInt32, paper: UInt32, accent: UInt32):
+    def draw(self, curve: ToneCurve, selected: Int, histogram: PixelHistogram,
+             channel: Int, panel: UInt32, paper: UInt32, accent: UInt32):
         h.rect(self.left-_PAD,self.top-_PAD,self.width+2*_PAD,self.height+2*_PAD,10,panel)
+        level_tools.distribution(histogram,channel,self.left,self.top,self.width,self.height,
+                                 (accent & 0xFFFFFF00) | 128)
         var grid = (paper & 0xFFFFFF00) | 48
         for i in range(5):
             var u = self.left+self.width*Float32(i)/4
@@ -192,7 +196,7 @@ struct CurvePanel(ImplicitlyCopyable):
         return (len(curve) != len(self._saved) or curve.x(self.selected) != self._saved.x(self.selected)
                 or curve.y(self.selected) != self._saved.y(self.selected))
 
-    def controls(mut self, idle: Bool, left: Float32, bottom: Float32, rail: Float32,
+    def controls(mut self, histogram: PixelHistogram, idle: Bool, left: Float32, bottom: Float32, rail: Float32,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var wide = rail >= 460
         var top = bottom-Float32(194 if wide else 294)
@@ -206,7 +210,7 @@ struct CurvePanel(ImplicitlyCopyable):
         var curve = self.spec[self.channel]
         var middle = 0 < self.selected < len(curve)-1
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
-        graph.draw(curve,self.selected,panel,paper,accent)
+        graph.draw(curve,self.selected,histogram,self.channel,panel,paper,accent)
         var right = left+w+8
         var space = rail-w-8
         var start = right if wide else left

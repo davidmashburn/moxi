@@ -1,6 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
 from .hsl import adjust_rgb
+from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_curves import PixelCurves
@@ -73,6 +74,8 @@ struct PixelAdjustment(Movable):
     var kind: Int
     var amount: Int
     var levels: PixelLevels
+    var histogram: PixelHistogram
+    var _identity: Bool
     var _window: Optional[BoxFilter]
     var _curve: List[Int]
     var _keys: List[Int]
@@ -91,11 +94,10 @@ struct PixelAdjustment(Movable):
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._curve = List[Int](capacity=768 if per_channel(kind) else 256)
         self._window = None
-        if kind == LEVELS:
-            levels.append_curves(self._curve)
-            return
-        if kind == CURVES:
-            curves.append_curves(self._curve)
+        self._identity = False
+        self.histogram = PixelHistogram()
+        if per_channel(kind):
+            self._map(levels,curves)
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:
@@ -114,6 +116,39 @@ struct PixelAdjustment(Movable):
             elif kind == CLEAR:
                 result = (v*(100-amount)+50)//100
             self._curve.append(result)
+
+    def _map(mut self, levels: PixelLevels, curves: PixelCurves) raises:
+        if not self.histogram.ready:
+            self.histogram.start()
+        self._curve.clear()
+        if self.kind == LEVELS:
+            levels.append_curves(self._curve)
+        else:
+            curves.append_curves(self._curve)
+
+        # An unmodified curve needs only the first histogram scan. Resetting
+        # to it later can finish immediately once pending tiles are canceled.
+        self._identity = True
+        for i in range(len(self._curve)):
+            if self._curve[i] != i%256:
+                self._identity = False
+                break
+        if self._identity and self.histogram.ready:
+            self._next = len(self._keys)
+
+    def remap(mut self, plane: PixelPlane, levels: PixelLevels = PixelLevels(),
+              curves: PixelCurves = PixelCurves()) raises:
+        """Restart a canceled preview against the same source and selection.
+
+        The input distribution is independent of the transfer function.
+        Incomplete samples are discarded if a slider interrupted the scan.
+        """
+        if not per_channel(self.kind):
+            raise Error("Expected Levels or Curves")
+        self.levels = levels
+        self._keys = plane.stored_keys()
+        self._next = 0
+        self._map(levels,curves)
 
     def _color(self, old: UInt32, weight: Int) -> UInt32:
         var alpha = Int(old & 255)
@@ -145,36 +180,46 @@ struct PixelAdjustment(Movable):
         try:
             if self._window:
                 return self._window.value().advance(plane,self._keys,tiles)
-            for _ in range(tiles):
-                if self._next == len(self._keys):
-                    break
-                var bounds = plane.stored_bounds(self._keys[self._next])
-                self._next += 1
-                if not plane.may_paint(bounds):
-                    continue
-                var width = bounds.right-bounds.x
-                for y in range(bounds.y,bounds.bottom):
-                    var locked = plane.row_before_edit(bounds.x,y,self._row)
-                    if locked and self.kind == CLEAR:
-                        raise Error("Unlock alpha to clear pixels")
-                    var selected = MaskRow(0)
-                    var level = plane.paint_span(bounds.x,y,width,selected)
-                    if not level:
-                        continue
-                    var changed = False
-                    for i in range(width):
-                        var old = self._row[i]
-                        if not (old & 255):
-                            continue
-                        var weight = level if level >= 0 else Int(selected[i])
-                        if not weight:
-                            continue
-                        var color = self._color(old,weight)
-                        changed = changed or color != old
-                        self._row[i] = color
-                    if changed:
-                        plane.put_run(bounds.x,y,self._row,width)
+            if per_channel(self.kind) and not self.histogram.ready:
+                self.histogram.ready = self._advance[True](plane,tiles)
+                return self.histogram.ready
+            return self._advance[False](plane,tiles)
         except error:
             plane.cancel()
             raise error^
+
+    def _advance[collect: Bool](mut self, mut plane: PixelPlane, tiles: Int) raises -> Bool:
+        for _ in range(tiles):
+            if self._next == len(self._keys):
+                break
+            var bounds = plane.stored_bounds(self._keys[self._next])
+            self._next += 1
+            if not plane.may_paint(bounds):
+                continue
+            var width = bounds.right-bounds.x
+            for y in range(bounds.y,bounds.bottom):
+                var locked = plane.row_before_edit(bounds.x,y,self._row)
+                if locked and self.kind == CLEAR:
+                    raise Error("Unlock alpha to clear pixels")
+                var selected = MaskRow(0)
+                var level = plane.paint_span(bounds.x,y,width,selected)
+                if not level:
+                    continue
+                var changed = False
+                for i in range(width):
+                    var old = self._row[i]
+                    if not (old & 255):
+                        continue
+                    var weight = level if level >= 0 else Int(selected[i])
+                    if not weight:
+                        continue
+                    comptime if collect:
+                        self.histogram.count(old,weight)
+                        if self._identity:
+                            continue
+                    var color = self._color(old,weight)
+                    changed = changed or color != old
+                    self._row[i] = color
+                if changed:
+                    plane.put_run(bounds.x,y,self._row,width)
         return self._next == len(self._keys)
