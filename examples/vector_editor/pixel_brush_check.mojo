@@ -1,8 +1,84 @@
 """Exercise pressure, off-page clipping, gesture coverage and undo."""
+import moxi.pixel_tone as tones_api
 from std.math import sqrt
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
+
+
+def tones() raises:
+    var plane = PixelPlane(193,2,16*TILE_BYTES)
+    plane.begin()
+    plane.put(62,0,0x404040FF)
+    plane.put(63,0,0x80808080)
+    plane.put(64,0,0xC0C0C040)
+    plane.put(65,0,0x80808000)
+    assert plane.commit()
+    var mid = tones_api.PixelTone(tones_api.DODGE,tones_api.MIDTONES,100)
+    var brush = PixelBrush.retouch(1,mid)
+    plane.begin()
+    brush.draw(plane,0.5,0.5)
+    brush.draw(plane,192.5,0.5)
+    brush.draw(plane,0.5,0.5)
+    assert plane.sample(62,0) == 0xA0A0A0FF
+    assert plane.sample(63,0) == 0xFFFFFF80
+    assert plane.sample(64,0) == 0xDFDFDF40
+    assert plane.sample(65,0) == 0x80808000
+    assert plane.commit() and plane.undo() and plane.sample(63,0) == 0x80808080
+    assert plane.redo() and plane.undo()
+    var dark = tones_api.PixelTone(tones_api.BURN,tones_api.HIGHLIGHTS,100)
+    brush = PixelBrush.retouch(128,dark)
+    plane.begin(alpha_locked=True,selection=PixelMarquee(60,0,64.5,1,False,True))
+    brush.draw(plane,64,0)
+    # Half a pixel rounds to 128, then inversion leaves 127/255.
+    assert plane.paint_coverage(64,0) == 127
+    assert plane.sample(64,0) == 0x90909040
+    assert plane.sample(63,0) == 0x80808080
+    plane.cancel()
+    assert plane.can_redo() and plane.sample(64,0) == 0xC0C0C040
+    dark.band = tones_api.SHADOWS
+    brush = PixelBrush.retouch(128,dark,pencil=True)
+    plane.begin()
+    brush.draw(plane,64,0)
+    assert plane.sample(62,0) == 0x202020FF
+    assert plane.sample(63,0) == 0x80808080
+    assert plane.sample(64,0) == 0xC0C0C040
+    plane.cancel()
+    # No coverage allocation for empty tiles, zero exposure or a range miss.
+    var constrained = PixelPlane(193,2,TILE_BYTES)
+    constrained.begin()
+    constrained.put(64,0,0xEEEEEE80)
+    constrained.put(65,0,0x30303000)
+    assert constrained.commit()
+    constrained.begin()
+    brush.draw(constrained,64,0)
+    assert constrained.payload_bytes() == TILE_BYTES and not constrained.commit()
+    mid.exposure = 0
+    brush = PixelBrush.retouch(256,mid)
+    constrained.begin()
+    brush.draw(constrained,65,0)
+    assert constrained.payload_bytes() == TILE_BYTES and not constrained.commit()
+    # A visible change needs preview memory. Refusal must cancel the edit.
+    mid.exposure = 100
+    brush = PixelBrush.retouch(64,mid)
+    constrained.begin()
+    var refused = False
+    try:
+        brush.draw(constrained,65,0)
+    except:
+        refused = True
+    assert refused and not constrained.commit()
+    assert constrained.payload_bytes() == TILE_BYTES and constrained.sample(64,0) == 0xEEEEEE80
+    for invalid in [tones_api.PixelTone(3),tones_api.PixelTone(tones_api.BURN,-1),
+                    tones_api.PixelTone(tones_api.DODGE,tones_api.SHADOWS,101)]:
+        brush = PixelBrush.retouch(32,invalid)
+        plane.begin()
+        var rejected = False
+        try:
+            brush.draw(plane,64,0)
+        except:
+            rejected = True
+        assert rejected and not plane.commit() and plane.can_redo()
 
 
 def cloning() raises:
@@ -138,6 +214,7 @@ def broad_rows() raises:
 
 
 def main() raises:
+    tones()
     broad_rows()
     tips()
     cloning()
@@ -244,4 +321,4 @@ def main() raises:
         assert False
     except:
         assert not huge.commit() and huge.payload_bytes() == 0
-    print("Pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")
+    print("Dodge, burn, pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")

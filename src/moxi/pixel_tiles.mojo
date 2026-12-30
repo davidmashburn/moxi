@@ -1,4 +1,5 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
+from .pixel_tone import OFF, PixelTone
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.memory import ArcPointer
@@ -402,19 +403,22 @@ struct PixelPlane(Movable):
         self._coverage[key] = List[UInt8](length=TILE_SIDE*TILE_SIDE,fill=0)
 
     def _brush_row(mut self, x: Int, y: Int, var bits: UInt64, source: UInt32,
-                   erase: Bool, mut weights: List[UInt8], mut colors: List[UInt32]) raises:
-        """Batch paint(once=True) for one clipped row of a fixed-color tip."""
+                   erase: Bool, mut weights: List[UInt8], mut colors: List[UInt32],
+                   tone: PixelTone) raises:
+        """Apply a brush to one clipped row, keeping maximum coverage."""
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(weights) != TILE_SIDE or len(colors) != TILE_SIDE
                 or (self.width-x < TILE_SIDE and bits >> UInt64(self.width-x))):
             self.cancel()
             raise Error("Invalid brush row")
         var key, offset = _address(x,y)
-        if (erase and (self._alpha_locked or key not in self._tiles)
-                or (not erase and not (source & 255))):
+        var retouch = tone.kind != OFF
+        if ((erase and self._alpha_locked) or (retouch and not tone.exposure)
+                or ((erase or retouch) and key not in self._tiles)
+                or (not erase and not retouch and not (source & 255))):
             return
         _ = self.row_before_edit(x,y,colors)
-        if self._selection.active() or self._alpha_locked:
+        if self._selection.active() or self._alpha_locked or retouch:
             for i in range(TILE_SIDE):
                 var bit = UInt64(1) << UInt64(i)
                 if not (bits & bit):
@@ -422,6 +426,12 @@ struct PixelPlane(Movable):
                 weights[i] = UInt8((Int(weights[i])*Int(self.paint_coverage(x+i,y))+127)//255)
                 if not weights[i] or (self._alpha_locked and not (colors[i] & 255)):
                     bits &= ~bit
+                elif retouch:
+                    # Skip unmodified pixels before charging a coverage mask.
+                    var original = colors[i]
+                    colors[i] = tone.apply(original,weights[i])
+                    if colors[i] == original:
+                        bits &= ~bit
         if not bits:
             return
         if key not in self._coverage:
@@ -436,7 +446,10 @@ struct PixelPlane(Movable):
                 else:
                     mask[index] = weights[i]
         if bits:
-            self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+            if retouch:
+                self._write_row(key,offset,y,bits,colors)
+            else:
+                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
 
     def paint(mut self, x: Int, y: Int, source: UInt32, var coverage: UInt8 = 255,
               erase: Bool = False, once: Bool = False) raises:
@@ -571,8 +584,11 @@ struct PixelPlane(Movable):
                     scratch[i] = source if alpha == 255 and not self._alpha_locked else self._over(dest,source,alpha)
                 if scratch[i] == dest:
                     selected &= ~bit
-        if not selected:
-            return
+        if selected:
+            self._write_row(key,offset,y,selected,scratch)
+
+    def _write_row(mut self, key: Int, offset: Int, y: Int, selected: UInt64,
+                   scratch: List[UInt32]) raises:
         var index = self._index.get(key,-1)
         if index < 0:
             index = self._allocate(key)

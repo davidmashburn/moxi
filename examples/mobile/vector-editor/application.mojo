@@ -1152,6 +1152,7 @@ struct App(h.HostedApp):
                      "Tap a pixel to sample" if self.pixel.picking else
                      String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
+                     self.pixel.tone_title() if self.pixel.retouching() else
                      String("Pencil · ",Int(self.pixel.diameter)," px") if self.pixel.pencil and not self.eraser.selected else
                      "Pixels · Outside selection" if self.pixel.marquee.region.inverted else
                      "Pixels · Inside selection" if self.pixel.marquee.region.active() else
@@ -4024,6 +4025,16 @@ struct App(h.HostedApp):
                 if self.pixel.clone.active or not self.pixel.pencil:
                     self.pixel.hardness = Int(h.clamp(x,0,1)*100+0.5)
                 return
+            if id == pixels.RETOUCH or id == pixels.EXPOSURE or pixels.DODGE <= Int(id) <= pixels.BAND:
+                if (self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active
+                        and (id == pixels.RETOUCH or self.pixel.retouching())
+                        and self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer)):
+                    self.pixel.tone_action(id,x)
+                    self.status = "Moxi Ink"
+                return
+            if (self.pixel.retouching() and (id == pixels.CLONE or id == pixels.SAMPLE
+                    or id == pixels.FILL or id == pixels.ADJUST or id == pixels.ALPHA)):
+                return
             if id == pixels.CLONE and self.pixel.panel:
                 if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
                     self.pixel.clone = pixels.CloneTool(not self.pixel.clone.active)
@@ -4089,12 +4100,9 @@ struct App(h.HostedApp):
                 self.pixel.resize(x)
                 return
             if id == BRUSHES:
-                self.pixel.clone = pixels.CloneTool()
-                self.pixel.positioning = False
-                self.pixel.bucket = False
-                self.pixel.marquee.armed = pixels.NO_MARQUEE
-                self.pixel.panel = not self.pixel.panel and not self.eraser.selected
-                self.pixel.picking = False
+                var opening = not self.pixel.panel and not self.eraser.selected
+                self.pixel.close()
+                self.pixel.panel = opening
                 self.showing_layers = False
                 self.eraser.selected = False
                 self.status = "Moxi Ink"

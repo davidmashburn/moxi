@@ -1,5 +1,6 @@
 """Round pressure brush for sparse RGBA8 planes."""
 from std.math import abs, ceil, floor, isfinite, sqrt
+from .pixel_tone import OFF, PixelTone
 from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
 
@@ -18,6 +19,7 @@ struct PixelBrush(ImplicitlyCopyable):
     var offset_y: Int
     var pencil: Bool
     var hardness: Int
+    var tone: PixelTone
     var _x: Float64
     var _y: Float64
     var _radius: Float64
@@ -25,12 +27,17 @@ struct PixelBrush(ImplicitlyCopyable):
     @staticmethod
     def start(diameter: Float64, color: UInt32, erase: Bool = False,
               pencil: Bool = False, hardness: Int = 100) -> Self:
-        return Self(diameter,color,erase,False,0,0,pencil,hardness,0,0,-1)
+        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),0,0,-1)
 
     @staticmethod
     def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int, hardness: Int = 100) -> Self:
         """Sample the original pixel at destination + offset for this stroke."""
-        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,0,0,-1)
+        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),0,0,-1)
+
+    @staticmethod
+    def retouch(diameter: Float64, tone: PixelTone, hardness: Int = 100,
+                pencil: Bool = False) -> Self:
+        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,0,0,-1)
 
     def draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64,
              pressure: Float64 = 1) raises:
@@ -41,7 +48,7 @@ struct PixelBrush(ImplicitlyCopyable):
         Pencil instead quantizes each sample to the pixel grid.
         """
         if not (self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
-                and 0 <= self.hardness <= 100
+                and 0 <= self.hardness <= 100 and self.tone.valid()
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
                 and -MAX_SIDE*32 <= self.offset_y <= MAX_SIDE*32
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
@@ -94,7 +101,7 @@ struct PixelBrush(ImplicitlyCopyable):
         # hardness only the outermost pixel is softened.
         var fade = 1.0+max(0.0,self.diameter-1)*Float64(100-self.hardness)/200
         # Wide fixed-color tips amortize tile lookups across a whole row.
-        var batch = not self.cloning and reach >= 16
+        var batch = self.tone.kind != OFF or (not self.cloning and reach >= 16)
         var weights = List[UInt8]()
         var colors = List[UInt32]()
         if batch:
@@ -158,7 +165,7 @@ struct PixelBrush(ImplicitlyCopyable):
                     else:
                         self._cover(plane,col,row,coverage)
                 if bits:
-                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors)
+                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone)
         self._x = x
         self._y = y
         self._radius = raw
