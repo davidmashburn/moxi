@@ -93,9 +93,15 @@ and paint inside it.
 Choose **Pixel brush → Adjust** to preview a change on the active layer.
 With no selection, the preview covers the whole layer. **Brightness** moves
 colors toward black or white. **Contrast** adjusts their distance from
-middle gray. **Grayscale** uses Rec. 709 luma weights. **Invert RGB**
-reverses each color channel. These four effects preserve alpha. **Clear**
-reduces alpha while retaining the hidden color and requires unlocked alpha.
+middle gray. **Invert RGB** reverses each color channel. **Hue** rotates
+colors up to 180° in either direction. **Saturation** moves colors toward
+gray or full saturation while keeping HSL lightness fixed. Neutral colors
+stay neutral.
+
+**Grayscale** uses Rec. 709 luma weights. **Threshold** turns pixels white
+at or above the chosen luma (0–255) and black below it. All these effects
+preserve alpha. **Clear** reduces alpha while retaining the hidden color
+and requires unlocked alpha.
 
 Use the slider to change the amount. Switching effects starts again from
 the original pixels. **Cancel** or Escape discards the preview. **Apply**
