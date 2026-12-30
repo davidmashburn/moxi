@@ -13,6 +13,7 @@ from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
 from moxi import app_host as h
 import moxi.pixel_marquee as modes
+from moxi.pixel_preview import MaskPreview
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_smudge import PixelSmudge
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
@@ -64,6 +65,8 @@ comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
 comptime BAND = SMUDGE+1
 comptime SELECT_MODE = BAND+1
 comptime LAST_MODE = SELECT_MODE+modes.INTERSECT
+comptime SHOW_MASK = LAST_MODE+1
+comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
@@ -400,8 +403,9 @@ struct PixelJob(Movable):
         h.control_state(APPLY_ADJUST,self.ready,False)
 
 
-struct MarqueeTool(ImplicitlyCopyable):
+struct MarqueeTool(Movable):
     """A transient selection in page coordinates, shared by pixel layers."""
+    var preview: Optional[MaskPreview]
     var region: PixelMarquee
     var draft: PixelMarquee
     var mode: Int
@@ -410,6 +414,7 @@ struct MarqueeTool(ImplicitlyCopyable):
     var start: InkSample
 
     def __init__(out self):
+        self.preview = None
         self.region = PixelMarquee.all()
         self.mode = modes.REPLACE
         self.draft = self.region
@@ -418,7 +423,12 @@ struct MarqueeTool(ImplicitlyCopyable):
         self.start = InkSample(0,0,0)
 
     def action(mut self, id: Int32):
-        if SELECT_MODE <= Int(id) <= LAST_MODE:
+        if id == SHOW_MASK and self.region.active():
+            if self.preview:
+                self.preview = None
+            else:
+                self.preview = MaskPreview()
+        elif SELECT_MODE <= Int(id) <= LAST_MODE:
             if self.armed and self.region.active():
                 self.mode = Int(id)-SELECT_MODE
         elif id == SELECT_BOX or id == SELECT_OVAL:
@@ -428,6 +438,7 @@ struct MarqueeTool(ImplicitlyCopyable):
             if id == INVERT and self.region.active():
                 self.region.inverted = not self.region.inverted
             elif id == DESELECT:
+                self.preview = None
                 self.mode = modes.REPLACE
                 self.region = PixelMarquee.all()
 
@@ -447,6 +458,25 @@ struct MarqueeTool(ImplicitlyCopyable):
                 self.region = self.region.combined(self.draft,self.mode)
             self.dragging = False
             self.armed = NO_MARQUEE
+
+    def show_mask(mut self, x: Float32, y: Float32, scale: Float32,
+                  left: Float64, top: Float64, right: Float64, bottom: Float64) -> Bool:
+        if not self.preview or self.dragging:
+            return False
+        ref image = self.preview.value()
+        image.prepare(self.region,max(0,Int(floor(left))),max(0,Int(floor(top))),
+                      Int(ceil(right)),Int(ceil(bottom)))
+        if not image.width:
+            return False
+        if not image.ready():
+            var deadline = Int(perf_counter_ns())+MASK_FRAME_NS
+            while not image.advance(1):
+                if Int(perf_counter_ns()) >= deadline:
+                    return True
+        h.bitmap_bytes(image.pixels,image.width,image.height,
+                       x+Float32(image.left)*scale,y+Float32(image.top)*scale,
+                       Float32(image.span_x)*scale,Float32(image.span_y)*scale)
+        return False
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, light: UInt32, dark: UInt32):
         if not self.dragging or self.mode != modes.REPLACE:
@@ -658,6 +688,7 @@ struct PixelTools(Movable):
     def close(mut self):
         self.retouch_id = NO_RETOUCH
         self.clone = CloneTool()
+        self.marquee.preview = None
         self.marquee.armed = NO_MARQUEE
         self.bucket = False
         self.positioning = False
@@ -762,7 +793,11 @@ struct PixelTools(Movable):
         elif self.marquee.region.active():
             var radius = self.marquee.region.feather
             h.text(5,left+6,bottom-144,112,44,String("Feather ",radius," px"),14,color=paper)
-            h.slider(FEATHER,left+118,bottom-144,rail-118,44,"Feather radius",
+            var masked = Bool(self.marquee.preview)
+            h.button(SHOW_MASK,left+rail-64,bottom-144,64,44,"Mask","",h.STYLE_TOOL,
+                     accent if masked else panel,chrome if masked else paper,14)
+            h.control_state(SHOW_MASK,idle,masked)
+            h.slider(FEATHER,left+118,bottom-144,rail-190,44,"Feather radius",
                      Float32(radius)/MAX_FEATHER,accent,panel)
             h.control_state(FEATHER,idle,False)
         var width = Float32(106 if rail >= 442 else 44) if self.marquee.region.active() else Float32(0)

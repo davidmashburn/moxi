@@ -1,6 +1,7 @@
 """Compare compound tile decisions with individual pixel masks and sparse paint."""
 import moxi.pixel_marquee as modes
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_preview import MaskPreview, MAX_PREVIEW_SIDE
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE, TILE_BYTES
 from moxi.pixel_transform import crop_bounds
@@ -39,7 +40,38 @@ def compare(radius: Int, invert_first: Bool) raises:
                         assert Int(local.coverage(x+17,y-23)) == result
 
 
+def preview() raises:
+    var region = PixelMarquee(18,5.25,377.25,156.5,True,False,4)
+    region = region.combined(PixelMarquee(86,11,189,135,False,False),modes.SUBTRACT)
+    var image = MaskPreview()
+    image.prepare(region,0,0,MAX_SIDE,MAX_SIDE)
+    assert image.width == MAX_PREVIEW_SIDE and image.height == MAX_PREVIEW_SIDE
+    assert image.pixels.capacity() <= 1024*1024
+    assert not image.advance(1)
+    # Changing the view or the mask invalidates even the first block.
+    image.prepare(region,19,4,694,161)
+    assert not image.advance(2)
+    region.inverted = True
+    image.prepare(region,19,4,694,161)
+    var blocks = ((image.width+7)//8)*((image.height+7)//8)
+    assert not image.advance(blocks-1)
+    image.prepare(region,19,4,694,161)
+    assert image.advance(1)
+    for j in range(image.height):
+        for i in range(image.width):
+            var x = 19+Int((Float64(i)+0.5)*675/Float64(image.width))
+            var weight = Int(region.coverage(x,j+4))
+            var index = 4*(j*image.width+i)
+            assert image.pixels[index] == 255
+            assert Int(image.pixels[index+3]) == ((255-weight)*128+127)//255
+    image.prepare(region,0,0,1,1)
+    assert image.advance(1) and len(image.pixels) == 4
+    image.prepare(PixelMarquee.all(),0,0,1,1)
+    assert image.ready() and len(image.pixels) == 0
+
+
 def main() raises:
+    preview()
     for radius in [0,3,64]:
         compare(radius,False)
         compare(radius,True)
