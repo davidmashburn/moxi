@@ -156,8 +156,8 @@ def native_mouse_position(mut app: App[MathEditor], mut window: MacOSWindow, pos
     native_mouse_point(app,window,Point(bounds.x,bounds.y+bounds.height/2),phase)
 
 def native_mouse_point(mut app: App[MathEditor], mut window: MacOSWindow, point: Point, phase: Int) raises:
-    var x=app.component.viewport.x+16+point.x*app.component.zoom-app.component.scroll_x
-    var y=app.component.viewport.y+16+point.y*app.component.zoom
+    var x=app.component.canvas_origin().x+point.x*app.component.zoom
+    var y=app.component.canvas_origin().y+point.y*app.component.zoom
     assert_equal(external_call["moxi_math_probe_mouse",Int32](x,y,Int32(phase)),1)
     var event=window.poll_event()
     while event.kind!=NONE_KIND:
@@ -535,7 +535,7 @@ def hit_zoom(mut editor: MathEditor) raises:
         editor.zoom=Float32(scale)/2
         var stop=editor.layout.snapshot.carets[len(editor.layout.snapshot.carets)-1]
         editor.scroll_x=max(Float32(0),stop.bounds.x*editor.zoom-40)
-        var screen=Point(editor.viewport.x+16+stop.bounds.x*editor.zoom-editor.scroll_x,editor.viewport.y+16+(stop.bounds.y+stop.bounds.height/2)*editor.zoom)
+        var screen=Point(editor.canvas_origin().x+stop.bounds.x*editor.zoom,editor.canvas_origin().y+(stop.bounds.y+stop.bounds.height/2)*editor.zoom)
         assert_true(editor.viewport.contains(screen))
         var down=Event()
         down.kind=POINTER_DOWN_KIND
@@ -553,8 +553,8 @@ def drag_selection_check(mut app: App[MathEditor], mut window: MacOSWindow) rais
     var offsets=[1,2,4,3]
     for i in range(len(offsets)):
         var stop=app.component.layout.snapshot.caret(MathPosition(id,offsets[i]))
-        var x=app.component.viewport.x+16+stop.x
-        var y=app.component.viewport.y+16+stop.y+stop.height/2
+        var x=app.component.canvas_origin().x+stop.x
+        var y=app.component.canvas_origin().y+stop.y+stop.height/2
         var phase=0 if i==0 else 2 if i==len(offsets)-1 else 1
         assert_equal(external_call["moxi_math_probe_mouse",Int32](x,y,Int32(phase)),1)
         var event=window.poll_event()

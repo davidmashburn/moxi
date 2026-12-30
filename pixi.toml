@@ -7,6 +7,9 @@ preview = ["pixi-build"]
 version = "0.6.0"
 
 [tasks]
+shared-math = "bash experiments/shared_math/run.sh"
+shared-math-build = "bash experiments/shared_math/run.sh build"
+shared-math-test = "bash experiments/shared_math/run.sh --replay"
 scratchpad = "bash experiments/scratchpad/run.sh native"
 scratchpad-build = "bash experiments/scratchpad/run.sh build"
 scratchpad-formula = "bash experiments/scratchpad/run.sh formula"

@@ -14,6 +14,10 @@ For this local D02 candidate, automated replays cover editing behavior.
 Physical keyboard, IME, VoiceOver, and event-to-display checks remain open.
 See the [measurements and acceptance gates](math-editor-evidence.md).
 
+For two local authors editing the canvas together, see the
+[shared math experiment](../experiments/shared_math/README.md). Run
+`pixi run shared-math` with a sibling Ymo checkout.
+
 ## Build and run
 
 The tested host is macOS arm64. Install the repository's locked Pixi environment,

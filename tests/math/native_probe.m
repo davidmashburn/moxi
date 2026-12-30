@@ -1,8 +1,8 @@
 #import <Cocoa/Cocoa.h>
+extern NSView *moxi_macos_current_content_view(void);
 static NSView<NSTextInputClient> *math_view(void) {
-    for(NSWindow *window in NSApp.windows)
-        for(NSView *view in window.contentView.subviews)
-            if([view isKindOfClass:NSClassFromString(@"MoxiMathLayer")]) return (id)view;
+    for(NSView *view in moxi_macos_current_content_view().subviews)
+        if([view isKindOfClass:NSClassFromString(@"MoxiMathLayer")]) return (id)view;
     return nil;
 }
 int32_t moxi_math_probe_key_repeat(const char *text,int32_t modifiers,int32_t source,int32_t repeat) {

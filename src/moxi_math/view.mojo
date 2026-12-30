@@ -292,8 +292,11 @@ struct MathEditor(Component):
             self.state.status=String(e)
             return True
         return False
+    def canvas_origin(self) -> Point:
+        return _scene_origin(self.viewport, self.zoom, self.scroll_x, self.layout.snapshot.width, self.layout.snapshot.height)
     def local_point(self, point: Point) -> Point:
-        return Point((point.x-self.viewport.x-16+self.scroll_x)/self.zoom,(point.y-self.viewport.y-16)/self.zoom)
+        var start = self.canvas_origin()
+        return Point((point.x-start.x)/self.zoom, (point.y-start.y)/self.zoom)
     def route(mut self, event: Event) raises -> Bool:
         """Call before outer App dispatch; errors preserve the committed document."""
         try:
@@ -508,13 +511,13 @@ def _highlight_node(snapshot: MathSnapshot, state: MathEditorState, id: Int):
         if state.document.slot_exists(index,ScriptSlot.LEFT_SUB) or state.document.slot_exists(index,ScriptSlot.LEFT_SUPER):
             _item(2,0,bounds.x,bounds.y,bounds.width,bounds.height,3)
 
-def begin_math_scene(
+def _scene_origin(
     viewport: Rect,
     zoom: Float32 = 1,
     scroll_x: Float32 = 0,
     content_width: Float32 = 0,
     content_height: Float32 = 0,
-):
+) -> Point:
     var ox = viewport.x + 16.0 - scroll_x
     var oy = viewport.y + 16.0
     if content_width > 0.0:
@@ -523,8 +526,18 @@ def begin_math_scene(
         oy = viewport.y + max(
             Float32(0.0), (viewport.height - content_height * zoom) / 2.0,
         )
+    return Point(ox, oy)
+
+def begin_math_scene(
+    viewport: Rect,
+    zoom: Float32 = 1,
+    scroll_x: Float32 = 0,
+    content_width: Float32 = 0,
+    content_height: Float32 = 0,
+):
+    var start = _scene_origin(viewport, zoom, scroll_x, content_width, content_height)
     external_call["moxi_math_scene_begin", NoneType](
-        viewport.x, viewport.y, viewport.width, viewport.height, ox, oy, zoom,
+        viewport.x, viewport.y, viewport.width, viewport.height, start.x, start.y, zoom,
     )
 
 def end_math_scene(snapshot: MathSnapshot, state: MathEditorState):
