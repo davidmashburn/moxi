@@ -32,6 +32,7 @@ from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_mask import LayerMask
 from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
@@ -285,7 +286,9 @@ comptime EDIT_LAYER = -2
 comptime MOVE_MARKS = -3
 # Bottom-of-layer and interior underpainting both fit a full bucket.
 # These are in-memory tags. The journal stores placement and size separately.
-comptime BEHIND_GROUP = -32
+comptime SET_MASK = -32
+comptime TOGGLE_MASK = -33
+comptime BEHIND_GROUP = TOGGLE_MASK
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -700,6 +703,8 @@ struct Studio(Movable):
     var planes: List[PixelPlane]
     var parked_planes: List[PixelPlane]
     var parked_cursor: Int
+    var parked_masks: List[LayerMask]
+    var mask_cursor: Int
     var parked_bytes: Int
     var pixel_count: Int
     var pixel_edits: List[PixelEdit]
@@ -768,6 +773,8 @@ struct Studio(Movable):
         self.planes = List[PixelPlane]()
         self.parked_planes = List[PixelPlane]()
         self.parked_cursor = 0
+        self.parked_masks = List[LayerMask]()
+        self.mask_cursor = 0
         self.parked_bytes = 0
         self.pixel_count = 0
         self.pixel_edits = List[PixelEdit]()
@@ -901,10 +908,16 @@ struct Studio(Movable):
                 or len(self.layers) >= MAX_LAYERS):
             raise Error("Cannot copy this pixel layer")
         ref source = self.planes[self.layers[layer].plane]
+        # Selection copies retain raw selected pixels and inherit the
+        # source mask separately. A full duplicate already shares it.
+        var charge = plane.payload_bytes()-plane.mask.payload_bytes()+source.mask.payload_bytes()
         if (plane.width != source.width or plane.height != source.height
-                or plane.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
+                or (plane.mask.present() and plane.mask != source.mask)
+                or charge > self.pixel_budget-self.pixel_bytes()):
             raise Error("Invalid or oversized pixel copy")
         plane.adopt_initial(self.pixel_budget)
+        if source.mask.present() and not plane.mask.present():
+            plane.install_mask(source.mask)
         self._record(DUPLICATE_PIXELS)
         self.planes.append(plane^)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
@@ -926,12 +939,34 @@ struct Studio(Movable):
         if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
                 or not origin.valid() or plane.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
             raise Error("Cannot replace this pixel layer")
+        if self.planes[self.layers[layer].plane].mask.present() or plane.mask.present():
+            raise Error("Cannot replace this pixel layer")
         plane.adopt_initial(self.pixel_budget)
         self._record(REPLACE_PIXELS)
         self.pixel_edits.append(PixelEdit(layer,origin))
         self.parked_bytes += plane.payload_bytes()
         self.parked_planes.append(plane^)
         self._restore_pixels(REPLACE_PIXELS,False)
+        self.pixel_cursor += 1
+
+    def set_mask(mut self, layer: Int, mask: LayerMask) raises:
+        """Exchange immutable coverage independently of the layer's source RGBA."""
+        if self.active or self.pixel_target >= 0 or not self.pixel_editable(layer):
+            raise Error("Choose an unlocked visible pixel layer")
+        var i = self.layers[layer].plane
+        var prior = self.planes[i].mask
+        if mask == prior or not mask.fits(self.planes[i].width,self.planes[i].height):
+            raise Error("Invalid or unchanged layer mask")
+        var toggle = mask.channel == prior.channel
+        if not toggle and mask.payload_bytes() > self.pixel_budget-self.pixel_bytes():
+            raise Error("Not enough memory for this layer mask")
+        var operation = TOGGLE_MASK if toggle else SET_MASK
+        self._record(operation)
+        self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
+        if not toggle:
+            self.parked_masks.append(mask)
+            self.parked_bytes += mask.payload_bytes()
+        self._restore_pixels(operation,False)
         self.pixel_cursor += 1
 
     def move_pixels(mut self, layer: Int, origin: PixelOrigin) raises:
@@ -946,7 +981,19 @@ struct Studio(Movable):
 
     def _restore_pixels(mut self, operation: Int, undoing: Bool):
         self.current_layer = self.pixel_edits[self.pixel_cursor].layer
-        if operation == MOVE_PIXELS or operation == REPLACE_PIXELS:
+        if operation == TOGGLE_MASK:
+            ref plane = self.planes[self.layers[self.current_layer].plane]
+            var mask = plane.mask
+            mask.enabled = not mask.enabled
+            plane._exchange_mask(mask)
+        elif operation == SET_MASK:
+            self.mask_cursor -= Int(undoing)
+            ref plane = self.planes[self.layers[self.current_layer].plane]
+            ref other = self.parked_masks[self.mask_cursor]
+            self.parked_bytes += plane.mask.payload_bytes()-other.payload_bytes()
+            plane._exchange_mask(other)
+            self.mask_cursor += Int(not undoing)
+        elif operation == MOVE_PIXELS or operation == REPLACE_PIXELS:
             swap(self.pixel_edits[self.pixel_cursor].alternate,self.layers[self.current_layer].origin)
             if operation == REPLACE_PIXELS:
                 self.parked_cursor -= Int(undoing)
@@ -998,6 +1045,8 @@ struct Studio(Movable):
         self.current_layer = layer
 
     def _discard_pixel_redo(mut self):
+        while len(self.parked_masks) > self.mask_cursor:
+            self.parked_bytes -= self.parked_masks.pop().payload_bytes()
         while len(self.parked_planes) > self.parked_cursor:
             var removed = self.parked_planes.pop()
             self.parked_bytes -= removed.payload_bytes()
@@ -3114,7 +3163,8 @@ struct Studio(Movable):
                 var entry = self.placements[row]
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
-        elif count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS:
+        elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
+              or count == SET_MASK or count == TOGGLE_MASK):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
@@ -3233,7 +3283,8 @@ struct Studio(Movable):
                 self.marks[slot].placement = Int32(row)
                 self.refresh_bounds(slot)
             self.move_cursor += 1
-        elif count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS:
+        elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
+              or count == SET_MASK or count == TOGGLE_MASK):
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:

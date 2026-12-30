@@ -164,6 +164,7 @@ struct PngWriter(Movable):
                 self._filter = False
             var n = min(self._area.right-self._x,(_BLOCK-len(self._raw))//4)
             plane.committed_span(self._x,self._y,n,self._row)
+            plane.mask.project_span(self._x,self._y,n,self._row)
             for i in range(n):
                 var pixel = self._row[i]
                 _word(self._raw,Int(pixel) if pixel & 255 else 0)

@@ -75,6 +75,8 @@ struct PixelTransform(Movable):
 
     def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
                  box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0) raises:
+        if source.mask.present():
+            raise Error("Remove the layer mask before transforming pixels")
         if not FLIP_X <= kind <= NEAREST or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
