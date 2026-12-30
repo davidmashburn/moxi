@@ -3768,6 +3768,57 @@ def exercise(page, args):
     expect(button("Clone")).to_have_attribute("aria-pressed","false")
     print("Passed clone source, reset, alignment, cancellation, selection, alpha, undo and replay")
 
+    # Heal transfers the sampled detail relative to the surrounding light.
+    # Layer coordinates differ from page coordinates after the move.
+    load(PAIR)
+    click("Layers, layer 1")
+    texture = bytearray((bytes.fromhex("303030ff")*256+bytes.fromhex("a0a0a0ff")*768)*652)
+    for cx,value in [(100,80),(180,32),(360,0),(440,0),(520,0),(600,0)]:
+        for y in range(182,187):
+            for x in range(cx-2,cx+3):
+                pos = (y*1024+x)*4
+                texture[pos:pos+3] = bytes([value])*3
+    rows = b"".join(b"\0"+texture[y*4096:(y+1)*4096] for y in range(652))
+    heal_image = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+                  +png_chunk(b"IDAT",zlib.compress(rows))+png_chunk(b"IEND"))
+    place_png(heal_image)
+    click("Move layer")
+    drag(160,240,260,240)
+    click("Move layer","Pixel brush","Clone","Heal","Aligned")
+    expect(button("Heal")).to_have_attribute("aria-pressed","true")
+    expect(button("Exact")).to_have_attribute("aria-pressed","false")
+    page.mouse.click(200,240)
+    page.mouse.move(540,240)
+    page.mouse.down()
+    expect_red((540,240,192,192))
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect_red((540,240,0,0))
+    page.mouse.click(460,240)
+    expect_red((460,240,192,192),(465,240,160,160))
+    page.mouse.click(540,240)
+    expect_red((540,240,144,144))
+    click("Aligned","Exact")
+    page.mouse.click(620,240)
+    expect_red((620,240,80,80))
+    click("Heal","Rectangle")
+    drag(701,204,780,290)
+    page.mouse.click(700,240)
+    click("Deselect")
+    expect_red((700,240,0,0),(702,240,192,192))
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    expect(button("Heal")).to_be_enabled()
+    capture("heal-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Undo")
+    expect_red((702,240,0,0))
+    click("Redo")
+    reload()
+    expect_red((460,240,192,192),(540,240,144,144),(620,240,80,80),(700,240,0,0),(702,240,192,192))
+    print("Passed Heal lighting, layer offset, alignment, Exact, cancel, selection, compact, undo and replay")
+
     # A copy keeps page registration and contains only the selected pixels.
     # More than one frame of nonempty tiles guarantees a cancellation point.
     load(PAIR)
