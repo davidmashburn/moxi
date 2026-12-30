@@ -3037,6 +3037,75 @@ def exercise(page, args):
     expect(button("Clone")).to_have_attribute("aria-pressed","false")
     print("Passed clone source, reset, alignment, cancellation, selection, alpha, undo and replay")
 
+    # A copy keeps page registration and contains only the selected pixels.
+    # More than one frame of nonempty tiles guarantees a cancellation point.
+    load(PAIR)
+    click("Layers, layer 1")
+    solid = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+             +png_chunk(b"IDAT",zlib.compress((b"\0"+bg*1024)*652))+png_chunk(b"IEND"))
+    place_png(solid)
+    click("Pixel brush","Ellipse")
+    drag(120,180,770,460)
+    page.evaluate("""() => {
+        window.copyStopped=false;
+        const observer=new MutationObserver(() => {
+            const stop=document.querySelector('[title="Cancel copy"]');
+            if (stop) {
+                observer.disconnect();
+                stop.click();
+                window.copyStopped=true;
+            }
+        });
+        observer.observe(document.body,{childList:true,subtree:true});
+    }""")
+    click("Copy to layer")
+    page.wait_for_function("window.copyStopped")
+    expect(button("Layers, layer 2")).to_be_enabled()
+    click("Undo")
+    expect(button("Layers, layer 1")).to_be_enabled()
+
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Move layer")
+    drag(160,240,260,240)
+    click("Move layer","Pixel brush","Rectangle")
+    drag(540,180,835,338)
+    click("Copy to layer")
+    expect(page.get_by_text("No pixels in the selection",exact=True)).to_be_visible()
+    expect(button("Layers, layer 2")).to_be_enabled()
+    click("Rectangle")
+    drag(170,180,445,335)
+    capture("copy-selection")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    expect(button("Copy to layer")).to_be_enabled()
+    capture("copy-selection-compact")
+    click("Copy to layer")
+    expect(button("Layers, layer 3")).to_be_enabled()
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((410,240,225,228),(460,240,228,231))
+    click("Undo")
+    expect_red((410,240,228,231))
+    click("Redo","Move layer")
+    drag(260,240,660,240)
+    click("Move layer")
+    expect_red((560,240,253,255),(610,240,32,32),(860,240,253,255),(610,390,253,255))
+    click("Pixel brush","Deselect","Pixel brush","Red")
+    drag(580,240,720,240)
+    expect_red((610,240,210,210),(210,240,32,32))
+    reload()
+    expect_red((560,240,253,255),(610,240,210,210),(210,240,32,32),(860,240,253,255))
+    click("Undo")
+    expect_red((610,240,32,32))
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    expect_red((560,240,253,255),(610,240,32,32),(210,240,32,32),(860,240,253,255))
+    print("Passed selection copy, empty area, cancel, compact, independent edits, history and replay")
+
     # Hand-encode a mixed journal independently of the Mojo writer. The pixel
     # square crosses horizontal and vertical seams, with a vector on each side.
     load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')

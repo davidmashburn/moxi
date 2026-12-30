@@ -39,6 +39,7 @@ comptime ADJUST_TILES = 2
 comptime CLONE = 924
 comptime SOURCE = 925
 comptime ALIGNED = 926
+comptime COPY_SELECTION = 927
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
 comptime FILL_ROWS = 128
@@ -107,7 +108,8 @@ def signed_adjustment(kind: Int) -> Bool:
 
 
 struct PixelJob(Movable):
-    """Incremental preview and publication. Only flood fill applies immediately."""
+    """Incremental edits. Adjustments wait for approval after preview."""
+    var extraction: Optional[pixel_wire.SelectionCopy]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
     var ready: Bool
@@ -117,19 +119,30 @@ struct PixelJob(Movable):
         ref layer = book.layers[book.pixel_target]
         var x = Int(floor(point.x))-layer.origin.x
         var y = Int(floor(point.y))-layer.origin.y
+        self.extraction = None
         self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
         self.effect = None
         self.ready = False
         self.writer = None
 
     def __init__(out self, book: Studio) raises:
+        self.extraction = None
         self.fill = None
         self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
                                              adjust.BRIGHTNESS,20)
         self.ready = False
         self.writer = None
 
+    def __init__(out self, book: Studio, region: PixelMarquee) raises:
+        self.extraction = pixel_wire.SelectionCopy(book,region)
+        self.fill = None
+        self.effect = None
+        self.ready = False
+        self.writer = None
+
     def title(self) -> String:
+        if self.extraction:
+            return "Copying selection…"
         if self.fill:
             return "Saving fill…" if self.writer else "Filling…"
         ref effect = self.effect.value()
@@ -172,7 +185,16 @@ struct PixelJob(Movable):
         var deadline = Int(perf_counter_ns())+budget
         var plane = book.layers[book.pixel_target].plane
         for _ in range(MAX_BATCHES):
-            if self.writer:
+            if self.extraction:
+                if self.extraction.value().advance(book,ENCODE_TILES):
+                    # Release the source transaction before adding a layer.
+                    book.cancel_pixels()
+                    var copy = self.extraction.take()
+                    if journal.admit(len(copy.data)):
+                        var record = copy^.publish(book)
+                        journal.write(record^)
+                    return True
+            elif self.writer:
                 if self.writer.value().advance(book,ENCODE_TILES):
                     var record = self.writer.value().finish(book)
                     _ = _publish(book,journal,record^)
@@ -276,7 +298,8 @@ struct MarqueeTool(ImplicitlyCopyable):
             var title = ("Rectangle" if id == SELECT_BOX else "Ellipse" if id == SELECT_OVAL
                          else "Invert" if id == INVERT else "Deselect")
             var selected = self.armed == id or (id == INVERT and self.region.inverted)
-            h.button(id,left+Float32(i)*span,y,span-4,44,title,"",h.STYLE_TOOL,
+            var icon = icons.BOX_SELECT if id == SELECT_BOX and span < 84 else ""
+            h.button(id,left+Float32(i)*span,y,span-4,44,title,icon,h.STYLE_TOOL,
                      accent if selected else panel,chrome if selected else paper,14)
             h.control_state(id,idle and (id <= SELECT_OVAL or self.region.active()),selected)
 
@@ -416,15 +439,21 @@ struct PixelTools(Movable):
         self.preview = PixelOrigin(_shift(origin.x,point.x-self.anchor.x),
                                    _shift(origin.y,point.y-self.anchor.y))
 
-    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool,
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.job:
             h.rect(left-8,bottom-52,rail+16,58,12,chrome)
-            h.button(STOP_JOB,left,bottom-44,110,44,"Cancel fill","",h.STYLE_TOOL,accent,chrome,14)
+            var label = "Cancel copy" if self.job.value()[].extraction else "Cancel fill"
+            h.button(STOP_JOB,left,bottom-44,110,44,label,"",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(STOP_JOB,True,False)
             return
         h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
-        self.marquee.controls(left,bottom-94,rail,idle,chrome,panel,paper,accent)
+        var width = Float32(106 if rail >= 442 else 44) if self.marquee.region.active() else Float32(0)
+        self.marquee.controls(left,bottom-94,rail-(width+4 if width else 0),idle,chrome,panel,paper,accent)
+        if width:
+            h.button(COPY_SELECTION,left+rail-width,bottom-94,width,44,"Copy to layer",
+                     icons.DUPLICATE if width == 44 else "",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(COPY_SELECTION,idle and editable and can_add,False)
         if self.clone.active:
             h.button(SOURCE,left,bottom-44,74,44,"Source","",h.STYLE_TOOL,
                      accent if self.clone.choosing else panel,chrome if self.clone.choosing else paper,14)

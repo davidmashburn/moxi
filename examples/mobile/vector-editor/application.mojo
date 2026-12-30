@@ -767,7 +767,13 @@ struct App(h.HostedApp):
             self.cancel()
         if self.pixel.job:
             try:
+                var previous = self.studio.current_layer
                 if self.pixel.job.value()[].advance(self.studio,self.journal,INTERACTIVE_NS):
+                    if previous != self.studio.current_layer:
+                        self.layer_epoch += 1
+                        self.pixel.close()
+                        self.eraser.selected = False
+                        self.status = "Copied to a new pixel layer"
                     self.pixel.job = None
                 elif not self.pixel.job.value()[].ready:
                     keep_loading = True
@@ -1489,7 +1495,7 @@ struct App(h.HostedApp):
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.panel:
                 self.pixel.controls(left,bottom,rail,idle,self.journal.writable() and self.studio.pixel_editable(index),
-                                    CHROME,PANEL,PAPER,ACCENT)
+                                    len(self.studio.layers) < MAX_LAYERS,CHROME,PANEL,PAPER,ACCENT)
             if self.eraser.selected:
                 var d = self.eraser.diameter
                 h.text(2,left,bottom+8,146,44,String("Pixel eraser · ",Int(d)),14,color=PAPER)
@@ -4004,14 +4010,17 @@ struct App(h.HostedApp):
                     return
                 if id == pixels.SAMPLE or id == pixels.FILL or id == pixels.ADJUST:
                     return
-            if id == pixels.ADJUST and self.pixel.panel and self.journal.writable():
+            if (id == pixels.ADJUST or id == pixels.COPY_SELECTION) and self.pixel.panel and self.journal.writable():
                 try:
                     self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
                     self.pixel.picking = False
                     self.pixel.bucket = False
                     self.status = "Moxi Ink"
-                    self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio))
+                    if id == pixels.COPY_SELECTION:
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,self.pixel.marquee.region))
+                    else:
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio))
                 except error:
                     self.pixel.abort(self.studio)
                     self.status = String(error)

@@ -27,6 +27,22 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         return Self(self.left-Float64(x),self.top-Float64(y),
                     self.right-Float64(x),self.bottom-Float64(y),self.ellipse,self.inverted)
 
+    def uniform(self, left: Int, top: Int, right: Int, bottom: Int) -> Int:
+        """Classify a nonempty, half-open tile. Return -1 for uncertain edges."""
+        if not self.active():
+            return 255
+        if (Float64(right) <= self.left or Float64(bottom) <= self.top
+                or Float64(left) >= self.right or Float64(top) >= self.bottom):
+            return 255 if self.inverted else 0
+        # Both shapes are convex. If all four corner pixels pass in full,
+        # every intervening cell also passes, including ellipse subsamples.
+        if (self._inside(Float64(left),Float64(top)) == 255
+                and self._inside(Float64(right-1),Float64(top)) == 255
+                and self._inside(Float64(left),Float64(bottom-1)) == 255
+                and self._inside(Float64(right-1),Float64(bottom-1)) == 255):
+            return 0 if self.inverted else 255
+        return -1
+
     def coverage(self, x: Int, y: Int) -> UInt8:
         if not self.active():
             return 255

@@ -5,6 +5,7 @@ Uniform runs carry a single sample. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import Dict, List
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin
 from moxi_vector.archive import _put, _unsigned
@@ -17,6 +18,7 @@ comptime SNAPSHOT = UInt8(89)
 comptime PLACE = UInt8(90)
 comptime MOVE = UInt8(91)
 comptime DUPLICATE = UInt8(92)
+comptime COPY_AREA = UInt8(93)
 comptime DUPLICATE_BYTES = 3
 comptime ORIGIN_BYTES = 8
 comptime MOVE_BYTES = 3+ORIGIN_BYTES
@@ -292,6 +294,116 @@ def _read_image(mut book: Studio, data: List[UInt8], layer: Int) raises:
     book.place_pixels(plane^)
 
 
+# Store coverage, never rerun floating-point selection geometry at replay.
+# Tile coordinates and run counts use the PATCH header layout. Zero runs
+# reference a whole source tile. Otherwise (UInt16 count, UInt8 coverage)
+# pairs describe exactly SAMPLES cells, including padding at image edges.
+struct SelectionCopy(Movable):
+    var layer: Int
+    var data: List[UInt8]
+    var _limit: Int
+    var _selection: PixelMarquee
+    var _plane: PixelPlane
+    var _keys: List[Int]
+    var _next: Int
+    var _mask: List[UInt8]
+
+    def __init__(out self, book: Studio, region: PixelMarquee,
+                 limit: Int = MAX_RECORD_BYTES) raises:
+        var layer = book.current_layer
+        if (not region.active() or not book.pixel_editable(layer) or len(book.layers) >= MAX_LAYERS
+                or not HEADER <= limit <= MAX_RECORD_BYTES):
+            raise Error("Select part of an editable pixel layer to copy")
+        var origin = book.layers[layer].origin
+        ref source = book.planes[book.layers[layer].plane]
+        self.layer = layer
+        self._selection = region.local(origin.x,origin.y)
+        self._limit = limit
+        self._plane = PixelPlane(source.width,source.height,book.pixel_budget-book.pixel_bytes())
+        self._keys = source.stored_keys()
+        self._next = 0
+        self._mask = List[UInt8](capacity=SAMPLES)
+        self.data = [COPY_AREA,SRGB8_V1,UInt8(layer),0,0,0,0]
+
+    def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
+        ref source = book.planes[book.layers[self.layer].plane]
+        for _ in range(tiles):
+            if self._next == len(self._keys):
+                break
+            var key = self._keys[self._next]
+            self._next += 1
+            if not source.tile_mask(key,self._selection,self._mask):
+                continue
+            var box = source.stored_bounds(key)
+            var tx = box.x//TILE_SIDE
+            var ty = box.y//TILE_SIDE
+            if not self._plane.copy_masked_tile(source,tx,ty,self._mask):
+                continue
+            _reserve(self.data,TILE_HEADER,self._limit)
+            _put(self.data,UInt64(tx),2)
+            _put(self.data,UInt64(ty),2)
+            var offset = len(self.data)
+            _put(self.data,0,2)
+            var i = 0
+            while i < len(self._mask):
+                var end = i+1
+                while end < len(self._mask) and self._mask[end] == self._mask[i]:
+                    end += 1
+                _reserve(self.data,3,self._limit)
+                _put(self.data,UInt64(end-i),2)
+                self.data.append(self._mask[i])
+                i = end
+            _set(self.data,offset,(len(self.data)-offset-2)//3,2)
+        if self._next != len(self._keys):
+            return False
+        if not self._plane.tile_count():
+            raise Error("No pixels in the selection")
+        _set(self.data,3,self._plane.tile_count(),4)
+        return True
+
+    def publish(deinit self, mut book: Studio) raises -> List[UInt8]:
+        if self._next != len(self._keys) or not self._plane.tile_count():
+            raise Error("Incomplete pixel selection")
+        book.place_pixel_copy(self.layer,self._plane^)
+        return self.data^
+
+
+def _read_selection(mut book: Studio, data: List[UInt8], layer: Int) raises:
+    var free = book.pixel_budget-book.pixel_bytes()
+    var count = Int(_unsigned(data,3,4))
+    if (not book.pixel_editable(layer) or len(book.layers) >= MAX_LAYERS
+            or not 1 <= count <= free//TILE_BYTES or count > (len(data)-HEADER)//TILE_HEADER):
+        raise Error("Invalid selection copy")
+    ref source = book.planes[book.layers[layer].plane]
+    if count > source.tile_count():
+        raise Error("Missing selection source tiles")
+    var plane = PixelPlane(source.width,source.height,free)
+    var mask = List[UInt8](capacity=SAMPLES)
+    var cursor = HEADER
+    for _ in range(count):
+        if cursor+TILE_HEADER > len(data):
+            raise Error("Truncated selection tile")
+        var tx = Int(_unsigned(data,cursor,2))
+        var ty = Int(_unsigned(data,cursor+2,2))
+        var runs = Int(_unsigned(data,cursor+4,2))
+        cursor += TILE_HEADER
+        if runs > SAMPLES or cursor+3*runs > len(data):
+            raise Error("Invalid selection runs")
+        mask.clear()
+        for _ in range(runs):
+            var n = Int(_unsigned(data,cursor,2))
+            if not 1 <= n <= SAMPLES-len(mask):
+                raise Error("Invalid selection coverage")
+            for _ in range(n):
+                mask.append(data[cursor+2])
+            cursor += 3
+        if (runs and len(mask) != SAMPLES) or not plane.copy_masked_tile(source,tx,ty,mask):
+            raise Error("Incomplete or empty selection tile")
+    if cursor != len(data):
+        raise Error("Trailing selection data")
+    book.place_pixel_copy(layer,plane^)
+
+
 def decode(mut book: Studio, data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
     if len(data) == DUPLICATE_BYTES and data[0] == DUPLICATE and data[1] == SRGB8_V1:
@@ -300,6 +412,9 @@ def decode(mut book: Studio, data: List[UInt8]) raises:
     if not HEADER <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
         raise Error("Invalid pixel record")
     var layer = Int(data[2])
+    if data[0] == COPY_AREA:
+        _read_selection(book,data,layer)
+        return
     if data[0] == MOVE:
         if len(data) != MOVE_BYTES:
             raise Error("Invalid pixel layer move")

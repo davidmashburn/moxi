@@ -1,4 +1,5 @@
 """Replay mixed recovery and reject malformed spans before changing history."""
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
 from moxi_vector.ink import InkVertex
@@ -122,6 +123,103 @@ def check_move() raises:
     assert not book.can_redo() and not book.pixel_bytes()
     book.undo()
     assert book.layers[1].origin == to
+
+
+def check_selection() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,130,65))
+    book.add_pixel_layer(MAX_SIDE,MAX_SIDE)
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0xFA1212FF)
+    book.planes[0].put(63,0,0xAB01AB00)
+    book.planes[0].put(64,0,0x12345600)
+    book.planes[0].put(65,0,0x00FF0080)
+    book.planes[0].put(66,0,0xDEADBE00)
+    book.planes[0].put(MAX_SIDE-1,MAX_SIDE-1,0xFFFFFFFF)
+    assert book.commit_pixels()
+    var origin = PixelOrigin(-14,71)
+    book.move_pixels(1,origin)
+    var style = LayerStyle(True,False,42,alpha_locked=True)
+    assert book.change_layer(1,style)
+    var region = PixelMarquee(-14,71,51.5,135,False,False)
+    var copy = pixel_wire.SelectionCopy(book,region)
+    assert not copy.advance(book,1)
+    assert not copy.advance(book,1)
+    assert book.current_layer == 1 and book.pixel_bytes() == 3*TILE_BYTES
+    assert copy.advance(book,1)
+    var record = copy^.publish(book)
+    # One whole tile and three runs per row (full / half / clear) on its neighbor.
+    assert len(record) == pixel_wire.HEADER+2*pixel_wire.TILE_HEADER+64*9
+    for _ in range(2):
+        assert book.layers[2].style == style and book.layers[2].origin == origin
+        assert book.planes[1].tile_count() == 2 and book.pixel_bytes() == 5*TILE_BYTES
+        assert book.planes[1].sample(0,0) == 0xFA1212FF
+        assert book.planes[1].sample(63,0) == 0xAB01AB00
+        assert book.planes[1].sample(64,0) == 0x12345600
+        assert book.planes[1].sample(65,0) == 0x00FF0040
+        assert book.planes[1].sample(66,0) == 0
+        assert book.planes[1].sample(MAX_SIDE-1,MAX_SIDE-1) == 0
+        assert book.planes[0].sample(65,0) == 0x00FF0080
+        assert book.planes[0].sample(66,0) == 0xDEADBE00
+        book.undo()
+        assert len(book.layers) == 2 and book.can_redo()
+        var bad = record.copy()
+        _ = bad.pop()
+        refused(book,cold,bad^)
+        bad = record.copy()
+        bad.append(0)
+        refused(book,cold,bad^)
+        for i in [2,3,4,7,8,9,10]:
+            bad = record.copy()
+            bad[i] = 255
+            refused(book,cold,bad^)
+        var shared: List[UInt8] = [pixel_wire.COPY_AREA,pixel_wire.SRGB8_V1,1,2,0,0,0,
+                                0,0,0,0,0,0,0,0,0,0,0,0]
+        refused(book,cold,shared^)
+        for run in [0,1,4096,4097]:
+            var partial: List[UInt8] = [pixel_wire.COPY_AREA,pixel_wire.SRGB8_V1,1,1,0,0,0,
+                                      0,0,0,0,1,0,UInt8(run & 255),UInt8(run >> 8),0]
+            refused(book,cold,partial^)
+        var payload = book.pixel_bytes()
+        book.pixel_budget = payload+2*TILE_BYTES-1
+        refused(book,cold,record.copy())
+        for choice in range(3):
+            var failed = False
+            try:
+                var other = pixel_wire.SelectionCopy(
+                    book,region if choice < 2 else PixelMarquee(23,222,40,279,True,False),
+                    pixel_wire.HEADER if choice == 1 else 1024)
+                _ = other.advance(book,10)
+            except:
+                failed = True
+            assert failed and book.can_redo() and book.pixel_bytes() == payload
+            book.pixel_budget = 64*TILE_BYTES
+        cold.apply(book,record.copy())
+    book.undo()
+    book.redo()
+    assert book.planes[1].sample(65,0) == 0x00FF0040
+    # Ellipse and inverse must agree with analytic coverage at every pixel,
+    # including partial tiles on the right and bottom.
+    for inverted in [False,True]:
+        var small = Studio()
+        small.add_pixel_layer(193,179)
+        small.begin_pixels(1)
+        for y in range(179):
+            for x in range(193):
+                small.planes[0].put(x,y,0xFFFFFFFF)
+        assert small.commit_pixels()
+        var oval = PixelMarquee(0.25,-5.1,192.8,184.1,True,inverted)
+        var area = pixel_wire.SelectionCopy(small,oval)
+        assert area.advance(small,16)
+        var saved = area^.publish(small)
+        small.undo()
+        pixel_wire.decode(small,saved)
+        for y in range(179):
+            for x in range(193):
+                var weight = UInt32(oval.coverage(x,y))
+                var expected = UInt32(0xFFFFFF00) | weight if weight else UInt32(0)
+                assert small.planes[1].sample(x,y) == expected
 
 
 def check_duplicate() raises:
@@ -310,6 +408,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_selection()
     check_duplicate()
     check_move()
     check_place()
