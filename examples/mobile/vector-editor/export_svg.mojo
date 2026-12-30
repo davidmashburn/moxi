@@ -27,7 +27,7 @@ struct Export(Movable):
     var issue: ExportIssue
     var stream: Optional[SvgStream[HostedSvgSink]]
     var projection: Optional[OwnedPointer[PlainSvgProjection]]
-    var editable: Optional[SizedDrawingSvg]
+    var editable: Optional[OwnedPointer[SizedDrawingSvg]]
     var revision: UInt64
     var slot: Int
 
@@ -52,7 +52,7 @@ struct Export(Movable):
             self.revision = studio.revision
             self.stream = Optional(SvgStream[HostedSvgSink](HostedSvgSink(), MAX_SVG_BYTES))
             if editable:
-                self.editable = Optional(SizedDrawingSvg(studio, Float64(width), Float64(height), MAX_SVG_BYTES))
+                self.editable = OwnedPointer(SizedDrawingSvg(studio, Float64(width), Float64(height), MAX_SVG_BYTES))
             else:
                 self.projection = OwnedPointer(PlainSvgProjection(Float64(width),Float64(height)))
                 self.stream.value().begin_page(Float64(width), Float64(height))
@@ -64,12 +64,12 @@ struct Export(Movable):
     def progress(self, studio: Studio) -> String:
         var total = max(1, len(studio.marks))
         if self.editable:
-            ref plan = self.editable.value()
+            ref plan = self.editable.value()[]
             ref encoder = plan.encoder
             var position = encoder.scan
             if encoder.phase == DrawingSvgPhase.PROJECTION:
-                position = encoder.projection.position
-                for i in range(encoder.projection.layer):
+                position = encoder.projection.vectors.position
+                for i in range(encoder.projection.vectors.layer):
                     position += len(studio.layers[studio.order.at(i)].slots)
             var percent = min(100, position*100//total)
             if plan.phase == SizePhase.SCAN:
@@ -115,10 +115,10 @@ struct Export(Movable):
             return False
         if not docs.svg_ready():
             return False
-        var measuring = Bool(self.editable) and self.editable.value().measuring()
+        var measuring = Bool(self.editable) and self.editable.value()[].measuring()
         try:
             if self.editable:
-                if not self.editable.value().advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET):
+                if not self.editable.value()[].advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET):
                     return True
                 self.finish(files.FILE_EXPORT_SAVED)
                 return False

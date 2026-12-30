@@ -3,11 +3,11 @@
 The whole-document codec is suitable for an explicit **Save editable SVG** and
 its matching reopen action. It writes ordinary visible SVG plus exact author
 metadata, streams through existing `SvgStream`, and accepts only this writer's
-canonical version 1 format. This editable format is for vector drawings only.
+canonical version 1 format. Vector and pixel layers share one document.
 
-Hidden layers remain absent from the rendered projection, but their author
-geometry is included in editable metadata. This is an intentional property of
-that explicit save action. Erased marks, undo/redo/history, live ink, predictions,
+**Treat editable files as originals.** They contain hidden layers, off-page
+pixels and the original RGB under transparent samples. Anyone with the file
+can recover those values. Use PNG to share just the rendered page. Erased marks, undo/redo/history, live ink, predictions,
 selection, and tools are omitted. Imported global mark slots compact. Current
 layer, layer visibility/lock/opacity, mark fill/color, translations, and every
 retained point's three Float64 bit patterns are preserved.
@@ -48,7 +48,10 @@ var document = decoder.take()
 The point budget counts metadata vertices, classification, and SVG emission
 **together**. The mark budget bounds visited slots, including skipped erased
 marks and empty/hidden layer transitions. Budgets must be 1...4096. Both phases
-can advance in the same call. Constructors and advances may throw.
+can advance in the same call. The preflight measures up to four tile frames
+per call. Model I/O charges one point per 64 bytes of clip or pixel frame
+and visits at most one pixel frame per call. PNG projection takes a separate
+bounded step as described below. Constructors and advances may throw.
 
 The source fills at most the borrowed capacity synchronously, retains no span,
 and returns a positive count, zero for EOF, or an error. Positive short reads are
@@ -81,7 +84,7 @@ verification succeed. Keep the source stable until that verification finishes.
 
 ### Plain SVG in memory
 
-For small drawings, `studio.plain_svg(studio,width,height)` returns a complete string. It now raises on invalid mark references or empty visible ink. Ink-only drawings keep the original path spelling for comparison. Visible Pen paths and layer clips use the same projection as the editor and preserve curves, paint, placement and clipping. The helper keeps the entire result in memory. For large files, use `PlainSvgProjection` and a bounded `SvgStream` with a staged destination. The canonical editable encoder and verifier keep their vector-only `DrawingSvgProjection`.
+For small drawings, `studio.plain_svg(studio,width,height)` returns a complete string. It now raises on invalid mark references or empty visible ink. Ink-only drawings keep the original path spelling for comparison. Visible Pen paths and layer clips use the same projection as the editor and preserve curves, paint, placement and clipping. The helper keeps the entire result in memory. For large files, use `PlainSvgProjection` and a bounded `SvgStream` with a staged destination. The editable encoder and verifier also use this projection.
 
 Plain export embeds visible pixel layers as straight sRGB PNG images inside
 the same ordered groups as the vector layers. The projection reads committed
@@ -92,7 +95,7 @@ It retains tile bounds and a bounded PNG and base64 buffer. Large empty
 gaps can split one layer into several images. A single image is limited to
 8192 pixels per side and 16,777,216 pixels in total. When continuous art
 must split at this limit, viewers may interpolate along image edges.
-Use the drawing library to keep off-page pixels, hidden layers and exact
+Use the drawing library or editable SVG to keep off-page pixels, hidden layers and exact
 pixel values. [Open artwork](svg_import.md) reads natural-size embedded PNGs
 within the ordinary import limits. The vector-only `read_ordinary` entry
 point continues to reject image elements.
@@ -105,8 +108,10 @@ configuration. The first scan counts the model without emitting any bytes.
 An estimate combines wrapped base64 length, 1,024 bytes per vertex, 512 bytes
 per mark and per layer, and 16 KiB for framing. This only selects the strategy.
 
-- Small estimates reuse the scan and continue writing directly.
-- Large estimates run the same encoder into a 4 KiB counting stream. If the
+- Small vector estimates reuse the scan and continue writing directly.
+- Large vector estimates and all drawings with pixel layers run the same
+  encoder into a 4 KiB counting stream. Sparse tile counts alone do not
+  predict the size of a rectangular PNG. If the
   stream exceeds the cap, the host receives zero data bytes. Otherwise a fresh
   encoder writes the file and checks its length against the measurement.
   The additional scan and encoding work can roughly double CPU time.
@@ -145,12 +150,27 @@ Little-endian payload:
   the order in `moxi.compositing.BlendMode`, starting with Normal. The
   projection uses CSS `mix-blend-mode` on non-Normal groups. Unknown
   modes, redundant feature flags and other feature bits are invalid.
-- For each nonzero length in stable layer order, one complete checked
-  Bézier frame follows the style table. Each is a closed path in page
+- Bit 3 indicates a [pixel table](../../src/moxi_vector/pixel_table.mojo)
+  immediately after the styles. A version and count occupy one byte each.
+  Each entry has a one-byte stable layer ID with alpha lock in the high bit,
+  then UInt32 width, height and tile count. Version 2 adds two UInt32 origins
+  offset by 1,048,576 to each entry. Version 1 omits them when all are zero.
+  IDs increase strictly from 1 or higher. Layer zero stays a vector layer.
+  Pixel layers cannot contain vector marks or clipping paths.
+- For each nonzero clip length in stable layer order, one complete checked
+  Bézier frame follows any pixel table. Each is a closed path in page
   coordinates with at most 1,024 knots. A hidden layer keeps its frame.
   The visible projection emits a user-space clip path with an explicit
   clipping rule and references it from the layer group. Older readers
   reject files using unrecognized features.
+- After clips, each stored tile has a UInt32 byte length and one
+  [tile frame](../../src/moxi_vector/pixel_runs.mojo), in table order and
+  then row-major tile order. Frames contain a UInt16 tile column, row and
+  span count. A span stores its UInt16 cell offset, a UInt16 count with a
+  two-bit mode, and samples as literals, repeated color, shared RGB or
+  shared alpha. Missing cells are transparent black. Decoding re-encodes each
+  tile to check canonical spans. The combined limit of 4,096 tiles charges
+  64 MiB at 64 × 64 RGBA8 samples per tile, independent of compression.
 - One 64-byte tagged record per retained mark, including layer, exact UInt32
   RGBA, appearance kind, point count and Float64 translation. Each point
   then occupies 24 bytes for exact x/y/width Float64 bits. Bit 4 (mask 0x10) on a curve stores even-odd winding. Clear that flag before interpreting the kind. For kinds 2 through
@@ -178,8 +198,9 @@ Little-endian payload:
 - An 8-byte FNV-1a checksum trailer over preceding binary bytes. It detects
   accidental metadata damage, including unrendered hidden geometry.
 
-Raw payload length is `72 + 16*layers + clip_bytes + 64*marks + 24*points`. The 110 MiB cap
-includes the 64-byte per-mark allowance and all framing. Limits can be lowered,
+Raw payload length is `72 + 16*layers + clip_bytes + pixel_bytes + 64*marks + 24*points`. The 110 MiB cap
+includes the 64-byte per-mark allowance and all framing. Here `pixel_bytes`
+counts the optional table, tile lengths and compressed spans. Limits can be lowered,
 never raised above 600,000 points per mark, 110 MiB raw payload, or 64 layers.
 Maximum file length is separately bounded; base64 and ordinary SVG make the
 file larger than its raw author payload. File buffers are bounded independently
@@ -210,6 +231,9 @@ projection. Any security provenance requirement would need a separate design.
 Inkscape opens/renders the files, but an Inkscape re-save is intentionally rejected
 by this narrow loader. Version 1's canonical numeric formatting and projection
 must remain available when the exporter changes, or require explicit migration.
+This includes the PNG encoder and the partitioning of sparse images.
+[The mixed-file test](../../tests/editable_pixels_validate.py) pins a projection
+digest and checks malformed models with recomputed checksums.
 The current Studio invariant that per-layer display slots retain source order is
 assumed; arbitrary independent display-list reordering needs a later format.
 

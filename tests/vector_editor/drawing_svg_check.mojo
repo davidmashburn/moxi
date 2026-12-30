@@ -11,6 +11,8 @@ from moxi_vector.studio import PathPaint
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
 from moxi_vector.svg_editable import encode_editable_ink
 from moxi_vector.ink import InkVertex
+from moxi.pixel_tiles import MAX_SIDE, TILE_BYTES
+from moxi_vector.studio import PixelOrigin
 from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, Mark, LayerStyle, plain_svg
 from moxi_vector.svg_stream import SvgByteSink, SvgStream, SvgMarkCursor
@@ -487,6 +489,83 @@ def roundtrips() raises:
     print("projection/caps/truncation/metadata rejection PASS")
 
 
+def mixed_editable() raises:
+    var studio = Studio()
+    studio.append_mark(Mark([InkVertex(2,3,1),InkVertex(32,20,5)],0xFF008080,0))
+    studio.add_pixel_layer(MAX_SIDE,MAX_SIDE)
+    studio.begin_pixels(1)
+    # Reverse insertion order, hidden RGB, translated and off-page samples.
+    studio.planes[0].put(MAX_SIDE-1,MAX_SIDE-1,0xAB10CD00)
+    studio.planes[0].put(0,0,0xFF330080)
+    for y in range(64):
+        for x in range(64,192):
+            studio.planes[0].put(x,y,UInt32(0x12340001+3*x+256*y))
+    assert studio.commit_pixels()
+    studio.move_pixels(1,PixelOrigin(-17,21))
+    var mixed = LayerStyle(True,False,53,BlendMode.MULTIPLY,True)
+    assert studio.change_layer(1,mixed)
+    studio.add_pixel_layer(17,130)
+    studio.add_pixel_layer(65,65)
+    studio.begin_pixels(3)
+    studio.planes[2].put(64,64,0xFFFFFFFF)
+    assert studio.commit_pixels()
+    var hidden = LayerStyle(False,True,42,BlendMode.NORMAL,True)
+    assert studio.change_layer(3,hidden)
+    assert studio.move_layer(1,0)
+    # An undone creation owns redo data, outside the saved model.
+    studio.add_pixel_layer(16,16)
+    studio.undo()
+    assert studio.can_redo() and len(studio.planes) == 4
+    studio.current_layer = 1
+    var text = encoded(studio,1,1)
+    var output = FileSink("moxi-drawing-mixed.svg")
+    assert output.write(text.as_bytes()) == text.byte_length()
+    output.close()
+    assert index_of(text,'data:image/png;base64,') >= 0
+    var result = decoded(text,1)
+    ref book = result.studio
+    assert not book.cursor and not book.can_redo()
+    assert book.pixel_count == 3 and len(book.planes) == 3
+    assert book.current_layer == 1 and book.order.at(0) == 1
+    assert book.layers[1].style == mixed and book.layers[3].style == hidden
+    assert book.layers[1].origin == PixelOrigin(-17,21)
+    assert book.planes[0].sample(0,0) == 0xFF330080
+    assert book.planes[0].sample(MAX_SIDE-1,MAX_SIDE-1) == 0xAB10CD00
+    assert book.planes[1].height == 130 and not book.planes[1].tile_count()
+    assert book.planes[2].sample(64,64) == 0xFFFFFFFF
+    assert book.pixel_bytes() == 5*TILE_BYTES and len(book.marks) == 1
+    assert_equal(encoded(book),text)
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x33333380)
+    assert book.commit_pixels()
+    book.undo()
+    assert_equal(encoded(book),text)
+    book.redo()
+    assert book.planes[0].sample(0,0) == 0x33333380
+    rejected(replace_once(text,'data:image/png;base64,i','data:image/png;base64,j'))
+    rejected(text,DrawingSvgLimits(max_archive_bytes=1024))
+    for cap in [text.byte_length()-1,text.byte_length()]:
+        var stream = SvgStream[MemorySink](MemorySink(),max_bytes=cap)
+        var plan = SizedDrawingSvg(studio,256,192,cap)
+        var failed = False
+        try:
+            while not plan.advance(stream,studio,31,2):
+                if plan.measuring():
+                    assert not stream.accepted
+        except:
+            failed = True
+        assert failed == (cap < text.byte_length())
+        if failed:
+            assert not stream.accepted
+        else:
+            assert_equal(stream.sink.text,text)
+    var blank = Studio()
+    blank.add_pixel_layer(1,1)
+    var reopened = decoded(encoded(blank))
+    assert reopened.studio.pixel_count == 1 and not reopened.studio.pixel_bytes()
+    print("Editable mixed SVG, exact sparse layers, one-byte reads, undo and hard caps passed")
+
+
 def failures() raises:
     for mode in range(3):
         var reader = DrawingSvgDecoder[BadSource](BadSource(mode))
@@ -628,6 +707,18 @@ def main() raises:
     if len(args)>1 and args[1] == "--compare":
         compare_buffered()
         return
+    if len(args)>2 and args[1] == "--reject":
+        for i in range(2,len(args)):
+            var reader = DrawingSvgDecoder[FileSource](FileSource(args[i],97))
+            var failed = False
+            try:
+                while not reader.advance(3,1):
+                    pass
+            except:
+                failed = True
+            assert failed and reader.phase == DrawingSvgPhase.FAILED, args[i]
+            assert not reader._document.studio.pixel_bytes(), args[i]
+        return
     if len(args)>2 and args[1] == "--load":
         var reader = DrawingSvgDecoder[FileSource](FileSource(args[2],97))
         while not reader.advance():
@@ -646,6 +737,7 @@ def main() raises:
     sized_exports()
     dual_paint()
     mixed_plain()
+    mixed_editable()
     roundtrips()
     failures()
     print("drawing_svg checks PASS")

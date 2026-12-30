@@ -25,7 +25,9 @@ from moxi.compositing import BlendMode
 from .ink import InkVertex
 from .studio import MAX_CLIP_KNOTS, validate_clip
 from .bezier import encode_bezier, decode_bezier, bezier_frame_bytes, bezier_frame_length
-from .studio import DrawingSvgProjection, MAX_PATH_KNOTS
+from .studio import DrawingSvgProjection, PlainSvgProjection, MAX_PATH_KNOTS
+from .pixel_table import table_size
+from .svg_planes import PlaneWriter, PlaneReader
 from .bezier import BezierPath, BezierKnot, BezierKind
 from .studio import MAX_DRAWING_MARKS, Studio, Mark, Layer, LayerStyle, Placement, Translation
 from .visibility import PaintVisibility
@@ -40,9 +42,10 @@ comptime DRAWING_SVG_FIXED_BURST_BYTES = 16384
 comptime _CHECKSUM_SEED: UInt64 = 14695981039346656037
 comptime _CHECKSUM_PRIME: UInt64 = 1099511628211
 comptime _MAGIC: UInt64 = 0x3147565349584f4d
+comptime _PIXEL_LAYERS: UInt64 = 8
 comptime _BLENDED_LAYERS: UInt64 = 4
 comptime _CLIPPED_LAYERS: UInt64 = 2
-comptime _CLIP_STRIDE = 64
+comptime _FRAME_STRIDE = 64
 comptime _MAX_CLIP_FRAME = 32+49*MAX_CLIP_KNOTS
 comptime _ORDERED_LAYERS: UInt64 = 1
 comptime _LAYER: UInt64 = 0x5259414c
@@ -250,6 +253,7 @@ struct DrawingSvgEncoder(Movable):
     var layer_count: Int
     var current_layer: Int
     var boundaries: BoundaryFrames
+    var images: PlaneWriter
     var scan: Int
     var mark_count: Int
     var point_count: Int
@@ -257,13 +261,14 @@ struct DrawingSvgEncoder(Movable):
     var vertex: Int
     var mark_open: Bool
     var b64: _Base64Writer
-    var projection: DrawingSvgProjection
+    var projection: PlainSvgProjection
     var last_points: Int
     var last_marks: Int
 
     def __init__(out self, studio: Studio, width: Float64, height: Float64,
                  limits: DrawingSvgLimits = DrawingSvgLimits()) raises:
-        studio.require_vectors()
+        if studio.pixel_target >= 0:
+            raise Error("Finish the pixel edit before saving")
         if (not limits.valid() or not _page_valid(width,height) or not 1<=len(studio.layers)<=limits.max_layers
                 or not 0<=studio.current_layer<len(studio.layers)):
             raise Error("Invalid editable drawing limits/page/layers")
@@ -292,11 +297,12 @@ struct DrawingSvgEncoder(Movable):
                 self.boundaries.add(bezier_frame_bytes(path))
             else:
                 self.boundaries.add(0)
-        self.archive_bytes = 72+16*self.layer_count+self.boundaries.total
+        self.images = PlaneWriter(studio)
+        self.archive_bytes = 72+16*self.layer_count+self.boundaries.total+len(self.images.table)
         self.vertex = 0
         self.mark_open = False
         self.b64 = _Base64Writer()
-        self.projection = DrawingSvgProjection()
+        self.projection = PlainSvgProjection(width,height)
         self.last_points = 0
         self.last_marks = 0
 
@@ -312,6 +318,8 @@ struct DrawingSvgEncoder(Movable):
         self.b64.put(stream,1,4)
         var ordered = studio.order.changed(self.layer_count)
         var features = _ORDERED_LAYERS if ordered else UInt64(0)
+        if len(self.images.table):
+            features |= _PIXEL_LAYERS
         if self.boundaries.total:
             features |= _CLIPPED_LAYERS
         for i in range(self.layer_count):
@@ -335,14 +343,22 @@ struct DrawingSvgEncoder(Movable):
             flags |= self.boundaries.sizes[i] << 8
             self.b64.put(stream,UInt64(flags),4)
             self.b64.put(stream,UInt64(style.opacity | (style.mode.value << 8)),4)
+        for byte in self.images.table:
+            self.b64.put(stream,UInt64(byte),1)
 
     def _prepare(mut self, studio: Studio, max_marks: Int) raises -> Bool:
+        if not self.images.measured:
+            self.archive_bytes += self.images.measure(studio)
+            if self.archive_bytes > self.limits.max_archive_bytes:
+                raise Error("Editable pixel model cap")
+            if not self.images.measured:
+                return False
         while self.scan < len(studio.marks) and self.last_marks < max_marks:
             ref mark = studio.marks[self.scan]
             if not mark.hidden:
                 var n = _row_count(studio,mark)
                 if (n<(3 if mark.filled else 1) or n>self.limits.max_points_per_mark
-                        or mark.layer<0 or mark.layer>=self.layer_count):
+                        or mark.layer<0 or mark.layer>=self.layer_count or studio.is_pixel(mark.layer)):
                     raise Error("Invalid editable mark")
                 self.mark_count += 1
                 self.point_count += n
@@ -354,7 +370,7 @@ struct DrawingSvgEncoder(Movable):
         return self.scan == len(studio.marks)
 
     def prepare(mut self, studio: Studio, max_marks: Int = 64) raises -> Bool:
-        """Metadata-only existing preflight; emits no bytes and scans each mark once.
+        """Measure compressed tiles and mark counts before emitting any bytes.
 
         Optional export planners can inspect counts before choosing a counting
         sink. Ordinary advance uses the same scan, preserving its call contract.
@@ -363,7 +379,7 @@ struct DrawingSvgEncoder(Movable):
         self.last_marks = 0
         try:
             if (self.phase != DrawingSvgPhase.PREFLIGHT or max_marks < 1 or max_marks > 4096
-                    or studio.revision != self.revision or studio.marks.storage_identity() != self.source_identity
+                    or studio.pixel_target >= 0 or studio.revision != self.revision or studio.marks.storage_identity() != self.source_identity
                     or len(studio.marks) != self.source_count or len(studio.layers) != self.layer_count
                     or studio.current_layer != self.current_layer):
                 raise Error("Editable drawing changed, failed or invalid prepare budget")
@@ -386,7 +402,7 @@ struct DrawingSvgEncoder(Movable):
         self.last_marks = 0
         try:
             if (self.phase == DrawingSvgPhase.FAILED or max_points<1 or max_points>SVG_STREAM_MAX_BURST
-                    or max_marks<1 or max_marks>4096 or studio.revision != self.revision
+                    or max_marks<1 or max_marks>4096 or studio.pixel_target >= 0 or studio.revision != self.revision
                     or studio.marks.storage_identity() != self.source_identity or len(studio.marks) != self.source_count
                     or len(studio.layers) != self.layer_count or studio.current_layer != self.current_layer):
                 raise Error("Editable drawing changed, failed or invalid work budget")
@@ -407,7 +423,7 @@ struct DrawingSvgEncoder(Movable):
                             frames.data = encode_bezier(studio.layers[frames.layer].boundary)
                             if len(frames.data) != size:
                                 raise Error("Changed layer clip")
-                        var stop = min(size,frames.index+_CLIP_STRIDE)
+                        var stop = min(size,frames.index+_FRAME_STRIDE)
                         for i in range(frames.index,stop):
                             self.b64.put(stream,UInt64(frames.data[i]),1)
                         self.last_points += 1
@@ -417,6 +433,22 @@ struct DrawingSvgEncoder(Movable):
                         frames.index = 0
                     frames.layer += 1
                     continue
+                if self.images.pending():
+                    if self.last_points == max_points:
+                        return False
+                    ref images = self.images
+                    if not images.index:
+                        images.pack(studio)
+                        self.b64.put(stream,UInt64(len(images.data)),4)
+                    var stop = min(len(images.data),images.index+_FRAME_STRIDE*(max_points-self.last_points))
+                    for i in range(images.index,stop):
+                        self.b64.put(stream,UInt64(images.data[i]),1)
+                    self.last_points += (stop-images.index+_FRAME_STRIDE-1)//_FRAME_STRIDE
+                    images.index = stop
+                    if stop == len(images.data):
+                        images.index = 0
+                        images.tile += 1
+                    return False
                 if self.scan == len(studio.marks):
                     var checksum = self.b64.checksum
                     self.b64.put(stream,checksum,8)
@@ -501,8 +533,8 @@ struct DrawingSvgEncoder(Movable):
                 self.last_marks += 1
             if self.phase == DrawingSvgPhase.PROJECTION and self.last_points<max_points and self.last_marks<max_marks:
                 var done = self.projection.advance(stream,studio,max_points-self.last_points,max_marks-self.last_marks)
-                self.last_points += self.projection.last_points
-                self.last_marks += self.projection.last_marks
+                self.last_points += self.projection.vectors.last_points
+                self.last_marks += self.projection.vectors.last_marks
                 if done:
                     self.phase = DrawingSvgPhase.DONE
                     return True
@@ -586,7 +618,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
     var phase: DrawingSvgPhase
     var _document: DrawingSvgDocument
     var verifier: SvgStream[_CompareSink[Self.R]]
-    var projection: DrawingSvgProjection
+    var projection: PlainSvgProjection
     var word: UInt32
     var raw_count: Int
     var raw_index: Int
@@ -595,6 +627,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
     var consumed: Int
     var checksum: UInt64
     var boundaries: BoundaryFrames
+    var images: PlaneReader
     var expected_bytes: Int
     var expected_marks: Int
     var expected_points: Int
@@ -623,7 +656,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self._document = DrawingSvgDocument()
         self.verifier = SvgStream[_CompareSink[Self.R]](_CompareSink[Self.R](source^,limits),
             max_bytes=limits.max_file_bytes,exact=True,compact_integrals=True)
-        self.projection = DrawingSvgProjection()
+        self.projection = PlainSvgProjection(1,1)
         self.word = 0
         self.raw_count = 0
         self.raw_index = 0
@@ -632,6 +665,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         self.consumed = 0
         self.checksum = _CHECKSUM_SEED
         self.boundaries = BoundaryFrames()
+        self.images = PlaneReader()
         self.expected_bytes = 0
         self.expected_marks = 0
         self.expected_points = 0
@@ -716,7 +750,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         if self._u(8) != _MAGIC or self._u(4) != 1:
             raise Error("Unsupported editable SVG model")
         var features = self._u(4)
-        if features > (_ORDERED_LAYERS | _CLIPPED_LAYERS | _BLENDED_LAYERS):
+        if features > (_ORDERED_LAYERS | _CLIPPED_LAYERS | _BLENDED_LAYERS | _PIXEL_LAYERS):
             raise Error("Unsupported editable SVG features")
         var width = self._float()
         var height = self._float()
@@ -769,9 +803,20 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         if blended != Bool(features & _BLENDED_LAYERS):
             raise Error("Invalid editable blending feature")
         self._document.studio.order.validate(Int(layers))
-        if (Bool(features & _CLIPPED_LAYERS) != (self.boundaries.total > 0)
-                or size != 72+layers*16+marks*64+points*24+UInt64(self.boundaries.total)):
+        if Bool(features & _CLIPPED_LAYERS) != (self.boundaries.total > 0):
             raise Error("Invalid editable clipping table")
+        var fixed = 72+layers*16+marks*64+points*24+UInt64(self.boundaries.total)
+        if features & _PIXEL_LAYERS:
+            var table = List[UInt8]()
+            table.append(self._byte())
+            table.append(self._byte())
+            var length = table_size(table[0],Int(table[1]))
+            for _ in range(2,length):
+                table.append(self._byte())
+            self.images.begin(self._document.studio,table,self.boundaries.sizes,Int(size)-Int(fixed)-length)
+        elif size != fixed:
+            raise Error("Invalid editable model size")
+        self.projection = PlainSvgProjection(width,height)
         if features & _ORDERED_LAYERS and not self._document.studio.order.changed(Int(layers)):
             raise Error("Redundant editable layer order")
         self.phase = DrawingSvgPhase.MODEL
@@ -801,7 +846,8 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
         if self.mark_stops > MAX_INTERIOR or (self.mark_stops and not extra):
             raise Error("Invalid editable gradient count")
         extra += UInt64(self.mark_stops)
-        if (layer>=UInt64(len(self._document.studio.layers)) or flags>UInt64(RADIAL_FILL)
+        if (layer>=UInt64(len(self._document.studio.layers)) or self._document.studio.is_pixel(Int(layer))
+                or flags>UInt64(RADIAL_FILL)
                 or outline > 0xFFFFFFFF or (not extra and (outline != 0) != (flags == UInt64(BORDERED_FILL)))
                 or end > 0xFFFFFFFF or (end != 0) != Bool(extra)
                 or (flags>=UInt64(OPEN_CURVE) and (count<6+extra or count%3 != extra%3
@@ -836,7 +882,7 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
                     if size:
                         if self.last_points == max_points:
                             return False
-                        for _ in range(min(size-len(frames.data),_CLIP_STRIDE)):
+                        for _ in range(min(size-len(frames.data),_FRAME_STRIDE)):
                             frames.data.append(self._byte())
                         self.last_points += 1
                         if len(frames.data) < size:
@@ -850,6 +896,20 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
                         frames.data.clear()
                     frames.layer += 1
                     continue
+                if self.images.pending():
+                    if self.last_points == max_points:
+                        return False
+                    if not self.images.size:
+                        var size = Int(self._u(4))
+                        self.images.start(size)
+                    var n = min(self.images.size-len(self.images.data),_FRAME_STRIDE*(max_points-self.last_points))
+                    for _ in range(n):
+                        var byte = self._byte()
+                        self.images.data.append(byte)
+                    self.last_points += (n+_FRAME_STRIDE-1)//_FRAME_STRIDE
+                    if len(self.images.data) == self.images.size:
+                        self.images.install(self._document.studio)
+                    return False
                 if self.marks_read == self.expected_marks:
                     var checksum = self.checksum
                     if self._u(8) != checksum:
@@ -913,8 +973,8 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
                 self.last_marks += 1
             if self.phase == DrawingSvgPhase.PROJECTION and self.last_points<max_points and self.last_marks<max_marks:
                 var done = self.projection.advance(self.verifier,self._document.studio,max_points-self.last_points,max_marks-self.last_marks)
-                self.last_points += self.projection.last_points
-                self.last_marks += self.projection.last_marks
+                self.last_points += self.projection.vectors.last_points
+                self.last_marks += self.projection.vectors.last_marks
                 if done:
                     if self.verifier.sink.reader.next() != -1:
                         raise Error("Editable SVG trailing data")
