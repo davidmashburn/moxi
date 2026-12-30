@@ -3,6 +3,7 @@
 from moxi import (
     App,
     CLICK_KIND,
+    ClickEvent,
     ColumnView,
     Component,
     DRAG_BEGIN_KIND,
@@ -11,6 +12,7 @@ from moxi import (
     Point,
     PointerEvent,
     POINTER_DOWN_KIND,
+    POINTER_CANCEL_KIND,
     POINTER_MOVE_KIND,
     POINTER_UP_KIND,
     Rect,
@@ -357,6 +359,9 @@ def main():
     ))))
     test_check(overlay_app.component.clicks == 1)
     var overlay_track_point = Point(190.0, 20.0)
+    _ = overlay_app.update(ClickEvent(overlay_track_point))
+    test_check(overlay_app.component.clicks == 1)
+    test_check(overlay_app.scrollbar_pointer_id == -1)
     test_check(overlay_app.dispatch(Event(PointerEvent(
         POINTER_MOVE_KIND,
         overlay_track_point,
@@ -371,6 +376,13 @@ def main():
         overlay_track_point,
     ))))
     test_check(overlay_app.component.clicks == 1)
+
+    _ = overlay_app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, under_point, 7, 1)))
+    _ = overlay_app.dispatch(Event(PointerEvent(POINTER_UP_KIND, under_point, 8, 0)))
+    _ = overlay_app.dispatch(Event(PointerEvent(POINTER_CANCEL_KIND, under_point, 8, 0)))
+    test_check(overlay_app.component.clicks == 1)
+    _ = overlay_app.dispatch(Event(PointerEvent(POINTER_UP_KIND, under_point, 7, 0)))
+    test_check(overlay_app.component.clicks == 2)
 
     var slot_app = App[SlotOverflowState](
         SlotOverflowState(),

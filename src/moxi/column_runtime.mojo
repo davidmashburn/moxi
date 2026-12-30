@@ -215,7 +215,7 @@ struct ColumnRuntime:
             return
         var previous_focus = self.focused_id
         var previous_hover = self.hovered_id
-        var previous_pressed = self.pressed_id
+        var next_pressed = -1
         self.root_bounds = view.layout_spec.bounds
         self.root_axis = view.axis
         self.root_padding = view.layout_spec.padding
@@ -255,6 +255,12 @@ struct ColumnRuntime:
             var node = view.child(index)
             var retained_index = self._take_identity(node.id, node.kind)
             var matched_active = retained_index != -1
+            # Reusing an id for a different control must not transfer a press.
+            if (
+                matched_active and node.id == self.pressed_id
+                and node.focusable and node.enabled
+            ):
+                next_pressed = node.id
 
             if retained_index == -1 and free_head < len(free_indices):
                 retained_index = free_indices[free_head]
@@ -300,10 +306,7 @@ struct ColumnRuntime:
             self.hovered_id = previous_hover
         else:
             self.hovered_id = -1
-        if previous_pressed != -1 and view.is_focusable(previous_pressed):
-            self.pressed_id = previous_pressed
-        else:
-            self.pressed_id = -1
+        self.pressed_id = next_pressed
 
     def widget_count(self) -> Int:
         return len(self.active_indices)

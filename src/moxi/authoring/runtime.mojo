@@ -11,9 +11,9 @@ from ..geometry import Rect
 from ..style import Theme, ThemeOverride
 from ..controls_text import TextInputControl, TextInputState
 from ..event import (
-    Event, KeyEvent, TextInputEvent, ACTION_KIND, CLICK_KIND, KEY_DOWN_KIND,
+    Event, KeyEvent, TextInputEvent, ACTION_KIND, KEY_DOWN_KIND,
     TEXT_INPUT_KIND, COMPOSITION_UPDATE_KIND, COMPOSITION_END_KIND,
-    KEY_ENTER, KEY_SPACE, KEY_X, MOD_COMMAND, TASK_RESULT_KIND,
+    KEY_X, MOD_COMMAND, TASK_RESULT_KIND,
 )
 from ..view_node import ViewNode, RecipeRole, BUTTON_KIND, CHECKBOX_KIND, TEXT_INPUT_VIEW_KIND, LABEL_KIND, CONTAINER_KIND
 from ..tasks import RequestScheduler, RequestHandle, RequestScopeHandle, RequestResult, TASK_COMPLETED
@@ -37,9 +37,7 @@ def available(view: ColumnView, target: Int) -> Bool:
 
 
 def activated(event: Event) -> Bool:
-    return event.kind == CLICK_KIND or event.kind == ACTION_KIND or (
-        event.kind == KEY_DOWN_KIND and (event.key == KEY_ENTER or event.key == KEY_SPACE)
-    )
+    return event.is_activation()
 
 
 def edit(mut state: TextInputState, event: Event) -> Bool:

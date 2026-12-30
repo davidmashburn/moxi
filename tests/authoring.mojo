@@ -9,6 +9,7 @@ from moxi import (
     CompositionEvent,
     SemanticActionEvent,
     ACTION_PRESS,
+    ACTION_INCREMENT,
     TEXT_INPUT_VIEW_KIND,
     BUTTON_KIND,
     Event,
@@ -678,6 +679,8 @@ def persistent_host_theme_and_recipe_roles():
         test_check(not app.view.child(offset + 1).enabled)
         test_check(not app.view.child(offset + 1).semantics.enabled)
     var target = app.view.child(0).id
+    _ = app.dispatch(Event(SemanticActionEvent(target, ACTION_INCREMENT)))
+    test_check(app.component.root.count == 0)
     test_check(app.dispatch(Event(SemanticActionEvent(target, ACTION_PRESS))))
     test_check(app.component.root.count == 1)
     test_check(app.view.child(0).id == target)

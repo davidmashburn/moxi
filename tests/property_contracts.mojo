@@ -16,6 +16,12 @@ from moxi import (
 
 
 def main():
+    var zero = Float32(0)
+    var nan = zero / zero
+    var box = Rect(0, 0, 2, 2)
+    test_check(not box.contains(Point(nan, 1)))
+    test_check(not box.contains(Point(1, nan)))
+    test_check(not Rect(0, 0, nan, 2).contains(Point(1, 1)))
     # The virtual range must remain a bounded half-open interval for empty,
     # zero-viewport, negative-offset, and overscanned inputs.
     for count in range(65):

@@ -99,13 +99,11 @@ struct Rect(ImplicitlyCopyable):
 
     def contains(self, point: Point) -> Bool:
         """Return whether a point is inside the rectangle's half-open bounds."""
-        if self.width <= 0.0 or self.height <= 0.0:
-            return False
-        if point.x < self.x or point.y < self.y:
-            return False
-        if point.x >= self.x + self.width or point.y >= self.y + self.height:
-            return False
-        return True
+        # Positive comparisons also reject NaN coordinates and bounds.
+        return (
+            point.x >= self.x and point.x < self.x + self.width
+            and point.y >= self.y and point.y < self.y + self.height
+        )
 
     def transformed(self, transform: Transform) -> Rect:
         """Axis-aligned presentation bounds of all four transformed corners."""

@@ -100,6 +100,7 @@ struct App[ComponentType: Component & Deinitable]:
     var requests: RequestScheduler
     var scroll_ids: List[Int]
     var scroll_values: List[Float32]
+    var _press_pointer_id: Int
     var scrollbar_pointer_id: Int
     var scrollbar_target_id: Int
     var scrollbar_grab_offset: Float32
@@ -127,6 +128,7 @@ struct App[ComponentType: Component & Deinitable]:
         self.force_repaint_requested = False
         self.scroll_ids = List[Int]()
         self.scroll_values = List[Float32]()
+        self._press_pointer_id = -1
         self.scrollbar_pointer_id = -1
         self.scrollbar_target_id = -1
         self.scrollbar_grab_offset = 0.0
@@ -597,6 +599,19 @@ struct App[ComponentType: Component & Deinitable]:
         var retained = False
         var component_dispatched = False
         var updated = False
+        # A retained control has one press owner. Another pointer cannot
+        # retarget, finish or cancel that gesture.
+        if (
+            self.runtime.pressed_view_id() != -1
+            and self._press_pointer_id != event.pointer_id
+            and (
+                event.kind == POINTER_DOWN_KIND or event.kind == POINTER_MOVE_KIND
+                or event.kind == POINTER_UP_KIND or event.kind == POINTER_CANCEL_KIND
+                or event.kind == DRAG_BEGIN_KIND or event.kind == DRAG_UPDATE_KIND
+                or event.kind == DROP_KIND
+            )
+        ):
+            return False
         var scrollbar_handled = False
         var pointer_intercepted = (
             event.kind == CLICK_KIND
@@ -609,7 +624,11 @@ struct App[ComponentType: Component & Deinitable]:
             or event.kind == DROP_KIND
         ) and self.component.intercepts_pointer(event)
 
-        if event.kind == POINTER_DOWN_KIND and not pointer_intercepted:
+        if event.kind == CLICK_KIND and not pointer_intercepted:
+            # A synthetic click has no matching up event. Respect the overlay
+            # without acquiring a drag or delivering a click to its background.
+            scrollbar_handled = self.scrollbar_target_at(event.position) != -1
+        elif event.kind == POINTER_DOWN_KIND and not pointer_intercepted:
             var scrollbar_target = self.scrollbar_target_at(event.position)
             if scrollbar_target != -1:
                 var scrollbar = self.scrollbar_state_for(scrollbar_target)
@@ -716,6 +735,7 @@ struct App[ComponentType: Component & Deinitable]:
                         self.rebuild()
                         rebuilt = True
             if event.kind == POINTER_DOWN_KIND:
+                self._press_pointer_id = event.pointer_id
                 pointer_changed = self.runtime.press(target) or pointer_changed
                 if pointer_intercepted:
                     pointer_changed = self.runtime.set_hover(-1) or pointer_changed
@@ -790,6 +810,7 @@ struct App[ComponentType: Component & Deinitable]:
             routed.set_target(target)
             routed.set_action(self.runtime.action_for(target))
             if self.runtime.pressed_view_id() == -1:
+                self._press_pointer_id = event.pointer_id
                 pointer_changed = self.runtime.press(target) or pointer_changed
         elif event.kind == DRAG_UPDATE_KIND:
             var captured_target = self.runtime.pressed_view_id()
