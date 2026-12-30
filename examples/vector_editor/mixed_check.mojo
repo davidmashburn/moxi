@@ -126,15 +126,14 @@ def check_save() raises:
     var book = Studio()
     dot(book,0)
     book.add_pixel_layer(32,32)
-    for mode in range(3):
+    _ = base.manifest(book)
+    for mode in range(2):
         var blocked = False
         try:
             if mode == 0:
                 _ = plain_svg(book,32,32)
-            elif mode == 1:
-                _ = DrawingSvgEncoder(book,32,32)
             else:
-                _ = base.manifest(book)
+                _ = DrawingSvgEncoder(book,32,32)
         except:
             blocked = True
         assert blocked

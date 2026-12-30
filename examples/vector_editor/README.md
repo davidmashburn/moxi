@@ -1,6 +1,6 @@
 # Moxi Ink
 
-Moxi Ink is a vector drawing prototype. The same [portable Mojo workspace](../mobile/vector-editor/application.mojo) and [geometry and document model](../../src/moxi_vector/) run on iPad, iPhone and Apple silicon Macs through UIKit and Mac Catalyst, on [ARM64 Android](web-and-android.md#native-android) through the NDK and native Canvas, and on the [web](web-and-android.md#web) through WebAssembly. The browser host accepts pen input from Wacom and other tablets when the browser exposes pen events. See the [platform test matrix](web-and-android.md#verification) for hardware limits.
+Moxi Ink is a drawing prototype with editable vector and pixel layers. The same [portable Mojo workspace](../mobile/vector-editor/application.mojo) and [geometry and document model](../../src/moxi_vector/) run on iPad, iPhone and Apple silicon Macs through UIKit and Mac Catalyst, on [ARM64 Android](web-and-android.md#native-android) through the NDK and native Canvas, and on the [web](web-and-android.md#web) through WebAssembly. The browser host accepts pen input from Wacom and other tablets when the browser exposes pen events. See the [platform test matrix](web-and-android.md#verification) for hardware limits.
 
 The [application](../mobile/vector-editor/) uses portable Mojo throughout.
 [Shortcuts](../mobile/vector-editor/shortcuts.mojo), document limits and editable
@@ -13,6 +13,27 @@ See the [application boundary](../../ARCHITECTURE.md#application-boundary).
 [![A moth drawn and exported on the iPad simulator](fixtures/moth.svg)](fixtures/moth.svg)
 
 The [moth](fixtures/moth.svg) is a real Plain SVG export from the app. Its 19 paths include cubic wings, stroked antennae, two tiny arc-based highlights and a rounded frame. Use it to practice editing, or start with a blank drawing.
+
+## Paint alongside vectors
+
+Open **Layers → + Pixels** to add a transparent pixel layer. Draw with a pen
+or pointer. Open **Pixel brush** to adjust the brush or **Sample pixel** to
+pick a color from that layer. **Eraser** clears pixels on the active layer.
+Select a vector layer again to edit paths. Reorder layers, hide or lock them,
+and adjust opacity or blending in the same Layers panel. Undo follows the
+order you made edits across both kinds of layer.
+
+Ink saves the drawing in its library. **Files → Save a copy without history**
+creates a separate editable drawing with the current layer contents, including
+hidden layers. The original keeps its undo history. PNG exports a flattened
+image of visible artwork. Both SVG export options are unavailable while the
+drawing contains pixel layers.
+
+Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
+starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
+budget per drawing. This excludes vector data, rendering surfaces and file
+buffers. If a brush stroke exceeds the budget, Ink cancels that stroke.
+Saving a copy can free room for edits when history occupies most of the budget.
 
 ## Run
 

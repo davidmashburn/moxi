@@ -1,8 +1,10 @@
 """A history-free journal prefix for imported drawings.
 
-The ordinary page header stays first. One manifest and a bounded sequence of
-mark blocks follow it. Subsequent commands can only undo post-import changes.
+The ordinary page header stays first, followed by a manifest, any pixel
+blocks, then vector blocks. Subsequent commands can only undo new changes.
 """
+import pixel_wire
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE, MAX_SIDE
 import ink_wire
 import paint_wire
 from moxi_vector.ink import InkVertex
@@ -31,6 +33,8 @@ comptime PEN_RADIAL_STOPS = UInt8(6)
 comptime ORDER_FLAG = UInt8(128)
 comptime BLENDED_MANIFEST = UInt8(65)
 comptime CLIPPED_MANIFEST = UInt8(55)
+comptime MIXED_MANIFEST = UInt8(87)
+comptime PLANE_BYTES = 13
 comptime MANIFEST = UInt8(8)
 comptime BLOCK = UInt8(9)
 comptime PACKED_BLOCK = UInt8(82)
@@ -42,7 +46,7 @@ comptime BLOCK_HEADER = 3
 comptime PLACEMENT_BYTES = 24
 comptime MAX_MARKS = MAX_DRAWING_MARKS
 comptime MAX_PAGE = 100000
-comptime MAX_RECORD_BYTES = 16*1024*1024
+comptime MAX_RECORD_BYTES = ink_wire.MAX_RECORD_BYTES
 comptime COPY_SCAN = 2048
 comptime CHECK_RECORDS = -3
 comptime WRITE_PAGE = -2
@@ -149,7 +153,24 @@ def stage(context: docs.DocumentTransfer) raises:
 
 
 def manifest(studio: Studio) raises -> List[UInt8]:
-    studio.require_vectors()
+    if not studio.has_pixels():
+        return _layers(studio)
+    var prefix = List[UInt8]()
+    prefix.append(MIXED_MANIFEST)
+    prefix.append(pixel_wire.SRGB8_V1)
+    prefix.append(UInt8(studio.pixel_count))
+    for i in range(len(studio.layers)):
+        if studio.is_pixel(i):
+            ref plane = studio.planes[studio.layers[i].plane]
+            prefix.append(UInt8(i))
+            _put(prefix,UInt64(plane.width),4)
+            _put(prefix,UInt64(plane.height),4)
+            _put(prefix,UInt64(plane.tile_count()),4)
+    prefix.extend(_layers(studio))
+    return prefix^
+
+
+def _layers(studio: Studio) raises -> List[UInt8]:
     var header = List[UInt8]()
     header.append(MANIFEST)
     var ordered = studio.order.changed(len(studio.layers))
@@ -188,15 +209,38 @@ struct CopyCursor(Movable):
     var revision: UInt64
     var layer: Int
     var checked: Int
+    var plane_layer: Int
+    var keys: List[Int]
+    var tile: Int
 
     def __init__(out self):
         self.slot = CHECK_RECORDS
         self.revision = 0
         self.layer = 0
         self.checked = 0
+        self.plane_layer = 0
+        self.keys = List[Int]()
+        self.tile = 0
+
+    def next_pixels(mut self, studio: Studio) raises -> List[UInt8]:
+        while self.plane_layer < len(studio.layers):
+            var layer = self.plane_layer
+            if studio.is_pixel(layer):
+                ref plane = studio.planes[studio.layers[layer].plane]
+                if not self.tile:
+                    self.keys = plane.stored_keys()
+                if self.tile < len(self.keys):
+                    var data = pixel_wire.snapshot(plane,layer,self.keys,self.tile)
+                    self.tile += pixel_wire.TILES_PER_BLOCK
+                    return data^
+            self.tile = 0
+            self.plane_layer += 1
+        self.keys = List[Int]()
+        return List[UInt8]()
 
     def advance(mut self, studio: Studio, width: Float64, height: Float64, context: docs.DocumentTransfer) raises -> Bool:
-        studio.require_vectors()
+        if studio.pixel_target >= 0:
+            raise Error("Finish pixel editing before copying")
         # Check frame eligibility in bounded mark bursts before creating a file
         # prefix or allocating a giant payload. This does not change wire bytes.
         if self.slot == CHECK_RECORDS:
@@ -223,8 +267,15 @@ struct CopyCursor(Movable):
         if self.slot == WRITE_MANIFEST:
             context.write(manifest(studio))
             self.slot = 0
-            return not len(studio.marks)
+            return not len(studio.marks) and not studio.has_pixels()
 
+        if studio.has_pixels() and self.plane_layer < len(studio.layers):
+            var block = self.next_pixels(studio)
+            if len(block):
+                context.write(block)
+                return False
+        if not len(studio.marks):
+            return True
         var data = self.next_block(studio)
         if len(data):
             context.write(data)
@@ -334,6 +385,74 @@ def read_manifest(mut studio: Studio, data: List[UInt8]) raises -> Int:
     return count
 
 
+struct PixelPrefix(Movable):
+    """The layer table declares exactly how many tiles precede vector blocks."""
+    var counts: List[Int]
+    var layer: Int
+
+    def __init__(out self):
+        self.counts = List[Int]()
+        self.layer = 0
+
+    def pending(self) -> Bool:
+        return self.layer < len(self.counts)
+
+    def _skip_empty(mut self):
+        while self.pending() and not self.counts[self.layer]:
+            self.layer += 1
+
+    def begin(mut self, mut studio: Studio, data: List[UInt8]) raises -> Int:
+        if (len(data) < 3 or data[0] != MIXED_MANIFEST or data[1] != pixel_wire.SRGB8_V1
+                or studio.revision or len(studio.marks) or studio.has_pixels()):
+            raise Error("Invalid mixed drawing prefix")
+        var n = Int(data[2])
+        var start = 3+n*PLANE_BYTES
+        if not 1 <= n < MAX_LAYERS or start >= len(data):
+            raise Error("Invalid pixel layer table")
+        var layers = List[UInt8](capacity=len(data)-start)
+        for i in range(start,len(data)):
+            layers.append(data[i])
+        var staged = Studio()
+        staged.pixel_budget = studio.pixel_budget
+        var marks = read_manifest(staged,layers)
+        var counts = List[Int](length=len(staged.layers),fill=0)
+        var previous = 0
+        var available = studio.pixel_budget//TILE_BYTES
+        for i in range(3,start,PLANE_BYTES):
+            var id = Int(data[i])
+            var w = Int(_unsigned(data,i+1,4))
+            var h = Int(_unsigned(data,i+5,4))
+            var tiles = Int(_unsigned(data,i+9,4))
+            if (not previous < id < len(staged.layers) or staged.layers[id].boundary.count()
+                    or not 1 <= w <= MAX_SIDE or not 1 <= h <= MAX_SIDE
+                    or tiles > available or tiles > ((w+TILE_SIDE-1)//TILE_SIDE)*((h+TILE_SIDE-1)//TILE_SIDE)):
+                raise Error("Invalid pixel layer descriptor")
+            previous = id
+            counts[id] = tiles
+            available -= tiles
+            staged.layers[id].plane = staged.pixel_count
+            staged.planes.append(PixelPlane(w,h,studio.pixel_budget))
+            staged.pixel_count += 1
+        swap(studio.layers,staged.layers)
+        swap(studio.planes,staged.planes)
+        studio.pixel_count = n
+        studio.order = staged.order
+        studio.current_layer = staged.current_layer
+        studio.clip_knots = staged.clip_knots
+        self.counts = counts^
+        self.layer = 0
+        self._skip_empty()
+        return marks
+
+    def read(mut self, mut studio: Studio, data: List[UInt8]) raises:
+        if not self.pending():
+            raise Error("Unexpected pixel block")
+        var plane = studio.layers[self.layer].plane
+        var left = pixel_wire.load_snapshot(studio.planes[plane],self.layer,self.counts[self.layer],data)
+        self.counts[self.layer] = left
+        self._skip_empty()
+
+
 def _read_packed(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> Int:
     if not BLOCK_HEADER <= len(data) <= MAX_RECORD_BYTES:
         raise Error("Invalid compact block header")
@@ -359,7 +478,7 @@ def _read_packed(mut studio: Studio, data: List[UInt8], remaining: Int) raises -
                 raise Error("Invalid placement")
             pos += 16
         var mark = ink_wire._read(data,pos,MAX_COPY_POINTS,standalone=False)
-        if mark.layer >= len(studio.layers):
+        if mark.layer >= len(studio.layers) or studio.is_pixel(mark.layer):
             raise Error("Missing mark layer")
         staged.append(mark^)
         offsets.append(offset)
@@ -394,7 +513,8 @@ def read_block(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> 
     # leave a recoverable prefix, but never a partially applied command.
     var pos = BLOCK_HEADER
     for _ in range(count):
-        if pos+PLACEMENT_BYTES > len(data) or _unsigned(data, pos, 8) >= UInt64(len(studio.layers)):
+        if (pos+PLACEMENT_BYTES > len(data) or _unsigned(data, pos, 8) >= UInt64(len(studio.layers))
+                or studio.is_pixel(Int(_unsigned(data,pos,8)))):
             raise Error("Missing mark layer")
         if not (abs(_float(data, pos+8)) <= 1e10 and abs(_float(data, pos+16)) <= 1e10):
             raise Error("Invalid placement")

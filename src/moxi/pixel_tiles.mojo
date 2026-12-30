@@ -311,6 +311,46 @@ struct PixelPlane(Movable):
                 if x0 <= change.key%_STRIDE < x1 and y0 <= change.key//_STRIDE < y1:
                     sink.tile(self._bounds(change.key),change.data)
 
+    def stored_keys(self) -> List[Int]:
+        """Opaque addresses valid until the next edit. Never copy tile data."""
+        var result = List[Int](capacity=len(self._tiles))
+        for key in self._tiles.keys():
+            result.append(key)
+        return result^
+
+    def stored_bounds(self, key: Int) raises -> TileBounds:
+        if key not in self._tiles:
+            raise Error("Missing stored tile")
+        return self._bounds(key)
+
+    def stored_row(self, key: Int, row: Int, mut colors: List[UInt32]) raises -> UInt64:
+        """Snapshot a row against transparent black, preserving invisible RGB."""
+        if not (0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):
+            raise Error("Invalid stored row")
+        ref tile = self._tiles[key]
+        var mask = UInt64(0)
+        for x in range(TILE_SIDE):
+            var sample = _sample(tile,(row*TILE_SIDE+x)*4)
+            colors[x] = sample
+            mask |= UInt64(sample != 0) << UInt64(x)
+        return mask
+
+    def install_initial(mut self) raises:
+        """Append disjoint, nonempty tiles to a history-free document prefix."""
+        if not self._editing or len(self._history) or not len(self._pending):
+            self.cancel()
+            raise Error("Invalid initial pixel data")
+        for i in range(len(self._pending)):
+            if self._pending[i].key in self._tiles:
+                self.cancel()
+                raise Error("Repeated initial pixel tile")
+        # The decoder writes only nonzero samples against blank tiles.
+        # No old buffers can be retained here since the keys are disjoint.
+        if not self.commit():
+            raise Error("Empty initial pixel data")
+        self._history = List[List[_Change]]()
+        self._cursor = 0
+
     def pending_count(self) -> Int:
         return len(self._pending)
 

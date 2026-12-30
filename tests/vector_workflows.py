@@ -2452,7 +2452,7 @@ def exercise(page, args):
     expect_red((300,278,0,0),(319,315,127,129),(320,316,127,129),(370,310,238,241))
     capture("mixed-stack")
     click(FILES)
-    for title in (PLAIN,"Pixel layers · Copy unavailable","SVG cannot preserve pixel layers"):
+    for title in (PLAIN,"SVG cannot preserve pixel layers"):
         expect(button(title)).to_be_disabled()
     click(FILES)
     png = export(title="PNG  2048×1304")
@@ -2486,7 +2486,20 @@ def exercise(page, args):
     click("Redo")
     reload()
     expect_red((320,316,32,32))
-    print("Passed mixed journal, vector stacking, pixel seams, PNG, visibility, opacity, reorder and replay")
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    expect(button("Redo")).to_be_disabled()
+    expect_red((320,316,32,32))
+    click("Layers, layer 2","Raise","Layers, layer 2")
+    expect_red((320,316,79,81))
+    click("Undo")
+    expect_red((320,316,32,32))
+    click("Redo")
+    reload()
+    expect_red((320,316,79,81))
+    print("Passed mixed journal, seams, PNG, visibility, opacity, reorder, copy and replay")
 
     # Blend each layer once, against lower artwork and never the paper.
     source = (SVG+b'<rect x="100" y="100" width="400" height="260" fill="#805030"/>'

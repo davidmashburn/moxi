@@ -8,11 +8,13 @@ from std.collections import Dict, List
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import Studio, MAX_LAYERS
 from moxi_vector.archive import _put, _unsigned
-from base import MAX_RECORD_BYTES
+from ink_wire import MAX_RECORD_BYTES
 
 
 comptime CREATE = UInt8(85)
 comptime PATCH = UInt8(86)
+comptime SNAPSHOT = UInt8(89)
+comptime TILES_PER_BLOCK = 8
 comptime SRGB8_V1 = UInt8(1)
 comptime CREATE_BYTES = 11
 comptime HEADER = 7
@@ -45,12 +47,12 @@ def _reserve(data: List[UInt8], extra: Int, limit: Int) raises:
 
 
 def _tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
-          mut colors: List[UInt32], limit: Int) raises -> Bool:
-    var bounds = plane.pending_bounds(index)
+          mut colors: List[UInt32], limit: Int, stored: Bool = False) raises -> Bool:
+    var bounds = plane.stored_bounds(index) if stored else plane.pending_bounds(index)
     var start = len(data)
     var runs = 0
     for row in range(bounds.bottom-bounds.y):
-        var mask = plane.pending_row(index,row,colors)
+        var mask = plane.stored_row(index,row,colors) if stored else plane.pending_row(index,row,colors)
         var x = 0
         while mask:
             if not (mask & 1):
@@ -149,6 +151,40 @@ def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
             end = first+n
     if cursor != len(data):
         raise Error("Trailing pixel data")
+
+
+def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises -> List[UInt8]:
+    """One bounded copy step. Reuse patch runs against a blank backing store."""
+    if not (0 <= first < len(keys) and 0 <= layer < MAX_LAYERS):
+        raise Error("Invalid pixel snapshot range")
+    var stop = min(len(keys),first+TILES_PER_BLOCK)
+    var data = List[UInt8](capacity=HEADER)
+    data.append(SNAPSHOT)
+    data.append(SRGB8_V1)
+    data.append(UInt8(layer))
+    _put(data,UInt64(stop-first),4)
+    var colors = List[UInt32](length=TILE_SIDE,fill=0)
+    for i in range(first,stop):
+        if not _tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True):
+            raise Error("Empty stored tile")
+    return data^
+
+
+def load_snapshot(mut plane: PixelPlane, layer: Int, remaining: Int, data: List[UInt8]) raises -> Int:
+    if (not HEADER <= len(data) <= MAX_RECORD_BYTES or data[0] != SNAPSHOT or data[1] != SRGB8_V1
+            or Int(data[2]) != layer):
+        raise Error("Missing pixel snapshot")
+    var count = Int(_unsigned(data,3,4))
+    if not 1 <= count <= min(TILES_PER_BLOCK,remaining):
+        raise Error("Invalid snapshot tile count")
+    plane.begin()
+    try:
+        _apply(plane,data,count)
+        plane.install_initial()
+    except error:
+        plane.cancel()
+        raise error^
+    return remaining-count
 
 
 def decode(mut book: Studio, data: List[UInt8]) raises:

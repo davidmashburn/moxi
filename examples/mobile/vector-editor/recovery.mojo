@@ -108,6 +108,7 @@ struct Recovery(Movable):
     var status: Int
     var admission: Int
     var has_header: Bool
+    var prefix: base.PixelPrefix
     var base_remaining: Int
     var page_width: Float32
     var page_height: Float32
@@ -115,6 +116,7 @@ struct Recovery(Movable):
     def __init__(out self):
         self.library_opened = False
         self.has_header = False
+        self.prefix = base.PixelPrefix()
         self.base_remaining = -1
         self.status = WAITING
         self.admission = ADMITTED
@@ -158,6 +160,10 @@ struct Recovery(Movable):
             self.page_width = Float32(header.page_width)
             self.page_height = Float32(header.page_height)
             self.has_header = True
+        elif self.prefix.pending():
+            self.prefix.read(studio,data)
+        elif self.base_remaining < 0 and len(data) and data[0] == base.MIXED_MANIFEST:
+            self.base_remaining = self.prefix.begin(studio,data)
         elif self.base_remaining > 0:
             self.base_remaining = base.read_block(studio, data, self.base_remaining)
         elif (self.base_remaining < 0 and studio.revision == 0 and len(data) >= 9
@@ -346,7 +352,7 @@ struct Recovery(Movable):
                 return True
             var size = docs.recovery_next()
             if size <= 0:
-                self.status = READ_ONLY if size == READY and self.base_remaining > 0 else size
+                self.status = READ_ONLY if size == READY and (self.base_remaining > 0 or self.prefix.pending()) else size
                 return False
             if size > MAX_RECORD:
                 self.status = READ_ONLY

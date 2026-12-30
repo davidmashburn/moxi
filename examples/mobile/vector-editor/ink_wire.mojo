@@ -11,6 +11,7 @@ from moxi_vector.fill import fill_valid
 from moxi_vector.studio import Mark, MAX_LAYERS
 from moxi_vector.drawing_svg import DRAWING_SVG_MAX_MARK_POINTS
 
+comptime MAX_RECORD_BYTES = 16*1024*1024
 # Legacy pressure frames start with their length, a multiple of eight.
 comptime RECORD = UInt8(81)
 comptime HEADER = 11

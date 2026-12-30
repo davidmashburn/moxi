@@ -1090,13 +1090,13 @@ struct App(h.HostedApp):
             elif denied:
                 warning = True
                 if self.journal.admission == log.FILE_LIMIT:
-                    title = "Edit too large · Export PNG" if self.studio.has_pixels() else "Edit too large · Save a copy in Files"
+                    title = "Edit too large · Save a copy in Files"
                 elif self.journal.admission == log.QUEUE_LIMIT:
                     title = "Edit skipped · Retry after saving"
                 else:
                     title = "Edit skipped · Check drawing"
             elif self.journal.remaining() <= log.CAPACITY_WARNING:
-                title = "Drawing nearly full · Export PNG" if self.studio.has_pixels() else "Drawing nearly full · Save a copy in Files"
+                title = "Drawing nearly full · Save a copy in Files"
                 warning = True
         # A full or recovered journal can still be exported. Keep progress
         # and the result of the rescue attempt visible above capacity advice.
@@ -1677,8 +1677,8 @@ struct App(h.HostedApp):
         var ready = idle and self.studio.visible_count() > 0
         h.rect(left-8, panel.top, rail+16, panel.height, 12, CHROME)
         h.button(COPY, left, y, rail, row,
-                 "Save a copy without history" if vectors_only else "Pixel layers · Copy unavailable", "", h.STYLE_TOOL, PANEL, PAPER, 15)
-        h.control_state(COPY, vectors_only and idle and self.journal.status != log.SAVING, False)
+                 "Save a copy without history", "", h.STYLE_TOOL, PANEL, PAPER, 15)
+        h.control_state(COPY, idle and self.journal.status != log.SAVING, False)
         var can_switch = idle and (self.journal.status == log.READY or self.journal.status == log.READ_ONLY)
         var half = (rail+6)/2
         h.button(LIBRARY, left, y+step, half-6, row, "Drawings", "", h.STYLE_TOOL, PANEL, PAPER, 15)
@@ -4045,7 +4045,7 @@ struct App(h.HostedApp):
             self.raster.scale = 1 if self.raster.scale == 4 else 2*self.raster.scale
             return
         self.file_menu = False
-        if (id == COPY or id == EDITABLE or id == EXPORT) and self.studio.has_pixels():
+        if (id == EDITABLE or id == EXPORT) and self.studio.has_pixels():
             self.status = "Pixel layers · Export PNG"
             return
         if id == COPY:
