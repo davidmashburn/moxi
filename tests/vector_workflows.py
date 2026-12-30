@@ -2954,6 +2954,75 @@ def exercise(page, args):
     expect_red((166,204,32,32),(200,204,210,210),(205,250,28,28),(282,310,210,210))
     print("Passed pixel rectangle, inverse fill, ellipse, cancellation, brush, eraser and replay")
 
+    # Two islands of identical blue, a slightly lighter third and a wall.
+    # By color can cross the wall. A contiguous selection cannot.
+    load(PAIR)
+    similar = bytes.fromhex("244080ff")
+    wall = bytes.fromhex("504080ff")
+    islands = b"\0"+bg*192+wall*64+bg*192+similar*576
+    sample_art = (b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)
+                  +png_chunk(b"IDAT",zlib.compress(islands*652))+png_chunk(b"IEND"))
+    click("Layers, layer 1")
+    place_png(sample_art)
+    click("Red","Pixel brush","By color")
+    nib_value("Selection threshold",0)
+    page.mouse.click(140,240)
+    expect(button("Mask")).to_have_attribute("aria-pressed","true")
+    expect_red((140,240,32,32),(220,240,165,170),(320,240,32,32),(520,240,143,149))
+    capture("selection-by-color")
+    click("By color","Contiguous","Replace")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    capture("select-color-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    # Drag across the wall. The released point determines which island wins.
+    drag(320,240,140,240)
+    expect_red((140,240,32,32),(320,240,141,146))
+    click("By color","Add")
+    nib_value("Selection threshold",4/255)
+    page.mouse.click(320,240)
+    expect_red((140,240,32,32),(220,240,165,170),(320,240,32,32),(520,240,36,36))
+    click("By color","Contiguous","Subtract")
+    page.mouse.click(140,240)
+    expect_red((140,240,141,146),(320,240,32,32),(520,240,36,36))
+    click("By color","Replace")
+    page.mouse.move(140,240)
+    page.mouse.down()
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    click("Cancel")
+    expect_red((140,240,141,146),(320,240,32,32))
+    click("By color","Replace")
+    page.evaluate("""() => {
+        const frame = window.requestAnimationFrame;
+        window.requestAnimationFrame = callback => frame.call(window,time => {
+            if (document.querySelector('[title="Cancel search"]')) {
+                window.requestAnimationFrame = frame;
+                window.resumeSearch = () => requestAnimationFrame(callback);
+            } else callback(time);
+        });
+    }""")
+    page.mouse.click(140,240)
+    page.wait_for_function("!!window.resumeSearch",polling=10)
+    click("Cancel search")
+    page.evaluate("window.resumeSearch()")
+    page.keyboard.press("Escape")
+    expect_red((140,240,141,146),(320,240,32,32))
+    click("Mask","Pixel brush")
+    drag(110,240,570,240)
+    painted = [(140,240,32,32),(220,240,80,80),(320,240,210,210),(520,240,210,210)]
+    expect_red(*painted)
+    # Repainting a sampled color must not make the selection disappear.
+    click("Pixel brush","Adjust","Invert RGB")
+    expect_red((140,240,32,32),(320,240,45,45),(520,240,45,45))
+    click("Cancel","Undo")
+    expect_red((320,240,32,32),(520,240,36,36))
+    click("Redo")
+    reload()
+    expect_red(*painted)
+    print("Passed color and contiguous selection, tolerance, cancel, compact controls, clipping and replay")
+
     # Polygon points stay provisional until Finish. Undo removes a point,
     # and an abandoned replacement must not alter the committed selection.
     load(PAIR)

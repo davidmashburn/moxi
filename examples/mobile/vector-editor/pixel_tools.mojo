@@ -8,7 +8,7 @@ import level_tools
 import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
-from moxi.pixel_flood import PixelFlood
+from moxi.pixel_flood import ColorSelection, PixelFlood
 from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
 from moxi import app_host as h
@@ -72,6 +72,9 @@ comptime SELECT_POLYGON = SELECT_LASSO+1
 comptime OUTLINE_BACK = SELECT_POLYGON+1
 comptime OUTLINE_FINISH = OUTLINE_BACK+1
 comptime OUTLINE_CANCEL = OUTLINE_FINISH+1
+comptime SELECT_COLOR = OUTLINE_CANCEL+1
+comptime SELECT_CONNECTED = SELECT_COLOR+1
+comptime SELECT_THRESHOLD = SELECT_CONNECTED+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
@@ -168,20 +171,27 @@ struct PixelJob(Movable):
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
+    var search: Optional[ColorSelection]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
     var level_channel: Int
     var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
 
-    def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int) raises:
+    def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int,
+                 selection: Int32 = NO_MARQUEE) raises:
         ref layer = book.layers[book.pixel_target]
         var x = Int(floor(point.x))-layer.origin.x
         var y = Int(floor(point.y))-layer.origin.y
         self.trim = None
         self.turn = None
         self.extraction = None
-        self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
+        self.fill = None
+        self.search = None
+        if selection == SELECT_COLOR or selection == SELECT_CONNECTED:
+            self.search = ColorSelection(book.planes[layer.plane],x,y,selection == SELECT_CONNECTED,tolerance)
+        else:
+            self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
         self.effect = None
         self.ready = False
         self.writer = None
@@ -193,6 +203,7 @@ struct PixelJob(Movable):
         self.turn = None
         self.extraction = None
         self.fill = None
+        self.search = None
         self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
                                              adjust.BRIGHTNESS,adjust.default_amount(adjust.BRIGHTNESS))
         self.ready = False
@@ -205,6 +216,7 @@ struct PixelJob(Movable):
         self.turn = None
         self.extraction = pixel_wire.SelectionCopy(book,region)
         self.fill = None
+        self.search = None
         self.effect = None
         self.ready = False
         self.writer = None
@@ -231,6 +243,7 @@ struct PixelJob(Movable):
             self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
         self.extraction = None
         self.fill = None
+        self.search = None
         self.effect = None
         self.ready = False
         self.writer = None
@@ -289,6 +302,8 @@ struct PixelJob(Movable):
             if turn.kind == turns.CROP:
                 label += String(" ",turn.result.width," × ",turn.result.height)
             return label^
+        if self.search:
+            return "Selecting pixels…"
         if self.extraction:
             return "Copying selection…"
         if self.fill:
@@ -338,7 +353,8 @@ struct PixelJob(Movable):
         self.ready = False
         self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],kind,amount,spec)
 
-    def advance(mut self, mut book: Studio, mut journal: Recovery, budget: Int) raises -> Bool:
+    def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
+                budget: Int) raises -> Bool:
         if self.ready:
             return False
         var deadline = Int(perf_counter_ns())+budget
@@ -354,6 +370,16 @@ struct PixelJob(Movable):
                         book.pixel_budget-book.pixel_bytes(),self.trim.value().bounds())
                     if not self.preview_origin(book.layers[book.pixel_target].origin).valid():
                         raise Error("Move this layer closer to the page first")
+            elif self.search:
+                if self.search.value().advance(book.planes[plane],FILL_ROWS):
+                    var origin = book.layers[book.pixel_target].origin
+                    var search = self.search.take()
+                    book.cancel_pixels()
+                    var snapshot = search^.finish(origin.x,origin.y,marquee.region.feather)
+                    marquee.region = marquee.region.combined(snapshot,marquee.mode)
+                    marquee.armed = NO_MARQUEE
+                    marquee.preview = MaskPreview()
+                    return True
             elif self.extraction:
                 if self.extraction.value().advance(book,ENCODE_TILES):
                     # Release the source transaction before adding a layer.
@@ -411,6 +437,7 @@ struct PixelJob(Movable):
 
 struct MarqueeTool(Movable):
     """A transient selection in page coordinates, shared by pixel layers."""
+    var tolerance: Int
     var preview: Optional[MaskPreview]
     var region: PixelMarquee
     var trail: List[PixelVertex]
@@ -422,6 +449,7 @@ struct MarqueeTool(Movable):
     var start: InkSample
 
     def __init__(out self):
+        self.tolerance = 0
         self.preview = None
         self.region = PixelMarquee.all()
         self.mode = modes.REPLACE
@@ -431,6 +459,9 @@ struct MarqueeTool(Movable):
         self.armed = NO_MARQUEE
         self.dragging = False
         self.start = InkSample(0,0,0)
+
+    def picking_color(self) -> Bool:
+        return self.armed == SELECT_COLOR or self.armed == SELECT_CONNECTED
 
     def outlining(self) -> Bool:
         return self.armed == SELECT_LASSO or self.armed == SELECT_POLYGON
@@ -454,6 +485,8 @@ struct MarqueeTool(Movable):
         elif SELECT_MODE <= Int(id) <= LAST_MODE:
             if self.armed and self.region.active():
                 self.mode = Int(id)-SELECT_MODE
+        elif id == SELECT_COLOR or id == SELECT_CONNECTED:
+            self.armed = id
         elif id == OUTLINE_BACK:
             if self.corners():
                 _ = self.trail.pop()
@@ -559,6 +592,9 @@ struct MarqueeTool(Movable):
 
     def _outline(self, r: PixelMarquee, mode: Int, x: Float32, y: Float32,
                  scale: Float32, light: UInt32, dark: UInt32, live: Bool = False):
+        if r.channel.active():
+            # Only the mask preview describes a sampled selection accurately.
+            return
         var count = (len(self.trail)+Int(self.armed == SELECT_POLYGON and self.dragging)
                      if live else r.lasso.count())
         if count < 2 and not r.active():
@@ -588,6 +624,23 @@ struct MarqueeTool(Movable):
                 h.stroke_ellipse(left,top,w,height,weight,color)
             else:
                 h.stroke_rounded_rect(left,top,w,height,0,weight,color)
+
+    def color_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
+                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var step = (rail+4)/3
+        for i in range(3):
+            var id = Int32(SELECT_COLOR if i == 0 else SELECT_CONNECTED if i == 1 else OUTLINE_CANCEL)
+            var label = "By color" if i == 0 else "Contiguous" if i == 1 else "Cancel"
+            var selected = id == self.armed
+            h.button(id,left+Float32(i)*step,bottom-44,step-4,44,label,"",h.STYLE_TOOL,
+                     accent if selected else panel,chrome if selected else paper,14)
+            h.control_state(id,idle,selected)
+        h.text(5,left+6,bottom-94,114,44,String("Threshold ",self.tolerance),14,color=paper)
+        h.slider(SELECT_THRESHOLD,left+120,bottom-94,rail-120,44,"Selection threshold",
+                 Float32(self.tolerance)/255,accent,panel)
+        h.control_state(SELECT_THRESHOLD,idle,False)
+        if self.region.active():
+            self.mode_controls(left,bottom-144,rail,idle,chrome,panel,paper,accent)
 
     def outline_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
                          chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
@@ -626,18 +679,22 @@ struct MarqueeTool(Movable):
 
     def controls(self, left: Float32, y: Float32, rail: Float32, idle: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var span = (rail+4)/5
-        for i in range(5):
-            var id = Int32(SELECT_BOX+i if i < 2 else SELECT_LASSO if i == 2 else SELECT_BOX+i-1)
+        var span = (rail+4)/6
+        for i in range(6):
+            var id = Int32(SELECT_BOX+i if i < 2 else SELECT_LASSO if i == 2 else
+                           SELECT_COLOR if i == 3 else SELECT_BOX+i-2)
             var title = ("Rectangle" if id == SELECT_BOX else "Ellipse" if id == SELECT_OVAL
-                         else "Lasso" if id == SELECT_LASSO else "Invert" if id == INVERT else "Deselect")
+                         else "Lasso" if id == SELECT_LASSO else "By color" if id == SELECT_COLOR
+                         else "Invert" if id == INVERT else "Deselect")
             var selected = self.armed == id or (id == INVERT and self.region.inverted)
             var icon = (icons.BOX_SELECT if id == SELECT_BOX and span < 84
+                        else icons.ELLIPSE if id == SELECT_OVAL and span < 58
+                        else icons.TARGET if id == SELECT_COLOR and span < 70
                         else icons.FREE_SELECT if id == SELECT_LASSO and span < 72
                         else icons.CANCEL if id == DESELECT and span < 70 else "")
             h.button(id,left+Float32(i)*span,y,span-4,44,title,icon,h.STYLE_TOOL,
                      accent if selected else panel,chrome if selected else paper,14)
-            h.control_state(id,idle and (i < 3 or self.region.active()),selected)
+            h.control_state(id,idle and (i < 4 or self.region.active()),selected)
 
 
 struct CloneTool(ImplicitlyCopyable):
@@ -869,6 +926,8 @@ struct PixelTools(Movable):
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
     def panel_height(self) -> Float32:
+        if self.marquee.picking_color():
+            return Float32(102+50*Int(self.marquee.region.active()))
         if self.marquee.outlining():
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50*Int(not self.bucket)
@@ -878,12 +937,16 @@ struct PixelTools(Movable):
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.job:
             h.rect(left-8,bottom-52,rail+16,58,12,chrome)
-            var label = "Cancel copy" if self.job.value()[].extraction else "Cancel fill"
+            var label = ("Cancel search" if self.job.value()[].search else
+                         "Cancel copy" if self.job.value()[].extraction else "Cancel fill")
             h.button(STOP_JOB,left,bottom-44,110,44,label,"",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(STOP_JOB,True,False)
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.marquee.picking_color():
+            self.marquee.color_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            return
         if self.marquee.outlining():
             self.marquee.outline_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
             return
