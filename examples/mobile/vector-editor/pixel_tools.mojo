@@ -8,6 +8,8 @@ import level_tools
 import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
+import gradient_tools as gradients
+from moxi.pixel_gradient import GradientRamp, PixelGradient
 from moxi.pixel_flood import ColorSelection, PixelFlood
 from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
@@ -172,11 +174,25 @@ struct PixelJob(Movable):
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
     var search: Optional[ColorSelection]
+    var gradient: Optional[PixelGradient]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
     var level_channel: Int
     var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
+
+    def __init__(out self, book: Studio, ramp: GradientRamp) raises:
+        self.trim = None
+        self.turn = None
+        self.extraction = None
+        self.fill = None
+        self.search = None
+        self.effect = None
+        self.ready = False
+        self.writer = None
+        self.scale = None
+        self.level_channel = levels.RGB
+        self.gradient = PixelGradient(book.planes[book.layers[book.pixel_target].plane],ramp)
 
     def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int,
                  selection: Int32 = NO_MARQUEE) raises:
@@ -197,6 +213,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.gradient = None
 
     def __init__(out self, book: Studio) raises:
         self.trim = None
@@ -210,6 +227,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.gradient = None
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
         self.trim = None
@@ -222,6 +240,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.gradient = None
 
     def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
         ref layer = book.layers[book.pixel_target]
@@ -249,6 +268,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.gradient = None
         if command == SCALE:
             self.scale = ScaleSettings(source.width,source.height)
             self.rescale(book)
@@ -306,6 +326,8 @@ struct PixelJob(Movable):
             return "Selecting pixels…"
         if self.extraction:
             return "Copying selection…"
+        if self.gradient:
+            return "Saving gradient…" if self.writer else "Preview · Gradient" if self.ready else "Drawing gradient…"
         if self.fill:
             return "Saving fill…" if self.writer else "Filling…"
         ref effect = self.effect.value()
@@ -314,15 +336,17 @@ struct PixelJob(Movable):
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
-        if not self.effect or self.writer:
+        if (not self.effect and not self.gradient) or self.writer:
             return
-        var kind = self.effect.value().kind
-        var amount: Int
         if id == APPLY_ADJUST:
             if self.ready:
                 self.writer = pixel_wire.PatchWriter(book)
                 self.ready = False
             return
+        if not self.effect:
+            return
+        var kind = self.effect.value().kind
+        var amount: Int
         var spec = self.effect.value().levels
         if kind == adjust.LEVELS and level_tools.CHANNEL <= Int(id) < level_tools.RESET:
             self.level_channel = Int(id)-level_tools.CHANNEL
@@ -394,6 +418,10 @@ struct PixelJob(Movable):
                     var record = self.writer.value().finish(book)
                     _ = _publish(book,journal,record^)
                     return True
+            elif self.gradient:
+                if self.gradient.value().advance(book.planes[plane],ADJUST_TILES):
+                    self.ready = True
+                    break
             elif self.effect:
                 if self.effect.value().advance(book.planes[plane],ADJUST_TILES):
                     self.ready = True
@@ -404,9 +432,11 @@ struct PixelJob(Movable):
                 break
         return False
 
-    def controls(self, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
+    def controls(self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        if self.effect.value().kind == adjust.LEVELS:
+        if self.gradient:
+            tool.preview(left,bottom,rail,not self.writer,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.LEVELS:
             level_tools.controls(self.effect.value().levels,self.level_channel,not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
@@ -770,6 +800,7 @@ struct PixelTools(Movable):
     var smudge: Optional[PixelSmudge]
     var stroke: PixelBrush
     var panel: Bool
+    var gradient: gradients.GradientTool
     var bucket: Bool
     var threshold: Int
     var choosing_seed: Bool
@@ -791,6 +822,7 @@ struct PixelTools(Movable):
         self.cache_count = 0
         self.positioning = False
         self.dragging = False
+        self.gradient = gradients.GradientTool()
         self.bucket = False
         self.threshold = 0
         self.choosing_seed = False
@@ -858,6 +890,7 @@ struct PixelTools(Movable):
         self.clone = CloneTool()
         self.marquee.preview = None
         self.marquee.armed = NO_MARQUEE
+        self.gradient.active = False
         self.bucket = False
         self.positioning = False
         self.panel = False
@@ -930,7 +963,7 @@ struct PixelTools(Movable):
             return Float32(102+50*Int(self.marquee.region.active()))
         if self.marquee.outlining():
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
-        return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50*Int(not self.bucket)
+        return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
                        +50*Int(self.retouching()))
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
@@ -950,7 +983,9 @@ struct PixelTools(Movable):
         if self.marquee.outlining():
             self.marquee.outline_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
             return
-        if not self.bucket:
+        if self.bucket:
+            self.gradient.controls(left,bottom-height+8,rail,idle,chrome,panel,paper,accent)
+        else:
             var y = bottom-height+8
             var pencil = self.pencil and not self.clone.active
             h.button(PENCIL,left,y,70,44,"Pencil","",h.STYLE_TOOL,
@@ -1026,6 +1061,14 @@ struct PixelTools(Movable):
         h.button(CLONE,left+160,bottom-44,64,44,"Clone","",h.STYLE_TOOL,
                  accent if self.clone.active else panel,chrome if self.clone.active else paper,14)
         h.control_state(CLONE,idle and editable,self.clone.active)
+        if self.bucket and self.gradient.active:
+            if self.gradient.fade:
+                h.text(4,left+232,bottom-44,rail-232,44,"To clear",14,color=paper)
+            else:
+                h.text(4,left+232,bottom-44,38,44,"End",14,color=paper)
+                h.ellipse(left+272,bottom-34,24,24,paper)
+                h.ellipse(left+274,bottom-32,20,20,self.gradient.second)
+            return
         var start = Float32(232)
         if rail >= 380:
             var label = String(self.threshold) if self.bucket else String((self.alpha*100+127)//255,"%")
@@ -1059,6 +1102,8 @@ struct PixelTools(Movable):
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32) raises:
         book.begin_pixels(book.current_layer,self.marquee.region)
         if self.bucket and not erase:
+            self.gradient.start = point
+            self.gradient.end = point
             self.choosing_seed = True
             return
         if self.retouch_id == SMUDGE and not erase:

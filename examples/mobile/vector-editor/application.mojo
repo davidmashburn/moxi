@@ -1,4 +1,5 @@
 """Portable native ink workspace. App state belongs to one document window."""
+import gradient_tools as gradients
 import pixel_tools as pixels
 import pixel_wire
 from moxi.pixel_tiles import PixelPlane
@@ -973,6 +974,9 @@ struct App(h.HostedApp):
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
                 self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
+                if (self.pixel.choosing_seed and self.pixel.bucket and self.pixel.gradient.active
+                        and not self.pixel.marquee.picking_color()):
+                    self.pixel.gradient.overlay(page.x,page.y,page.scale,PAPER,CHROME)
             if self.pen.active or self.shape.active or self.nodes.active:
                 self.guides.overlay(page.x, page.y, page.scale)
             h.pop_clip()
@@ -1165,6 +1169,7 @@ struct App(h.HostedApp):
                      "Clone · Aligned" if self.pixel.clone.aligned else
                      "Clone · Restart at source" if self.pixel.clone.active else
                      "Tap a pixel to sample" if self.pixel.picking else
+                     String("Drag a gradient · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket and self.pixel.gradient.active else
                      String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
                      self.pixel.tone_title() if self.pixel.retouching() else
@@ -1508,8 +1513,9 @@ struct App(h.HostedApp):
                 self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
-            if self.pixel.job and self.pixel.job.value()[].effect:
-                self.pixel.job.value()[].controls(left,bottom,rail,style.alpha_locked,CHROME,PANEL,PAPER,ACCENT)
+            if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient):
+                self.pixel.job.value()[].controls(self.pixel.gradient,left,bottom,rail,style.alpha_locked,
+                                                 CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.panel:
@@ -2779,6 +2785,8 @@ struct App(h.HostedApp):
                     self.position_pixels(position)
                 return
             if self.pixel.choosing_seed:
+                if point.valid():
+                    self.pixel.gradient.end = point
                 if end:
                     self.pixel.choosing_seed = False
                     if not point.valid():
@@ -2787,6 +2795,9 @@ struct App(h.HostedApp):
                     if self.pixel.marquee.picking_color():
                         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,0,
                             self.pixel.marquee.tolerance,self.pixel.marquee.armed))
+                    elif self.pixel.bucket and self.pixel.gradient.active:
+                        var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
                     else:
                         var color = (self.studio.color & 0xFFFFFF00) | UInt32(self.pixel.alpha)
                         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,color,self.pixel.threshold))
@@ -4117,8 +4128,14 @@ struct App(h.HostedApp):
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
                 return
+            if self.pixel.bucket and gradients.GRADIENT <= Int(id) <= gradients.FADE:
+                self.pixel.gradient.change(id,self.studio.color)
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
+                self.status = "Moxi Ink"
+                return
             if id == pixels.FILL and self.pixel.panel:
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
+                self.pixel.gradient.active = False
                 self.pixel.bucket = not self.pixel.bucket
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
@@ -5749,6 +5766,14 @@ struct App(h.HostedApp):
                 self.cancel()
             elif action:
                 try:
+                    if self.pixel.job.value()[].gradient and gradients.SHAPE <= Int(id) <= gradients.SPREAD:
+                        if not self.pixel.job.value()[].writer:
+                            self.pixel.gradient.change(id,self.studio.color)
+                            self.studio.cancel_pixels()
+                            self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
+                            var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
+                            self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
+                        return
                     if self.pixel.job.value()[].scale and id != pixels.APPLY_TURN:
                         self.pixel.job.value()[].change_scale(self.studio,id,x)
                     elif self.pixel.job.value()[].turn:
