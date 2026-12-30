@@ -43,6 +43,14 @@ choose **Apply transform** or **Cancel transform**. The operation moves
 the entire layer, including pixels beyond the page, without resampling.
 To turn just a selection, use **Copy to layer** first.
 
+To crop one layer, make a selection, open **Move layer** and tap **Crop**.
+Ink keeps the rectangular bounds of the selection, rounded outward to whole
+pixels and clipped to the layer. This also applies to an ellipse. Use
+**Copy to layer** for a shaped cutout. Crop is hidden for inverted
+selections. Check the dimensions and preview before applying. The remaining
+pixels stay in place, the page size stays the same, and Undo restores the
+original layer and position.
+
 To limit painting, open **Pixel brush**, choose **Rectangle** or
 **Ellipse** and drag across the page. Release to return to the brush or
 fill. **Invert** swaps the inside and outside. **Deselect** restores the

@@ -9,7 +9,7 @@ Tags cannot be a legacy mark length (a multiple of eight).
 from std.collections import Dict, List
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
-from moxi.pixel_tiles import PixelPlane, PixelPatch, TILE_SIDE, MAX_SIDE, TILE_BYTES
+from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin
 from moxi_vector.archive import _put, _unsigned
 from ink_wire import MAX_RECORD_BYTES
@@ -24,6 +24,7 @@ comptime DUPLICATE = UInt8(92)
 comptime COPY_AREA = UInt8(93)
 comptime TRANSFORM = UInt8(94)
 comptime TRANSFORM_BYTES = 4
+comptime CROP_BYTES = TRANSFORM_BYTES+16
 comptime DUPLICATE_BYTES = 3
 comptime ORIGIN_BYTES = 8
 comptime MOVE_BYTES = 3+ORIGIN_BYTES
@@ -69,10 +70,23 @@ def transform(layer: Int, kind: Int) raises -> List[UInt8]:
     return [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(kind)]
 
 
-def finish_turn(mut book: Studio, layer: Int, var turn: turns.PixelTurn) raises:
+def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
+    if turn.kind != turns.CROP:
+        return transform(layer,turn.kind)
+    if not 0 < layer < MAX_LAYERS:
+        raise Error("Invalid crop layer")
+    var data: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turns.CROP)]
+    _put(data,UInt64(turn.dx),4)
+    _put(data,UInt64(turn.dy),4)
+    _put(data,UInt64(turn.dx+turn.result.width),4)
+    _put(data,UInt64(turn.dy+turn.result.height),4)
+    return data^
+
+
+def finish_turn(mut book: Studio, layer: Int, var turn: turns.PixelTransform) raises:
     var origin = book.layers[layer].origin
-    origin.x += turn.shift
-    origin.y -= turn.shift
+    origin.x += turn.dx
+    origin.y += turn.dy
     book.replace_pixels(layer,turn^.finish(),origin)
 
 
@@ -105,7 +119,7 @@ struct LayerReader(Movable):
     var _remaining: Int
     var _patch: Optional[PixelPatch]
     var _revision: UInt64
-    var _turn: Optional[turns.PixelTurn]
+    var _turn: Optional[turns.PixelTransform]
     var _plane: Optional[PixelPlane]
 
     def __init__(out self, book: Studio, var data: List[UInt8]) raises:
@@ -120,11 +134,18 @@ struct LayerReader(Movable):
         self._remaining = 0
         self._cursor = 0
         if data[0] == TRANSFORM:
-            if len(data) != TRANSFORM_BYTES or not book.pixel_editable(layer):
+            if len(data) < TRANSFORM_BYTES or not book.pixel_editable(layer):
                 raise Error("Invalid pixel transform record")
+            var kind = Int(data[3])
+            if len(data) != (CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES):
+                raise Error("Invalid pixel transform size")
+            var box = TileBounds(0,0,0,0)
+            if kind == turns.CROP:
+                box = TileBounds(Int(_unsigned(data,4,4)),Int(_unsigned(data,8,4)),
+                                 Int(_unsigned(data,12,4)),Int(_unsigned(data,16,4)))
             ref source = book.planes[book.layers[layer].plane]
-            self._turn = turns.PixelTurn(source,Int(data[3]),free)
-            self._cursor = TRANSFORM_BYTES
+            self._turn = turns.PixelTransform(source,kind,free,box)
+            self._cursor = len(data)
         elif data[0] == PATCH:
             if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
                 raise Error("Invalid pixel patch target")

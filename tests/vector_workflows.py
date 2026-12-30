@@ -3187,6 +3187,43 @@ def exercise(page, args):
     expect_red((180,240,32,32),(320,240,228,231),(890,240,253,255))
     print("Passed flips and rotations, compact preview, cancellation, off-page data, paint, undo and replay")
 
+    # Keep the selected page area registered to an offset image. Re-center
+    # the resulting layer to exercise its new bounds after recovery.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Move layer")
+    drag(160,240,260,240)
+    click("Move layer","Pixel brush","Rectangle")
+    drag(170,180,310,335)
+    click("Move layer","Crop")
+    expect(button("Apply transform")).to_be_enabled()
+    expect_red((150,240,28,28),(210,240,32,32),(330,240,235,235),(210,470,253,255))
+    capture("crop-preview")
+    click("Cancel transform")
+    expect_red((150,240,32,32),(330,240,32,32),(210,470,32,32))
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    expect(button("Crop")).to_be_enabled()
+    capture("crop-compact")
+    click("Crop","Apply transform")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((150,240,28,28),(210,240,32,32),(330,240,235,235))
+    reload()
+    expect_red((150,240,28,28),(210,240,32,32),(330,240,235,235),(210,470,253,255))
+    click("Undo")
+    expect_red((150,240,32,32),(330,240,32,32),(210,470,32,32))
+    click("Redo","Move layer","Center")
+    expect_red((210,240,28,28),(510,380,32,32),(610,380,253,255))
+    click("Move layer")
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    expect_red((210,240,28,28),(510,380,32,32),(610,380,253,255))
+    print("Passed crop bounds, offset, compact preview, cancellation, undo, replay and copy")
+
     # Every 64-pixel row varies. Literal RGBA would exceed the 16 MiB
     # placement limit. Shared alpha fits, with all three color channels.
     load(PAIR)

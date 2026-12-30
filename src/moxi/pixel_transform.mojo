@@ -1,22 +1,35 @@
-"""Lossless whole-layer flips and quarter turns on a sparse pixel grid."""
+"""Lossless whole-layer crops, flips and quarter turns on a sparse pixel grid."""
 from std.collections import Dict, List
-from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE
+from std.math import ceil, floor
+from .pixel_marquee import PixelMarquee
+from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
 
 comptime FLIP_X = 0
 comptime FLIP_Y = 1
 comptime LEFT = 2
 comptime RIGHT = 3
+comptime CROP = 4
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
 
 
-struct PixelTurn(Movable):
+def crop_bounds(source: PixelPlane, selection: PixelMarquee) raises -> TileBounds:
+    """Intersect the outward-rounded selection bounds with this layer."""
+    if not selection.active() or selection.inverted:
+        raise Error("Select the area to keep before cropping")
+    return TileBounds(Int(floor(max(0.0,selection.left))),Int(floor(max(0.0,selection.top))),
+                      Int(ceil(min(Float64(source.width),selection.right))),
+                      Int(ceil(min(Float64(source.height),selection.bottom))))
+
+
+struct PixelTransform(Movable):
     """Build each occupied destination tile at most once, from committed
     pixels. The caller keeps the source stable until the job is discarded.
     """
     var kind: Int
     var result: PixelPlane
-    var shift: Int
+    var dx: Int
+    var dy: Int
     var _width: Int
     var _height: Int
     var _keys: List[Int]
@@ -24,8 +37,9 @@ struct PixelTurn(Movable):
     var _seen: Dict[Int,Bool]
     var _dest: List[Int]
 
-    def __init__(out self, source: PixelPlane, kind: Int, budget: Int) raises:
-        if not FLIP_X <= kind <= RIGHT or not source.tile_count():
+    def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
+                 box: TileBounds = TileBounds(0,0,0,0)) raises:
+        if not FLIP_X <= kind <= CROP or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
         self._width = source.width
@@ -33,9 +47,19 @@ struct PixelTurn(Movable):
         var turn = kind == LEFT or kind == RIGHT
         # Use a whole-pixel center. A second turn reverses the half-pixel
         # tie exactly when one dimension is odd and the other is even.
-        self.shift = source.width//2-source.height//2 if turn else 0
-        self.result = PixelPlane(source.height if turn else source.width,
-                                 source.width if turn else source.height,budget)
+        self.dx = source.width//2-source.height//2 if turn else 0
+        self.dy = -self.dx
+        if kind == CROP:
+            if not (0 <= box.x < box.right <= source.width and 0 <= box.y < box.bottom <= source.height):
+                raise Error("Crop must overlap the layer")
+            if box.right-box.x == source.width and box.bottom-box.y == source.height:
+                raise Error("Selection already covers the entire layer")
+            self.dx = box.x
+            self.dy = box.y
+            self.result = PixelPlane(box.right-box.x,box.bottom-box.y,budget)
+        else:
+            self.result = PixelPlane(source.height if turn else source.width,
+                                     source.width if turn else source.height,budget)
         self._keys = source.stored_keys()
         self._seen = Dict[Int,Bool]()
         self._dest = List[Int]()
@@ -50,6 +74,9 @@ struct PixelTurn(Movable):
         elif self.kind == RIGHT:
             u = self._height-1-y
             v = x
+        elif self.kind == CROP:
+            u -= self.dx
+            v -= self.dy
         var key = (v//TILE_SIDE)*_STRIDE+u//TILE_SIDE
         if key not in self._seen:
             self._seen[key] = True
@@ -64,6 +91,13 @@ struct PixelTurn(Movable):
                     break
                 var box = source.stored_bounds(self._keys[self._cursor])
                 self._cursor += 1
+                if self.kind == CROP:
+                    box.x = max(box.x,self.dx)
+                    box.y = max(box.y,self.dy)
+                    box.right = min(box.right,self.dx+self.result.width)
+                    box.bottom = min(box.bottom,self.dy+self.result.height)
+                    if box.x >= box.right or box.y >= box.bottom:
+                        continue
                 # A transformed source tile overlaps at most four tiles.
                 self._schedule(box.x,box.y)
                 self._schedule(box.right-1,box.y)
@@ -76,12 +110,15 @@ struct PixelTurn(Movable):
             var key = self._dest.pop()
             var x = key%_STRIDE*TILE_SIDE
             var y = key//_STRIDE*TILE_SIDE
+            if self.kind == CROP:
+                self.result.crop_tile(source,x,y,self.dx,self.dy)
+                continue
             var swap_axes = self.kind == LEFT or self.kind == RIGHT
             var reverse_x = self.kind == FLIP_X or self.kind == RIGHT
             self.result.copy_axis_tile(source,x,y,swap_axes,reverse_x)
         return self._cursor == len(self._keys) and not len(self._dest)
 
     def finish(deinit self) raises -> PixelPlane:
-        if self._cursor != len(self._keys) or len(self._dest) or not self.result.tile_count():
+        if self._cursor != len(self._keys) or len(self._dest) or (self.kind != CROP and not self.result.tile_count()):
             raise Error("Incomplete pixel transform")
         return self.result^

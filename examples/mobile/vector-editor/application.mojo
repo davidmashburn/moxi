@@ -3991,7 +3991,8 @@ struct App(h.HostedApp):
                 if self.journal.writable():
                     try:
                         self.studio.begin_pixels(self.studio.current_layer)
-                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,Int(id)-pixels.TURN))
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(
+                            self.studio,Int(id)-pixels.TURN,self.pixel.marquee.region))
                         self.status = "Moxi Ink"
                     except error:
                         self.pixel.abort(self.studio)

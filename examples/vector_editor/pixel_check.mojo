@@ -35,6 +35,43 @@ def address(plane: PixelPlane, x: Int) raises -> Int:
     return sink.address
 
 
+def check_crops() raises:
+    var source = PixelPlane(195,133,16*TILE_BYTES)
+    source.begin()
+    for y in range(source.height):
+        for x in range(source.width):
+            var color = UInt32((y*source.width+x+1)*256)
+            source.put(x,y,color if (x+y)%3 == 0 else color | 255)
+    assert source.commit()
+    for start in [0,1,31,63,64,65,127,128,130]:
+        var box = TileBounds(start,start,194,132)
+        var op = turns.PixelTransform(source,turns.CROP,16*TILE_BYTES,box)
+        assert op.dx == start and op.dy == start
+        while not op.advance(source,1):
+            pass
+        var crop = op^.finish()
+        assert crop.width == 194-start and crop.height == 132-start
+        for y in range(crop.height):
+            for x in range(crop.width):
+                assert crop.sample(x,y) == source.sample(x+start,y+start)
+        if start == 0:
+            assert address(source,0) == address(crop,0)
+            assert address(source,192) != address(crop,192)
+            crop.begin()
+            crop.put(0,0,0)
+            assert crop.commit() and source.sample(0,0) == 0x100
+    var sparse = PixelPlane(MAX_SIDE,MAX_SIDE,2*TILE_BYTES)
+    sparse.begin()
+    sparse.put(0,0,0x12345600)
+    sparse.put(MAX_SIDE-1,MAX_SIDE-1,0xF1234567)
+    assert sparse.commit()
+    var op = turns.PixelTransform(sparse,turns.CROP,TILE_BYTES,TileBounds(1,2,MAX_SIDE,MAX_SIDE))
+    # Each non-aligned source tile overlaps at most four destinations.
+    assert op.advance(sparse,4*sparse.tile_count())
+    var crop = op^.finish()
+    assert crop.tile_count() == 1 and crop.sample(MAX_SIDE-2,MAX_SIDE-3) == 0xF1234567
+
+
 def check_turns() raises:
     for width in [1,63,64,65,129]:
         for height in [1,63,64,65,130]:
@@ -46,7 +83,7 @@ def check_turns() raises:
                     source.put(x,y,value if (x+2*y)%3 else value & 0xFFFFFF00)
             assert source.commit()
             for kind in range(turns.FLIP_X,turns.RIGHT+1):
-                var op = turns.PixelTurn(source,kind,16*TILE_BYTES)
+                var op = turns.PixelTransform(source,kind,16*TILE_BYTES)
                 var count = 1
                 while not op.advance(source,1):
                     count += 1
@@ -70,14 +107,14 @@ def check_turns() raises:
     sparse.put(0,0,0x12345600)
     sparse.put(MAX_SIDE-1,MAX_SIDE-2,0xFF00FFFE)
     assert sparse.commit()
-    var fail = turns.PixelTurn(sparse,turns.RIGHT,2*TILE_BYTES-1)
+    var fail = turns.PixelTransform(sparse,turns.RIGHT,2*TILE_BYTES-1)
     var rejected = False
     try:
         _ = fail.advance(sparse,8)
     except:
         rejected = True
     assert rejected and sparse.sample(0,0) == 0x12345600
-    var success = turns.PixelTurn(sparse,turns.RIGHT,2*TILE_BYTES)
+    var success = turns.PixelTransform(sparse,turns.RIGHT,2*TILE_BYTES)
     assert success.advance(sparse,8)
     var output = success^.finish()
     assert output.sample(MAX_SIDE-2,0) == 0x12345600
@@ -397,6 +434,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_crops()
     check_turns()
     check_duplicate()
     check_updates()
