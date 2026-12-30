@@ -3,6 +3,8 @@ from moxi.pixel_lasso import PixelVertex
 import moxi.pixel_marquee as modes
 from moxi.pixel_marquee import PixelMarquee
 import moxi.pixel_transform as turns
+from moxi.pixel_mask import LayerMask
+from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
 from moxi_vector.ink import InkVertex
@@ -849,8 +851,125 @@ def check_compact_replay() raises:
     assert book.planes[0].sample(0,63) == 6*256 and restored.planes[0].sample(0,63) == 6*256
 
 
+def check_mask_edits() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,1025,1))
+    book.add_pixel_layer(1025,1)
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x102030C0)
+    assert book.commit_pixels()
+    var channel = PixelChannel(1025,1,False)
+    var row = List[UInt32](length=64,fill=0)
+    row[0] = 128
+    for x in range(0,1025,64):
+        channel.add_alpha(x,0,row)
+    var mask = LayerMask(ChannelRef(channel^))
+    var empty = book.pixel_bytes()
+    var failed = False
+    try:
+        var tiny = pixel_wire.MaskChange(book,1,mask,10)
+        _ = tiny.advance(1)
+    except:
+        failed = True
+    assert failed and not book.planes[0].mask.present()
+    var writer = pixel_wire.MaskChange(book,1,mask)
+    assert not writer.advance(16)
+    assert not book.planes[0].mask.present()
+    assert writer.advance(1)
+    var record = writer^.publish(book)
+    assert book.pixel_bytes() == empty+17*4096
+    var bypass = pixel_wire.MaskChange(book,1,LayerMask(mask.channel,False))
+    assert bypass.advance(1)
+    var off = bypass^.publish(book)
+    var turn_on = pixel_wire.MaskChange(book,1,mask)
+    var on = turn_on^.publish(book)
+    var drop = pixel_wire.MaskChange(book,1,LayerMask())
+    var remove = drop^.publish(book)
+    assert len(off) == 4 and len(on) == 4 and len(remove) == 4
+    for _ in range(4):
+        book.undo()
+    assert book.pixel_bytes() == empty+17*4096 and not book.planes[0].mask.present()
+    refused(book,cold,off.copy())
+    refused(book,cold,remove.copy())
+    var short = record.copy()
+    _ = short.pop()
+    refused(book,cold,short^)
+    var extra = record.copy()
+    extra.append(0)
+    refused(book,cold,extra^)
+    var bad = record.copy()
+    bad[3] = 255
+    refused(book,cold,bad^)
+    book.pixel_budget = empty+34*4096-1
+    refused(book,cold,record.copy())
+    book.pixel_budget += 1
+    var outdated = pixel_wire.MaskChange(book,1,mask)
+    assert outdated.advance(17)
+    var stale = pixel_wire.LayerReader(book,record.copy())
+    while not stale.advance(book):
+        pass
+    book.redo()
+    book.undo()
+    failed = False
+    try:
+        stale.publish(book)
+    except:
+        failed = True
+    assert failed and book.can_redo()
+    failed = False
+    try:
+        _ = outdated^.publish(book)
+    except:
+        failed = True
+    assert failed and book.can_redo() and not book.planes[0].mask.present()
+    cold.start_record(book,record.copy())
+    for _ in range(2):
+        assert not cold.resume_pixels(book)
+        assert not book.planes[0].mask.present() and book.can_redo()
+    assert cold.resume_pixels(book)
+    assert not book.can_redo() and book.planes[0].mask.enabled
+    assert book.planes[0].mask.channel.coverage(1024,0,0) == 128
+    assert book.planes[0].sample(0,0) == 0x102030C0
+    assert book.pixel_bytes() == empty+17*4096
+    book.pixel_budget = book.pixel_bytes()
+    refused(book,cold,on.copy())
+    cold.apply(book,off.copy())
+    assert not book.planes[0].mask.enabled
+    refused(book,cold,off^)
+    cold.apply(book,on^)
+    assert book.planes[0].mask.enabled
+    cold.apply(book,remove^)
+    assert not book.planes[0].mask.present()
+    cold.apply(book,[UNDO_RECORD])
+    assert book.planes[0].mask.enabled and book.pixel_bytes() == book.pixel_budget
+    book.pixel_budget += empty+17*4096
+    cold.apply(book,pixel_wire.duplicate(1))
+    assert book.planes[1].mask == book.planes[0].mask
+    assert book.pixel_bytes() == book.pixel_budget
+    cold.apply(book,[UNDO_RECORD])
+    book.pixel_budget += empty+17*4096
+    var copy = pixel_wire.SelectionCopy(book,PixelMarquee(0,0,1,1,False,False))
+    assert copy.advance(book,1)
+    var area = copy^.publish(book)
+    book.undo()
+    cold.apply(book,area^)
+    assert book.planes[1].mask == book.planes[0].mask
+    assert book.planes[1].sample(0,0) == 0x102030C0
+    var white = LayerMask(ChannelRef(PixelChannel(1025,1,True)))
+    var uniform = pixel_wire.MaskChange(book,1,white)
+    assert uniform.advance(0)
+    var solid = uniform^.publish(book)
+    book.undo()
+    cold.apply(book,solid^)
+    assert book.planes[0].mask.payload_bytes() == 0
+    assert book.planes[0].mask.channel.coverage(1024,0,0) == 255
+    assert book.planes[1].mask.channel.coverage(1024,0,0) == 128
+
+
 def main() raises:
     var book = Studio()
+    check_mask_edits()
     check_compact_replay()
     check_alpha_lock()
     check_patch_batches()
