@@ -202,6 +202,13 @@ whole image temporarily. **Enable** restores the mask. **To selection**
 the layer's current position and opens the red preview. This works even
 when the mask is disabled.
 
+Choose **Paint mask** (**Paint** on a phone) to brush on an enabled mask.
+**Hide** makes pixels less visible and **Reveal** restores them. The pen’s
+eraser end temporarily reverses the direction. Set size, opacity and
+hardness, or choose **Pencil** for a hard edge. A selection limits both
+brushes. Each stroke has its own Undo step and leaves the source colors
+and alpha intact. Choose **Done** to return to painting pixels.
+
 **Invert** exchanges hidden and visible areas. A quarter-visible pixel
 becomes three-quarters visible. Invert shares the original mask tiles
 with Undo and works even when the mask is disabled.

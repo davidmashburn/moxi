@@ -256,6 +256,10 @@ struct PixelJob(Movable):
         self = Self()
         self.extraction = pixel_wire.SelectionCopy(book,region)
 
+    def __init__(out self, var stroke: pixel_wire.PaintChange):
+        self = Self()
+        self.mask = masks.MaskJob(stroke^)
+
     def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
         self = Self()
         ref layer = book.layers[book.pixel_target]
@@ -848,6 +852,10 @@ struct CloneTool(ImplicitlyCopyable):
 
 
 struct PixelTools(Movable):
+    var mask_layer: Int
+    var reveal: Bool
+    var stroke_reveal: Bool
+    var compact_mask: Bool
     var clone: CloneTool
     var marquee: MarqueeTool
     var cache_epoch: UInt64
@@ -876,6 +884,10 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.mask_layer = -1
+        self.reveal = False
+        self.stroke_reveal = False
+        self.compact_mask = False
         self.clone = CloneTool()
         self.marquee = MarqueeTool()
         self.cache_epoch = 0
@@ -949,6 +961,7 @@ struct PixelTools(Movable):
             self.retouch_id = Int(id)
 
     def close(mut self):
+        self.mask_layer = -1
         self.retouch_id = NO_RETOUCH
         self.clone = CloneTool()
         self.marquee.preview = None
@@ -1022,6 +1035,8 @@ struct PixelTools(Movable):
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
     def panel_height(self) -> Float32:
+        if self.mask_layer >= 0:
+            return Float32(TOOL_HEIGHT+50*Int(self.compact_mask))
         if self.marquee.picking_color():
             return Float32(102+50*Int(self.marquee.region.active()))
         if self.marquee.outlining():
@@ -1029,17 +1044,43 @@ struct PixelTools(Movable):
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
                        +50*Int(self.retouching()))
 
+    def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
+                      chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var cell = (rail+4)/4
+        var y = bottom-self.panel_height()+8
+        for i in range(4):
+            var active = (not self.reveal if i == 0 else self.reveal if i == 1 else self.pencil if i == 2 else False)
+            var id = Int32(masks.HIDE if i == 0 else masks.REVEAL if i == 1 else PENCIL if i == 2 else masks.DONE)
+            var label = String("Hide" if i == 0 else "Reveal" if i == 1 else "Pencil" if i == 2 else "Done")
+            h.button(id,left+Float32(i)*cell,y,cell-4,44,label,"",h.STYLE_TOOL,
+                     accent if active else panel,chrome if active else paper,14)
+            h.control_state(id,idle,active)
+        var wide = rail >= 480
+        var size = (rail-12)/2 if wide else rail
+        var hard = 100 if self.pencil else self.hardness
+        h.text(6,left,y+50,112,44,String("Hardness ",hard,"%"),14,color=paper)
+        h.slider(HARDNESS,left+112,y+50,size-112,44,"Brush hardness",Float32(hard)/100,accent,panel)
+        h.control_state(HARDNESS,idle and not self.pencil,False)
+        var x = left+rail-size
+        h.text(4,x,bottom-44,106,44,String("Opacity ",(self.alpha*100+127)//255,"%"),14,color=paper)
+        h.slider(ALPHA,x+106,bottom-44,size-106,44,"Mask opacity",Float32(self.alpha-1)/254,accent,panel)
+        h.control_state(ALPHA,idle,False)
+
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.job:
             h.rect(left-8,bottom-52,rail+16,58,12,chrome)
-            var label = ("Cancel search" if self.job.value()[].search else
+            var label = ("Cancel mask" if self.job.value()[].mask else
+                         "Cancel search" if self.job.value()[].search else
                          "Cancel copy" if self.job.value()[].extraction else "Cancel fill")
             h.button(STOP_JOB,left,bottom-44,110,44,label,"",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(STOP_JOB,True,False)
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.mask_layer >= 0:
+            self.mask_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            return
         if self.marquee.picking_color():
             self.marquee.color_controls(left,bottom,rail,idle,editable,chrome,panel,paper,accent)
             return
@@ -1175,6 +1216,14 @@ struct PixelTools(Movable):
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32) raises:
         book.begin_pixels(book.current_layer,self.marquee.region)
+        if self.mask_layer >= 0:
+            if self.mask_layer != book.current_layer:
+                raise Error("Choose the layer mask again")
+            self.stroke_reveal = self.reveal != erase
+            book.planes[book.layers[self.mask_layer].plane].begin_mask(self.stroke_reveal)
+            self.stroke = PixelBrush.start(self.diameter,UInt32(self.alpha),False,self.pencil,self.hardness)
+            self.draw(book,point)
+            return
         if self.bucket and not erase:
             self.gradient.axis.start = point
             self.gradient.axis.end = point
@@ -1215,6 +1264,18 @@ struct PixelTools(Movable):
             self.clone.marker_y = Int(floor(point.y))+self.stroke.offset_y
 
     def finish(mut self, mut book: Studio, mut journal: Recovery) raises:
+        if self.mask_layer >= 0:
+            var stroke = book.planes[book.layers[book.pixel_target].plane].seal_mask()
+            if not stroke.tiles():
+                book.cancel_pixels()
+                return
+            var edit = pixel_wire.PaintChange(book,book.pixel_target,stroke,self.stroke_reveal)
+            # Finish a small mark before the next pointer down, even if the
+            # host delivers both taps between frames. Yield larger strokes.
+            var job = PixelJob(edit^)
+            if not job.mask.value().advance(book,journal,ENCODE_TILES):
+                self.job = OwnedPointer(job^)
+            return
         if self.smudge:
             self.smudge.value()[].finish(book.planes[book.layers[book.pixel_target].plane])
             self.smudge = None

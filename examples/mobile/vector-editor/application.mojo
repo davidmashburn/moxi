@@ -757,6 +757,11 @@ struct App(h.HostedApp):
         var keep_loading = self.journal.refresh(self.studio)
         var painting = self.on_pixels()
         if painting:
+            if self.pixel.mask_layer >= 0:
+                var layer = self.studio.current_layer
+                if (layer != self.pixel.mask_layer or not self.studio.pixel_editable(layer)
+                        or not self.studio.planes[self.studio.layers[layer].plane].mask.enabled):
+                    self.pixel.close()
             if self.studio.layers[self.studio.current_layer].style.alpha_locked:
                 self.eraser.selected = False
             self.nodes.selected = False
@@ -773,7 +778,8 @@ struct App(h.HostedApp):
             try:
                 var previous = self.studio.current_layer
                 if self.pixel.job.value()[].advance(self.studio,self.journal,self.pixel.marquee,INTERACTIVE_NS):
-                    if self.pixel.job.value()[].mask:
+                    # Mask strokes already damage just the touched tiles.
+                    if self.pixel.job.value()[].mask and self.pixel.mask_layer < 0:
                         self.layer_epoch += 1
                     if previous != self.studio.current_layer:
                         self.layer_epoch += 1
@@ -1175,6 +1181,8 @@ struct App(h.HostedApp):
         if title == "Moxi Ink" and painting:
             title = (String("Pixels ",index+1," · ",self.studio.order.position(index)+1,"/",len(self.studio.layers),
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
+                     String("Layer mask · ","Reveal" if self.pixel.reveal else "Hide",
+                            " · Selection" if self.pixel.marquee.region.active() else "") if self.pixel.mask_layer >= 0 else
                      "Tap a connected area" if self.pixel.marquee.armed == pixels.SELECT_CONNECTED else
                      "Tap a color on this layer" if self.pixel.marquee.armed == pixels.SELECT_COLOR else
                      "Drag to select a rectangle" if self.pixel.marquee.armed == pixels.SELECT_BOX else
@@ -1538,9 +1546,16 @@ struct App(h.HostedApp):
                                                  CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
+            self.pixel.compact_mask = rail < 480
             if self.pixel.panel:
                 self.pixel.controls(left,bottom,rail,idle,self.journal.writable() and self.studio.pixel_editable(index),
                                     len(self.studio.layers) < MAX_LAYERS,CHROME,PANEL,PAPER,ACCENT)
+            if self.pixel.mask_layer >= 0:
+                h.text(2,left,bottom+8,112,44,String("Size ",Int(self.pixel.diameter)," px"),14,color=PAPER)
+                h.slider(SIZE,left+112,bottom+8,rail-112,44,"Brush diameter",self.pixel.size_value(),ACCENT,PANEL)
+                h.control_state(SIZE,idle,False)
+                h.end()
+                return keep_loading or exporting or self.pending_total > 0
             if self.eraser.selected:
                 var d = self.eraser.diameter
                 h.text(2,left,bottom+8,146,44,String("Pixel eraser · ",Int(d)),14,color=PAPER)
@@ -2560,7 +2575,7 @@ struct App(h.HostedApp):
         var pos = self.studio.order.position(index)
         var extra = Float32(0)
         if self.on_pixels():
-            extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask,rail)
+            extra = masks.height(self.studio.planes[self.studio.layers[index].plane].mask)
         self.layers_top = y-108-extra
         h.rect(left-8, self.layers_top, rail+16, 212+extra, 12, CHROME)
         if self.on_pixels():
@@ -2974,7 +2989,8 @@ struct App(h.HostedApp):
                     return False
                 if not self.journal.writable() or not self.studio.pixel_editable(self.studio.current_layer):
                     return False
-                if (inverted or self.eraser.selected) and self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                if (self.pixel.mask_layer < 0 and (inverted or self.eraser.selected)
+                        and self.studio.layers[self.studio.current_layer].style.alpha_locked):
                     self.status = "Unlock alpha to erase"
                     return False
                 self.export_job.cancel()
@@ -4087,6 +4103,27 @@ struct App(h.HostedApp):
                 return
             if id == ERASE and self.studio.layers[self.studio.current_layer].style.alpha_locked:
                 return
+            if self.pixel.mask_layer >= 0:
+                if id == masks.HIDE or id == masks.REVEAL:
+                    self.pixel.reveal = id == masks.REVEAL
+                    self.status = "Moxi Ink"
+                    return
+                if id == masks.DONE:
+                    self.pixel.close()
+                    self.status = "Moxi Ink"
+                    return
+            if self.showing_layers and id == masks.PAINT:
+                var layer = self.studio.current_layer
+                if (self.journal.writable() and self.studio.pixel_editable(layer)
+                        and self.studio.planes[self.studio.layers[layer].plane].mask.enabled):
+                    self.pixel.close()
+                    self.pixel.mask_layer = layer
+                    self.pixel.reveal = False
+                    self.pixel.panel = True
+                    self.showing_layers = False
+                    self.eraser.selected = False
+                    self.status = "Moxi Ink"
+                return
             if self.showing_layers and masks.FROM_SELECTION <= Int(id) <= masks.SELECT:
                 var layer = self.studio.current_layer
                 try:
@@ -4278,7 +4315,8 @@ struct App(h.HostedApp):
                 self.eraser.selected = False
                 self.status = "Moxi Ink"
                 return
-            if not (self.pixel.bucket and (id == COLOR_WELL or SWATCH <= Int(id) < SWATCH+SWATCH_COUNT)):
+            if not ((self.pixel.mask_layer >= 0 and (id == UNDO or id == REDO))
+                    or (self.pixel.bucket and (id == COLOR_WELL or SWATCH <= Int(id) < SWATCH+SWATCH_COUNT))):
                 self.pixel.close()
         if self.guides.armed() and not guide_ui.ADD_X <= Int(id) <= guide_ui.REMOVE_LINE:
             self.guides.rulers.cancel()
