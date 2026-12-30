@@ -194,10 +194,18 @@ drawing contains pixel layers.
 
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
-budget per drawing. This excludes vector data, rendering surfaces and file
-buffers. Fill also tracks visited and waiting rows for up to 8,192 tiles
-in temporary memory. A stroke or fill that exceeds a limit is cancelled.
-Saving a copy can free room for edits when history occupies most of the budget.
+budget per drawing. This excludes vector data, tile indexes, history metadata,
+rendering surfaces and file buffers. Fill also tracks visited and waiting rows
+for up to 8,192 tiles in temporary memory. A stroke or fill that exceeds a
+limit is cancelled.
+
+A stroke needs room for a working copy of each tile it touches. After the
+first edit on a layer, small changes to occupied tiles can keep just the
+differences for undo. This applies to edits of up to 64 tiles, with a limit
+of 4 KiB of differences per tile. Undo and redo reconstruct one such tile
+at a time with 16 KiB of scratch space. Larger changes keep whole tiles.
+Saving a copy can free room for edits when history occupies most of the
+budget. Older versions of Ink may run out of room replaying a long history.
 
 ## Open or place a PNG or JPEG
 

@@ -75,7 +75,7 @@ def check_history() raises:
     assert not book.commit_pixels() and book.can_redo()
     tint(book,1,0x90807060)
     assert not book.can_redo() and len(book.planes) == 1
-    assert book.pixel_bytes() == 2*TILE_BYTES
+    assert book.pixel_bytes() == TILE_BYTES+7
     book.undo()
     dot(book,0)
     assert not book.can_redo() and not book.planes[0].can_redo()

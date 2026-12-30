@@ -3,6 +3,7 @@ from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
+from std.utils import StaticTuple
 from std.memory import ArcPointer
 from std.collections import Dict, List
 
@@ -46,10 +47,101 @@ struct _Change(Movable):
 comptime _Tile = ArcPointer[List[UInt8]]
 
 
+# For local strokes, bound both compaction work at pen-up and the amount
+# copied on undo. Large edits continue to exchange whole tile pointers.
+comptime _COMPACT_TILES = 64
+comptime _DELTA_LIMIT = TILE_BYTES//4
+
+
+def _xor(mut dest: List[UInt8], offset: Int, left: Span[UInt8, _], right: Span[UInt8, _]):
+    # Only operate on whole unaligned blocks inside all three ranges.
+    # Source spans point into immutable tiles or private history data.
+    var n = len(left)
+    assert n == len(right) and offset >= 0 and offset+n <= len(dest)
+    var i = 0
+    var limit = min(n,len(right),len(dest)-offset)
+    while offset >= 0 and i+16 <= limit:
+        var value = left.unsafe_ptr().unsafe_load[width=16](i) ^ right.unsafe_ptr().unsafe_load[width=16](i)
+        dest.unsafe_ptr().unsafe_store[width=16](offset+i,value)
+        i += 16
+    while i < n:
+        dest[offset+i] = left[i] ^ right[i]
+        i += 1
+
+
+def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]:
+    """One XOR span per changed row. Empty means keep the full version."""
+    var first = StaticTuple[UInt8,TILE_SIDE](0)
+    var end = StaticTuple[UInt8,TILE_SIDE](0)
+    var size = 0
+    for row in range(TILE_SIDE):
+        if not ((rows >> UInt64(row)) & 1):
+            continue
+        var base = row*TILE_SIDE*4
+        # Skip equal 16-pixel blocks before finding exact endpoints.
+        var x = 0
+        while x+16 <= TILE_SIDE:
+            var pos = base+x*4
+            if old[pos:pos+64] != new[pos:pos+64]:
+                break
+            x += 16
+        while x < TILE_SIDE and _sample(old,base+x*4) == _sample(new,base+x*4):
+            x += 1
+        if x == TILE_SIDE:
+            continue
+        var right = TILE_SIDE
+        while right-x > 16:
+            var pos = base+right*4
+            if old[pos-64:pos] != new[pos-64:pos]:
+                break
+            right -= 16
+        while right > x+1 and _sample(old,base+right*4-4) == _sample(new,base+right*4-4):
+            right -= 1
+        size += 3+(right-x)*4
+        if size > _DELTA_LIMIT:
+            return List[UInt8]()
+        first[row] = UInt8(x)
+        end[row] = UInt8(right)
+    var data = List[UInt8](length=size,fill=0)
+    var p = 0
+    for row in range(TILE_SIDE):
+        if not end[row]:
+            continue
+        data[p] = UInt8(row)
+        data[p+1] = first[row]
+        data[p+2] = end[row]
+        p += 3
+        var base = row*TILE_SIDE*4
+        var start = base+4*Int(first[row])
+        var stop = base+4*Int(end[row])
+        _xor(data,p,old[start:stop],new[start:stop])
+        p += stop-start
+    return data^
+
+
+def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
+    # A duplicate can still own the source. Only mutate a private copy.
+    var result = source.copy()
+    var p = 0
+    while p < len(delta):
+        var base = Int(delta[p])*TILE_SIDE*4
+        var first = base+4*Int(delta[p+1])
+        var end = base+4*Int(delta[p+2])
+        p += 3
+        _xor(result,first,source[first:end],delta[p:p+end-first])
+        p += end-first
+    return _Tile(result^)
+
+
 @fieldwise_init
 struct _Version(Movable):
     var key: Int
     var data: _Tile
+    var rows: UInt64
+
+    def compact(self) -> Bool:
+        # A whole version is always empty (absent) or exactly TILE_BYTES.
+        return 0 < len(self.data[]) < TILE_BYTES
 
 
 @fieldwise_init
@@ -83,6 +175,7 @@ struct PixelPlane(Movable):
     var _limit: Int
     var _edit_limit: Int
     var _buffers: Int
+    var _delta_bytes: Int
     var _tiles: Dict[Int, _Tile]
     var _pending: List[_Change]
     var _index: Dict[Int, Int]
@@ -104,6 +197,7 @@ struct PixelPlane(Movable):
         self._limit = budget
         self._edit_limit = self._limit
         self._buffers = 0
+        self._delta_bytes = 0
         self._tiles = Dict[Int, _Tile]()
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
@@ -118,7 +212,7 @@ struct PixelPlane(Movable):
         self._cursor = 0
 
     def payload_bytes(self) -> Int:
-        return self._buffers * TILE_BYTES + len(self._coverage) * TILE_SIDE * TILE_SIDE
+        return self._buffers * TILE_BYTES + self._delta_bytes + len(self._coverage) * TILE_SIDE * TILE_SIDE
 
     def duplicate(self, available: Int) raises -> Self:
         """Share only current tiles. Charge the full logical size so an
@@ -628,24 +722,35 @@ struct PixelPlane(Movable):
             if (selected >> UInt64(i)) & 1:
                 _store(pending,offset+i*4,scratch[i])
 
-    def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False):
-        # The alternate version is the entire undo/redo payload. Move the
-        # allocation in either direction without copying any samples.
+    def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False, pack: Bool = False):
+        # A compact difference works in either direction. Whole versions
+        # move between the two directories without copying any samples.
         var empty = _Tile(List[UInt8]())
         for i in range(len(changes)):
             ref change = changes[i]
             if not from_preview:
                 self._changed(change.key)
-            var old = self._tiles.pop(change.key,empty.copy())
-            swap(old,change.data)
-            if len(old[]):
-                self._tiles[change.key] = old^
+            var incoming = self._tiles.pop(change.key,empty.copy())
+            if change.compact():
+                self._tiles[change.key] = _toggle(incoming[],change.data[])
+                continue
+            swap(incoming,change.data)
+            if len(incoming[]):
+                if pack and len(change.data[]):
+                    var delta = _difference(change.data[],incoming[],change.rows)
+                    if len(delta):
+                        self._buffers -= 1
+                        self._delta_bytes += len(delta)
+                        change.data = _Tile(delta^)
+                self._tiles[change.key] = incoming^
 
     def discard_redo(mut self):
         while len(self._history) > self._cursor:
             var changes = self._history.pop()
             for j in range(len(changes)):
-                if len(changes[j].data[]):
+                if changes[j].compact():
+                    self._delta_bytes -= len(changes[j].data[])
+                elif len(changes[j].data[]):
                     self._buffers -= 1
 
     def _collect(mut self, mut changes: List[_Version]) raises:
@@ -669,14 +774,17 @@ struct PixelPlane(Movable):
                     continue
             var next = List[UInt8]()
             swap(next,change.data)
-            changes.append(_Version(change.key,_Tile(next^)))
+            changes.append(_Version(change.key,_Tile(next^),change.rows))
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
 
     def _publish(mut self, var changes: List[_Version], from_preview: Bool):
         self.discard_redo()
-        self._exchange(changes,from_preview)
+        # Keep the first edit on a history-free base as a pointer swap:
+        # undo can restore the original shared tiles of a duplicate. Decide
+        # on the target here so staged replay and live edits agree.
+        self._exchange(changes,from_preview,pack=self._cursor > 0 and len(changes) <= _COMPACT_TILES)
         self._history.append(changes^)
         self._cursor += 1
 
