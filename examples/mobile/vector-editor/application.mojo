@@ -1152,6 +1152,7 @@ struct App(h.HostedApp):
                      "Tap a pixel to sample" if self.pixel.picking else
                      String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
+                     String("Pencil · ",Int(self.pixel.diameter)," px") if self.pixel.pencil and not self.eraser.selected else
                      "Pixels · Outside selection" if self.pixel.marquee.region.inverted else
                      "Pixels · Inside selection" if self.pixel.marquee.region.active() else
                      String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
@@ -1553,9 +1554,12 @@ struct App(h.HostedApp):
             return keep_loading or exporting or self.pending_total > 0
         var d = Float32(self.pixel.diameter if painting else self.studio.diameter)
         var tool_size = max(Float32(12), d) if self.eraser.selected else d
-        h.ellipse(start+12-tool_size/2, bottom+30-tool_size/2, tool_size, tool_size, PAPER)
+        if painting:
+            h.text(2,start,bottom+8,30,44,String(Int(d)),14,align=h.ALIGN_CENTER,color=PAPER)
+        else:
+            h.ellipse(start+12-tool_size/2, bottom+30-tool_size/2, tool_size, tool_size, PAPER)
         h.slider(SIZE, start+32, bottom+8, max(Float32(20), left+rail-start-32), 44,
-                 "Brush diameter", (d-1)/23, ACCENT, PANEL)
+                 "Brush diameter", self.pixel.size_value() if painting else (d-1)/23, ACCENT, PANEL)
         h.control_state(SIZE, idle, False)
         h.end()
         return keep_loading or selecting or exporting or self.pending_total > 0
@@ -4010,6 +4014,16 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                 return
+            if id == pixels.PENCIL and self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active:
+                self.pixel.pencil = not self.pixel.pencil
+                self.pixel.picking = False
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
+                self.status = "Moxi Ink"
+                return
+            if id == pixels.HARDNESS and self.pixel.panel and not self.pixel.bucket:
+                if self.pixel.clone.active or not self.pixel.pencil:
+                    self.pixel.hardness = Int(h.clamp(x,0,1)*100+0.5)
+                return
             if id == pixels.CLONE and self.pixel.panel:
                 if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
                     self.pixel.clone = pixels.CloneTool(not self.pixel.clone.active)
@@ -4072,7 +4086,7 @@ struct App(h.HostedApp):
                 self.pixel.alpha = 1+Int(h.clamp(x,0,1)*254+0.5)
                 return
             if id == SIZE:
-                self.pixel.diameter = 1+Float64(h.clamp(x,0,1))*23
+                self.pixel.resize(x)
                 return
             if id == BRUSHES:
                 self.pixel.clone = pixels.CloneTool()

@@ -44,7 +44,58 @@ def cloning() raises:
     assert not plane.pending_count() and not plane.commit() and plane.can_redo()
 
 
+def tips() raises:
+    var plane = PixelPlane(150,85,32*TILE_BYTES)
+    plane.begin()
+    var pencil = PixelBrush.start(1,0xAB120480,pencil=True)
+    pencil.draw(plane,0.001,1.999)
+    pencil.draw(plane,144.99,1.01)
+    pencil.draw(plane,0.1,1.5)
+    for x in range(145):
+        assert plane.sample(x,1) == 0xAB120480
+        assert not plane.sample(x,0) and not plane.sample(x,2)
+    assert not plane.sample(145,1)
+    assert plane.commit() and plane.undo()
+    plane.begin(selection=PixelMarquee(63.5,63,65,65,False,False))
+    pencil = PixelBrush.start(2,0xDDEEFFFF,pencil=True)
+    pencil.draw(plane,63.9,64.03)
+    for y in [63,64]:
+        assert plane.sample(63,y) == 0xDDEEFF80
+        assert plane.sample(64,y) == 0xDDEEFFFF
+    plane.cancel()
+    assert plane.can_redo()
+    plane.begin()
+    var soft = PixelBrush.start(11,0x123456FF,hardness=0)
+    soft.draw(plane,63.5,64.5)
+    assert plane.sample(63,64) == 0x123456FF
+    assert plane.sample(66,64) == 0x12345680
+    assert plane.sample(68,64) == 0x1234562B
+    assert not plane.sample(69,64)
+    assert plane.commit()
+    plane.begin()
+    var clone = PixelBrush.clone(11,255,-64,0,0)
+    clone.draw(plane,127.5,64.5)
+    assert plane.sample(127,64) == 0x123456FF
+    assert plane.sample(130,64) == 0x12345640
+    plane.cancel()
+    plane.begin()
+    var wide = PixelBrush.start(256,0xCC00FFFF,hardness=25)
+    wide.draw(plane,75,42)
+    assert plane.pending_count() == 6
+    plane.cancel()
+    for hardness in [-1,101]:
+        plane.begin()
+        var bad = PixelBrush.start(4,0xFFFFFFFF,hardness=hardness)
+        var failed = False
+        try:
+            bad.draw(plane,0.5,0.5)
+        except:
+            failed = True
+        assert failed and not plane.commit()
+
+
 def main() raises:
+    tips()
     cloning()
     var a = PixelPlane(150,85,16*TILE_BYTES)
     var b = PixelPlane(150,85,16*TILE_BYTES)
@@ -68,6 +119,21 @@ def main() raises:
     assert a.sample(64,37) == 0xAABBCC80
     assert a.commit()
     assert a.payload_bytes() == a.tile_count()*TILE_BYTES
+    b.cancel()
+    # The fade is measured from the edge of the same tapered sweep.
+    var smooth = PixelBrush.start(20,0xAABBCC80,hardness=25)
+    var stepped = smooth
+    var compare = PixelPlane(150,85,16*TILE_BYTES)
+    compare.begin()
+    b.begin()
+    smooth.draw(compare,0.5,5.5,0.25)
+    smooth.draw(compare,144.5,77.5,1)
+    for i in range(73):
+        stepped.draw(b,0.5+2*Float64(i),5.5+Float64(i),0.25+Float64(i)/96)
+    for y in range(85):
+        for x in range(150):
+            assert compare.sample(x,y) == b.sample(x,y)
+    compare.cancel()
     b.cancel()
     assert b.payload_bytes() == 0
     var eraser = PixelBrush.start(4,0,True)
@@ -134,4 +200,4 @@ def main() raises:
         assert False
     except:
         assert not huge.commit() and huge.payload_bytes() == 0
-    print("Pressure sweeps, coverage, clipping, cancellation and undo passed")
+    print("Pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")

@@ -4,11 +4,11 @@ from std.time import perf_counter_ns
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_flood import PixelFlood
-from std.math import ceil, floor
+from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
 from moxi import app_host as h
 from moxi.pixel_marquee import PixelMarquee
-from moxi.pixel_brush import PixelBrush
+from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import MAX_SIDE, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
 from moxi_vector.ink import InkSample
@@ -37,6 +37,8 @@ comptime APPLY_ADJUST = 917
 comptime STRENGTH = 918
 comptime FEATHER = 919
 comptime MAX_FEATHER = 64
+comptime PENCIL = 920
+comptime HARDNESS = 921
 comptime ADJUST_TILES = 2
 comptime CLONE = 924
 comptime SOURCE = 925
@@ -424,10 +426,10 @@ struct CloneTool(ImplicitlyCopyable):
         self.registered = False
         return True
 
-    def start(self, point: InkSample, diameter: Float64, opacity: Int) -> PixelBrush:
+    def start(self, point: InkSample, diameter: Float64, opacity: Int, hardness: Int) -> PixelBrush:
         var dx = self.dx if self.registered else self.source_x-Int(floor(point.x))
         var dy = self.dy if self.registered else self.source_y-Int(floor(point.y))
-        return PixelBrush.clone(diameter,UInt8(opacity),dx,dy)
+        return PixelBrush.clone(diameter,UInt8(opacity),dx,dy,hardness)
 
     def accept(mut self, stroke: PixelBrush):
         if self.aligned and stroke.cloning:
@@ -465,6 +467,8 @@ struct PixelTools(Movable):
     var preview: PixelOrigin
     var picking: Bool
     var alpha: Int
+    var pencil: Bool
+    var hardness: Int
     var diameter: Float64
 
     def __init__(out self):
@@ -484,6 +488,8 @@ struct PixelTools(Movable):
         self.panel = False
         self.picking = False
         self.alpha = 255
+        self.pencil = False
+        self.hardness = 100
         self.diameter = 12
 
     def abort(mut self, mut book: Studio):
@@ -546,8 +552,16 @@ struct PixelTools(Movable):
         self.preview = PixelOrigin(_shift(origin.x,point.x-self.anchor.x),
                                    _shift(origin.y,point.y-self.anchor.y))
 
+    def size_value(self) -> Float32:
+        return Float32(sqrt((self.diameter-1)/(MAX_DIAMETER-1)))
+
+    def resize(mut self, value: Float32):
+        # Keep fine control at the small end and reach a broad wash.
+        var v = Float64(h.clamp(value,0,1))
+        self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
+
     def panel_height(self) -> Float32:
-        return Float32(TOOL_HEIGHT+50 if self.marquee.region.active() else TOOL_HEIGHT)
+        return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50*Int(not self.bucket))
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
@@ -559,6 +573,16 @@ struct PixelTools(Movable):
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if not self.bucket:
+            var y = bottom-height+8
+            var pencil = self.pencil and not self.clone.active
+            h.button(PENCIL,left,y,70,44,"Pencil","",h.STYLE_TOOL,
+                     accent if pencil else panel,chrome if pencil else paper,14)
+            h.control_state(PENCIL,idle and not self.clone.active,pencil)
+            h.text(6,left+78,y,110,44,String("Hardness ",100 if pencil else self.hardness,"%"),14,color=paper)
+            h.slider(HARDNESS,left+188,y,rail-188,44,"Brush hardness",
+                     Float32(1) if pencil else Float32(self.hardness)/100,accent,panel)
+            h.control_state(HARDNESS,idle and not pencil,False)
         if self.marquee.region.active():
             var radius = self.marquee.region.feather
             h.text(5,left+6,bottom-144,112,44,String("Feather ",radius," px"),14,color=paper)
@@ -627,10 +651,11 @@ struct PixelTools(Movable):
             self.choosing_seed = True
             return
         if self.clone.active and not erase:
-            self.stroke = self.clone.start(point,self.diameter,self.alpha)
+            self.stroke = self.clone.start(point,self.diameter,self.alpha,self.hardness)
         else:
             self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
-                                           (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase)
+                                           (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase,
+                                           self.pencil and not erase,100 if erase else self.hardness)
         self.draw(book,point)
 
     def draw(mut self, mut book: Studio, point: InkSample) raises:

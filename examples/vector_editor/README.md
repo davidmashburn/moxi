@@ -23,6 +23,16 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+The diameter slider runs from 1 to 256 pixels, with extra room for small
+sizes. Lower **Hardness** to fade the edge of the brush or clone stamp.
+Light pressure narrows the stroke and can soften the center of a soft tip.
+Overlapping passes in one stroke use the strongest coverage at each pixel.
+
+Turn on **Pixel brush → Pencil** for crisp edges. The tip snaps to the
+pixel grid. Set the diameter to 1 to edit individual pixels. Opacity and
+selection coverage still apply. Tap **Pencil** again to restore the round
+brush and its previous hardness.
+
 Choose **Layers → Duplicate** on a visible, unlocked pixel layer to
 edit a copy. The new layer appears on top, with the same position, opacity,
 blend mode and alpha lock. Undo removes the copy and selects its source.

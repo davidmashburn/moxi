@@ -9,40 +9,53 @@ comptime _MAX_WORK = 1 << 20
 
 @fieldwise_init
 struct PixelBrush(ImplicitlyCopyable):
-    """Round paint, eraser or clone stroke within one plane transaction."""
+    """Round paint, pencil, eraser or clone stroke within one plane transaction."""
     var diameter: Float64
     var color: UInt32
     var erase: Bool
     var cloning: Bool
     var offset_x: Int
     var offset_y: Int
+    var pencil: Bool
+    var hardness: Int
     var _x: Float64
     var _y: Float64
     var _radius: Float64
 
     @staticmethod
-    def start(diameter: Float64, color: UInt32, erase: Bool = False) -> Self:
-        return Self(diameter,color,erase,False,0,0,0,0,-1)
+    def start(diameter: Float64, color: UInt32, erase: Bool = False,
+              pencil: Bool = False, hardness: Int = 100) -> Self:
+        return Self(diameter,color,erase,False,0,0,pencil,hardness,0,0,-1)
 
     @staticmethod
-    def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int) -> Self:
+    def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int, hardness: Int = 100) -> Self:
         """Sample the original pixel at destination + offset for this stroke."""
-        return Self(diameter,UInt32(opacity),False,True,dx,dy,0,0,-1)
+        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,0,0,-1)
 
-    def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
+    def draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64,
              pressure: Float64 = 1) raises:
         """Sweep a disk with linearly changing radius. Clip each scanline.
 
-        The maximum of radius minus distance gives antialiased coverage
-        independent of the number of intermediate input events.
+        Brush softness uses the maximum signed distance to the edge, so
+        subdividing a straight pressure ramp leaves the coverage unchanged.
+        Pencil instead quantizes each sample to the pixel grid.
         """
         if not (self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
+                and 0 <= self.hardness <= 100
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
                 and -MAX_SIDE*32 <= self.offset_y <= MAX_SIDE*32
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
             plane.cancel()
             raise Error("Invalid brush sample")
         var r = 0.5*self.diameter*max(0.0,min(1.0,pressure))
+        if self.pencil:
+            # Odd diameters center on a pixel. Even ones straddle the
+            # nearest pixel boundary. A 1 px tap always hits its own cell.
+            var size = max(1,Int(2*r+0.5))
+            r = 0.5*Float64(size)
+            var offset = Float64(size%2)*0.5
+            x = floor(x+0.5-offset)+offset
+            y = floor(y+0.5-offset)+offset
         if self._radius < 0:
             self._x = x
             self._y = y
@@ -120,7 +133,17 @@ struct PixelBrush(ImplicitlyCopyable):
 
     def _cover(self, mut plane: PixelPlane, x: Int, y: Int, edge: Float64) raises:
         if edge > -0.5:
-            var coverage = UInt8(min(1.0,edge+0.5)*255.0+0.5)
+            var coverage = UInt8(255)
+            if self.pencil:
+                if edge < 0:
+                    return
+            else:
+                # Fixed fade width keeps pressure sweeps independent of
+                # event rate. At 100% only the outermost pixel is softened.
+                var fade = 1.0+max(0.0,self.diameter-1)*Float64(100-self.hardness)/200
+                coverage = UInt8(min(1.0,(edge+0.5)/fade)*255.0+0.5)
+                if not coverage:
+                    return
             var color = self.color
             if self.cloning:
                 var sx = x+self.offset_x
