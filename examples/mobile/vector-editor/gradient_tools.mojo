@@ -1,6 +1,7 @@
 """Pixel gradient gesture, color stops and preview options."""
 from moxi import app_host as h
 from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
+from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
 from moxi_vector.studio import Studio
 
@@ -20,8 +21,7 @@ struct GradientTool(ImplicitlyCopyable):
     var reverse: Bool
     var spread: Int
     var second: UInt32
-    var start: InkSample
-    var end: InkSample
+    var axis: GradientAxis
 
     def __init__(out self):
         self.active = False
@@ -30,8 +30,7 @@ struct GradientTool(ImplicitlyCopyable):
         self.reverse = False
         self.spread = EXTEND
         self.second = 0xFFFFFFFF
-        self.start = InkSample(0,0,0)
-        self.end = self.start
+        self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
 
     def change(mut self, id: Int32, color: UInt32):
         if id == GRADIENT:
@@ -52,22 +51,34 @@ struct GradientTool(ImplicitlyCopyable):
         var origin = book.layers[book.pixel_target].origin
         var first = (book.color & 0xFFFFFF00) | UInt32(alpha)
         var last = (first & 0xFFFFFF00) if self.fade else (self.second & 0xFFFFFF00) | UInt32(alpha)
-        return GradientRamp(self.start.x-Float64(origin.x),self.start.y-Float64(origin.y),
-                            self.end.x-Float64(origin.x),self.end.y-Float64(origin.y),
+        return GradientRamp(self.axis.start.x-Float64(origin.x),self.axis.start.y-Float64(origin.y),
+                            self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
                             self.radial,self.spread)
 
-    def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32):
-        var a = x+Float32(self.start.x)*scale
-        var b = y+Float32(self.start.y)*scale
-        var u = x+Float32(self.end.x)*scale
-        var v = y+Float32(self.end.y)*scale
+    def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
+                foreground: UInt32):
+        var a = x+Float32(self.axis.start.x)*scale
+        var b = y+Float32(self.axis.start.y)*scale
+        var u = x+Float32(self.axis.end.x)*scale
+        var v = y+Float32(self.axis.end.y)*scale
         for i in range(2):
             var width = Float32(3 if i == 0 else 1)
             var color = chrome if i == 0 else paper
             h.line(a,b,u,v,width,color)
-            h.stroke_ellipse(a-6,b-6,12,12,width,color)
-            h.stroke_ellipse(u-6,v-6,12,12,width,color)
+        # Square origin, round destination. A slash marks the transparent stop.
+        h.rect(a-10,b-10,20,20,2,chrome)
+        h.rect(a-8,b-8,16,16,1,paper)
+        h.rect(a-6,b-6,12,12,0,self.second if self.reverse else foreground)
+        if self.reverse and self.fade:
+            h.rect(a-6,b-6,12,12,0,paper)
+            h.line(a-6,b+6,a+6,b-6,2,chrome)
+        h.ellipse(u-10,v-10,20,20,chrome)
+        h.ellipse(u-8,v-8,16,16,paper)
+        if self.fade and not self.reverse:
+            h.line(u-5,v+5,u+5,v-5,2,chrome)
+        else:
+            h.ellipse(u-6,v-6,12,12,foreground if self.reverse else self.second)
 
     def _option(self, id: Int32, x: Float32, y: Float32, width: Float32, enabled: Bool,
                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):

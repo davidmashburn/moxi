@@ -974,9 +974,10 @@ struct App(h.HostedApp):
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
                 self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
-                if (self.pixel.choosing_seed and self.pixel.bucket and self.pixel.gradient.active
-                        and not self.pixel.marquee.picking_color()):
-                    self.pixel.gradient.overlay(page.x,page.y,page.scale,PAPER,CHROME)
+                if ((self.pixel.choosing_seed and self.pixel.bucket and self.pixel.gradient.active
+                        and not self.pixel.marquee.picking_color()) or (self.pixel.job and
+                        self.pixel.job.value()[].gradient and not self.pixel.job.value()[].writer)):
+                    self.pixel.gradient.overlay(page.x,page.y,page.scale,PAPER,CHROME,self.studio.color)
             if self.pen.active or self.shape.active or self.nodes.active:
                 self.guides.overlay(page.x, page.y, page.scale)
             h.pop_clip()
@@ -2772,6 +2773,26 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
             self.status = "Moxi Ink"
 
+    def restart_gradient(mut self) raises:
+        # Repaint from the unmodified layer. Drag updates only move the guide.
+        self.studio.cancel_pixels()
+        self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
+        var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
+        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
+
+    def pixel_gradient_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
+                       begin: Bool, end: Bool, cancel: Bool):
+        if self.pixel.job.value()[].writer or (begin and
+                (not self.paper_top <= y < self.paper_bottom-52 or not self.page.contains(x,y))):
+            return
+        var point = self.page.sample(id,x,y)
+        if self.pixel.gradient.axis.drag(point,Float64(self.page.scale),pen,begin,end,cancel):
+            try:
+                self.restart_gradient()
+            except error:
+                self.pixel.abort(self.studio)
+                self.status = String(error)
+
     def pixel_to(mut self, point: InkSample, end: Bool):
         try:
             if self.pixel.marquee.dragging:
@@ -2786,7 +2807,7 @@ struct App(h.HostedApp):
                 return
             if self.pixel.choosing_seed:
                 if point.valid():
-                    self.pixel.gradient.end = point
+                    self.pixel.gradient.axis.end = point
                 if end:
                     self.pixel.choosing_seed = False
                     if not point.valid():
@@ -5764,15 +5785,17 @@ struct App(h.HostedApp):
             var action = kind == h.ACTION or kind == h.SEMANTIC_ACTION
             if (action and id == pixels.STOP_JOB) or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE):
                 self.cancel()
-            elif action:
+            elif self.pixel.job.value()[].gradient and (
+                    kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN or kind == h.POINTER_MOVE
+                    or kind == h.TOUCH_UPDATE or kind == h.POINTER_UP or kind == h.TOUCH_END or kind == h.POINTER_CANCEL):
+                self.pixel_gradient_point(Int(id),x,y,False,kind == h.POINTER_DOWN or kind == h.TOUCH_BEGIN,
+                                    kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
+            elif action and not self.pixel.gradient.axis.dragging():
                 try:
                     if self.pixel.job.value()[].gradient and gradients.SHAPE <= Int(id) <= gradients.SPREAD:
                         if not self.pixel.job.value()[].writer:
                             self.pixel.gradient.change(id,self.studio.color)
-                            self.studio.cancel_pixels()
-                            self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
-                            var ramp = self.pixel.gradient.ramp(self.studio,self.pixel.alpha)
-                            self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,ramp))
+                            self.restart_gradient()
                         return
                     if self.pixel.job.value()[].scale and id != pixels.APPLY_TURN:
                         self.pixel.job.value()[].change_scale(self.studio,id,x)
@@ -5898,6 +5921,14 @@ struct App(h.HostedApp):
         return self.studio.live.append(sample)
 
     def ink_input(mut self, event: h.InkInput):
+        if self.pixel.job and self.pixel.job.value()[].gradient:
+            if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
+                    (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):
+                var inverted = (event.flags & h.INK_INVERTED) != 0
+                if not inverted or event.phase != h.INK_BEGIN:
+                    self.pixel_gradient_point(Int(event.pointer_id),event.x,event.y,True,event.phase == h.INK_BEGIN,
+                                        event.phase == h.INK_END,event.phase == h.INK_CANCEL or inverted)
+            return
         if self.guides.placing:
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
                     (event.phase == h.INK_BEGIN or event.phase == h.INK_UPDATE or event.phase == h.INK_END)):

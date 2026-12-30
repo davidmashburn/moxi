@@ -327,7 +327,7 @@ struct PixelJob(Movable):
         if self.extraction:
             return "Copying selection…"
         if self.gradient:
-            return "Saving gradient…" if self.writer else "Preview · Gradient" if self.ready else "Drawing gradient…"
+            return "Saving gradient…" if self.writer else "Drag ends or line" if self.ready else "Drawing gradient…"
         if self.fill:
             return "Saving fill…" if self.writer else "Filling…"
         ref effect = self.effect.value()
@@ -435,7 +435,7 @@ struct PixelJob(Movable):
     def controls(self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.gradient:
-            tool.preview(left,bottom,rail,not self.writer,chrome,panel,paper,accent)
+            tool.preview(left,bottom,rail,not self.writer and not tool.axis.dragging(),chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.LEVELS:
             level_tools.controls(self.effect.value().levels,self.level_channel,not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
@@ -462,7 +462,7 @@ struct PixelJob(Movable):
         h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
-        h.control_state(APPLY_ADJUST,self.ready,False)
+        h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging(),False)
 
 
 struct MarqueeTool(Movable):
@@ -843,6 +843,7 @@ struct PixelTools(Movable):
         self.diameter = 12
 
     def abort(mut self, mut book: Studio):
+        self.gradient.axis.cancel()
         self.smudge = None
         self.marquee.dragging = False
         self.job = None
@@ -1102,8 +1103,8 @@ struct PixelTools(Movable):
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32) raises:
         book.begin_pixels(book.current_layer,self.marquee.region)
         if self.bucket and not erase:
-            self.gradient.start = point
-            self.gradient.end = point
+            self.gradient.axis.start = point
+            self.gradient.axis.end = point
             self.choosing_seed = True
             return
         if self.retouch_id == SMUDGE and not erase:
