@@ -768,7 +768,7 @@ struct App(h.HostedApp):
         if self.pixel.job:
             try:
                 var previous = self.studio.current_layer
-                if self.pixel.job.value()[].advance(self.studio,self.journal,INTERACTIVE_NS):
+                if self.pixel.job.value()[].advance(self.studio,self.journal,self.pixel.marquee,INTERACTIVE_NS):
                     if previous != self.studio.current_layer:
                         self.layer_epoch += 1
                         self.pixel.close()
@@ -1155,6 +1155,8 @@ struct App(h.HostedApp):
         if title == "Moxi Ink" and painting:
             title = (String("Pixels ",index+1," · ",self.studio.order.position(index)+1,"/",len(self.studio.layers),
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
+                     "Tap a connected area" if self.pixel.marquee.armed == pixels.SELECT_CONNECTED else
+                     "Tap a color on this layer" if self.pixel.marquee.armed == pixels.SELECT_COLOR else
                      "Drag to select a rectangle" if self.pixel.marquee.armed == pixels.SELECT_BOX else
                      "Drag to select an ellipse" if self.pixel.marquee.armed == pixels.SELECT_OVAL else
                      String("Tap corners · ",self.pixel.marquee.corners()," placed") if polygon else
@@ -2782,8 +2784,12 @@ struct App(h.HostedApp):
                     if not point.valid():
                         self.studio.cancel_pixels()
                         return
-                    var color = (self.studio.color & 0xFFFFFF00) | UInt32(self.pixel.alpha)
-                    self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,color,self.pixel.threshold))
+                    if self.pixel.marquee.picking_color():
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,0,
+                            self.pixel.marquee.tolerance,self.pixel.marquee.armed))
+                    else:
+                        var color = (self.studio.color & 0xFFFFFF00) | UInt32(self.pixel.alpha)
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,color,self.pixel.threshold))
                 return
             self.pixel.draw(self.studio,point)
             if end:
@@ -2894,6 +2900,10 @@ struct App(h.HostedApp):
                     return False
                 self.export_job.cancel()
                 self.raster.cancel()
+                if self.pixel.marquee.picking_color() and not inverted:
+                    self.studio.begin_pixels(self.studio.current_layer)
+                    self.pixel.choosing_seed = True
+                    return True
                 if self.pixel.marquee.armed and not inverted:
                     self.pixel.marquee.begin(sample,self.page.scale)
                     return True
@@ -4098,8 +4108,11 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                     return
+            if id == pixels.SELECT_THRESHOLD and self.pixel.panel and self.pixel.marquee.picking_color():
+                self.pixel.marquee.tolerance = Int(h.clamp(x,0,1)*255+0.5)
+                return
             if self.pixel.panel and (pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT
-                                     or pixels.SELECT_MODE <= Int(id) <= pixels.OUTLINE_CANCEL):
+                                     or pixels.SELECT_MODE <= Int(id) <= pixels.SELECT_CONNECTED):
                 self.pixel.marquee.action(id)
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
@@ -4646,7 +4659,7 @@ struct App(h.HostedApp):
                 self.action(PEN_CANCEL, 0)
             elif self.file_menu:
                 self.file_menu = False
-            elif self.pixel.marquee.armed == pixels.SELECT_POLYGON:
+            elif self.pixel.marquee.armed == pixels.SELECT_POLYGON or self.pixel.marquee.picking_color():
                 self.pixel.marquee.action(pixels.OUTLINE_CANCEL)
                 self.status = "Moxi Ink"
             elif self.pixel.panel or self.pixel.positioning:

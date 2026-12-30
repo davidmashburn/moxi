@@ -97,8 +97,8 @@ To crop one layer, make a selection, open **Move layer** and tap **Crop**.
 Ink keeps the rectangular bounds of the selection, rounded outward to whole
 pixels and clipped to the layer. This includes the feather radius and
 also applies to ellipses and freehand outlines. Use
-**Copy to layer** for a shaped cutout. Crop is hidden for inverted or combined
-selections. Check the dimensions and preview before applying. The remaining
+**Copy to layer** for a shaped cutout. Crop is hidden for inverted, combined
+or color-based selections. Check the dimensions and preview before applying. The remaining
 pixels stay in place, the page size stays the same, and Undo restores the
 original layer and position.
 
@@ -122,11 +122,27 @@ choose **Finish outline** to close the shape. If the outline has no interior,
 remove a point and try again. **Cancel outline** or Escape between taps
 discards the draft and keeps the previous selection.
 
+To pick matching pixels, choose **By color** in **Pixel brush** (the target
+icon on small screens). Tap a pixel on the active layer or drag and release
+over it. **By color** reaches every match on that layer. Choose **Contiguous**
+to stop at a boundary, following only neighbors to the left, right, above
+and below. For example, to recolor just one of two blue eyes, choose
+**Contiguous** before tapping it.
+
+Raise **Threshold** to include similar colors. Zero matches exactly.
+Ink compares alpha and each color component multiplied by alpha, so fully
+transparent pixels match each other. The threshold is independent of Fill.
+The mask appears automatically when the search finishes. It stays in place
+when you paint over the sampled pixels. **Cancel search** keeps the previous
+selection. Large connected searches stop at 8,192 visited tiles of 64 × 64
+pixels. **By color** can select blank space without visiting empty tiles.
+Combined selections can store up to 8,192 tiles of color mask data.
+
 To combine shapes, choose a selection tool again. Four buttons
 take the place of Feather until you finish the drag. **Replace** starts
 over. **Add** keeps the stronger coverage at each pixel, **Subtract**
 reduces it toward zero and **Intersect** keeps the weaker coverage.
-The guides show each original shape in drawing order, with green for
+The guides show the drawn shapes in order, with green for
 additions, coral for cuts and blue for intersections. They stay visible
 even where the result is empty. Invert acts on the entire result so far.
 The mode stays selected until you change it or deselect. You can combine
