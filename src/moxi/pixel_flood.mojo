@@ -54,6 +54,7 @@ struct PixelFlood(Movable):
     var _masks: Dict[Int,List[UInt64]]
     var _stack: List[_Row]
     var _colors: List[UInt32]
+    var _weights: List[UInt8]
     var _seed: UInt32
     var _source: UInt32
     var _tolerance: Int
@@ -72,6 +73,7 @@ struct PixelFlood(Movable):
         self._stack = List[_Row]()
         self._masks = Dict[Int,List[UInt64]]()
         self._colors = List[UInt32](length=TILE_SIDE,fill=0)
+        self._weights = List[UInt8](length=TILE_SIDE,fill=0)
         if source & 255 and (source != self._seed or tolerance or (source & 255) != 255):
             self._request(x-x%TILE_SIDE,y,UInt64(1) << UInt64(x%TILE_SIDE))
 
@@ -95,11 +97,16 @@ struct PixelFlood(Movable):
         var y = item.y
         var key = (y//TILE_SIDE)*_STRIDE+x//TILE_SIDE
         var row = y%TILE_SIDE
+        var level = plane.selection_row(x,y,self._weights)
+        if not level:
+            self._masks[key][row+TILE_SIDE] = 0
+            self._masks[key][row] = ~UInt64(0)
+            return
         var locked = plane.row_before_edit(x,y,self._colors)
         var allowed = UInt64(0)
         for i in range(min(TILE_SIDE,plane.width-x)):
             var color = self._colors[i]
-            if ((not locked or color & 255) and plane.paint_coverage(x+i,y)
+            if ((not locked or color & 255) and (level == 255 or self._weights[i])
                     and _matched(color,self._seed,self._tolerance)):
                 allowed |= UInt64(1) << UInt64(i)
         ref masks = self._masks[key]
@@ -108,7 +115,7 @@ struct PixelFlood(Movable):
         masks[row] |= reached | ~allowed
         if not reached:
             return
-        plane.paint_row_once(x,y,reached,self._source,self._colors)
+        plane._paint_row_once(x,y,reached,self._source,self._colors,level,self._weights)
         if x and reached & 1:
             self._request(x-TILE_SIDE,y,UInt64(1) << 63)
         if x+TILE_SIDE < plane.width and reached >> 63:

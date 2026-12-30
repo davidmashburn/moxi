@@ -464,53 +464,64 @@ struct PixelPlane(Movable):
                 colors[i] = 0
         return self._alpha_locked
 
+    def selection_row(self, x: Int, y: Int, mut weights: List[UInt8]) raises -> Int:
+        """Return 0 or 255 for a uniform span, or -1 and per-cell weights."""
+        if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
+                or len(weights) != TILE_SIDE):
+            raise Error("Invalid selection row")
+        var right = min(self.width,x+TILE_SIDE)
+        var level = self._selection.uniform(x,y,right,y+1)
+        if level < 0:
+            for i in range(right-x):
+                weights[i] = self.paint_coverage(x+i,y)
+        return level
+
     def paint_row_once(mut self, x: Int, y: Int, mask: UInt64, source: UInt32,
                       mut scratch: List[UInt32]) raises:
         """Blend the indicated bits over the original row, once per edit."""
+        try:
+            var weights = List[UInt8](length=TILE_SIDE,fill=0)
+            var level = self.selection_row(x,y,weights)
+            _ = self.row_before_edit(x,y,scratch)
+            self._paint_row_once(x,y,mask,source,scratch,level,weights)
+        except error:
+            self.cancel()
+            raise error^
+
+    def _paint_row_once(mut self, x: Int, y: Int, mask: UInt64, source: UInt32,
+                        mut scratch: List[UInt32], level: Int, weights: List[UInt8]) raises:
+        """Pass row_before_edit and selection_row for this same span."""
         comptime assert TILE_SIDE == 64
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
-                or len(scratch) != TILE_SIDE
+                or len(scratch) != TILE_SIDE or len(weights) != TILE_SIDE
                 or (self.width-x < TILE_SIDE and mask >> UInt64(self.width-x))):
             self.cancel()
             raise Error("Invalid layer paint mask")
         var sa = source & 255
-        if not sa or not mask:
+        if not sa or not mask or not level:
             return
         var key, offset = _address(x,y)
-        # Only partial cells need individual blending. Interior runs keep
-        # the uniform-color fast path. No edge pixel is painted twice.
-        var full = mask
-        if self._selection.active():
-            for i in range(TILE_SIDE):
-                var bit = UInt64(1) << UInt64(i)
-                if not (full & bit):
-                    continue
-                var amount = self.paint_coverage(x+i,y)
-                if amount < 255:
-                    full &= ~bit
-                    if amount:
-                        self.paint(x+i,y,source)
-            if not full:
+        var selected = mask
+        if level == 255 and key not in self._tiles:
+            if self._alpha_locked:
                 return
-        var selected = full
-        if key in self._tiles:
-            ref data = self._tiles[key][]
-            for i in range(TILE_SIDE):
-                if not ((selected >> UInt64(i)) & 1):
-                    continue
-                var dest = _sample(data,offset+4*i)
-                if self._alpha_locked and not (dest & 255):
-                    selected &= ~(UInt64(1) << UInt64(i))
-                    continue
-                var color = source if sa == 255 and not self._alpha_locked else self._over(dest,source,sa)
-                if color == dest:
-                    selected &= ~(UInt64(1) << UInt64(i))
-                scratch[i] = color
-        elif self._alpha_locked:
-            return
-        else:
             for i in range(TILE_SIDE):
                 scratch[i] = source
+        else:
+            for i in range(TILE_SIDE):
+                var bit = UInt64(1) << UInt64(i)
+                if not (selected & bit):
+                    continue
+                # A tiny positive weight can connect adjacent pixels even
+                # when the effective paint opacity rounds down to zero.
+                var alpha = sa if level == 255 else (sa*UInt32(weights[i])+127)//255
+                var dest = scratch[i]
+                if not alpha or (self._alpha_locked and not (dest & 255)):
+                    selected &= ~bit
+                    continue
+                scratch[i] = source if alpha == 255 and not self._alpha_locked else self._over(dest,source,alpha)
+                if scratch[i] == dest:
+                    selected &= ~bit
         if not selected:
             return
         var index = self._index.get(key,-1)
