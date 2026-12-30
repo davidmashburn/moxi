@@ -170,6 +170,8 @@ def manifest(studio: Studio) raises -> List[UInt8]:
     if not studio.has_pixels():
         return _layers(studio)
     var prefix = List[UInt8]()
+    if studio.is_pixel(0):
+        raise Error("The base layer must contain vectors")
     prefix.append(MIXED_MANIFEST)
     var moved = False
     for i in range(len(studio.layers)):

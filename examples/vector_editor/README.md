@@ -249,8 +249,12 @@ the page and removes color under fully transparent pixels. A layer with
 large gaps or oversized artwork can contain several embedded images.
 Other editors can change the paths and move the images independently.
 
-Ink cannot yet reopen SVG files with embedded images. **Save editable SVG**
-requires vector layers only. Keep the library drawing for continued editing.
+**Open artwork** reads natural-size PNG images embedded in a supported SVG.
+Each becomes an editable pixel layer. Select that layer in **Layers** to paint.
+Ink refuses linked files, scaled or rotated images and compositions that need
+several objects to share one opacity or blend group. See the [SVG limits](svg_import.md).
+**Save editable SVG** requires vector layers only. Keep the library drawing
+for hidden layers, off-page pixels and the original brush strokes.
 
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
@@ -376,8 +380,8 @@ Open [the editable Marigold](fixtures/marigold.ink.svg) with **Files → Open ar
 | --- | --- | --- |
 | Local drawing | Journal of edits, including undo and redo across launches | Let pending writes settle. Treat a recovery or unsaved warning as a reason to export before leaving. |
 | Save a copy without history | Current document with editable marks and layer state | Starts a separate history. The original still occupies disk space. It can take more space to copy a pristine drawing. |
-| Save editable SVG | Visible artwork plus Moxi data for editing, including hidden layers | Hidden material is in the file. External editors may change or remove the private data. Keep a separate original. |
-| Plain SVG | Visible artwork and vector outlines | Freehand widths become geometry. Opening an arbitrary SVG is limited to the [import subset](svg_import.md). |
+| Save editable SVG | Vector drawings only. Visible artwork plus Moxi data for editing, including hidden layers | Hidden material is in the file. External editors may change or remove the private data. Keep a separate original. |
+| Plain SVG | Visible vector outlines and embedded PNGs | Freehand widths become geometry. Opening an arbitrary SVG is limited to the [import subset](svg_import.md). |
 | PNG | Visible artwork on a transparent background | Raster output has a fixed resolution. Choose the scale in Files. |
 
 Files shows the mark and layer counts, including artwork on hidden layers. Erased marks are excluded. **Journal** shows the space left in this drawing’s 128 MiB edit history after queued writes. It rounds down and does not measure device storage. Saving without history creates a separate drawing and leaves the original on disk.

@@ -226,6 +226,13 @@ def _place_image(mut doc: DrawingSvgDocument, mut layers: _Layers, frame: _Frame
         if frame.isolated:
             raise Error("Nested SVG image opacity")
         book.layers[book.current_layer].style.opacity = _percent(opacity)
+    # Recovery reserves layer zero for vector artwork. Keep the image's
+    # group style on a new layer above a blank base.
+    if book.current_layer == 0:
+        var style = book.layers[0].style
+        book.layers[0].style = LayerStyle(True,False,100)
+        book.layers.append(Layer(style))
+        book.current_layer = 1
     plane.adopt_initial(book.pixel_budget)
     book.layers[book.current_layer].plane = book.pixel_count
     book.layers[book.current_layer].origin = PixelOrigin(Int(x),Int(y))
