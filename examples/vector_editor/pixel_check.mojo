@@ -150,6 +150,37 @@ def check_seams() raises:
     assert plane.redo() and plane.sample(256,256) == 66049
 
 
+def check_runs() raises:
+    var plane = PixelPlane(67,2,2*TILE_BYTES)
+    var values: List[UInt32] = [0x11223300,0x445566FF,0]
+    plane.begin()
+    plane.put_run(64,1,values,3)
+    assert plane.sample(64,1) == values[0] and plane.sample(65,1) == values[1]
+    assert plane.commit()
+    plane.begin(0)
+    plane.put_run(64,1,values,3)
+    assert not plane.commit()
+    for x in [-1,63,64,65]:
+        plane.begin()
+        plane.put(0,0,1)
+        var failed = False
+        try:
+            # Off plane, crossing a tile, unchanged, or past the right edge.
+            plane.put_run(x,1,values,3,require_changes=True)
+        except:
+            failed = True
+        assert failed and plane.pending_count() == 0
+        assert plane.sample(0,0) == 0 and plane.sample(64,1) == values[0]
+    plane.begin()
+    plane.put_run(64,1,List[UInt32](length=2,fill=0),2,require_changes=True)
+    assert plane.commit() and not plane.tile_count()
+    assert plane.undo() and plane.sample(65,1) == values[1]
+    plane.begin()
+    plane.put(64,1,9)
+    plane.put_run(64,1,values,3)
+    assert not plane.commit() and plane.can_redo()
+
+
 def check_paint() raises:
     var plane = PixelPlane(100,100,8*TILE_BYTES)
     plane.begin()
@@ -198,6 +229,7 @@ def main() raises:
     check_sparse()
     check_limits()
     check_seams()
+    check_runs()
     check_paint()
     if len(argv()) > 1:
         measure()

@@ -221,12 +221,9 @@ struct ZlibReader[R: ZlibSource](Movable):
             raise Error("Reserved deflate block type")
 
     def _next(mut self) raises -> Int:
-        while True:
-            if self._copy:
-                self._copy -= 1
-                if self._distance:
-                    return Int(self._history[(self._produced-self._distance) & _MASK])
-                return self._take(8)
+        # Return a literal or -1 for end. A nonzero _copy takes precedence
+        # over the return value, including a freshly decoded match.
+        while not self._copy:
             if not self._coded:
                 if self._final:
                     return -1
@@ -259,22 +256,51 @@ struct ZlibReader[R: ZlibSource](Movable):
             if self._distance > min(self._produced,self._window):
                 raise Error("Deflate reference outside window")
 
+        return 0
+
+    @always_inline
+    def _value(mut self) raises -> Int:
+        if not self._copy:
+            var value = self._next()
+            if value < 0:
+                raise Error("Short zlib output")
+            if not self._copy:
+                return value
+        self._copy -= 1
+        if self._distance:
+            return Int(self._history[(self._produced-self._distance) & _MASK])
+        # Stored blocks are byte-aligned. LEN/NLEN consumed any read-ahead.
+        return Int(self.source.byte())
+
+    @always_inline
+    def _emit(mut self) raises -> UInt8:
+        var value = self._value()
+        self._history[self._produced & _MASK] = UInt8(value)
+        self._produced += 1
+        self._s1 += value
+        self._s2 += self._s1
+        return UInt8(value)
+
     def byte(mut self) raises -> UInt8:
         if not self._remaining:
             raise Error("Zlib output limit")
-        var value = self._next()
-        if value < 0:
-            raise Error("Short zlib output")
-        self._history[self._produced & _MASK] = UInt8(value)
-        self._produced += 1
         self._remaining -= 1
-        self._s1 += value
-        if self._s1 >= _ADLER:
-            self._s1 -= _ADLER
-        self._s2 += self._s1
-        if self._s2 >= _ADLER:
-            self._s2 -= _ADLER
-        return UInt8(value)
+        var value = self._emit()
+        self._s1 %= _ADLER
+        self._s2 %= _ADLER
+        return value
+
+    def read(mut self, mut row: List[UInt8]) raises:
+        """Read exactly one buffer, reducing Adler sums in bounded groups."""
+        if len(row) > self._remaining:
+            raise Error("Zlib output limit")
+        self._remaining -= len(row)
+        # 2048 worst-case bytes add < 670 million to s2, safe on 32-bit.
+        for start in range(0,len(row),2048):
+            for i in range(start,min(len(row),start+2048)):
+                row[i] = self._emit()
+            self._s1 %= _ADLER
+            self._s2 %= _ADLER
 
     def finish(mut self) raises:
         if self._remaining or self._next() != -1:

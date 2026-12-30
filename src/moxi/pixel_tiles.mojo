@@ -19,6 +19,12 @@ def _sample(data: List[UInt8], offset: Int) -> UInt32:
             | (UInt32(data[offset+2]) << 8) | UInt32(data[offset+3]))
 
 
+def _store(mut dest: List[UInt8], offset: Int, rgba: UInt32):
+    dest[offset] = UInt8(rgba >> 24)
+    dest[offset+1] = UInt8((rgba >> 16) & 255)
+    dest[offset+2] = UInt8((rgba >> 8) & 255)
+    dest[offset+3] = UInt8(rgba & 255)
+
 @fieldwise_init
 struct _Change(Movable):
     var key: Int
@@ -130,24 +136,61 @@ struct PixelPlane(Movable):
         if i < 0:
             if self.sample(x,y,False) == rgba:
                 return
-            if self.payload_bytes()+TILE_BYTES > self._edit_limit:
-                self.cancel()
-                raise Error("Pixel edit exceeds memory budget")
-            var data: List[UInt8]
-            if key in self._tiles:
-                data = self._tiles[key].copy()
-            else:
-                data = List[UInt8](length=TILE_BYTES,fill=0)
-            i = len(self._pending)
-            self._index[key] = i
-            self._pending.append(_Change(key,0,data^))
-            self._buffers += 1
+            i = self._allocate(key)
         self._pending[i].rows |= UInt64(1) << UInt64(y % TILE_SIDE)
         ref dest = self._pending[i].data
-        dest[offset] = UInt8(rgba >> 24)
-        dest[offset+1] = UInt8((rgba >> 16) & 255)
-        dest[offset+2] = UInt8((rgba >> 8) & 255)
-        dest[offset+3] = UInt8(rgba & 255)
+        _store(dest,offset,rgba)
+
+    def _allocate(mut self, key: Int) raises -> Int:
+        if self.payload_bytes()+TILE_BYTES > self._edit_limit:
+            self.cancel()
+            raise Error("Pixel edit exceeds memory budget")
+        var data: List[UInt8]
+        if key in self._tiles:
+            data = self._tiles[key].copy()
+        else:
+            data = List[UInt8](length=TILE_BYTES,fill=0)
+        var i = len(self._pending)
+        self._index[key] = i
+        self._pending.append(_Change(key,0,data^))
+        self._buffers += 1
+        return i
+
+    def put_run(mut self, x: Int, y: Int, values: List[UInt32], n: Int,
+                require_changes: Bool = False) raises:
+        """Write the first n samples within one tile row.
+
+        Strict journal runs must differ from the committed layer at every
+        sample. A failed run, like a failed put, cancels the transaction.
+        """
+        if not self._editing:
+            raise Error("Start a pixel edit first")
+        if (not self.contains(x,y) or n < 1 or n > len(values)
+                or n > TILE_SIDE-x%TILE_SIDE or n > self.width-x):
+            self.cancel()
+            raise Error("Invalid pixel run")
+        var key, offset = _address(x,y)
+        var i = self._index.get(key,-1)
+        if i < 0 or require_changes:
+            var changed = 0
+            if key in self._tiles:
+                ref data = self._tiles[key]
+                for j in range(n):
+                    changed += Int(_sample(data,offset+j*4) != values[j])
+            else:
+                for j in range(n):
+                    changed += Int(values[j] != 0)
+            if require_changes and changed != n:
+                self.cancel()
+                raise Error("Unchanged pixel in patch")
+            if not changed:
+                return
+            if i < 0:
+                i = self._allocate(key)
+        self._pending[i].rows |= UInt64(1) << UInt64(y % TILE_SIDE)
+        ref dest = self._pending[i].data
+        for j in range(n):
+            _store(dest,offset+j*4,values[j])
 
     def paint(mut self, x: Int, y: Int, source: UInt32, coverage: UInt8 = 255,
               erase: Bool = False, once: Bool = False) raises:

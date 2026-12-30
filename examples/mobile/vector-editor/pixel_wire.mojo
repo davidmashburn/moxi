@@ -111,6 +111,7 @@ def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
 
 
 def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
+    var values = List[UInt32](length=TILE_SIDE,fill=0)
     var seen = Dict[Int,Bool]()
     var cursor = HEADER
     for _ in range(count):
@@ -140,13 +141,9 @@ def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
                 raise Error("Invalid pixel span")
             var x = tx*TILE_SIDE+first%TILE_SIDE
             var y = ty*TILE_SIDE+first//TILE_SIDE
-            if not plane.contains(x+n-1,y):
-                raise Error("Pixel span outside layer")
             for i in range(n):
-                var value = UInt32(_unsigned(data,cursor+(0 if same else 4*i),4))
-                if plane.sample(x+i,y,False) == value:
-                    raise Error("Unchanged pixel in patch")
-                plane.put(x+i,y,value)
+                values[i] = UInt32(_unsigned(data,cursor+(0 if same else 4*i),4))
+            plane.put_run(x,y,values,n,require_changes=True)
             cursor += size
             end = first+n
     if cursor != len(data):

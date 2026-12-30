@@ -22,15 +22,23 @@ def number(data: List[UInt8], start: Int) -> Int:
     return n
 
 
-def verify(data: List[UInt8], start: Int, size: Int, count: Int, valid: Bool) raises:
+def verify(data: List[UInt8], start: Int, size: Int, count: Int, valid: Bool, batch: Bool) raises:
     var bytes = List[UInt8](capacity=size)
     for i in range(size):
         bytes.append(data[start+i])
     var reader = ZlibReader[Input](Input(bytes^,0),count)
-    for i in range(count):
-        var value = reader.byte()
-        if valid:
-            assert value == data[start+size+i]
+    if batch:
+        for i in range(0,count,4097):
+            var row = List[UInt8](length=min(4097,count-i),fill=0)
+            reader.read(row)
+            if valid:
+                for j in range(len(row)):
+                    assert row[j] == data[start+size+i+j]
+    else:
+        for i in range(count):
+            var value = reader.byte()
+            if valid:
+                assert value == data[start+size+i]
     reader.finish()
     if reader.source.at != size:
         raise Error("Trailing bytes")
@@ -47,15 +55,16 @@ def main() raises:
         var count = number(data,at+4)
         var valid = data[at+8] != 0
         at += 9
-        var accepted = False
-        try:
-            verify(data,at,size,count,valid)
-            accepted = True
-        except error:
-            if valid:
-                print("Failed valid fixture",total,size,count)
-                raise error^
-        assert accepted == valid, String("Wrong zlib admission at ",total)
+        for batch in [False,True]:
+            var accepted = False
+            try:
+                verify(data,at,size,count,valid,batch)
+                accepted = True
+            except error:
+                if valid:
+                    print("Failed valid fixture",total,size,count)
+                    raise error^
+            assert accepted == valid, String("Wrong zlib admission at ",total)
         at += size+(count if valid else 0)
         total += 1
     assert at == len(data) and total > 150

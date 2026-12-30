@@ -89,6 +89,7 @@ struct _Chunks[R: PngSource](ZlibSource):
         self.received += n
         return n != 0
 
+    @always_inline
     def raw(mut self) raises -> UInt8:
         if self.index == self.available and not self._refill():
             raise Error("Truncated PNG")
@@ -117,6 +118,7 @@ struct _Chunks[R: PngSource](ZlibSource):
         if self.kind & 0x2000:
             raise Error("Invalid PNG reserved bit")
 
+    @always_inline
     def data(mut self) raises -> UInt8:
         if not self.left:
             raise Error("Missing PNG data")
@@ -142,13 +144,18 @@ struct _Chunks[R: PngSource](ZlibSource):
         while self.left:
             _ = self.data()
 
+    @always_inline
     def byte(mut self) raises -> UInt8:
+        if not self.left:
+            self._advance()
+        return self.data()
+
+    def _advance(mut self) raises:
         while not self.left:
             self.end()
             self.start()
             if self.kind != _IDAT:
                 raise Error("Incomplete PNG data stream")
-        return self.data()
 
     def finish(mut self) raises:
         var adjacent = True
@@ -315,13 +322,15 @@ def read_png[R: PngSource](var source: R, budget: Int) raises -> PixelPlane:
     var plane = PixelPlane(info.width,info.height,budget)
     var previous = List[UInt8](length=size,fill=0)
     var row = List[UInt8](length=size,fill=0)
+    var values = List[UInt32](length=TILE_SIDE,fill=0)
     plane.begin()
     for y in range(info.height):
         var kind = Int(stream.byte())
         if kind > _PAETH:
             raise Error("Unknown PNG row filter")
-        for i in range(size):
-            var delta = Int(stream.byte())
+        stream.read(row)
+        for i in range(size if kind else 0):
+            var delta = Int(row[i])
             var a = Int(row[i-info.stride]) if i >= info.stride else 0
             var b = Int(previous[i])
             if kind == _SUB:
@@ -334,10 +343,11 @@ def read_png[R: PngSource](var source: R, budget: Int) raises -> PixelPlane:
                 var c = Int(previous[i-info.stride]) if i >= info.stride else 0
                 delta += _paeth(a,b,c)
             row[i] = UInt8(delta & 255)
-        for x in range(info.width):
-            var pixel = info.sample(row,x)
-            if pixel != 0:
-                plane.put(x,y,pixel)
+        for x in range(0,info.width,TILE_SIDE):
+            var n = min(info.width-x,TILE_SIDE)
+            for j in range(n):
+                values[j] = info.sample(row,x+j)
+            plane.put_run(x,y,values,n)
         swap(row,previous)
     stream.finish()
     stream.source.finish()
