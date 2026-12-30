@@ -99,7 +99,7 @@ from moxi_vector.ink import BrushTip, InkSample, InkVertex, InkQuad, ink_quad, L
 from moxi_vector.visibility import InkBounds, VisibilityCursor, paint_position
 from moxi_vector.stacking import STACK_LIMIT
 from moxi.compositing import BlendMode
-from moxi_vector.studio import Studio, Mark, LayerStyle, MAX_LAYERS
+from moxi_vector.studio import Studio, Mark, LayerStyle, MAX_LAYERS, PixelOrigin
 from recent import RecentInk
 from export_svg import Export, ExportIssue, MAX_SVG_BYTES
 from moxi_vector.drawing_svg import has_drawing_metadata
@@ -1018,7 +1018,7 @@ struct App(h.HostedApp):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.studio.active or self.studio.pixel_target >= 0 or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -1122,6 +1122,7 @@ struct App(h.HostedApp):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
         if title == "Moxi Ink" and painting:
             title = ("Tap a pixel to sample" if self.pixel.picking else
+                     String("Drag to move layer") if self.pixel.positioning else
                      String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
         if title == "Moxi Ink" and self.selection.enabled and selection_size:
             title = String(selection_size, " selected")
@@ -1176,16 +1177,22 @@ struct App(h.HostedApp):
         var layer_name = String("Layers, layer ", index+1)
         h.button(LAYERS, tool_x+step_top, top, step_top-4, 44, layer_name, icons.LAYERS, h.STYLE_TOOL, layer_bg, layer_fg, 14)
         h.control_state(LAYERS, idle, self.showing_layers)
-        var drawing = not self.eraser.selected and not self.nodes.selected
+        var drawing = not self.eraser.selected and not self.nodes.selected and not self.pixel.positioning
         var brush_bg = ACCENT if drawing else PANEL
         var brush_fg = CHROME if drawing else PAPER
         h.button(BRUSHES, tool_x+2*step_top, top, step_top-4, 44, String("Pixel brush") if painting else String("Brushes, ", self.presets[self.preset].name),
                  icons.BRUSH if painting else icons.SHAPES if self.preset == SHAPE_PRESET else icons.PEN if self.preset == PEN_PRESET else (icons.FILL if self.preset == FILL_PRESET else icons.BRUSH), h.STYLE_TOOL, brush_bg, brush_fg, 14)
         h.control_state(BRUSHES, idle, drawing)
-        var edit_bg = ACCENT if self.nodes.selected else PANEL
-        var edit_fg = CHROME if self.nodes.selected else PAPER
-        h.button(EDIT, tool_x+3*step_top, top, step_top-4, 44, "Edit", icons.EDIT_NODES, h.STYLE_TOOL, edit_bg, edit_fg, 14)
-        h.control_state(EDIT, idle and not painting, self.nodes.selected)
+        var editing = self.pixel.positioning if painting else self.nodes.selected
+        var edit_bg = ACCENT if editing else PANEL
+        var edit_fg = CHROME if editing else PAPER
+        if painting:
+            h.button(pixels.MOVE,tool_x+3*step_top,top,step_top-4,44,"Move layer",icons.TRANSFORM,
+                     h.STYLE_TOOL,edit_bg,edit_fg,14)
+            h.control_state(pixels.MOVE,idle and self.journal.writable() and self.studio.pixel_editable(index),editing)
+        else:
+            h.button(EDIT, tool_x+3*step_top, top, step_top-4, 44, "Edit", icons.EDIT_NODES, h.STYLE_TOOL, edit_bg, edit_fg, 14)
+            h.control_state(EDIT, idle, self.nodes.selected)
         h.button(ERASE, tool_x+4*step_top, top, step_top-4, 44,
                  "Cancel" if self.eraser.finishing else "Eraser",
                  icons.CANCEL if self.eraser.finishing else icons.ERASE, h.STYLE_TOOL, tool_bg, tool_fg, 14)
@@ -1447,6 +1454,10 @@ struct App(h.HostedApp):
             h.end()
             return keep_loading or selecting or exporting or self.pending_total > 0
         if painting:
+            if self.pixel.positioning:
+                self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),PANEL,PAPER)
+                h.end()
+                return keep_loading or exporting or self.pending_total > 0
             if self.pixel.panel:
                 self.pixel.controls(left,bottom,rail,idle,CHROME,PANEL,PAPER,ACCENT)
             if self.eraser.selected:
@@ -1516,16 +1527,27 @@ struct App(h.HostedApp):
         h.path_clip()
         return True
 
-    def paint_plane(self, index: Int, preview: Bool):
-        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,False)
+    def paint_plane(self, layer: Int, preview: Bool):
+        var index = self.studio.layers[layer].plane
+        var origin = self.studio.layers[layer].origin
+        if preview and self.pixel.dragging and layer == self.studio.current_layer:
+            origin = self.pixel.preview
+        var x = Float64(origin.x)
+        var y = Float64(origin.y)
+        var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,False)
         try:
-            self.studio.planes[index].visit_tiles(target,self.viewport.x0,self.viewport.y0,
-                                                 self.viewport.x1,self.viewport.y1,preview)
+            self.studio.planes[index].visit_tiles(target,self.viewport.x0-x,self.viewport.y0-y,
+                                                 self.viewport.x1-x,self.viewport.y1-y,preview)
         except:
             # A lookup on a key just enumerated in a read-only directory.
             assert False, "Pixel tile disappeared during drawing"
 
-    def paint_active_pixels(mut self, index: Int):
+    def paint_active_pixels(mut self, layer: Int):
+        if self.pixel.dragging:
+            # The retained image stays at its committed position until release.
+            self.paint_plane(layer,True)
+            return
+        var index = self.studio.layers[layer].plane
         # Only this layer uses the active image. Its count advances once per
         # update, independent of the lower and upper vector ordinals.
         var previous = self.pixel.cache_count if self.pixel.cache_epoch == self.layer_epoch else 0
@@ -1534,17 +1556,20 @@ struct App(h.HostedApp):
         var skip = h.begin_active_ink_layer(self.layer_epoch,count)
         if skip < 0:
             self.page.pop()
-            self.paint_plane(index,True)
+            self.paint_plane(layer,True)
             return
         if skip < count:
             self.page.push()
             if skip == 0:
-                self.paint_plane(index,True)
+                self.paint_plane(layer,True)
             else:
-                var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,True)
+                var origin = self.studio.layers[layer].origin
+                var x = Float64(origin.x)
+                var y = Float64(origin.y)
+                var target = PixelPresenter(self.page.x,self.page.y,self.page.scale,origin.x,origin.y,True)
                 try:
-                    var updated = self.studio.planes[index].visit_updates(target,self.viewport.x0,
-                        self.viewport.y0,self.viewport.x1,self.viewport.y1)
+                    var updated = self.studio.planes[index].visit_updates(target,self.viewport.x0-x,
+                        self.viewport.y0-y,self.viewport.x1-x,self.viewport.y1-y)
                     assert updated and skip == previous, "Unexpected pixel cache prefix"
                 except:
                     assert False, "Pixel tile disappeared during refresh"
@@ -1557,7 +1582,7 @@ struct App(h.HostedApp):
             self.pixel.cache_count = count
         else:
             # No image was published. Redraw directly and keep damage.
-            self.paint_plane(index,True)
+            self.paint_plane(layer,True)
 
     def paint_range(self, first: Int, stop: Int, var skip: Int,
                     limited: Bool = False, inside_group: Bool = False,
@@ -1587,7 +1612,7 @@ struct App(h.HostedApp):
                 h.begin_ink_group(layer.style.opacity,layer.style.mode)
             var clipped = self.push_boundary(self.studio.order.at(i),wire)
             if layer.plane >= 0:
-                self.paint_plane(layer.plane,not exporting)
+                self.paint_plane(self.studio.order.at(i),not exporting)
                 if clipped:
                     h.pop_clip()
                 if layer.style.grouped() and not inside_group:
@@ -2162,7 +2187,7 @@ struct App(h.HostedApp):
             self.invalidate_prefix()
         # A slow callback may include a missed frame. Keep the budget fixed.
         # A zero-delta startup tick still uses the small fixed point limit.
-        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0
+        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging
             or self.eraser.active or self.nodes.active or self.selection.active or self.camera.navigating)
         var quantum = INTERACTIVE_NS if self.interactive_paint else IDLE_NS
         self.paint_deadline = Int(perf_counter_ns()) + quantum if dt > 0 else 0
@@ -2227,7 +2252,7 @@ struct App(h.HostedApp):
         if separate and pixels:
             # The preview replaces committed tiles in place, including erasure.
             # Leave the lower and upper vector images intact throughout a stroke.
-            self.paint_active_pixels(self.studio.layers[active].plane)
+            self.paint_active_pixels(active)
         elif separate:
             self.cached_range(index, index+1, boundary, AUXILIARY_IMAGE, True, True)
         if tail:
@@ -2655,17 +2680,30 @@ struct App(h.HostedApp):
     def on_pixels(self) -> Bool:
         return self.studio.is_pixel(self.studio.current_layer)
 
+    def position_pixels(mut self, origin: PixelOrigin) raises:
+        if pixels.reposition(self.studio,self.journal,origin):
+            self.layer_epoch += 1
+            self.status = "Moxi Ink"
+
     def pixel_to(mut self, point: InkSample, end: Bool):
         try:
+            if self.pixel.dragging:
+                self.pixel.drag(self.studio.layers[self.studio.current_layer].origin,point)
+                if end:
+                    self.pixel.dragging = False
+                    var position = self.pixel.preview
+                    self.position_pixels(position)
+                return
             self.pixel.draw(self.studio,point)
             if end:
                 self.pixel.finish(self.studio,self.journal)
         except error:
+            self.pixel.dragging = False
             self.studio.cancel_pixels()
             self.status = String(error)
 
     def busy(self) -> Bool:
-        return (self.studio.pixel_target >= 0 or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
+        return (self.studio.pixel_target >= 0 or self.pixel.dragging or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
                 or self.nodes.active or self.selection.active or Bool(self.tracing) or self.choosing_match or Bool(self.matching) or Bool(self.transform_draft)
                 or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
@@ -2675,6 +2713,7 @@ struct App(h.HostedApp):
             self.layer_epoch += 1
 
     def cancel(mut self):
+        self.pixel.dragging = False
         self.studio.cancel_pixels()
         self.guides.cancel_point()
         self.close_stamps()
@@ -2766,6 +2805,9 @@ struct App(h.HostedApp):
                     return False
                 self.export_job.cancel()
                 self.raster.cancel()
+                if self.pixel.positioning and not inverted:
+                    self.pixel.start_move(self.studio.layers[self.studio.current_layer].origin,sample)
+                    return True
                 self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter)
                 return True
             except error:
@@ -3861,6 +3903,27 @@ struct App(h.HostedApp):
                 return
             if id == ERASE and self.studio.layers[self.studio.current_layer].style.alpha_locked:
                 return
+            if id == pixels.MOVE:
+                if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
+                    var next = not self.pixel.positioning
+                    self.pixel.close()
+                    self.pixel.positioning = next
+                    self.showing_layers = False
+                    self.eraser.selected = False
+                    self.status = "Moxi Ink"
+                return
+            if self.pixel.positioning and (id == pixels.RESET or id == pixels.CENTER):
+                if self.journal.writable():
+                    var origin = PixelOrigin(0,0)
+                    if id == pixels.CENTER:
+                        var plane = self.studio.layers[self.studio.current_layer].plane
+                        origin.x = (Int(self.page.width)-self.studio.planes[plane].width)//2
+                        origin.y = (Int(self.page.height)-self.studio.planes[plane].height)//2
+                    try:
+                        self.position_pixels(origin)
+                    except error:
+                        self.status = String(error)
+                return
             if id == pixels.SAMPLE and self.pixel.panel:
                 self.pixel.picking = not self.pixel.picking
                 self.status = "Moxi Ink"
@@ -3872,6 +3935,7 @@ struct App(h.HostedApp):
                 self.pixel.diameter = 1+Float64(h.clamp(x,0,1))*23
                 return
             if id == BRUSHES:
+                self.pixel.positioning = False
                 self.pixel.panel = not self.pixel.panel and not self.eraser.selected
                 self.pixel.picking = False
                 self.showing_layers = False
@@ -4367,11 +4431,11 @@ struct App(h.HostedApp):
                 _ = self.export_job.advance(self.studio)
 
     def dismissible(self) -> Bool:
-        return (self.file_menu or self.showing_layers or self.showing_brushes or self.pixel.panel
+        return (self.file_menu or self.showing_layers or self.showing_brushes or self.pixel.panel or self.pixel.positioning
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
     def shortcut(mut self, key: Int32):
-        if (self.studio.active or self.studio.pixel_target >= 0 or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
+        if (self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
             self.cancel()
             return
         if self.guides.armed() and key == shortcuts.KEY_ESCAPE:
@@ -4385,7 +4449,7 @@ struct App(h.HostedApp):
                 self.action(PEN_CANCEL, 0)
             elif self.file_menu:
                 self.file_menu = False
-            elif self.pixel.panel:
+            elif self.pixel.panel or self.pixel.positioning:
                 self.pixel.close()
             elif self.showing_layers or self.showing_brushes:
                 self.showing_layers = False
@@ -5525,7 +5589,7 @@ struct App(h.HostedApp):
             if kind == h.POINTER_CANCEL:
                 self.cancel()
             elif kind == h.TOUCH_UPDATE or kind == h.POINTER_MOVE or kind == h.TOUCH_END or kind == h.POINTER_UP:
-                if self.studio.pixel_target >= 0:
+                if self.studio.pixel_target >= 0 or self.pixel.dragging:
                     self.pixel_to(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 if self.guides.rulers.active:
@@ -5683,7 +5747,7 @@ struct App(h.HostedApp):
         if event.phase == h.INK_CANCEL:
             self.cancel()
             return
-        if self.studio.pixel_target >= 0:
+        if self.studio.pixel_target >= 0 or self.pixel.dragging:
             if event.phase == h.INK_UPDATE or event.phase == h.INK_END:
                 self.pixel_to(self.page.sample(Int(event.sample_id),event.x,event.y,event.pressure,event.timestamp),
                               event.phase == h.INK_END)

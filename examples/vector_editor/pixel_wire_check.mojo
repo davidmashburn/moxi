@@ -1,6 +1,6 @@
 """Replay mixed recovery and reject malformed spans before changing history."""
-from moxi.pixel_tiles import PixelPlane, TILE_BYTES
-from moxi_vector.studio import Studio, LayerStyle
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
+from moxi_vector.studio import Studio, LayerStyle, PixelOrigin
 from moxi_vector.ink import InkVertex
 from moxi_vector.archive import encode_archive
 from recovery import Recovery, UNDO_RECORD, REDO_RECORD, LAYER_RECORD
@@ -54,6 +54,63 @@ def check_edges() raises:
             for x in range(129):
                 assert restored.planes[0].sample(x,y) == book.planes[0].sample(x,y)
     assert not restored.planes[0].tile_count()
+
+
+def check_move() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,66,65))
+    cold.apply(book,pixel_wire.create(1,66,65))
+    var to = PixelOrigin(-MAX_SIDE,MAX_SIDE)
+    var data = pixel_wire.move(1,to)
+    assert len(data) == pixel_wire.MOVE_BYTES
+    for n in range(len(data)):
+        var short = data.copy()
+        while len(short) > n:
+            _ = short.pop()
+        refused(book,cold,short^)
+    for i in [1,2,6,10]:
+        var bad = data.copy()
+        bad[i] = 255
+        refused(book,cold,bad^)
+    var long = data.copy()
+    long.append(0)
+    refused(book,cold,long^)
+    refused(book,cold,pixel_wire.move(1,PixelOrigin(0,0)))
+    assert book.change_layer(1,LayerStyle(True,True,100))
+    refused(book,cold,data.copy())
+    assert book.change_layer(1,LayerStyle(False,False,100))
+    refused(book,cold,data.copy())
+    assert book.change_layer(1,LayerStyle(True,False,100,alpha_locked=True))
+    cold.apply(book,data.copy())
+    refused(book,cold,data^)
+    assert book.layers[1].origin == to and not book.pixel_bytes()
+    assert book.change_layer(1,LayerStyle(True,False,100))
+    preview(book)
+    assert book.commit_pixels()
+    var payload = book.pixel_bytes()
+    book.move_pixels(1,PixelOrigin(11,-8))
+    assert book.pixel_bytes() == payload
+    for _ in range(2):
+        book.undo()
+        assert book.layers[1].origin == to and book.planes[0].sample(65,64) == 0xABCDEFFF
+        book.undo()
+        assert book.layers[1].origin == to and not book.planes[0].sample(65,64)
+        book.undo()
+        book.undo()
+        assert book.layers[1].origin == PixelOrigin(0,0)
+        book.redo()
+        book.redo()
+        book.redo()
+        book.redo()
+        assert book.layers[1].origin == PixelOrigin(11,-8)
+        assert book.planes[0].sample(65,64) == 0xABCDEFFF
+    book.undo()
+    book.undo()
+    book.move_pixels(1,PixelOrigin(-3,17))
+    assert not book.can_redo() and not book.pixel_bytes()
+    book.undo()
+    assert book.layers[1].origin == to
 
 
 def check_place() raises:
@@ -178,6 +235,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_move()
     check_place()
     check_edges()
     var cold = Recovery()

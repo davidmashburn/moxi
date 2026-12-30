@@ -6,7 +6,7 @@ Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import Dict, List
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TILE_BYTES
-from moxi_vector.studio import Studio, MAX_LAYERS
+from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin
 from moxi_vector.archive import _put, _unsigned
 from ink_wire import MAX_RECORD_BYTES
 
@@ -15,6 +15,9 @@ comptime CREATE = UInt8(85)
 comptime PATCH = UInt8(86)
 comptime SNAPSHOT = UInt8(89)
 comptime PLACE = UInt8(90)
+comptime MOVE = UInt8(91)
+comptime ORIGIN_BYTES = 8
+comptime MOVE_BYTES = 3+ORIGIN_BYTES
 comptime PLACE_HEADER = 15
 comptime TILES_PER_BLOCK = 8
 # The layer id in a mixed prefix and the flags in a style command
@@ -27,6 +30,34 @@ comptime TILE_HEADER = 6
 comptime RUN_HEADER = 4
 comptime REPEATED = 1 << 15
 comptime SAMPLES = TILE_SIDE*TILE_SIDE
+
+
+def append_origin(mut data: List[UInt8], origin: PixelOrigin) raises:
+    if not origin.valid():
+        raise Error("Invalid layer origin")
+    _put(data,UInt64(origin.x+MAX_SIDE),4)
+    _put(data,UInt64(origin.y+MAX_SIDE),4)
+
+
+def read_origin(data: List[UInt8], start: Int) raises -> PixelOrigin:
+    if start < 0 or start > len(data)-ORIGIN_BYTES:
+        raise Error("Truncated layer origin")
+    var origin = PixelOrigin(Int(_unsigned(data,start,4))-MAX_SIDE,
+                             Int(_unsigned(data,start+4,4))-MAX_SIDE)
+    if not origin.valid():
+        raise Error("Invalid layer origin")
+    return origin
+
+
+def move(layer: Int, origin: PixelOrigin) raises -> List[UInt8]:
+    if not 0 < layer < MAX_LAYERS:
+        raise Error("Invalid pixel layer index")
+    var data = List[UInt8](capacity=MOVE_BYTES)
+    data.append(MOVE)
+    data.append(SRGB8_V1)
+    data.append(UInt8(layer))
+    append_origin(data,origin)
+    return data^
 
 
 def create(layer: Int, width: Int, height: Int) raises -> List[UInt8]:
@@ -227,6 +258,11 @@ def decode(mut book: Studio, data: List[UInt8]) raises:
     if not HEADER <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
         raise Error("Invalid pixel record")
     var layer = Int(data[2])
+    if data[0] == MOVE:
+        if len(data) != MOVE_BYTES:
+            raise Error("Invalid pixel layer move")
+        book.move_pixels(layer,read_origin(data,3))
+        return
     if data[0] == PLACE:
         _read_image(book,data,layer)
         return
