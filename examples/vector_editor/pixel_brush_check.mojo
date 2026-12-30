@@ -1,9 +1,51 @@
 """Exercise pressure, off-page clipping, gesture coverage and undo."""
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 
 
+def cloning() raises:
+    var plane = PixelPlane(132,3,20*TILE_BYTES)
+    plane.begin()
+    for x in range(132):
+        plane.put(x,0,UInt32(x) << 24 | UInt32(0x1234FF))
+    plane.put(0,1,0xFF000080)
+    plane.put(1,1,0x11223300)
+    plane.put(65,2,0x0000FF40)
+    assert plane.commit()
+    # The destination covers most of the source. Every sample must use
+    # the original strip, including after crossing two tile boundaries.
+    var brush = PixelBrush.clone(1,255,-3,0)
+    plane.begin()
+    brush.draw(plane,0.5,0.5)
+    brush.draw(plane,131.5,0.5)
+    brush.draw(plane,0.5,0.5)
+    for x in range(132):
+        var from_x = x if x < 3 else x-3
+        assert plane.sample(x,0) == plane.sample(from_x,0,False)
+    assert plane.commit() and plane.undo()
+    plane.begin(selection=PixelMarquee(65.5,2,67,3,False,False))
+    brush = PixelBrush.clone(1,128,-65,-1)
+    brush.draw(plane,65.5,2.5)
+    brush.draw(plane,66.5,2.5)
+    brush.draw(plane,65.5,2.5)
+    assert plane.sample(65,2) == 0x5D00A258
+    assert not plane.sample(66,2)
+    plane.cancel()
+    assert plane.can_redo() and plane.sample(65,2) == 0x0000FF40
+    plane.begin(alpha_locked=True)
+    brush = PixelBrush.clone(1,128,-65,-1)
+    brush.draw(plane,65.5,2.5)
+    assert plane.commit() and plane.sample(65,2) == 0x4000BF40
+    assert plane.undo() and plane.sample(65,2) == 0x0000FF40
+    plane.begin()
+    brush = PixelBrush.clone(1,255,1,0)
+    brush.draw(plane,0.5,1.5)
+    assert not plane.pending_count() and not plane.commit() and plane.can_redo()
+
+
 def main() raises:
+    cloning()
     var a = PixelPlane(150,85,16*TILE_BYTES)
     var b = PixelPlane(150,85,16*TILE_BYTES)
     var brush = PixelBrush.start(20,0xAABBCC80)

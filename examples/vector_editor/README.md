@@ -59,6 +59,19 @@ Set the fill opacity with the slider beside the swatches. Choose **Cancel
 fill** or press Escape during processing to undo the preview. A finished
 fill takes one Undo. Touch **Fill** again to return to the brush.
 
+Choose **Pixel brush → Clone** and tap a source point on the active layer.
+Paint elsewhere to copy pixels from around the crosshair. By default each
+stroke restarts at the source. Turn on **Aligned** to keep the same offset
+from the first stroke that changes pixels. A canceled or empty stroke
+leaves the offset unset. **Source** lets you pick another point.
+Tap **Clone** again to return to painting.
+
+The brush reads the layer as it was at the start of each stroke, even
+where the stroke overlaps the source. Transparent or out-of-bounds samples
+leave the destination alone. Pressure changes the brush size. Opacity and
+the selection affect the destination, so you can sample outside a selection
+and paint inside it.
+
 Choose **Pixel brush → Adjust** to preview a change on the active layer.
 With no selection, the preview covers the whole layer. **Brightness** moves
 colors toward black or white. **Contrast** adjusts their distance from

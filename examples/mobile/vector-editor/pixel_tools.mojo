@@ -4,6 +4,7 @@ from std.time import perf_counter_ns
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_flood import PixelFlood
 from std.math import ceil, floor
+from moxi import tool_icons as icons
 from moxi import app_host as h
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_brush import PixelBrush
@@ -35,6 +36,9 @@ comptime APPLY_ADJUST = 917
 comptime STRENGTH = 918
 comptime EFFECT = 919
 comptime ADJUST_TILES = 2
+comptime CLONE = 924
+comptime SOURCE = 925
+comptime ALIGNED = 926
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
 comptime FILL_ROWS = 128
@@ -82,12 +86,14 @@ def _shift(start: Int, delta: Float64) -> Int:
     return max(-MAX_SIDE,min(MAX_SIDE,start+Int(floor(delta+0.5))))
 
 
-def _publish(mut book: Studio, mut journal: Recovery, var record: List[UInt8]) raises:
+def _publish(mut book: Studio, mut journal: Recovery, var record: List[UInt8]) raises -> Bool:
     if not len(record) or not journal.admit(len(record)):
         book.cancel_pixels()
-        return
-    if book.commit_pixels():
-        journal.write(record^)
+        return False
+    if not book.commit_pixels():
+        return False
+    journal.write(record^)
+    return True
 
 
 def adjustment_label(kind: Int) -> String:
@@ -169,7 +175,7 @@ struct PixelJob(Movable):
             if self.writer:
                 if self.writer.value().advance(book,ENCODE_TILES):
                     var record = self.writer.value().finish(book)
-                    _publish(book,journal,record^)
+                    _ = _publish(book,journal,record^)
                     return True
             elif self.effect:
                 if self.effect.value().advance(book.planes[plane],ADJUST_TILES):
@@ -275,7 +281,69 @@ struct MarqueeTool(ImplicitlyCopyable):
             h.control_state(id,idle and (id <= SELECT_OVAL or self.region.active()),selected)
 
 
+struct CloneTool(ImplicitlyCopyable):
+    """Source point and aligned offset in page pixels on the active layer."""
+    var active: Bool
+    var choosing: Bool
+    var aligned: Bool
+    var registered: Bool
+    var source_x: Int
+    var source_y: Int
+    var dx: Int
+    var dy: Int
+    var marker_x: Int
+    var marker_y: Int
+
+    def __init__(out self, active: Bool = False):
+        self.active = active
+        self.choosing = active
+        self.aligned = False
+        self.registered = False
+        self.source_x = 0
+        self.source_y = 0
+        self.dx = 0
+        self.dy = 0
+        self.marker_x = 0
+        self.marker_y = 0
+
+    def pick(mut self, book: Studio, point: InkSample) -> Bool:
+        ref layer = book.layers[book.current_layer]
+        var x = Int(floor(point.x))
+        var y = Int(floor(point.y))
+        if not book.planes[layer.plane].contains(x-layer.origin.x,y-layer.origin.y):
+            return False
+        self.source_x = x
+        self.source_y = y
+        self.choosing = False
+        self.registered = False
+        return True
+
+    def start(self, point: InkSample, diameter: Float64, opacity: Int) -> PixelBrush:
+        var dx = self.dx if self.registered else self.source_x-Int(floor(point.x))
+        var dy = self.dy if self.registered else self.source_y-Int(floor(point.y))
+        return PixelBrush.clone(diameter,UInt8(opacity),dx,dy)
+
+    def accept(mut self, stroke: PixelBrush):
+        if self.aligned and stroke.cloning:
+            self.registered = True
+            self.dx = stroke.offset_x
+            self.dy = stroke.offset_y
+
+    def overlay(self, x: Float32, y: Float32, scale: Float32, live: Bool, light: UInt32, dark: UInt32):
+        if not self.active or self.choosing:
+            return
+        var px = x+(Float32(self.marker_x if live else self.source_x)+0.5)*scale
+        var py = y+(Float32(self.marker_y if live else self.source_y)+0.5)*scale
+        for i in range(2):
+            var width = Float32(3 if i == 0 else 1)
+            var color = dark if i == 0 else light
+            h.stroke_ellipse(px-8,py-8,16,16,width,color)
+            h.line(px-12,py,px+12,py,width,color)
+            h.line(px,py-12,px,py+12,width,color)
+
+
 struct PixelTools(Movable):
+    var clone: CloneTool
     var marquee: MarqueeTool
     var cache_epoch: UInt64
     var cache_count: Int
@@ -294,6 +362,7 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.clone = CloneTool()
         self.marquee = MarqueeTool()
         self.cache_epoch = 0
         self.cache_count = 0
@@ -319,6 +388,7 @@ struct PixelTools(Movable):
         book.cancel_pixels()
 
     def close(mut self):
+        self.clone = CloneTool()
         self.marquee.armed = NO_MARQUEE
         self.bucket = False
         self.positioning = False
@@ -355,14 +425,26 @@ struct PixelTools(Movable):
             return
         h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
         self.marquee.controls(left,bottom-94,rail,idle,chrome,panel,paper,accent)
-        h.button(SAMPLE,left,bottom-44,104,44,"Cancel" if self.picking else "Sample pixel","",
-                 h.STYLE_TOOL,accent if self.picking else panel,chrome if self.picking else paper,14)
-        h.control_state(SAMPLE,idle,self.picking)
-        h.button(FILL,left+108,bottom-44,48,44,"Fill","",h.STYLE_TOOL,
-                 accent if self.bucket else panel,chrome if self.bucket else paper,14)
-        h.control_state(FILL,idle,self.bucket)
-        h.button(ADJUST,left+160,bottom-44,64,44,"Adjust","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(ADJUST,idle and editable,False)
+        if self.clone.active:
+            h.button(SOURCE,left,bottom-44,74,44,"Source","",h.STYLE_TOOL,
+                     accent if self.clone.choosing else panel,chrome if self.clone.choosing else paper,14)
+            h.control_state(SOURCE,idle,self.clone.choosing)
+            h.button(ALIGNED,left+78,bottom-44,76,44,"Aligned","",h.STYLE_TOOL,
+                     accent if self.clone.aligned else panel,chrome if self.clone.aligned else paper,14)
+            h.control_state(ALIGNED,idle,self.clone.aligned)
+        else:
+            var icon = icons.CANCEL if self.picking else icons.SAMPLE_COLOR
+            h.button(SAMPLE,left,bottom-44,44,44,"Cancel" if self.picking else "Sample pixel",icon,
+                     h.STYLE_TOOL,accent if self.picking else panel,chrome if self.picking else paper,14)
+            h.control_state(SAMPLE,idle,self.picking)
+            h.button(FILL,left+48,bottom-44,44,44,"Fill","",h.STYLE_TOOL,
+                     accent if self.bucket else panel,chrome if self.bucket else paper,14)
+            h.control_state(FILL,idle,self.bucket)
+            h.button(ADJUST,left+96,bottom-44,60,44,"Adjust","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(ADJUST,idle and editable,False)
+        h.button(CLONE,left+160,bottom-44,64,44,"Clone","",h.STYLE_TOOL,
+                 accent if self.clone.active else panel,chrome if self.clone.active else paper,14)
+        h.control_state(CLONE,idle and editable,self.clone.active)
         var start = Float32(232)
         if rail >= 380:
             var label = String(self.threshold) if self.bucket else String((self.alpha*100+127)//255,"%")
@@ -398,8 +480,11 @@ struct PixelTools(Movable):
         if self.bucket and not erase:
             self.choosing_seed = True
             return
-        self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
-                                       (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase)
+        if self.clone.active and not erase:
+            self.stroke = self.clone.start(point,self.diameter,self.alpha)
+        else:
+            self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
+                                           (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase)
         self.draw(book,point)
 
     def draw(mut self, mut book: Studio, point: InkSample) raises:
@@ -407,7 +492,12 @@ struct PixelTools(Movable):
         var origin = book.layers[book.pixel_target].origin
         self.stroke.draw(book.planes[plane],point.x-Float64(origin.x),point.y-Float64(origin.y),point.pressure)
 
-    def finish(self, mut book: Studio, mut journal: Recovery) raises:
+        if self.stroke.cloning:
+            self.clone.marker_x = Int(floor(point.x))+self.stroke.offset_x
+            self.clone.marker_y = Int(floor(point.y))+self.stroke.offset_y
+
+    def finish(mut self, mut book: Studio, mut journal: Recovery) raises:
         # Encode before publishing so an oversize stroke leaves redo intact.
         var record = pixel_wire.encode(book)
-        _publish(book,journal,record^)
+        if _publish(book,journal,record^):
+            self.clone.accept(self.stroke)
