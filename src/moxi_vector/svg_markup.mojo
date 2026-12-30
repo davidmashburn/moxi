@@ -1,5 +1,8 @@
 """Streaming lexical subset for ordinary SVG. No DTD, entity or resource handling."""
 from .drawing_svg import DrawingSvgSource, DrawingSvgLimits, _Reader
+from .svg_png import PngData
+from moxi.pixel_tiles import PixelPlane
+from moxi.png import read_png
 from .svg_import import SVG_IMPORT_MAX_PATH_BYTES
 
 comptime SVG_INPUT_BYTES = 32*1024*1024
@@ -37,8 +40,10 @@ struct Attributes(Movable):
 struct Markup[R: DrawingSvgSource](Movable):
     var stream: _Reader[Self.R]
     var c: Int
+    var picture: Optional[PixelPlane]
 
     def __init__(out self, var source: Self.R) raises:
+        self.picture = None
         self.stream = _Reader[Self.R](source^,DrawingSvgLimits(max_file_bytes=SVG_INPUT_BYTES))
         self.c = self.stream.next()
         if self.c == 239:
@@ -82,7 +87,7 @@ struct Markup[R: DrawingSvgSource](Movable):
             self.advance()
         return String(from_utf8=data[:])
 
-    def attributes(mut self, declaration: Bool = False) raises -> Attributes:
+    def attributes(mut self, declaration: Bool = False, pixel_budget: Int = -1) raises -> Attributes:
         var result = Attributes()
         while self.space() and _start(self.c):
             var key = self.name()
@@ -95,6 +100,19 @@ struct Markup[R: DrawingSvgSource](Movable):
             if quote != 34 and quote != 39:
                 raise Error("Expected quoted attribute")
             self.advance()
+            if pixel_budget >= 0 and (key == "href" or key.endswith(":href")):
+                if self.picture:
+                    raise Error("Ambiguous SVG image reference")
+                for byte in String("data:image/png;base64").as_bytes():
+                    self.take(Int(byte))
+                if self.c != 44:
+                    raise Error("Expected inline SVG image data")
+                # The PNG reader consumes the closing quote before returning.
+                self.picture = read_png(PngData(self.stream,quote),pixel_budget)
+                self.advance()
+                result.keys.append(key^)
+                result.values.append(String())
+                continue
             var geometry = not declaration and (key == "d" or key == "points")
             var limit = SVG_IMPORT_MAX_PATH_BYTES if geometry else 4096
             var data = List[UInt8]()

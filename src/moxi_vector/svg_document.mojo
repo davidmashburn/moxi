@@ -15,10 +15,11 @@ from .parallel import JoinStyle
 from .stroke_style import expand_uniform, CapStyle
 from .bezier import BezierPath
 from .dashes import DashGuide
-from .svg_style import PaintAlpha, Presentation
+from .svg_style import PaintAlpha, Presentation, _opacity
+from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES, MAX_SIDE
 from .svg_import import SvgImportTransform, import_svg_path
 from moxi.compositing import BlendMode
-from .studio import MAX_PATH_KNOTS, Layer, LayerStyle, MAX_LAYERS
+from .studio import MAX_PATH_KNOTS, PIXEL_BUDGET, PixelOrigin, Layer, LayerStyle, MAX_LAYERS
 from std.math import abs
 
 comptime _SVG = "http://www.w3.org/2000/svg"
@@ -31,6 +32,7 @@ comptime _DC = "http://purl.org/dc/elements/1.1/"
 
 
 struct _Content:
+    comptime IMAGE = -4
     comptime TEMPLATE_GROUP = -3
     comptime USE = -2
     comptime TEMPLATE = -1
@@ -59,6 +61,13 @@ struct _Frame(Copyable):
     var isolated: Bool
 
 
+def _percent(opacity: Float64) raises -> Int:
+    var percent = Int(100*opacity+0.5)
+    if not 1 <= percent <= 100 or abs(opacity*100-Float64(percent)) > 1e-10:
+        raise Error("Unrepresentable SVG layer opacity")
+    return percent
+
+
 struct _Layers(Movable):
     # A run of free artwork resumes in a fresh layer after an explicit group.
     # A compositing group must stay intact, even around nested editor labels.
@@ -68,9 +77,7 @@ struct _Layers(Movable):
         self.last_owner = -2
 
     def begin(mut self, mut doc: DrawingSvgDocument, owner: Int, opacity: Float64, mode: BlendMode = BlendMode.NORMAL) raises:
-        var percent = Int(100*opacity+0.5)
-        if not 1 <= percent <= 100 or abs(opacity*100-Float64(percent)) > 1e-10:
-            raise Error("Unrepresentable SVG group opacity")
+        var percent = _percent(opacity)
         var index = len(doc.studio.layers)
         if index >= MAX_LAYERS:
             raise Error("SVG layer limit")
@@ -169,6 +176,8 @@ def _content(parent: Int, depth: Int, uri: String, name: String) raises -> Int:
         return _Content.TEXT
     if name == "metadata" and depth == 1:
         return _Content.METADATA
+    if parent == _Content.GROUP and name == "image":
+        return _Content.IMAGE
     if name == "use":
         return _Content.USE
     if name == "defs":
@@ -179,6 +188,50 @@ def _content(parent: Int, depth: Int, uri: String, name: String) raises -> Int:
             or name == "polygon" or name == "polyline" or name == "line"):
         return _Content.SHAPE
     raise Error("Unsupported ordinary SVG element")
+
+
+def _place_image(mut doc: DrawingSvgDocument, mut layers: _Layers, frame: _Frame,
+                 ns: _Namespaces, a: Attributes, var plane: PixelPlane) raises:
+    for key in a.keys:
+        if (key == "xmlns" or key.startswith("xmlns:") or key == "id" or key == "href"
+                or key == "x" or key == "y" or key == "width" or key == "height"
+                or key == "transform" or key == "opacity" or key == "preserveAspectRatio"):
+            continue
+        if not key.endswith(":href") or ns.resolve(key)[0] != _XLINK:
+            raise Error("Unsupported SVG image attribute")
+    var m = frame.matrix
+    if a.index("transform") >= 0:
+        m = transform(m,a.get("transform"))
+    var aspect = String(a.get("preserveAspectRatio","none").strip())
+    if (m.a != 1 or m.b != 0 or m.c != 0 or m.d != 1
+            or (aspect != "none" and aspect != "xMidYMid" and aspect != "xMidYMid meet")
+            or length_value(String(a.get("width").strip())) != Float64(plane.width)
+            or length_value(String(a.get("height").strip())) != Float64(plane.height)):
+        raise Error("Expected natural SVG image dimensions")
+    var x = m.e+length_value(String(a.get("x","0").strip()))
+    var y = m.f+length_value(String(a.get("y","0").strip()))
+    if (not (abs(x) <= Float64(MAX_SIDE) and abs(y) <= Float64(MAX_SIDE))
+            or Float64(Int(x)) != x or Float64(Int(y)) != y):
+        raise Error("Expected integer SVG image placement")
+    var opacity = _opacity(String(a.get("opacity","1").strip()))
+    # A single image may occupy its parent layer. Never split an isolated
+    # group or silently drop a clip when vectors and images interleave.
+    ref book = doc.studio
+    if (layers.last_owner != frame.owner or book.layers[book.current_layer].paint_count()
+            or book.layers[book.current_layer].boundary.count()):
+        if frame.isolated:
+            raise Error("Unsupported SVG image composition")
+        layers.begin(doc,frame.owner,opacity)
+    elif opacity != 1:
+        if frame.isolated:
+            raise Error("Nested SVG image opacity")
+        book.layers[book.current_layer].style.opacity = _percent(opacity)
+    plane.adopt_initial(book.pixel_budget)
+    book.layers[book.current_layer].plane = book.pixel_count
+    book.layers[book.current_layer].origin = PixelOrigin(Int(x),Int(y))
+    book.planes.append(plane^)
+    book.pixel_count += 1
+    layers.last_owner = -2
 
 
 def _gradient_attributes(ns: _Namespaces, a: Attributes) raises -> Attributes:
@@ -253,6 +306,9 @@ def _enter(mut doc: DrawingSvgDocument, stack: List[_Frame], mut ns: _Namespaces
     var mode = _content(parent,depth,uri,name)
     if parent == _Content.USE and not instance:
         raise Error("Unexpected SVG use content")
+    if mode == _Content.IMAGE:
+        defs.register_id(a)
+        return _Frame(tag,scope,mode,style,m,stops,owner,isolated)
     if mode != _Content.GRADIENT and mode != _Content.USE:
         for attr in a.keys:
             if attr == "href" or attr.endswith(":href"):
@@ -340,6 +396,8 @@ def _enter(mut doc: DrawingSvgDocument, stack: List[_Frame], mut ns: _Namespaces
     if mode == _Content.SILHOUETTE:
         clips.shape(primitive(name,a),m,style.clip_even_odd)
     if mode == _Content.SHAPE:
+        if isolated and owner != layers.last_owner:
+            raise Error("Cannot split SVG compositing group after image")
         if len(doc.studio.marks) >= 100000:
             raise Error("SVG object cap")
         var paint = style.resolve(m,precision)
@@ -399,8 +457,19 @@ def _enter(mut doc: DrawingSvgDocument, stack: List[_Frame], mut ns: _Namespaces
 
 
 def read_ordinary[R: DrawingSvgSource](var source: R, precision: PaintAlpha = PaintAlpha.EXACT) raises -> DrawingSvgDocument:
+    return _read(source^,precision,0)
+
+
+def read_artwork[R: DrawingSvgSource](var source: R, precision: PaintAlpha = PaintAlpha.EXACT,
+                                      max_decoded_bytes: Int = PIXEL_BUDGET) raises -> DrawingSvgDocument:
+    """Accept natural-size PNG data images as well as ordinary vector content."""
+    return _read(source^,precision,max_decoded_bytes)
+
+
+def _read[R: DrawingSvgSource](var source: R, precision: PaintAlpha, max_decoded_bytes: Int) raises -> DrawingSvgDocument:
     var p = Markup(source^)
     var doc = DrawingSvgDocument()
+    var remaining = min(max_decoded_bytes,doc.studio.pixel_budget)
     doc.studio.layers.clear()
     var dash_samples = 0
     var comparisons = 16*PAIR_LIMIT
@@ -452,9 +521,22 @@ def read_ordinary[R: DrawingSvgSource](var source: R, precision: PaintAlpha = Pa
             raise Error("Extra SVG root or structural limit")
         nodes += 1
         var tag = p.name()
-        var attrs = p.attributes()
+        var image = remaining > 0 and (tag == "image" or tag.endswith(":image"))
+        var attrs = p.attributes(pixel_budget=remaining if image else -1)
         var frame = _enter(doc,stack,ns,tag,attrs,defs,clips,layers,dash_samples,comparisons,precision)
-        if frame.content == _Content.USE:
+        if frame.content == _Content.IMAGE:
+            if not p.picture:
+                raise Error("Expected inline SVG image")
+            templates.invalidate()
+            var plane = p.picture.take()
+            # Charge the full decoded footprint even for transparent images.
+            var across = (plane.width+TILE_SIDE-1)//TILE_SIDE
+            var down = (plane.height+TILE_SIDE-1)//TILE_SIDE
+            remaining -= across*down*TILE_BYTES
+            _place_image(doc,layers,frame,ns,attrs,plane^)
+        elif p.picture:
+            raise Error("Unexpected embedded SVG image")
+        elif frame.content == _Content.USE:
             templates.invalidate()
             var index = attrs.index("href")
             for i in range(len(attrs.keys)):
@@ -507,7 +589,7 @@ def read_ordinary[R: DrawingSvgSource](var source: R, precision: PaintAlpha = Pa
         else:
             stack.append(frame^)
         p.take(62)
-    if len(stack) or not len(doc.studio.marks):
+    if len(stack) or (not len(doc.studio.marks) and not doc.studio.has_pixels()):
         raise Error("Incomplete or empty SVG")
     # An arc can meet the error bound at its placement scale but fail in
     # definition space. Validate there only when no instance was painted.
