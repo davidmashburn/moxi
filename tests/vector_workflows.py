@@ -2438,6 +2438,15 @@ def exercise(page, args):
     drag(181,290,420,290)
     expect_red((256,290,190,204),(256,292,133,139),(256,296,32,32))
     nib_value("Brush diameter",1)
+    # Preview the broad soft tip before committing anything. Cancellation
+    # restores both the vector backdrop and untouched empty pixel tiles.
+    page.mouse.move(180,395)
+    page.mouse.down()
+    page.mouse.move(410,395,steps=6)
+    expect_red((256,395,208,210),(384,395,208,210),(256,332,121,126))
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect_red((256,395,32,32),(384,395,32,32),(256,332,32,32))
     page.set_viewport_size(dict(width=360,height=700))
     page.wait_for_function("document.querySelector('canvas').width===360")
     capture("pixel-hardness-compact")

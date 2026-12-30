@@ -1,4 +1,5 @@
 """Exercise pressure, off-page clipping, gesture coverage and undo."""
+from std.math import sqrt
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
@@ -94,7 +95,50 @@ def tips() raises:
         assert failed and not plane.commit()
 
 
+def broad_rows() raises:
+    # Compare repeated wider dabs to scalar paint, including the switch
+    # from a narrow tip and the last partial tile row and column.
+    var plane = PixelPlane(139,67,20*TILE_BYTES)
+    var scalar = PixelPlane(139,67,20*TILE_BYTES)
+    plane.begin()
+    scalar.begin()
+    for y in range(67):
+        for x in range(139):
+            var original = UInt32(0x17459100) | UInt32((3*x+y)%256)
+            plane.put(x,y,original)
+            scalar.put(x,y,original)
+    assert plane.commit() and scalar.commit()
+    var selection = PixelMarquee(3.25,2,138.5,68,True,False,4)
+    for locked in [False,True]:
+        for erase in [False,True]:
+            plane.begin(alpha_locked=locked,selection=selection)
+            scalar.begin(alpha_locked=locked,selection=selection)
+            var brush = PixelBrush.start(256,0xB048107F,erase,hardness=0)
+            for radius in [8,32,112,128,112]:
+                brush.draw(plane,64.5,64.5,Float64(radius)/128)
+                for y in range(67):
+                    for x in range(139):
+                        var dx = Float64(x-64)
+                        var dy = Float64(y-64)
+                        var edge = Float64(radius)+0.5-sqrt(dx*dx+dy*dy)
+                        var weight = UInt8(max(0.0,edge)*255/128.5+0.5)
+                        scalar.paint(x,y,0xB048107F,weight,erase,once=True)
+                        assert plane.sample(x,y) == scalar.sample(x,y)
+                assert plane.payload_bytes() == scalar.payload_bytes()
+            plane.cancel()
+            scalar.cancel()
+    var limited = PixelPlane(65,2,2*TILE_BYTES)
+    limited.begin()
+    var pencil = PixelBrush.start(96,0xFFFFFFFF,pencil=True)
+    try:
+        pencil.draw(limited,32,1)
+        assert False
+    except:
+        assert not limited.commit() and limited.payload_bytes() == 0
+
+
 def main() raises:
+    broad_rows()
     tips()
     cloning()
     var a = PixelPlane(150,85,16*TILE_BYTES)
