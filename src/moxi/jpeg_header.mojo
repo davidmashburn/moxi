@@ -1,6 +1,6 @@
-"""Baseline JPEG marker and table parsing (ITU-T T.81, Annexes B and C).
+"""JPEG marker and table parsing (ITU-T T.81, Annexes B and C).
 
-One interleaved YCbCr scan or one grayscale scan. A marker segment holds
+Baseline or progressive YCbCr and grayscale. A marker segment holds
 at most 65533 bytes. Never allocate image storage from an unchecked size.
 """
 from .image_stream import ImageSource, ImageStream, MAX_IMAGE_SIDE
@@ -8,6 +8,9 @@ from .srgb_profile import is_srgb_profile
 from .pixel_tiles import TILE_BYTES, TILE_SIDE
 
 comptime _SOF = 0xC0
+comptime _SOF2 = 0xC2
+comptime RESTART = 0xD0
+comptime END = 0xD9
 comptime _DHT = 0xC4
 comptime _SOI = 0xD8
 comptime _SOS = 0xDA
@@ -22,7 +25,8 @@ comptime _MAX_SEGMENTS = 65536
 comptime _ORIENTATION = 0x112
 comptime _EXIF_IFD = 0x8769
 comptime _COLOR_SPACE = 0xA001
-comptime AC_BASE = 2
+comptime AC_BASE = 4
+comptime MAX_SCANS = 64
 
 
 def is_jpeg(prefix: Span[UInt8, _]) -> Bool:
@@ -114,12 +118,14 @@ struct Codes(Movable):
     var bias: List[Int]
     var symbols: List[UInt8]
     var prefix: List[UInt16]
+    var uses_eob_runs: Bool
 
     def __init__(out self):
         self.limit = List[Int](length=16,fill=0)
         self.bias = List[Int](length=16,fill=0)
         self.symbols = List[UInt8]()
         self.prefix = List[UInt16]()
+        self.uses_eob_runs = False
 
     def prepare(mut self):
         # Build only the final definitions at scan time. Each entry holds
@@ -155,8 +161,10 @@ struct Codes(Movable):
         self.symbols = List[UInt8](capacity=total)
         for i in range(pos,pos+total):
             var b = data[i]
-            if (not ac and b > 11) or (ac and ((b & 15) > 10 or (not (b & 15) and b != 0 and b != 240))):
+            if (not ac and b > 11) or (ac and (b & 15) > 10):
                 raise Error("Unsupported JPEG coefficient size")
+            if ac and not (b & 15) and b != 0 and b != 240:
+                self.uses_eob_runs = True
             self.symbols.append(b)
         return pos+total
 
@@ -175,6 +183,14 @@ struct Frame(Movable):
     var ac: List[Int]
     var scales: List[Int]
     var tables: List[Codes]
+    var progressive: Bool
+    var channels: List[Int]
+    var first: Int
+    var last: Int
+    var high: Int
+    var low: Int
+    var _segments: Int
+    var _scans: Int
 
     def __init__(out self):
         self.width = 0
@@ -186,11 +202,19 @@ struct Frame(Movable):
         self.interval = 0
         self.ids = List[Int]()
         self.quant = List[Int]()
-        self.dc = List[Int]()
-        self.ac = List[Int]()
+        self.dc = List[Int](length=3,fill=0)
+        self.ac = List[Int](length=3,fill=0)
+        self.progressive = False
+        self.channels = List[Int]()
+        self.first = 0
+        self.last = 0
+        self.high = 0
+        self.low = 0
+        self._segments = 0
+        self._scans = 0
         self.scales = List[Int](length=256,fill=0)
         self.tables = List[Codes]()
-        for _ in range(4):
+        for _ in range(2*AC_BASE):
             self.tables.append(Codes())
 
     def _frame(mut self, data: List[UInt8], budget: Int) raises:
@@ -236,21 +260,71 @@ struct Frame(Movable):
                     or not len(self.tables[dc].symbols) or not len(self.tables[ac].symbols)
                     or not self.scales[self.quant[c]]):
                 raise Error("Invalid JPEG scan tables")
-            self.dc.append(dc)
-            self.ac.append(ac)
+            self.dc[c] = dc
+            self.ac[c] = ac
         for i in range(len(self.tables)):
             if len(self.tables[i].symbols):
+                if i%AC_BASE >= 2 or self.tables[i].uses_eob_runs:
+                    raise Error("Non-baseline JPEG Huffman table")
                 self.tables[i].prepare()
+
+    def _progressive_scan(mut self, data: List[UInt8]) raises:
+        if len(data) < 6:
+            raise Error("Short JPEG scan")
+        var n = Int(data[0])
+        if not 1 <= n <= self.components or len(data) != 4+2*n or self._scans >= MAX_SCANS:
+            raise Error("Invalid progressive JPEG scan count")
+        self._scans += 1
+        self.first = Int(data[1+2*n])
+        self.last = Int(data[2+2*n])
+        self.high = Int(data[3+2*n]) >> 4
+        self.low = Int(data[3+2*n]) & 15
+        if (not self.first <= self.last <= 63 or (not self.first and self.last)
+                or (self.first and n != 1) or self.low > 13 or self.high > 13
+                or (self.high and self.high != self.low+1)):
+            raise Error("Invalid progressive JPEG band")
+        self.channels.clear()
+        for i in range(n):
+            var id = Int(data[1+2*i])
+            var c = 0
+            while c < self.components and self.ids[c] != id:
+                c += 1
+            if c == self.components or c in self.channels or not self.scales[self.quant[c]]:
+                raise Error("Invalid progressive JPEG component")
+            self.channels.append(c)
+            var code = Int(data[2+2*i])
+            var dc = code >> 4
+            var ac = code & 15
+            if dc >= AC_BASE or ac >= AC_BASE or (dc and self.first) or (ac and not self.first):
+                raise Error("Invalid progressive JPEG table selector")
+            self.dc[c] = dc
+            self.ac[c] = AC_BASE+ac
+            if self.first or not self.high:
+                var index = self.ac[c] if self.first else dc
+                if not len(self.tables[index].symbols):
+                    raise Error("Missing progressive JPEG Huffman table")
+                self.tables[index].prepare()
 
     def header[R: ImageSource](mut self, mut input: ImageStream[R], budget: Int) raises:
         if input.word() != 0xFFD8:
             raise Error("Missing JPEG signature")
+        if not self.next_scan(input,budget):
+            raise Error("Missing JPEG scan")
+
+    def next_scan[R: ImageSource](mut self, mut input: ImageStream[R], budget: Int) raises -> Bool:
+        var initial = not self.width
         var exif = False
         var profile = False
         var adobe = False
-        for _ in range(_MAX_SEGMENTS):
+        while self._segments < _MAX_SEGMENTS:
+            self._segments += 1
             var kind = marker(input)
-            if (kind != _SOF and kind != _SOS and kind != _DQT and kind != _DHT
+            if not initial:
+                if kind == END:
+                    return False
+                if kind != _SOS and kind != _DHT and kind != _DRI and kind != _COM:
+                    raise Error("Unsupported marker between JPEG scans")
+            if (kind != _SOF and kind != _SOF2 and kind != _SOS and kind != _DQT and kind != _DHT
                     and kind != _DRI and kind != _COM and not _APP <= kind <= _APP+15):
                 raise Error("Unsupported JPEG marker or coding process")
             var n = input.word()-2
@@ -259,13 +333,17 @@ struct Frame(Movable):
             var data = List[UInt8](capacity=n)
             for _ in range(n):
                 data.append(input.byte())
-            if kind == _SOF:
+            if kind == _SOF or kind == _SOF2:
+                self.progressive = kind == _SOF2
                 self._frame(data,budget)
             elif kind == _SOS:
                 if profile and self.components != 3:
                     raise Error("RGB profile on grayscale JPEG")
-                self._scan(data)
-                return
+                if self.progressive:
+                    self._progressive_scan(data)
+                else:
+                    self._scan(data)
+                return True
             elif kind == _DQT:
                 if not n or n%65:
                     raise Error("Invalid JPEG quantization table")
@@ -284,10 +362,10 @@ struct Frame(Movable):
                 var pos = 0
                 while pos < n:
                     var spec = Int(data[pos])
-                    if spec & 0xEE:
+                    if spec & 0xEC:
                         raise Error("Invalid JPEG Huffman selector")
                     var ac = spec >= 16
-                    var index = (spec & 1)+AC_BASE*Int(ac)
+                    var index = (spec & 3)+AC_BASE*Int(ac)
                     pos = self.tables[index].build(data,pos+1,ac)
             elif kind == _DRI:
                 if n != 2:

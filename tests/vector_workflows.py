@@ -3548,7 +3548,7 @@ def exercise(page, args):
     # A portrait JPEG rotated by Exif must fill the landscape page at 1:1.
     import jpeg_fixtures as jpeg
     portrait = jpeg.source(652,1024,2,2,3,7)
-    oriented = jpeg.SOI+jpeg.exif(6,">")+jpeg.profile()+portrait[2:]
+    baseline = jpeg.SOI+jpeg.exif(6,">")+jpeg.profile()+portrait[2:]
 
     def choose_jpeg(data, place=False):
         if not place:
@@ -3558,38 +3558,43 @@ def exercise(page, args):
         assert "image/jpeg" in chooser.value.element.get_attribute("accept").split(",")
         chooser.value.set_files(dict(name="Portrait.jpg",mimeType="image/jpeg",buffer=data))
 
-    load(PAIR)
-    prior = export()
-    click("Layers, layer 1")
-    choose_jpeg(oriented,True)
-    expect(button("Pixel brush")).to_be_enabled()
-    expect_red((180,240,183,183),(955,480,76,76))
-    click("Red")
-    drag(120,240,250,240)
-    expect_red((180,240,210,210))
-    reload()
-    expect_red((180,240,210,210),(955,480,76,76))
-    click("Undo")
-    expect_red((180,240,183,183))
-    click("Undo")
-    assert export() == prior
-    click("Layers, layer 1")
-    choose_jpeg(oriented[:-1],True)
-    expect(page.get_by_text("Could not add this image.",exact=False)).to_be_visible()
-    page.reload()
-    expect(button("Redo")).to_be_enabled()
-    assert export() == prior
-    with page.expect_navigation():
-        choose_jpeg(oriented)
-    expect(button("Pixel brush")).to_be_enabled()
-    expect(button("Undo")).to_be_disabled()
-    expect_red((180,240,183,183),(955,480,76,76))
-    capture("jpeg-open")
-    choose_jpeg(portrait.replace(b"\xff\xc0",b"\xff\xc2",1))
-    expect(page.get_by_text("Cannot import this image.",exact=False)).to_be_visible()
-    page.reload()
-    expect_red((180,240,183,183),(955,480,76,76))
-    print("Passed JPEG placement, Exif rotation, open, paint, replay, undo and rejected imports")
+    scans = jpeg.progressive(652,1024,2,2,3,7)
+    progressive = jpeg.SOI+jpeg.exif(6,">")+jpeg.profile()+scans[2:]
+    for name, oriented, damaged in [
+            ("jpeg-open",baseline,portrait.replace(b"\xff\xc0",b"\xff\xc2",1)),
+            ("jpeg-progressive-open",progressive,progressive[:-5]+jpeg.EOI)]:
+        load(PAIR)
+        prior = export()
+        click("Layers, layer 1")
+        choose_jpeg(oriented,True)
+        expect(button("Pixel brush")).to_be_enabled()
+        expect_red((180,240,183,183),(955,480,76,76))
+        click("Red")
+        drag(120,240,250,240)
+        expect_red((180,240,210,210))
+        reload()
+        expect_red((180,240,210,210),(955,480,76,76))
+        click("Undo")
+        expect_red((180,240,183,183))
+        click("Undo")
+        assert export() == prior
+        click("Layers, layer 1")
+        choose_jpeg(damaged,True)
+        expect(page.get_by_text("Could not add this image.",exact=False)).to_be_visible()
+        page.reload()
+        expect(button("Redo")).to_be_enabled()
+        assert export() == prior
+        with page.expect_navigation():
+            choose_jpeg(oriented)
+        expect(button("Pixel brush")).to_be_enabled()
+        expect(button("Undo")).to_be_disabled()
+        expect_red((180,240,183,183),(955,480,76,76))
+        capture(name)
+        choose_jpeg(damaged)
+        expect(page.get_by_text("Cannot import this image.",exact=False)).to_be_visible()
+        page.reload()
+        expect_red((180,240,183,183),(955,480,76,76))
+    print("Passed baseline and progressive JPEG placement, Exif rotation, open, paint, replay, undo and rejected imports")
 
     # Local retouch evaluates the pre-stroke tone, even on a return pass.
     load(PAIR)
