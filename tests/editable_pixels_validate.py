@@ -6,6 +6,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
+
+from mixed_svg_validate import SVG, samples
 
 
 def checksum(data):
@@ -58,7 +61,7 @@ def validate(reader, fixture, folder):
     subprocess.run([reader, "--load", control], check=True)
     invalid = [
         changed("missing-feature", 12, b"\x05"),
-        changed("unsupported-table", table, b"\x03"),
+        changed("unsupported-table", table, b"\x04"),
         changed("empty-table", table+1, b"\x00"),
         changed("pixel-base", first, b"\x80"),
         changed("duplicate-layer", first+21, b"\x01"),
@@ -81,6 +84,54 @@ def validate(reader, fixture, folder):
     print(f"Verified canonical mixed SVG projection and {len(invalid)} malformed models")
 
 
+def validate_masks(reader, fixture, folder):
+    image, = ET.parse(fixture).iter(SVG+"image")
+    # The first pixel is half covered. The second is completely masked.
+    assert samples(image, 5, 7, 65, 1) == (
+        bytes.fromhex("00 10 20 30 40") + bytes(63*4) + bytes.fromhex("aa bb cc 80")
+    )
+    opening = b'<metadata id="moxi-drawing-v1">\n'
+    closing = b'</metadata>\n'
+    header, tail = fixture.read_bytes().split(opening)
+    model, projection = tail.split(closing)
+    data = base64.b64decode(model, validate=False)
+    assert checksum(data[:-8]) == int.from_bytes(data[-8:], "little")
+    table = 64 + 5*16
+    assert data[table:table+2] == bytes([3, 4])
+    mask = table+2+21
+    assert struct.unpack_from("<BBHH", data, mask) == (1, 2, 2, 9)
+    assert struct.unpack_from("<BBHH", data, mask+27) == (1, 2, 0, 0)
+    assert data[mask+54:mask+60] == bytes(6)
+    assert struct.unpack_from("<BBHH", data, mask+81) == (1, 1, 1, 1)
+    first = table+2+4*27
+    second = first+4+struct.unpack_from("<I", data, first)[0]
+    assert struct.unpack_from("<I", data, first+4) == (0,)
+    assert struct.unpack_from("<I", data, second+4) == (1,)
+    assert data[first+10:first+12] == bytes([0, 128])
+    invalid = []
+    for name, index, value in (
+        ("mask-version", mask, 2),
+        ("mask-flags", mask+1, 4),
+        ("mask-units", mask+4, 2),
+        ("mask-size", first, 2),
+        ("mask-order", second+4, 0),
+        ("mask-unused", mask+55, 2),
+        ("mask-missing", mask+81, 0),
+        ("mask-disabled", mask+1, 0),
+        ("mask-projection", first+11, 32),
+    ):
+        changed = bytearray(data)
+        changed[index] = value
+        struct.pack_into("<Q", changed, len(changed)-8, checksum(changed[:-8]))
+        path = folder / (name + ".svg")
+        path.write_bytes(header + opening + base64.encodebytes(changed) + closing + projection)
+        invalid.append(path)
+    subprocess.run([reader, "--reject", *invalid], check=True)
+    print(f"Verified masked PNG samples and rejected {len(invalid)} malformed or mismatched models")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         validate(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), Path(temp))
+        if len(sys.argv) > 3:
+            validate_masks(Path(sys.argv[1]).resolve(), Path(sys.argv[3]), Path(temp))

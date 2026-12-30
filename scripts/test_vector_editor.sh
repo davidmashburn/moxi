@@ -85,7 +85,7 @@ mojo build -D ASSERT=all -I src examples/vector_editor/svg_stream_check.mojo -Xl
 mojo build -D ASSERT=all -I src examples/vector_editor/drawing_svg_check.mojo -o "$build/drawing_svg"
 (cd "$build" && ./drawing_svg)
 "$build/drawing_svg" --load examples/vector_editor/fixtures/marigold.ink.svg | grep -Fx 'loaded 43'
-python3 tests/editable_pixels_validate.py "$build/drawing_svg" "$build/moxi-drawing-mixed.svg"
+python3 tests/editable_pixels_validate.py "$build/drawing_svg" "$build/moxi-drawing-mixed.svg" "$build/moxi-drawing-masks.svg"
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/space_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/selection_set_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/arrange_check.mojo

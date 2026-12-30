@@ -1,4 +1,6 @@
 """Mixed, history-free drawings survive block boundaries and reject torn copies."""
+from moxi.pixel_mask import LayerMask
+from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_tiles import TILE_BYTES
 from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, LayerStyle, Mark, PixelOrigin
@@ -123,7 +125,80 @@ def check_copy() raises:
     assert not book.planes[2].sample(64,64)
 
 
+def check_masks() raises:
+    var source = Studio()
+    source.add_pixel_layer(1025,1)
+    source.begin_pixels(1)
+    source.planes[0].put(1,0,0xABCDEF7F)
+    assert source.commit_pixels()
+    var mask = PixelChannel(1025,1,False)
+    for i in range(0,1025,64):
+        mask.add(i,0,1)
+    source.set_mask(1,LayerMask(ChannelRef(mask^)))
+    source.move_pixels(1,PixelOrigin(20,30))
+    source.add_pixel_layer(1,1)
+    var other = PixelChannel(1,1,True)
+    var row: List[UInt32] = [45]
+    assert other.try_row(0,0,row)
+    source.set_mask(2,LayerMask(ChannelRef(other^),False))
+    source.add_pixel_layer(1,1)
+    source.set_mask(3,LayerMask(ChannelRef(PixelChannel(1,1,False))))
+    var manifest = base.manifest(source)
+    assert manifest[1] == base.WITH_MASKS
+    var copy = base.CopyCursor()
+    var first = copy.next_pixels(source)
+    var second = copy.next_pixels(source)
+    var pixels = copy.next_pixels(source)
+    var last = copy.next_pixels(source)
+    assert first[0] == base.MASK_BLOCK and first[3] == 16
+    assert second[0] == base.MASK_BLOCK and second[3] == 1
+    assert pixels[0] == pixel_wire.SNAPSHOT and last[0] == base.MASK_BLOCK
+    assert not len(copy.next_pixels(source))
+    var budget = TILE_BYTES+17*512+4096
+    assert source.pixel_bytes() == budget
+    var book = Studio()
+    var reader = Recovery()
+    reader.apply(book,encode_archive(Studio(),1025,1))
+    book.pixel_budget = budget-1
+    refuse(book,reader,manifest.copy())
+    book.pixel_budget = budget
+    var bad = manifest.copy()
+    bad[24] = 2
+    refuse(book,reader,bad^)
+    reader.apply(book,manifest.copy())
+    assert reader.prefix.pending() and book.planes[2].mask.enabled
+    refuse(book,reader,pixels.copy())
+    reader.apply(book,first.copy())
+    assert not book.pixel_bytes() and not book.planes[0].mask.present()
+    refuse(book,reader,last.copy())
+    reader.apply(book,second.copy())
+    assert book.planes[0].mask.enabled and not book.planes[0].tile_count()
+    assert book.planes[0].mask.channel.coverage(1024,0,0) == 255
+    reader.apply(book,pixels^)
+    assert reader.prefix.pending() and reader.prefix.layer == 2
+    reader.apply(book,last^)
+    assert not reader.prefix.pending() and book.pixel_bytes() == budget and not book.cursor
+    assert book.planes[0].sample(1,0) == 0xABCDEF7F
+    assert not book.planes[1].mask.enabled and book.planes[1].mask.channel.coverage(0,0,0) == 45
+    assert base.manifest(book) == manifest
+    for truncated in [False,True]:
+        var broken = Studio()
+        var cold = Recovery()
+        cold.apply(broken,encode_archive(Studio(),1025,1))
+        cold.apply(broken,manifest.copy())
+        cold.apply(broken,first.copy())
+        var end = second.copy()
+        if truncated:
+            _ = end.pop()
+        else:
+            end.append(0)
+        refuse(broken,cold,end^)
+        assert cold.prefix.pending() and not broken.planes[0].mask.present()
+        refuse(broken,cold,second.copy())
+
+
 def main() raises:
+    check_masks()
     check_empty()
     check_copy()
     print("Passed mixed history-free copy, malformed headers, torn blocks and post-copy edits")

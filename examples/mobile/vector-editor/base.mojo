@@ -3,9 +3,11 @@
 The ordinary page header stays first, followed by a manifest, any pixel
 blocks, then vector blocks. Subsequent commands can only undo new changes.
 """
+from std.collections import Optional
+from moxi_vector.mask_runs import MaskWriter
 import pixel_wire
 from moxi.image_reader import ImageSource, read_image
-from moxi_vector.pixel_table import WITH_ORIGINS, append_table, table_size, install_table
+from moxi_vector.pixel_table import WITH_ORIGINS, WITH_MASKS, MaskQueue, append_table, table_size, install_table
 import ink_wire
 import paint_wire
 from moxi_vector.ink import InkVertex
@@ -34,6 +36,8 @@ comptime PEN_RADIAL_STOPS = UInt8(6)
 comptime ORDER_FLAG = UInt8(128)
 comptime BLENDED_MANIFEST = UInt8(65)
 comptime CLIPPED_MANIFEST = UInt8(55)
+comptime MASK_BLOCK = UInt8(95)
+comptime MASK_BATCH = 16
 comptime MIXED_MANIFEST = UInt8(87)
 comptime MANIFEST = UInt8(8)
 comptime BLOCK = UInt8(9)
@@ -213,6 +217,7 @@ struct CopyCursor(Movable):
     var revision: UInt64
     var layer: Int
     var checked: Int
+    var mask: Optional[MaskWriter]
     var plane_layer: Int
     var keys: List[Int]
     var tile: Int
@@ -222,6 +227,7 @@ struct CopyCursor(Movable):
         self.revision = 0
         self.layer = 0
         self.checked = 0
+        self.mask = None
         self.plane_layer = 0
         self.keys = List[Int]()
         self.tile = 0
@@ -231,12 +237,22 @@ struct CopyCursor(Movable):
             var layer = self.plane_layer
             if studio.is_pixel(layer):
                 ref plane = studio.planes[studio.layers[layer].plane]
-                if not self.tile:
+                if not self.tile and not self.mask:
                     self.keys = plane.stored_keys()
+                    if plane.mask.channel.tiles():
+                        self.mask = Optional(MaskWriter(plane.mask))
+                if self.mask and self.mask.value().pending():
+                    ref writer = self.mask.value()
+                    var count = min(MASK_BATCH,len(writer.keys)-writer.index)
+                    var block: List[UInt8] = [MASK_BLOCK,WITH_MASKS,UInt8(layer),UInt8(count)]
+                    for _ in range(count):
+                        writer.write(block,MAX_RECORD_BYTES)
+                    return block^
                 if self.tile < len(self.keys):
                     var data = pixel_wire.snapshot(plane,layer,self.keys,self.tile)
                     self.tile += pixel_wire.TILES_PER_BLOCK
                     return data^
+            self.mask = None
             self.tile = 0
             self.plane_layer += 1
         self.keys = List[Int]()
@@ -391,10 +407,12 @@ def read_manifest(mut studio: Studio, data: List[UInt8]) raises -> Int:
 
 struct PixelPrefix(Movable):
     """The layer table declares exactly how many tiles precede vector blocks."""
+    var masks: MaskQueue
     var counts: List[Int]
     var layer: Int
 
     def __init__(out self):
+        self.masks = MaskQueue()
         self.counts = List[Int]()
         self.layer = 0
 
@@ -402,7 +420,7 @@ struct PixelPrefix(Movable):
         return self.layer < len(self.counts)
 
     def _skip_empty(mut self):
-        while self.pending() and not self.counts[self.layer]:
+        while self.pending() and not self.counts[self.layer] and not self.masks.pending(self.layer):
             self.layer += 1
 
     def begin(mut self, mut studio: Studio, data: List[UInt8]) raises -> Int:
@@ -419,7 +437,9 @@ struct PixelPrefix(Movable):
         var staged = Studio()
         staged.pixel_budget = studio.pixel_budget
         var marks = read_manifest(staged,layers)
-        var counts = install_table(staged,data,1)
+        var masks = MaskQueue()
+        var counts = install_table(staged,data,1,masks)
+        self.masks = masks^
         swap(studio.layers,staged.layers)
         swap(studio.planes,staged.planes)
         studio.pixel_count = n
@@ -435,6 +455,14 @@ struct PixelPrefix(Movable):
         if not self.pending():
             raise Error("Unexpected pixel block")
         var plane = studio.layers[self.layer].plane
+        if self.masks.pending(self.layer):
+            if (not 4 <= len(data) <= MAX_RECORD_BYTES or data[0] != MASK_BLOCK
+                    or data[1] != WITH_MASKS or Int(data[2]) != self.layer
+                    or not 1 <= Int(data[3]) <= MASK_BATCH):
+                raise Error("Invalid layer mask block")
+            self.masks.read(studio.planes[plane],self.layer,data,4,Int(data[3]))
+            self._skip_empty()
+            return
         var left = pixel_wire.load_snapshot(studio.planes[plane],self.layer,self.counts[self.layer],data)
         self.counts[self.layer] = left
         self._skip_empty()
