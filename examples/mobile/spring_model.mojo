@@ -106,10 +106,16 @@ struct SpringLayout(ImplicitlyCopyable):
         self.left = 20
         self.top = max(top_inset, 0) + 12
         self.width = max(width - 40, 1)
-        self.stage_top = self.top + 94
-        # Compact frames keep the weight usable while respecting bottom inset.
-        var usable_bottom = max(self.top + 286, height - max(bottom_inset, 0) - 12)
-        self.actions_top = usable_bottom - 48
-        self.slider_top = self.actions_top - 44
-        self.damping_top = self.slider_top - 34
-        self.stage_height = max(Float32(80), self.damping_top - 12 - self.stage_top)
+        var usable_bottom = height - max(bottom_inset, 0) - 12
+        # Keep the 80pt stage and control sizes. Tighten only the gaps.
+        var compact = usable_bottom - self.top < 94 + 80 + 12 + 34 + 44 + 48
+        var header: Float32 = 79 if compact else 94
+        var gap: Float32 = 4 if compact else 12
+        var label_row: Float32 = 24 if compact else 34
+        var slider_row: Float32 = 36 if compact else 44
+        self.stage_top = self.top + header
+        var controls_height = label_row + slider_row + 48
+        self.stage_height = max(Float32(80), usable_bottom - controls_height - gap - self.stage_top)
+        self.damping_top = self.stage_top + self.stage_height + gap
+        self.slider_top = self.damping_top + label_row
+        self.actions_top = self.slider_top + slider_row

@@ -356,6 +356,12 @@ static void assert_emitted(enum emitted_kind kind, int32_t id, const char *text)
 static alignas(MOXI_APP_STATE_ALIGNMENT) unsigned char states[2][MOXI_APP_STATE_BYTES];
 static int selected, controls, texts, clips, wave_circles, lines, scene_bitmaps;
 static float center_x[4], center_y[4];
+#if MOXI_TEST_COUNTER || MOXI_TEST_SPRING
+static float action_bottom, screen_extent, previous_bottom;
+#if MOXI_TEST_COUNTER
+static float expected_value_height = 84;
+#endif
+#endif
 static float stage_x, stage_y, stage_w, stage_h, weight_x, weight_y;
 #if MOXI_TEST_SPRING
 static float damping;
@@ -465,12 +471,18 @@ void moxi_host_begin(uint32_t color) {
 #else
     assert(color == (MOXI_TEST_RIPPLE ? 0x071421FF : 0xF7F2E5FF));
 #endif
+#if MOXI_TEST_COUNTER || MOXI_TEST_SPRING
+    action_bottom = screen_extent = previous_bottom = 0;
+#endif
     controls = texts = clips = wave_circles = lines = scene_bitmaps = 0;
     value_text[0] = 0;
 }
 void moxi_host_set_canvas_captures_pan(int32_t enabled) { (void)enabled; }
 void moxi_host_set_content_extent(float width, float height) {
     (void)width;
+#if MOXI_TEST_COUNTER || MOXI_TEST_SPRING
+    screen_extent = height;
+#endif
 #if MOXI_TEST_HOSTED_CATALOG || MOXI_TEST_WORKSPACE_INPUT
     content_extent = height;
 #endif
@@ -491,6 +503,10 @@ void moxi_host_end(void) {
 }
 void moxi_host_clip(float x, float y, float w, float h, float radius) {
     assert(w > 0 && h > 0 && radius >= 0);
+#if MOXI_TEST_SPRING
+    assert(y >= previous_bottom && h >= 80);
+    previous_bottom = y + h;
+#endif
     stage_x = x; stage_y = y; stage_w = w; stage_h = h;
     clips++;
 }
@@ -610,6 +626,10 @@ void moxi_host_text(int32_t id, float x, float y, float w, float h,
                     int32_t align, uint32_t color) {
     assert(id >= 0 && isfinite(x) && isfinite(y) && w > 0 && h > 0 && size > 0);
     assert(text && *text);
+#if MOXI_TEST_COUNTER || MOXI_TEST_SPRING
+    assert(y >= previous_bottom);
+    previous_bottom = y + h;
+#endif
     assert(face >= MOXI_APP_FONT_SYSTEM && face <= MOXI_APP_FONT_MONOSPACE);
     assert(weight >= MOXI_APP_WEIGHT_REGULAR && weight <= MOXI_APP_WEIGHT_BOLD);
     assert(align >= MOXI_APP_ALIGN_LEFT && align <= MOXI_APP_ALIGN_RIGHT);
@@ -635,7 +655,11 @@ void moxi_host_text(int32_t id, float x, float y, float w, float h,
     }
 #endif
     if (id == 213) {
+#if MOXI_TEST_COUNTER
+        assert(h == expected_value_height && align == MOXI_APP_ALIGN_CENTER);
+#else
         assert(h == 84 && align == MOXI_APP_ALIGN_CENTER);
+#endif
         assert(strlen(text) < sizeof value_text);
         strcpy(value_text, text);
     }
@@ -712,6 +736,11 @@ void moxi_host_control(int32_t kind, int32_t id, float x, float y,
                        int32_t style, uint32_t fill, uint32_t foreground) {
     assert(id > 0 && isfinite(x) && isfinite(y) && w > 0 && h > 0);
     assert(label && *label && glyph && radius >= 0);
+#if MOXI_TEST_COUNTER || MOXI_TEST_SPRING
+    assert(y >= previous_bottom);
+    if (kind == MOXI_APP_CONTROL_SLIDER) previous_bottom = y + h;
+    if (y + h > action_bottom) action_bottom = y + h;
+#endif
 #if MOXI_TEST_VECTOR_EDITOR
     if (*glyph && style == MOXI_APP_STYLE_TOOL) assert(!strncmp(glyph, "tool:", 5));
     if (id == 101) assert(!strcmp(glyph, "tool:undo"));
@@ -2494,6 +2523,20 @@ int main(void) {
     moxi_app_input(MOXI_APP_ACTION, 202, 0, 0);
     frame(0); assert(!strcmp(value_text, "Count: 0"));
     puts("Portable counter C ABI tests passed");
+#endif
+#if MOXI_TEST_COUNTER || MOXI_TEST_SPRING
+#if MOXI_TEST_COUNTER
+    expected_value_height = 52;
+#endif
+    moxi_app_frame(568, 320, 0, 21, 0);
+    assert(action_bottom > 0 && action_bottom <= 320 - 21 && screen_extent == 320);
+    moxi_app_frame(568, 240, 10, 21, 0);
+    assert(screen_extent > 240 && screen_extent >= action_bottom + 21);
+#if MOXI_TEST_COUNTER
+    expected_value_height = 84;
+#endif
+    frame(0);
+    assert(screen_extent == 874);
 #endif
     for (selected = 0; selected < 2; selected++) {
         moxi_app_destroy();

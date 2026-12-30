@@ -4,7 +4,7 @@ from moxi.app_host import (
     HostedApp,
     ACTION, FONT_SERIF, WEIGHT_BOLD, STYLE_PRIMARY, STYLE_SECONDARY,
     begin, end, clip, pop_clip, rect, ellipse, line, text, button, slider,
-    SEMANTIC_ACTION,
+    SEMANTIC_ACTION, set_content_extent,
 )
 from palette import PAPER, INK, BRASS, WHITE, SECONDARY_FILL, SLIDER_TRACK
 from spring_model import (
@@ -82,6 +82,7 @@ struct App(HostedApp):
         button(SPRING_RESET, layout.left + button_width + 10, layout.actions_top,
                button_width, 48, "Reset", "↺", STYLE_SECONDARY,
                SECONDARY_FILL, INK, 16)
+        set_content_extent(width, max(height, layout.actions_top + 48 + 12 + max(bottom_inset, 0)))
         end()
         return not self.model.dragging and (self.model.displacement != 0 or self.model.velocity != 0)
 
