@@ -1,0 +1,100 @@
+"""Pixel gradient gesture, color stops and preview options."""
+from moxi import app_host as h
+from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
+from moxi_vector.ink import InkSample
+from moxi_vector.studio import Studio
+
+
+comptime GRADIENT = 986
+comptime SET_END = GRADIENT+1
+comptime SHAPE = SET_END+1
+comptime FADE = SHAPE+1
+comptime REVERSE = FADE+1
+comptime SPREAD = REVERSE+1
+
+
+struct GradientTool(ImplicitlyCopyable):
+    var active: Bool
+    var radial: Bool
+    var fade: Bool
+    var reverse: Bool
+    var spread: Int
+    var second: UInt32
+    var start: InkSample
+    var end: InkSample
+
+    def __init__(out self):
+        self.active = False
+        self.radial = False
+        self.fade = True
+        self.reverse = False
+        self.spread = EXTEND
+        self.second = 0xFFFFFFFF
+        self.start = InkSample(0,0,0)
+        self.end = self.start
+
+    def change(mut self, id: Int32, color: UInt32):
+        if id == GRADIENT:
+            self.active = not self.active
+        elif id == SET_END:
+            self.second = color
+            self.fade = False
+        elif id == SHAPE:
+            self.radial = not self.radial
+        elif id == FADE:
+            self.fade = not self.fade
+        elif id == REVERSE:
+            self.reverse = not self.reverse
+        elif id == SPREAD:
+            self.spread = (self.spread+1)%(REFLECT+1)
+
+    def ramp(self, book: Studio, alpha: Int) raises -> GradientRamp:
+        var origin = book.layers[book.pixel_target].origin
+        var first = (book.color & 0xFFFFFF00) | UInt32(alpha)
+        var last = (first & 0xFFFFFF00) if self.fade else (self.second & 0xFFFFFF00) | UInt32(alpha)
+        return GradientRamp(self.start.x-Float64(origin.x),self.start.y-Float64(origin.y),
+                            self.end.x-Float64(origin.x),self.end.y-Float64(origin.y),
+                            last if self.reverse else first,first if self.reverse else last,
+                            self.radial,self.spread)
+
+    def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32):
+        var a = x+Float32(self.start.x)*scale
+        var b = y+Float32(self.start.y)*scale
+        var u = x+Float32(self.end.x)*scale
+        var v = y+Float32(self.end.y)*scale
+        for i in range(2):
+            var width = Float32(3 if i == 0 else 1)
+            var color = chrome if i == 0 else paper
+            h.line(a,b,u,v,width,color)
+            h.stroke_ellipse(a-6,b-6,12,12,width,color)
+            h.stroke_ellipse(u-6,v-6,12,12,width,color)
+
+    def _option(self, id: Int32, x: Float32, y: Float32, width: Float32, enabled: Bool,
+                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var label = ("Gradient" if id == GRADIENT else "Set end" if id == SET_END else
+                     ("Radial" if self.radial else "Linear") if id == SHAPE else
+                     "Fade" if id == FADE else "Reverse" if id == REVERSE else
+                     "Repeat" if self.spread == REPEAT else "Reflect" if self.spread == REFLECT else "Extend")
+        var on = ((id == GRADIENT and self.active) or (id == FADE and self.fade)
+                  or (id == REVERSE and self.reverse))
+        h.button(id,x,y,width,44,label,"",h.STYLE_TOOL,accent if on else panel,chrome if on else paper,14)
+        h.control_state(id,enabled,on)
+
+    def controls(self, left: Float32, top: Float32, rail: Float32, idle: Bool,
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var span = (rail+4)/4
+        self._option(GRADIENT,left,top,span-4,idle,chrome,panel,paper,accent)
+        if not self.active:
+            h.text(6,left+span+6,top,rail-span-6,44,"Fill connected pixels",14,color=paper)
+            return
+        self._option(SHAPE,left+span,top,span-4,idle,chrome,panel,paper,accent)
+        self._option(FADE,left+2*span,top,span-4,idle,chrome,panel,paper,accent)
+        self._option(SET_END,left+3*span,top,span-4,idle,chrome,panel,paper,accent)
+
+    def preview(self, left: Float32, bottom: Float32, rail: Float32, enabled: Bool,
+                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        h.rect(left-8,bottom-52,rail+16,58,12,chrome)
+        var span = (rail+4)/4
+        for i in range(4):
+            self._option(Int32(SHAPE+i),left+Float32(i)*span,bottom-44,span-4,
+                         enabled,chrome,panel,paper,accent)
