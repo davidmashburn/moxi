@@ -2362,7 +2362,7 @@ def exercise(page, args):
     # Paint across tile boundaries on a separate layer over a vector shape.
     load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')
     click("Layers, layer 1","+ Pixels")
-    expect(button("Edit")).to_be_disabled()
+    expect(button("Move layer")).to_be_enabled()
     expect(button("Pixel brush")).to_be_enabled()
     click("Red")
     drag(130,236,474,236)
@@ -2403,6 +2403,7 @@ def exercise(page, args):
     drag(184,400,444,400)
     expect_red((260,400,118,125))
     click("Layers, layer 2","Lock","Layers, layer 2")
+    expect(button("Move layer")).to_be_disabled()
     drag(140,193,300,193)
     expect_red((242,193,32,32))
     click("Layers, layer 2","Unlock","+ Layer","Layers, layer 3")
@@ -2629,6 +2630,78 @@ def exercise(page, args):
     drag(160,240,460,240)
     expect_red((180,240,210,210),(320,240,210,210),(420,240,210,210))
     print("Passed alpha lock, transparent and partial coverage, history, replay and copy")
+
+    # Moving a pixel layer should never resample its tiles or its vector backdrop.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Move layer")
+    expect(button("Reset")).to_be_disabled()
+    original = [(180,240,32,32),(420,240,235,235)]
+    shifted = [(180,240,28,28),(420,240,32,32),(510,240,228,231)]
+    page.mouse.move(160,240)
+    page.mouse.down()
+    page.mouse.move(360,195,steps=4)
+    expect_red(*shifted)
+    capture("move-preview")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect_red(*original)
+    expect(button("Move layer")).to_have_attribute("aria-pressed","true")
+    page.mouse.click(160,240)
+    drag(160,240,360,195)
+    expect_red(*shifted)
+    click("Reset")
+    expect_red(*original)
+    click("Undo")
+    expect_red(*shifted)
+    click("Undo")
+    expect_red(*original)
+    click("Redo")
+    reload()
+    expect_red(*shifted)
+    click("Red")
+    drag(360,240,480,240)
+    expect_red((390,240,210,210),(180,240,28,28),(390,195,32,32))
+    click("Blue","Pixel brush","Sample pixel")
+    page.mouse.click(390,240)
+    expect(button("Red")).to_have_attribute("aria-pressed","true")
+    click("Pixel brush","Eraser")
+    drag(420,210,420,268)
+    expect_red((420,240,235,235),(390,240,210,210))
+    click("Undo")
+    expect_red((420,240,210,210))
+    reload()
+    expect_red((420,240,210,210),(180,240,28,28))
+    moved_png = export(title="PNG  2048×1304")
+    colors = page.evaluate("""async data => {
+        const source=new Image();
+        source.src="data:image/png;base64,"+data;
+        await source.decode();
+        const canvas=document.createElement("canvas");
+        canvas.width=source.width;
+        canvas.height=source.height;
+        const ctx=canvas.getContext("2d");
+        ctx.drawImage(source,0,0);
+        return [[360,364],[840,364],[840,500],[1020,500],[840,1260]].map(
+            ([x,y])=>ctx.getImageData(x,y,1,1).data[0]);
+    }""",base64.b64encode(moved_png).decode())
+    assert colors[:3]==[28,210,32] and 228<=colors[3]<=231 and colors[4]==0,colors
+    click(FILES)
+    with page.expect_navigation():
+        click("Save a copy without history")
+    expect(button("Undo")).to_be_disabled()
+    expect_red((420,240,210,210),(180,240,28,28))
+    click("Move layer")
+    page.set_viewport_size(dict(width=360,height=700))
+    expect(button("Reset")).to_be_enabled()
+    capture("move-compact")
+    click("Center")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((220,285,210,210),(180,240,32,32),(420,240,235,235))
+    expect(button("Reset")).to_be_disabled()
+    print("Passed moving a pixel layer, cancellation, local tools, undo, replay, PNG, copy and centering")
 
     # Hand-encode a mixed journal independently of the Mojo writer. The pixel
     # square crosses horizontal and vertical seams, with a vector on each side.

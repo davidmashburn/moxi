@@ -30,7 +30,7 @@ from .boolean import BooleanOp, MAX_BOOLEAN_VERTICES, MAX_BOOLEAN_INPUT, combine
 from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
-from moxi.pixel_tiles import PixelPlane
+from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
 
@@ -286,6 +286,7 @@ comptime MOVE_MARKS = -3
 comptime BEHIND_GROUP = -32
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
+comptime MOVE_PIXELS = -29
 comptime EDIT_PIXELS = -28
 comptime PIXEL_BUDGET = 64*1024*1024
 comptime EDIT_CLIP = -26
@@ -408,8 +409,25 @@ struct LayerStyle(ImplicitlyCopyable, Equatable):
         return self.opacity < 100 or self.mode != BlendMode.NORMAL
 
 
+@fieldwise_init
+struct PixelOrigin(ImplicitlyCopyable, Equatable):
+    """Integer page coordinates of the top left pixel, independent of the tile grid."""
+    var x: Int
+    var y: Int
+
+    def valid(self) -> Bool:
+        return -MAX_SIDE <= self.x <= MAX_SIDE and -MAX_SIDE <= self.y <= MAX_SIDE
+
+
+@fieldwise_init
+struct PixelEdit(ImplicitlyCopyable):
+    var layer: Int
+    var alternate: PixelOrigin
+
+
 struct Layer(Movable):
     # Vector layers have no plane. A plane index stays stable across reorder.
+    var origin: PixelOrigin
     var plane: Int
     var boundary: BezierPath
     var style: LayerStyle
@@ -418,6 +436,7 @@ struct Layer(Movable):
     var visibility: PaintVisibility
 
     def __init__(out self, style: LayerStyle):
+        self.origin = PixelOrigin(0,0)
         self.plane = -1
         self.boundary = BezierPath()
         self.style = style
@@ -676,7 +695,7 @@ struct Studio(Movable):
     var order: LayerOrder
     var planes: List[PixelPlane]
     var pixel_count: Int
-    var pixel_edits: List[Int]
+    var pixel_edits: List[PixelEdit]
     var pixel_cursor: Int
     var pixel_target: Int
     var pixel_budget: Int
@@ -741,7 +760,7 @@ struct Studio(Movable):
         self.order = LayerOrder()
         self.planes = List[PixelPlane]()
         self.pixel_count = 0
-        self.pixel_edits = List[Int]()
+        self.pixel_edits = List[PixelEdit]()
         self.pixel_cursor = 0
         self.pixel_target = -1
         self.pixel_budget = PIXEL_BUDGET
@@ -854,6 +873,25 @@ struct Studio(Movable):
         self.layers.append(layer^)
         self.pixel_count += 1
 
+    def move_pixels(mut self, layer: Int, origin: PixelOrigin) raises:
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
+                or not origin.valid() or self.layers[layer].origin == origin):
+            raise Error("Invalid pixel layer move")
+        self._record(MOVE_PIXELS)
+        self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
+        self.pixel_cursor += 1
+        self.layers[layer].origin = origin
+        self.current_layer = layer
+
+    def _restore_pixels(mut self, operation: Int, undoing: Bool):
+        self.current_layer = self.pixel_edits[self.pixel_cursor].layer
+        if operation == MOVE_PIXELS:
+            swap(self.pixel_edits[self.pixel_cursor].alternate,self.layers[self.current_layer].origin)
+        elif undoing:
+            _ = self.planes[self.layers[self.current_layer].plane].undo()
+        else:
+            _ = self.planes[self.layers[self.current_layer].plane].redo()
+
     def begin_pixels(mut self, layer: Int) raises:
         if self.active or self.pixel_target >= 0 or not self.pixel_editable(layer):
             raise Error("Choose an unlocked visible pixel layer")
@@ -875,7 +913,7 @@ struct Studio(Movable):
         if not self.planes[self.layers[layer].plane].commit():
             return False
         self._record(EDIT_PIXELS)
-        self.pixel_edits.append(layer)
+        self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
         self.pixel_cursor += 1
         self.current_layer = layer
         return True
@@ -2994,10 +3032,9 @@ struct Studio(Movable):
                 var entry = self.placements[row]
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
-        elif count == EDIT_PIXELS:
+        elif count == EDIT_PIXELS or count == MOVE_PIXELS:
             self.pixel_cursor -= 1
-            self.current_layer = self.pixel_edits[self.pixel_cursor]
-            _ = self.planes[self.layers[self.current_layer].plane].undo()
+            self._restore_pixels(count,True)
         elif count == ADD_PIXELS:
             _ = self.layers.pop()
             self.pixel_count -= 1
@@ -3110,9 +3147,8 @@ struct Studio(Movable):
                 self.marks[slot].placement = Int32(row)
                 self.refresh_bounds(slot)
             self.move_cursor += 1
-        elif count == EDIT_PIXELS:
-            self.current_layer = self.pixel_edits[self.pixel_cursor]
-            _ = self.planes[self.layers[self.current_layer].plane].redo()
+        elif count == EDIT_PIXELS or count == MOVE_PIXELS:
+            self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == ADD_PIXELS:
             self._show_plane()
