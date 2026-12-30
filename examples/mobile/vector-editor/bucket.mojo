@@ -30,7 +30,8 @@ def boundaries(book: Studio, slots: List[Int], scale: Float64) raises -> Boundar
 @fieldwise_init
 struct FillPreview(Movable):
     var colors: List[UInt32]
-    var batch: Studio
+    # Save the old geometry only when a face is added or removed.
+    var batch: Optional[Studio]
 
 
 def matching(colors: List[UInt32], hits: UInt64) -> UInt64:
@@ -97,22 +98,49 @@ struct Bucket(Movable):
         _ = self.stage(Faces.bit(cell),color,prior,same)
         return True
 
+    def sync_colors(mut self):
+        # The preview owns a dense row per occupied face, in face order.
+        # A plain fill has no stroke, gradient or color-dependent bounds.
+        var slot = 0
+        for color in self.colors:
+            if color:
+                self.batch.marks[slot].color = color
+                slot += 1
+
+    def restore(mut self, var old: FillPreview):
+        if old.batch:
+            self.batch = old.batch.take()
+        swap(self.colors,old.colors)
+        # A sweep may have recolored marks before saving this geometry.
+        self.sync_colors()
+
     def stage(mut self, var mask: UInt64, color: UInt32, mut prior: Optional[FillPreview],
               same: Bool = False) raises -> Bool:
-        """Build a complete replacement before moving anything out of the preview."""
+        """Validate any change of geometry before replacing the live preview."""
         if same:
             # Use the original colors throughout a gesture, including after
             # a replacement has merged two formerly distinct color groups.
             mask = matching(prior.value().colors,mask) if prior else matching(self.colors,mask)
+        comptime assert MAX_FACES <= MAX_UNDERPAINT
         var changed = False
+        var rebuild = False
         for i in range(len(self.colors)):
             if mask & Faces.bit(i) and self.colors[i] != color:
                 changed = True
-                break
+                if not color or not self.colors[i]:
+                    rebuild = True
+                    break
         if not changed:
             return False
+        if not rebuild:
+            if not prior:
+                prior = FillPreview(self.colors.copy(),None)
+            for i in range(len(self.colors)):
+                if mask & Faces.bit(i):
+                    self.colors[i] = color
+            self.sync_colors()
+            return True
         var colors = self.colors.copy()
-        comptime assert MAX_FACES <= MAX_UNDERPAINT
         for i in range(len(colors)):
             if mask & Faces.bit(i):
                 colors[i] = color
@@ -123,5 +151,7 @@ struct Bucket(Movable):
         swap(self.colors,colors)
         swap(self.batch,batch)
         if not prior:
-            prior = FillPreview(colors^,batch^)
+            prior = FillPreview(colors^,None)
+        if not prior.value().batch:
+            prior.value().batch = batch^
         return True

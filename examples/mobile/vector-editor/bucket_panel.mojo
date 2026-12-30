@@ -104,9 +104,7 @@ struct BucketPanel(Movable):
         self.active = False
         if not self.prior:
             return False
-        var old = self.prior.take()
-        swap(self.tool.colors,old.colors)
-        swap(self.tool.batch,old.batch)
+        self.tool.restore(self.prior.take())
         self.refresh()
         return True
 

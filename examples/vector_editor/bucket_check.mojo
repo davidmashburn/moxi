@@ -165,7 +165,39 @@ def check_gesture(book: Studio, slots: List[Int]) raises:
         assert w.tool.paint(Float64(x),205,RED)
         assert w.tool.paint(Float64(x),215,BLUE)
     var saved = w.tool.colors.copy()
+    # Recolor in place first, then add a missing pane in the same
+    # gesture. Cancelling must restore both colors and compact path rows.
+    var initial = replica.encode(w.tool.batch,0,True)
+    var identity = w.tool.batch.marks.storage_identity()
+    w.choose(0x12345680)
+    assert not w.sample(InkSample(11,99,205),False,True,False,False)
+    assert w.sample(InkSample(11,106,205),False,False,False,False)
+    assert w.prior and not w.prior.value().batch
+    assert w.tool.batch.marks.storage_identity() == identity
+    var left = w.tool.graph.hit(105,205)
+    assert w.tool.colors[left] == 0x12345680
+    var index = 0
+    for i in range(left):
+        if saved[i]:
+            index += 1
+    assert w.tool.batch.marks[index].color == 0x12345680
+    assert w.sample(InkSample(11,116,205),False,False,False,False)
+    assert w.prior.value().batch and len(w.tool.batch.marks) == 5
+    assert w.sample(InkSample(11,116,225),False,False,False,False)
+    assert w.sample(InkSample(11,116,225),False,False,True,True)
+    assert w.tool.colors == saved and w.tool.batch.marks.storage_identity() == identity
+    assert initial == replica.encode(w.tool.batch,0,True)
+    # With Same a replacement can merge color groups without changing
+    # the saved starting colors. A pen can still take over the sweep.
     w.same = True
+    w.choose(BLUE)
+    assert not w.sample(InkSample(12,99,205),False,True,False,False)
+    assert w.sample(InkSample(12,106,205),False,False,False,False)
+    assert w.prior and not w.prior.value().batch and w.prior.value().colors == saved
+    assert w.sample(InkSample(13,115,215),True,True,False,False)
+    assert not w.sample(InkSample(13,115,215),True,False,True,True)
+    assert initial == replica.encode(w.tool.batch,0,True)
+    w.removing = True
     assert not w.sample(InkSample(8,115,215),False,True,False,False)
     assert not w.sample(InkSample(8,115,215),False,False,True,False)
     assert w.tool.colors == saved
@@ -320,17 +352,21 @@ def time_sweep() raises:
         assert len(full.tool.batch.marks) == 8*(row+1)
     var rows = perf_counter_ns()-t
     assert full.tool.colors[63] == original
+    var owner = full.tool.batch.marks.storage_identity()
+    var initial = replica.encode(full.tool.batch,0,True,full.tool.first)
     full.same = True
     t = perf_counter_ns()
     for i in range(100):
         full.choose(0xD24E39FF if i%2 == 0 else original)
         assert not full.sample(tap,True,True,False,False)
         assert full.sample(tap,True,False,True,False)
+        assert owner == full.tool.batch.marks.storage_identity()
         assert full.tool.colors[63] == full.color
     var all_same = (perf_counter_ns()-t)//100
     t = perf_counter_ns()
     var data = replica.encode(full.tool.batch,0,True,full.tool.first)
     var encoded = perf_counter_ns()-t
+    assert data == initial
     var test_batch = Studio()
     replica.decode(test_batch,replica.encode(full.tool.batch,0))
     var stage = Studio()

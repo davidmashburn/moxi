@@ -322,6 +322,17 @@ The full-grid check sweeps all eight rows with two samples per row. Each success
 
 These are elapsed times for the portable model. They exclude rendering and writing the journal. The slowest process averaged over two milliseconds for a replacement, with no attribution for the outlier. Earlier versions accepted at most eight interior fills or sixteen bottom insertions per journal command. The payload still uses the same count and placement fields. The new limits change the in-memory undo tags, which stay out of the file.
 
+### Replacing colors without rebuilding paths
+
+Changing only the colors now keeps the preview paths. A sweep saves the starting colors once. It saves the old geometry only when the first empty pane is filled or a fill is removed. Cancel restores both, including any colors changed earlier in the sweep.
+
+On the same million-mark fixture, five rounds in old, new, new, old order gave ten processes per build on a local Apple M4. Each process averaged 100 taps with **Same**. The times include choosing the color, locating the pane and updating the preview. The new full-grid test also checks that the marks keep their storage. These model timings exclude display, storage and tablet input.
+
+| Filled panes | Rebuild median µs (range) | Recolor median µs (range) |
+| --- | ---: | ---: |
+| 8 | 10.615 (9.28–11.14) | 0.980 (0.83–1.09) |
+| 64 | 66.210 (58.82–71.45) | 1.135 (0.95–1.27) |
+
 ### Previewing an insertion in a middle layer
 
 Bucket, brush replacement, single-path edits and short Palette previews keep the drawing order under layer opacity and blending. Four ranges surround the edit. Two sit above and below the active layer. Within that layer one precedes the edit and the other follows it. If the shortest range has at most 16 positions, the renderer draws it directly. Otherwise Ink asks the host for a fourth image. Without it the renderer progressively rebuilds the edited layer when the proposal changes. The outer images stay reusable. Switching between a whole layer and a suffix discards any partial count for the old range.
