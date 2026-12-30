@@ -1,4 +1,4 @@
-"""Immutable binary pixel selections with an editable box feather."""
+"""Immutable pixel selections with an editable box feather."""
 from .pixel_lasso import MaskRow, MASK_SPAN
 from std.utils import StaticTuple
 from std.bit import pop_count
@@ -8,19 +8,54 @@ from std.memory import ArcPointer, Pointer
 
 comptime SIDE = 64
 comptime _ROW_RADIUS = 64
-comptime _Columns = StaticTuple[UInt8,MASK_SPAN+2*_ROW_RADIUS]
+comptime _Columns = StaticTuple[UInt16,MASK_SPAN+2*_ROW_RADIUS]
 comptime LIMIT = 1 << 20
 comptime STRIDE = LIMIT//SIDE
-# 4 MiB of row bits across a composed selection. Directories cost extra.
+# 4 MiB of mask payload across a composed selection, in units of one
+# binary tile. A fractional tile uses eight units. Directories cost extra.
 comptime MAX_CHANNEL_TILES = 8192
+comptime FRACTIONAL_UNITS = 8
 
 
 def low_bits(n: Int) -> UInt64:
     return ~UInt64(0) if n == SIDE else (UInt64(1) << UInt64(n))-1
 
 
+struct _MaskTile(Copyable, Movable):
+    """Hard edges cost one bit per pixel. Promote only soft tiles to bytes."""
+    var bits: List[UInt64]
+    var samples: List[UInt8]
+    var total: Int
+
+    def __init__(out self):
+        self.bits = List[UInt64](length=SIDE,fill=0)
+        self.samples = List[UInt8]()
+        self.total = 0
+
+    def promote(mut self):
+        self.samples = List[UInt8](length=SIDE*SIDE,fill=0)
+        for y in range(SIDE):
+            var row = self.bits[y]
+            if row:
+                for i in range(SIDE):
+                    self.samples[y*SIDE+i] = UInt8((row >> UInt64(i)) & 1)*255
+        self.bits = List[UInt64]()
+
+    def merge(mut self, y: Int, differences: UInt64):
+        if len(self.samples):
+            for i in range(SIDE):
+                if differences & (UInt64(1) << UInt64(i)):
+                    var at = y*SIDE+i
+                    self.total += 255-Int(self.samples[at])
+                    self.samples[at] = 255
+        else:
+            self.total += Int(pop_count(differences & ~self.bits[y]))*255
+            self.bits[y] |= differences
+
+
 struct PixelChannel(Movable):
     """Each bit flips the default within the finite source layer.
+    A fractional tile instead stores absolute coverage with zero base.
 
     A transparent seed can select a million-square empty plane with no
     tiles. Only the positions which differ from empty space cost storage.
@@ -28,7 +63,8 @@ struct PixelChannel(Movable):
     var width: Int
     var height: Int
     var _base: Bool
-    var _tiles: Dict[Int,List[UInt64]]
+    var _tiles: Dict[Int,_MaskTile]
+    var units: Int
 
     def __init__(out self, width: Int, height: Int, base: Bool) raises:
         if not 0 < width <= LIMIT or not 0 < height <= LIMIT:
@@ -36,7 +72,15 @@ struct PixelChannel(Movable):
         self.width = width
         self.height = height
         self._base = base
-        self._tiles = Dict[Int,List[UInt64]]()
+        self._tiles = Dict[Int,_MaskTile]()
+        self.units = 0
+
+    def _ensure(mut self, key: Int) raises:
+        if key not in self._tiles:
+            if self.units >= MAX_CHANNEL_TILES:
+                raise Error("Selection mask exceeds memory limit")
+            self._tiles[key] = _MaskTile()
+            self.units += 1
 
     def add(mut self, x: Int, y: Int, differences: UInt64) raises:
         """Union an aligned row of exceptions into a channel under construction."""
@@ -45,11 +89,40 @@ struct PixelChannel(Movable):
         if x%SIDE or not 0 <= x < self.width or not 0 <= y < self.height:
             raise Error("Invalid pixel channel row")
         var key = (y//SIDE)*STRIDE+x//SIDE
-        if key not in self._tiles:
-            if len(self._tiles) >= MAX_CHANNEL_TILES:
-                raise Error("Color selection covers too many tiles")
-            self._tiles[key] = List[UInt64](length=SIDE,fill=0)
-        self._tiles[key][y%SIDE] |= differences
+        self._ensure(key)
+        self._tiles[key].merge(y%SIDE,differences & low_bits(min(SIDE,self.width-x)))
+
+    def add_alpha(mut self, x: Int, y: Int, pixels: List[UInt32]) raises:
+        """Union a tile row of raw alpha into a transparent-based channel."""
+        var n = min(SIDE,self.width-x)
+        if (self._base or x%SIDE or not 0 <= x < self.width
+                or not 0 <= y < self.height or len(pixels) < n):
+            raise Error("Invalid alpha selection row")
+        var bits = UInt64(0)
+        for i in range(n):
+            var a = pixels[i] & 255
+            if a == 255:
+                bits |= UInt64(1) << UInt64(i)
+            elif a:
+                var key = (y//SIDE)*STRIDE+x//SIDE
+                var cost = FRACTIONAL_UNITS
+                if key in self._tiles:
+                    cost = 0 if len(self._tiles[key].samples) else FRACTIONAL_UNITS-1
+                if self.units+cost > MAX_CHANNEL_TILES:
+                    raise Error("Selection mask exceeds memory limit")
+                self._ensure(key)
+                ref tile = self._tiles[key]
+                if not len(tile.samples):
+                    tile.promote()
+                    self.units += FRACTIONAL_UNITS-1
+                for j in range(n):
+                    var at = (y%SIDE)*SIDE+j
+                    var value = UInt8(pixels[j] & 255)
+                    if value > tile.samples[at]:
+                        tile.total += Int(value-tile.samples[at])
+                        tile.samples[at] = value
+                return
+        self.add(x,y,bits)
 
     def _hard_row(self, x: Int, y: Int, n: Int, mut values: MaskRow) raises:
         for i in range(n):
@@ -61,9 +134,15 @@ struct PixelChannel(Movable):
         while at < end:
             var key = (y//SIDE)*STRIDE+at//SIDE
             var bits = ~UInt64(0) if self._base else UInt64(0)
-            if key in self._tiles:
-                bits ^= self._tiles[key][y%SIDE]
             var stop = min(end,at+SIDE-at%SIDE)
+            if key in self._tiles:
+                ref tile = self._tiles[key]
+                if len(tile.samples):
+                    for i in range(at,stop):
+                        values[i-x] = tile.samples[y%SIDE*SIDE+i%SIDE]
+                    at = stop
+                    continue
+                bits ^= tile.bits[y%SIDE]
             for i in range(at,stop):
                 values[i-x] = UInt8((bits >> UInt64(i%SIDE)) & 1)*255
             at = stop
@@ -86,14 +165,21 @@ struct PixelChannel(Movable):
             for ty in range(y0//SIDE,(y1-1)//SIDE+1):
                 var key = ty*STRIDE+x//SIDE
                 if key in self._tiles:
-                    ref rows = self._tiles[key]
-                    for row in range(max(0,y0-ty*SIDE),min(SIDE,y1-ty*SIDE)):
-                        var bits = rows[row]
+                    ref tile = self._tiles[key]
+                    var first = max(0,y0-ty*SIDE)
+                    var last = min(SIDE,y1-ty*SIDE)
+                    if len(tile.samples):
+                        for row in range(first,last):
+                            for i in range(at,stop):
+                                sums[i-left] += UInt16(tile.samples[row*SIDE+i-x])
+                        continue
+                    for row in range(first,last):
+                        var bits = tile.bits[row]
                         comptime for shift in range(8):
                             counts[shift] += (bits >> UInt64(shift)) & 0x0101010101010101
             for i in range(at,stop):
                 var count = UInt8(counts[i%8] >> UInt64((i-x)//8*8))
-                sums[i-left] = UInt8(y1-y0)-count if self._base else count
+                sums[i-left] += UInt16(UInt8(y1-y0)-count if self._base else count)*255
             at = stop
 
     def _count(self, key: Int, x0: Int, y0: Int, x1: Int, y1: Int) -> Int:
@@ -106,11 +192,20 @@ struct PixelChannel(Movable):
         var mask = low_bits(right) ^ low_bits(left)
         # Both callers supply a known key. Borrow instead of copying the list.
         try:
-            ref rows = self._tiles[key]
+            ref tile = self._tiles[key]
+            var first = max(y0-y,0)
+            var last = min(y1-y,SIDE)
+            if left == 0 and right == SIDE and first == 0 and last == SIDE:
+                return tile.total
             var total = 0
-            for i in range(max(y0-y,0),min(y1-y,SIDE)):
-                total += Int(pop_count(rows[i] & mask))
-            return total
+            if len(tile.samples):
+                for i in range(first,last):
+                    for j in range(left,right):
+                        total += Int(tile.samples[i*SIDE+j])
+                return total
+            for i in range(first,last):
+                total += Int(pop_count(tile.bits[i] & mask))
+            return total*255
         except:
             return 0
 
@@ -135,7 +230,7 @@ struct PixelChannel(Movable):
                     var key = j*STRIDE+i
                     if key in self._tiles:
                         total += self._count(key,x0,y0,x1,y1)
-        return (x1-x0)*(y1-y0)-total if self._base else total
+        return (x1-x0)*(y1-y0)*255-total if self._base else total
 
 
 struct ChannelRef(ImplicitlyCopyable, Equatable):
@@ -159,11 +254,14 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
     def tiles(self) -> Int:
         return len(self._data.value()[]._tiles) if self._data else 0
 
+    def storage_units(self) -> Int:
+        return self._data.value()[].units if self._data else 0
+
     def uniform(self, left: Int, top: Int, right: Int, bottom: Int) -> Int:
         var area = self._data.value()[]._area(left,top,right,bottom)
         if area == 0:
             return 0
-        return 255 if area == (right-left)*(bottom-top) else -1
+        return 255 if area == (right-left)*(bottom-top)*255 else -1
 
     def _row(self, x: Int, y: Int, radius: Int, n: Int, mut values: MaskRow) raises:
         ref data = self._data.value()[]
@@ -183,12 +281,12 @@ struct ChannelRef(ImplicitlyCopyable, Equatable):
         var area = 0
         for i in range(span):
             area += Int(columns[i])
-        values[0] = UInt8((area*255+size//2)//size)
+        values[0] = UInt8((area+size//2)//size)
         for i in range(1,n):
             area += Int(columns[i+span-1])-Int(columns[i-1])
-            values[i] = UInt8((area*255+size//2)//size)
+            values[i] = UInt8((area+size//2)//size)
 
     def coverage(self, x: Int, y: Int, radius: Int) -> UInt8:
         var area = self._data.value()[]._area(x-radius,y-radius,x+radius+1,y+radius+1)
         var size = (2*radius+1)*(2*radius+1)
-        return UInt8((area*255+size//2)//size)
+        return UInt8((area+size//2)//size)

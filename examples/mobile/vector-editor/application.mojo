@@ -4163,6 +4163,18 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                     return
+            if id == pixels.SELECT_ALPHA and self.pixel.panel and self.pixel.marquee.picking_color():
+                if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
+                    try:
+                        self.export_job.cancel()
+                        self.raster.cancel()
+                        self.studio.begin_pixels(self.studio.current_layer)
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,select_alpha=True))
+                        self.status = "Moxi Ink"
+                    except error:
+                        self.pixel.abort(self.studio)
+                        self.status = String(error)
+                return
             if id == pixels.SELECT_THRESHOLD and self.pixel.panel and self.pixel.marquee.picking_color():
                 self.pixel.marquee.tolerance = Int(h.clamp(x,0,1)*255+0.5)
                 return

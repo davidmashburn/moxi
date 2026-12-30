@@ -1,4 +1,4 @@
-"""Color matching, four-connected paint fill and pixel selection."""
+"""Color matching, four-connected paint fill, color and alpha selections."""
 from .pixel_channel import PixelChannel, SIDE, LIMIT, low_bits
 from .pixel_marquee import PixelMarquee
 from std.collections import Dict, List
@@ -164,9 +164,9 @@ struct PixelFlood(Movable):
 struct ColorSelection(Movable):
     """Read the same committed layer until complete. Drop to cancel.
 
-    Global selection visits only stored rows. Connected selection expands
-    through matching neighbors including gaps between stored tiles. Neither
-    consults the previous marquee. Compose that with the finished snapshot.
+    Global color and alpha searches visit only stored rows. A connected
+    search expands through matching neighbors including empty tiles.
+    Compose the finished snapshot with the previous marquee afterward.
     """
     var _channel: PixelChannel
     var _wave: _Wave
@@ -176,6 +176,20 @@ struct ColorSelection(Movable):
     var _seed: UInt32
     var _tolerance: Int
     var _colors: List[UInt32]
+    var alpha: Bool
+
+    def __init__(out self, plane: PixelPlane) raises:
+        """Capture straight alpha, including faint edges, without a seed."""
+        comptime assert SIDE == TILE_SIDE and LIMIT == MAX_SIDE
+        self.alpha = True
+        self._seed = 0
+        self._tolerance = 0
+        self._wave = _Wave(MAX_MASK_TILES)
+        self._failed = False
+        self._row = 0
+        self._colors = List[UInt32](length=TILE_SIDE,fill=0)
+        self._keys = plane.stored_keys()
+        self._channel = PixelChannel(plane.width,plane.height,False)
 
     def __init__(out self, plane: PixelPlane, x: Int, y: Int, contiguous: Bool,
                  tolerance: Int = 0, limit: Int = MAX_MASK_TILES) raises:
@@ -183,6 +197,7 @@ struct ColorSelection(Movable):
         if (not plane.contains(x,y) or not 0 <= tolerance <= 255
                 or not 1 <= limit <= MAX_MASK_TILES):
             raise Error("Invalid color selection")
+        self.alpha = False
         self._seed = plane.sample(x,y,False)
         self._tolerance = tolerance
         self._wave = _Wave(limit)
@@ -237,6 +252,9 @@ struct ColorSelection(Movable):
                     self._row = 0
             var n = min(TILE_SIDE,plane.width-x)
             plane.committed_span(x,y,n,self._colors)
+            if self.alpha:
+                self._channel.add_alpha(x,y,self._colors)
+                continue
             var bits = UInt64(0)
             for i in range(n):
                 if _matched(self._colors[i],self._seed,self._tolerance):

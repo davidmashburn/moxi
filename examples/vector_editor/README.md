@@ -136,7 +136,15 @@ The mask appears automatically when the search finishes. It stays in place
 when you paint over the sampled pixels. **Cancel search** keeps the previous
 selection. Large connected searches stop at 8,192 visited tiles of 64 × 64
 pixels. **By color** can select blank space without visiting empty tiles.
-Combined selections can store up to 8,192 tiles of color mask data.
+
+Choose **By color → Select alpha** to select the contents of a visible,
+unlocked pixel layer. A half-transparent pixel gives half coverage. The
+threshold and layer opacity have no effect. You can hide that layer and
+edit another through the selection, which stays fixed on the page.
+
+Combined selections have 4 MiB for mask pixels. A 64 × 64 tile uses 512
+bytes for hard edges or 4,096 bytes if any pixel has partial coverage.
+That fits 8,192 hard tiles, 1,024 fractional tiles or a mix of both.
 
 To combine shapes, choose a selection tool again. Four buttons
 take the place of Feather until you finish the drag. **Replace** starts
