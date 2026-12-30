@@ -1,5 +1,6 @@
 from std.collections import List
 from moxi.pixel_adjustment import PixelAdjustment, BRIGHTNESS, CONTRAST, GRAYSCALE, NEGATIVE, CLEAR
+import moxi.pixel_curves as curves
 import moxi.pixel_levels as levels
 import moxi.pixel_adjustment as adjust
 from moxi.pixel_marquee import PixelMarquee
@@ -262,10 +263,75 @@ def ranges() raises:
         assert rejected
 
 
+def tone_curves() raises:
+    var channel = curves.ToneCurve()
+    for x in range(256):
+        assert abs(channel.map(Float64(x))-Float64(x)) < 1e-9
+    assert not channel.remove(0) and not channel.remove(1)
+    assert channel.add(0,12) == -1 and channel.add(255,128) == -1
+    assert channel.add(32,256) == -1 and channel.add(128,-1) == -1
+    assert channel.add(128,192) == 1 and channel.add(128,64) == -1
+    assert channel.add(64,32) == 1
+    assert channel.add(192,192) == 3
+    # Midpoints on 0..64 and 64..128 have endpoint slopes 0.5, 5/6, 0.
+    assert abs(channel.map(32)-(16.0-8.0/3)) < 1e-9
+    assert abs(channel.map(96)-(112.0+20.0/3)) < 1e-9
+    assert channel.map(160) == 192
+    assert channel.drag(1,160,290) and channel.x(1) == 127 and channel.y(1) == 255
+    assert channel.drag(2,0,-16) and channel.x(2) == 128 and channel.y(2) == 0
+    for i in range(len(channel)-1):
+        var last = Float64(channel.y(i))
+        for x in range(4*channel.x(i)+1,4*channel.x(i+1)+1):
+            var v = channel.map(Float64(x)/4)
+            assert Float64(0) <= v <= 255
+            assert v >= last if channel.y(i+1) >= channel.y(i) else v <= last
+            last = v
+        assert last == Float64(channel.y(i+1))
+    assert channel.remove(1) and channel.remove(1) and channel.remove(1)
+    for i in range(1,curves.MAX_POINTS-1):
+        assert channel.add(i,i) == i
+    assert channel.add(225,120) == -1 and len(channel) == curves.MAX_POINTS
+    assert channel.drag(0,25,255) and not channel.x(0)
+    assert channel.drag(len(channel)-1,0,0) and channel.x(len(channel)-1) == 255
+
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,8*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x80402080)
+    plane.put(1,0,0x80402000)
+    plane.put(MAX_SIDE-1,MAX_SIDE-1,0x808080FF)
+    assert plane.commit()
+    var spec = curves.PixelCurves()
+    plane.begin()
+    var edit = PixelAdjustment(plane,adjust.CURVES,0,curves=spec)
+    assert edit.advance(plane,2) and not plane.commit()
+    var red = curves.ToneCurve()
+    assert red.drag(1,255,127)
+    spec[levels.RED] = red
+    var master = curves.ToneCurve()
+    master.smooth = False
+    assert master.add(63,0) == 1 and master.add(64,255) == 2
+    spec[levels.RGB] = master
+    # 128*127/255 = 63.749..., stretched before rounding to 191.
+    plane.begin(alpha_locked=True)
+    edit = PixelAdjustment(plane,adjust.CURVES,0,curves=spec)
+    assert not edit.advance(plane,1) and edit.advance(plane,1)
+    assert plane.sample(0,0) == 0xBFFF0080 and plane.sample(1,0) == 0x80402000
+    assert plane.sample(MAX_SIDE-1,MAX_SIDE-1) == 0xBFFFFFFF
+    assert plane.commit() and plane.undo() and plane.redo() and plane.undo()
+    plane.begin(selection=PixelMarquee(0,0,0.5,1,False,False))
+    edit = PixelAdjustment(plane,adjust.CURVES,0,curves=spec)
+    assert edit.advance(plane,2)
+    assert plane.sample(0,0) == 0xA0A01080
+    assert plane.sample(MAX_SIDE-1,MAX_SIDE-1) == 0x808080FF
+    plane.cancel()
+    assert plane.can_redo() and plane.sample(0,0) == 0x80402080
+
+
 def main() raises:
+    tone_curves()
     ranges()
     colors()
     adjustments()
     neighborhoods()
     sparse()
-    print("Sparse color adjustments, levels, blur, sharpen, edge coverage, alpha lock, rollback and history passed")
+    print("Sparse color adjustments, curves, levels, blur, sharpen, edge coverage, alpha lock, rollback and history passed")

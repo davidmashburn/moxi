@@ -229,6 +229,21 @@ the output values to make a negative. **Reset** clears the selected channel
 only. Ink applies each channel first and the shared RGB curve second in
 encoded sRGB, rounding once. Levels leaves alpha and hidden colors intact.
 
+Choose **Curves** to adjust a particular range of tones. The graph runs
+from dark on the left to light on the right. Tap the graph to add a point,
+then drag it up to lighten those tones or down to darken them. Release to
+update the image. Dragging the endpoints changes the output for black or
+white. **Smooth** rounds the bends without overshooting adjacent points.
+Turn it off for straight segments.
+
+Use **Prev** and **Next** to select a point and the **Input** and **Output**
+sliders to position it precisely. **Add point** splits the widest gap.
+**Delete point** removes an interior point. Each channel accepts up to
+17 points, including both endpoints. **Reset** restores the current channel.
+As in Levels, the master RGB curve follows the individual channel curves.
+Curves preserves transparency and respects selection edges. Apply stores
+the adjusted pixels. To try different settings afterward, undo the edit.
+
 For other adjustments, use the slider to change the amount. Switching effects starts again from
 the original pixels. **Cancel** or Escape discards the preview. **Apply**
 writes the resulting pixels as one undoable edit. To keep an editable

@@ -3,6 +3,7 @@ from std.collections import List
 from .hsl import adjust_rgb
 from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
+from .pixel_curves import PixelCurves
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
 from .pixel_tone import luma
 from .pixel_tiles import PixelPlane, TILE_SIDE
@@ -19,7 +20,12 @@ comptime THRESHOLD = 7
 comptime BLUR = 8
 comptime SHARPEN = 9
 comptime LEVELS = SHARPEN+1
-comptime COUNT = LEVELS+1
+comptime CURVES = LEVELS+1
+comptime COUNT = CURVES+1
+
+
+def per_channel(kind: Int) -> Bool:
+    return kind == LEVELS or kind == CURVES
 
 
 def minimum(kind: Int) -> Int:
@@ -29,7 +35,7 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
-    if kind == LEVELS:
+    if per_channel(kind):
         return 0
     if kind == BLUR:
         return MAX_RADIUS
@@ -39,7 +45,7 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
-    if kind == LEVELS:
+    if per_channel(kind):
         return 0
     if kind == HUE:
         return 60
@@ -74,7 +80,7 @@ struct PixelAdjustment(Movable):
     var _row: List[UInt32]
 
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
-                 levels: PixelLevels = PixelLevels()) raises:
+                 levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves()) raises:
         if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         self.kind = kind
@@ -83,10 +89,13 @@ struct PixelAdjustment(Movable):
         self._keys = plane.stored_keys()
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
-        self._curve = List[Int](capacity=768 if kind == LEVELS else 256)
+        self._curve = List[Int](capacity=768 if per_channel(kind) else 256)
         self._window = None
         if kind == LEVELS:
             levels.append_curves(self._curve)
+            return
+        if kind == CURVES:
+            curves.append_curves(self._curve)
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:
@@ -121,7 +130,7 @@ struct PixelAdjustment(Movable):
         comptime for c in range(3):
             var shift = UInt32(8+8*c)
             var before = Int((old >> shift) & 255)
-            var after = self._curve[before+(256*c if self.kind == LEVELS else 0)]
+            var after = self._curve[before+(256*c if per_channel(self.kind) else 0)]
             if self.kind == GRAYSCALE:
                 after = (before*(100-self.amount)+gray*self.amount+50)//100
             elif self.kind == THRESHOLD:

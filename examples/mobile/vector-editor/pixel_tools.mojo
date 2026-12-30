@@ -5,6 +5,7 @@ import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
 from scale_tools import ScaleSettings
 import level_tools
+from curve_tools import CurvePanel
 import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
@@ -161,7 +162,8 @@ def adjustment_label(kind: Int) -> String:
             else "Grayscale" if kind == adjust.GRAYSCALE else "Invert RGB" if kind == adjust.NEGATIVE
             else "Clear" if kind == adjust.CLEAR else "Hue" if kind == adjust.HUE
             else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
-            else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN else "Levels")
+            else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
+            else "Levels" if kind == adjust.LEVELS else "Curves")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
@@ -181,6 +183,7 @@ struct PixelJob(Movable):
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
     var level_channel: Int
+    var curves: Optional[CurvePanel]
     var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
 
@@ -195,6 +198,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.curves = None
         self.gradient = PixelGradient(book.planes[book.layers[book.pixel_target].plane],ramp)
 
     def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int,
@@ -216,6 +220,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.curves = None
         self.gradient = None
 
     def __init__(out self, book: Studio) raises:
@@ -230,6 +235,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.curves = None
         self.gradient = None
 
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
@@ -243,6 +249,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.curves = None
         self.gradient = None
 
     def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
@@ -271,6 +278,7 @@ struct PixelJob(Movable):
         self.writer = None
         self.scale = None
         self.level_channel = levels.RGB
+        self.curves = None
         self.gradient = None
         if command == SCALE:
             self.scale = ScaleSettings(source.width,source.height)
@@ -333,13 +341,26 @@ struct PixelJob(Movable):
             return "Saving gradient…" if self.writer else "Drag ends or line" if self.ready else "Drawing gradient…"
         if self.fill:
             return "Saving fill…" if self.writer else "Filling…"
+        if self.curves:
+            ref panel = self.curves.value()
+            return String("Saving " if self.writer else "Release to preview · " if panel.dragging else
+                          "Preview · " if self.ready else "Updating · ","Curves ",level_tools.name(panel.channel))
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
                       adjustment_label(effect.kind)," ",
                       level_tools.name(self.level_channel) if effect.kind == adjust.LEVELS else adjustment_amount(effect))
 
+    def preview_curves(mut self, mut book: Studio, region: PixelMarquee) raises:
+        book.cancel_pixels()
+        book.begin_pixels(book.current_layer,region)
+        self.ready = False
+        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
+                                             adjust.CURVES,0,curves=self.curves.value().spec)
+
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
         if (not self.effect and not self.gradient) or self.writer:
+            return
+        if self.curves and self.curves.value().dragging:
             return
         if id == APPLY_ADJUST:
             if self.ready:
@@ -347,6 +368,10 @@ struct PixelJob(Movable):
                 self.ready = False
             return
         if not self.effect:
+            return
+        if self.curves:
+            if self.curves.value().change(id,value):
+                self.preview_curves(book,region)
             return
         var kind = self.effect.value().kind
         var amount: Int
@@ -366,6 +391,10 @@ struct PixelJob(Movable):
             if kind == self.effect.value().kind:
                 return
             if kind == adjust.CLEAR and book.layers[book.current_layer].style.alpha_locked:
+                return
+            if kind == adjust.CURVES:
+                self.curves = CurvePanel()
+                self.preview_curves(book,region)
                 return
             amount = adjust.default_amount(kind)
             self.level_channel = levels.RGB
@@ -435,10 +464,12 @@ struct PixelJob(Movable):
                 break
         return False
 
-    def controls(self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
+    def controls(mut self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.gradient:
             tool.preview(left,bottom,rail,not self.writer and not tool.axis.dragging(),chrome,panel,paper,accent)
+        elif self.curves:
+            self.curves.value().controls(not self.writer,left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.LEVELS:
             level_tools.controls(self.effect.value().levels,self.level_channel,not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
@@ -465,7 +496,8 @@ struct PixelJob(Movable):
         h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
-        h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging(),False)
+        h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging()
+                        and not (self.curves and self.curves.value().dragging),False)
 
 
 struct MarqueeTool(Movable):
