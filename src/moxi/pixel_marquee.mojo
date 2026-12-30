@@ -1,6 +1,7 @@
 """Analytic pixel selection. No mask allocation for empty space or interiors."""
 from std.collections import List, Optional
 from std.memory import ArcPointer
+from .pixel_lasso import LassoRef, PixelLasso, PixelVertex
 from std.math import abs, acos, sqrt
 
 
@@ -8,6 +9,9 @@ comptime REPLACE = 0
 comptime ADD = 1
 comptime SUBTRACT = 2
 comptime INTERSECT = 3
+# Bound retained geometry and outline work across the whole selection.
+comptime MAX_OUTLINE_POINTS = 4096
+comptime MAX_OUTLINE_PIECES = 8192
 comptime MAX_SHAPES = 32
 
 
@@ -19,6 +23,7 @@ struct _Step(ImplicitlyCopyable, Equatable):
     var bottom: Float64
     var ellipse: Bool
     var mode: Int
+    var lasso: LassoRef
     var invert_before: Bool
 
 
@@ -67,6 +72,7 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
     var feather: Int
     # Immutable after publication. The scalar fields describe the first
     # shape. A single selection and its copies need no heap allocation.
+    var lasso: LassoRef
     var _steps: Optional[ArcPointer[List[_Step]]]
 
     def __init__(out self, left: Float64, top: Float64, right: Float64, bottom: Float64,
@@ -78,12 +84,21 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         self.ellipse = ellipse
         self.inverted = inverted
         self.feather = max(0,feather)
+        self.lasso = LassoRef()
         self._steps = None
+
+    @staticmethod
+    def polygon(points: List[PixelVertex], feather: Int = 0) raises -> Self:
+        var shape = PixelLasso(points)
+        var result = Self(shape.left,shape.top,shape.right,shape.bottom,False,False,feather)
+        result.lasso = LassoRef(shape^)
+        return result
 
     def __eq__(self, other: Self) -> Bool:
         if (self.left != other.left or self.top != other.top or self.right != other.right
                 or self.bottom != other.bottom or self.ellipse != other.ellipse
                 or self.inverted != other.inverted or self.feather != other.feather
+                or self.lasso != other.lasso
                 or Bool(self._steps) != Bool(other._steps)):
             return False
         return not self._steps or self._steps.value()[] == other._steps.value()[]
@@ -105,9 +120,18 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
             return shape
         if self.count() >= MAX_SHAPES:
             raise Error("Selection full. Replace or deselect first")
+        if shape.lasso.count():
+            var points = self.lasso.count()+shape.lasso.count()
+            var pieces = self.lasso.pieces()+shape.lasso.pieces()
+            if self._steps:
+                for step in self._steps.value()[]:
+                    points += step.lasso.count()
+                    pieces += step.lasso.pieces()
+            if points > MAX_OUTLINE_POINTS or pieces > MAX_OUTLINE_PIECES:
+                raise Error("Selection outline is too complex")
         var steps = self._steps.value()[].copy() if self._steps else List[_Step]()
         steps.append(_Step(shape.left,shape.top,shape.right,shape.bottom,
-                           shape.ellipse,mode,self.inverted))
+                           shape.ellipse,mode,shape.lasso,self.inverted))
         var result = self
         result._steps = Optional(ArcPointer(steps^))
         result.inverted = False
@@ -116,9 +140,13 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
     def part(self, index: Int) -> Self:
         """One primitive for drawing its outline, without the composed inversion."""
         if index == 0:
-            return Self(self.left,self.top,self.right,self.bottom,self.ellipse,False,self.feather)
+            var first = Self(self.left,self.top,self.right,self.bottom,self.ellipse,False,self.feather)
+            first.lasso = self.lasso
+            return first
         ref step = self._steps.value()[][index-1]
-        return Self(step.left,step.top,step.right,step.bottom,step.ellipse,False,self.feather)
+        var result = Self(step.left,step.top,step.right,step.bottom,step.ellipse,False,self.feather)
+        result.lasso = step.lasso
+        return result
 
     def mode(self, index: Int) -> Int:
         return REPLACE if index == 0 else self._steps.value()[][index-1].mode
@@ -135,9 +163,12 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         var dy = Float64(y)
         var result = Self(self.left-dx,self.top-dy,self.right-dx,self.bottom-dy,
                           self.ellipse,self.inverted,self.feather)
+        result.lasso = self.lasso
+        result.lasso.translate(x,y)
         if self._steps:
             var steps = self._steps.value()[].copy()
             for i in range(len(steps)):
+                steps[i].lasso.translate(x,y)
                 steps[i].left -= dx
                 steps[i].top -= dy
                 steps[i].right -= dx
@@ -162,6 +193,9 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         if (Float64(right)+r <= self.left or Float64(bottom)+r <= self.top
                 or Float64(left)-r >= self.right or Float64(top)-r >= self.bottom):
             return 0
+        if self.lasso.count():
+            return self.lasso.uniform(Float64(left)-r,Float64(top)-r,
+                                      Float64(right)+r,Float64(bottom)+r)
         if self.feather:
             # Accept only if the shape contains every filter window.
             var horizontal = min(Float64(left)-self.left,self.right-Float64(right))-r
@@ -195,6 +229,12 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         return UInt8(_flip(a,self.inverted))
 
     def _inside(self, x: Float64, y: Float64) -> UInt8:
+        if self.lasso.count():
+            var radius = Float64(self.feather)
+            if (x+1+radius <= self.left or y+1+radius <= self.top
+                    or x-radius >= self.right or y-radius >= self.bottom):
+                return 0
+            return self.lasso.coverage(x-radius,y-radius,2*radius+1)
         if self.feather:
             return self._soft(x,y)
         if x >= self.right or x+1 <= self.left or y >= self.bottom or y+1 <= self.top:
