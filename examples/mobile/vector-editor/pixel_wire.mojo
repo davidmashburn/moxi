@@ -5,6 +5,7 @@ Uniform runs carry a single sample. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import Dict, List
+import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin
@@ -19,6 +20,8 @@ comptime PLACE = UInt8(90)
 comptime MOVE = UInt8(91)
 comptime DUPLICATE = UInt8(92)
 comptime COPY_AREA = UInt8(93)
+comptime TRANSFORM = UInt8(94)
+comptime TRANSFORM_BYTES = 4
 comptime DUPLICATE_BYTES = 3
 comptime ORIGIN_BYTES = 8
 comptime MOVE_BYTES = 3+ORIGIN_BYTES
@@ -51,6 +54,29 @@ def read_origin(data: List[UInt8], start: Int) raises -> PixelOrigin:
     if not origin.valid():
         raise Error("Invalid layer origin")
     return origin
+
+
+def transform(layer: Int, kind: Int) raises -> List[UInt8]:
+    if not 0 < layer < MAX_LAYERS or not turns.FLIP_X <= kind <= turns.RIGHT:
+        raise Error("Invalid pixel transform")
+    return [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(kind)]
+
+
+def finish_turn(mut book: Studio, layer: Int, var turn: turns.PixelTurn) raises:
+    var origin = book.layers[layer].origin
+    origin.x += turn.shift
+    origin.y -= turn.shift
+    book.replace_pixels(layer,turn^.finish(),origin)
+
+
+def _read_turn(mut book: Studio, layer: Int, kind: Int) raises:
+    if not book.pixel_editable(layer):
+        raise Error("Cannot transform this pixel layer")
+    ref source = book.planes[book.layers[layer].plane]
+    var turn = turns.PixelTurn(source,kind,book.pixel_budget-book.pixel_bytes())
+    while not turn.advance(source,TILES_PER_BLOCK):
+        pass
+    finish_turn(book,layer,turn^)
 
 
 def duplicate(layer: Int) raises -> List[UInt8]:
@@ -406,6 +432,9 @@ def _read_selection(mut book: Studio, data: List[UInt8], layer: Int) raises:
 
 def decode(mut book: Studio, data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
+    if len(data) == TRANSFORM_BYTES and data[0] == TRANSFORM and data[1] == SRGB8_V1:
+        _read_turn(book,Int(data[2]),Int(data[3]))
+        return
     if len(data) == DUPLICATE_BYTES and data[0] == DUPLICATE and data[1] == SRGB8_V1:
         book.duplicate_pixels(Int(data[2]))
         return

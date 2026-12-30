@@ -183,6 +183,47 @@ struct PixelPlane(Movable):
         self._buffers += 1
         return True
 
+    def copy_axis_tile(mut self, source: Self, left: Int, top: Int,
+                       swap_axes: Bool, reverse_x: Bool) raises:
+        """Build one destination tile for a flip or quarter turn. Reverse
+        exactly one output axis. Read each source row or column in runs
+        ending at tile boundaries, including clipped document edges.
+        """
+        if (self._editing or len(self._history) or not self.contains(left,top)
+                or left%TILE_SIDE or top%TILE_SIDE
+                or self.width != (source.height if swap_axes else source.width)
+                or self.height != (source.width if swap_axes else source.height)):
+            raise Error("Invalid pixel transform tile")
+        var key = (top//TILE_SIDE)*_STRIDE+left//TILE_SIDE
+        if key in self._tiles:
+            raise Error("Repeated pixel transform tile")
+        var data = List[UInt8]()
+        var end = min(self.width,left+TILE_SIDE)
+        var step = (-4 if reverse_x else 4)*(TILE_SIDE if swap_axes else 1)
+        for y in range(top,min(self.height,top+TILE_SIDE)):
+            var v = y if reverse_x else self.height-1-y
+            var x = left
+            while x < end:
+                var u = self.width-1-x if reverse_x else x
+                var n = min(end-x,u%TILE_SIDE+1 if reverse_x else TILE_SIDE-u%TILE_SIDE)
+                var src, offset = _address(v if swap_axes else u,u if swap_axes else v)
+                if src in source._tiles:
+                    ref before = source._tiles[src][]
+                    var dest = ((y-top)*TILE_SIDE+x-left)*4
+                    for i in range(n):
+                        var color = _sample(before,offset+i*step)
+                        if not color:
+                            continue
+                        if not len(data):
+                            if self.payload_bytes()+TILE_BYTES > self._limit:
+                                raise Error("Not enough memory to transform this layer")
+                            data = List[UInt8](length=TILE_BYTES,fill=0)
+                        _store(data,dest+i*4,color)
+                x += n
+        if len(data):
+            self._tiles[key] = _Tile(data^)
+            self._buffers += 1
+
     def tile_count(self) -> Int:
         return len(self._tiles)
 

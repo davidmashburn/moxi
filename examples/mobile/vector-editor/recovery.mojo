@@ -179,7 +179,8 @@ struct Recovery(Movable):
                 raise Error("Invalid history command")
         elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH
                                  or data[0] == pixel_wire.PLACE or data[0] == pixel_wire.MOVE
-                                 or data[0] == pixel_wire.DUPLICATE or data[0] == pixel_wire.COPY_AREA):
+                                 or data[0] == pixel_wire.DUPLICATE or data[0] == pixel_wire.COPY_AREA
+                                 or data[0] == pixel_wire.TRANSFORM):
             pixel_wire.decode(studio,data)
         elif len(data) >= 2 and data[0] == ink_wire.RECORD:
             if len(studio.marks) >= MAX_MARKS or not studio.editable(Int(data[1])):
