@@ -1028,7 +1028,7 @@ struct App(h.HostedApp):
             keys &= ~(1 << (shortcuts.KEY_UNDO-1))
         if not self.studio.can_redo() or not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_REDO-1))
-        if self.studio.has_pixels() or not self.studio.visible_count() or self.export_job.active() or self.raster.active() or result == files.FILE_EXPORT_PENDING:
+        if not self.studio.has_visible_art() or self.export_job.active() or self.raster.active() or result == files.FILE_EXPORT_PENDING:
             keys &= ~(1 << (shortcuts.KEY_EXPORT-1))
         if not self.journal.writable():
             keys &= ~(1 << (shortcuts.KEY_FOCUS-1))
@@ -1872,7 +1872,7 @@ struct App(h.HostedApp):
         var y = panel.top+8
         var step = row+panel.gap
         var vectors_only = not self.studio.has_pixels()
-        var ready = idle and self.studio.visible_count() > 0
+        var ready = idle and self.studio.has_visible_art()
         h.rect(left-8, panel.top, rail+16, panel.height, 12, CHROME)
         h.button(COPY, left, y, rail, row,
                  "Save a copy without history", "", h.STYLE_TOOL, PANEL, PAPER, 15)
@@ -1884,7 +1884,7 @@ struct App(h.HostedApp):
         h.button(IMPORT, left+half, y+step, half-6, row, "Open artwork", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(IMPORT, can_switch, False)
         h.button(EDITABLE, left, y+2*step, rail, row,
-                 "Save editable SVG · includes hidden layers" if vectors_only else "SVG cannot preserve pixel layers", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
+                 "Save editable SVG · includes hidden layers" if vectors_only else "Editable SVG · vector layers only", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
         h.control_state(EDITABLE, vectors_only and idle, False)
         var live = len(self.studio.marks)-self.studio.hidden_count
         # Count live artwork across all layers, including hidden layers.
@@ -1899,10 +1899,10 @@ struct App(h.HostedApp):
         h.button(PNG_SCALE, left+rail-80, y+3*step, 80, row, String(self.raster.scale, "× PNG"), "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(PNG_SCALE, idle, False)
         h.button(EXPORT, left, y+4*step, half-6, row, "Plain SVG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
-        h.control_state(EXPORT, vectors_only and ready, False)
+        h.control_state(EXPORT, ready, False)
         var label = String("PNG  ", self.raster.pixels(self.page.width), "×", self.raster.pixels(self.page.height))
         h.button(PNG, left+half, y+4*step, half-6, row, label, "", h.STYLE_TOOL, ACCENT, CHROME, 13)
-        h.control_state(PNG, ready or (idle and self.studio.has_visible_pixels()), False)
+        h.control_state(PNG, ready, False)
 
     def can_cache_live(self) -> Bool:
         # Only cache a prefix once fitting on lift is no longer possible.
@@ -4481,8 +4481,8 @@ struct App(h.HostedApp):
             self.raster.scale = 1 if self.raster.scale == 4 else 2*self.raster.scale
             return
         self.file_menu = False
-        if (id == EDITABLE or id == EXPORT) and self.studio.has_pixels():
-            self.status = "Pixel layers · Export PNG"
+        if id == EDITABLE and self.studio.has_pixels():
+            self.status = "Editable SVG · vector layers only"
             return
         if id == COPY:
             if (self.journal.status != log.WAITING and self.journal.status != log.SAVING
@@ -4497,7 +4497,7 @@ struct App(h.HostedApp):
                 else:
                     docs.show_library()
             return
-        if id == PNG and (self.studio.visible_count() > 0 or self.studio.has_visible_pixels()):
+        if id == PNG and self.studio.has_visible_art():
             if not self.raster.begin(self.page.width, self.page.height, self.studio.revision):
                 self.status = "PNG unavailable"
             return
@@ -4677,7 +4677,7 @@ struct App(h.HostedApp):
             self.eraser.selected = False
             self.nodes = Nodes()
             self.studio.color = pigment(Int(id)-SWATCH)
-        elif (id == EDITABLE or (id == EXPORT and self.studio.visible_count() > 0)) and not self.raster.active():
+        elif (id == EDITABLE or (id == EXPORT and self.studio.has_visible_art())) and not self.raster.active():
             if self.export_job.active():
                 self.export_job.cancel()
             elif not self.export_job.begin(self.studio, self.page.width, self.page.height, id == EDITABLE):

@@ -1,9 +1,10 @@
 """Incremental, revision-bound SVG export to a private picker staging file."""
 from moxi import host_documents as docs
+from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 from moxi import host_file_export as files
-from moxi_vector.studio import Studio
-from moxi_vector.drawing_svg import DrawingSvgPhase, DrawingSvgProjection
+from moxi_vector.studio import Studio, PlainSvgProjection
+from moxi_vector.drawing_svg import DrawingSvgPhase
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
 from moxi_vector.svg_stream import SvgStream, HostedSvgSink
 
@@ -25,7 +26,7 @@ struct ExportIssue(ImplicitlyCopyable, Equatable):
 struct Export(Movable):
     var issue: ExportIssue
     var stream: Optional[SvgStream[HostedSvgSink]]
-    var projection: Optional[DrawingSvgProjection]
+    var projection: Optional[OwnedPointer[PlainSvgProjection]]
     var editable: Optional[SizedDrawingSvg]
     var revision: UInt64
     var slot: Int
@@ -53,7 +54,7 @@ struct Export(Movable):
             if editable:
                 self.editable = Optional(SizedDrawingSvg(studio, Float64(width), Float64(height), MAX_SVG_BYTES))
             else:
-                self.projection = Optional(DrawingSvgProjection())
+                self.projection = OwnedPointer(PlainSvgProjection(Float64(width),Float64(height)))
                 self.stream.value().begin_page(Float64(width), Float64(height))
             return True
         except:
@@ -78,6 +79,9 @@ struct Export(Movable):
             if encoder.phase == DrawingSvgPhase.PREFLIGHT:
                 return String("Preparing ", percent, "%")
             return String("Saving art " if encoder.phase == DrawingSvgPhase.PROJECTION else "Saving data ", percent, "%")
+        if self.projection and studio.has_pixels():
+            var layer = self.projection.value()[].vectors.layer
+            return String("Exporting layer ", min(layer+1,len(studio.layers)), " of ", len(studio.layers))
         return String("Exporting ", self.slot*100//total, "%")
 
     def finish(mut self, result: Int32):
@@ -118,10 +122,10 @@ struct Export(Movable):
                     return True
                 self.finish(files.FILE_EXPORT_SAVED)
                 return False
-            ref projection = self.projection.value()
+            ref projection = self.projection.value()[]
             var done = projection.advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET)
-            self.slot = projection.position
-            for i in range(projection.layer):
+            self.slot = projection.vectors.position
+            for i in range(projection.vectors.layer):
                 self.slot += len(studio.layers[studio.order.at(i)].slots)
             if not done:
                 return True

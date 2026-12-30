@@ -243,8 +243,14 @@ its own setting, including in copies without history.
 Ink saves the drawing in its library. **Files → Save a copy without history**
 creates a separate editable drawing with the current layer contents, including
 hidden layers. The original keeps its undo history. PNG exports a flattened
-image of visible artwork. Both SVG export options are unavailable while the
-drawing contains pixel layers.
+image of visible artwork. **Plain SVG** keeps visible vectors as paths
+and embeds visible pixel layers as PNG images. Ink crops the images to
+the page and removes color under fully transparent pixels. A layer with
+large gaps or oversized artwork can contain several embedded images.
+Other editors can change the paths and move the images independently.
+
+Ink cannot yet reopen SVG files with embedded images. **Save editable SVG**
+requires vector layers only. Keep the library drawing for continued editing.
 
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
