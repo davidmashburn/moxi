@@ -190,7 +190,7 @@ def check_patch_batches() raises:
     book.undo()
     var cursor = book.cursor
     var payload = book.pixel_bytes()
-    assert payload == 2*tiles*TILE_BYTES and book.can_redo()
+    assert payload == tiles*(TILE_BYTES+7) and book.can_redo()
     var stride = pixel_wire.TILE_HEADER+pixel_wire.RUN_HEADER+4
     var last = pixel_wire.HEADER+stride*(tiles-1)
     assert len(record) == last+stride
@@ -799,8 +799,47 @@ def check_alpha_lock() raises:
     assert failed and book.planes[0].sample(1,0) == 0x80007F40
 
 
+def check_compact_replay() raises:
+    var book = Studio()
+    var restored = Studio()
+    book.pixel_budget = 7*TILE_BYTES
+    restored.pixel_budget = book.pixel_budget
+    book.add_pixel_layer(129,65)
+    restored.add_pixel_layer(129,65)
+    for j in range(101):
+        if j == 100:
+            for _ in range(100):
+                book.undo()
+                restored.undo()
+            assert not book.planes[0].tile_count() and not restored.planes[0].tile_count()
+            for _ in range(6):
+                book.redo()
+                restored.redo()
+            assert book.can_redo() and restored.can_redo()
+        book.begin_pixels(1)
+        for tile in range(3):
+            var x = tile*64
+            book.planes[0].put(x,63,UInt32((j+1)*256+tile))
+            # Replay never sees this restored row.
+            book.planes[0].put(x,62,1)
+            book.planes[0].put(x,62,0)
+        var data = pixel_wire.encode(book)
+        assert book.commit_pixels()
+        pixel_wire.decode(restored,data^)
+        var edits = 6 if j == 100 else j
+        assert book.pixel_bytes() == 3*(TILE_BYTES+edits*7)
+        assert restored.pixel_bytes() == book.pixel_bytes()
+        for tile in range(3):
+            assert restored.planes[0].sample(tile*64,63) == UInt32((j+1)*256+tile)
+    assert not book.can_redo() and not restored.can_redo()
+    book.undo()
+    restored.undo()
+    assert book.planes[0].sample(0,63) == 6*256 and restored.planes[0].sample(0,63) == 6*256
+
+
 def main() raises:
     var book = Studio()
+    check_compact_replay()
     check_alpha_lock()
     check_patch_batches()
     check_layer_batches()

@@ -287,7 +287,7 @@ def check_duplicate() raises:
     plane.presented()
     var twin = plane.duplicate(2*TILE_BYTES)
     assert not twin.can_undo() and not twin.can_redo() and twin.needs_repaint()
-    assert twin.payload_bytes() == 2*TILE_BYTES and plane.payload_bytes() == 3*TILE_BYTES
+    assert twin.payload_bytes() == 2*TILE_BYTES and plane.payload_bytes() == 2*TILE_BYTES+7
     var first = address(plane,0)
     var second = address(plane,64)
     assert address(twin,0) == first and address(twin,64) == second
@@ -487,7 +487,7 @@ def check_limits() raises:
     assert plane.redo() and plane.sample(64,65) == 0x10FF0080
     plane.begin()
     plane.put(64,65,0x20406080)
-    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+7
     assert plane.undo() and plane.sample(64,65) == 0x10FF0080
     assert plane.redo() and plane.sample(64,65) == 0x20406080
 
@@ -558,6 +558,94 @@ def check_paint() raises:
     assert plane.redo() and plane.sample(64,63) == 0x00FF0000
 
 
+def check_compact_history() raises:
+    var plane = PixelPlane(64,64,3*TILE_BYTES)
+    plane.begin()
+    plane.put(63,63,0x01020300)
+    assert plane.commit()
+    for j in range(2048):
+        plane.begin()
+        plane.put(63,63,UInt32(j+1))
+        assert plane.commit()
+    var retained = TILE_BYTES+2048*7
+    assert plane.payload_bytes() == retained
+    var latest = plane.duplicate(TILE_BYTES)
+    for j in range(2048):
+        assert plane.sample(63,63) == UInt32(2048-j) and plane.undo()
+    assert plane.sample(63,63) == 0x01020300
+    assert plane.undo() and plane.tile_count() == 0 and plane.payload_bytes() == retained
+    assert plane.redo()
+    var original = plane.duplicate(TILE_BYTES)
+    for j in range(2048):
+        assert plane.redo() and plane.sample(63,63) == UInt32(j+1)
+    assert plane.payload_bytes() == retained and not plane.can_redo()
+    assert latest.sample(63,63) == 2048 and original.sample(63,63) == 0x01020300
+    for _ in range(2048):
+        assert plane.undo()
+    # Span both ends of one row. Discard the restored row and old redo.
+    plane.begin()
+    plane.put(0,63,0x01000000)
+    plane.put(63,63,0xCC000000)
+    plane.put(1,1,1)
+    plane.put(1,1,0)
+    assert plane.commit() and not plane.can_redo()
+    assert plane.payload_bytes() == TILE_BYTES+259
+    assert plane.undo() and plane.sample(0,63) == 0 and plane.sample(63,63) == 0x01020300
+    assert plane.redo() and plane.sample(0,63) == 0x01000000 and plane.sample(63,63) == 0xCC000000
+    # Dense edits keep a whole version, including on redo.
+    plane.begin()
+    for y in range(16):
+        for x in range(64):
+            plane.put(x,y,0xFFFFFFFF)
+    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES+259
+    assert plane.undo() and plane.sample(63,15) == 0
+    assert plane.redo() and plane.sample(63,15) == 0xFFFFFFFF
+    assert plane.undo()
+    # The dense redo and the small span still count against staging.
+    plane.begin()
+    var refused = False
+    try:
+        plane.put(0,63,0)
+    except:
+        refused = True
+    assert refused and plane.can_redo()
+    plane.discard_redo()
+    plane.begin()
+    plane.put(0,63,0)
+    plane.put(63,63,0)
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+259
+    assert not plane.tile_count() and plane.undo() and plane.sample(63,63) == 0xCC000000
+
+
+def check_history_cutoffs() raises:
+    for tiles in range(64,66):
+        var plane = PixelPlane(tiles*64,64,2*tiles*TILE_BYTES)
+        for step in range(2):
+            plane.begin()
+            for tile in range(tiles):
+                plane.put(tile*64,0,UInt32(step+1))
+            assert plane.commit()
+        var version = 7 if tiles == 64 else TILE_BYTES
+        assert plane.payload_bytes() == tiles*(TILE_BYTES+version)
+        assert plane.undo() and plane.sample((tiles-1)*64,0) == 1
+        assert plane.redo() and plane.sample((tiles-1)*64,0) == 2
+    # 16 row headers + 15 full spans + 52 pixels = exactly 4096 bytes.
+    for last in range(52,54):
+        var plane = PixelPlane(64,64,2*TILE_BYTES)
+        plane.begin()
+        plane.put(63,63,1)
+        assert plane.commit()
+        plane.begin()
+        for y in range(16):
+            plane.put(0,y,1)
+            plane.put(last-1 if y == 15 else 63,y,1)
+        assert plane.commit()
+        var version = 4096 if last == 52 else TILE_BYTES
+        assert plane.payload_bytes() == TILE_BYTES+version
+        assert plane.undo() and plane.sample(last-1,15) == 0
+        assert plane.redo() and plane.sample(last-1,15) == 1
+
+
 def measure() raises:
     var plane = PixelPlane(MAX_SIDE,MAX_SIDE,512*TILE_BYTES)
     var start = perf_counter_ns()
@@ -582,6 +670,8 @@ def measure() raises:
 
 
 def main() raises:
+    check_history_cutoffs()
+    check_compact_history()
     check_trim()
     check_crops()
     check_scale()
