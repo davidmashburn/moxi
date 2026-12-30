@@ -394,6 +394,7 @@ struct PixelPlane(Movable):
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
         self._editing = False
+        self._selection = PixelMarquee.all()
 
     def _check_alpha(mut self, x: Int, y: Int, rgba: UInt32) raises:
         var old = self.sample(x,y,False)
@@ -481,7 +482,7 @@ struct PixelPlane(Movable):
         var s = self._selection
         if not s.active():
             return True
-        if s.feather or s.lasso.count() or s.count() > 1:
+        if s.feather or s.channel.active() or s.lasso.count() or s.count() > 1:
             return s.uniform(box.x,box.y,box.right,box.bottom) != 0
         if s.inverted:
             return (s.ellipse or Float64(box.x) < s.left or Float64(box.right) > s.right
@@ -833,6 +834,7 @@ struct PixelPlane(Movable):
         var changes = List[_Version]()
         self._collect(changes)
         self._editing = False
+        self._selection = PixelMarquee.all()
         if not len(changes):
             return False
         self._publish(changes^,True)
