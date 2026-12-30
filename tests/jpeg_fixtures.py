@@ -106,7 +106,7 @@ def expected(w, h, count, o, horizontal=1, vertical=1):
     return len(rows[0]), len(rows), b"".join(b"".join(row) for row in rows)
 
 
-def profile(function=4):
+def srgb_bytes(function=4, copyright_text="Test"):
     """Construct a v4 display profile with a shared parametric curve."""
     def xyz(x, y, z):
         return struct.pack(">4s4x3I", b"XYZ ", x, y, z)
@@ -123,7 +123,7 @@ def profile(function=4):
     tags = [(b"desc", label("sRGB")), (b"rXYZ", xyz(28578, 14581, 912)),
             (b"gXYZ", xyz(25241, 46981, 6362)), (b"bXYZ", xyz(9376, 3972, 46799)),
             (b"wtpt", white), (b"rTRC", curve), (b"gTRC", curve), (b"bTRC", curve),
-            (b"cprt", label("Test"))]
+            (b"cprt", label(copyright_text))]
     header = bytearray(132+12*len(tags))
     header[8:24] = b"\x04\x30\0\0mntrRGB XYZ "
     header[36:40] = b"acsp"
@@ -136,7 +136,11 @@ def profile(function=4):
             header.extend(data)
         struct.pack_into(">4sII", header, 132+12*i, name, positions[data], len(data))
     struct.pack_into(">I", header, 0, len(header))
-    return segment(0xe2, b"ICC_PROFILE\0\1\1"+header)
+    return bytes(header)
+
+
+def profile(function=4):
+    return segment(0xe2, b"ICC_PROFILE\0\1\1"+srgb_bytes(function))
 
 
 def profile_cases():

@@ -2492,7 +2492,9 @@ def exercise(page, args):
 
     click("Layers, layer 1")
     capture("image-layer-controls")
-    place_png(image)
+    from jpeg_fixtures import srgb_bytes
+    profile = png_chunk(b"iCCP",b"Display RGB\0\0"+zlib.compress(srgb_bytes()))
+    place_png(image[:33]+profile+image[33:])
     expect(button("Pixel brush")).to_be_enabled()
     expect_red((180,240,32,32),(320,240,228,231),(420,240,235,235))
     # Fractional zoom and tilted views must not expose either vector

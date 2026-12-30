@@ -6,11 +6,13 @@ Unspecified color is treated as sRGB. Refuse unsupported precision, animation,
 orientation metadata or color conversions rather than guessing.
 """
 from .image_stream import ImageStream, ImageSource as PngSource, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE
+from .srgb_profile import is_srgb_profile
 from moxi.inflate import ZlibReader, ZlibSource
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES
 
 comptime MAX_PNG_BYTES = MAX_IMAGE_BYTES
 comptime MAX_PNG_SIDE = MAX_IMAGE_SIDE
+comptime _MAX_PROFILE = 64*1024
 comptime _MAX_CHUNKS = 65536
 comptime _IHDR = 0x49484452
 comptime _PLTE = 0x504C5445
@@ -115,7 +117,8 @@ struct _Chunks[R: PngSource](ZlibSource):
 
     @always_inline
     def byte(mut self) raises -> UInt8:
-        if not self.left:
+        # Only IDAT can span chunks. A truncated profile must stop here.
+        if not self.left and self.kind == _IDAT:
             self._advance()
         return self.data()
 
@@ -142,6 +145,37 @@ struct _Chunks[R: PngSource](ZlibSource):
                 raise Error("Late PNG metadata")
             adjacent = False
             self.skip()
+
+
+def _profile[R: PngSource](var input: _Chunks[R]) raises -> _Chunks[R]:
+    # PNG 11.3.2.3. The name is a keyword, never a color-space identifier.
+    var space = True
+    var length = 0
+    while True:
+        var c = Int(input.data())
+        if not c:
+            break
+        length += 1
+        if length > 79 or c < 32 or 127 <= c <= 160 or (space and c == 32):
+            raise Error("Invalid PNG profile name")
+        space = c == 32
+    if space or input.data() != 0 or input.left > _MAX_PROFILE:
+        raise Error("Unsupported PNG profile")
+    var stream = ZlibReader[_Chunks[R]](input^,_MAX_PROFILE)
+    var size = 0
+    var data = List[UInt8](capacity=4)
+    for _ in range(4):
+        var b = stream.byte()
+        size = 256*size+Int(b)
+        data.append(b)
+    stream.expect_size(size)
+    data.reserve(size)
+    for _ in range(4,size):
+        data.append(stream.byte())
+    if not is_srgb_profile(data[:]):
+        raise Error("Unsupported PNG color profile")
+    return stream^.finish_and_take()
+
 
 struct _Format(Movable):
     var width: Int
@@ -197,7 +231,7 @@ struct _Format(Movable):
             raise Error("Unsupported PNG compression, filtering or interlacing")
         input.end()
 
-    def metadata[R: PngSource](mut self, mut input: _Chunks[R]) raises:
+    def metadata[R: PngSource](mut self, var input: _Chunks[R]) raises -> _Chunks[R]:
         var trns = False
         var gamma = False
         var chroma = False
@@ -208,7 +242,7 @@ struct _Format(Movable):
             if kind == _IDAT:
                 if self.color == _INDEXED and not len(self.palette):
                     raise Error("Missing PNG palette")
-                return
+                return input^
             if kind == _PLTE:
                 if (len(self.palette) or trns or not 3 <= input.left <= 768 or input.left%3
                         or self.color == _GRAY or self.color == _GRAY_ALPHA
@@ -234,6 +268,11 @@ struct _Format(Movable):
                         self.transparent = self.transparent*256+sample
                 else:
                     raise Error("Unexpected PNG transparency")
+            elif kind == _ICCP:
+                if srgb or len(self.palette) or self.color == _GRAY or self.color == _GRAY_ALPHA:
+                    raise Error("Unexpected PNG color profile")
+                input = _profile(input^)
+                srgb = True
             elif kind == _SRGB:
                 if srgb or len(self.palette) or input.number(1) > 3:
                     raise Error("Invalid PNG rendering intent")
@@ -289,7 +328,7 @@ def decode_png[R: PngSource](var reader: ImageStream[R], budget: Int) raises -> 
     var input = _Chunks[R](reader^)
     var info = _Format()
     info.header(input,budget)
-    info.metadata(input)
+    input = info.metadata(input^)
     var size = (info.width*info.depth*info.stride+7)//8
     var stream = ZlibReader[_Chunks[R]](input^,(size+1)*info.height)
     var plane = PixelPlane(info.width,info.height,budget)
