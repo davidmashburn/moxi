@@ -1669,6 +1669,85 @@ def exercise(page, args):
     assert export() == original
     print("Passed bucket holes, pen cancellation, different paints, stacking, undo and reload")
 
+    # Only the ends of a sweep need pointer samples. See the intermediate
+    # cells change before lifting, even with both samples outside the frame.
+    load(line_art(lines))
+    original = export()
+    click("Edit","Box","Select all","Bucket","Red")
+    page.mouse.move(190,320)
+    page.mouse.down()
+    page.mouse.move(840,320)
+    expect_red((245,320,209,211),(350,320,209,211),(620,320,209,211),(510,320,31,33))
+    expect(page.get_by_text("Bucket · 3 / 8",exact=True)).to_be_visible()
+    for label in ("Apply","Remove","Reset","Blue"):
+        expect(button(label)).to_be_disabled()
+    capture("bucket-sweep-preview")
+    page.mouse.up()
+    click("Blue")
+    # Pen cancellation and leaving the page both restore the red preview.
+    for stop in ("pointercancel","outside","pointerup"):
+        page.evaluate("""() => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",840],["pointermove",320]]) {
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:51,
+                    clientX:x,clientY:320,button:0,buttons:1,pressure:.5}));
+            }
+        }""")
+        expect_red((245,320,51,53),(350,320,51,53),(620,320,51,53))
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            const end = stop==="outside" ? [["pointermove",-4],["pointerup",320]] : [[stop,320]];
+            for (const [type,x] of end)
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:51,
+                    clientX:x,clientY:320,button:0,buttons:type==="pointermove"?1:0}));
+        }""",stop)
+        expect(button("Apply")).to_be_enabled()
+        if stop != "pointerup":
+            expect_red((245,320,209,211),(350,320,209,211),(620,320,209,211))
+    click("Remove")
+    drag(840,320,190,320)
+    expect(button("Apply")).to_be_disabled()
+    expect_red((245,320,245,255),(350,320,245,255),(620,320,245,255))
+    click("Red")
+    drag(190,320,840,320)
+    click("Blue")
+    page.mouse.click(350,320)
+    click("Apply")
+    swept = export("bucket-sweep")
+    assert len(paths(swept)) == 9 and paths(swept)[3:] == paths(original)
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == swept
+    load(export(title=EDITABLE))
+    assert export() == swept
+    print("Passed sparse multi-cell sweeps, cancellation, recoloring, removal and editable recovery")
+
+    # Keep a previous tap if the next sweep would overflow the preview.
+    load(line_art(["M150 120H870","M150 490H870"]+[f"M{200+i*65} 80V540" for i in range(10)]))
+    click("Edit","Box","Select all","Bucket","Blue")
+    page.mouse.click(240,310)
+    click("Red")
+    drag(180,310,815,310)
+    expect(page.get_by_text("Up to eight areas",exact=True)).to_be_visible()
+    expect_red((240,310,51,53),(300,310,245,255),(740,310,245,255))
+    drag(268,310,700,310)
+    expect(page.get_by_text("Bucket · 8 / 8",exact=True)).to_be_visible()
+    click("Cancel")
+    load(line_art(lines))
+    page.set_viewport_size(dict(width=320,height=680))
+    expect(page.locator("canvas")).to_have_attribute("width","320")
+    click("Edit","Box","All","Bucket","Red")
+    drag(50,340,270,340)
+    expect(page.get_by_text("Bucket · 3 / 8",exact=True)).to_be_visible()
+    capture("bucket-sweep-compact")
+    click("Apply")
+    page.set_viewport_size(dict(width=1024,height=768))
+    expect(page.locator("canvas")).to_have_attribute("width","1024")
+    assert len(paths(export())) == 9
+    print("Passed bucket capacity rollback, retry and compact sweep")
+
     # Bridge a five-unit gap in screen space. Lock the threshold until Reset.
     for zoom in (1,2):
         load(line_art(["M400 240H650V415H400V245"]))
@@ -1756,7 +1835,7 @@ def exercise(page, args):
     load(SVG+b'<defs><clipPath id="box"><rect x="100" y="80" width="320" height="500"/></clipPath></defs>'
          b'<g clip-path="url(#box)">'+line_art(["M200 120H820V490H200Z"])[len(SVG):-6]+b'</g></svg>')
     click("Edit","Box","Select all","Bucket","Red")
-    page.mouse.click(245,320)
+    drag(185,320,835,320)
     expect_red((245,320,209,211),(550,320,245,255))
     click("Apply")
     clipped = export()

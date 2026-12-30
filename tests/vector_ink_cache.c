@@ -309,11 +309,13 @@ static void surface_budget(void) {
         assert(moxi_ink_cache_begin(cache, canvas.cg, 128, 64, 2, 7, 1, &update) == MOXI_INK_CACHE_REBUILT);
         assert(moxi_ink_cache_end(cache) != MOXI_INK_CACHE_INVALID);
     }
-    assert(reserved(&set) == 3 * 256 * 128 * 8);
+    assert(reserved(&set) == 4 * 256 * 128 * 8);
     assert(moxi_ink_surface(&set, MOXI_INK_PRIMARY, 128, 64, 2, 8));
     assert(reserved(&set) == 256 * 128 * 8);
     assert(moxi_ink_surface(&set, MOXI_INK_OVERLAY, 834, 1210, 2, 8));
     assert(reserved(&set) == 0);
+    assert(moxi_ink_surface(&set, MOXI_INK_SPLIT, 768, 1024, 2, 9));
+    assert(!moxi_ink_surface(&set, MOXI_INK_SPLIT, 768.1, 1024, 2, 9));
     assert(moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1024, 1024, 2, 9));
     assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1024.1, 1024, 2, 9));
     assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, 1032, 1376, 2, 10));
@@ -322,6 +324,7 @@ static void surface_budget(void) {
     moxi_ink_surfaces_pressure(&set);
     moxi_ink_surfaces_purge(&set);
     assert(moxi_ink_surface(&set, MOXI_INK_AUXILIARY, 128, 64, 2, 11));
+    assert(!moxi_ink_surface(&set, MOXI_INK_SPLIT, 128, 64, 2, 11));
     assert(!moxi_ink_surface(&set, MOXI_INK_OVERLAY, 128, 64, 2, 11));
     assert(reserved(&set) == 0);
     moxi_ink_surfaces_destroy(&set);

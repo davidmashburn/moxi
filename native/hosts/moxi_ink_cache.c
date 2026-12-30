@@ -108,13 +108,14 @@ MoxiInkCache *moxi_ink_surface(MoxiInkSurfaces *set, MoxiInkSurface role,
         // When layers change, old work may no longer have a consumer.
         moxi_ink_cache_purge(set->slots[MOXI_INK_AUXILIARY]);
         moxi_ink_cache_purge(set->slots[MOXI_INK_OVERLAY]);
+        moxi_ink_cache_purge(set->slots[MOXI_INK_SPLIT]);
     }
     set->epoch = epoch;
-    // All slots cost the same. Either two fit at <=48 MiB each, or three
-    // fit at <=32 MiB each. allocate_bitmap also checks the exact products.
+    // All slots use the same pixel size. Admit three at <=32 MiB each,
+    // or four at <=24 MiB each, including the published snapshots.
     uint64_t limit = budget / 2;
-    if (role == MOXI_INK_OVERLAY) {
-        limit = budget / 3;
+    if (role == MOXI_INK_OVERLAY || role == MOXI_INK_SPLIT) {
+        limit = budget / (role == MOXI_INK_SPLIT ? 4 : 3);
         if (set->disable_overlay || ceil(width * scale) * ceil(height * scale) > limit / 8)
             return NULL;
     }

@@ -1897,6 +1897,24 @@ struct App(h.HostedApp):
         var added = 1 if self.bucket else 0
         return added+self.paint_range(index,index+1,start-added,limited,True,finish=count-added)
 
+    def split_prefix(mut self, index: Int, count: Int) -> Bool:
+        # A fourth image is optional. Try it before drawing anything in
+        # the group so a miss can still use the progressive combined image.
+        self.page.push(inverse=True)
+        var skip = h.begin_split_ink_layer(self.layer_epoch,count)
+        if skip < 0:
+            self.page.pop()
+            return False
+        self.page.push()
+        var done = self.paint_range(index,index+1,skip,True,True,finish=count)
+        self.page.pop()
+        var ok = h.end_split_ink_layer(done)
+        self.page.pop()
+        if ok and done < count:
+            self.pending_total += count
+            self.pending_from += done
+        return ok
+
     def paint_isolated(mut self, slot: Int, index: Int):
         # The modal tool fixes paint order until it closes. A short palette
         # span can include intervening unselected marks in the same order.
@@ -1921,9 +1939,8 @@ struct App(h.HostedApp):
             else:
                 self.cached_range(index,stop,after+upper,AUXILIARY_IMAGE,False,offset=resume)
             return
-        # Four ranges compete for three images. Only redraw a short range
-        # directly. If all four are busy, refine the active group as one
-        # image, leaving the other two images intact across adjustments.
+        # Draw the shortest range directly when cheap. With four busy
+        # ranges a sweep can use an extra image inside the active group.
         var least = min(min(lower,upper),min(before,after))
         var combine = least > 16
         var direct_lower = not combine and lower == least
@@ -1934,13 +1951,24 @@ struct App(h.HostedApp):
             self.cached_range(0,index,lower,PRIMARY_IMAGE,False)
         h.begin_ink_group(style.opacity,style.mode)
         if combine:
-            if self.batch_dirty:
+            var split = False
+            var changed = False
+            if self.bucket:
+                split = self.split_prefix(index,before)
+                changed = self.bucket.value()[].split_cache != split
+                self.bucket.value()[].split_cache = split
+            # Auxiliary holds either the whole group or only its suffix.
+            # Never interpret a partial count from one as the other.
+            if changed or (self.batch_dirty and not split):
                 # A zero count discards the old image without publishing
                 # artwork. The next begin starts at ordinal zero.
                 if h.begin_active_ink_layer(self.layer_epoch,0) >= 0:
                     _ = h.end_active_ink_layer(0)
-                self.batch_dirty = False
-            if self.palette:
+            self.batch_dirty = False
+            if split:
+                self.paint_between(index,before,True)
+                self.cached_range(index,index+1,after,AUXILIARY_IMAGE,False,True,resume)
+            elif self.palette:
                 self.cached_range(index,index+1,resume+after,AUXILIARY_IMAGE,False,True)
             else:
                 self.cached_range(index,index+1,before+1+after,AUXILIARY_IMAGE,False,True,insert_at=before)
@@ -3423,9 +3451,8 @@ struct App(h.HostedApp):
         if begin and not inside:
             return
         if self.bucket:
-            if end:
+            if self.bucket.value()[].sample(self.page.sample(id,x,y),stylus,begin,end,cancel or not inside):
                 self.batch_dirty = True
-            self.bucket.value()[].sample(self.page.sample(id,x,y),stylus,begin,end,cancel or (end and not inside))
             return
         self.builder.value().sample(self.page.sample(id,x,y),stylus,begin,end,cancel)
 

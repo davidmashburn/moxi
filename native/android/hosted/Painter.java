@@ -37,7 +37,8 @@ final class Painter {
         Canvas canvas;
         long epoch, count;
     }
-    private final Layer[] layers = {new Layer(), new Layer(), new Layer()};
+    private static final int SPLIT = 3;
+    private final Layer[] layers = {new Layer(), new Layer(), new Layer(), new Layer()};
     private static final BlendMode[] MODES = {
         BlendMode.SRC_OVER, BlendMode.MULTIPLY, BlendMode.SCREEN, BlendMode.OVERLAY,
         BlendMode.DARKEN, BlendMode.LIGHTEN, BlendMode.COLOR_DODGE, BlendMode.COLOR_BURN,
@@ -98,12 +99,18 @@ final class Painter {
     private void pop() { canvas = stack[--depth]; stack[depth] = null; }
 
     long layer(int slot, long epoch, long count) {
+        Layer split = layers[SPLIT];
+        if (split.canvas != null && split.epoch != epoch) {
+            split.canvas = null;
+            split.bitmap = null;
+            split.count = 0;
+        }
         Layer l = layers[slot];
         if (l.canvas == null) {
             if (android.os.SystemClock.uptimeMillis() < retryAfter) return -1;
-            // Limit all three caches together to 72 MiB or a quarter of the heap.
+            // Limit all caches together to 72 MiB or a quarter of the heap.
             long bytes = Math.min(72L << 20, Runtime.getRuntime().maxMemory()/4);
-            if (12L * width * height > bytes) return -1;
+            if ((slot == SPLIT ? 16L : 12L) * width * height > bytes) return -1;
             try {
                 l.bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
                 l.canvas = new Canvas(l.bitmap);

@@ -1,8 +1,9 @@
-"""Tap a bounded cell to set or clear a pending fill."""
+"""Tap or sweep across bounded cells to set or clear pending fills."""
 from moxi import app_host as h
-from moxi_vector.ink import InkSample
+from moxi_vector.ink import InkSample, InkVertex
+from moxi_vector.cell_sweep import sweep_cells
 from moxi_vector.studio import Studio
-from bucket import Bucket
+from bucket import Bucket, FillPreview
 
 comptime SHOW = 513
 comptime FIRST = 514
@@ -23,6 +24,7 @@ def gap(index: Int) -> Int:
 
 
 struct BucketPanel(Movable):
+    var split_cache: Bool
     var distance: Int
     var tool: Bucket
     var color: UInt32
@@ -30,9 +32,17 @@ struct BucketPanel(Movable):
     var active: Bool
     var stylus: Bool
     var pointer: Int
+    var origin: InkVertex
+    var waiting: UInt64
+    var ambiguous: Bool
+    var previous: InkVertex
+    var sweeping: Bool
+    var visited: UInt64
+    var prior: Optional[FillPreview]
     var title: String
 
     def __init__(out self, book: Studio, slots: List[Int], scale: Float64) raises:
+        self.split_cache = False
         self.distance = 0
         self.tool = Bucket(book,slots,scale)
         self.color = book.color
@@ -40,6 +50,13 @@ struct BucketPanel(Movable):
         self.active = False
         self.stylus = False
         self.pointer = 0
+        self.origin = InkVertex(0,0,0)
+        self.waiting = 0
+        self.ambiguous = False
+        self.previous = InkVertex(0,0,0)
+        self.sweeping = False
+        self.visited = 0
+        self.prior = None
         self.title = ""
         self.refresh()
 
@@ -48,33 +65,83 @@ struct BucketPanel(Movable):
         if not len(self.tool.colors):
             self.title = "No areas · Try gaps"
         elif not self.color:
-            self.title = "Tap to remove fill"
+            self.title = "Tap or sweep to clear"
         elif not n:
             if self.distance:
                 self.title = String("Links · ",len(self.tool.graph.bridges),"   Areas · ",len(self.tool.colors))
             else:
-                self.title = String("Tap to fill · ",len(self.tool.colors)," area" if len(self.tool.colors)==1 else " areas")
+                self.title = String("Tap or sweep · ",len(self.tool.colors)," area" if len(self.tool.colors)==1 else " areas")
         else:
             self.title = String("Bucket · ",n," / 8")
 
-    def sample(mut self, p: InkSample, stylus: Bool, begin: Bool, end: Bool, cancel: Bool):
-        if begin and (not self.active or (stylus and not self.stylus)):
+    def restore(mut self) -> Bool:
+        self.active = False
+        if not self.prior:
+            return False
+        var old = self.prior.take()
+        swap(self.tool.colors,old.colors)
+        swap(self.tool.batch,old.batch)
+        self.refresh()
+        return True
+
+    def sample(mut self, p: InkSample, stylus: Bool, begin: Bool, end: Bool, cancel: Bool) -> Bool:
+        var dirty = False
+        var point = InkVertex(p.x,p.y,0)
+        if begin:
+            if self.active:
+                if not stylus or self.stylus:
+                    return False
+                dirty = self.restore()
             self.active = True
             self.stylus = stylus
             self.pointer = p.id
+            self.origin = point
+            self.waiting = 0
+            self.ambiguous = False
+            self.previous = point
+            self.sweeping = False
+            self.visited = 0
         if not self.active or self.stylus != stylus or self.pointer != p.id:
-            return
+            return False
         if cancel or not p.valid():
-            self.active = False
-        elif end:
-            self.active = False
+            return self.restore() or dirty
+        var dx = (p.x-self.origin.x)*self.tool.zoom
+        var dy = (p.y-self.origin.y)*self.tool.zoom
+        self.sweeping = self.sweeping or dx*dx+dy*dy > 16
+        # Track the actual polyline within tap tolerance. Only commit its
+        # crossings (or refuse an ambiguous one) once a sweep starts.
+        if self.sweeping or not end:
             try:
+                self.waiting |= sweep_cells(self.tool.graph,self.tool.fit,self.previous,point)
+            except:
+                self.ambiguous = True
+            self.previous = point
+        try:
+            if self.sweeping:
+                if self.ambiguous:
+                    raise Error("Try a clearer crossing")
+                var hits = self.waiting & ~self.visited
+                self.waiting = 0
+                if hits:
+                    self.visited |= hits
+                    if self.tool.stage(hits,self.color,self.prior):
+                        dirty = True
+                    self.refresh()
+            elif end:
                 if self.tool.paint(p.x,p.y,self.color):
                     self.refresh()
+                    dirty = True
                 else:
                     self.title = "Tap inside an area"
-            except error:
-                self.title = String(error)
+            if end:
+                if self.sweeping and not self.visited:
+                    self.title = "Sweep inside an area"
+                self.active = False
+                self.prior = None
+        except error:
+            dirty = self.restore() or dirty
+            self.title = String(error)
+        return dirty
 
     def overlay(self, x: Float32, y: Float32, scale: Float32):
         for link in self.tool.graph.bridges:

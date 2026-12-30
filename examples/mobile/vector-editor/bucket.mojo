@@ -1,5 +1,6 @@
 """Color selected line art without modifying the strokes that define it."""
 from moxi_vector.cells import Boundaries, Cells
+from moxi_vector.faces import Faces
 from moxi_vector.studio import Studio, BEHIND_IMAGES
 from moxi_vector.visibility import paint_position
 from moxi_vector.stacking import STACK_LIMIT
@@ -24,6 +25,12 @@ def boundaries(book: Studio, slots: List[Int], scale: Float64) raises -> Boundar
         else:
             graph.ink(mark.points,d.x,d.y)
     return graph^
+
+
+@fieldwise_init
+struct FillPreview(Movable):
+    var colors: List[UInt32]
+    var batch: Studio
 
 
 struct Bucket(Movable):
@@ -71,15 +78,34 @@ struct Bucket(Movable):
         var cell = self.graph.hit(x,y)
         if cell < 0:
             return False
-        if self.colors[cell] == color:
-            return True
-        var batch = Studio()
+        var prior = Optional[FillPreview]()
+        _ = self.stage(Faces.bit(cell),color,prior)
+        return True
+
+    def stage(mut self, mask: UInt64, color: UInt32, mut prior: Optional[FillPreview]) raises -> Bool:
+        """Build a complete replacement before moving anything out of the preview."""
+        var changed = False
         for i in range(len(self.colors)):
-            var fill = color if i == cell else self.colors[i]
-            if fill:
-                if len(batch.marks) >= BEHIND_IMAGES:
-                    raise Error("Apply eight areas first")
-                batch.append_curve(self.graph.path(i),fill,1,0,record=False,filled=True)
-        self.colors[cell] = color
-        self.batch = batch^
+            if mask & Faces.bit(i) and self.colors[i] != color:
+                changed = True
+                break
+        if not changed:
+            return False
+        var colors = self.colors.copy()
+        var count = 0
+        for i in range(len(colors)):
+            if mask & Faces.bit(i):
+                colors[i] = color
+            if colors[i]:
+                count += 1
+        if count > BEHIND_IMAGES:
+            raise Error("Up to eight areas")
+        var batch = Studio()
+        for i in range(len(colors)):
+            if colors[i]:
+                batch.append_curve(self.graph.path(i),colors[i],1,0,record=False,filled=True)
+        swap(self.colors,colors)
+        swap(self.batch,batch)
+        if not prior:
+            prior = FillPreview(colors^,batch^)
         return True

@@ -102,6 +102,14 @@ def begin_ink_layer(epoch: UInt64, count: Int) -> Int:
     return Int(external_call["moxi_host_begin_ink_layer", Int64](epoch, UInt64(count)))
 
 
+def begin_split_ink_layer(epoch: UInt64, count: Int) -> Int:
+    return Int(external_call["moxi_host_begin_split_ink_layer", Int64](epoch, UInt64(count)))
+
+
+def end_split_ink_layer(completed: Int) -> Bool:
+    return external_call["moxi_host_end_split_ink_layer", Int32](UInt64(completed)) != 0
+
+
 def begin_upper_ink_layer(epoch: UInt64, count: Int) -> Int:
     return Int(external_call["moxi_host_begin_upper_ink_layer", Int64](epoch, UInt64(count)))
 

@@ -126,7 +126,8 @@ function createControls(api, heap, read, invalidate) {
 
 function createPainter(controls,read,api) {
   const root = canvas.getContext('2d');
-  const layers = [{}, {}, {}], stack = [];
+  const SPLIT = 3;
+  const layers = [{}, {}, {}, {}], stack = [];
   let ctx = root, scale = 1;
   // Retain one accessible label while painting its lines in the supplied box.
   // Leave single-line controls and anonymous scene text on the fast path.
@@ -171,8 +172,19 @@ function createPainter(controls,read,api) {
     ctx.restore();
   }
   function beginLayer(slot,epoch,count) {
+    const split = layers[SPLIT];
+    if (split.ctx && split.epoch !== epoch) {
+      split.ctx.canvas.width = 0;
+      split.ctx = null;
+      split.epoch = null;
+    }
+    // One visible surface plus four equal RGBA stores must still fit.
+    if (slot === SPLIT && 20*canvas.width*canvas.height > 96*1024*1024) return -1n;
     const layer = layers[slot];
-    if (!layer.ctx) layer.ctx = surface(canvas.width,canvas.height);
+    if (!layer.ctx) {
+      layer.ctx = surface(canvas.width,canvas.height);
+      if (!layer.ctx) return -1n;
+    }
     if (layer.epoch !== epoch || count < layer.count) {
       layer.ctx.clearRect(0,0,canvas.width,canvas.height);
       layer.epoch = epoch; layer.count = 0n;
@@ -283,9 +295,11 @@ function createPainter(controls,read,api) {
     },
     begin_ink_layer: (e,n) => beginLayer(0,e,n),
     begin_active_ink_layer: (e,n) => beginLayer(1,e,n),
+    begin_split_ink_layer: (e,n) => beginLayer(SPLIT,e,n),
     begin_upper_ink_layer: (e,n) => beginLayer(2,e,n),
     end_ink_layer: n => endLayer(0,n),
     end_active_ink_layer: n => endLayer(1,n),
+    end_split_ink_layer: n => endLayer(SPLIT,n),
     end_upper_ink_layer: n => endLayer(2,n),
     relabel_ink_layer(i,epoch,expected,logical) {
       const l = layers[i];

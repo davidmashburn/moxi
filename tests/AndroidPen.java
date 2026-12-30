@@ -257,6 +257,41 @@ public final class AndroidPen extends Instrumentation {
         click("Done");
         click("Brushes, Ink");
     }
+    private void bucketSweep() {
+        stroke(PEN,.40f,.8f,false,false);
+        stroke(PEN,.55f,.8f,false,false);
+        for (float x : new float[]{.25f,.50f,.75f}) {
+            event(PEN,MotionEvent.ACTION_DOWN,x,.36f,.7f,false);
+            event(PEN,MotionEvent.ACTION_UP,x,.59f,0,false);
+        }
+        click("Edit");
+        click("Box");
+        click("All");
+        click("Bucket");
+        click("Red");
+        for (int stop : new int[]{MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_UP}) {
+            event(PEN,MotionEvent.ACTION_DOWN,.18f,.48f,.8f,false);
+            event(PEN,MotionEvent.ACTION_MOVE,.82f,.48f,.8f,false);
+            view.draw(new Canvas(pixels));
+            for (float x : new float[]{.35f,.65f}) {
+                int c = pixels.getPixel((int)(width*x),(int)(height*.48f));
+                check(Color.red(c)-Color.green(c)>100,"Bucket sweep missed pane at "+x);
+            }
+            event(PEN,stop,.82f,.48f,0,false);
+            if (stop == MotionEvent.ACTION_CANCEL) {
+                view.draw(new Canvas(pixels));
+                int c = pixels.getPixel((int)(width*.35f),(int)(height*.48f));
+                check(Color.green(c)>220,"Canceled sweep left a pending fill");
+            }
+        }
+        click("Apply");
+        click("Edit");
+        click("Undo");
+        view.draw(new Canvas(pixels));
+        for (float x : new float[]{.35f,.65f})
+            check(Color.green(pixels.getPixel((int)(width*x),(int)(height*.48f)))>220,"Sweep undo");
+        for (int i=0;i<5;i++) click("Undo");
+    }
     private void similarInk() {
         stroke(PEN,.35f,.9f,false,false);
         click("Blue");
@@ -441,6 +476,7 @@ public final class AndroidPen extends Instrumentation {
         check(Color.blue(blue)-Color.red(blue)>80,"Stored color was not recalled");
         click("Undo");
         click("Midnight");
+        bucketSweep();
         similarInk();
         taperTips();
         smoothPressure();

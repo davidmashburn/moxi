@@ -1224,6 +1224,14 @@ static int32_t endInkCache(uint64_t completed) {
     return result != MOXI_INK_CACHE_INVALID;
 }
 
+int64_t moxi_host_begin_split_ink_layer(uint64_t epoch, uint64_t count) {
+    return beginInkCache(epoch, count, MOXI_INK_SPLIT);
+}
+
+int32_t moxi_host_end_split_ink_layer(uint64_t completed) {
+    return endInkCache(completed);
+}
+
 int64_t moxi_host_begin_upper_ink_layer(uint64_t epoch, uint64_t count) {
     return beginInkCache(epoch, count, MOXI_INK_OVERLAY);
 }

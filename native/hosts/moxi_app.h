@@ -100,6 +100,8 @@ void moxi_host_enable_ink(int32_t enabled);
  * [result, count), call end and repaint all directly if it returns zero. */
 int64_t moxi_host_begin_ink_layer(uint64_t epoch, uint64_t count);
 int32_t moxi_host_end_ink_layer(uint64_t completed);
+int64_t moxi_host_begin_split_ink_layer(uint64_t epoch, uint64_t count);
+int32_t moxi_host_end_split_ink_layer(uint64_t completed);
 int64_t moxi_host_begin_upper_ink_layer(uint64_t epoch, uint64_t count);
 int32_t moxi_host_end_upper_ink_layer(uint64_t completed);
 int32_t moxi_host_relabel_ink_layer(int32_t image, uint64_t epoch, uint64_t expected, uint64_t logical);

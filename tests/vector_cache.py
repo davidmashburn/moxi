@@ -13,6 +13,14 @@ def exercise(page, args):
     # Observe the host at its Canvas boundary without changing the app or
     # bypassing its document import, gesture recognition or undo commands.
     page.add_init_script("""
+        // Exercise a host dropping the optional fourth image mid-preview.
+        const instantiate = WebAssembly.instantiate;
+        WebAssembly.instantiate = (module,imports) => {
+            const split = imports?.env?.moxi_host_begin_split_ink_layer;
+            if (split) imports.env.moxi_host_begin_split_ink_layer =
+                (...args) => window.noSplit ? -1n : split(...args);
+            return instantiate(module,imports);
+        };
         window.inkWork = {clears: 0, fills: 0};
 
         window.canvasCount = 0;
@@ -423,7 +431,11 @@ def exercise(page, args):
         page.evaluate("gridPaints = gridClears = 0")
         for name in ("Red","Blue","Gold"):
             button(name).click()
-            page.mouse.click(460,595)
+            page.mouse.move(265,595)
+            page.mouse.down()
+            page.mouse.move(695,595)
+            page.mouse.move(265,595)
+            page.mouse.up()
         work = counts()
         assert page.evaluate("gridPaints + gridClears") == 0, work
         actual = page.evaluate("""() => document.querySelector('canvas').getContext('2d')
@@ -496,19 +508,42 @@ def exercise(page, args):
     page.mouse.down()
     page.mouse.move(355,345,steps=4)
     page.mouse.up()
+    counts()
+    page.evaluate("gridPaints=0")
     button("Bucket").click()
+    page.wait_for_function("n => gridPaints >= n",arg=4*total)
+    counts()
+    assert page.evaluate("gridPaints") == 4*total
+    page.evaluate("gridPaints=gridClears=0")
     for name in ("Red","Gold"):
         button(name).click()
-        page.mouse.click(460,360)
+        page.mouse.move(265,360)
+        page.mouse.down()
+        page.mouse.move(695,360)
+        page.mouse.up()
+        counts()
+        assert page.evaluate("gridPaints + gridClears") == 0
     page.wait_for_function("""() => {
         const c = document.querySelector('canvas').getContext('2d')
         return Math.abs(c.getImageData(460,360,1,1).data[0]-243)<=1 &&
                Math.abs(c.getImageData(460,310,1,1).data[0]-145)<=1
     }""")
+    for missing,amount in ((True,2*total),(False,total)):
+        page.evaluate("v => { window.noSplit=v; gridPaints=0; }",missing)
+        button("Blue" if missing else "Red").click()
+        page.wait_for_function("n => gridPaints >= n",arg=amount)
+        counts()
+        assert page.evaluate("gridPaints") == amount
+        # The selected color changes but the previous fill and outline stay.
+        assert page.evaluate("""() => {
+            const c = document.querySelector('canvas').getContext('2d')
+            return Math.abs(c.getImageData(460,360,1,1).data[0]-243)<=1 &&
+                   Math.abs(c.getImageData(460,310,1,1).data[0]-145)<=1
+        }""")
     button("Cancel").click()
     page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
         .getImageData(460,360,1,1).data[0] === 255""")
-    print("Middle layer bucket retains its outline and restores on cancel")
+    print("Middle layer bucket sweeps repaint zero grid paths and restore on cancel")
 
 
     # Test both the live path between images and the dense middle image.

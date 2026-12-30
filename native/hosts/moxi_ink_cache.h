@@ -12,9 +12,10 @@ typedef struct MoxiInkCache MoxiInkCache;
 /* Zero-initialize once per window. All surfaces use the same viewport.
  * Primary holds the bottom of the stack. Auxiliary holds either a separate
  * active layer or the upper stack. Overlay is only needed for both at once.
+ * Split can hold a prefix inside a group while auxiliary holds its suffix.
  * Each byte allowance covers the backing bitmap and its published image. */
 typedef enum {
-    MOXI_INK_PRIMARY, MOXI_INK_AUXILIARY, MOXI_INK_OVERLAY, MOXI_INK_SURFACE_COUNT
+    MOXI_INK_PRIMARY, MOXI_INK_AUXILIARY, MOXI_INK_OVERLAY, MOXI_INK_SPLIT, MOXI_INK_SURFACE_COUNT
 } MoxiInkSurface;
 typedef struct {
     MoxiInkCache *slots[MOXI_INK_SURFACE_COUNT];
@@ -24,7 +25,7 @@ typedef struct {
 } MoxiInkSurfaces;
 
 /* Acquire immediately before begin, outside any open cache pair. NULL means
- * draw directly. A pressure warning disallows the third image until teardown. */
+ * draw directly. A pressure warning disallows the third and fourth images until teardown. */
 MoxiInkCache *moxi_ink_surface(MoxiInkSurfaces *set, MoxiInkSurface role,
     double width, double height, double scale, uint64_t epoch);
 void moxi_ink_surfaces_purge(MoxiInkSurfaces *set);

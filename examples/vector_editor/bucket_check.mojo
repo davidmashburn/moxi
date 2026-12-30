@@ -2,9 +2,14 @@
 import replica
 from bucket import Bucket
 from moxi_vector.studio import Studio, Mark, Layer, LayerStyle
+from std.sys import argv
 from std.time import perf_counter_ns
 from moxi_vector.cells import Boundaries, Cells, SEGMENTS
-from moxi_vector.ink import InkVertex
+from moxi_vector.ink import InkVertex, InkSample
+from moxi_vector.cell_sweep import sweep_cells
+from moxi_vector.cell_fit import BoundaryFit
+from moxi_vector.faces import Faces
+from bucket_panel import BucketPanel
 from moxi_vector.bezier import BezierPath, BezierHitState, bezier_hit
 
 
@@ -30,7 +35,190 @@ def grid(n: Int, reverse: Bool) raises -> Boundaries:
     return g^
 
 
+def sweep(c: Cells, x: Float64, y: Float64, u: Float64, v: Float64) raises -> UInt64:
+    var fit = BoundaryFit(1)
+    var p = InkVertex(x,y,0)
+    var q = InkVertex(u,v,0)
+    var mask = sweep_cells(c,fit,p,q)
+    assert sweep_cells(c,fit,q,p) == mask
+    return mask
+
+
+def at(c: Cells, x: Float64, y: Float64) -> UInt64:
+    var i = c.hit(x,y)
+    assert i >= 0
+    return Faces.bit(i)
+
+
+def grid_crossings() raises:
+    # Crossing the full width of an 8x8 grid. Compute the expected mask
+    # independently by clipping a linear y range to each open column.
+    var grid8 = Cells(grid(8,False))
+    var ids = List[UInt64]()
+    for i in range(8):
+        for j in range(8):
+            ids.append(at(grid8,Float64(i*10+5),Float64(j*10+5)))
+    for a in range(-1,18):
+        for b in range(-1,18):
+            var mask: UInt64 = 0
+            for i in range(8):
+                # Keep ordinates in eighths of a five-unit step.
+                var lo = (8-i)*a+i*b
+                var hi = lo+b-a
+                for j in range(8):
+                    if max(lo,hi) > j*16 and min(lo,hi) < (j+1)*16:
+                        mask |= ids[i*8+j]
+            assert sweep(grid8,0,Float64(5*a),80,Float64(5*b)) == mask
+
+
+def check_intervals() raises:
+    for rev in range(2):
+        var c = Cells(grid(2,rev == 1))
+        assert sweep(c,-1,5,21,5) == (at(c,5,5)|at(c,15,5))
+        assert sweep(c,5,5,15,15) == (at(c,5,5)|at(c,15,15))
+        assert not sweep(c,-1,10,21,10)
+        assert not sweep(c,-1,1,1,-1)
+        assert not sweep(c,10,0,10,10)
+        assert not sweep(c,3,3,3,3)
+        assert sweep(c,10,10,20,20) == at(c,15,15)
+    var g = Boundaries()
+    box(g,0,100)
+    line(g,0,17,100,54)
+    var halves = Cells(g)
+    assert not sweep(halves,0,17,100,54)
+    assert sweep(halves,0,17,100,55) == at(halves,50,70)
+    var thin = Boundaries()
+    box(thin,0,100)
+    line(thin,10,0,10,100)
+    line(thin,10.001,0,10.001,100)
+    var strips = Cells(thin)
+    assert sweep(strips,-10000,1,10000,1) == 7
+    var curve = BezierPath()
+    curve.append_line(0,0)
+    curve.append_cubic(30,0.1,70,0.1,100,0)
+    var fit = BoundaryFit(1)
+    fit.path(curve,0,0)
+    fit.ink([InkVertex(100,0,0),InkVertex(100,100,0),InkVertex(0,100,0),InkVertex(0,0,0)],0,0)
+    var c = Cells(fit.resolve())
+    assert c.hit(50,0.08) == 0 and fit.uncertain(50,0.08)
+    assert not sweep_cells(c,fit,InkVertex(48,0.08,0),InkVertex(52,0.08,0))
+    assert sweep_cells(c,fit,InkVertex(20,1,0),InkVertex(80,1,0)) == 1
+
+
+def check_gesture(book: Studio, slots: List[Int]) raises:
+    var w = BucketPanel(book,slots,1)
+    comptime RED = UInt32(0xD24E39FF)
+    comptime BLUE = UInt32(0x3463D8FF)
+    w.color = RED
+    # Move three screen points down the first column, then right across
+    # the last row. A chord from press to release cuts the wrong cells.
+    var bend = BucketPanel(book,slots,0.1)
+    bend.color = RED
+    assert not bend.sample(InkSample(8,105,195),True,True,False,False)
+    assert not bend.sample(InkSample(8,105,225),True,False,False,False)
+    assert not len(bend.tool.batch.marks)
+    assert bend.sample(InkSample(8,155,225),True,False,True,False)
+    assert len(bend.tool.batch.marks) == 5
+    for row in range(3):
+        for col in range(3):
+            var cell = bend.tool.graph.hit(105+Float64(col)*10,205+Float64(row)*10)
+            assert bend.tool.colors[cell] == (RED if col == 0 or row == 2 else 0)
+    # Four-point wobble still taps only the release cell.
+    assert not w.sample(InkSample(3,109,205),False,True,False,False)
+    assert w.sample(InkSample(3,113,205),False,False,True,False)
+    var first = w.tool.graph.hit(115,205)
+    assert w.tool.colors[first] == RED and len(w.tool.batch.marks) == 1
+    w.color = BLUE
+    assert not w.sample(InkSample(4,99,205),False,True,False,False)
+    assert w.sample(InkSample(4,131,205),False,False,False,False)
+    assert len(w.tool.batch.marks) == 3 and w.tool.colors[first] == BLUE
+    assert not w.sample(InkSample(4,99,205),False,False,False,False)
+    assert not w.sample(InkSample(7,115,215),False,True,False,False)
+    assert not w.sample(InkSample(7,115,215),False,False,True,False)
+    assert w.sample(InkSample(5,99,215),True,True,False,False)
+    assert len(w.tool.batch.marks) == 1 and w.tool.colors[first] == RED
+    assert not w.sample(InkSample(4,99,205),False,False,True,False)
+    assert w.sample(InkSample(5,131,215),True,False,False,False)
+    assert len(w.tool.batch.marks) == 4
+    assert w.sample(InkSample(5,131,215),True,False,True,True)
+    assert not w.active and not w.prior and len(w.tool.batch.marks) == 1
+    # Cross all nine panes. Reaching the ninth restores the red tap.
+    assert not w.sample(InkSample(6,105,205),True,True,False,False)
+    for p in [InkSample(6,125,205),InkSample(6,125,215),InkSample(6,105,215),
+              InkSample(6,105,225),InkSample(6,115,225)]:
+        assert w.sample(p,True,False,False,False)
+    assert len(w.tool.batch.marks) == 8 and w.active
+    assert w.sample(InkSample(6,125,225),True,False,False,False)
+    assert not w.active and not w.prior and len(w.tool.batch.marks) == 1
+    assert not w.sample(InkSample(6,105,205),True,False,True,False)
+    assert w.tool.colors[first] == RED
+    w.color = 0
+    assert not w.sample(InkSample(7,99,205),True,True,False,False)
+    assert w.sample(InkSample(7,131,205),True,False,True,False)
+    assert not w.prior and not len(w.tool.batch.marks)
+
+
+def time_sweep() raises:
+    var n = 1000000 if len(argv()) > 1 and argv()[1] == "--million" else 200
+    var book = Studio()
+    for i in range(n):
+        var dot: List[InkVertex] = [InkVertex(Float64(i%1000),Float64(i//1000),1)]
+        book.append_mark(Mark(dot^,0x111111FF))
+    var slots = List[Int]()
+    for i in range(9):
+        var s = Float64(i)*10
+        var row: List[InkVertex] = [InkVertex(-1,s,2),InkVertex(81,s,2)]
+        var column: List[InkVertex] = [InkVertex(s,-1,2),InkVertex(s,81,2)]
+        book.append_mark(Mark(row^,0x113355FF,0))
+        book.append_mark(Mark(column^,0x113355FF,0))
+        slots.append(n+2*i)
+        slots.append(n+2*i+1)
+    var start = perf_counter_ns()
+    var w = BucketPanel(book,slots,1)
+    var graph = perf_counter_ns()-start
+    var p = InkSample(1,-1,75)
+    var q = InkSample(1,81,75)
+    assert not w.sample(p,True,True,False,False)
+    var t = perf_counter_ns()
+    assert w.sample(q,True,False,False,False)
+    var build = perf_counter_ns()-t
+    assert len(w.tool.batch.marks) == 8
+    var hits = w.visited
+    for i in range(8):
+        assert (hits & at(w.tool.graph,5+10*Float64(i),75)) != 0
+    t = perf_counter_ns()
+    for i in range(100):
+        assert not w.sample(p if i%2 == 0 else q,True,False,False,False)
+    var repeat = (perf_counter_ns()-t)//100
+    t = perf_counter_ns()
+    assert not w.sample(q,True,False,True,False)
+    var release = perf_counter_ns()-t
+    var a = InkVertex(p.x,p.y,0)
+    var b = InkVertex(q.x,q.y,0)
+    t = perf_counter_ns()
+    for _ in range(100):
+        assert sweep_cells(w.tool.graph,w.tool.fit,a,b) == hits
+        swap(a,b)
+    var query = (perf_counter_ns()-t)//100
+    var payload = replica.encode(w.tool.batch,0,True,w.tool.first)
+    var batch = Studio()
+    swap(batch,w.tool.batch)
+    t = perf_counter_ns()
+    book.append_group(batch^,0,True,w.tool.first)
+    var publish = perf_counter_ns()-t
+    assert book.marks[n].filled and book.marks[n+7].filled and not book.marks[n+8].filled
+    book.undo()
+    assert len(book.marks) == n+18 and not book.marks[n].filled
+    book.redo()
+    assert len(book.marks) == n+26 and book.marks[n+7].filled
+    print(n,"older marks, 8 of 64 cells, ns: graph",graph,"query",query,"first preview",build,
+          "repeat",repeat,"lift",release,"publish",publish,"bytes",len(payload))
+
+
 def main() raises:
+    grid_crossings()
+    check_intervals()
+    time_sweep()
     for rev in range(2):
         var g = grid(2,rev == 1)
         line(g,18,10,3,10)
@@ -51,6 +239,9 @@ def main() raises:
     line(h,0,40,10,40)
     var nested = Cells(h)
     assert len(nested.loops) == 3
+    assert sweep(nested,35,35,65,65) == at(nested,50,50)
+    assert sweep(nested,-1,50,101,50) == 7
+    assert sweep(nested,30,30,70,30) == 0
     var outer = nested.path(nested.hit(2,2))
     assert outer.compound() and outer.count() == 8
     assert bezier_hit(outer,2,2,0,True) == BezierHitState.HIT
@@ -88,6 +279,7 @@ def main() raises:
         book.append_mark(Mark(ink^,0x664422FF,0))
     var slots: List[Int] = [0,1,2,3,4,5,6,7]
     assert book.move_marks(slots,100,200)
+    check_gesture(book,slots)
     var bucket = Bucket(book,slots,1)
     assert not bucket.paint(1,1,0x223344FF)
     for i in range(8):
@@ -132,6 +324,8 @@ def main() raises:
     assert len(Cells(broken,4).loops) == 0
     var repaired = Cells(broken,5)
     assert len(repaired.bridges) == 1 and repaired.hit(50,50) == 0
+    assert sweep(repaired,-1,3,1,3) == 1
+    assert not sweep(repaired,0,0,0,5)
     assert len(Cells(broken,5).loops) == 1 and len(broken.lines) == 4
     line(broken,-5,4,-45,40)
     assert len(Cells(broken,6).bridges) == 0
@@ -235,7 +429,7 @@ def main() raises:
     assert len(covered.graph.loops) == 1
     assert covered.paint(50,50.01,0xD24E39FF)
     var touch = Studio()
-    for i in range(2):
+    for _ in range(2):
         var arch = BezierPath()
         arch.append_line(0,110)
         arch.append_cubic(100,90,200,100,300,140)

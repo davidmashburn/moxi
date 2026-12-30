@@ -259,6 +259,7 @@ int32_t moxi_host_end_##prefix##ink_layer(uint64_t done) { return service(COMPOS
 LAYER_CALLBACKS(,0)
 LAYER_CALLBACKS(active_,1)
 LAYER_CALLBACKS(upper_,2)
+LAYER_CALLBACKS(split_,3)
 int32_t moxi_host_relabel_ink_layer(int32_t i,uint64_t e,uint64_t n,uint64_t m) {
     return service(RELABEL,i,e,n,m);
 }
