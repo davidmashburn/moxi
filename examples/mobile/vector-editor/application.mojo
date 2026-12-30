@@ -1150,6 +1150,7 @@ struct App(h.HostedApp):
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
                      "Drag to select a rectangle" if self.pixel.marquee.armed == pixels.SELECT_BOX else
                      "Drag to select an ellipse" if self.pixel.marquee.armed == pixels.SELECT_OVAL else
+                     "Draw a freehand selection" if self.pixel.marquee.armed == pixels.SELECT_LASSO else
                      "Tap a clone source" if self.pixel.clone.choosing else
                      "Clone · Aligned" if self.pixel.clone.aligned else
                      "Clone · Restart at source" if self.pixel.clone.active else
@@ -2885,7 +2886,7 @@ struct App(h.HostedApp):
                 self.export_job.cancel()
                 self.raster.cancel()
                 if self.pixel.marquee.armed and not inverted:
-                    self.pixel.marquee.begin(sample)
+                    self.pixel.marquee.begin(sample,self.page.scale)
                     return True
                 if self.pixel.clone.choosing and not inverted:
                     self.status = "Moxi Ink" if self.pixel.clone.pick(self.studio,sample) else "Choose a point on the layer"
@@ -4076,7 +4077,7 @@ struct App(h.HostedApp):
                     self.status = String(error)
                 return
             if self.pixel.panel and (pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT
-                                     or pixels.SELECT_MODE <= Int(id) <= pixels.SHOW_MASK):
+                                     or pixels.SELECT_MODE <= Int(id) <= pixels.SELECT_LASSO):
                 self.pixel.marquee.action(id)
                 self.pixel.picking = False
                 self.status = "Moxi Ink"

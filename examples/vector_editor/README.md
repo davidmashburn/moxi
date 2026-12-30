@@ -96,19 +96,26 @@ preview and choose **Apply transform** to keep them.
 To crop one layer, make a selection, open **Move layer** and tap **Crop**.
 Ink keeps the rectangular bounds of the selection, rounded outward to whole
 pixels and clipped to the layer. This includes the feather radius and
-also applies to an ellipse. Use
+also applies to ellipses and freehand outlines. Use
 **Copy to layer** for a shaped cutout. Crop is hidden for inverted or combined
 selections. Check the dimensions and preview before applying. The remaining
 pixels stay in place, the page size stays the same, and Undo restores the
 original layer and position.
 
-To limit painting, open **Pixel brush**, choose **Rectangle** or
-**Ellipse** and drag across the page. Release to return to the brush or
+To limit painting, open **Pixel brush**, choose **Rectangle**, **Ellipse**
+or **Lasso** and drag across the page. Release to return to the brush or
 fill. **Invert** swaps the inside and outside. **Deselect** restores the
 whole layer. Escape during a drag keeps the previous selection. With the
 panels closed, Escape clears it.
 
-To combine shapes, choose **Rectangle** or **Ellipse** again. Four buttons
+With **Lasso**, trace around what you want to keep. The line from your
+pointer back to the start shows where the selection will close. Where
+the line crosses itself, alternate regions are selected. Turn on **Mask**
+to check the result. Each outline can contain up to 1,024 sampled points,
+with 4,096 across the selection. If Ink rejects a long or tangled outline,
+the previous selection stays intact. Add smaller sections instead.
+
+To combine shapes, choose a selection tool again. Four buttons
 take the place of Feather until you finish the drag. **Replace** starts
 over. **Add** keeps the stronger coverage at each pixel, **Subtract**
 reduces it toward zero and **Intersect** keeps the weaker coverage.
