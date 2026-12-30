@@ -5,7 +5,7 @@ blocks, then vector blocks. Subsequent commands can only undo new changes.
 """
 import pixel_wire
 from moxi.image_reader import ImageSource, read_image
-from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE, MAX_SIDE
+from moxi_vector.pixel_table import WITH_ORIGINS, append_table, table_size, install_table
 import ink_wire
 import paint_wire
 from moxi_vector.ink import InkVertex
@@ -35,8 +35,6 @@ comptime ORDER_FLAG = UInt8(128)
 comptime BLENDED_MANIFEST = UInt8(65)
 comptime CLIPPED_MANIFEST = UInt8(55)
 comptime MIXED_MANIFEST = UInt8(87)
-comptime WITH_ORIGINS = UInt8(2)
-comptime PLANE_BYTES = 13
 comptime MANIFEST = UInt8(8)
 comptime BLOCK = UInt8(9)
 comptime PACKED_BLOCK = UInt8(82)
@@ -170,24 +168,8 @@ def manifest(studio: Studio) raises -> List[UInt8]:
     if not studio.has_pixels():
         return _layers(studio)
     var prefix = List[UInt8]()
-    if studio.is_pixel(0):
-        raise Error("The base layer must contain vectors")
     prefix.append(MIXED_MANIFEST)
-    var moved = False
-    for i in range(len(studio.layers)):
-        var origin = studio.layers[i].origin
-        moved = moved or origin.x != 0 or origin.y != 0
-    prefix.append(WITH_ORIGINS if moved else pixel_wire.SRGB8_V1)
-    prefix.append(UInt8(studio.pixel_count))
-    for i in range(len(studio.layers)):
-        if studio.is_pixel(i):
-            ref plane = studio.planes[studio.layers[i].plane]
-            prefix.append(UInt8(i) | (pixel_wire.LOCK_ALPHA if studio.layers[i].style.alpha_locked else UInt8(0)))
-            _put(prefix,UInt64(plane.width),4)
-            _put(prefix,UInt64(plane.height),4)
-            _put(prefix,UInt64(plane.tile_count()),4)
-            if moved:
-                pixel_wire.append_origin(prefix,studio.layers[i].origin)
+    append_table(prefix,studio)
     prefix.extend(_layers(studio))
     return prefix^
 
@@ -425,13 +407,11 @@ struct PixelPrefix(Movable):
 
     def begin(mut self, mut studio: Studio, data: List[UInt8]) raises -> Int:
         if (len(data) < 3 or data[0] != MIXED_MANIFEST
-                or (data[1] != pixel_wire.SRGB8_V1 and data[1] != WITH_ORIGINS)
                 or studio.revision or len(studio.marks) or studio.has_pixels()):
             raise Error("Invalid mixed drawing prefix")
         var n = Int(data[2])
-        var stride = PLANE_BYTES+(pixel_wire.ORIGIN_BYTES if data[1] == WITH_ORIGINS else 0)
-        var start = 3+n*stride
-        if not 1 <= n < MAX_LAYERS or start >= len(data):
+        var start = 1+table_size(data[1],n)
+        if start >= len(data):
             raise Error("Invalid pixel layer table")
         var layers = List[UInt8](capacity=len(data)-start)
         for i in range(start,len(data)):
@@ -439,27 +419,7 @@ struct PixelPrefix(Movable):
         var staged = Studio()
         staged.pixel_budget = studio.pixel_budget
         var marks = read_manifest(staged,layers)
-        var counts = List[Int](length=len(staged.layers),fill=0)
-        var previous = 0
-        var available = studio.pixel_budget//TILE_BYTES
-        for i in range(3,start,stride):
-            var id = Int(data[i] & ~pixel_wire.LOCK_ALPHA)
-            var w = Int(_unsigned(data,i+1,4))
-            var h = Int(_unsigned(data,i+5,4))
-            var tiles = Int(_unsigned(data,i+9,4))
-            if (not previous < id < len(staged.layers) or staged.layers[id].boundary.count()
-                    or not 1 <= w <= MAX_SIDE or not 1 <= h <= MAX_SIDE
-                    or tiles > available or tiles > ((w+TILE_SIDE-1)//TILE_SIDE)*((h+TILE_SIDE-1)//TILE_SIDE)):
-                raise Error("Invalid pixel layer descriptor")
-            previous = id
-            counts[id] = tiles
-            available -= tiles
-            staged.layers[id].style.alpha_locked = (data[i] & pixel_wire.LOCK_ALPHA) != 0
-            if data[1] == WITH_ORIGINS:
-                staged.layers[id].origin = pixel_wire.read_origin(data,i+PLANE_BYTES)
-            staged.layers[id].plane = staged.pixel_count
-            staged.planes.append(PixelPlane(w,h,studio.pixel_budget))
-            staged.pixel_count += 1
+        var counts = install_table(staged,data,1)
         swap(studio.layers,staged.layers)
         swap(studio.planes,staged.planes)
         studio.pixel_count = n

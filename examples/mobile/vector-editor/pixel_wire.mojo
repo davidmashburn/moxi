@@ -6,7 +6,9 @@ one repeated color or shared RGB. Older readers reject either shared mode
 as an oversized run. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
-from std.collections import Dict, List
+from std.collections import List
+from moxi_vector.pixel_runs import TILE_HEADER, RUN_HEADER, SAMPLES, write_tile, read_tiles, reserve_span, set_field
+from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_origin, read_origin
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
@@ -27,44 +29,13 @@ comptime TRANSFORM_BYTES = 4
 comptime SCALE_BYTES = TRANSFORM_BYTES+8
 comptime CROP_BYTES = TRANSFORM_BYTES+16
 comptime DUPLICATE_BYTES = 3
-comptime ORIGIN_BYTES = 8
 comptime MOVE_BYTES = 3+ORIGIN_BYTES
 comptime PLACE_HEADER = 15
 comptime TILES_PER_BLOCK = 8
 # The layer id in a mixed prefix and the flags in a style command
 # both reserve their high bit. Old readers reject either extension.
-comptime LOCK_ALPHA = UInt8(128)
-comptime SRGB8_V1 = UInt8(1)
 comptime CREATE_BYTES = 11
 comptime HEADER = 7
-comptime TILE_HEADER = 6
-comptime RUN_HEADER = 4
-comptime LITERAL = 0
-comptime SHARED_ALPHA = 1 << 14
-comptime REPEATED = 1 << 15
-comptime SHARED_RGB = REPEATED | SHARED_ALPHA
-comptime MODE_MASK = REPEATED | SHARED_ALPHA
-comptime COUNT_MASK = SHARED_ALPHA-1
-comptime SAMPLES = TILE_SIDE*TILE_SIDE
-
-
-def append_origin(mut data: List[UInt8], origin: PixelOrigin) raises:
-    if not origin.valid():
-        raise Error("Invalid layer origin")
-    _put(data,UInt64(origin.x+MAX_SIDE),4)
-    _put(data,UInt64(origin.y+MAX_SIDE),4)
-
-
-def read_origin(data: List[UInt8], start: Int) raises -> PixelOrigin:
-    if start < 0 or start > len(data)-ORIGIN_BYTES:
-        raise Error("Truncated layer origin")
-    var origin = PixelOrigin(Int(_unsigned(data,start,4))-MAX_SIDE,
-                             Int(_unsigned(data,start+4,4))-MAX_SIDE)
-    if not origin.valid():
-        raise Error("Invalid layer origin")
-    return origin
-
-
 def transform(layer: Int, kind: Int) raises -> List[UInt8]:
     if not 0 < layer < MAX_LAYERS or not turns.FLIP_X <= kind <= turns.RIGHT:
         raise Error("Invalid pixel transform")
@@ -199,14 +170,14 @@ struct LayerReader(Movable):
         var count = min(TILES_PER_BLOCK,self._remaining)
         if count and self._patch:
             ref patch = self._patch.value()
-            self._cursor = _read_tiles(patch.plane,self._data,count,self._cursor)
+            self._cursor = read_tiles(patch.plane,self._data,count,self._cursor)
             patch.seal(count)
             self._remaining -= count
         elif count:
             ref plane = self._plane.value()
             if self._data[0] == PLACE:
                 plane.begin()
-                self._cursor = _read_tiles(plane,self._data,count,self._cursor)
+                self._cursor = read_tiles(plane,self._data,count,self._cursor)
                 # Also rejects tiles repeated across batch boundaries.
                 plane.install_initial()
             else:
@@ -258,82 +229,6 @@ def create(layer: Int, width: Int, height: Int) raises -> List[UInt8]:
     return data^
 
 
-def _set(mut data: List[UInt8], offset: Int, value: Int, count: Int):
-    for i in range(count):
-        data[offset+i] = UInt8((value >> (8*i)) & 255)
-
-
-def _reserve(data: List[UInt8], extra: Int, limit: Int) raises:
-    if extra > limit-len(data):
-        raise Error("Pixel edit exceeds the recovery record limit")
-
-
-def _span_bytes(mode: Int, n: Int) -> Int:
-    if mode == REPEATED:
-        return 4
-    if mode == SHARED_ALPHA:
-        return 1+3*n
-    if mode == SHARED_RGB:
-        return 3+n
-    return 4*n
-
-
-def _tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
-          mut colors: List[UInt32], limit: Int, stored: Bool = False) raises -> Bool:
-    var bounds = plane.stored_bounds(index) if stored else plane.pending_bounds(index)
-    var start = len(data)
-    var runs = 0
-    for row in range(bounds.bottom-bounds.y):
-        var mask = plane.stored_row(index,row,colors) if stored else plane.pending_row(index,row,colors)
-        var x = 0
-        while mask:
-            if not (mask & 1):
-                x += 1
-                mask >>= 1
-                continue
-            var color = colors[x]
-            if not runs:
-                _reserve(data,TILE_HEADER,limit)
-                _put(data,UInt64(bounds.x//TILE_SIDE),2)
-                _put(data,UInt64(bounds.y//TILE_SIDE),2)
-                _put(data,0,2)
-            var first = x
-            var changed: UInt32 = 0
-            while mask & 1:
-                changed |= color ^ colors[x]
-                x += 1
-                mask >>= 1
-            var n = x-first
-            var offset = row*TILE_SIDE+first
-            var mode = LITERAL
-            if not changed:
-                mode = REPEATED
-            elif not (changed & 255):
-                mode = SHARED_ALPHA
-            elif not (changed >> 8):
-                mode = SHARED_RGB
-            _reserve(data,RUN_HEADER+_span_bytes(mode,n),limit)
-            _put(data,UInt64(offset),2)
-            _put(data,UInt64(n | mode),2)
-            if mode == REPEATED:
-                _put(data,UInt64(color),4)
-            elif mode == SHARED_ALPHA:
-                data.append(UInt8(color & 255))
-                for col in range(first,x):
-                    _put(data,UInt64(colors[col] >> 8),3)
-            elif mode == SHARED_RGB:
-                _put(data,UInt64(color >> 8),3)
-                for col in range(first,x):
-                    data.append(UInt8(colors[col] & 255))
-            else:
-                for col in range(first,x):
-                    _put(data,UInt64(colors[col]),4)
-            runs += 1
-    if runs:
-        _set(data,start+4,runs,2)
-    return runs != 0
-
-
 struct PatchWriter(Movable):
     """Encode a frozen pixel preview in small batches before journal admission."""
     var _data: List[UInt8]
@@ -364,7 +259,7 @@ struct PatchWriter(Movable):
         for _ in range(tiles):
             if self._tile_index == plane.pending_count():
                 break
-            if _tile(plane,self._tile_index,self._data,self._colors,self._limit):
+            if write_tile(plane,self._tile_index,self._data,self._colors,self._limit):
                 self._changes += 1
             self._tile_index += 1
         return self._tile_index == plane.pending_count()
@@ -374,7 +269,7 @@ struct PatchWriter(Movable):
             raise Error("Unfinished pixel preview")
         if not self._changes:
             return List[UInt8]()
-        _set(self._data,3,self._changes,4)
+        set_field(self._data,3,self._changes,4)
         var result = List[UInt8]()
         swap(result,self._data)
         return result^
@@ -389,61 +284,8 @@ def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
 
 
 def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
-    if _read_tiles(plane,data,count,HEADER) != len(data):
+    if read_tiles(plane,data,count,HEADER) != len(data):
         raise Error("Trailing pixel data")
-
-
-def _read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int) raises -> Int:
-    var values = List[UInt32](length=TILE_SIDE,fill=0)
-    var seen = Dict[Int,Bool]()
-    var cursor = start
-    for _ in range(count):
-        if cursor+TILE_HEADER > len(data):
-            raise Error("Missing pixel tile")
-        var tx = Int(_unsigned(data,cursor,2))
-        var ty = Int(_unsigned(data,cursor+2,2))
-        var runs = Int(_unsigned(data,cursor+4,2))
-        cursor += TILE_HEADER
-        var key = tx+ty*(MAX_SIDE//TILE_SIDE)
-        if (not plane.contains(tx*TILE_SIDE,ty*TILE_SIDE) or key in seen
-                or not 1 <= runs <= SAMPLES):
-            raise Error("Invalid or repeated pixel tile")
-        seen[key] = True
-        var end = 0
-        for _ in range(runs):
-            if cursor+RUN_HEADER > len(data):
-                raise Error("Missing pixel span")
-            var first = Int(_unsigned(data,cursor,2))
-            var code = Int(_unsigned(data,cursor+2,2))
-            var n = code & COUNT_MASK
-            var mode = code & MODE_MASK
-            cursor += RUN_HEADER
-            var size = _span_bytes(mode,n)
-            if (first < end or first >= SAMPLES or n == 0 or n > TILE_SIDE-first%TILE_SIDE
-                    or (n == 1 and (mode == SHARED_ALPHA or mode == SHARED_RGB))
-                    or cursor+size > len(data)):
-                raise Error("Invalid pixel span")
-            var x = tx*TILE_SIDE+first%TILE_SIDE
-            var y = ty*TILE_SIDE+first//TILE_SIDE
-            if mode == REPEATED:
-                var color = UInt32(_unsigned(data,cursor,4))
-                for i in range(n):
-                    values[i] = color
-            elif mode == SHARED_ALPHA:
-                var alpha = UInt32(data[cursor])
-                for i in range(n):
-                    values[i] = (UInt32(_unsigned(data,cursor+1+3*i,3)) << 8) | alpha
-            elif mode == SHARED_RGB:
-                var rgb = UInt32(_unsigned(data,cursor,3)) << 8
-                for i in range(n):
-                    values[i] = rgb | UInt32(data[cursor+3+i])
-            else:
-                for i in range(n):
-                    values[i] = UInt32(_unsigned(data,cursor+4*i,4))
-            plane.put_run(x,y,values,n,require_changes=True)
-            cursor += size
-            end = first+n
-    return cursor
 
 
 def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises -> List[UInt8]:
@@ -458,7 +300,7 @@ def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises 
     _put(data,UInt64(stop-first),4)
     var colors = List[UInt32](length=TILE_SIDE,fill=0)
     for i in range(first,stop):
-        if not _tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True):
+        if not write_tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True):
             raise Error("Empty stored tile")
     return data^
 
@@ -490,7 +332,7 @@ def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -
     var colors = List[UInt32](length=TILE_SIDE,fill=0)
     var keys = plane.stored_keys()
     for key in keys:
-        if not _tile(plane,key,data,colors,limit,True):
+        if not write_tile(plane,key,data,colors,limit,True):
             raise Error("Empty image tile")
     return data^
 
@@ -540,7 +382,7 @@ struct SelectionCopy(Movable):
             var ty = box.y//TILE_SIDE
             if not self._plane.copy_masked_tile(source,tx,ty,self._mask):
                 continue
-            _reserve(self.data,TILE_HEADER,self._limit)
+            reserve_span(self.data,TILE_HEADER,self._limit)
             _put(self.data,UInt64(tx),2)
             _put(self.data,UInt64(ty),2)
             var offset = len(self.data)
@@ -550,16 +392,16 @@ struct SelectionCopy(Movable):
                 var end = i+1
                 while end < len(self._mask) and self._mask[end] == self._mask[i]:
                     end += 1
-                _reserve(self.data,3,self._limit)
+                reserve_span(self.data,3,self._limit)
                 _put(self.data,UInt64(end-i),2)
                 self.data.append(self._mask[i])
                 i = end
-            _set(self.data,offset,(len(self.data)-offset-2)//3,2)
+            set_field(self.data,offset,(len(self.data)-offset-2)//3,2)
         if self._next != len(self._keys):
             return False
         if not self._plane.tile_count():
             raise Error("No pixels in the selection")
-        _set(self.data,3,self._plane.tile_count(),4)
+        set_field(self.data,3,self._plane.tile_count(),4)
         return True
 
     def publish(deinit self, mut book: Studio) raises -> List[UInt8]:
