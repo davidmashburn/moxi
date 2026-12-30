@@ -59,6 +59,18 @@ Set the fill opacity with the slider beside the swatches. Choose **Cancel
 fill** or press Escape during processing to undo the preview. A finished
 fill takes one Undo. Touch **Fill** again to return to the brush.
 
+Choose **Pixel brush → Adjust** to preview a change on the active layer.
+With no selection, the preview covers the whole layer. **Brightness** moves
+colors toward black or white. **Contrast** adjusts their distance from
+middle gray. **Grayscale** uses Rec. 709 luma weights. **Invert RGB**
+reverses each color channel. These four effects preserve alpha. **Clear**
+reduces alpha while retaining the hidden color and requires unlocked alpha.
+
+Use the slider to change the amount. Switching effects starts again from
+the original pixels. **Cancel** or Escape discards the preview. **Apply**
+writes the resulting pixels as one undoable edit. To keep an editable
+original alongside the result, duplicate the layer before adjusting it.
+
 To recolor existing pixels, choose **Layers → Lock alpha** (**Alpha** on
 compact screens). Brush color and opacity change the tint without changing
 how much of the background shows through. Transparent areas stay untouched.
