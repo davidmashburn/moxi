@@ -12,6 +12,7 @@ from moxi.pixel_flood import PixelFlood
 from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
 from moxi import app_host as h
+import moxi.pixel_marquee as modes
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_smudge import PixelSmudge
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
@@ -61,6 +62,8 @@ comptime EFFECT = APPLY_TURN+1
 comptime DODGE = EFFECT+adjust.COUNT
 comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
 comptime BAND = SMUDGE+1
+comptime SELECT_MODE = BAND+1
+comptime LAST_MODE = SELECT_MODE+modes.INTERSECT
 comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
@@ -401,25 +404,31 @@ struct MarqueeTool(ImplicitlyCopyable):
     """A transient selection in page coordinates, shared by pixel layers."""
     var region: PixelMarquee
     var draft: PixelMarquee
+    var mode: Int
     var armed: Int32
     var dragging: Bool
     var start: InkSample
 
     def __init__(out self):
         self.region = PixelMarquee.all()
+        self.mode = modes.REPLACE
         self.draft = self.region
         self.armed = NO_MARQUEE
         self.dragging = False
         self.start = InkSample(0,0,0)
 
     def action(mut self, id: Int32):
-        if id == SELECT_BOX or id == SELECT_OVAL:
+        if SELECT_MODE <= Int(id) <= LAST_MODE:
+            if self.armed and self.region.active():
+                self.mode = Int(id)-SELECT_MODE
+        elif id == SELECT_BOX or id == SELECT_OVAL:
             self.armed = NO_MARQUEE if self.armed == id else id
         else:
             self.armed = NO_MARQUEE
             if id == INVERT and self.region.active():
                 self.region.inverted = not self.region.inverted
             elif id == DESELECT:
+                self.mode = modes.REPLACE
                 self.region = PixelMarquee.all()
 
     def begin(mut self, point: InkSample):
@@ -435,12 +444,19 @@ struct MarqueeTool(ImplicitlyCopyable):
                                   self.armed == SELECT_OVAL,False,self.region.feather)
         if end:
             if self.draft.active():
-                self.region = self.draft
+                self.region = self.region.combined(self.draft,self.mode)
             self.dragging = False
             self.armed = NO_MARQUEE
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, light: UInt32, dark: UInt32):
-        var r = self.draft if self.dragging else self.region
+        if not self.dragging or self.mode != modes.REPLACE:
+            for i in range(self.region.count()):
+                self._outline(self.region.part(i),self.region.mode(i),x,y,scale,light,dark)
+        if self.dragging:
+            self._outline(self.draft,self.mode,x,y,scale,light,dark)
+
+    def _outline(self, r: PixelMarquee, mode: Int, x: Float32, y: Float32,
+                 scale: Float32, light: UInt32, dark: UInt32):
         if not r.active():
             return
         var left = x+Float32(r.left)*scale
@@ -449,11 +465,25 @@ struct MarqueeTool(ImplicitlyCopyable):
         var height = Float32(r.bottom-r.top)*scale
         for i in range(2):
             var weight = Float32(3 if i == 0 else 1)
-            var color = dark if i == 0 else light
+            var color = (dark if i == 0 else UInt32(0xB8F3CBFF) if mode == modes.ADD
+                         else UInt32(0xFF9B87FF) if mode == modes.SUBTRACT
+                         else UInt32(0x99CEFFFF) if mode == modes.INTERSECT else light)
             if r.ellipse:
                 h.stroke_ellipse(left,top,w,height,weight,color)
             else:
                 h.stroke_rounded_rect(left,top,w,height,0,weight,color)
+
+    def mode_controls(self, left: Float32, y: Float32, rail: Float32, idle: Bool,
+                      chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var span = (rail+4)/Float32(LAST_MODE-SELECT_MODE+1)
+        for i in range(modes.REPLACE,modes.INTERSECT+1):
+            var id = Int32(SELECT_MODE+i)
+            var title = ("Replace" if i == modes.REPLACE else "Add" if i == modes.ADD
+                         else "Subtract" if i == modes.SUBTRACT else "Intersect")
+            var selected = self.mode == i
+            h.button(id,left+Float32(i)*span,y,span-4,44,title,"",h.STYLE_TOOL,
+                     accent if selected else panel,chrome if selected else paper,14)
+            h.control_state(id,idle,selected)
 
     def controls(self, left: Float32, y: Float32, rail: Float32, idle: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
@@ -727,7 +757,9 @@ struct PixelTools(Movable):
             h.slider(HARDNESS,left+start,y,rail-start,44,"Brush hardness",
                      Float32(1) if pencil else Float32(self.hardness)/100,accent,panel)
             h.control_state(HARDNESS,idle and not pencil,False)
-        if self.marquee.region.active():
+        if self.marquee.region.active() and self.marquee.armed:
+            self.marquee.mode_controls(left,bottom-144,rail,idle,chrome,panel,paper,accent)
+        elif self.marquee.region.active():
             var radius = self.marquee.region.feather
             h.text(5,left+6,bottom-144,112,44,String("Feather ",radius," px"),14,color=paper)
             h.slider(FEATHER,left+118,bottom-144,rail-118,44,"Feather radius",

@@ -1155,6 +1155,7 @@ struct App(h.HostedApp):
                      self.pixel.tone_title() if self.pixel.retouching() else
                      String("Pencil · ",Int(self.pixel.diameter)," px") if self.pixel.pencil and not self.eraser.selected else
                      "Pixels · Outside selection" if self.pixel.marquee.region.inverted else
+                     String("Pixels · ",self.pixel.marquee.region.count()," shapes") if self.pixel.marquee.region.count() > 1 else
                      "Pixels · Inside selection" if self.pixel.marquee.region.active() else
                      String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
         if title == "Moxi Ink" and self.selection.enabled and selection_size:
@@ -4070,7 +4071,8 @@ struct App(h.HostedApp):
                     self.pixel.abort(self.studio)
                     self.status = String(error)
                 return
-            if pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT and self.pixel.panel:
+            if self.pixel.panel and (pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT
+                                     or pixels.SELECT_MODE <= Int(id) <= pixels.LAST_MODE):
                 self.pixel.marquee.action(id)
                 self.pixel.picking = False
                 self.status = "Moxi Ink"
