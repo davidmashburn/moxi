@@ -1,4 +1,5 @@
 """Replay mixed recovery and reject malformed spans before changing history."""
+from moxi.pixel_lasso import PixelVertex
 import moxi.pixel_marquee as modes
 from moxi.pixel_marquee import PixelMarquee
 import moxi.pixel_transform as turns
@@ -591,7 +592,7 @@ def check_selection() raises:
     assert book.planes[1].sample(65,0) == 0x00FF0040
     # Ellipse and inverse must agree with analytic coverage at every pixel,
     # including partial tiles on the right and bottom.
-    for mode in range(6):
+    for mode in range(8):
         var inverted = mode%2 == 1
         var radius = 17 if mode >= 2 else 0
         var small = Studio()
@@ -605,6 +606,10 @@ def check_selection() raises:
         var bounds = turns.crop_bounds(small.planes[0],PixelMarquee(15.5,20,95,165,True,False,radius))
         assert bounds.x == max(0,15-radius) and bounds.y == 20-radius
         assert bounds.right == 95+radius and bounds.bottom == min(179,165+radius)
+        if mode >= 6:
+            oval = PixelMarquee.polygon([PixelVertex(3.25,0),PixelVertex(185,168),
+                                         PixelVertex(192,12),PixelVertex(0,173.25)],radius)
+            oval.inverted = inverted
         if mode >= 4:
             var cut = PixelMarquee(23.75,26,137,140,False,False)
             oval = oval.combined(cut,modes.SUBTRACT)
