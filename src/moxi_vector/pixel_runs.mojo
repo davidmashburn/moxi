@@ -1,0 +1,154 @@
+"""Bounded lossless tile spans shared by recovery and editable interchange.
+
+Encode changed samples in sorted row spans. A snapshot uses the same
+representation against transparent black, including any invisible RGB.
+The caller owns the envelope, tile budget and publication transaction.
+"""
+from std.collections import Dict, List
+from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE
+from .archive import _put, _unsigned
+
+
+comptime TILE_HEADER = 6
+comptime RUN_HEADER = 4
+comptime LITERAL = 0
+comptime SHARED_ALPHA = 1 << 14
+comptime REPEATED = 1 << 15
+comptime SHARED_RGB = REPEATED | SHARED_ALPHA
+comptime MODE_MASK = REPEATED | SHARED_ALPHA
+comptime COUNT_MASK = SHARED_ALPHA-1
+comptime SAMPLES = TILE_SIDE*TILE_SIDE
+
+
+def set_field(mut data: List[UInt8], offset: Int, value: Int, count: Int) raises:
+    if (count != 2 and count != 4) or not 0 <= offset <= len(data)-count or not 0 <= value < 1 << (8*count):
+        raise Error("Invalid pixel count field")
+    for i in range(count):
+        data[offset+i] = UInt8((value >> (8*i)) & 255)
+
+
+def reserve_span(data: List[UInt8], extra: Int, limit: Int) raises:
+    if limit < len(data) or not 0 <= extra <= limit-len(data):
+        raise Error("Pixel spans exceed the byte limit")
+
+
+def _span_bytes(mode: Int, n: Int) -> Int:
+    if mode == REPEATED:
+        return 4
+    if mode == SHARED_ALPHA:
+        return 1+3*n
+    if mode == SHARED_RGB:
+        return 3+n
+    return 4*n
+
+
+def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
+               mut colors: List[UInt32], limit: Int, stored: Bool = False) raises -> Bool:
+    """Append a pending change by index or a snapshot by stored tile key."""
+    var bounds = plane.stored_bounds(index) if stored else plane.pending_bounds(index)
+    var start = len(data)
+    var runs = 0
+    for row in range(bounds.bottom-bounds.y):
+        var mask = plane.stored_row(index,row,colors) if stored else plane.pending_row(index,row,colors)
+        var x = 0
+        while mask:
+            if not (mask & 1):
+                x += 1
+                mask >>= 1
+                continue
+            var color = colors[x]
+            if not runs:
+                reserve_span(data,TILE_HEADER,limit)
+                _put(data,UInt64(bounds.x//TILE_SIDE),2)
+                _put(data,UInt64(bounds.y//TILE_SIDE),2)
+                _put(data,0,2)
+            var first = x
+            var changed: UInt32 = 0
+            while mask & 1:
+                changed |= color ^ colors[x]
+                x += 1
+                mask >>= 1
+            var n = x-first
+            var offset = row*TILE_SIDE+first
+            var mode = LITERAL
+            if not changed:
+                mode = REPEATED
+            elif not (changed & 255):
+                mode = SHARED_ALPHA
+            elif not (changed >> 8):
+                mode = SHARED_RGB
+            reserve_span(data,RUN_HEADER+_span_bytes(mode,n),limit)
+            _put(data,UInt64(offset),2)
+            _put(data,UInt64(n | mode),2)
+            if mode == REPEATED:
+                _put(data,UInt64(color),4)
+            elif mode == SHARED_ALPHA:
+                data.append(UInt8(color & 255))
+                for col in range(first,x):
+                    _put(data,UInt64(colors[col] >> 8),3)
+            elif mode == SHARED_RGB:
+                _put(data,UInt64(color >> 8),3)
+                for col in range(first,x):
+                    data.append(UInt8(colors[col] & 255))
+            else:
+                for col in range(first,x):
+                    _put(data,UInt64(colors[col]),4)
+            runs += 1
+    if runs:
+        set_field(data,start+4,runs,2)
+    return runs != 0
+
+
+def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int) raises -> Int:
+    if count < 0 or not 0 <= start <= len(data):
+        raise Error("Invalid pixel span range")
+    var values = List[UInt32](length=TILE_SIDE,fill=0)
+    var seen = Dict[Int,Bool]()
+    var cursor = start
+    for _ in range(count):
+        if cursor+TILE_HEADER > len(data):
+            raise Error("Missing pixel tile")
+        var tx = Int(_unsigned(data,cursor,2))
+        var ty = Int(_unsigned(data,cursor+2,2))
+        var runs = Int(_unsigned(data,cursor+4,2))
+        cursor += TILE_HEADER
+        var key = tx+ty*(MAX_SIDE//TILE_SIDE)
+        if (not plane.contains(tx*TILE_SIDE,ty*TILE_SIDE) or key in seen
+                or not 1 <= runs <= SAMPLES):
+            raise Error("Invalid or repeated pixel tile")
+        seen[key] = True
+        var end = 0
+        for _ in range(runs):
+            if cursor+RUN_HEADER > len(data):
+                raise Error("Missing pixel span")
+            var first = Int(_unsigned(data,cursor,2))
+            var code = Int(_unsigned(data,cursor+2,2))
+            var n = code & COUNT_MASK
+            var mode = code & MODE_MASK
+            cursor += RUN_HEADER
+            var size = _span_bytes(mode,n)
+            if (first < end or first >= SAMPLES or n == 0 or n > TILE_SIDE-first%TILE_SIDE
+                    or (n == 1 and (mode == SHARED_ALPHA or mode == SHARED_RGB))
+                    or cursor+size > len(data)):
+                raise Error("Invalid pixel span")
+            var x = tx*TILE_SIDE+first%TILE_SIDE
+            var y = ty*TILE_SIDE+first//TILE_SIDE
+            if mode == REPEATED:
+                var color = UInt32(_unsigned(data,cursor,4))
+                for i in range(n):
+                    values[i] = color
+            elif mode == SHARED_ALPHA:
+                var alpha = UInt32(data[cursor])
+                for i in range(n):
+                    values[i] = (UInt32(_unsigned(data,cursor+1+3*i,3)) << 8) | alpha
+            elif mode == SHARED_RGB:
+                var rgb = UInt32(_unsigned(data,cursor,3)) << 8
+                for i in range(n):
+                    values[i] = rgb | UInt32(data[cursor+3+i])
+            else:
+                for i in range(n):
+                    values[i] = UInt32(_unsigned(data,cursor+4*i,4))
+            plane.put_run(x,y,values,n,require_changes=True)
+            cursor += size
+            end = first+n
+    return cursor
