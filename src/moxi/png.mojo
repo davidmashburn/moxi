@@ -6,6 +6,7 @@ Unspecified color is treated as sRGB. Refuse unsupported precision, animation,
 orientation metadata or color conversions rather than guessing.
 """
 from .image_stream import ImageStream, ImageSource as PngSource, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE
+from .png_chunks import IHDR as _IHDR, IDAT as _IDAT, IEND as _IEND, SRGB as _SRGB, crc_table
 from .srgb_profile import is_srgb_profile
 from moxi.inflate import ZlibReader, ZlibSource
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, TILE_BYTES
@@ -14,12 +15,8 @@ comptime MAX_PNG_BYTES = MAX_IMAGE_BYTES
 comptime MAX_PNG_SIDE = MAX_IMAGE_SIDE
 comptime _MAX_PROFILE = 64*1024
 comptime _MAX_CHUNKS = 65536
-comptime _IHDR = 0x49484452
 comptime _PLTE = 0x504C5445
-comptime _IDAT = 0x49444154
-comptime _IEND = 0x49454E44
 comptime _TRNS = 0x74524E53
-comptime _SRGB = 0x73524742
 comptime _GAMA = 0x67414D41
 comptime _CHRM = 0x6348524D
 comptime _ICCP = 0x69434350
@@ -60,12 +57,7 @@ struct _Chunks[R: PngSource](ZlibSource):
         self.kind = 0
         self.left = 0
         self.crc = 0
-        self.table = List[UInt32](length=256,fill=0)
-        for i in range(256):
-            var x = UInt32(i)
-            for _ in range(8):
-                x = (x >> 1) ^ (UInt32(0xEDB88320) if (x & 1) != 0 else UInt32(0))
-            self.table[i] = x
+        self.table = crc_table()
 
     def _word(mut self) raises -> Int:
         var result = 0

@@ -113,6 +113,8 @@ mojo run -D ASSERT=all -I src examples/vector_editor/inflate_check.mojo "$build/
 python3 tests/png_fixtures.py "$build/png.bin"
 python3 tests/jpeg_fixtures.py "$build/jpeg.bin"
 mojo run -D ASSERT=all -I src examples/vector_editor/png_check.mojo "$build/png.bin" "$build/jpeg.bin"
+mojo run -D ASSERT=all -I src examples/vector_editor/png_writer_check.mojo "$build/projection.png"
+python3 tests/png_writer_validate.py "$build/projection.png"
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/bucket_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/ribbon_check.mojo
