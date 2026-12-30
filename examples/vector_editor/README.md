@@ -23,6 +23,12 @@ Select a vector layer again to edit paths. Reorder layers, hide or lock them,
 and adjust opacity or blending in the same Layers panel. Undo follows the
 order you made edits across both kinds of layer.
 
+Choose **Layers → Duplicate** on a visible, unlocked pixel layer to
+edit a copy. The new layer appears on top, with the same position, opacity,
+blend mode and alpha lock. Undo removes the copy and selects its source.
+The layers share unchanged tiles in memory. Each counts in full toward
+the document limit so a copy saved without history can reopen independently.
+
 Choose **Move layer** and drag anywhere on the page to reposition the
 active image. The X and Y values show the top left corner in page pixels.
 Negative values move part of the image off the page. The layer keeps all

@@ -1,5 +1,6 @@
 """Sparse straight sRGB RGBA8 planes. Coordinates start at the top left."""
 from std.math import ceil
+from std.memory import ArcPointer
 from std.collections import Dict, List
 
 
@@ -30,6 +31,17 @@ struct _Change(Movable):
     var key: Int
     var rows: UInt64
     var data: List[UInt8]
+
+
+# Only the preview owns mutable bytes. Committed versions are immutable,
+# including those parked in history or retained by a duplicated layer.
+comptime _Tile = ArcPointer[List[UInt8]]
+
+
+@fieldwise_init
+struct _Version(Movable):
+    var key: Int
+    var data: _Tile
 
 
 @fieldwise_init
@@ -63,7 +75,7 @@ struct PixelPlane(Movable):
     var _limit: Int
     var _edit_limit: Int
     var _buffers: Int
-    var _tiles: Dict[Int, List[UInt8]]
+    var _tiles: Dict[Int, _Tile]
     var _pending: List[_Change]
     var _index: Dict[Int, Int]
     var _coverage: Dict[Int, List[UInt8]]
@@ -72,7 +84,7 @@ struct PixelPlane(Movable):
     var _tracking: Bool
     var _dirty: Dict[Int,Bool]
     var _last_dirty: Int
-    var _history: List[List[_Change]]
+    var _history: List[List[_Version]]
     var _cursor: Int
 
     def __init__(out self, width: Int, height: Int, budget: Int) raises:
@@ -83,7 +95,7 @@ struct PixelPlane(Movable):
         self._limit = budget
         self._edit_limit = self._limit
         self._buffers = 0
-        self._tiles = Dict[Int, List[UInt8]]()
+        self._tiles = Dict[Int, _Tile]()
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
@@ -92,11 +104,22 @@ struct PixelPlane(Movable):
         self._last_dirty = -1
         self._alpha_locked = False
         self._editing = False
-        self._history = List[List[_Change]]()
+        self._history = List[List[_Version]]()
         self._cursor = 0
 
     def payload_bytes(self) -> Int:
         return self._buffers * TILE_BYTES + len(self._coverage) * TILE_SIDE * TILE_SIDE
+
+    def duplicate(self, available: Int) raises -> Self:
+        """Share only current tiles. Charge the full logical size so an
+        independent saved copy can reload even without sharing.
+        """
+        if self._editing or available < len(self._tiles)*TILE_BYTES:
+            raise Error("Cannot duplicate an active or oversized pixel layer")
+        var result = Self(self.width,self.height,self._limit)
+        result._buffers = len(self._tiles)
+        result._tiles = self._tiles.copy()
+        return result^
 
     def tile_count(self) -> Int:
         return len(self._tiles)
@@ -113,7 +136,7 @@ struct PixelPlane(Movable):
             if i >= 0:
                 return _sample(self._pending[i].data,offset)
         if key in self._tiles:
-            return _sample(self._tiles[key],offset)
+            return _sample(self._tiles[key][],offset)
         return 0
 
     def begin(mut self, available: Int = -1, alpha_locked: Bool = False) raises:
@@ -168,7 +191,7 @@ struct PixelPlane(Movable):
             raise Error("Pixel edit exceeds memory budget")
         var data: List[UInt8]
         if key in self._tiles:
-            data = self._tiles[key].copy()
+            data = self._tiles[key][].copy()
         else:
             data = List[UInt8](length=TILE_BYTES,fill=0)
         var i = len(self._pending)
@@ -198,7 +221,7 @@ struct PixelPlane(Movable):
         if i < 0 or require_changes:
             var changed = 0
             if key in self._tiles:
-                ref data = self._tiles[key]
+                ref data = self._tiles[key][]
                 for j in range(n):
                     changed += Int(_sample(data,offset+j*4) != values[j])
             else:
@@ -281,7 +304,7 @@ struct PixelPlane(Movable):
             raise Error("Invalid layer row")
         var key, offset = _address(x,y)
         if key in self._tiles:
-            ref data = self._tiles[key]
+            ref data = self._tiles[key][]
             for i in range(TILE_SIDE):
                 colors[i] = _sample(data,offset+i*4)
         else:
@@ -304,7 +327,7 @@ struct PixelPlane(Movable):
         var key, offset = _address(x,y)
         var selected = mask
         if key in self._tiles:
-            ref data = self._tiles[key]
+            ref data = self._tiles[key][]
             for i in range(TILE_SIDE):
                 if not ((selected >> UInt64(i)) & 1):
                     continue
@@ -333,32 +356,33 @@ struct PixelPlane(Movable):
             if (selected >> UInt64(i)) & 1:
                 _store(pending,offset+i*4,scratch[i])
 
-    def _exchange(mut self, mut changes: List[_Change], from_preview: Bool = False):
+    def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False):
         # The alternate version is the entire undo/redo payload. Move the
         # allocation in either direction without copying any samples.
+        var empty = _Tile(List[UInt8]())
         for i in range(len(changes)):
             ref change = changes[i]
             if not from_preview:
                 self._changed(change.key)
-            var old = self._tiles.pop(change.key,List[UInt8]())
+            var old = self._tiles.pop(change.key,empty.copy())
             swap(old,change.data)
-            if len(old):
+            if len(old[]):
                 self._tiles[change.key] = old^
 
     def discard_redo(mut self):
         while len(self._history) > self._cursor:
             var changes = self._history.pop()
             for j in range(len(changes)):
-                if len(changes[j].data):
+                if len(changes[j].data[]):
                     self._buffers -= 1
 
     def commit(mut self) raises -> Bool:
         """Publish changed tiles only. No change keeps the redo branch."""
-        var changes = List[_Change]()
+        var changes = List[_Version]()
         for i in range(len(self._pending)):
             ref change = self._pending[i]
             var present = change.key in self._tiles
-            if present and self._tiles[change.key] == change.data:
+            if present and self._tiles[change.key][] == change.data:
                 self._buffers -= 1
                 continue
             var empty = True
@@ -373,7 +397,7 @@ struct PixelPlane(Movable):
                     continue
             var next = List[UInt8]()
             swap(next,change.data)
-            changes.append(_Change(change.key,change.rows,next^))
+            changes.append(_Version(change.key,_Tile(next^)))
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
@@ -396,7 +420,7 @@ struct PixelPlane(Movable):
         if not self.can_undo():
             return False
         self._cursor -= 1
-        var changes = List[_Change]()
+        var changes = List[_Version]()
         swap(changes,self._history[self._cursor])
         self._exchange(changes)
         swap(changes,self._history[self._cursor])
@@ -405,7 +429,7 @@ struct PixelPlane(Movable):
     def redo(mut self) -> Bool:
         if not self.can_redo():
             return False
-        var changes = List[_Change]()
+        var changes = List[_Version]()
         swap(changes,self._history[self._cursor])
         self._exchange(changes)
         swap(changes,self._history[self._cursor])
@@ -465,7 +489,7 @@ struct PixelPlane(Movable):
             if i >= 0:
                 sink.tile(box,self._pending[i].data)
             elif key in self._tiles:
-                sink.tile(box,self._tiles[key])
+                sink.tile(box,self._tiles[key][])
             else:
                 if not len(blank):
                     blank = List[UInt8](length=TILE_BYTES,fill=0)
@@ -495,12 +519,12 @@ struct PixelPlane(Movable):
                     if index >= 0:
                         sink.tile(self._bounds(key),self._pending[index].data)
                     elif key in self._tiles:
-                        sink.tile(self._bounds(key),self._tiles[key])
+                        sink.tile(self._bounds(key),self._tiles[key][])
             return
         for key in self._tiles.keys():
             if (x0 <= key%_STRIDE < x1 and y0 <= key//_STRIDE < y1
                     and not (live and key in self._index)):
-                sink.tile(self._bounds(key),self._tiles[key])
+                sink.tile(self._bounds(key),self._tiles[key][])
         if live:
             for i in range(len(self._pending)):
                 ref change = self._pending[i]
@@ -523,7 +547,7 @@ struct PixelPlane(Movable):
         """Snapshot a row against transparent black, preserving invisible RGB."""
         if not (0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):
             raise Error("Invalid stored row")
-        ref tile = self._tiles[key]
+        ref tile = self._tiles[key][]
         var mask = UInt64(0)
         for x in range(TILE_SIDE):
             var sample = _sample(tile,(row*TILE_SIDE+x)*4)
@@ -551,7 +575,7 @@ struct PixelPlane(Movable):
         # No old buffers can be retained here since the keys are disjoint.
         if not self.commit():
             raise Error("Empty initial pixel data")
-        self._history = List[List[_Change]]()
+        self._history = List[List[_Version]]()
         self._cursor = 0
 
     def pending_count(self) -> Int:
@@ -577,7 +601,7 @@ struct PixelPlane(Movable):
         var start = row*TILE_SIDE*4
         var mask = UInt64(0)
         if change.key in self._tiles:
-            ref old = self._tiles[change.key]
+            ref old = self._tiles[change.key][]
             for x in range(TILE_SIDE):
                 var offset = start+4*x
                 var sample = _sample(change.data,offset)

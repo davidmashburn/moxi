@@ -18,6 +18,57 @@ struct Samples(PixelTileSink):
             assert data[63*4] == 0
 
 
+@fieldwise_init
+struct TileIdentity(PixelTileSink):
+    var address: Int
+
+    def tile(mut self, bounds: TileBounds, data: List[UInt8]):
+        assert not self.address
+        self.address = Int(data.unsafe_ptr())
+
+
+def address(plane: PixelPlane, x: Int) raises -> Int:
+    var sink = TileIdentity(0)
+    plane.visit_tiles(sink,Float64(x),0,Float64(x+1),1)
+    assert sink.address != 0
+    return sink.address
+
+
+def check_duplicate() raises:
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,6*TILE_BYTES)
+    plane.begin()
+    plane.put(0,0,0x12345600)
+    plane.put(64,0,0x223344FF)
+    assert plane.commit()
+    plane.begin()
+    plane.put(0,0,0x12345678)
+    var rejected = False
+    try:
+        _ = plane.duplicate(2*TILE_BYTES)
+    except:
+        rejected = True
+    assert rejected and plane.commit()
+    plane.presented()
+    var twin = plane.duplicate(2*TILE_BYTES)
+    assert not twin.can_undo() and not twin.can_redo() and twin.needs_repaint()
+    assert twin.payload_bytes() == 2*TILE_BYTES and plane.payload_bytes() == 3*TILE_BYTES
+    var first = address(plane,0)
+    var second = address(plane,64)
+    assert address(twin,0) == first and address(twin,64) == second
+    twin.begin()
+    twin.put(0,0,0xABCDEF00)
+    assert address(twin,0) != first and plane.sample(0,0) == 0x12345678
+    assert twin.commit() and address(twin,64) == second
+    assert twin.undo() and address(twin,0) == first
+    assert twin.redo() and twin.sample(0,0) == 0xABCDEF00
+    assert plane.undo() and plane.sample(0,0) == 0x12345600
+    plane.discard_redo()
+    assert twin.undo() and twin.sample(0,0) == 0x12345678
+    plane = PixelPlane(1,1,0)
+    assert address(twin,0) == first and address(twin,64) == second
+    assert twin.sample(64,0) == 0x223344FF
+
+
 def check_tiles() raises:
     var plane = PixelPlane(MAX_SIDE-1,MAX_SIDE,8*TILE_BYTES)
     plane.begin()
@@ -295,6 +346,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_duplicate()
     check_updates()
     check_tiles()
     check_sparse()

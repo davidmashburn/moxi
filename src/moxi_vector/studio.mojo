@@ -286,6 +286,7 @@ comptime MOVE_MARKS = -3
 comptime BEHIND_GROUP = -32
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
+comptime DUPLICATE_PIXELS = -30
 comptime MOVE_PIXELS = -29
 comptime EDIT_PIXELS = -28
 comptime PIXEL_BUDGET = 64*1024*1024
@@ -872,6 +873,26 @@ struct Studio(Movable):
         layer.plane = self.pixel_count
         self.layers.append(layer^)
         self.pixel_count += 1
+
+    def duplicate_pixels(mut self, layer: Int) raises:
+        """Add an independent top layer. Retain source style and registration."""
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
+                or len(self.layers) >= MAX_LAYERS):
+            raise Error("Cannot duplicate this pixel layer")
+        var free = self.pixel_budget-self.pixel_bytes()
+        var plane = self.planes[self.layers[layer].plane].duplicate(free)
+        self._record(DUPLICATE_PIXELS)
+        self.planes.append(plane^)
+        self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
+        self._show_duplicate()
+
+    def _show_duplicate(mut self):
+        # Redo visits the source's original state before any subsequent edits.
+        var source = self.pixel_edits[self.pixel_cursor].layer
+        self.pixel_cursor += 1
+        self._show_plane()
+        self.layers[self.current_layer].style = self.layers[source].style
+        self.layers[self.current_layer].origin = self.layers[source].origin
 
     def move_pixels(mut self, layer: Int, origin: PixelOrigin) raises:
         if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
@@ -3035,10 +3056,14 @@ struct Studio(Movable):
         elif count == EDIT_PIXELS or count == MOVE_PIXELS:
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
-        elif count == ADD_PIXELS:
+        elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
             _ = self.layers.pop()
             self.pixel_count -= 1
-            self.current_layer = len(self.layers)-1
+            if count == DUPLICATE_PIXELS:
+                self.pixel_cursor -= 1
+                self.current_layer = self.pixel_edits[self.pixel_cursor].layer
+            else:
+                self.current_layer = len(self.layers)-1
         elif count == EDIT_LAYER:
             self.layer_cursor -= 1
             var change = self.layer_edits[self.layer_cursor]
@@ -3150,6 +3175,8 @@ struct Studio(Movable):
         elif count == EDIT_PIXELS or count == MOVE_PIXELS:
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
+        elif count == DUPLICATE_PIXELS:
+            self._show_duplicate()
         elif count == ADD_PIXELS:
             self._show_plane()
         elif count == EDIT_LAYER:

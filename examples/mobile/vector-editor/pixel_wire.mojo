@@ -16,6 +16,8 @@ comptime PATCH = UInt8(86)
 comptime SNAPSHOT = UInt8(89)
 comptime PLACE = UInt8(90)
 comptime MOVE = UInt8(91)
+comptime DUPLICATE = UInt8(92)
+comptime DUPLICATE_BYTES = 3
 comptime ORIGIN_BYTES = 8
 comptime MOVE_BYTES = 3+ORIGIN_BYTES
 comptime PLACE_HEADER = 15
@@ -47,6 +49,12 @@ def read_origin(data: List[UInt8], start: Int) raises -> PixelOrigin:
     if not origin.valid():
         raise Error("Invalid layer origin")
     return origin
+
+
+def duplicate(layer: Int) raises -> List[UInt8]:
+    if not 0 < layer < MAX_LAYERS:
+        raise Error("Invalid pixel layer index")
+    return [DUPLICATE,SRGB8_V1,UInt8(layer)]
 
 
 def move(layer: Int, origin: PixelOrigin) raises -> List[UInt8]:
@@ -286,6 +294,9 @@ def _read_image(mut book: Studio, data: List[UInt8], layer: Int) raises:
 
 def decode(mut book: Studio, data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
+    if len(data) == DUPLICATE_BYTES and data[0] == DUPLICATE and data[1] == SRGB8_V1:
+        book.duplicate_pixels(Int(data[2]))
+        return
     if not HEADER <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
         raise Error("Invalid pixel record")
     var layer = Int(data[2])
