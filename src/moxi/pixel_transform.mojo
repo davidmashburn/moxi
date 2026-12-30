@@ -2,6 +2,9 @@
 from std.collections import Dict, List
 from std.math import ceil, floor
 from .pixel_marquee import PixelMarquee
+from .pixel_mask import LayerMask
+from .pixel_channel import SIDE, STRIDE
+from .pixel_mask_transform import MaskSampler
 from .pixel_scale import PixelScaler
 from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
@@ -70,13 +73,13 @@ struct PixelTransform(Movable):
     var _cursor: Int
     var _seen: Dict[Int,Bool]
     var _dest: List[Int]
+    var _source_mask: LayerMask
+    var _mask: Optional[MaskSampler]
     var _scale: Optional[PixelScaler]
     var _failed: Bool
 
     def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
                  box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0) raises:
-        if source.mask.present():
-            raise Error("Remove the layer mask before transforming pixels")
         if not FLIP_X <= kind <= NEAREST or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
@@ -105,7 +108,19 @@ struct PixelTransform(Movable):
         else:
             self.result = PixelPlane(source.height if turn else source.width,
                                      source.width if turn else source.height,budget)
-        self._keys = source.stored_keys()
+        self._source_mask = source.mask
+        self._mask = None
+        if source.mask.present():
+            # Mask exceptions need not overlap any stored RGBA tile.
+            # Reuse the scheduler in two phases, installing the mask
+            # first so RGBA allocation sees the remaining budget.
+            comptime assert SIDE == TILE_SIDE and STRIDE == _STRIDE
+            self._mask = MaskSampler(source.mask,self.result.width,self.result.height,budget)
+            self._keys = List[Int](capacity=source.mask.channel.tiles())
+            for key in source.mask.channel._data.value()[]._tiles.keys():
+                self._keys.append(key)
+        else:
+            self._keys = source.stored_keys()
         self._seen = Dict[Int,Bool]()
         self._dest = List[Int]()
         self._cursor = 0
@@ -151,13 +166,16 @@ struct PixelTransform(Movable):
         self._failed = True
         if source.width != self._width or source.height != self._height:
             raise Error("Pixel layer changed during transform")
-        if self._scale:
+        if source.mask != self._source_mask:
+            raise Error("Layer mask changed during transform")
+        if not self._mask and self._scale:
             self.result.begin()
         for _ in range(tiles):
             if not len(self._dest):
                 if self._cursor == len(self._keys):
                     break
-                var box = source.stored_bounds(self._keys[self._cursor])
+                var address = self._keys[self._cursor]
+                var box = source._bounds(address) if self._mask else source.stored_bounds(address)
                 self._cursor += 1
                 if self.kind == CROP:
                     box.x = max(box.x,self.dx)
@@ -181,7 +199,17 @@ struct PixelTransform(Movable):
             var key = self._dest[len(self._dest)-1]
             var x = key%_STRIDE*TILE_SIDE
             var y = key//_STRIDE*TILE_SIDE
-            if self._scale:
+            if self._mask:
+                ref coverage = self._mask.value()
+                if self._scale:
+                    coverage.scale(x,y,self._width,self._height,self.kind == NEAREST)
+                else:
+                    coverage.axis(x,y,self.kind == LEFT or self.kind == RIGHT,
+                                  self.kind == FLIP_X or self.kind == RIGHT,
+                                  self.kind == FLIP_Y or self.kind == LEFT,
+                                  self.dx if self.kind == CROP else 0,
+                                  self.dy if self.kind == CROP else 0)
+            elif self._scale:
                 self._scale.value().tile(source,self.result,x,y)
             elif self.kind == CROP:
                 self.result.crop_tile(source,x,y,self.dx,self.dy)
@@ -190,6 +218,14 @@ struct PixelTransform(Movable):
                 var reverse_x = self.kind == FLIP_X or self.kind == RIGHT
                 self.result.copy_axis_tile(source,x,y,swap_axes,reverse_x)
             _ = self._dest.pop()
+        if self._mask:
+            if self._cursor == len(self._keys) and not len(self._dest):
+                self.result.install_mask(self._mask.take().finish())
+                self._keys = source.stored_keys()
+                self._seen = Dict[Int,Bool]()
+                self._cursor = 0
+            self._failed = False
+            return False
         # Publish into the private result in bounded batches. Avoid a
         # final pass over all output pixels when the preview becomes ready.
         if self._scale:
@@ -201,7 +237,7 @@ struct PixelTransform(Movable):
         return self._cursor == len(self._keys) and not len(self._dest)
 
     def finish(deinit self) raises -> PixelPlane:
-        if (self._failed or self._cursor != len(self._keys) or len(self._dest)
+        if (self._failed or self._mask or self._cursor != len(self._keys) or len(self._dest)
                 or (self.kind < CROP and not self.result.tile_count())):
             raise Error("Incomplete pixel transform")
         return self.result^

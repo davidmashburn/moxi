@@ -310,6 +310,70 @@ def check_layer_batches() raises:
             book.undo()
 
 
+def check_mask_turn() raises:
+    var book = Studio()
+    var cold = Recovery()
+    var tiles = pixel_wire.TILES_PER_BLOCK*2+1
+    var width = (tiles+1)*64
+    cold.apply(book,encode_archive(book,Float64(width),64))
+    book.add_pixel_layer(width,64)
+    book.begin_pixels(1)
+    book.planes[0].put(width-1,0,0x112233FF)
+    assert book.commit_pixels()
+    var channel = PixelChannel(width,64,False)
+    for i in range(tiles):
+        channel.add(i*64,7,1)
+    var hidden = LayerMask(ChannelRef(channel^),False).inverted()
+    book.set_mask(1,hidden)
+    var before = book.pixel_bytes()
+    var cursor = book.cursor
+    var command = pixel_wire.transform(1,turns.RIGHT)
+    for short in [True,False]:
+        book.pixel_budget = before*2-Int(short)
+        cold.start_record(book,command.copy())
+        for _ in range(3):
+            assert not cold.resume_pixels(book)
+            assert book.cursor == cursor and book.pixel_bytes() == before
+            assert book.planes[0].mask == hidden
+        if short:
+            # The mask fits, but the final color tile does not.
+            var rejected = False
+            try:
+                _ = cold.resume_pixels(book)
+            except:
+                rejected = True
+            assert rejected and not cold.pixel_reader
+            assert book.cursor == cursor and book.pixel_bytes() == before
+            assert book.planes[0].mask == hidden
+        else:
+            assert cold.resume_pixels(book)
+    var turned = book.planes[0].mask
+    assert turned.present() and not turned.enabled and turned.fits(64,width)
+    assert book.planes[0].sample(63,width-1) == 0x112233FF
+    for i in range(tiles):
+        assert turned.channel.coverage(56,i*64,0) == 0
+        assert turned.channel.coverage(55,i*64,0) == 255
+    cold.apply(book,[UNDO_RECORD])
+    assert book.planes[0].mask == hidden and book.cursor == cursor
+    cold.apply(book,[REDO_RECORD])
+    assert book.planes[0].mask == turned and book.pixel_bytes() == before*2
+
+
+    # Even a completed private result cannot overwrite a later mask edit.
+    book.pixel_budget = before*3
+    var stale = pixel_wire.LayerReader(book,command^)
+    while not stale.advance(book):
+        pass
+    book.set_mask(1,turned.inverted())
+    var refused_stale = False
+    try:
+        stale.publish(book)
+    except:
+        refused_stale = True
+    assert refused_stale and book.planes[0].mask == turned.inverted()
+    assert book.planes[0].width == 64 and book.cursor == cursor+2
+
+
 def check_turn_batches() raises:
     var book = Studio()
     var cold = Recovery()
@@ -1031,6 +1095,7 @@ def main() raises:
     check_layer_batches()
     check_crop()
     check_scale()
+    check_mask_turn()
     check_turn_batches()
     check_transform()
     check_selection()

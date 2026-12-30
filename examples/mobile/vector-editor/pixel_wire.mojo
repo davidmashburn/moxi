@@ -263,6 +263,8 @@ struct LayerReader(Movable):
     def advance(mut self, book: Studio) raises -> Bool:
         var layer = Int(self._data[2])
         if self._turn:
+            if self._revision != book.revision:
+                raise Error("Stale pixel transform")
             return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
         if self._apply:
             return self._apply.value().advance(book,TILES_PER_BLOCK)
@@ -297,6 +299,8 @@ struct LayerReader(Movable):
             raise Error("Incomplete or trailing pixel data")
         var layer = Int(self._data[2])
         if self._turn:
+            if self._revision != book.revision:
+                raise Error("Stale pixel transform")
             finish_turn(book,layer,self._turn.take())
         elif self._data[0] == MASK_CHANGE:
             if self._revision != book.revision:

@@ -162,7 +162,9 @@ def budget() raises:
     book.set_mask(1,LayerMask(mask.channel,False))
     var failed = False
     try:
-        _ = PixelTransform(book.planes[0],LEFT,book.pixel_budget)
+        var turn = PixelTransform(book.planes[0],LEFT,book.pixel_budget-book.pixel_bytes())
+        while not turn.advance(book.planes[0],1):
+            pass
     except:
         failed = True
     assert failed

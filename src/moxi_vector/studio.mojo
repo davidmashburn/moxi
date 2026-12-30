@@ -972,8 +972,9 @@ struct Studio(Movable):
         if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
                 or not origin.valid() or plane.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
             raise Error("Cannot replace this pixel layer")
-        if self.planes[self.layers[layer].plane].mask.present() or plane.mask.present():
-            raise Error("Cannot replace this pixel layer")
+        var previous = self.planes[self.layers[layer].plane].mask
+        if previous.present() != plane.mask.present() or previous.enabled != plane.mask.enabled:
+            raise Error("A transform must preserve the layer mask")
         plane.adopt_initial(self.pixel_budget)
         self._record(REPLACE_PIXELS)
         self.pixel_edits.append(PixelEdit(layer,origin))
