@@ -149,6 +149,7 @@ def stage(context: docs.DocumentTransfer) raises:
 
 
 def manifest(studio: Studio) raises -> List[UInt8]:
+    studio.require_vectors()
     var header = List[UInt8]()
     header.append(MANIFEST)
     var ordered = studio.order.changed(len(studio.layers))
@@ -195,6 +196,7 @@ struct CopyCursor(Movable):
         self.checked = 0
 
     def advance(mut self, studio: Studio, width: Float64, height: Float64, context: docs.DocumentTransfer) raises -> Bool:
+        studio.require_vectors()
         # Check frame eligibility in bounded mark bursts before creating a file
         # prefix or allocating a giant payload. This does not change wire bytes.
         if self.slot == CHECK_RECORDS:

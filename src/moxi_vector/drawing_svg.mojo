@@ -263,6 +263,7 @@ struct DrawingSvgEncoder(Movable):
 
     def __init__(out self, studio: Studio, width: Float64, height: Float64,
                  limits: DrawingSvgLimits = DrawingSvgLimits()) raises:
+        studio.require_vectors()
         if (not limits.valid() or not _page_valid(width,height) or not 1<=len(studio.layers)<=limits.max_layers
                 or not 0<=studio.current_layer<len(studio.layers)):
             raise Error("Invalid editable drawing limits/page/layers")

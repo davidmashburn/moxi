@@ -30,6 +30,7 @@ from .boolean import BooleanOp, MAX_BOOLEAN_VERTICES, MAX_BOOLEAN_INPUT, combine
 from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
+from moxi.pixel_tiles import PixelPlane
 from moxi.compositing import BlendMode
 from .ink import InkBrush, InkSample, InkVertex, LiveInk, BrushTip, LINEAR_PRESSURE, ink_quad
 
@@ -284,6 +285,9 @@ comptime MOVE_MARKS = -3
 # These are in-memory tags. The journal stores placement and size separately.
 comptime BEHIND_GROUP = -32
 comptime MAX_UNDERPAINT = 64
+comptime ADD_PIXELS = -27
+comptime EDIT_PIXELS = -28
+comptime PIXEL_BUDGET = 64*1024*1024
 comptime EDIT_CLIP = -26
 comptime MAX_CLIP_KNOTS = 1024
 comptime CLIP_HISTORY_KNOTS = 65536
@@ -402,6 +406,8 @@ struct LayerStyle(ImplicitlyCopyable, Equatable):
 
 
 struct Layer(Movable):
+    # Vector layers have no plane. A plane index stays stable across reorder.
+    var plane: Int
     var boundary: BezierPath
     var style: LayerStyle
     var slots: LayerSlots
@@ -409,6 +415,7 @@ struct Layer(Movable):
     var visibility: PaintVisibility
 
     def __init__(out self, style: LayerStyle):
+        self.plane = -1
         self.boundary = BezierPath()
         self.style = style
         self.slots = LayerSlots()
@@ -660,6 +667,12 @@ struct Studio(Movable):
     var splits: List[SegmentEdit]
     var split_cursor: Int
     var order: LayerOrder
+    var planes: List[PixelPlane]
+    var pixel_count: Int
+    var pixel_edits: List[Int]
+    var pixel_cursor: Int
+    var pixel_target: Int
+    var pixel_budget: Int
     var layers: List[Layer]
     var current_layer: Int
     var visibility_bytes: Int
@@ -719,6 +732,12 @@ struct Studio(Movable):
         self.splits = List[SegmentEdit]()
         self.split_cursor = 0
         self.order = LayerOrder()
+        self.planes = List[PixelPlane]()
+        self.pixel_count = 0
+        self.pixel_edits = List[Int]()
+        self.pixel_cursor = 0
+        self.pixel_target = -1
+        self.pixel_budget = PIXEL_BUDGET
         self.layers = List[Layer]()
         self.layers.append(Layer(LayerStyle(True, False, 100)))
         self.current_layer = 0
@@ -751,7 +770,7 @@ struct Studio(Movable):
     def start(mut self, sample: InkSample, uniform: Bool = False, minimum: Float64 = 0.1,
               speed: Float64 = 0, scale: Float64 = 1, steady: Bool = False,
               midpoint: Int = LINEAR_PRESSURE, smooth_pressure: Bool = False) -> Bool:
-        if self.active or not self.editable(self.current_layer) or not sample.valid():
+        if self.active or self.pixel_target >= 0 or not self.editable(self.current_layer) or not sample.valid():
             return False
         self.live.brush = InkBrush(self.diameter, self.diameter if uniform else self.diameter * minimum,
                                    self.tip, self.smooth, 0 if uniform else speed, scale, steady,
@@ -782,8 +801,79 @@ struct Studio(Movable):
                 n += len(layer.slots)-layer.erased
         return n
 
+    def has_pixels(self) -> Bool:
+        return self.pixel_count != 0
+
+    def is_pixel(self, layer: Int) -> Bool:
+        return 0 <= layer < len(self.layers) and self.layers[layer].plane >= 0
+
+    def pixel_editable(self, layer: Int) -> Bool:
+        return (self.is_pixel(layer) and self.layers[layer].style.visible
+                and not self.layers[layer].style.locked)
+
+    def pixel_bytes(self) -> Int:
+        var total = 0
+        # Undone layer creations still own the redo samples.
+        for i in range(len(self.planes)):
+            total += self.planes[i].payload_bytes()
+        return total
+
+    def add_pixel_layer(mut self, width: Int, height: Int) raises:
+        if self.active or self.pixel_target >= 0 or len(self.layers) >= MAX_LAYERS:
+            raise Error("Cannot add a pixel layer")
+        var plane = PixelPlane(width,height,self.pixel_budget)
+        self._record(ADD_PIXELS)
+        self.planes.append(plane^)
+        self._show_plane()
+
+    def _show_plane(mut self):
+        self.current_layer = len(self.layers)
+        var layer = Layer(LayerStyle(True,False,100))
+        layer.plane = self.pixel_count
+        self.layers.append(layer^)
+        self.pixel_count += 1
+
+    def begin_pixels(mut self, layer: Int) raises:
+        if self.active or self.pixel_target >= 0 or not self.pixel_editable(layer):
+            raise Error("Choose an unlocked visible pixel layer")
+        var free = self.pixel_budget-self.pixel_bytes()
+        var plane = self.layers[layer].plane
+        self.planes[plane].begin(max(0,free))
+        self.pixel_target = layer
+
+    def cancel_pixels(mut self):
+        if self.pixel_target >= 0:
+            self.planes[self.layers[self.pixel_target].plane].cancel()
+            self.pixel_target = -1
+
+    def commit_pixels(mut self) raises -> Bool:
+        if self.pixel_target < 0:
+            return False
+        var layer = self.pixel_target
+        self.pixel_target = -1
+        if not self.planes[self.layers[layer].plane].commit():
+            return False
+        self._record(EDIT_PIXELS)
+        self.pixel_edits.append(layer)
+        self.pixel_cursor += 1
+        self.current_layer = layer
+        return True
+
+    def _discard_pixel_redo(mut self):
+        while len(self.planes) > self.pixel_count:
+            _ = self.planes.pop()
+        while len(self.pixel_edits) > self.pixel_cursor:
+            _ = self.pixel_edits.pop()
+        for i in range(self.pixel_count):
+            self.planes[i].discard_redo()
+
+    def require_vectors(self) raises:
+        if self.has_pixels():
+            raise Error("This format cannot preserve pixel layers")
+
     def editable(self, layer: Int) -> Bool:
-        return (0 <= layer < len(self.layers) and self.layers[layer].style.visible
+        return (0 <= layer < len(self.layers) and self.layers[layer].plane < 0
+                and self.layers[layer].style.visible
                 and not self.layers[layer].style.locked)
 
     def can_touch(self, slot: Int) -> Bool:
@@ -826,6 +916,9 @@ struct Studio(Movable):
         return self.cursor < len(self.history)
 
     def _record(mut self, operation: Int):
+        self.cancel_pixels()
+        if self.can_redo() and len(self.planes):
+            self._discard_pixel_redo()
         while len(self.history) > self.cursor:
             _ = self.history.pop()
         while len(self.slots) > self.hidden_count:
@@ -1421,7 +1514,7 @@ struct Studio(Movable):
 
     def _check_group(self, stage: Self, layer: Int) raises:
         var n = len(stage.marks)
-        if (not n or self.active or not self.editable(layer)
+        if (not n or self.active or stage.has_pixels() or not self.editable(layer)
                 or len(self.marks)+n > MAX_DRAWING_MARKS
                 or self.curve_knots_used+stage.curve_knots_used > MAX_DOCUMENT_KNOTS):
             raise Error("Drawing cannot accept this group")
@@ -1489,6 +1582,8 @@ struct Studio(Movable):
         self.marks.transfer(stage.marks)
 
     def append_mark(mut self, var mark: Mark):
+        if self.is_pixel(mark.layer):
+            return
         self._record(APPEND_MARK)
         self._index_append(mark)
         self.marks.append(mark^)
@@ -1496,6 +1591,8 @@ struct Studio(Movable):
     def append_curve(mut self, var path: BezierPath, color: UInt32, width: Float64,
                      layer: Int, record: Bool = True, filled: Bool = False, outline: UInt32 = 0,
                      ramp: Gradient = Gradient()) raises:
+        if self.is_pixel(layer):
+            raise Error("Choose a vector layer")
         if ramp != Gradient() and (not filled or not path.closed or not ramp.valid()):
             raise Error("Invalid gradient fill")
         if (not 0 <= layer < len(self.layers) or len(self.marks) >= MAX_DRAWING_MARKS
@@ -2794,7 +2891,7 @@ struct Studio(Movable):
         self.undone.append(self.marks.pop())
 
     def undo(mut self):
-        if self.active or self.cursor == 0:
+        if self.active or self.pixel_target >= 0 or self.cursor == 0:
             return
         self.cursor -= 1
         var count = self.history[self.cursor]
@@ -2874,6 +2971,14 @@ struct Studio(Movable):
                 var entry = self.placements[row]
                 self.marks[Int(entry.slot)].placement = entry.previous
                 self.refresh_bounds(Int(entry.slot))
+        elif count == EDIT_PIXELS:
+            self.pixel_cursor -= 1
+            self.current_layer = self.pixel_edits[self.pixel_cursor]
+            _ = self.planes[self.layers[self.current_layer].plane].undo()
+        elif count == ADD_PIXELS:
+            _ = self.layers.pop()
+            self.pixel_count -= 1
+            self.current_layer = len(self.layers)-1
         elif count == EDIT_LAYER:
             self.layer_cursor -= 1
             var change = self.layer_edits[self.layer_cursor]
@@ -2906,7 +3011,7 @@ struct Studio(Movable):
         self.marks.append(mark^)
 
     def redo(mut self):
-        if self.active or not self.can_redo():
+        if self.active or self.pixel_target >= 0 or not self.can_redo():
             return
         var count = self.history[self.cursor]
         if _appended(count):
@@ -2982,6 +3087,12 @@ struct Studio(Movable):
                 self.marks[slot].placement = Int32(row)
                 self.refresh_bounds(slot)
             self.move_cursor += 1
+        elif count == EDIT_PIXELS:
+            self.current_layer = self.pixel_edits[self.pixel_cursor]
+            _ = self.planes[self.layers[self.current_layer].plane].redo()
+            self.pixel_cursor += 1
+        elif count == ADD_PIXELS:
+            self._show_plane()
         elif count == EDIT_LAYER:
             var change = self.layer_edits[self.layer_cursor]
             if change.source >= 0:
@@ -3034,6 +3145,7 @@ struct DrawingSvgProjection(Movable):
 
     def advance[S: SvgByteSink](mut self, mut stream: SvgStream[S], studio: Studio,
                                max_points: Int = 256, max_marks: Int = 64) raises -> Bool:
+        studio.require_vectors()
         self.last_points = 0
         self.last_marks = 0
         while self.last_marks<max_marks:
@@ -3178,6 +3290,7 @@ def _svg_mark(mut out_svg: String, mark: Mark):
 
 def plain_svg(studio: Studio, width: Float64, height: Float64) raises -> String:
     """In-memory SVG. Use DrawingSvgProjection directly for large drawings."""
+    studio.require_vectors()
     # Preserve legacy ink spelling for the independent raster and size
     # comparisons. Curves have knots instead of points. Clips also need the
     # layer machinery used by the editor, even if no Pen marks are visible.

@@ -43,6 +43,7 @@ struct PixelPlane(Movable):
     var width: Int
     var height: Int
     var _limit: Int
+    var _edit_limit: Int
     var _buffers: Int
     var _tiles: Dict[Int, List[UInt8]]
     var _pending: List[_Change]
@@ -57,6 +58,7 @@ struct PixelPlane(Movable):
         self.width = width
         self.height = height
         self._limit = budget // TILE_BYTES
+        self._edit_limit = self._limit
         self._buffers = 0
         self._tiles = Dict[Int, List[UInt8]]()
         self._pending = List[_Change]()
@@ -86,9 +88,13 @@ struct PixelPlane(Movable):
             return _sample(self._tiles[key],offset)
         return 0
 
-    def begin(mut self) raises:
+    def begin(mut self, available: Int = -1) raises:
+        """Optionally limit additional allocation to a shared budget."""
         if self._editing:
             raise Error("Finish the current pixel edit first")
+        self._edit_limit = self._limit
+        if available >= 0:
+            self._edit_limit = min(self._limit,self._buffers+available//TILE_BYTES)
         self._editing = True
 
     def cancel(mut self):
@@ -109,7 +115,7 @@ struct PixelPlane(Movable):
         if i < 0:
             if self.sample(x,y,False) == rgba:
                 return
-            if self._buffers >= self._limit:
+            if self._buffers >= self._edit_limit:
                 self.cancel()
                 raise Error("Pixel edit exceeds memory budget")
             var data: List[UInt8]
