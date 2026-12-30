@@ -103,6 +103,7 @@ mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_e
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/mixed_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_adjustment_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_flood_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/pixel_gradient_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_smudge_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_marquee_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_brush_check.mojo
