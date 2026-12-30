@@ -1,6 +1,7 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
+import moxi.pixel_adjustment as adjust
 from moxi.pixel_flood import PixelFlood
 from std.math import ceil, floor
 from moxi import app_host as h
@@ -23,12 +24,17 @@ comptime RESET = 906
 comptime CENTER = 907
 comptime FILL = 908
 comptime THRESHOLD = 909
-comptime STOP_FILL = 910
+comptime STOP_JOB = 910
 comptime DUPLICATE = 911
 comptime SELECT_BOX = 912
 comptime SELECT_OVAL = 913
 comptime INVERT = 914
 comptime DESELECT = 915
+comptime ADJUST = 916
+comptime APPLY_ADJUST = 917
+comptime STRENGTH = 918
+comptime EFFECT = 919
+comptime ADJUST_TILES = 2
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
 comptime FILL_ROWS = 128
@@ -84,8 +90,21 @@ def _publish(mut book: Studio, mut journal: Recovery, var record: List[UInt8]) r
         journal.write(record^)
 
 
-struct FillJob(Movable):
-    var fill: PixelFlood
+def adjustment_label(kind: Int) -> String:
+    return ("Brightness" if kind == adjust.BRIGHTNESS else "Contrast" if kind == adjust.CONTRAST
+            else "Grayscale" if kind == adjust.GRAYSCALE else "Invert RGB" if kind == adjust.NEGATIVE
+            else "Clear")
+
+
+def signed_adjustment(kind: Int) -> Bool:
+    return kind == adjust.BRIGHTNESS or kind == adjust.CONTRAST
+
+
+struct PixelJob(Movable):
+    """Incremental preview and publication. Only flood fill applies immediately."""
+    var fill: Optional[PixelFlood]
+    var effect: Optional[adjust.PixelAdjustment]
+    var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
 
     def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int) raises:
@@ -93,9 +112,57 @@ struct FillJob(Movable):
         var x = Int(floor(point.x))-layer.origin.x
         var y = Int(floor(point.y))-layer.origin.y
         self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
+        self.effect = None
+        self.ready = False
         self.writer = None
 
+    def __init__(out self, book: Studio) raises:
+        self.fill = None
+        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],
+                                             adjust.BRIGHTNESS,20)
+        self.ready = False
+        self.writer = None
+
+    def title(self) -> String:
+        if self.fill:
+            return "Saving fill…" if self.writer else "Filling…"
+        ref effect = self.effect.value()
+        return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
+                      adjustment_label(effect.kind)," ",effect.amount,"%")
+
+    def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
+        if not self.effect or self.writer:
+            return
+        var kind = self.effect.value().kind
+        var amount: Int
+        if id == APPLY_ADJUST:
+            if self.ready:
+                self.writer = pixel_wire.PatchWriter(book)
+                self.ready = False
+            return
+        if id == STRENGTH:
+            var signed = signed_adjustment(kind)
+            amount = Int(h.clamp(value,0,1)*Float32(200 if signed else 100)+0.5)-(100 if signed else 0)
+        elif EFFECT <= Int(id) <= EFFECT+adjust.CLEAR:
+            kind = Int(id)-EFFECT
+            if kind == self.effect.value().kind:
+                return
+            if kind == adjust.CLEAR and book.layers[book.current_layer].style.alpha_locked:
+                return
+            amount = 20 if signed_adjustment(kind) else 100
+        else:
+            return
+        if amount == self.effect.value().amount and kind == self.effect.value().kind:
+            return
+        # Slider changes always start from the same original samples.
+        book.cancel_pixels()
+        book.begin_pixels(book.current_layer,region)
+        self.ready = False
+        self.effect = adjust.PixelAdjustment(book.planes[book.layers[book.pixel_target].plane],kind,amount)
+
     def advance(mut self, mut book: Studio, mut journal: Recovery, budget: Int) raises -> Bool:
+        if self.ready:
+            return False
         var deadline = Int(perf_counter_ns())+budget
         var plane = book.layers[book.pixel_target].plane
         for _ in range(MAX_BATCHES):
@@ -104,11 +171,37 @@ struct FillJob(Movable):
                     var record = self.writer.value().finish(book)
                     _publish(book,journal,record^)
                     return True
-            elif self.fill.advance(book.planes[plane],FILL_ROWS):
+            elif self.effect:
+                if self.effect.value().advance(book.planes[plane],ADJUST_TILES):
+                    self.ready = True
+                    break
+            elif self.fill.value().advance(book.planes[plane],FILL_ROWS):
                 self.writer = pixel_wire.PatchWriter(book)
             if Int(perf_counter_ns()) >= deadline:
                 break
         return False
+
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
+                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
+        ref effect = self.effect.value()
+        var span = (rail+4)/4
+        for i in range(adjust.CLEAR+1):
+            var id = Int32(EFFECT+i)
+            var selected = effect.kind == i
+            h.button(id,left+Float32(i%4)*span,bottom-94+Float32(i//4)*50,span-4,44,
+                     adjustment_label(i),"",h.STYLE_TOOL,accent if selected else panel,
+                     chrome if selected else paper,14)
+            h.control_state(id,not self.writer and not (i == adjust.CLEAR and locked),selected)
+        var signed = signed_adjustment(effect.kind)
+        var value = Float32(effect.amount+100)/200 if signed else Float32(effect.amount)/100
+        h.text(4,left+span+6,bottom-44,60,44,String(effect.amount,"%"),14,color=paper)
+        h.slider(STRENGTH,left+span+66,bottom-44,rail-span-66,44,"Adjustment amount",value,accent,panel)
+        h.control_state(STRENGTH,not self.writer,False)
+        h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(STOP_JOB,True,False)
+        h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
+        h.control_state(APPLY_ADJUST,self.ready,False)
 
 
 struct MarqueeTool(ImplicitlyCopyable):
@@ -191,7 +284,7 @@ struct PixelTools(Movable):
     var bucket: Bool
     var threshold: Int
     var choosing_seed: Bool
-    var job: Optional[OwnedPointer[FillJob]]
+    var job: Optional[OwnedPointer[PixelJob]]
     var positioning: Bool
     var dragging: Bool
     var anchor: InkSample
@@ -253,29 +346,34 @@ struct PixelTools(Movable):
         self.preview = PixelOrigin(_shift(origin.x,point.x-self.anchor.x),
                                    _shift(origin.y,point.y-self.anchor.y))
 
-    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.job:
             h.rect(left-8,bottom-52,rail+16,58,12,chrome)
-            h.button(STOP_FILL,left,bottom-44,110,44,"Cancel fill","",h.STYLE_TOOL,accent,chrome,14)
-            h.control_state(STOP_FILL,True,False)
+            h.button(STOP_JOB,left,bottom-44,110,44,"Cancel fill","",h.STYLE_TOOL,accent,chrome,14)
+            h.control_state(STOP_JOB,True,False)
             return
         h.rect(left-8,bottom-TOOL_HEIGHT,rail+16,TOOL_HEIGHT+6,12,chrome)
         self.marquee.controls(left,bottom-94,rail,idle,chrome,panel,paper,accent)
         h.button(SAMPLE,left,bottom-44,104,44,"Cancel" if self.picking else "Sample pixel","",
                  h.STYLE_TOOL,accent if self.picking else panel,chrome if self.picking else paper,14)
         h.control_state(SAMPLE,idle,self.picking)
-        h.button(FILL,left+108,bottom-44,60,44,"Fill","",h.STYLE_TOOL,
+        h.button(FILL,left+108,bottom-44,48,44,"Fill","",h.STYLE_TOOL,
                  accent if self.bucket else panel,chrome if self.bucket else paper,14)
         h.control_state(FILL,idle,self.bucket)
+        h.button(ADJUST,left+160,bottom-44,64,44,"Adjust","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(ADJUST,idle and editable,False)
+        var start = Float32(232)
+        if rail >= 380:
+            var label = String(self.threshold) if self.bucket else String((self.alpha*100+127)//255,"%")
+            h.text(4,left+start,bottom-44,48,44,label,14,color=paper)
+            start += 48
         if self.bucket:
-            h.text(4,left+174,bottom-44,44,44,String(self.threshold),14,color=paper)
-            h.slider(THRESHOLD,left+218,bottom-44,rail-218,44,"Fill threshold",
+            h.slider(THRESHOLD,left+start,bottom-44,rail-start,44,"Fill threshold",
                      Float32(self.threshold)/255,accent,panel)
             h.control_state(THRESHOLD,idle,False)
         else:
-            h.text(4,left+174,bottom-44,48,44,String((self.alpha*100+127)//255,"%"),14,color=paper)
-            h.slider(ALPHA,left+222,bottom-44,rail-222,44,"Pixel brush opacity",
+            h.slider(ALPHA,left+start,bottom-44,rail-start,44,"Pixel brush opacity",
                      Float32(self.alpha-1)/254,accent,panel)
             h.control_state(ALPHA,idle and not self.picking,False)
 

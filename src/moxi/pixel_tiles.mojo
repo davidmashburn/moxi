@@ -245,6 +245,17 @@ struct PixelPlane(Movable):
         for j in range(n):
             _store(dest,offset+j*4,values[j])
 
+    def may_paint(self, box: TileBounds) -> Bool:
+        """Conservatively reject whole tiles outside the paint selection."""
+        var s = self._selection
+        if not s.active():
+            return True
+        if s.inverted:
+            return (s.ellipse or Float64(box.x) < s.left or Float64(box.right) > s.right
+                    or Float64(box.y) < s.top or Float64(box.bottom) > s.bottom)
+        return (Float64(box.x) < s.right and Float64(box.right) > s.left
+                and Float64(box.y) < s.bottom and Float64(box.bottom) > s.top)
+
     def paint_coverage(self, x: Int, y: Int) -> UInt8:
         """Selection applies to painting only. Recovery writes final samples."""
         return self._selection.coverage(x,y)

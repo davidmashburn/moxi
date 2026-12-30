@@ -2908,6 +2908,82 @@ def exercise(page, args):
     expect_red((166,204,32,32),(200,204,210,210),(205,250,28,28),(282,310,210,210))
     print("Passed pixel rectangle, inverse fill, ellipse, cancellation, brush, eraser and replay")
 
+    # Adjustments are previews until Apply. Change a slider and switch
+    # effects without compounding the preview or touching other layers.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Pixel brush","Rectangle")
+    drag(130,180,235,270)
+    click("Adjust")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((180,240,77,77),(242,240,32,32))
+    nib_value("Adjustment amount",.75)
+    expect_red((180,240,144,144))
+    click("Contrast")
+    nib_value("Adjustment amount",0)
+    expect_red((180,240,128,128))
+    click("Grayscale")
+    expect_red((180,240,62,62))
+    click("Invert RGB")
+    expect_red((180,240,223,223),(242,240,32,32))
+    expect(button("Undo")).to_be_disabled()
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    expect(button("Apply")).to_be_enabled()
+    capture("adjustment-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((180,240,223,223))
+    click("Cancel")
+    expect_red((180,240,32,32))
+    click("Adjust","Clear")
+    expect_red((180,240,28,28),(242,240,32,32))
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled()
+    click("Undo")
+    expect_red((180,240,32,32))
+    click("Pixel brush","Adjust","Grayscale")
+    expect_red((180,240,62,62))
+    page.keyboard.press("Escape")
+    expect_red((180,240,32,32))
+    expect(button("Redo")).to_be_enabled()
+    click("Layers, layer 2","Lock alpha","Layers, layer 2","Pixel brush","Adjust")
+    expect(button("Clear")).to_be_disabled()
+    click("Invert RGB")
+    expect_red((180,240,223,223),(242,240,32,32))
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled()
+    reload()
+    expect_red((180,240,223,223),(242,240,32,32))
+    click("Undo")
+    expect_red((180,240,32,32))
+    click("Redo")
+    expect_red((180,240,223,223))
+    # Interrupt an unmasked, layer-wide adjustment after Apply while
+    # the journal record is being encoded. The redo branch must survive.
+    click("Undo","Pixel brush","Adjust")
+    expect(button("Apply")).to_be_enabled()
+    expect_red((180,240,77,77),(242,240,77,77))
+    page.evaluate("""() => {
+        window.cancelledAdjustment=false;
+        const watch=new MutationObserver(() => {
+            if (document.body.textContent.includes("Saving Brightness")) {
+                watch.disconnect();
+                document.querySelector('[title="Cancel"]').click();
+                window.cancelledAdjustment=true;
+            }
+        });
+        watch.observe(document.body,{subtree:true,childList:true,characterData:true});
+    }""")
+    click("Apply")
+    page.wait_for_function("window.cancelledAdjustment")
+    expect_red((180,240,32,32),(242,240,32,32))
+    expect(button("Redo")).to_be_enabled()
+    click("Redo")
+    expect_red((180,240,223,223),(242,240,32,32))
+    print("Passed adjustment preview, amount, selection, cancel, alpha lock, clear, history and replay")
+
     # Hand-encode a mixed journal independently of the Mojo writer. The pixel
     # square crosses horizontal and vertical seams, with a vector on each side.
     load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')

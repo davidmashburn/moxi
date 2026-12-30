@@ -769,7 +769,7 @@ struct App(h.HostedApp):
             try:
                 if self.pixel.job.value()[].advance(self.studio,self.journal,INTERACTIVE_NS):
                     self.pixel.job = None
-                else:
+                elif not self.pixel.job.value()[].ready:
                     keep_loading = True
             except error:
                 self.pixel.abort(self.studio)
@@ -1122,7 +1122,7 @@ struct App(h.HostedApp):
         elif self.tracing:
             title = "Fitting Pen copy…"
         elif self.pixel.job:
-            title = "Saving fill…" if self.pixel.job.value()[].writer else "Filling…"
+            title = self.pixel.job.value()[].title()
         elif self.eraser.finishing:
             title = "Erasing…"
         elif not painting and len(self.studio.marks) >= log.MAX_MARKS:
@@ -1478,8 +1478,13 @@ struct App(h.HostedApp):
                 self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),PANEL,PAPER)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
+            if self.pixel.job and self.pixel.job.value()[].effect:
+                self.pixel.job.value()[].controls(left,bottom,rail,style.alpha_locked,CHROME,PANEL,PAPER,ACCENT)
+                h.end()
+                return keep_loading or exporting or self.pending_total > 0
             if self.pixel.panel:
-                self.pixel.controls(left,bottom,rail,idle,CHROME,PANEL,PAPER,ACCENT)
+                self.pixel.controls(left,bottom,rail,idle,self.journal.writable() and self.studio.pixel_editable(index),
+                                    CHROME,PANEL,PAPER,ACCENT)
             if self.eraser.selected:
                 var d = self.eraser.diameter
                 h.text(2,left,bottom+8,146,44,String("Pixel eraser · ",Int(d)),14,color=PAPER)
@@ -2738,7 +2743,7 @@ struct App(h.HostedApp):
                         self.studio.cancel_pixels()
                         return
                     var color = (self.studio.color & 0xFFFFFF00) | UInt32(self.pixel.alpha)
-                    self.pixel.job = OwnedPointer(pixels.FillJob(self.studio,point,color,self.pixel.threshold))
+                    self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,color,self.pixel.threshold))
                 return
             self.pixel.draw(self.studio,point)
             if end:
@@ -3970,6 +3975,18 @@ struct App(h.HostedApp):
                         self.position_pixels(origin)
                     except error:
                         self.status = String(error)
+                return
+            if id == pixels.ADJUST and self.pixel.panel and self.journal.writable():
+                try:
+                    self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
+                    self.pixel.marquee.armed = pixels.NO_MARQUEE
+                    self.pixel.picking = False
+                    self.pixel.bucket = False
+                    self.status = "Moxi Ink"
+                    self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio))
+                except error:
+                    self.pixel.abort(self.studio)
+                    self.status = String(error)
                 return
             if pixels.SELECT_BOX <= Int(id) <= pixels.DESELECT and self.pixel.panel:
                 self.pixel.marquee.action(id)
@@ -5599,9 +5616,15 @@ struct App(h.HostedApp):
                 self.cancel()
             return
         if self.pixel.job:
-            if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == pixels.STOP_FILL)
-                    or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE)):
+            var action = kind == h.ACTION or kind == h.SEMANTIC_ACTION
+            if (action and id == pixels.STOP_JOB) or (kind == h.SHORTCUT and id == shortcuts.KEY_ESCAPE):
                 self.cancel()
+            elif action:
+                try:
+                    self.pixel.job.value()[].change(self.studio,self.pixel.marquee.region,id,x)
+                except error:
+                    self.pixel.abort(self.studio)
+                    self.status = String(error)
             return
         if self.eraser.finishing:
             if (((kind == h.ACTION or kind == h.SEMANTIC_ACTION) and id == ERASE)
