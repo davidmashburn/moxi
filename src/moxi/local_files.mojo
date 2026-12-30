@@ -1,6 +1,25 @@
 """Checked local host file operations."""
 
 from std.ffi import external_call
+from std.os import getenv
+
+
+def temporary_path(name: String) -> String:
+    """Resolve a simple filename in the host temp directory without creating it.
+
+    Honor TMPDIR, TEMP, then TMP. Fall back to /tmp on existing Unix hosts.
+    Names are stable across exports. The caller owns overwrite and error policy.
+    """
+    var directory = getenv("TMPDIR", "")
+    if not directory:
+        directory = getenv("TEMP", "")
+    if not directory:
+        directory = getenv("TMP", "")
+    if not directory:
+        directory = "/tmp"
+    if directory.endswith("/") or directory.endswith("\\"):
+        return String(directory, name)
+    return String(directory, "/", name)
 
 
 def write_text_checked(path: String, contents: String) raises:

@@ -39,7 +39,9 @@ observations.
 
 Export CSV writes `<CSV path>.selected.csv`; Export SVG writes
 `<CSV path>.scatter.svg`. With an empty path field, the destinations are
-`/tmp/moxi-workbench-selected.csv` and `/tmp/moxi-workbench-scatter.svg`.
+`moxi-workbench-selected.csv` and `moxi-workbench-scatter.svg` in the host
+temporary directory (`TMPDIR`, `TEMP`, `TMP`, then `/tmp`). Repeated exports
+replace those files.
 SVG exports the current scatter plot. Histogram, PDF, and print-layout export
 are outside this application's scope.
 

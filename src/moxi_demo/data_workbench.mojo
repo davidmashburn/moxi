@@ -11,6 +11,7 @@ from std.math import floor
 from std.memory import Pointer
 from std.origin import Origin
 
+from moxi.local_files import temporary_path
 from moxi import (
     BUTTON_KIND,
     CLICK_KIND,
@@ -975,7 +976,7 @@ struct DataWorkbenchState(Component):
             return True
         if event.target == DATA_WORKBENCH_EXPORT_CSV_ID:
             self.selected_csv = self.data.export_selected_csv()
-            var path = "/tmp/moxi-workbench-selected.csv"
+            var path = temporary_path("moxi-workbench-selected.csv")
             if self.import_path_input.text.count_codepoints() > 0:
                 path = String(self.import_path_input.text, ".selected.csv")
             try:
@@ -987,7 +988,7 @@ struct DataWorkbenchState(Component):
         if event.target == DATA_WORKBENCH_EXPORT_SVG_ID:
             self._export_svg(view.bounds_for(DATA_WORKBENCH_SCATTER_CANVAS_ID))
             if self.svg_markup.count_codepoints() > 0:
-                var path = "/tmp/moxi-workbench-scatter.svg"
+                var path = temporary_path("moxi-workbench-scatter.svg")
                 if self.import_path_input.text.count_codepoints() > 0:
                     path = String(self.import_path_input.text, ".scatter.svg")
                 try:
