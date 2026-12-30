@@ -9,7 +9,7 @@ from moxi import tool_icons as icons
 from moxi import app_host as h
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_brush import PixelBrush
-from moxi.pixel_tiles import MAX_SIDE
+from moxi.pixel_tiles import MAX_SIDE, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
 from moxi_vector.ink import InkSample
 from recovery import Recovery
@@ -41,7 +41,7 @@ comptime SOURCE = 925
 comptime ALIGNED = 926
 comptime COPY_SELECTION = 927
 comptime TURN = 928
-comptime LAST_TURN = TURN+turns.RIGHT
+comptime LAST_TURN = TURN+turns.CROP
 comptime APPLY_TURN = LAST_TURN+1
 comptime EFFECT = APPLY_TURN+1
 comptime TURN_HEIGHT = 52
@@ -105,7 +105,7 @@ def _publish(mut book: Studio, mut journal: Recovery, var record: List[UInt8]) r
 
 def transform_label(kind: Int) -> String:
     return ("Flip X" if kind == turns.FLIP_X else "Flip Y" if kind == turns.FLIP_Y
-            else "Rotate left" if kind == turns.LEFT else "Rotate right")
+            else "Rotate left" if kind == turns.LEFT else "Rotate right" if kind == turns.RIGHT else "Crop")
 
 
 def adjustment_label(kind: Int) -> String:
@@ -121,7 +121,7 @@ def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
 
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
-    var turn: Optional[turns.PixelTurn]
+    var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
@@ -156,9 +156,13 @@ struct PixelJob(Movable):
         self.ready = False
         self.writer = None
 
-    def __init__(out self, book: Studio, kind: Int) raises:
+    def __init__(out self, book: Studio, kind: Int, region: PixelMarquee) raises:
         ref layer = book.layers[book.pixel_target]
-        self.turn = turns.PixelTurn(book.planes[layer.plane],kind,book.pixel_budget-book.pixel_bytes())
+        ref source = book.planes[layer.plane]
+        var box = TileBounds(0,0,0,0)
+        if kind == turns.CROP:
+            box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
+        self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
         self.extraction = None
         self.fill = None
         self.effect = None
@@ -168,13 +172,13 @@ struct PixelJob(Movable):
             raise Error("Move this layer closer to the page first")
 
     def preview_origin(self, var origin: PixelOrigin) -> PixelOrigin:
-        origin.x += self.turn.value().shift
-        origin.y -= self.turn.value().shift
+        origin.x += self.turn.value().dx
+        origin.y += self.turn.value().dy
         return origin
 
     def publish_turn(mut self, mut book: Studio, mut journal: Recovery) raises:
         var layer = book.pixel_target
-        var record = pixel_wire.transform(layer,self.turn.value().kind)
+        var record = pixel_wire.transform(layer,self.turn.value())
         book.cancel_pixels()
         if journal.admit(len(record)):
             pixel_wire.finish_turn(book,layer,self.turn.take())
@@ -182,7 +186,11 @@ struct PixelJob(Movable):
 
     def title(self) -> String:
         if self.turn:
-            return String("Preview · " if self.ready else "Preparing · ",transform_label(self.turn.value().kind))
+            ref turn = self.turn.value()
+            var label = String("Preview · " if self.ready else "Preparing · ",transform_label(turn.kind))
+            if turn.kind == turns.CROP:
+                label += String(" ",turn.result.width," × ",turn.result.height)
+            return label^
         if self.extraction:
             return "Copying selection…"
         if self.fill:
@@ -477,12 +485,14 @@ struct PixelTools(Movable):
             h.button(APPLY_TURN,left+half,bottom-44,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(APPLY_TURN,job.ready,False)
         else:
-            var cell_width = (rail+4)/4
+            var crop = self.marquee.region.active() and not self.marquee.region.inverted
+            var last = turns.CROP if crop else turns.RIGHT
+            var cell_width = (rail+4)/Float32(last+1)
             var enabled = idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0
-            for kind in range(turns.FLIP_X,turns.RIGHT+1):
+            for kind in range(turns.FLIP_X,last+1):
                 var id = Int32(TURN+kind)
                 var icon = ""
-                if rail < 388 and kind >= turns.LEFT:
+                if cell_width < 98 and (kind == turns.LEFT or kind == turns.RIGHT):
                     icon = icons.ROTATE_LEFT if kind == turns.LEFT else icons.ROTATE_RIGHT
                 h.button(id,left+Float32(kind)*cell_width,bottom-44,cell_width-4,44,
                          transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)

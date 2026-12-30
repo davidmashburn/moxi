@@ -194,6 +194,30 @@ struct PixelPlane(Movable):
                 or self.width != (source.height if swap_axes else source.width)
                 or self.height != (source.width if swap_axes else source.height)):
             raise Error("Invalid pixel transform tile")
+        self._gather(source,left,top,swap_axes,reverse_x,not reverse_x,0,0)
+
+    def crop_tile(mut self, source: Self, left: Int, top: Int, dx: Int, dy: Int) raises:
+        """Retain the source samples at the translated destination coordinates."""
+        if (self._editing or len(self._history) or not self.contains(left,top)
+                or left%TILE_SIDE or top%TILE_SIDE or dx < 0 or dy < 0
+                or dx > source.width-self.width or dy > source.height-self.height):
+            raise Error("Invalid crop tile")
+        # An aligned interior tile can share the original immutable bytes.
+        # Gather clipped edges separately so padding stays zero.
+        if (dx%TILE_SIDE == 0 and dy%TILE_SIDE == 0
+                and left+TILE_SIDE <= self.width and top+TILE_SIDE <= self.height):
+            var src, _ = _address(left+dx,top+dy)
+            if src in source._tiles:
+                var dest, _ = _address(left,top)
+                if dest in self._tiles or self.payload_bytes()+TILE_BYTES > self._limit:
+                    raise Error("Repeated or oversized crop tile")
+                self._tiles[dest] = source._tiles[src].copy()
+                self._buffers += 1
+            return
+        self._gather(source,left,top,False,False,False,dx,dy)
+
+    def _gather(mut self, source: Self, left: Int, top: Int, swap_axes: Bool,
+                reverse_x: Bool, reverse_y: Bool, dx: Int, dy: Int) raises:
         var key = (top//TILE_SIDE)*_STRIDE+left//TILE_SIDE
         if key in self._tiles:
             raise Error("Repeated pixel transform tile")
@@ -201,10 +225,10 @@ struct PixelPlane(Movable):
         var end = min(self.width,left+TILE_SIDE)
         var step = (-4 if reverse_x else 4)*(TILE_SIDE if swap_axes else 1)
         for y in range(top,min(self.height,top+TILE_SIDE)):
-            var v = y if reverse_x else self.height-1-y
+            var v = self.height-1-y if reverse_y else y+dy
             var x = left
             while x < end:
-                var u = self.width-1-x if reverse_x else x
+                var u = self.width-1-x if reverse_x else x+dx
                 var n = min(end-x,u%TILE_SIDE+1 if reverse_x else TILE_SIDE-u%TILE_SIDE)
                 var src, offset = _address(v if swap_axes else u,u if swap_axes else v)
                 if src in source._tiles:
