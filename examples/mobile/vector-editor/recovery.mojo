@@ -22,6 +22,7 @@ import path_wire
 import color_wire
 import replica
 from moxi import host_documents as docs
+from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 from moxi_vector.archive import encode_archive, decode_archive, decode_mark
 from moxi.compositing import BlendMode
@@ -109,7 +110,7 @@ struct Recovery(Movable):
     var admission: Int
     var has_header: Bool
     var prefix: base.PixelPrefix
-    var turn: Optional[pixel_wire.TurnReader]
+    var pixel_reader: Optional[OwnedPointer[pixel_wire.LayerReader]]
     var base_remaining: Int
     var page_width: Float32
     var page_height: Float32
@@ -118,7 +119,7 @@ struct Recovery(Movable):
         self.library_opened = False
         self.has_header = False
         self.prefix = base.PixelPrefix()
-        self.turn = None
+        self.pixel_reader = None
         self.base_remaining = -1
         self.status = WAITING
         self.admission = ADMITTED
@@ -155,22 +156,23 @@ struct Recovery(Movable):
 
     def apply(mut self, mut studio: Studio, var data: List[UInt8]) raises:
         self.start_record(studio,data^)
-        while self.turn:
-            _ = self.resume_turn(studio)
+        while self.pixel_reader:
+            _ = self.resume_pixels(studio)
 
-    def resume_turn(mut self, mut studio: Studio) raises -> Bool:
+    def resume_pixels(mut self, mut studio: Studio) raises -> Bool:
         try:
-            if not self.turn.value().advance(studio):
+            if not self.pixel_reader.value()[].advance(studio):
                 return False
-            self.turn.take().publish(studio)
+            self.pixel_reader.value()[].publish(studio)
+            self.pixel_reader = None
             return True
         except error:
-            self.turn = None
+            self.pixel_reader = None
             raise error^
 
     def start_record(mut self, mut studio: Studio, var data: List[UInt8]) raises:
-        if self.turn:
-            raise Error("Finish the previous pixel transform first")
+        if self.pixel_reader:
+            raise Error("Finish the previous pixel record first")
         if not self.has_header:
             var header = decode_archive(data)
             if (len(header.marks) or header.page_width > MAX_PAGE or header.page_height > MAX_PAGE
@@ -196,12 +198,11 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
-        elif len(data) >= 2 and data[0] == pixel_wire.TRANSFORM:
-            self.turn = pixel_wire.TurnReader(studio,data)
+        elif len(data) >= 2 and pixel_wire.staged(data[0]):
+            self.pixel_reader = OwnedPointer(pixel_wire.LayerReader(studio,data^))
         elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH
-                                 or data[0] == pixel_wire.PLACE or data[0] == pixel_wire.MOVE
-                                 or data[0] == pixel_wire.DUPLICATE or data[0] == pixel_wire.COPY_AREA):
-            pixel_wire.decode(studio,data)
+                                 or data[0] == pixel_wire.MOVE or data[0] == pixel_wire.DUPLICATE):
+            pixel_wire.decode(studio,data^)
         elif len(data) >= 2 and data[0] == ink_wire.RECORD:
             if len(studio.marks) >= MAX_MARKS or not studio.editable(Int(data[1])):
                 raise Error("Invalid freehand destination")
@@ -376,9 +377,9 @@ struct Recovery(Movable):
                 return True
             # Even a four-byte record can turn millions of pixels. Yield
             # between tile batches and consume no later history until done.
-            if self.turn:
+            if self.pixel_reader:
                 try:
-                    while not self.resume_turn(studio):
+                    while not self.resume_pixels(studio):
                         if perf_counter_ns()-start >= REPLAY_NS:
                             return True
                 except:

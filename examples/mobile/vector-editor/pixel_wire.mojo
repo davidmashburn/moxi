@@ -76,25 +76,88 @@ def finish_turn(mut book: Studio, layer: Int, var turn: turns.PixelTurn) raises:
     book.replace_pixels(layer,turn^.finish(),origin)
 
 
-struct TurnReader(Movable):
-    """Keep the original plane committed until the last tile succeeds."""
-    var layer: Int
-    var turn: turns.PixelTurn
+def staged(tag: UInt8) -> Bool:
+    return tag == TRANSFORM or tag == PLACE or tag == COPY_AREA
 
-    def __init__(out self, book: Studio, data: List[UInt8]) raises:
-        if len(data) != TRANSFORM_BYTES or data[0] != TRANSFORM or data[1] != SRGB8_V1:
-            raise Error("Invalid pixel transform record")
-        self.layer = Int(data[2])
-        if not book.pixel_editable(self.layer):
-            raise Error("Cannot transform this pixel layer")
-        ref source = book.planes[book.layers[self.layer].plane]
-        self.turn = turns.PixelTurn(source,Int(data[3]),book.pixel_budget-book.pixel_bytes())
+
+struct LayerReader(Movable):
+    """Decode one journal record without exposing an incomplete layer.
+
+    Own the record until the final tile. Neither advancing nor discarding
+    a reader changes the document. The caller holds later edits until publish.
+    """
+    var _data: List[UInt8]
+    var _cursor: Int
+    var _remaining: Int
+    var _turn: Optional[turns.PixelTurn]
+    var _plane: Optional[PixelPlane]
+
+    def __init__(out self, book: Studio, var data: List[UInt8]) raises:
+        if not 3 <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
+            raise Error("Invalid pixel record")
+        var layer = Int(data[2])
+        var free = book.pixel_budget-book.pixel_bytes()
+        self._turn = None
+        self._plane = None
+        self._remaining = 0
+        self._cursor = 0
+        if data[0] == TRANSFORM:
+            if len(data) != TRANSFORM_BYTES or not book.pixel_editable(layer):
+                raise Error("Invalid pixel transform record")
+            ref source = book.planes[book.layers[layer].plane]
+            self._turn = turns.PixelTurn(source,Int(data[3]),free)
+            self._cursor = TRANSFORM_BYTES
+        elif data[0] == PLACE:
+            if len(data) < PLACE_HEADER or layer != len(book.layers) or layer >= MAX_LAYERS:
+                raise Error("Invalid image layer")
+            self._cursor = PLACE_HEADER
+            self._remaining = Int(_unsigned(data,CREATE_BYTES,4))
+            if (self._remaining > free//TILE_BYTES
+                    or self._remaining > (len(data)-PLACE_HEADER)//(TILE_HEADER+RUN_HEADER+4)):
+                raise Error("Invalid image tile count")
+            self._plane = PixelPlane(Int(_unsigned(data,3,4)),Int(_unsigned(data,7,4)),free)
+        elif data[0] == COPY_AREA:
+            if len(data) < HEADER or not book.pixel_editable(layer) or len(book.layers) >= MAX_LAYERS:
+                raise Error("Invalid selection copy")
+            ref source = book.planes[book.layers[layer].plane]
+            self._cursor = HEADER
+            self._remaining = Int(_unsigned(data,3,4))
+            if (not 1 <= self._remaining <= min(source.tile_count(),free//TILE_BYTES)
+                    or self._remaining > (len(data)-HEADER)//TILE_HEADER):
+                raise Error("Invalid selection tile count")
+            self._plane = PixelPlane(source.width,source.height,free)
+        else:
+            raise Error("Expected an image or pixel transform")
+        self._data = data^
 
     def advance(mut self, book: Studio) raises -> Bool:
-        return self.turn.advance(book.planes[book.layers[self.layer].plane],TILES_PER_BLOCK)
+        var layer = Int(self._data[2])
+        if self._turn:
+            return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
+        var count = min(TILES_PER_BLOCK,self._remaining)
+        if count:
+            ref plane = self._plane.value()
+            if self._data[0] == PLACE:
+                plane.begin()
+                self._cursor = _read_tiles(plane,self._data,count,self._cursor)
+                # Also rejects tiles repeated across batch boundaries.
+                plane.install_initial()
+            else:
+                ref source = book.planes[book.layers[layer].plane]
+                self._cursor = _read_masks(plane,source,self._data,count,self._cursor)
+            self._remaining -= count
+        return not self._remaining
 
-    def publish(deinit self, mut book: Studio) raises:
-        finish_turn(book,self.layer,self.turn^)
+    def publish(mut self, mut book: Studio) raises:
+        if self._remaining or self._cursor != len(self._data):
+            raise Error("Incomplete or trailing pixel data")
+        var layer = Int(self._data[2])
+        if self._turn:
+            finish_turn(book,layer,self._turn.take())
+        elif self._data[0] == PLACE:
+            book.place_pixels(self._plane.take())
+        else:
+            book.place_pixel_copy(layer,self._plane.take())
 
 
 def duplicate(layer: Int) raises -> List[UInt8]:
@@ -256,7 +319,12 @@ def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
     return writer.finish(book)
 
 
-def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int = HEADER) raises:
+def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
+    if _read_tiles(plane,data,count,HEADER) != len(data):
+        raise Error("Trailing pixel data")
+
+
+def _read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int) raises -> Int:
     var values = List[UInt32](length=TILE_SIDE,fill=0)
     var seen = Dict[Int,Bool]()
     var cursor = start
@@ -306,8 +374,7 @@ def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int = HE
             plane.put_run(x,y,values,n,require_changes=True)
             cursor += size
             end = first+n
-    if cursor != len(data):
-        raise Error("Trailing pixel data")
+    return cursor
 
 
 def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises -> List[UInt8]:
@@ -357,24 +424,6 @@ def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -
         if not _tile(plane,key,data,colors,limit,True):
             raise Error("Empty image tile")
     return data^
-
-
-def _read_image(mut book: Studio, data: List[UInt8], layer: Int) raises:
-    if len(data) < PLACE_HEADER or layer != len(book.layers) or layer >= MAX_LAYERS:
-        raise Error("Invalid image layer")
-    var count = Int(_unsigned(data,CREATE_BYTES,4))
-    var free = book.pixel_budget-book.pixel_bytes()
-    if not (0 <= count <= free//TILE_BYTES
-            and count <= (len(data)-PLACE_HEADER)//(TILE_HEADER+RUN_HEADER+4)):
-        raise Error("Invalid image tile count")
-    var plane = PixelPlane(Int(_unsigned(data,3,4)),Int(_unsigned(data,7,4)),free)
-    if count:
-        plane.begin()
-        _apply(plane,data,count,PLACE_HEADER)
-        plane.install_initial()
-    elif len(data) != PLACE_HEADER:
-        raise Error("Trailing image data")
-    book.place_pixels(plane^)
 
 
 # Store coverage, never rerun floating-point selection geometry at replay.
@@ -451,18 +500,10 @@ struct SelectionCopy(Movable):
         return self.data^
 
 
-def _read_selection(mut book: Studio, data: List[UInt8], layer: Int) raises:
-    var free = book.pixel_budget-book.pixel_bytes()
-    var count = Int(_unsigned(data,3,4))
-    if (not book.pixel_editable(layer) or len(book.layers) >= MAX_LAYERS
-            or not 1 <= count <= free//TILE_BYTES or count > (len(data)-HEADER)//TILE_HEADER):
-        raise Error("Invalid selection copy")
-    ref source = book.planes[book.layers[layer].plane]
-    if count > source.tile_count():
-        raise Error("Missing selection source tiles")
-    var plane = PixelPlane(source.width,source.height,free)
+def _read_masks(mut plane: PixelPlane, source: PixelPlane, data: List[UInt8],
+                count: Int, start: Int) raises -> Int:
     var mask = List[UInt8](capacity=SAMPLES)
-    var cursor = HEADER
+    var cursor = start
     for _ in range(count):
         if cursor+TILE_HEADER > len(data):
             raise Error("Truncated selection tile")
@@ -482,18 +523,16 @@ def _read_selection(mut book: Studio, data: List[UInt8], layer: Int) raises:
             cursor += 3
         if (runs and len(mask) != SAMPLES) or not plane.copy_masked_tile(source,tx,ty,mask):
             raise Error("Incomplete or empty selection tile")
-    if cursor != len(data):
-        raise Error("Trailing selection data")
-    book.place_pixel_copy(layer,plane^)
+    return cursor
 
 
-def decode(mut book: Studio, data: List[UInt8]) raises:
+def decode(mut book: Studio, var data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
-    if len(data) and data[0] == TRANSFORM:
-        var reader = TurnReader(book,data)
+    if len(data) and staged(data[0]):
+        var reader = LayerReader(book,data^)
         while not reader.advance(book):
             pass
-        reader^.publish(book)
+        reader.publish(book)
         return
     if len(data) == DUPLICATE_BYTES and data[0] == DUPLICATE and data[1] == SRGB8_V1:
         book.duplicate_pixels(Int(data[2]))
@@ -501,16 +540,10 @@ def decode(mut book: Studio, data: List[UInt8]) raises:
     if not HEADER <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
         raise Error("Invalid pixel record")
     var layer = Int(data[2])
-    if data[0] == COPY_AREA:
-        _read_selection(book,data,layer)
-        return
     if data[0] == MOVE:
         if len(data) != MOVE_BYTES:
             raise Error("Invalid pixel layer move")
         book.move_pixels(layer,read_origin(data,3))
-        return
-    if data[0] == PLACE:
-        _read_image(book,data,layer)
         return
     if data[0] == CREATE:
         if len(data) != CREATE_BYTES or layer != len(book.layers):
