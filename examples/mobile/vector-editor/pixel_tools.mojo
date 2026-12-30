@@ -53,8 +53,7 @@ comptime TRIM = LAST_TURN+1
 comptime APPLY_TURN = TRIM+1
 comptime EFFECT = APPLY_TURN+1
 comptime DODGE = EFFECT+adjust.COUNT
-comptime BURN = DODGE+1
-comptime BAND = BURN+1
+comptime BAND = DODGE+tones.SHARPEN-tones.DODGE+1
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
@@ -116,6 +115,14 @@ def _publish(mut book: Studio, mut journal: Recovery, var record: List[UInt8]) r
 def transform_label(kind: Int) -> String:
     return ("Flip X" if kind == turns.FLIP_X else "Flip Y" if kind == turns.FLIP_Y
             else "Rotate left" if kind == turns.LEFT else "Rotate right" if kind == turns.RIGHT else "Crop")
+
+
+def retouch_label(kind: Int) -> String:
+    if kind == tones.BLUR:
+        return "Blur"
+    if kind == tones.SHARPEN:
+        return "Sharpen"
+    return "Dodge" if kind == tones.DODGE else "Burn"
 
 
 def adjustment_label(kind: Int) -> String:
@@ -515,8 +522,10 @@ struct PixelTools(Movable):
                 "Highlights" if self.tone.band == tones.HIGHLIGHTS else "Midtones")
 
     def tone_title(self) -> String:
-        return String("Dodge" if self.tone.kind == tones.DODGE else "Burn",
-                      " · ",self.band_name()," · ",self.tone.exposure,"%")
+        var label = retouch_label(self.tone.kind)
+        if not self.tone.filtering():
+            label += String(" · ",self.band_name())
+        return String(label," · ",self.tone.exposure,"%")
 
     def tone_action(mut self, id: Int32, x: Float32):
         if id == RETOUCH:
@@ -528,7 +537,7 @@ struct PixelTools(Movable):
         elif id == BAND:
             self.tone.band = (self.tone.band+1)%(tones.HIGHLIGHTS+1)
         else:
-            self.tone.kind = tones.DODGE if id == DODGE else tones.BURN
+            self.tone.kind = tones.DODGE+Int(id)-DODGE
 
     def close(mut self):
         self.tone.kind = tones.OFF
@@ -593,7 +602,8 @@ struct PixelTools(Movable):
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
     def panel_height(self) -> Float32:
-        return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50*Int(not self.bucket))
+        return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50*Int(not self.bucket)
+                       +50*Int(self.retouching()))
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
@@ -635,20 +645,23 @@ struct PixelTools(Movable):
                      icons.DUPLICATE if width == 44 else "",h.STYLE_TOOL,panel,paper,14)
             h.control_state(COPY_SELECTION,idle and editable and can_add,False)
         if self.retouching():
-            var dodge = self.tone.kind == tones.DODGE
-            h.button(DODGE,left,bottom-44,62,44,"Dodge","",h.STYLE_TOOL,
-                     accent if dodge else panel,chrome if dodge else paper,14)
-            h.control_state(DODGE,idle,dodge)
-            h.button(BURN,left+66,bottom-44,52,44,"Burn","",h.STYLE_TOOL,
-                     panel if dodge else accent,paper if dodge else chrome,14)
-            h.control_state(BURN,idle,not dodge)
-            h.button(BAND,left+122,bottom-44,86,44,self.band_name(),"",h.STYLE_TOOL,panel,paper,14)
-            h.control_state(BAND,idle,False)
-            var start = Float32(216)
-            if rail >= 414:
-                h.text(4,left+start,bottom-44,110,44,String("Exposure ",self.tone.exposure,"%"),14,color=paper)
-                start += 110
-            h.slider(EXPOSURE,left+start,bottom-44,rail-start,44,"Exposure",
+            var span = (rail+4)/Float32(BAND-DODGE)
+            for kind in range(tones.DODGE,tones.SHARPEN+1):
+                var id = Int32(DODGE+kind-tones.DODGE)
+                var on = self.tone.kind == kind
+                h.button(id,left+Float32(kind-tones.DODGE)*span,bottom-height+58,span-4,44,
+                         retouch_label(kind),"",h.STYLE_TOOL,accent if on else panel,
+                         chrome if on else paper,14)
+                h.control_state(id,idle,on)
+            var start = Float32(0)
+            if not self.tone.filtering():
+                h.button(BAND,left,bottom-44,92,44,self.band_name(),"",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(BAND,idle,False)
+                start += 98
+            var label = String("Strength" if self.tone.filtering() else "Exposure")
+            h.text(4,left+start,bottom-44,110,44,String(label," ",self.tone.exposure,"%"),14,color=paper)
+            start += 110
+            h.slider(EXPOSURE,left+start,bottom-44,rail-start,44,label,
                      Float32(self.tone.exposure)/100,accent,panel)
             h.control_state(EXPOSURE,idle,False)
             return

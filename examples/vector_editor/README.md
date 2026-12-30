@@ -38,9 +38,17 @@ Choose **Pixel brush → Retouch** to lighten with **Dodge** or darken with
 The bottom slider sets exposure. The selected range weights the effect by
 the original pixel's brightness in encoded sRGB. Midtones peak at middle
 gray, highlights at white and shadows at black. The brush moves each color
-toward white or black and preserves alpha. It respects the selection,
-hardness and Pencil settings. Lift and paint again to build up the effect.
-Tap **Retouch** again to return to painting at the previous opacity.
+toward white or black and preserves alpha.
+
+In the same panel, paint with **Blur** to soften edges or **Sharpen** to
+increase local contrast. **Strength** mixes in the result of a 5 × 5 filter.
+Blur can spread color into transparent areas unless you lock alpha. Sharpen
+always preserves alpha. The selection limits where the brush writes, while
+the filter can sample neighboring pixels outside it on the same layer.
+
+All four tools respect hardness and Pencil settings. Lift and paint again
+to build up the effect. Tap **Retouch** again to restore the paint brush
+and its previous opacity.
 
 Choose **Layers → Duplicate** on a visible, unlocked pixel layer to
 edit a copy. The new layer appears on top, with the same position, opacity,

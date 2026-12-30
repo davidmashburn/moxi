@@ -1,4 +1,5 @@
 """Exercise pressure, off-page clipping, gesture coverage and undo."""
+import moxi.pixel_adjustment as adjust
 import moxi.pixel_tone as tones_api
 from std.math import sqrt
 from moxi.pixel_marquee import PixelMarquee
@@ -69,7 +70,7 @@ def tones() raises:
         refused = True
     assert refused and not constrained.commit()
     assert constrained.payload_bytes() == TILE_BYTES and constrained.sample(64,0) == 0xEEEEEE80
-    for invalid in [tones_api.PixelTone(3),tones_api.PixelTone(tones_api.BURN,-1),
+    for invalid in [tones_api.PixelTone(tones_api.SHARPEN+1),tones_api.PixelTone(tones_api.BURN,-1),
                     tones_api.PixelTone(tones_api.DODGE,tones_api.SHADOWS,101)]:
         brush = PixelBrush.retouch(32,invalid)
         plane.begin()
@@ -79,6 +80,66 @@ def tones() raises:
         except:
             rejected = True
         assert rejected and not plane.commit() and plane.can_redo()
+
+
+def focus() raises:
+    # A tip that covers every pixel must match the corresponding adjustment.
+    var plane = PixelPlane(130,68,32*TILE_BYTES)
+    plane.begin()
+    for y in range(55,64):
+        for x in range(44,64):
+            plane.put(x,y,UInt32(x*3)<<24 | UInt32(y*4)<<16 | UInt32((x*y)%256))
+    plane.put(0,0,0xFF000080)
+    plane.put(1,0,0x00FF0000)
+    plane.put(129,67,0x847726FF)
+    assert plane.commit()
+    for kind in [tones_api.BLUR,tones_api.SHARPEN]:
+        var blur = kind == tones_api.BLUR
+        for locked in [True,False]:
+            for selection in [PixelMarquee.all(),PixelMarquee(51,51,70,68,True,False,4)]:
+                plane.begin(alpha_locked=locked,selection=selection)
+                var edit = adjust.PixelAdjustment(plane,adjust.BLUR if blur else adjust.SHARPEN,
+                                                  2 if blur else 100)
+                assert edit.advance(plane,16)
+                var expected = List[UInt32]()
+                for y in range(plane.height):
+                    for x in range(plane.width):
+                        expected.append(plane.sample(x,y))
+                plane.cancel()
+                plane.begin(alpha_locked=locked,selection=selection)
+                var brush = PixelBrush.retouch(256,tones_api.PixelTone(kind,exposure=100))
+                brush.draw(plane,65,34)
+                brush.draw(plane,65,34)
+                for y in range(plane.height):
+                    for x in range(plane.width):
+                        assert plane.sample(x,y) == expected[y*plane.width+x]
+                plane.cancel()
+    # Bleed into a missing tile at a distant seam, even with a one-cell tip.
+    var sparse = PixelPlane(MAX_SIDE,MAX_SIDE,4*TILE_BYTES)
+    var seam = MAX_SIDE-64
+    sparse.begin()
+    sparse.put(seam-1,seam-1,0xFF4400FF)
+    assert sparse.commit()
+    for amount in [0,50,100]:
+        var dot = PixelBrush.retouch(1,tones_api.PixelTone(tones_api.BLUR,exposure=amount))
+        sparse.begin()
+        dot.draw(sparse,Float64(seam)+0.5,Float64(seam)+0.5)
+        assert sparse.sample(seam-1,seam-1) == 0xFF4400FF
+        assert not sparse.sample(seam+1,seam)
+        if not amount:
+            assert not sparse.commit()
+            continue
+        assert sparse.sample(seam,seam) == UInt32(0xFF440000+amount//10)
+        assert sparse.commit() and sparse.undo() and not sparse.sample(seam,seam)
+        assert sparse.redo() and sparse.undo()
+    sparse.begin(0)
+    var refused = False
+    var full = PixelBrush.retouch(256,tones_api.PixelTone(tones_api.BLUR,exposure=100))
+    try:
+        full.draw(sparse,Float64(seam),Float64(seam))
+    except:
+        refused = True
+    assert refused and not sparse.pending_count() and sparse.can_redo()
 
 
 def cloning() raises:
@@ -215,6 +276,7 @@ def broad_rows() raises:
 
 def main() raises:
     tones()
+    focus()
     broad_rows()
     tips()
     cloning()
@@ -321,4 +383,4 @@ def main() raises:
         assert False
     except:
         assert not huge.commit() and huge.payload_bytes() == 0
-    print("Dodge, burn, pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")
+    print("Dodge, burn, blur, sharpen, pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")

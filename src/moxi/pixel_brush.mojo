@@ -1,5 +1,6 @@
 """Round pressure brush for sparse RGBA8 planes."""
 from std.math import abs, ceil, floor, isfinite, sqrt
+from .pixel_kernel import ColorSum, FOCUS_RADIUS
 from .pixel_tone import OFF, PixelTone
 from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
@@ -10,7 +11,7 @@ comptime _MAX_WORK = 1 << 20
 
 @fieldwise_init
 struct PixelBrush(ImplicitlyCopyable):
-    """Round paint, pencil, eraser or clone stroke within one plane transaction."""
+    """Round paint, pencil, eraser, clone or retouch stroke within one plane transaction."""
     var diameter: Float64
     var color: UInt32
     var erase: Bool
@@ -104,6 +105,9 @@ struct PixelBrush(ImplicitlyCopyable):
         var batch = self.tone.kind != OFF or (not self.cloning and reach >= 16)
         var weights = List[UInt8]()
         var colors = List[UInt32]()
+        var columns = List[ColorSum]()
+        if self.tone.filtering():
+            columns = List[ColorSum](length=TILE_SIDE+2*FOCUS_RADIUS,fill=ColorSum(0))
         if batch:
             weights = List[UInt8](length=TILE_SIDE,fill=0)
             colors = List[UInt32](length=TILE_SIDE,fill=0)
@@ -165,7 +169,7 @@ struct PixelBrush(ImplicitlyCopyable):
                     else:
                         self._cover(plane,col,row,coverage)
                 if bits:
-                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone)
+                    plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns)
         self._x = x
         self._y = y
         self._radius = raw
