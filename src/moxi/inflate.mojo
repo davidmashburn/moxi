@@ -302,6 +302,17 @@ struct ZlibReader[R: ZlibSource](Movable):
             self._s1 %= _ADLER
             self._s2 %= _ADLER
 
+    def expect_size(mut self, size: Int) raises:
+        """Narrow the output limit once an inner header declares its size."""
+        if size < self._produced or size-self._produced > self._remaining:
+            raise Error("Invalid zlib output size")
+        self._remaining = size-self._produced
+
+    def finish_and_take(deinit self) raises -> Self.R:
+        """Validate the stream and resume reading the enclosing format."""
+        self.finish()
+        return self.source^
+
     def finish(mut self) raises:
         if self._remaining or self._next() != -1:
             raise Error("Wrong zlib output size")

@@ -222,9 +222,11 @@ The [PNG reader](../../src/moxi/png.mojo) accepts still, non-interlaced
 PNG with 8-bit RGB, RGBA or grayscale with alpha. Grayscale and indexed
 images can also use 1, 2 or 4 bits per sample. Palette transparency, color
 keys and RGB under zero alpha survive import. Ink assumes untagged color
-is sRGB. It rejects animation, 16-bit samples, EXIF, embedded ICC profiles
-and unsupported color metadata. Convert those files to non-interlaced
-8-bit sRGB first.
+is sRGB. RGB, RGBA and indexed PNGs can carry the same ICC v4 sRGB
+display profile supported for JPEG below. The compressed and decompressed
+profile must each fit in 64 KiB. Ink rejects animation, 16-bit samples,
+EXIF, conflicting profiles and unsupported color metadata. Convert those
+files to non-interlaced 8-bit sRGB first.
 
 The [JPEG reader](../../src/moxi/jpeg.mojo) opens baseline 8-bit grayscale
 and YCbCr images with a single scan and 8-bit quantization tables. Grayscale
