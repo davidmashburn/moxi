@@ -109,6 +109,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/pixel_flood_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_gradient_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_heal_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_smudge_check.mojo
+mojo run -D ASSERT=all -I src examples/vector_editor/pixel_morphology_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_marquee_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_brush_check.mojo
 python3 tests/deflate_fixtures.py "$build/zlib.bin"
