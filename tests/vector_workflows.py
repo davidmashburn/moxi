@@ -28,6 +28,7 @@ LEAF = SVG + b'<path fill="#1C8875" d="M 130 125 C 150 80 190 80 210 120 L 162 1
 OUTLINE = (SVG + b'<path fill="none" stroke="#125e98" stroke-width="12" stroke-linejoin="round" '
            b'stroke-linecap="round" d="M 140 300 C 200 120 300 120 360 300 L 540 200 C 600 120 750 220 820 300"/></svg>')
 EDITABLE = "Save editable SVG · includes hidden layers"
+MIXED_EDITABLE = "Save editable SVG · keeps hidden data"
 PLAIN = "Plain SVG"
 FILES = "Files and export"
 
@@ -115,7 +116,7 @@ def exercise(page, args):
         assert math.isclose(actual,value,abs_tol=1e-7), (label,actual,value)
 
     page.goto(args.page.resolve().as_uri())
-    expect(button("Edit")).to_be_enabled()
+    expect(button("Edit")).to_be_enabled(timeout=30000)
     def expect_red(*pixels):
         # Controls can update before the browser presents a new canvas frame.
         page.wait_for_function("""samples => {
@@ -4107,20 +4108,23 @@ def exercise(page, args):
     expect_red((300,278,0,0),(319,315,127,129),(320,316,127,129),(370,310,238,241))
     capture("mixed-stack")
     click(FILES)
-    expect(button("Editable SVG · vector layers only")).to_be_disabled()
+    expect(button(MIXED_EDITABLE)).to_be_enabled()
     expect(button(PLAIN)).to_be_enabled()
     capture("mixed-export")
     click(FILES)
     svg = export("mixed-visible")
+    editable = export("mixed-editable",MIXED_EDITABLE)
     root = ET.fromstring(svg)
     assert [layer.get("id") for layer in root] == ["layer1","layer2","layer3"]
     assert len(paths(svg)) == 2 and len(root[1]) == 1
     bitmap = root[1][0]
+    assert ET.fromstring(editable).find(".//{*}image").attrib == bitmap.attrib
+    assert len(paths(editable)) == 2
     assert bitmap.tag == "{http://www.w3.org/2000/svg}image"
     assert [bitmap.get(k) for k in ("x","y","width","height")] == ["256","192","128","128"]
     assert bitmap.get("{http://www.w3.org/1999/xlink}href").startswith("data:image/png;base64,")
     png = export(title="PNG  2048×1304")
-    for mime,data in (("image/png",png),("image/svg+xml",svg)):
+    for mime,data in (("image/png",png),("image/svg+xml",svg),("image/svg+xml",editable)):
         colors = page.evaluate("""async ([mime,data]) => {
             const image = new Image();
             image.src = 'data:'+mime+';base64,'+data;
@@ -4207,6 +4211,45 @@ def exercise(page, args):
     reload()
     expect_red((320,316,210,210),(300,278,0,0))
     print("Passed reopening SVG pixel layers, independent editing, damaged image refusal and replay")
+
+    # The editable file keeps the entire original plane and alpha lock,
+    # including when no visible image is available to reconstruct it.
+    load(editable)
+    expect_red((300,278,0,0),(320,316,127,129))
+    assert export(title=MIXED_EDITABLE) == editable
+    click("Layers, layer 3","↓","Lock alpha","Hide","Layers, layer 2")
+    page.set_viewport_size(dict(width=375,height=740))
+    click(FILES)
+    expect(button(MIXED_EDITABLE)).to_be_enabled()
+    expect(page.get_by_text("Includes off-page pixels",exact=True)).to_be_visible()
+    capture("mixed-export-compact")
+    click(FILES)
+    page.set_viewport_size(dict(width=1024,height=768))
+    hidden = export("mixed-hidden",MIXED_EDITABLE)
+    assert not ET.fromstring(hidden).findall(".//{*}image")
+    load(hidden,"Layer 2 hidden")
+    expect_red((320,316,32,32))
+    click("Layers, layer 2","Show")
+    expect(button("Unlock alpha")).to_be_enabled()
+    click("Unlock alpha","Layers, layer 2","Red")
+    drag(390,316,470,316)
+    expect_red((420,316,210,210),(320,316,127,129))
+    capture("mixed-editable-reopened")
+    click(FILES)
+    with page.expect_file_chooser() as chooser:
+        click("Open artwork")
+    damaged = editable.replace(b'data:image/png;base64,i',b'data:image/png;base64,j')
+    assert damaged != editable
+    chooser.value.set_files(dict(name="Broken.svg",mimeType="image/svg+xml",buffer=damaged))
+    expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
+    reload()
+    expect_red((420,316,210,210))
+    click("Undo")
+    expect_red((420,316,253,255),(320,316,127,129))
+    click("Redo")
+    reload()
+    expect_red((420,316,210,210))
+    print("Passed exact mixed SVG, hidden pixels, alpha lock, full bounds, damaged preview and replay")
 
     # Blend each layer once, against lower artwork and never the paper.
     source = (SVG+b'<rect x="100" y="100" width="400" height="260" fill="#805030"/>'

@@ -253,8 +253,13 @@ Other editors can change the paths and move the images independently.
 Each becomes an editable pixel layer. Select that layer in **Layers** to paint.
 Ink refuses linked files, scaled or rotated images and compositions that need
 several objects to share one opacity or blend group. See the [SVG limits](svg_import.md).
-**Save editable SVG** requires vector layers only. Keep the library drawing
-for hidden layers, off-page pixels and the original brush strokes.
+
+Use **Save editable SVG** to keep the original strokes and pixel layers together.
+Reopen it in Ink to keep painting anywhere in the original layer, even outside
+the visible image. Each layer keeps its position, dimensions and alpha lock.
+The file includes **hidden layers, pixels outside the page and color under
+fully transparent pixels**. Choose **Plain SVG** or **PNG** to leave that pixel
+data out of a shared file. Keep your library drawing if you need undo history.
 
 Pixel layers use 64 × 64 tiles of 8-bit straight-alpha sRGB. Transparent space
 starts empty. Pixel data, paint masks and pixel undo buffers share a 64 MiB
@@ -380,13 +385,13 @@ Open [the editable Marigold](fixtures/marigold.ink.svg) with **Files → Open ar
 | --- | --- | --- |
 | Local drawing | Journal of edits, including undo and redo across launches | Let pending writes settle. Treat a recovery or unsaved warning as a reason to export before leaving. |
 | Save a copy without history | Current document with editable marks and layer state | Starts a separate history. The original still occupies disk space. It can take more space to copy a pristine drawing. |
-| Save editable SVG | Vector drawings only. Visible artwork plus Moxi data for editing, including hidden layers | Hidden material is in the file. External editors may change or remove the private data. Keep a separate original. |
+| Save editable SVG | Visible artwork and editable vector and pixel layers, including hidden and off-page data | Reopening starts a new history. External editors may change or remove the private data. Keep a separate original. |
 | Plain SVG | Visible vector outlines and embedded PNGs | Freehand widths become geometry. Opening an arbitrary SVG is limited to the [import subset](svg_import.md). |
 | PNG | Visible artwork on a transparent background | Raster output has a fixed resolution. Choose the scale in Files. |
 
-Files shows the mark and layer counts, including artwork on hidden layers. Erased marks are excluded. **Journal** shows the space left in this drawing’s 128 MiB edit history after queued writes. It rounds down and does not measure device storage. Saving without history creates a separate drawing and leaves the original on disk.
+On wider screens, Files shows the mark and layer counts, including artwork on hidden layers. Erased marks are excluded. **Journal** shows the space left in this drawing’s 128 MiB edit history after queued writes. It rounds down and does not measure device storage. Saving without history creates a separate drawing and leaves the original on disk.
 
-A local drawing can be too large for interchange. Editable SVG allows a 110 MiB model and a 256 MiB file. Plain SVG has the same file limit, and the ordinary importer reads up to 32 MiB. On a large drawing you may see **Sizing data** and **Sizing art** before writing starts. Tap **Stop** to cancel. If editable SVG is unavailable, try a copy without history for continued editing or Plain SVG for visual exchange. Test a saved copy before deleting the original.
+A local drawing can be too large for interchange. Editable SVG allows a 110 MiB model and a 256 MiB file. Plain SVG has the same file limit, and the ordinary importer reads up to 32 MiB. On a large drawing you may see **Sizing data**, **Sizing tiles** or **Sizing art** before writing starts. Tap **Stop** to cancel. If editable SVG is unavailable, try a copy without history for continued editing or Plain SVG for visual exchange. Test a saved copy before deleting the original.
 
 If **Stroke full** appears, lift to finish the current line before drawing more. If **Drawing nearly full** appears, open Files and save a copy without history. The app opens the new copy. Confirm the artwork is intact and check Files for remaining space before continuing. **Edit too large** means the latest operation was skipped. The previous artwork and redo history remain available. If saving is busy, wait for earlier edits to finish and retry. A disk-full or unsaved warning is different. Keep the window open and export the current artwork to storage with space available.
 
