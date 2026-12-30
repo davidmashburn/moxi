@@ -55,6 +55,76 @@ def check_tiles() raises:
     assert not sink.count
 
 
+def check_updates() raises:
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,4*TILE_BYTES)
+    var sink = Samples(0,0)
+    assert plane.needs_repaint()
+    assert not plane.visit_updates(sink,0,0,128,128)
+    plane.presented()
+    assert not plane.needs_repaint()
+    plane.begin()
+    plane.put(0,0,0x010000FF)
+    plane.put(64,0,0x020000FF)
+    plane.put(0,0,0x040000FF)
+    assert plane.needs_repaint()
+    for _ in range(2):
+        sink = Samples(0,0)
+        assert plane.visit_updates(sink,0,0,128,128)
+        assert sink.count == 2 and sink.total == 6
+    plane.presented()
+    plane.put(64,0,0x080000FF)
+    assert plane.commit()
+    sink = Samples(0,0)
+    assert plane.visit_updates(sink,0,0,64,128)
+    assert not sink.count
+    assert plane.visit_updates(sink,0,0,128,128)
+    assert sink.count == 1 and sink.total == 8
+    plane.presented()
+    assert plane.undo()
+    sink = Samples(0,0)
+    assert plane.visit_updates(sink,0,0,128,128)
+    assert sink.count == 2 and sink.total == 0
+    plane.presented()
+    assert plane.redo()
+    sink = Samples(0,0)
+    assert plane.visit_updates(sink,0,0,128,128)
+    assert sink.count == 2 and sink.total == 12
+    plane.presented()
+    plane.begin()
+    plane.put(0,0,0xFF0000FF)
+    plane.put(0,64,0xFF0000FF)
+    plane.presented()
+    plane.cancel()
+    sink = Samples(0,0)
+    assert plane.visit_updates(sink,0,0,128,128)
+    assert sink.count == 2 and sink.total == 4
+    plane.presented()
+    for i in range(4):
+        plane.begin()
+        plane.put(i*64,64,0xFF0000FF)
+        plane.cancel()
+    plane.begin()
+    plane.put(0,64,0xFF0000FF)
+    plane.cancel()
+    assert plane.tracks_updates()
+    plane.begin()
+    plane.put(256,64,0xFF0000FF)
+    plane.cancel()
+    assert not plane.visit_updates(sink,0,0,128,128)
+    sink = Samples(0,0)
+    plane.visit_tiles(sink,0,0,128,128)
+    assert sink.count == 2 and sink.total == 12
+    plane.presented()
+    assert not plane.needs_repaint()
+    assert plane.undo()
+    plane.begin()
+    plane.put(64,0,0x020000FF)
+    assert plane.commit() and not plane.can_redo()
+    sink = Samples(0,0)
+    assert plane.visit_updates(sink,0,0,128,128)
+    assert sink.count == 2 and sink.total == 2
+
+
 def check_sparse() raises:
     var plane = PixelPlane(MAX_SIDE, MAX_SIDE, 4*TILE_BYTES)
     assert plane.payload_bytes() == 0 and not plane.tile_count()
@@ -225,6 +295,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_updates()
     check_tiles()
     check_sparse()
     check_limits()

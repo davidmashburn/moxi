@@ -69,6 +69,9 @@ struct PixelPlane(Movable):
     var _coverage: Dict[Int, List[UInt8]]
     var _editing: Bool
     var _alpha_locked: Bool
+    var _tracking: Bool
+    var _dirty: Dict[Int,Bool]
+    var _last_dirty: Int
     var _history: List[List[_Change]]
     var _cursor: Int
 
@@ -84,6 +87,9 @@ struct PixelPlane(Movable):
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
         self._coverage = Dict[Int, List[UInt8]]()
+        self._tracking = False
+        self._dirty = Dict[Int,Bool]()
+        self._last_dirty = -1
         self._alpha_locked = False
         self._editing = False
         self._history = List[List[_Change]]()
@@ -121,6 +127,9 @@ struct PixelPlane(Movable):
         self._alpha_locked = alpha_locked
 
     def cancel(mut self):
+        if self._tracking:
+            for i in range(len(self._pending)):
+                self._changed(self._pending[i].key)
         self._buffers -= len(self._pending)
         self._pending = List[_Change]()
         self._index = Dict[Int, Int]()
@@ -148,6 +157,7 @@ struct PixelPlane(Movable):
             if self.sample(x,y,False) == rgba:
                 return
             i = self._allocate(key)
+        self._changed(key)
         self._pending[i].rows |= UInt64(1) << UInt64(y % TILE_SIDE)
         ref dest = self._pending[i].data
         _store(dest,offset,rgba)
@@ -201,6 +211,7 @@ struct PixelPlane(Movable):
                 return
             if i < 0:
                 i = self._allocate(key)
+        self._changed(key)
         self._pending[i].rows |= UInt64(1) << UInt64(y % TILE_SIDE)
         ref dest = self._pending[i].data
         for j in range(n):
@@ -259,11 +270,13 @@ struct PixelPlane(Movable):
             result |= ((a*front+b*back+total//2)//total) << shift
         self.put(x,y,result)
 
-    def _exchange(mut self, mut changes: List[_Change]):
+    def _exchange(mut self, mut changes: List[_Change], from_preview: Bool = False):
         # The alternate version is the entire undo/redo payload. Move the
         # allocation in either direction without copying any samples.
         for i in range(len(changes)):
             ref change = changes[i]
+            if not from_preview:
+                self._changed(change.key)
             var old = self._tiles.pop(change.key,List[UInt8]())
             swap(old,change.data)
             if len(old):
@@ -305,7 +318,7 @@ struct PixelPlane(Movable):
         if not len(changes):
             return False
         self.discard_redo()
-        self._exchange(changes)
+        self._exchange(changes,from_preview=True)
         self._history.append(changes^)
         self._cursor += 1
         return True
@@ -340,6 +353,61 @@ struct PixelPlane(Movable):
         var x = (key % _STRIDE) * TILE_SIDE
         var y = (key // _STRIDE) * TILE_SIDE
         return TileBounds(x,y,min(x+TILE_SIDE,self.width),min(y+TILE_SIDE,self.height))
+
+    def tracks_updates(self) -> Bool:
+        return self._tracking
+
+    def needs_repaint(self) -> Bool:
+        """True until the single retained preview has caught up."""
+        return not self._tracking or len(self._dirty) != 0
+
+    def presented(mut self):
+        """Acknowledge a successful full draw or update for this viewport."""
+        self._tracking = True
+        self._last_dirty = -1
+        if len(self._dirty):
+            self._dirty = Dict[Int,Bool]()
+
+    def _changed(mut self, key: Int):
+        # Nothing to track during decode, replay, or before the first draw.
+        if not self._tracking or key == self._last_dirty:
+            return
+        # A long series of edits without a frame must not grow a second
+        # unbounded directory. The next presentation can rebuild instead.
+        if len(self._dirty) >= min(4096,self._limit//TILE_BYTES) and key not in self._dirty:
+            self._tracking = False
+            self._dirty = Dict[Int,Bool]()
+            return
+        self._dirty[key] = True
+        self._last_dirty = key
+
+    def visit_updates[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
+                                        right: Float64, bottom: Float64) raises -> Bool:
+        """Replace whole changed tiles, including clears, in a fixed viewport.
+
+        A false result requires a full redraw onto an empty target. Keep
+        damage until presented() so a refused update is safe to retry.
+        """
+        if not self._tracking:
+            return False
+        if not (left < right and top < bottom):
+            return True
+        var blank = List[UInt8]()
+        for key in self._dirty.keys():
+            var box = self._bounds(key)
+            if not (Float64(box.x) < right and Float64(box.y) < bottom
+                    and Float64(box.right) > left and Float64(box.bottom) > top):
+                continue
+            var i = self._index.get(key,-1)
+            if i >= 0:
+                sink.tile(box,self._pending[i].data)
+            elif key in self._tiles:
+                sink.tile(box,self._tiles[key])
+            else:
+                if not len(blank):
+                    blank = List[UInt8](length=TILE_BYTES,fill=0)
+                sink.tile(box,blank)
+        return True
 
     def visit_tiles[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
                                       right: Float64, bottom: Float64, preview: Bool = True) raises:
