@@ -280,11 +280,10 @@ comptime APPEND_MARK = 0
 comptime EDIT_POINT = -1
 comptime EDIT_LAYER = -2
 comptime MOVE_MARKS = -3
-# Draw behind reserves a separate range for up to eight mirrored pairs.
-# The smaller interior insertion and bucket bounds remain unchanged.
+# Bottom-of-layer and interior underpainting both fit a full bucket.
+# These are in-memory tags. The journal stores placement and size separately.
 comptime BEHIND_GROUP = -32
-comptime MAX_UNDERPAINT = 16
-comptime BEHIND_IMAGES = 8
+comptime MAX_UNDERPAINT = 64
 comptime EDIT_CLIP = -26
 comptime MAX_CLIP_KNOTS = 1024
 comptime CLIP_HISTORY_KNOTS = 65536
@@ -304,7 +303,7 @@ comptime EDIT_KNOT = -4
 comptime SPLIT_SEGMENT = -5
 comptime RECOLOR_MARKS = -6
 # Grouped appends use a disjoint negative range. Positive counts are erasures.
-comptime APPEND_GROUP = -64
+comptime APPEND_GROUP = BEHIND_GROUP-MAX_UNDERPAINT
 comptime CURVE_TOLERANCE = 0.05
 comptime MAX_PATH_KNOTS = 4096
 comptime MAX_PATH_SAMPLES = 32768
@@ -313,12 +312,12 @@ comptime MAX_LAYERS = 64
 # Leave editing headroom on a million-object page. File byte limits apply separately.
 comptime MAX_DRAWING_MARKS = 1 << 20
 # A tail append uses at most MAX_DRAWING_MARKS negative codes. Below
-# them pack the insertion position and one-to-eight added marks in one Int.
+# them pack the insertion position and group size in one Int.
 comptime INSERT_GROUP = APPEND_GROUP-MAX_DRAWING_MARKS
 # A brush replaces one visible guide with up to 256 expanded marks.
 # As with Draw Behind, the recorded position is local to its layer.
 comptime BRUSH_MARKS = 256
-comptime BRUSH_GROUP = INSERT_GROUP-MAX_DRAWING_MARKS*BEHIND_IMAGES
+comptime BRUSH_GROUP = INSERT_GROUP-MAX_DRAWING_MARKS*MAX_UNDERPAINT
 comptime VISIBILITY_BUDGET = 32*1024*1024
 
 
@@ -368,7 +367,7 @@ struct LayerOrder(ImplicitlyCopyable):
 
 
 def _appended(count: Int) -> Bool:
-    return count == APPEND_MARK or count < APPEND_GROUP or BEHIND_GROUP-MAX_UNDERPAINT <= count < BEHIND_GROUP
+    return count == APPEND_MARK or count < BEHIND_GROUP
 
 
 def _group_position(count: Int) -> Tuple[Int,Int]:
@@ -378,7 +377,7 @@ def _group_position(count: Int) -> Tuple[Int,Int]:
         return (1+code//BRUSH_MARKS,1+code%BRUSH_MARKS)
     if count < INSERT_GROUP:
         var code = INSERT_GROUP-count-1
-        return (1+code//BEHIND_IMAGES,1+code%BEHIND_IMAGES)
+        return (1+code//MAX_UNDERPAINT,1+code%MAX_UNDERPAINT)
     if count < APPEND_GROUP:
         return (-1,APPEND_GROUP-count)
     if count == APPEND_MARK:
@@ -1451,13 +1450,13 @@ struct Studio(Movable):
             ref guide = self.marks[self.layers[layer].slots[first-1]]
             if guide.hidden or (guide.curve >= 0 and self.curves[Int(guide.curve)].compound()):
                 raise Error("Expected a visible single contour")
-        elif behind and (n > (BEHIND_IMAGES if first else MAX_UNDERPAINT) or end-first > STACK_LIMIT):
+        elif behind and (n > MAX_UNDERPAINT or end-first > STACK_LIMIT):
             raise Error("Move fewer objects for Draw Behind")
         var operation = (BEHIND_GROUP if behind else APPEND_GROUP)-n
         if replace_guide:
             operation = BRUSH_GROUP-(first-1)*BRUSH_MARKS-n
         elif first:
-            operation = INSERT_GROUP-(first-1)*BEHIND_IMAGES-n
+            operation = INSERT_GROUP-(first-1)*MAX_UNDERPAINT-n
         self._record(operation)
         if replace_guide:
             var slot = self.layers[layer].slots[first-1]

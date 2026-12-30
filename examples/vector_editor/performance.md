@@ -310,6 +310,18 @@ These are nine local Apple M4 runs with browser tests active. The clock resolves
 
 In a second set of nine runs, each process alternated between two colors 100 times with **Same** enabled. A tap inside one pane replaced all eight pending fills in a median 17.01 µs per tap across the nine averages (12.13–19.76 µs). This includes choosing the color and handling press and release. Matching compares only the preview's 64 color slots. The final journal payload matched the original byte for byte. In the middle-layer browser test, saving, recalling and clearing a swatch and replacing the matching color twice submitted zero grid paths after warmup.
 
+The full-grid check sweeps all eight rows with two samples per row. Each successive preview rebuilds eight more paths, for 288 paths across the eight updates. **Same** then changes all 64 fills on every tap. On the same Mac with a million earlier marks, nine optimized processes gave these results.
+
+| Operation | Median µs | Range µs |
+| --- | ---: | ---: |
+| Sweep all eight rows including preview construction | 643 | 456–1,046 |
+| Replace all 64 colors, average of 100 taps per process | 115.67 | 81.47–2,220.26 |
+| Encode one 8,650-byte insertion | 99 | 59–550 |
+| Install 64 fills below the grid | 21 | 12–49 |
+| Undo the group | 12 | 10–14 |
+
+These are elapsed times for the portable model. They exclude rendering and writing the journal. The slowest process averaged over two milliseconds for a replacement, with no attribution for the outlier. Earlier versions accepted at most eight interior fills or sixteen bottom insertions per journal command. The payload still uses the same count and placement fields. The new limits change the in-memory undo tags, which stay out of the file.
+
 ### Previewing an insertion in a middle layer
 
 Bucket, brush replacement, single-path edits and short Palette previews keep the drawing order under layer opacity and blending. Four ranges surround the edit. Two sit above and below the active layer. Within that layer one precedes the edit and the other follows it. If the shortest range has at most 16 positions, the renderer draws it directly. Otherwise Ink asks the host for a fourth image. Without it the renderer progressively rebuilds the edited layer when the proposal changes. The outer images stay reusable. Switching between a whole layer and a suffix discards any partial count for the old range.

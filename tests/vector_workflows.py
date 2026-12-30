@@ -1653,7 +1653,7 @@ def exercise(page, args):
             }
         }""",stop)
         if stop == "pointercancel":
-            expect(page.get_by_text("Bucket · 1 / 8",exact=True)).to_be_visible()
+            expect(page.get_by_text("Bucket · 1 / 3",exact=True)).to_be_visible()
             expect_red((620,330,245,255))
     expect_red((620,330,51,53),(245,320,209,211),(350,320,245,255))
     capture("bucket-preview")
@@ -1678,7 +1678,7 @@ def exercise(page, args):
     page.mouse.down()
     page.mouse.move(840,320)
     expect_red((245,320,209,211),(350,320,209,211),(620,320,209,211),(510,320,31,33))
-    expect(page.get_by_text("Bucket · 3 / 8",exact=True)).to_be_visible()
+    expect(page.get_by_text("Bucket · 3 / 3",exact=True)).to_be_visible()
     for label in ("Apply","Remove","Reset","Blue"):
         expect(button(label)).to_be_disabled()
     capture("bucket-sweep-preview")
@@ -1784,23 +1784,69 @@ def exercise(page, args):
     assert export() == matched
     print("Passed saved Bucket paints, stale slot, Same, removal, multiple colors and recovery")
 
-    # Keep a previous tap if the next sweep would overflow the preview.
+    # Two samples can cross nine panes, including a previously blue one.
     load(line_art(["M150 120H870","M150 490H870"]+[f"M{200+i*65} 80V540" for i in range(10)]))
+    original = export()
     click("Edit","Box","Select all","Bucket","Blue")
     page.mouse.click(240,310)
     click("Red")
-    drag(180,310,815,310)
-    expect(page.get_by_text("Up to eight areas",exact=True)).to_be_visible()
-    expect_red((240,310,51,53),(300,310,245,255),(740,310,245,255))
-    drag(268,310,700,310)
-    expect(page.get_by_text("Bucket · 8 / 8",exact=True)).to_be_visible()
+    page.mouse.move(180,310)
+    page.mouse.down()
+    page.mouse.move(815,310)
+    page.mouse.up()
+    expect(page.get_by_text("Bucket · 9 / 9",exact=True)).to_be_visible()
+    expect_red(*[(230+65*i,310,209,211) for i in range(9)])
     click("Cancel")
+    assert export() == original
+
+    # Sweep every row of the largest supported grid. The last pane must
+    # participate in Same, clearing, refilling and both forms of recovery.
+    load(line_art([f"M200 {100+i*48}H808" for i in range(9)] +
+                  [f"M{200+i*76} 100V484" for i in range(9)]))
+    original = export()
+    click("Edit","Box","Select all","Bucket","Red")
+    centers = [(238+76*x,180+48*y) for y in range(8) for x in range(8)]
+    for row in range(8):
+        y = centers[row*8][1]
+        page.mouse.move(170,y)
+        page.mouse.down()
+        page.mouse.move(840,y)
+        page.mouse.up()
+        expect(page.get_by_text(f"Bucket · {(row+1)*8} / 64",exact=True)).to_be_visible()
+    expect_red(*[(x,y,209,211) for x,y in centers])
+    click("Blue","Same")
+    page.mouse.click(*centers[0])
+    expect_red(*[(x,y,51,53) for x,y in centers])
+    click("Same","Remove")
+    page.mouse.click(*centers[-1])
+    expect_red((*centers[-1],245,255),(*centers[-2],51,53))
+    click("Gold")
+    page.mouse.click(*centers[-1])
+    expect(page.get_by_text("Bucket · 64 / 64",exact=True)).to_be_visible()
+    expect_red((*centers[-1],229,231))
+    capture("bucket-full-preview")
+    click("Apply")
+    filled = export("bucket-full")
+    assert len(paths(filled)) == 82 and paths(filled)[64:] == paths(original)
+    assert len(set(paths(filled)[:64])) == 64
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == filled
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    load(export(title=EDITABLE))
+    assert export() == filled
+    print("Passed nine-pane sweep, 64 fills, Same, removal, stacking, single undo and both reopen paths")
+
     load(line_art(lines))
     page.set_viewport_size(dict(width=320,height=680))
     expect(page.locator("canvas")).to_have_attribute("width","320")
     click("Edit","Box","All","Bucket","Red")
     drag(50,340,270,340)
-    expect(page.get_by_text("Bucket · 3 / 8",exact=True)).to_be_visible()
+    expect(page.get_by_text("Bucket · 3 / 3",exact=True)).to_be_visible()
     for name in ("Colors","Same","Gaps off","Remove","Bucket color","Apply"):
         expect(button(name)).to_be_in_viewport()
         assert button(name).bounding_box()["width"] >= 44
@@ -1814,7 +1860,7 @@ def exercise(page, args):
     page.set_viewport_size(dict(width=1024,height=768))
     expect(page.locator("canvas")).to_have_attribute("width","1024")
     assert len(paths(export())) == 9
-    print("Passed bucket capacity rollback, retry and compact sweep")
+    print("Passed compact Bucket sweep and color library")
 
     # Bridge a five-unit gap in screen space. Lock the threshold until Reset.
     for zoom in (1,2):

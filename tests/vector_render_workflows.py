@@ -222,6 +222,11 @@ def references():
         "knife-freehand": ('<polygon fill="#1c8875" points="217.777777777778,260 350,120 482.222222222222,260 390,260 350,290 310,260"/>'
                            '<polygon fill="#1c8875" points="482.222222222222,260 520,300 350,390 180,300 217.777777777778,260 310,260 350,290 390,260"/>'
                            + ART[1]+ART[2]),
+        "bucket-full": ('<rect fill="#3463d8" x="200" y="100" width="608" height="384"/>'
+                        '<rect fill="#e69d23" x="732" y="436" width="76" height="48"/>'
+                        '<g fill="none" stroke="#202332" stroke-width="8" stroke-linecap="round">' +
+                        ''.join(f'<path d="M200 {y}h608"/>' for y in range(100,485,48)) +
+                        ''.join(f'<path d="M{x} 100v384"/>' for x in range(200,809,76)) + '</g>'),
         "bucket-same": ('<rect fill="#8649a2" x="200" y="120" width="620" height="370"/>' +
                         ''.join(f'<path fill="none" stroke="#202332" stroke-width="8" stroke-linecap="round" '
                                 f'stroke-linejoin="round" d="{d}"/>' for d in

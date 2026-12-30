@@ -142,13 +142,15 @@ def check_gesture(book: Studio, slots: List[Int]) raises:
     assert len(w.tool.batch.marks) == 4
     assert w.sample(InkSample(5,131,215),True,False,True,True)
     assert not w.active and not w.prior and len(w.tool.batch.marks) == 1
-    # Cross all nine panes. Reaching the ninth restores the red tap.
+    # Cross all nine panes, then cancel to restore the red tap.
     assert not w.sample(InkSample(6,105,205),True,True,False,False)
     for p in [InkSample(6,125,205),InkSample(6,125,215),InkSample(6,105,215),
               InkSample(6,105,225),InkSample(6,115,225)]:
         assert w.sample(p,True,False,False,False)
     assert len(w.tool.batch.marks) == 8 and w.active
     assert w.sample(InkSample(6,125,225),True,False,False,False)
+    assert w.active and len(w.tool.batch.marks) == 9
+    assert w.sample(InkSample(6,125,225),True,False,True,True)
     assert not w.active and not w.prior and len(w.tool.batch.marks) == 1
     assert not w.sample(InkSample(6,105,205),True,False,True,False)
     assert w.tool.colors[first] == RED
@@ -182,6 +184,60 @@ def check_gesture(book: Studio, slots: List[Int]) raises:
     assert w.sample(InkSample(10,105,205),True,False,True,False)
     for i in range(len(saved)):
         assert w.tool.colors[i] == (BLUE if saved[i] else 0)
+
+
+def check_full_history(mut batch: Studio) raises:
+    # The last bottom-insertion tag sits next to the first tail append.
+    # Insert into a layer interleaved with another one, then branch.
+    var book = Studio()
+    book.layers.append(Layer(LayerStyle(True,False,100)))
+    for i in range(4):
+        book.append_mark(Mark([InkVertex(2,3,1)],0x202300FF+UInt32(i)*256,i%2))
+    for first in range(2):
+        var data = replica.encode(batch,0,True,first)
+        var short = data.copy()
+        _ = short.pop()
+        var refused = False
+        try:
+            replica.decode(book,short,True)
+        except:
+            refused = True
+        assert refused and len(book.marks) == 4
+        replica.decode(book,data,True)
+        assert not book.can_redo()
+        for _ in range(2):
+            assert len(book.marks) == 68 and len(book.curves) == 64
+            assert book.marks[1].color == 0x202301FF and book.marks[3].color == 0x202303FF
+            for i in range(64):
+                var slot = book.layers[0].slots[first+i]
+                assert book.marks[slot].filled and Int(book.marks[slot].curve) == i
+            assert book.marks[book.layers[0].slots[65]].color == 0x202302FF
+            book.undo()
+            assert len(book.marks) == 4 and len(book.curves) == 64 and book.can_redo()
+            for i in range(4):
+                assert book.marks[i].color == 0x202300FF+UInt32(i)*256
+            book.redo()
+        book.undo()
+    var empty = Studio()
+    replica.decode(empty,replica.encode(batch,0,True),True)
+    assert len(empty.marks) == 64 and empty.marks[63].filled
+    empty.undo()
+    assert not len(empty.marks) and empty.can_redo()
+    empty.redo()
+    assert len(empty.marks) == 64 and empty.marks[63].filled
+    batch.append_mark(Mark([InkVertex(2,3,1)],0x202304FF))
+    for first in range(2):
+        var excess = replica.encode(batch,0,True,first)
+        var refused = False
+        try:
+            replica.decode(book,excess,True)
+        except:
+            refused = True
+        assert refused and len(book.marks) == 4 and book.can_redo()
+    replica.decode(book,replica.encode(batch,0))
+    assert len(book.marks) == 69 and not book.can_redo() and not book.marks[0].filled
+    book.undo()
+    assert len(book.marks) == 4 and len(book.curves) == 64 and book.can_redo()
 
 
 def time_sweep() raises:
@@ -254,6 +310,51 @@ def time_sweep() raises:
     print(n,"older marks, 8 of 64 cells, ns: graph",graph,"query",query,"first preview",build,
           "repeat",repeat,"lift",release,"replace",replace,"publish",publish,"bytes",len(payload))
 
+    book.undo()
+    var full = BucketPanel(book,slots,1)
+    t = perf_counter_ns()
+    for row in range(8):
+        var y = 5+Float64(row)*10
+        assert not full.sample(InkSample(3,-1,y),True,True,False,False)
+        assert full.sample(InkSample(3,81,y),True,False,True,False)
+        assert len(full.tool.batch.marks) == 8*(row+1)
+    var rows = perf_counter_ns()-t
+    assert full.tool.colors[63] == original
+    full.same = True
+    t = perf_counter_ns()
+    for i in range(100):
+        full.choose(0xD24E39FF if i%2 == 0 else original)
+        assert not full.sample(tap,True,True,False,False)
+        assert full.sample(tap,True,False,True,False)
+        assert full.tool.colors[63] == full.color
+    var all_same = (perf_counter_ns()-t)//100
+    t = perf_counter_ns()
+    var data = replica.encode(full.tool.batch,0,True,full.tool.first)
+    var encoded = perf_counter_ns()-t
+    var test_batch = Studio()
+    replica.decode(test_batch,replica.encode(full.tool.batch,0))
+    var stage = Studio()
+    swap(stage,full.tool.batch)
+    t = perf_counter_ns()
+    book.append_group(stage^,0,True,n)
+    var applied = perf_counter_ns()-t
+    assert len(book.marks) == n+82 and book.marks[n-1].color == 0x111111FF
+    for i in range(64):
+        assert book.marks[n+i].filled and book.marks[n+i].color == original
+    assert not book.marks[n+64].filled
+    t = perf_counter_ns()
+    book.undo()
+    var undone = perf_counter_ns()-t
+    assert len(book.marks) == n+18 and not book.marks[n].filled
+    book.redo()
+    assert len(book.marks) == n+82 and book.marks[n+63].filled
+    book.undo()
+    replica.decode(book,data,True)
+    assert len(book.marks) == n+82 and book.marks[n+63].filled and not book.can_redo()
+    print(n,"older marks, 64 cells, ns: rows",rows,"replace",all_same,"encode",encoded,
+          "publish",applied,"undo",undone,"bytes",len(data))
+    check_full_history(test_batch)
+
 
 def main() raises:
     grid_crossings()
@@ -324,12 +425,8 @@ def main() raises:
     assert not bucket.paint(1,1,0x223344FF)
     for i in range(8):
         assert bucket.paint(105+Float64(i%3)*10,205+Float64(i//3)*10,0x556677FF)
-    refused = False
-    try:
-        _ = bucket.paint(125,225,0x112233FF)
-    except:
-        refused = True
-    assert refused and len(bucket.batch.marks) == 8
+    assert bucket.paint(125,225,0x112233FF)
+    assert len(bucket.batch.marks) == 9
     assert bucket.paint(105,205,0)
     assert bucket.paint(125,225,0x112233FF)
     assert bucket.paint(125,225,0xD24E39FF)

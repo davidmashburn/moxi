@@ -98,7 +98,7 @@ struct BucketPanel(Movable):
             else:
                 self.title = String("Tap or sweep · ",len(self.tool.colors)," area" if len(self.tool.colors)==1 else " areas")
         else:
-            self.title = String("Bucket · ",n," / 8")
+            self.title = String("Bucket · ",n," / ",len(self.tool.colors))
 
     def restore(mut self) -> Bool:
         self.active = False

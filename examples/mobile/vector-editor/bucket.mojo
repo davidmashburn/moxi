@@ -1,7 +1,7 @@
 """Color selected line art without modifying the strokes that define it."""
 from moxi_vector.cells import Boundaries, Cells
-from moxi_vector.faces import Faces
-from moxi_vector.studio import Studio, BEHIND_IMAGES, RGB_MASK
+from moxi_vector.faces import Faces, MAX_FACES
+from moxi_vector.studio import Studio, MAX_UNDERPAINT, RGB_MASK
 from moxi_vector.visibility import paint_position
 from moxi_vector.stacking import STACK_LIMIT
 from moxi_vector.cell_fit import BoundaryFit
@@ -112,14 +112,10 @@ struct Bucket(Movable):
         if not changed:
             return False
         var colors = self.colors.copy()
-        var count = 0
+        comptime assert MAX_FACES <= MAX_UNDERPAINT
         for i in range(len(colors)):
             if mask & Faces.bit(i):
                 colors[i] = color
-            if colors[i]:
-                count += 1
-        if count > BEHIND_IMAGES:
-            raise Error("Up to eight areas")
         var batch = Studio()
         for i in range(len(colors)):
             if colors[i]:
