@@ -90,7 +90,8 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
     var _dispatch_guard: _DispatchGuard
     var _event_recording: Bool
     var _event_finishes_edit: Bool
-    var _excluded_before: Optional[Self.Model]
+    var _interleaved_before: Optional[Self.Model]
+    var _interleaved_label: String
 
     def __init__(
         out self,
@@ -108,7 +109,8 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
         self._dispatch_guard = _DispatchGuard()
         self._event_recording = False
         self._event_finishes_edit = False
-        self._excluded_before = None
+        self._interleaved_before = None
+        self._interleaved_label = ""
 
     @staticmethod
     def configured[Options: HistoryConfiguration]() -> Self:
@@ -233,10 +235,17 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
                 and (self._touch == is_touch or kind == POINTER_CANCEL_KIND)
             )
         )
+        if self._pointer and is_discrete and kind != CLICK_KIND:
+            # Only a real edit should split the drag. Keep the pointer so
+            # later movement can start a fresh segment after that edit.
+            self._event_recording = True
+            self._interleaved_before = Optional(model)
+            self._interleaved_label = "Edit"
+            return False
+
         var finalized = False
         if self._pointer and (
             kind == WINDOW_RESIZED_KIND
-            or (is_discrete and kind != CLICK_KIND)
             or (starts_pointer and matches_pointer)
         ):
             finalized = self.finish_gesture(model)
@@ -258,25 +267,39 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
             var default_label = "Pointer gesture" if self._pointer else "Edit"
             self._history._begin(model, default_label)
         elif not self._event_recording and self._history.is_editing():
-            self._excluded_before = Optional(model)
+            self._interleaved_before = Optional(model)
         return finalized
 
     def label_event(mut self, label: String):
         """Set a nonempty label on the edit currently capturing input."""
         if self._event_recording and label:
-            self._history._label = label
+            if self._interleaved_before:
+                self._interleaved_label = label
+            else:
+                self._history._label = label
 
     def _is_recording_event(self) -> Bool:
         return self._event_recording
 
     def after_event(mut self, model: Self.Model) -> Bool:
         """Record a changed discrete edit or finish a completed gesture."""
-        if self._excluded_before:
-            if model != self._excluded_before.value():
+        if self._interleaved_before and self._event_recording:
+            self._event_recording = False
+            var before = self._interleaved_before.value()
+            self._interleaved_before = None
+            if model == before:
+                return False
+            if self._history.is_editing():
+                _ = self._history._commit(before)
+            self._history._begin(before, self._interleaved_label)
+            return self._history._commit(model)
+
+        if self._interleaved_before:
+            if model != self._interleaved_before.value():
                 # A full snapshot cannot separate this background mutation
                 # from a gesture in progress. Resume from the new baseline.
                 self._history._finish_edit()
-            self._excluded_before = None
+            self._interleaved_before = None
 
         var finishes_edit = self._event_finishes_edit
         self._event_recording = False
@@ -289,6 +312,11 @@ struct AutomaticHistory[Model: ImplicitlyCopyable & Equatable & Deinitable](
 
     def abort_event(mut self, mut model: Self.Model) raises:
         """Roll back capture after an exception from a custom handler."""
+        if self._event_recording and self._interleaved_before:
+            model = self._interleaved_before.value()
+            self._interleaved_before = None
+            self._event_recording = False
+            return
         if self._event_recording:
             self._pointer = None
             self._event_recording = False

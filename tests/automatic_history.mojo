@@ -38,6 +38,7 @@ from moxi import (
     Point,
     PointerEvent,
     Rect,
+    ScrollEvent,
     SemanticActionEvent,
     TaskEvent,
     TextInputEvent,
@@ -323,6 +324,34 @@ def check_gestures_and_explicit_edits() raises:
     )
 
 
+def check_interrupted_drag(interruption: Event, edits: Bool) raises:
+    var app = App(Document(), Rect(0, 0, 240, 160))
+    var point = Point(10, 150)
+    var drag = Event(PointerEvent(DRAG_UPDATE_KIND, point))
+    _ = app.dispatch(Event(ActionEvent(INCREMENT)))
+    _ = app.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, point)))
+    _ = app.dispatch(drag)
+    _ = app.dispatch(interruption)
+    _ = app.dispatch(drag)
+    _ = app.dispatch(drag)
+    _ = app.dispatch(Event(PointerEvent(POINTER_UP_KIND, point)))
+    if edits:
+        check(app.component.model == 15, "Both drag segments and text apply")
+        check(app.undo() and app.component.model == 13, "Undo resumed motion")
+        check(app.undo() and app.component.model == 12, "Undo just the text")
+        check(app.redo_branches()[0] == "Type text", "Keep the text label")
+    else:
+        check(app.component.model == 14, "Ignored input leaves motion intact")
+    check(app.undo() and app.component.model == 11, "Undo to the prior edit")
+    check(app.undo() and app.component.model == 10, "Keep earlier history")
+    check(app.redo() and app.redo(), "Replay the prior edit and drag")
+    if edits:
+        check(app.redo() and app.redo(), "Replay text and resumed motion")
+        check(app.component.model == 15, "Restore the full interrupted drag")
+    else:
+        check(app.component.model == 14, "One redo restores all motion")
+
+
 def check_no_op_preview() raises:
     var app = App(Document(), Rect(0, 0, 240, 160))
     _ = app.dispatch(Event(TextInputEvent("x")))
@@ -464,6 +493,30 @@ def check_raw_rollback() raises:
         "Failed custom dispatch preserves redo",
     )
 
+    var point = Point(10, 10)
+    _ = dispatch_with_history[RawEditor, Int](
+        editor, Event(PointerEvent(POINTER_DOWN_KIND, point)), RawEditor.on_event
+    )
+    aborted = False
+    try:
+        _ = dispatch_with_history[RawEditor, Int](
+            editor, Event(ActionEvent(NO_OP)), RawEditor.on_event
+        )
+    except:
+        aborted = True
+    check(
+        aborted and editor.model == 1 and editor.history.is_gesture_active(),
+        "A failed action rolls back only its own change during a drag",
+    )
+    _ = dispatch_with_history[RawEditor, Int](
+        editor, Event(PointerEvent(POINTER_UP_KIND, point)), RawEditor.on_event
+    )
+    check(editor.model == 2, "The release still reaches the handler")
+    check(
+        editor.history.undo(editor.model) and editor.model == 0,
+        "One undo covers the gesture across a failed action",
+    )
+
 
 def check_raw_reentry() raises:
     for action in [REENTER, REENTER_UNDO]:
@@ -566,6 +619,9 @@ def check_raw_collection_gesture() raises:
 def main() raises:
     check_commands_and_branches()
     check_gestures_and_explicit_edits()
+    check_interrupted_drag(Event(KeyEvent(KEY_Y)), False)
+    check_interrupted_drag(Event(ScrollEvent(Point(0, 1))), False)
+    check_interrupted_drag(Event(TextInputEvent("x")), True)
     check_no_op_preview()
     check_background_rebase()
     check_modes()
