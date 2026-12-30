@@ -378,6 +378,13 @@ struct PixelPlane(Movable):
             mask |= UInt64(sample != 0) << UInt64(x)
         return mask
 
+    def adopt_initial(mut self, budget: Int) raises:
+        """Transfer a finished, history-free plane into a new budget domain."""
+        if self._editing or len(self._history) or self.payload_bytes() > budget:
+            raise Error("Cannot adopt unfinished or oversized pixel layer")
+        self._limit = budget
+        self._edit_limit = budget
+
     def install_initial(mut self) raises:
         """Append disjoint, nonempty tiles to a history-free document prefix."""
         if not self._editing or len(self._history) or not len(self._pending):

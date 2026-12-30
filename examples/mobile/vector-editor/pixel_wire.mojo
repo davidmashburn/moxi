@@ -14,6 +14,8 @@ from ink_wire import MAX_RECORD_BYTES
 comptime CREATE = UInt8(85)
 comptime PATCH = UInt8(86)
 comptime SNAPSHOT = UInt8(89)
+comptime PLACE = UInt8(90)
+comptime PLACE_HEADER = 15
 comptime TILES_PER_BLOCK = 8
 comptime SRGB8_V1 = UInt8(1)
 comptime CREATE_BYTES = 11
@@ -110,10 +112,10 @@ def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
     return data^
 
 
-def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
+def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int = HEADER) raises:
     var values = List[UInt32](length=TILE_SIDE,fill=0)
     var seen = Dict[Int,Bool]()
-    var cursor = HEADER
+    var cursor = start
     for _ in range(count):
         if cursor+TILE_HEADER > len(data):
             raise Error("Missing pixel tile")
@@ -184,11 +186,47 @@ def load_snapshot(mut plane: PixelPlane, layer: Int, remaining: Int, data: List[
     return remaining-count
 
 
+def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
+    """One self-contained layer. Store pixels only, independent of source metadata."""
+    if not PLACE_HEADER <= limit <= MAX_RECORD_BYTES:
+        raise Error("Invalid image record limit")
+    var data = create(layer,plane.width,plane.height)
+    data[0] = PLACE
+    _put(data,UInt64(plane.tile_count()),4)
+    var colors = List[UInt32](length=TILE_SIDE,fill=0)
+    var keys = plane.stored_keys()
+    for key in keys:
+        if not _tile(plane,key,data,colors,limit,True):
+            raise Error("Empty image tile")
+    return data^
+
+
+def _read_image(mut book: Studio, data: List[UInt8], layer: Int) raises:
+    if len(data) < PLACE_HEADER or layer != len(book.layers) or layer >= MAX_LAYERS:
+        raise Error("Invalid image layer")
+    var count = Int(_unsigned(data,CREATE_BYTES,4))
+    var free = book.pixel_budget-book.pixel_bytes()
+    if not (0 <= count <= free//TILE_BYTES
+            and count <= (len(data)-PLACE_HEADER)//(TILE_HEADER+RUN_HEADER+4)):
+        raise Error("Invalid image tile count")
+    var plane = PixelPlane(Int(_unsigned(data,3,4)),Int(_unsigned(data,7,4)),free)
+    if count:
+        plane.begin()
+        _apply(plane,data,count,PLACE_HEADER)
+        plane.install_initial()
+    elif len(data) != PLACE_HEADER:
+        raise Error("Trailing image data")
+    book.place_pixels(plane^)
+
+
 def decode(mut book: Studio, data: List[UInt8]) raises:
     comptime assert TILE_SIDE == 64
     if not HEADER <= len(data) <= MAX_RECORD_BYTES or data[1] != SRGB8_V1:
         raise Error("Invalid pixel record")
     var layer = Int(data[2])
+    if data[0] == PLACE:
+        _read_image(book,data,layer)
+        return
     if data[0] == CREATE:
         if len(data) != CREATE_BYTES or layer != len(book.layers):
             raise Error("Invalid new pixel layer")

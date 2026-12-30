@@ -831,9 +831,15 @@ struct Studio(Movable):
         return total
 
     def add_pixel_layer(mut self, width: Int, height: Int) raises:
+        self.place_pixels(PixelPlane(width,height,self.pixel_budget))
+
+    def place_pixels(mut self, var plane: PixelPlane) raises:
+        """Adopt all source pixels as one undoable layer creation."""
         if self.active or self.pixel_target >= 0 or len(self.layers) >= MAX_LAYERS:
             raise Error("Cannot add a pixel layer")
-        var plane = PixelPlane(width,height,self.pixel_budget)
+        if plane.payload_bytes() > self.pixel_budget-self.pixel_bytes():
+            raise Error("Not enough memory for this image layer")
+        plane.adopt_initial(self.pixel_budget)
         self._record(ADD_PIXELS)
         self.planes.append(plane^)
         self._show_plane()

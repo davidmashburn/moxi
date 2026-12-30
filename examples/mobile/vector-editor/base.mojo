@@ -144,8 +144,7 @@ def stage_image(context: docs.DocumentTransfer) raises:
     var image = read_png(DrawingReader(context),studio.pixel_budget)
     var width = image.width
     var height = image.height
-    studio.add_pixel_layer(width,height)
-    studio.planes[0] = image^
+    studio.place_pixels(image^)
     var copy = CopyCursor()
     while not copy.advance(studio,Float64(width),Float64(height),context):
         pass

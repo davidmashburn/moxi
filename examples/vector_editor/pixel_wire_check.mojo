@@ -1,5 +1,5 @@
 """Replay mixed recovery and reject malformed spans before changing history."""
-from moxi.pixel_tiles import TILE_BYTES
+from moxi.pixel_tiles import PixelPlane, TILE_BYTES
 from moxi_vector.studio import Studio, LayerStyle
 from moxi_vector.ink import InkVertex
 from moxi_vector.archive import encode_archive
@@ -56,8 +56,69 @@ def check_edges() raises:
     assert not restored.planes[0].tile_count()
 
 
+def check_place() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,200,200))
+    var plane = PixelPlane(65,69,2*TILE_BYTES)
+    var empty = pixel_wire.place(plane,1)
+    plane.begin()
+    plane.put(0,0,0x12345600)
+    plane.put(64,68,0xFEDCBA80)
+    plane.install_initial()
+    var data = pixel_wire.place(plane,1)
+    var failed = False
+    try:
+        _ = pixel_wire.place(plane,1,len(data)-1)
+    except:
+        failed = True
+    assert failed
+    book.place_pixels(plane^)
+    assert book.cursor == 1 and book.current_layer == 1
+    book.undo()
+    assert not book.has_pixels() and book.can_redo()
+    for n in range(len(data)):
+        var short = List[UInt8]()
+        for j in range(n):
+            short.append(data[j])
+        refused(book,cold,short^)
+    var bad = data.copy()
+    bad.append(0)
+    refused(book,cold,bad^)
+    bad = data.copy()
+    bad[2] = 2
+    refused(book,cold,bad^)
+    bad = data.copy()
+    bad[11] = 1
+    refused(book,cold,bad^)
+    book.pixel_budget = 4*TILE_BYTES-1
+    refused(book,cold,data.copy())
+    book.redo()
+    assert book.planes[0].sample(64,68) == 0xFEDCBA80
+    book.undo()
+    book.pixel_budget = 4*TILE_BYTES
+    cold.apply(book,data^)
+    assert len(book.planes) == 1 and book.pixel_bytes() == 2*TILE_BYTES
+    assert book.planes[0].sample(0,0) == 0x12345600
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x89ABCDEF)
+    assert book.commit_pixels()
+    book.undo()
+    book.undo()
+    book.redo()
+    assert book.planes[0].sample(0,0) == 0x12345600
+    book.redo()
+    assert book.planes[0].sample(0,0) == 0x89ABCDEF
+    book.undo()
+    book.undo()
+    cold.apply(book,empty^)
+    assert not book.can_redo() and not book.pixel_bytes() and book.is_pixel(1)
+    assert book.planes[0].width == 65 and book.planes[0].height == 69
+
+
 def main() raises:
     var book = Studio()
+    check_place()
     check_edges()
     var cold = Recovery()
     var header = encode_archive(book,66,65)
