@@ -41,7 +41,7 @@ def block(delta, wave):
     bits = f"{n:04b}"
     if n:
         bits += format(delta if delta > 0 else delta+(1 << n)-1, f"0{n}b")
-    return bits+("011" if wave else "")+"00"
+    return bits+"011"*wave+"00"
 
 
 def packed(bits):
@@ -49,7 +49,7 @@ def packed(bits):
     return bytes(int(bits[i:i+8], 2) for i in range(0, len(bits), 8)).replace(b"\xff", b"\xff\0")
 
 
-def source(w, h, horizontal, vertical, count, restart):
+def source(w, h, horizontal, vertical, count, restart, color_detail=False):
     image = SOI+QUANT+frame(w, h, horizontal*16+vertical, count)+TABLES
     if restart:
         image += segment(0xdd, struct.pack(">H", restart))
@@ -71,16 +71,29 @@ def source(w, h, horizontal, vertical, count, restart):
                     previous[0] = dc
             if count == 3:
                 for c, dc in [(1, 24), (2, -10)]:
-                    bits += block(dc-previous[c], False)
+                    # Vary Cb across a row, Cr across a column. The first
+                    # two zigzag coefficients form orthogonal cosine waves.
+                    if color_detail:
+                        dc += (x//(8*horizontal) % 3 if c == 1 else y//(8*vertical))*3
+                    bits += block(dc-previous[c], c if color_detail else 0)
                     previous[c] = dc
     return image+packed(bits)+EOI
 
 
-def expected(w, h, count, o):
+def expected(w, h, count, o, horizontal=1, vertical=1):
+    def wave(i):
+        return math.sqrt(2)*math.cos((2*(i % 8)+1)*math.pi/16)
+
     def rgb(x, y):
         dc = ((x//8)*13+(y//8)*17) % 192-96
-        level = 128+dc+round(math.sqrt(2)*math.cos((2*(x % 8)+1)*math.pi/16))
-        channels = (level-14, level-1, level+43) if count == 3 else (level,)*3
+        level = 128+dc+round(wave(x))
+        channels = (level,)*3
+        if count == 3:
+            u, v = x//horizontal, y//vertical
+            cb = 24+(u//8 % 3)*3+round(wave(u))
+            cr = -10+(v//8)*3+round(wave(u)+wave(v))
+            channels = (level+round(1.402*cr), level-round(.344136*cb+.714136*cr),
+                        level+round(1.772*cb))
         return bytes(min(255, max(0, c)) for c in channels)+b"\xff"
 
     rows = [[rgb(x, y) for x in range(w)] for y in range(h)]
@@ -160,15 +173,70 @@ def profile_cases():
         yield SOI+icc.replace(b"rXYZ", name)+color, 0, 0, b""
 
 
+def frequencies():
+    """One block per frequency pair. Check all 63 AC basis images."""
+    # Walk alternating diagonals independently of the decoder's zigzag table.
+    order = []
+    for diagonal in range(15):
+        row = [(u, diagonal-u) for u in range(8) if 0 <= diagonal-u < 8]
+        order.extend(row if diagonal % 2 == 0 else reversed(row))
+
+    def weight(u, x):
+        return math.cos((2*x+1)*u*math.pi/16)/2 if u else math.sqrt(.125)
+
+    ac = b"\x10"+bytes(4)+bytes([18])+bytes(11)+bytes([0, 240]+[16*i+3 for i in range(16)])
+    bits = ""
+    pixels = bytearray(64*64*4)
+    for v in range(8):
+        for u in range(8):
+            pos = order.index((u, v))
+            amplitude = (7 if pos % 2 else -7) if pos else 0
+            bits += "0000"  # zero DC
+            if pos:
+                runs, skip = divmod(pos-1, 16)
+                bits += "00001"*runs+f"{2+skip:05b}"+("111" if amplitude > 0 else "000")
+            if pos != 63:
+                bits += "00000"
+            for y in range(8):
+                for x in range(8):
+                    level = 128+round(8*amplitude*weight(u, x)*weight(v, y))
+                    i = 4*((v*8+y)*64+u*8+x)
+                    pixels[i:i+4] = bytes([level]*3+[255])
+    data = SOI+QUANT+frame(64, 64, 17, 1)+segment(0xc4, DC+ac)+scan(1)+packed(bits)+EOI
+    return data, 64, 64, pixels
+
+
 def fixtures():
+    yield frequencies()
     yield from profile_cases()
     for a, b, count in [(2,2,3), (1,2,3), (2,1,3), (1,1,3), (1,1,1)]:
-        image = source(129, 67, a, b, count, 3)
+        image = source(129, 67, a, b, count, 3, color_detail=True)
         for orientation in range(1, 9):
             metadata = exif(orientation, "<" if orientation % 2 else ">")
-            yield SOI+metadata+image[2:], *expected(129, 67, count, orientation)
+            yield SOI+metadata+image[2:], *expected(129, 67, count, orientation, a, b)
     yield source(7, 5, 1, 1, 1, 0), *expected(7, 5, 1, 1)
     plain = source(8, 8, 1, 1, 1, 0)
+    # Exercise both sides of the eight-bit shortcut, including
+    # replacement of an existing table with a longer canonical code.
+    for length in (1, 7, 8, 9, 15, 16):
+        counts = bytes(length-1)+b"\x01"+bytes(16-length)
+        tables = segment(0xc4, b"\0"+counts+b"\0\x10"+counts+b"\0")
+        head = SOI+QUANT+frame(8, 8, 17, 1)+TABLES+tables+scan(1)
+        yield head+packed("0"*(2*length))+EOI, 8, 8, b"\x80\x80\x80\xff"*64
+        yield head+packed("0"*(2*length-1)+"1")+EOI, 0, 0, b""
+        yield head+packed("0"*(2*length))+b"\0"+EOI, 0, 0, b""
+    # The last bit of the EOB code (01) and seven pad bits form FF.
+    # Decode the stuffed zero before a restart and before a fill byte.
+    dc = b"\0"+bytes(4)+b"\x01"+bytes(11)+b"\x02"
+    ac = b"\x10\0\x02"+bytes(14)+b"\x01\0"
+    head = (SOI+QUANT+frame(16, 8, 17, 1)+segment(0xc4, dc+ac)
+            +segment(0xdd, b"\0\1")+scan(1))
+    unit = packed("00000"+"11"+"01")
+    assert unit == b"\x06\xff\0"
+    data = head+unit+b"\xff\xd0"+unit+b"\xff"+EOI
+    yield data, 16, 8, b"\x83\x83\x83\xff"*128
+    yield data.replace(unit, unit[:-1], 1), 0, 0, b""
+    yield data.replace(unit, b"\x06\xfe", 1), 0, 0, b""
     for cut in range(len(plain)):
         yield plain[:cut], 0, 0, b""
     for meta in [exif(0), exif(9), exif(1)*2, exif(1, color=65535),

@@ -113,11 +113,27 @@ struct Codes(Movable):
     var limit: List[Int]
     var bias: List[Int]
     var symbols: List[UInt8]
+    var prefix: List[UInt16]
 
     def __init__(out self):
         self.limit = List[Int](length=16,fill=0)
         self.bias = List[Int](length=16,fill=0)
         self.symbols = List[UInt8]()
+        self.prefix = List[UInt16]()
+
+    def prepare(mut self):
+        # Build only the final definitions at scan time. Each entry holds
+        # (length, symbol) or zero for a long or invalid prefix.
+        self.prefix = List[UInt16](length=256,fill=0)
+        var first = 0
+        for i in range(8):
+            var shift = 7-i
+            for code in range(first,self.limit[i]):
+                var symbol = self.symbols[code+self.bias[i]]
+                var entry = UInt16((i+1)*256+Int(symbol))
+                for p in range(code << shift,(code+1) << shift):
+                    self.prefix[p] = entry
+            first = self.limit[i]*2
 
     def build(mut self, data: List[UInt8], start: Int, ac: Bool) raises -> Int:
         if len(data)-start < 16:
@@ -222,6 +238,9 @@ struct Frame(Movable):
                 raise Error("Invalid JPEG scan tables")
             self.dc.append(dc)
             self.ac.append(ac)
+        for i in range(len(self.tables)):
+            if len(self.tables[i].symbols):
+                self.tables[i].prepare()
 
     def header[R: ImageSource](mut self, mut input: ImageStream[R], budget: Int) raises:
         if input.word() != 0xFFD8:
