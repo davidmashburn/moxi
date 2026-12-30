@@ -354,7 +354,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     _busy = YES;
     _imageBudget = [budget copy];
     _finishImage = [finish copy];
-    [self pickTypes:@[UTTypePNG]];
+    [self pickTypes:@[UTTypePNG, UTTypeJPEG]];
 }
 
 - (void)pickTypes:(NSArray<UTType *> *)types {
@@ -369,7 +369,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     if (_busy || !_owner || _owner.presentedViewController || (_log && !_log.canLeave)) return;
     _busy = YES;
     if (importing) {
-        [self pickTypes:@[UTTypeSVG, UTTypePNG]];
+        [self pickTypes:@[UTTypeSVG, UTTypePNG, UTTypeJPEG]];
         return;
     }
     [_library refreshWithCompletion:^(MoxiInkLibrarySnapshot *snapshot, NSError *error) {
@@ -412,7 +412,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
             dispatch_async(dispatch_get_main_queue(), ^{
                 BOOL added = finish(prepared, ok);
                 [self finishWithMessage:added ? nil :
-                    @"Cannot add image. Check PNG format, size and drawing space."];
+                    @"Cannot add image. Check PNG or JPEG format, size and drawing space."];
             });
         });
         return;

@@ -4,6 +4,7 @@ One interleaved YCbCr scan or one grayscale scan. A marker segment holds
 at most 65533 bytes. Never allocate image storage from an unchecked size.
 """
 from .image_stream import ImageSource, ImageStream, MAX_IMAGE_SIDE
+from .srgb_profile import is_srgb_profile
 from .pixel_tiles import TILE_BYTES, TILE_SIDE
 
 comptime _SOF = 0xC0
@@ -226,6 +227,7 @@ struct Frame(Movable):
         if input.word() != 0xFFD8:
             raise Error("Missing JPEG signature")
         var exif = False
+        var profile = False
         var adobe = False
         for _ in range(_MAX_SEGMENTS):
             var kind = marker(input)
@@ -241,6 +243,8 @@ struct Frame(Movable):
             if kind == _SOF:
                 self._frame(data,budget)
             elif kind == _SOS:
+                if profile and self.components != 3:
+                    raise Error("RGB profile on grayscale JPEG")
                 self._scan(data)
                 return
             elif kind == _DQT:
@@ -276,7 +280,11 @@ struct Frame(Movable):
                 self.orientation = _exif(data)
                 exif = True
             elif kind == _PROFILE and _matches(data,"ICC_PROFILE"):
-                raise Error("Embedded JPEG color profile requires conversion")
+                # One complete ICC profile in a single APP2 segment.
+                if (profile or n < 14 or data[11] or data[12] != 1 or data[13] != 1
+                        or not is_srgb_profile(data[14:])):
+                    raise Error("Unsupported JPEG color profile")
+                profile = True
             elif kind == _ADOBE and _matches(data,"Adobe"):
                 if adobe or n != 12 or data[11] != 1:
                     raise Error("Unsupported Adobe JPEG color transform")

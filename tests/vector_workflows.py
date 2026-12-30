@@ -66,7 +66,7 @@ def exercise(page, args):
     def load(art, status="Moxi Ink"):
         click(FILES)
         with page.expect_file_chooser() as chooser:
-            click("Open SVG / PNG")
+            click("Open artwork")
         with page.expect_navigation():
             chooser.value.set_files(dict(name="Fixture.svg",mimeType="image/svg+xml",buffer=art))
         expect(page.get_by_text(status,exact=True)).to_be_visible()
@@ -77,7 +77,7 @@ def exercise(page, args):
         with page.expect_download() as download:
             click(title)
         data = download.value.path().read_bytes()
-        expect(button("Open SVG / PNG")).to_be_hidden()
+        expect(button("Open artwork")).to_be_hidden()
         if args.evidence and name:
             (args.evidence / f"{name}.svg").write_bytes(data)
         return data
@@ -2470,7 +2470,7 @@ def exercise(page, args):
 
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG / PNG")
+        click("Open artwork")
     with page.expect_navigation():
         chooser.value.set_files(dict(name="Before image.svg",mimeType="image/svg+xml",buffer=PAIR))
     before_image = export()
@@ -2487,7 +2487,7 @@ def exercise(page, args):
 
     def place_png(data):
         with page.expect_file_chooser() as chooser:
-            click("+ PNG")
+            click("+ Image")
         chooser.value.set_files(dict(name="Placed.png",mimeType="image/png",buffer=data))
 
     click("Layers, layer 1")
@@ -2587,7 +2587,7 @@ def exercise(page, args):
 
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG / PNG")
+        click("Open artwork")
     with page.expect_navigation():
         chooser.value.set_files(dict(name="Bands.png",mimeType="image/png",buffer=image))
     expect(button("Pixel brush")).to_be_enabled()
@@ -2609,7 +2609,7 @@ def exercise(page, args):
     capture("png-open")
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG / PNG")
+        click("Open artwork")
     chooser.value.set_files(dict(name="Torn.png",mimeType="image/png",buffer=image[:-1]))
     expect(page.get_by_text("Cannot import this image.",exact=False)).to_be_visible()
     expect_red((180,320,32,32),(420,320,0,100))
@@ -3138,6 +3138,52 @@ def exercise(page, args):
         expect_red((255,240,low,high))
         click("Undo","Pixel brush")
     print("Passed blur and sharpen preview, compact controls, cancellation, undo and replay")
+
+    # A portrait JPEG rotated by Exif must fill the landscape page at 1:1.
+    import jpeg_fixtures as jpeg
+    portrait = jpeg.source(652,1024,2,2,3,7)
+    oriented = jpeg.SOI+jpeg.exif(6,">")+jpeg.profile()+portrait[2:]
+
+    def choose_jpeg(data, place=False):
+        if not place:
+            click(FILES)
+        with page.expect_file_chooser() as chooser:
+            click("+ Image" if place else "Open artwork")
+        assert "image/jpeg" in chooser.value.element.get_attribute("accept").split(",")
+        chooser.value.set_files(dict(name="Portrait.jpg",mimeType="image/jpeg",buffer=data))
+
+    load(PAIR)
+    prior = export()
+    click("Layers, layer 1")
+    choose_jpeg(oriented,True)
+    expect(button("Pixel brush")).to_be_enabled()
+    expect_red((180,240,183,183),(955,480,76,76))
+    click("Red")
+    drag(120,240,250,240)
+    expect_red((180,240,210,210))
+    reload()
+    expect_red((180,240,210,210),(955,480,76,76))
+    click("Undo")
+    expect_red((180,240,183,183))
+    click("Undo")
+    assert export() == prior
+    click("Layers, layer 1")
+    choose_jpeg(oriented[:-1],True)
+    expect(page.get_by_text("Could not add this image.",exact=False)).to_be_visible()
+    page.reload()
+    expect(button("Redo")).to_be_enabled()
+    assert export() == prior
+    with page.expect_navigation():
+        choose_jpeg(oriented)
+    expect(button("Pixel brush")).to_be_enabled()
+    expect(button("Undo")).to_be_disabled()
+    expect_red((180,240,183,183),(955,480,76,76))
+    capture("jpeg-open")
+    choose_jpeg(portrait.replace(b"\xff\xc0",b"\xff\xc2",1))
+    expect(page.get_by_text("Cannot import this image.",exact=False)).to_be_visible()
+    page.reload()
+    expect_red((180,240,183,183),(955,480,76,76))
+    print("Passed JPEG placement, Exif rotation, open, paint, replay, undo and rejected imports")
 
     # Local retouch evaluates the pre-stroke tone, even on a return pass.
     load(PAIR)
@@ -4315,7 +4361,7 @@ def exercise(page, args):
     assert export() == shifted
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG / PNG")
+        click("Open artwork")
     bad = translucent.replace(b'</svg>', b'<rect width="10" height="10" stroke="blue" opacity=".5"/></svg>')
     chooser.value.set_files(dict(name="Unsupported.svg",mimeType="image/svg+xml",buffer=bad))
     expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
@@ -9071,7 +9117,7 @@ def exercise(page, args):
     capture("imported")
     click(FILES)
     with page.expect_file_chooser() as chooser:
-        click("Open SVG / PNG")
+        click("Open artwork")
     chooser.value.set_files(dict(name="Incomplete.svg",mimeType="image/svg+xml",
         buffer=ART.replace(b"</svg>",b"<path d='M1 2C3'/></svg>")))
     expect(page.locator("#notice")).to_contain_text("No drawing was changed")

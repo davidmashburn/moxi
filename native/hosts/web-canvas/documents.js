@@ -178,12 +178,12 @@ async function createDocuments(api,heap,painter,invalidate) {
         const kind = api.moxi_app_import_kind(p,BigInt(prefix.length),BigInt(file.size));
         heap.free(p);
         if (kind !== EDITABLE && kind !== PATHS && kind !== IMAGE) throw Error('Unsupported or oversized drawing.');
-        if (place && kind !== IMAGE) throw Error('Choose a PNG for the new layer.');
+        if (place && kind !== IMAGE) throw Error('Choose a PNG or JPEG for the new layer.');
         input = new Uint8Array(await file.arrayBuffer()); offset = 0;
         if (place) {
           const prepared = api.moxi_app_prepare_image(1n,api.moxi_app_image_budget());
           if (!prepared || !api.moxi_app_finish_image(prepared,1))
-            throw Error('Could not add this image. Check PNG format, size and drawing space.');
+            throw Error('Could not add this image. Check PNG or JPEG format, size and drawing space.');
           invalidate();
           return;
         }
@@ -261,7 +261,7 @@ async function createDocuments(api,heap,painter,invalidate) {
       if (action === LIST) library().catch(report);
       if (action === IMPORT || action === PLACE) {
         placing = action === PLACE;
-        picker.accept = placing ? 'image/png,.png' : openTypes;
+        picker.accept = placing ? 'image/png,.png,image/jpeg,.jpg,.jpeg' : openTypes;
         picker.click();
       }
       if (action === COPY) queueMicrotask(() => transfer().catch(report));

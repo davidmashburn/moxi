@@ -93,7 +93,75 @@ def expected(w, h, count, o):
     return len(rows[0]), len(rows), b"".join(b"".join(row) for row in rows)
 
 
+def profile(function=4):
+    """Construct a v4 display profile with a shared parametric curve."""
+    def xyz(x, y, z):
+        return struct.pack(">4s4x3I", b"XYZ ", x, y, z)
+
+    def label(text):
+        value = text.encode("utf-16be")
+        return struct.pack(">4s4xII4sII", b"mluc", 1, 12, b"enUS", len(value), 28)+value
+
+    white = xyz(63190, 65536, 54061)
+    parameters = [2.4, 1/1.055, .055/1.055, 1/12.92, .04045]
+    curve = struct.pack(">4s4xH2x5I", b"para", function, *(round(65536*p) for p in parameters))
+    if function == 4:
+        curve += bytes(8)
+    tags = [(b"desc", label("sRGB")), (b"rXYZ", xyz(28578, 14581, 912)),
+            (b"gXYZ", xyz(25241, 46981, 6362)), (b"bXYZ", xyz(9376, 3972, 46799)),
+            (b"wtpt", white), (b"rTRC", curve), (b"gTRC", curve), (b"bTRC", curve),
+            (b"cprt", label("Test"))]
+    header = bytearray(132+12*len(tags))
+    header[8:24] = b"\x04\x30\0\0mntrRGB XYZ "
+    header[36:40] = b"acsp"
+    header[68:80] = white[8:]
+    struct.pack_into(">I", header, 128, len(tags))
+    positions = {}
+    for i, (name, data) in enumerate(tags):
+        if data not in positions:
+            positions[data] = len(header)
+            header.extend(data)
+        struct.pack_into(">4sII", header, 132+12*i, name, positions[data], len(data))
+    struct.pack_into(">I", header, 0, len(header))
+    return segment(0xe2, b"ICC_PROFILE\0\1\1"+header)
+
+
+def profile_cases():
+    color = QUANT+frame(8, 8, 17, 3)+TABLES+scan(3)+packed(block(0, False)*3)+EOI
+    for function in (3, 4):
+        yield SOI+profile(function)+color, 8, 8, b"\x80\x80\x80\xff"*64
+    icc = profile()
+    yield SOI+icc+source(8, 8, 1, 1, 1, 0)[2:], 0, 0, b""
+    yield SOI+icc+icc+color, 0, 0, b""
+    # Keep the "sRGB" name even when the primaries or curves disagree.
+    for offset in [15, 16, 17, 18, 26, 30, 54, 86, 146, 154, 158,
+                   icc.index(b"para")+9, icc.index(b"para")+12,
+                   icc.index(b"para")+32, icc.index(b"XYZ ", 260)+8]:
+        bad = bytearray(icc)
+        bad[offset] ^= 1
+        yield SOI+bad+color, 0, 0, b""
+    base = 18  # segment header, signature, sequence and count
+    for offset in [236, 240+4, len(icc)-base-32, 0xfffffffc]:
+        bad = bytearray(icc)
+        struct.pack_into(">I", bad, bad.index(b"cprt")+4, offset)
+        yield SOI+bad+color, 0, 0, b""
+    # Split one channel from the shared curve, then change its gamma.
+    for channel in (b"rTRC", b"gTRC", b"bTRC"):
+        separate = bytearray(icc)
+        pos = separate.index(b"para")
+        struct.pack_into(">I", separate, separate.index(channel)+4, len(icc)-base)
+        separate.extend(icc[pos:pos+40])
+        struct.pack_into(">H", separate, 2, len(separate)-2)
+        struct.pack_into(">I", separate, base, len(separate)-base)
+        yield SOI+separate+color, 8, 8, b"\x80\x80\x80\xff"*64
+        separate[-28] ^= 1
+        yield SOI+separate+color, 0, 0, b""
+    for name in [b"gXYZ", b"A2B0"]:
+        yield SOI+icc.replace(b"rXYZ", name)+color, 0, 0, b""
+
+
 def fixtures():
+    yield from profile_cases()
     for a, b, count in [(2,2,3), (1,2,3), (2,1,3), (1,1,3), (1,1,1)]:
         image = source(129, 67, a, b, count, 3)
         for orientation in range(1, 9):

@@ -2,7 +2,7 @@
 import pixel_tools as pixels
 import pixel_wire
 from moxi.pixel_tiles import PixelPlane
-from moxi.png import is_png, read_png, MAX_PNG_BYTES
+from moxi.image_reader import is_image, read_image, MAX_IMAGE_BYTES
 from moxi.host_pixels import PixelPresenter
 from moxi import app_host as h
 from moxi import tool_icons as icons
@@ -466,8 +466,8 @@ struct InkPrefix(ImplicitlyCopyable):
 struct App(h.HostedApp):
     @staticmethod
     def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
-        if is_png(prefix):
-            return docs.IMPORT_IMAGE if size <= MAX_PNG_BYTES else docs.IMPORT_TOO_LARGE
+        if is_image(prefix):
+            return docs.IMPORT_IMAGE if size <= MAX_IMAGE_BYTES else docs.IMPORT_TOO_LARGE
         if size > MAX_SVG_BYTES:
             return docs.IMPORT_TOO_LARGE
         if has_drawing_metadata(prefix):
@@ -493,7 +493,7 @@ struct App(h.HostedApp):
 
     @staticmethod
     def prepare_image(context: docs.DocumentTransfer, budget: Int) raises -> docs.PreparedImage:
-        var plane = read_png(base.DrawingReader(context),budget)
+        var plane = read_image(base.DrawingReader(context),budget)
         # Only the committing window knows the final layer index.
         var record = pixel_wire.place(plane,1)
         return docs.PreparedImage(plane^,record^)
@@ -1854,7 +1854,7 @@ struct App(h.HostedApp):
         var half = (rail+6)/2
         h.button(LIBRARY, left, y+step, half-6, row, "Drawings", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(LIBRARY, can_switch, False)
-        h.button(IMPORT, left+half, y+step, half-6, row, "Open SVG / PNG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
+        h.button(IMPORT, left+half, y+step, half-6, row, "Open artwork", "", h.STYLE_TOOL, PANEL, PAPER, 15)
         h.control_state(IMPORT, can_switch, False)
         h.button(EDITABLE, left, y+2*step, rail, row,
                  "Save editable SVG · includes hidden layers" if vectors_only else "SVG cannot preserve pixel layers", "", h.STYLE_TOOL, ACCENT, CHROME, 14)
@@ -2513,7 +2513,7 @@ struct App(h.HostedApp):
         h.rect(left-8, y-108, rail+16, 212, 12, CHROME)
         var add = min(Float32(100),rail/5)
         var ready = idle and self.journal.writable()
-        h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ PNG","",h.STYLE_TOOL,PANEL,PAPER,14)
+        h.button(pixels.PLACE,left+rail-2*add,y-100,add-4,44,"+ Image","",h.STYLE_TOOL,PANEL,PAPER,14)
         h.control_state(pixels.PLACE,ready and self.image_budget() > 0,False)
         h.button(pixels.NEW_PIXELS,left+rail-add,y-100,add,44,"+ Pixels","",h.STYLE_TOOL,ACCENT,CHROME,14)
         h.control_state(pixels.NEW_PIXELS,ready and n < MAX_LAYERS,False)
