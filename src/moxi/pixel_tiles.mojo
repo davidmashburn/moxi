@@ -264,7 +264,7 @@ struct PixelPlane(Movable):
               erase: Bool = False, once: Bool = False) raises:
         """Source-over in encoded sRGB, or reduce alpha and retain hidden RGB.
 
-        Use once for a fixed brush color and operation throughout a gesture.
+        Use once for a fixed source and operation per cell throughout a gesture.
         Blend its maximum coverage over the original, even at a crossing.
         """
         if not self.contains(x,y) or not self._editing:

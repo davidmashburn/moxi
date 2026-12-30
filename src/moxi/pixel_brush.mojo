@@ -9,17 +9,25 @@ comptime _MAX_WORK = 1 << 20
 
 @fieldwise_init
 struct PixelBrush(ImplicitlyCopyable):
-    """A constant-color stroke. Begin a plane transaction before the first dab."""
+    """Round paint, eraser or clone stroke within one plane transaction."""
     var diameter: Float64
     var color: UInt32
     var erase: Bool
+    var cloning: Bool
+    var offset_x: Int
+    var offset_y: Int
     var _x: Float64
     var _y: Float64
     var _radius: Float64
 
     @staticmethod
     def start(diameter: Float64, color: UInt32, erase: Bool = False) -> Self:
-        return Self(diameter,color,erase,0,0,-1)
+        return Self(diameter,color,erase,False,0,0,0,0,-1)
+
+    @staticmethod
+    def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int) -> Self:
+        """Sample the original pixel at destination + offset for this stroke."""
+        return Self(diameter,UInt32(opacity),False,True,dx,dy,0,0,-1)
 
     def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
              pressure: Float64 = 1) raises:
@@ -29,6 +37,8 @@ struct PixelBrush(ImplicitlyCopyable):
         independent of the number of intermediate input events.
         """
         if not (self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
+                and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
+                and -MAX_SIDE*32 <= self.offset_y <= MAX_SIDE*32
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
             plane.cancel()
             raise Error("Invalid brush sample")
@@ -111,4 +121,15 @@ struct PixelBrush(ImplicitlyCopyable):
     def _cover(self, mut plane: PixelPlane, x: Int, y: Int, edge: Float64) raises:
         if edge > -0.5:
             var coverage = UInt8(min(1.0,edge+0.5)*255.0+0.5)
-            plane.paint(x,y,self.color,coverage,self.erase,once=True)
+            var color = self.color
+            if self.cloning:
+                var sx = x+self.offset_x
+                var sy = y+self.offset_y
+                if not plane.contains(sx,sy):
+                    return
+                var source = plane.sample(sx,sy,False)
+                var alpha = ((source & 255)*(self.color & 255)+127)//255
+                if not alpha:
+                    return
+                color = (source & 0xFFFFFF00) | alpha
+            plane.paint(x,y,color,coverage,self.erase,once=True)

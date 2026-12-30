@@ -960,6 +960,8 @@ struct App(h.HostedApp):
             elif self.nodes.slot >= 0 and not self.along and not self.path_type and not self.palette and not self.width_draft and not self.paint_draft and not self.simplify_draft and not self.contour_draft:
                 self.handles(min_x+w)
             if painting:
+                self.pixel.clone.overlay(page.x,page.y,page.scale,
+                    self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
                 self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
             if self.pen.active or self.shape.active or self.nodes.active:
                 self.guides.overlay(page.x, page.y, page.scale)
@@ -1138,6 +1140,9 @@ struct App(h.HostedApp):
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
                      "Drag to select a rectangle" if self.pixel.marquee.armed == pixels.SELECT_BOX else
                      "Drag to select an ellipse" if self.pixel.marquee.armed == pixels.SELECT_OVAL else
+                     "Tap a clone source" if self.pixel.clone.choosing else
+                     "Clone · Aligned" if self.pixel.clone.aligned else
+                     "Clone · Restart at source" if self.pixel.clone.active else
                      "Tap a pixel to sample" if self.pixel.picking else
                      String("Tap to fill · Threshold ",self.pixel.threshold," · ",(self.pixel.alpha*100+127)//255,"%") if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
@@ -2857,6 +2862,9 @@ struct App(h.HostedApp):
                 if self.pixel.marquee.armed and not inverted:
                     self.pixel.marquee.begin(sample)
                     return True
+                if self.pixel.clone.choosing and not inverted:
+                    self.status = "Moxi Ink" if self.pixel.clone.pick(self.studio,sample) else "Choose a point on the layer"
+                    return False
                 if self.pixel.positioning and not inverted:
                     self.pixel.start_move(self.studio.layers[self.studio.current_layer].origin,sample)
                     return True
@@ -3976,6 +3984,26 @@ struct App(h.HostedApp):
                     except error:
                         self.status = String(error)
                 return
+            if id == pixels.CLONE and self.pixel.panel:
+                if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
+                    self.pixel.clone = pixels.CloneTool(not self.pixel.clone.active)
+                    self.pixel.picking = False
+                    self.pixel.bucket = False
+                    self.pixel.marquee.armed = pixels.NO_MARQUEE
+                    self.status = "Moxi Ink"
+                return
+            if self.pixel.clone.active:
+                if id == pixels.SOURCE or id == pixels.ALIGNED:
+                    self.pixel.marquee.armed = pixels.NO_MARQUEE
+                    if id == pixels.SOURCE:
+                        self.pixel.clone.choosing = True
+                    else:
+                        self.pixel.clone.aligned = not self.pixel.clone.aligned
+                        self.pixel.clone.registered = False
+                    self.status = "Moxi Ink"
+                    return
+                if id == pixels.SAMPLE or id == pixels.FILL or id == pixels.ADJUST:
+                    return
             if id == pixels.ADJUST and self.pixel.panel and self.journal.writable():
                 try:
                     self.studio.begin_pixels(self.studio.current_layer,self.pixel.marquee.region)
@@ -4015,6 +4043,7 @@ struct App(h.HostedApp):
                 self.pixel.diameter = 1+Float64(h.clamp(x,0,1))*23
                 return
             if id == BRUSHES:
+                self.pixel.clone = pixels.CloneTool()
                 self.pixel.positioning = False
                 self.pixel.bucket = False
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
