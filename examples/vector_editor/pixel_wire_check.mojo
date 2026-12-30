@@ -105,7 +105,7 @@ def check_edges() raises:
             pass
         assert writer.finish(book) == data
         assert book.commit_pixels()
-        pixel_wire.decode(restored,data)
+        pixel_wire.decode(restored,data^)
         for y in range(65):
             for x in range(129):
                 assert restored.planes[0].sample(x,y) == book.planes[0].sample(x,y)
@@ -169,6 +169,56 @@ def check_move() raises:
     assert book.layers[1].origin == to
 
 
+def check_layer_batches() raises:
+    var book = Studio()
+    var cold = Recovery()
+    var tiles = pixel_wire.TILES_PER_BLOCK+1
+    var width = tiles*64
+    cold.apply(book,encode_archive(book,Float64(width),64))
+    var plane = PixelPlane(width,64,tiles*TILE_BYTES)
+    plane.begin()
+    for i in range(tiles):
+        plane.put(i*64,0,UInt32(i+1))
+    plane.install_initial()
+    var record = pixel_wire.place(plane,1)
+    for kind in [pixel_wire.PLACE,pixel_wire.COPY_AREA]:
+        var layer = len(book.layers)
+        var cursor = book.cursor
+        var payload = book.pixel_bytes()
+        var head = pixel_wire.PLACE_HEADER if kind == pixel_wire.PLACE else pixel_wire.HEADER
+        var stride = pixel_wire.TILE_HEADER+(8 if kind == pixel_wire.PLACE else 0)
+        assert record[0] == kind and len(record) == head+stride*tiles
+        # Force the last tile to repeat the first across batches, or
+        # truncate the last tile. Neither error may publish the first eight.
+        for failure in range(3):
+            var bad = record.copy()
+            if failure == 0:
+                bad[head+stride*(tiles-1)] = bad[head]
+                bad[head+stride*(tiles-1)+1] = bad[head+1]
+            elif failure == 1:
+                _ = bad.pop()
+            else:
+                bad.append(0)
+            refused(book,cold,bad^)
+            assert not cold.pixel_reader and len(book.layers) == layer
+        cold.start_record(book,record.copy())
+        assert not cold.resume_pixels(book)
+        assert book.cursor == cursor and len(book.layers) == layer and book.pixel_bytes() == payload
+        refused(book,cold,[UNDO_RECORD])
+        assert cold.resume_pixels(book) and not cold.pixel_reader
+        # The copied layer replaces its undone predecessor in the redo
+        # branch. Only the current layers remain charged after publication.
+        assert book.cursor == cursor+1 and not book.can_redo()
+        assert book.pixel_bytes() == layer*tiles*TILE_BYTES
+        for i in range(tiles):
+            assert book.planes[layer-1].sample(i*64,0) == UInt32(i+1)
+        if kind == pixel_wire.PLACE:
+            var copy = pixel_wire.SelectionCopy(book,PixelMarquee(0,0,Float64(width),64,False,False))
+            assert copy.advance(book,tiles)
+            record = copy^.publish(book)
+            book.undo()
+
+
 def check_turn_batches() raises:
     var book = Studio()
     var cold = Recovery()
@@ -188,24 +238,24 @@ def check_turn_batches() raises:
     # from the partial result may become part of the recovered drawing.
     book.pixel_budget = before*2-1
     cold.start_record(book,command.copy())
-    assert cold.turn and not cold.resume_turn(book)
-    assert not cold.resume_turn(book)
+    assert cold.pixel_reader and not cold.resume_pixels(book)
+    assert not cold.resume_pixels(book)
     var rejected = False
     try:
-        _ = cold.resume_turn(book)
+        _ = cold.resume_pixels(book)
     except:
         rejected = True
-    assert rejected and not cold.turn
+    assert rejected and not cold.pixel_reader
     assert book.cursor == cursor and book.pixel_bytes() == before
     assert book.planes[0].width == width and book.planes[0].sample(0,0) == 1
 
     book.pixel_budget = before*2
     cold.start_record(book,command^)
-    assert not cold.resume_turn(book)
+    assert not cold.resume_pixels(book)
     refused(book,cold,[UNDO_RECORD])
-    assert not cold.resume_turn(book)
+    assert not cold.resume_pixels(book)
     assert book.cursor == cursor and book.planes[0].width == width
-    assert cold.resume_turn(book) and not cold.turn
+    assert cold.resume_pixels(book) and not cold.pixel_reader
     assert book.cursor == cursor+1 and book.planes[0].height == width
     for i in range(tiles):
         assert book.planes[0].sample(63,i*64) == UInt32(i+1)
@@ -360,7 +410,7 @@ def check_selection() raises:
         assert area.advance(small,16)
         var saved = area^.publish(small)
         small.undo()
-        pixel_wire.decode(small,saved)
+        pixel_wire.decode(small,saved^)
         for y in range(179):
             for x in range(193):
                 var weight = UInt32(oval.coverage(x,y))
@@ -554,6 +604,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_layer_batches()
     check_turn_batches()
     check_transform()
     check_selection()
