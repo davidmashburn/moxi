@@ -7,6 +7,8 @@ as an oversized run. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
+from moxi.pixel_mask import LayerMask
+from moxi_vector.mask_runs import MASK_HEADER, MaskWriter, MaskReader, header
 from moxi_vector.pixel_runs import TILE_HEADER, RUN_HEADER, SAMPLES, write_tile, read_tiles, reserve_span, set_field
 from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_origin, read_origin
 import moxi.pixel_transform as turns
@@ -36,6 +38,70 @@ comptime TILES_PER_BLOCK = 8
 # both reserve their high bit. Old readers reject either extension.
 comptime CREATE_BYTES = 11
 comptime HEADER = 7
+
+
+comptime MASK_CHANGE = UInt8(97)
+comptime MASK_PREFIX = 4
+comptime REPLACE_MASK = UInt8(1)
+comptime DISCARD_MASK = UInt8(2)
+comptime ENABLE_MASK = UInt8(3)
+comptime DISABLE_MASK = UInt8(4)
+
+
+struct MaskChange(Movable):
+    """Encode an immutable replacement in batches before journal admission.
+
+    Discard and toggle records refer to the current layer mask. These remain
+    four bytes even when the underlying channel is at its memory limit.
+    """
+    var data: List[UInt8]
+    var _writer: Optional[MaskWriter]
+    var _revision: UInt64
+    var _mask: LayerMask
+    var _layer: Int
+    var _limit: Int
+
+    def __init__(out self, book: Studio, layer: Int, mask: LayerMask,
+                 limit: Int = MAX_RECORD_BYTES) raises:
+        if not book.pixel_editable(layer) or not MASK_PREFIX <= limit <= MAX_RECORD_BYTES:
+            raise Error("Invalid layer mask target or record limit")
+        ref plane = book.planes[book.layers[layer].plane]
+        if not mask.fits(plane.width,plane.height) or mask == plane.mask:
+            raise Error("Invalid or unchanged layer mask")
+        self._revision = book.revision
+        self._mask = mask
+        self._layer = layer
+        self._limit = limit
+        self._writer = None
+        self.data = [MASK_CHANGE,SRGB8_V1,UInt8(layer),DISCARD_MASK]
+        if mask.present():
+            if mask.channel == plane.mask.channel:
+                self.data[3] = ENABLE_MASK if mask.enabled else DISABLE_MASK
+            else:
+                if mask.payload_bytes() > book.pixel_budget-book.pixel_bytes():
+                    raise Error("Not enough memory for this layer mask")
+                reserve_span(self.data,MASK_HEADER,limit)
+                self.data[3] = REPLACE_MASK
+                header(self.data,mask)
+                self._writer = Optional(MaskWriter(mask))
+
+    def advance(mut self, tiles: Int) raises -> Bool:
+        if not self._writer:
+            return True
+        ref writer = self._writer.value()
+        for _ in range(tiles):
+            if not writer.pending():
+                break
+            writer.write(self.data,self._limit)
+        return not writer.pending()
+
+    def publish(deinit self, mut book: Studio) raises -> List[UInt8]:
+        if book.revision != self._revision or (self._writer and self._writer.value().pending()):
+            raise Error("Stale or incomplete layer mask")
+        book.set_mask(self._layer,self._mask)
+        return self.data^
+
+
 def transform(layer: Int, kind: Int) raises -> List[UInt8]:
     if not 0 < layer < MAX_LAYERS or not turns.FLIP_X <= kind <= turns.RIGHT:
         raise Error("Invalid pixel transform")
@@ -74,7 +140,7 @@ def staged(data: List[UInt8]) -> Bool:
         return False
     var tag = data[0]
     # Keep small brush strokes on the direct path. No snapshot needed.
-    return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA
+    return (tag == TRANSFORM or tag == PLACE or tag == COPY_AREA or tag == MASK_CHANGE
             or (tag == PATCH and len(data) >= HEADER and Int(_unsigned(data,3,4)) > TILES_PER_BLOCK))
 
 
@@ -96,6 +162,7 @@ struct LayerReader(Movable):
     var _data: List[UInt8]
     var _cursor: Int
     var _remaining: Int
+    var _mask: Optional[MaskReader]
     var _patch: Optional[PixelPatch]
     var _revision: UInt64
     var _turn: Optional[turns.PixelTransform]
@@ -106,6 +173,7 @@ struct LayerReader(Movable):
             raise Error("Invalid pixel record")
         var layer = Int(data[2])
         var free = book.pixel_budget-book.pixel_bytes()
+        self._mask = None
         self._patch = None
         self._revision = book.revision
         self._turn = None
@@ -133,6 +201,19 @@ struct LayerReader(Movable):
             else:
                 self._turn = turns.PixelTransform(source,kind,free,box)
             self._cursor = len(data)
+        elif data[0] == MASK_CHANGE:
+            if (len(data) < MASK_PREFIX or book.active or book.pixel_target >= 0
+                    or not book.pixel_editable(layer)):
+                raise Error("Invalid mask record or target")
+            ref source = book.planes[book.layers[layer].plane]
+            var command = data[3]
+            self._cursor = MASK_PREFIX
+            if command == REPLACE_MASK:
+                self._mask = MaskReader(data,MASK_PREFIX,source.width,source.height,free)
+                self._cursor += MASK_HEADER
+            elif (len(data) != MASK_PREFIX or not source.mask.present()
+                    or (command != DISCARD_MASK and command != ENABLE_MASK and command != DISABLE_MASK)):
+                raise Error("Invalid layer mask command")
         elif data[0] == PATCH:
             if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
                 raise Error("Invalid pixel patch target")
@@ -168,6 +249,13 @@ struct LayerReader(Movable):
         var layer = Int(self._data[2])
         if self._turn:
             return self._turn.value().advance(book.planes[book.layers[layer].plane],TILES_PER_BLOCK)
+        if self._mask:
+            ref mask = self._mask.value()
+            for _ in range(TILES_PER_BLOCK):
+                if not mask.pending():
+                    break
+                self._cursor = mask.read(self._data,self._cursor)
+            return not mask.pending()
         var count = min(TILES_PER_BLOCK,self._remaining)
         if count and self._patch:
             ref patch = self._patch.value()
@@ -193,6 +281,20 @@ struct LayerReader(Movable):
         var layer = Int(self._data[2])
         if self._turn:
             finish_turn(book,layer,self._turn.take())
+        elif self._data[0] == MASK_CHANGE:
+            if self._revision != book.revision:
+                raise Error("Stale layer mask command")
+            var command = self._data[3]
+            if command == REPLACE_MASK:
+                if not self._mask or self._mask.value().pending():
+                    raise Error("Incomplete or consumed layer mask")
+                book.set_mask(layer,self._mask.take().finish())
+            elif command == DISCARD_MASK:
+                book.set_mask(layer,LayerMask())
+            else:
+                var mask = book.planes[book.layers[layer].plane].mask
+                mask.enabled = command == ENABLE_MASK
+                book.set_mask(layer,mask)
         elif self._patch:
             book.apply_patch(layer,self._patch.take(),self._revision)
         elif self._data[0] == PLACE:
