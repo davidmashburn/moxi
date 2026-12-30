@@ -33,6 +33,49 @@ def refused(mut book: Studio, mut cold: Recovery, var data: List[UInt8]):
     assert book.pixel_target < 0 and book.can_redo() == redo and book.pixel_bytes() == payload
 
 
+def check_channels() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,64,4))
+    book.add_pixel_layer(64,4)
+    # All four encodings in a single tile. The first two pixels are
+    # invisible, with distinct RGB that must survive a lossless copy.
+    var values: List[UInt32] = [0x12345600,0xABCDEF00,0x11335500,0x113355FF,
+                                0x113355FE,0x113355FE,0x01020304,0x89ABCDEF]
+    var expected: List[UInt8] = [
+        pixel_wire.PATCH,1,1,1,0,0,0, 0,0,0,0,4,0,
+        0,0,2,64, 0,0x56,0x34,0x12,0xEF,0xCD,0xAB,
+        64,0,2,192, 0x55,0x33,0x11,0,255,
+        128,0,2,128, 0xFE,0x55,0x33,0x11,
+        192,0,2,0, 4,3,2,1,0xEF,0xCD,0xAB,0x89]
+    book.begin_pixels(1)
+    for i in range(len(values)):
+        book.planes[0].put(i%2,i//2,values[i])
+    assert pixel_wire.encode(book,len(expected)) == expected
+    book.cancel_pixels()
+    for pos in [15,26]:
+        for count in [0,1,65]:
+            var bad = expected.copy()
+            bad[pos] = UInt8(count)
+            refused(book,cold,bad^)
+    var short = List[UInt8]()
+    for i in range(len(expected)):
+        refused(book,cold,short.copy())
+        short.append(expected[i])
+    cold.apply(book,expected^)
+    for i in range(len(values)):
+        assert book.planes[0].sample(i%2,i//2) == values[i]
+    book.undo()
+    # A pre-packing writer used literal RGBA for both shared patterns.
+    var legacy: List[UInt8] = [
+        pixel_wire.PATCH,1,1,1,0,0,0, 0,0,0,0,2,0,
+        0,0,2,0, 0,0x56,0x34,0x12,0,0xEF,0xCD,0xAB,
+        64,0,2,0, 0,0x55,0x33,0x11,255,0x55,0x33,0x11]
+    cold.apply(book,legacy^)
+    for i in range(4):
+        assert book.planes[0].sample(i%2,i//2) == values[i]
+
+
 def check_edges() raises:
     var book = Studio()
     var restored = Studio()
@@ -517,6 +560,7 @@ def main() raises:
     check_duplicate()
     check_move()
     check_place()
+    check_channels()
     check_edges()
     var cold = Recovery()
     var header = encode_archive(book,66,65)
@@ -530,8 +574,8 @@ def main() raises:
     assert book.is_pixel(1) and book.pixel_count == 1
     preview(book)
     var data = pixel_wire.encode(book)
-    # 7 header bytes, 2 tile headers, 3 run headers and 4 colors.
-    assert len(data) == 47 and data[3] == 2 and data[16] == 128
+    # Two repeats and a pair of transparent colors sharing one alpha.
+    assert len(data) == 46 and data[3] == 2 and data[16] == 128
     var failed = False
     try:
         _ = pixel_wire.encode(book,len(data)-1)
@@ -578,14 +622,14 @@ def main() raises:
         elif i == 6:
             bad[21] = 63
         elif i == 7:
-            bad[33] = 0
-            bad[35] = 0
+            bad[32] = 0
+            bad[34] = 0
         elif i == 8:
-            bad[39] = 2
+            bad[38] = 2
         elif i == 9:
-            bad[39] = 64
+            bad[38] = 64
         elif i == 10:
-            bad[40] = 16
+            bad[39] = 16
         else:
             bad.append(0)
         refused(book,cold,bad^)

@@ -1,7 +1,9 @@
 """Ink recovery records for lossless, straight sRGB RGBA8 pixel edits.
 
 Each changed tile stores sorted non-overlapping spans in row-major order.
-Uniform runs carry a single sample. All integers use little endian encoding.
+Two high bits in the sample count select literal RGBA, a shared alpha,
+one repeated color or shared RGB. Older readers reject either shared mode
+as an oversized run. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import Dict, List
@@ -35,7 +37,12 @@ comptime CREATE_BYTES = 11
 comptime HEADER = 7
 comptime TILE_HEADER = 6
 comptime RUN_HEADER = 4
+comptime LITERAL = 0
+comptime SHARED_ALPHA = 1 << 14
 comptime REPEATED = 1 << 15
+comptime SHARED_RGB = REPEATED | SHARED_ALPHA
+comptime MODE_MASK = REPEATED | SHARED_ALPHA
+comptime COUNT_MASK = SHARED_ALPHA-1
 comptime SAMPLES = TILE_SIDE*TILE_SIDE
 
 
@@ -129,6 +136,16 @@ def _reserve(data: List[UInt8], extra: Int, limit: Int) raises:
         raise Error("Pixel edit exceeds the recovery record limit")
 
 
+def _span_bytes(mode: Int, n: Int) -> Int:
+    if mode == REPEATED:
+        return 4
+    if mode == SHARED_ALPHA:
+        return 1+3*n
+    if mode == SHARED_RGB:
+        return 3+n
+    return 4*n
+
+
 def _tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
           mut colors: List[UInt32], limit: Int, stored: Bool = False) raises -> Bool:
     var bounds = plane.stored_bounds(index) if stored else plane.pending_bounds(index)
@@ -149,18 +166,33 @@ def _tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
                 _put(data,UInt64(bounds.y//TILE_SIDE),2)
                 _put(data,0,2)
             var first = x
-            var same = True
+            var changed: UInt32 = 0
             while mask & 1:
-                same = same and color == colors[x]
+                changed |= color ^ colors[x]
                 x += 1
                 mask >>= 1
             var n = x-first
             var offset = row*TILE_SIDE+first
-            _reserve(data,RUN_HEADER+(4 if same else n*4),limit)
+            var mode = LITERAL
+            if not changed:
+                mode = REPEATED
+            elif not (changed & 255):
+                mode = SHARED_ALPHA
+            elif not (changed >> 8):
+                mode = SHARED_RGB
+            _reserve(data,RUN_HEADER+_span_bytes(mode,n),limit)
             _put(data,UInt64(offset),2)
-            _put(data,UInt64(n | REPEATED if same else n),2)
-            if same:
+            _put(data,UInt64(n | mode),2)
+            if mode == REPEATED:
                 _put(data,UInt64(color),4)
+            elif mode == SHARED_ALPHA:
+                data.append(UInt8(color & 255))
+                for col in range(first,x):
+                    _put(data,UInt64(colors[col] >> 8),3)
+            elif mode == SHARED_RGB:
+                _put(data,UInt64(color >> 8),3)
+                for col in range(first,x):
+                    data.append(UInt8(colors[col] & 255))
             else:
                 for col in range(first,x):
                     _put(data,UInt64(colors[col]),4)
@@ -246,17 +278,31 @@ def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int = HE
                 raise Error("Missing pixel span")
             var first = Int(_unsigned(data,cursor,2))
             var code = Int(_unsigned(data,cursor+2,2))
-            var n = code & (REPEATED-1)
-            var same = (code & REPEATED) != 0
+            var n = code & COUNT_MASK
+            var mode = code & MODE_MASK
             cursor += RUN_HEADER
-            var size = 4 if same else 4*n
+            var size = _span_bytes(mode,n)
             if (first < end or first >= SAMPLES or n == 0 or n > TILE_SIDE-first%TILE_SIDE
+                    or (n == 1 and (mode == SHARED_ALPHA or mode == SHARED_RGB))
                     or cursor+size > len(data)):
                 raise Error("Invalid pixel span")
             var x = tx*TILE_SIDE+first%TILE_SIDE
             var y = ty*TILE_SIDE+first//TILE_SIDE
-            for i in range(n):
-                values[i] = UInt32(_unsigned(data,cursor+(0 if same else 4*i),4))
+            if mode == REPEATED:
+                var color = UInt32(_unsigned(data,cursor,4))
+                for i in range(n):
+                    values[i] = color
+            elif mode == SHARED_ALPHA:
+                var alpha = UInt32(data[cursor])
+                for i in range(n):
+                    values[i] = (UInt32(_unsigned(data,cursor+1+3*i,3)) << 8) | alpha
+            elif mode == SHARED_RGB:
+                var rgb = UInt32(_unsigned(data,cursor,3)) << 8
+                for i in range(n):
+                    values[i] = rgb | UInt32(data[cursor+3+i])
+            else:
+                for i in range(n):
+                    values[i] = UInt32(_unsigned(data,cursor+4*i,4))
             plane.put_run(x,y,values,n,require_changes=True)
             cursor += size
             end = first+n
