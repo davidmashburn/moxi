@@ -201,7 +201,7 @@ For these comparisons, build the same three checks with assertions on both revis
 
 **Limit** precomputes the color choices after the palette scan. The largest table has 32 × 32 one-byte entries, plus the colors, and construction uses a temporary 32 × 32 distance matrix. For a million contiguous marks in 32 shades, preparing the table took 21–22 µs across three runs. Switching counts averaged 53 ns per update over 10,000 changes. Applying the two-color result originally took 4.49–4.51 ms, with 3,750,320 bytes charged to history and a 206-byte journal record. With packed rows the charge fell to 666,992 bytes for the same record. These Mac measurements exclude rendering and disk I/O.
 
-On drawings of at least 1,000 marks, Palette can isolate a span of up to 16 positions on the active layer. Marks between the first and last selected objects draw again in their original order. The layer ranges outside that span can stay cached. Dispersed selections still use sliced redraws. When four busy ranges compete for three images around a transparency group, Ink redraws that active group.
+On drawings of at least 1,000 marks, Palette can isolate a span of up to 16 positions on the active layer. Marks between the first and last selected objects draw again in their original order. The layer ranges outside that span can stay cached. Dispersed selections still use sliced redraws. For a transparency group, Ink can retain four busy ranges as described below.
 
 #### More color experiments in the same undo budget
 
@@ -312,7 +312,9 @@ In a second set of nine runs, each process alternated between two colors 100 tim
 
 ### Previewing an insertion in a middle layer
 
-Bucket, brush replacement and single-path previews keep the drawing order under layer opacity and blending. Four ranges can compete for three images when the stack above and below the layer and both sides of the insertion all contain artwork. If the shortest range has at most 16 positions, the renderer draws that range directly. Otherwise Bucket tries to cache the fourth range separately. Without that extra image the renderer progressively rebuilds the edited layer when the proposal changes, including the proposal as one position. The outer images stay reusable. With 4,608 paths above and below a translucent layer, four corner adjustments redrew zero grid paths when the edited path had one object before it and 4,608 after. With 4,608 on either side inside the layer, each change redrew 9,216 grid paths in Chrome and WebKit. The same direct fallback applies if a host cannot allocate a cache.
+Bucket, brush replacement, single-path edits and short Palette previews keep the drawing order under layer opacity and blending. Four ranges surround the edit. Two sit above and below the active layer. Within that layer one precedes the edit and the other follows it. If the shortest range has at most 16 positions, the renderer draws it directly. Otherwise Ink asks the host for a fourth image. Without it the renderer progressively rebuilds the edited layer when the proposal changes. The outer images stay reusable. Switching between a whole layer and a suffix discards any partial count for the old range.
+
+In Chrome and WebKit, with 4,608 paths in each range around a half-opacity layer, four corner adjustments went from 9,216 grid paths per change to zero after warmup. Refusing the fourth image cost 9,216 paths per adjustment. Restoring it partway through a rebuild drew the first slice plus the 4,608 paths after the edit. A separate clipped Palette test changed two paths on either side of an unselected bar. After warmup, changing hue, toggling the preview, switching between one and all colors and resetting submitted zero grid paths. The bar kept its original position in the stack and the layer stayed clipped.
 
 In the four-range Bucket test, Chrome and WebKit each drew 18,432 grid paths once and zero during two sweeps. Refusing the fourth image forced a repaint of 9,216 paths. Restoring it required 4,608. The fill and outline stayed at the correct opacity in both transitions. A large viewport or memory pressure can still force this slower route.
 
@@ -331,7 +333,7 @@ The cache reserved 92.39 MiB on the first sweep. Median resident size was 175.13
 
 Cached groups composited over paper can round differently from direct drawing. The largest channel difference in the 18,437-mark run was 3 out of 255. A separate dense experiment stacked 64,000 strokes in 3,840 positions. It reached 17, above the harness tolerance of 16. Retaining all four writable bitmaps in a comparison build produced the same cached pixels. The spread fixture limits overlap to four strokes per position, so it does not cover this dense case.
 
-In a 1,024 × 768 browser test a guide below 4,608 paths with another 4,608 on either side of its layer needed zero grid path redraws across two reversals after warmup. With 4,608 on each side of the guide as well, each reversal repainted the 9,216 in the active layer once in Chrome and WebKit. These counts measure path submissions, excluding composition costs and any device timing.
+In a 1,024 × 768 browser test a guide below 4,608 paths with another 4,608 on either side of its layer needed zero grid path redraws across two reversals after warmup. With 4,608 on each side of the guide as well, each reversal went from 9,216 grid paths to zero in Chrome and WebKit. With the extra image refused, each reversal still cost 9,216. Restoring it cost 4,608. These counts measure path submissions, excluding composition costs and any device timing.
 
 ## Shape Builder over existing artwork
 

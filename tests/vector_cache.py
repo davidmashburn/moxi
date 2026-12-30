@@ -19,6 +19,16 @@ def exercise(page, args):
             const split = imports?.env?.moxi_host_begin_split_ink_layer;
             if (split) imports.env.moxi_host_begin_split_ink_layer =
                 (...args) => window.noSplit ? -1n : split(...args);
+            const end = imports?.env?.moxi_host_end_active_ink_layer;
+            if (end) imports.env.moxi_host_end_active_ink_layer = n => {
+                const result = end(n);
+                if (window.switchAfterSlice && n > 0n) {
+                    window.firstSlice = Number(n);
+                    window.switchAfterSlice = false;
+                    window.noSplit = !window.noSplit;
+                }
+                return result;
+            };
             return instantiate(module,imports);
         };
         window.inkWork = {clears: 0, fills: 0};
@@ -446,7 +456,7 @@ def exercise(page, args):
 
 
     # A selected guide in a grouped middle layer needs four ranges.
-    # Keep three images even when every range has thousands of paths.
+    # Short ranges draw directly. Four long ranges can all be retained.
     def open_drawing(scene):
         button(FILES).click()
         with page.expect_file_chooser() as chooser:
@@ -484,15 +494,25 @@ def exercise(page, args):
         counts()
         assert page.evaluate("gridPaints") == amount
         page.evaluate("gridPaints=0")
-        for turn,red in enumerate((245,137),1):
+        for red in (245,137):
             button("Reverse").click()
-            if amount == 4*total:
-                page.wait_for_function("n => gridPaints >= n",arg=turn*2*total)
             page.wait_for_function("""r => Math.abs(document.querySelector('canvas').getContext('2d')
                 .getImageData(325,310,1,1).data[0]-r) <= 2""", arg=red)
             counts()
         paints = page.evaluate("gridPaints")
-        assert paints == (4*total if amount == 4*total else 0), paints
+        assert paints == 0, paints
+        if amount == 4*total:
+            # Auxiliary switches from suffix to full group and back. The
+            # live guide changes at both transitions and once while denied.
+            for missing,red,work in ((True,245,2*total),(True,137,2*total),(False,245,total)):
+                page.evaluate("v => { window.noSplit=v; gridPaints=0; }",missing)
+                button("Reverse").click()
+                page.wait_for_function("n => gridPaints >= n",arg=work)
+                counts()
+                assert page.evaluate("gridPaints") == work
+                actual = page.evaluate("""() => document.querySelector('canvas').getContext('2d')
+                    .getImageData(325,310,1,1).data[0]""")
+                assert abs(actual-red) <= 2, (missing,red,actual)
         button("Cancel").click()
         page.wait_for_function("""() => document.querySelector('canvas').getContext('2d')
             .getImageData(325,298,1,1).data[0] === 255""")
@@ -584,13 +604,40 @@ def exercise(page, args):
         probe(137)
         assert page.evaluate("gridPaints") == amount
         page.evaluate("gridPaints=0")
-        for turn,(name,red) in enumerate((("All",137),("Invert",255),("Original",137),("Preview",255)),1):
+        for name,red in (("All",137),("Invert",255),("Original",137),("Preview",255)):
             button(name).click()
-            if prefix == dots:
-                page.wait_for_function("n => gridPaints >= n",arg=turn*2*total)
             probe(red)
         paints = page.evaluate("gridPaints")
-        assert paints == (8*total if prefix == dots else 0), paints
+        assert paints == 0, paints
+        if prefix == dots:
+            # Refuse just the first slice. Its combined ordinals must
+            # never be interpreted as already drawn suffix positions.
+            page.evaluate("window.switchAfterSlice=window.noSplit=true; gridPaints=0")
+            button("Original").click()
+            page.wait_for_function("n => window.firstSlice > 0 && gridPaints >= firstSlice+n",arg=total)
+            probe(137)
+            partial,work = page.evaluate("[firstSlice,gridPaints]")
+            assert 0 < partial < total and work == partial+total, (partial,work)
+            # Reopen with the extra image unavailable, then recover while
+            # the panel is still open. Verify pixels before and after.
+            page.evaluate("gridPaints=0")
+            button("Cancel").click()
+            page.wait_for_function("n => gridPaints >= n",arg=amount)
+            probe(137)
+            page.evaluate("window.noSplit=true; gridPaints=0")
+            button("Corners").click()
+            page.wait_for_function("n => gridPaints >= n",arg=amount)
+            probe(137)
+            page.evaluate("gridPaints=0")
+            button("All").click()
+            page.wait_for_function("n => gridPaints >= n",arg=2*total)
+            probe(137)
+            assert page.evaluate("gridPaints")==2*total, page.evaluate("gridPaints")
+            page.evaluate("window.noSplit=false; gridPaints=0")
+            button("Invert").click()
+            page.wait_for_function("n => gridPaints >= n",arg=2*total)
+            probe(255)
+            assert page.evaluate("gridPaints")==2*total, page.evaluate("gridPaints")
         button("Cancel").click()
         probe(137)
         print("Middle layer corner edit",len(prefix)==len(dots),paints)
@@ -839,36 +886,66 @@ def exercise(page, args):
     bars = (b'<rect x="130" y="210" width="250" height="160" fill="#ff0000"/>'
             b'<rect x="190" y="310" width="360" height="90" fill="#00ff00"/>'
             b'<rect x="320" y="210" width="380" height="160" fill="#0000ff"/>')
-    open_drawing(SVG+dots+clip+dots+bars+dots+b'</g></svg>')
-    page.wait_for_function("n => gridPaints >= n",arg=3*total)
-    for action in ("Edit","Box"):
-        button(action).click()
-    page.mouse.move(150,284)
-    page.mouse.down()
-    page.mouse.move(480,338,steps=5)
-    page.mouse.up()
-    expect(button("Apply · 2")).to_be_visible()
-    page.evaluate("gridPaints=0")
-    button("Palette").click()
-    page.wait_for_function("n => gridPaints >= n",arg=3*total)
-    counts()
-    page.evaluate("gridPaints=gridClears=0")
-    button("Adjust").click()
-    button("Hue").fill("1")
-    for action,left,right in ((None,127,255),("Original",255,127),("Preview",127,255),
-                               ("All colors",127,127),("One color",127,255),("Reset",255,127)):
-        if action:
+    for above,amount in ((b"",3*total),(b'<g opacity=".75">'+dots+b'</g>',4*total)):
+        open_drawing(SVG+dots+clip+dots+bars+dots+b'</g>'+above+b'</svg>')
+        page.wait_for_function("n => gridPaints >= n",arg=amount)
+        if above:
+            page.evaluate("gridPaints=0")
+            for name in ("Layers, layer 3","↓","Layers, layer 2"):
+                button(name).click()
+            page.wait_for_function("n => gridPaints >= n",arg=amount)
+        for action in ("Edit","Box"):
             button(action).click()
+        page.mouse.move(150,284)
+        page.mouse.down()
+        page.mouse.move(480,338,steps=5)
+        page.mouse.up()
+        expect(button("Apply · 2")).to_be_visible()
+        page.evaluate("gridPaints=0")
+        button("Palette").click()
+        page.wait_for_function("n => gridPaints >= n",arg=amount)
         counts()
-        observed = page.evaluate("""() => {
-            const ctx = document.querySelector('canvas').getContext('2d');
-            const r = x => ctx.getImageData(x,391,1,1).data[0];
-            return [r(160),r(235),r(440),r(620),gridPaints,gridClears];
-        }""")
-        assert all(abs(a-b)<=1 for a,b in zip(observed[:4],[left,127,right,255])), (action,observed)
-        assert observed[4:]==[0,0], (action,observed)
-    button("Cancel").click()
-    print("Clipped palette retains both grids and intervening paint order")
+        page.evaluate("gridPaints=gridClears=0")
+        button("Adjust").click()
+        button("Hue").fill("1")
+        def palette_pixels(action,left,right):
+            observed = page.evaluate("""() => {
+                const ctx = document.querySelector('canvas').getContext('2d');
+                const r = x => ctx.getImageData(x,391,1,1).data[0];
+                return [r(160),r(235),r(440),r(620),gridPaints,gridClears];
+            }""")
+            assert all(abs(a-b)<=1 for a,b in zip(observed[:4],[left,127,right,255])), (action,observed)
+            return observed
+        for action,left,right in ((None,127,255),("Original",255,127),("Preview",127,255),
+                                   ("All colors",127,127),("One color",127,255),("Reset",255,127)):
+            if action:
+                button(action).click()
+            counts()
+            observed = palette_pixels(action,left,right)
+            assert observed[4:]==[0,0], (action,observed)
+        if above:
+            # Start a whole-group rebuild, then revoke the extra image
+            # after the first slice of the returning suffix. Rebuild the
+            # whole group from zero, including the correct palette span.
+            page.evaluate("window.noSplit=true; gridPaints=0")
+            button("Hue").fill("1")
+            page.wait_for_function("n => gridPaints >= n",arg=2*total)
+            counts()
+            assert palette_pixels("refused",127,255)[4] == 2*total
+            page.evaluate("window.noSplit=false; window.switchAfterSlice=true; gridPaints=0")
+            button("Original").click()
+            page.wait_for_function("n => window.firstSlice > 0 && gridPaints >= firstSlice+n",arg=2*total)
+            counts()
+            partial,work = page.evaluate("[firstSlice,gridPaints]")
+            palette_pixels("interrupted",255,127)
+            assert 0 < partial < total and work == partial+2*total, (partial,work)
+            page.evaluate("window.noSplit=false; gridPaints=0")
+            button("Preview").click()
+            page.wait_for_function("n => gridPaints >= n",arg=total)
+            counts()
+            assert palette_pixels("restored",127,255)[4] == total
+        button("Cancel").click()
+        print("Clipped palette retains intervening paint order and grid paths",amount)
 
     open_drawing(SVG+dots+clip+shape+dots+b'</g></svg>')
     page.wait_for_function("n => gridPaints >= n",arg=total*2)

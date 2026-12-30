@@ -560,6 +560,7 @@ struct App(h.HostedApp):
     var recent: RecentInk
     var prefix: InkPrefix
     var live_prefix_from: Int
+    var split_preview: Bool
     var batch_dirty: Bool
     var layer_epoch: UInt64
     var viewport: InkBounds
@@ -665,6 +666,7 @@ struct App(h.HostedApp):
         self.recent = RecentInk(0, -1, 0, 0)
         self.prefix = InkPrefix(0, 0, 0, 0, -1, 0, 0)
         self.live_prefix_from = 0
+        self.split_preview = False
         self.batch_dirty = False
         self.layer_epoch = 1
         self.pending_epoch = 0
@@ -1943,7 +1945,7 @@ struct App(h.HostedApp):
                 self.cached_range(index,stop,after+upper,AUXILIARY_IMAGE,False,offset=resume)
             return
         # Draw the shortest range directly when cheap. With four busy
-        # ranges a sweep can use an extra image inside the active group.
+        # ranges the preview can use an extra image inside the active group.
         var least = min(min(lower,upper),min(before,after))
         var combine = least > 16
         var direct_lower = not combine and lower == least
@@ -1954,12 +1956,9 @@ struct App(h.HostedApp):
             self.cached_range(0,index,lower,PRIMARY_IMAGE,False)
         h.begin_ink_group(style.opacity,style.mode)
         if combine:
-            var split = False
-            var changed = False
-            if self.bucket:
-                split = self.split_prefix(index,before)
-                changed = self.bucket.value()[].split_cache != split
-                self.bucket.value()[].split_cache = split
+            var split = self.split_prefix(index,before)
+            var changed = self.split_preview != split
+            self.split_preview = split
             # Auxiliary holds either the whole group or only its suffix.
             # Never interpret a partial count from one as the other.
             if changed or (self.batch_dirty and not split):
@@ -2050,6 +2049,7 @@ struct App(h.HostedApp):
         self.pending_from = 0
         if self.pending_epoch != self.layer_epoch:
             self.overlay_start = 0
+            self.split_preview = False
             self.pending_epoch = self.layer_epoch
             self.cache_upper = self.expensive_upper_stack(index+1)
         self.uncached_blob = -1

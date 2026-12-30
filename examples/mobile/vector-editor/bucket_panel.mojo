@@ -26,7 +26,6 @@ def gap(index: Int) -> Int:
 
 
 struct BucketPanel(Movable):
-    var split_cache: Bool
     var distance: Int
     var tool: Bucket
     var color: UInt32
@@ -47,7 +46,6 @@ struct BucketPanel(Movable):
     var title: String
 
     def __init__(out self, book: Studio, slots: List[Int], scale: Float64) raises:
-        self.split_cache = False
         self.distance = 0
         self.tool = Bucket(book,slots,scale)
         self.color = book.color
