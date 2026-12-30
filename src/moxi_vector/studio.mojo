@@ -31,6 +31,8 @@ from .boolean import BooleanOp, MAX_BOOLEAN_VERTICES, MAX_BOOLEAN_INPUT, combine
 from .curve_mix import combine_curves
 from .contours import cut, connect, nearest_ends, oriented, shifted
 from .reshape import PathPatch, PathChange
+from .saved_selections import SavedSelections
+from moxi.pixel_channel import ChannelRef
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_mask_paint import MaskDelta, MaskPaint
 from moxi.pixel_mask import LayerMask
@@ -292,7 +294,8 @@ comptime TOGGLE_MASK = -33
 comptime APPLY_MASK = -34
 comptime INVERT_MASK = -35
 comptime PAINT_MASK = -36
-comptime BEHIND_GROUP = PAINT_MASK
+comptime EDIT_SELECTION = -37
+comptime BEHIND_GROUP = EDIT_SELECTION
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -747,6 +750,7 @@ struct Studio(Movable):
     var pixel_edits: List[PixelEdit]
     var pixel_cursor: Int
     var pixel_target: Int
+    var selections: SavedSelections
     var pixel_budget: Int
     var layers: List[Layer]
     var current_layer: Int
@@ -819,6 +823,7 @@ struct Studio(Movable):
         self.pixel_edits = List[PixelEdit]()
         self.pixel_cursor = 0
         self.pixel_target = -1
+        self.selections = SavedSelections()
         self.pixel_budget = PIXEL_BUDGET
         self.layers = List[Layer]()
         self.layers.append(Layer(LayerStyle(True, False, 100)))
@@ -905,11 +910,19 @@ struct Studio(Movable):
                 and not self.layers[layer].style.locked)
 
     def pixel_bytes(self) -> Int:
-        var total = self.parked_bytes
+        var total = self.parked_bytes+self.selections.retained_bytes()
         # Undone layer creations still own the redo samples.
         for i in range(len(self.planes)):
             total += self.planes[i].payload_bytes()
         return total
+
+    def save_selection(mut self, slot: Int, channel: ChannelRef, revision: UInt64) raises:
+        """Save or clear a slot, independent of which layer is selected."""
+        if self.active or self.pixel_target >= 0 or self.revision != revision or not self.has_pixels():
+            raise Error("Selection document changed")
+        self.selections.check(slot,channel,self.pixel_budget-self.pixel_bytes())
+        self._record(EDIT_SELECTION)
+        self.selections._record(slot,channel)
 
     def add_pixel_layer(mut self, width: Int, height: Int) raises:
         self.place_pixels(PixelPlane(width,height,self.pixel_budget))
@@ -1124,6 +1137,7 @@ struct Studio(Movable):
         self.current_layer = layer
 
     def _discard_pixel_redo(mut self):
+        self.selections.discard_redo()
         while len(self.parked_paint) > self.mask_paint_cursor:
             self.parked_bytes -= self.parked_paint.pop().payload_bytes()
         while len(self.parked_masks) > self.mask_cursor:
@@ -3249,6 +3263,8 @@ struct Studio(Movable):
               or count == INVERT_MASK or count == PAINT_MASK):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
+        elif count == EDIT_SELECTION:
+            self.selections._restore(True)
         elif count == ADD_PIXELS or count == DUPLICATE_PIXELS:
             _ = self.layers.pop()
             self.pixel_count -= 1
@@ -3372,6 +3388,8 @@ struct Studio(Movable):
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:
             self._show_duplicate()
+        elif count == EDIT_SELECTION:
+            self.selections._restore(False)
         elif count == ADD_PIXELS:
             self._show_plane()
         elif count == EDIT_LAYER:

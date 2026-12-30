@@ -61,7 +61,7 @@ def validate(reader, fixture, folder):
     subprocess.run([reader, "--load", control], check=True)
     invalid = [
         changed("missing-feature", 12, b"\x05"),
-        changed("unsupported-table", table, b"\x04"),
+        changed("unsupported-table", table, b"\x05"),
         changed("empty-table", table+1, b"\x00"),
         changed("pixel-base", first, b"\x80"),
         changed("duplicate-layer", first+21, b"\x01"),
@@ -130,8 +130,55 @@ def validate_masks(reader, fixture, folder):
     print(f"Verified masked PNG samples and rejected {len(invalid)} malformed or mismatched models")
 
 
+def validate_selections(reader, fixture, folder):
+    opening = b'<metadata id="moxi-drawing-v1">\n'
+    closing = b'</metadata>\n'
+    header, tail = fixture.read_bytes().split(opening)
+    model, projection = tail.split(closing)
+    data = base64.b64decode(model)
+    assert checksum(data[:-8]) == int.from_bytes(data[-8:], "little")
+    table = 64 + 2*16
+    assert data[table:table+2] == bytes([4, 1])
+    saved = table + 2 + 27
+    assert struct.unpack_from("<IIBBHH", data, saved) == (256, 192, 1, 2, 2, 9)
+    assert data[saved+14:saved+42] == bytes(28)
+    assert struct.unpack_from("<IIBBHH", data, saved+42) == (256, 192, 1, 3, 0, 0)
+    assert struct.unpack_from("<IIBBHH", data, saved+98) == (1048576, 1048576, 1, 3, 1, 1)
+    frames = []
+    pos = saved + 8*14
+    for _ in range(5):
+        frames.append(pos)
+        pos += 4 + struct.unpack_from("<I", data, pos)[0]
+    assert pos == len(data) - 8
+    # First the layer mask and source RGBA, then the three selection tiles.
+    assert [struct.unpack_from("<I", data, i+4)[0] for i in frames[2:]] == [0, 16386, 268435455]
+    invalid = []
+    for name, offset, replacement in (
+        ("slot-width", saved, bytes(4)),
+        ("slot-height", saved+4, struct.pack("<I", 1048577)),
+        ("slot-disabled", saved+9, b"\x00"),
+        ("slot-empty-width", saved+14, b"\x01"),
+        ("slot-empty-tail", saved+41, b"\x01"),
+        ("slot-missing", saved+98, bytes(14)),
+        ("slot-duplicate", frames[3]+4, bytes(4)),
+        ("slot-outside", frames[4]+4, b"\xff"*4),
+        ("slot-units", saved+12, b"\x02"),
+        ("slot-redundant", saved, bytes(8*14)),
+    ):
+        changed = bytearray(data)
+        changed[offset:offset+len(replacement)] = replacement
+        struct.pack_into("<Q", changed, len(changed)-8, checksum(changed[:-8]))
+        path = folder / (name + ".svg")
+        path.write_bytes(header + opening + base64.encodebytes(changed) + closing + projection)
+        invalid.append(path)
+    subprocess.run([reader, "--reject", *invalid], check=True)
+    print(f"Verified saved selection frames and rejected {len(invalid)} malformed models")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         validate(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), Path(temp))
         if len(sys.argv) > 3:
             validate_masks(Path(sys.argv[1]).resolve(), Path(sys.argv[3]), Path(temp))
+        if len(sys.argv) > 4:
+            validate_selections(Path(sys.argv[1]).resolve(), Path(sys.argv[4]), Path(temp))

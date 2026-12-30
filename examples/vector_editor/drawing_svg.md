@@ -165,6 +165,15 @@ Little-endian payload:
   fields give tile count and uncompressed storage in 512-byte units.
   IDs increase strictly from 1 or higher. Layer zero stays a vector layer.
   Pixel layers cannot contain vector marks or clipping paths.
+- Version 4 keeps the version 3 layer entries and adds eight 14-byte saved
+  selection descriptors after them. A layer mask is optional in version 4.
+  At least one slot must be populated. Fourteen zero bytes mark an empty
+  slot. A populated slot stores UInt32 width and height followed by an
+  enabled mask header. Coordinates start at the page origin, independent
+  of any layer. A full or empty selection can have zero tiles.
+  Selection frames use the same encoding and per-channel limits as masks.
+  They follow all layer data in slot order, before vector records. Saved
+  selections have no effect on the visible projection.
 - For each nonzero clip length in stable layer order, one complete checked
   Bézier frame follows any pixel table. Each is a closed path in page
   coordinates with at most 1,024 knots. A hidden layer keeps its frame.
@@ -183,8 +192,8 @@ Little-endian payload:
   span count. A span stores its UInt16 cell offset, a UInt16 count with a
   two-bit mode, and samples as literals, repeated color, shared RGB or
   shared alpha. Missing cells are transparent black. Decoding re-encodes each
-  tile to check canonical spans. RGBA tiles and masks share a 64 MiB limit.
-  Without masks this fits 4,096 tiles at 64 × 64 RGBA8 samples per tile,
+  tile to check canonical spans. RGBA tiles, masks and saved selections
+  share a 64 MiB limit. With only RGBA data this fits 4,096 tiles at 64 × 64 RGBA8 samples per tile,
   independent of compression.
 - One 64-byte tagged record per retained mark, including layer, exact UInt32
   RGBA, appearance kind, point count and Float64 translation. Each point

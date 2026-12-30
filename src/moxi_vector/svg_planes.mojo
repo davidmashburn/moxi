@@ -4,7 +4,9 @@ Keep projection and source separate. Hidden layers, out-of-page samples and
 RGB behind zero alpha belong to the model, never the visible PNGs.
 """
 from std.collections import Optional
-from .mask_runs import MaskWriter, MAX_FRAME, TILE_PREFIX
+from .saved_selections import SELECTION_SLOTS
+from moxi.pixel_mask import LayerMask
+from .mask_runs import MaskWriter, MAX_FRAME, TILE_PREFIX, UNIT
 from moxi.pixel_tiles import MAX_SIDE, TILE_SIDE, TILE_BYTES
 from .pixel_runs import write_tile, read_tiles, TILE_HEADER, RUN_HEADER, SAMPLES
 from .pixel_table import append_table, install_table, WITH_ORIGINS, MaskQueue
@@ -56,6 +58,14 @@ struct PlaneWriter(Movable):
                 self.keys.extend(keys^)
                 self.frames += plane.tile_count()+plane.mask.channel.tiles()
                 self.ends.append(self.frames)
+            if studio.selections.count:
+                for slot in range(SELECTION_SLOTS):
+                    var channel = studio.selections.get(slot)
+                    free -= channel.storage_units()*UNIT
+                    if free < 0:
+                        raise Error("Editable selection budget exceeded")
+                    self.frames += channel.tiles()
+                    self.ends.append(self.frames)
 
     def pending(self) -> Bool:
         return self.tile < self.frames
@@ -64,8 +74,14 @@ struct PlaneWriter(Movable):
         while self.tile >= self.ends[self.plane]:
             self.plane += 1
         self.data.clear()
-        ref source = studio.planes[self.plane]
         var first = self.ends[self.plane-1] if self.plane else 0
+        if self.plane >= studio.pixel_count:
+            if self.tile == first:
+                var channel = studio.selections.get(self.plane-studio.pixel_count)
+                self.mask = Optional(MaskWriter(LayerMask(channel)))
+            self.mask.value().write(self.data,MAX_FRAME)
+            return
+        ref source = studio.planes[self.plane]
         if self.tile-first < source.mask.channel.tiles():
             if self.tile == first:
                 self.mask = Optional(MaskWriter(source.mask))
@@ -120,7 +136,7 @@ struct PlaneReader(Movable):
         self.colors = List[UInt32](length=TILE_SIDE,fill=0)
         var tiles = 0
         var moved = False
-        for i in range(len(self.counts)):
+        for i in range(len(studio.layers)):
             var origin = studio.layers[i].origin
             moved = moved or origin.x != 0 or origin.y != 0
             if clips[i] and studio.is_pixel(i):
@@ -157,8 +173,7 @@ struct PlaneReader(Movable):
 
     def install(mut self, mut studio: Studio) raises:
         if self.masks.pending(self.layer):
-            ref target = studio.planes[studio.layers[self.layer].plane]
-            self.masks.read(target,self.layer,self.data,0,1)
+            self.masks.read(studio,self.layer,self.data,0,1)
             self.size = 0
             self._skip()
             return

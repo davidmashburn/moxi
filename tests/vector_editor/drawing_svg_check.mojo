@@ -539,6 +539,57 @@ def masked_editable() raises:
     print("Editable masks, hidden source pixels, mask-only layers and disabled sparse mask passed")
 
 
+def saved_selections() raises:
+    var book = Studio()
+    book.add_pixel_layer(65,1)
+    book.begin_pixels(1)
+    book.planes[0].put(64,0,0x123456AB)
+    assert book.commit_pixels()
+    book.move_pixels(1,PixelOrigin(-4,8))
+    var before = encoded(book)
+    var whole = ChannelRef(PixelChannel(256,192,True))
+    book.save_selection(3,whole,book.revision)
+    var without_tiles = decoded(encoded(book),1)
+    assert without_tiles.studio.selections.recall(3).coverage(255,191) == 255
+    book.undo()
+    assert encoded(book) == before
+    book.redo()
+    var soft = PixelChannel(256,192,False)
+    var row = List[UInt32](length=64,fill=0)
+    row[1] = 137
+    soft.add_alpha(128,70,row)
+    soft.add(0,0,1)
+    book.save_selection(0,ChannelRef(soft^),book.revision)
+    var sparse = PixelChannel(MAX_SIDE,MAX_SIDE,True)
+    sparse.add(MAX_SIDE-64,MAX_SIDE-1,UInt64(1) << 63)
+    book.save_selection(7,ChannelRef(sparse^),book.revision)
+    var mask = PixelChannel(65,1,False)
+    mask.add(64,0,1)
+    book.set_mask(1,LayerMask(ChannelRef(mask^)))
+    var text = encoded(book,1,1)
+    var output = FileSink("moxi-drawing-selections.svg")
+    assert output.write(text.as_bytes()) == text.byte_length()
+    output.close()
+    var result = decoded(text,1)
+    ref copy = result.studio
+    assert not copy.cursor and copy.pixel_count == 1 and copy.selections.count == 3
+    assert copy.pixel_bytes() == book.pixel_bytes()
+    assert copy.layers[1].origin == PixelOrigin(-4,8)
+    assert copy.planes[0].sample(64,0) == 0x123456AB
+    assert copy.planes[0].mask.channel.coverage(64,0,0) == 255
+    assert copy.selections.recall(0).coverage(129,70) == 137
+    assert copy.selections.recall(0).coverage(0,0) == 255
+    assert copy.selections.recall(3).coverage(255,191) == 255
+    assert copy.selections.recall(7).coverage(MAX_SIDE-1,MAX_SIDE-1) == 0
+    assert copy.selections.recall(7).coverage(0,0) == 255
+    assert encoded(copy) == text
+    copy.save_selection(3,ChannelRef(),copy.revision)
+    assert copy.selections.count == 2
+    copy.undo()
+    assert encoded(copy) == text
+    print("Editable selection slots, sparse inverted channel and independent layer mask passed")
+
+
 def mixed_editable() raises:
     var studio = Studio()
     studio.append_mark(Mark([InkVertex(2,3,1),InkVertex(32,20,5)],0xFF008080,0))
@@ -797,6 +848,7 @@ def main() raises:
     sized_exports()
     dual_paint()
     mixed_plain()
+    saved_selections()
     masked_editable()
     mixed_editable()
     roundtrips()
