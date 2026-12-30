@@ -210,15 +210,19 @@ struct PixelPlane(Movable):
                 if src in source._tiles:
                     ref before = source._tiles[src][]
                     var dest = ((y-top)*TILE_SIDE+x-left)*4
-                    for i in range(n):
-                        var color = _sample(before,offset+i*step)
-                        if not color:
-                            continue
-                        if not len(data):
+                    # Only the first nonzero sample needs an allocation
+                    # check. The remaining runs are disjoint byte copies.
+                    var first = 0
+                    if not len(data):
+                        while first < n and not _sample(before,offset+first*step):
+                            first += 1
+                        if first < n:
                             if self.payload_bytes()+TILE_BYTES > self._limit:
                                 raise Error("Not enough memory to transform this layer")
                             data = List[UInt8](length=TILE_BYTES,fill=0)
-                        _store(data,dest+i*4,color)
+                    for i in range(first,n):
+                        comptime for channel in range(4):
+                            data[dest+i*4+channel] = before[offset+i*step+channel]
                 x += n
         if len(data):
             self._tiles[key] = _Tile(data^)

@@ -109,6 +109,7 @@ struct Recovery(Movable):
     var admission: Int
     var has_header: Bool
     var prefix: base.PixelPrefix
+    var turn: Optional[pixel_wire.TurnReader]
     var base_remaining: Int
     var page_width: Float32
     var page_height: Float32
@@ -117,6 +118,7 @@ struct Recovery(Movable):
         self.library_opened = False
         self.has_header = False
         self.prefix = base.PixelPrefix()
+        self.turn = None
         self.base_remaining = -1
         self.status = WAITING
         self.admission = ADMITTED
@@ -152,6 +154,23 @@ struct Recovery(Movable):
         return docs.recovery_remaining()
 
     def apply(mut self, mut studio: Studio, var data: List[UInt8]) raises:
+        self.start_record(studio,data^)
+        while self.turn:
+            _ = self.resume_turn(studio)
+
+    def resume_turn(mut self, mut studio: Studio) raises -> Bool:
+        try:
+            if not self.turn.value().advance(studio):
+                return False
+            self.turn.take().publish(studio)
+            return True
+        except error:
+            self.turn = None
+            raise error^
+
+    def start_record(mut self, mut studio: Studio, var data: List[UInt8]) raises:
+        if self.turn:
+            raise Error("Finish the previous pixel transform first")
         if not self.has_header:
             var header = decode_archive(data)
             if (len(header.marks) or header.page_width > MAX_PAGE or header.page_height > MAX_PAGE
@@ -177,10 +196,11 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
+        elif len(data) >= 2 and data[0] == pixel_wire.TRANSFORM:
+            self.turn = pixel_wire.TurnReader(studio,data)
         elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH
                                  or data[0] == pixel_wire.PLACE or data[0] == pixel_wire.MOVE
-                                 or data[0] == pixel_wire.DUPLICATE or data[0] == pixel_wire.COPY_AREA
-                                 or data[0] == pixel_wire.TRANSFORM):
+                                 or data[0] == pixel_wire.DUPLICATE or data[0] == pixel_wire.COPY_AREA):
             pixel_wire.decode(studio,data)
         elif len(data) >= 2 and data[0] == ink_wire.RECORD:
             if len(studio.marks) >= MAX_MARKS or not studio.editable(Int(data[1])):
@@ -354,6 +374,18 @@ struct Recovery(Movable):
             if (ordinal and (ordinal % REPLAY_CHECK_INTERVAL == 0 or previous >= REPLAY_LARGE_RECORD)
                     and perf_counter_ns()-start >= REPLAY_NS):
                 return True
+            # Even a four-byte record can turn millions of pixels. Yield
+            # between tile batches and consume no later history until done.
+            if self.turn:
+                try:
+                    while not self.resume_turn(studio):
+                        if perf_counter_ns()-start >= REPLAY_NS:
+                            return True
+                except:
+                    self.status = READ_ONLY
+                    return False
+                if perf_counter_ns()-start >= REPLAY_NS:
+                    return True
             var size = docs.recovery_next()
             if size <= 0:
                 self.status = READ_ONLY if size == READY and (self.base_remaining > 0 or self.prefix.pending()) else size
@@ -368,7 +400,7 @@ struct Recovery(Movable):
                 self.status = READ_ONLY
                 return False
             try:
-                self.apply(studio, data^)
+                self.start_record(studio, data^)
             except:
                 self.status = READ_ONLY
                 return False

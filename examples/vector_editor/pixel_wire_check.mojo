@@ -126,6 +126,50 @@ def check_move() raises:
     assert book.layers[1].origin == to
 
 
+def check_turn_batches() raises:
+    var book = Studio()
+    var cold = Recovery()
+    var tiles = pixel_wire.TILES_PER_BLOCK*2+1
+    var width = tiles*64
+    cold.apply(book,encode_archive(book,Float64(width),64))
+    book.add_pixel_layer(width,64)
+    book.begin_pixels(1)
+    for i in range(tiles):
+        book.planes[0].put(i*64,0,UInt32(i+1))
+    assert book.commit_pixels()
+    var before = book.pixel_bytes()
+    var cursor = book.cursor
+    var command = pixel_wire.transform(1,turns.RIGHT)
+
+    # A later batch can still exceed the document budget. No tile
+    # from the partial result may become part of the recovered drawing.
+    book.pixel_budget = before*2-1
+    cold.start_record(book,command.copy())
+    assert cold.turn and not cold.resume_turn(book)
+    assert not cold.resume_turn(book)
+    var rejected = False
+    try:
+        _ = cold.resume_turn(book)
+    except:
+        rejected = True
+    assert rejected and not cold.turn
+    assert book.cursor == cursor and book.pixel_bytes() == before
+    assert book.planes[0].width == width and book.planes[0].sample(0,0) == 1
+
+    book.pixel_budget = before*2
+    cold.start_record(book,command^)
+    assert not cold.resume_turn(book)
+    refused(book,cold,[UNDO_RECORD])
+    assert not cold.resume_turn(book)
+    assert book.cursor == cursor and book.planes[0].width == width
+    assert cold.resume_turn(book) and not cold.turn
+    assert book.cursor == cursor+1 and book.planes[0].height == width
+    for i in range(tiles):
+        assert book.planes[0].sample(63,i*64) == UInt32(i+1)
+    cold.apply(book,[UNDO_RECORD])
+    assert book.planes[0].width == width and book.cursor == cursor
+
+
 def check_transform() raises:
     var book = Studio()
     var cold = Recovery()
@@ -467,6 +511,7 @@ def check_alpha_lock() raises:
 def main() raises:
     var book = Studio()
     check_alpha_lock()
+    check_turn_batches()
     check_transform()
     check_selection()
     check_duplicate()
