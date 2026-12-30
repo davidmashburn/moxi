@@ -18,6 +18,7 @@ import moxi.pixel_marquee as modes
 from moxi.pixel_preview import MaskPreview
 from moxi.pixel_lasso import MAX_LASSO_POINTS, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_heal import PixelHeal
 from moxi.pixel_smudge import PixelSmudge
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import MAX_SIDE, TileBounds
@@ -77,6 +78,8 @@ comptime OUTLINE_CANCEL = OUTLINE_FINISH+1
 comptime SELECT_COLOR = OUTLINE_CANCEL+1
 comptime SELECT_CONNECTED = SELECT_COLOR+1
 comptime SELECT_THRESHOLD = SELECT_CONNECTED+1
+comptime EXACT = gradients.SPREAD+1
+comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
 comptime TURN_HEIGHT = 52
@@ -732,6 +735,7 @@ struct CloneTool(ImplicitlyCopyable):
     var active: Bool
     var choosing: Bool
     var aligned: Bool
+    var healing: Bool
     var registered: Bool
     var source_x: Int
     var source_y: Int
@@ -743,6 +747,7 @@ struct CloneTool(ImplicitlyCopyable):
     def __init__(out self, active: Bool = False):
         self.active = active
         self.choosing = active
+        self.healing = False
         self.aligned = False
         self.registered = False
         self.source_x = 0
@@ -797,7 +802,8 @@ struct PixelTools(Movable):
     var band: Int
     var exposure: Int
     var rate: Int
-    var smudge: Optional[PixelSmudge]
+    var heal: Optional[OwnedPointer[PixelHeal]]
+    var smudge: Optional[OwnedPointer[PixelSmudge]]
     var stroke: PixelBrush
     var panel: Bool
     var gradient: gradients.GradientTool
@@ -833,6 +839,7 @@ struct PixelTools(Movable):
         self.band = tones.MIDTONES
         self.exposure = 35
         self.rate = 80
+        self.heal = None
         self.smudge = None
         self.stroke = PixelBrush.start(1,0)
         self.panel = False
@@ -844,6 +851,7 @@ struct PixelTools(Movable):
 
     def abort(mut self, mut book: Studio):
         self.gradient.axis.cancel()
+        self.heal = None
         self.smudge = None
         self.marquee.dragging = False
         self.job = None
@@ -989,13 +997,22 @@ struct PixelTools(Movable):
         else:
             var y = bottom-height+8
             var pencil = self.pencil and not self.clone.active
-            h.button(PENCIL,left,y,70,44,"Pencil","",h.STYLE_TOOL,
-                     accent if pencil else panel,chrome if pencil else paper,14)
-            h.control_state(PENCIL,idle and not self.clone.active,pencil)
-            var active = self.retouching()
-            h.button(RETOUCH,left+74,y,74,44,"Retouch","",h.STYLE_TOOL,
-                     accent if active else panel,chrome if active else paper,14)
-            h.control_state(RETOUCH,idle and editable and not self.clone.active,active)
+            if self.clone.active:
+                var heal = self.clone.healing
+                h.button(EXACT,left,y,70,44,"Exact","",h.STYLE_TOOL,
+                         panel if heal else accent,paper if heal else chrome,14)
+                h.control_state(EXACT,idle,not heal)
+                h.button(HEAL,left+74,y,74,44,"Heal","",h.STYLE_TOOL,
+                         accent if heal else panel,chrome if heal else paper,14)
+                h.control_state(HEAL,idle,heal)
+            else:
+                h.button(PENCIL,left,y,70,44,"Pencil","",h.STYLE_TOOL,
+                         accent if pencil else panel,chrome if pencil else paper,14)
+                h.control_state(PENCIL,idle,pencil)
+                var active = self.retouching()
+                h.button(RETOUCH,left+74,y,74,44,"Retouch","",h.STYLE_TOOL,
+                         accent if active else panel,chrome if active else paper,14)
+                h.control_state(RETOUCH,idle and editable,active)
             var wide = rail >= 384
             var label = String("Hardness ",100 if pencil else self.hardness,"%") if wide else String("Hardness")
             var start = Float32(266 if wide else 224)
@@ -1109,12 +1126,15 @@ struct PixelTools(Movable):
             return
         if self.retouch_id == SMUDGE and not erase:
             self.stroke = PixelBrush.start(1,0)
-            self.smudge = PixelSmudge(self.diameter,self.rate,self.hardness,self.pencil)
+            self.smudge = OwnedPointer(PixelSmudge(self.diameter,self.rate,self.hardness,self.pencil))
         elif self.retouching() and not erase:
             var tone = tones.PixelTone(tones.DODGE+self.retouch_id-DODGE,self.band,self.exposure)
             self.stroke = PixelBrush.retouch(self.diameter,tone,self.hardness,self.pencil)
         elif self.clone.active and not erase:
             self.stroke = self.clone.start(point,self.diameter,self.alpha,self.hardness)
+            if self.clone.healing:
+                self.heal = OwnedPointer(PixelHeal(self.diameter,UInt8(self.alpha),self.stroke.offset_x,
+                                                   self.stroke.offset_y,self.hardness))
         else:
             self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
                                            (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase,
@@ -1127,9 +1147,12 @@ struct PixelTools(Movable):
         var x = point.x-Float64(origin.x)
         var y = point.y-Float64(origin.y)
         if self.smudge:
-            self.smudge.value().draw(book.planes[plane],x,y,point.pressure)
+            self.smudge.value()[].draw(book.planes[plane],x,y,point.pressure)
             return
-        self.stroke.draw(book.planes[plane],x,y,point.pressure)
+        if self.heal:
+            self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
+        else:
+            self.stroke.draw(book.planes[plane],x,y,point.pressure)
 
         if self.stroke.cloning:
             self.clone.marker_x = Int(floor(point.x))+self.stroke.offset_x
@@ -1137,8 +1160,11 @@ struct PixelTools(Movable):
 
     def finish(mut self, mut book: Studio, mut journal: Recovery) raises:
         if self.smudge:
-            self.smudge.value().finish(book.planes[book.layers[book.pixel_target].plane])
+            self.smudge.value()[].finish(book.planes[book.layers[book.pixel_target].plane])
             self.smudge = None
+        if self.heal:
+            self.heal.value()[].finish(book.planes[book.layers[book.pixel_target].plane])
+            self.heal = None
         # Encode before publishing so an oversize stroke leaves redo intact.
         var record = pixel_wire.encode(book)
         if _publish(book,journal,record^):
