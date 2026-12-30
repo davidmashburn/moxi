@@ -2703,6 +2703,82 @@ def exercise(page, args):
     expect(button("Reset")).to_be_disabled()
     print("Passed moving a pixel layer, cancellation, local tools, undo, replay, PNG, copy and centering")
 
+    # A seed is local to the moved plane. Only connected pixels should change.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Move layer")
+    drag(160,240,260,240)
+    click("Move layer","Red","Pixel brush","Fill")
+    expect(button("Fill threshold")).to_be_visible()
+    expect(button("Fill opacity")).to_be_visible()
+    page.mouse.click(320,240)
+    expect_red((120,240,210,210),(350,240,210,210),(360,240,228,231),(510,240,235,235))
+    expect(button("Fill threshold")).to_be_enabled()
+    capture("pixel-fill")
+    reload()
+    expect_red((120,240,210,210),(350,240,210,210),(360,240,228,231))
+    click("Undo")
+    expect_red((120,240,32,32),(350,240,32,32),(360,240,228,231))
+    click("Red","Pixel brush","Fill")
+
+    def cancel_fill(phase):
+        # Cancel as soon as the host publishes the requested stage. Avoid
+        # racing a fast machine by handling the control in the same frame.
+        page.evaluate("""phase => {
+            window.stoppedFill=false;
+            const observer=new MutationObserver(() => {
+                const stop=document.querySelector('[title="Cancel fill"]');
+                if (stop && document.body.textContent.includes(phase)) {
+                    observer.disconnect();
+                    stop.click();
+                    window.stoppedFill=true;
+                }
+            });
+            observer.observe(document.body,{childList:true,subtree:true,characterData:true});
+        }""",phase)
+        page.mouse.click(640,240)
+        page.wait_for_function("window.stoppedFill")
+        expect(button("Redo")).to_be_enabled()
+        expect_red((120,240,32,32),(510,240,235,235),(640,240,253,255))
+
+    cancel_fill("Filling…")
+    cancel_fill("Saving fill…")
+    click("Redo")
+    expect_red((120,240,210,210))
+    click("Undo","Layers, layer 2","Lock alpha","Layers, layer 2","Blue","Pixel brush","Fill")
+    # A tolerance of 255 connects both kinds of visible pixels. Alpha lock
+    # preserves the half-transparent stripe and excludes the clear region.
+    nib_value("Fill threshold",1)
+    page.mouse.click(180,240)
+    expect_red((180,240,52,52),(410,240,141,145),(510,240,235,235))
+    click("Undo")
+    expect_red((180,240,32,32),(410,240,228,231))
+    click("Layers, layer 2","Unlock alpha","Layers, layer 2","Red","Pixel brush","Fill")
+    nib_value("Fill threshold",0)
+    slider("Fill opacity",.5)
+    # Hold the next scheduled frame during filling. Resize between frames,
+    # before the edit has finished, even on a fast browser.
+    page.evaluate("""() => {
+        const frame = window.requestAnimationFrame;
+        window.requestAnimationFrame = callback => frame.call(window,time => {
+            if (document.querySelector('[title="Cancel fill"]')) {
+                window.requestAnimationFrame = frame;
+                window.resumeFill = () => requestAnimationFrame(callback);
+            } else callback(time);
+        });
+    }""")
+    page.mouse.click(640,240)
+    page.wait_for_function("!!window.resumeFill",polling=10)
+    page.set_viewport_size(dict(width=360,height=700))
+    page.evaluate("window.resumeFill()")
+    expect(button("Fill threshold")).to_be_enabled()
+    capture("pixel-fill-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    reload()
+    expect_red((640,240,230,235))
+    print("Passed pixel fill, offset, threshold, locked alpha, opacity, cancellation, redo and replay")
+
     # Hand-encode a mixed journal independently of the Mojo writer. The pixel
     # square crosses horizontal and vertical seams, with a vector on each side.
     load(SVG+b'<rect x="100" y="100" width="250" height="260" fill="#204080"/></svg>')

@@ -123,27 +123,58 @@ def _tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
     return runs != 0
 
 
+struct PatchWriter(Movable):
+    """Encode a frozen pixel preview in small batches before journal admission."""
+    var _data: List[UInt8]
+    var _colors: List[UInt32]
+    var _limit: Int
+    var _tile_index: Int
+    var _changes: Int
+
+    def __init__(out self, book: Studio, limit: Int = MAX_RECORD_BYTES) raises:
+        comptime assert TILE_SIDE == 64
+        var layer = book.pixel_target
+        if not book.pixel_editable(layer) or not HEADER <= limit <= MAX_RECORD_BYTES:
+            raise Error("Invalid pixel preview")
+        self._limit = limit
+        self._data = List[UInt8](capacity=HEADER)
+        self._data.append(PATCH)
+        self._data.append(SRGB8_V1)
+        self._data.append(UInt8(layer))
+        _put(self._data,0,4)
+        self._changes = 0
+        self._tile_index = 0
+        self._colors = List[UInt32](length=TILE_SIDE,fill=0)
+
+    def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
+        if len(self._data) < HEADER or book.pixel_target != Int(self._data[2]):
+            raise Error("Pixel preview changed")
+        ref plane = book.planes[book.layers[book.pixel_target].plane]
+        for _ in range(tiles):
+            if self._tile_index == plane.pending_count():
+                break
+            if _tile(plane,self._tile_index,self._data,self._colors,self._limit):
+                self._changes += 1
+            self._tile_index += 1
+        return self._tile_index == plane.pending_count()
+
+    def finish(mut self, book: Studio) raises -> List[UInt8]:
+        if not self.advance(book,0):
+            raise Error("Unfinished pixel preview")
+        if not self._changes:
+            return List[UInt8]()
+        _set(self._data,3,self._changes,4)
+        var result = List[UInt8]()
+        swap(result,self._data)
+        return result^
+
+
 def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
     """Build the journal payload before publishing or clearing any redo."""
-    comptime assert TILE_SIDE == 64
-    var layer = book.pixel_target
-    if not book.pixel_editable(layer) or not HEADER <= limit <= MAX_RECORD_BYTES:
-        raise Error("Invalid pixel preview")
-    ref plane = book.planes[book.layers[layer].plane]
-    var data = List[UInt8](capacity=HEADER)
-    data.append(PATCH)
-    data.append(SRGB8_V1)
-    data.append(UInt8(layer))
-    _put(data,0,4)
-    var changes = 0
-    var colors = List[UInt32](length=TILE_SIDE,fill=0)
-    for i in range(plane.pending_count()):
-        if _tile(plane,i,data,colors,limit):
-            changes += 1
-    if not changes:
-        return List[UInt8]()
-    _set(data,3,changes,4)
-    return data^
+    var writer = PatchWriter(book,limit)
+    ref plane = book.planes[book.layers[book.pixel_target].plane]
+    _ = writer.advance(book,plane.pending_count())
+    return writer.finish(book)
 
 
 def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int = HEADER) raises:

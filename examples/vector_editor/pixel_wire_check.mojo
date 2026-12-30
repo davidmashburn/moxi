@@ -48,6 +48,17 @@ def check_edges() raises:
         book.planes[0].put(9,12,0xAA00FF80)
         book.planes[0].put(9,12,before)
         var data = pixel_wire.encode(book)
+        var writer = pixel_wire.PatchWriter(book)
+        assert not writer.advance(book,1)
+        var rejected = False
+        try:
+            _ = writer.finish(book)
+        except:
+            rejected = True
+        assert rejected
+        while not writer.advance(book,2):
+            pass
+        assert writer.finish(book) == data
         assert book.commit_pixels()
         pixel_wire.decode(restored,data)
         for y in range(65):
