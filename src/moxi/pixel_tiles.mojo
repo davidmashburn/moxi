@@ -845,6 +845,23 @@ struct PixelPlane(Movable):
             area.right = max(area.right,box.x+end)
             area.bottom = max(area.bottom,y+1)
 
+    def committed_span(self, x: Int, y: Int, count: Int, mut colors: List[UInt32]) raises:
+        """Gather an arbitrary run across committed tiles, including empty gaps."""
+        if not self.contains(x,y) or not 0 < count <= min(len(colors),self.width-x):
+            raise Error("Invalid pixel span")
+        var i = 0
+        while i < count:
+            var key, offset = _address(x+i,y)
+            var n = min(count-i,TILE_SIDE-(x+i)%TILE_SIDE)
+            if key in self._tiles:
+                ref data = self._tiles[key][]
+                for j in range(n):
+                    colors[i+j] = _sample(data,offset+4*j)
+            else:
+                for j in range(n):
+                    colors[i+j] = 0
+            i += n
+
     def stored_row(self, key: Int, row: Int, mut colors: List[UInt32]) raises -> UInt64:
         """Snapshot a row against transparent black, preserving invisible RGB."""
         if not (0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):

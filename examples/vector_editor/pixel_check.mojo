@@ -85,6 +85,104 @@ def check_trim() raises:
     assert rejected
 
 
+def weight(i: Int, sample: Int, source: Int, dest: Int) -> Float64:
+    var scale = Float64(source)/Float64(dest)
+    if scale >= 1:
+        var start = max(Float64(sample),Float64(i)*scale)
+        var stop = min(Float64(sample+1),Float64(i+1)*scale)
+        return max(0.0,stop-start)/scale
+    var pos = min(Float64(source-1),max(0.0,(Float64(i)+0.5)*scale-0.5))
+    return max(0.0,1-abs(Float64(sample)-pos))
+
+
+def scaled_sample(source: PixelPlane, x: Int, y: Int, w: Int, h: Int, nearest: Bool) raises -> UInt32:
+    # Independent floating-point reference. Visit a conservative square
+    # around the center, accumulating premultiplied channels directly.
+    var cx = (2*x+1)*source.width//(2*w)
+    var cy = (2*y+1)*source.height//(2*h)
+    if nearest:
+        return source.sample(cx,cy)
+    var mass = Float64(0)
+    var r = Float64(0)
+    var g = Float64(0)
+    var b = Float64(0)
+    for j in range(max(0,cy-3),min(source.height,cy+4)):
+        var wy = weight(y,j,source.height,h)
+        if wy == 0:
+            continue
+        for i in range(max(0,cx-3),min(source.width,cx+4)):
+            var c = source.sample(i,j)
+            var a = wy*weight(x,i,source.width,w)*Float64(c & 255)
+            mass += a
+            r += a*Float64(c >> 24)
+            g += a*Float64((c >> 16) & 255)
+            b += a*Float64((c >> 8) & 255)
+    if mass < 1e-9:
+        return source.sample(cx,cy)
+    return (UInt32(r/mass+0.50000001)<<24 | UInt32(g/mass+0.50000001)<<16
+            | UInt32(b/mass+0.50000001)<<8 | UInt32(mass+0.50000001))
+
+
+def check_scale() raises:
+    for size in [(5,1),(1,5),(65,67),(133,79)]:
+        var source = PixelPlane(size[0],size[1],16*TILE_BYTES)
+        source.begin()
+        for y in range(source.height):
+            for x in range(source.width):
+                if 64 <= x < 128:
+                    continue
+                var color = UInt32((x+3*y)%256)<<24 | UInt32((y+x)%256)<<16 | 0xEE00
+                source.put(x,y,color | UInt32((x*y+17*y)%256))
+        assert source.commit()
+        for shape in [(max(1,(source.width+2)//4),max(1,(source.height+2)//4)),
+                      (2*source.width,2*source.height),(source.width+1,max(1,source.height//2)),
+                      (4*source.width,source.height),(source.width,source.height+3)]:
+            var w = shape[0]
+            var h = shape[1]
+            for kind in [turns.SMOOTH,turns.NEAREST]:
+                var op = turns.PixelTransform(source,kind,32*TILE_BYTES,width=w,height=h)
+                assert op.dx+w//2 == source.width//2 and op.dy+h//2 == source.height//2
+                while not op.advance(source,1):
+                    pass
+                var result = op^.finish()
+                assert result.width == w and result.height == h
+                for y in range(h):
+                    for x in range(w):
+                        assert result.sample(x,y) == scaled_sample(source,x,y,w,h,kind == turns.NEAREST)
+    var side = MAX_SIDE//4
+    var sparse = PixelPlane(side,side,2*TILE_BYTES)
+    sparse.begin()
+    sparse.put(63,63,0xFF0000FF)
+    sparse.put(side-1,side-1,0x00FF00FF)
+    assert sparse.commit()
+    var op = turns.PixelTransform(sparse,turns.SMOOTH,5*TILE_BYTES,width=MAX_SIDE,height=MAX_SIDE)
+    assert op.advance(sparse,72)
+    var large = op^.finish()
+    assert large.tile_count() == 5 and large.sample(MAX_SIDE-1,MAX_SIDE-1) == 0x00FF00FF
+    assert large.sample(256,256) == 0xFF000024
+    for w in [0,side//4-1,MAX_SIDE+1]:
+        var invalid = False
+        try:
+            _ = turns.PixelTransform(sparse,turns.SMOOTH,TILE_BYTES,width=w,height=side)
+        except:
+            invalid = True
+        assert invalid
+    var short = turns.PixelTransform(sparse,turns.NEAREST,TILE_BYTES,width=side*2,height=side*2)
+    for _ in range(2):
+        var failed = False
+        try:
+            _ = short.advance(sparse,72)
+        except:
+            failed = True
+        assert failed and sparse.sample(63,63) == 0xFF0000FF
+    var incomplete = False
+    try:
+        _ = short^.finish()
+    except:
+        incomplete = True
+    assert incomplete
+
+
 def check_crops() raises:
     var source = PixelPlane(195,133,16*TILE_BYTES)
     source.begin()
@@ -486,6 +584,7 @@ def measure() raises:
 def main() raises:
     check_trim()
     check_crops()
+    check_scale()
     check_turns()
     check_duplicate()
     check_updates()
@@ -497,4 +596,4 @@ def main() raises:
     check_paint()
     if len(argv()) > 1:
         measure()
-    print("Sparse pixel seams, cancellation, payload budget and history passed")
+    print("Sparse pixel scaling, seams, cancellation, payload budget and history passed")

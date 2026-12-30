@@ -24,6 +24,7 @@ comptime DUPLICATE = UInt8(92)
 comptime COPY_AREA = UInt8(93)
 comptime TRANSFORM = UInt8(94)
 comptime TRANSFORM_BYTES = 4
+comptime SCALE_BYTES = TRANSFORM_BYTES+8
 comptime CROP_BYTES = TRANSFORM_BYTES+16
 comptime DUPLICATE_BYTES = 3
 comptime ORIGIN_BYTES = 8
@@ -71,6 +72,13 @@ def transform(layer: Int, kind: Int) raises -> List[UInt8]:
 
 
 def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
+    if turn.kind == turns.SMOOTH or turn.kind == turns.NEAREST:
+        if not 0 < layer < MAX_LAYERS:
+            raise Error("Invalid scale layer")
+        var scaled: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turn.kind)]
+        _put(scaled,UInt64(turn.result.width),4)
+        _put(scaled,UInt64(turn.result.height),4)
+        return scaled^
     if turn.kind != turns.CROP:
         return transform(layer,turn.kind)
     if not 0 < layer < MAX_LAYERS:
@@ -137,14 +145,22 @@ struct LayerReader(Movable):
             if len(data) < TRANSFORM_BYTES or not book.pixel_editable(layer):
                 raise Error("Invalid pixel transform record")
             var kind = Int(data[3])
-            if len(data) != (CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES):
+            var scaling = kind == turns.SMOOTH or kind == turns.NEAREST
+            if len(data) != (SCALE_BYTES if scaling else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES):
                 raise Error("Invalid pixel transform size")
             var box = TileBounds(0,0,0,0)
             if kind == turns.CROP:
                 box = TileBounds(Int(_unsigned(data,4,4)),Int(_unsigned(data,8,4)),
                                  Int(_unsigned(data,12,4)),Int(_unsigned(data,16,4)))
             ref source = book.planes[book.layers[layer].plane]
-            self._turn = turns.PixelTransform(source,kind,free,box)
+            if scaling:
+                var width = Int(_unsigned(data,4,4))
+                var height = Int(_unsigned(data,8,4))
+                if source.width == width and source.height == height:
+                    raise Error("Scale must change the layer size")
+                self._turn = turns.PixelTransform(source,kind,free,width=width,height=height)
+            else:
+                self._turn = turns.PixelTransform(source,kind,free,box)
             self._cursor = len(data)
         elif data[0] == PATCH:
             if book.active or book.pixel_target >= 0 or not book.pixel_editable(layer):
