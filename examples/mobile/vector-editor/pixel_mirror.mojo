@@ -52,6 +52,7 @@ struct PixelMirror(ImplicitlyCopyable):
         self.expanded = False
 
     def close(mut self):
+        self.nib.fade.expanded = False
         self.nib.expanded = False
         self.air.expanded = False
         self.pattern.expanded = False

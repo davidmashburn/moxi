@@ -2747,6 +2747,51 @@ def exercise(page, args):
         brush_width(row,radius)
     print("Passed size pressure curves, minimum, fixed width, compact controls, mask, cancel and replay")
 
+    # A one-pixel pencil isolates the fade from neighboring dab coverage.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",0)
+    click("Stroke","Tip","Fade")
+    expect(button("Off")).to_have_attribute("aria-pressed","true")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("Opacity","Triangle")
+    nib_value("Fade length",math.sqrt(63/4095))
+    expect(page.get_by_text("Length 64 px",exact=True)).to_be_visible()
+    assert button("Triangle").bounding_box()["height"] >= 44
+    capture("fade-compact")
+    click("Back")
+    expect(button("Fade")).to_have_attribute("aria-pressed","true")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Done")
+    expect(page.get_by_text("Auto spacing",exact=True)).to_be_visible()
+    drag(600,156,920,156)
+    triangle = [(600+x,156,v-1,v+1) for x,v in
+                [(0,32),(32,121),(64,210),(96,121),(128,32),(192,210)]]
+    expect_red(*triangle)
+    click("Stroke","Tip","Fade","Fade out","Repeat","Done")
+    drag(600,212,920,212)
+    repeat = [(600,212,210,210),(632,212,120,122),(663,212,34,36),(664,212,210,210)]
+    expect_red(*repeat)
+    nib_value("Brush diameter",math.sqrt(7/255))
+    click("Stroke","Tip","Fade","Size","Once","Done")
+    drag(600,268,920,268)
+    width = [(600,271,210,210),(632,269,210,210),(632,270,32,32),
+             (700,268,210,210),(700,269,32,32)]
+    expect_red(*width)
+    click("Stroke","Tip","Fade","Both","Done")
+    drag(600,324,920,324)
+    both = [(600,327,210,210),(700,324,32,32)]
+    expect_red(*both)
+    click("Undo")
+    expect_red((600,327,32,32),*width)
+    click("Redo")
+    reload()
+    expect_red(*triangle,*repeat,*width,*both)
+    capture("brush-fades")
+    print("Passed compact fade, triangle opacity, reverse repeat, size, combined fade, history and reload")
+
     # Scatter is frozen per gesture and repeated exactly by pixel history.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
     click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")

@@ -61,7 +61,18 @@ pressure. Each stroke gets a new pattern. A mirror reflects that pattern,
 and Undo and Redo keep the original marks. Return **Jitter** to 0% to
 place each mark on the stroke again.
 
-Jitter, a shaped tip or pressure-sensitive opacity uses **Auto spacing** at the
+Choose **Tip → Fade** to change **Opacity**, **Size** or **Both** along a
+stroke. **Fade in** grows toward the pressure you apply. **Fade out** starts
+at that pressure and tapers away. A size-only fade keeps a one-pixel tip.
+Include opacity to fade all the way to transparent.
+
+Set **Length** to the distance in layer pixels for one change. **Once**
+holds the final value. **Repeat** starts over after each length. **Triangle**
+alternates fading in and out. The distance follows the steady stroke before
+jitter, so holding an airbrush still keeps its current fade. Each new stroke
+or disconnected guide contour starts fresh. Choose **Off** to disable fading.
+
+Fade, jitter, a shaped tip or pressure-sensitive opacity uses **Auto spacing** at the
 left end of the spacing slider, with the same interval as spray.
 Set a smaller interval for a smoother line at light pressure. A mirror
 reflects the angle as well as the position of each mark. The pencil,

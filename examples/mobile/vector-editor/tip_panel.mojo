@@ -1,4 +1,5 @@
 """Shape controls shared by the pixel brush, pencil, eraser and masks."""
+import fade_panel as fades
 from moxi import app_host as h
 from moxi.pixel_jitter import BrushJitter, MAX_JITTER
 from moxi_vector.pixel_symmetry import OpacityPressure
@@ -18,21 +19,30 @@ comptime _RANGE = MAX_ROUNDNESS-MIN_ROUNDNESS
 struct TipPanel(ImplicitlyCopyable):
     var expanded: Bool
     var opacity: OpacityPressure
+    var fade: fades.FadePanel
     var jitter: BrushJitter
     var shape: NibSettings
 
     def __init__(out self):
         self.expanded = False
         self.opacity = OpacityPressure()
+        self.fade = fades.FadePanel()
         self.jitter = BrushJitter()
         self.shape = NibSettings()
 
     def active(self) -> Bool:
-        return self.shape.active() or self.opacity.active() or self.jitter.active()
+        return self.shape.active() or self.opacity.active() or self.jitter.active() or self.fade.brush.active()
 
     def action(mut self, id: Int, x: Float32) -> Bool:
         if id == BACK:
-            self.expanded = False
+            if self.fade.expanded:
+                self.fade.expanded = False
+            else:
+                self.expanded = False
+        elif self.fade.expanded:
+            return self.fade.action(id,x)
+        elif id == fades.OPEN:
+            self.fade.expanded = True
         elif id == JITTER:
             self.jitter.amount = Int(h.clamp(x,0,1)*MAX_JITTER+0.5)
         elif id == MIN_OPACITY:
@@ -49,6 +59,13 @@ struct TipPanel(ImplicitlyCopyable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, done: Int32,
                  idle: Bool, chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        h.button(BACK,left,bottom-44,72,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(BACK,idle,False)
+        h.button(done,left+rail-72,bottom-44,72,44,"Done","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(done,idle,False)
+        if self.fade.expanded:
+            self.fade.controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            return
         h.text(9,left,bottom-294,144,44,String("Jitter ",self.jitter.amount,"%"),14,color=paper)
         h.slider(JITTER,left+144,bottom-294,rail-144,44,"Brush jitter",
                  Float32(self.jitter.amount)/MAX_JITTER,accent,panel)
@@ -71,9 +88,7 @@ struct TipPanel(ImplicitlyCopyable):
         h.text(6,left,bottom-94,124,44,String("Angle ",self.shape.angle,"°"),14,color=paper)
         h.slider(ANGLE,left+124,bottom-94,rail-124,44,"Tip angle",Float32(self.shape.angle)/MAX_ANGLE,accent,panel)
         h.control_state(ANGLE,idle and self.shape.mode == FIXED,False)
-        h.button(BACK,left,bottom-44,72,44,"Back","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(BACK,idle,False)
-        var hint = String("Round tip" if not self.shape.active() else "Tilt to narrow" if self.shape.mode == PEN else "Fixed angle")
-        h.text(7,left+76,bottom-44,rail-152,44,hint^,14,align=h.ALIGN_CENTER,color=paper)
-        h.button(done,left+rail-72,bottom-44,72,44,"Done","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(done,idle,False)
+        var active = self.fade.brush.active()
+        h.button(fades.OPEN,left+76,bottom-44,rail-152,44,"Fade","",h.STYLE_TOOL,
+                 accent if active else panel,chrome if active else paper,14)
+        h.control_state(fades.OPEN,idle,active)
