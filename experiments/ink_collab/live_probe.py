@@ -38,6 +38,9 @@ def exercise(binary: Path, captures: Path, root: Path) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         failure = invoke("window", "1", refuse=True)
         require("Cannot claim this artist" in failure, "Unexpected writer refusal")
+        failure = invoke("edition", "1", "blocked", refuse=True)
+        require("Cannot claim this artist" in failure, "Publication ignored open artist")
+        require(not (root / "blocked").exists(), "Created a blocked room")
     require(not list(root.glob("ink-local-*")), "A blocked writer created private files")
 
     with ExitStack() as stack:
@@ -74,6 +77,18 @@ def exercise(binary: Path, captures: Path, root: Path) -> None:
     b = (captures / "export-2/drawing.svg").read_bytes()
     require(a == b and len(a) > 0, "Reopened drawings disagree")
 
+    for name in ("room", ".", "..", "room/nested", str(room / "nested")):
+        invoke("edition", "2", name, refuse=True)
+    require(files(root) == before, "A refused edition touched the source")
+    invoke("edition", "2", "edition")
+    edition = root / "edition"
+    require((edition / "sender-2.db").stat().st_size > 0, "Missing edition mailbox")
+    current = files(root)
+    require({k: v for k, v in current.items() if edition not in k.parents} == before,
+            "Publishing changed the original journals")
+    invoke("edition", "2", "edition", refuse=True)
+    require(files(root) == current, "Overwrote existing edition")
+
 
 def stop_if_running(process: subprocess.Popen) -> None:
     if process.poll() is None:
@@ -84,4 +99,4 @@ def stop_if_running(process: subprocess.Popen) -> None:
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="ink-pair-") as temp:
         exercise(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(temp))
-    print("PASS slot exclusion, two windows, 23 steps, private logs and identical read-only exports")
+    print("PASS slot exclusion, two windows, 23 steps, private logs, identical exports and separate edition")

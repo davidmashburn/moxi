@@ -10,6 +10,7 @@ from moxi.event import NONE_KIND
 from moxi.frame import submit_frame
 from moxi.macos import MacOSWindow
 from moxi.native_frame import NativeFrameRenderer
+from edition import publish_edition
 from export_moths import _write_and_reopen
 from live import Live, private_path
 from live_replay import Replay
@@ -23,6 +24,7 @@ from session import NO_REQUEST
 from workspace import TEAL
 
 comptime INIT = "init"
+comptime EDITION = "edition"
 comptime EXPORT = "export"
 comptime WINDOW = "window"
 
@@ -99,7 +101,7 @@ def _open(room: String, svg: String, member: Int) raises:
 def main() raises:
     var args = argv()
     if len(args) < 3:
-        raise Error("Expected init, window or export and a local room")
+        raise Error("Expected init, window, edition or export and a local room")
     var room = String(args[2])
     var svg: String
     with open("examples/vector_editor/fixtures/moth.svg", "r") as file:
@@ -108,7 +110,8 @@ def main() raises:
         create_room(room, svg)
     elif args[1] == EXPORT and len(args) == 5:
         _export(room, svg, Int(args[3]), String(args[4]))
-    elif args[1] == WINDOW and len(args) == 4:
+    elif ((args[1] == WINDOW and len(args) == 4)
+          or (args[1] == EDITION and len(args) == 5)):
         var member = Int(args[3])
         if member != 1 and member != 2:
             raise Error("Expected artist 1 or 2")
@@ -117,8 +120,14 @@ def main() raises:
         if fd < 0:
             raise Error("Cannot claim this artist. Close the other window or check the room.")
         try:
-            _open(room, svg, member)
+            if args[1] == EDITION:
+                var name = String(args[4])
+                if not name or "/" in name or name == "." or name == "..":
+                    raise Error("Give a new directory name beside the original room")
+                publish_edition(room, svg, member, String(room, "/../", name))
+            else:
+                _open(room, svg, member)
         finally:
             _ = external_call["close", Int32](fd)
     else:
-        raise Error("Expected init ROOM, window ROOM MEMBER, or export ROOM MEMBER NEW_DIRECTORY")
+        raise Error("Expected init ROOM, window ROOM MEMBER, edition ROOM MEMBER NEW_NAME, or export ROOM MEMBER NEW_DIRECTORY")

@@ -10,7 +10,8 @@ The palette assistant is a script.
 read earlier paints even when they never appeared on that peer's screen.
 [The publication test](disclosure.md) shows the actual values. Unaccepted
 suggestions, previews and pins stay out of the replicated document. For
-a finished picture without the edit history, use the SVG export below.
+a finished picture without the edit history, export SVG. To keep editing
+together with a fresh history, [start a new edition](#start-a-new-edition).
 
 ## Start a fresh drawing
 
@@ -73,6 +74,27 @@ made while paused.
 Open `first-export/drawing.svg` in Ink. Export reopens and verifies the
 file, never accepts a review and never pulls in unseen peer changes.
 
+## Start a new edition
+
+Close the source artist's window. Give the new room a single unused
+directory name. The command places it beside the original room. In the
+example below artist 1 publishes their **saved** colors, including any
+paint they made while paused. No pending preview is applied.
+
+```sh
+"$artist" edition "$room" 1 spring
+"$artist" window "$trial/spring" 1 &
+"$artist" window "$trial/spring" 2
+```
+
+Artist 2 should press **G** before painting. This loads both colors from
+artist 1 without publishing anything. Each artist can then edit, undo
+their new work and choose when to start sharing. The [edition test](edition.md)
+shows what stays behind. The old room still exists. An edition does not
+revoke access to the original, and future sharing includes new history.
+If publication fails, check the source and retry with a new name. Room
+creation and the first publication commit separately.
+
 ## What is durable
 
 The room contains the base SVG, room identities, a sender journal per
@@ -108,12 +130,14 @@ closes two AppKit windows. The room and both local logs are disposable.
 bash experiments/ink_collab/mailbox.sh
 bash experiments/ink_collab/live_test.sh
 bash experiments/ink_collab/live_crash.sh
+bash experiments/ink_collab/edition.sh
 bash experiments/ink_collab/live.sh replay "$trial/frames"
 ```
 
 Compare `one/step-6.png` with `two/before-7.png` for a private preview,
 `one/before-8.png` for the stale review, `one/before-11.png` for the
 repaint offer and `two/step-17.png` for receiving while paused. The
-[probe](live_probe.py) checks slot exclusion and matching reopened SVGs.
+[probe](live_probe.py) checks slot exclusion, matching reopened SVGs and
+creation of a separate edition without changing either source log.
 The last frame shows an unaccepted coral preview. Neither export should
 contain that preview on the left wing.
