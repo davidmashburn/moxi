@@ -1,4 +1,4 @@
-"""Resolve a fixed or pen-driven pixel tip in layer coordinates."""
+"""Resolve a fixed, direction-following or pen-driven pixel tip in layer coordinates."""
 from std.math import atan2, cos, sin
 from moxi.pixel_nib import PixelNib
 from .tilt import PI, TiltNib
@@ -7,6 +7,7 @@ from .tilt import PI, TiltNib
 comptime ROUND = 0
 comptime FIXED = 1
 comptime PEN = 2
+comptime FOLLOW = 3
 comptime MIN_ROUNDNESS = 20
 comptime MAX_ROUNDNESS = 100
 comptime MAX_ANGLE = 180
@@ -23,7 +24,7 @@ struct NibSettings(ImplicitlyCopyable):
         self.angle = angle
 
     def valid(self) -> Bool:
-        return (ROUND <= self.mode <= PEN and MIN_ROUNDNESS <= self.roundness <= MAX_ROUNDNESS
+        return (ROUND <= self.mode <= FOLLOW and MIN_ROUNDNESS <= self.roundness <= MAX_ROUNDNESS
                 and 0 <= self.angle <= MAX_ANGLE)
 
     def active(self) -> Bool:
@@ -33,7 +34,7 @@ struct NibSettings(ImplicitlyCopyable):
         if not self.active():
             return PixelNib()
         var aspect = Float64(self.roundness)/100
-        if self.mode == FIXED:
+        if self.mode == FIXED or self.mode == FOLLOW:
             var radians = Float64(self.angle)*PI/180
             return PixelNib(cos(radians),sin(radians),aspect)
         if not (pen.weight > 0 and pen.weight <= 1):

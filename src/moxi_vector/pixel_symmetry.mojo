@@ -8,7 +8,7 @@ from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.pixel_tone import OFF
 from .airbrush import Airbrush, DEFAULT_SPACING, MOTION_ONLY, SprayClock
 from .ink import pressure_response, LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
-from .pixel_angle import NibSettings, interpolate, PEN
+from .pixel_angle import NibSettings, interpolate, PEN, FOLLOW
 from .tilt import TiltNib
 from .symmetry import Mirror, BrushImage, MIN_SPOKES, MAX_SPOKES, MAX_TILT
 
@@ -192,8 +192,23 @@ struct PixelSymmetry(Movable):
 
     def _place(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                p: Float64, now: UInt64, nib: PixelNib) raises -> Int:
-        var work = self._advance(plane,x,y,p,now,nib)
-        self._last = nib
+        # Follow the stabilized segment before jitter, snapping and
+        # symmetry. A stationary dab keeps the last heading. The first
+        # dab of each contour uses the chosen angle from horizontal.
+        var tip = nib
+        if self._shape.mode == FOLLOW and self._shape.active() and self._started:
+            var dx = x-self._x
+            var dy = y-self._y
+            var length = sqrt(dx*dx+dy*dy)
+            if length > 1e-12:
+                var offset = self._shape.resolve(TiltNib.fallback())
+                tip = PixelNib((dx*offset.x-dy*offset.y)/length,
+                               (dy*offset.x+dx*offset.y)/length,offset.aspect)
+                # Turn at the corner. Interpolating from the last angle
+                # would make the turn depend on pointer packet length.
+                self._last = tip
+        var work = self._advance(plane,x,y,p,now,tip)
+        self._last = tip
         self._x = x
         self._y = y
         self._pressure = p

@@ -3,7 +3,7 @@ from std.math import cos, sin
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES
 from moxi_vector.airbrush import Airbrush
-from moxi_vector.pixel_angle import NibSettings, FIXED, PEN, interpolate
+from moxi_vector.pixel_angle import NibSettings, FIXED, PEN, FOLLOW, interpolate
 from moxi_vector.pixel_symmetry import PixelSymmetry
 from moxi_vector.symmetry import Mirror
 from moxi_vector.tilt import TiltNib, PI, tilt_nib, PENCIL, HAS_TILT
@@ -13,7 +13,7 @@ def settings() raises:
     var active = NibSettings(PEN,20)
     assert active.active() and active.valid()
     assert not NibSettings(PEN,100).active() and not NibSettings().active()
-    for bad in [NibSettings(3),NibSettings(PEN,19),NibSettings(FIXED,50,-1),
+    for bad in [NibSettings(FOLLOW+1),NibSettings(PEN,19),NibSettings(FIXED,50,-1),
                 NibSettings(FIXED,20,181),NibSettings(PEN,101)]:
         var failed = False
         try:
@@ -98,13 +98,64 @@ def held() raises:
     assert failed and not plane.payload_bytes()
 
 
+def corner(split: Bool) raises -> PixelPlane:
+    var plane = PixelPlane(128,96,12*TILE_BYTES)
+    var brush = PixelBrush.start(17,255,pencil=True)
+    var tips = PixelSymmetry(brush,Mirror.X,64,48,shape=NibSettings(FOLLOW,20,0),spacing=100)
+    plane.begin()
+    tips.draw(plane,16,12)
+    var steps = 34 if split else 1
+    for i in range(1,steps+1):
+        tips.draw(plane,16,12+Float64(i*34)/Float64(steps))
+    for i in range(1,steps+1):
+        tips.draw(plane,16+Float64(i*34)/Float64(steps),46)
+    tips.draw(plane,50,46,end=True)
+    assert plane.sample(23,12) and not plane.sample(16,19)
+    assert plane.sample(16,36) and not plane.sample(23,29)
+    assert plane.sample(40,46) and not plane.sample(33,53)
+    for y in range(96):
+        for x in range(64):
+            assert plane.sample(x,y) == plane.sample(127-x,y)
+    assert plane.commit() and plane.undo() and not plane.tile_count() and plane.redo()
+    return plane^
+
+
+def following() raises:
+    var a = corner(False)
+    var b = corner(True)
+    for y in range(96):
+        for x in range(128):
+            assert a.sample(x,y) == b.sample(x,y)
+    var plane = PixelPlane(96,96,12*TILE_BYTES)
+    var brush = PixelBrush.start(17,255,pencil=True)
+    var tips = PixelSymmetry(brush,Mirror.OFF,0,0,shape=NibSettings(FOLLOW,20,90),spacing=100)
+    plane.begin()
+    _ = tips.guide_point(plane,16,12,True)
+    _ = tips.guide_point(plane,16,46,False)
+    assert plane.sample(23,29) and not plane.sample(16,36)
+    _ = tips.guide_point(plane,64,64,True)
+    assert plane.sample(64,71) and not plane.sample(71,64)
+    plane.cancel()
+    assert not plane.tile_count()
+    tips = PixelSymmetry(brush,Mirror.OFF,0,0,air=Airbrush(32,10),
+                         shape=NibSettings(FOLLOW,20,0),spacing=100)
+    plane.begin()
+    tips.draw(plane,16,12)
+    tips.draw(plane,16,46,now=50_000_000)
+    tips.draw(plane,16,46,now=60_000_000)
+    tips.hold(plane,100_000_000)
+    assert plane.sample(16,53) == 60 and not plane.sample(23,46)
+    plane.cancel()
+
+
 def main() raises:
     settings()
     mirrored()
+    following()
     held()
     var a = stream(False)
     var b = stream(True)
     for y in range(32):
         for x in range(96):
             assert a.sample(x,y) == b.sample(x,y)
-    print("Fixed and pen tips, tilt fade, smoothing, spacing, spray, symmetry and rollback passed")
+    print("Fixed, following and pen tips, tilt fade, smoothing, spacing, spray, symmetry and rollback passed")
