@@ -39,6 +39,8 @@ from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_heal import PixelHeal
 from moxi.pixel_smudge import PixelSmudge
 from moxi_vector.tilt import TiltNib
+from moxi_vector.pixel_guide import PixelGuide
+from moxi_vector.guide_stroke import GuideStroke
 from moxi_vector.pixel_symmetry import PixelSymmetry, CONTINUOUS, MAX_SPACING
 from moxi_vector.symmetry import Mirror
 import pixel_mirror as mirrors
@@ -107,6 +109,8 @@ comptime SELECT_THRESHOLD = SELECT_CONNECTED+1
 comptime SELECT_ALPHA = 1002
 comptime EDGES = SELECT_ALPHA+1
 comptime EXACT = gradients.SPREAD+1
+comptime STROKE_GUIDE = 1332
+comptime CLEAR_GUIDE = STROKE_GUIDE+1
 comptime PERSPECTIVE = 1260
 comptime REDRAW = PERSPECTIVE+1
 comptime HEAL = EXACT+1
@@ -233,6 +237,7 @@ struct PixelJob(Movable):
     var extraction: Optional[pixel_wire.SelectionCopy]
     var saved: Optional[SelectionJob]
     var mask: Optional[masks.MaskJob]
+    var guided: Optional[GuideStroke]
     var trace: Optional[TracePanel]
     var edges: Optional[EdgePanel]
     var search: Optional[ColorSelection]
@@ -264,6 +269,7 @@ struct PixelJob(Movable):
         self.gradient = None
         self.saved = None
         self.mask = None
+        self.guided = None
         self.trace = None
         self.edges = None
 
@@ -450,6 +456,8 @@ struct PixelJob(Movable):
             if self.mask.value().transfer:
                 return "Applying layer mask…"
             return "Preparing layer mask…" if self.mask.value().snapshot else "Saving layer mask…"
+        if self.guided:
+            return "Saving stroke…" if self.writer else "Preview · Stroke guide" if self.ready else "Stroking guide…"
         if self.trace:
             return "Selection to path"
         if self.edges:
@@ -523,7 +531,7 @@ struct PixelJob(Movable):
             if self.edges.value().change(id,value):
                 self.ready = False
             return
-        if (not self.effect and not self.gradient) or self.writer:
+        if (not self.effect and not self.gradient and not self.guided) or self.writer:
             return
         if self.curves and self.curves.value().dragging:
             return
@@ -675,6 +683,10 @@ struct PixelJob(Movable):
                     var record = self.writer.value().finish(book)
                     _ = _publish(book,journal,record^)
                     return True
+            elif self.guided:
+                if self.guided.value().advance(book.planes[plane]):
+                    self.ready = True
+                    break
             elif self.gradient:
                 if self.gradient.value().advance(book.planes[plane],ADJUST_TILES):
                     self.ready = True
@@ -693,6 +705,8 @@ struct PixelJob(Movable):
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.filters:
             self.filters.value().controls(self.curves,left,bottom,rail,chrome,panel,paper,accent)
+        elif self.guided:
+            h.rect(left-8,bottom,rail+16,60,12,chrome)
         elif self.trace:
             self.trace.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.edges:
@@ -1166,6 +1180,7 @@ struct PixelTools(Movable):
     var bucket: Bool
     var threshold: Int
     var choosing_seed: Bool
+    var guide: Optional[OwnedPointer[PixelGuide]]
     var job: Optional[OwnedPointer[PixelJob]]
     var positioning: Bool
     var dragging: Bool
@@ -1197,6 +1212,7 @@ struct PixelTools(Movable):
         self.bucket = False
         self.threshold = 0
         self.choosing_seed = False
+        self.guide = None
         self.job = None
         self.anchor = InkSample(0,0,0)
         self.preview = PixelOrigin(0,0)
@@ -1378,6 +1394,23 @@ struct PixelTools(Movable):
         var v = Float64(h.clamp(value,0,1))
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
+    def guide_controls(self) -> Bool:
+        return (Bool(self.guide) and self.brush_mode() and not self.quick and self.mask_layer < 0
+                and not self.mirror.expanded and not self.marquee.armed and not self.picking)
+
+    def begin_guide(mut self, mut book: Studio, width: Float32, height: Float32) raises:
+        var layer = book.current_layer
+        var origin = book.layers[layer].origin
+        var brush = PixelBrush.start(self.diameter,(book.color & 0xFFFFFF00) | UInt32(self.alpha),
+                                     pencil=self.pencil,hardness=self.hardness,texture=self.mirror.pattern.brush)
+        var mode = self.mirror.mode
+        var job = PixelJob()
+        job.guided = GuideStroke(self.guide.value()[],brush,origin.x,origin.y,mode,
+                                 self.mirror.rays.cx(mode,width),self.mirror.rays.cy(mode,height),
+                                 self.mirror.rays.tilt(mode),self.spacing,self.mirror.air.settings(),self.mirror.nib.shape)
+        book.begin_pixels(layer,self.marquee.region)
+        self.job = OwnedPointer(job^)
+
     def brush_mode(self) -> Bool:
         return not self.bucket and not self.clone.active and not self.retouching()
 
@@ -1409,7 +1442,7 @@ struct PixelTools(Movable):
         if self.marquee.outlining():
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
-                       +50*Int(self.split_selection_row())
+                       +50*Int(self.split_selection_row())+50*Int(self.guide_controls())
                        +50*Int(self.retouching() or ((self.brush_mode() or self.clone.active) and self.compact_spacing)))
 
     def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
@@ -1471,6 +1504,13 @@ struct PixelTools(Movable):
             self.gradient.controls(left,bottom-height+8,rail,idle,chrome,panel,paper,accent)
         else:
             var y = bottom-height+8
+            if self.guide_controls():
+                var half = (rail+4)/2
+                h.button(STROKE_GUIDE,left,y,half-4,44,"Stroke guide","",h.STYLE_TOOL,accent,chrome,14)
+                h.control_state(STROKE_GUIDE,idle and editable,False)
+                h.button(CLEAR_GUIDE,left+half,y,half-4,44,"Clear guide","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(CLEAR_GUIDE,idle,False)
+                y += 50
             var symmetry = self.brush_mode()
             var compact = symmetry and rail < 410
             var pencil = self.pencil and not self.clone.active

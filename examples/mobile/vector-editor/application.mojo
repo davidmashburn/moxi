@@ -118,6 +118,7 @@ import path_type as pt
 import letter_tool as lt
 from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE, SPIRAL, SPIRAL_LAST
 from pen import Pen, PEN_BACK, PEN_CANCEL, PEN_CLOSE, PEN_FINISH, PEN_FILL, connect, draw_path, emit_path, anchors, HAIRLINE
+from moxi_vector.pixel_guide import PixelGuide
 from moxi_vector.path_selection import path_selection
 from moxi_vector.bezier import BezierPath
 import selection as choose
@@ -1625,6 +1626,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient
+                                   or self.pixel.job.value()[].guided
                                    or self.pixel.job.value()[].trace
                                    or self.pixel.job.value()[].edges or self.pixel.job.value()[].filters):
                 self.pixel.job.value()[].controls(self.pixel.gradient,left,bottom,rail,style.alpha_locked,
@@ -4188,6 +4190,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.nodes.tangent = Tangent.FREE
             return
         var row = Int(self.studio.marks[slot].curve)
+        if id == pp.COPY_GUIDE:
+            try:
+                var offset = self.studio.offset(slot)
+                var guide = PixelGuide(self.studio.curves[row],offset.x,offset.y)
+                self.pixel.close()
+                self.pixel.guide = OwnedPointer(guide^)
+                self.selection.clear()
+                self.layer_action(LAYERS)
+                self.status = "Guide copied · Choose a pixel layer"
+            except:
+                self.status = "Choose a shorter or simpler guide"
+            return
         if id == pp.SELECT_PIXELS:
             try:
                 var offset = self.studio.offset(slot)
@@ -4453,6 +4467,19 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.position_pixels(origin)
                     except error:
                         self.status = String(error)
+                return
+            if id == pixels.STROKE_GUIDE or id == pixels.CLEAR_GUIDE:
+                if self.pixel.panel and self.pixel.guide_controls():
+                    if id == pixels.CLEAR_GUIDE:
+                        self.pixel.guide = None
+                        self.status = "Moxi Ink"
+                    elif self.journal.writable():
+                        try:
+                            self.pixel.begin_guide(self.studio,self.page.width,self.page.height)
+                            self.status = "Moxi Ink"
+                        except error:
+                            self.pixel.abort(self.studio)
+                            self.status = String(error)
                 return
             if id == pixels.PENCIL and self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active:
                 self.pixel.pencil = not self.pixel.pencil
@@ -4734,7 +4761,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.join_paths()
             return
         if (id == pt.SHOW or pp.SHOW <= Int(id) <= pp.DONE or id == pp.REVERSE or id == pp.CUT or id == pp.SMART
-                or id == pp.BREAK_APART or id == pp.REVERSE_LOOP or id == pp.FILL_RULE or id == pp.SELECT_PIXELS):
+                or id == pp.BREAK_APART or id == pp.REVERSE_LOOP or id == pp.FILL_RULE or id == pp.SELECT_PIXELS or id == pp.COPY_GUIDE):
             self.path_action(Int(id))
             return
         if id == sample_ui.SHOW:

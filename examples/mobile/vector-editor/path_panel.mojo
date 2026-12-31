@@ -9,6 +9,7 @@ import redraw_panel as redraw
 import paint_panel as paint
 import contour_panel as contour
 import simplify_panel as simplify
+from moxi_vector.pixel_guide import MAX_GUIDE_KNOTS
 from moxi.pixel_lasso import MAX_LASSO_POINTS
 from moxi import app_host as h
 from moxi_vector.reshape import PathChange, PathPatch, Tangent, shape_node, shape_segment
@@ -16,6 +17,7 @@ from moxi_vector.offset import MAX_OFFSET_KNOTS
 from moxi_vector.bezier import BezierPath, BezierKind
 
 comptime SELECT_PIXELS = 1330
+comptime COPY_GUIDE = SELECT_PIXELS+1
 comptime PANEL_HEIGHT = 154
 comptime BREAK_APART = 411
 comptime FILL_RULE = 415
@@ -70,8 +72,11 @@ def controls(path: BezierPath, vertex: Int, filled: Bool, tangent: Tangent,
              x: Float32, bottom: Float32, width: Float32, idle: Bool, writable: Bool,
              chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
     h.rect(x-8,bottom-PANEL_HEIGHT,width+16,PANEL_HEIGHT+60,12,chrome)
-    h.button(SELECT_PIXELS,x,bottom-PANEL_HEIGHT+6,width,44,"Select pixels","",h.STYLE_TOOL,panel,paper,14)
+    var half = (width+4)/2
+    h.button(SELECT_PIXELS,x,bottom-PANEL_HEIGHT+6,half-4,44,"Select pixels","",h.STYLE_TOOL,panel,paper,14)
     h.control_state(SELECT_PIXELS,idle and writable and path.count() <= MAX_LASSO_POINTS,False)
+    h.button(COPY_GUIDE,x+half,bottom-PANEL_HEIGHT+6,half-4,44,"Copy guide","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(COPY_GUIDE,idle and writable and path.count() <= MAX_GUIDE_KNOTS,False)
     if path.compound():
         var step = (width+4)/4
         h.button(contour.SHOW,x,bottom-92,step-4,44,"Corners","",h.STYLE_TOOL,panel,paper,14)

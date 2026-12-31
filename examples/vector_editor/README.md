@@ -311,6 +311,21 @@ result again or combine it with another shape. Only edits to the drawing
 enter undo history. If the result exceeds the mask budget, the original
 selection stays in place.
 
+To paint along a path, choose **Edit**, tap a node, then choose
+**Path → Copy guide**. Pick a pixel layer or add one. Open **Pixel brush**,
+set the color and tip, then choose **Stroke guide**. Check the preview
+and choose **Apply** or **Cancel**. Apply makes one undoable edit.
+Use **Clear guide** to remove the temporary copy. Moving or deleting
+the original path leaves the guide in place. Reopening the document
+clears the guide and keeps any applied paint.
+
+The brush follows open ends and lifts between contours. It uses full
+pressure, an upright pen and no hand smoothing. Spacing, texture,
+mirrors, fixed tip angles and motion spray still apply. The selection
+and alpha lock constrain the paint. A guide can have up to 1,024 nodes,
+8,192 flattened points and 1,048,576 pixels of total length. A stroke
+that exceeds the work or memory limit cancels without changing the layer.
+
 To paint inside a vector path, choose **Edit**, tap a node, then choose
 **Path → Select pixels**. In Layers, switch to an existing pixel layer
 with the arrows and close Layers, or choose **+ Pixels**. The selection
