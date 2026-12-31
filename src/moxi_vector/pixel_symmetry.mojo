@@ -159,14 +159,33 @@ struct PixelSymmetry(Movable):
                 v = self._y+dy*t
                 p = self._pressure+(p-self._pressure)*t
                 nib = interpolate(self._last,nib,t)
-        self._advance(plane,u,v,p,now,nib)
-        self._last = nib
-        self._x = u
-        self._y = v
-        self._pressure = p
-        self._started = True
+        _ = self._place(plane,u,v,p,now,nib)
         if end:
             self._air.rate = MOTION_ONLY
+
+    def guide_point(mut self, mut plane: PixelPlane, x: Float64, y: Float64, start: Bool) raises -> Int:
+        """Follow exact geometry at full pressure without simulating a clock or pen angle."""
+        if not (abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
+            plane.cancel()
+            raise Error("Invalid guide point")
+        if start:
+            self._started = False
+            for i in range(len(self._tips)):
+                self._tips[i].lift()
+            self._last = self._shape.resolve(TiltNib.fallback())
+            self._air.rate = MOTION_ONLY
+        var nib = self._last
+        return self._place(plane,x,y,1,0,nib)
+
+    def _place(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
+               p: Float64, now: UInt64, nib: PixelNib) raises -> Int:
+        var work = self._advance(plane,x,y,p,now,nib)
+        self._last = nib
+        self._x = x
+        self._y = y
+        self._pressure = p
+        self._started = True
+        return work
 
     def needs_frames(self) -> Bool:
         return self._started and self._air.timed()
@@ -181,11 +200,11 @@ struct PixelSymmetry(Movable):
                 self._emit(plane,self._x,self._y,self._pressure,held,work)
 
     def _advance(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-                 p: Float64, now: UInt64, nib: PixelNib) raises:
+                 p: Float64, now: UInt64, nib: PixelNib) raises -> Int:
         var work = 0
         if self._step == 0:
             self._emit(plane,x,y,p,nib,work)
-            return
+            return work
         # Space marks in layer pixels along the unsnapped path. Pressure
         # never changes spacing. Carry the unused interval around corners
         # and never add an extra mark just because a sample arrived.
@@ -224,6 +243,7 @@ struct PixelSymmetry(Movable):
                 self._emit(plane,self._x+dx*t,self._y+dy*t,self._pressure+(p-self._pressure)*t,
                            interpolate(self._last,nib,t),work)
             self._next = at-length
+        return work
 
     def _emit(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
               pressure: Float64, nib: PixelNib, mut work: Int) raises:
