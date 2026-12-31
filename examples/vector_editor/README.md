@@ -513,7 +513,17 @@ Tap the shape name to cycle through six ways to shade the image.
   the two colors meeting along the handle.
 
 Drag either end to adjust the gradient or drag the line to move both
-ends. **Reverse** swaps the stops. Tap **Extend** to repeat the ramp,
+ends. Move **Midpoint** to choose where the colors or opacities mix
+equally. At 25%, the first quarter of each copy covers half the color
+change. **Center** restores 50%. **Reverse** swaps the stops and keeps
+the midpoint in place.
+
+Turn on **Linear RGB** to mix light intensities. For example, black
+and white meet at a lighter gray (188 instead of 128 on a scale of
+0–255). Opacity stays the same. A fade to transparent uses a single
+color, so only the midpoint changes its appearance.
+
+Tap **Extend** to repeat the ramp,
 then **Repeat** to reflect each alternate copy. The angular shapes
 already cover the full turn. Choose **Apply** for a single undo step.
 The saved layer contains the painted pixels. Choose **Cancel** to

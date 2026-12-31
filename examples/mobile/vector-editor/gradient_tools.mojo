@@ -18,6 +18,10 @@ comptime SHAPE = SET_END+1
 comptime FADE = SHAPE+1
 comptime REVERSE = FADE+1
 comptime SPREAD = REVERSE+1
+comptime MIDPOINT = 1380
+comptime LIGHT = MIDPOINT+1
+comptime CENTER = LIGHT+1
+comptime PREVIEW_HEIGHT = 102
 
 
 def capture_pattern(book: Studio, region: PixelMarquee) raises -> PixelPattern:
@@ -34,6 +38,8 @@ struct GradientTool(ImplicitlyCopyable):
     var fade: Bool
     var reverse: Bool
     var spread: Int
+    var midpoint: Int
+    var linear_light: Bool
     var second: UInt32
     var axis: GradientAxis
 
@@ -44,6 +50,8 @@ struct GradientTool(ImplicitlyCopyable):
         self.fade = True
         self.reverse = False
         self.spread = EXTEND
+        self.midpoint = 50
+        self.linear_light = False
         self.second = 0xFFFFFFFF
         self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
 
@@ -79,6 +87,22 @@ struct GradientTool(ImplicitlyCopyable):
         elif id == SPREAD:
             self.spread = (self.spread+1)%(REFLECT+1)
 
+    def change_preview(mut self, id: Int32, x: Float32, color: UInt32) -> Bool:
+        if id == MIDPOINT or id == CENTER:
+            if id == MIDPOINT and not (x >= 0 and x <= 1):
+                return False
+            var value = 50 if id == CENTER else max(1,min(99,Int(x*100+0.5)))
+            if self.midpoint == value:
+                return False
+            self.midpoint = value
+        elif id == LIGHT:
+            self.linear_light = not self.linear_light
+        elif SHAPE <= Int(id) <= SPREAD:
+            self.change(id,color)
+        else:
+            return False
+        return True
+
     def ramp(self, book: Studio, alpha: Int) raises -> GradientRamp:
         var origin = book.layers[book.pixel_target].origin
         var first = (book.color & 0xFFFFFF00) | UInt32(alpha)
@@ -86,7 +110,8 @@ struct GradientTool(ImplicitlyCopyable):
         return GradientRamp(self.axis.start.x-Float64(origin.x),self.axis.start.y-Float64(origin.y),
                             self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
-                            shape=self.shape,spread=self.spread)
+                            shape=self.shape,spread=self.spread,
+                            midpoint=self.midpoint,linear_light=self.linear_light)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
                 foreground: UInt32):
@@ -141,7 +166,19 @@ struct GradientTool(ImplicitlyCopyable):
 
     def preview(self, left: Float32, bottom: Float32, rail: Float32, enabled: Bool,
                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        h.rect(left-8,bottom-52,rail+16,58,12,chrome)
+        h.rect(left-8,bottom-PREVIEW_HEIGHT,rail+16,PREVIEW_HEIGHT+6,12,chrome)
+        var row = bottom-94
+        var label = Float32(66 if rail < 400 else 102)
+        var center = left+rail-158
+        h.text(5,left,row,label,44,String("Mid " if rail < 400 else "Midpoint ",self.midpoint,"%"),14,color=paper)
+        h.slider(MIDPOINT,left+label,row,center-left-label-6,44,"Gradient midpoint",
+                 Float32(self.midpoint)/100,accent,panel)
+        h.control_state(MIDPOINT,enabled,False)
+        h.button(CENTER,center,row,62,44,"Center","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(CENTER,enabled and self.midpoint != 50,False)
+        h.button(LIGHT,center+66,row,92,44,"Linear RGB","",h.STYLE_TOOL,
+                 accent if self.linear_light else panel,chrome if self.linear_light else paper,14)
+        h.control_state(LIGHT,enabled,self.linear_light)
         var span = (rail+4)/4
         for i in range(4):
             self._option(Int32(SHAPE+i),left+Float32(i)*span,bottom-44,span-4,

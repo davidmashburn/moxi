@@ -3013,7 +3013,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     def pixel_gradient_point(mut self, id: Int, x: Float32, y: Float32, pen: Bool,
                        begin: Bool, end: Bool, cancel: Bool):
         if self.pixel.job.value()[].writer or (begin and
-                (not self.paper_top <= y < self.paper_bottom-52 or not self.page.contains(x,y))):
+                (not self.paper_top <= y < self.paper_bottom-gradients.PREVIEW_HEIGHT or not self.page.contains(x,y))):
             return
         var point = self.page.sample(id,x,y)
         if self.pixel.gradient.axis.drag(point,Float64(self.page.scale),pen,begin,end,cancel):
@@ -6279,10 +6279,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         else:
                             filters.change(self.studio,job.curves,id,x)
                         return
-                    if self.pixel.job.value()[].gradient and gradients.SHAPE <= Int(id) <= gradients.SPREAD:
-                        if not self.pixel.job.value()[].writer:
-                            self.pixel.gradient.change(id,self.studio.color)
-                            self.restart_gradient()
+                    if (self.pixel.job.value()[].gradient and not self.pixel.job.value()[].writer
+                            and self.pixel.gradient.change_preview(id,x,self.studio.color)):
+                        self.restart_gradient()
                         return
                     if self.pixel.job.value()[].trace and id == pixels.APPLY_ADJUST:
                         if self.pixel.job.value()[].trace.value().publish(self.studio,self.journal):
