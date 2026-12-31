@@ -32,6 +32,8 @@ comptime DUPLICATE = UInt8(92)
 comptime COPY_AREA = UInt8(93)
 comptime TRANSFORM = UInt8(94)
 comptime TRANSFORM_BYTES = 4
+comptime ROTATE_BYTES = TRANSFORM_BYTES+2
+comptime ANGLE_BIAS = 180
 comptime SCALE_BYTES = TRANSFORM_BYTES+8
 comptime CROP_BYTES = TRANSFORM_BYTES+16
 comptime DUPLICATE_BYTES = 3
@@ -226,6 +228,12 @@ def transform(layer: Int, kind: Int) raises -> List[UInt8]:
 
 
 def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
+    if turn.kind == turns.ROTATE or turn.kind == turns.ROTATE_NEAREST:
+        if not 0 < layer < MAX_LAYERS or not 0 < abs(turn.degrees) <= ANGLE_BIAS:
+            raise Error("Invalid layer rotation")
+        var rotated: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turn.kind)]
+        _put(rotated,UInt64(turn.degrees+ANGLE_BIAS),2)
+        return rotated^
     if turn.kind == turns.SMOOTH or turn.kind == turns.NEAREST:
         if not 0 < layer < MAX_LAYERS:
             raise Error("Invalid scale layer")
@@ -307,14 +315,20 @@ struct LayerReader(Movable):
                 raise Error("Invalid pixel transform record")
             var kind = Int(data[3])
             var scaling = kind == turns.SMOOTH or kind == turns.NEAREST
-            if len(data) != (SCALE_BYTES if scaling else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES):
+            var rotating = kind == turns.ROTATE or kind == turns.ROTATE_NEAREST
+            var size = (ROTATE_BYTES if rotating else SCALE_BYTES if scaling
+                        else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
+            if len(data) != size:
                 raise Error("Invalid pixel transform size")
             var box = TileBounds(0,0,0,0)
             if kind == turns.CROP:
                 box = TileBounds(Int(_unsigned(data,4,4)),Int(_unsigned(data,8,4)),
                                  Int(_unsigned(data,12,4)),Int(_unsigned(data,16,4)))
             ref source = book.planes[book.layers[layer].plane]
-            if scaling:
+            if rotating:
+                var degrees = Int(_unsigned(data,4,2))-ANGLE_BIAS
+                self._turn = turns.PixelTransform(source,kind,free,degrees=degrees)
+            elif scaling:
                 var width = Int(_unsigned(data,4,4))
                 var height = Int(_unsigned(data,8,4))
                 if source.width == width and source.height == height:

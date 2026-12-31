@@ -418,6 +418,74 @@ def check_turn_batches() raises:
     assert book.planes[0].width == width and book.cursor == cursor
 
 
+def check_rotation() raises:
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(book,129,67))
+    book.add_pixel_layer(129,67)
+    book.begin_pixels(1)
+    for y in range(3,67,7):
+        for x in range(0,129,3):
+            book.planes[0].put(x,y,0xAB64FF00 | UInt32(x+y))
+    assert book.commit_pixels()
+    var origin = PixelOrigin(-69,17)
+    book.move_pixels(1,origin)
+    var channel = PixelChannel(129,67,False)
+    channel.add(64,66,31)
+    var hidden = LayerMask(ChannelRef(channel^),False).inverted()
+    book.set_mask(1,hidden)
+    var cursor = book.cursor
+    for kind in [turns.ROTATE,turns.ROTATE_NEAREST]:
+        for angle in [-180,-33,41,180]:
+            var op = turns.PixelTransform(book.planes[0],kind,1 << 20,degrees=angle)
+            var record = pixel_wire.transform(1,op)
+            assert len(record) == pixel_wire.ROTATE_BYTES
+            assert Int(record[4])+256*Int(record[5]) == angle+180
+            for failure in range(7):
+                var bad = record.copy()
+                if failure == 0:
+                    _ = bad.pop()
+                elif failure == 1:
+                    bad.append(0)
+                elif failure == 2:
+                    bad[3] = turns.RIGHT
+                elif failure == 3:
+                    bad[4] = 180
+                    bad[5] = 0
+                elif failure == 4:
+                    bad[4] = 105
+                    bad[5] = 1
+                elif failure == 5:
+                    bad[2] = 0
+                else:
+                    _ = bad.pop()
+                    _ = bad.pop()
+                refused(book,cold,bad^)
+            while not op.advance(book.planes[0],1):
+                pass
+            var position = PixelOrigin(origin.x+op.dx,origin.y+op.dy)
+            var expected = op^.finish()
+            cold.start_record(book,record^)
+            assert cold.pixel_reader and not cold.resume_pixels(book)
+            assert book.cursor == cursor and book.planes[0].mask == hidden
+            while not cold.resume_pixels(book):
+                assert book.cursor == cursor
+            assert book.cursor == cursor+1 and book.layers[1].origin == position
+            for redo in range(2):
+                if redo:
+                    cold.apply(book,[REDO_RECORD])
+                ref result = book.planes[0]
+                assert result.width == expected.width and result.height == expected.height
+                assert result.mask.channel.base and not result.mask.enabled
+                for y in range(result.height):
+                    for x in range(result.width):
+                        assert result.sample(x,y) == expected.sample(x,y)
+                        assert result.mask.channel.coverage(x,y,0) == expected.mask.channel.coverage(x,y,0)
+                cold.apply(book,[UNDO_RECORD])
+                assert book.cursor == cursor and book.layers[1].origin == origin
+                assert book.planes[0].mask == hidden and book.planes[0].width == 129
+
+
 def check_scale() raises:
     var book = Studio()
     var cold = Recovery()
@@ -1094,6 +1162,7 @@ def main() raises:
     check_patch_batches()
     check_layer_batches()
     check_crop()
+    check_rotation()
     check_scale()
     check_mask_turn()
     check_turn_batches()
