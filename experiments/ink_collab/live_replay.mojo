@@ -6,13 +6,13 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.testing import assert_equal, assert_true, assert_false
 from moxi.frame import FramePacket
-from live import Live, RECEIVE, TOO_LARGE
+from live import Live, SHARE, PAUSE, RECEIVE, TOO_LARGE
 from live_view import LiveView
 from panel import IDLE
 from replica import LEFT_WING, DEFAULT_RGB
 from session import NO_REQUEST
 from workspace import (
-    A_LEFT, A_RIGHT, A_UNDO, LINK, PAIR, PIN, PREVIEW, FIRST_PIN, CONFIRM,
+    A_LEFT, A_RIGHT, A_UNDO, PAIR, PIN, PREVIEW, FIRST_PIN, CONFIRM,
     RESTORE_LEFT, KEEP, SUGGEST, TEAL, IRIS, CORAL, REFRESH,
 )
 
@@ -45,13 +45,13 @@ struct Replay:
         self.action = IDLE
         self.artists = [1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2,
                         1, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2]
-        self.steps = [A_LEFT, A_RIGHT, LINK, LINK, PAIR, PIN, PREVIEW,
+        self.steps = [A_LEFT, A_RIGHT, SHARE, SHARE, PAIR, PIN, PREVIEW,
                       A_RIGHT, FIRST_PIN, CONFIRM, A_LEFT, RESTORE_LEFT,
-                      KEEP, A_UNDO, LINK, A_LEFT, A_RIGHT, RECEIVE, LINK, IDLE,
+                      KEEP, A_UNDO, PAUSE, A_LEFT, A_RIGHT, RECEIVE, SHARE, IDLE,
                       SUGGEST, PIN, PREVIEW]
         if full_room:
             self.artists = [1, 1, 1, 1, 1]
-            self.steps = [LINK, A_LEFT, A_LEFT, A_UNDO, LINK]
+            self.steps = [SHARE, A_LEFT, A_LEFT, A_UNDO, SHARE]
 
     @no_inline
     def ready(mut self, app: Live, view: LiveView, frame: FramePacket) raises -> Bool:
@@ -119,6 +119,16 @@ struct Replay:
             _mouse(view, -45, 289, False)  # matching button, different origin
         if self.step == 11:
             _mouse(view, 139, 104, False)  # held across incoming replacement
+        if self.step == 14 or self.step == 15:
+            # One Pause click, a redraw, then another click at exactly
+            # the same point. A repeated shortcut must be harmless too.
+            assert_equal(frame.semantics.node_for_id(PAUSE).enabled, self.step == 14)
+            assert_equal(frame.semantics.node_for_id(SHARE).enabled, self.step == 15)
+            _click(view, 202, -87)
+            if self.step == 15:
+                external_call["scratchpad_key", NoneType](Int32(ord("u")))
+        if self.step == 14:
+            return True
         if self.step == 0 or self.step == 1:
             external_call["scratchpad_key", NoneType](Int32(ord("q") if app.member == 1 else ord("w")))
         elif self.step == 7 or self.step == 16:

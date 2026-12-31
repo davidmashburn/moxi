@@ -9,12 +9,12 @@ from ymo.binary import Reader, bytes_equal
 from ymo.doc import decode_update
 from ymo.journal import Journal
 from edition import fresh_edition, publish_edition
-from live import Live, RECEIVE, private_path
+from live import Live, SHARE, PAUSE, RECEIVE, private_path
 from mailbox import Mailbox, create_room
 from replica import Replica, DEFAULT_RGB, LEFT_WING, RIGHT_WING
 from session import NO_REQUEST
 from workspace import (
-    A_LEFT, A_RIGHT, A_UNDO, CONFIRM, LINK, PAIR, PIN, PREVIEW, SUGGEST,
+    A_LEFT, A_RIGHT, A_UNDO, CONFIRM, PAIR, PIN, PREVIEW, SUGGEST,
     TEAL, IRIS, CORAL,
 )
 
@@ -159,7 +159,7 @@ def _follow(mut source: Live, svg: String) raises:
     for wing in [LEFT_WING, RIGHT_WING]:
         assert_true(author.w.a.replica.version(wing) != source.w.a.replica.version(wing))
         assert_equal(guest.w.a.replica.version(wing), author.w.a.replica.version(wing))
-    _press(author, LINK)
+    _press(author, SHARE)
     _press(author, A_LEFT)
     assert_false(guest.poll())
     _colors(guest, DEFAULT_RGB, IRIS)
@@ -172,7 +172,7 @@ def _follow(mut source: Live, svg: String) raises:
     _colors(guest, DEFAULT_RGB, IRIS)
     assert_equal(guest.sent(), 0)
     assert_equal(Mailbox(EDITION, svg, GUEST, read_only=True).published, 0)
-    _press(guest, LINK)
+    _press(guest, SHARE)
     _press(guest, A_LEFT)
     assert_true(author.poll())
     _colors(author, TEAL, IRIS)
@@ -198,7 +198,7 @@ def main() raises:
     create_room(ORIGINAL, svg)
     var source = Live(ORIGINAL, svg, AUTHOR)
     # Earlier published fill and private edited state intentionally differ.
-    for action in [LINK, A_LEFT, LINK, A_LEFT, A_RIGHT, SUGGEST, CONFIRM, A_UNDO, PAIR, PIN, PREVIEW]:
+    for action in [SHARE, A_LEFT, PAUSE, A_LEFT, A_RIGHT, SUGGEST, CONFIRM, A_UNDO, PAIR, PIN, PREVIEW]:
         _press(source, action)
     _colors(source, DEFAULT_RGB, IRIS)
     assert_false(source.online)

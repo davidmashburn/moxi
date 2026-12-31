@@ -11,13 +11,13 @@ from moxi.geometry import Rect
 from moxi.invalidation import INVALIDATE_ALL
 from moxi.raster import RasterImage
 from moxi.window import WindowConfig
-from live import Live, RECEIVE
+from live import Live, SHARE, PAUSE, RECEIVE
 from panel import Panel, IDLE, _button, _label
 from replica import LEFT_WING, RIGHT_WING
 from session import NO_REQUEST
 from view import Bitmaps, PAPER, WHITE, INK, MUTED, WARNING, swatch
 from workspace import (
-    A_LEFT, A_RIGHT, A_UNDO, LINK, SUGGEST, DISCARD, CONFIRM, REFRESH,
+    A_LEFT, A_RIGHT, A_UNDO, SUGGEST, DISCARD, CONFIRM, REFRESH,
     RESTORE_LEFT, RESTORE_RIGHT, KEEP, PAIR, PREVIEW, PIN, FIRST_PIN,
     SECOND_PIN, TEAL, IRIS, color_name,
 )
@@ -146,7 +146,7 @@ struct LiveView:
             self.input.focus = REFRESH if stale else (PREVIEW if fresh else SUGGEST)
         if self.generation != app.generation:
             # After Pause, Return should never restart sharing by surprise.
-            self.input.focus = LINK if app.online else RECEIVE
+            self.input.focus = PAUSE if app.online else RECEIVE
         if self.left != left or self.right != right:
             self._image = self.bitmaps.get(left, right)
             self.left = left
@@ -164,14 +164,18 @@ struct LiveView:
         packet.scene.append_rounded_rect(200, Rect(x, y + 18, 16, 16), swatch(paint), 8)
         _label(packet, 201, String("Artist ", app.member, " · ", color_name(paint)),
                Rect(x + 26, y + 6, 161, 38), 22, INK, 700)
-        var mode = String("Paused · Sharing can reveal undone colors.")
+        var mode = String("Paused · Share sends history, including colors you undid.")
         if app.online:
             mode = String("Sharing   ·   Sent #", app.sent(), "   ·   Received #", self._seen)
-        _label(packet, 202, mode, Rect(x, y + 39, 312, 26), 14, MUTED)
-        if not app.online:
-            _button(packet, RECEIVE, "Receive", "G", Rect(x + 189, y + 4, 122, 36), focus, down)
-        _button(packet, LINK, "Pause sharing" if app.online else "Share history", "C",
-                Rect(x + 320, y + 16, 184, 38), focus, down, True, True)
+        _label(packet, 202, mode, Rect(x, y + 41, 504, 26), 14, MUTED)
+        # Stable locations and distinct keys keep a repeated Pause from
+        # restarting publication, even across frames or an AX refresh.
+        _button(packet, RECEIVE, "Receive", "G", Rect(x + 183, y + 5, 106, 36),
+                focus, down, not app.online)
+        _button(packet, PAUSE, "Pause", "U", Rect(x + 297, y + 5, 98, 36),
+                focus, down, app.online, app.online)
+        _button(packet, SHARE, "Share", "C", Rect(x + 403, y + 5, 101, 36),
+                focus, down, not app.online, not app.online)
 
         packet.scene.append_rounded_rect(203, Rect(x, y + 73, 504, 363), WHITE, 16)
         _label(packet, 204, "Private preview" if preview else "Click an upper wing",

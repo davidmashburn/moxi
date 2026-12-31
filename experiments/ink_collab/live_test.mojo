@@ -4,12 +4,12 @@ from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_true, assert_raises
 from ymo.binary import bytes_equal
 from ymo.journal import Journal
-from live import Live
+from live import Live, SHARE, PAUSE
 from mailbox import create_room
 from replica import LEFT_WING, RIGHT_WING, DEFAULT_RGB
 from session import NO_REQUEST
 from workspace import (
-    A_LEFT, A_RIGHT, A_UNDO, LINK, SUGGEST, PAIR, PREVIEW, PIN, REFRESH,
+    A_LEFT, A_RIGHT, A_UNDO, SUGGEST, PAIR, PREVIEW, PIN, REFRESH,
     CONFIRM, RESTORE_LEFT, RESTORE_RIGHT, KEEP, TEAL, IRIS,
 )
 
@@ -66,12 +66,12 @@ def _review(svg: String) raises:
     assert_equal(a.w.pins.at(0).rgb, IRIS)
     assert_equal(a._local._seq, local_head)
     assert_equal(a.sent(), 0)
-    _press(a, LINK)
+    _press(a, SHARE)
     # Even sharing while previewing writes the exact pre-review frame.
     var db = Journal(a._mail._outbox, expected=a._mail._mine, read_only=True)
     assert_equal(db.head(), 1)
     assert_true(bytes_equal(db.read(1, a.member), expected))
-    _press(b, LINK)
+    _press(b, SHARE)
     _private_reset(b)
     _colors(b, DEFAULT_RGB, DEFAULT_RGB)
     var queued = _shown(a)
@@ -146,8 +146,8 @@ def _compete(svg: String) raises:
     var b = Live(room, svg, 2)
     _press(a, A_LEFT)
     _press(b, A_LEFT)
-    _press(a, LINK)
-    _press(b, LINK)
+    _press(a, SHARE)
+    _press(b, SHARE)
     assert_true(a.poll())
     assert_equal(a.w.a.replica.version(LEFT_WING), b.w.a.replica.version(LEFT_WING))
     # Writer IDs are random. Neither member is a designated winner.
@@ -165,8 +165,8 @@ def _keep(svg: String) raises:
     var b = Live(room, svg, 2)
     _press(a, A_LEFT)
     _press(a, A_RIGHT)
-    _press(a, LINK)
-    _press(b, LINK)
+    _press(a, SHARE)
+    _press(b, SHARE)
     _press(b, A_LEFT)
     assert_true(a.poll())
     assert_true(a.last.available(LEFT_WING))
@@ -186,11 +186,16 @@ def _seed(svg: String) raises:
     create_room(RESTART_ROOM, svg)
     var a = Live(RESTART_ROOM, svg, 1)
     var b = Live(RESTART_ROOM, svg, 2)
-    _press(a, LINK)
+    _press(a, SHARE)
     _press(a, A_LEFT)
     var online = _shown(a)
-    _press(a, LINK)
-    online.press(a, LINK)
+    _press(a, SHARE)
+    assert_true(a.online)
+    assert_equal(a.sent(), 2)
+    _press(a, PAUSE)
+    online.press(a, SHARE)
+    _press(a, PAUSE)
+    assert_equal(a.generation, online.generation + 1)
     assert_false(a.online)
     _press(a, A_RIGHT)
     _press(a, SUGGEST)
@@ -198,7 +203,7 @@ def _seed(svg: String) raises:
     _press(a, PREVIEW)
     assert_true(a.w.preview)
     assert_equal(a.sent(), 2)
-    _press(b, LINK)
+    _press(b, SHARE)
     _colors(b, TEAL, DEFAULT_RGB)
     _press(b, A_LEFT)
     assert_false(a.poll())
@@ -219,12 +224,12 @@ def _reopen(svg: String) raises:
     _colors(b, IRIS, DEFAULT_RGB)
     _press(a, SUGGEST)
     assert_true(a.w.a.pending > 1)
-    _press(a, LINK)
+    _press(a, SHARE)
     _colors(a, IRIS, TEAL)
     assert_true(a.w.a.stale())
     assert_false(b.poll())
     _colors(b, IRIS, DEFAULT_RGB)
-    _press(b, LINK)
+    _press(b, SHARE)
     _colors(b, IRIS, TEAL)
     assert_true(a.poll())
     assert_false(a.poll())
@@ -241,9 +246,9 @@ def _refuse(svg: String) raises:
         _ = Live(room, "<svg/>", 1)
     var a = Live(room, svg, 1)
     var duplicate = Live(room, svg, 1)
-    _press(a, LINK)
+    _press(a, SHARE)
     with assert_raises():
-        _press(duplicate, LINK)
+        _press(duplicate, SHARE)
     assert_false(duplicate.online)
     # A stale local save must abort before any publication.
     var other = Live(room, svg, 1)
@@ -263,7 +268,7 @@ def _refuse(svg: String) raises:
     _press(owner, A_LEFT)
     assert_equal(owner.sent(), 0)
     with assert_raises():
-        _press(stale, LINK)
+        _press(stale, SHARE)
     assert_false(stale.online)
     assert_equal(stale.sent(), 0)
     var saved = Live(paused, svg, 1)

@@ -58,6 +58,7 @@ def _open(room: String, svg: String, member: Int, full_room: Bool = False) raise
     var window = MacOSWindow()
     var renderer = NativeFrameRenderer[BACKEND_MACOS_APPKIT]()
     window.open(live_config(member))
+    external_call["trial_place_artist", NoneType](Int32(member))
     var frame = view.frame(app, window.metrics())
     submit_frame(window, renderer, frame)
     var test = Replay(room, full_room)

@@ -4,10 +4,10 @@ from std.sys import argv
 from std.time import perf_counter_ns, sleep
 from std.testing import assert_equal, assert_true
 from ymo.binary import bytes_equal
-from live import Live
+from live import Live, SHARE
 from mailbox import create_room
 from replica import LEFT_WING, RIGHT_WING
-from workspace import LINK, A_LEFT, A_RIGHT
+from workspace import A_LEFT, A_RIGHT
 
 comptime ROOM = "room"
 
@@ -67,9 +67,9 @@ def main() raises:
     create_room(ROOM, svg)
     var sender = Live(ROOM, svg, 1)
     var receiver = Live(ROOM, svg, 2)
-    _press(receiver, LINK)
+    _press(receiver, SHARE)
     _probe(receiver, sender)
-    _press(sender, LINK)
+    _press(sender, SHARE)
     _probe(receiver, sender)
     # Each burst is delivered by a single poll, including any skipped IDs.
     for head in [16, 64, 128, 256, 512]:

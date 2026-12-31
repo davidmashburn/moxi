@@ -159,6 +159,15 @@ Each note includes reproduction instructions.
 
 ## Research notes
 
+- [Palette permissions](worker.md) separate a local read, a suggestion and
+  consent to apply it. [Paired edits](palette-transactions.md) show why one
+  local Undo can restore only part of a palette.
+- [Clicking a wing](picking.md) compares the hit target with the rendered
+  picture. The [two-window replay](live.md#replay-and-inspect) exercises
+  the mouse, keyboard and accessibility actions.
+- [Polling and publication costs](mailbox-cost.md) measure 512 successive
+  sends. A [full room](room-limit.md) pauses sharing. A [fresh edition](edition.md)
+  starts a separate history with the saved colors.
 - [Delayed script replies](delayed.md) need a version check from the moment
   the script reads the drawing. [Identity and erasure](identity.md) explains
   why a visually identical replacement still requires a new review.

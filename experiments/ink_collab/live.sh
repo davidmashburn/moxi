@@ -11,14 +11,14 @@ ymo=${YMO_ROOT:-"$PWD/../ymo"}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 args=(-j 1 -O1 -I src -I "$dest" -I "$ymo" -I experiments/scratchpad)
-window=native/macos_window.m
+flags=(-DMOXI_SINGLE_PRESS_SHORTCUTS=1)
 if [[ $1 == replay ]]; then
-  window="$dest/host/tests/macos_pointer_probe.m"
+  flags+=(-DINK_REPLAY=1)
   args+=(-D ASSERT=all -D INK_REPLAY=1)
 fi
 cc -std=gnu11 -Wall -Wextra -Werror -c "$dest/host/posix_file_lock.c" -o "$work/lock.o"
 cc -std=c11 -c "$ymo/native/journal.c" -o "$work/journal.o"
-clang -O2 -fobjc-arc -fmodules -DMOXI_SINGLE_PRESS_SHORTCUTS=1 -c "$window" -o "$work/window.o"
+clang -O2 -fobjc-arc -fmodules "${flags[@]}" -c "$dest/host/macos_artists.m" -o "$work/window.o"
 clang -O2 -fobjc-arc -fmodules -c native/macos_text.m -o "$work/text.o"
 mojo build "${args[@]}" -Xlinker "$work/lock.o" -Xlinker "$work/journal.o" -Xlinker -lsqlite3 \
   -Xlinker "$work/window.o" -Xlinker "$work/text.o" \

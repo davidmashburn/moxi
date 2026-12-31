@@ -24,7 +24,7 @@ The sender builds the header once and checks the combined length before
 copying the payload. `Pair.frame_size` uses the same header writer for
 measurements. Only an oversized frame gives [Mailbox](mailbox.mojo) an
 empty result. This leaves its outbox unchanged. Strict senders still
-raise an error. Both the first **Share history** and later automatic
+raise an error. Both the first **Share** and later automatic
 sends can pause the live window. The sharing generation changes to
 invalidate queued actions. Storage, routing and other publication
 errors still stop the session.

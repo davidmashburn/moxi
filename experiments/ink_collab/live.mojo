@@ -7,13 +7,15 @@ from persistence import Persistence
 from replica import DEFAULT_RGB, LEFT_WING, RIGHT_WING
 from session import Editor
 from workspace import (
-    Workspace, A_LEFT, A_RIGHT, A_UNDO, LINK, SUGGEST, PAIR, PREVIEW,
+    Workspace, A_LEFT, A_RIGHT, A_UNDO, SUGGEST, PAIR, PREVIEW,
     CONFIRM, DISCARD, REFRESH, PIN, FIRST_PIN, SECOND_PIN,
     RESTORE_LEFT, RESTORE_RIGHT, KEEP, TEAL, IRIS,
 )
 
 
 comptime RECEIVE = 120
+comptime SHARE = 121
+comptime PAUSE = 122
 comptime TOO_LARGE = "Saved locally. History too large to share. Start a new edition."
 
 
@@ -122,9 +124,12 @@ struct Live:
             if not self.online and not self._receive():
                 self.w.status = "No new edits from the other artist."
             return
-        if action == LINK:
+        if action == SHARE or action == PAUSE:
+            # Same intent across a redraw. Repeated Pause cannot publish.
+            if self.online == (action == SHARE):
+                return
             self.generation += 1
-            if self.online:
+            if action == PAUSE:
                 self.online = False
                 self.w.status = "Sharing paused. New edits will wait until you resume."
             else:

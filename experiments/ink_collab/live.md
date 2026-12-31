@@ -6,7 +6,7 @@ independently, receive the latest edits once or share continuously. The
 room exchanges [ymo snapshots](mailbox.md) through trusted local files.
 The palette assistant is a script.
 
-**Share history can reveal colors you undid or replaced.** A peer can
+**Share can reveal colors you undid or replaced.** A peer can
 read earlier paints even when they never appeared on that peer's screen.
 [The publication test](disclosure.md) shows the actual values. Unaccepted
 suggestions, previews and pins stay out of the replicated document. For
@@ -30,9 +30,10 @@ room="$trial/room"
 "$artist" window "$room" 2
 ```
 
-Move the windows beside each other. The artist numbers are fixed slots,
-not authenticated identities. Run either window command again to reopen
-that drawing. Each opening starts paused. The second window for an
+The windows open side by side when the screen is wide enough. On smaller
+displays they overlap. The artist numbers are fixed local slots. Anyone
+with access to the room files can use either slot. Run either window
+command again to reopen that drawing. Each opening starts paused. The second window for an
 occupied slot should refuse to start. Run `init` only once.
 
 ## Try it
@@ -43,7 +44,7 @@ occupied slot should refuse to start. Run `init` only once.
    the body and lower wings ignore clicks. Picture clicks are disabled
    during a private preview. Repeating a paint restores gold. **Z** undoes
    a local edit from this opening.
-2. Artist 1 chooses **Share history** with **C**. Artist 2 chooses
+2. Artist 1 chooses **Share** with **C**. Artist 2 chooses
    **Receive** with **G**. Artist 2 now sees teal and violet, stays
    paused and has sent nothing. Artist 1 still sees teal and gold.
    Artist 2 presses **C** to share. Both should see both colors.
@@ -60,10 +61,12 @@ occupied slot should refuse to start. Run `init` only once.
    **H** handles the right wing. **M** dismisses the displayed offers.
    An offer says a paint was replaced. It cannot tell whether the
    replacement was concurrent or deliberate.
-6. **C** pauses automatic sharing. Edit either wing and check the other
+6. **U** pauses automatic sharing. Edit either wing and check the other
    window. **G** merges a peer's latest publication into the local
    drawing without sending anything. **C** resumes by publishing local
-   history first and then checking the other artist's mailbox.
+   history first and then checking the other artist's mailbox. **Pause**
+   and **Share** have separate keys and positions. Clicking **Pause**
+   again keeps new edits private until you explicitly share.
 
 Closing a window drops its pending review, pins, recovery offers and
 undo stack. The committed local drawing survives. Close the window and
@@ -146,6 +149,10 @@ Compare `one/step-6.png` with `two/before-7.png` for a private preview,
 repaint offer and `two/step-17.png` for receiving while paused. The
 [probe](live_probe.py) checks slot exclusion, matching reopened SVGs and
 creation of a separate edition without changing either source log.
+At steps 14 and 15 artist 2 clicks **Pause** twice across a redraw, sends
+the **U** shortcut and repaints. Sent stays at 3 through Receive. Only
+**Share** at step 18 moves it to 4. With the previous toggle, a second
+click at the same location could restart publication.
 The last paired frame shows an unaccepted coral preview. Neither export
 should contain that preview on the left wing. A separate five-step replay
 checks the full-room warning in `full/step-1.png` and `full/step-4.png`.

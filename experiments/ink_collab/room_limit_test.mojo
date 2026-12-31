@@ -5,12 +5,12 @@ from std.testing import assert_equal, assert_true, assert_false
 from room_limit import load_history
 from ymo.journal import Journal
 from edition import publish_edition
-from live import Live, RECEIVE, TOO_LARGE
+from live import Live, SHARE, RECEIVE, TOO_LARGE
 from mailbox import Mailbox, create_room
 from peers import MAX_FRAME, LIMIT_ERROR
 from persistence import Persistence
 from replica import LEFT_WING, RIGHT_WING, Replica, DEFAULT_RGB
-from workspace import A_LEFT, LINK, TEAL, CORAL, IRIS
+from workspace import A_LEFT, TEAL, CORAL, IRIS
 
 comptime ORIGINAL = "original"
 comptime EDITION = "edition"
@@ -38,7 +38,7 @@ def _expect_limit(mut app: Live, action: Int) raises:
     assert_false(app.online)
     assert_equal(app.generation, before + 1)
     # A queued Share from the prior frame must not arm the session.
-    app.dispatch(LINK, app.w.a.pending, before, app.w.pins.revision, app.last.revision)
+    app.dispatch(SHARE, app.w.a.pending, before, app.w.pins.revision, app.last.revision)
     assert_equal(app.generation, before + 1)
     assert_false(app.online)
     # Strict frame consumers retain their explicit failure.
@@ -70,7 +70,7 @@ def _cross(svg: String) raises -> String:
     create_room(ORIGINAL, svg)
     var app = Live(ORIGINAL, svg, AUTHOR)
     var accepted = load_history(app)
-    _press(app, LINK)
+    _press(app, SHARE)
     assert_true(app.online)
     assert_equal(_published_size(app._mail), accepted)
     var saved = app._local._seq
@@ -93,7 +93,7 @@ def _reopen(svg: String, latest: String) raises:
     assert_false(app.online)
     _oversize(app, "After reopen")
     assert_equal(app.w.a.replica.version(LEFT_WING), latest)
-    _expect_limit(app, LINK)
+    _expect_limit(app, SHARE)
     assert_false(app.online)
     var guest = Live(ORIGINAL, svg, GUEST)
     _press(guest, RECEIVE)

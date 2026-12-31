@@ -6,11 +6,11 @@ from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false
 from std.time import sleep
 from ymo.binary import bytes_equal
-from live import Live, private_path
+from live import Live, SHARE, private_path
 from mailbox import Mailbox, create_room
 from persistence import Persistence
 from replica import LEFT_WING, RIGHT_WING, DEFAULT_RGB
-from workspace import LINK, A_LEFT, A_RIGHT, A_UNDO, TEAL
+from workspace import A_LEFT, A_RIGHT, A_UNDO, TEAL
 
 comptime ROOM = "room"
 comptime PEER = "peer"
@@ -55,7 +55,7 @@ def _colors(app: Live, left: Int, right: Int) raises:
 def _writer(svg: String) raises:
     _wait(READY)
     var app = Live(ROOM, svg, 1)
-    _press(app, LINK)
+    _press(app, SHARE)
     assert_equal(app.sent(), 1)
     assert_equal(app.seen(), 1)
     with open(ORIGINAL, "w") as file:
@@ -83,7 +83,7 @@ def _restart(svg: String, var head: Int) raises:
     _press(app, A_UNDO)
     _colors(app, TEAL, DEFAULT_RGB)
     assert_true(bytes_equal(saved.a.replica.update(), app.w.a.replica.update()))
-    for action in [LINK, A_RIGHT, A_UNDO]:
+    for action in [SHARE, A_RIGHT, A_UNDO]:
         _press(app, action)
         head += 1
         assert_equal(app.sent(), head)
@@ -96,7 +96,7 @@ def _restart(svg: String, var head: Int) raises:
 def _peer(svg: String, head: Int) raises:
     create_room(ROOM, svg)
     var app = Live(ROOM, svg, 2)
-    _press(app, LINK)
+    _press(app, SHARE)
     assert_equal(app.seen(), 0)
     mkdir(READY)
     _wait(EXITED)
