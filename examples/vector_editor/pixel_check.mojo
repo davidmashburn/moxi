@@ -675,10 +675,10 @@ def check_shared_history() raises:
                 continue
             var value = UInt32(0xFF034500)
             if y%4 == 3 and x == 63:
-                value ^= 1
+                value ^= 0x101
             plane.put(x,y,original.sample(x,y) ^ value)
     # One 7-byte span, two 13-byte bitmaps and one 259-byte literal span
-    # per group would exceed the cap. Keep this edit as a whole tile.
+    # per group exceed the cap. Two varying bytes require a whole tile.
     assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES
     assert plane.undo()
     plane.begin()
@@ -706,6 +706,80 @@ def check_shared_history() raises:
     plane.discard_redo()
     assert plane.payload_bytes() == TILE_BYTES and not plane.can_redo()
     assert changed.sample(63,63) == (original.sample(63,63) ^ 0xFF034501)
+
+
+def check_masked_component() raises:
+    # Pressure varies the alpha of a fixed ink color on clear pixels.
+    # One old mark keeps the tile occupied. Even its hidden RGB must survive.
+    comptime packed = 64*64+1+4+64*8
+    var plane = PixelPlane(64,64,2*TILE_BYTES+packed)
+    plane.begin()
+    plane.put(0,0,0xF0042600)
+    assert plane.commit()
+    plane.begin()
+    for y in range(64):
+        for x in range(64):
+            plane.paint(x,y,0x2244AAFF,UInt8((x+7*y)%256))
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+packed
+    var ink = plane.duplicate(TILE_BYTES)
+    assert plane.undo()
+    assert plane.sample(0,0) == 0xF0042600 and plane.sample(63,63) == 0
+    assert plane.redo() and plane.payload_bytes() == TILE_BYTES+packed
+    for y in range(64):
+        for x in range(64):
+            var alpha = UInt32((x+7*y)%256)
+            var expected = UInt32(0x2244AA00) | alpha if alpha else UInt32(0)
+            if not x and not y:
+                expected = 0xF0042600
+            assert plane.sample(x,y) == expected and ink.sample(x,y) == expected
+    assert plane.undo()
+    plane.discard_redo()
+    assert plane.payload_bytes() == TILE_BYTES and not plane.can_redo()
+    assert ink.sample(63,63) == 0x2244AAF8
+
+    # Exercise every varying byte. Include zeros there, unchanged gaps,
+    # complete untouched rows, clipped edges and a change at the last pixel.
+    for c in range(4):
+        var small = PixelPlane(61,57,2*TILE_BYTES)
+        small.begin()
+        for y in range(57):
+            for x in range(61):
+                small.put(x,y,UInt32(1+x+64*y)*0x10101)
+        assert small.commit()
+        var original = small.duplicate(TILE_BYTES)
+        var shift = UInt32(8*c)
+        var fixed = UInt32(0x83421090) & ~(UInt32(255) << shift)
+        small.begin()
+        for y in range(57):
+            for x in range(61):
+                if y == 17 or (x+3*y)%5 == 0:
+                    continue
+                var diff = fixed | (UInt32((x+7*y)%256) << shift)
+                small.put(x,y,original.sample(x,y) ^ diff)
+        assert small.commit() and small.payload_bytes() == TILE_BYTES+packed
+        var final = small.duplicate(TILE_BYTES)
+        for _ in range(2):
+            assert small.undo()
+            for y in range(57):
+                for x in range(61):
+                    assert small.sample(x,y) == original.sample(x,y)
+            assert small.redo()
+            for y in range(57):
+                for x in range(61):
+                    assert small.sample(x,y) == final.sample(x,y)
+        # A second varying component, even in the last sample, rules out
+        # the compact form. Dropping redo releases its entire payload.
+        assert small.undo()
+        small.discard_redo()
+        small.begin()
+        for y in range(57):
+            for x in range(61):
+                var diff = fixed | (UInt32(x) << shift)
+                if x == 60 and y == 56:
+                    diff ^= UInt32(1) << UInt32(8*((c+1)%4))
+                small.put(x,y,original.sample(x,y) ^ diff)
+        assert small.commit() and small.payload_bytes() == 2*TILE_BYTES
+        assert small.undo() and small.sample(60,56) == original.sample(60,56)
 
 
 def check_component_history() raises:
@@ -815,6 +889,7 @@ def measure() raises:
 def main() raises:
     check_split_history()
     check_shared_history()
+    check_masked_component()
     check_component_history()
     check_history_cutoffs()
     check_compact_history()

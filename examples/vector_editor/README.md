@@ -617,12 +617,16 @@ limit is cancelled.
 
 A stroke needs room for a working copy of each tile it touches. After the
 first edit on a layer, small changes to occupied tiles can keep just the
-differences for undo. Each changed pixel costs four bytes plus three bytes
-per contiguous run, capped at nine bytes of overhead per row. Gaps
-between marks cost nothing. This applies to edits of up to 64 tiles,
-with a limit of 4 KiB of differences per tile. Undo and redo reconstruct
-one such tile at a time with 16 KiB of scratch space. Larger changes keep
-whole tiles.
+differences for undo. For edits of up to 64 tiles, Ink stores runs of
+changed pixels or a bitmap for each row, up to 4 KiB per tile. Identical
+changes in a row share one color difference.
+
+Denser changes to a single channel can use 4,097 bytes per tile. A stroke
+in one color over clear pixels can use 4,613 bytes when pressure varies.
+This includes a bitmap so undo preserves gaps and invisible colors.
+Undo and redo reconstruct one tile at a time with 16 KiB of scratch
+space. Edits that do not fit these formats keep whole tiles.
+
 Saving a copy can free room for edits when history occupies most of the
 budget. Older versions of Ink may run out of room replaying a long history.
 
