@@ -1,5 +1,6 @@
 """Expanded blends between two paths with corresponding author knots."""
-from .bezier import BezierKind, BezierKnot, BezierPath
+from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _subdivide
+from .ink import InkVertex
 from .contours import oriented, shifted
 from .studio import Studio, MAX_PATH_KNOTS
 
@@ -60,6 +61,70 @@ def _controls(path: BezierPath, i: Int, reverse: Bool, phase: Int) -> BezierKnot
         k.out_x = _mix(k.x,after.x,1.0/3)
         k.out_y = _mix(k.y,after.y,1.0/3)
     return k
+
+
+def matched_count(p: BezierPath, q: BezierPath) -> Int:
+    """Size of the union of the two grids of authored segment boundaries."""
+    var a = p.segment_count()
+    var b = q.segment_count()
+    if a < 1 or b < 1 or p.closed != q.closed or p.compound() or q.compound():
+        return 0
+    # Boundaries i/a and j/b coincide gcd(a,b) times after the start.
+    var x = a
+    var y = b
+    while y:
+        var r = x%y
+        x = y
+        y = r
+    return a+b-x+(0 if p.closed else 1)
+
+
+def matched_controls(path: BezierPath, other: BezierPath, reverse: Bool = False,
+                     phase: Int = 0) raises -> List[BezierKnot]:
+    """Split at both sets of author breaks without flattening either path.
+
+    A path with n segments gets m ticks per segment, and its partner gets
+    n ticks per segment. Merge the grids using integers so coincident breaks
+    never spawn a sliver. Work and storage scale with the *sum* of the counts.
+    """
+    var count = matched_count(path,other)
+    if (not 2 <= count <= MAX_BLEND_KNOTS or not 0 <= phase < path.count()
+            or (phase and not path.closed)):
+        raise Error("Invalid blend correspondence")
+    var n = path.segment_count()
+    var m = other.segment_count()
+    var knots = List[BezierKnot](capacity=count)
+    var first = _controls(path,0,reverse,phase)
+    knots.append(first)
+    var cut = n
+    for i in range(n):
+        var a = knots[len(knots)-1]
+        var b = first if i+1 == path.count() else _controls(path,i+1,reverse,phase)
+        var start = i*m
+        var end = start+m
+        if cut < end:
+            var remainder = BezierSegment(InkVertex(a.x,a.y,0),InkVertex(a.out_x,a.out_y,0),
+                InkVertex(b.in_x,b.in_y,0),InkVertex(b.x,b.y,0),a.outgoing)
+            while cut < end:
+                var halves = _subdivide(remainder,Float64(cut-start)/Float64(end-start))
+                var left = halves[0]
+                remainder = halves[1]
+                knots[len(knots)-1].out_x = left.p1.x
+                knots[len(knots)-1].out_y = left.p1.y
+                knots.append(BezierKnot(left.p3.x,left.p3.y,left.p2.x,left.p2.y,
+                                        remainder.p1.x,remainder.p1.y,a.outgoing))
+                b.in_x = remainder.p2.x
+                b.in_y = remainder.p2.y
+                start = cut
+                cut += n
+        if cut == end:
+            cut += n
+        if i+1 == path.count():
+            knots[0].in_x = b.in_x
+            knots[0].in_y = b.in_y
+        else:
+            knots.append(b)
+    return knots^
 
 
 def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
