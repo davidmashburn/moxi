@@ -1,5 +1,7 @@
 """Edit whole-layer color effects. Apply keeps the stack editable. Bake commits its visible colors."""
 from moxi import app_host as h
+import moxi.pixel_adjustment as adjust
+from moxi.pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD
 from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES)
 from curve_tools import CurvePanel
@@ -31,17 +33,26 @@ comptime AMOUNT = BACK+1
 comptime LOWER = AMOUNT+1
 comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
-comptime CHOICES = 7
+comptime CHOICES = 11
 comptime BAKE = PICK+CHOICES
 
 
 def _name(kind: Int) -> String:
     return ("Brightness" if kind == BRIGHTNESS else "Contrast" if kind == CONTRAST
             else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE
+            else "Hue" if kind == HUE else "Saturation" if kind == SATURATION
+            else "Grayscale" if kind == GRAYSCALE else "Threshold" if kind == THRESHOLD
             else "Levels" if kind == LEVELS else "Curves" if kind == CURVES else "Kelvin")
 
 
+def _value(item: PixelEffect) -> String:
+    return String(item.amount,"°" if item.kind == HUE else "" if item.kind == THRESHOLD else "%")
+
+
 def _preset(i: Int) -> PixelEffect:
+    if i >= 7:
+        var kind = HUE if i == 7 else SATURATION if i == 8 else GRAYSCALE if i == 9 else THRESHOLD
+        return PixelEffect(kind,adjust.default_amount(kind))
     if i == 6:
         return PixelEffect(PixelCurves())
     if i == 5:
@@ -194,11 +205,12 @@ struct EffectPanel(Movable):
                     kelvin.change(item.temperature,self.source_kelvin,id,x)
                 elif (item.kind != EXPOSURE and item.kind != TEMPERATURE
                       and (id == AMOUNT or id == LOWER or id == RAISE)):
-                    var low = 0 if item.kind == NEGATIVE else -100
+                    var low = adjust.minimum(item.kind)
+                    var high = adjust.maximum(item.kind)
                     if id == AMOUNT:
-                        item.amount = low+Int(h.clamp(x,0,1)*Float32(100-low)+0.5)
+                        item.amount = low+Int(h.clamp(x,0,1)*Float32(high-low)+0.5)
                     else:
-                        item.amount = max(low,min(100,item.amount+(1 if id == RAISE else -1)))
+                        item.amount = max(low,min(high,item.amount+(1 if id == RAISE else -1)))
                 else:
                     return
                 stack.replace(self.index,item)
@@ -242,7 +254,7 @@ struct EffectPanel(Movable):
 
     def controls(self, mut curves: Optional[CurvePanel], left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
-        var top = bottom-Float32(194 if self.picking else 144)
+        var top = bottom-Float32(244 if self.picking else 144)
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
         if self.confirming:
             h.text(4,left+4,top,rail-8,30,"Visible effects become pixels.",14,weight=h.WEIGHT_BOLD,color=paper)
@@ -288,13 +300,14 @@ struct EffectPanel(Movable):
                 h.rect(left-8,top-8,rail+16,208,12,chrome)
                 exposure.controls(item.amount,item.black,True,left,bottom,rail,chrome,panel,paper,accent)
             else:
-                var low = 0 if item.kind == NEGATIVE else -100
+                var low = adjust.minimum(item.kind)
+                var high = adjust.maximum(item.kind)
                 h.button(LOWER,left,top+50,52,44,"−1","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(LOWER,item.amount > low,False)
                 h.button(RAISE,left+rail-52,top+50,52,44,"+1","",h.STYLE_TOOL,panel,paper,14)
-                h.control_state(RAISE,item.amount < 100,False)
-                h.text(5,left+60,top+50,rail-120,44,String("Amount ",item.amount,"%"),14,color=paper)
-                h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(100-low),accent,panel)
+                h.control_state(RAISE,item.amount < high,False)
+                h.text(5,left+60,top+50,rail-120,44,String("Cutoff " if item.kind == THRESHOLD else "Amount ",_value(item)),14,color=paper)
+                h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(high-low),accent,panel)
                 h.control_state(AMOUNT,True,False)
             h.text(4,left+4,top,rail-84,44,String(_name(item.kind),"" if item.enabled else " · Hidden"),
                    14,weight=h.WEIGHT_BOLD,color=paper)
@@ -311,7 +324,7 @@ struct EffectPanel(Movable):
             elif item.kind == TEMPERATURE:
                 title += String(" ",item.temperature.intended," K")
             elif item.kind != LEVELS and item.kind != CURVES:
-                title += String(" ",item.amount,"%")
+                title += String(" ",_value(item))
         h.button(PREVIOUS,left,top,48,44,"Prev","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(PREVIOUS,self.index > 0,False)
         h.text(4,left+56,top,rail-112,44,title,14,weight=h.WEIGHT_BOLD,color=paper)

@@ -452,6 +452,11 @@ The histogram shows the input to that effect. Switch between **RGB**
 and the three color channels to edit each curve independently. Turn
 **Smooth** off to connect points with straight lines.
 
+You can also add **Hue**, **Saturation**, **Grayscale** and **Threshold**
+as editable effects. Try moving **Hue** before **Threshold** to see how
+color changes affect the black and white result. A hue shift after
+Threshold leaves black and white unchanged.
+
 Use **Done** to return to the stack. **Earlier** and **Later** change
 the order, **Hide** bypasses one effect, and **Original** previews
 the source. **Apply** keeps the settings in the editable drawing. To
