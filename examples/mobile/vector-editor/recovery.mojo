@@ -202,6 +202,7 @@ struct Recovery(Movable):
         elif len(data) >= 2 and pixel_wire.staged(data):
             self.pixel_reader = OwnedPointer(pixel_wire.LayerReader(studio,data^))
         elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH
+                                 or data[0] == pixel_wire.EFFECT_CHANGE
                                  or data[0] == pixel_wire.MOVE or data[0] == pixel_wire.DUPLICATE):
             pixel_wire.decode(studio,data^)
         elif len(data) >= 2 and data[0] == ink_wire.RECORD:

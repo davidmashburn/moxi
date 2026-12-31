@@ -7,6 +7,8 @@ as an oversized run. All integers use little endian encoding.
 Tags cannot be a legacy mark length (a multiple of eight).
 """
 from std.collections import List
+from moxi.pixel_effects import LayerEffects
+from moxi_vector.effect_recipe import read_recipe, write_recipe
 from moxi.pixel_channel import ChannelRef
 from moxi.pixel_mask_paint import MaskPaint
 from moxi.pixel_mask import LayerMask
@@ -51,6 +53,8 @@ comptime CREATE_BYTES = 11
 comptime HEADER = 7
 
 
+comptime EFFECT_CHANGE = UInt8(99)
+comptime EFFECT_PREFIX = 3
 comptime SELECTION_CHANGE = UInt8(98)
 comptime SELECTION_PREFIX = 4
 comptime STORE_SELECTION = UInt8(1)
@@ -67,6 +71,14 @@ comptime APPLY_MASK = UInt8(5)
 comptime HIDE_MASK = UInt8(7)
 comptime REVEAL_MASK = UInt8(8)
 comptime INVERT_MASK = UInt8(6)
+
+
+def effect_change(layer: Int, effects: LayerEffects) raises -> List[UInt8]:
+    if not 0 < layer < MAX_LAYERS:
+        raise Error("Invalid pixel layer index")
+    var data: List[UInt8] = [EFFECT_CHANGE,SRGB8_V1,UInt8(layer)]
+    write_recipe(data,effects)
+    return data^
 
 
 def apply_mask(layer: Int) raises -> List[UInt8]:
@@ -426,7 +438,7 @@ struct LayerReader(Movable):
             if len(data) < HEADER or not book.pixel_editable(layer) or len(book.layers) >= MAX_LAYERS:
                 raise Error("Invalid selection copy")
             ref source = book.planes[book.layers[layer].plane]
-            free -= source.mask.payload_bytes()
+            free -= source.mask.payload_bytes()+source.effects.payload_bytes()
             self._cursor = HEADER
             self._remaining = Int(_unsigned(data,3,4))
             if (not 1 <= self._remaining <= min(source.tile_count(),free//TILE_BYTES)
@@ -691,7 +703,8 @@ struct SelectionCopy(Movable):
         self.layer = layer
         self._selection = region.local(origin.x,origin.y)
         self._limit = limit
-        self._plane = PixelPlane(source.width,source.height,book.pixel_budget-book.pixel_bytes()-source.mask.payload_bytes())
+        var free = book.pixel_budget-book.pixel_bytes()-source.mask.payload_bytes()-source.effects.payload_bytes()
+        self._plane = PixelPlane(source.width,source.height,free)
         self._keys = source.stored_keys()
         self._next = 0
         self._mask = List[UInt8](capacity=SAMPLES)
@@ -773,6 +786,9 @@ def decode(mut book: Studio, var data: List[UInt8]) raises:
         while not reader.advance(book):
             pass
         reader.publish(book)
+        return
+    if len(data) >= EFFECT_PREFIX and data[0] == EFFECT_CHANGE and data[1] == SRGB8_V1:
+        book.set_effects(Int(data[2]),read_recipe(data,EFFECT_PREFIX),book.revision)
         return
     if len(data) == DUPLICATE_BYTES and data[0] == DUPLICATE and data[1] == SRGB8_V1:
         book.duplicate_pixels(Int(data[2]))
