@@ -1,0 +1,131 @@
+"""Interleave two AppKit processes. Markers only schedule the test input."""
+
+from std.ffi import external_call
+from std.os import mkdir
+from std.os.path import exists
+from std.time import perf_counter_ns
+from std.testing import assert_equal, assert_true, assert_false
+from moxi.frame import FramePacket
+from live import Live, RECEIVE
+from live_view import LiveView
+from panel import IDLE
+from replica import LEFT_WING, DEFAULT_RGB
+from session import NO_REQUEST
+from workspace import (
+    A_LEFT, A_RIGHT, A_UNDO, LINK, PAIR, PIN, PREVIEW, FIRST_PIN, CONFIRM,
+    RESTORE_LEFT, KEEP, SUGGEST, TEAL, IRIS, CORAL, REFRESH,
+)
+
+
+struct Replay:
+    var path: String
+    var step: Int
+    var action: Int
+    var deadline: Int
+    var artists: List[Int]
+    var steps: List[Int]
+
+    def __init__(out self, room: String):
+        self.path = room + "/step-"
+        self.deadline = Int(perf_counter_ns()) + 30_000_000_000
+        self.step = 0
+        self.action = IDLE
+        self.artists = [1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2,
+                        1, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2]
+        self.steps = [A_LEFT, A_RIGHT, LINK, LINK, PAIR, PIN, PREVIEW,
+                      A_RIGHT, FIRST_PIN, CONFIRM, A_LEFT, RESTORE_LEFT,
+                      KEEP, A_UNDO, LINK, A_LEFT, A_RIGHT, RECEIVE, LINK, IDLE,
+                      SUGGEST, PIN, PREVIEW]
+
+    @no_inline
+    def ready(mut self, app: Live, view: LiveView, frame: FramePacket) raises -> Bool:
+        if Int(perf_counter_ns()) > self.deadline:
+            raise Error(String("Timeout waiting for step ", self.step))
+        while self.step < len(self.steps) and self.artists[self.step] != app.member:
+            if not exists(String(self.path, self.step)):
+                return False
+            self.step += 1
+        if self.step == len(self.steps):
+            return False
+        # A marker may become visible just after the last poll. Wait for
+        # that exact publication to reach the visible frame before input.
+        var expected = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 3, 4, 5, 4, 5, 5, 5]
+        if app.seen() < expected[self.step]:
+            return False
+        assert_true(frame.semantics.is_valid())
+        if self.step == 4 or self.step == 7:
+            assert_equal(view.left, TEAL)
+            assert_equal(view.right, IRIS)
+            assert_equal(app.sent(), 1)
+            assert_equal(app.seen(), 1)
+            assert_equal(app.w.a.pending, NO_REQUEST)
+            assert_equal(app.w.pins.revision, 0)
+        elif self.step == 8:
+            assert_true(app.w.a.stale())
+            assert_false(app.w.preview)
+            assert_false(frame.semantics.node_for_id(CONFIRM).enabled)
+            assert_true(frame.semantics.node_for_id(REFRESH).enabled)
+            assert_equal(view.left, TEAL)
+            assert_equal(view.right, DEFAULT_RGB)
+        elif self.step == 10 or self.step == 12:
+            assert_equal(view.left, CORAL)
+            assert_equal(app.w.a.pending, NO_REQUEST)
+            assert_equal(app.w.pins.revision, 0)
+        elif self.step == 11:
+            assert_equal(view.left, IRIS)
+            assert_true(app.last.available(LEFT_WING))
+            assert_equal(app.last.color(LEFT_WING), CORAL)
+        elif self.step == 14 or self.step == 16:
+            assert_equal(view.left, IRIS)
+        elif self.step == 17:
+            assert_false(app.online)
+            assert_equal(view.right, DEFAULT_RGB)
+            assert_equal(app.seen(), 4)
+        elif self.step == 19 or self.step == 20:
+            assert_equal(view.left, DEFAULT_RGB)
+            assert_equal(view.right, TEAL)
+        self.action = self.steps[self.step]
+        if self.step == 0 or self.step == 1:
+            external_call["scratchpad_key", NoneType](Int32(ord("q") if app.member == 1 else ord("w")))
+        elif self.action != IDLE:
+            assert_true(frame.semantics.node_for_id(self.action).enabled)
+            external_call["moxi_lifecycle_press", NoneType](Int32(self.action))
+        return True
+
+    def capture(self, var name: String):
+        external_call["moxi_lifecycle_snapshot", NoneType](name.as_c_string_span().ptr(), Int32(0))
+
+    @no_inline
+    def check(mut self, app: Live, view: LiveView, handled: Int) raises:
+        assert_equal(handled, Int(self.action != IDLE))
+        if self.step == 6 or self.step == 8:
+            assert_equal(view.left, CORAL)
+            assert_true(app.w.preview)
+            assert_equal(app.w.a.replica.color(LEFT_WING), TEAL)
+            assert_equal(app.sent(), 1)
+        elif self.step == 9 or self.step == 11:
+            assert_equal(app.w.a.replica.color(LEFT_WING), CORAL)
+        elif self.step == 13:
+            assert_equal(view.left, IRIS)
+        elif self.step == 15:
+            assert_false(app.online)
+            assert_equal(view.left, DEFAULT_RGB)
+            assert_equal(app.sent(), 3)
+        elif self.step == 16:
+            assert_equal(app.seen(), 3)
+        elif self.step == 17:
+            assert_false(app.online)
+            assert_equal(view.left, DEFAULT_RGB)
+            assert_equal(view.right, TEAL)
+            assert_equal(app.sent(), 3)
+            assert_equal(app.seen(), 5)
+        elif self.step == 22:
+            assert_true(app.w.preview)
+            assert_equal(view.left, CORAL)
+            assert_equal(app.w.a.replica.color(LEFT_WING), DEFAULT_RGB)
+            assert_equal(app.sent(), 4)
+        print("step", self.step, "artist", app.member, "sent", app.sent(),
+              "received", app.seen(), "display", view.left, view.right)
+        self.capture(String("step-", self.step, ".png"))
+        mkdir(String(self.path, self.step))
+        self.step += 1

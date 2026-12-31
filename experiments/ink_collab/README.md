@@ -1,10 +1,14 @@
 # Shared colors in Moxi Ink
 
 Paint one moth in two offline copies. Connect them, inspect a scripted color
-suggestion, and recover a color after simultaneous edits. Both artists run
+suggestion, and recover a color after simultaneous edits. The paired demo runs both artists
 inside one macOS window. Each has a separate ymo document and undo history.
 By default the window starts fresh. You can also keep a local session.
 The color assistant is a script and needs no account or model.
+
+For **two independent windows**, follow [the local room guide](live.md).
+Each artist can receive edits while paused or turn on two-way sharing.
+[Sharing may include colors the artist undid](disclosure.md).
 
 ## Run
 
@@ -167,7 +171,7 @@ Each note includes reproduction instructions.
 - [Raster checkpoints](checkpoints.md) show when late operations require
   a tile to be repainted.
 
-The window is an in-process experiment with trusted peers. Never feed it arbitrary
+Both demos assume trusted peers. Never feed them arbitrary
 updates. The bus authorizes local commands and cannot authorize the contents
 of a raw document update. The trial has no peer authentication, remote
 revocation, general shared layer tree, or production file format.
