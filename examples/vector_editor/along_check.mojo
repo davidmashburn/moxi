@@ -73,12 +73,44 @@ def main() raises:
     assert invalid and line.x == box.x1 and line.y == box.y1
     line.attach(Alignment.CENTER,Alignment.CENTER)
     assert line.x == 25 and line.y == 45
+    line.distribute(50,25)
+    var short = line.stage(book,5,False)
+    for i in range(5):
+        var p = short.marks[2*i].points[0]
+        assert p.x == Float64(75+min(i,2)*25) and p.y == Float64(45+max(i-2,0)*25)
+    for test in range(4):
+        var failed = False
+        try:
+            if test == 0:
+                line.distribute(60,41)
+            elif test == 1:
+                line.distribute(9,0)
+            elif test == 2:
+                line.distribute(101,0)
+            else:
+                line.distribute(10,-1)
+        except:
+            failed = True
+        assert failed and line.spacing == 50 and line.shift == 25
+    line.distribute(10,90)
+    var end = line.placement(4,5,True,0,1).point(line.x,line.y)
+    assert end.x == 125 and end.y == 145
     var ring = Along(book,slots,2)
     var first = ring.placement(0,4,True,0,1)
     var last = ring.placement(3,4,True,0,1)
     assert abs(first.angle-315) < 1e-8 and abs(last.angle-225) < 1e-8
     var point = last.point(ring.x,ring.y)
     assert abs(point.x-15)+abs(point.y-55) < 1e-9
+    ring.distribute(100,75)
+    for i in range(4):
+        var t = ring.placement(i,4,True,0,1)
+        var p = t.point(ring.x,ring.y)
+        assert p.x == Float64(15 if i < 2 else 35) and p.y == Float64(55 if i == 0 or i == 3 else 35)
+        if i == 1:
+            assert abs(t.angle-first.angle) < 1e-8
+    ring.distribute(50,100)
+    var half = ring.placement(1,4,False,0,1).point(ring.x,ring.y)
+    assert half.x == 25 and half.y == 35
     for test in range(4):
         var rejected = False
         try:
