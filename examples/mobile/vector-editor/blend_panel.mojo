@@ -1,7 +1,7 @@
 """Transient blends draw in their final layer. Accept publishes the preview itself."""
 from moxi import app_host as h
 from moxi import tool_icons as icons
-from moxi_vector.blend import blend, step_limit
+from moxi_vector import blend as bl
 from moxi_vector.studio import Studio
 from pen import draw_path
 
@@ -16,6 +16,13 @@ comptime APPLY = 304
 comptime SLIDER = 305
 
 
+comptime SPACING = 1360
+comptime CLUSTER = SPACING+1
+comptime STRENGTH = CLUSTER+bl.CENTER+1
+comptime COLOR = STRENGTH+1
+comptime NEUTRAL = COLOR+1
+
+
 struct BlendPanel(Movable):
     var a: Int
     var b: Int
@@ -24,28 +31,46 @@ struct BlendPanel(Movable):
     var reverse: Bool
     var phase: Int
     var phases: Int
+    var spacing: bl.BlendSpacing
+    var adjusting: Bool
     var batch: Studio
 
     def __init__(out self, book: Studio, a: Int, b: Int):
         self.a = a
         self.b = b
         ref path = book.curves[Int(book.marks[b].curve)]
-        self.limit = step_limit(book.curves[Int(book.marks[a].curve)],path)
+        self.limit = bl.step_limit(book.curves[Int(book.marks[a].curve)],path)
         self.steps = min(self.limit,3)
         self.reverse = False
         self.phase = 0
+        self.spacing = bl.BlendSpacing()
+        self.adjusting = False
         self.phases = path.count() if path.closed else 1
         self.batch = Studio()
         self.preview(book)
 
     def preview(mut self, book: Studio):
         try:
-            self.batch = blend(book,self.a,self.b,self.steps,self.reverse,self.phase)
+            self.batch = bl.blend(book,self.a,self.b,self.steps,self.reverse,self.phase,self.spacing)
         except:
             self.batch = Studio()
 
     def adjust(mut self, id: Int, x: Float32, book: Studio):
-        if id == FLIP:
+        if id == SPACING:
+            self.adjusting = not self.adjusting
+            return
+        if self.adjusting:
+            if CLUSTER <= id <= CLUSTER+bl.CENTER:
+                self.spacing.cluster = id-CLUSTER
+            elif id == STRENGTH and self.spacing.cluster != bl.EVEN and x >= 0 and x <= 1:
+                self.spacing.strength = Int(x*100+0.5)
+            elif id == COLOR and x >= 0 and x <= 1:
+                self.spacing.color_bias = Int(x*200+0.5)-100
+            elif id == NEUTRAL:
+                self.spacing.color_bias = 0
+            else:
+                return
+        elif id == FLIP:
             self.reverse = not self.reverse
             # Keep the same first anchor when reversing a closed path.
             if self.phases > 1:
@@ -73,8 +98,33 @@ struct BlendPanel(Movable):
             return String("Try a different pairing")
         return String("Blend · ",self.steps," between")
 
-    def controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
-                 panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
+    def spacing_controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+                         panel: UInt32, paper: UInt32, accent: UInt32):
+        var y = bottom-148
+        h.rect(x-8,y-6,rail+16,158,12,chrome)
+        var cell = (rail+4)/5
+        for mode in range(bl.EVEN,bl.CENTER+1):
+            var label = String("Even" if mode == bl.EVEN else "Start" if mode == bl.START
+                               else "End" if mode == bl.END else "Ends" if mode == bl.ENDS else "Center")
+            var chosen = self.spacing.cluster == mode
+            h.button(Int32(CLUSTER+mode),x+Float32(mode)*cell,y,cell-4,44,label^,"",h.STYLE_TOOL,
+                     accent if chosen else panel,chrome if chosen else paper,14)
+            h.control_state(Int32(CLUSTER+mode),True,chosen)
+        h.text(4,x,y+50,120,44,String("Strength ",self.spacing.strength,"%"),14,color=paper)
+        h.slider(STRENGTH,x+120,y+50,rail-120,44,"Cluster strength",
+                 Float32(self.spacing.strength)/100,accent,panel)
+        h.control_state(STRENGTH,self.spacing.cluster != bl.EVEN,False)
+        var bias = self.spacing.color_bias
+        var label = String("Color 0%")
+        if bias:
+            label = String("Front " if bias > 0 else "Back ",abs(bias),"%")
+        h.text(5,x,y+100,96,44,label^,14,color=paper)
+        h.slider(COLOR,x+96,y+100,rail-176,44,"Color bias",Float32(bias+100)/200,accent,panel)
+        h.button(NEUTRAL,x+rail-76,y+100,76,44,"Neutral","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(NEUTRAL,bias != 0,False)
+
+    def step_controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+                      panel: UInt32, paper: UInt32, accent: UInt32):
         var y = bottom-98
         h.rect(x-8,y-6,rail+16,108,12,chrome)
         h.button(LESS,x,y,44,44,"Fewer steps",icons.DECREASE,h.STYLE_TOOL,panel,paper,14)
@@ -93,6 +143,16 @@ struct BlendPanel(Movable):
         h.button(AFTER,x+2*step,y+50,step-4,44,"Next","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BEFORE,self.phases > 1,False)
         h.control_state(AFTER,self.phases > 1,False)
-        h.button(CANCEL,x,bottom+8,rail/2-2,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
-        h.button(APPLY,x+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
+
+    def controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+                 panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
+        if self.adjusting:
+            self.spacing_controls(x,bottom,rail,chrome,panel,paper,accent)
+        else:
+            self.step_controls(x,bottom,rail,chrome,panel,paper,accent)
+        var step = (rail+4)/3
+        h.button(CANCEL,x,bottom+8,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)
+        h.button(SPACING,x+step,bottom+8,step-4,44,"Steps" if self.adjusting else "Spacing","",
+                 h.STYLE_TOOL,panel,paper,14)
+        h.button(APPLY,x+2*step,bottom+8,step-4,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY,writable and len(self.batch.marks) > 0,False)

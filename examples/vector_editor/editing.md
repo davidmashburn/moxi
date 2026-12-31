@@ -257,6 +257,10 @@ Try a triangle and a rectangle. Each side of the triangle takes one third of the
 
 If the preview twists, use **Reverse** or step through the front loop’s original anchors with **Previous** and **Next**. Ink interpolates position, handles, sRGB, opacity and stroke width. The step limit drops for complex paths to keep the set within 4,096 anchors. If the preview is empty, try fewer steps or another pairing. **Apply** adds separate editable paths above the originals. They stay put when you move a source. One undo removes the whole set.
 
+Tap **Spacing** to change where the steps fall. **Start** clusters them near the back path, **End** near the front, **Ends** near both and **Center** toward the middle. Drag **Cluster strength** to soften the effect. Zero and **Even** restore equal spacing. With just one intermediate, **Ends** and **Center** keep it halfway.
+
+Color and opacity normally follow each shape’s position. Drag **Color bias** toward **Back** or **Front** to favor that source’s fill and stroke colors without moving the paths or changing their widths. **Neutral** restores the original color progression. Tap **Steps** to change the count without losing the spacing settings.
+
 ## Reshape a leaf
 
 1. Select the leaf and tap on an edge away from an anchor. Drag the edge to bend it while keeping both anchors fixed. A straight edge becomes a cubic. Presses near an anchor or active handle move that point instead. A tap without dragging leaves a small cross at the proposed insertion. **Insert here** splits that segment at the projected position. Use **Insert midpoint** with a node selected to bisect the next segment. At the last node of an open path the preceding segment is used.

@@ -7519,6 +7519,64 @@ def exercise(page, args):
     assert export()==result
     print("Passed unequal Blend seams, triangle, exact split arch, original paths, undo and replay")
 
+    load(endpoints)
+    initial = export()
+    click("Edit","Box","Select all")
+    page.set_viewport_size(dict(width=320,height=700))
+    click("Align","Blend","Spacing")
+    expect(button("Even")).to_have_attribute("aria-pressed","true")
+    expect(button("Cluster strength")).to_be_disabled()
+    expect(button("Neutral")).to_be_disabled()
+    click("Center")
+    nib_value("Cluster strength",0.5)
+    nib_value("Color bias",0)
+    expect(button("Apply")).to_be_in_viewport()
+    expect(button("Center")).to_be_in_viewport()
+    capture("blend-spacing-compact")
+    click("End","Ends","Neutral")
+    expect(button("Neutral")).to_be_disabled()
+    page.keyboard.press("Escape")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Done")
+    expect(button("Undo")).to_be_disabled()
+    assert export()==initial
+    click("Align","Blend","Spacing","Start")
+    def expect_blend_color(rgba):
+        page.wait_for_function("""rgba => {
+            const ctx = document.querySelector("canvas").getContext("2d");
+            return ctx.getImageData(310,260,1,1).data.every((v,i)=>v===rgba[i]);
+        }""", arg=rgba)
+    expect_blend_color([80,80,88,255])
+    nib_value("Cluster strength",0.5)
+    expect_blend_color([255,255,255,255])
+    click("Steps","More steps","Fewer steps","Spacing")
+    assert float(button("Cluster strength").input_value())==0.5
+    nib_value("Cluster strength",1)
+    nib_value("Color bias",1)
+    expect_blend_color([116,92,82,255])
+    click("Neutral")
+    expect_blend_color([80,80,88,255])
+    nib_value("Color bias",1)
+    click("Steps","Spacing")
+    expect(button("Start")).to_have_attribute("aria-pressed","true")
+    assert float(button("Color bias").input_value())==1
+    capture("blend-spacing")
+    click("Apply")
+    result = export("blend-spacing")
+    assert len(paths(result))==5 and paths(result)[:2]==paths(initial)
+    for shape,x,y in zip(paths(result)[2:],[137.5,250,437.5],[112.5,150,212.5]):
+        check_close(numbers(shape),[x,y,x+100,y,x+100,y+100,x,y+100])
+    # The second step sits a quarter of the way across, with 7/16 front color.
+    assert ET.fromstring(result).findall(".//{*}path")[3].get("fill")=="rgb(116,92,82)"
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    load(export("blend-spacing-editable",EDITABLE))
+    assert paths(export())==paths(result)
+    print("Passed Blend spacing, compact controls, color bias, Escape, undo and recovery")
+
     palette_art = (SVG + b'<path fill="#1C8875" d="M100 100 L320 100 L320 300 L100 300 Z"/>'
         b'<path fill="#EB7740" d="M260 200 L440 200 L440 360 L260 360 Z"/>'
         b'<path fill="#3757AA" d="M500 100 L680 100 L680 220 L500 220 Z"/>'
