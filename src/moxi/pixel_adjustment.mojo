@@ -7,6 +7,7 @@ from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_curves import PixelCurves
+from .pixel_temperature import PixelTemperature
 from .pixel_mixer import PixelMixer, MixerTable
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
 from .pixel_tone import luma
@@ -27,7 +28,8 @@ comptime LEVELS = SHARPEN+1
 comptime CURVES = LEVELS+1
 comptime EXPOSURE = CURVES+1
 comptime MIXER = EXPOSURE+1
-comptime COUNT = MIXER+1
+comptime TEMPERATURE = MIXER+1
+comptime COUNT = TEMPERATURE+1
 comptime STOP = 100
 comptime MAX_EXPOSURE = 10*STOP
 comptime BLACK_SCALE = 1000
@@ -36,6 +38,10 @@ comptime BLACK_LIMIT = BLACK_SCALE//10
 
 def per_channel(kind: Int) -> Bool:
     return kind == LEVELS or kind == CURVES
+
+
+def _separate_curves(kind: Int) -> Bool:
+    return kind == TEMPERATURE or per_channel(kind)
 
 
 def minimum(kind: Int) -> Int:
@@ -47,7 +53,7 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
-    if kind == MIXER or per_channel(kind):
+    if kind == MIXER or _separate_curves(kind):
         return 0
     if kind == EXPOSURE:
         return MAX_EXPOSURE
@@ -59,7 +65,7 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
-    if kind == EXPOSURE or kind == MIXER or per_channel(kind):
+    if kind == EXPOSURE or kind == MIXER or _separate_curves(kind):
         return 0
     if kind == HUE:
         return 60
@@ -86,6 +92,7 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var temperature: PixelTemperature
     var mixer: PixelMixer
     var _mix_table: Optional[MixerTable]
     var black: Int
@@ -100,13 +107,17 @@ struct PixelAdjustment(Movable):
 
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
                  levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves(),
-                 black: Int = 0, mixer: PixelMixer = PixelMixer()) raises:
+                 black: Int = 0, mixer: PixelMixer = PixelMixer(),
+                 temperature: PixelTemperature = PixelTemperature()) raises:
         if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         if not -BLACK_LIMIT <= black <= BLACK_LIMIT or (black and kind != EXPOSURE):
             raise Error("Invalid exposure black level")
         if not mixer.valid() or (kind != MIXER and mixer != PixelMixer()):
             raise Error("Invalid channel mixer")
+        if not temperature.valid() or (kind != TEMPERATURE and temperature != PixelTemperature()):
+            raise Error("Invalid color temperature")
+        self.temperature = temperature
         self.mixer = mixer
         self._mix_table = None
         self.black = black
@@ -114,16 +125,21 @@ struct PixelAdjustment(Movable):
         self.amount = amount
         self.levels = levels
         var unchanged = ((kind == EXPOSURE and not amount and not black)
-                         or (kind == MIXER and mixer.identity()))
+                         or (kind == MIXER and mixer.identity())
+                         or (kind == TEMPERATURE and temperature.original == temperature.intended))
         self._keys = List[Int]() if unchanged else plane.stored_keys()
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
-        self._curve = List[Int](capacity=768 if per_channel(kind) else 256)
+        self._curve = List[Int](capacity=768 if _separate_curves(kind) else 256)
         self._window = None
         self._identity = False
         self.histogram = PixelHistogram()
         if per_channel(kind):
             self._map(levels,curves)
+            return
+        if kind == TEMPERATURE:
+            if not unchanged:
+                temperature.append_curves(self._curve)
             return
         if kind == MIXER:
             if not unchanged:
@@ -215,7 +231,7 @@ struct PixelAdjustment(Movable):
         comptime for c in range(3):
             var shift = UInt32(8+8*c)
             var before = Int((old >> shift) & 255)
-            var after = self._curve[before+(256*c if per_channel(self.kind) else 0)]
+            var after = self._curve[before+(256*c if _separate_curves(self.kind) else 0)]
             if self.kind == GRAYSCALE:
                 after = (before*(100-self.amount)+gray*self.amount+50)//100
             elif self.kind == THRESHOLD:

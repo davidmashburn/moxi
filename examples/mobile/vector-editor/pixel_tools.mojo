@@ -4,6 +4,8 @@ from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
 from selection_tools import SelectionJob, SelectionSlots
+import temperature_tools as kelvin
+from moxi.pixel_temperature import PixelTemperature
 import mixer_tools
 from moxi.pixel_mixer import PixelMixer
 import exposure_tools as exposure
@@ -173,10 +175,12 @@ def adjustment_label(kind: Int) -> String:
             else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
             else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES
-            else "Exposure" if kind == adjust.EXPOSURE else "Mixer")
+            else "Exposure" if kind == adjust.EXPOSURE else "Mixer" if kind == adjust.MIXER else "Kelvin")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
+    if effect.kind == adjust.TEMPERATURE:
+        return String(effect.temperature.original," → ",effect.temperature.intended," K")
     if effect.kind == adjust.EXPOSURE:
         return exposure.ev(effect.amount)
     if effect.kind == adjust.BLUR:
@@ -213,6 +217,7 @@ struct PixelJob(Movable):
     var gradient: Optional[PixelGradient]
     var fill: Optional[PixelFlood]
     var effect: Optional[adjust.PixelAdjustment]
+    var original_temperature: Bool
     var level_channel: Int
     var curves: Optional[CurvePanel]
     var ready: Bool
@@ -228,6 +233,7 @@ struct PixelJob(Movable):
         self.ready = False
         self.writer = None
         self.scale = None
+        self.original_temperature = False
         self.level_channel = levels.RGB
         self.curves = None
         self.gradient = None
@@ -417,7 +423,15 @@ struct PixelJob(Movable):
         var spec = self.effect.value().levels
         var black = 0
         var mixer = PixelMixer()
-        if kind == adjust.MIXER and mixer_tools.OUTPUT <= Int(id) <= mixer_tools.RESET_ALL:
+        var temperature = PixelTemperature()
+        if kind == adjust.TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
+            if id == kelvin.ORIGINAL or id == kelvin.INTENDED:
+                self.original_temperature = id == kelvin.ORIGINAL
+                return
+            temperature = self.effect.value().temperature
+            kelvin.change(temperature,self.original_temperature,id,value)
+            amount = 0
+        elif kind == adjust.MIXER and mixer_tools.OUTPUT <= Int(id) <= mixer_tools.RESET_ALL:
             if id < mixer_tools.RESET:
                 self.level_channel = levels.RED+Int(id)-mixer_tools.OUTPUT
                 return
@@ -436,7 +450,7 @@ struct PixelJob(Movable):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
-        elif id == STRENGTH and kind != adjust.LEVELS and kind != adjust.EXPOSURE and kind != adjust.MIXER:
+        elif id == STRENGTH and kind != adjust.EXPOSURE and adjust.maximum(kind) > adjust.minimum(kind):
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
         elif EFFECT <= Int(id) < EFFECT+adjust.COUNT:
@@ -455,6 +469,7 @@ struct PixelJob(Movable):
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and temperature == self.effect.value().temperature
                 and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
             return
         # Slider changes always start from the same original samples.
@@ -465,7 +480,8 @@ struct PixelJob(Movable):
         if kind == adjust.LEVELS and self.effect.value().kind == kind:
             self.effect.value().remap(plane,spec)
         else:
-            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer)
+            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
+                                                 temperature=temperature)
 
     def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
                 budget: Int) raises -> Bool:
@@ -545,6 +561,9 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.TEMPERATURE:
+            kelvin.controls(self.effect.value().temperature,self.original_temperature,not self.writer,
+                            left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.MIXER:
             mixer_tools.controls(self.effect.value().mixer,self.level_channel,not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
@@ -556,7 +575,8 @@ struct PixelJob(Movable):
                                  not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
-            comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < EFFECT
+            comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
+            comptime assert kelvin.RESET < EFFECT
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns

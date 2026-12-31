@@ -299,6 +299,18 @@ It preserves alpha. Both sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and
 repeat edge pixels at the layer boundary.
 
+Choose **Kelvin** to adjust the color of the light. Tap **Original**
+or **Intended**, then pick a preset or move the slider. The buttons
+beside it change the selected temperature by 50 K. Try 6500 K to 3200 K
+to cool an image, or **Swap** to warm it. **Reset** restores both to
+6500 K. Equal temperatures leave the image unchanged.
+
+Ink follows the [GIMP temperature controls](https://docs.gimp.org/3.0/en/gimp-filter-color-temperature.html).
+It scales each linear sRGB channel by the original white point divided
+by the intended one. The [Krystek approximation](https://doi.org/10.1002/col.5080100109)
+can differ slightly from GIMP’s estimate. Ink accepts 2000–12000 K to
+keep the blue divisor safely above zero. Results clip to 8-bit sRGB.
+
 Choose **Mixer** to build each output color from the original red,
 green and blue inputs. Pick **Red**, **Green** or **Blue** at the top.
 For a red/blue swap, set Red output to 0% red and 100% blue, then
