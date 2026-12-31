@@ -1,4 +1,4 @@
-"""Whole-layer crops, scaling, flips, rotations, shears and perspective on a sparse pixel grid."""
+"""Whole-layer bounds, crops, scaling, flips, rotations, shears and perspective on a sparse pixel grid."""
 from std.collections import Dict, List
 from std.math import ceil, floor
 from .pixel_marquee import PixelMarquee
@@ -27,7 +27,12 @@ comptime SHEAR_X_NEAREST = 11
 comptime SHEAR_Y_NEAREST = 12
 comptime WARP = 13
 comptime WARP_NEAREST = 14
+comptime BOUNDARY = 15
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
+
+
+def changes_bounds(kind: Int) -> Bool:
+    return kind == CROP or kind == BOUNDARY
 
 
 def is_warp(kind: Int) -> Bool:
@@ -107,7 +112,7 @@ struct PixelTransform(Movable):
                  degrees: Int = 0, shear: Int = 0, frame: Optional[WarpCorners] = None) raises:
         if is_warp(kind) != Bool(frame) or (frame and degrees):
             raise Error("Choose four corners for a perspective transform")
-        if not FLIP_X <= kind <= WARP_NEAREST or not source.tile_count():
+        if not FLIP_X <= kind <= BOUNDARY or (kind != BOUNDARY and not source.tile_count()):
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
         self._width = source.width
@@ -144,11 +149,16 @@ struct PixelTransform(Movable):
             self.dx = source.width//2-width//2
             self.dy = source.height//2-height//2
             self.result = PixelPlane(width,height,budget)
-        elif kind == CROP:
-            if not (0 <= box.x < box.right <= source.width and 0 <= box.y < box.bottom <= source.height):
-                raise Error("Crop must overlap the layer")
-            if box.right-box.x == source.width and box.bottom-box.y == source.height:
-                raise Error("Selection already covers the entire layer")
+        elif changes_bounds(kind):
+            if kind == CROP:
+                if not (0 <= box.x < box.right <= source.width and 0 <= box.y < box.bottom <= source.height):
+                    raise Error("Crop must overlap the layer")
+            elif not (-MAX_SIDE <= box.x <= MAX_SIDE and -MAX_SIDE <= box.y <= MAX_SIDE
+                      and box.x < box.right <= box.x+MAX_SIDE and box.y < box.bottom <= box.y+MAX_SIDE):
+                raise Error("Invalid layer bounds")
+            if not box.x and not box.y and box.right == source.width and box.bottom == source.height:
+                raise Error("Selection already covers the entire layer" if kind == CROP else
+                            "Layer already has these bounds")
             self.dx = box.x
             self.dy = box.y
             self.result = PixelPlane(box.right-box.x,box.bottom-box.y,budget)
@@ -187,7 +197,7 @@ struct PixelTransform(Movable):
         elif self.kind == RIGHT:
             u = self._height-1-y
             v = x
-        elif self.kind == CROP:
+        elif changes_bounds(self.kind):
             u -= self.dx
             v -= self.dy
         self._queue(u//TILE_SIDE,v//TILE_SIDE)
@@ -235,7 +245,7 @@ struct PixelTransform(Movable):
                 var address = self._keys[self._cursor]
                 var box = source._bounds(address) if self._mask else source.stored_bounds(address)
                 self._cursor += 1
-                if self.kind == CROP:
+                if changes_bounds(self.kind):
                     box.x = max(box.x,self.dx)
                     box.y = max(box.y,self.dy)
                     box.right = min(box.right,self.dx+self.result.width)
@@ -310,12 +320,12 @@ struct PixelTransform(Movable):
                     coverage.axis(x,y,self.kind == LEFT or self.kind == RIGHT,
                                   self.kind == FLIP_X or self.kind == RIGHT,
                                   self.kind == FLIP_Y or self.kind == LEFT,
-                                  self.dx if self.kind == CROP else 0,
-                                  self.dy if self.kind == CROP else 0)
+                                  self.dx if changes_bounds(self.kind) else 0,
+                                  self.dy if changes_bounds(self.kind) else 0)
             elif self._scale:
                 self._scale.value().tile(source,self.result,x,y)
-            elif self.kind == CROP:
-                self.result.crop_tile(source,x,y,self.dx,self.dy)
+            elif changes_bounds(self.kind):
+                self.result.frame_tile(source,x,y,self.dx,self.dy)
             else:
                 var swap_axes = self.kind == LEFT or self.kind == RIGHT
                 var reverse_x = self.kind == FLIP_X or self.kind == RIGHT

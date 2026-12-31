@@ -499,9 +499,18 @@ struct PixelPlane(Movable):
                 or left%TILE_SIDE or top%TILE_SIDE or dx < 0 or dy < 0
                 or dx > source.width-self.width or dy > source.height-self.height):
             raise Error("Invalid crop tile")
+        self.frame_tile(source,left,top,dx,dy)
+
+    def frame_tile(mut self, source: Self, left: Int, top: Int, dx: Int, dy: Int) raises:
+        """Copy the intersection and leave any newly exposed space transparent."""
+        if (self._editing or len(self._history) or not self.contains(left,top)
+                or left%TILE_SIDE or top%TILE_SIDE
+                or not -MAX_SIDE <= dx <= MAX_SIDE or not -MAX_SIDE <= dy <= MAX_SIDE):
+            raise Error("Invalid layer frame tile")
         # An aligned interior tile can share the original immutable bytes.
         # Gather clipped edges separately so padding stays zero.
         if (dx%TILE_SIDE == 0 and dy%TILE_SIDE == 0
+                and 0 <= left+dx <= source.width-TILE_SIDE and 0 <= top+dy <= source.height-TILE_SIDE
                 and left+TILE_SIDE <= self.width and top+TILE_SIDE <= self.height):
             var src, _ = _address(left+dx,top+dy)
             if src in source._tiles:
@@ -521,9 +530,19 @@ struct PixelPlane(Movable):
         var data = List[UInt8]()
         var end = min(self.width,left+TILE_SIDE)
         var step = (-4 if reverse_x else 4)*(TILE_SIDE if swap_axes else 1)
-        for y in range(top,min(self.height,top+TILE_SIDE)):
+        var start = left
+        var first_row = top
+        var bottom = min(self.height,top+TILE_SIDE)
+        if not swap_axes and not reverse_x and not reverse_y:
+            # Clip before computing a tile address. An out-of-range column
+            # could otherwise alias a tile on the previous or following row.
+            start = max(start,-dx)
+            end = min(end,source.width-dx)
+            first_row = max(first_row,-dy)
+            bottom = min(bottom,source.height-dy)
+        for y in range(first_row,bottom):
             var v = self.height-1-y if reverse_y else y+dy
-            var x = left
+            var x = start
             while x < end:
                 var u = self.width-1-x if reverse_x else x+dx
                 var n = min(end-x,u%TILE_SIDE+1 if reverse_x else TILE_SIDE-u%TILE_SIDE)

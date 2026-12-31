@@ -116,6 +116,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/pixel_flood_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_gradient_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/perspective_clone_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_distort_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_extent_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_warp_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_perspective_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_heal_check.mojo

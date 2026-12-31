@@ -50,6 +50,18 @@ struct MaskSampler(Movable):
             var v = h-1-j if flip_y else j
             if not transpose:
                 self.source.channel._row(left+dx,top+v+dy,0,w,samples)
+                # Channel reads outside the old plane return zero. New
+                # margins inherit the sparse default, including portions
+                # sharing a tile with a stored exception on a white mask.
+                if self.source.channel.base:
+                    ref data = self.source.channel._data.value()[]
+                    if not 0 <= top+v+dy < data.height:
+                        samples = MaskRow(255)
+                    else:
+                        for i in range(min(w,max(0,-left-dx))):
+                            samples[i] = 255
+                        for i in range(max(0,data.width-left-dx),w):
+                            samples[i] = 255
             for i in range(w):
                 var u = w-1-i if flip_x else i
                 self._row[i] = UInt32(self._scratch[v*SIDE+u] if transpose else samples[u])
