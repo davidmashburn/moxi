@@ -118,6 +118,7 @@ import path_type as pt
 import letter_tool as lt
 from shape_tool import ShapeTool, SHAPE_FIRST, SHAPE_FILL, SHAPE_POLYGON, SHAPE_LAST, ARC_FIRST, ARC_REVERSE, SPIRAL, SPIRAL_LAST
 from pen import Pen, PEN_BACK, PEN_CANCEL, PEN_CLOSE, PEN_FINISH, PEN_FILL, connect, draw_path, emit_path, anchors, HAIRLINE
+from moxi_vector.path_selection import path_selection
 from moxi_vector.bezier import BezierPath
 import selection as choose
 from moxi_vector.selection_set import Combine
@@ -1255,6 +1256,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 title = String(layer_caption(name,20),state)
         if title == "Moxi Ink" and not (self.studio.editable(index) or self.studio.pixel_editable(index)):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
+        if title == "Moxi Ink" and self.showing_layers and not painting and self.pixel.marquee.region.active():
+            title = "Selection · Choose a pixel layer"
         if title == "Moxi Ink" and painting and self.pixel.mirror.rays.picking:
             title = "Tap to place the symmetry center"
         if title == "Moxi Ink" and painting:
@@ -2651,7 +2654,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
     def below_panel(self, y: Float32) -> Bool:
         return ((self.file_menu and y >= room.file_layout(self.paper_top, self.paper_bottom).top)
                 or (not self.focused and self.nodes.panel and self.nodes.slot >= 0
-                    and not self.selection.enabled and y >= self.paper_bottom-104)
+                    and not self.selection.enabled and y >= self.paper_bottom-pp.PANEL_HEIGHT)
                 or (not self.focused and self.selection.layout.shown and self.selected_slot() >= 0
                     and y >= self.paper_bottom-Float32(154 if self.selection.layout.combining else (54 if self.selection.layout.transferring else 104)))
                 or (not self.focused and self.selection.enabled and not self.selection.layout.shown
@@ -4185,6 +4188,19 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.nodes.tangent = Tangent.FREE
             return
         var row = Int(self.studio.marks[slot].curve)
+        if id == pp.SELECT_PIXELS:
+            try:
+                var offset = self.studio.offset(slot)
+                var region = path_selection(self.studio.curves[row],offset.x,offset.y)
+                self.pixel.close()
+                self.pixel.marquee.action(pixels.DESELECT)
+                self.pixel.marquee.region = region
+                self.selection.clear()
+                self.layer_action(LAYERS)
+                self.status = "Moxi Ink"
+            except:
+                self.status = "Choose a simpler path with an interior"
+            return
         if id == pt.SHOW:
             try:
                 var delta = self.studio.offset(slot)
@@ -4718,7 +4734,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.join_paths()
             return
         if (id == pt.SHOW or pp.SHOW <= Int(id) <= pp.DONE or id == pp.REVERSE or id == pp.CUT or id == pp.SMART
-                or id == pp.BREAK_APART or id == pp.REVERSE_LOOP or id == pp.FILL_RULE):
+                or id == pp.BREAK_APART or id == pp.REVERSE_LOOP or id == pp.FILL_RULE or id == pp.SELECT_PIXELS):
             self.path_action(Int(id))
             return
         if id == sample_ui.SHOW:

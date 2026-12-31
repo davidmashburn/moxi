@@ -304,6 +304,19 @@ result again or combine it with another shape. Only edits to the drawing
 enter undo history. If the result exceeds the mask budget, the original
 selection stays in place.
 
+To paint inside a vector path, choose **Edit**, tap a node, then choose
+**Path → Select pixels**. In Layers, switch to an existing pixel layer
+with the arrows and close Layers, or choose **+ Pixels**. The selection
+replaces the previous one without changing the drawing. You can move or
+edit the path later without moving this selection.
+
+The path’s fill rule determines which areas count, including holes.
+Open ends meet along a straight line. Stroke thickness and color have
+no effect. Curves are approximated within one eighth of a page pixel.
+If a path has no interior, needs more than 1,024 outline points or has
+too many crossings, simplify it and try again. A failed conversion
+keeps the previous selection.
+
 In **Pixel brush**, choose **To path** to trace a selection with the
 current drawing color. To start from an image’s opacity, choose **By
 color → Select alpha** first. Adjust **Threshold** from 1 to 255 to

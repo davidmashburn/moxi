@@ -916,15 +916,19 @@ struct MarqueeTool(Movable):
                          else UInt32(0x99CEFFFF) if mode == modes.INTERSECT else light)
             if count:
                 h.path_begin()
-                for j in range(count):
-                    var point = self._vertex(j) if live else r.lasso.point(j)
-                    var u = x+Float32(point.x)*scale
-                    var v = y+Float32(point.y)*scale
-                    if j:
-                        h.path_line(u,v)
-                    else:
-                        h.path_move(u,v)
-                h.path_close()
+                var start = 0
+                for loop in range(1 if live else r.lasso.contour_count()):
+                    var end = count if live else r.lasso.contour_end(loop)
+                    for j in range(start,end):
+                        var point = self._vertex(j) if live else r.lasso.point(j)
+                        var u = x+Float32(point.x)*scale
+                        var v = y+Float32(point.y)*scale
+                        if j == start:
+                            h.path_move(u,v)
+                        else:
+                            h.path_line(u,v)
+                    h.path_close()
+                    start = end
                 h.path_paint_rgba(0,color,weight)
             elif r.ellipse:
                 h.stroke_ellipse(left,top,w,height,weight,color)

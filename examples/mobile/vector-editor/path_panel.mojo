@@ -9,11 +9,14 @@ import redraw_panel as redraw
 import paint_panel as paint
 import contour_panel as contour
 import simplify_panel as simplify
+from moxi.pixel_lasso import MAX_LASSO_POINTS
 from moxi import app_host as h
 from moxi_vector.reshape import PathChange, PathPatch, Tangent, shape_node, shape_segment
 from moxi_vector.offset import MAX_OFFSET_KNOTS
 from moxi_vector.bezier import BezierPath, BezierKind
 
+comptime SELECT_PIXELS = 1330
+comptime PANEL_HEIGHT = 154
 comptime BREAK_APART = 411
 comptime FILL_RULE = 415
 comptime REVERSE_LOOP = 412
@@ -66,9 +69,11 @@ def rule_button(path: BezierPath, x: Float32, y: Float32, width: Float32, ready:
 def controls(path: BezierPath, vertex: Int, filled: Bool, tangent: Tangent,
              x: Float32, bottom: Float32, width: Float32, idle: Bool, writable: Bool,
              chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+    h.rect(x-8,bottom-PANEL_HEIGHT,width+16,PANEL_HEIGHT+60,12,chrome)
+    h.button(SELECT_PIXELS,x,bottom-PANEL_HEIGHT+6,width,44,"Select pixels","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(SELECT_PIXELS,idle and writable and path.count() <= MAX_LASSO_POINTS,False)
     if path.compound():
         var step = (width+4)/4
-        h.rect(x-8,bottom-98,width+16,158,12,chrome)
         h.button(contour.SHOW,x,bottom-92,step-4,44,"Corners","",h.STYLE_TOOL,panel,paper,14)
         h.button(contour.OFFSET,x+step,bottom-92,step-4,44,"Offset","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(contour.OFFSET,idle and writable and path.count() <= MAX_OFFSET_KNOTS,False)
@@ -95,7 +100,6 @@ def controls(path: BezierPath, vertex: Int, filled: Bool, tangent: Tangent,
         h.control_state(DONE,idle,False)
         return
     var y = bottom-98
-    h.rect(x-8,y-6,width+16,108,12,chrome)
     var step = (width+4)/Float32(6 if filled else 7)
     var ready = idle and writable
     for i in range(4):
