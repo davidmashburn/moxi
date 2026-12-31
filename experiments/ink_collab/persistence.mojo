@@ -159,7 +159,10 @@ struct Persistence:
         with open(self._path + _BASE, "r") as source:
             if source.read() != self._base:
                 raise Error("Ink session belongs to a different base drawing")
-        var db = Journal(path, expected=self._identity, read_only=True)
+        # SQLite needs a writable connection to roll back a hot journal.
+        # The pinned positive identity disables creation and initialization.
+        # Export and checkpoint readers leave recovery to the window.
+        var db = Journal(path, expected=self._identity, read_only=existing_only)
         db.audit()
         var seq = db.head()
         var app = Workspace()

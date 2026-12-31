@@ -19,8 +19,12 @@ directory. The command never prunes, replaces or redirects the source.
 ## What the copy guarantees
 
 The source opens through the read-only persistence path, including the
-fixture match and journal audit. The command reserves the new container
-with exclusive directory creation and writes one full snapshot under
+fixture match and journal audit. If SQLite needs to roll back an
+interrupted write, first [reopen the original in the window](persistence.md)
+and close it after recovery. The copy command never performs that repair.
+
+The command reserves the new container with exclusive directory creation
+and writes one full snapshot under
 `session/` with a new SQLite workspace identity. For an empty source it
 advances the control generation so that even the initial state gets a row.
 

@@ -38,15 +38,26 @@ window starts with fresh replica IDs and empty undo histories. Reopening
 an active conflict still permits a new, undoable restore.
 
 The session keeps the exact base drawing in `base.svg`. Opening it with a
-different fixture fails before rendering or exporting. The export command
-uses `restore(existing_only=True)` and a read-only journal. A preview
-toggle or a duplicate click with identical serialized state appends no row.
+different fixture fails before rendering or exporting. Keep SQLite side
+files with the database after a crash. If SQLite wrote uncommitted pages
+to disk, it needs write access to roll them back from `ink.db-journal`.
+Open the session in the interactive window first to recover the last
+committed state. Never remove the rollback journal manually.
+
+Export and [checkpoint copy](checkpoint-session.md) use
+`restore(existing_only=True)` to read the source. They leave an interrupted
+transaction untouched and can fail until the window recovers it.
 
 The versioned marker `ink-moth-v1.id` pins the identity of `ink.db`.
-The adapter validates the journal and latest record binding on open. Each
-save checks the opened revision and its history fingerprint. The journal
-checks the revision again under its write lock. Two competing writes use
-different request bodies so they cannot silently share a receipt.
+The window opens an existing database with that identity and without
+permission to create or initialize a missing or unrelated database.
+The adapter validates the journal and latest record binding on open.
+Each changed snapshot checks the opened revision and its history
+fingerprint. The journal checks the revision again under its write lock.
+Two competing writes use different request bodies so they cannot silently
+share a receipt. An unchanged snapshot, such as a preview toggle, skips
+both the write and the revision check. A stale window can still preview
+old colors. Use a single writer and reopen to see another window's changes.
 
 This experiment uses private ymo journal methods for a single moth
 document format. It retains full snapshots in an append-only log and
@@ -60,8 +71,12 @@ the adapter refuses to adopt.
 
 Run `bash experiments/ink_collab/persistence.sh` from the repository root
 in the Mojo environment. Set `YMO_ROOT` if ymo is outside `../ymo`.
-The script creates disposable directories, reopens them in separate
-processes, tests stale writers and unrelated paths, and forces real process
+The script uses Python 3 with SQLite to force uncommitted pages to disk
+in a disposable session, then exits before commit. The read-only path
+must refuse the hot rollback journal without changing either file.
+Interactive restore must recover the previous offline state, followed by
+a successful read-only reopen, edit and save. The script also checks
+missing and unrelated databases, stale writers, and real process
 exits immediately before and after SQLite commit. The expected recovery
 states are the previous offline pair and the new connected pair with an
 unresolved color choice, respectively.

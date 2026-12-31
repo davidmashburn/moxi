@@ -17,6 +17,8 @@ comptime MERGE = "merge"
 comptime OFFLINE = "offline"
 comptime CONNECTED = "connected"
 comptime REFUSE = "refuse"
+comptime READ_OFFLINE = "read-offline"
+comptime REFUSE_READ = "refuse-read"
 
 
 @no_inline
@@ -119,14 +121,17 @@ def main() raises:
         _seed(path)
     elif phase == MERGE:
         _merge(path)
-    elif phase == OFFLINE:
+    elif phase == OFFLINE or phase == READ_OFFLINE:
         var store = Persistence(path, FIXTURE)
-        _offline(store.restore())
+        var app = store.restore(existing_only=phase == READ_OFFLINE)
+        _offline(app)
+        assert_equal(store._seq, 1)
+        assert_equal(app.a.pending, NO_REQUEST)
     elif phase == CONNECTED:
         _connected(path)
-    elif phase == REFUSE:
+    elif phase == REFUSE or phase == REFUSE_READ:
         var store = Persistence(path, FIXTURE)
         with assert_raises():
-            _ = store.restore()
+            _ = store.restore(existing_only=phase == REFUSE_READ)
     else:
         raise Error("Unexpected persistence trial phase")
