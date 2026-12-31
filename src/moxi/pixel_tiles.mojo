@@ -60,45 +60,70 @@ comptime _COMPACT_TILES = 64
 comptime _DELTA_LIMIT = TILE_BYTES//4
 
 
-# A dense edit can have one varying component and a fixed difference
-# in the other three, e.g. one ink color at varying pressure over clear
-# pixels. Only a nonzero fixed difference needs a mask of changed pixels.
-# Length distinguishes both layouts from smaller row encodings.
+# Dense changes keep one byte per pixel for each affected component,
+# plus its shift in a host word. These deltas never leave the process.
+# If only one component varies and the others have a fixed difference
+# (e.g. one ink color at varying pressure), keep the fixed word once
+# and mark where it applies. Length identifies each layout.
 comptime _COMPONENT_BYTES = TILE_SIDE*TILE_SIDE+1
 comptime _MASK_START = _COMPONENT_BYTES+4
 comptime _MASKED_BYTES = _MASK_START+TILE_SIDE*TILE_SIDE//8
 
 
-def _component[pack: Bool, masked: Bool = False](
-    mut dest: List[UInt8], source: List[UInt8], other: List[UInt8], shift: UInt32
+def _components[pack: Bool, count: Int, masked: Bool = False](
+    mut dest: List[UInt8], source: List[UInt8], other: List[UInt8], components: UInt32 = 0
 ):
-    comptime assert _DELTA_LIMIT < _COMPONENT_BYTES < _MASKED_BYTES < TILE_BYTES
-    # Use the shift of the nonzero byte in a host word, not a fixed
-    # channel order. These deltas never leave the process.
-    assert len(source) == TILE_BYTES and shift <= 24 and shift%8 == 0
+    comptime assert _DELTA_LIMIT < _COMPONENT_BYTES < _MASKED_BYTES < 2*_COMPONENT_BYTES
+    comptime assert 1 <= count <= 3 and 3*_COMPONENT_BYTES < TILE_BYTES
+    comptime assert not masked or count == 1
+    comptime size = _MASKED_BYTES if masked else count*_COMPONENT_BYTES
+    assert len(source) == TILE_BYTES
     comptime if pack:
-        assert len(other) == TILE_BYTES and (len(dest) == _COMPONENT_BYTES or len(dest) == _MASKED_BYTES)
+        assert len(other) == TILE_BYTES and len(dest) == size
     else:
-        assert len(other) == (_MASKED_BYTES if masked else _COMPONENT_BYTES) and len(dest) == TILE_BYTES
+        assert len(other) == size and len(dest) == TILE_BYTES
+    var shifts = StaticTuple[UInt32,count](0)
+    var remaining = components
+    comptime for k in range(count):
+        comptime if pack:
+            assert remaining != 0
+            shifts[k] = UInt32(count_trailing_zeros(remaining)) & 24
+            remaining &= ~(UInt32(255) << shifts[k])
+            dest[k*_COMPONENT_BYTES] = UInt8(shifts[k])
+        else:
+            shifts[k] = UInt32(other[k*_COMPONENT_BYTES])
+            assert shifts[k] <= 24 and shifts[k]%8 == 0
+    assert remaining == 0
     var fixed = UInt32(0)
-    comptime if masked:
+    comptime if masked and not pack:
         fixed = _sample(other,_COMPONENT_BYTES)
     for i in range(0,TILE_BYTES,16):
         var words = bitcast[DType.uint32,4](source.unsafe_ptr().unsafe_load[width=16](i))
         var index = 1+i//4
         comptime if pack:
             var next = bitcast[DType.uint32,4](other.unsafe_ptr().unsafe_load[width=16](i))
-            var values = (((words ^ next) >> shift) & 255).cast[DType.uint8]()
-            dest.unsafe_ptr().unsafe_store[width=4](index,values)
+            var diff = words ^ next
+            comptime for k in range(count):
+                var values = ((diff >> shifts[k]) & 255).cast[DType.uint8]()
+                dest.unsafe_ptr().unsafe_store[width=4](index+k*_COMPONENT_BYTES,values)
         else:
-            var values = other.unsafe_ptr().unsafe_load[width=4](index)
-            var result = words ^ (values.cast[DType.uint32]() << shift)
+            var result = words
+            comptime for k in range(count):
+                var values = other.unsafe_ptr().unsafe_load[width=4](index+k*_COMPONENT_BYTES)
+                result ^= values.cast[DType.uint32]() << shifts[k]
             comptime if masked:
                 # Each mask byte covers two consecutive groups of four.
                 var bits = UInt32(other[_MASK_START+i//32]) >> UInt32((i//4)%8)
                 var active = (SIMD[DType.uint32,4](1,2,4,8) & bits).ne(0)
                 result ^= active.select(SIMD[DType.uint32,4](fixed),0)
             dest.unsafe_ptr().unsafe_store[width=16](i,bitcast[DType.uint8,16](result))
+
+
+def _channel_count(components: UInt32) -> Int:
+    var count = 0
+    comptime for k in range(4):
+        count += Int((components & (UInt32(255) << UInt32(k*8))) != 0)
+    return count
 
 
 def _xor(mut dest: List[UInt8], offset: Int, left: Span[UInt8, _], right: Span[UInt8, _]):
@@ -229,22 +254,33 @@ def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]
         else:
             size += min(_BITMAP_HEADER,3*Int(pop_count(starts)))+4*Int(pop_count(mask))
         if size > _DELTA_LIMIT:
-            # Stop as soon as two bytes vary across nonzero differences.
+            # Once two components vary, we need a plane for every
+            # nonzero component. Four planes would exceed the full tile.
             var varying = components & missing
             var shift = UInt32(count_trailing_zeros(varying)) & 24
-            if (varying >> shift) > 255:
+            if (varying >> shift) > 255 and _channel_count(components) == 4:
                 return List[UInt8]()
     if size > _DELTA_LIMIT:
-        var shift = UInt32(count_trailing_zeros(components & missing)) & 24
+        var varying = components & missing
+        var shift = UInt32(count_trailing_zeros(varying)) & 24
+        if (varying >> shift) > 255:
+            var count = _channel_count(components)
+            var planes = List[UInt8](length=count*_COMPONENT_BYTES,fill=0)
+            if count == 2:
+                _components[True,2](planes,old,new,components)
+            else:
+                _components[True,3](planes,old,new,components)
+            return planes^
         var fixed = components & ~(UInt32(255) << shift)
         var packed = List[UInt8](length=_MASKED_BYTES if fixed else _COMPONENT_BYTES,fill=0)
-        packed[0] = UInt8(shift)
-        _component[True](packed,old,new,shift)
         if fixed:
+            _components[True,1,True](packed,old,new,varying)
             _store(packed,_COMPONENT_BYTES,fixed)
             for y in range(TILE_SIDE):
                 for j in range(8):
                     packed[_MASK_START+8*y+j] = UInt8((masks[y] >> UInt64(8*j)) & 255)
+        else:
+            _components[True,1](packed,old,new,varying)
         return packed^
     var data = List[UInt8](length=size,fill=0)
     var p = 0
@@ -314,11 +350,12 @@ def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
     # A duplicate can still own the source. Only mutate a private copy.
     var result = source.copy()
     if len(delta) == _MASKED_BYTES:
-        _component[False,True](result,source,delta,UInt32(delta[0]))
+        _components[False,1,True](result,source,delta)
         return _Tile(result^)
-    if len(delta) == _COMPONENT_BYTES:
-        _component[False](result,source,delta,UInt32(delta[0]))
-        return _Tile(result^)
+    comptime for count in range(1,4):
+        if len(delta) == count*_COMPONENT_BYTES:
+            _components[False,count](result,source,delta)
+            return _Tile(result^)
     var p = 0
     while p < len(delta):
         var tag = Int(delta[p])

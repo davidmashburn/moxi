@@ -824,8 +824,8 @@ def check_component_history() raises:
             if x == 62 and y == 60:
                 diff |= 0x100
             plane.put(x,y,plane.sample(x,y) ^ diff)
-    # A second component only in the final sample must prevent packing.
-    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES+3*packed
+    # A second component only in the final sample still needs its own plane.
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+5*packed
     assert not plane.can_redo() and plane.undo()
     assert plane.redo() and plane.sample(62,60) == (previous ^ 0x13F)
     for _ in range(4):
@@ -857,7 +857,7 @@ def check_history_cutoffs() raises:
             for x in range(last if y == 15 else 64):
                 plane.put(x,y,UInt32(x+1)*257)
         assert plane.commit()
-        var version = 4096 if last == 52 else TILE_BYTES
+        var version = 4096 if last == 52 else 2*(4096+1)
         assert plane.payload_bytes() == TILE_BYTES+version
         assert plane.undo() and plane.sample(last-1,15) == 0
         assert plane.redo() and plane.sample(last-1,15) == UInt32(last)*257

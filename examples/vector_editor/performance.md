@@ -574,6 +574,37 @@ Run `mojo build -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/pixel_check
 
 These measurements exercise the core in isolation. They do not measure resident memory, document I/O, rendering or pen latency on iPad.
 
+### Dense color edits
+
+For a dense edit on up to 64 occupied tiles, storing just the changed
+channels trades CPU time for more undo history. In this test a two-channel
+edit saves almost half a MiB. A three-channel RGB edit saves almost a
+quarter MiB. The current layer, working tiles and recovery file have the
+same sizes as before.
+
+Build `tests/vector_editor/pixel_planes_check.mojo` with the flags above
+and `-I examples/mobile/vector-editor`, then run it with `--measure`.
+After a base paint, the test edits a 4,096 × 64 strip, skipping some rows
+and individual pixels. It prints the RGBA bit mask (red is bit 3), tile
+count, added history bytes, recovery patch bytes, commit time in ns and
+mean time in ns for 20 warm undo/redo pairs. The timers exclude preparing
+the stroke, encoding the patch, drawing the result and replaying the file.
+
+Medians from ten paired Apple M4 runs follow. Each pair ran both builds
+in separate processes, alternating which build went first. The baseline
+is `3eed5607`. The one-channel and four-channel cases serve as controls.
+
+| Varying channels | Added history bytes, before → after | Commit µs | Undo + redo µs |
+| --- | ---: | ---: | ---: |
+| Red | 262,208 → 262,208 | 238.5 → 252.0 | 159.5 → 165.9 |
+| Red, green | 1,048,576 → 524,416 | 104.0 → 326.5 | 6.3 → 215.7 |
+| RGB | 1,048,576 → 786,624 | 106.0 → 317.0 | 6.1 → 292.2 |
+| RGBA | 1,048,576 → 1,048,576 | 111.0 → 119.5 | 6.2 → 6.3 |
+
+Whole tiles swap by reference. Packed undo and redo reconstruct each
+tile so a duplicate can still use the original bytes. The slowest mean
+pair in the ten RGB runs was 396.4 µs. Tablet timings remain unmeasured.
+
 ## Brush previews between vector layers
 
 The same 24 px dab took 37.5 µs before and 25 µs after the brush began

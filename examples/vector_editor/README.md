@@ -706,8 +706,12 @@ changes in a row share one color difference.
 Denser changes to a single channel can use 4,097 bytes per tile. A stroke
 in one color over clear pixels can use 4,613 bytes when pressure varies.
 This includes a bitmap so undo preserves gaps and invisible colors.
-Undo and redo reconstruct one tile at a time with 16 KiB of scratch
-space. Edits that do not fit these formats keep whole tiles.
+If two or three channels change, Ink can keep just those channels at
+4,097 bytes each. For example, adjusting RGB on an opaque photograph
+can use 12,291 bytes per tile instead of 16,384. Undo and redo take
+[extra time](performance.md#dense-color-edits) to rebuild one tile
+at a time with 16 KiB of scratch space. Edits that do not fit these
+formats keep whole tiles.
 
 Saving a copy can free room for edits when history occupies most of the
 budget. Older versions of Ink may run out of room replaying a long history.

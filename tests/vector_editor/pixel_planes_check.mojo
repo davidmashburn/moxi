@@ -1,4 +1,5 @@
 """Exercise dense pixel undo on each subset of RGBA, including hidden RGB."""
+from std.bit import pop_count
 from std.sys import argv
 from std.time import perf_counter_ns
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE
@@ -50,10 +51,10 @@ def run(n: Int, channels: Int, measure: Bool) raises:
         raise Error("Missing edit")
     var commit = perf_counter_ns()-t
     var extra = book.pixel_bytes()-start
-    if extra <= 0 or extra > n*TILE_BYTES or (n > 64 and extra != n*TILE_BYTES):
+    var stored = Int(pop_count(UInt32(channels)))
+    var per_tile = TILE_BYTES if n > 64 or stored == 4 else stored*(TILE_SIDE*TILE_SIDE+1)
+    if extra != n*per_tile:
         raise Error("Unexpected history size")
-    if n <= 64 and (channels & (channels-1)) == 0 and extra != n*(TILE_SIDE*TILE_SIDE+1):
-        raise Error("Missing single-channel compaction")
     var edited = book.planes[0].duplicate(book.pixel_budget)
     book.undo()
     check(book.planes[0],0)
@@ -90,8 +91,9 @@ def main() raises:
     if len(argv()) == 1:
         for channels in range(1,16):
             run(1,channels,False)
-        run(64,8,False)
-        run(65,8,False)
+        for n in range(64,66):
+            run(n,8,False)
+            run(n,14,False)
         print("Passed dense RGBA subsets, duplicates, undo, replay and large edits")
     elif len(argv()) == 2 and argv()[1] == "--measure":
         # Channel mask, tiles, added history bytes, patch bytes,
