@@ -11,7 +11,7 @@ from moxi.pixel_mixer import PixelMixer
 import exposure_tools as exposure
 import mask_tools as masks
 from edge_tools import EdgePanel
-from scale_tools import ResampleSettings, ROTATE
+from scale_tools import ResampleSettings, ROTATE, SHEAR, AXIS_Y
 import level_tools
 from curve_tools import CurvePanel
 import moxi.pixel_tone as tones
@@ -296,14 +296,14 @@ struct PixelJob(Movable):
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
             self.trim = turns.PixelTrim(source)
-        elif command != SCALE and command != ROTATE:
+        elif command != SCALE and command != ROTATE and command != SHEAR:
             var kind = Int(command)-TURN
             var box = TileBounds(0,0,0,0)
             if kind == turns.CROP:
                 box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
             self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
-        if command == SCALE or command == ROTATE:
-            self.resample = ResampleSettings(source.width,source.height,command == ROTATE)
+        if command == SCALE or command == ROTATE or command == SHEAR:
+            self.resample = ResampleSettings(source.width,source.height,Int(command))
             self.rebuild_preview(book)
         if self.turn and not self.preview_origin(layer.origin).valid():
             raise Error("Move this layer closer to the page first")
@@ -329,12 +329,18 @@ struct PixelJob(Movable):
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
         var spec = self.resample.value()
-        if spec.rotating:
-            self.ready = spec.degrees == 0
+        if spec.mode == ROTATE or spec.mode == SHEAR:
+            self.ready = spec.amount == 0
             if not self.ready:
                 var mode = turns.ROTATE_NEAREST if spec.nearest else turns.ROTATE
+                if spec.mode == SHEAR:
+                    if spec.axis == AXIS_Y:
+                        mode = turns.SHEAR_Y_NEAREST if spec.nearest else turns.SHEAR_Y
+                    else:
+                        mode = turns.SHEAR_X_NEAREST if spec.nearest else turns.SHEAR_X
                 self.turn = turns.PixelTransform(source,mode,book.pixel_budget-book.pixel_bytes(),
-                                                 degrees=spec.degrees)
+                                                 degrees=spec.amount if spec.mode == ROTATE else 0,
+                                                 shear=spec.amount if spec.mode == SHEAR else 0)
                 if not self.preview_origin(layer.origin).valid():
                     raise Error("Move this layer closer to the page first")
             return
@@ -370,12 +376,14 @@ struct PixelJob(Movable):
         if self.edges:
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.resample:
-            var rotating = self.resample.value().rotating
+            ref spec = self.resample.value()
             if not self.turn:
-                return "Rotate · Original angle" if rotating else "Scale · Original size"
+                if spec.mode == SHEAR:
+                    return "Shear · Original" if spec.limit else "Shear · Layer size limit"
+                return "Rotate · Original angle" if spec.mode == ROTATE else "Scale · Original size"
             ref result = self.turn.value().result
-            return String("Preview · " if self.ready else "Preparing · ",
-                          "Rotate " if rotating else "Scale ",result.width," × ",result.height)
+            var action = "Rotate " if spec.mode == ROTATE else "Shear " if spec.mode == SHEAR else "Scale "
+            return String("Preview · " if self.ready else "Preparing · ",action,result.width," × ",result.height)
         if self.trim and not self.turn:
             return "Finding visible pixels…"
         if self.turn:
@@ -1110,12 +1118,17 @@ struct PixelTools(Movable):
                 h.button(id,left+Float32(kind)*cell_width,bottom-44,cell_width-4,44,
                          "Trim" if trim else transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,enabled,False)
-        var cell = min(Float32(104),rail*0.22)
+        # Reserve two lines for signed million-pixel origins on phones.
+        var cell = min(Float32(104),max(Float32(48),(rail-92)/4))
         var space = rail-2*cell-4
         if not self.job:
-            space -= cell
+            space -= 2*cell
+            ref source = book.planes[book.layers[book.current_layer].plane]
+            var enabled = idle and source.tile_count() > 0
+            h.button(SHEAR,left+rail-4*cell,bottom+8,cell-4,44,"Shear","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(SHEAR,enabled and (source.width < MAX_SIDE or source.height < MAX_SIDE),False)
             h.button(ROTATE,left+rail-3*cell,bottom+8,cell-4,44,"Rotate","",h.STYLE_TOOL,panel,paper,14)
-            h.control_state(ROTATE,idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0,False)
+            h.control_state(ROTATE,enabled,False)
         if space < 150:
             h.text(2,left,bottom+8,space,22,String("X ",origin.x),14,color=paper)
             h.text(3,left,bottom+30,space,22,String("Y ",origin.y),14,color=paper)

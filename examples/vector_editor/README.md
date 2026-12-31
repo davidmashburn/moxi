@@ -124,6 +124,16 @@ its center to fit the rotated pixels, including those outside the page.
 Its mask rotates with it, even when disabled. **Apply transform** keeps
 the preview as one edit. The page and other layers stay in place.
 
+Use **Move layer → Shear** to tilt a pixel layer and its mask together.
+**Shear X** shifts the top edge right relative to the bottom for positive
+values. **Shear Y** shifts the right edge down relative to the left.
+Drag **Shear distance** or step by one pixel. The value is the difference
+between the two edges, limited to the layer height for X or width for Y
+and the space left before the layer size limit. Switching axes starts
+from the original layer and keeps the distance within the new range.
+**0 px** resets the preview. Choose **Smooth** or **Nearest**, then
+**Apply transform**. Apply twice to shear in both directions.
+
 Use **Move layer → Scale** to resize the whole layer around its center,
 including off-page pixels. Set **Width** or **Height** from 25% to 400%
 within the layer size limit. Turn **Link** off to stretch just one axis.

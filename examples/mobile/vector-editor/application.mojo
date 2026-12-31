@@ -4202,7 +4202,8 @@ struct App(h.HostedApp):
                     self.eraser.selected = False
                     self.status = "Moxi Ink"
                 return
-            if self.pixel.positioning and (pixels.TURN <= Int(id) <= pixels.SCALE or id == pixels.ROTATE):
+            if self.pixel.positioning and (pixels.TURN <= Int(id) <= pixels.SCALE
+                                           or id == pixels.ROTATE or id == pixels.SHEAR):
                 if self.journal.writable():
                     try:
                         self.studio.begin_pixels(self.studio.current_layer)
