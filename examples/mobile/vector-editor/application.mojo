@@ -4495,7 +4495,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if self.pixel.clone.active or not self.pixel.pencil:
                     self.pixel.hardness = Int(h.clamp(x,0,1)*100+0.5)
                 return
-            if id == pixels.RETOUCH or id == pixels.EXPOSURE or pixels.DODGE <= Int(id) <= pixels.BAND:
+            if (id == pixels.RETOUCH or id == pixels.EXPOSURE or pixels.DODGE <= Int(id) <= pixels.BAND
+                    or id == pixels.NO_ERASE or id == pixels.SMUDGE_FLOW):
                 if (self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active
                         and (id == pixels.RETOUCH or self.pixel.retouching())
                         and self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer)):

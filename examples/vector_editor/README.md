@@ -166,11 +166,19 @@ the filter can sample neighboring pixels outside it on the same layer.
 
 Choose **Smudge** to pick up color under the tip and drag it across the
 active layer. **Rate** sets how far the color travels. At 100% the tip keeps
-its starting colors. At 0% the stroke has no effect. Pressure controls how
-strongly the tip deposits color. A tap alone leaves the layer unchanged.
-The tip picks up fresh color when it reenters the selection or layer.
-Dragging transparency over paint can erase it. Lock alpha to keep the
-existing silhouette.
+its starting colors. At 0% it picks up fresh color at each step. Pressure
+controls how strongly the tip deposits color. The tip picks up fresh
+color when it reenters the selection or layer.
+
+With **Flow** at zero, a tap alone leaves the layer unchanged. Increase
+Flow to mix the current foreground color into each deposit, including
+a tap. At 50% the mix contains equal parts paint and pickup. At 100%
+only the foreground color reaches the layer. Flow is independent of
+the normal brush opacity.
+
+Dragging transparency over paint can erase it. Turn on **No erase** to
+protect existing opacity while letting color spread into empty areas.
+Lock alpha instead to keep the existing silhouette, including holes.
 
 All five tools respect hardness and Pencil settings. Lift and paint again
 to build up the effect. Tap **Retouch** again to restore the paint brush

@@ -96,6 +96,8 @@ comptime INLINE_SPACING = 620
 comptime EFFECT = 1100
 comptime DODGE = APPLY_TURN+1
 comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
+comptime NO_ERASE = 1410
+comptime SMUDGE_FLOW = 1411
 comptime BAND = SMUDGE+1
 comptime SELECT_MODE = BAND+1
 comptime LAST_MODE = SELECT_MODE+modes.INTERSECT
@@ -1236,6 +1238,8 @@ struct PixelTools(Movable):
     var retouch_id: Int
     var band: Int
     var exposure: Int
+    var no_erase: Bool
+    var smudge_flow: Int
     var rate: Int
     var heal: Optional[OwnedPointer[PixelHeal]]
     var smudge: Optional[OwnedPointer[PixelSmudge]]
@@ -1286,6 +1290,8 @@ struct PixelTools(Movable):
         self.retouch_id = NO_RETOUCH
         self.band = tones.MIDTONES
         self.exposure = 35
+        self.no_erase = False
+        self.smudge_flow = 0
         self.rate = 80
         self.heal = None
         self.smudge = None
@@ -1333,6 +1339,8 @@ struct PixelTools(Movable):
                 "Highlights" if self.band == tones.HIGHLIGHTS else "Midtones")
 
     def tone_title(self) -> String:
+        if self.retouch_id == SMUDGE and self.smudge_flow:
+            return String("Smudge · Rate ",self.rate,"% · Flow ",self.smudge_flow,"%")
         var label = retouch_label(self.retouch_id)
         if self.tonal():
             label += String(" · ",self.band_name())
@@ -1343,6 +1351,12 @@ struct PixelTools(Movable):
             self.retouch_id = NO_RETOUCH if self.retouching() else DODGE
             self.picking = False
             self.marquee.armed = NO_MARQUEE
+        elif id == NO_ERASE:
+            if self.retouch_id == SMUDGE:
+                self.no_erase = not self.no_erase
+        elif id == SMUDGE_FLOW:
+            if self.retouch_id == SMUDGE and x >= 0 and x <= 1:
+                self.smudge_flow = Int(x*100+0.5)
         elif id == EXPOSURE:
             var value = Int(h.clamp(x,0,1)*100+0.5)
             if self.retouch_id == SMUDGE:
@@ -1529,6 +1543,7 @@ struct PixelTools(Movable):
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
                        +50*Int(self.split_selection_row())+50*Int(self.guide_controls())+50*Int(self.clone.sources())
+                       +50*Int(self.retouch_id == SMUDGE)
                        +50*Int(self.retouching() or ((self.brush_mode() or self.clone.active) and self.compact_spacing)))
 
     def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
@@ -1700,6 +1715,14 @@ struct PixelTools(Movable):
                          retouch_label(tool),"",h.STYLE_TOOL,accent if on else panel,
                          chrome if on else paper,14)
                 h.control_state(id,idle,on)
+            if self.retouch_id == SMUDGE:
+                var y = bottom-height+108
+                h.button(NO_ERASE,left,y,90,44,"No erase","",h.STYLE_TOOL,
+                         accent if self.no_erase else panel,chrome if self.no_erase else paper,14)
+                h.control_state(NO_ERASE,idle,self.no_erase)
+                h.text(7,left+98,y,82,44,String("Flow ",self.smudge_flow,"%"),14,color=paper)
+                h.slider(SMUDGE_FLOW,left+180,y,rail-180,44,"Smudge flow",Float32(self.smudge_flow)/100,accent,panel)
+                h.control_state(SMUDGE_FLOW,idle,False)
             var start = Float32(0)
             if self.tonal():
                 h.button(BAND,left,bottom-44,92,44,self.band_name(),"",h.STYLE_TOOL,panel,paper,14)
@@ -1890,7 +1913,8 @@ struct PixelTools(Movable):
             return
         if self.retouch_id == SMUDGE and not erase:
             self.stroke = PixelBrush.start(1,0)
-            self.smudge = OwnedPointer(PixelSmudge(self.diameter,self.rate,self.hardness,self.pencil))
+            self.smudge = OwnedPointer(PixelSmudge(self.diameter,self.rate,self.hardness,self.pencil,
+                                                   no_erase=self.no_erase,flow=self.smudge_flow,foreground=book.color))
         elif self.retouching() and not erase:
             var tone = tones.PixelTone(tones.DODGE+self.retouch_id-DODGE,self.band,self.exposure)
             self.stroke = PixelBrush.retouch(self.diameter,tone,self.hardness,self.pencil)
