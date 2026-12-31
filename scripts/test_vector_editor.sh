@@ -158,6 +158,8 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_symmetry_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_brush_check.mojo
 python3 tests/deflate_fixtures.py "$build/zlib.bin"
 mojo run -D ASSERT=all -I src examples/vector_editor/inflate_check.mojo "$build/zlib.bin"
+mojo run -D ASSERT=all -I src tests/vector_editor/zip_writer_check.mojo "$build/stored.zip"
+python3 tests/zip_writer_validate.py "$build/stored.zip"
 python3 tests/zip_fixtures.py "$build/zip.bin"
 mojo run -D ASSERT=all -I src tests/vector_editor/zip_reader_check.mojo "$build/zip.bin"
 mojo run -D ASSERT=all -I src tests/vector_editor/ora_stack_check.mojo

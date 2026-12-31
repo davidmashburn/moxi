@@ -23,6 +23,25 @@ comptime _MAX_NAME = 512
 comptime _MAX_VERSION = 20
 
 
+def _check_path(data: Span[UInt8, _], flags: Int) raises:
+    var n = len(data)
+    # Compare the original UTF-8 names verbatim. Do not normalize or
+    # resolve path segments or infer a legacy character encoding.
+    if n < 1 or n > _MAX_NAME:
+        raise Error("ZIP name length limit")
+    var start = 0
+    for i in range(n):
+        var b = data[i]
+        if b < 32 or b == 127 or b == 92 or b == 58 or (b >= 128 and not (flags & _UTF8)):
+            raise Error("Invalid ZIP name")
+        if b == 47 or i == n-1:
+            var stop = i if b == 47 else i+1
+            if (start == stop or (data[start] == 46 and
+                    (stop-start == 1 or (stop-start == 2 and data[start+1] == 46)))):
+                raise Error("Invalid ZIP path component")
+            start = i+1
+
+
 def has_zip_signature(prefix: Span[UInt8, _]) -> Bool:
     """Identify a candidate archive only. A reader still validates the file."""
     if len(prefix) < 4:
@@ -79,23 +98,12 @@ struct _Input[R: ImageSource](ZlibSource):
             _ = self.stream.byte()
 
     def path(mut self, n: Int, flags: Int) raises -> String:
-        # Compare the original UTF-8 names verbatim. Do not normalize or
-        # resolve path segments or infer a legacy character encoding.
         if n < 1 or n > _MAX_NAME:
             raise Error("ZIP name length limit")
         var data = List[UInt8](capacity=n)
-        var start = 0
-        for i in range(n):
-            var b = self.stream.byte()
-            if b < 32 or b == 127 or b == 92 or b == 58 or (b >= 128 and not (flags & _UTF8)):
-                raise Error("Invalid ZIP name")
-            data.append(b)
-            if b == 47 or i == n-1:
-                var stop = i if b == 47 else i+1
-                if (start == stop or (data[start] == 46 and
-                        (stop-start == 1 or (stop-start == 2 and data[start+1] == 46)))):
-                    raise Error("Invalid ZIP path component")
-                start = i+1
+        for _ in range(n):
+            data.append(self.stream.byte())
+        _check_path(data[:],flags)
         return String(from_utf8=data[:])
 
     def header(mut self, central: Bool) raises -> _Entry:
