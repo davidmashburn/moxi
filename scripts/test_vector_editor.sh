@@ -185,6 +185,8 @@ python3 tests/jpeg_fixtures.py "$build/jpeg.bin"
 mojo run -D ASSERT=all -I src examples/vector_editor/png_check.mojo "$build/png.bin" "$build/jpeg.bin"
 mojo run -D ASSERT=all -I src examples/vector_editor/png_writer_check.mojo "$build/projection.png"
 python3 tests/png_writer_validate.py "$build/projection.png"
+mojo run -D ASSERT=all -I src tests/vector_editor/png_lines_check.mojo "$build"
+python3 tests/png_lines_validate.py "$build"
 mojo run -D ASSERT=all -I src tests/vector_editor/ora_preview_check.mojo "$build/merged.png" "$build/thumb.png"
 python3 tests/ora_preview_validate.py "$build/merged.png" "$build/thumb.png"
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/mixed_pixels_check.mojo

@@ -2,8 +2,9 @@
 
 A call contributes at most 8192 unfiltered bytes, independent of row size.
 Each IDAT holds a byte-aligned section of one zlib stream. Try fixed Huffman
-runs at distance four (flat RGBA and empty space), falling back to a stored
-block for noisy regions. RFC 1950 and RFC 1951 sections 3.2.4 through 3.2.6.
+runs at distance four (flat RGBA and empty space) or one scanline (vertical
+repetition), falling back to a stored block for noisy regions.
+RFC 1950 and RFC 1951 sections 3.2.4 through 3.2.6.
 """
 from .pixel_tiles import PixelPlane, TileBounds, MAX_SIDE
 from .png_chunks import IHDR, IDAT, IEND, SRGB, crc_table
@@ -11,6 +12,8 @@ from .png_chunks import IHDR, IDAT, IEND, SRGB, crc_table
 comptime _BLOCK = 8192
 comptime _ADLER = 65521
 comptime _CHANNELS = 4
+comptime _WINDOW = 32768
+comptime _PIXEL_CODE = 24  # Reversed distance code 3.
 
 
 def _word(mut data: List[UInt8], value: Int):
@@ -32,7 +35,31 @@ struct _Fixed(Movable):
     var count: Int
     var literal: List[Int]
 
-    def __init__(out self):
+    # At most the preceding scanline, including its filter byte. The
+    # cursor points to the next write, even across stored block boundaries.
+    var prior: List[UInt8]
+    var cursor: Int
+    var filled: Int
+    var line_code: Int
+    var line_bits: Int
+
+    def __init__(out self, area: TileBounds):
+        var distance = (area.right-area.x)*_CHANNELS+1
+        if distance > _WINDOW or area.bottom-area.y == 1:
+            distance = 0
+        self.prior = List[UInt8](length=distance,fill=0)
+        self.cursor = 0
+        self.filled = 0
+        # Two distance codes per extra-bit width. Pack the reversed
+        # five-bit Huffman symbol first, then the low bits in wire order.
+        var value = max(0,distance-1)
+        var offset = value
+        var extra = 0
+        while value >= 4:
+            value >>= 1
+            extra += 1
+        self.line_code = _reverse(2*extra+value,5) | ((offset & ((1 << extra)-1)) << 5)
+        self.line_bits = 5+extra
         self.data = List[UInt8](capacity=_BLOCK+32)
         self.pending = 0
         self.count = 0
@@ -48,7 +75,7 @@ struct _Fixed(Movable):
             self.pending >>= 8
             self.count -= 8
 
-    def _match(mut self, length: Int):
+    def _match(mut self, length: Int, distance_code: Int, distance_bits: Int):
         var symbol = 285
         var extra = 0
         var value = 0
@@ -65,9 +92,62 @@ struct _Fixed(Movable):
         else:
             self._put(_reverse(192+symbol-280,8),8)
         self._put(value,extra)
-        self._put(24,5)  # Reversed distance code 3.
+        self._put(distance_code,distance_bits)
+
+    def _copy(mut self, raw: List[UInt8], start: Int, dest: Int, count: Int):
+        assert start >= 0 and dest >= 0 and count >= 0
+        assert start+count <= len(raw) and dest+count <= len(self.prior)
+        # Both spans are contiguous. Only use a vector for a full 16 bytes.
+        var bulk = count & ~15
+        for i in range(0,bulk,16):
+            var bytes = raw.unsafe_ptr().unsafe_load[width=16](start+i)
+            self.prior.unsafe_ptr().unsafe_store[width=16](dest+i,bytes)
+        for i in range(bulk,count):
+            self.prior[dest+i] = raw[start+i]
+
+    def _remember(mut self, raw: List[UInt8]):
+        var stride = len(self.prior)
+        if not stride:
+            return
+        # Copy in contiguous spans, including a wrap inside a long row.
+        var count = len(raw)
+        if count >= stride:
+            self._copy(raw,count-stride,0,stride)
+            self.cursor = 0
+            self.filled = stride
+            return
+        var first = min(count,stride-self.cursor)
+        self._copy(raw,0,self.cursor,first)
+        self._copy(raw,first,0,count-first)
+        self.cursor += count
+        if self.cursor >= stride:
+            self.cursor -= stride
+        self.filled = min(stride,self.filled+count)
+
+    def _line_end(self, raw: List[UInt8], start: Int) -> Int:
+        var stride = len(self.prior)
+        var end = min(start+258,len(raw))
+        var j = start
+        while j < min(stride,end):
+            var pos = self.cursor+j
+            if raw[j] != self.prior[pos-stride if pos >= stride else pos]:
+                return j
+            j += 1
+        # For narrow rows a single match can cover several scanlines.
+        while j < end and raw[j] == raw[j-stride]:
+            j += 1
+        return j
 
     def encode(mut self, raw: List[UInt8], last: Bool) -> Bool:
+        # Avoid looking up a previous pixel for every byte of noise. A
+        # missed short match only affects size, never the decoded samples.
+        if len(self.prior):
+            for i in range(len(self.prior)-self.filled,len(raw)-7,128):
+                if self._line_end(raw,i)-i >= 8:
+                    return self._encode[True](raw,last)
+        return self._encode[False](raw,last)
+
+    def _encode[lines: Bool](mut self, raw: List[UInt8], last: Bool) -> Bool:
         self.data.clear()
         self.pending = 0
         self.count = 0
@@ -82,8 +162,14 @@ struct _Fixed(Movable):
                 while j < end and raw[j] == raw[j-_CHANNELS]:
                     j += 1
                 if j-i >= 3:
-                    self._match(j-i)
+                    self._match(j-i,_PIXEL_CODE,5)
                     i = j
+                    continue
+            if lines and i >= len(self.prior)-self.filled:
+                var stop = self._line_end(raw,i)
+                if stop-i >= 8:
+                    self._match(stop-i,self.line_code,self.line_bits)
+                    i = stop
                     continue
             var v = Int(raw[i])
             self._put(self.literal[v],8 if v < 144 else 9)
@@ -163,7 +249,7 @@ struct PngWriter(Movable):
         self._filter = True
         self._raw = List[UInt8](capacity=_BLOCK)
         self._row = List[UInt32](length=_BLOCK//4,fill=0)
-        self._fixed = _Fixed()
+        self._fixed = _Fixed(area)
         self._crc = crc_table()
         self._a = 1
         self._b = 0
@@ -236,7 +322,10 @@ struct PngWriter(Movable):
         if first:
             self.output.append(0x78)
             self.output.append(0x01)
-        if self._fixed.encode(self._raw,last):
+        var compressed = self._fixed.encode(self._raw,last)
+        if not last:
+            self._fixed._remember(self._raw)
+        if compressed:
             for byte in self._fixed.data:
                 self.output.append(byte)
         else:
