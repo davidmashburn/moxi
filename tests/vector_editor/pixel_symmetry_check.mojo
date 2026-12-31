@@ -124,9 +124,102 @@ def refusals() raises:
     assert failed and not large.commit() and not large.payload_bytes()
 
 
+def spacing() raises:
+    # Five-pixel pencil, ten-pixel pitch. The second segment starts
+    # three pixels into the next interval. No extra dot at release.
+    var plane = PixelPlane(144,96,32*TILE_BYTES)
+    var ink = PixelBrush.start(5,0xABCDEF80,pencil=True)
+    var tips = PixelSymmetry(ink,Mirror.X,72,0,spacing=200)
+    plane.begin()
+    tips.draw(plane,50,10)
+    tips.draw(plane,63,10)
+    tips.draw(plane,63,10)
+    tips.draw(plane,63,32)
+    for y in range(96):
+        for x in range(72):
+            var dot = (min((x-50)**2,(x-60)**2)+(y-10)**2 <= 6
+                       or (x-63)**2+min((y-17)**2,(y-27)**2) <= 6)
+            assert plane.sample(x,y) == (UInt32(0xABCDEF80) if dot else UInt32(0))
+            assert plane.sample(x,y) == plane.sample(143-x,y)
+    assert plane.commit() and plane.undo() and plane.redo()
+    # Spacing also applies to an eraser and its mirrored copy.
+    tips = PixelSymmetry(PixelBrush.start(5,0xFF,True,True),Mirror.X,72,0,spacing=200)
+    plane.begin()
+    tips.draw(plane,50,10)
+    tips.draw(plane,60,10)
+    # Erasure preserves the hidden RGB in both copies.
+    assert plane.commit() and plane.sample(60,10) == 0xABCDEF00 and plane.sample(83,10) == 0xABCDEF00
+    assert plane.sample(63,17) == 0xABCDEF80 and plane.undo()
+
+
+def subdivision() raises:
+    var ink = PixelBrush.start(10,0xABCDEF80,hardness=40)
+    var sparse = PixelPlane(150,150,32*TILE_BYTES)
+    var dense = PixelPlane(150,150,32*TILE_BYTES)
+    var a = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=150)
+    var b = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=150)
+    sparse.begin()
+    dense.begin()
+    a.draw(sparse,20.5,20.5,0.25)
+    a.draw(sparse,92.5,116.5,1)
+    for i in range(25):
+        b.draw(dense,20.5+3*Float64(i),20.5+4*Float64(i),0.25+Float64(i)/32)
+    for y in range(150):
+        for x in range(150):
+            assert sparse.sample(x,y) == dense.sample(x,y)
+    assert UInt32(0) < (sparse.sample(20,20) & 255) < (sparse.sample(92,116) & 255)
+    assert not sparse.sample(24,26) and sparse.sample(29,32)
+    sparse.cancel()
+    dense.cancel()
+    # 100 steps of 1.1 land exactly at x=111.5, including the endpoint.
+    a = PixelSymmetry(PixelBrush.start(1,0xFF,pencil=True),Mirror.OFF,0,0,spacing=110)
+    sparse.begin()
+    a.draw(sparse,1.5,1.5)
+    a.draw(sparse,111.5,1.5)
+    assert sparse.sample(111,1) and not sparse.sample(112,1)
+    sparse.cancel()
+
+
+def spaced_mask() raises:
+    var plane = PixelPlane(130,1,4*TILE_BYTES)
+    plane.install_mask(LayerMask(ChannelRef(PixelChannel(130,1,True))))
+    var ink = PixelBrush.start(1,128,pencil=True)
+    var tips = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=200)
+    plane.begin()
+    plane.begin_mask(False)
+    tips.draw(plane,0,0)
+    tips.draw(plane,129,0)
+    var frozen = plane.seal_mask()
+    assert frozen.tiles() == 3 and not plane.tile_count()
+    for i in range(130):
+        assert frozen.coverage(i,0,0) == (UInt8(128) if not (i%2) else UInt8(0))
+    plane.cancel()
+    for pitch in [-1,201]:
+        var refused = False
+        try:
+            _ = PixelSymmetry(ink,Mirror.Y,0,0,spacing=pitch)
+        except:
+            refused = True
+        assert refused
+    # Even off-canvas dabs have a per-event cap. A refusal cancels
+    # earlier in-bounds marks without publishing partial work.
+    tips = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=1)
+    plane.begin()
+    tips.draw(plane,0,0)
+    var failed = False
+    try:
+        tips.draw(plane,0,-4097)
+    except:
+        failed = True
+    assert failed and not plane.commit() and not plane.tile_count()
+
+
 def main() raises:
+    spacing()
+    subdivision()
+    spaced_mask()
     grid()
     pressure()
     mask()
     refusals()
-    print("Pixel symmetry passed grid ties, independent sweeps, pressure, masks, selection and rollback")
+    print("Pixel symmetry passed dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")

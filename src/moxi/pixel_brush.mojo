@@ -40,6 +40,10 @@ struct PixelBrush(ImplicitlyCopyable):
                 pencil: Bool = False) -> Self:
         return Self(diameter,0,False,False,0,0,pencil,hardness,tone,0,0,-1)
 
+    def lift(mut self):
+        """Start a new dab without ending the plane's coverage transaction."""
+        self._radius = -1
+
     def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
              pressure: Float64 = 1) raises:
         var work = 0
