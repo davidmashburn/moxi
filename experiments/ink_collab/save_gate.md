@@ -20,6 +20,35 @@ Each case starts with a page and a gold triangle on layer zero. The proposed edi
 
 The last row is an injected sync failure followed by close and reopen on a running filesystem. The entire record was readable despite the error. A power loss could yield a different result. A failed acknowledgement does not prove the command is absent, so retrying blindly risks duplication.
 
+## Comparing publication decisions
+
+The normal run counts attempted publications without sending anything. The test installs a refresh observer on the paused log, waits for the real worker, then drains the main queue. Each case gets one native completion notification. Both rules require Ready and sharing currently on. The guarded rule also requires that this command's append succeeded, its drawing opening and command identity still match, and neither the post-edit revision nor the Share generation has changed. The first terminal result consumes the decision before any attempt. A failure clears it.
+
+| Trial | Ready while sharing | Guarded |
+| --- | ---: | ---: |
+| Clean save | 1 | 1 |
+| Color followed by Undo | 1 | 0 |
+| Earlier mark pending, color refused | 1 | 0 |
+| Partial write | 0 | 0 |
+| Failed sync, then retry decision on reopened Ready | 1 | 0 |
+| Color, Undo, Redo | 1 | 0 |
+| Pause during save | 0 | 0 |
+| Pause and Share again during save | 1 | 0 |
+| Replacement review, same bytes | 1 | 0 |
+| Decision deferred until the drawing reopened | 1 | 0 |
+| Same completion delivered twice | 2 | 1 |
+| **Total** | **10** | **2** |
+
+The log really enqueues Undo and Redo in order and replays all three commands from a 268-byte file. The guard models the host's increasing revision on both history operations, even when Redo restores the reviewed color. Opening and command IDs, revision, sharing changes and generation are test inputs. The log supplies none of them. Duplicate delivery, deferral and the retry after EIO are simulated at the decision boundary. Only the two reopening cases feed a reopened status into the comparison.
+
+### When a duplicate arrives after a new review
+
+A separate two-command probe consumes the first successful teal review, then queues a second review for gold on the same log. It pauses that write and duplicates the first notification. Both copies of the guard match the **second** review. Passing the old Ready value directly to one copy caused **one premature attempt**. Invoking the retained refresh block instead read Saving from the live log and left the decision armed. The second write then failed at sync with EIO. The fresh check cleared the decision with **zero attempts** for gold. The table above excludes this separate probe.
+
+Treat a refresh as a prompt to query the current log on the serialized host. A cached successful result needs explicit correlation with the operation that produced it. If the drawing changes, discard the old observer or verify its source against the current opening before using the result.
+
+This models a single outstanding review in a serialized host. It assumes identities never repeat and every relevant edit and sharing change advances its counter. The guard is ephemeral and cannot reconcile an unknown delivery outcome across restart.
+
 ## Implication for publication
 
 The host compares every returned payload and the final status. It does not run Studio, the review UI or a publisher. By Ink's chronological history rules, Color followed by Undo should leave the triangle gold. To check that separately, `save_gate.sh --emit` writes the four replayed payloads to a pipe or redirected stdout, each prefixed by its little-endian 32-bit length. Diagnostics go to stderr.
