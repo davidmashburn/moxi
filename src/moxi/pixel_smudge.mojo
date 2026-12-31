@@ -44,11 +44,15 @@ struct PixelSmudge(Movable):
 
     Each cell reads its destination once, including earlier dabs, then
     mixes it into the color it carries. No other cell in that dab writes
-    there. A tap only picks up color. Finish deposits the final short step.
+    there. At zero flow a tap only picks up color. Positive flow adds
+    foreground RGB to each deposit, including a tap, without tinting the
+    reservoir. Finish deposits the final short step.
     """
     var _size: Int
     var _rate: Int
     var _no_erase: Bool
+    var _flow: Int32
+    var _paint: ColorSum
     var _spacing: Float64
     var _until: Float64
     var _x: Float64
@@ -62,12 +66,18 @@ struct PixelSmudge(Movable):
     var _pickup: List[ColorSum]
 
     def __init__(out self, diameter: Float64, rate: Int, hardness: Int = 100,
-                 pencil: Bool = False, no_erase: Bool = False) raises:
-        if not (0.0 < diameter <= MAX_DIAMETER and 0 <= rate <= 100 and 0 <= hardness <= 100):
+                 pencil: Bool = False, no_erase: Bool = False,
+                 flow: Int = 0, foreground: UInt32 = 0x000000FF) raises:
+        if not (0.0 < diameter <= MAX_DIAMETER and 0 <= rate <= 100
+                and 0 <= hardness <= 100 and 0 <= flow <= 100):
             raise Error("Invalid smudge tip")
         self._size = max(1,Int(diameter+0.5))
         self._rate = rate
         self._no_erase = no_erase
+        self._flow = Int32(flow)
+        # Flow sets the proportion of opaque paint, independent of the
+        # ordinary brush opacity. Precompute its share once per stroke.
+        self._paint = weighted(foreground | 255)*_UNIT*self._flow
         self._spacing = max(1.0,Float64(self._size)/8)
         self._until = self._spacing
         self._x = 0
@@ -125,7 +135,7 @@ struct PixelSmudge(Movable):
         var offset = Float64(self._size-1)*0.5
         var left = Int(floor(x-offset))
         var top = Int(floor(y-offset))
-        if not self._rate or (self._started and left == self._left and top == self._top):
+        if (not self._rate and not self._flow) or (self._started and left == self._left and top == self._top):
             return
         self._left = left
         self._top = top
@@ -164,15 +174,19 @@ struct PixelSmudge(Movable):
                     var old = self._colors[i]
                     if carry[3] == _EMPTY:
                         carry = weighted(old)*_UNIT
-                        continue
-                    if self._rate < 100:
+                        if not self._flow:
+                            continue
+                    elif self._rate < 100:
                         # At most 255*255*256*100 + 50, within signed 32 bits.
                         var rate = Int32(self._rate)
                         var fresh = weighted(old)*_UNIT
                         carry = (carry*rate+fresh*(100-rate)+50)//100
                     var weight = (Int(self._mask[index])*selection*strength+32512)//65025
                     if weight:
-                        self._colors[i] = _deposit(old,carry,weight,locked,self._no_erase)
+                        var pigment = carry
+                        if self._flow:
+                            pigment = (carry*(100-self._flow)+self._paint+50)//100
+                        self._colors[i] = _deposit(old,pigment,weight,locked,self._no_erase)
                         changed |= self._colors[i] != old
                 if changed:
                     plane.put_run(px,py,self._colors,n)

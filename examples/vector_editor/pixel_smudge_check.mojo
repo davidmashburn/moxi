@@ -114,7 +114,61 @@ def check_no_erase() raises:
     plane.cancel()
 
 
-def check_spacing() raises:
+def check_flow() raises:
+    var plane = PixelPlane(132,1,8*TILE_BYTES)
+    plane.begin()
+    plane.put(63,0,0xFF0000FF)
+    plane.put(64,0,0x00FF00FF)
+    assert plane.commit()
+    # Max rate keeps the original red pickup. Mixing in blue on each dab
+    # produces purple, without progressively turning the trail blue.
+    plane.begin()
+    var tip = PixelSmudge(1,100,flow=50,foreground=0x0000FF00)
+    tip.draw(plane,63,0)
+    tip.draw(plane,66,0)
+    tip.finish(plane)
+    for x in range(63,67):
+        assert plane.sample(x,0) == 0x800080FF
+    assert plane.commit() and plane.undo()
+    assert plane.sample(63,0) == 0xFF0000FF and plane.sample(65,0) == 0
+    # Zero rate mixes the paint with each underlying pixel instead.
+    plane.begin()
+    tip = PixelSmudge(1,0,flow=50,foreground=0x0000FFFF)
+    tip.draw(plane,63,0)
+    tip.draw(plane,65,0)
+    assert plane.sample(64,0) == 0x008080FF
+    assert plane.sample(65,0) == 0x0000FF80
+    plane.cancel()
+    # A tap deposits once, even when finish repeats the last position.
+    plane.begin()
+    tip = PixelSmudge(1,0,flow=100,foreground=0x145690FF)
+    tip.draw(plane,65,0,0.5)
+    tip.finish(plane)
+    assert plane.sample(65,0) == 0x14569080
+    plane.cancel()
+    plane.begin(alpha_locked=True)
+    tip = PixelSmudge(1,0,flow=100,foreground=0x145690FF)
+    tip.draw(plane,64,0)
+    tip.draw(plane,65,0)
+    assert plane.sample(64,0) == 0x145690FF and plane.sample(65,0) == 0
+    plane.cancel()
+    plane.begin(selection=PixelMarquee(64,0,66,1,False,False))
+    tip = PixelSmudge(1,100,flow=50,foreground=0x0000FFFF,no_erase=True)
+    tip.draw(plane,66,0)
+    tip.draw(plane,62,0)
+    assert plane.sample(66,0) == 0 and plane.sample(65,0) == 0x0000FF80
+    assert plane.sample(64,0) == 0x0000FFFF and plane.sample(63,0) == 0xFF0000FF
+    plane.cancel()
+    for flow in [-1,101]:
+        var rejected = False
+        try:
+            _ = PixelSmudge(1,50,flow=flow)
+        except:
+            rejected = True
+        assert rejected
+
+
+def check_spacing(flow: Int) raises:
     var a = PixelPlane(153,31,8*TILE_BYTES)
     a.begin()
     for y in range(31):
@@ -124,8 +178,8 @@ def check_spacing() raises:
     var b = a.duplicate(8*TILE_BYTES)
     a.begin()
     b.begin()
-    var one = PixelSmudge(24,75,40)
-    var many = PixelSmudge(24,75,40)
+    var one = PixelSmudge(24,75,40,flow=flow,foreground=0xCC8877FF)
+    var many = PixelSmudge(24,75,40,flow=flow,foreground=0xCC8877FF)
     one.draw(a,4,15,0.25)
     one.draw(a,132,15,0.75)
     for j in range(65):
@@ -164,5 +218,7 @@ def main() raises:
     check_carry()
     check_clipping()
     check_no_erase()
-    check_spacing()
+    check_flow()
+    check_spacing(0)
+    check_spacing(39)
     print("Smudge pickup, alpha, seams, pressure, clipping, spacing, rollback and undo passed")
