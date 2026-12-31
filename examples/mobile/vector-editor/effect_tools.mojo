@@ -2,6 +2,9 @@
 from moxi import app_host as h
 from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES)
+from moxi.pixel_levels import PixelLevels, RGB
+from moxi_vector.effect_input import EffectInput
+import level_tools
 from moxi.pixel_temperature import PixelTemperature
 from moxi_vector.studio import Studio, BakeEffects
 from recovery import Recovery
@@ -26,7 +29,7 @@ comptime AMOUNT = BACK+1
 comptime LOWER = AMOUNT+1
 comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
-comptime CHOICES = 5
+comptime CHOICES = 6
 comptime BAKE = PICK+CHOICES
 
 
@@ -37,6 +40,8 @@ def _name(kind: Int) -> String:
 
 
 def _preset(i: Int) -> PixelEffect:
+    if i == 5:
+        return PixelEffect(PixelLevels())
     if i == 4:
         return PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(5000,6500))
     if i == 3:
@@ -57,6 +62,8 @@ struct EffectPanel(Movable):
     var original: Bool
     var source_kelvin: Bool
     var confirming: Bool
+    var input: Optional[EffectInput]
+    var level_channel: Int
     var bake: Optional[BakeEffects]
 
     def __init__(out self, book: Studio) raises:
@@ -67,6 +74,8 @@ struct EffectPanel(Movable):
         self.layer = layer
         self.revision = book.revision
         self.confirming = False
+        self.input = None
+        self.level_channel = RGB
         self.bake = None
         self.initial = stack
         self.draft = stack
@@ -75,6 +84,9 @@ struct EffectPanel(Movable):
         self.editing = False
         self.original = False
         self.source_kelvin = False
+
+    def reading(self) -> Bool:
+        return self.input and not self.input.value().histogram.ready
 
     def preview(self) -> LayerEffects:
         return LayerEffects() if self.original else self.draft
@@ -106,7 +118,7 @@ struct EffectPanel(Movable):
             book.set_effects(self.layer,self.draft,self.revision)
             journal.write(record^)
 
-    def change(mut self, id: Int32, x: Float32) raises:
+    def change(mut self, book: Studio, id: Int32, x: Float32) raises:
         if self.bake:
             return
         if self.confirming:
@@ -116,6 +128,8 @@ struct EffectPanel(Movable):
         if id == BAKE:
             self.confirming = self.can_bake()
             return
+        if id == REVERT or id == BACK:
+            self.input = None
         if id == REVERT:
             self.draft = self.initial
             self.index = max(0,len(self.draft)-1)
@@ -146,7 +160,15 @@ struct EffectPanel(Movable):
         else:
             var item = stack.get(self.index)
             if self.editing:
-                if item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
+                if item.kind == LEVELS:
+                    if level_tools.CHANNEL <= Int(id) < level_tools.RESET:
+                        self.level_channel = Int(id)-level_tools.CHANNEL
+                        return
+                    var spec = item.levels()
+                    if not level_tools.change(spec,self.level_channel,id,x,self.input.value().histogram):
+                        return
+                    item = PixelEffect(spec,enabled=item.enabled)
+                elif item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
                     exposure.change(item.amount,item.black,id,x)
                 elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
                     if id == kelvin.ORIGINAL or id == kelvin.INTENDED:
@@ -176,7 +198,10 @@ struct EffectPanel(Movable):
             elif id == REMOVE:
                 stack.remove(self.index)
                 self.index = max(0,min(self.index,len(stack)-1))
-            elif id == EDIT and item.kind != LEVELS and item.kind != CURVES:
+            elif id == EDIT and item.kind != CURVES:
+                if item.kind == LEVELS:
+                    self.input = EffectInput(book,stack,self.index)
+                    self.level_channel = RGB
                 self.source_kelvin = False
                 self.editing = True
             else:
@@ -197,8 +222,8 @@ struct EffectPanel(Movable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
-        var top = bottom-144
-        h.rect(left-8,top-8,rail+16,158,12,chrome)
+        var top = bottom-Float32(194 if self.picking else 144)
+        h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
         if self.confirming:
             h.text(4,left+4,top,rail-8,30,"Visible effects become pixels.",14,weight=h.WEIGHT_BOLD,color=paper)
             h.text(5,left+4,top+32,rail-8,30,"Hidden effects are removed.",14,color=paper)
@@ -224,7 +249,12 @@ struct EffectPanel(Movable):
             except:
                 assert False, "Missing selected effect"
         if self.editing:
-            if item.kind == TEMPERATURE:
+            if item.kind == LEVELS:
+                top = bottom-Float32(294 if rail >= 490 else 394)
+                h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+                level_tools.controls(item.levels(),self.level_channel,self.input.value().histogram,
+                                     True,left,bottom,rail,chrome,panel,paper,accent)
+            elif item.kind == TEMPERATURE:
                 top = bottom-244
                 h.rect(left-8,top-8,rail+16,258,12,chrome)
                 kelvin.controls(item.temperature,self.source_kelvin,True,left,bottom,rail,chrome,panel,paper,accent)
@@ -278,6 +308,6 @@ struct EffectPanel(Movable):
                  accent if self.original else panel,chrome if self.original else paper,14)
         h.control_state(ORIGINAL,count > 0,self.original)
         h.button(EDIT,left+2*cell,top+100,cell-4,44,"Edit","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(EDIT,count > 0 and item.kind != LEVELS and item.kind != CURVES,False)
+        h.control_state(EDIT,count > 0 and item.kind != CURVES,False)
         h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BAKE,self.can_bake(),False)

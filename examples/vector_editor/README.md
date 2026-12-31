@@ -439,6 +439,19 @@ leave the destination alone. Pressure changes the brush size. Opacity and
 the selection affect the destination, so you can sample outside a selection
 and paint inside it.
 
+Choose **Layers → Effects** on a pixel layer to keep up to eight color
+changes editable. Try **Invert RGB**, then **+ Add → Levels → Edit**.
+The histogram shows the colors entering Levels, including the inversion.
+It counts the whole layer by pixel opacity, even outside the selection
+or behind the layer mask. You can move the sliders while Ink reads the
+layer. **Stretch** and **Auto** use the finished histogram.
+
+Use **Done** to return to the stack. **Earlier** and **Later** change
+the order, **Hide** bypasses one effect, and **Original** previews
+the source. **Apply** keeps the settings in the editable drawing. To
+replace the source pixels with the visible result, reopen **Effects**
+and confirm **Bake**. Baking removes hidden effects too.
+
 Choose **Pixel brush → Adjust** to preview a change on the active layer.
 With no selection, the preview covers the whole layer. **Brightness** moves
 colors toward black or white. **Contrast** adjusts their distance from

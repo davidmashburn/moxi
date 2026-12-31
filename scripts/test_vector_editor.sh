@@ -112,6 +112,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/pixel_temperature_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_balance_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_mixer_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_exposure_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/effect_input_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_history_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/tone_recipe_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_effects_check.mojo

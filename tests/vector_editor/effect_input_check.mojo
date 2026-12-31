@@ -1,0 +1,52 @@
+"""Whole-layer effect statistics ignore masks and later edits, honoring source alpha."""
+from moxi.pixel_effects import PixelEffect, PixelEffects, NEGATIVE
+from moxi.pixel_levels import PixelLevels, RED, BLUE
+from moxi.pixel_tiles import MAX_SIDE
+from moxi.pixel_channel import PixelChannel, ChannelRef
+from moxi.pixel_mask import LayerMask
+from moxi_vector.studio import Studio
+from moxi_vector.effect_input import EffectInput
+
+
+def main() raises:
+    var book = Studio()
+    book.add_pixel_layer(MAX_SIDE,MAX_SIDE)
+    var stack = PixelEffects()
+    stack.append(PixelEffect(NEGATIVE,100))
+    stack.append(PixelEffect(NEGATIVE,100,enabled=False))
+    stack.append(PixelEffect(PixelLevels()))
+    stack.append(PixelEffect(NEGATIVE,100))
+    var empty = EffectInput(book,stack,2)
+    assert empty.histogram.ready and not empty.histogram.weight(RED,0)
+    book.begin_pixels(1)
+    book.planes[0].put(1,2,0x204080FF)
+    book.planes[0].put(5,2,0xFFAABB00)
+    book.planes[0].put(MAX_SIDE-1,MAX_SIDE-1,0xE0204080)
+    assert book.commit_pixels()
+    var mask = PixelChannel(MAX_SIDE,MAX_SIDE,False)
+
+    book.set_mask(1,LayerMask(ChannelRef(mask^)))
+    var read = EffectInput(book,stack,2)
+    assert not read.advance(book,1)
+    var spec = PixelLevels()
+    assert not read.histogram.ready and not read.histogram.balance(spec)
+    assert read.advance(book,1)
+    assert read.histogram.weight(RED,223) == 255*255
+    assert read.histogram.weight(RED,31) == 128*255
+    assert read.histogram.weight(BLUE,127) == 255*255
+    assert read.histogram.balance(spec)
+    assert spec.red.black == 31 and spec.red.white == 223
+    assert spec.blue.black == 127 and spec.blue.white == 191
+    var before = EffectInput(book,stack,0)
+    assert before.advance(book,2)
+    assert before.histogram.weight(RED,32) == 255*255
+    var stale = EffectInput(book,stack,2)
+    assert not stale.advance(book,1)
+    book.undo()
+    var refused = False
+    try:
+        _ = stale.advance(book,1)
+    except:
+        refused = True
+    assert refused and not stale.histogram.ready
+    print("Passed sparse layer statistics, alpha, mask independence, effect order and stale work")

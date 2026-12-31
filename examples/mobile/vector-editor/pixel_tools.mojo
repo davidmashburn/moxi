@@ -602,9 +602,19 @@ struct PixelJob(Movable):
             self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer,
                                                  temperature=temperature)
 
+    def reading_input(self) -> Bool:
+        return self.filters and self.filters.value().reading()
+
     def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
                 budget: Int) raises -> Bool:
         if self.ready:
+            # Manual controls and Apply work while the histogram fills.
+            if self.reading_input():
+                var until = Int(perf_counter_ns())+budget
+                for _ in range(MAX_BATCHES):
+                    if (self.filters.value().input.value().advance(book,ENCODE_TILES)
+                            or Int(perf_counter_ns()) >= until):
+                        break
             return False
         var deadline = Int(perf_counter_ns())+budget
         if self.saved or self.filters:

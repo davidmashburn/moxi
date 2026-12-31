@@ -1,0 +1,50 @@
+"""Incremental input statistics for one editable effect in a layer stack."""
+from moxi.pixel_effects import EffectTable, PixelEffects
+from moxi.pixel_histogram import PixelHistogram
+from moxi.pixel_tiles import TILE_SIDE
+from .studio import Studio
+
+
+struct EffectInput(Movable):
+    """Read raw layer RGB through the visible prefix, before masking or compositing."""
+    var histogram: PixelHistogram
+    var _layer: Int
+    var _revision: UInt64
+    var _prefix: EffectTable
+    var _keys: List[Int]
+    var _row: List[UInt32]
+
+    def __init__(out self, book: Studio, stack: PixelEffects, index: Int) raises:
+        var layer = book.current_layer
+        if not book.pixel_editable(layer) or not 0 <= index < len(stack):
+            raise Error("Choose an editable layer effect")
+        self._layer = layer
+        self._revision = book.revision
+        var prefix = PixelEffects()
+        for i in range(index):
+            prefix.append(stack.get(i))
+        self._prefix = EffectTable(prefix)
+        self._keys = book.planes[book.layers[layer].plane].stored_keys()
+        self._row = List[UInt32](length=TILE_SIDE,fill=0)
+        self.histogram = PixelHistogram()
+        self.histogram.start()
+        self.histogram.ready = not len(self._keys)
+
+    def advance(mut self, book: Studio, tiles: Int) raises -> Bool:
+        if (tiles <= 0 or book.current_layer != self._layer or book.revision != self._revision
+                or book.pixel_target >= 0):
+            raise Error("Invalid effect input or changed layer")
+        ref plane = book.planes[book.layers[self._layer].plane]
+        for _ in range(min(tiles,len(self._keys))):
+            var box = plane.stored_bounds(self._keys.pop())
+            var width = box.right-box.x
+            for y in range(box.y,box.bottom):
+                plane.committed_span(box.x,y,width,self._row)
+                for i in range(width):
+                    var rgba = self._row[i]
+                    if rgba & 255:
+                        self.histogram.count(self._prefix.apply(rgba),255)
+        if not len(self._keys):
+            self._keys = List[Int]()
+            self.histogram.ready = True
+        return self.histogram.ready

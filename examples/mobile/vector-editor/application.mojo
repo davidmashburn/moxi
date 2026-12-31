@@ -810,7 +810,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.eraser.selected = False
                         self.status = "Copied to a new pixel layer"
                     self.pixel.job = None
-                elif not self.pixel.job.value()[].ready:
+                elif not self.pixel.job.value()[].ready or self.pixel.job.value()[].reading_input():
                     keep_loading = True
             except error:
                 self.pixel.abort(self.studio)
@@ -6168,7 +6168,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                 self.pixel.job = None
                                 self.layer_epoch += 1
                         else:
-                            filters.change(id,x)
+                            filters.change(self.studio,id,x)
                         return
                     if self.pixel.job.value()[].gradient and gradients.SHAPE <= Int(id) <= gradients.SPREAD:
                         if not self.pixel.job.value()[].writer:
