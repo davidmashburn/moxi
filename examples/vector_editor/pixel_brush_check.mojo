@@ -3,6 +3,9 @@ import moxi.pixel_adjustment as adjust
 import moxi.pixel_tone as tones_api
 from std.math import sqrt
 from moxi.pixel_marquee import PixelMarquee
+import moxi.pixel_texture as tx
+from moxi.pixel_mask import LayerMask
+from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 
@@ -274,7 +277,77 @@ def broad_rows() raises:
         assert not limited.commit() and limited.payload_bytes() == 0
 
 
+def textures() raises:
+    var grain = tx.PixelTexture(tx.GRAIN)
+    assert grain.apply(63,64,255) == 207 and grain.apply(64,64,255) == 174
+    assert grain.apply(MAX_SIDE-1,MAX_SIDE-1,255) == 14
+    assert tx.PixelTexture(tx.WEAVE).apply(3,1,255) == 255
+    assert tx.PixelTexture(tx.WEAVE).apply(7,1,255) == 32
+    assert tx.PixelTexture(tx.DOTS).apply(3,3,255) == 255
+    assert tx.PixelTexture(tx.DOTS).apply(0,0,255) == 0
+    assert tx.PixelTexture(tx.DOTS,50).apply(0,0,255) == 128
+    assert tx.PixelTexture(tx.DOTS,0).apply(0,0,177) == 177
+    for kind in [tx.GRAIN,tx.WEAVE,tx.DOTS]:
+        var pattern = tx.PixelTexture(kind,85,1)
+        var plane = PixelPlane(140,75,32*TILE_BYTES)
+        var other = PixelPlane(140,75,32*TILE_BYTES)
+        var tool = PixelBrush.start(40,0xA06834FF,hardness=55,texture=pattern)
+        var split = tool
+        plane.begin()
+        other.begin()
+        tool.draw(plane,4.5,63.5,0.5)
+        tool.draw(plane,132.5,63.5)
+        for i in range(17):
+            split.draw(other,4.5+Float64(i)*8,63.5,0.5+Float64(i)/32)
+        # Retracing the same path must not build opacity within a stroke.
+        split.draw(other,4.5,63.5,0.5)
+        for y in range(plane.height):
+            for x in range(plane.width):
+                assert plane.sample(x,y) == other.sample(x,y)
+        for x in range(5,133):
+            assert (plane.sample(x,63) & 255) == UInt32(pattern.apply(x,63,255))
+        other.cancel()
+        assert plane.commit() and plane.undo() and not plane.tile_count() and plane.redo()
+        other.install_mask(LayerMask(ChannelRef(PixelChannel(140,75,True))))
+        other.begin()
+        other.begin_mask(False)
+        var mask = PixelBrush.start(40,255,hardness=55,texture=pattern)
+        mask.draw(other,4.5,63.5,0.5)
+        mask.draw(other,132.5,63.5)
+        var ink = other.seal_mask()
+        for y in range(plane.height):
+            for x in range(plane.width):
+                assert UInt32(ink.coverage(x,y,0)) == (plane.sample(x,y) & 255)
+        other.cancel()
+        assert not other.tile_count()
+    # The narrow pencil and eraser take a different path from batched rows.
+    var small = PixelPlane(129,1,12*TILE_BYTES)
+    small.begin()
+    for x in range(small.width):
+        small.put(x,0,0xFFFFFFFF)
+    assert small.commit()
+    var eraser = PixelBrush.start(1,255,True,True,texture=grain)
+    small.begin()
+    eraser.draw(small,0,0)
+    eraser.draw(small,128,0)
+    for x in range(small.width):
+        assert (small.sample(x,0) & 255) == 255-UInt32(grain.apply(x,0,255))
+    small.cancel()
+    for invalid in [tx.PixelTexture(-1),tx.PixelTexture(tx.DOTS+1),tx.PixelTexture(tx.GRAIN,101),
+                    tx.PixelTexture(tx.WEAVE,100,-1),tx.PixelTexture(tx.DOTS,100,tx.MAX_SHIFT+1)]:
+        small.begin()
+        small.put(0,0,0)
+        var bad = PixelBrush.start(1,255,texture=invalid)
+        var failed = False
+        try:
+            bad.draw(small,0,0)
+        except:
+            failed = True
+        assert failed and small.sample(0,0) == 0xFFFFFFFF
+
+
 def main() raises:
+    textures()
     tones()
     focus()
     broad_rows()
@@ -383,4 +456,4 @@ def main() raises:
         assert False
     except:
         assert not huge.commit() and huge.payload_bytes() == 0
-    print("Dodge, burn, blur, sharpen, pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")
+    print("Textures, dodge, burn, blur, sharpen, pencil, hardness, pressure sweeps, coverage, clipping, cancellation and undo passed")

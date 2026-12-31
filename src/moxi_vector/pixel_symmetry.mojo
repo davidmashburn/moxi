@@ -77,7 +77,8 @@ struct PixelSymmetry(Movable):
         self._pressure = 0
         self._images = List[BrushImage](capacity=mode.count()-1)
         # Copy only tip settings. A reused brush may already have a cursor.
-        var fresh = PixelBrush.start(brush.diameter,brush.color,brush.erase,brush.pencil,brush.hardness)
+        var fresh = brush
+        fresh.lift()
         self._tips = List[PixelBrush](length=mode.count(),fill=fresh)
         for i in range(1,mode.count()):
             self._images.append(mode.image(i,cx,cy,tilt))

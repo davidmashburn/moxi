@@ -1,6 +1,7 @@
 """Round pressure brush for sparse RGBA8 planes."""
 from std.math import abs, ceil, floor, isfinite, sqrt
 from .pixel_kernel import ColorSum, FOCUS_RADIUS
+from .pixel_texture import PixelTexture
 from .pixel_tone import OFF, PixelTone
 from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
@@ -21,24 +22,25 @@ struct PixelBrush(ImplicitlyCopyable):
     var pencil: Bool
     var hardness: Int
     var tone: PixelTone
+    var texture: PixelTexture
     var _x: Float64
     var _y: Float64
     var _radius: Float64
 
     @staticmethod
     def start(diameter: Float64, color: UInt32, erase: Bool = False,
-              pencil: Bool = False, hardness: Int = 100) -> Self:
-        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),0,0,-1)
+              pencil: Bool = False, hardness: Int = 100, texture: PixelTexture = PixelTexture()) -> Self:
+        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),texture,0,0,-1)
 
     @staticmethod
     def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int, hardness: Int = 100) -> Self:
         """Sample the original pixel at destination + offset for this stroke."""
-        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),0,0,-1)
+        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),PixelTexture(),0,0,-1)
 
     @staticmethod
     def retouch(diameter: Float64, tone: PixelTone, hardness: Int = 100,
                 pencil: Bool = False) -> Self:
-        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,0,0,-1)
+        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,PixelTexture(),0,0,-1)
 
     def lift(mut self):
         """Start a new dab without ending the plane's coverage transaction."""
@@ -60,7 +62,7 @@ struct PixelBrush(ImplicitlyCopyable):
         sample to one work counter starting at zero.
         """
         if not (0 <= work <= _MAX_WORK and self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
-                and 0 <= self.hardness <= 100 and self.tone.valid()
+                and 0 <= self.hardness <= 100 and self.tone.valid() and self.texture.valid()
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
                 and -MAX_SIDE*32 <= self.offset_y <= MAX_SIDE*32
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
@@ -175,6 +177,10 @@ struct PixelBrush(ImplicitlyCopyable):
                             continue
                     else:
                         coverage = UInt8(min(1.0,(edge+0.5)/fade)*255.0+0.5)
+                        if not coverage:
+                            continue
+                    if self.texture.active():
+                        coverage = self.texture.apply(col,row,coverage)
                         if not coverage:
                             continue
                     if batch:

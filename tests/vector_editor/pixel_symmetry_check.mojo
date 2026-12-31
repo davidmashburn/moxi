@@ -1,5 +1,6 @@
 """Compare symmetric tips on RGBA and mask planes in one transaction."""
 from moxi.pixel_brush import PixelBrush
+from moxi.pixel_texture import PixelTexture, GRAIN
 from moxi.pixel_channel import ChannelRef, PixelChannel
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_marquee import PixelMarquee
@@ -363,7 +364,28 @@ def size_response() raises:
     plane.cancel()
 
 
+def textured_tips() raises:
+    var plane = PixelPlane(130,16,32*TILE_BYTES)
+    var grain = PixelTexture(GRAIN,80,1)
+    var pencil = PixelBrush.start(1,0x123456FF,pencil=True,texture=grain)
+    plane.begin()
+    pencil.draw(plane,65,1)
+    plane.cancel()
+    for mode in [Mirror.OFF,Mirror.X]:
+        var tips = PixelSymmetry(pencil,mode,65,8,spacing=200,steady=4)
+        plane.begin()
+        tips.draw(plane,1,9)
+        tips.draw(plane,11,9,end=True)
+        for x in range(130):
+            var painted = (1 <= x <= 11 and x%2 == 1) or (mode == Mirror.X and 118 <= x <= 128 and x%2 == 0)
+            var alpha = UInt32(grain.apply(x,9,255)) if painted else UInt32(0)
+            assert (plane.sample(x,9) & 255) == alpha
+        assert not plane.sample(65,1)
+        plane.cancel()
+
+
 def main() raises:
+    textured_tips()
     size_response()
     steady()
     steady_ramp()
@@ -374,4 +396,4 @@ def main() raises:
     pressure()
     mask()
     refusals()
-    print("Pixel symmetry passed pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
+    print("Pixel symmetry passed textures, pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
