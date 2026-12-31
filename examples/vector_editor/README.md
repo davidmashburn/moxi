@@ -33,6 +33,13 @@ pixel grid. Set the diameter to 1 to edit individual pixels. Opacity and
 selection coverage still apply. Tap **Pencil** again to restore the round
 brush and its previous hardness.
 
+Use **Brush spacing** for dotted strokes. The left end keeps the continuous
+stroke. Move the slider to space marks by 1–200% of the chosen diameter,
+with a minimum step of one layer pixel. At 200% a full-width gap separates
+the marks. Pen pressure changes their size while the distance stays fixed.
+The pencil, brush, eraser and mask share this setting. Mirrored copies stay
+in step and overlapping marks take the strongest coverage in one stroke.
+
 Choose **Pixel brush → Mirror** to paint reflected copies on a pixel
 layer or its mask. **Flip X** mirrors left and right, **Flip Y** mirrors
 top and bottom, and **Both** paints four copies. Use the angle slider

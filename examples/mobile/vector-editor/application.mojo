@@ -1555,6 +1555,7 @@ struct App(h.HostedApp):
                                                  CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
+            self.pixel.compact_spacing = rail < pixels.INLINE_SPACING
             self.pixel.compact_mask = rail < 480
             if self.pixel.panel:
                 self.pixel.controls(left,bottom,rail,idle,self.journal.writable() and self.studio.pixel_editable(index),
@@ -4229,6 +4230,9 @@ struct App(h.HostedApp):
                 self.pixel.picking = False
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
                 self.status = "Moxi Ink"
+                return
+            if id == pixels.SPACING and self.pixel.panel and self.pixel.brush_mode():
+                self.pixel.space_dabs(x)
                 return
             if id == pixels.HARDNESS and self.pixel.panel and not self.pixel.bucket:
                 if self.pixel.clone.active or not self.pixel.pencil:

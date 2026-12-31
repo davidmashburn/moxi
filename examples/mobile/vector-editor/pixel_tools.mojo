@@ -29,7 +29,7 @@ from moxi.pixel_lasso import MAX_LASSO_POINTS, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_heal import PixelHeal
 from moxi.pixel_smudge import PixelSmudge
-from moxi_vector.pixel_symmetry import PixelSymmetry
+from moxi_vector.pixel_symmetry import PixelSymmetry, CONTINUOUS, MAX_SPACING
 from moxi_vector.symmetry import Mirror
 import pixel_mirror as mirrors
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
@@ -76,6 +76,8 @@ comptime TRIM = LAST_TURN+1
 comptime SCALE = TRIM+1
 comptime APPLY_TURN = SCALE+1
 # The open-ended adjustment list must not move retouch or selection IDs.
+comptime SPACING = 1080
+comptime INLINE_SPACING = 620
 comptime EFFECT = 1100
 comptime DODGE = APPLY_TURN+1
 comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
@@ -927,6 +929,8 @@ struct PixelTools(Movable):
     var mask_layer: Int
     var reveal: Bool
     var stroke_reveal: Bool
+    var spacing: Int
+    var compact_spacing: Bool
     var compact_mask: Bool
     var clone: CloneTool
     var marquee: MarqueeTool
@@ -962,6 +966,8 @@ struct PixelTools(Movable):
         self.mask_layer = -1
         self.reveal = False
         self.stroke_reveal = False
+        self.spacing = CONTINUOUS
+        self.compact_spacing = False
         self.compact_mask = False
         self.clone = CloneTool()
         self.marquee = MarqueeTool()
@@ -1119,17 +1125,30 @@ struct PixelTools(Movable):
         var v = Float64(h.clamp(value,0,1))
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
+    def brush_mode(self) -> Bool:
+        return not self.bucket and not self.clone.active and not self.retouching()
+
+    def space_dabs(mut self, fraction: Float32):
+        self.spacing = Int(h.clamp(fraction,0,1)*MAX_SPACING+0.5)
+
+    def spacing_control(self, left: Float32, y: Float32, width: Float32, idle: Bool,
+                        panel: UInt32, paper: UInt32, accent: UInt32):
+        var label = String("Spacing off") if not self.spacing else String("Spacing ",self.spacing,"%")
+        h.text(7,left,y,104,44,label^,14,color=paper)
+        h.slider(SPACING,left+104,y,width-104,44,"Brush spacing",Float32(self.spacing)/MAX_SPACING,accent,panel)
+        h.control_state(SPACING,idle,False)
+
     def panel_height(self) -> Float32:
         if self.mirror.expanded:
             return mirrors.HEIGHT
         if self.mask_layer >= 0:
-            return Float32(TOOL_HEIGHT+50*Int(self.compact_mask))
+            return Float32(TOOL_HEIGHT+50*Int(self.compact_mask)+50*Int(self.compact_spacing))
         if self.marquee.picking_color():
             return Float32(102+50*Int(self.marquee.region.active()))
         if self.marquee.outlining():
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
-                       +50*Int(self.retouching()))
+                       +50*Int(self.retouching() or (self.brush_mode() and self.compact_spacing)))
 
     def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
@@ -1143,15 +1162,20 @@ struct PixelTools(Movable):
             h.button(id,left+Float32(i if i < 3 else 4)*cell,y,cell-4,44,label,"",h.STYLE_TOOL,
                      accent if active else panel,chrome if active else paper,14)
             h.control_state(id,idle,active)
-        var wide = rail >= 480
-        var size = (rail-12)/2 if wide else rail
+        var size = (rail-24)/3
+        if self.compact_spacing:
+            size = rail if self.compact_mask else (rail-12)/2
+            self.spacing_control(left,y+100,rail,idle,panel,paper,accent)
+        else:
+            self.spacing_control(left+size+12,y+50,size,idle,panel,paper,accent)
         var hard = 100 if self.pencil else self.hardness
         h.text(6,left,y+50,112,44,String("Hardness ",hard,"%"),14,color=paper)
         h.slider(HARDNESS,left+112,y+50,size-112,44,"Brush hardness",Float32(hard)/100,accent,panel)
         h.control_state(HARDNESS,idle and not self.pencil,False)
         var x = left+rail-size
-        h.text(4,x,bottom-44,106,44,String("Opacity ",(self.alpha*100+127)//255,"%"),14,color=paper)
-        h.slider(ALPHA,x+106,bottom-44,size-106,44,"Mask opacity",Float32(self.alpha-1)/254,accent,panel)
+        var opacity_y = bottom-44 if self.compact_mask else y+50
+        h.text(4,x,opacity_y,106,44,String("Opacity ",(self.alpha*100+127)//255,"%"),14,color=paper)
+        h.slider(ALPHA,x+106,opacity_y,size-106,44,"Mask opacity",Float32(self.alpha-1)/254,accent,panel)
         h.control_state(ALPHA,idle,False)
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, editable: Bool, can_add: Bool,
@@ -1182,7 +1206,7 @@ struct PixelTools(Movable):
             self.gradient.controls(left,bottom-height+8,rail,idle,chrome,panel,paper,accent)
         else:
             var y = bottom-height+8
-            var symmetry = not self.clone.active and not self.retouching()
+            var symmetry = self.brush_mode()
             var compact = symmetry and rail < 410
             var pencil = self.pencil and not self.clone.active
             if self.clone.active:
@@ -1208,16 +1232,23 @@ struct PixelTools(Movable):
             elif symmetry:
                 self.mirror.button(left+152,y,66,idle,chrome,panel,paper,accent)
                 start = 224
-            if rail >= start+186:
+            var end = rail
+            if symmetry:
+                if self.compact_spacing:
+                    self.spacing_control(left,y+50,rail,idle,panel,paper,accent)
+                else:
+                    end -= 222
+                    self.spacing_control(left+end+12,y,210,idle,panel,paper,accent)
+            if end >= start+186:
                 h.text(6,left+start,y,110,44,String("Hardness ",100 if pencil else self.hardness,"%"),14,color=paper)
                 start += 110
-            elif rail >= start+136:
+            elif end >= start+136:
                 h.text(6,left+start,y,68,44,"Hardness",14,color=paper)
                 start += 68
             else:
                 h.text(6,left+start,y,40,44,"Hard",14,color=paper)
                 start += 40
-            h.slider(HARDNESS,left+start,y,rail-start,44,"Brush hardness",
+            h.slider(HARDNESS,left+start,y,end-start,44,"Brush hardness",
                      Float32(1) if pencil else Float32(self.hardness)/100,accent,panel)
             h.control_state(HARDNESS,idle and not pencil,False)
         if self.marquee.region.active() and self.marquee.armed:
@@ -1325,7 +1356,11 @@ struct PixelTools(Movable):
             var mode = self.mirror.mode
             var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
             var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
-            self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode))
+            self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode),self.spacing)
+        # Called only for paint, masks and erasing. An inverted pen
+        # can erase without switching away from another selected tool.
+        elif self.spacing:
+            self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing)
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32,
               width: Float32, height: Float32) raises:

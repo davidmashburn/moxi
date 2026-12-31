@@ -2543,6 +2543,77 @@ def exercise(page, args):
     quartet_red(210)
     print("Passed pixel mirrors, grid ties, live cancel, eraser, mask, pivot, radial, compact controls and replay")
 
+    # Equally spaced dabs keep their pitch across multiple pointer events.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(10/255))
+    expect(button("Brush spacing")).to_have_value("0")
+    nib_value("Brush spacing",1)
+    expect(page.get_by_text("Spacing 200%",exact=True)).to_be_visible()
+    drag(190,240,301,240)
+    def dots(y,ink,background):
+        expect_red(*[(x,y,ink,ink) for x in range(190,301,22)],
+                   *[(x,y,background,background) for x in range(201,301,22)])
+    dots(240,210,32)
+    click("Mirror","Flip X","Done")
+    drag(190,290,301,290)
+    dots(290,210,32)
+    expect_red((833,290,210,210),(822,290,32,32),(811,290,210,210))
+    capture("pixel-dabs")
+    click("Flip X","Off","Done")
+    nib_value("Brush spacing",0)
+    drag(190,340,301,340)
+    dots(340,210,210)
+    click("Layers, layer 2","White","Paint mask")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    nib_value("Brush spacing",1)
+    expect(page.get_by_text("Spacing 200%",exact=True)).to_be_visible()
+    capture("pixel-mask-dabs-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    drag(190,340,301,340)
+    dots(340,32,210)
+    # The live mask can be visible while its multi-tile edit is still
+    # cancellable. Wait for the brush panel before checking persistence.
+    click("Done")
+    reload()
+    dots(240,210,32)
+    dots(290,210,32)
+    dots(340,32,210)
+    click("Undo")
+    dots(340,210,210)
+    click("Redo")
+    dots(340,32,210)
+    # A pen flipped over while Retouch is selected still draws with
+    # the eraser. Exercise it separately from switching tools by hand.
+    click("Eraser")
+    nib_value("Eraser diameter",0)
+    click("Eraser","Red","Pixel brush")
+    nib_value("Brush diameter",math.sqrt(10/255))
+    drag(190,390,301,390)
+    expect_red((206,390,210,210),(210,390,210,210))
+    nib_value("Brush spacing",1)
+    click("Retouch")
+    expect(button("Brush spacing")).to_be_hidden()
+    def invert_eraser(stop):
+        page.evaluate("""stop => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",190],["pointermove",300],[stop,300]])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:72,
+                    clientX:x,clientY:390,button:5,buttons:type===stop?0:32,pressure:1}));
+        }""",stop)
+    invert_eraser("pointercancel")
+    expect_red((206,390,210,210),(210,390,210,210))
+    invert_eraser("pointerup")
+    expect_red((206,390,32,32),(210,390,210,210),(214,390,32,32))
+    click("Undo")
+    expect_red((206,390,210,210),(210,390,210,210))
+    click("Pixel brush","Retouch","Eraser")
+    drag(190,390,300,390)
+    expect_red((206,390,32,32),(210,390,210,210),(214,390,32,32))
+    print("Passed brush spacing, mirror copies, continuous reset, mask, compact controls, undo and recovery")
+
     # Open an independent PNG as artwork and paint over it without changing the source.
     import zlib
 
