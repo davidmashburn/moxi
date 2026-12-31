@@ -7,7 +7,7 @@ from replica import LEFT_WING, RIGHT_WING, DEFAULT_RGB
 from session import NO_REQUEST, DENIED
 from workspace import (
     Workspace, A_LEFT, A_RIGHT, B_LEFT, B_RIGHT, LINK, SUGGEST,
-    RESTORE_LEFT, TEAL, IRIS, PREVIEW,
+    RESTORE_LEFT, TEAL, IRIS, PREVIEW, PIN,
 )
 
 
@@ -50,6 +50,8 @@ def _seed(path: String) raises:
     assert_equal(app.a.pending, 1)
     store.save(app)
     var seq = store._seq
+    app.dispatch(PIN, 1, 0, 0)
+    assert_equal(app.pins.revision, 1)
     _press(app, PREVIEW)
     assert_true(app.preview)
     store.save(app)
@@ -73,6 +75,8 @@ def _merge(path: String) raises:
     var store = Persistence(path, FIXTURE)
     var app = store.restore()
     _offline(app)
+    assert_equal(app.pins.revision, 0)
+    assert_false(app.preview)
     assert_equal(app.a.pending, NO_REQUEST)
     assert_false(app.a.undo())
     assert_false(app.b.undo())

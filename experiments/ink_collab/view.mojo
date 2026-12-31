@@ -14,11 +14,11 @@ from moth_scene import moth_bitmap
 from workspace import (
     Workspace, A_LEFT, A_RIGHT, A_UNDO, B_LEFT, B_RIGHT, B_UNDO,
     LINK, SUGGEST, DISCARD, CONFIRM, TEAL, IRIS, color_name,
-    REFRESH, RESTORE_LEFT, RESTORE_RIGHT, KEEP, PAIR, PREVIEW,
+    REFRESH, RESTORE_LEFT, RESTORE_RIGHT, KEEP, PAIR, PREVIEW, PIN, FIRST_PIN, SECOND_PIN,
 )
 
 comptime WIDTH = 900
-comptime HEIGHT = 690
+comptime HEIGHT = 744
 comptime PAPER = Color(0.945, 0.948, 0.93, 1)
 comptime WHITE = Color(1, 1, 1, 1)
 comptime INK = Color(0.12, 0.16, 0.22, 1)
@@ -123,6 +123,7 @@ struct View:
     var shown: Int
     var stale: Bool
     var generation: Int
+    var pin_revision: Int
 
     def __init__(out self, svg: String):
         self.bitmaps = Bitmaps(svg)
@@ -133,6 +134,7 @@ struct View:
         self.shown = NO_REQUEST
         self.stale = False
         self.generation = 0
+        self.pin_revision = 0
 
     @no_inline
     def frame(mut self, app: Workspace, metrics: SurfaceMetrics) raises -> FramePacket:
@@ -143,6 +145,10 @@ struct View:
         var y = (metrics.size.height - HEIGHT) / 2
         var pending = app.a.pending != NO_REQUEST
         var stale = app.a.stale()
+        if self.pin_revision != app.pins.revision:
+            self.input.pressed = IDLE
+            self.pin_revision = app.pins.revision
+            self.input.focus = PREVIEW if pending and not stale else SUGGEST
         if self.generation != app.generation:
             self.input.pressed = IDLE
             self.generation = app.generation
@@ -156,6 +162,13 @@ struct View:
                 or self.input.focus == KEEP and not app.choosing()):
             self.input.focus = LINK
             self.input.pressed = IDLE
+        var committed = app.a.replica.color(LEFT_WING)
+        var first_pin = app.pins.at(0)
+        var second_pin = app.pins.at(1)
+        if ((self.input.focus == FIRST_PIN and first_pin.rgb == committed)
+                or (self.input.focus == SECOND_PIN and second_pin.rgb == committed)):
+            self.input.pressed = IDLE
+            self.input.focus = REFRESH if stale else (PREVIEW if pending else SUGGEST)
         var focus = self.input.focus
         var down = self.input.pressed
         _label(packet, 301, "Shared colors", Rect(x, y + 13, 300, 48), 28, INK, 700)
@@ -165,7 +178,7 @@ struct View:
                 Rect(x + 680, y + 18, 172, 38), focus, down, True, True)
         self.first.render(packet, self.bitmaps, app.a, x, y + 73, True, self.input, app.preview)
         self.second.render(packet, self.bitmaps, app.b, x + 436, y + 73, False, self.input)
-        packet.scene.append_rounded_rect(303, Rect(x, y + 508, 852, 114), WHITE, 16)
+        packet.scene.append_rounded_rect(303, Rect(x, y + 508, 852, 168), WHITE, 16)
         var title = String("Color assistant")
         if pending and app.a.paired:
             title += " · based on both wings"
@@ -199,15 +212,34 @@ struct View:
                 focus, down, pending)
         _button(packet, CONFIRM, "Accept", "A", Rect(x + 702, y + 570, 132, 38),
                 focus, down, pending and not stale, pending and not stale)
+        _label(packet, 308, "Pins · this window only", Rect(x + 18, y + 623, 196, 38),
+               15, MUTED, 600)
+        var pin_label = String("Pin color")
+        if self.pin_revision >= 2:
+            pin_label = String("Replace ", 1 + self.pin_revision % 2)
+        _button(packet, PIN, pin_label, "S", Rect(x + 213, y + 623, 151, 38), focus, down,
+                pending and not stale and self.shown != first_pin.id and self.shown != second_pin.id)
+        for i in range(2):
+            var pin = app.pins.at(i)
+            var label = String("Empty")
+            var enabled = pin.id != NO_REQUEST and pin.rgb != committed
+            var start = x + 398 + Float32(i * 231)
+            if pin.id != NO_REQUEST:
+                packet.scene.append_rounded_rect(309 + i, Rect(start, y + 630, 24, 24),
+                                                 swatch(pin.rgb), 6)
+                var verb = String("Current " if not enabled else ("Retry " if pin.changed(app.a) else "Try "))
+                label = verb + color_name(pin.rgb)
+            _button(packet, FIRST_PIN if i == 0 else SECOND_PIN, label, String(i + 1),
+                    Rect(start + 30, y + 623, 175, 38), focus, down, enabled)
         var width: Float32 = 320 if app.choosing() else 852
-        _label(packet, 307, app.status, Rect(x, y + 631, width, 38), 15, INK)
+        _label(packet, 307, app.status, Rect(x, y + 685, width, 38), 15, INK)
         if app.choosing():
             if app.left.available:
                 _button(packet, RESTORE_LEFT, String("Left to ", color_name(app.left.rgb)),
-                        "L", Rect(x + 320, y + 631, 174, 38), focus, down)
+                        "L", Rect(x + 320, y + 685, 174, 38), focus, down)
             if app.right.available:
                 _button(packet, RESTORE_RIGHT, String("Right to ", color_name(app.right.rgb)),
-                        "H", Rect(x + 502, y + 631, 174, 38), focus, down)
-            _button(packet, KEEP, "Keep current", "M", Rect(x + 684, y + 631, 168, 38),
+                        "H", Rect(x + 502, y + 685, 174, 38), focus, down)
+            _button(packet, KEEP, "Keep current", "M", Rect(x + 684, y + 685, 168, 38),
                     focus, down)
         return packet^

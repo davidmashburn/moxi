@@ -10,7 +10,7 @@ from moxi_vector.studio import plain_svg
 from export_moths import export_moths
 from moth import read_moth, project_moth
 from replica import DEFAULT_RGB
-from workspace import Workspace, A_LEFT, B_RIGHT, LINK, SUGGEST, TEAL, IRIS, CORAL
+from workspace import Workspace, A_LEFT, B_RIGHT, LINK, SUGGEST, PIN, FIRST_PIN, TEAL, IRIS, CORAL
 
 
 def _read(path: String) raises -> String:
@@ -74,6 +74,18 @@ def main() raises:
     assert_equal(merged, _verify(synced + "/b.svg", baseline, TEAL, IRIS))
     assert_equal(app.a.pending, request)
 
+    a = app.a.replica.update()
+    b = app.b.replica.update()
+    app.dispatch(PIN, request, 1, 0)
+    app.dispatch(FIRST_PIN, request, 1, 1)
+    assert_true(app.preview and app.a.pending > request)
+    var preview = root + "/private preview"
+    export_moths(app, svg, preview)
+    assert_equal(_read(preview + "/a.svg"), merged)
+    assert_equal(_read(preview + "/b.svg"), merged)
+    assert_true(bytes_equal(a, app.a.replica.update()))
+    assert_true(bytes_equal(b, app.b.replica.update()))
+
     _reject(app, svg, offline)
     assert_equal(first, _read(offline + "/a.svg"))
     assert_equal(second, _read(offline + "/b.svg"))
@@ -87,6 +99,6 @@ def main() raises:
     _reject(app, svg, root + "/bad\x00name")
     _reject(app, "<svg>", root + "/bad")
     assert_false(exists(root + "/bad"))
-    assert_equal(len(listdir(root)), 3)
+    assert_equal(len(listdir(root)), 4)
     print("Export passed. Offline bytes", first.byte_length(), second.byte_length(),
           "Synced bytes each", merged.byte_length())

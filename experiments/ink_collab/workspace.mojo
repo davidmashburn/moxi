@@ -1,6 +1,7 @@
 """Two offline editors and a scripted suggestion, all on one event loop."""
 
 from std.time import perf_counter_ns
+from pins import Pins
 from session import Editor, exchange, APPLIED, STALE, NO_REQUEST
 from replica import LEFT_WING, RIGHT_WING, DEFAULT_RGB
 
@@ -20,6 +21,9 @@ comptime RESTORE_RIGHT = 113
 comptime KEEP = 114
 comptime PAIR = 115
 comptime PREVIEW = 116
+comptime PIN = 117
+comptime FIRST_PIN = 118
+comptime SECOND_PIN = 119
 
 comptime TEAL = 0x168A88
 comptime IRIS = 0x8657CD
@@ -104,6 +108,7 @@ struct Workspace(Movable):
     var generation: Int
     var exchange_ns: Int
     var preview: Bool
+    var pins: Pins
 
     def __init__(out self) raises:
         self.a = Editor(1)
@@ -111,6 +116,7 @@ struct Workspace(Movable):
         self.connected = False
         self.left = Choice()
         self.right = Choice()
+        self.pins = Pins()
         self.preview = False
         self.generation = 0
         self.exchange_ns = 0
@@ -120,8 +126,20 @@ struct Workspace(Movable):
         return self.connected and (self.left.available or self.right.available)
 
     @no_inline
-    def dispatch(mut self, action: Int, shown_request: Int, generation: Int) raises:
+    def dispatch(mut self, action: Int, shown_request: Int, generation: Int,
+                 pin_revision: Int = -1) raises:
         self.exchange_ns = 0
+        if action == PIN:
+            if (pin_revision == self.pins.revision and shown_request == self.a.pending
+                    and self.pins.store(self.a)):
+                self.status = "Pinned for this window only."
+            return
+        if action == FIRST_PIN or action == SECOND_PIN:
+            var index = 0 if action == FIRST_PIN else 1
+            if self.pins.recall(self.a, index, pin_revision, shown_request):
+                self.preview = True
+                self.status = "Reviewing a pinned color in A."
+            return
         if action == LINK:
             self.connected = not self.connected
             self.status = "Both copies are in sync." if self.connected else "Edits will stay local until you reconnect."

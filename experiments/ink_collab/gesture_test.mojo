@@ -7,7 +7,7 @@ from moxi.frame import SurfaceMetrics
 from panel import IDLE
 from replica import LEFT_WING
 from view import View, WIDTH, HEIGHT
-from workspace import Workspace, A_LEFT, B_LEFT, LINK, SUGGEST, REFRESH, CONFIRM, RESTORE_LEFT, TEAL
+from workspace import Workspace, A_LEFT, B_LEFT, LINK, SUGGEST, REFRESH, CONFIRM, RESTORE_LEFT, TEAL, PIN, FIRST_PIN, PAIR, DISCARD
 
 
 @no_inline
@@ -51,3 +51,25 @@ def gestures(svg: String) raises:
     assert_true(app.left.available)
     assert_equal(view.input.dispatch(Event(PointerEvent(POINTER_UP_KIND, point)), frame.semantics), IDLE)
     print("PASS double-click on Refresh and held gesture across reconnect")
+
+    # A press on slot 1 must not recall a color pinned while it was held.
+    var pair = Workspace()
+    for action in [SUGGEST, PIN, DISCARD, PAIR, PIN, DISCARD, SUGGEST]:
+        frame = view.frame(pair, metrics)
+        pair.dispatch(action, view.shown, view.generation, view.pin_revision)
+    frame = view.frame(pair, metrics)
+    box = frame.semantics.node_for_id(FIRST_PIN).bounds
+    point = Point(box.x + 15, box.y + 15)
+    assert_equal(view.input.dispatch(Event(PointerEvent(POINTER_DOWN_KIND, point)), frame.semantics), IDLE)
+    assert_equal(view.input.pressed, FIRST_PIN)
+    var initial = view.shown
+    var old_revision = view.pin_revision
+    pair.dispatch(PIN, initial, view.generation, old_revision)
+    pair.dispatch(FIRST_PIN, initial, view.generation, old_revision)
+    assert_equal(pair.a.pending, initial)
+    frame = view.frame(pair, metrics)
+    assert_true(view.pin_revision > old_revision)
+    assert_equal(view.input.dispatch(Event(PointerEvent(POINTER_UP_KIND, point)), frame.semantics), IDLE)
+    assert_false(pair.preview)
+    assert_equal(pair.a.pending, initial)
+    print("PASS held press and delayed recall after pin replacement")

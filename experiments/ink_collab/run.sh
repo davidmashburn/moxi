@@ -8,7 +8,7 @@ trap 'rm -rf "$work"' EXIT
 args=(-O1 -I src -I "$dest" -I "$ymo" -I experiments/scratchpad)
 case ${1:-test} in
   test)
-    for test in policy_test replica_test replica_stress moth_test moth_scene_test session_test binding_test workspace_test; do
+    for test in policy_test replica_test replica_stress moth_test moth_scene_test session_test binding_test workspace_test pins_test; do
       mojo build "${args[@]}" -D ASSERT=all "$dest/$test.mojo" -o "$work/$test"
       "$work/$test"
     done

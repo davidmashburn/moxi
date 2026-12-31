@@ -70,6 +70,19 @@ keeps full snapshots, including old colors, with no automatic cleanup.
    wing with **K**. A's preview closes and Accept is disabled. Press **R**
    to refresh, **V** to compare and **A** to accept or **X** to reject.
 
+6. Compare two ideas without sharing either. With a fresh pair, press
+   **C**, **D**, **S** to pin violet. Press **X**, **P**, **S** to pin
+   coral. Use **1** and **2** to try each on A. Press **K** in B.
+   The first pin now says **Retry** because it depended on both wings.
+   **1** requests a fresh review of that exact color. **R** on an
+   outdated suggestion asks the script to choose again. Accept with **A**
+   or dismiss with **X**.
+
+The two [pins](pins.mojo) last only until the window closes. **S** fills
+the first empty slot, then replaces the older pin as indicated on the
+button. Recalling a pin replaces the pending review, including any unpinned
+idea. Neither storing nor trying a color changes an artist's drawing.
+
 The buttons also support Tab and Return. A uses **Q** and **W**, B uses
 **J** and **K**. Pressing the same color again returns the wing to gold.
 
@@ -114,15 +127,15 @@ bash experiments/ink_collab/peers.sh
 
 The replay needs a fresh directory and an interactive macOS desktop. It
 drives the real AppKit host through the keyboard and accessibility actions,
-checks both displayed palettes and captures all 28 steps. A second process
+checks both displayed palettes and captures all 45 steps. A second process
 reopens the session, exports both drawings and verifies that they match.
 Inspect the PNGs for layout.
 The log measures dispatch through frame submission, including the nested
 exchange interval. This excludes queueing and physical screen refresh. In
-one macOS arm64 run with persistence enabled, submission took 4.9–30.2 ms
-over 28 actions. The 16 exchanges took 32–91 µs each. The cache served
-17 requests and rendered 13 images. All 28 PNGs exactly matched a prior
-uncached run. These samples cannot predict latency on another machine.
+one macOS arm64 run with persistence enabled, submission took 4.0–33.8 ms
+over 45 actions. The 26 exchanges took 31–97 µs each. The cache served
+28 requests and rendered 19 images. In an earlier 28-step replay, every
+PNG matched the uncached run. These samples cannot predict latency on another machine.
 Without a destination, the build command checks the uninstrumented window
 and discards the binary.
 
@@ -139,6 +152,20 @@ exchanges framed snapshots. Other standalone trials cover [reshaping a
 wing](reshape.md), [concurrent layer moves](layers.md), [raster
 compositing](raster.md), [pixel differences](coverage.md) and [expiring cursor previews](presence.md).
 Each note includes reproduction instructions.
+
+## Research notes
+
+- [Delayed script replies](delayed.md) need a version check from the moment
+  the script reads the drawing. [Identity and erasure](identity.md) explains
+  why a visually identical replacement still requires a new review.
+- Compare [preserving concurrent colors](alternatives.md), [withdrawing
+  a paint](withdrawal.md) and [repeated paints by many writers](register.md).
+  These explore what a third artist could recover after the merge.
+- [Session growth](journal-growth.md) measures the cost of long sessions.
+  [Copy a verified revision](checkpoint-session.md) to start a fresh log
+  under a new identity. The old one remains writable.
+- [Raster checkpoints](checkpoints.md) show when late operations require
+  a tile to be repainted.
 
 The window is an in-process experiment with trusted peers. Never feed it arbitrary
 updates. The bus authorizes local commands and cannot authorize the contents

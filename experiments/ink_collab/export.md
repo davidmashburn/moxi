@@ -45,10 +45,10 @@ run this in a subshell.
 
 ## Observed result
 
-The standalone test passed on macOS arm64. All four files measured 6,789
+The standalone test passed on macOS arm64. All six files measured 6,789
 bytes. Offline, A reopened with teal and gold wings and B with gold and
 violet. After sync, both files were byte-identical with teal and violet
-wings. A pending coral suggestion stayed pending. Each directory contained
+wings. A pending coral suggestion stayed pending. Pinning and previewing coral in A produced the same two SVGs as before preview and left both replicated updates intact. Each directory contained
 exactly two files, and each file matched Ink's plain reserialization byte
 for byte. The offline export preserved both encoded replica updates.
 

@@ -18,7 +18,7 @@ from replica import LEFT_WING, RIGHT_WING, DEFAULT_RGB
 from view import View, config
 from workspace import (
     Workspace, A_LEFT, A_RIGHT, A_UNDO, B_LEFT, B_RIGHT, B_UNDO, LINK, SUGGEST, CONFIRM,
-    DISCARD, TEAL, IRIS, CORAL, REFRESH, RESTORE_LEFT, KEEP, PAIR, PREVIEW,
+    DISCARD, TEAL, IRIS, CORAL, REFRESH, RESTORE_LEFT, KEEP, PAIR, PREVIEW, PIN, FIRST_PIN, SECOND_PIN,
 )
 
 
@@ -97,6 +97,39 @@ def check(step: Int, app: Workspace, view: View) raises:
         assert_equal(app.b.replica.color(LEFT_WING), TEAL)
 
 
+    if 28 <= step <= 39:
+        assert_equal(app.a.replica.color(LEFT_WING), DEFAULT_RGB)
+        assert_equal(app.b.replica.color(LEFT_WING), DEFAULT_RGB)
+    if step == 30:
+        assert_equal(app.pins.at(0).rgb, TEAL)
+        assert_equal(view.pin_revision, 1)
+    elif step == 33:
+        assert_equal(app.pins.at(1).rgb, CORAL)
+        assert_equal(view.pin_revision, 2)
+    elif step == 34:
+        assert_true(app.pins.at(0).changed(app.a))
+        assert_false(app.pins.at(1).changed(app.a))
+        assert_false(app.a.stale())
+    elif step == 35 or step == 37 or step == 39:
+        assert_true(app.preview and app.a.paired and not app.a.stale())
+        assert_equal(view.first.left, TEAL)
+    elif step == 36 or step == 42:
+        assert_true(app.preview and not app.a.paired)
+        assert_equal(view.first.left, CORAL)
+        assert_equal(view.second.left, DEFAULT_RGB)
+    elif step == 38:
+        assert_true(app.a.stale() and not app.preview)
+        assert_true(app.pins.at(0).changed(app.a))
+        assert_equal(view.input.focus, REFRESH)
+    elif step == 40 or step == 43:
+        assert_false(app.preview)
+        assert_equal(app.b.replica.color(LEFT_WING), TEAL if step == 40 else CORAL)
+    elif step == 41 or step == 44:
+        assert_equal(app.a.replica.color(LEFT_WING), DEFAULT_RGB)
+        assert_equal(app.b.replica.color(LEFT_WING), DEFAULT_RGB)
+        assert_equal(app.b.replica.color(RIGHT_WING), IRIS)
+
+
 def read_fixture() raises -> String:
     with open("examples/vector_editor/fixtures/moth.svg", "r") as file:
         return file.read()
@@ -131,15 +164,20 @@ def main() raises:
     var steps = [A_LEFT, B_RIGHT, LINK, SUGGEST, B_LEFT, REFRESH, DISCARD,
                  SUGGEST, CONFIRM, A_UNDO, LINK, B_LEFT, B_UNDO,
                  A_LEFT, A_RIGHT, B_LEFT, B_RIGHT, LINK, RESTORE_LEFT, KEEP, A_UNDO,
-                 PAIR, PREVIEW, B_RIGHT, REFRESH, PREVIEW, PREVIEW, CONFIRM]
+                 PAIR, PREVIEW, B_RIGHT, REFRESH, PREVIEW, PREVIEW, CONFIRM,
+                 A_UNDO, PAIR, PIN, DISCARD, SUGGEST, PIN, B_RIGHT, FIRST_PIN,
+                 SECOND_PIN, FIRST_PIN, B_RIGHT, FIRST_PIN, CONFIRM, A_UNDO,
+                 SECOND_PIN, CONFIRM, A_UNDO]
     var step = 0
     while window.is_open():
         comptime if replay:
             if step == len(steps):
                 break
             assert_true(frame.semantics.is_valid())
-            if step == 0:
-                external_call["scratchpad_key", NoneType](Int32(ord("q")))
+            if step == 0 or step == 30 or step == 35 or step == 36:
+                var key = ord("q") if step == 0 else (ord("s") if step == 30 else (
+                    ord("1") if step == 35 else ord("2")))
+                external_call["scratchpad_key", NoneType](Int32(key))
             else:
                 external_call["moxi_lifecycle_press", NoneType](Int32(steps[step]))
         window.pump()
@@ -154,7 +192,7 @@ def main() raises:
             if action != IDLE:
                 comptime if replay:
                     start = Int(perf_counter_ns())
-                app.dispatch(action, view.shown, view.generation)
+                app.dispatch(action, view.shown, view.generation, view.pin_revision)
                 # A failed or competing save aborts before the next frame.
                 store.save(app)
                 comptime if replay:
@@ -170,6 +208,11 @@ def main() raises:
             assert_equal(handled, 1)
             print("step", step, "action", steps[step], "submit_us", elapsed // 1000, "exchange_us", app.exchange_ns // 1000)
             check(step, app, view)
+            if step == 30 or step == 33:
+                assert_false(frame.semantics.node_for_id(PIN).enabled)
+            elif step == 38:
+                assert_false(frame.semantics.node_for_id(CONFIRM).enabled)
+                assert_true(frame.semantics.node_for_id(FIRST_PIN).enabled)
             var name = String("step-", step, ".png")
             external_call["moxi_lifecycle_snapshot", NoneType](name.as_c_string_span().ptr(), Int32(0))
             step += 1
@@ -180,6 +223,6 @@ def main() raises:
     renderer.release_resources()
     comptime if replay:
         assert_equal(step, len(steps))
-        print("PASS AppKit sync, review, conflict recovery, local undo and paired private preview")
+        print("PASS AppKit sync, review, conflict recovery, local undo and pinned private previews")
         print("Full renders", view.bitmaps.renders, "shared cache hits", view.bitmaps.hits)
         assert_true(view.bitmaps.hits > 0)
