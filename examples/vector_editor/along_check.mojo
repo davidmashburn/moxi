@@ -1,5 +1,6 @@
 """Measure, place and replay a mixed motif, including translated source marks."""
 from std.time import perf_counter_ns
+from moxi_vector.arrange import Alignment
 from moxi_vector.bezier import BezierPath
 from moxi_vector.gradient import Gradient
 from moxi_vector.ink import InkVertex
@@ -50,6 +51,28 @@ def main() raises:
     assert cold.visible_count() == 0
     cold.redo()
     assert cold.visible_count() == 10
+    # Nine anchors belong to the translated, width-expanded motif as a
+    # unit. The anchor stays on the guide under both scaling and rotation.
+    var box = book.bounds(2)
+    for h in [Alignment.START,Alignment.CENTER,Alignment.END]:
+        for v in [Alignment.START,Alignment.CENTER,Alignment.END]:
+            line.attach(h,v)
+            var x = box.x0 if h == Alignment.START else box.x1 if h == Alignment.END else Float64(25)
+            var y = box.y0 if v == Alignment.START else box.y1 if v == Alignment.END else Float64(45)
+            var t = line.placement(4,5,True,30,0.5)
+            var anchor = t.point(x,y)
+            assert abs(anchor.x-125)+abs(anchor.y-145) < 1e-8
+    var corner = line.stage(book,2,False)
+    assert corner.marks[0].points[0].x == 25+(25-box.x1)
+    assert corner.marks[0].points[0].y == 45+(45-box.y1)
+    var invalid = False
+    try:
+        line.attach(Alignment.START,Alignment.GAPS)
+    except:
+        invalid = True
+    assert invalid and line.x == box.x1 and line.y == box.y1
+    line.attach(Alignment.CENTER,Alignment.CENTER)
+    assert line.x == 25 and line.y == 45
     var ring = Along(book,slots,2)
     var first = ring.placement(0,4,True,0,1)
     var last = ring.placement(3,4,True,0,1)

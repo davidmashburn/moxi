@@ -1,6 +1,8 @@
 """One measured guide and an ordered, rigid motif. Only the copies are saved."""
 from std.math import atan2
 from moxi_vector.studio import Studio, MAX_DOCUMENT_KNOTS, MAX_DRAWING_MARKS, MAX_PATH_KNOTS
+from moxi_vector.arrange import Alignment, span
+from moxi_vector.visibility import InkBounds
 from moxi_vector.guide import PathMeasure
 from moxi_vector.affine import Affine, WidthPolicy
 from transform import selection_bounds, stage_transform, TransformLimits
@@ -30,6 +32,7 @@ def candidates(book: Studio, slots: List[Int]) raises -> List[Int]:
 struct Along(Movable):
     var guide: PathMeasure
     var motif: List[Int]
+    var bounds: InkBounds
     var x: Float64
     var y: Float64
     var cost: Int
@@ -56,14 +59,23 @@ struct Along(Movable):
             else:
                 self.cost += len(mark.points)
         var box = selection_bounds(book,self.motif,TransformLimits(MAX_SELECTION,MAX_SOURCE))
-        self.x = box.x0+(box.x1-box.x0)/2
-        self.y = box.y0+(box.y1-box.y0)/2
+        self.bounds = box
+        self.x = span(box,False).center()
+        self.y = span(box,True).center()
         self.limit = min(MAX_COPIES,MAX_GEOMETRY//self.cost)
         self.limit = min(self.limit,min(MAX_MARKS,MAX_DRAWING_MARKS-len(book.marks))//len(self.motif))
         if knots:
             self.limit = min(self.limit,(MAX_DOCUMENT_KNOTS-book.curve_knots_used)//knots)
         if self.limit < 2:
             raise Error("No room for the motif")
+
+    def attach(mut self, horizontal: Alignment, vertical: Alignment) raises:
+        """Rotate and scale the entire motif around this unrotated bounds point."""
+        for axis in [horizontal,vertical]:
+            if axis != Alignment.START and axis != Alignment.CENTER and axis != Alignment.END:
+                raise Error("Choose an edge or the center")
+        self.x = span(self.bounds,False).anchor(horizontal)
+        self.y = span(self.bounds,True).anchor(vertical)
 
     def placement(self, i: Int, count: Int, turn: Bool, angle: Float64, scale: Float64) raises -> Affine:
         if not 0 <= i < count or not 2 <= count <= self.limit:
