@@ -1,6 +1,7 @@
 """Pixel gradient sampling, sparse traversal and transactional painting."""
 from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
+from moxi.srgb import linear_srgb, srgb_byte
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi.pixel_channel import PixelChannel
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
@@ -114,7 +115,28 @@ def midpoints() raises:
         assert ramp.sample(125 if spread == REPEAT else 175,0) == 0x80808080
 
 
-def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50) raises:
+def light() raises:
+    var gray = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,linear_light=True)
+    assert gray.sample(50,0) == 0xBCBCBC80
+    var first = UInt32(0x05338000)
+    var last = UInt32(0xFF7601F3)
+    var ramp = GradientRamp(0.5,0,100.5,0,first,last,shape=LINEAR,midpoint=25,linear_light=True)
+    var regular = GradientRamp(0.5,0,100.5,0,first,last,shape=LINEAR,midpoint=25)
+    for i in range(101):
+        var t = Float64(i)/50 if i <= 25 else Float64(i+50)/150
+        var expected = regular.sample(i,0) & 255
+        for n in range(1,4):
+            var shift = UInt32(n*8)
+            var a = linear_srgb(first >> shift)
+            var b = linear_srgb(last >> shift)
+            expected |= UInt32(srgb_byte(a*(1-t)+b*t)) << shift
+        assert ramp.sample(i,0) == expected
+    var fade = GradientRamp(0.5,0,100.5,0,first,first | 255,shape=LINEAR,linear_light=True)
+    assert not fade._light
+    assert fade.sample(50,0) == first | 128
+
+
+def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_light: Bool = False) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
     var b = PixelPlane(133,71,16*TILE_BYTES)
     a.begin()
@@ -132,7 +154,7 @@ def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50) raises:
     a.begin(alpha_locked=locked,selection=mask)
     b.begin(alpha_locked=locked,selection=mask)
     var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,
-                            shape=shape,spread=spread,midpoint=midpoint)
+                            shape=shape,spread=spread,midpoint=midpoint,linear_light=linear_light)
     var job = PixelGradient(a,ramp)
     while not job.advance(a,1):
         pass
@@ -202,10 +224,12 @@ def main() raises:
     handles()
     sampling()
     midpoints()
+    light()
     for locked in [False,True]:
         for shape in [LINEAR,RADIAL,BILINEAR,SQUARE,CONE,SWEEP]:
             for spread in [EXTEND,REPEAT,REFLECT]:
                 compare(locked,shape,spread)
                 compare(locked,shape,spread,23)
+                compare(locked,shape,spread,76,True)
     sparse()
     print("Gradient stops, repeats, locks, compound feather, sparse culling, rollback and undo passed")

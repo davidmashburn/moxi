@@ -1,5 +1,7 @@
 """Incremental two-stop gradients on sparse pixel layers."""
 from std.math import atan2, floor, pi, sqrt
+from std.memory import ArcPointer
+from .srgb import LinearSRGB
 from .pixel_lasso import MaskRow
 from .pixel_tiles import PixelPlane, TileBounds, TILE_SIDE
 
@@ -20,7 +22,10 @@ comptime MAX_REGIONS = 65536
 
 
 struct GradientRamp(ImplicitlyCopyable):
-    """Straight encoded sRGB and alpha, sampled at pixel centers.
+    """Straight sRGB and alpha, sampled at pixel centers.
+
+    Colors interpolate in encoded sRGB by default. Linear light changes
+    RGB only. Alpha follows the same midpoint in either mode.
 
     Coordinates are in layer space. For a fade to transparent, give both
     stops the same RGB and make one alpha zero. Reversing swaps the stops.
@@ -31,6 +36,7 @@ struct GradientRamp(ImplicitlyCopyable):
     var radial: Bool
     var _shape: Int
     var spread: Int
+    var _light: Optional[ArcPointer[LinearSRGB]]
     var _midpoint: Float64
     var _x: Float64
     var _y: Float64
@@ -44,7 +50,7 @@ struct GradientRamp(ImplicitlyCopyable):
 
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
                  first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND,
-                 midpoint: Int = 50) raises:
+                 midpoint: Int = 50, linear_light: Bool = False) raises:
         if not 1 <= midpoint <= 99:
             raise Error("Gradient midpoint must be from 1 to 99 percent")
         self._midpoint = Float64(midpoint)/100
@@ -66,6 +72,10 @@ struct GradientRamp(ImplicitlyCopyable):
         self.radial = shape == RADIAL
         self._shape = LINEAR if self.radial else shape
         self.spread = spread
+        # One table shared by ramp copies. Single-color fades need none.
+        self._light = None
+        if linear_light and (first >> 8) != (last >> 8):
+            self._light = Optional(ArcPointer(LinearSRGB()))
 
     def sample(self, x: Int, y: Int) -> UInt32:
         var dx = Float64(x)+0.5-self._x
@@ -108,6 +118,16 @@ struct GradientRamp(ImplicitlyCopyable):
             else:
                 t = 0.5+0.5*(t-self._midpoint)/(1-self._midpoint)
         var color = UInt32(0)
+        if self._light:
+            ref table = self._light.value()[]
+            var alpha = Float64(self.first & 255)
+            color = UInt32(alpha+(Float64(self.last & 255)-alpha)*t+0.5)
+            comptime for channel in range(1,4):
+                var shift = UInt32(channel*8)
+                var a = table.decode(Int((self.first >> shift) & 255))
+                var b = table.decode(Int((self.last >> shift) & 255))
+                color |= UInt32(table.encode(a+(b-a)*t)) << shift
+            return color
         comptime for channel in range(4):
             var shift = UInt32(channel*8)
             var a = Float64((self.first >> shift) & 255)
