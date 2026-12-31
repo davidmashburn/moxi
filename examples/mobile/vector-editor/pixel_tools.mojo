@@ -40,7 +40,8 @@ from moxi.pixel_heal import PixelHeal
 from moxi.pixel_smudge import PixelSmudge
 from moxi_vector.tilt import TiltNib
 from moxi_vector.pixel_guide import PixelGuide
-from moxi_vector.guide_stroke import GuideStroke
+from moxi_vector.guide_stroke import GuideBrush, GuideStroke
+from moxi_vector.selection_trace import SelectionTrace
 from moxi_vector.pixel_symmetry import PixelSymmetry, CONTINUOUS, MAX_SPACING
 from moxi_vector.symmetry import Mirror
 import pixel_mirror as mirrors
@@ -111,6 +112,7 @@ comptime EDGES = SELECT_ALPHA+1
 comptime EXACT = gradients.SPREAD+1
 comptime STROKE_GUIDE = 1332
 comptime CLEAR_GUIDE = STROKE_GUIDE+1
+comptime STROKE_SELECTION = CLEAR_GUIDE+1
 comptime PERSPECTIVE = 1260
 comptime REDRAW = PERSPECTIVE+1
 comptime HEAL = EXACT+1
@@ -457,6 +459,8 @@ struct PixelJob(Movable):
                 return "Applying layer mask…"
             return "Preparing layer mask…" if self.mask.value().snapshot else "Saving layer mask…"
         if self.guided:
+            if self.guided.value().selection:
+                return "Saving stroke…" if self.writer else "Preview · Stroke selection" if self.ready else "Stroking selection…"
             return "Saving stroke…" if self.writer else "Preview · Stroke guide" if self.ready else "Stroking guide…"
         if self.trace:
             return "Selection to path"
@@ -1394,21 +1398,34 @@ struct PixelTools(Movable):
         var v = Float64(h.clamp(value,0,1))
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
-    def guide_controls(self) -> Bool:
-        return (Bool(self.guide) and self.brush_mode() and not self.quick and self.mask_layer < 0
+    def stroke_controls(self) -> Bool:
+        return (self.brush_mode() and not self.quick and self.mask_layer < 0
                 and not self.mirror.expanded and not self.marquee.armed and not self.picking)
 
-    def begin_guide(mut self, mut book: Studio, width: Float32, height: Float32) raises:
+    def guide_controls(self) -> Bool:
+        return Bool(self.guide) and self.stroke_controls()
+
+    def selection_stroke(self) -> Bool:
+        return self.marquee.region.active() and self.stroke_controls()
+
+    def begin_guide(mut self, mut book: Studio, width: Float32, height: Float32, selection: Bool) raises:
         var layer = book.current_layer
         var origin = book.layers[layer].origin
         var brush = PixelBrush.start(self.diameter,(book.color & 0xFFFFFF00) | UInt32(self.alpha),
                                      pencil=self.pencil,hardness=self.hardness,texture=self.mirror.pattern.brush)
         var mode = self.mirror.mode
         var job = PixelJob()
-        job.guided = GuideStroke(self.guide.value()[],brush,origin.x,origin.y,mode,
-                                 self.mirror.rays.cx(mode,width),self.mirror.rays.cy(mode,height),
-                                 self.mirror.rays.tilt(mode),self.spacing,self.mirror.air.settings(),self.mirror.nib.shape)
-        book.begin_pixels(layer,self.marquee.region)
+        var ink = GuideBrush(brush,origin.x,origin.y,mode,
+                             self.mirror.rays.cx(mode,width),self.mirror.rays.cy(mode,height),
+                             self.mirror.rays.tilt(mode),self.spacing,self.mirror.air.settings(),self.mirror.nib.shape)
+        if selection:
+            # Use the selection as the centerline. Clipping to it would lose half the mark.
+            var trace = SelectionTrace(self.marquee.region,Int(ceil(width)),Int(ceil(height)))
+            job.guided = GuideStroke(trace^,ink^)
+            book.begin_pixels(layer)
+        else:
+            job.guided = GuideStroke(self.guide.value()[],ink^)
+            book.begin_pixels(layer,self.marquee.region)
         self.job = OwnedPointer(job^)
 
     def brush_mode(self) -> Bool:
@@ -1426,6 +1443,8 @@ struct PixelTools(Movable):
         h.control_state(SPACING,idle,False)
 
     def split_selection_row(self) -> Bool:
+        if self.selection_stroke():
+            return self.compact_spacing
         return self.compact_mask and self.marquee.region.active() and not self.marquee.armed
 
     def panel_height(self) -> Float32:
@@ -1572,7 +1591,13 @@ struct PixelTools(Movable):
         var tracing = copying and not self.marquee.armed
         var width = (rail-4)/2 if split else Float32(106 if rail >= 530 else 44)
         var path_width = width if split else Float32(86)
-        var extra = (width+4 if copying else 0)+(path_width+4 if tracing else 0)
+        var stroke = self.selection_stroke()
+        var stroke_width = Float32(126)
+        if stroke and split:
+            width = Float32(104 if rail >= 304 else 44)
+            path_width = Float32(72)
+            stroke_width = rail-width-path_width-8
+        var extra = (width+4 if copying else 0)+(path_width+4 if tracing else 0)+(stroke_width+4 if stroke else 0)
         self.marquee.controls(left,bottom-94,rail if split else rail-extra,idle,chrome,panel,paper,accent)
         if copying:
             var y = bottom-194 if split else bottom-94
@@ -1580,7 +1605,10 @@ struct PixelTools(Movable):
                      icons.DUPLICATE if width == 44 else "",h.STYLE_TOOL,panel,paper,14)
             h.control_state(COPY_SELECTION,idle and editable and can_add,False)
             if tracing:
-                h.button(TO_PATH,left+rail-extra+4,y,path_width,44,"To path","",h.STYLE_TOOL,panel,paper,14)
+                if stroke:
+                    h.button(STROKE_SELECTION,left+rail-extra+4,y,stroke_width,44,"Stroke selection","",h.STYLE_TOOL,panel,paper,14)
+                    h.control_state(STROKE_SELECTION,idle and editable,False)
+                h.button(TO_PATH,left+rail-width-4-path_width,y,path_width,44,"To path","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(TO_PATH,idle and editable and can_add,False)
         if self.retouching():
             var span = (rail+4)/Float32(BAND-DODGE)

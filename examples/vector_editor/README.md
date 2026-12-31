@@ -326,6 +326,17 @@ and alpha lock constrain the paint. A guide can have up to 1,024 nodes,
 8,192 flattened points and 1,048,576 pixels of total length. A stroke
 that exceeds the work or memory limit cancels without changing the layer.
 
+To outline a pixel selection, set the brush first. Make a selection and
+choose **Stroke selection** beside **To path**. Preview both sides of
+the edge, then choose **Apply** or **Cancel**. The selection stays active.
+A copied path guide stays available separately.
+
+Ink follows the page pixels with at least half coverage, including holes.
+The brush straddles the edge and respects the layer bounds and alpha lock.
+Use a smaller brush or a simpler selection if the preview hits its limits.
+The outline can have up to 4,096 corners and uses the same total length
+and brush work limits as a copied guide.
+
 To paint inside a vector path, choose **Edit**, tap a node, then choose
 **Path → Select pixels**. In Layers, switch to an existing pixel layer
 with the arrows and close Layers, or choose **+ Pixels**. The selection

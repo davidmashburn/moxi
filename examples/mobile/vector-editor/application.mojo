@@ -1036,7 +1036,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 except error:
                     self.status = String(error)
             elif painting:
-                var tracing_path = self.pixel.job and self.pixel.job.value()[].trace
+                var hide_selection = self.pixel.job and (self.pixel.job.value()[].trace or self.pixel.job.value()[].guided)
                 var edging = self.pixel.job and self.pixel.job.value()[].edges
                 if edging:
                     if self.pixel.job.value()[].ready:
@@ -1046,7 +1046,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                             self.viewport.x1,self.viewport.y1)
                         if not draft.displayed:
                             keep_loading = True
-                elif not tracing_path and self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
+                elif not hide_selection and self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
                         page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
                         self.viewport.x1,self.viewport.y1):
                     keep_loading = True
@@ -1057,7 +1057,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         page.scale,PAPER,CHROME,ACCENT)
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
-                if not edging and not tracing_path:
+                if not edging and not hide_selection:
                     self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
                 if ((self.pixel.choosing_seed and self.pixel.bucket and self.pixel.gradient.kind == gradients.GRADIENT
                         and not self.pixel.marquee.picking_color()) or (self.pixel.job and
@@ -4468,14 +4468,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     except error:
                         self.status = String(error)
                 return
-            if id == pixels.STROKE_GUIDE or id == pixels.CLEAR_GUIDE:
-                if self.pixel.panel and self.pixel.guide_controls():
+            if id == pixels.STROKE_GUIDE or id == pixels.CLEAR_GUIDE or id == pixels.STROKE_SELECTION:
+                var outline = id == pixels.STROKE_SELECTION
+                if self.pixel.panel and (self.pixel.selection_stroke() if outline else self.pixel.guide_controls()):
                     if id == pixels.CLEAR_GUIDE:
                         self.pixel.guide = None
                         self.status = "Moxi Ink"
                     elif self.journal.writable():
                         try:
-                            self.pixel.begin_guide(self.studio,self.page.width,self.page.height)
+                            self.pixel.begin_guide(self.studio,self.page.width,self.page.height,outline)
                             self.status = "Moxi Ink"
                         except error:
                             self.pixel.abort(self.studio)
