@@ -635,6 +635,32 @@ Whole tiles swap by reference. Packed undo and redo reconstruct each
 tile so a duplicate can still use the original bytes. The slowest mean
 pair in the ten RGB runs was 396.4 µs. Tablet timings remain unmeasured.
 
+### Reconstructing eight pixels at a time
+
+With the same strip and build flags, processing eight pixels together
+reduced median undo and redo time by 16–18% for packed color planes.
+The fixed-difference mask still processes four pixels at a time. Neither
+the history payload nor the recovery patch changed size in these tests.
+
+| Varying channels | Commit µs, 4 → 8 pixels | Undo + redo µs, 4 → 8 pixels |
+| --- | ---: | ---: |
+| Red | 194.0 → 180.0 | 131.8 → 111.0 |
+| Red, green | 211.0 → 200.0 | 164.7 → 135.0 |
+| RGB | 231.5 → 211.5 | 205.3 → 172.1 |
+| RGBA (whole tile control) | 75.5 → 75.5 | 5.1 → 5.2 |
+
+These are Apple M4 medians from 30 runs per build. Each round ran the
+four-pixel baseline (`e97cb8a5`), the eight-pixel version and a
+sixteen-pixel trial in separate processes. To build the trial, change
+only `4 if masked else 8` to `4 if masked else 16` in `_components`
+in `src/moxi/pixel_tiles.mojo`. Rotate the starting build every two
+rounds and reverse the order on alternate rounds. The larger
+batch gave similar results (171.1 µs per RGB pair). Individual runs
+overlap. The mean RGB pair time within a run ranged from 196.0 to
+259.9 µs before and 161.2 to 218.8 µs after. Whole tiles still swap
+much faster. This test measures CPU work on a Mac and excludes screen
+updates and input latency.
+
 ## Brush previews between vector layers
 
 The same 24 px dab took 37.5 µs before and 25 µs after the brush began
