@@ -1012,6 +1012,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 except error:
                     self.status = String(error)
             elif painting:
+                var tracing_path = self.pixel.job and self.pixel.job.value()[].trace
                 var edging = self.pixel.job and self.pixel.job.value()[].edges
                 if edging:
                     if self.pixel.job.value()[].ready:
@@ -1021,7 +1022,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                             self.viewport.x1,self.viewport.y1)
                         if not draft.displayed:
                             keep_loading = True
-                elif self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
+                elif not tracing_path and self.journal.status != log.WAITING and self.pixel.marquee.show_mask(
                         page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
                         self.viewport.x1,self.viewport.y1):
                     keep_loading = True
@@ -1032,7 +1033,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         page.scale,PAPER,CHROME,ACCENT)
                 self.pixel.clone.overlay(page.x,page.y,page.scale,
                     self.studio.pixel_target >= 0 and self.pixel.stroke.cloning,PAPER,CHROME)
-                if not edging:
+                if not edging and not tracing_path:
                     self.pixel.marquee.overlay(page.x,page.y,page.scale,PAPER,CHROME)
                 if ((self.pixel.choosing_seed and self.pixel.bucket and self.pixel.gradient.kind == gradients.GRADIENT
                         and not self.pixel.marquee.picking_color()) or (self.pixel.job and
@@ -1584,6 +1585,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient
+                                   or self.pixel.job.value()[].trace
                                    or self.pixel.job.value()[].edges or self.pixel.job.value()[].filters):
                 self.pixel.job.value()[].controls(self.pixel.gradient,left,bottom,rail,style.alpha_locked,
                                                  CHROME,PANEL,PAPER,ACCENT)
@@ -2458,6 +2460,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 h.pop_clip()
         if separate and style.grouped():
             h.end_ink_opacity()
+        if pixels and self.pixel.job and self.pixel.job.value()[].trace:
+            # Match the new layer's stacking position and normal opacity.
+            ref trace = self.pixel.job.value()[].trace.value()
+            if trace.path:
+                draw_path(trace.path.value(),self.page.x,self.page.y,self.page.scale,
+                          self.studio.color,1,True,wire=self.outline_cache)
+                trace.displayed = True
         if filling:
             # Pattern fill creates its own normal layer just above this one.
             ref draft = self.stamps.value()[]
@@ -4449,15 +4458,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.status = String(error)
                     return
             if self.pixel.panel and ((id == pixels.SELECT_ALPHA and self.pixel.marquee.picking_color())
-                    or (id == pixels.EDGES and self.pixel.marquee.region.active() and not self.pixel.marquee.armed)):
+                    or ((id == pixels.EDGES or id == pixels.TO_PATH)
+                        and self.pixel.marquee.region.active() and not self.pixel.marquee.armed)):
+                if id == pixels.TO_PATH and len(self.studio.layers) >= MAX_LAYERS:
+                    return
                 if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
                     try:
                         self.export_job.cancel()
                         self.raster.cancel()
                         self.studio.begin_pixels(self.studio.current_layer)
-                        if id == pixels.EDGES:
+                        if id == pixels.EDGES or id == pixels.TO_PATH:
                             self.pixel.job = OwnedPointer(pixels.PixelJob(self.pixel.marquee.region,
-                                                                         self.page.width,self.page.height))
+                                self.page.width,self.page.height,trace=id == pixels.TO_PATH))
                         else:
                             self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,select_alpha=True))
                         self.status = "Moxi Ink"
@@ -6162,6 +6174,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         if not self.pixel.job.value()[].writer:
                             self.pixel.gradient.change(id,self.studio.color)
                             self.restart_gradient()
+                        return
+                    if self.pixel.job.value()[].trace and id == pixels.APPLY_ADJUST:
+                        if self.pixel.job.value()[].trace.value().publish(self.studio,self.journal):
+                            self.pixel.job = None
+                            self.pixel.close()
+                            self.eraser.selected = False
+                            self.select_result(len(self.studio.marks)-1)
                         return
                     if self.pixel.job.value()[].edges and id == pixels.APPLY_ADJUST:
                         if self.pixel.job.value()[].apply_edges(self.studio,self.pixel.marquee):

@@ -12,6 +12,7 @@ import mixer_tools
 from moxi.pixel_mixer import PixelMixer
 import exposure_tools as exposure
 import mask_tools as masks
+from trace_tools import TracePanel, TO_PATH
 from edge_tools import EdgePanel
 from warp_tools import WARP, PANEL_HEIGHT
 from moxi.pixel_warp import WarpCorners
@@ -232,6 +233,7 @@ struct PixelJob(Movable):
     var extraction: Optional[pixel_wire.SelectionCopy]
     var saved: Optional[SelectionJob]
     var mask: Optional[masks.MaskJob]
+    var trace: Optional[TracePanel]
     var edges: Optional[EdgePanel]
     var search: Optional[ColorSelection]
     var gradient: Optional[PixelGradient]
@@ -261,11 +263,16 @@ struct PixelJob(Movable):
         self.gradient = None
         self.saved = None
         self.mask = None
+        self.trace = None
         self.edges = None
 
-    def __init__(out self, region: PixelMarquee, width: Float32, height: Float32) raises:
+    def __init__(out self, region: PixelMarquee, width: Float32, height: Float32,
+                 trace: Bool = False) raises:
         self = Self()
-        self.edges = EdgePanel(region,width,height)
+        if trace:
+            self.trace = TracePanel(region,width,height)
+        else:
+            self.edges = EdgePanel(region,width,height)
 
     def __init__(out self, book: Studio, ramp: GradientRamp) raises:
         self = Self()
@@ -442,6 +449,8 @@ struct PixelJob(Movable):
             if self.mask.value().transfer:
                 return "Applying layer mask…"
             return "Preparing layer mask…" if self.mask.value().snapshot else "Saving layer mask…"
+        if self.trace:
+            return "Selection to path"
         if self.edges:
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.resample:
@@ -505,6 +514,10 @@ struct PixelJob(Movable):
             self.effect = adjust.PixelAdjustment(plane,adjust.CURVES,0,curves=self.curves.value().spec)
 
     def change(mut self, mut book: Studio, region: PixelMarquee, id: Int32, value: Float32) raises:
+        if self.trace:
+            if self.trace.value().change(id,value):
+                self.ready = False
+            return
         if self.edges:
             if self.edges.value().change(id,value):
                 self.ready = False
@@ -605,8 +618,12 @@ struct PixelJob(Movable):
                     break
             return False
         var plane = book.layers[book.pixel_target].plane
-        for _ in range(MAX_BATCHES*4 if self.edges else MAX_BATCHES):
-            if self.edges:
+        for _ in range(MAX_BATCHES*4 if self.edges or self.trace else MAX_BATCHES):
+            if self.trace:
+                if self.trace.value().advance():
+                    self.ready = True
+                    break
+            elif self.edges:
                 if self.edges.value().advance():
                     self.ready = True
                     break
@@ -665,6 +682,8 @@ struct PixelJob(Movable):
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.filters:
             self.filters.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+        elif self.trace:
+            self.trace.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.edges:
             self.edges.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.gradient:
@@ -714,11 +733,12 @@ struct PixelJob(Movable):
         h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel bake" if bake and not self.ready else "Cancel",
                  "",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)
-        h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Bake effects" if bake else "Apply",
+        h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Bake effects" if bake else "Create path" if self.trace else "Apply",
                  "",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging()
                         and (bake or not self.filters or (not self.filters.value().original
                              and self.filters.value().draft != self.filters.value().initial))
+                        and (not self.trace or self.trace.value().displayed)
                         and (not self.edges or self.edges.value().displayed)
                         and not (self.curves and self.curves.value().dragging),False)
 
@@ -1357,6 +1377,9 @@ struct PixelTools(Movable):
         h.slider(SPACING,left+104,y,width-104,44,"Brush spacing",Float32(self.spacing)/MAX_SPACING,accent,panel)
         h.control_state(SPACING,idle,False)
 
+    def split_selection_row(self) -> Bool:
+        return self.compact_mask and self.marquee.region.active() and not self.marquee.armed
+
     def panel_height(self) -> Float32:
         if self.mirror.pattern.expanded or self.mirror.air.expanded or self.mirror.nib.expanded:
             return Float32(mirrors.HEIGHT)
@@ -1369,6 +1392,7 @@ struct PixelTools(Movable):
         if self.marquee.outlining():
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
+                       +50*Int(self.split_selection_row())
                        +50*Int(self.retouching() or ((self.brush_mode() or self.clone.active) and self.compact_spacing)))
 
     def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
@@ -1485,12 +1509,21 @@ struct PixelTools(Movable):
             h.slider(FEATHER,left+118,bottom-144,rail-258,44,"Feather radius",
                      Float32(radius)/MAX_FEATHER,accent,panel)
             h.control_state(FEATHER,idle,False)
-        var width = Float32(106 if rail >= 530 else 44) if self.marquee.region.active() else Float32(0)
-        self.marquee.controls(left,bottom-94,rail-(width+4 if width else 0),idle,chrome,panel,paper,accent)
-        if width:
-            h.button(COPY_SELECTION,left+rail-width,bottom-94,width,44,"Copy to layer",
+        var split = self.split_selection_row()
+        var copying = self.marquee.region.active()
+        var tracing = copying and not self.marquee.armed
+        var width = (rail-4)/2 if split else Float32(106 if rail >= 530 else 44)
+        var path_width = width if split else Float32(86)
+        var extra = (width+4 if copying else 0)+(path_width+4 if tracing else 0)
+        self.marquee.controls(left,bottom-94,rail if split else rail-extra,idle,chrome,panel,paper,accent)
+        if copying:
+            var y = bottom-194 if split else bottom-94
+            h.button(COPY_SELECTION,left+rail-width,y,width,44,"Copy to layer",
                      icons.DUPLICATE if width == 44 else "",h.STYLE_TOOL,panel,paper,14)
             h.control_state(COPY_SELECTION,idle and editable and can_add,False)
+            if tracing:
+                h.button(TO_PATH,left+rail-extra+4,y,path_width,44,"To path","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(TO_PATH,idle and editable and can_add,False)
         if self.retouching():
             var span = (rail+4)/Float32(BAND-DODGE)
             for tool in range(DODGE,BAND):

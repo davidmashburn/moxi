@@ -286,6 +286,22 @@ result again or combine it with another shape. Only edits to the drawing
 enter undo history. If the result exceeds the mask budget, the original
 selection stays in place.
 
+In **Pixel brush**, choose **To path** to trace a selection with the
+current drawing color. To start from an image’s opacity, choose **By
+color → Select alpha** first. Adjust **Threshold** from 1 to 255 to
+include pixels with at least that much coverage. The default is 128,
+about half selected. At 255 only fully selected pixels remain.
+
+**Create path** adds the preview as a filled path on a new vector layer
+immediately above the pixel layer. Drag a node to reshape it. Undo removes
+the new layer in one step. **Cancel** or Escape leaves the drawing alone.
+The original pixels and selection stay intact either way.
+
+The outline follows pixel edges within the page and keeps holes. It
+doesn’t smooth curves. If the trace needs more than 4,096 nodes or takes
+too much work, try a simpler selection. If no pixels qualify, lower the
+threshold to try again.
+
 The selection stays on the page when you move a layer or switch layers.
 It limits the pixel brush, eraser and flood fill, including fractional
 coverage at the edges. Fill cannot cross unselected pixels. Sampling and
@@ -363,7 +379,7 @@ Duplicates and selection copies keep their own mask. Masks use the same
 tile sizes and 4 MiB limit as selections. The drawing’s pixel budget
 includes masks and past versions retained for Undo.
 
-With a selection active, choose **Copy to layer** beside **Deselect**
+With a selection active, choose **Copy to layer** beside **To path**
 (the overlapping squares on a small screen). The copy appears on top,
 aligned with the source, with the same layer settings. It includes only
 the selected part of the active pixel layer. Soft edges reduce opacity.
