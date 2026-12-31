@@ -1,5 +1,6 @@
 """Incremental preview of a copied path on the current pixel layer."""
 from std.math import ceil
+from moxi.pixel_jitter import BrushJitter
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.pixel_tone import OFF
@@ -29,10 +30,10 @@ struct GuideBrush(Movable):
     def __init__(out self, brush: PixelBrush, origin_x: Int = 0, origin_y: Int = 0,
                  mode: Mirror = Mirror.OFF, cx: Float64 = 0, cy: Float64 = 0, tilt: Int = 0,
                  spacing: Int = CONTINUOUS, air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
-                 budget: Int = MAX_STROKE_WORK) raises:
+                 budget: Int = MAX_STROKE_WORK, jitter: BrushJitter = BrushJitter()) raises:
         if (not -MAX_SIDE <= origin_x <= MAX_SIDE or not -MAX_SIDE <= origin_y <= MAX_SIDE
                 or not (brush.diameter > 0 and brush.diameter <= MAX_DIAMETER) or brush.cloning or brush.tone.kind != OFF
-                or not air.valid() or not shape.valid() or not 0 < budget <= MAX_STROKE_WORK):
+                or not jitter.valid() or not air.valid() or not shape.valid() or not 0 < budget <= MAX_STROKE_WORK):
             raise Error("Invalid guide brush")
         self._x = Float64(origin_x)
         self._y = Float64(origin_y)
@@ -40,10 +41,10 @@ struct GuideBrush(Movable):
         self._tips = None
         self._remaining = budget
         var span = 64
-        if mode != Mirror.OFF or tilt or spacing or air.active() or shape.active():
-            self._tips = PixelSymmetry(brush,mode,cx-self._x,cy-self._y,tilt,spacing,air=air,shape=shape)
+        if mode != Mirror.OFF or tilt or spacing or air.active() or shape.active() or jitter.active():
+            self._tips = PixelSymmetry(brush,mode,cx-self._x,cy-self._y,tilt,spacing,air=air,shape=shape,jitter=jitter)
             # Even at the minimum spacing of one pixel, yield frequently for wide or repeated tips.
-            if spacing or air.active() or shape.active():
+            if spacing or air.active() or shape.active() or jitter.active():
                 var side = Int(ceil(brush.diameter))+4
                 span = max(1,min(span,_TARGET_WORK//(side*side*mode.count())))
         self._span = span
@@ -60,8 +61,8 @@ struct GuideStroke(Movable):
     def __init__(out self, guide: PixelGuide, brush: PixelBrush, origin_x: Int = 0, origin_y: Int = 0,
                  mode: Mirror = Mirror.OFF, cx: Float64 = 0, cy: Float64 = 0, tilt: Int = 0,
                  spacing: Int = CONTINUOUS, air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
-                 budget: Int = MAX_STROKE_WORK) raises:
-        self = Self(guide,GuideBrush(brush,origin_x,origin_y,mode,cx,cy,tilt,spacing,air,shape,budget))
+                 budget: Int = MAX_STROKE_WORK, jitter: BrushJitter = BrushJitter()) raises:
+        self = Self(guide,GuideBrush(brush,origin_x,origin_y,mode,cx,cy,tilt,spacing,air,shape,budget,jitter))
 
     def __init__(out self, guide: PixelGuide, var ink: GuideBrush) raises:
         self._ink = ink^

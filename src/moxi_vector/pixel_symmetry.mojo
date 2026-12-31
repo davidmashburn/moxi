@@ -1,5 +1,6 @@
 """One stabilized, spaced or symmetric pressure gesture on a pixel layer or its mask."""
 from std.math import isfinite, sqrt
+from moxi.pixel_jitter import BrushJitter
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_nib import PixelNib
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
@@ -76,6 +77,7 @@ struct PixelSymmetry(Movable):
     var _air: Airbrush
     var _clock: SprayClock
     var _size: SizePressure
+    var _jitter: BrushJitter
     var _opacity: OpacityPressure
     var _stamping: Bool
     var _lag: Float64
@@ -90,10 +92,10 @@ struct PixelSymmetry(Movable):
                  cy: Float64, tilt: Int = 0, spacing: Int = CONTINUOUS,
                  steady: Int = 0, scale: Float64 = 1, size: SizePressure = SizePressure(),
                  air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
-                 opacity: OpacityPressure = OpacityPressure()) raises:
-        var stamping = air.active() or shape.active() or opacity.active()
+                 opacity: OpacityPressure = OpacityPressure(), jitter: BrushJitter = BrushJitter()) raises:
+        var stamping = air.active() or shape.active() or opacity.active() or jitter.active()
         var plain = spacing == CONTINUOUS and not steady and not size.active() and not stamping
-        if (mode.value < 0 or not opacity.valid() or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
+        if (mode.value < 0 or not jitter.valid() or not opacity.valid() or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
                 or not 0 <= steady <= MAX_STEADY or not (scale > 0 and isfinite(scale))
                 or not CONTINUOUS <= spacing <= MAX_SPACING
                 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
@@ -105,6 +107,7 @@ struct PixelSymmetry(Movable):
         self._last = shape.resolve(TiltNib.fallback())
         self._air = air
         self._clock = SprayClock()
+        self._jitter = jitter
         self._opacity = opacity
         self._stamping = stamping
         self._size = size
@@ -257,7 +260,10 @@ struct PixelSymmetry(Movable):
         var size = self._size.size(pressure)
         if self._stamping:
             var strength = self._opacity.strength(pressure)
-            var a,b = self._tips[0].dab(plane,x,y,size,nib,work,self._air.flow,strength)
+            # Displace the dab only. The next interval still begins on
+            # the unperturbed centerline, independently of input packets.
+            var dx,dy = self._jitter.offset(self._tips[0].diameter)
+            var a,b = self._tips[0].dab(plane,x+dx,y+dy,size,nib,work,self._air.flow,strength)
             for i in range(len(self._images)):
                 var image = self._images[i]
                 var copy = PixelNib(image.vector_x(nib.x,nib.y),image.vector_y(nib.x,nib.y),nib.aspect)
