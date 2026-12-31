@@ -32,12 +32,14 @@ struct Replica(Movable):
             raise Error("Expected a packed RGB color")
         self._doc.map_set(_key(target), any_int(rgb))
 
+    @no_inline
     def color(self, target: Int) raises -> Int:
         var key = _key(target)
         if not self._doc.map_has(key):
             return DEFAULT_RGB
         return self._doc.map_get(key).number
 
+    @no_inline
     def version(self, target: Int) raises -> String:
         # The public map getter exposes only the color. Use the same lookup
         # as ymo's getter to identify the winning item, even after an undo
@@ -60,6 +62,7 @@ struct Replica(Movable):
     def diff(self, peer_vector: List[UInt8]) raises -> List[UInt8]:
         return self._doc.encode_diff(peer_vector)
 
+    @no_inline
     def sync(mut self, mut peer: Self) raises:
         # Capture both offline heads before either receive. Even equal
         # insertion clocks can hide a deletion, so send both delete sets.
@@ -71,6 +74,7 @@ struct Replica(Movable):
     def receive(mut self, update: List[UInt8]) raises:
         self._doc.apply_update(update, "peer")
 
+    @no_inline
     def undo(mut self) raises -> Bool:
         # ymo skips history shadowed by peers. A nonempty stack alone
         # cannot tell the caller whether anything was actually undone.

@@ -32,12 +32,14 @@ struct Editor(Movable):
         self._basis = ""
         self._last_accepted = NO_REQUEST
 
+    @no_inline
     def paint(mut self, wing: Int, rgb: Int, *, agent: Bool = False) raises -> Bool:
         if not self._policy.allow_paint(wing, rgb, agent):
             return False
         self.replica.paint(wing, rgb)
         return True
 
+    @no_inline
     def propose(mut self, wing: Int, rgb: Int) raises -> Int:
         # A scripted swatch depends only on the proposed wing. The host
         # observes it synchronously before handing out the review handle.
@@ -60,6 +62,7 @@ struct Editor(Movable):
     def stale(self) raises -> Bool:
         return self.pending != NO_REQUEST and self.replica.version(self.target) != self._basis
 
+    @no_inline
     def accept(mut self, request: Int, approved: Bool) raises -> Int:
         if request == NO_REQUEST:
             return DENIED
@@ -77,10 +80,12 @@ struct Editor(Movable):
         self._last_accepted = request
         return APPLIED
 
+    @no_inline
     def undo(mut self) raises -> Bool:
         return self._policy.allow_undo() and self.replica.undo()
 
 
+@no_inline
 def exchange(mut a: Editor, mut b: Editor) raises:
     a.replica.sync(b.replica)
     for wing in range(LEFT_WING, RIGHT_WING + 1):

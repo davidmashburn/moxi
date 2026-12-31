@@ -55,6 +55,7 @@ struct Policy(ImplicitlyCopyable):
         ):
             raise Error(String("Cannot register ", name))
 
+    @no_inline
     def _authorize(
         mut self, name: String, caller: Int, arguments: String, confirmed: Bool
     ) -> Bool:
