@@ -3,6 +3,7 @@ from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (PixelEffects, PixelEffect, LayerEffects, MAX_EFFECTS,
                                 NEGATIVE, BRIGHTNESS, EXPOSURE, TEMPERATURE, SATURATION, THRESHOLD)
+from moxi.pixel_mixer import MixRow, PixelMixer
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import TILE_BYTES
@@ -106,6 +107,11 @@ def main() raises:
     assert curves.blue.add(191,27) == 1
     stack.replace(7,PixelEffect(curves,enabled=False))
     stack.replace(2,PixelEffect(levels))
+    var spec = PixelMixer()
+    spec.green = MixRow(-200,200,1)
+    spec.preserve = True
+    stack.replace(1,PixelEffect(spec))
+    stack.replace(4,PixelEffect(spec,enabled=False))
     var tones = LayerEffects(stack)
     var change = pixel_wire.effect_change(2,tones)
     var torn = change.copy()

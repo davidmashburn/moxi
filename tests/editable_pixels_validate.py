@@ -178,7 +178,7 @@ def validate_selections(reader, fixture, folder):
 def validate_effects(reader, fixture, folder, tones=False):
     image, = ET.parse(fixture).iter(SVG+"image")
     # The projection trims the transparent edge. Its RGB stays in the editable source.
-    expected = "00 ed 75 a9 ff" if tones else "00 ed cb a9 ff"
+    expected = "00 a9 75 ed ff" if tones else "00 ed cb a9 ff"
     assert samples(image, 0, 0, 1, 1) == bytes.fromhex(expected)
     opening = b'<metadata id="moxi-drawing-v1">\n'
     closing = b'</metadata>\n'
@@ -188,16 +188,21 @@ def validate_effects(reader, fixture, folder, tones=False):
     assert checksum(data[:-8]) == int.from_bytes(data[-8:], "little")
     table = 64 + 2*16
     if tones:
-        assert struct.unpack_from("<BBI", data, table) == (6, 1, 41)
+        assert struct.unpack_from("<BBI", data, table) == (6, 1, 61)
         first = table + 6 + 27
-        assert data[first:first+2] == bytes([2, 10])
+        assert data[first:first+2] == bytes([3, 10])
         assert data[first+8:first+14] == bytes([0, 255, 100, 0, 255, 0])
         assert data[first+26:first+41] == bytes(
             [11, 2, 0, 255, 2, 0, 255, 3, 0, 52, 117, 255, 130, 255, 0])
+        assert struct.unpack_from("<BB9H", data, first+41) == (
+            13, 1, 200, 200, 300, 200, 300, 200, 300, 200, 200)
         malformed = (
-            ("short-recipes", table+2, struct.pack("<I", 40)),
-            ("long-recipes", table+2, struct.pack("<I", 42)),
+            ("short-recipes", table+2, struct.pack("<I", 60)),
+            ("long-recipes", table+2, struct.pack("<I", 62)),
             ("oversize-recipes", table+2, bytes([255])*4),
+            ("mixer-flag", first+42, bytes([2])),
+            ("mixer-gain", first+43, struct.pack("<H", 401)),
+            ("mixer-projection", first+41, bytes([128+13])),
             ("tone-black", first+8, bytes([255])),
             ("tone-gamma", first+10, bytes(2)),
             ("tone-points", first+33, bytes([18])),

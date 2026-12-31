@@ -2,13 +2,14 @@
 
 Bottom entry first. The high bit of the type hides an entry. The two
 little-endian u16 fields are either original and intended kelvins or a
-biased amount and black level. Levels and Curves carry their own payload
-instead. Only version 5 snapshots use fixed slots and zero padding.
+biased amount and black level. Levels, Curves and Channel Mixer carry
+their own settings instead. Only version 5 snapshots use fixed slots and zero padding.
 """
 from moxi.pixel_effects import (MAX_EFFECTS, PixelEffects, PixelEffect, LayerEffects,
-                                 TEMPERATURE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES)
+                                 TEMPERATURE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES, MIXER)
 from moxi.pixel_temperature import PixelTemperature
 from .tone_recipe import read_levels, write_levels, read_curves, write_curves, MAX_CURVE_BYTES
+from .mixer_recipe import read_mixer, write_mixer
 from .wire import append_unsigned as _put, read_unsigned as _read
 
 comptime HIDDEN = UInt8(128)
@@ -31,6 +32,8 @@ def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = Fa
             write_levels(data,item.levels())
         elif item.kind == CURVES:
             write_curves(data,item.curves())
+        elif item.kind == MIXER:
+            write_mixer(data,item.mixer())
         elif item.kind == TEMPERATURE:
             _put(data,UInt64(item.temperature.original),2)
             _put(data,UInt64(item.temperature.intended),2)
@@ -57,11 +60,13 @@ def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises
         var kind = Int(data[at] & ~HIDDEN)
         var enabled = (data[at] & HIDDEN) == 0
         at += 1
-        if kind == LEVELS or kind == CURVES:
+        if kind == LEVELS or kind == CURVES or kind == MIXER:
             if padded:
                 raise Error("Unexpected tone controls")
             if kind == LEVELS:
                 stack.append(PixelEffect(read_levels(data,at),enabled=enabled))
+            elif kind == MIXER:
+                stack.append(PixelEffect(read_mixer(data,at),enabled=enabled))
             else:
                 stack.append(PixelEffect(read_curves(data,at),enabled=enabled))
             continue

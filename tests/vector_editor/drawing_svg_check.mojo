@@ -13,6 +13,7 @@ from moxi_vector.svg_editable import encode_editable_ink
 from moxi_vector.ink import InkVertex
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
+from moxi.pixel_mixer import MixRow, PixelMixer
 from moxi.pixel_effects import PixelEffects, PixelEffect, LayerEffects, NEGATIVE, TEMPERATURE
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_mask import LayerMask
@@ -586,6 +587,11 @@ def editable_effects() raises:
     curves.blue.smooth = False
     assert curves.blue.drag(0,0,255) and curves.blue.drag(1,255,0)
     controls.append(PixelEffect(curves))
+    var swap = PixelMixer()
+    swap.red = MixRow(0,0,100)
+    swap.blue = MixRow(100,0,0)
+    swap.preserve = True
+    controls.append(PixelEffect(swap))
     book.set_effects(1,LayerEffects(controls),book.revision)
     var tones = encoded(book,1,1)
     var fixture = FileSink("moxi-drawing-tones.svg")
@@ -594,7 +600,7 @@ def editable_effects() raises:
     var restored = decoded(tones,1)
     ref plane = restored.studio.planes[0]
     assert plane.sample(0,0) == 0x123456FF and plane.sample(1,0) == 0xABCDEF00
-    assert plane.effects.recipe() == controls and plane.effects.apply(0x123456FF) == 0xED75A9FF
+    assert plane.effects.recipe() == controls and plane.effects.apply(0x123456FF) == 0xA975EDFF
     assert encoded(restored.studio) == tones
     book.undo()
     assert encoded(book) == text

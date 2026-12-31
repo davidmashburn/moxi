@@ -1,6 +1,6 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
-from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES,
+from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, MIXER, TEMPERATURE, LEVELS, CURVES,
                             STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT)
 from .pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD, cross_channel
 from . import pixel_color
@@ -17,7 +17,6 @@ from .pixel_tiles import PixelPlane, TILE_SIDE
 comptime CLEAR = 4
 comptime BLUR = 8
 comptime SHARPEN = 9
-comptime MIXER = EXPOSURE+1
 comptime COUNT = TEMPERATURE+1
 
 
@@ -121,13 +120,13 @@ struct PixelAdjustment(Movable):
         self.histogram = PixelHistogram()
         if cross_channel(kind):
             return
-        self._curve = List[Int](capacity=768 if _separate_curves(kind) else 256)
-        if per_channel(kind):
-            self._map(levels,curves)
-            return
         if kind == MIXER:
             if not unchanged:
                 self._mix_table = MixerTable(mixer)
+            return
+        self._curve = List[Int](capacity=768 if _separate_curves(kind) else 256)
+        if per_channel(kind):
+            self._map(levels,curves)
             return
         if kind == TEMPERATURE or kind == EXPOSURE or kind == BRIGHTNESS or kind == CONTRAST or kind == NEGATIVE:
             if not unchanged:

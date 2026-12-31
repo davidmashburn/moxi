@@ -1,6 +1,7 @@
 """Whole-layer effect statistics ignore masks and later edits, honoring source alpha."""
 from moxi.pixel_effects import PixelEffect, PixelEffects, NEGATIVE
 from moxi.pixel_levels import PixelLevels, RED, BLUE
+from moxi.pixel_mixer import MixRow, PixelMixer
 from moxi.pixel_tiles import MAX_SIDE
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_mask import LayerMask
@@ -40,6 +41,13 @@ def main() raises:
     var before = EffectInput(book,stack,0)
     assert before.advance(book,2)
     assert before.histogram.weight(RED,32) == 255*255
+    var spec_mix = PixelMixer()
+    spec_mix.red = MixRow(0,0,100)
+    stack.replace(1,PixelEffect(spec_mix))
+    var remixed = EffectInput(book,stack,2)
+    assert remixed.advance(book,2)
+    assert remixed.histogram.weight(RED,127) == 255*255
+    assert remixed.histogram.weight(RED,191) == 128*255
     var stale = EffectInput(book,stack,2)
     assert not stale.advance(book,1)
     book.undo()

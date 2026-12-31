@@ -1,6 +1,7 @@
 """Effects in a history-free drawing with masks, saved selections and empty planes."""
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_mask import LayerMask
+from moxi.pixel_mixer import MixRow, PixelMixer
 from moxi.pixel_curves import PixelCurves, MAX_POINTS
 from moxi.pixel_levels import CHANNELS
 from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE, HUE, GRAYSCALE
@@ -97,4 +98,29 @@ def main() raises:
     assert restored.planes[2].effects == source.planes[2].effects
     assert restored.selections.recall(6).coverage(0,0) == 100
     assert base.manifest(restored) == rich
+    # A mixer alone needs a variable recipe, even when disabled.
+    for enabled in [False,True]:
+        var original = Studio()
+        original.add_pixel_layer(1,1)
+        var mix = PixelMixer()
+        mix.red = MixRow(0,0,100)
+        var items = PixelEffects()
+        items.append(PixelEffect(mix,enabled=enabled))
+        original.set_effects(1,LayerEffects(items),original.revision)
+        var snapshot = base.manifest(original)
+        assert snapshot[1] == WITH_TONES
+        var opened = Studio()
+        var restore = Recovery()
+        restore.apply(opened,encode_archive(Studio(),64,16))
+        opened.pixel_budget = original.pixel_bytes()-1
+        var refused = False
+        try:
+            restore.apply(opened,snapshot.copy())
+        except:
+            refused = True
+        assert refused and not opened.has_pixels()
+        opened.pixel_budget += 1
+        restore.apply(opened,snapshot.copy())
+        assert opened.pixel_bytes() == opened.pixel_budget
+        assert opened.planes[0].effects.recipe() == items and base.manifest(opened) == snapshot
     print("Passed effect snapshots, empty planes, saved selections, masks and exact budget")

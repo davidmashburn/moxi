@@ -6,7 +6,10 @@ from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (LayerEffects, LEVELS, CURVES, EFFECT_BYTES, CONTROL_BYTES,
                                 _ToneControls, _Stored, _Compiled, _Stage, STAGE_BYTES, MAP_BYTES,
-                                HUE, SATURATION, GRAYSCALE, THRESHOLD)
+                                HUE, SATURATION, GRAYSCALE, THRESHOLD, MIXER,
+                                MIXER_CONTROL_BYTES, TRANSFER_BYTES, _MixerControls)
+from moxi.pixel_mixer import MixRow, PixelMixer
+from moxi.srgb import LinearSRGB
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_effects import MAX_EFFECTS, PixelEffects, PixelEffect, EffectTable
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES
@@ -28,7 +31,8 @@ def check_stack(stack: PixelEffects) raises:
         if effect.enabled:
             plane.begin()
             var op = PixelAdjustment(plane,effect.kind,effect.amount,levels=effect.levels(),
-                                     curves=effect.curves(),black=effect.black,temperature=effect.temperature)
+                                     curves=effect.curves(),black=effect.black,mixer=effect.mixer(),
+                                     temperature=effect.temperature)
             assert op.advance(plane,5)
             _ = plane.commit()
     var table = EffectTable(stack)
@@ -175,4 +179,33 @@ def main() raises:
     except:
         failed = True
     assert failed and invalid_data == List[UInt8](length=7,fill=17)
+    assert size_of[_MixerControls]()+32 <= MIXER_CONTROL_BYTES
+    assert size_of[LinearSRGB]()+32+2*256*8+4096 <= TRANSFER_BYTES
+    assert not PixelEffect(MIXER,0).valid()
+    var spec = PixelMixer()
+    var mixers = PixelEffects()
+    mixers.append(PixelEffect(spec))
+    spec.red = MixRow(0,-100,200)
+    spec.blue = MixRow(95,50,-2)
+    spec.preserve = True
+    mixers.append(PixelEffect(spec,enabled=False))
+    assert not EffectTable(mixers).active()
+    assert LayerEffects(mixers).payload_bytes() == EFFECT_BYTES+2*MIXER_CONTROL_BYTES
+    check_stack(mixers)
+    for i in range(2,MAX_EFFECTS):
+        spec.green = MixRow(i,100-i,0)
+        mixers.append(PixelEffect(spec))
+    var compiled = LayerEffects(mixers)
+    assert compiled.has_tones() and compiled.recipe() == mixers
+    assert compiled.payload_bytes() == (EFFECT_BYTES+MAX_EFFECTS*MIXER_CONTROL_BYTES
+                                        +6*STAGE_BYTES+TRANSFER_BYTES)
+    check_stack(mixers)
+    mixed.replace(0,PixelEffect(spec))
+    mixed.replace(3,PixelEffect(PixelMixer()))
+    check_stack(mixed)
+    mixed.move(0,4)
+    check_stack(mixed)
+    var malformed = PixelEffect(spec)
+    malformed.kind = NEGATIVE
+    assert not malformed.valid()
     print("Passed editable layer effects, ordered table fusion and RGBA projection")
