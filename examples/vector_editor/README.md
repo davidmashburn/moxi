@@ -299,6 +299,21 @@ It preserves alpha. Both sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and
 repeat edge pixels at the layer boundary.
 
+Choose **Exposure** for a correction in stops (−10.00 to +10.00 EV).
+With **Black level** at zero, +1 EV doubles the light reaching each
+channel and −1 EV halves it. Use **+0.01** or **−0.01** for fine changes.
+Raising the black level darkens shadows. Lowering it lifts them.
+**Reset** returns both values to zero.
+
+Ink follows the [GIMP exposure controls](https://docs.gimp.org/3.0/en/gimp-filter-exposure.html)
+and [GEGL exposure operation](https://gegl.org/operations/gegl-exposure.html).
+It subtracts the black level in linear light and scales the remaining
+range so that 2 raised to the negative EV maps to white. A black level
+at or above that white point leaves a near-binary result. The preview
+clips to 8-bit sRGB and blends the selection once. **Apply** writes the
+result to the layer, preserving alpha, hidden colors and any separate
+mask. You can undo the edit, but cannot reopen its settings after applying.
+
 Choose **Levels** to set the darkest and lightest input values and their
 output colors. Use **RGB** for a common correction or **Red**, **Green**
 and **Blue** to correct a color cast. Raising **Gamma** above 1.00 lightens

@@ -1,5 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
+from std.math import pow
+from .srgb import linear_srgb, srgb_byte
 from .hsl import adjust_rgb
 from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
@@ -22,7 +24,12 @@ comptime BLUR = 8
 comptime SHARPEN = 9
 comptime LEVELS = SHARPEN+1
 comptime CURVES = LEVELS+1
-comptime COUNT = CURVES+1
+comptime EXPOSURE = CURVES+1
+comptime COUNT = EXPOSURE+1
+comptime STOP = 100
+comptime MAX_EXPOSURE = 10*STOP
+comptime BLACK_SCALE = 1000
+comptime BLACK_LIMIT = BLACK_SCALE//10
 
 
 def per_channel(kind: Int) -> Bool:
@@ -30,6 +37,8 @@ def per_channel(kind: Int) -> Bool:
 
 
 def minimum(kind: Int) -> Int:
+    if kind == EXPOSURE:
+        return -MAX_EXPOSURE
     if kind == HUE:
         return -180
     return -100 if kind == BRIGHTNESS or kind == CONTRAST or kind == SATURATION else 0
@@ -38,6 +47,8 @@ def minimum(kind: Int) -> Int:
 def maximum(kind: Int) -> Int:
     if per_channel(kind):
         return 0
+    if kind == EXPOSURE:
+        return MAX_EXPOSURE
     if kind == BLUR:
         return MAX_RADIUS
     if kind == SHARPEN:
@@ -46,7 +57,7 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
-    if per_channel(kind):
+    if kind == EXPOSURE or per_channel(kind):
         return 0
     if kind == HUE:
         return 60
@@ -73,6 +84,7 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var black: Int
     var levels: PixelLevels
     var histogram: PixelHistogram
     var _identity: Bool
@@ -83,13 +95,18 @@ struct PixelAdjustment(Movable):
     var _row: List[UInt32]
 
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
-                 levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves()) raises:
+                 levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves(),
+                 black: Int = 0) raises:
         if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
+        if not -BLACK_LIMIT <= black <= BLACK_LIMIT or (black and kind != EXPOSURE):
+            raise Error("Invalid exposure black level")
+        self.black = black
         self.kind = kind
         self.amount = amount
         self.levels = levels
-        self._keys = plane.stored_keys()
+        var unchanged = kind == EXPOSURE and not amount and not black
+        self._keys = List[Int]() if unchanged else plane.stored_keys()
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
         self._curve = List[Int](capacity=768 if per_channel(kind) else 256)
@@ -98,6 +115,17 @@ struct PixelAdjustment(Movable):
         self.histogram = PixelHistogram()
         if per_channel(kind):
             self._map(levels,curves)
+            return
+        if kind == EXPOSURE:
+            if unchanged:
+                return
+            # One stop doubles linear light at a zero black point. Build the
+            # transfer once so the tile loop only needs a table lookup.
+            var floor = Float64(black)/BLACK_SCALE
+            var white = pow(Float64(2),-Float64(amount)/STOP)
+            var range_width = max(Float64(0.000001),white-floor)
+            for i in range(256):
+                self._curve.append(srgb_byte((linear_srgb(UInt32(i))-floor)/range_width))
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:

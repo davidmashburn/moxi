@@ -4,6 +4,7 @@ from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
 from selection_tools import SelectionJob, SelectionSlots
+import exposure_tools as exposure
 import mask_tools as masks
 from edge_tools import EdgePanel
 from scale_tools import ScaleSettings
@@ -168,10 +169,12 @@ def adjustment_label(kind: Int) -> String:
             else "Clear" if kind == adjust.CLEAR else "Hue" if kind == adjust.HUE
             else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
-            else "Levels" if kind == adjust.LEVELS else "Curves")
+            else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES else "Exposure")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
+    if effect.kind == adjust.EXPOSURE:
+        return exposure.ev(effect.amount)
     if effect.kind == adjust.BLUR:
         return String(effect.amount," px")
     return String(effect.amount,"°" if effect.kind == adjust.HUE else "" if effect.kind == adjust.THRESHOLD else "%")
@@ -405,15 +408,20 @@ struct PixelJob(Movable):
         var kind = self.effect.value().kind
         var amount: Int
         var spec = self.effect.value().levels
-        if kind == adjust.LEVELS and level_tools.CHANNEL <= Int(id) < level_tools.RESET:
+        var black = 0
+        if kind == adjust.EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
+            amount = self.effect.value().amount
+            black = self.effect.value().black
+            exposure.change(amount,black,id,value)
+        elif kind == adjust.LEVELS and level_tools.CHANNEL <= Int(id) < level_tools.RESET:
             self.level_channel = Int(id)-level_tools.CHANNEL
             return
-        if kind == adjust.LEVELS and (level_tools.RESET <= Int(id) <= level_tools.HIGH
+        elif kind == adjust.LEVELS and (level_tools.RESET <= Int(id) <= level_tools.HIGH
                                       or id == level_tools.STRETCH):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
-        elif id == STRENGTH and kind != adjust.LEVELS:
+        elif id == STRENGTH and kind != adjust.LEVELS and kind != adjust.EXPOSURE:
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
         elif EFFECT <= Int(id) < EFFECT+adjust.COUNT:
@@ -431,7 +439,8 @@ struct PixelJob(Movable):
             spec = levels.PixelLevels()
         else:
             return
-        if kind != adjust.LEVELS and amount == self.effect.value().amount and kind == self.effect.value().kind:
+        if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
+                and kind == self.effect.value().kind):
             return
         # Slider changes always start from the same original samples.
         book.cancel_pixels()
@@ -441,7 +450,7 @@ struct PixelJob(Movable):
         if kind == adjust.LEVELS and self.effect.value().kind == kind:
             self.effect.value().remap(plane,spec)
         else:
-            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec)
+            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black)
 
     def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
                 budget: Int) raises -> Bool:
@@ -521,11 +530,15 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.EXPOSURE:
+            exposure.controls(self.effect.value().amount,self.effect.value().black,not self.writer,
+                              left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.LEVELS:
             level_tools.controls(self.effect.value().levels,self.level_channel,self.effect.value().histogram,
                                  not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
+            comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
             var height = Float32(52+50*rows)

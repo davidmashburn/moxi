@@ -3869,6 +3869,53 @@ def exercise(page, args):
         expect_red((180,240,red,red))
     print("Passed adjustment preview, amount, selection, cancel, alpha lock, clear, history and replay")
 
+    # Exposure operates in linear light. Changing black level must restart
+    # from the unadjusted image, even when the previous preview was clipped.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Layers, layer 2","Lock alpha","Layers, layer 2","Pixel brush","Rectangle")
+    drag(130,180,235,270)
+    click("Adjust","Exposure")
+    expect_red((180,240,32,32),(242,240,32,32))
+    expect(button("Reset")).to_be_disabled()
+    click("+1 EV")
+    expect_red((180,240,47,47),(242,240,32,32))
+    nib_value("Black level",.75)
+    expect(page.get_by_text("Black +0.050",exact=True)).to_be_visible()
+    page.wait_for_function("""() => {
+        const rgb=document.querySelector('canvas').getContext('2d').getImageData(180,240,1,1).data;
+        return rgb[0]===0 && rgb[1]===9 && rgb[2]===163;
+    }""")
+    capture("pixel-exposure")
+    click("Reset")
+    expect_red((180,240,32,32))
+    nib_value("Exposure stops",.525)
+    expect_red((180,240,39,39))
+    page.keyboard.press("Escape")
+    expect_red((180,240,32,32))
+    click("Adjust","Exposure")
+    nib_value("Exposure stops",.45)
+    expect_red((180,240,20,20))
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    click("+0.01")
+    expect(page.get_by_text("−0.99 EV",exact=True)).to_be_visible()
+    click("−0.01","Reset","+1 EV")
+    capture("pixel-exposure-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    expect_red((180,240,47,47),(242,240,32,32))
+    click("Apply")
+    expect(button("Adjust")).to_be_enabled()
+    reload()
+    expect_red((180,240,47,47),(242,240,32,32))
+    click("Undo")
+    expect_red((180,240,32,32))
+    click("Redo")
+    expect_red((180,240,47,47),(242,240,32,32))
+    print("Passed exposure stops, black level, reset, cancellation, selection and replay")
+
     # Combine the Red curve and RGB master before quantizing. The selection
     # stays in page space when switching channels and resizing the panel.
     load(PAIR)

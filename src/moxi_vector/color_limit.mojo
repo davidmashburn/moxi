@@ -1,11 +1,7 @@
 """Match or reduce the pending palette using distances in Oklab."""
 from std.math import pow
+from moxi.srgb import linear_srgb
 from .palette import Palette, MAX_SWATCHES, RGB_BITS
-
-
-def _linear(byte: UInt32) -> Float64:
-    var v = Float64(byte & 255)/255
-    return v/12.92 if v <= 0.04045 else pow((v+0.055)/1.055,Float64(2.4))
 
 
 struct Lab(ImplicitlyCopyable):
@@ -15,9 +11,9 @@ struct Lab(ImplicitlyCopyable):
 
     def __init__(out self, rgb: UInt32):
         # Linear sRGB to Oklab. The sRGB cube has nonnegative cone responses.
-        var r = _linear(rgb >> 24)
-        var g = _linear(rgb >> 16)
-        var b = _linear(rgb >> 8)
+        var r = linear_srgb(rgb >> 24)
+        var g = linear_srgb(rgb >> 16)
+        var b = linear_srgb(rgb >> 8)
         var third = Float64(1)/3
         var l = pow(0.4122214708*r+0.5363325363*g+0.0514459929*b,third)
         var m = pow(0.2119034982*r+0.6806995451*g+0.1073969566*b,third)
