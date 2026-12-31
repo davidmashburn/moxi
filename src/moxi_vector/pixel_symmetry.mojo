@@ -3,6 +3,7 @@ from std.math import isfinite, sqrt
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.pixel_tone import OFF
+from .airbrush import Airbrush, DEFAULT_SPACING, MOTION_ONLY, SprayClock
 from .ink import pressure_response, LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
 from .symmetry import Mirror, BrushImage, MIN_SPOKES, MAX_SPOKES, MAX_TILT
 
@@ -40,12 +41,14 @@ struct PixelSymmetry(Movable):
     """Freeze the transforms on pointer down. Each tip has its own trail.
 
     Pass the pivot and every sample in layer coordinates. All tips use
-    one open transaction, so intersections take maximum coverage and a
-    failed sample rolls back the entire gesture.
+    one open transaction. Intersections take maximum coverage for a normal
+    brush or build up with airbrush flow. Failed samples cancel all tips.
     """
     var _images: List[BrushImage]
     var _tips: List[PixelBrush]
 
+    var _air: Airbrush
+    var _clock: SprayClock
     var _size: SizePressure
     var _lag: Float64
     var _started: Bool
@@ -57,9 +60,10 @@ struct PixelSymmetry(Movable):
 
     def __init__(out self, brush: PixelBrush, mode: Mirror, cx: Float64,
                  cy: Float64, tilt: Int = 0, spacing: Int = CONTINUOUS,
-                 steady: Int = 0, scale: Float64 = 1, size: SizePressure = SizePressure()) raises:
-        var plain = spacing == CONTINUOUS and not steady and not size.active()
-        if (mode.value < 0 or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
+                 steady: Int = 0, scale: Float64 = 1, size: SizePressure = SizePressure(),
+                 air: Airbrush = Airbrush()) raises:
+        var plain = spacing == CONTINUOUS and not steady and not size.active() and not air.active()
+        if (mode.value < 0 or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
                 or not 0 <= steady <= MAX_STEADY or not (scale > 0 and isfinite(scale))
                 or not CONTINUOUS <= spacing <= MAX_SPACING
                 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
@@ -67,10 +71,14 @@ struct PixelSymmetry(Movable):
                 or not (abs(cx) <= 2*MAX_SIDE and abs(cy) <= 2*MAX_SIDE)
                 or brush.cloning or brush.tone.kind != OFF):
             raise Error("Invalid pixel symmetry")
+        self._air = air
+        self._clock = SprayClock()
         self._size = size
         self._lag = min(Float64(MAX_SIDE),Float64(steady)/scale)
         self._started = False
-        self._step = Float64(0) if spacing == CONTINUOUS else max(1.0,brush.diameter*Float64(spacing)/100)
+        # Distance marks keep fast gestures connected even at low rates.
+        var interval = DEFAULT_SPACING if air.active() and spacing == CONTINUOUS else spacing
+        self._step = Float64(0) if interval == CONTINUOUS else max(1.0,brush.diameter*Float64(interval)/100)
         self._next = 0
         self._x = 0
         self._y = 0
@@ -84,7 +92,7 @@ struct PixelSymmetry(Movable):
             self._images.append(mode.image(i,cx,cy,tilt))
 
     def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-             pressure: Float64 = 1, end: Bool = False) raises:
+             pressure: Float64 = 1, end: Bool = False, now: UInt64 = 0) raises:
         """Filter once before spacing, snapping or reflecting. Send end on lift.
 
         Drag a tip behind the pointer at a fixed screen distance. Interpolate
@@ -104,19 +112,33 @@ struct PixelSymmetry(Movable):
             var length = sqrt(dx*dx+dy*dy)
             if length > 0:
                 if length <= self._lag:
+                    self.hold(plane,now)
                     return
                 var t = 1-self._lag/length
                 u = self._x+dx*t
                 v = self._y+dy*t
                 p = self._pressure+(p-self._pressure)*t
-        self._advance(plane,u,v,p)
+        self._advance(plane,u,v,p,now)
         self._x = u
         self._y = v
         self._pressure = p
         self._started = True
+        if end:
+            self._air.rate = MOTION_ONLY
+
+    def needs_frames(self) -> Bool:
+        return self._started and self._air.timed()
+
+    def hold(mut self, mut plane: PixelPlane, now: UInt64) raises:
+        """Deposit due marks at the most recent position, without predicting motion."""
+        if self.needs_frames():
+            var work = 0
+            var count,_,_ = self._clock.advance(now,self._air.rate,hold=True)
+            for _ in range(count):
+                self._emit(plane,self._x,self._y,self._pressure,work)
 
     def _advance(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-                 p: Float64) raises:
+                 p: Float64, now: UInt64) raises:
         var work = 0
         if self._step == 0:
             self._emit(plane,x,y,p,work)
@@ -126,6 +148,7 @@ struct PixelSymmetry(Movable):
         # and never add an extra mark just because a sample arrived.
         if not self._started:
             self._emit(plane,x,y,p,work)
+            self._clock.start(now)
             self._next = self._step
         else:
             var dx = x-self._x
@@ -133,22 +156,34 @@ struct PixelSymmetry(Movable):
             var length = sqrt(dx*dx+dy*dy)
             var limit = _MAX_TIPS//len(self._tips)
             var count = 0
+            var ticks = 0
+            var tick = 0
+            var first: Float64 = 0
+            var stride: Float64 = 0
+            if self._air.timed():
+                ticks,first,stride = self._clock.advance(now,self._air.rate)
             var at = self._next
             # Fractional increments can miss an exact endpoint by a few
             # ulps. Snap only at a subpixel tolerance, never a whole step.
-            while length > 0 and at <= length+1e-8:
-                if count == limit:
+            # Merge time and distance in path order. Applying all timed
+            # marks first changes byte rounding when events are split.
+            while tick < ticks or (length > 0 and at <= length+1e-8):
+                if count+tick == limit:
                     plane.cancel()
                     raise Error("Too many brush marks in one sample")
-                var t = min(1.0,at/length)
+                var t = max(0.0,min(1.0,first+Float64(tick)*stride))
+                if tick < ticks and (length == 0 or t*length <= at):
+                    tick += 1
+                else:
+                    t = max(0.0,min(1.0,at/length))
+                    count += 1
+                    at = self._next+Float64(count)*self._step
                 self._emit(plane,self._x+dx*t,self._y+dy*t,self._pressure+(p-self._pressure)*t,work)
-                count += 1
-                at = self._next+Float64(count)*self._step
             self._next = at-length
 
     def _emit(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
               pressure: Float64, mut work: Int) raises:
-        if self._step > 0:
+        if self._step > 0 and not self._air.active():
             for i in range(len(self._tips)):
                 self._tips[i].lift()
         # Reflect the actual pencil center. Reflecting the raw input at
@@ -156,6 +191,12 @@ struct PixelSymmetry(Movable):
         # Interpolate raw pressure up to the dab before applying the
         # response curve. A subdivision must not change a spaced mark.
         var size = self._size.size(pressure)
+        if self._air.active():
+            var a,b = self._tips[0].spray(plane,x,y,size,self._air.flow,work)
+            for i in range(len(self._images)):
+                var image = self._images[i]
+                _ = self._tips[i+1].spray(plane,image.x(a,b),image.y(a,b),size,self._air.flow,work)
+            return
         var u,v = self._tips[0].draw_budgeted(plane,x,y,size,work)
         for i in range(len(self._images)):
             var m = self._images[i]

@@ -53,13 +53,13 @@ struct PixelBrush(ImplicitlyCopyable):
         _ = self.draw_budgeted(plane,x,y,pressure,work)
 
     def spray(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-              pressure: Float64, flow: Int, mut work: Int) raises:
+              pressure: Float64, flow: Int, mut work: Int) raises -> Tuple[Float64,Float64]:
         """One isolated impression. Higher flow deposits more of the remaining ink."""
         if not 1 <= flow <= MAX_FLOW or self.cloning or self.tone.kind != OFF:
             plane.cancel()
             raise Error("Invalid airbrush tip")
         self.lift()
-        _ = self._draw(plane,x,y,pressure,work,flow)
+        return self._draw(plane,x,y,pressure,work,flow)
 
     def draw_budgeted(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                       pressure: Float64, mut work: Int) raises -> Tuple[Float64,Float64]:
