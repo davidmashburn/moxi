@@ -1,4 +1,4 @@
-# Two artists and a suggested palette in Moxi Ink
+# Drawing together in Moxi Ink
 
 Proposed December 31, 2026. Start with the [Ink drawing workspace](ink-drawing-parity.md), the [shared input model](multi-input-and-collaboration.md) and the [scratchpad trial](collaborative-scratchpad.md). The experiment starts from [Moxi main at e1421f73](https://github.com/davidmashburn/moxi/tree/e1421f73) and [ymo at 6e3be012](https://github.com/davidmashburn/ymo/tree/6e3be012). It needs no uncommitted editor work.
 
@@ -6,22 +6,39 @@ Proposed December 31, 2026. Start with the [Ink drawing workspace](ink-drawing-p
 
 **Give artists a shared drawing and a private place to try changes.**
 Moxi Ink renders the drawing and owns the editing controls. The capability
-bus decides which colors a helper may read and which proposed change the
-artist may accept. A CRDT merges accepted edits between trusted replicas.
+bus checks each request. The host selects the stroke or colors to show a
+helper and binds the artist’s approval to that exact proposal. A CRDT
+merges committed edits between trusted replicas.
 Keep the review, its preview and its pinned alternatives local. An artist
 can accept a color while sharing is paused and decide later what to send.
 
-Start with two fills in a fixed drawing. Let an artist see a replaced
-paint and reapply it. Make the cost of Share visible. The current update
+Start with two people drawing a butterfly. One draws a wing, the other
+a body. Link the pages. Ask a local script to mirror the wing while the
+other artist keeps drawing. Accept it, then Undo. Both pages should
+lose the mirrored wing and keep the other artist’s new stroke.
+
+For simultaneous changes to the same fill, keep the replaced paint
+available to reapply. Make the cost of Share visible. The current update
 can disclose old colors, including ones the artist undid. Offer a fresh
 edition for sharing only the current colors and an editable SVG for
 leaving the collaboration altogether.
 
 The working proof is under `experiments/ink_collab` on
-`feat/ink-collaboration`. Start with `live.md` for two native windows
-on one Mac or `README.md` for a single window with both drawings.
-The assistant is a script. The peer is another local process. The
-experiments use no service or live model and leave the shipping app alone.
+`feat/ink-collaboration`. Start with `duet.md` for freehand drawing in
+one window. For color edits, use `live.md` for two independent processes
+or `README.md` for the paired view with pinned alternatives. All three
+run on one Mac. They use no service or live model and leave the shipping
+app alone.
+
+### What the experiments changed
+
+| Decision | Evidence |
+| --- | --- |
+| [Share finished strokes individually](#a-shared-freehand-layer) | Replacing a layer discarded one artist’s drawing. An ordered array kept both strokes editable. |
+| [Keep a replaced paint available](#when-does-another-artist-see-my-work) | Convergence picked a winning color. Undo could not reliably recover its alternative. |
+| [Check what the helper read](#what-a-click-authorizes) | A peer’s right-wing change invalidated a two-wing palette and left a left-only suggestion usable. |
+| [Separate saving from sharing](#who-can-publish-an-approved-edit) | A stale Ready flag survived a storage failure. Rechecking at publication prevented a send. |
+| [Treat history as sensitive](#what-a-room-can-leave-out) | A reader recovered an undone paint from an outgoing update. A fresh edition omits the old history. |
 
 ## The drawing session
 
@@ -540,8 +557,47 @@ Keep the distinction visible. A filtered update can still reveal which
 wing changed, the writer ID, edit clocks and deletion ranges.
 Earlier frames remain readable. Undo can deliberately restore a previous
 color as a new visible edit. A fresh edition starts a different history.
-Before adopting filtering, check every persisted row, including after
-reopening and forwarding, and refuse unexpected payloads before sending.
+
+### Check every send
+
+Two separate tests put limits on this approach.
+
+- `384dc822` inspected 45 real SQLite outbox entries from two Live
+  editors per room. All 29 filtered entries disclosed only current
+  RGBs, including after restart, forwarding and competing edits. Undo
+  made a previously hidden teal the current value and sent it again.
+  The mixed room still contained its original unfiltered first row.
+- `42609c05` independently checked the map, integrated clocks, winners,
+  deletion ranges and serialized payload. It refused incomplete, stale,
+  unexpected and revealing inputs. For 512 alternating local paints,
+  median encoding rose from 0.393 to 2.243 ms. At 7,286 paints on an
+  already collected document it rose from 29.888 to 133.947 ms. Both
+  encoders produced 65,506 bytes there. The remaining structural data
+  still counts toward the transport limit.
+
+Use a worker for a large document. Coalesce unpublished revisions.
+Before appending the exact checked bytes, recheck the room, artist,
+current revision and permission. On any failure, pause and retain the
+private save. Falling back to the original history would disclose
+the very information the filter refused. Neither trial changed Live’s
+default sender. The combined worker and publication path remains untested.
+
+### How long does Share last?
+
+In `b0d124bb` both Live variants checked the first explicit Share.
+After revocation, the control sent frame 2 and the peer received teal.
+The guarded sender rechecked its grant before appending. Its mailbox
+stayed at frame 1. Reopening the private log recovered teal. Receiving
+another fill and accepting a private proposal still worked. A fresh
+Share sent the result, and the next automatic paint needed no new
+gesture. Restoring permission alone never restarted publication.
+
+Bind the grant to this opening of these two mailboxes, the member,
+session generation and permission revision. Bind outstanding consent to
+the private head as well. Reject a stale confirmation after a local edit,
+Pause, a permission change, reopening or changing rooms. This assumes
+serialized host callbacks. Revocation during an in-flight write still
+needs a defined ordering.
 
 ## A shared freehand layer
 
@@ -565,3 +621,58 @@ The trial recovers pressure only for its fixed linear brush. It promises
 no general reconstruction of raw stylus data. Test arbitrary reshaping
 separately before replicating edits to existing points. The color
 filter above has no demonstrated effect on stroke payloads.
+
+### What a stroke means
+
+[Y.Array](https://docs.yjs.dev/api/shared-types/y.array) can carry
+binary values. Store a stroke as one immutable mark frame. A helper
+that mirrors a stroke needs to know *which* mark the artist chose.
+A peer can insert an earlier item and change the stroke’s index.
+Use a [relative position](https://docs.yjs.dev/api/relative-positions)
+to locate the item and keep its writer and clock with the proposal.
+Recheck the original item on acceptance. A neighboring item at the
+same position or an identical redraw cannot inherit the earlier approval.
+
+Keep the rendered stroke separate from the input trace.
+[InkML](https://www.w3.org/TR/InkML/) distinguishes pen position,
+force and time. Moxi’s freehand archive stores position and width for
+each vertex. Many combinations of pressure, speed and brush settings
+can produce the same width. Preserve the original samples separately
+if replaying a different brush becomes a requirement.
+[Predicted events](https://www.w3.org/TR/pointerevents3/#predicted-events)
+are guesses about future input. A browser port should draw those
+temporarily and replace them with observed points before committing.
+
+
+### A reader outside Moxi
+
+In `4cf70ba3`, Yjs 13.6.33 decoded both arrival orders, Undo, Redo and
+late duplicates. A JavaScript writer appended a dot with fractional width
+and a signed zero coordinate. A fresh ymo replica received the delta twice
+and an older Undo. Ink recovered three editable marks. The 88-, 64- and
+40-byte native frames matched exactly. A local point edit worked in
+Studio. Sharing point edits remains an open design question.
+
+### A window two artists can use
+
+`285208cc` runs two independent replicas in one AppKit window. During
+the replay B added a dot while A considered a coral wing. Both saw the
+dot. Only A saw the preview. Once A accepted it the pages matched.
+Undo removed the reflection from both and kept the dot. Removing the
+source and replacing it with an identical mark invalidated the proposal
+in the model test.
+
+Seventeen long gestures added 34,782 line segments across the two pages,
+beyond the native 32,768-line budget. Above 8,192 committed vertices on
+a page, render its committed marks to a double-resolution bitmap and
+keep the moving pen and previews separate. The original 19 screenshots
+were byte-identical with this fallback enabled. Sampling the final
+segment on both dense pages confirmed the committed color on both, the
+preview on A alone and a clear paper after Undo.
+
+`df92014a` uses Ink’s editable SVG writer on one artist’s committed
+marks. A whole-file comparison matched a clean Studio. Another artist’s
+unlinked work, a pending preview and an undone stroke changed none of
+the bytes. The one- and three-mark files reopened with fresh history.
+Editing and undoing one point per mark preserved the original geometry.
+A saved drawing can start a new project. It cannot resume the room.
