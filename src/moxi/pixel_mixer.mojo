@@ -62,6 +62,51 @@ struct PixelMixer(ImplicitlyCopyable, Equatable):
         return True
 
 
+struct _Factors(ImplicitlyCopyable):
+    var red: Float64
+    var green: Float64
+    var blue: Float64
+
+    def __init__(out self, row: MixRow, preserve: Bool):
+        var divisor = Float64(row.divisor(preserve))
+        self.red = Float64(row.red)/divisor
+        self.green = Float64(row.green)/divisor
+        self.blue = Float64(row.blue)/divisor
+
+    def output(self, light: LinearSRGB, r: Float64, g: Float64, b: Float64) -> UInt32:
+        return _encode(light,self.red*r+self.green*g+self.blue*b)
+
+
+def _encode(light: LinearSRGB, y: Float64) -> UInt32:
+    # With preserve enabled the absolute factors can sum to 600.
+    # Allow for rounding in the three products and two additions
+    # at an exact half-byte tie (less than 4e-9 of a byte).
+    return UInt32(light.encode(y+1e-12))
+
+
+struct MixerMatrix(ImplicitlyCopyable):
+    """Nine factors per retained mixer. Share the transfer ramp across a stack."""
+    var _red: _Factors
+    var _green: _Factors
+    var _blue: _Factors
+
+    def __init__(out self, spec: PixelMixer) raises:
+        if not spec.valid():
+            raise Error("Invalid channel gain")
+        self._red = _Factors(spec.red,spec.preserve)
+        self._green = _Factors(spec.green,spec.preserve)
+        self._blue = _Factors(spec.blue,spec.preserve)
+
+    def apply(self, light: LinearSRGB, original: UInt32) -> UInt32:
+        if not (original & 255):
+            return original
+        var r = light.decode(Int(original >> 24))
+        var g = light.decode(Int((original >> 16) & 255))
+        var b = light.decode(Int((original >> 8) & 255))
+        return ((self._red.output(light,r,g,b) << 24) | (self._green.output(light,r,g,b) << 16)
+                | (self._blue.output(light,r,g,b) << 8) | (original & 255))
+
+
 struct MixerTable(Movable):
     """Nine weighted input ramps, prepared once for each preview."""
     var _light: LinearSRGB
@@ -88,8 +133,5 @@ struct MixerTable(Movable):
         comptime for c in range(3):
             comptime base = c*3*256
             var y = self._terms[base+r]+self._terms[base+g]+self._terms[base+b]
-            # With preserve enabled the absolute factors can sum to 600.
-            # Allow for rounding in the three products and two additions
-            # at an exact half-byte tie (less than 4e-9 of a byte).
-            color |= UInt32(self._light.encode(y+1e-12)) << UInt32(24-8*c)
+            color |= _encode(self._light,y) << UInt32(24-8*c)
         return color
