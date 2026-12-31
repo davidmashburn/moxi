@@ -4,6 +4,7 @@ from moxi_vector.pixel_symmetry import MAX_STEADY, SizePressure
 from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE
 from moxi_vector.symmetry import Mirror
 import spokes
+import texture_panel as texture
 
 
 comptime OPEN = 1070
@@ -34,15 +35,18 @@ struct PixelMirror(ImplicitlyCopyable):
     var expanded: Bool
     var steady: Int
     var size: SizePressure
+    var pattern: texture.TexturePanel
 
     def __init__(out self):
         self.mode = Mirror.OFF
         self.rays = spokes.Spokes()
         self.steady = 0
         self.size = SizePressure()
+        self.pattern = texture.TexturePanel()
         self.expanded = False
 
     def close(mut self):
+        self.pattern.expanded = False
         self.expanded = False
         self.rays.picking = False
 
@@ -54,6 +58,11 @@ struct PixelMirror(ImplicitlyCopyable):
             return False
         if Int(id) == DONE:
             self.close()
+        elif self.pattern.expanded:
+            return self.pattern.action(Int(id),x)
+        elif id == texture.OPEN:
+            self.rays.picking = False
+            self.pattern.expanded = True
         elif SOFT <= Int(id) <= FIRM:
             self.size.midpoint = _midpoint(Int(id))
         elif id == MINIMUM:
@@ -72,7 +81,7 @@ struct PixelMirror(ImplicitlyCopyable):
 
     def button(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active()
+        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active() or self.pattern.brush.active()
         var name = label(self.mode) if self.mode != Mirror.OFF else String("Steady" if self.steady else "Stroke")
         h.button(OPEN,left,y,width,44,name^,"",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
@@ -80,6 +89,9 @@ struct PixelMirror(ImplicitlyCopyable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, compact: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        if self.pattern.expanded:
+            self.pattern.controls(left,bottom,rail,Int32(DONE),idle,chrome,panel,paper,accent)
+            return
         var row = bottom-194
         var top = row-50 if compact else row
         var span = rail if compact else (rail-12)/2
@@ -98,9 +110,13 @@ struct PixelMirror(ImplicitlyCopyable):
         h.control_state(MINIMUM,idle,False)
         var value = String("Steady ",self.steady," pt") if self.steady else String("Steady off")
         h.text(7,left,bottom-144,104,44,value^,14,color=paper)
-        h.slider(Int32(STEADY),left+104,bottom-144,rail-104,44,"Stroke stabilization",
+        h.slider(Int32(STEADY),left+104,bottom-144,rail-188,44,"Stroke stabilization",
                  Float32(self.steady)/MAX_STEADY,accent,panel)
         h.control_state(Int32(STEADY),idle,False)
+        var textured = self.pattern.brush.active()
+        h.button(texture.OPEN,left+rail-80,bottom-144,80,44,"Texture","",h.STYLE_TOOL,
+                 accent if textured else panel,chrome if textured else paper,14)
+        h.control_state(texture.OPEN,idle,textured)
         var y = bottom-94
         var cell = (rail+4)/5
         for i in range(Mirror.BOTH.value+1):

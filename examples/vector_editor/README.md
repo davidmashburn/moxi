@@ -40,6 +40,14 @@ the marks. Pen pressure changes their size while the distance stays fixed.
 The pencil, brush, eraser and mask share this setting. Mirrored copies stay
 in step and overlapping marks take the strongest coverage in one stroke.
 
+Choose **Pixel brush → Stroke → Texture** for **Grain**, a woven fabric
+(**Weave**), or staggered **Dots**. Raise **Depth** to let more of the
+underlying color show through. At 0% the stroke is solid. Use **Scale**
+to set the size of each texture sample from 1 to 8 layer pixels. The pattern follows the layer, so
+separate strokes line up even when you zoom or move the layer. Mirrored
+tips sample the same pattern at their own positions. The pencil, eraser
+and mask brush share the texture. Choose **Solid** to turn it off.
+
 Open **Pixel brush → Stroke** and raise **Steady** to smooth out small
 wobbles. The tip trails your pointer by up to 32 screen points at any
 zoom. Lift to finish at the pointer. Spaced brushes still leave their

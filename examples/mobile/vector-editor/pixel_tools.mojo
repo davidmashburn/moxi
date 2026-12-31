@@ -32,6 +32,7 @@ from moxi.pixel_smudge import PixelSmudge
 from moxi_vector.pixel_symmetry import PixelSymmetry, CONTINUOUS, MAX_SPACING
 from moxi_vector.symmetry import Mirror
 import pixel_mirror as mirrors
+import texture_panel
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import MAX_SIDE, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
@@ -601,6 +602,7 @@ struct PixelJob(Movable):
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
+            comptime assert EFFECT+adjust.COUNT <= texture_panel.OPEN
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
@@ -1172,6 +1174,8 @@ struct PixelTools(Movable):
         h.control_state(SPACING,idle,False)
 
     def panel_height(self) -> Float32:
+        if self.mirror.pattern.expanded:
+            return Float32(mirrors.HEIGHT)
         if self.mirror.expanded:
             return Float32(mirrors.HEIGHT+50*Int(self.compact_spacing))
         if self.mask_layer >= 0:
@@ -1384,6 +1388,7 @@ struct PixelTools(Movable):
         return True
 
     def start_tips(mut self, book: Studio, width: Float32, height: Float32, scale: Float32) raises:
+        self.stroke.texture = self.mirror.pattern.brush
         if self.mirroring():
             var origin = book.layers[book.pixel_target].origin
             var mode = self.mirror.mode
