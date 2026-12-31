@@ -542,3 +542,61 @@ Run `mojo build -j 2 -O3 -D ASSERT=all -I src examples/vector_editor/pixel_check
 | Undo and redo pair, average of 100 | 8.92 | 8.84–9.24 |
 
 These measurements exercise the core in isolation. They do not measure resident memory, document I/O, rendering or pen latency on iPad.
+
+## Brush previews between vector layers
+
+The same 24 px dab took 37.5 µs before and 25 µs after the brush began
+visiting only covered cells in a tile row, on a sparse layer between a
+million one-point marks. The dense masked case went from 65 to 49 µs.
+These are median elapsed times from beginning an edit through handing a tile
+to a test sink. They exclude drawing the vectors, GPU uploads, display
+scheduling, device input and disk I/O. They cannot predict iPad pen latency.
+
+| Pixel layer | Total marks | Before p50 / p95 / p99 (µs) | After p50 / p95 / p99 (µs) | Replay before / after (ms) | Peak RSS after (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sparse | 256 | 37 / 39.5 / 51 | 23 / 24.5 / 34 | 7.960 / 7.746 | 26.6 |
+| Sparse | 1,000,000 | 37.5 / 42.5 / 55.5 | 25 / 26 / 29 | 8.392 / 7.886 | 143.5 |
+| Dense | 1,000,000 | 65 / 76 / 89.5 | 49 / 57.5 / 67.5 | 17.307 / 17.029 | 176.9 |
+
+Measured on an Apple M4 with 32 GiB, macOS 27.3 and Mojo 1.1.0.
+Each timing is the median across ten processes per revision, alternating
+which binary ran first. Each process measures 512 dabs and reports
+nearest-rank percentiles. RSS comes from one separate `/usr/bin/time -l`
+run per case. It includes the test's seed layer, verification copies,
+history, patch buffers and vector reconstruction.
+
+Half of the marks sit below the pixel layer and half above it. The sparse
+layer starts empty with 1,048,576 pixels per side. The dense layer starts
+with a 3072 × 3072 opaque gradient, a mask with fractional coverage on a
+quarter of its tiles, and live Negative and Exposure effects. Each dab
+uses a new tile, a 32 px tip, 75% pressure and 75% hardness. The test
+checks the damage rectangle and reads the center pixel. Preview, Undo and
+Redo each deliver one 64 × 64 RGBA tile. Commit sends none. That amounts
+to 24 MiB of tile data offered to the sink across each run.
+
+The two revisions matched on these counts and the preview checksums.
+Both sparse cases retained 8 MiB of pixel payload after the edits and
+produced 339,456 bytes of recovery patches. The dense case grew from
+40,994,048 to 42,036,520 bytes and produced 631,902 bytes of patches.
+Replay includes copying and decoding the patches from memory into a
+freshly seeded drawing. Rebuilding the vector layers and comparing every
+stored pixel against the edited layer happen outside the replay timer.
+
+To reproduce, build the baseline at `610d2d25` and the optimized version
+at `4f9c8fc1` in their respective source trees, with separate output
+paths. Then use the comparison script from a checkout containing it.
+
+```sh
+mojo build -j 2 -O3 -D ASSERT=all -I src -I examples/mobile/vector-editor \
+  tests/vector_editor/mixed_pixels_check.mojo -o /tmp/mixed-before
+# Run in the optimized tree
+mojo build -j 2 -O3 -D ASSERT=all -I src -I examples/mobile/vector-editor \
+  tests/vector_editor/mixed_pixels_check.mojo -o /tmp/mixed-after
+python3 scripts/bench_mixed_pixels.py /tmp/mixed-after --before /tmp/mixed-before --runs 10
+/usr/bin/time -l /tmp/mixed-after --million >/dev/null
+```
+
+Omit `--before` for a single build. The script also reports encoding,
+commit, undo and redo percentiles and rejects mismatched sample counts,
+sizes or checksums. For a quick correctness check, run the binary without
+arguments.
