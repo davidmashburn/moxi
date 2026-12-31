@@ -40,6 +40,27 @@ struct SizePressure(ImplicitlyCopyable):
         return base+(1-base)*pressure_response(pressure,self.midpoint)
 
 
+struct OpacityPressure(ImplicitlyCopyable):
+    """Linear pen response, independent of the pressure curve for size."""
+    var minimum: Int
+
+    def __init__(out self, minimum: Int = 100):
+        self.minimum = minimum
+
+    def valid(self) -> Bool:
+        return 0 <= self.minimum <= 100
+
+    def active(self) -> Bool:
+        return self.minimum != 100
+
+    def strength(self, pressure: Float64) -> UInt8:
+        # Keep half-step rounding stable when one pressure ramp is split
+        # into different numbers of input packets.
+        var p = max(0.0,min(1.0,pressure))
+        var percent = Float64(self.minimum)+Float64(100-self.minimum)*p
+        return UInt8(Int(percent*255/100+0.5+1e-9))
+
+
 struct PixelSymmetry(Movable):
     """Freeze the transforms on pointer down. Each tip has its own trail.
 
@@ -55,6 +76,8 @@ struct PixelSymmetry(Movable):
     var _air: Airbrush
     var _clock: SprayClock
     var _size: SizePressure
+    var _opacity: OpacityPressure
+    var _stamping: Bool
     var _lag: Float64
     var _started: Bool
     var _step: Float64
@@ -66,9 +89,11 @@ struct PixelSymmetry(Movable):
     def __init__(out self, brush: PixelBrush, mode: Mirror, cx: Float64,
                  cy: Float64, tilt: Int = 0, spacing: Int = CONTINUOUS,
                  steady: Int = 0, scale: Float64 = 1, size: SizePressure = SizePressure(),
-                 air: Airbrush = Airbrush(), shape: NibSettings = NibSettings()) raises:
-        var plain = spacing == CONTINUOUS and not steady and not size.active() and not air.active() and not shape.active()
-        if (mode.value < 0 or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
+                 air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
+                 opacity: OpacityPressure = OpacityPressure()) raises:
+        var stamping = air.active() or shape.active() or opacity.active()
+        var plain = spacing == CONTINUOUS and not steady and not size.active() and not stamping
+        if (mode.value < 0 or not opacity.valid() or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
                 or not 0 <= steady <= MAX_STEADY or not (scale > 0 and isfinite(scale))
                 or not CONTINUOUS <= spacing <= MAX_SPACING
                 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
@@ -80,11 +105,13 @@ struct PixelSymmetry(Movable):
         self._last = shape.resolve(TiltNib.fallback())
         self._air = air
         self._clock = SprayClock()
+        self._opacity = opacity
+        self._stamping = stamping
         self._size = size
         self._lag = min(Float64(MAX_SIDE),Float64(steady)/scale)
         self._started = False
         # Distance marks keep fast gestures connected even at low rates.
-        var interval = DEFAULT_SPACING if (air.active() or shape.active()) and spacing == CONTINUOUS else spacing
+        var interval = DEFAULT_SPACING if stamping and spacing == CONTINUOUS else spacing
         self._step = Float64(0) if interval == CONTINUOUS else max(1.0,brush.diameter*Float64(interval)/100)
         self._next = 0
         self._x = 0
@@ -160,7 +187,7 @@ struct PixelSymmetry(Movable):
             self._emit(plane,x,y,p,nib,work)
             return
         # Space marks in layer pixels along the unsnapped path. Pressure
-        # changes the radius only. Carry the unused interval around corners
+        # never changes spacing. Carry the unused interval around corners
         # and never add an extra mark just because a sample arrived.
         if not self._started:
             self._emit(plane,x,y,p,nib,work)
@@ -200,7 +227,7 @@ struct PixelSymmetry(Movable):
 
     def _emit(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
               pressure: Float64, nib: PixelNib, mut work: Int) raises:
-        if self._step > 0 and not self._air.active() and not self._shape.active():
+        if self._step > 0 and not self._stamping:
             for i in range(len(self._tips)):
                 self._tips[i].lift()
         # Reflect the actual pencil center. Reflecting the raw input at
@@ -208,12 +235,13 @@ struct PixelSymmetry(Movable):
         # Interpolate raw pressure up to the dab before applying the
         # response curve. A subdivision must not change a spaced mark.
         var size = self._size.size(pressure)
-        if self._air.active() or self._shape.active():
-            var a,b = self._tips[0].dab(plane,x,y,size,nib,work,self._air.flow)
+        if self._stamping:
+            var strength = self._opacity.strength(pressure)
+            var a,b = self._tips[0].dab(plane,x,y,size,nib,work,self._air.flow,strength)
             for i in range(len(self._images)):
                 var image = self._images[i]
                 var copy = PixelNib(image.vector_x(nib.x,nib.y),image.vector_y(nib.x,nib.y),nib.aspect)
-                _ = self._tips[i+1].dab(plane,image.x(a,b),image.y(a,b),size,copy,work,self._air.flow)
+                _ = self._tips[i+1].dab(plane,image.x(a,b),image.y(a,b),size,copy,work,self._air.flow,strength)
             return
         var u,v = self._tips[0].draw_budgeted(plane,x,y,size,work)
         for i in range(len(self._images)):

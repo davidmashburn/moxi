@@ -6,7 +6,8 @@ from moxi.pixel_mask import LayerMask
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.symmetry import Mirror, MAX_SPOKES
-from moxi_vector.pixel_symmetry import PixelSymmetry, SizePressure
+from moxi_vector.pixel_symmetry import PixelSymmetry, SizePressure, OpacityPressure
+from moxi_vector.airbrush import Airbrush
 from moxi_vector.ink import SOFT_PRESSURE, FIRM_PRESSURE, LINEAR_PRESSURE
 
 
@@ -383,8 +384,87 @@ def textured_tips() raises:
         assert not plane.sample(65,1)
         plane.cancel()
 
+    # A stabilized, textured pressure ramp finishes at the true lift.
+    for steps in [1,4,32]:
+        var pen = PixelSymmetry(pencil,Mirror.OFF,0,0,steady=4,opacity=OpacityPressure(0))
+        plane.begin()
+        for i in range(steps+1):
+            var p = Float64(i)/Float64(steps)
+            pen.draw(plane,4.5+32*p,9.5,p,end=i == steps)
+        for i in range(33):
+            var strength = UInt8((255*i+16)//32)
+            assert (plane.sample(4+i,9) & 255) == UInt32(grain.apply(4+i,9,strength))
+        plane.cancel()
+
+
+def opacity_response() raises:
+    var opacity = OpacityPressure(0)
+    assert not OpacityPressure().active() and OpacityPressure().strength(0) == 255
+    assert opacity.strength(0) == 0 and opacity.strength(0.5) == 128 and opacity.strength(1) == 255
+    assert OpacityPressure(40).strength(0.5) == 179
+    var ink = PixelBrush.start(1,255,pencil=True)
+    for invalid in [-1,101]:
+        var failed = False
+        try:
+            _ = PixelSymmetry(ink,Mirror.OFF,0,0,opacity=OpacityPressure(invalid))
+        except:
+            failed = True
+        assert failed
+
+    # All 121 evenly spaced marks get the same alpha, independent of
+    # pressure packet boundaries, size curve and a mirror across x=128.
+    for steps in [1,3,8,24,120]:
+        var plane = PixelPlane(256,8,12*TILE_BYTES)
+        var pen = PixelSymmetry(ink,Mirror.X,128,0,size=SizePressure(FIRM_PRESSURE,100),
+                                opacity=opacity)
+        plane.begin()
+        for i in range(steps+1):
+            var p = Float64(i)/Float64(steps)
+            pen.draw(plane,3.5+120*p,3.5,p,end=i == steps)
+        for i in range(121):
+            var expected = UInt32((255*i+60)//120)
+            assert plane.sample(3+i,3) == expected and plane.sample(252-i,3) == expected
+        assert plane.commit() and plane.undo() and not plane.tile_count()
+        assert plane.redo() and plane.sample(63,3) == 128
+
+    var mask = PixelPlane(128,8,8*TILE_BYTES)
+    mask.install_mask(LayerMask(ChannelRef(PixelChannel(128,8,True))))
+    mask.begin(selection=PixelMarquee(63.5,0,100,8,False,False))
+    mask.begin_mask(False)
+    var tips = PixelSymmetry(ink,Mirror.OFF,0,0,opacity=opacity)
+    tips.draw(mask,63.5,2.5,0.5)
+    tips.draw(mask,64.5,2.5,0.5)
+    var stroke = mask.seal_mask()
+    assert stroke.coverage(63,2,0) == 64 and stroke.coverage(64,2,0) == 128
+    mask.cancel()
+
+    mask.begin()
+    tips = PixelSymmetry(ink,Mirror.OFF,0,0,opacity=opacity)
+    tips.draw(mask,63.5,2.5,0.5)
+    assert mask.sample(63,2) == 128
+    var cancelled = False
+    try:
+        tips.draw(mask,6000,2.5,0)
+    except:
+        cancelled = True
+    assert cancelled and not mask.tile_count()
+
+    # Held spray builds up from the last pressure. No-pressure marks
+    # spend no coverage even when many clock ticks are due.
+    var air = PixelSymmetry(ink,Mirror.OFF,0,0,air=Airbrush(128,10),opacity=opacity)
+    mask.begin()
+    air.draw(mask,63.5,2.5,0,now=1)
+    air.hold(mask,400_000_001)
+    assert not mask.tile_count()
+    air.draw(mask,64.5,2.5,0.5,now=400_000_001)
+    assert mask.sample(64,2) == 64
+    air.hold(mask,500_000_001)
+    assert mask.sample(64,2) == 112
+    mask.cancel()
+
 
 def main() raises:
+    opacity_response()
     textured_tips()
     size_response()
     steady()
@@ -396,4 +476,4 @@ def main() raises:
     pressure()
     mask()
     refusals()
-    print("Pixel symmetry passed textures, pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
+    print("Pixel symmetry passed opacity, textures, pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")

@@ -2,7 +2,7 @@
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.airbrush import Airbrush, SprayClock, MOTION_ONLY
-from moxi_vector.pixel_symmetry import PixelSymmetry
+from moxi_vector.pixel_symmetry import OpacityPressure, PixelSymmetry
 from moxi_vector.symmetry import Mirror
 
 
@@ -75,10 +75,10 @@ def frames() raises:
         plane.cancel()
 
 
-def ramp(split: Bool) raises -> PixelPlane:
+def ramp(split: Bool, minimum: Int) raises -> PixelPlane:
     var plane = PixelPlane(80,32,8*TILE_BYTES)
     var brush = PixelBrush.start(16,0x8899AAFF,hardness=34)
-    var tips = PixelSymmetry(brush,Mirror.OFF,0,0,air=Airbrush(43,20))
+    var tips = PixelSymmetry(brush,Mirror.OFF,0,0,air=Airbrush(43,20),opacity=OpacityPressure(minimum))
     plane.begin()
     tips.draw(plane,8,16,0.25)
     if split:
@@ -117,10 +117,11 @@ def main() raises:
     schedule()
     frames()
     stationary()
-    var a = ramp(True)
-    var b = ramp(False)
-    for y in range(32):
-        for x in range(80):
-            assert a.sample(x,y) == b.sample(x,y), String(x,",",y)
+    for minimum in [100,37,0]:
+        var a = ramp(True,minimum)
+        var b = ramp(False,minimum)
+        for y in range(32):
+            for x in range(80):
+                assert a.sample(x,y) == b.sample(x,y), String(minimum,"%, ",x,",",y)
     limits()
     print("Airbrush cadence, held and motion-only marks, pressure, symmetry, history and limits passed")
