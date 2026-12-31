@@ -36,6 +36,10 @@ struct ImageStream[R: ImageSource](Movable):
         self._received += n
         return n != 0
 
+    def position(self) -> Int:
+        """Number of bytes consumed, excluding any buffered lookahead."""
+        return self._received-self._available+self._index
+
     def at_end(mut self) raises -> Bool:
         return self._index == self._available and not self._refill()
 
