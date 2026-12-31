@@ -343,8 +343,6 @@ struct DrawingSvgEncoder(Movable):
             flags |= self.boundaries.sizes[i] << 8
             self.b64.put(stream,UInt64(flags),4)
             self.b64.put(stream,UInt64(style.opacity | (style.mode.value << 8)),4)
-        for byte in self.images.table:
-            self.b64.put(stream,UInt64(byte),1)
 
     def _prepare(mut self, studio: Studio, max_marks: Int) raises -> Bool:
         if not self.images.measured:
@@ -413,6 +411,18 @@ struct DrawingSvgEncoder(Movable):
                 self.scan = 0
                 self.phase = DrawingSvgPhase.MODEL
             while self.phase == DrawingSvgPhase.MODEL and self.last_marks<max_marks:
+                # A full directory of names and curve recipes can exceed the
+                # fixed header burst. Charge it like the following tile frames.
+                if self.images.table_index < len(self.images.table):
+                    ref images = self.images
+                    var start = images.table_index
+                    var stop = min(len(images.table),start+_FRAME_STRIDE*(max_points-self.last_points))
+                    for i in range(start,stop):
+                        self.b64.put(stream,UInt64(images.table[i]),1)
+                    images.table_index = stop
+                    self.last_points += (stop-start+_FRAME_STRIDE-1)//_FRAME_STRIDE
+                    if self.last_points == max_points:
+                        return False
                 if self.boundaries.layer < self.layer_count:
                     ref frames = self.boundaries
                     var size = frames.sizes[frames.layer]

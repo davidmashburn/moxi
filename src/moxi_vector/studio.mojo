@@ -444,6 +444,7 @@ struct PixelEdit(ImplicitlyCopyable):
 
 struct Layer(Movable):
     # Vector layers have no plane. A plane index stays stable across reorder.
+    var pixel_name: String
     var origin: PixelOrigin
     var plane: Int
     var boundary: BezierPath
@@ -453,6 +454,7 @@ struct Layer(Movable):
     var visibility: PaintVisibility
 
     def __init__(out self, style: LayerStyle):
+        self.pixel_name = String()
         self.origin = PixelOrigin(0,0)
         self.plane = -1
         self.boundary = BezierPath()
@@ -1001,6 +1003,7 @@ struct Studio(Movable):
         var source = self.pixel_edits[self.pixel_cursor].layer
         self.pixel_cursor += 1
         self._show_plane()
+        self.layers[self.current_layer].pixel_name = self.layers[source].pixel_name.copy()
         self.layers[self.current_layer].style = self.layers[source].style
         self.layers[self.current_layer].origin = self.layers[source].origin
 

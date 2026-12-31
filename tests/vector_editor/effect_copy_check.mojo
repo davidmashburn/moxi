@@ -6,7 +6,8 @@ from moxi.pixel_curves import PixelCurves, MAX_POINTS
 from moxi.pixel_levels import CHANNELS
 from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE, HUE, GRAYSCALE
 from moxi_vector.studio import Studio, PixelOrigin
-from moxi_vector.pixel_table import WITH_EFFECTS, WITH_TONES
+from moxi_vector.pixel_table import WITH_EFFECTS, WITH_TONES, WITH_NAMES, PLANE_BYTES, ORIGIN_BYTES, header_size
+from moxi_vector.mask_runs import MASK_HEADER
 from moxi_vector.archive import encode_archive
 from recovery import Recovery
 import base
@@ -98,6 +99,34 @@ def main() raises:
     assert restored.planes[2].effects == source.planes[2].effects
     assert restored.selections.recall(6).coverage(0,0) == 100
     assert base.manifest(restored) == rich
+    source.layers[1].pixel_name = "Shade & ink"
+    source.layers[3].pixel_name = "風"
+    var labeled = base.manifest(source)
+    assert labeled[1] == WITH_NAMES
+    var named = Studio()
+    var reload = Recovery()
+    reload.apply(named,encode_archive(Studio(),64,16))
+    reload.apply(named,labeled.copy())
+    var frames = base.CopyCursor()
+    while reload.prefix.pending():
+        reload.apply(named,frames.next_pixels(source))
+    assert base.manifest(named) == labeled
+    assert named.layers[1].pixel_name == "Shade & ink" and named.layers[2].pixel_name == ""
+    assert named.layers[3].pixel_name == "風" and named.planes[0].effects.recipe() == stack
+    assert named.selections.recall(6).coverage(0,0) == 100
+    var at = 1+header_size(WITH_NAMES)+3*(PLANE_BYTES+ORIGIN_BYTES+MASK_HEADER)
+    for byte in [0,10,255]:
+        var bad = labeled.copy()
+        bad[at+1] = UInt8(byte)
+        var fresh = Studio()
+        var reader = Recovery()
+        reader.apply(fresh,encode_archive(Studio(),64,16))
+        var rejected = False
+        try:
+            reader.apply(fresh,bad^)
+        except:
+            rejected = True
+        assert rejected and not fresh.has_pixels()
     # A mixer alone needs a variable recipe, even when disabled.
     for enabled in [False,True]:
         var original = Studio()

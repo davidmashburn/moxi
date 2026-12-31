@@ -20,6 +20,10 @@ comptime WITH_EFFECTS = UInt8(5)
 # Version 6 puts a bounded run of variable recipes after the fixed plane
 # descriptors. Older files retain their original layout byte for byte.
 comptime WITH_TONES = UInt8(6)
+# Version 7 prefixes each variable recipe with a byte count and UTF-8 name.
+# Unnamed documents keep using the earliest sufficient format.
+comptime WITH_NAMES = UInt8(7)
+comptime MAX_NAME_BYTES = 255
 comptime RECIPE_LENGTH = 4
 comptime SLOT_BYTES = 8+MASK_HEADER
 comptime SELECTION_BYTES = SELECTION_SLOTS*SLOT_BYTES
@@ -45,36 +49,53 @@ def read_origin(data: List[UInt8], start: Int) raises -> PixelOrigin:
     return origin
 
 
+def check_pixel_name(name: String) raises:
+    if name.byte_length() > MAX_NAME_BYTES or chr(0xFFFE) in name or chr(0xFFFF) in name:
+        raise Error("Invalid or oversized pixel layer name")
+    for b in name.as_bytes():
+        if b < 32:
+            raise Error("Control character in layer name")
+
+
 def append_table(mut prefix: List[UInt8], studio: Studio) raises:
     if not 1 <= studio.pixel_count < len(studio.layers) <= MAX_LAYERS or studio.is_pixel(0):
         raise Error("The base layer must contain vectors")
     var saved = studio.selections.count > 0
     var adjusted = False
+    var named = False
     var tones = False
     var masked = saved
     var moved = False
     for i in range(len(studio.layers)):
         var origin = studio.layers[i].origin
-        if not studio.is_pixel(i) and (origin.x or origin.y or studio.layers[i].style.alpha_locked):
+        if not studio.is_pixel(i) and (origin.x or origin.y or studio.layers[i].style.alpha_locked
+                                        or studio.layers[i].pixel_name.byte_length()):
             raise Error("Unexpected pixel state on a vector layer")
         moved = moved or origin.x != 0 or origin.y != 0
         if studio.is_pixel(i):
+            named = named or studio.layers[i].pixel_name.byte_length() != 0
             if studio.layers[i].plane >= len(studio.planes):
                 raise Error("Missing pixel layer")
             masked = masked or studio.planes[studio.layers[i].plane].mask.present()
             adjusted = adjusted or len(studio.planes[studio.layers[i].plane].effects) != 0
             tones = tones or studio.planes[studio.layers[i].plane].effects.has_tones()
-    masked = masked or adjusted
+    var variable = named or tones
+    masked = masked or adjusted or named
     var count = 0
-    prefix.append(WITH_TONES if tones else WITH_EFFECTS if adjusted else WITH_SELECTIONS if saved else
+    prefix.append(WITH_NAMES if named else WITH_TONES if tones else WITH_EFFECTS if adjusted else WITH_SELECTIONS if saved else
                   WITH_MASKS if masked else WITH_ORIGINS if moved else SRGB8_V1)
     var recipes = List[UInt8]()
     prefix.append(UInt8(studio.pixel_count))
-    if tones:
-        if studio.pixel_count > len(studio.planes):
-            raise Error("Missing pixel planes")
-        for i in range(studio.pixel_count):
-            write_recipe(recipes,studio.planes[i].effects)
+    if variable:
+        for i in range(len(studio.layers)):
+            if studio.is_pixel(i):
+                if named:
+                    ref name = studio.layers[i].pixel_name
+                    check_pixel_name(name)
+                    recipes.append(UInt8(name.byte_length()))
+                    for b in name.as_bytes():
+                        recipes.append(b)
+                write_recipe(recipes,studio.planes[studio.layers[i].plane].effects)
         _put(prefix,UInt64(len(recipes)),RECIPE_LENGTH)
     for i in range(len(studio.layers)):
         if studio.is_pixel(i):
@@ -97,13 +118,13 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
                 else:
                     for _ in range(MASK_HEADER):
                         prefix.append(0)
-            if adjusted and not tones:
+            if adjusted and not variable:
                 write_recipe(prefix,plane.effects,True)
     if count != studio.pixel_count:
         raise Error("Inconsistent pixel layer count")
-    if tones:
+    if variable:
         prefix.extend(recipes^)
-    if saved or adjusted:
+    if saved or adjusted or named:
         for slot in range(SELECTION_SLOTS):
             var channel = studio.selections.get(slot)
             if channel.active():
@@ -132,7 +153,7 @@ def read_selection(data: List[UInt8], at: Int, available: Int) raises -> MaskRea
 
 
 def header_size(version: UInt8) -> Int:
-    return 2+RECIPE_LENGTH if version == WITH_TONES else 2
+    return 2+RECIPE_LENGTH if version >= WITH_TONES else 2
 
 
 def table_size(data: List[UInt8], offset: Int) raises -> Int:
@@ -140,7 +161,7 @@ def table_size(data: List[UInt8], offset: Int) raises -> Int:
         raise Error("Truncated pixel header")
     var version = data[offset]
     var count = Int(data[offset+1])
-    if not SRGB8_V1 <= version <= WITH_TONES or not 1 <= count < MAX_LAYERS:
+    if not SRGB8_V1 <= version <= WITH_NAMES or not 1 <= count < MAX_LAYERS:
         raise Error("Invalid pixel layer table")
     var stride = PLANE_BYTES+(ORIGIN_BYTES if version != SRGB8_V1 else 0)
     if version >= WITH_MASKS:
@@ -148,11 +169,13 @@ def table_size(data: List[UInt8], offset: Int) raises -> Int:
     if version == WITH_EFFECTS:
         stride += RECIPE_BYTES
     var extra = 0
-    if version == WITH_TONES:
+    if version >= WITH_TONES:
         if len(data)-offset < header_size(version):
             raise Error("Missing tone recipe length")
         extra = Int(_unsigned(data,offset+2,RECIPE_LENGTH))
-        if not count <= extra <= count*MAX_RECIPE_BYTES:
+        var named = version == WITH_NAMES
+        var limit = MAX_RECIPE_BYTES+(1+MAX_NAME_BYTES if named else 0)
+        if not count*(2 if named else 1) <= extra <= count*limit:
             raise Error("Invalid tone recipe length")
     return header_size(version)+count*stride+extra+(SELECTION_BYTES if version >= WITH_SELECTIONS else 0)
 
@@ -200,11 +223,13 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
     var adjusted = False
     if saved:
         size -= SELECTION_BYTES
-    var tones = data[offset] == WITH_TONES
+    var variable = data[offset] >= WITH_TONES
+    var named = data[offset] == WITH_NAMES
+    var found_name = False
     var found_tones = False
     var first = offset+header_size(data[offset])
     var end = offset+size
-    if tones:
+    if variable:
         end -= Int(_unsigned(data,offset+2,RECIPE_LENGTH))
     var recipe = end
     var stride = (end-first)//Int(data[offset+1])
@@ -246,7 +271,19 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
             elif _unsigned(data,at,MASK_HEADER):
                 raise Error("Invalid absent mask header")
         if data[offset] >= WITH_EFFECTS:
-            var effects = (take_recipe(data,recipe) if tones else
+            if named:
+                if recipe >= offset+size:
+                    raise Error("Missing pixel layer name")
+                var length = Int(data[recipe])
+                recipe += 1
+                if recipe+length >= offset+size:
+                    raise Error("Truncated pixel layer name or recipe")
+                var name = String(from_utf8=data[recipe:recipe+length])
+                check_pixel_name(name)
+                studio.layers[id].pixel_name = name^
+                found_name = found_name or length > 0
+                recipe += length
+            var effects = (take_recipe(data,recipe) if variable else
                            read_recipe(data,i+PLANE_BYTES+ORIGIN_BYTES+MASK_HEADER,True))
             if recipe > offset+size:
                 raise Error("Truncated layer effects")
@@ -258,8 +295,8 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
             plane.install_effects(effects)
         studio.planes.append(plane^)
         studio.pixel_count += 1
-    if tones and (not found_tones or recipe != offset+size):
-        raise Error("Invalid tone effect table")
+    if variable and (recipe != offset+size or not (found_name if named else found_tones)):
+        raise Error("Invalid variable pixel layer table")
     if data[offset] == WITH_EFFECTS and not adjusted:
         raise Error("Redundant layer effect table")
     if data[offset] == WITH_MASKS and not masked:
@@ -286,6 +323,6 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
                 masks.readers.append(Optional[MaskReader]())
                 var result = reader^.finish()
                 studio.selections.install(slot,result.channel,0)
-        if not populated and not adjusted:
+        if not populated and not adjusted and not found_name:
             raise Error("Redundant selection table")
     return counts^

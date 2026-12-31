@@ -18,6 +18,7 @@ comptime _MAX_TILE = TILE_HEADER+SAMPLES*(RUN_HEADER+4)
 
 
 struct PlaneWriter(Movable):
+    var table_index: Int
     var table: List[UInt8]
     var keys: List[Int]
     var ends: List[Int]
@@ -32,6 +33,7 @@ struct PlaneWriter(Movable):
     var measured: Bool
 
     def __init__(out self, studio: Studio) raises:
+        self.table_index = 0
         self.table = List[UInt8]()
         self.keys = List[Int]()
         self.ends = List[Int]()

@@ -19,6 +19,9 @@ from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_tiles import MAX_SIDE, TILE_BYTES
+from moxi_vector.studio import MAX_LAYERS
+from moxi_vector.pixel_table import MAX_NAME_BYTES
+from moxi_vector.drawing_svg import DRAWING_SVG_FIXED_BURST_BYTES
 from moxi_vector.studio import PixelOrigin
 from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, Mark, LayerStyle, plain_svg
@@ -607,6 +610,44 @@ def editable_effects() raises:
     print("Editable layer effects, disabled temperature, original samples and removal passed")
 
 
+def named_planes() raises:
+    var book = Studio()
+    book.add_pixel_layer(1,1)
+    var name = String("風")
+    while name.byte_length() < MAX_NAME_BYTES:
+        name += "x"
+    book.layers[1].pixel_name = name.copy()
+    book.duplicate_pixels(1)
+    book.undo()
+    book.redo()
+    assert book.layers[2].pixel_name == name
+    for i in range(3,MAX_LAYERS):
+        book.add_pixel_layer(1,1)
+        book.layers[i].pixel_name = name.copy()
+    var stream = SvgStream[MemorySink](MemorySink(31),chunk_bytes=127)
+    var writer = DrawingSvgEncoder(book,256,192)
+    var previous = 0
+    while True:
+        var done = writer.advance(stream,book,1,1)
+        assert stream.accepted-previous <= DRAWING_SVG_FIXED_BURST_BYTES+2048+127
+        previous = stream.accepted
+        if done:
+            break
+    var opened = decoded(stream.sink.text)
+    for i in range(1,MAX_LAYERS):
+        assert opened.studio.layers[i].pixel_name == name
+    assert encoded(opened.studio) == stream.sink.text
+    for bad in [name+"!",String("x",chr(10)),chr(0xFFFF)]:
+        book.layers[1].pixel_name = bad.copy()
+        var failed = False
+        try:
+            _ = encoded(book)
+        except:
+            failed = True
+        assert failed
+    print("Editable pixel layer names, duplication and bounded table streaming passed")
+
+
 def saved_selections() raises:
     var book = Studio()
     book.add_pixel_layer(65,1)
@@ -917,6 +958,7 @@ def main() raises:
     dual_paint()
     mixed_plain()
     editable_effects()
+    named_planes()
     saved_selections()
     masked_editable()
     mixed_editable()
