@@ -60,6 +60,33 @@ comptime _COMPACT_TILES = 64
 comptime _DELTA_LIMIT = TILE_BYTES//4
 
 
+# A dense single-channel edit falls back to one byte per pixel plus
+# a shift. Its length distinguishes it from the smaller row encodings.
+comptime _COMPONENT_BYTES = TILE_SIDE*TILE_SIDE+1
+
+
+def _component[pack: Bool](mut dest: List[UInt8], source: List[UInt8], other: List[UInt8], shift: UInt32):
+    comptime assert _DELTA_LIMIT < _COMPONENT_BYTES < TILE_BYTES
+    # Use the shift of the nonzero byte in a host word, not a fixed
+    # channel order. These deltas never leave the process.
+    assert len(source) == TILE_BYTES and shift <= 24 and shift%8 == 0
+    comptime if pack:
+        assert len(other) == TILE_BYTES and len(dest) == _COMPONENT_BYTES
+    else:
+        assert len(other) == _COMPONENT_BYTES and len(dest) == TILE_BYTES
+    for i in range(0,TILE_BYTES,16):
+        var words = bitcast[DType.uint32,4](source.unsafe_ptr().unsafe_load[width=16](i))
+        var index = 1+i//4
+        comptime if pack:
+            var next = bitcast[DType.uint32,4](other.unsafe_ptr().unsafe_load[width=16](i))
+            var values = (((words ^ next) >> shift) & 255).cast[DType.uint8]()
+            dest.unsafe_ptr().unsafe_store[width=4](index,values)
+        else:
+            var values = other.unsafe_ptr().unsafe_load[width=4](index)
+            var result = words ^ (values.cast[DType.uint32]() << shift)
+            dest.unsafe_ptr().unsafe_store[width=16](i,bitcast[DType.uint8,16](result))
+
+
 def _xor(mut dest: List[UInt8], offset: Int, left: Span[UInt8, _], right: Span[UInt8, _]):
     # Only operate on whole unaligned blocks inside all three ranges.
     # Source spans point into immutable tiles or private history data.
@@ -104,7 +131,7 @@ def _scatter[pack: Bool](mut dest: List[UInt8], source: List[UInt8], other: List
     return p
 
 
-def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt64,Bool]:
+def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt64,Bool,UInt32]:
     """One bit per RGBA pixel, including invisible colors."""
     comptime assert TILE_SIDE == 64
     assert len(old) == TILE_BYTES and len(new) == TILE_BYTES and 0 <= base <= TILE_BYTES-256
@@ -129,19 +156,22 @@ def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt
     # All nonzero words agree exactly when no bit was both set and
     # clear in different words. Unchanged pixels do not participate.
     var mask = low | (UInt64(bits.reduce_add()) << 32)
-    return mask, (present.reduce_or() & absent.reduce_or()) == 0
+    var used = present.reduce_or()
+    return mask, (used & absent.reduce_or()) == 0, used
 
 
 def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]:
     """Pack changed pixels only. Empty means keep the full version."""
     var masks = StaticTuple[UInt64,TILE_SIDE](0)
     var shared = UInt64(0)
+    var components = UInt32(0)
     var size = 0
     var pending = rows
     while pending:
         var row = Int(count_trailing_zeros(pending))
         pending &= pending-1
-        var mask, uniform = _changed_pixels(old,new,row*TILE_SIDE*4)
+        var mask, uniform, used = _changed_pixels(old,new,row*TILE_SIDE*4)
+        components |= used
         masks[row] = mask
         # A header costs three bytes. Even a one-pixel gap costs four.
         var starts = mask & ~(mask << 1)
@@ -151,7 +181,16 @@ def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]
         else:
             size += min(_BITMAP_HEADER,3*Int(pop_count(starts)))+4*Int(pop_count(mask))
         if size > _DELTA_LIMIT:
-            return List[UInt8]()
+            # Continue only if one component could still cover the tile.
+            var shift = UInt32(count_trailing_zeros(components)) & 24
+            if (components >> shift) > 255:
+                return List[UInt8]()
+    if size > _DELTA_LIMIT:
+        var shift = UInt32(count_trailing_zeros(components)) & 24
+        var packed = List[UInt8](length=_COMPONENT_BYTES,fill=0)
+        packed[0] = UInt8(shift)
+        _component[True](packed,old,new,shift)
+        return packed^
     var data = List[UInt8](length=size,fill=0)
     var p = 0
     pending = rows
@@ -219,6 +258,9 @@ def _toggle_row(mut dest: List[UInt8], source: List[UInt8], delta: List[UInt8],
 def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
     # A duplicate can still own the source. Only mutate a private copy.
     var result = source.copy()
+    if len(delta) == _COMPONENT_BYTES:
+        _component[False](result,source,delta,UInt32(delta[0]))
+        return _Tile(result^)
     var p = 0
     while p < len(delta):
         var tag = Int(delta[p])

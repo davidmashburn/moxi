@@ -708,6 +708,58 @@ def check_shared_history() raises:
     assert changed.sample(63,63) == (original.sample(63,63) ^ 0xFF034501)
 
 
+def check_component_history() raises:
+    # Four dense edits differ in exactly one byte each. Leave an
+    # unaligned fringe and include zero alpha and unchanged samples.
+    comptime packed = 64*64+1
+    var plane = PixelPlane(63,61,2*TILE_BYTES+4*packed)
+    plane.begin()
+    for y in range(61):
+        for x in range(63):
+            plane.put(x,y,UInt32(y*64+x+1)*0x10000)
+    assert plane.commit()
+    var original = plane.duplicate(TILE_BYTES)
+    for c in range(4):
+        plane.begin()
+        for y in range(61):
+            for x in range(63):
+                var diff = UInt32((x*13+y*7+c)%256) << UInt32(c*8)
+                plane.put(x,y,plane.sample(x,y) ^ diff)
+        assert plane.commit() and plane.payload_bytes() == TILE_BYTES+(c+1)*packed
+    var final = plane.duplicate(TILE_BYTES)
+    for _ in range(2):
+        for c in range(3,-1,-1):
+            assert plane.undo()
+            for y in range(61):
+                for x in range(63):
+                    var expected = original.sample(x,y)
+                    for i in range(c):
+                        expected ^= UInt32((x*13+y*7+i)%256) << UInt32(i*8)
+                    assert plane.sample(x,y) == expected
+        for _ in range(4):
+            assert plane.redo()
+        for y in range(61):
+            for x in range(63):
+                assert plane.sample(x,y) == final.sample(x,y)
+    assert plane.undo()
+    var previous = plane.sample(62,60)
+    plane.begin()
+    for y in range(61):
+        for x in range(63):
+            var diff = UInt32(x+1)
+            if x == 62 and y == 60:
+                diff |= 0x100
+            plane.put(x,y,plane.sample(x,y) ^ diff)
+    # A second component only in the final sample must prevent packing.
+    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES+3*packed
+    assert not plane.can_redo() and plane.undo()
+    assert plane.redo() and plane.sample(62,60) == (previous ^ 0x13F)
+    for _ in range(4):
+        assert plane.undo()
+    plane.discard_redo()
+    assert plane.payload_bytes() == TILE_BYTES and plane.sample(62,60) == original.sample(62,60)
+
+
 def check_history_cutoffs() raises:
     for tiles in range(64,66):
         var plane = PixelPlane(tiles*64,64,2*tiles*TILE_BYTES)
@@ -763,6 +815,7 @@ def measure() raises:
 def main() raises:
     check_split_history()
     check_shared_history()
+    check_component_history()
     check_history_cutoffs()
     check_compact_history()
     check_trim()
