@@ -19,6 +19,8 @@ struct Editor(Movable):
     var observed: Int
     var suggested: Int
     var _basis: String
+    var paired: Bool
+    var _other_basis: String
     var _last_accepted: Int
 
     def __init__(out self, client: Int) raises:
@@ -30,6 +32,8 @@ struct Editor(Movable):
         self.observed = 0
         self.suggested = 0
         self._basis = ""
+        self.paired = False
+        self._other_basis = ""
         self._last_accepted = NO_REQUEST
 
     @no_inline
@@ -40,13 +44,17 @@ struct Editor(Movable):
         return True
 
     @no_inline
-    def propose(mut self, wing: Int, rgb: Int) raises -> Int:
-        # A scripted swatch depends only on the proposed wing. The host
-        # observes it synchronously before handing out the review handle.
+    def propose(mut self, wing: Int, rgb: Int, *, paired: Bool = False) raises -> Int:
+        # The trusted host supplies the script's dependency set. A paired
+        # palette reads both wings, even though it changes only one.
         if self.pending or not self._policy.allow_proposal(wing, rgb):
             return NO_REQUEST
         self.observed = self.replica.color(wing)
         self._basis = self.replica.version(wing)
+        self.paired = paired
+        self._other_basis = ""
+        if paired:
+            self._other_basis = self.replica.version(RIGHT_WING if wing == LEFT_WING else LEFT_WING)
         self.target = wing
         self.suggested = rgb
         self.pending = self._next
@@ -60,7 +68,12 @@ struct Editor(Movable):
         return True
 
     def stale(self) raises -> Bool:
-        return self.pending != NO_REQUEST and self.replica.version(self.target) != self._basis
+        if self.pending == NO_REQUEST:
+            return False
+        if self.replica.version(self.target) != self._basis:
+            return True
+        var other = RIGHT_WING if self.target == LEFT_WING else LEFT_WING
+        return self.paired and self.replica.version(other) != self._other_basis
 
     @no_inline
     def accept(mut self, request: Int, approved: Bool) raises -> Int:

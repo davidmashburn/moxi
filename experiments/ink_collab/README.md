@@ -3,7 +3,8 @@
 Paint one moth in two offline copies. Connect them, inspect a scripted color
 suggestion, and recover a color after simultaneous edits. Both artists run
 inside one macOS window. Each has a separate ymo document and undo history.
-The window starts fresh on every launch. It needs no account or model.
+By default the window starts fresh. You can also keep a local session.
+The color assistant is a script and needs no account or model.
 
 ## Run
 
@@ -17,9 +18,37 @@ for the Canvas build backend override. Run from the Moxi repository root.
 pixi run --locked bash experiments/ink_collab/run.sh native
 ```
 
-The window needs macOS and the command line developer tools. The experiment
+The window needs macOS, SQLite and the command line developer tools. The experiment
 uses the checked-in [moth](../../examples/vector_editor/fixtures/moth.svg).
 It leaves the fixture and the regular Ink application untouched.
+
+To avoid recompiling on each launch, pass a new directory to `build`.
+Run the resulting executable from this repository root with the same
+Mojo environment active. The window takes an empty path for in-memory use.
+
+```sh
+pixi run --locked bash experiments/ink_collab/run.sh build "$HOME/Ink-preview"
+pixi run --locked "$HOME/Ink-preview/ink" window ""
+```
+
+### Save and reopen
+
+Pass a new directory under a trusted local parent. Close the window and
+run the same command to resume both copies. Each durable change saves
+synchronously. Keep the base SVG, marker and database together. The host
+refuses to open a session against a changed source drawing.
+
+```sh
+pixi run --locked bash experiments/ink_collab/run.sh native "$HOME/Ink-moth"
+pixi run --locked bash experiments/ink_collab/run.sh export "$HOME/Ink-moth" "$HOME/Ink-drawings"
+```
+
+The first command opens or resumes the [session](persistence.md). Undo
+history starts fresh and any pending review expires. The second command
+[exports](export.md) each committed drawing to a new directory as editable
+`a.svg` and `b.svg`. Offline copies can differ. Exports omit history and
+private suggestions. Use one writer per session. The experimental journal
+keeps full snapshots, including old colors, with no automatic cleanup.
 
 ## Try it
 
@@ -35,6 +64,11 @@ It leaves the fixture and the regular Ink application untouched.
    wing. **L** restores the left one, **H** the right one, and **M** keeps
    the remaining merged colors. Restoring makes a new paint by the artist
    who lost that choice. Editing that wing again retires the offer.
+5. With no suggestion pending and both artists connected, press **D**.
+   The assistant chooses a left color based on both wings. Press **V** to
+   preview it in A. B still sees the committed drawing. Paint B's right
+   wing with **K**. A's preview closes and Accept is disabled. Press **R**
+   to refresh, **V** to compare and **A** to accept or **X** to reject.
 
 The buttons also support Tab and Return. A uses **Q** and **W**, B uses
 **J** and **K**. Pressing the same color again returns the wing to gold.
@@ -44,7 +78,8 @@ The buttons also support Tab and Return. A uses **Q** and **W**, B uses
 - [Editor](session.mojo) checks human paint, undo, scripted proposals and
   approvals through the [capability bus adapter](policy.mojo). The host
   supplies caller identity, constructs arguments and binds each review to
-  a wing, RGB value and observed version. A script has no replication API.
+  a wing, RGB value and the versions of all wings read by the script.
+  A script has no replication API.
   A local approval covers only changes already observed.
 - [Replica](replica.mojo) stores opaque RGB values in two map keys.
   [Incremental exchange](sync-trial.md) sends both diffs even when vectors
@@ -58,6 +93,8 @@ The buttons also support Tab and Return. A uses **Q** and **W**, B uses
 - [Projection](moth.mojo) checks the two upper contours, applies the fills
   in Ink, then exports plain SVG. The [preview](moth_scene.mojo) reopens
   that SVG and draws all 19 paths through Canvas for the bitmap surface.
+  Both panes [reuse up to four bitmaps](projection-perf.md) keyed by the
+  two colors currently on display, including any private preview.
   The separate [path identity trial](binding.md) tests explicit IDs on
   other drawings. The moth still uses its original unnamed contours.
 
@@ -71,30 +108,36 @@ bash experiments/ink_collab/run.sh build
 bash experiments/ink_collab/run.sh replay /tmp/ink-frames-new
 bash experiments/ink_collab/oracle.sh
 bash experiments/ink_collab/recovery.sh
+bash experiments/ink_collab/persistence.sh
 bash experiments/ink_collab/peers.sh
 ```
 
 The replay needs a fresh directory and an interactive macOS desktop. It
 drives the real AppKit host through the keyboard and accessibility actions,
-asserts model state and captures each step. Inspect the PNGs for layout.
+checks both displayed palettes and captures all 28 steps. A second process
+reopens the session, exports both drawings and verifies that they match.
+Inspect the PNGs for layout.
 The log measures dispatch through frame submission, including the nested
-exchange interval. This excludes queueing and physical screen refresh. On
-one busy macOS arm64 run, submission took 5–89 ms over 21 actions. The
-12 connected actions spent 32–167 µs each in exchange. These short samples
-cannot predict interactive latency on another machine.
-The build command checks the uninstrumented window and discards the binary.
+exchange interval. This excludes queueing and physical screen refresh. In
+one macOS arm64 run with persistence enabled, submission took 4.9–30.2 ms
+over 28 actions. The 16 exchanges took 32–91 µs each. The cache served
+17 requests and rendered 13 images. All 28 PNGs exactly matched a prior
+uncached run. These samples cannot predict latency on another machine.
+Without a destination, the build command checks the uninstrumented window
+and discards the binary.
 
 The optional oracle requires Node and a cached Yjs 13.6.33 package or a
 `NODE_PATH` containing Yjs. It exchanges actual v1 updates in both directions.
 The recovery trial needs a C compiler and SQLite. It exits deliberately on
 either side of COMMIT and retries the same approval after reopening. It
 uses private journal methods for one stream of trusted full snapshots.
-The interactive window does not yet journal its edits.
+The separate persistence trial exercises the window’s two-copy journal,
+including stale writers and both sides of a simulated crash during sync.
 
 The [separate-process trial](peers.md) restarts two local writers and
 exchanges framed snapshots. Other standalone trials cover [reshaping a
 wing](reshape.md), [concurrent layer moves](layers.md), [raster
-compositing](raster.md) and [expiring cursor previews](presence.md).
+compositing](raster.md), [pixel differences](coverage.md) and [expiring cursor previews](presence.md).
 Each note includes reproduction instructions.
 
 The window is an in-process experiment with trusted peers. Never feed it arbitrary

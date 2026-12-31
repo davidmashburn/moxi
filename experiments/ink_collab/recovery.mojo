@@ -27,8 +27,8 @@ comptime AFTER = "after"
 
 def _review(editor: Editor, base: Int) raises -> Request:
     # Scope the session-local review handle to a never-reused writer ID.
-    if editor.pending == NO_REQUEST:
-        raise Error("No active review")
+    if editor.pending == NO_REQUEST or editor.paired:
+        raise Error("This receipt trial requires an active single-wing review")
     return Request(
         STREAM, editor.replica._doc.store.client_id, editor.pending,
         String("accept/", base, "/", editor.target, "/", editor.suggested,

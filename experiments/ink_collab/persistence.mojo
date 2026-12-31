@@ -15,6 +15,7 @@ comptime _STREAM = 1
 comptime _FORMAT = "L:ink-collab:moth:upper-wings:v1"
 comptime _MARKER = "/ink-moth-v1.id"
 comptime _DATABASE = "/ink.db"
+comptime _BASE = "/base.svg"
 
 
 def _flag(mut reader: Reader) raises -> Bool:
@@ -116,30 +117,38 @@ struct Persistence:
     var _identity: Int
     var _seq: Int
     var _prefix: Int
+    var _base: String
+    var _last: List[UInt8]
 
-    def __init__(out self, path: String) raises:
+    def __init__(out self, path: String, base: String) raises:
         if "\0" in path:
             raise Error("Invalid Ink session path")
         self._path = path
+        self._base = base
+        self._last = List[UInt8]()
         self._identity = 0
         self._seq = -1
         self._prefix = 0
 
     @no_inline
-    def restore(mut self) raises -> Workspace:
+    def restore(mut self, *, existing_only: Bool = False) raises -> Workspace:
         if self._seq != -1:
             raise Error("Ink session is already open")
         if not self._path:
+            if existing_only:
+                raise Error("An existing session is required")
             self._seq = 0
             return Workspace()
         var marker = self._path + _MARKER
         var path = self._path + _DATABASE
-        if not exists(self._path):
+        if not existing_only and not exists(self._path):
             # Exclusive directory creation. Never initialize an existing file
             # or adopt another application's empty database.
             mkdir(self._path)
             var created = Journal(path)
             self._identity = created.identity()
+            with open(self._path + _BASE, "w") as output:
+                output.write(self._base)
             with open(marker, "w") as output:
                 output.write(String(self._identity))
         else:
@@ -147,7 +156,10 @@ struct Persistence:
                 self._identity = Int(source.read())
             if self._identity <= 0:
                 raise Error("Invalid Ink session identity")
-        var db = Journal(path, expected=self._identity)
+        with open(self._path + _BASE, "r") as source:
+            if source.read() != self._base:
+                raise Error("Ink session belongs to a different base drawing")
+        var db = Journal(path, expected=self._identity, read_only=True)
         db.audit()
         var seq = db.head()
         var app = Workspace()
@@ -156,6 +168,7 @@ struct Persistence:
             app = _resume(db.read(seq, _STREAM))
         self._prefix = db.prefix(seq)
         self._seq = seq
+        self._last = _snapshot(app)
         return app^
 
     @no_inline
@@ -164,10 +177,12 @@ struct Persistence:
             return
         if self._seq < 0:
             raise Error("Restore the Ink session before saving")
+        var snapshot = _snapshot(app)
+        if bytes_equal(snapshot, self._last):
+            return
         var db = Journal(self._path + _DATABASE, expected=self._identity)
         if db.head() != self._seq or db.prefix(self._seq) != self._prefix:
             raise Error("Ink session changed in another window. Reopen it.")
-        var snapshot = _snapshot(app)
         # The journal rechecks this base under the SQLite write lock.
         # Distinct nonces keep competing writers from sharing a receipt.
         var request = Request(_STREAM, 1, self._seq + 1, new_guid())
@@ -176,3 +191,4 @@ struct Persistence:
             raise Error("Could not verify saved Ink session")
         self._prefix = db.prefix(seq)
         self._seq = seq
+        self._last = snapshot^

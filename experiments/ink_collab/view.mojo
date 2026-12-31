@@ -14,7 +14,7 @@ from moth_scene import moth_bitmap
 from workspace import (
     Workspace, A_LEFT, A_RIGHT, A_UNDO, B_LEFT, B_RIGHT, B_UNDO,
     LINK, SUGGEST, DISCARD, CONFIRM, TEAL, IRIS, color_name,
-    REFRESH, RESTORE_LEFT, RESTORE_RIGHT, KEEP,
+    REFRESH, RESTORE_LEFT, RESTORE_RIGHT, KEEP, PAIR, PREVIEW,
 )
 
 comptime WIDTH = 900
@@ -37,6 +37,48 @@ def swatch(rgb: Int) -> Color:
                  Float32(rgb & 255) / 255, 1)
 
 
+comptime MAX_BITMAPS = 4
+
+
+@fieldwise_init
+struct Bitmap(ImplicitlyCopyable):
+    var left: Int
+    var right: Int
+    var image: RasterImage
+
+
+struct Bitmaps:
+    """Private to one view with a fixed base drawing, scale and renderer."""
+    var svg: String
+    var entries: List[Bitmap]
+    var next_slot: Int
+    var renders: Int
+    var hits: Int
+
+    def __init__(out self, svg: String):
+        self.svg = svg
+        self.entries = List[Bitmap](capacity=MAX_BITMAPS)
+        self.next_slot = 0
+        self.renders = 0
+        self.hits = 0
+
+    @no_inline
+    def get(mut self, left: Int, right: Int) raises -> RasterImage:
+        for bitmap in self.entries:
+            if bitmap.left == left and bitmap.right == right:
+                self.hits += 1
+                return bitmap.image.copy()
+        var image = moth_bitmap(project_moth(self.svg, left, right), 0.60)
+        self.renders += 1
+        var entry = Bitmap(left, right, image.copy())
+        if len(self.entries) < MAX_BITMAPS:
+            self.entries.append(entry^)
+        else:
+            self.entries[self.next_slot] = entry^
+            self.next_slot = (self.next_slot + 1) % MAX_BITMAPS
+        return image^
+
+
 struct Drawing:
     var left: Int
     var right: Int
@@ -48,20 +90,20 @@ struct Drawing:
         self.image = RasterImage()
 
     @no_inline
-    def render(mut self, mut frame: FramePacket, svg: String, editor: Editor,
-               x: Float32, y: Float32, first: Bool, input: Panel) raises:
-        var left = editor.replica.color(LEFT_WING)
+    def render(mut self, mut frame: FramePacket, mut bitmaps: Bitmaps, editor: Editor,
+               x: Float32, y: Float32, first: Bool, input: Panel, preview: Bool = False) raises:
+        var left = editor.suggested if preview else editor.replica.color(LEFT_WING)
         var right = editor.replica.color(RIGHT_WING)
         if self.left != left or self.right != right:
-            self.image = moth_bitmap(project_moth(svg, left, right), 0.60)
+            self.image = bitmaps.get(left, right)
             self.left = left
             self.right = right
         var base = 200 if first else 210
         frame.scene.append_rounded_rect(base, Rect(x, y, 416, 418), WHITE, 16)
         var rgb = TEAL if first else IRIS
         frame.scene.append_rounded_rect(base, Rect(x + 18, y + 17, 14, 14), swatch(rgb), 7)
-        _label(frame, base + 1, "Artist A" if first else "Artist B",
-               Rect(x + 42, y + 6, 120, 36), 17, INK, 650)
+        _label(frame, base + 1, "A · Private preview" if preview else ("Artist A" if first else "Artist B"),
+               Rect(x + 42, y + 6, 193, 36), 17, WARNING if preview else INK, 650)
         _label(frame, base + 2, String(color_name(left), "  /  ", color_name(right)),
                Rect(x + 235, y + 6, 165, 36), 14, MUTED, 500, True)
         frame.scene.append_bitmap(base + 3, Rect(x + 83, y + 42, 250, 313), self.image)
@@ -74,7 +116,7 @@ struct Drawing:
 
 
 struct View:
-    var svg: String
+    var bitmaps: Bitmaps
     var input: Panel
     var first: Drawing
     var second: Drawing
@@ -83,7 +125,7 @@ struct View:
     var generation: Int
 
     def __init__(out self, svg: String):
-        self.svg = svg
+        self.bitmaps = Bitmaps(svg)
         self.input = Panel()
         self.input.focus = A_LEFT
         self.first = Drawing()
@@ -121,30 +163,37 @@ struct View:
                Rect(x + 540, y + 18, 135, 38), 15, MUTED, 600, True)
         _button(packet, LINK, "Disconnect" if app.connected else "Connect", "C",
                 Rect(x + 680, y + 18, 172, 38), focus, down, True, True)
-        self.first.render(packet, self.svg, app.a, x, y + 73, True, self.input)
-        self.second.render(packet, self.svg, app.b, x + 436, y + 73, False, self.input)
+        self.first.render(packet, self.bitmaps, app.a, x, y + 73, True, self.input, app.preview)
+        self.second.render(packet, self.bitmaps, app.b, x + 436, y + 73, False, self.input)
         packet.scene.append_rounded_rect(303, Rect(x, y + 508, 852, 114), WHITE, 16)
-        _label(packet, 304, "Color assistant", Rect(x + 18, y + 518, 300, 35), 18, INK, 650)
+        var title = String("Color assistant")
+        if pending and app.a.paired:
+            title += " · based on both wings"
+        _label(packet, 304, title, Rect(x + 18, y + 518, 396, 35), 18, INK, 650)
+        _button(packet, PAIR, "Pair colors", "D", Rect(x + 440, y + 519, 152, 38),
+                focus, down, not pending)
+        _button(packet, PREVIEW, "Show original" if app.preview else "Preview in A", "V",
+                Rect(x + 603, y + 519, 231, 38), focus, down, pending and not stale)
         var detail = String("Suggest a new color for A’s left wing.")
         if pending:
-            packet.scene.append_rounded_rect(305, Rect(x + 18, y + 566, 24, 24),
+            packet.scene.append_rounded_rect(305, Rect(x + 18, y + 577, 24, 24),
                                              swatch(app.a.suggested), 6)
             detail = String("A’s left wing from ", color_name(app.a.observed), " to ",
                             color_name(app.a.suggested))
             if stale:
                 detail += " · out of date"
-        _label(packet, 306, detail, Rect(x + Float32(52 if pending else 18), y + 557, 385, 42),
+        _label(packet, 306, detail, Rect(x + Float32(52 if pending else 18), y + 568, 385, 42),
                15, WARNING if stale else MUTED)
         # A second click on Refresh must never approve the replacement.
         if stale:
-            _button(packet, REFRESH, "Refresh", "R", Rect(x + 440, y + 546, 130, 38),
+            _button(packet, REFRESH, "Refresh", "R", Rect(x + 440, y + 570, 130, 38),
                     focus, down, True, True)
         else:
-            _button(packet, SUGGEST, "Suggest", "P", Rect(x + 440, y + 546, 130, 38),
+            _button(packet, SUGGEST, "Suggest", "P", Rect(x + 440, y + 570, 130, 38),
                     focus, down, not pending, not pending)
-        _button(packet, DISCARD, "Reject", "X", Rect(x + 576, y + 546, 120, 38),
+        _button(packet, DISCARD, "Reject", "X", Rect(x + 576, y + 570, 120, 38),
                 focus, down, pending)
-        _button(packet, CONFIRM, "Accept", "A", Rect(x + 702, y + 546, 132, 38),
+        _button(packet, CONFIRM, "Accept", "A", Rect(x + 702, y + 570, 132, 38),
                 focus, down, pending and not stale, pending and not stale)
         var width: Float32 = 320 if app.choosing() else 852
         _label(packet, 307, app.status, Rect(x, y + 631, width, 38), 15, INK)

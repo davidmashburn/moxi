@@ -18,6 +18,8 @@ comptime REFRESH = 111
 comptime RESTORE_LEFT = 112
 comptime RESTORE_RIGHT = 113
 comptime KEEP = 114
+comptime PAIR = 115
+comptime PREVIEW = 116
 
 comptime TEAL = 0x168A88
 comptime IRIS = 0x8657CD
@@ -101,6 +103,7 @@ struct Workspace(Movable):
     var right: Choice
     var generation: Int
     var exchange_ns: Int
+    var preview: Bool
 
     def __init__(out self) raises:
         self.a = Editor(1)
@@ -108,6 +111,7 @@ struct Workspace(Movable):
         self.connected = False
         self.left = Choice()
         self.right = Choice()
+        self.preview = False
         self.generation = 0
         self.exchange_ns = 0
         self.status = "Paint a different wing in each copy, then connect to share both edits."
@@ -136,14 +140,28 @@ struct Workspace(Movable):
                 elif not self.right.apply(self.a, self.b, RIGHT_WING):
                     return
                 self.status = "Restored the other color as a new edit."
-        elif action == SUGGEST or action == REFRESH:
+        elif action == PREVIEW:
+            if shown_request == NO_REQUEST or shown_request != self.a.pending or self.a.stale():
+                return
+            self.preview = not self.preview
+            self.status = ("Private preview in A. Neither copy has changed." if self.preview
+                           else "Showing the current fills in both copies.")
+            return
+        elif action == PAIR or action == SUGGEST or action == REFRESH:
+            var paired = action == PAIR or (action == REFRESH and self.a.paired)
             if action == REFRESH:
                 if not self.a.stale() or not self.a.reject(shown_request):
                     return
-            var rgb = IRIS if self.a.replica.color(LEFT_WING) == CORAL else CORAL
-            if self.a.propose(LEFT_WING, rgb) == NO_REQUEST:
+            var current = self.a.replica.color(LEFT_WING)
+            var rgb = CORAL
+            if paired:
+                var right = self.a.replica.color(RIGHT_WING)
+                rgb = TEAL if right == IRIS else (IRIS if right == DEFAULT_RGB else CORAL)
+            if current == rgb:
+                rgb = IRIS if current == CORAL else CORAL
+            if self.a.propose(LEFT_WING, rgb, paired=paired) == NO_REQUEST:
                 return
-            self.status = "Review the swatch below. The drawing is unchanged."
+            self.status = "Preview the swatch in A before accepting it."
         elif action == DISCARD:
             if self.a.reject(shown_request):
                 self.status = "Suggestion dismissed. Both drawings are unchanged."
@@ -152,7 +170,7 @@ struct Workspace(Movable):
                 return
             var result = self.a.accept(shown_request, True)
             if result == STALE:
-                self.status = "The left wing changed. Ask for a new suggestion."
+                self.status = "The colors changed. Ask for a new suggestion."
             elif result == APPLIED:
                 self.status = "Applied the suggestion. Undo in A to restore the previous fill."
             else:
@@ -181,3 +199,5 @@ struct Workspace(Movable):
             self.right.finish(self.a, RIGHT_WING, right_b)
             if self.choosing():
                 self.status = "Both artists edited the same wing."
+        if not self.a.pending or self.a.stale():
+            self.preview = False

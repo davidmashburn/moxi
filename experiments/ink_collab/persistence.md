@@ -11,7 +11,7 @@ local session data. Keep the directory together when moving it.
 ```mojo
 from persistence import Persistence
 
-var store = Persistence(path)
+var store = Persistence(path, svg)
 var app = store.restore()
 # After dispatching a change and before drawing its result:
 store.save(app)
@@ -36,6 +36,11 @@ a conflict. A pending review expires. Its request number remains reserved
 so that a delayed approval cannot target the next suggestion. The new
 window starts with fresh replica IDs and empty undo histories. Reopening
 an active conflict still permits a new, undoable restore.
+
+The session keeps the exact base drawing in `base.svg`. Opening it with a
+different fixture fails before rendering or exporting. The export command
+uses `restore(existing_only=True)` and a read-only journal. A preview
+toggle or a duplicate click with identical serialized state appends no row.
 
 The versioned marker `ink-moth-v1.id` pins the identity of `ink.db`.
 The adapter validates the journal and latest record binding on open. Each

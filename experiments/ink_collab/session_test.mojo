@@ -11,13 +11,13 @@ comptime IRIS = 0x8657CD
 comptime CORAL = 0xEF645D
 
 
+@no_inline
 def art(e: Editor, svg: String) raises -> String:
     return project_moth(svg, e.replica.color(LEFT_WING), e.replica.color(RIGHT_WING))
 
 
-def main() raises:
-    var a = Editor(1)
-    var b = Editor(2)
+@no_inline
+def denial(mut a: Editor) raises -> Int:
     var seed = a.replica.update()
     assert_false(a.paint(LEFT_WING, TEAL, agent=True))
     assert_false(a.paint(-1, TEAL))
@@ -30,7 +30,11 @@ def main() raises:
     assert_equal(a.accept(dropped, True), DENIED)
     assert_true(bytes_equal(seed, a.replica.update()))
     assert_false(a.undo())
+    return dropped
 
+
+@no_inline
+def approve(mut a: Editor, mut b: Editor, dropped: Int) raises -> Int:
     assert_true(a.paint(LEFT_WING, TEAL))
     var id = a.propose(LEFT_WING, CORAL)
     assert_true(b.paint(RIGHT_WING, IRIS))
@@ -47,6 +51,11 @@ def main() raises:
     assert_equal(a.accept(id, True), REPLAY)
     assert_true(bytes_equal(accepted, a.replica.update()))
     exchange(a, b)
+    return id
+
+
+@no_inline
+def check_art(mut a: Editor, mut b: Editor, id: Int) raises:
     with open("examples/vector_editor/fixtures/moth.svg", "r") as f:
         var svg = f.read()
         assert_equal(art(a, svg), art(b, svg))
@@ -57,6 +66,9 @@ def main() raises:
         assert_equal(a.accept(id, True), REPLAY)
         assert_equal(art(a, svg), art(b, svg))
 
+
+@no_inline
+def stale_target(mut a: Editor, mut b: Editor) raises:
     var stale = a.propose(LEFT_WING, CORAL)
     assert_true(b.paint(LEFT_WING, IRIS))
     assert_true(b.paint(LEFT_WING, TEAL))
@@ -71,4 +83,25 @@ def main() raises:
     exchange(a, b)
     assert_equal(b.replica.color(LEFT_WING), CORAL)
     assert_equal(b.replica.color(RIGHT_WING), IRIS)
-    print("PASS Ink session: denial, rejection, retry, scoped staleness, SVG and undo")
+
+
+@no_inline
+def stale_palette(mut a: Editor, mut b: Editor) raises:
+    var request = a.propose(LEFT_WING, TEAL, paired=True)
+    assert_true(b.paint(RIGHT_WING, DEFAULT_RGB))
+    assert_true(b.paint(RIGHT_WING, IRIS))
+    exchange(a, b)
+    assert_true(a.stale())
+    assert_equal(a.accept(request, True), STALE)
+    assert_equal(a.replica.color(LEFT_WING), CORAL)
+
+
+def main() raises:
+    var a = Editor(1)
+    var b = Editor(2)
+    var dropped = denial(a)
+    var id = approve(a, b, dropped)
+    check_art(a, b, id)
+    stale_target(a, b)
+    stale_palette(a, b)
+    print("PASS Ink session: denial, rejection, retry, scoped staleness, paired palette, SVG and undo")

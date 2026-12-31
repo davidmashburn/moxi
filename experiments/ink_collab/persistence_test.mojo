@@ -7,10 +7,11 @@ from replica import LEFT_WING, RIGHT_WING, DEFAULT_RGB
 from session import NO_REQUEST, DENIED
 from workspace import (
     Workspace, A_LEFT, A_RIGHT, B_LEFT, B_RIGHT, LINK, SUGGEST,
-    RESTORE_LEFT, TEAL, IRIS,
+    RESTORE_LEFT, TEAL, IRIS, PREVIEW,
 )
 
 
+comptime FIXTURE = "<svg/>"
 comptime SEED = "seed"
 comptime MERGE = "merge"
 comptime OFFLINE = "offline"
@@ -27,12 +28,18 @@ def _press(mut app: Workspace, action: Int) raises:
 
 @no_inline
 def _seed(path: String) raises:
-    var disabled = Persistence("")
+    var disabled = Persistence("", FIXTURE)
     var scratch = disabled.restore()
     disabled.save(scratch)
-    var store = Persistence(path)
+    var absent = Persistence(path, FIXTURE)
+    with assert_raises():
+        _ = absent.restore(existing_only=True)
+    var store = Persistence(path, FIXTURE)
     var app = store.restore()
-    var other = Persistence(path)
+    var mismatch = Persistence(path, "<svg><path/></svg>")
+    with assert_raises():
+        _ = mismatch.restore()
+    var other = Persistence(path, FIXTURE)
     var stale = other.restore()
     _press(app, A_LEFT)
     _press(app, B_LEFT)
@@ -40,6 +47,11 @@ def _seed(path: String) raises:
     _press(app, SUGGEST)
     assert_equal(app.a.pending, 1)
     store.save(app)
+    var seq = store._seq
+    _press(app, PREVIEW)
+    assert_true(app.preview)
+    store.save(app)
+    assert_equal(store._seq, seq)
     _press(stale, A_RIGHT)
     with assert_raises():
         other.save(stale)
@@ -56,7 +68,7 @@ def _offline(app: Workspace) raises:
 
 @no_inline
 def _merge(path: String) raises:
-    var store = Persistence(path)
+    var store = Persistence(path, FIXTURE)
     var app = store.restore()
     _offline(app)
     assert_equal(app.a.pending, NO_REQUEST)
@@ -73,7 +85,7 @@ def _merge(path: String) raises:
 
 @no_inline
 def _connected(path: String) raises:
-    var store = Persistence(path)
+    var store = Persistence(path, FIXTURE)
     var app = store.restore()
     assert_true(app.connected and app.choosing())
     assert_true(app.left.by_a)
@@ -91,7 +103,7 @@ def _connected(path: String) raises:
     _press(app, A_RIGHT)
     _press(app, B_RIGHT)
     store.save(app)
-    var next = Persistence(path)
+    var next = Persistence(path, FIXTURE)
     var again = next.restore()
     assert_false(again.connected)
     _press(again, LINK)
@@ -108,12 +120,12 @@ def main() raises:
     elif phase == MERGE:
         _merge(path)
     elif phase == OFFLINE:
-        var store = Persistence(path)
+        var store = Persistence(path, FIXTURE)
         _offline(store.restore())
     elif phase == CONNECTED:
         _connected(path)
     elif phase == REFUSE:
-        var store = Persistence(path)
+        var store = Persistence(path, FIXTURE)
         with assert_raises():
             _ = store.restore()
     else:
