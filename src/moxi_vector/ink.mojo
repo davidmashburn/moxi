@@ -41,7 +41,9 @@ struct BrushTip(Equatable, ImplicitlyCopyable):
     comptime ANGLED = Self(2)
 
 
+comptime SOFT_PRESSURE = 75
 comptime LINEAR_PRESSURE = 50
+comptime FIRM_PRESSURE = 25
 comptime MIN_MIDPOINT = 10
 comptime MAX_MIDPOINT = 90
 

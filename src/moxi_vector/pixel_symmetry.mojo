@@ -3,6 +3,7 @@ from std.math import isfinite, sqrt
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_tiles import PixelPlane, MAX_SIDE
 from moxi.pixel_tone import OFF
+from .ink import pressure_response, LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
 from .symmetry import Mirror, BrushImage, MIN_SPOKES, MAX_SPOKES, MAX_TILT
 
 
@@ -15,6 +16,26 @@ comptime MAX_STEADY = 32  # screen points
 comptime _MAX_TIPS = 4096
 
 
+struct SizePressure(ImplicitlyCopyable):
+    """Map raw pressure to a fraction of the configured pixel diameter."""
+    var midpoint: Int
+    var minimum: Int
+
+    def __init__(out self, midpoint: Int = LINEAR_PRESSURE, minimum: Int = 0):
+        self.midpoint = midpoint
+        self.minimum = minimum
+
+    def active(self) -> Bool:
+        return self.midpoint != LINEAR_PRESSURE or self.minimum != 0
+
+    def valid(self) -> Bool:
+        return MIN_MIDPOINT <= self.midpoint <= MAX_MIDPOINT and 0 <= self.minimum <= 100
+
+    def size(self, pressure: Float64) -> Float64:
+        var base = Float64(self.minimum)/100
+        return base+(1-base)*pressure_response(pressure,self.midpoint)
+
+
 struct PixelSymmetry(Movable):
     """Freeze the transforms on pointer down. Each tip has its own trail.
 
@@ -25,6 +46,7 @@ struct PixelSymmetry(Movable):
     var _images: List[BrushImage]
     var _tips: List[PixelBrush]
 
+    var _size: SizePressure
     var _lag: Float64
     var _started: Bool
     var _step: Float64
@@ -35,8 +57,9 @@ struct PixelSymmetry(Movable):
 
     def __init__(out self, brush: PixelBrush, mode: Mirror, cx: Float64,
                  cy: Float64, tilt: Int = 0, spacing: Int = CONTINUOUS,
-                 steady: Int = 0, scale: Float64 = 1) raises:
-        if (mode.value < 0 or (mode == Mirror.OFF and ((spacing == CONTINUOUS and not steady) or tilt != 0))
+                 steady: Int = 0, scale: Float64 = 1, size: SizePressure = SizePressure()) raises:
+        var plain = spacing == CONTINUOUS and not steady and not size.active()
+        if (mode.value < 0 or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
                 or not 0 <= steady <= MAX_STEADY or not (scale > 0 and isfinite(scale))
                 or not CONTINUOUS <= spacing <= MAX_SPACING
                 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
@@ -44,6 +67,7 @@ struct PixelSymmetry(Movable):
                 or not (abs(cx) <= 2*MAX_SIDE and abs(cy) <= 2*MAX_SIDE)
                 or brush.cloning or brush.tone.kind != OFF):
             raise Error("Invalid pixel symmetry")
+        self._size = size
         self._lag = min(Float64(MAX_SIDE),Float64(steady)/scale)
         self._started = False
         self._step = Float64(0) if spacing == CONTINUOUS else max(1.0,brush.diameter*Float64(spacing)/100)
@@ -128,7 +152,10 @@ struct PixelSymmetry(Movable):
                 self._tips[i].lift()
         # Reflect the actual pencil center. Reflecting the raw input at
         # an integer boundary would put the copy one pixel too far over.
-        var u,v = self._tips[0].draw_budgeted(plane,x,y,pressure,work)
+        # Interpolate raw pressure up to the dab before applying the
+        # response curve. A subdivision must not change a spaced mark.
+        var size = self._size.size(pressure)
+        var u,v = self._tips[0].draw_budgeted(plane,x,y,size,work)
         for i in range(len(self._images)):
             var m = self._images[i]
-            _ = self._tips[i+1].draw_budgeted(plane,m.x(u,v),m.y(u,v),pressure,work)
+            _ = self._tips[i+1].draw_budgeted(plane,m.x(u,v),m.y(u,v),size,work)

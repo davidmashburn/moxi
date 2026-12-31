@@ -5,7 +5,8 @@ from moxi.pixel_mask import LayerMask
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi_vector.symmetry import Mirror, MAX_SPOKES
-from moxi_vector.pixel_symmetry import PixelSymmetry
+from moxi_vector.pixel_symmetry import PixelSymmetry, SizePressure
+from moxi_vector.ink import SOFT_PRESSURE, FIRM_PRESSURE, LINEAR_PRESSURE
 
 
 def grid() raises:
@@ -303,7 +304,67 @@ def steady_ramp() raises:
     plane.cancel()
 
 
+def size_response() raises:
+    var ink = PixelBrush.start(16,0xFF,pencil=True)
+    var plane = PixelPlane(192,64,16*TILE_BYTES)
+    for config in [SizePressure(9),SizePressure(91),SizePressure(50,-1),SizePressure(50,101)]:
+        var refused = False
+        try:
+            _ = PixelSymmetry(ink,Mirror.X,96,0,size=config)
+        except:
+            refused = True
+        assert refused
+    # Count the central row of a crisp, even-diameter dab. A 50%
+    # minimum maps half pressure to 10, 12 or 14 of 16 pixels.
+    for mid in [FIRM_PRESSURE,LINEAR_PRESSURE,SOFT_PRESSURE]:
+        var size = SizePressure(mid,50)
+        assert size.size(0) == 0.5 and size.size(1) == 1
+        var tips = PixelSymmetry(ink,Mirror.X,96,0,size=size)
+        plane.begin()
+        tips.draw(plane,20,32,0.5)
+        var width = 0
+        for x in range(96):
+            width += Int(plane.sample(x,32) != 0)
+            assert plane.sample(x,32) == plane.sample(191-x,32)
+        assert width == 8+8*mid//100
+        plane.cancel()
+    # Pressure is interpolated in the input domain, even with a curved
+    # response. A long event and individual dabs must be identical.
+    var soft = SizePressure(SOFT_PRESSURE)
+    var sparse = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=200,size=soft)
+    var dense = PixelSymmetry(ink,Mirror.OFF,0,0,spacing=200,size=soft)
+    var other = PixelPlane(192,64,16*TILE_BYTES)
+    plane.begin()
+    other.begin()
+    sparse.draw(plane,16,32,0)
+    sparse.draw(plane,144,32,1,end=True)
+    for i in range(5):
+        dense.draw(other,16+32*Float64(i),32,Float64(i)/4,end=i==4)
+    for y in range(64):
+        for x in range(192):
+            assert plane.sample(x,y) == other.sample(x,y)
+    assert plane.sample(85,32) == 255 and not plane.sample(86,32)
+    assert plane.commit()
+    other.cancel()
+    # The fixed-size eraser ignores even a zero-pressure release.
+    var fixed = SizePressure(minimum=100)
+    var erase = PixelSymmetry(PixelBrush.start(16,255,True,True),Mirror.OFF,0,0,size=fixed)
+    plane.begin()
+    erase.draw(plane,144,32,0,end=True)
+    assert plane.commit() and not plane.sample(151,32) and plane.undo()
+    assert plane.sample(151,32) == 255
+    plane.install_mask(LayerMask(ChannelRef(PixelChannel(192,64,True))))
+    var mask = PixelSymmetry(ink,Mirror.OFF,0,0,size=SizePressure(FIRM_PRESSURE))
+    plane.begin()
+    plane.begin_mask(False)
+    mask.draw(plane,80,32,0.5)
+    var stroke = plane.seal_mask()
+    assert stroke.coverage(81,32,0) == 255 and not stroke.coverage(82,32,0)
+    plane.cancel()
+
+
 def main() raises:
+    size_response()
     steady()
     steady_ramp()
     spacing()
@@ -313,4 +374,4 @@ def main() raises:
     pressure()
     mask()
     refusals()
-    print("Pixel symmetry passed stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
+    print("Pixel symmetry passed pressure curves, minimum size, stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")

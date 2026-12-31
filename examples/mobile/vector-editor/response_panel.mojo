@@ -1,5 +1,5 @@
 """Pressure and nib controls. Only widths or the resulting outline enter the drawing."""
-from moxi_vector.ink import LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT, pressure_response
+from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT, pressure_response
 from moxi_vector.taper import Taper, MIN_TIP, MAX_TIP
 from moxi_vector.nib import Nib
 from moxi import app_host as h
@@ -13,8 +13,6 @@ comptime SMOOTH_PRESSURE = 802
 comptime TIPS = 803
 comptime START_TIP = 804
 comptime END_TIP = 805
-comptime SOFT_PRESSURE = 75
-comptime FIRM_PRESSURE = 25
 comptime ENDS = 733
 comptime START_LENGTH = 734
 comptime END_LENGTH = 735

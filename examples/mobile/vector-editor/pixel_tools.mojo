@@ -592,7 +592,7 @@ struct PixelJob(Movable):
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
-            comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < EFFECT
+            comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
@@ -1160,7 +1160,7 @@ struct PixelTools(Movable):
 
     def panel_height(self) -> Float32:
         if self.mirror.expanded:
-            return mirrors.HEIGHT
+            return Float32(mirrors.HEIGHT+50*Int(self.compact_spacing))
         if self.mask_layer >= 0:
             return Float32(TOOL_HEIGHT+50*Int(self.compact_mask)+50*Int(self.compact_spacing))
         if self.marquee.picking_color():
@@ -1211,7 +1211,7 @@ struct PixelTools(Movable):
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
         if self.mirror.expanded:
-            self.mirror.controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            self.mirror.controls(left,bottom,rail,idle,self.compact_spacing,chrome,panel,paper,accent)
             return
         if self.mask_layer >= 0:
             self.mask_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
@@ -1377,12 +1377,12 @@ struct PixelTools(Movable):
             var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
             var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
             self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode),self.spacing,
-                                      self.mirror.steady,Float64(scale))
+                                      self.mirror.steady,Float64(scale),self.mirror.size)
         # Called only for paint, masks and erasing. An inverted pen
         # can erase without switching away from another selected tool.
-        elif self.spacing or self.mirror.steady:
+        elif self.spacing or self.mirror.steady or self.mirror.size.active():
             self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing,
-                                      steady=self.mirror.steady,scale=Float64(scale))
+                                      steady=self.mirror.steady,scale=Float64(scale),size=self.mirror.size)
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32,
               width: Float32, height: Float32, scale: Float32) raises:

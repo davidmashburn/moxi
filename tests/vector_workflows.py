@@ -2683,6 +2683,68 @@ def exercise(page, args):
     expect_red((242,240,210,210),(292,240,210,210))
     print("Passed pixel stabilization, lag, lift, cancel, compact controls, mask, replay and zoomed eraser")
 
+    # Half-pressure strokes have predictable widths on the pixel grid.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(15/255))
+    click("Stroke")
+    expect(button("Linear")).to_have_attribute("aria-pressed","true")
+    expect(button("Minimum brush size")).to_have_value("0")
+    click("Done")
+    def half_pressure(y,stop="pointerup"):
+        page.evaluate("""([y,stop]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",196],["pointermove",324],[stop,324]])
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:74,
+                    clientX:x,clientY:y,button:0,buttons:type===stop?0:1,pressure:type===stop?0:.5}));
+        }""",[y,stop])
+    def brush_width(y,r):
+        expect_red((260,y+r-1,210,210),(260,y+r,32,32),(260,y-r,210,210),(260,y-r-1,32,32))
+    half_pressure(200)
+    brush_width(200,4)
+    click("Stroke","Soft","Done")
+    half_pressure(230)
+    brush_width(230,6)
+    click("Stroke","Firm")
+    capture("pixel-pressure")
+    click("Done")
+    half_pressure(260,"pointercancel")
+    half_pressure(290)
+    expect_red((260,260,32,32))
+    brush_width(290,2)
+    click("Stroke")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    nib_value("Minimum brush size",.5)
+    click("Flip X")
+    expect(page.get_by_text("0°",exact=True)).to_be_visible()
+    expect(page.get_by_text("Min size 50%",exact=True)).to_be_visible()
+    capture("pixel-pressure-compact")
+    click("Off")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Done")
+    half_pressure(320)
+    brush_width(320,5)
+    click("Stroke")
+    nib_value("Minimum brush size",1)
+    click("Done")
+    half_pressure(350)
+    brush_width(350,8)
+    click("Layers, layer 2","White","Paint mask","Stroke")
+    expect(button("Firm")).to_have_attribute("aria-pressed","true")
+    nib_value("Minimum brush size",0)
+    click("Done")
+    half_pressure(350)
+    expect_red((260,351,32,32),(260,352,210,210))
+    click("Done")
+    reload()
+    expect_red((260,351,32,32),(260,352,210,210))
+    click("Undo")
+    for row,radius in [(200,4),(230,6),(290,2),(320,5),(350,8)]:
+        brush_width(row,radius)
+    print("Passed size pressure curves, minimum, fixed width, compact controls, mask, cancel and replay")
+
     # Open an independent PNG as artwork and paint over it without changing the source.
     import zlib
 

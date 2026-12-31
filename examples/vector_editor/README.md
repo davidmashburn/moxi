@@ -47,6 +47,13 @@ usual gaps. The setting also works on masks and erasers. Return the
 slider to the left for direct input. The Stroke button shows **Steady**
 or the active mirror mode when a setting is on.
 
+The same panel lets you tune how pen pressure changes brush size.
+With **Min size** at zero, half pressure produces 75% of the diameter
+on **Soft**, 50% on **Linear**, and 25% on **Firm**. Raise the minimum
+to protect thin strokes or set it to 100% for a fixed diameter. The
+pencil rounds to whole pixels. Pixel brushes, masks and erasers share
+these settings. Vector brushes keep their own pressure controls.
+
 Choose **Pixel brush → Stroke** to paint reflected copies on a pixel
 layer or its mask. **Flip X** mirrors left and right, **Flip Y** mirrors
 top and bottom, and **Both** paints four copies. Use the angle slider

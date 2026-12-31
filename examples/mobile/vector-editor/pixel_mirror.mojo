@@ -1,6 +1,7 @@
 """Pixel stroke settings share symmetry guides with vector tools."""
 from moxi import app_host as h
-from moxi_vector.pixel_symmetry import MAX_STEADY
+from moxi_vector.pixel_symmetry import MAX_STEADY, SizePressure
+from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE
 from moxi_vector.symmetry import Mirror
 import spokes
 
@@ -9,7 +10,16 @@ comptime OPEN = 1070
 comptime MODE = OPEN+1
 comptime DONE = MODE+Mirror.BOTH.value+1
 comptime STEADY = DONE+1
-comptime HEIGHT = 152
+comptime SOFT = 1090
+comptime LINEAR = SOFT+1
+comptime FIRM = LINEAR+1
+comptime MINIMUM = FIRM+1
+comptime MINIMUM_LABEL = MINIMUM+1
+comptime HEIGHT = 202
+
+
+def _midpoint(key: Int) -> Int:
+    return SOFT_PRESSURE if key == SOFT else LINEAR_PRESSURE if key == LINEAR else FIRM_PRESSURE
 
 
 def label(mode: Mirror) -> String:
@@ -23,11 +33,13 @@ struct PixelMirror(ImplicitlyCopyable):
     var rays: spokes.Spokes
     var expanded: Bool
     var steady: Int
+    var size: SizePressure
 
     def __init__(out self):
         self.mode = Mirror.OFF
         self.rays = spokes.Spokes()
         self.steady = 0
+        self.size = SizePressure()
         self.expanded = False
 
     def close(mut self):
@@ -42,6 +54,10 @@ struct PixelMirror(ImplicitlyCopyable):
             return False
         if Int(id) == DONE:
             self.close()
+        elif SOFT <= Int(id) <= FIRM:
+            self.size.midpoint = _midpoint(Int(id))
+        elif id == MINIMUM:
+            self.size.minimum = Int(h.clamp(x,0,1)*100+0.5)
         elif Int(id) == STEADY:
             self.steady = Int(h.clamp(x,0,1)*MAX_STEADY+0.5)
         elif MODE <= Int(id) < DONE:
@@ -56,14 +72,30 @@ struct PixelMirror(ImplicitlyCopyable):
 
     def button(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var active = self.mode != Mirror.OFF or self.steady != 0
+        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active()
         var name = label(self.mode) if self.mode != Mirror.OFF else String("Steady" if self.steady else "Stroke")
         h.button(OPEN,left,y,width,44,name^,"",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
         h.control_state(OPEN,idle,active)
 
-    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, compact: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var row = bottom-194
+        var top = row-50 if compact else row
+        var span = rail if compact else (rail-12)/2
+        h.text(5,left,top,80,44,"Pressure",14,color=paper)
+        var step = (span-76)/3
+        for key in range(SOFT,FIRM+1):
+            var selected = self.size.midpoint == _midpoint(key)
+            var name = String("Soft" if key == SOFT else "Linear" if key == LINEAR else "Firm")
+            h.button(Int32(key),left+80+step*Float32(key-SOFT),top,step-4,44,name^,"",h.STYLE_TOOL,
+                     accent if selected else panel,chrome if selected else paper,14)
+            h.control_state(Int32(key),idle,selected)
+        var start = left+rail-span
+        var minimum = String("Min size ",self.size.minimum,"%")
+        h.text(MINIMUM_LABEL,start,row,104,44,minimum^,14,color=paper)
+        h.slider(MINIMUM,start+104,row,span-104,44,"Minimum brush size",Float32(self.size.minimum)/100,accent,panel)
+        h.control_state(MINIMUM,idle,False)
         var value = String("Steady ",self.steady," pt") if self.steady else String("Steady off")
         h.text(7,left,bottom-144,104,44,value^,14,color=paper)
         h.slider(Int32(STEADY),left+104,bottom-144,rail-104,44,"Stroke stabilization",
