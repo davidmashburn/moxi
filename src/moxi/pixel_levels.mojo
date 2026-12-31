@@ -42,7 +42,7 @@ struct LevelRange(ImplicitlyCopyable, Equatable):
         return Float64(self.low)+v*Float64(self.high-self.low)
 
 
-struct PixelLevels(ImplicitlyCopyable):
+struct PixelLevels(ImplicitlyCopyable, Equatable):
     var rgb: LevelRange
     var red: LevelRange
     var green: LevelRange

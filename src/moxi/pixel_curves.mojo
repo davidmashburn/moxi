@@ -6,7 +6,7 @@ from .pixel_levels import RED, GREEN, BLUE, CHANNELS
 comptime MAX_POINTS = 17
 
 
-struct ToneCurve(ImplicitlyCopyable, Sized):
+struct ToneCurve(ImplicitlyCopyable, Sized, Equatable):
     """Ordered control points, always including inputs 0 and 255."""
     var smooth: Bool
     var _count: Int
@@ -23,6 +23,15 @@ struct ToneCurve(ImplicitlyCopyable, Sized):
 
     def __len__(self) -> Int:
         return self._count
+
+    def __eq__(self, other: Self) -> Bool:
+        # Deleted points can leave different unused bytes in identical curves.
+        if self.smooth != other.smooth or len(self) != len(other):
+            return False
+        for i in range(len(self)):
+            if self.x(i) != other.x(i) or self.y(i) != other.y(i):
+                return False
+        return True
 
     def x(self, i: Int) -> Int:
         assert 0 <= i < len(self)
@@ -106,7 +115,7 @@ struct ToneCurve(ImplicitlyCopyable, Sized):
         return a+(b-a)*t*t*(3-2*t)+t*(1-t)*((1-t)*m-t*n)
 
 
-struct PixelCurves(ImplicitlyCopyable):
+struct PixelCurves(ImplicitlyCopyable, Equatable):
     var rgb: ToneCurve
     var red: ToneCurve
     var green: ToneCurve
