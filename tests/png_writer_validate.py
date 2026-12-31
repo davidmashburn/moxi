@@ -5,7 +5,7 @@ import zlib
 from pathlib import Path
 
 
-def check(data):
+def decode(data, width, height, min_chunks=4):
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     at = 8
     chunks = []
@@ -18,13 +18,19 @@ def check(data):
         chunks.append((tag, payload))
         at += size+4
     assert at == len(data)
-    assert chunks[0] == (b"IHDR", struct.pack(">IIBBBBB", 4101, 12, 8, 6, 0, 0, 0))
+    assert chunks[0] == (b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
     assert chunks[1] == (b"sRGB", b"\0")
     assert chunks[-1] == (b"IEND", b"")
-    assert len(chunks) > 20 and all(t == b"IDAT" for t, _ in chunks[2:-1])
+    assert len(chunks) >= min_chunks and all(t == b"IDAT" for t, _ in chunks[2:-1])
     unpack = zlib.decompressobj()
     decoded = unpack.decompress(b"".join(p for _, p in chunks[2:-1]))
     assert unpack.eof and not unpack.unused_data
+    assert len(decoded) == (1+4*width)*height
+    return decoded
+
+
+def check(data):
+    decoded = decode(data, 4101, 12, min_chunks=21)
     expected = bytearray()
     seed = 1
     for y in range(12):
