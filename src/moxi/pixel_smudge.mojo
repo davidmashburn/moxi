@@ -11,17 +11,21 @@ comptime _EMPTY = -1
 comptime _UNIT = 256
 
 
-def _deposit(old: UInt32, pickup: ColorSum, weight: Int, locked: Bool) -> UInt32:
+def _deposit(old: UInt32, pickup: ColorSum, weight: Int, locked: Bool, no_erase: Bool) -> UInt32:
     # The pickup holds premultiplied color and alpha with eight fractional
     # bits. Blend before rounding, so faint trails fade out on empty paper.
     var mix = Int64(weight)
     var alpha = Int64(old & 255)
     var mass = Int64(pickup[3])
-    if locked and (not alpha or not mass):
+    if (locked and not alpha) or ((locked or no_erase) and not mass):
         return old
     var back = alpha*(255-mix)*_UNIT
     var total = back+mass*mix
     var result = UInt32(alpha if locked else (total+255*_UNIT//2)//(255*_UNIT))
+    # Preserve the destination coverage as a floor. Unlike locking alpha,
+    # this still permits paint to spread into holes and translucent edges.
+    if no_erase:
+        result = max(result,UInt32(alpha))
     if not result:
         return old & 0xFFFFFF00
     comptime for c in range(3):
@@ -44,6 +48,7 @@ struct PixelSmudge(Movable):
     """
     var _size: Int
     var _rate: Int
+    var _no_erase: Bool
     var _spacing: Float64
     var _until: Float64
     var _x: Float64
@@ -57,11 +62,12 @@ struct PixelSmudge(Movable):
     var _pickup: List[ColorSum]
 
     def __init__(out self, diameter: Float64, rate: Int, hardness: Int = 100,
-                 pencil: Bool = False) raises:
+                 pencil: Bool = False, no_erase: Bool = False) raises:
         if not (0.0 < diameter <= MAX_DIAMETER and 0 <= rate <= 100 and 0 <= hardness <= 100):
             raise Error("Invalid smudge tip")
         self._size = max(1,Int(diameter+0.5))
         self._rate = rate
+        self._no_erase = no_erase
         self._spacing = max(1.0,Float64(self._size)/8)
         self._until = self._spacing
         self._x = 0
@@ -166,7 +172,7 @@ struct PixelSmudge(Movable):
                         carry = (carry*rate+fresh*(100-rate)+50)//100
                     var weight = (Int(self._mask[index])*selection*strength+32512)//65025
                     if weight:
-                        self._colors[i] = _deposit(old,carry,weight,locked)
+                        self._colors[i] = _deposit(old,carry,weight,locked,self._no_erase)
                         changed |= self._colors[i] != old
                 if changed:
                     plane.put_run(px,py,self._colors,n)

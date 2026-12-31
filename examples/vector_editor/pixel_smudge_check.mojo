@@ -76,6 +76,44 @@ def check_clipping() raises:
     plane.cancel()
 
 
+def check_no_erase() raises:
+    var plane = PixelPlane(132,2,8*TILE_BYTES)
+    plane.begin()
+    plane.put(61,0,0x00FF4400)
+    plane.put(62,0,0x11223377)
+    plane.put(63,0,0xFF000080)
+    plane.put(64,0,0x0000FFFF)
+    assert plane.commit()
+    # An empty pickup cannot clear or tint the next covered pixel.
+    plane.begin()
+    var tip = PixelSmudge(1,100,no_erase=True)
+    tip.draw(plane,61,0)
+    tip.draw(plane,64,0)
+    assert not plane.commit()
+    plane.begin()
+    tip = PixelSmudge(1,100,no_erase=True)
+    tip.draw(plane,63,0)
+    tip.draw(plane,65,0)
+    assert plane.sample(64,0) == 0xFF0000FF
+    assert plane.sample(65,0) == 0xFF000080
+    assert plane.commit() and plane.undo()
+    assert plane.sample(64,0) == 0x0000FFFF and plane.sample(65,0) == 0
+    assert plane.redo() and plane.sample(65,0) == 0xFF000080 and plane.undo()
+    plane.begin(alpha_locked=True)
+    tip = PixelSmudge(1,100,no_erase=True)
+    tip.draw(plane,63,0)
+    tip.draw(plane,65,0)
+    assert plane.sample(64,0) == 0xFF0000FF and plane.sample(65,0) == 0
+    plane.cancel()
+    plane.begin()
+    tip = PixelSmudge(1,100,no_erase=True)
+    tip.draw(plane,63,0,0.5)
+    tip.draw(plane,65,0,0.5)
+    assert plane.sample(64,0) == 0x5600A9FF
+    assert plane.sample(65,0) == 0xFF000040
+    plane.cancel()
+
+
 def check_spacing() raises:
     var a = PixelPlane(153,31,8*TILE_BYTES)
     a.begin()
@@ -125,5 +163,6 @@ def check_spacing() raises:
 def main() raises:
     check_carry()
     check_clipping()
+    check_no_erase()
     check_spacing()
     print("Smudge pickup, alpha, seams, pressure, clipping, spacing, rollback and undo passed")
