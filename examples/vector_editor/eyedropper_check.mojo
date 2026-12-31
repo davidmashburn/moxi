@@ -55,7 +55,7 @@ def styles(n: Int, radial: Bool) raises:
         slices += 1
         assert picker.probe and slices < 150
     var t1 = perf_counter_ns()
-    assert picker.source == 0 and (n < 8192 or slices > 1)
+    assert picker.source == 0 and slices == 1
     var panel = PaintPanel(book,target)
     panel.interior = 2
     panel.editing_border = True

@@ -5641,7 +5641,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
 
     def advance_cycle(mut self):
         try:
-            if not self.cycling.value().advance(self.studio):
+            if not self.cycling.value().advance_frame(self.studio):
                 return
             var slot = self.cycling.value().slot
             if slot >= 0:

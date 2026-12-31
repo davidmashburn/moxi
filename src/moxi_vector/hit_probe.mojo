@@ -5,6 +5,13 @@ from .visibility import VISIBILITY_BLOCK, paint_position
 from .pick import InkSweep, checked_mark_paint, sweep_bounds
 
 
+# A million positions in disjoint blocks can fit in one update without
+# raising the limits on individual bounds, exact marks or curve samples.
+comptime _POSITIONS_PER_FRAME = 8192
+comptime _SAMPLES_PER_FRAME = 32768
+comptime _EMPTY_BLOCKS_PER_FRAME = 32768
+
+
 struct HitProbe(ImplicitlyCopyable):
     var revision: UInt64
     var mark_count: Int
@@ -45,13 +52,21 @@ struct HitProbe(ImplicitlyCopyable):
         self.color = 0
         self.done = False
 
-    def advance(mut self, book: Studio, positions: Int = 8192, samples: Int = 32768) raises -> Bool:
+    def advance(mut self, book: Studio, positions: Int = _POSITIONS_PER_FRAME,
+                samples: Int = _SAMPLES_PER_FRAME) raises -> Bool:
         """Bound visited positions and exact tests. One mark is atomic.
 
         Document edits invalidate the cursor. Cache eviction is fine because
         the cursor stores only a layer and display ordinal. All bounds are
         read again on each visit. Discard before entering a gesture preview.
         """
+        return self._advance(book,positions,samples,0)
+
+    def advance_frame(mut self, book: Studio) raises -> Bool:
+        """Share an extra allowance for cheap block rejections across layers."""
+        return self._advance(book,_POSITIONS_PER_FRAME,_SAMPLES_PER_FRAME,_EMPTY_BLOCKS_PER_FRAME)
+
+    def _advance(mut self, book: Studio, positions: Int, samples: Int, var blocks: Int) raises -> Bool:
         if (book.active or book.revision != self.revision or self.owner != book.marks.storage_identity()
                 or len(book.marks) != self.mark_count
                 or positions <= 0 or samples <= 0):
@@ -92,6 +107,19 @@ struct HitProbe(ImplicitlyCopyable):
                 continue
             var pos = self.before-1
             if pos < index.count() and index.use_blocks and not index.block_overlaps(pos//VISIBILITY_BLOCK,view):
+                if blocks:
+                    # Skip to the lower edge of each rejected block. The
+                    # first may be partial and a Behind wrap sets a floor
+                    # inside the last one. Never cross either boundary.
+                    self.before = max(self.floor,pos-pos%VISIBILITY_BLOCK)
+                    blocks -= 1
+                    while blocks and self.before > self.floor:
+                        var block = (self.before-1)//VISIBILITY_BLOCK
+                        if index.block_overlaps(block,view):
+                            break
+                        self.before = max(self.floor,block*VISIBILITY_BLOCK)
+                        blocks -= 1
+                    continue
                 var skip = min(min(positions-work,self.before-self.floor),pos%VISIBILITY_BLOCK+1)
                 self.before -= skip
                 work += skip

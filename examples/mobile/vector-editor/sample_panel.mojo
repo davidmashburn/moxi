@@ -51,7 +51,7 @@ struct Sampler(Movable):
         if not self.probe:
             return None
         try:
-            if not self.probe.value().advance(book):
+            if not self.probe.value().advance_frame(book):
                 return None
             var color = self.probe.value().color
             var slot = self.probe.value().slot
