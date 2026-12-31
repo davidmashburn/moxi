@@ -99,7 +99,7 @@ struct PixelMirror(ImplicitlyCopyable):
 
     def button(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active() or self.pattern.brush.active() or self.air.active() or self.nib.shape.active()
+        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active() or self.pattern.brush.active() or self.air.active() or self.nib.active()
         var name = label(self.mode) if self.mode != Mirror.OFF else String("Spray" if self.air.active() else "Steady" if self.steady else "Stroke")
         h.button(OPEN,left,y,width,44,name^,"",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
@@ -132,7 +132,7 @@ struct PixelMirror(ImplicitlyCopyable):
         h.text(MINIMUM_LABEL,start,row,104,44,minimum^,14,color=paper)
         h.slider(MINIMUM,start+104,row,span-168,44,"Minimum brush size",Float32(self.size.minimum)/100,accent,panel)
         h.control_state(MINIMUM,idle,False)
-        var shaped = self.nib.shape.active()
+        var shaped = self.nib.active()
         h.button(tip.OPEN,left+rail-60,row,60,44,"Tip","",h.STYLE_TOOL,
                  accent if shaped else panel,chrome if shaped else paper,14)
         h.control_state(tip.OPEN,idle,shaped)

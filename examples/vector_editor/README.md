@@ -48,11 +48,18 @@ the tip with your pen. Hold it upright for a round mark and lean it over
 to reach the chosen roundness. A mouse or a pen without tilt draws round
 marks in this mode. **Round** restores the default brush.
 
-A shaped tip uses **Auto spacing** at the left end of the spacing slider,
-with the same interval as spray. Set a smaller interval for a smoother
-line at light pressure. A mirror reflects the angle as well as the
-position of each mark. The pencil, eraser and both kinds of mask share
-the tip. Saved artwork retains the painted pixels.
+In **Tip**, lower **Min opacity** to shade with pen pressure. At 0%,
+half pressure gives half the brush opacity. At 50%, the same pressure
+gives three quarters. Set **Min size** to 100% in **Stroke** to vary
+opacity without changing width. Size curves only affect width. Return
+**Min opacity** to 100% to disable opacity changes.
+
+A shaped tip or pressure-sensitive opacity uses **Auto spacing** at the
+left end of the spacing slider, with the same interval as spray.
+Set a smaller interval for a smoother line at light pressure. A mirror
+reflects the angle as well as the position of each mark. The pencil,
+eraser and both kinds of mask share the tip. Saved artwork retains
+the painted pixels.
 
 Choose **Pixel brush → Stroke → Spray → Airbrush** to build up color by
 holding still or passing over the same area. **Flow** sets how much of
