@@ -78,6 +78,9 @@ def _xor(mut dest: List[UInt8], offset: Int, left: Span[UInt8, _], right: Span[U
 
 # The high bit of the in-memory row number identifies a bitmap instead
 # of a span. At four runs, nine header bytes beat four three-byte headers.
+# Six bits address a row. Bit 6 means one RGBA difference is
+# shared by every changed pixel, even when the source colors vary.
+comptime _SHARED = 64
 comptime _BITMAP = 128
 comptime _BITMAP_HEADER = 9
 
@@ -101,7 +104,7 @@ def _scatter[pack: Bool](mut dest: List[UInt8], source: List[UInt8], other: List
     return p
 
 
-def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> UInt64:
+def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt64,Bool]:
     """One bit per RGBA pixel, including invisible colors."""
     comptime assert TILE_SIDE == 64
     assert len(old) == TILE_BYTES and len(new) == TILE_BYTES and 0 <= base <= TILE_BYTES-256
@@ -109,31 +112,44 @@ def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> UInt64:
     var bits = SIMD[DType.uint32,4](0)
     # Each lane collects one pixel out of every four. Only compare whole
     # pixels for equality, so host byte order does not affect the mask.
+    var present = SIMD[DType.uint32,4](0)
+    var absent = SIMD[DType.uint32,4](0)
     var low = UInt64(0)
     comptime for j in range(16):
         var pos = base+j*16
         var diff = old.unsafe_ptr().unsafe_load[width=16](pos) ^ new.unsafe_ptr().unsafe_load[width=16](pos)
-        var changed = bitcast[DType.uint32,4](diff).ne(0).cast[DType.uint32]()
-        bits |= changed*(weights << UInt32(4*(j%8)))
+        var words = bitcast[DType.uint32,4](diff)
+        var changed = words.ne(0)
+        present |= words
+        absent |= changed.select(~words,0)
+        bits |= changed.cast[DType.uint32]()*(weights << UInt32(4*(j%8)))
         comptime if j == 7:
             low = UInt64(bits.reduce_add())
             bits = SIMD[DType.uint32,4](0)
-    return low | (UInt64(bits.reduce_add()) << 32)
+    # All nonzero words agree exactly when no bit was both set and
+    # clear in different words. Unchanged pixels do not participate.
+    var mask = low | (UInt64(bits.reduce_add()) << 32)
+    return mask, (present.reduce_or() & absent.reduce_or()) == 0
 
 
 def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]:
     """Pack changed pixels only. Empty means keep the full version."""
     var masks = StaticTuple[UInt64,TILE_SIDE](0)
+    var shared = UInt64(0)
     var size = 0
     var pending = rows
     while pending:
         var row = Int(count_trailing_zeros(pending))
         pending &= pending-1
-        var mask = _changed_pixels(old,new,row*TILE_SIDE*4)
+        var mask, uniform = _changed_pixels(old,new,row*TILE_SIDE*4)
         masks[row] = mask
         # A header costs three bytes. Even a one-pixel gap costs four.
         var starts = mask & ~(mask << 1)
-        size += min(_BITMAP_HEADER,3*Int(pop_count(starts)))+4*Int(pop_count(mask))
+        if uniform and pop_count(mask) > 1:
+            shared |= UInt64(1) << UInt64(row)
+            size += 7 if pop_count(starts) == 1 else _BITMAP_HEADER+4
+        else:
+            size += min(_BITMAP_HEADER,3*Int(pop_count(starts)))+4*Int(pop_count(mask))
         if size > _DELTA_LIMIT:
             return List[UInt8]()
     var data = List[UInt8](length=size,fill=0)
@@ -144,6 +160,22 @@ def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]
         pending &= pending-1
         var mask = masks[row]
         var starts = mask & ~(mask << 1)
+        if (shared >> UInt64(row)) & 1:
+            var first = Int(count_trailing_zeros(mask))
+            if pop_count(starts) == 1:
+                data[p] = UInt8(row | _SHARED)
+                data[p+1] = UInt8(first)
+                data[p+2] = UInt8(first+Int(pop_count(mask)))
+                p += 3
+            else:
+                data[p] = UInt8(row | _SHARED | _BITMAP)
+                _store(data,p+1,UInt32(mask >> 32))
+                _store(data,p+5,UInt32(mask & 0xFFFFFFFF))
+                p += _BITMAP_HEADER
+            var pos = (row*TILE_SIDE+first)*4
+            _store(data,p,_sample(old,pos) ^ _sample(new,pos))
+            p += 4
+            continue
         if 3*Int(pop_count(starts)) > _BITMAP_HEADER:
             data[p] = UInt8(row | _BITMAP)
             _store(data,p+1,UInt32(mask >> 32))
@@ -168,20 +200,45 @@ def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]
     return data^
 
 
+def _toggle_row(mut dest: List[UInt8], source: List[UInt8], delta: List[UInt8],
+                base: Int, p: Int, var mask: UInt64):
+    # The same four bytes in every selected lane. Keep them in tile
+    # order across the bitcasts, independent of the machine's byte order.
+    assert 0 <= base <= len(dest)-256 and len(dest) == len(source) and 0 <= p <= len(delta)-4
+    var word = bitcast[DType.uint32,1](delta.unsafe_ptr().unsafe_load[width=4](p))
+    var weights = SIMD[DType.uint32,4](1,2,4,8)
+    var value = SIMD[DType.uint32,4](word)
+    for offset in range(base,base+256,16):
+        var active = (weights & UInt32(mask & 15)).ne(0)
+        var diff = bitcast[DType.uint8,16](active.select(value,0))
+        var prior = source.unsafe_ptr().unsafe_load[width=16](offset)
+        dest.unsafe_ptr().unsafe_store[width=16](offset,prior ^ diff)
+        mask >>= 4
+
+
 def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
     # A duplicate can still own the source. Only mutate a private copy.
     var result = source.copy()
     var p = 0
     while p < len(delta):
         var tag = Int(delta[p])
-        var base = (tag & ~_BITMAP)*TILE_SIDE*4
+        var base = (tag & (TILE_SIDE-1))*TILE_SIDE*4
         if tag & _BITMAP:
             var mask = (UInt64(_sample(delta,p+1)) << 32) | UInt64(_sample(delta,p+5))
+            if tag & _SHARED:
+                _toggle_row(result,source,delta,base,p+_BITMAP_HEADER,mask)
+                p += _BITMAP_HEADER+4
+                continue
             p = _scatter[False](result,source,delta,base,p+_BITMAP_HEADER,mask)
             continue
         var first = base+4*Int(delta[p+1])
         var end = base+4*Int(delta[p+2])
         p += 3
+        if tag & _SHARED:
+            var run = ~UInt64(0) >> UInt64(64-(end-first)//4)
+            _toggle_row(result,source,delta,base,p,run << UInt64((first-base)//4))
+            p += 4
+            continue
         _xor(result,first,source[first:end],delta[p:p+end-first])
         p += end-first
     return _Tile(result^)

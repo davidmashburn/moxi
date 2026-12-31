@@ -592,11 +592,11 @@ def check_compact_history() raises:
     assert plane.payload_bytes() == TILE_BYTES+14
     assert plane.undo() and plane.sample(0,63) == 0 and plane.sample(63,63) == 0x01020300
     assert plane.redo() and plane.sample(0,63) == 0x01000000 and plane.sample(63,63) == 0xCC000000
-    # Dense edits keep a whole version, including on redo.
+    # Dense, nonuniform edits keep a whole version, including on redo.
     plane.begin()
     for y in range(16):
         for x in range(64):
-            plane.put(x,y,0xFFFFFFFF)
+            plane.put(x,y,0xFFFFFFFF-UInt32(63-x)*257)
     assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES+14
     assert plane.undo() and plane.sample(63,15) == 0
     assert plane.redo() and plane.sample(63,15) == 0xFFFFFFFF
@@ -637,7 +637,7 @@ def check_split_history() raises:
         size += 9  # row tag and bitmap
         for x in range(64):
             if (x+y)%5 != 0:
-                plane.put(x,y,UInt32(1) << UInt32(8*(y%4)))
+                plane.put(x,y,UInt32(x+1) << UInt32(8*(y%4)))
                 size += 4
     assert plane.commit() and plane.payload_bytes() == TILE_BYTES+224+size
     var painted = plane.duplicate(TILE_BYTES)
@@ -655,7 +655,57 @@ def check_split_history() raises:
             for x in range(64):
                 assert plane.sample(x,y) == painted.sample(x,y)
     assert rails.sample(0,0) == 255 and source.sample(0,0) == 0
-    assert rails.sample(17,17) == 0x01020300 and painted.sample(17,17) == 256
+    assert rails.sample(17,17) == 0x01020300 and painted.sample(17,17) == 18*256
+
+
+def check_shared_history() raises:
+    # A shared difference is reversible across distinct input colors,
+    # including hidden RGB. Mix contiguous, scattered and literal rows.
+    var plane = PixelPlane(64,64,3*TILE_BYTES)
+    plane.begin()
+    for y in range(64):
+        for x in range(64):
+            plane.put(x,y,UInt32(1+x+64*y)*0x010100)
+    assert plane.commit()
+    var original = plane.duplicate(TILE_BYTES)
+    plane.begin()
+    for y in range(64):
+        for x in range(64):
+            if (y%4 == 1 and x%2) or (y%4 == 2 and 2 <= x < 62):
+                continue
+            var value = UInt32(0xFF034500)
+            if y%4 == 3 and x == 63:
+                value ^= 1
+            plane.put(x,y,original.sample(x,y) ^ value)
+    # One 7-byte span, two 13-byte bitmaps and one 259-byte literal span
+    # per group would exceed the cap. Keep this edit as a whole tile.
+    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES
+    assert plane.undo()
+    plane.begin()
+    for y in range(64):
+        for x in range(64):
+            if (y%4 == 1 and x%2) or (y%4 == 2 and 2 <= x < 62) or (y%4 == 3 and x < 60):
+                continue
+            var value = UInt32(0xFF034500)
+            if y%4 == 3 and x == 63:
+                value ^= 1
+            plane.put(x,y,original.sample(x,y) ^ value)
+    var retained = TILE_BYTES+16*(7+13+13+19)
+    assert plane.commit() and plane.payload_bytes() == retained and not plane.can_redo()
+    var changed = plane.duplicate(TILE_BYTES)
+    for _ in range(3):
+        assert plane.undo()
+        for y in range(64):
+            for x in range(64):
+                assert plane.sample(x,y) == original.sample(x,y)
+        assert plane.redo() and plane.payload_bytes() == retained
+        for y in range(64):
+            for x in range(64):
+                assert plane.sample(x,y) == changed.sample(x,y)
+    assert plane.undo()
+    plane.discard_redo()
+    assert plane.payload_bytes() == TILE_BYTES and not plane.can_redo()
+    assert changed.sample(63,63) == (original.sample(63,63) ^ 0xFF034501)
 
 
 def check_history_cutoffs() raises:
@@ -679,12 +729,12 @@ def check_history_cutoffs() raises:
         plane.begin()
         for y in range(16):
             for x in range(last if y == 15 else 64):
-                plane.put(x,y,1)
+                plane.put(x,y,UInt32(x+1)*257)
         assert plane.commit()
         var version = 4096 if last == 52 else TILE_BYTES
         assert plane.payload_bytes() == TILE_BYTES+version
         assert plane.undo() and plane.sample(last-1,15) == 0
-        assert plane.redo() and plane.sample(last-1,15) == 1
+        assert plane.redo() and plane.sample(last-1,15) == UInt32(last)*257
 
 
 def measure() raises:
@@ -712,6 +762,7 @@ def measure() raises:
 
 def main() raises:
     check_split_history()
+    check_shared_history()
     check_history_cutoffs()
     check_compact_history()
     check_trim()
