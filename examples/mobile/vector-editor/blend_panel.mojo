@@ -21,6 +21,16 @@ comptime CLUSTER = SPACING+1
 comptime STRENGTH = CLUSTER+bl.CENTER+1
 comptime COLOR = STRENGTH+1
 comptime NEUTRAL = COLOR+1
+comptime SPINE = NEUTRAL+1
+comptime FOLLOW = SPINE+1
+comptime BACKWARDS = FOLLOW+1
+
+
+@fieldwise_init
+struct _Pair(ImplicitlyCopyable):
+    var a: Int
+    var b: Int
+    var guide: Int
 
 
 struct BlendPanel(Movable):
@@ -34,12 +44,49 @@ struct BlendPanel(Movable):
     var spacing: bl.BlendSpacing
     var adjusting: Bool
     var batch: Studio
+    var choices: List[_Pair]
+    var index: Int
+    var spine: bl.BlendSpine
 
-    def __init__(out self, book: Studio, a: Int, b: Int):
+    @staticmethod
+    def guided(book: Studio, slots: List[Int]) raises -> Self:
+        if len(slots) != 3 or not slots[0] < slots[1] < slots[2]:
+            raise Error("Choose three paths")
+        var choices = List[_Pair]()
+        # Prefer an open spine. Keep both sources in stacking order,
+        # independent of the order in which candidates are tried.
+        for closed in range(2):
+            for i in range(3):
+                var guide = slots[i]
+                if not book.can_touch(guide) or book.marks[guide].curve < 0:
+                    continue
+                ref path = book.curves[Int(book.marks[guide].curve)]
+                if path.compound() or path.closed != Bool(closed):
+                    continue
+                var a = slots[1 if i == 0 else 0]
+                var b = slots[1 if i == 2 else 2]
+                if (bl.compatible(book,a,b) and bl.step_limit(book.curves[Int(book.marks[a].curve)],
+                        book.curves[Int(book.marks[b].curve)],True) > 0):
+                    # A valid stroked dot has no travel distance. Also
+                    # exclude guides that exceed the measurement budget.
+                    try:
+                        _ = bl.BlendSpine(book,guide)
+                    except:
+                        continue
+                    choices.append(_Pair(a,b,guide))
+        if not len(choices):
+            raise Error("Use two like paths and one spine")
+        var first = choices[0]
+        return Self(book,first.a,first.b,choices^)
+
+    def __init__(out self, book: Studio, a: Int, b: Int, var choices: List[_Pair] = List[_Pair]()):
+        self.choices = choices^
+        self.index = 0
+        self.spine = bl.BlendSpine()
         self.a = a
         self.b = b
         ref path = book.curves[Int(book.marks[b].curve)]
-        self.limit = bl.step_limit(book.curves[Int(book.marks[a].curve)],path)
+        self.limit = bl.step_limit(book.curves[Int(book.marks[a].curve)],path,len(self.choices) > 0)
         self.steps = min(self.limit,3)
         self.reverse = False
         self.phase = 0
@@ -47,15 +94,51 @@ struct BlendPanel(Movable):
         self.adjusting = False
         self.phases = path.count() if path.closed else 1
         self.batch = Studio()
+        if len(self.choices):
+            self.choose(book)
+        else:
+            self.preview(book)
+
+    def choose(mut self, book: Studio):
+        var pair = self.choices[self.index]
+        self.a = pair.a
+        self.b = pair.b
+        ref path = book.curves[Int(book.marks[self.b].curve)]
+        self.phases = path.count() if path.closed else 1
+        self.limit = bl.step_limit(book.curves[Int(book.marks[self.a].curve)],path,True)
+        self.steps = min(self.steps,self.limit)
+        self.phase = 0
+        self.reverse = False
+        try:
+            var spine = bl.BlendSpine(book,pair.guide)
+            spine.follow = self.spine.follow
+            spine.backwards = self.spine.backwards
+            self.spine = spine^
+        except:
+            self.spine = bl.BlendSpine()
         self.preview(book)
 
     def preview(mut self, book: Studio):
+        if len(self.choices) and not self.spine.active():
+            self.batch = Studio()
+            return
         try:
-            self.batch = bl.blend(book,self.a,self.b,self.steps,self.reverse,self.phase,self.spacing)
+            self.batch = bl.blend(book,self.a,self.b,self.steps,self.reverse,self.phase,self.spacing,self.spine)
         except:
             self.batch = Studio()
 
     def adjust(mut self, id: Int, x: Float32, book: Studio):
+        if id == SPINE and len(self.choices) > 1:
+            self.index = (self.index+1)%len(self.choices)
+            self.choose(book)
+            return
+        if self.spine.active() and (id == FOLLOW or id == BACKWARDS):
+            if id == FOLLOW:
+                self.spine.follow = not self.spine.follow
+            else:
+                self.spine.backwards = not self.spine.backwards
+            self.preview(book)
+            return
         if id == SPACING:
             self.adjusting = not self.adjusting
             return
@@ -94,6 +177,12 @@ struct BlendPanel(Movable):
             draw_path(self.batch.curves[i],x,y,scale,style.color,style.width,style.filled,style.outline)
 
     def title(self) -> String:
+        if len(self.choices):
+            if not self.spine.active():
+                return String("Try a simpler spine")
+            if not len(self.batch.marks):
+                return String("Try another pairing or turn off Follow")
+            return String("Blend · ",self.steps+2," copies", " · Loop" if self.spine.guide.closed else " · Open")
         if not len(self.batch.marks):
             return String("Try a different pairing")
         return String("Blend · ",self.steps," between")
@@ -126,7 +215,21 @@ struct BlendPanel(Movable):
     def step_controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                       panel: UInt32, paper: UInt32, accent: UInt32):
         var y = bottom-98
-        h.rect(x-8,y-6,rail+16,108,12,chrome)
+        if len(self.choices):
+            h.rect(x-8,y-56,rail+16,158,12,chrome)
+            var cell = (rail+4)/3
+            h.button(SPINE,x,y-50,cell-4,44,String("Spine ",self.index+1,"/",len(self.choices)),"",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(SPINE,len(self.choices) > 1,False)
+            var follow = self.spine.follow
+            h.button(FOLLOW,x+cell,y-50,cell-4,44,"Follow","",h.STYLE_TOOL,
+                     accent if follow else panel,chrome if follow else paper,14)
+            h.control_state(FOLLOW,self.spine.active(),follow)
+            var back = self.spine.backwards
+            h.button(BACKWARDS,x+2*cell,y-50,cell-4,44,"Backwards","",h.STYLE_TOOL,
+                     accent if back else panel,chrome if back else paper,14)
+            h.control_state(BACKWARDS,self.spine.active(),back)
+        else:
+            h.rect(x-8,y-6,rail+16,108,12,chrome)
         h.button(LESS,x,y,44,44,"Fewer steps",icons.DECREASE,h.STYLE_TOOL,panel,paper,14)
         h.control_state(LESS,self.steps > 1,False)
         h.button(MORE,x+rail-44,y,44,44,"More steps",icons.INCREASE,h.STYLE_TOOL,panel,paper,14)
