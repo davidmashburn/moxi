@@ -1379,10 +1379,26 @@ struct Studio(Movable):
         # Validate before recording. The layer and all initial marks are one edit.
         var boundary = self.inside_boundary(slot)
         var source = self.marks[slot].layer
+        if len(content.marks):
+            self._check_group(content,source)
+        self._insert_vector_layer(source,boundary^,content^)
+
+    def place_trace(mut self, source: Int, var path: BezierPath, color: UInt32) raises:
+        """Place a filled outline immediately above the source without changing pixels."""
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(source)
+                or len(self.layers) >= MAX_LAYERS or not (color & 255)
+                or not path.closed or not path.even_odd):
+            raise Error("Need an editable pixel layer, visible fill and room for a new layer")
+        var content = Studio()
+        content.append_curve(path^,color,1,0,False,True)
+        self._check_content(content)
+        self._insert_vector_layer(source,BezierPath(),content^)
+
+    def _insert_vector_layer(mut self, source: Int, var boundary: BezierPath, var content: Self):
+        # The existing Draw Inside history owns a new layer and its initial
+        # marks together. An empty boundary creates an ordinary vector layer.
         var pos = self.order.position(source)+1
         var n = len(content.marks)
-        if n:
-            self._check_group(content,source)
         self._record(EDIT_CLIP)
         self.clips.append(ClipEdit(len(self.layers),source,pos,True,boundary^,n))
         self._apply_clip(False)
@@ -1854,8 +1870,13 @@ struct Studio(Movable):
         return True
 
     def _check_group(self, stage: Self, layer: Int) raises:
+        if not self.editable(layer):
+            raise Error("Drawing cannot accept this group")
+        self._check_content(stage)
+
+    def _check_content(self, stage: Self) raises:
         var n = len(stage.marks)
-        if (not n or self.active or stage.has_pixels() or not self.editable(layer)
+        if (not n or self.active or stage.has_pixels()
                 or len(self.marks)+n > MAX_DRAWING_MARKS
                 or self.curve_knots_used+stage.curve_knots_used > MAX_DOCUMENT_KNOTS):
             raise Error("Drawing cannot accept this group")

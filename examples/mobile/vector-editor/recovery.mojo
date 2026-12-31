@@ -7,6 +7,7 @@ import offset_wire
 import corner_wire
 import anchor_wire
 import knife_wire
+import selection_path_wire
 import simplify_wire
 import paint_wire
 import transform_wire
@@ -199,6 +200,8 @@ struct Recovery(Movable):
                 studio.redo()
             else:
                 raise Error("Invalid history command")
+        elif len(data) >= 2 and data[0] == selection_path_wire.RECORD:
+            selection_path_wire.decode(studio,data,self.page_width,self.page_height)
         elif len(data) >= 2 and pixel_wire.staged(data):
             self.pixel_reader = OwnedPointer(pixel_wire.LayerReader(studio,data^))
         elif len(data) >= 2 and (data[0] == pixel_wire.CREATE or data[0] == pixel_wire.PATCH
