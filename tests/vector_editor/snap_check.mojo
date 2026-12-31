@@ -33,7 +33,7 @@ def offer(mut best: SnapResult, x: Float64, y: Float64, qx: Float64, qy: Float64
     var win = not best.found or distance<best.distance_squared
     if best.found and distance == best.distance_squared:
         if layer != best.layer:
-            win = layer>best.layer
+            win = True  # Ascending paint order visits higher layers later.
         elif position != best.paint_position:
             win = position>best.paint_position
         elif kind != best.kind:
@@ -50,7 +50,8 @@ def oracle(studio: Studio, x: Float64, y: Float64, zoom: Float64 = 1,
            exclude_node: Int = -1) -> SnapResult:
     var radius2 = (tolerance_px/zoom)*(tolerance_px/zoom)
     var best = SnapResult(False,True,False,-1,-1,SnapKind.NONE,-1,-1,x,y,radius2)
-    for li in range(len(studio.layers)):
+    for rank in range(len(studio.layers)):
+        var li = studio.order.at(rank)
         ref current = studio.layers[li]
         if (layer>=0 and li != layer) or not current.style.visible or current.style.opacity<=0:
             continue
@@ -127,6 +128,46 @@ def check_query(studio: Studio, x: Float64, y: Float64, zoom: Float64 = 1,
     same(finish(indexed,studio,3),expected)
     var full = SnapCursor(studio,x,y,zoom,tolerance_px,layer,locked,targets,exclude_slot,exclude_node,indexed=False)
     same(finish(full,studio,7),expected)
+
+
+def edge_contracts() raises:
+    # Filled polygons have tight bounds, unlike the outset for pressure strokes.
+    # Subtracting an anchor just outside the search box can round back onto
+    # the radius. The index must agree with the final squared distance test.
+    for axis in range(2):
+        for sign in range(-1,2,2):
+            for tiny in range(2):
+                var scale = Float64(sign)
+                var near = scale*(1e-180 if tiny else 1e-17)
+                var query = 0.0 if tiny else -scale
+                var radius = 0.0 if tiny else 1.0
+                var studio = Studio()
+                var points = List[InkVertex]()
+                points.append(InkVertex(0 if axis else near,near if axis else 0,0))
+                points.append(InkVertex(0 if axis else scale,scale if axis else 0,0))
+                points.append(InkVertex(scale,scale,0))
+                studio.append_mark(Mark(points^,0xAABBCCFF,filled=True))
+                assert_equal(studio.layers[0].visibility.count(),1)
+                var x = 0.0 if axis else query
+                var y = query if axis else 0.0
+                var expected = oracle(studio,x,y,tolerance_px=radius)
+                assert_true(expected.found and expected.node == 0)
+                check_query(studio,x,y,tolerance_px=radius)
+                # The expanded box may admit candidates, never widen the hit.
+                check_query(studio,x-scale*1e-15,y-scale*1e-15,tolerance_px=radius)
+                assert_true(not oracle(studio,x-scale*1e-15,y-scale*1e-15,
+                                       tolerance_px=radius).found)
+    var book = Studio()
+    book.layers.append(Layer(LayerStyle(True,False,100)))
+    add_point(book,-1,0)
+    add_point(book,1,0,layer=1)
+    assert_true(book.move_layer(0,1))
+    assert_equal(oracle(book,0,0).slot,0)
+    check_query(book,0,0)
+    book.undo()
+    assert_equal(oracle(book,0,0).slot,1)
+    check_query(book,0,0)
+    print("Snap tolerance rounding and reordered layer ties passed")
 
 
 def contracts() raises:
@@ -636,6 +677,7 @@ def main() raises:
     ruler_contracts()
     grid_contracts()
     contracts()
+    edge_contracts()
     randomized()
     var large = len(argv())>1 and argv()[1] == "--large"
     stress(1000000 if large else 100000)

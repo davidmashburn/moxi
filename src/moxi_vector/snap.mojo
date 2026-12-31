@@ -148,7 +148,11 @@ struct SnapCursor(Movable):
         self._query_y = y
         var radius = tolerance_px/zoom
         self._radius_squared = radius*radius
-        self._view = InkBounds(x-radius,y-radius,x+radius,y+radius)
+        # The final distance uses rounded subtraction and squaring. A tight
+        # box can discard an eligible filled vertex near cancellation or when
+        # tiny squared distances underflow. Only pad the broad phase.
+        var guard = 8e-15*max(1.0,max(radius,max(abs(x),abs(y))))
+        self._view = InkBounds(x-radius-guard,y-radius-guard,x+radius+guard,y+radius+guard)
         self._layer = studio.order.at(len(studio.layers)-1) if layer<0 else layer
         self._only_layer = layer>=0
         self._locked = include_locked
