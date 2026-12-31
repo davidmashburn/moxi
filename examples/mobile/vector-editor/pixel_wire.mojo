@@ -15,6 +15,7 @@ from moxi_vector.pixel_runs import TILE_HEADER, RUN_HEADER, SAMPLES, write_tile,
 from moxi_vector.saved_selections import SELECTION_SLOTS
 from moxi_vector.pixel_table import SLOT_BYTES, append_selection, read_selection
 from moxi_vector.pixel_table import LOCK_ALPHA, SRGB8_V1, ORIGIN_BYTES, append_origin, read_origin
+from moxi.pixel_warp import WarpCorners, WarpPoint, CORNER_LIMIT
 import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
@@ -32,6 +33,8 @@ comptime DUPLICATE = UInt8(92)
 comptime COPY_AREA = UInt8(93)
 comptime TRANSFORM = UInt8(94)
 comptime TRANSFORM_BYTES = 4
+comptime COORD_BYTES = 3
+comptime WARP_BYTES = TRANSFORM_BYTES+8*COORD_BYTES
 comptime SHEAR_BYTES = TRANSFORM_BYTES+3
 comptime SHEAR_BIAS = 1 << 20
 comptime ROTATE_BYTES = TRANSFORM_BYTES+2
@@ -229,7 +232,26 @@ def transform(layer: Int, kind: Int) raises -> List[UInt8]:
     return [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(kind)]
 
 
+def _corner(data: List[UInt8], index: Int) raises -> WarpPoint:
+    var start = TRANSFORM_BYTES+index*2*COORD_BYTES
+    var x = Int(_unsigned(data,start,COORD_BYTES))-CORNER_LIMIT
+    var y = Int(_unsigned(data,start+COORD_BYTES,COORD_BYTES))-CORNER_LIMIT
+    # PixelWarp validates the range and winding before scheduling a tile.
+    return WarpPoint(x,y)
+
+
 def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
+    if turns.is_warp(turn.kind):
+        comptime assert CORNER_LIMIT*2 < 1 << (8*COORD_BYTES)
+        if not 0 < layer < MAX_LAYERS or not turn.warp:
+            raise Error("Invalid perspective layer")
+        ref corners = turn.warp.value().geometry.corners
+        var warped: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turn.kind)]
+        for i in range(4):
+            var p = corners.corner(i)
+            _put(warped,UInt64(p.x+CORNER_LIMIT),COORD_BYTES)
+            _put(warped,UInt64(p.y+CORNER_LIMIT),COORD_BYTES)
+        return warped^
     if turns.is_shear(turn.kind):
         comptime assert MAX_SIDE <= SHEAR_BIAS
         if not 0 < layer < MAX_LAYERS or not -MAX_SIDE <= turn.shear <= MAX_SIDE or not turn.shear:
@@ -326,8 +348,9 @@ struct LayerReader(Movable):
             var scaling = kind == turns.SMOOTH or kind == turns.NEAREST
             var rotating = kind == turns.ROTATE or kind == turns.ROTATE_NEAREST
             var shearing = turns.is_shear(kind)
-            var size = (SHEAR_BYTES if shearing else ROTATE_BYTES if rotating else SCALE_BYTES if scaling
-                        else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
+            var warping = turns.is_warp(kind)
+            var size = (WARP_BYTES if warping else SHEAR_BYTES if shearing else ROTATE_BYTES if rotating
+                        else SCALE_BYTES if scaling else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
             if len(data) != size:
                 raise Error("Invalid pixel transform size")
             var box = TileBounds(0,0,0,0)
@@ -335,7 +358,14 @@ struct LayerReader(Movable):
                 box = TileBounds(Int(_unsigned(data,4,4)),Int(_unsigned(data,8,4)),
                                  Int(_unsigned(data,12,4)),Int(_unsigned(data,16,4)))
             ref source = book.planes[book.layers[layer].plane]
-            if shearing:
+            if warping:
+                var frame = WarpCorners(_corner(data,0),_corner(data,1),_corner(data,2),_corner(data,3))
+                var op = turns.PixelTransform(source,kind,free,frame=frame)
+                var origin = book.layers[layer].origin
+                if not PixelOrigin(origin.x+op.dx,origin.y+op.dy).valid():
+                    raise Error("Perspective transform moves this layer too far")
+                self._turn = op^
+            elif shearing:
                 var shear = Int(_unsigned(data,4,3))-SHEAR_BIAS
                 self._turn = turns.PixelTransform(source,kind,free,shear=shear)
             elif rotating:
