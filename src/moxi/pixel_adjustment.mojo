@@ -1,6 +1,6 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
-from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE,
+from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES,
                             STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT)
 from .hsl import adjust_rgb
 from .pixel_histogram import PixelHistogram
@@ -21,8 +21,6 @@ comptime SATURATION = 6
 comptime THRESHOLD = 7
 comptime BLUR = 8
 comptime SHARPEN = 9
-comptime LEVELS = SHARPEN+1
-comptime CURVES = LEVELS+1
 comptime MIXER = EXPOSURE+1
 comptime COUNT = TEMPERATURE+1
 

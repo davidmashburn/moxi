@@ -1,7 +1,7 @@
 """Edit whole-layer color effects. Apply keeps the stack editable. Bake commits its visible colors."""
 from moxi import app_host as h
 from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
-                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE)
+                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES)
 from moxi.pixel_temperature import PixelTemperature
 from moxi_vector.studio import Studio, BakeEffects
 from recovery import Recovery
@@ -32,7 +32,8 @@ comptime BAKE = PICK+CHOICES
 
 def _name(kind: Int) -> String:
     return ("Brightness" if kind == BRIGHTNESS else "Contrast" if kind == CONTRAST
-            else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE else "Kelvin")
+            else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE
+            else "Levels" if kind == LEVELS else "Curves" if kind == CURVES else "Kelvin")
 
 
 def _preset(i: Int) -> PixelEffect:
@@ -175,7 +176,7 @@ struct EffectPanel(Movable):
             elif id == REMOVE:
                 stack.remove(self.index)
                 self.index = max(0,min(self.index,len(stack)-1))
-            elif id == EDIT:
+            elif id == EDIT and item.kind != LEVELS and item.kind != CURVES:
                 self.source_kelvin = False
                 self.editing = True
             else:
@@ -254,7 +255,7 @@ struct EffectPanel(Movable):
                 title += String(" ",exposure.ev(item.amount))
             elif item.kind == TEMPERATURE:
                 title += String(" ",item.temperature.intended," K")
-            else:
+            elif item.kind != LEVELS and item.kind != CURVES:
                 title += String(" ",item.amount,"%")
         h.button(PREVIOUS,left,top,48,44,"Prev","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(PREVIOUS,self.index > 0,False)
@@ -277,6 +278,6 @@ struct EffectPanel(Movable):
                  accent if self.original else panel,chrome if self.original else paper,14)
         h.control_state(ORIGINAL,count > 0,self.original)
         h.button(EDIT,left+2*cell,top+100,cell-4,44,"Edit","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(EDIT,count > 0,False)
+        h.control_state(EDIT,count > 0 and item.kind != LEVELS and item.kind != CURVES,False)
         h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BAKE,self.can_bake(),False)

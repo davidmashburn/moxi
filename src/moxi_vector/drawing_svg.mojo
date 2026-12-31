@@ -26,7 +26,7 @@ from .ink import InkVertex
 from .studio import MAX_CLIP_KNOTS, validate_clip
 from .bezier import encode_bezier, decode_bezier, bezier_frame_bytes, bezier_frame_length
 from .studio import DrawingSvgProjection, PlainSvgProjection, MAX_PATH_KNOTS
-from .pixel_table import table_size
+from .pixel_table import table_size, header_size
 from .svg_planes import PlaneWriter, PlaneReader
 from .bezier import BezierPath, BezierKnot, BezierKind
 from .studio import MAX_DRAWING_MARKS, Studio, Mark, Layer, LayerStyle, Placement, Translation
@@ -810,8 +810,11 @@ struct DrawingSvgDecoder[R: DrawingSvgSource](Movable):
             var table = List[UInt8]()
             table.append(self._byte())
             table.append(self._byte())
-            var length = table_size(table[0],Int(table[1]))
-            for _ in range(2,length):
+            var header = header_size(table[0])
+            for _ in range(2,header):
+                table.append(self._byte())
+            var length = table_size(table,0)
+            for _ in range(header,length):
                 table.append(self._byte())
             self.images.begin(self._document.studio,table,self.boundaries.sizes,Int(size)-Int(fixed)-length)
         elif size != fixed:

@@ -1,9 +1,11 @@
 """Effects in a history-free drawing with masks, saved selections and empty planes."""
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_mask import LayerMask
+from moxi.pixel_curves import PixelCurves, MAX_POINTS
+from moxi.pixel_levels import CHANNELS
 from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE
 from moxi_vector.studio import Studio, PixelOrigin
-from moxi_vector.pixel_table import WITH_EFFECTS
+from moxi_vector.pixel_table import WITH_EFFECTS, WITH_TONES
 from moxi_vector.archive import encode_archive
 from recovery import Recovery
 import base
@@ -58,4 +60,39 @@ def main() raises:
     assert book.planes[0].mask.channel.coverage(1,0,0) == 230
     assert book.selections.recall(6).coverage(0,0) == 100
     assert base.manifest(book) == header
+    # Mix full, empty and legacy stacks. Directory entries must stop exactly
+    # before the saved selection, regardless of point count or visibility.
+    var curves = PixelCurves()
+    for i in range(CHANNELS):
+        var curve = curves[i]
+        for j in range(1,MAX_POINTS-1):
+            assert curve.add(j,255-j) == j
+        curves[i] = curve
+    for i in range(MAX_EFFECTS):
+        stack.replace(i,PixelEffect(curves,enabled=i%2 == 0))
+    source.set_effects(1,LayerEffects(stack),source.revision)
+    var rich = base.manifest(source)
+    assert rich[1] == WITH_TONES
+    var restored = Studio()
+    var journal = Recovery()
+    journal.apply(restored,encode_archive(Studio(),64,16))
+    # The replaced exposure stack belongs to undo, absent from a clean copy.
+    assert source.parked_bytes == effects.payload_bytes()
+    restored.pixel_budget = source.pixel_bytes()-effects.payload_bytes()-1
+    var denied = False
+    try:
+        journal.apply(restored,rich.copy())
+    except:
+        denied = True
+    assert denied and not restored.has_pixels()
+    restored.pixel_budget += 1
+    journal.apply(restored,rich.copy())
+    var cursor = base.CopyCursor()
+    while journal.prefix.pending():
+        journal.apply(restored,cursor.next_pixels(source))
+    assert restored.pixel_bytes() == restored.pixel_budget
+    assert restored.planes[0].effects.recipe() == stack and not len(restored.planes[1].effects)
+    assert restored.planes[2].effects == source.planes[2].effects
+    assert restored.selections.recall(6).coverage(0,0) == 100
+    assert base.manifest(restored) == rich
     print("Passed effect snapshots, empty planes, saved selections, masks and exact budget")

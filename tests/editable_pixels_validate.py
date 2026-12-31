@@ -175,10 +175,11 @@ def validate_selections(reader, fixture, folder):
     print(f"Verified saved selection frames and rejected {len(invalid)} malformed models")
 
 
-def validate_effects(reader, fixture, folder):
+def validate_effects(reader, fixture, folder, tones=False):
     image, = ET.parse(fixture).iter(SVG+"image")
     # The projection trims the transparent edge. Its RGB stays in the editable source.
-    assert samples(image, 0, 0, 1, 1) == bytes.fromhex("00 ed cb a9 ff")
+    expected = "00 ed 75 a9 ff" if tones else "00 ed cb a9 ff"
+    assert samples(image, 0, 0, 1, 1) == bytes.fromhex(expected)
     opening = b'<metadata id="moxi-drawing-v1">\n'
     closing = b'</metadata>\n'
     header, tail = fixture.read_bytes().split(opening)
@@ -186,23 +187,42 @@ def validate_effects(reader, fixture, folder):
     data = base64.b64decode(model, validate=False)
     assert checksum(data[:-8]) == int.from_bytes(data[-8:], "little")
     table = 64 + 2*16
-    assert data[table:table+2] == bytes([5, 1])
-    first = table + 2 + 27
-    assert data[first] == 2
-    assert struct.unpack_from("<BHH", data, first+1) == (3, 1100, 100)
-    assert struct.unpack_from("<BHH", data, first+6) == (128+14, 3200, 6400)
-    assert data[first+11:first+41] == bytes(30)
+    if tones:
+        assert struct.unpack_from("<BBI", data, table) == (6, 1, 41)
+        first = table + 6 + 27
+        assert data[first:first+2] == bytes([2, 10])
+        assert data[first+8:first+14] == bytes([0, 255, 100, 0, 255, 0])
+        assert data[first+26:first+41] == bytes(
+            [11, 2, 0, 255, 2, 0, 255, 3, 0, 52, 117, 255, 130, 255, 0])
+        malformed = (
+            ("short-recipes", table+2, struct.pack("<I", 40)),
+            ("long-recipes", table+2, struct.pack("<I", 42)),
+            ("oversize-recipes", table+2, bytes([255])*4),
+            ("tone-black", first+8, bytes([255])),
+            ("tone-gamma", first+10, bytes(2)),
+            ("tone-points", first+33, bytes([18])),
+            ("tone-duplicate", first+35, bytes(1)),
+            ("tone-projection", first+36, bytes([116])),
+        )
+    else:
+        assert data[table:table+2] == bytes([5, 1])
+        first = table + 2 + 27
+        assert data[first] == 2
+        assert struct.unpack_from("<BHH", data, first+1) == (3, 1100, 100)
+        assert struct.unpack_from("<BHH", data, first+6) == (128+14, 3200, 6400)
+        assert data[first+11:first+41] == bytes(30)
+        malformed = (
+            ("redundant-effects", first, bytes(41)),
+            ("too-many-effects", first, b"\x09"),
+            ("unknown-effect", first+1, b"\x7f"),
+            ("effect-out-of-range", first+2, struct.pack("<H", 1101)),
+            ("effect-black", first+4, b"\x65"),
+            ("effect-disabled-kelvin", first+7, bytes(2)),
+            ("effect-padding", first+40, b"\x01"),
+            ("effect-projection", first+1, b"\x83"),
+        )
     invalid = []
-    for name, offset, replacement in (
-        ("redundant-effects", first, bytes(41)),
-        ("too-many-effects", first, b"\x09"),
-        ("unknown-effect", first+1, b"\x7f"),
-        ("effect-out-of-range", first+2, struct.pack("<H", 1101)),
-        ("effect-black", first+4, b"\x65"),
-        ("effect-disabled-kelvin", first+7, bytes(2)),
-        ("effect-padding", first+40, b"\x01"),
-        ("effect-projection", first+1, b"\x83"),
-    ):
+    for name, offset, replacement in malformed:
         changed = bytearray(data)
         changed[offset:offset+len(replacement)] = replacement
         struct.pack_into("<Q", changed, len(changed)-8, checksum(changed[:-8]))
@@ -222,3 +242,5 @@ if __name__ == "__main__":
             validate_selections(Path(sys.argv[1]).resolve(), Path(sys.argv[4]), Path(temp))
         if len(sys.argv) > 5:
             validate_effects(Path(sys.argv[1]).resolve(), Path(sys.argv[5]), Path(temp))
+        if len(sys.argv) > 6:
+            validate_effects(Path(sys.argv[1]).resolve(), Path(sys.argv[6]), Path(temp), tones=True)

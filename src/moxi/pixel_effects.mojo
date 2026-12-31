@@ -8,6 +8,8 @@ from std.memory import ArcPointer
 from std.collections import Optional
 from std.math import pow
 from .srgb import linear_srgb, srgb_byte
+from .pixel_levels import PixelLevels, CHANNELS
+from .pixel_curves import PixelCurves
 from .pixel_temperature import PixelTemperature
 
 
@@ -15,6 +17,8 @@ comptime MAX_EFFECTS = 8
 comptime BRIGHTNESS = 0
 comptime CONTRAST = 1
 comptime NEGATIVE = 3
+comptime LEVELS = 10
+comptime CURVES = 11
 comptime EXPOSURE = 12
 comptime TEMPERATURE = 14
 comptime STOP = 100
@@ -23,12 +27,20 @@ comptime BLACK_SCALE = 1000
 comptime BLACK_LIMIT = BLACK_SCALE//10
 
 
+@fieldwise_init
+struct _ToneControls(Movable):
+    """Only Levels and Curves need a larger, shared set of controls."""
+    var levels: PixelLevels
+    var curves: PixelCurves
+
+
 struct PixelEffect(ImplicitlyCopyable, Equatable):
     var kind: Int
     var amount: Int
     var black: Int
     var temperature: PixelTemperature
     var enabled: Bool
+    var _tones: Optional[ArcPointer[_ToneControls]]
 
     def __init__(out self, kind: Int, amount: Int, black: Int = 0,
                  temperature: PixelTemperature = PixelTemperature(), enabled: Bool = True):
@@ -37,8 +49,40 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
         self.black = black
         self.temperature = temperature
         self.enabled = enabled
+        self._tones = None
+
+    def __init__(out self, levels: PixelLevels, enabled: Bool = True):
+        self = Self(LEVELS,0,enabled=enabled)
+        self._tones = Optional(ArcPointer(_ToneControls(levels,PixelCurves())))
+
+    def __init__(out self, curves: PixelCurves, enabled: Bool = True):
+        self = Self(CURVES,0,enabled=enabled)
+        self._tones = Optional(ArcPointer(_ToneControls(PixelLevels(),curves)))
+
+    def levels(self) -> PixelLevels:
+        return self._tones.value()[].levels if self._tones else PixelLevels()
+
+    def curves(self) -> PixelCurves:
+        return self._tones.value()[].curves if self._tones else PixelCurves()
+
+    def __eq__(self, other: Self) -> Bool:
+        if (self.kind != other.kind or self.amount != other.amount or self.black != other.black
+                or self.temperature != other.temperature or self.enabled != other.enabled
+                or Bool(self._tones) != Bool(other._tones)):
+            return False
+        return not self._tones or (self.levels() == other.levels() and self.curves() == other.curves())
 
     def valid(self) -> Bool:
+        if self._tones:
+            if self.amount or self.black or self.temperature != PixelTemperature():
+                return False
+            if self.kind == LEVELS:
+                var spec = self.levels()
+                for i in range(CHANNELS):
+                    if not spec[i].valid():
+                        return False
+                return self.curves() == PixelCurves()
+            return self.kind == CURVES and self.levels() == PixelLevels()
         if self.kind == TEMPERATURE:
             return not self.amount and not self.black and self.temperature.valid()
         if self.temperature != PixelTemperature():
@@ -55,7 +99,11 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
         """Share exact transfer functions with immediate adjustments."""
         if not self.valid():
             raise Error("Invalid layer effect")
-        if self.kind == TEMPERATURE:
+        if self.kind == LEVELS:
+            self.levels().append_curves(table)
+        elif self.kind == CURVES:
+            self.curves().append_curves(table)
+        elif self.kind == TEMPERATURE:
             self.temperature.append_curves(table)
         elif self.kind == EXPOSURE:
             # One stop doubles linear light at a zero black point.
@@ -172,12 +220,41 @@ struct EffectTable(Copyable, Movable):
 # Conservatively reserve the maximum parameter list and table, plus headers.
 # Count each retained reference even when a duplicate shares its allocation.
 comptime EFFECT_BYTES = 1280
+comptime CONTROL_BYTES = 416
+
+
+struct _Stored(ImplicitlyCopyable, Equatable):
+    """Freeze validated settings within the original eight-entry memory budget."""
+    var kind: UInt8
+    var enabled: Bool
+    var first: Int16
+    var second: Int16
+    var controls: Optional[ArcPointer[_ToneControls]]
+
+    def __init__(out self, item: PixelEffect):
+        self.kind = UInt8(item.kind)
+        self.enabled = item.enabled
+        self.first = Int16(item.temperature.original if item.kind == TEMPERATURE else item.amount)
+        self.second = Int16(item.temperature.intended if item.kind == TEMPERATURE else item.black)
+        self.controls = item._tones
+
+    def effect(self) -> PixelEffect:
+        if Int(self.kind) == TEMPERATURE:
+            var k = PixelTemperature(Int(self.first),Int(self.second))
+            return PixelEffect(TEMPERATURE,0,temperature=k,enabled=self.enabled)
+        var item = PixelEffect(Int(self.kind),Int(self.first),Int(self.second),enabled=self.enabled)
+        item._tones = self.controls
+        return item
+
+    def __eq__(self, other: Self) -> Bool:
+        return self.effect() == other.effect()
 
 
 @fieldwise_init
 struct _Compiled(Movable):
-    var stack: PixelEffects
+    var stack: List[_Stored]
     var table: EffectTable
+    var controls: Int
 
 
 struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
@@ -190,15 +267,22 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
     def __init__(out self, stack: PixelEffects) raises:
         self._data = None
         if len(stack):
-            self._data = Optional(ArcPointer(_Compiled(stack.copy(),EffectTable(stack))))
+            var controls = 0
+            var entries = List[_Stored](capacity=len(stack))
+            for item in stack._items:
+                entries.append(_Stored(item))
+                controls += Int(Bool(item._tones))
+            self._data = Optional(ArcPointer(_Compiled(entries^,EffectTable(stack),controls)))
 
     def __len__(self) -> Int:
         return len(self._data.value()[].stack) if self._data else 0
 
     def recipe(self) -> PixelEffects:
+        var result = PixelEffects()
         if self._data:
-            return self._data.value()[].stack.copy()
-        return PixelEffects()
+            for entry in self._data.value()[].stack:
+                result._items.append(entry.effect())
+        return result^
 
     def __eq__(self, other: Self) -> Bool:
         if not self._data or not other._data:
@@ -206,7 +290,10 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
         return self._data.value()[].stack == other._data.value()[].stack
 
     def payload_bytes(self) -> Int:
-        return EFFECT_BYTES if self._data else 0
+        return EFFECT_BYTES+CONTROL_BYTES*self._data.value()[].controls if self._data else 0
+
+    def has_tones(self) -> Bool:
+        return self._data and self._data.value()[].controls > 0
 
     def active(self) -> Bool:
         return self._data and self._data.value()[].table.active()

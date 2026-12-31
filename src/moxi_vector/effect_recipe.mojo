@@ -2,11 +2,13 @@
 
 Bottom entry first. The high bit of the type hides an entry. The two
 little-endian u16 fields are either original and intended kelvins or a
-biased amount and black level. Only snapshot slots use zero padding.
+biased amount and black level. Levels and Curves carry their own payload
+instead. Only version 5 snapshots use fixed slots and zero padding.
 """
 from moxi.pixel_effects import (MAX_EFFECTS, PixelEffects, PixelEffect, LayerEffects,
-                                 TEMPERATURE, MAX_EXPOSURE, BLACK_LIMIT)
+                                 TEMPERATURE, MAX_EXPOSURE, BLACK_LIMIT, LEVELS, CURVES)
 from moxi.pixel_temperature import PixelTemperature
+from .tone_recipe import read_levels, write_levels, read_curves, write_curves, MAX_CURVE_BYTES
 from .wire import append_unsigned as _put, read_unsigned as _read
 
 comptime HIDDEN = UInt8(128)
@@ -14,13 +16,22 @@ comptime ENTRY_BYTES = 5
 comptime RECIPE_BYTES = 1+MAX_EFFECTS*ENTRY_BYTES
 
 
+comptime MAX_RECIPE_BYTES = 1+MAX_EFFECTS*(1+MAX_CURVE_BYTES)
+
+
 def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = False) raises:
+    if padded and effects.has_tones():
+        raise Error("Tone controls need a variable recipe")
     var stack = effects.recipe()
     data.append(UInt8(len(stack)))
     for i in range(len(stack)):
         var item = stack.get(i)
         data.append(UInt8(item.kind) | (UInt8(0) if item.enabled else HIDDEN))
-        if item.kind == TEMPERATURE:
+        if item.kind == LEVELS:
+            write_levels(data,item.levels())
+        elif item.kind == CURVES:
+            write_curves(data,item.curves())
+        elif item.kind == TEMPERATURE:
             _put(data,UInt64(item.temperature.original),2)
             _put(data,UInt64(item.temperature.intended),2)
         else:
@@ -31,26 +42,52 @@ def write_recipe(mut data: List[UInt8], effects: LayerEffects, padded: Bool = Fa
             data.append(0)
 
 
-def read_recipe(data: List[UInt8], offset: Int, padded: Bool = False) raises -> LayerEffects:
-    """A compact recipe must consume the rest of its record."""
-    if not 0 <= offset < len(data):
+def take_recipe(data: List[UInt8], mut cursor: Int, padded: Bool = False) raises -> LayerEffects:
+    if not 0 <= cursor < len(data):
         raise Error("Missing layer effects")
-    var count = Int(data[offset])
-    var end = offset+1+count*ENTRY_BYTES
-    if count > MAX_EFFECTS or (offset+RECIPE_BYTES > len(data) if padded else end != len(data)):
+    var count = Int(data[cursor])
+    var end = cursor+RECIPE_BYTES
+    if count > MAX_EFFECTS or (padded and end > len(data)):
         raise Error("Invalid layer effect count")
-    if padded:
-        for i in range(end,offset+RECIPE_BYTES):
-            if data[i]:
-                raise Error("Nonempty unused layer effect")
     var stack = PixelEffects()
-    for at in range(offset+1,end,ENTRY_BYTES):
+    var at = cursor+1
+    for _ in range(count):
+        if at >= len(data):
+            raise Error("Missing layer effect")
         var kind = Int(data[at] & ~HIDDEN)
         var enabled = (data[at] & HIDDEN) == 0
-        var a = Int(_read(data,at+1,2))
-        var b = Int(_read(data,at+3,2))
+        at += 1
+        if kind == LEVELS or kind == CURVES:
+            if padded:
+                raise Error("Unexpected tone controls")
+            if kind == LEVELS:
+                stack.append(PixelEffect(read_levels(data,at),enabled=enabled))
+            else:
+                stack.append(PixelEffect(read_curves(data,at),enabled=enabled))
+            continue
+        if len(data)-at < ENTRY_BYTES-1:
+            raise Error("Incomplete layer effect")
+        var a = Int(_read(data,at,2))
+        var b = Int(_read(data,at+2,2))
+        at += ENTRY_BYTES-1
         if kind == TEMPERATURE:
             stack.append(PixelEffect(kind,0,temperature=PixelTemperature(a,b),enabled=enabled))
         else:
             stack.append(PixelEffect(kind,a-MAX_EXPOSURE,b-BLACK_LIMIT,enabled=enabled))
-    return LayerEffects(stack)
+    if padded:
+        for i in range(at,end):
+            if data[i]:
+                raise Error("Nonempty unused layer effect")
+        at = end
+    var result = LayerEffects(stack)
+    cursor = at
+    return result
+
+
+def read_recipe(data: List[UInt8], offset: Int, padded: Bool = False) raises -> LayerEffects:
+    """A compact recipe must consume the rest of its record."""
+    var at = offset
+    var result = take_recipe(data,at,padded)
+    if not padded and at != len(data):
+        raise Error("Trailing layer effects")
+    return result

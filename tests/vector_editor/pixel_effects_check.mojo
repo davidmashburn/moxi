@@ -1,6 +1,11 @@
 """Check every channel value against sequential edits, including hidden RGB."""
 from moxi.pixel_adjustment import (BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE,
                                     MAX_EXPOSURE, BLACK_LIMIT, CLEAR, PixelAdjustment)
+from std.sys import size_of
+from moxi.pixel_curves import PixelCurves
+from moxi.pixel_levels import PixelLevels, LevelRange
+from moxi.pixel_effects import (LayerEffects, LEVELS, CURVES, EFFECT_BYTES, CONTROL_BYTES,
+                                _ToneControls, _Stored, _Compiled)
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_effects import MAX_EFFECTS, PixelEffects, PixelEffect, EffectTable
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES
@@ -21,7 +26,8 @@ def check_stack(stack: PixelEffects) raises:
         var effect = stack.get(i)
         if effect.enabled:
             plane.begin()
-            var op = PixelAdjustment(plane,effect.kind,effect.amount,black=effect.black,temperature=effect.temperature)
+            var op = PixelAdjustment(plane,effect.kind,effect.amount,levels=effect.levels(),
+                                     curves=effect.curves(),black=effect.black,temperature=effect.temperature)
             assert op.advance(plane,5)
             _ = plane.commit()
     var table = EffectTable(stack)
@@ -94,4 +100,30 @@ def main() raises:
                  PixelEffect(EXPOSURE,1,BLACK_LIMIT+1),PixelEffect(EXPOSURE,0,0,PixelTemperature(5000,6400)),
                  PixelEffect(TEMPERATURE,1),PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(0,5000))]:
         assert not spec.valid()
+    # The maximum stack and its fused table still fit the legacy allowance.
+    assert MAX_EFFECTS*size_of[_Stored]()+size_of[_Compiled]()+768+32 <= EFFECT_BYTES
+    assert size_of[_ToneControls]()+32 <= CONTROL_BYTES
+    var levels = PixelLevels()
+    levels.red = LevelRange(14,233,112,230,48)
+    levels.rgb = LevelRange(6,246,76,2,255)
+    var curves = PixelCurves()
+    assert curves.green.add(127,200) == 1
+    assert curves.rgb.add(129,90) == 1
+    curves.rgb.smooth = False
+    stack.replace(0,PixelEffect(levels))
+    stack.replace(3,PixelEffect(curves))
+    stack.replace(6,PixelEffect(curves,enabled=False))
+    var frozen = LayerEffects(stack)
+    assert frozen.has_tones() and frozen.payload_bytes() == EFFECT_BYTES+3*CONTROL_BYTES
+    assert frozen.recipe() == stack and frozen == LayerEffects(stack)
+    check_stack(frozen.recipe())
+    stack.move(3,0)
+    assert frozen != LayerEffects(stack)
+    check_stack(stack)
+    levels.red.gamma = 0
+    assert not PixelEffect(levels).valid() and frozen.recipe().get(0).levels().red.gamma == 112
+    assert not PixelEffect(LEVELS,0).valid() and not PixelEffect(CURVES,0).valid()
+    var invalid = PixelEffect(curves)
+    invalid.kind = TEMPERATURE
+    assert not invalid.valid()
     print("Passed editable layer effects, ordered table fusion and RGBA projection")

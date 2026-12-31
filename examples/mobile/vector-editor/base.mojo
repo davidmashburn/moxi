@@ -441,7 +441,7 @@ struct PixelPrefix(Movable):
                 or studio.revision or len(studio.marks) or studio.has_pixels()):
             raise Error("Invalid mixed drawing prefix")
         var n = Int(data[2])
-        var start = 1+table_size(data[1],n)
+        var start = 1+table_size(data,1)
         if start >= len(data):
             raise Error("Invalid pixel layer table")
         var layers = List[UInt8](capacity=len(data)-start)

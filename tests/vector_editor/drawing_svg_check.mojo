@@ -11,6 +11,8 @@ from moxi_vector.studio import PathPaint
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
 from moxi_vector.svg_editable import encode_editable_ink
 from moxi_vector.ink import InkVertex
+from moxi.pixel_curves import PixelCurves
+from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import PixelEffects, PixelEffect, LayerEffects, NEGATIVE, TEMPERATURE
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_mask import LayerMask
@@ -575,6 +577,27 @@ def editable_effects() raises:
     assert active.studio.planes[0].effects == ordered
     stack.move(1,0)
     assert active.studio.planes[0].effects.apply(0x123456FF) != LayerEffects(stack).apply(0x123456FF)
+    var controls = PixelEffects()
+    var levels = PixelLevels()
+    levels.red = LevelRange(low=255,high=0)
+    controls.append(PixelEffect(levels))
+    var curves = PixelCurves()
+    assert curves.green.add(52,117) == 1
+    curves.blue.smooth = False
+    assert curves.blue.drag(0,0,255) and curves.blue.drag(1,255,0)
+    controls.append(PixelEffect(curves))
+    book.set_effects(1,LayerEffects(controls),book.revision)
+    var tones = encoded(book,1,1)
+    var fixture = FileSink("moxi-drawing-tones.svg")
+    assert fixture.write(tones.as_bytes()) == tones.byte_length()
+    fixture.close()
+    var restored = decoded(tones,1)
+    ref plane = restored.studio.planes[0]
+    assert plane.sample(0,0) == 0x123456FF and plane.sample(1,0) == 0xABCDEF00
+    assert plane.effects.recipe() == controls and plane.effects.apply(0x123456FF) == 0xED75A9FF
+    assert encoded(restored.studio) == tones
+    book.undo()
+    assert encoded(book) == text
     print("Editable layer effects, disabled temperature, original samples and removal passed")
 
 

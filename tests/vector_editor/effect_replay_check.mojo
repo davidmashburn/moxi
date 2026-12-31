@@ -1,4 +1,6 @@
 """Layer effect journal replay, compact lengths and copy-budget boundaries."""
+from moxi.pixel_curves import PixelCurves
+from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (PixelEffects, PixelEffect, LayerEffects, MAX_EFFECTS,
                                 NEGATIVE, BRIGHTNESS, EXPOSURE, TEMPERATURE)
 from moxi.pixel_temperature import PixelTemperature
@@ -96,4 +98,27 @@ def main() raises:
     assert book.planes[1].effects == edited
     cold.apply(book,[REDO_RECORD])
     assert not len(book.planes[1].effects)
+    var levels = PixelLevels()
+    levels.red = LevelRange(2,222,173,242,90)
+    var curves = PixelCurves()
+    assert curves.blue.add(191,27) == 1
+    stack.replace(7,PixelEffect(curves,enabled=False))
+    stack.replace(2,PixelEffect(levels))
+    var tones = LayerEffects(stack)
+    var change = pixel_wire.effect_change(2,tones)
+    var torn = change.copy()
+    while len(torn):
+        _ = torn.pop()
+        refused(book,cold,torn.copy())
+    book.pixel_budget = book.pixel_bytes()+tones.payload_bytes()-1
+    refused(book,cold,change.copy())
+    book.pixel_budget += 1
+    cold.apply(book,change.copy())
+    assert book.pixel_bytes() == book.pixel_budget
+    assert book.planes[1].effects.recipe() == stack
+    cold.apply(book,[UNDO_RECORD])
+    assert not len(book.planes[1].effects)
+    cold.apply(book,[REDO_RECORD])
+    assert book.planes[1].effects == tones
+    assert pixel_wire.effect_change(2,book.planes[1].effects) == change
     print("Passed compact effects, order, visibility, truncation, copy budget and mixed undo")
