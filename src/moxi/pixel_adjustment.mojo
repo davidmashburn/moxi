@@ -1,7 +1,7 @@
 """Sparse, resumable edits to visible pixels in an RGBA8 plane."""
 from std.collections import List
-from std.math import pow
-from .srgb import linear_srgb, srgb_byte
+from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE,
+                            STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT)
 from .hsl import adjust_rgb
 from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
@@ -14,10 +14,7 @@ from .pixel_tone import luma
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
-comptime BRIGHTNESS = 0
-comptime CONTRAST = 1
 comptime GRAYSCALE = 2
-comptime NEGATIVE = 3
 comptime CLEAR = 4
 comptime HUE = 5
 comptime SATURATION = 6
@@ -26,14 +23,8 @@ comptime BLUR = 8
 comptime SHARPEN = 9
 comptime LEVELS = SHARPEN+1
 comptime CURVES = LEVELS+1
-comptime EXPOSURE = CURVES+1
 comptime MIXER = EXPOSURE+1
-comptime TEMPERATURE = MIXER+1
 comptime COUNT = TEMPERATURE+1
-comptime STOP = 100
-comptime MAX_EXPOSURE = 10*STOP
-comptime BLACK_SCALE = 1000
-comptime BLACK_LIMIT = BLACK_SCALE//10
 
 
 def per_channel(kind: Int) -> Bool:
@@ -137,24 +128,13 @@ struct PixelAdjustment(Movable):
         if per_channel(kind):
             self._map(levels,curves)
             return
-        if kind == TEMPERATURE:
-            if not unchanged:
-                temperature.append_curves(self._curve)
-            return
         if kind == MIXER:
             if not unchanged:
                 self._mix_table = MixerTable(mixer)
             return
-        if kind == EXPOSURE:
-            if unchanged:
-                return
-            # One stop doubles linear light at a zero black point. Build the
-            # transfer once so the tile loop only needs a table lookup.
-            var floor = Float64(black)/BLACK_SCALE
-            var white = pow(Float64(2),-Float64(amount)/STOP)
-            var range_width = max(Float64(0.000001),white-floor)
-            for i in range(256):
-                self._curve.append(srgb_byte((linear_srgb(UInt32(i))-floor)/range_width))
+        if kind == TEMPERATURE or kind == EXPOSURE or kind == BRIGHTNESS or kind == CONTRAST or kind == NEGATIVE:
+            if not unchanged:
+                PixelEffect(kind,amount,black,temperature).append_curves(self._curve)
             return
         if kind == BLUR or kind == SHARPEN:
             if amount:
@@ -164,13 +144,7 @@ struct PixelAdjustment(Movable):
             return
         for v in range(256):
             var result = v
-            if kind == BRIGHTNESS:
-                result = (v*(100-abs(amount))+255*max(0,amount)+50)//100
-            elif kind == CONTRAST:
-                result = min(255,max(0,(v*200+(2*v-255)*amount+100)//200))
-            elif kind == NEGATIVE:
-                result = (v*(100-amount)+(255-v)*amount+50)//100
-            elif kind == CLEAR:
+            if kind == CLEAR:
                 result = (v*(100-amount)+50)//100
             self._curve.append(result)
 
