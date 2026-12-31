@@ -1,4 +1,5 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
+from bounds_tools import BoundsPanel, BOUNDS
 from effect_tools import EffectPanel
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
@@ -42,7 +43,7 @@ from moxi_vector.symmetry import Mirror
 import pixel_mirror as mirrors
 import texture_panel
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
-from moxi.pixel_tiles import MAX_SIDE, TileBounds
+from moxi.pixel_tiles import MAX_SIDE, PixelPlane, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
 from moxi_vector.ink import InkSample
 from recovery import Recovery
@@ -110,7 +111,7 @@ comptime REDRAW = PERSPECTIVE+1
 comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
-comptime POSITION_MIN = 356
+comptime POSITION_MIN = 412
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
@@ -224,6 +225,7 @@ def display_mask(mut image: MaskPreview, region: PixelMarquee, x: Float32, y: Fl
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
     var filters: Optional[EffectPanel]
+    var bounds: Optional[BoundsPanel]
     var resample: Optional[ResampleSettings]
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
@@ -251,6 +253,7 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
+        self.bounds = None
         self.resample = None
         self.original_temperature = False
         self.level_channel = levels.RGB
@@ -304,12 +307,17 @@ struct PixelJob(Movable):
         self = Self()
         self.mask = masks.MaskJob(stroke^)
 
-    def __init__(out self, book: Studio, command: Int32, region: PixelMarquee) raises:
+    def __init__(out self, book: Studio, command: Int32, region: PixelMarquee,
+                 page_width: Float32 = 0, page_height: Float32 = 0) raises:
         self = Self()
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
         if masks.FROM_SELECTION <= Int(command) <= masks.INVERT:
             self.mask = masks.MaskJob(book,command,region)
+            return
+        if command == BOUNDS:
+            self.bounds = BoundsPanel(layer.origin,source.width,source.height,page_width,page_height)
+            self.rebuild_bounds(book)
             return
         if command == TRIM:
             if region.active():
@@ -350,6 +358,25 @@ struct PixelJob(Movable):
         if self.resample.value().handles.drag(point,scale,layer.origin,source.width,source.height,
                                               pen,begin,end,cancel):
             self.rebuild_preview(book)
+
+    def advance_turn(mut self, source: PixelPlane) raises:
+        try:
+            var count = ADJUST_TILES if self.resample else ENCODE_TILES
+            self.ready = self.turn.value().advance(source,count)
+        except error:
+            if not self.bounds or not self.bounds.value().choice:
+                raise error^
+            # A failed preview cannot be published. Keep both controls
+            # so the user can try the cheaper frame without auto-clipping.
+            self.turn = None
+            self.ready = True
+
+    def rebuild_bounds(mut self, book: Studio) raises:
+        self.turn = None
+        self.ready = False
+        ref source = book.planes[book.layers[book.pixel_target].plane]
+        self.turn = turns.PixelTransform(source,turns.BOUNDARY,book.pixel_budget-book.pixel_bytes(),
+                                         self.bounds.value().box())
 
     def change_resample(mut self, book: Studio, id: Int32, value: Float32) raises:
         ref source = book.planes[book.layers[book.pixel_target].plane]
@@ -434,6 +461,11 @@ struct PixelJob(Movable):
             var action = ("Warp " if spec.mode == WARP else "Rotate " if spec.mode == ROTATE else
                           "Shear " if spec.mode == SHEAR else "Scale ")
             return String("Preview · " if self.ready else "Preparing · ",action,result.width," × ",result.height)
+        if self.bounds:
+            if not self.turn:
+                return "Grow unavailable" if self.bounds.value().grow else "Fit unavailable"
+            ref result = self.turn.value().result
+            return String("Bounds · " if self.ready else "Preparing · ",result.width," × ",result.height)
         if self.trim and not self.turn:
             return "Finding visible pixels…"
         if self.turn:
@@ -582,8 +614,8 @@ struct PixelJob(Movable):
                 if self.mask.value().advance(book,journal,ENCODE_TILES):
                     return True
             elif self.turn:
-                if self.turn.value().advance(book.planes[plane],ADJUST_TILES if self.resample else ENCODE_TILES):
-                    self.ready = True
+                self.advance_turn(book.planes[plane])
+                if self.ready:
                     break
             elif self.trim:
                 if self.trim.value().advance(book.planes[plane],ENCODE_TILES):
@@ -1219,7 +1251,8 @@ struct PixelTools(Movable):
         self.panel = False
         self.picking = False
 
-    def position_controls(self, book: Studio, left: Float32, bottom: Float32, rail: Float32,
+    def position_controls(self, book: Studio, page_width: Float32, page_height: Float32,
+                          left: Float32, bottom: Float32, rail: Float32,
                           idle: Bool, chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var origin = self.preview if self.dragging else book.layers[book.current_layer].origin
         h.rect(left-8,bottom-TURN_HEIGHT,rail+16,TURN_HEIGHT+6,12,chrome)
@@ -1229,14 +1262,18 @@ struct PixelTools(Movable):
                 origin = job.preview_origin(origin)
             var half = (rail+4)/2
             var y = bottom-44
-            if job.resample:
+            if job.bounds:
+                job.bounds.value().controls(left,y,rail,chrome,panel,paper,accent)
+                y = bottom+8
+            elif job.resample:
                 job.resample.value().controls(left,bottom,rail,chrome,panel,paper,accent)
                 y = bottom+8
             h.button(STOP_JOB,left,y,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(STOP_JOB,True,False)
-            h.button(APPLY_TURN,left+half,y,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
+            var confirm = job.bounds.value().confirm() if job.bounds else String("Apply transform")
+            h.button(APPLY_TURN,left+half,y,half-4,44,confirm,"",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(APPLY_TURN,job.ready and Bool(job.turn) and not job.moving_corner(),False)
-            if job.resample:
+            if job.resample or job.bounds:
                 return
         else:
             var active = self.marquee.region.active()
@@ -1256,14 +1293,19 @@ struct PixelTools(Movable):
                          "Trim" if trim else transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,enabled,False)
         # On the narrowest screens show the origin in the title.
-        var cell = min(Float32(104),max(Float32(52),(rail-96)/5))
+        var cell = min(Float32(104),max(Float32(52),(rail-96)/6))
         if rail < POSITION_MIN:
-            cell = rail/5
+            cell = rail/6
         var space = rail-2*cell-4
         if not self.job:
-            space -= 3*cell
+            space -= 4*cell
             ref source = book.planes[book.layers[book.current_layer].plane]
             var enabled = idle and source.tile_count() > 0
+            var matches = (not origin.x and not origin.y and source.width == Int(ceil(page_width))
+                           and source.height == Int(ceil(page_height)))
+            h.button(BOUNDS,left+rail-6*cell,bottom+8,cell-4,44,"Bounds",icons.EXPAND if cell < 68 else "",
+                     h.STYLE_TOOL,panel,paper,14)
+            h.control_state(BOUNDS,idle and not matches,False)
             h.button(WARP,left+rail-5*cell,bottom+8,cell-4,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(WARP,enabled,False)
             h.button(SHEAR,left+rail-4*cell,bottom+8,cell-4,44,"Shear","",h.STYLE_TOOL,panel,paper,14)

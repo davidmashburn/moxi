@@ -1579,7 +1579,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return keep_loading or selecting or exporting or self.pending_total > 0
         if painting:
             if self.pixel.positioning:
-                self.pixel.position_controls(self.studio,left,bottom,rail,idle and self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
+                self.pixel.position_controls(self.studio,self.page.width,self.page.height,left,bottom,rail,
+                                             idle and self.journal.writable(),CHROME,PANEL,PAPER,ACCENT)
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient
@@ -4347,12 +4348,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.status = "Moxi Ink"
                 return
             if self.pixel.positioning and (pixels.TURN <= Int(id) <= pixels.SCALE
-                                           or id == pixels.ROTATE or id == pixels.SHEAR or id == pixels.WARP):
+                                           or id == pixels.ROTATE or id == pixels.SHEAR or id == pixels.WARP
+                                           or id == pixels.BOUNDS):
                 if self.journal.writable():
                     try:
                         self.studio.begin_pixels(self.studio.current_layer)
                         self.pixel.job = OwnedPointer(pixels.PixelJob(
-                            self.studio,id,self.pixel.marquee.region))
+                            self.studio,id,self.pixel.marquee.region,self.page.width,self.page.height))
                         self.status = "Moxi Ink"
                     except error:
                         self.pixel.abort(self.studio)
@@ -6164,6 +6166,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     if self.pixel.job.value()[].edges and id == pixels.APPLY_ADJUST:
                         if self.pixel.job.value()[].apply_edges(self.studio,self.pixel.marquee):
                             self.pixel.job = None
+                        return
+                    if self.pixel.job.value()[].bounds and id != pixels.APPLY_TURN:
+                        if self.pixel.job.value()[].bounds.value().change(id):
+                            self.pixel.job.value()[].rebuild_bounds(self.studio)
                         return
                     if self.pixel.job.value()[].resample and id != pixels.APPLY_TURN:
                         self.pixel.job.value()[].change_resample(self.studio,id,x)
