@@ -9,6 +9,56 @@ comptime MAX_BLEND_KNOTS = 4096
 comptime MAX_BLEND_POINTS = 32768
 
 
+comptime EVEN = 0
+comptime START = 1
+comptime END = 2
+comptime ENDS = 3
+comptime CENTER = 4
+
+
+struct BlendSpacing(ImplicitlyCopyable):
+    var cluster: Int
+    var strength: Int
+    var color_bias: Int
+
+    def __init__(out self, cluster: Int = EVEN, strength: Int = 100, color_bias: Int = 0):
+        self.cluster = cluster
+        self.strength = strength
+        self.color_bias = color_bias
+
+    def valid(self) -> Bool:
+        return (EVEN <= self.cluster <= CENTER and 0 <= self.strength <= 100
+                and -100 <= self.color_bias <= 100)
+
+    def weights(self, step: Int, span: Int) raises -> Tuple[Float64,Int64,Int64]:
+        """Return geometry fraction and exact color numerator and denominator."""
+        if not self.valid() or not 0 <= step <= span or not 1 <= span <= MAX_STEPS+1:
+            raise Error("Invalid blend spacing")
+        var p = step
+        var q = span
+        if self.cluster != EVEN and self.strength:
+            # Express t², 1-(1-t)², smoothstep and 1/2+4(t-1/2)³
+            # over the same denominator. All four preserve the endpoints.
+            var linear = step*span*span
+            var shaped = step*step*span
+            if self.cluster == END:
+                shaped = 2*linear-shaped
+            elif self.cluster == ENDS:
+                shaped = step*step*(3*span-2*step)
+            elif self.cluster == CENTER:
+                shaped = 3*linear-6*shaped+4*step*step*step
+            p = (100-self.strength)*linear+self.strength*shaped
+            q = 100*span*span*span
+        var t = Float64(p)/Float64(q)
+        if not self.color_bias:
+            return t,Int64(p),Int64(q)
+        # Shift RGBA toward one source by up to t(1-t). With span <= 33,
+        # even the largest channel product fits signed 64 bits on every host.
+        var x = Int64(p)
+        var y = Int64(q)
+        return t,x*(100*y+Int64(self.color_bias)*(y-x)),100*y*y
+
+
 def compatible(book: Studio, a: Int, b: Int) -> Bool:
     if not (a < b and book.can_touch(a) and book.can_touch(b)):
         return False
@@ -29,11 +79,11 @@ def _mix(a: Float64, b: Float64, t: Float64) -> Float64:
     return (1-t)*a+t*b
 
 
-def _color(a: UInt32, b: UInt32, step: Int, span: Int) -> UInt32:
+def _color(a: UInt32, b: UInt32, step: Int64, span: Int64) -> UInt32:
     var result = UInt32(0)
     for i in range(4):
-        var x = Int((a >> UInt32(8*i)) & 255)
-        var y = Int((b >> UInt32(8*i)) & 255)
+        var x = Int64((a >> UInt32(8*i)) & 255)
+        var y = Int64((b >> UInt32(8*i)) & 255)
         result |= UInt32(((span-step)*x+step*y+span//2)//span) << UInt32(8*i)
     return result
 
@@ -133,9 +183,9 @@ def matched_controls(path: BezierPath, other: BezierPath, reverse: Bool = False,
 
 
 def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
-          phase: Int = 0) raises -> Studio:
+          phase: Int = 0, spacing: BlendSpacing = BlendSpacing()) raises -> Studio:
     """Stage ordinary paths in back-to-front order. No references survive."""
-    if book.active or not compatible(book,a,b) or not 1 <= steps <= MAX_STEPS:
+    if book.active or not spacing.valid() or not compatible(book,a,b) or not 1 <= steps <= MAX_STEPS:
         raise Error("Choose two compatible paths and a valid step count")
     ref p = book.curves[Int(book.marks[a].curve)]
     ref q = book.curves[Int(book.marks[b].curve)]
@@ -149,7 +199,7 @@ def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
     var right = book.path_paint(b)
     var batch = Studio()
     for step in range(1,steps+1):
-        var t = Float64(step)/Float64(steps+1)
+        var t,paint,total = spacing.weights(step,steps+1)
         var path = BezierPath(MAX_PATH_KNOTS)
         for i in range(len(back)):
             var x = shifted(back[i],d.x,d.y)
@@ -162,9 +212,9 @@ def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
                 _mix(x.out_x,y.out_x,t),_mix(x.out_y,y.out_y,t),kind))
         path.set_closed(p.closed)
         path.even_odd = p.even_odd
-        batch.append_curve(path^,_color(left.color,right.color,step,steps+1),
+        batch.append_curve(path^,_color(left.color,right.color,paint,total),
                            _mix(left.width,right.width,t),0,record=False,filled=left.filled,
-                           outline=_color(left.outline,right.outline,step,steps+1))
+                           outline=_color(left.outline,right.outline,paint,total))
         if batch.curve_samples_used > MAX_BLEND_POINTS:
             raise Error("Blend exceeds preview budget")
     return batch^
