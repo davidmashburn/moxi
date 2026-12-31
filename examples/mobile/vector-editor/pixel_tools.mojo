@@ -4,6 +4,8 @@ from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
 from moxi.pixel_scale import scaled
 from selection_tools import SelectionJob, SelectionSlots
+import mixer_tools
+from moxi.pixel_mixer import PixelMixer
 import exposure_tools as exposure
 import mask_tools as masks
 from edge_tools import EdgePanel
@@ -68,8 +70,9 @@ comptime LAST_TURN = TURN+turns.CROP
 comptime TRIM = LAST_TURN+1
 comptime SCALE = TRIM+1
 comptime APPLY_TURN = SCALE+1
-comptime EFFECT = APPLY_TURN+1
-comptime DODGE = EFFECT+adjust.COUNT
+# The open-ended adjustment list must not move retouch or selection IDs.
+comptime EFFECT = 1100
+comptime DODGE = APPLY_TURN+1
 comptime SMUDGE = DODGE+tones.SHARPEN-tones.DODGE+1
 comptime BAND = SMUDGE+1
 comptime SELECT_MODE = BAND+1
@@ -169,7 +172,8 @@ def adjustment_label(kind: Int) -> String:
             else "Clear" if kind == adjust.CLEAR else "Hue" if kind == adjust.HUE
             else "Saturation" if kind == adjust.SATURATION else "Threshold" if kind == adjust.THRESHOLD
             else "Blur" if kind == adjust.BLUR else "Sharpen" if kind == adjust.SHARPEN
-            else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES else "Exposure")
+            else "Levels" if kind == adjust.LEVELS else "Curves" if kind == adjust.CURVES
+            else "Exposure" if kind == adjust.EXPOSURE else "Mixer")
 
 
 def adjustment_amount(effect: adjust.PixelAdjustment) -> String:
@@ -370,6 +374,9 @@ struct PixelJob(Movable):
             ref panel = self.curves.value()
             return String("Saving " if self.writer else "Release to preview · " if panel.dragging else
                           "Preview · " if self.ready else "Updating · ","Curves ",level_tools.name(panel.channel))
+        if self.effect.value().kind == adjust.MIXER:
+            return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
+                          "Mixer · ",level_tools.name(self.level_channel)," output")
         ref effect = self.effect.value()
         return String("Saving " if self.writer else "Preview · " if self.ready else "Updating · ",
                       adjustment_label(effect.kind)," ",
@@ -409,7 +416,15 @@ struct PixelJob(Movable):
         var amount: Int
         var spec = self.effect.value().levels
         var black = 0
-        if kind == adjust.EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
+        var mixer = PixelMixer()
+        if kind == adjust.MIXER and mixer_tools.OUTPUT <= Int(id) <= mixer_tools.RESET_ALL:
+            if id < mixer_tools.RESET:
+                self.level_channel = levels.RED+Int(id)-mixer_tools.OUTPUT
+                return
+            mixer = self.effect.value().mixer
+            mixer_tools.change(mixer,self.level_channel,id,value)
+            amount = 0
+        elif kind == adjust.EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
             amount = self.effect.value().amount
             black = self.effect.value().black
             exposure.change(amount,black,id,value)
@@ -421,7 +436,7 @@ struct PixelJob(Movable):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
-        elif id == STRENGTH and kind != adjust.LEVELS and kind != adjust.EXPOSURE:
+        elif id == STRENGTH and kind != adjust.LEVELS and kind != adjust.EXPOSURE and kind != adjust.MIXER:
             var low = adjust.minimum(kind)
             amount = low+Int(h.clamp(value,0,1)*Float32(adjust.maximum(kind)-low)+0.5)
         elif EFFECT <= Int(id) < EFFECT+adjust.COUNT:
@@ -435,12 +450,12 @@ struct PixelJob(Movable):
                 self.preview_curves(book,region)
                 return
             amount = adjust.default_amount(kind)
-            self.level_channel = levels.RGB
+            self.level_channel = levels.RED if kind == adjust.MIXER else levels.RGB
             spec = levels.PixelLevels()
         else:
             return
         if (kind != adjust.LEVELS and amount == self.effect.value().amount and black == self.effect.value().black
-                and kind == self.effect.value().kind):
+                and mixer == self.effect.value().mixer and kind == self.effect.value().kind):
             return
         # Slider changes always start from the same original samples.
         book.cancel_pixels()
@@ -450,7 +465,7 @@ struct PixelJob(Movable):
         if kind == adjust.LEVELS and self.effect.value().kind == kind:
             self.effect.value().remap(plane,spec)
         else:
-            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black)
+            self.effect = adjust.PixelAdjustment(plane,kind,amount,spec,black=black,mixer=mixer)
 
     def advance(mut self, mut book: Studio, mut journal: Recovery, mut marquee: MarqueeTool,
                 budget: Int) raises -> Bool:
@@ -530,6 +545,9 @@ struct PixelJob(Movable):
         elif self.curves:
             self.curves.value().controls(self.effect.value().histogram,not self.writer,
                                          left,bottom,rail,chrome,panel,paper,accent)
+        elif self.effect.value().kind == adjust.MIXER:
+            mixer_tools.controls(self.effect.value().mixer,self.level_channel,not self.writer,
+                                 left,bottom,rail,chrome,panel,paper,accent)
         elif self.effect.value().kind == adjust.EXPOSURE:
             exposure.controls(self.effect.value().amount,self.effect.value().black,not self.writer,
                               left,bottom,rail,chrome,panel,paper,accent)
@@ -538,6 +556,7 @@ struct PixelJob(Movable):
                                  not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
+            comptime assert mixer_tools.RESET_ALL < EFFECT
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns

@@ -299,6 +299,22 @@ It preserves alpha. Both sample the active layer across selection edges
 and change only the selected area. They weight colors by opacity and
 repeat edge pixels at the layer boundary.
 
+Choose **Mixer** to build each output color from the original red,
+green and blue inputs. Pick **Red**, **Green** or **Blue** at the top.
+For a red/blue swap, set Red output to 0% red and 100% blue, then
+Blue output to 100% red and 0% blue. Each gain runs from −200% to
++200%. The buttons beside the sliders change a gain by one percentage
+point. **Reset** restores the current row. **Reset all** restores all
+three rows and turns off **Preserve luminosity**.
+
+As in [GIMP’s Channel Mixer](https://docs.gimp.org/3.0/en/gimp-filter-channel-mixer.html),
+the adjustments work together. Ink mixes in linear light, then clips to
+8-bit sRGB. **Preserve luminosity** divides each row by the absolute
+sum of its gains, expressed as factors. Two 100% inputs then average
+instead of adding. A zero sum leaves the gains unchanged. This setting
+can still change the brightness of individual colors. **Apply** edits the
+selected pixels and keeps alpha and the separate layer mask intact.
+
 Choose **Exposure** for a correction in stops (−10.00 to +10.00 EV).
 With **Black level** at zero, +1 EV doubles the light reaching each
 channel and −1 EV halves it. Use **+0.01** or **−0.01** for fine changes.

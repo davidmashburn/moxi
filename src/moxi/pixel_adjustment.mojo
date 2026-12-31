@@ -7,6 +7,7 @@ from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
 from .pixel_curves import PixelCurves
+from .pixel_mixer import PixelMixer, MixerTable
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
 from .pixel_tone import luma
 from .pixel_tiles import PixelPlane, TILE_SIDE
@@ -25,7 +26,8 @@ comptime SHARPEN = 9
 comptime LEVELS = SHARPEN+1
 comptime CURVES = LEVELS+1
 comptime EXPOSURE = CURVES+1
-comptime COUNT = EXPOSURE+1
+comptime MIXER = EXPOSURE+1
+comptime COUNT = MIXER+1
 comptime STOP = 100
 comptime MAX_EXPOSURE = 10*STOP
 comptime BLACK_SCALE = 1000
@@ -45,7 +47,7 @@ def minimum(kind: Int) -> Int:
 
 
 def maximum(kind: Int) -> Int:
-    if per_channel(kind):
+    if kind == MIXER or per_channel(kind):
         return 0
     if kind == EXPOSURE:
         return MAX_EXPOSURE
@@ -57,7 +59,7 @@ def maximum(kind: Int) -> Int:
 
 
 def default_amount(kind: Int) -> Int:
-    if kind == EXPOSURE or per_channel(kind):
+    if kind == EXPOSURE or kind == MIXER or per_channel(kind):
         return 0
     if kind == HUE:
         return 60
@@ -84,6 +86,8 @@ struct PixelAdjustment(Movable):
     """
     var kind: Int
     var amount: Int
+    var mixer: PixelMixer
+    var _mix_table: Optional[MixerTable]
     var black: Int
     var levels: PixelLevels
     var histogram: PixelHistogram
@@ -96,16 +100,21 @@ struct PixelAdjustment(Movable):
 
     def __init__(out self, plane: PixelPlane, kind: Int, amount: Int,
                  levels: PixelLevels = PixelLevels(), curves: PixelCurves = PixelCurves(),
-                 black: Int = 0) raises:
+                 black: Int = 0, mixer: PixelMixer = PixelMixer()) raises:
         if not (0 <= kind < COUNT and minimum(kind) <= amount <= maximum(kind)):
             raise Error("Invalid pixel adjustment")
         if not -BLACK_LIMIT <= black <= BLACK_LIMIT or (black and kind != EXPOSURE):
             raise Error("Invalid exposure black level")
+        if not mixer.valid() or (kind != MIXER and mixer != PixelMixer()):
+            raise Error("Invalid channel mixer")
+        self.mixer = mixer
+        self._mix_table = None
         self.black = black
         self.kind = kind
         self.amount = amount
         self.levels = levels
-        var unchanged = kind == EXPOSURE and not amount and not black
+        var unchanged = ((kind == EXPOSURE and not amount and not black)
+                         or (kind == MIXER and mixer.identity()))
         self._keys = List[Int]() if unchanged else plane.stored_keys()
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
@@ -115,6 +124,10 @@ struct PixelAdjustment(Movable):
         self.histogram = PixelHistogram()
         if per_channel(kind):
             self._map(levels,curves)
+            return
+        if kind == MIXER:
+            if not unchanged:
+                self._mix_table = MixerTable(mixer)
             return
         if kind == EXPOSURE:
             if unchanged:
@@ -182,6 +195,15 @@ struct PixelAdjustment(Movable):
         var alpha = Int(old & 255)
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
+        if self.kind == MIXER:
+            var mixed = self._mix_table.value().apply(old)
+            if weight == 255:
+                return mixed
+            var faded = UInt32(alpha)
+            comptime for c in range(3):
+                var shift = UInt32(8+8*c)
+                faded |= UInt32(_mix(Int((old >> shift) & 255),Int((mixed >> shift) & 255),weight)) << shift
+            return faded
         var gray = 0
         var rgb = UInt32(0)
         if self.kind == HUE or self.kind == SATURATION:
