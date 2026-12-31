@@ -779,8 +779,10 @@ Ink also writes a merged image and a thumbnail for viewers. **Stop**
 discards a running export before the save dialog opens. The page needs
 whole pixel dimensions, at most 32,768 per side and 16,777,216 pixels
 in total. The archive, including previews, must fit 64 MiB. Ink compresses
-repeated pixel values. Detailed photographs can take more space than they
-did in the original file and exceed the limit on export.
+flat areas and can reuse parts of the preceding row in images up to
+8,191 pixels wide. This helps with vertical stripes and horizontal color
+ramps. Detailed photographs can still take more space than they did in
+the original file and exceed the limit on export.
 
 Keep a **Save editable SVG** copy for work with vector artwork, extra
 vector layers, masks, alpha locks, saved selections, adjustments or

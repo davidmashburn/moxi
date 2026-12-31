@@ -662,3 +662,40 @@ Omit `--before` for a single build. The script also reports encoding,
 commit, undo and redo percentiles and rejects mismatched sample counts,
 sizes or checksums. For a quick correctness check, run the binary without
 arguments.
+
+## Repeated scanlines in embedded PNGs
+
+A horizontal gray ramp in a 2048 × 512 pixel layer fell from 657,110 to
+73,380 bytes. Each row repeats the same colors. The PNG writer can reuse
+those bytes in the next row, even across compressed blocks. This applies
+to the embedded images in a plain SVG and to OpenRaster layers and
+previews. It leaves the recovery journal unchanged.
+
+| Synthetic layer | Before (bytes) | After (bytes) | Before (ms) | After (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Solid | 41,882 | 38,314 | 25.6 | 25.8 |
+| Gray ramp, eight pixels per shade | 657,110 | 73,380 | 28.6 | 25.6 |
+| Random vertical stripes | 4,203,601 | 69,122 | 45.0 | 24.7 |
+| Diagonal gray bands | 4,203,601 | 4,203,601 | 47.3 | 46.9 |
+| Random RGBA noise | 4,203,601 | 4,203,601 | 44.6 | 44.1 |
+
+Both versions took 513 calls per layer. Each call handles up to 8,192
+uncompressed bytes. The writer samples a block for vertical matches
+before searching it in detail. The extra history holds one RGBA row
+plus its filter byte, up to 32,765 bytes. A single row or an image
+wider than 8,191 pixels uses no extra row buffer. Those widths still
+support horizontal runs.
+
+These are median elapsed times over ten processes per build, alternating
+which binary ran first on an Apple M4 with macOS 27.3 and Mojo 1.1.0.
+The test times construction and encoding through the last output block.
+It excludes layer setup, packaging, disk I/O and presentation. Differences
+under a millisecond were within run-to-run variation. The five synthetic
+images give no estimate of typical photo compression or tablet latency.
+
+Build `tests/vector_editor/png_lines_bench.mojo` twice with
+`mojo build -j 2 -O3`, once with `-I` pointing to the `src` directory
+at `74adea4b` and once with the updated sources. Each line reports the
+case, PNG byte count, call count and elapsed nanoseconds. The separate
+`png_lines_check.mojo` and `png_lines_validate.py` checks in
+`scripts/test_vector_editor.sh` compare decoded pixels at 20 widths.
