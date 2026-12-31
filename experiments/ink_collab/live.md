@@ -91,6 +91,8 @@ when no pixel changes. The host checks for new publications about every
 The two journals commit separately. After a failure, an edit may have
 been saved locally, published or both. Reopen the affected artist first
 to allow SQLite rollback, inspect the result and decide whether to resume.
+[The crash trial](live-crash.md) shows what each artist can see after
+a process exits on either side of the publication commit.
 A read-only export cannot perform recovery. Each full publication must
 fit the 64 KiB frame limit. The journals grow, and saves run on the UI
 thread. Use small experiments. There is no network service, device
@@ -105,6 +107,7 @@ closes two AppKit windows. The room and both local logs are disposable.
 ```sh
 bash experiments/ink_collab/mailbox.sh
 bash experiments/ink_collab/live_test.sh
+bash experiments/ink_collab/live_crash.sh
 bash experiments/ink_collab/live.sh replay "$trial/frames"
 ```
 
