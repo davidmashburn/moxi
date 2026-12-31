@@ -6,6 +6,7 @@ from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi.pixel_channel import PixelChannel
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
+from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
 from moxi.pixel_gradient import GradientRamp, PixelGradient, EXTEND, REPEAT, REFLECT
 
 
@@ -115,6 +116,48 @@ def midpoints() raises:
         assert ramp.sample(125 if spread == REPEAT else 175,0) == 0x80808080
 
 
+def transitions() raises:
+    for bad in [-1,STEP+1]:
+        var failed = False
+        try:
+            _ = GradientRamp(0,0,1,0,0,1,shape=LINEAR,transition=bad)
+        except:
+            failed = True
+        assert failed
+    # Even at the supported coordinate limits the step must distinguish
+    # adjacent pixel centers straddling x=1.
+    var wide = GradientRamp(-999999999997.0,0,999999999999.0,0,0,1,shape=LINEAR,transition=STEP)
+    assert wide.sample(0,0) == 0 and wide.sample(1,0) == 1
+    for spread in [REPEAT,REFLECT]:
+        var step = GradientRamp(0.5,0,100.5,0,0,1,shape=LINEAR,midpoint=9,transition=STEP,spread=spread)
+        for x in [-29991,9,30009]:
+            assert step.sample(x-1,0) == 0 and step.sample(x,0) == 1
+    # With the transition handle at 1/4, Curved is a square root.
+    var curve = GradientRamp(0.5,0,160.5,0,0,0xFFFFFFFF,shape=LINEAR,midpoint=25,transition=CURVED)
+    assert curve.sample(10,0) == 0x40404040
+    assert curve.sample(40,0) == 0x80808080
+    assert curve.sample(90,0) == 0xBFBFBFBF
+    var sine = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,transition=SINE)
+    assert sine.sample(25,0) == 0x25252525 and sine.sample(75,0) == 0xDADADADA
+    var fast = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,transition=SPHERE_INCREASING)
+    var slow = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,transition=SPHERE_DECREASING)
+    assert fast.sample(40,0) == 0xCCCCCCCC and slow.sample(60,0) == 0x33333333
+    for mode in range(STRAIGHT,STEP+1):
+        for mid in [1,9,25,50,99]:
+            var ramp = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,midpoint=mid,
+                                    transition=mode,spread=REFLECT,linear_light=True)
+            assert ramp.sample(0,0) == 0 and ramp.sample(100,0) == 0xFFFFFFFF
+            if mode == STEP:
+                assert ramp.sample(mid-1,0) == 0 and ramp.sample(mid,0) == 0xFFFFFFFF
+            if mode == CURVED or mode == SINE:
+                assert ramp.sample(mid,0) == 0xBCBCBC80
+            for x in range(1,101):
+                var prev = ramp.sample(x-1,0)
+                var value = ramp.sample(x,0)
+                assert (prev & 255) <= (value & 255) and (prev >> 24) <= (value >> 24)
+                assert abs(Int(value & 255)-Int(ramp.sample(200-x,0) & 255)) <= 1
+
+
 def light() raises:
     var gray = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,linear_light=True)
     assert gray.sample(50,0) == 0xBCBCBC80
@@ -136,7 +179,8 @@ def light() raises:
     assert fade.sample(50,0) == first | 128
 
 
-def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_light: Bool = False) raises:
+def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_light: Bool = False,
+            transition: Int = STRAIGHT) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
     var b = PixelPlane(133,71,16*TILE_BYTES)
     a.begin()
@@ -154,7 +198,8 @@ def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50, linear_li
     a.begin(alpha_locked=locked,selection=mask)
     b.begin(alpha_locked=locked,selection=mask)
     var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,
-                            shape=shape,spread=spread,midpoint=midpoint,linear_light=linear_light)
+                            shape=shape,spread=spread,midpoint=midpoint,linear_light=linear_light,
+                            transition=transition)
     var job = PixelGradient(a,ramp)
     while not job.advance(a,1):
         pass
@@ -224,6 +269,7 @@ def main() raises:
     handles()
     sampling()
     midpoints()
+    transitions()
     light()
     for locked in [False,True]:
         for shape in [LINEAR,RADIAL,BILINEAR,SQUARE,CONE,SWEEP]:
@@ -231,5 +277,8 @@ def main() raises:
                 compare(locked,shape,spread)
                 compare(locked,shape,spread,23)
                 compare(locked,shape,spread,76,True)
+        for mode in range(CURVED,STEP+1):
+            compare(locked,RADIAL,REPEAT,31,True,mode)
+            compare(locked,LINEAR,EXTEND,75,False,mode)
     sparse()
     print("Gradient stops, repeats, locks, compound feather, sparse culling, rollback and undo passed")

@@ -1,5 +1,5 @@
 """Incremental two-stop gradients on sparse pixel layers."""
-from std.math import atan2, floor, pi, sqrt
+from std.math import atan2, floor, log, pi, pow, sin, sqrt
 from std.memory import ArcPointer
 from .srgb import LinearSRGB
 from .pixel_lasso import MaskRow
@@ -12,6 +12,14 @@ comptime BILINEAR = 2
 comptime SQUARE = 3
 comptime CONE = 4
 comptime SWEEP = 5
+
+# Transition within one copy, independent of its geometry and color space.
+comptime STRAIGHT = 0
+comptime CURVED = 1
+comptime SINE = 2
+comptime SPHERE_INCREASING = 3
+comptime SPHERE_DECREASING = 4
+comptime STEP = 5
 
 comptime EXTEND = 0
 comptime REPEAT = 1
@@ -38,6 +46,8 @@ struct GradientRamp(ImplicitlyCopyable):
     var spread: Int
     var _light: Optional[ArcPointer[LinearSRGB]]
     var _midpoint: Float64
+    var _transition: Int
+    var _exponent: Float64
     var _x: Float64
     var _y: Float64
     var _dx: Float64
@@ -50,10 +60,16 @@ struct GradientRamp(ImplicitlyCopyable):
 
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
                  first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND,
-                 midpoint: Int = 50, linear_light: Bool = False) raises:
+                 midpoint: Int = 50, linear_light: Bool = False,
+                 transition: Int = STRAIGHT) raises:
         if not 1 <= midpoint <= 99:
             raise Error("Gradient midpoint must be from 1 to 99 percent")
         self._midpoint = Float64(midpoint)/100
+        if not STRAIGHT <= transition <= STEP:
+            raise Error("Unknown gradient transition")
+        self._transition = transition
+        # Solve midpoint ** exponent = 1/2 once for the entire gesture.
+        self._exponent = log(Float64(0.5))/log(self._midpoint) if transition == CURVED else Float64(1)
         if not LINEAR <= shape <= SWEEP:
             raise Error("Unknown gradient shape")
         var dx = u-x
@@ -102,6 +118,7 @@ struct GradientRamp(ImplicitlyCopyable):
             t = (dx*self._dx+dy*self._dy)/self._length2
             if self._shape == BILINEAR:
                 t = abs(t)
+        var unfolded = t
         if self.spread == REPEAT:
             t -= floor(t)
         elif self.spread == REFLECT:
@@ -110,13 +127,31 @@ struct GradientRamp(ImplicitlyCopyable):
             return self.first
         elif t >= 1:
             return self.last
-        # Set the 50/50 mix inside each copy, including mirrored copies.
-        # Preserve the original arithmetic for the default ramp.
-        if self._midpoint != 0.5:
-            if t < self._midpoint:
-                t = 0.5*t/self._midpoint
-            else:
-                t = 0.5+0.5*(t-self._midpoint)/(1-self._midpoint)
+        # Shape both opacity and color after folding the repeat. A step
+        # picks an exact endpoint, even when mixing in linear light.
+        # Rounding error depends on the coordinate before folding (e.g.
+        # 300.09). Limit the correction for subpixel periods far away.
+        if self._transition != STRAIGHT:
+            comptime epsilon = 2.220446049250313e-16
+            var tolerance = min(1e-7,4*epsilon*max(1.0,abs(unfolded)))
+            if abs(t-self._midpoint) <= tolerance:
+                t = self._midpoint
+        if self._transition == STEP:
+            return self.first if t < self._midpoint else self.last
+        if self._transition == CURVED:
+            t = 0.5 if t == self._midpoint else pow(t,self._exponent)
+        else:
+            if self._midpoint != 0.5:
+                if t < self._midpoint:
+                    t = 0.5*t/self._midpoint
+                else:
+                    t = 0.5+0.5*(t-self._midpoint)/(1-self._midpoint)
+            if self._transition == SINE:
+                t = 0.5+0.5*sin(pi*(t-0.5))
+            elif self._transition == SPHERE_INCREASING:
+                t = sqrt(t*(2-t))
+            elif self._transition == SPHERE_DECREASING:
+                t = 1-sqrt((1-t)*(1+t))
         var color = UInt32(0)
         if self._light:
             ref table = self._light.value()[]
