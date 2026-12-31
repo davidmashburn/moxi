@@ -125,6 +125,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/mask_runs_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_mask_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_morphology_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_marquee_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_symmetry_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_brush_check.mojo
 python3 tests/deflate_fixtures.py "$build/zlib.bin"
 mojo run -D ASSERT=all -I src examples/vector_editor/inflate_check.mojo "$build/zlib.bin"

@@ -40,15 +40,22 @@ struct PixelBrush(ImplicitlyCopyable):
                 pencil: Bool = False) -> Self:
         return Self(diameter,0,False,False,0,0,pencil,hardness,tone,0,0,-1)
 
-    def draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64,
+    def draw(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
              pressure: Float64 = 1) raises:
+        var work = 0
+        _ = self.draw_budgeted(plane,x,y,pressure,work)
+
+    def draw_budgeted(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64,
+                      pressure: Float64, mut work: Int) raises -> Tuple[Float64,Float64]:
         """Sweep a disk with linearly changing radius. Clip each scanline.
 
         Brush softness uses the maximum signed distance to the edge, so
         subdividing a straight pressure ramp leaves the coverage unchanged.
         Pencil instead quantizes each sample to the pixel grid.
+        Return the actual center and charge all tips for the same input
+        sample to one work counter starting at zero.
         """
-        if not (self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
+        if not (0 <= work <= _MAX_WORK and self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
                 and 0 <= self.hardness <= 100 and self.tone.valid()
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
                 and -MAX_SIDE*32 <= self.offset_y <= MAX_SIDE*32
@@ -73,13 +80,13 @@ struct PixelBrush(ImplicitlyCopyable):
             self._radius = r
         # Interpolate raw radii. Clamping only the input endpoints would
         # paint a different taper when a device sends intermediate samples.
-        var work = 0
         if (self._radius-0.5)*(r-0.5) < 0:
             var t = (0.5-self._radius)/(r-self._radius)
             var sx = self._x+t*(x-self._x)
             var sy = self._y+t*(y-self._y)
             self._sweep(plane,sx,sy,0.5,work)
         self._sweep(plane,x,y,r,work)
+        return x,y
 
     def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                raw: Float64, mut work: Int) raises:
