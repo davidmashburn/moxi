@@ -40,7 +40,14 @@ the marks. Pen pressure changes their size while the distance stays fixed.
 The pencil, brush, eraser and mask share this setting. Mirrored copies stay
 in step and overlapping marks take the strongest coverage in one stroke.
 
-Choose **Pixel brush → Mirror** to paint reflected copies on a pixel
+Open **Pixel brush → Stroke** and raise **Steady** to smooth out small
+wobbles. The tip trails your pointer by up to 32 screen points at any
+zoom. Lift to finish at the pointer. Spaced brushes still leave their
+usual gaps. The setting also works on masks and erasers. Return the
+slider to the left for direct input. The Stroke button shows **Steady**
+or the active mirror mode when a setting is on.
+
+Choose **Pixel brush → Stroke** to paint reflected copies on a pixel
 layer or its mask. **Flip X** mirrors left and right, **Flip Y** mirrors
 top and bottom, and **Both** paints four copies. Use the angle slider
 to tilt the axes. **Radial** repeats the stroke around a center with

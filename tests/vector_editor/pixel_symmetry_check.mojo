@@ -214,7 +214,98 @@ def spaced_mask() raises:
     assert failed and not plane.commit() and not plane.tile_count()
 
 
+def steady() raises:
+    var plane = PixelPlane(128,64,12*TILE_BYTES)
+    var ink = PixelBrush.start(1,0x11BBCCFF,pencil=True)
+    # Same screen motion and lag under three zoom levels. Reject a
+    # small lateral wobble, then finish at the exact release position.
+    for scale in [0.5,1.0,2.0]:
+        var tips = PixelSymmetry(ink,Mirror.X,64,0,steady=8,scale=scale)
+        var lag = Int(8/scale)
+        plane.begin()
+        tips.draw(plane,4,8)
+        tips.draw(plane,4,11)
+        tips.draw(plane,4+2*Float64(lag),8)
+        for x in range(64):
+            assert Bool(plane.sample(x,8)) == (4 <= x <= 4+lag)
+            assert plane.sample(x,8) == plane.sample(127-x,8)
+            assert not plane.sample(x,9)
+        tips.draw(plane,4+2*Float64(lag),8,end=True)
+        assert plane.sample(4+2*lag,8) != 0 and plane.sample(123-2*lag,8) != 0
+        assert plane.commit() and plane.undo()
+    # Pressure changes without movement still enlarge the stationary tip.
+    var tap = PixelSymmetry(PixelBrush.start(12,255),Mirror.OFF,0,0,steady=32)
+    plane.begin()
+    tap.draw(plane,12.5,12.5,0.1)
+    assert not plane.sample(16,12)
+    tap.draw(plane,12.5,12.5,1)
+    assert plane.sample(16,12) != 0
+    plane.cancel()
+    assert plane.can_redo() and not plane.tile_count()
+    for amount in [-1,33]:
+        var failed = False
+        try:
+            _ = PixelSymmetry(ink,Mirror.OFF,0,0,steady=amount)
+        except:
+            failed = True
+        assert failed
+    for zoom in [Float64(0),Float64("nan"),Float64("inf")]:
+        var failed = False
+        try:
+            _ = PixelSymmetry(ink,Mirror.X,0,0,steady=8,scale=zoom)
+        except:
+            failed = True
+        assert failed
+    # A nonfinite sample inside the dead zone still aborts the stroke.
+    plane.begin()
+    var rejected = False
+    try:
+        tap.draw(plane,12.5,12.5,1)
+        tap.draw(plane,13,13,Float64("nan"))
+    except:
+        rejected = True
+    assert rejected and plane.can_redo() and not plane.commit()
+
+
+def steady_ramp() raises:
+    # Compare a straight pressure ramp with and without intermediate
+    # events. Spacing is downstream of stabilization, including on lift.
+    var ink = PixelBrush.start(10,0x12345680,hardness=55)
+    var plane = PixelPlane(160,64,16*TILE_BYTES)
+    var raw = PixelPlane(160,64,16*TILE_BYTES)
+    for pitch in [0,120]:
+        var a = PixelSymmetry(ink,Mirror.Y,0,32,spacing=pitch,steady=12)
+        var b = PixelSymmetry(ink,Mirror.Y,0,32,spacing=pitch)
+        plane.begin()
+        raw.begin()
+        for i in range(33):
+            a.draw(plane,8.5+Float64(i)*4,16.5,0.25+0.75*Float64(i)/32)
+        b.draw(raw,8.5,16.5,0.25)
+        b.draw(raw,136.5,16.5,1,end=True)
+        assert not plane.sample(136,16)
+        a.draw(plane,136.5,16.5,1,end=True)
+        for y in range(64):
+            for x in range(160):
+                assert plane.sample(x,y) == raw.sample(x,y)
+        plane.cancel()
+        raw.cancel()
+    plane.install_mask(LayerMask(ChannelRef(PixelChannel(160,64,True))))
+    var tips = PixelSymmetry(PixelBrush.start(1,255,pencil=True),Mirror.OFF,0,0,spacing=200,steady=16)
+    plane.begin()
+    plane.begin_mask(False)
+    tips.draw(plane,59,7)
+    tips.draw(plane,59,18)
+    tips.draw(plane,70,7,end=True)
+    var stroke = plane.seal_mask()
+    assert stroke.tiles() == 2 and not plane.tile_count()
+    for x in range(59,71):
+        assert stroke.coverage(x,7,0) == (UInt8(255) if x%2 else UInt8(0))
+    plane.cancel()
+
+
 def main() raises:
+    steady()
+    steady_ramp()
     spacing()
     subdivision()
     spaced_mask()
@@ -222,4 +313,4 @@ def main() raises:
     pressure()
     mask()
     refusals()
-    print("Pixel symmetry passed dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")
+    print("Pixel symmetry passed stabilization, zoom, dab spacing, grid ties, independent sweeps, pressure, masks, selection and rollback")

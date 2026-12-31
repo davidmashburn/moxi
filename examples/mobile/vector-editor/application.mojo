@@ -2899,7 +2899,7 @@ struct App(h.HostedApp):
                         var color = (self.studio.color & 0xFFFFFF00) | UInt32(self.pixel.alpha)
                         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,color,self.pixel.threshold))
                 return
-            self.pixel.draw(self.studio,point)
+            self.pixel.draw(self.studio,point,end)
             if end:
                 self.pixel.finish(self.studio,self.journal)
         except error:
@@ -3026,7 +3026,7 @@ struct App(h.HostedApp):
                     self.pixel.start_move(self.studio.layers[self.studio.current_layer].origin,sample)
                     return True
                 self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter,
-                                 self.page.width,self.page.height)
+                                 self.page.width,self.page.height,self.page.scale)
                 return True
             except error:
                 self.pixel.abort(self.studio)

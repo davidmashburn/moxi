@@ -592,7 +592,7 @@ struct PixelJob(Movable):
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
-            comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < EFFECT
+            comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < EFFECT
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
@@ -1370,20 +1370,22 @@ struct PixelTools(Movable):
         self.alpha = Int(color & 255)
         return True
 
-    def start_tips(mut self, book: Studio, width: Float32, height: Float32) raises:
+    def start_tips(mut self, book: Studio, width: Float32, height: Float32, scale: Float32) raises:
         if self.mirroring():
             var origin = book.layers[book.pixel_target].origin
             var mode = self.mirror.mode
             var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
             var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
-            self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode),self.spacing)
+            self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode),self.spacing,
+                                      self.mirror.steady,Float64(scale))
         # Called only for paint, masks and erasing. An inverted pen
         # can erase without switching away from another selected tool.
-        elif self.spacing:
-            self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing)
+        elif self.spacing or self.mirror.steady:
+            self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing,
+                                      steady=self.mirror.steady,scale=Float64(scale))
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32,
-              width: Float32, height: Float32) raises:
+              width: Float32, height: Float32, scale: Float32) raises:
         self.tips = None
         book.begin_pixels(book.current_layer,self.marquee.region)
         if self.mask_layer >= 0:
@@ -1392,7 +1394,7 @@ struct PixelTools(Movable):
             self.stroke_reveal = self.reveal != erase
             book.planes[book.layers[self.mask_layer].plane].begin_mask(self.stroke_reveal)
             self.stroke = PixelBrush.start(self.diameter,UInt32(self.alpha),False,self.pencil,self.hardness)
-            self.start_tips(book,width,height)
+            self.start_tips(book,width,height,scale)
             self.draw(book,point)
             return
         if self.bucket and not erase:
@@ -1415,10 +1417,10 @@ struct PixelTools(Movable):
             self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
                                            (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase,
                                            self.pencil and not erase,100 if erase else self.hardness)
-            self.start_tips(book,width,height)
+            self.start_tips(book,width,height,scale)
         self.draw(book,point)
 
-    def draw(mut self, mut book: Studio, point: InkSample) raises:
+    def draw(mut self, mut book: Studio, point: InkSample, end: Bool = False) raises:
         var plane = book.layers[book.pixel_target].plane
         var origin = book.layers[book.pixel_target].origin
         var x = point.x-Float64(origin.x)
@@ -1429,7 +1431,7 @@ struct PixelTools(Movable):
         if self.heal:
             self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
         elif self.tips:
-            self.tips.value().draw(book.planes[plane],x,y,point.pressure)
+            self.tips.value().draw(book.planes[plane],x,y,point.pressure,end)
         else:
             self.stroke.draw(book.planes[plane],x,y,point.pressure)
 
