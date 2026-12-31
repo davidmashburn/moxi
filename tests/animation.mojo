@@ -5,7 +5,6 @@ from moxi import (
     Animation,
     App,
     Component,
-    CounterState,
     ColumnRuntime,
     ColumnView,
     EASE_IN_OUT,
@@ -21,6 +20,7 @@ from moxi import (
     TestRenderer,
     TestWindow,
 )
+from moxi_demo import CounterState
 from moxi_demo.animation_demo import AnimationDemo
 
 

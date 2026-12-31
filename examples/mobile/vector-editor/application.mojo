@@ -466,7 +466,7 @@ struct InkPrefix(ImplicitlyCopyable):
     var expected: Int
 
 
-struct App(h.HostedApp):
+struct App(h.HostedApp, docs.HostedDocuments):
     @staticmethod
     def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
         if is_image(prefix):

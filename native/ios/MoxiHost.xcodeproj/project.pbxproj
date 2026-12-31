@@ -12,7 +12,6 @@
 		BF0030000000000000000002 /* MoxiRecoveryLog.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0030000000000000000012 /* MoxiRecoveryLog.m */; };
 		BF0040000000000000000002 /* MoxiExportStream.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0040000000000000000012 /* MoxiExportStream.m */; };
 		BF0050000000000000000002 /* MoxiInkCommands.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0050000000000000000012 /* MoxiInkCommands.m */; };
-		BF0100000000000000000002 /* MoxiSVGImport.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0100000000000000000012 /* MoxiSVGImport.m */; };
 		BF0090000000000000000002 /* MoxiDrawings.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0090000000000000000012 /* MoxiDrawings.m */; };
 		BF0080000000000000000002 /* MoxiInkLibrary.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0080000000000000000012 /* MoxiInkLibrary.m */; };
 		BF0070000000000000000002 /* MoxiRasterExport.m in Sources */ = {isa = PBXBuildFile; fileRef = BF0070000000000000000012 /* MoxiRasterExport.m */; };
@@ -39,7 +38,6 @@
 		BF0030000000000000000012 /* MoxiRecoveryLog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiRecoveryLog.m; sourceTree = "<group>"; };
 		BF0040000000000000000012 /* MoxiExportStream.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiExportStream.m; sourceTree = "<group>"; };
 		BF0050000000000000000012 /* MoxiInkCommands.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiInkCommands.m; sourceTree = "<group>"; };
-		BF0100000000000000000012 /* MoxiSVGImport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiSVGImport.m; sourceTree = "<group>"; };
 		BF0090000000000000000012 /* MoxiDrawings.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiDrawings.m; sourceTree = "<group>"; };
 		BF0080000000000000000012 /* MoxiInkLibrary.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiInkLibrary.m; sourceTree = "<group>"; };
 		BF0070000000000000000012 /* MoxiRasterExport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MoxiRasterExport.m; sourceTree = "<group>"; };
@@ -97,7 +95,6 @@
 				BF0030000000000000000012 /* MoxiRecoveryLog.m */,
 				BF0040000000000000000012 /* MoxiExportStream.m */,
 				BF0050000000000000000012 /* MoxiInkCommands.m */,
-				BF0100000000000000000012 /* MoxiSVGImport.m */,
 				BF0090000000000000000012 /* MoxiDrawings.m */,
 				BF0080000000000000000012 /* MoxiInkLibrary.m */,
 				BF0070000000000000000012 /* MoxiRasterExport.m */,
@@ -246,7 +243,6 @@
 				BF0030000000000000000002 /* MoxiRecoveryLog.m in Sources */,
 				BF0040000000000000000002 /* MoxiExportStream.m in Sources */,
 				BF0050000000000000000002 /* MoxiInkCommands.m in Sources */,
-				BF0100000000000000000002 /* MoxiSVGImport.m in Sources */,
 				BF0090000000000000000002 /* MoxiDrawings.m in Sources */,
 				BF0080000000000000000002 /* MoxiInkLibrary.m in Sources */,
 				BF0070000000000000000002 /* MoxiRasterExport.m in Sources */,

@@ -1,5 +1,5 @@
 """Exact adjacent controls on disk. Never rerun tangent fitting during replay."""
-from moxi_vector.archive import _put, _put_float, _float, _unsigned
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_float64 as _float, read_unsigned as _unsigned
 from moxi_vector.reshape import PathPatch, PathChange
 from moxi_vector.studio import Studio
 from moxi_vector.bezier import BezierKnot, BezierKind

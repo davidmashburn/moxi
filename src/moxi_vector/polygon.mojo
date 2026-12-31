@@ -1,6 +1,6 @@
 """Shared simple-ring checks for line path operations."""
 from .bezier import BezierPath, BezierKind
-from .fill import _orient, _intersects
+from .predicates import orientation_sign, segments_intersect
 from .ink import InkVertex
 
 comptime _MIN_EDGE = 1e-7
@@ -8,7 +8,7 @@ comptime _MAX_COORD = 1e6
 
 
 def _turn(a: InkVertex, b: InkVertex, c: InkVertex) -> Int:
-    return _orient(a.x,a.y,b.x,b.y,c.x,c.y)
+    return orientation_sign(a.x,a.y,b.x,b.y,c.x,c.y)
 
 
 def _same(a: InkVertex, b: InkVertex) -> Bool:
@@ -32,7 +32,7 @@ def _validate(points: List[InkVertex]) raises -> Int:
         if a.x < points[first].x or (a.x == points[first].x and a.y < points[first].y):
             first = i
         for j in range(i+2,n):
-            if (j+1)%n != i and _intersects(a,b,points[j],points[(j+1)%n]):
+            if (j+1)%n != i and segments_intersect(a,b,points[j],points[(j+1)%n]):
                 raise Error("Polygon touches itself")
     var sign = _turn(points[(first+n-1)%n],points[first],points[(first+1)%n])
     if not sign:

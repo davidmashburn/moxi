@@ -26,7 +26,7 @@ editable width vertices, not original stylus pressure/time/ID samples.
 """
 from std.collections import List
 from std.math import isfinite
-from std.memory import bitcast
+from .wire import read_unsigned as _unsigned, read_float64 as _float, append_unsigned as _put, append_float64 as _put_float
 from .ink import InkVertex
 from .studio import Mark, Studio, LayerStyle
 
@@ -79,27 +79,6 @@ struct InkArchive(Movable):
         self.marks = List[Mark]()
 
 
-def _unsigned(data: List[UInt8], offset: Int, count: Int) -> UInt64:
-    # Internal readers are called only after their fixed span was checked.
-    var result: UInt64 = 0
-    for i in range(count):
-        result |= UInt64(data[offset+i]) << UInt64(i*8)
-    return result
-
-
-def _float(data: List[UInt8], offset: Int) -> Float64:
-    return bitcast[DType.float64](_unsigned(data, offset, 8))
-
-
-def _put(mut data: List[UInt8], value: UInt64, count: Int):
-    for i in range(count):
-        data.append(UInt8((value >> UInt64(i*8)) & 255))
-
-
-def _put_float(mut data: List[UInt8], value: Float64):
-    _put(data, bitcast[DType.uint64](value), 8)
-
-
 def _page_valid(width: Float64, height: Float64) -> Bool:
     return isfinite(width) and isfinite(height) and width > 0 and height > 0
 
@@ -108,7 +87,10 @@ def _vertex_valid(point: InkVertex) -> Bool:
     return isfinite(point.x) and isfinite(point.y) and isfinite(point.width) and point.width >= 0
 
 
-def _source_mark_bytes(mark: Mark, limits: ArchiveLimits) raises -> Int:
+def mark_frame_bytes(mark: Mark, limits: ArchiveLimits = ArchiveLimits()) raises -> Int:
+    """Validate a source mark before reserving space for an embedded frame."""
+    if not limits.valid():
+        raise Error("Invalid archive limits")
     if mark.curve >= 0:
         raise Error("A Pen path requires a curve record")
     var count = len(mark.points)
@@ -135,11 +117,17 @@ def _append_mark(mut data: List[UInt8], mark: Mark, dx: Float64 = 0, dy: Float64
         _put_float(data, point.width)
 
 
+def append_mark_frame(mut data: List[UInt8], mark: Mark, limits: ArchiveLimits = ArchiveLimits()) raises:
+    """Append one checked mark without copying the surrounding record."""
+    _ = mark_frame_bytes(mark, limits)
+    _append_mark(data, mark)
+
+
 def encode_mark(mark: Mark, limits: ArchiveLimits = ArchiveLimits()) raises -> List[UInt8]:
     """One independent frame, suitable as an outer journal's append payload."""
     if not limits.valid():
         raise Error("Invalid archive limits")
-    var size = _source_mark_bytes(mark, limits)
+    var size = mark_frame_bytes(mark, limits)
     var result = List[UInt8](capacity=size)
     _append_mark(result, mark)
     return result^
@@ -158,7 +146,7 @@ def encode_archive(studio: Studio, page_width: Float64, page_height: Float64,
     for i in range(len(studio.marks)):
         if studio.marks[i].hidden:
             continue
-        var mark_size = _source_mark_bytes(studio.marks[i], limits)
+        var mark_size = mark_frame_bytes(studio.marks[i], limits)
         if mark_size > limits.max_bytes-size:
             raise Error("Archive byte limit")
         size += mark_size
@@ -179,7 +167,10 @@ def encode_archive(studio: Studio, page_width: Float64, page_height: Float64,
     return result^
 
 
-def _validate_frame(data: List[UInt8], offset: Int, limits: ArchiveLimits) raises -> Int:
+def validate_mark_frame(data: List[UInt8], offset: Int, limits: ArchiveLimits = ArchiveLimits()) raises -> Int:
+    """Preflight an embedded frame and return its vertex count. Trailing records are allowed."""
+    if not limits.valid():
+        raise Error("Invalid archive limits")
     if offset < 0 or offset > len(data) or len(data)-offset < MARK_HEADER_BYTES:
         raise Error("Truncated archive mark header")
     var size = Int(_unsigned(data, offset, 4))
@@ -220,7 +211,7 @@ def validate_archive(data: List[UInt8], limits: ArchiveLimits = ArchiveLimits())
     var cursor = ARCHIVE_HEADER_BYTES
     var total = 0
     for _ in range(count):
-        total += _validate_frame(data, cursor, limits)
+        total += validate_mark_frame(data, cursor, limits)
         if total > limits.max_total_points:
             raise Error("Archive total point limit")
         cursor += Int(_unsigned(data, cursor, 4))
@@ -241,10 +232,16 @@ def _decode_frame(data: List[UInt8], offset: Int) -> Mark:
     return Mark(points^, color, filled=_unsigned(data, offset+6, 2) == FILL_KIND)
 
 
+def decode_mark_at(data: List[UInt8], offset: Int, limits: ArchiveLimits = ArchiveLimits()) raises -> Mark:
+    """Decode one embedded mark. The surrounding format owns trailing bytes."""
+    _ = validate_mark_frame(data, offset, limits)
+    return _decode_frame(data, offset)
+
+
 def decode_mark(data: List[UInt8], limits: ArchiveLimits = ArchiveLimits()) raises -> Mark:
     if not limits.valid() or len(data) > limits.max_bytes:
         raise Error("Invalid archive limits or mark byte limit")
-    _ = _validate_frame(data, 0, limits)
+    _ = validate_mark_frame(data, 0, limits)
     if Int(_unsigned(data, 0, 4)) != len(data):
         raise Error("Archive trailing mark bytes")
     return _decode_frame(data, 0)

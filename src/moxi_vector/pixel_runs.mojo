@@ -7,7 +7,7 @@ The caller owns the envelope, tile budget and publication transaction.
 from std.collections import Dict, List
 from std.utils import StaticTuple
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE
-from .archive import _put, _unsigned
+from .wire import append_unsigned as _put, read_unsigned as _unsigned
 
 
 comptime TILE_HEADER = 6

@@ -24,7 +24,7 @@ from moxi.style import (
     default_panel_style,
     default_surface_style,
 )
-from moxi.scenarios import (
+from .scenarios import (
     canonical_capability_hint,
     canonical_capability_initial_status,
     canonical_capability_steps,

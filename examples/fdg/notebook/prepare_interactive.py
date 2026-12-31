@@ -42,14 +42,14 @@ def main():
     # Both the static Node fallback and anywidget's blob URL need self-contained
     # modules. Inline the same graph validation/transfer and allocator as P01.
     runtime = (P01 / "runtime.mjs").read_text()
-    allocator = ROOT / "experiments/shared/memory64.mjs"
+    allocator = ROOT / "native/hosts/web-shared/memory64.mjs"
     runtime = replace_once(
         runtime, "import {GraphLimits, graphTransfer, validateGraph} from './fdg/input.mjs';",
         (fdg / "input.mjs").read_text().replace("export ", ""),
     )
     runtime = replace_once(runtime, " from './fdg/input.mjs';", ";")
     runtime = replace_once(
-        runtime, "import {createMemory64Allocator, supportsMemory64} from '../shared/memory64.mjs';",
+        runtime, "import {createMemory64Allocator, supportsMemory64} from '../../native/hosts/web-shared/memory64.mjs';",
         allocator.read_text().replace("export ", ""),
     )
     runtime = replace_once(runtime, 'memory64 = supportsMemory64()', 'memory64 = supportsMemory64(), observe = () => {}')
@@ -76,7 +76,7 @@ def main():
     def run(*args):
         subprocess.run(list(map(str, args)), check=True, cwd=ROOT)
     run(*mojo, "build", DIST / "browser.mojo", "-I", P01, "-I", fdg, "-I", ROOT / "src", "-I", HERE.parent / "src", "--emit", "llvm", "-o", DIST / "browser.ll")
-    run("python3", P01 / "retarget.py", DIST / "browser.ll")
+    run("python3", ROOT / "native/hosts/web-shared/retarget.py", DIST / "browser.ll")
     run("clang", "-target", "wasm64-unknown-unknown", "-c", "-O2", DIST / "browser.portable.ll", "-o", DIST / "browser.o")
     exports = [
         "moxi_create", "moxi_destroy", "moxi_event", "moxi_resize", "moxi_render",
@@ -89,7 +89,7 @@ def main():
         *sorted((HERE.parent / "src").rglob("*.mojo")),
         P01 / "browser.mojo", P01 / "support.mojo", fdg / "adapter.mojo",
         fdg / "exports.mojo", fdg / "input.mjs", P01 / "runtime.mjs", allocator,
-        P01 / "retarget.py", Path(__file__), HERE / "interactive.mjs",
+        ROOT / "native/hosts/web-shared/retarget.py", Path(__file__), HERE / "interactive.mjs",
     ]
 
     def sha256(path):

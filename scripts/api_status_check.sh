@@ -307,7 +307,14 @@ BEGIN {
   while ((getline row < current) > 0) {
     if (row ~ /^#/ || row == "") continue
     split(row, fields, "\t")
-    if (fields[1] != "") now[fields[1]] = 1
+    if (fields[1] != "") {
+      now[fields[1]] = 1
+      # A moved name must resolve at the declared package root, even
+      # when a different package happens to export the same name.
+      module = fields[2]
+      sub(/\.[^.]+$/, "", module)
+      qualified[module "." fields[1]] = 1
+    }
   }
   close(current)
   while ((getline row < compat) > 0) {
@@ -315,6 +322,7 @@ BEGIN {
     split(row, fields, "\t")
     if (fields[1] != "") {
       exceptions[fields[1]] = fields[2]
+      replacement[fields[1]] = fields[3]
       exception_count[fields[1]] += 1
     }
   }
@@ -328,6 +336,10 @@ END {
     }
   }
   for (name in exceptions) {
+    if (exceptions[name] == "moved" && !(replacement[name] in qualified)) {
+      print "Missing moved API destination: " replacement[name] > "/dev/stderr"
+      failed = 1
+    }
     if (exception_count[name] != 1) {
       print "Duplicate API compatibility row: " name > "/dev/stderr"
       failed = 1

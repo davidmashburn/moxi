@@ -6,6 +6,7 @@ from std.testing import assert_equal, assert_true
 from std.time import perf_counter_ns
 from moxi_vector.ink import InkVertex, InkSample
 from moxi_vector.studio import Mark, Studio, plain_svg
+from moxi_vector.archive import append_mark_frame, decode_mark_at, validate_mark_frame
 from moxi_vector.archive import ArchiveLimits, InkArchive, encode_archive, decode_archive, encode_mark, decode_mark, validate_archive
 
 
@@ -143,6 +144,30 @@ def check_exact_bits() raises:
     var frame = encode_mark(studio.marks[0])
     var mark = decode_mark(frame)
     same_mark(studio.marks[0], mark)
+    var record = List[UInt8]()
+    record.append(17)
+    append_mark_frame(record, mark)
+    record.append(42)
+    assert_equal(validate_mark_frame(record, 1), 3)
+    var embedded = decode_mark_at(record, 1)
+    same_mark(mark, embedded)
+    for offset in [-1, len(record)-1, len(record)+1]:
+        var rejected_offset = False
+        try:
+            _ = decode_mark_at(record, offset)
+        except:
+            rejected_offset = True
+        assert_true(rejected_offset)
+    var original = record.copy()
+    var refused = False
+    try:
+        append_mark_frame(record, mark, ArchiveLimits(max_points_per_mark=2))
+    except:
+        refused = True
+    assert_true(refused)
+    assert_equal(len(record), len(original))
+    for i in range(len(record)):
+        assert_equal(record[i], original[i])
     assert_equal(len(frame), 16+3*24)
     assert_equal(bytes[0], UInt8(77))
     assert_equal(bytes[1], UInt8(79))

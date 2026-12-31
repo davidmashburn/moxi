@@ -1,6 +1,7 @@
 """Interactive 0.5 nested-container demo."""
 
-from moxi import App, NestedState, Rect, WindowConfig
+from moxi import App, Rect, WindowConfig
+from moxi_demo import NestedState
 from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow
 
 

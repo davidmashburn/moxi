@@ -1,5 +1,5 @@
 """Persist the accepted outline independently of selection and zoom."""
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length
 from moxi_vector.boolean import MAX_BOOLEAN_VERTICES
 from moxi_vector.studio import Studio

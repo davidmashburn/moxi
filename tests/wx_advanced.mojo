@@ -23,6 +23,9 @@ from moxi import (
     Rect,
     ScrollEvent,
     SemanticActionEvent,
+    test_check,
+)
+from moxi_demo import (
     WxStyleState,
     WX_ADVANCED_ID,
     WX_CANVAS_ID,
@@ -32,7 +35,6 @@ from moxi import (
     WX_SLIDER_ID,
     WX_SWITCH_ID,
     WX_TREE_ID,
-    test_check,
 )
 
 
@@ -53,14 +55,15 @@ def main():
     var slider_changed = app.dispatch(Event(SemanticActionEvent(WX_SLIDER_ID, ACTION_INCREMENT)))
     test_check(slider_changed)
     test_check(app.component.slider.value > slider_value)
-    test_check(app.dispatch(Event(ClickEvent(
-        Point(
-            app.view.bounds_for(WX_SLIDER_ID).x + app.view.bounds_for(WX_SLIDER_ID).width - 1.0,
-            app.view.bounds_for(WX_SLIDER_ID).y + 2.0,
-        )
-    ))))
-    test_check(app.component.slider.value >= slider_value)
+    # The portal scrollbar overlays the right edge. Click inside the track
+    # and check the value changed, even after the semantic increment.
     var slider_bounds = app.view.bounds_for(WX_SLIDER_ID)
+    var track = app.component.slider_track_bounds(slider_bounds)
+    var before_click = app.component.slider.value
+    test_check(app.dispatch(Event(ClickEvent(
+        Point(track.x + track.width * 0.9, track.y + 2.0)
+    ))))
+    test_check(app.component.slider.value > before_click)
     var slider_start = Point(slider_bounds.x + 2.0, slider_bounds.y + 2.0)
     var slider_end = Point(
         slider_bounds.x + slider_bounds.width * 0.75,

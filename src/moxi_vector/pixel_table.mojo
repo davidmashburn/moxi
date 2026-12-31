@@ -8,7 +8,7 @@ from .saved_selections import SELECTION_SLOTS
 from moxi.pixel_mask import LayerMask
 from .mask_runs import MASK_HEADER, MaskReader, UNIT, header
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, TILE_SIDE, MAX_SIDE
-from .archive import _put, _unsigned
+from .wire import append_unsigned as _put, read_unsigned as _unsigned
 from .studio import Studio, PixelOrigin, MAX_LAYERS
 
 comptime SRGB8_V1 = UInt8(1)

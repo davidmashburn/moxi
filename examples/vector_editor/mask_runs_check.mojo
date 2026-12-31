@@ -4,7 +4,7 @@ from moxi.pixel_mask import LayerMask
 from moxi_vector.mask_runs import (
     MaskReader, MaskWriter, header, MASK_HEADER, MAX_FRAME, TILE_PREFIX, UNIT,
 )
-from moxi_vector.archive import _unsigned
+from moxi_vector.wire import read_unsigned as _unsigned
 
 
 comptime BUDGET = 4 << 20

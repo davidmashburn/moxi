@@ -1,6 +1,6 @@
 """A replaceable stamp stores only selected author geometry in page coordinates."""
 from moxi.host_preferences import PRESET_LIMIT, preference_checksum
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.affine import Affine
 from moxi_vector.studio import Studio
 import replica

@@ -2,8 +2,6 @@
 
 from moxi import (
     ActionEvent,
-    COUNTER_INCREMENT_ACTION,
-    CounterState,
     Component,
     ColumnView,
     Event,
@@ -11,6 +9,7 @@ from moxi import (
     Rect,
     TypedSubtreeExecutor,
 )
+from moxi_demo import COUNTER_INCREMENT_ACTION, CounterState
 
 
 comptime BENCHMARK_PASSES: Int = 1000

@@ -1,6 +1,11 @@
 """Desktop application services. Only the host chooses the window transport."""
 
 from std.ffi import external_call
+from .desktop_capabilities import (
+    HAS_APPKIT, HAS_WINDOW_INSTANCES, HAS_MENU_COMMANDS,
+    HAS_DESKTOP_DEVELOPMENT, HAS_ACCELERATED_WINDOW,
+)
+from .window import WindowConfig
 from .host_capabilities import DESKTOP_BACKEND
 from .backend import BACKEND_MACOS_APPKIT
 from .native_window import NativeRenderer, NativeWindow, NativeCanvasPainter, NativeCanvasSceneRenderer
@@ -10,9 +15,12 @@ from .resources import ImageResource
 from .native_instance import MacOSWindowInstance
 from .macos import (
     MacOSLiveEditor, MacOSLiveScript, LiveBuildStatus, MacOSDemoRunner,
-    add_menu_command, enable_menu_command,
+    add_menu_command as _add_menu_command, enable_menu_command as _enable_menu_command,
 )
-from .metal import MacOSMetalCanvasPainter, MacOSMetalRenderer, MacOSMetalWindow, run_metal_window
+from .metal import (
+    MacOSMetalCanvasPainter, MacOSMetalRenderer, MacOSMetalWindow,
+    MetalSceneApp, run_metal_window,
+)
 
 # The two linked native_window transports are GTK and AppKit. Instance
 # sessions, draft compilation and GPU windows require an extended host.
@@ -30,11 +38,32 @@ comptime DesktopDemoRunner = MacOSDemoRunner
 comptime AcceleratedCanvasPainter = MacOSMetalCanvasPainter
 comptime AcceleratedRenderer = MacOSMetalRenderer
 comptime AcceleratedWindow = MacOSMetalWindow
-comptime run_accelerated_window = run_metal_window
 
 
-def reset_input():
-    external_call["moxi_window_reset_input", NoneType]()
+def run_accelerated_window[App: MetalSceneApp](mut component: App, config: WindowConfig) raises:
+    comptime if HAS_ACCELERATED_WINDOW:
+        run_metal_window(component, config)
+    else:
+        raise Error("Accelerated windows are unavailable on the selected host")
+
+
+def add_menu_command(group: String, label: String, target: Int) raises:
+    comptime if HAS_MENU_COMMANDS:
+        _add_menu_command(group, label, target)
+    else:
+        raise Error("Menu commands are unavailable on the selected host")
+
+
+def enable_menu_command(target: Int, enabled: Bool):
+    comptime assert HAS_MENU_COMMANDS, "Menu commands are unavailable on the selected host"
+    _enable_menu_command(target, enabled)
+
+
+def reset_input() raises:
+    comptime if HAS_APPKIT:
+        external_call["moxi_window_reset_input", NoneType]()
+    else:
+        raise Error("Native input reset is currently supported on macOS only")
 
 
 def set_paint_cache(enabled: Bool):
@@ -49,5 +78,5 @@ def register_application_icon(
     mut renderer: DesktopRenderer, id: Int, description: String, width: Int, height: Int,
 ) raises:
     """Resolve a host application icon when available, otherwise keep the placeholder."""
-    comptime if DESKTOP_BACKEND == BACKEND_MACOS_APPKIT:
+    comptime if HAS_APPKIT:
         renderer.register_image(ImageResource(id, "NSApplicationIcon", description, width, height))

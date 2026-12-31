@@ -182,7 +182,7 @@ T3 saved 1280×800 CSS-pixel PNGs at screenshot scale 1 while the browser DPR wa
 This reuses `scripts/demo_slideshows.py` schema/renderer and does not rebuild the
 root gallery. Each family has its own six-step slideshow. Generated image,
 SVG/PDF/HTML files remain ignored; small manifests, source fixtures and observed
-results are reviewable. `src/moxi/scenarios.mojo` owns membership/order; fixture
+results are reviewable. `src/moxi_demo/scenarios.mojo` owns membership/order; fixture
 and runner code validate against that registry rather than keeping a second list.
 
 ## Resumed local verification and integration boundary

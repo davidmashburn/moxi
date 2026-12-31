@@ -6,13 +6,10 @@ from moxi.controls_text import TextInputControl, TextInputState
 from moxi.event import (
     ACTION_KIND,
     CLICK_KIND,
-    COMPOSITION_END_KIND,
-    COMPOSITION_UPDATE_KIND,
     Event,
     KEY_DOWN_KIND,
     KEY_ENTER,
     KEY_SPACE,
-    TEXT_INPUT_KIND,
 )
 from moxi.geometry import Rect
 from moxi.layout import ALIGN_CENTER, ALIGN_START, JUSTIFY_START
@@ -32,7 +29,7 @@ from moxi.tokens import (
     theme_from_tokens,
     zinc_tokens,
 )
-from moxi.scenarios import (
+from .scenarios import (
     canonical_theme_modes,
     canonical_theme_mode_name,
     canonical_theme_selector_label,
@@ -235,29 +232,7 @@ struct ThemeShowcaseState(HostedComponentState):
         var action_id = event.action_id
 
         if target == THEME_INPUT_ID:
-            if event.kind == COMPOSITION_UPDATE_KIND:
-                self.input.set_composition(
-                    event.text,
-                    event.selection_start,
-                    event.selection_end,
-                )
-                return True
-            if event.kind == COMPOSITION_END_KIND:
-                if not self.input.has_composition():
-                    return False
-                self.input.clear_composition()
-                return True
-            if event.kind == TEXT_INPUT_KIND:
-                if event.replacement_start >= 0 and event.replacement_end >= 0:
-                    return self.input.replace_text_range(
-                        event.text,
-                        event.replacement_start,
-                        event.replacement_end,
-                    )
-                return self.input.insert_text(event.text)
-            if event.kind == KEY_DOWN_KIND:
-                return self.input.handle_key(event.key, event.modifiers)
-            return False
+            return self.input.handle_edit_event(event)
 
         var is_trigger = False
         if event.kind == ACTION_KIND:

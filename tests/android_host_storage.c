@@ -10,6 +10,15 @@
 #include <unistd.h>
 
 static Storage *current;
+static const char *selected;
+static int calls, last_restore, last_create;
+int storage_select(int restore, int create, char **path) {
+    ++calls;
+    last_restore = restore;
+    last_create = create;
+    if (selected && restore) *path = strdup(selected);
+    return 1;
+}
 Storage *current_storage(void) { return current; }
 enum { READY = 0, WAITING = -1, READ_ONLY = -2, FAILED = -3, SAVING = -5 };
 enum { BIG = 1024 * 1024 + 1, RECORDS = 300, LIMIT = 4 * BIG };
@@ -26,7 +35,8 @@ static int next_record(void) {
     return FAILED;
 }
 static void start(const char *path) {
-    current = storage_create(path);
+    selected = path;
+    current = storage_create();
     assert(current);
     moxi_host_open_library(LIMIT, 1, 1);
 }
@@ -47,6 +57,20 @@ int main(void) {
     int fd = mkstemp(path);
     assert(fd >= 0);
     close(fd);
+    for (int flags = 0; flags < 4; ++flags) {
+        current = storage_create();
+        assert(current && calls == flags);
+        moxi_host_open_library(LIMIT, flags >> 1, flags & 1);
+        assert(last_restore == flags >> 1 && last_create == (flags & 1));
+        assert(next_record() == READ_ONLY);
+        assert(moxi_host_recovery_admit(1, 0) == MIQ_READ_ONLY);
+        storage_close(current);
+    }
+    selected = path;
+    current = storage_create();
+    moxi_host_open_library(LIMIT, 1, 0);
+    assert(next_record() == READY);
+    storage_close(current);
     unsigned char *large = malloc(BIG);
     assert(large);
     memset(large, 42, BIG);

@@ -1,11 +1,8 @@
 """Repeated plotting workload over the shared showcase scenario."""
 
-from moxi import (
-    PerformanceCounters,
-    SoftwareSceneRenderer,
-    canonical_scenarios,
-)
-from moxi_plot.fixtures import make_plot_scenario
+from moxi import PerformanceCounters, SoftwareSceneRenderer
+from moxi_demo.scenarios import canonical_scenarios
+from moxi_demo.plot_fixtures import make_plot_scenario
 from moxi import Rect
 
 

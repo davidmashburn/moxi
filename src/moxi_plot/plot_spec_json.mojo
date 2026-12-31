@@ -4,7 +4,7 @@
 from std.collections import List
 
 
-from moxi.json import json_char
+from moxi.json import json_char, json_read_string
 from moxi.style import Color
 
 
@@ -44,33 +44,13 @@ def _find_token(value: String, token: String, start: Int = 0) -> Int:
 
 def _read_string(value: String, start: Int) -> _JsonString:
     var result = _JsonString()
-    if json_char(value, start) != chr(34):
+    var index = start
+    try:
+        result.value = json_read_string(value, index)
+        result.next = index
+        result.ok = True
+    except:
         return result^
-    var index = start + 1
-    while index < value.count_codepoints():
-        var glyph = json_char(value, index)
-        if glyph == chr(34):
-            result.next = index + 1
-            result.ok = True
-            return result^
-        if glyph == chr(92):
-            index += 1
-            var escaped = json_char(value, index)
-            if escaped == "n":
-                result.value += chr(10)
-            elif escaped == "r":
-                result.value += chr(13)
-            elif escaped == "t":
-                result.value += chr(9)
-            elif escaped == "b":
-                result.value += chr(8)
-            elif escaped == "f":
-                result.value += chr(12)
-            else:
-                result.value += escaped
-        else:
-            result.value += glyph
-        index += 1
     return result^
 
 

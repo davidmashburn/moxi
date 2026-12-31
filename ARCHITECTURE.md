@@ -1,7 +1,8 @@
 # Moxi architecture: 0.5 baseline and post-0.5 slices
 
-Use this guide for the implemented architecture, including the stable 0.5
-contracts and later experimental work. [SPEC.md](SPEC.md) records the longer-term design.
+The [0.6.0 workspace](pixi.toml) builds on the 0.5 contracts described here.
+See the [support matrix](docs/support-matrix.md) for package availability
+and platform evidence. [SPEC.md](SPEC.md) records longer-term proposals.
 
 ## Application boundary
 
@@ -18,20 +19,30 @@ borrows native resources. Shared presenters handle key dispatch, system artwork,
 file access and memory pressure. A [recording host](tests/mobile_app_abi.c)
 exercises the same application without a platform UI.
 
-Run `python3 scripts/check_app_boundary.py` for hosted apps and the vector
-package. It catches common violations in source and checks the Apple artwork
-mapping. Review is still needed for indirect dependencies, application policy
-in backends and applications outside those directories.
+Run `python3 scripts/check_app_boundary.py` for application changes. It checks
+Mojo examples, demo and fractal sources, portable vector code, catalog lessons,
+the math view, plot axis text, embedded native files and Apple artwork mapping.
+It also rejects imports of sibling Moxi packages from core. Review indirect
+dependencies and application policy in shared backends separately.
 
 ## Packages
 
 The core package, [`moxi`](src/moxi/), owns views, layout, runtime, scene
-rendering, events, controls, and platform adapters. The sibling packages under
-[`src/`](src/) add canvas interaction (`moxi_canvas`), plotting (`moxi_plot`),
-math editing (`moxi_math`), mind maps (`moxi_mindmap`), and spatial interaction
-(`moxi_spatial`). The line-fractal application lives in `moxi_fractal`. The
-Playground and demo walkthrough live in `moxi_demo`. These packages import
-core. Core can be compiled and consumed with only `src/moxi` present.
+rendering, events, controls and platform adapters. All nine sibling packages
+import core. [Core builds without sibling sources](scripts/core_package_check.sh)
+and uses the external `canvas_mojo` package for raster export.
+
+| Source package | Responsibility | Moxi dependencies beyond core |
+| --- | --- | --- |
+| [`moxi_canvas`](src/moxi_canvas/) | Canvas interaction | None |
+| [`moxi_plot`](src/moxi_plot/) | Plotting | None |
+| [`moxi_math`](src/moxi_math/) | Math editing | None |
+| [`moxi_mindmap`](src/moxi_mindmap/) | Mind mapping | `moxi_canvas` |
+| [`moxi_spatial`](src/moxi_spatial/) | Spatial interaction | None |
+| [`moxi_vector`](src/moxi_vector/) | Ink documents, geometry and pixel editing | None |
+| [`moxi_fractal`](src/moxi_fractal/) | Line-fractal application | None |
+| [`moxi_demo`](src/moxi_demo/) | Sample screens, scenarios, plot fixtures, Playground, walkthroughs and workbenches | `moxi_fractal`, `moxi_math`, `moxi_plot` |
+| [`moxi_python`](src/moxi_python/) | Mojo runtime for the native Python host | `moxi_plot` |
 
 `mojo run -I src` and `mojo build -I src` resolve these source packages.
 `mojo precompile` and `mojo doc` take one package directory per invocation.
@@ -63,7 +74,7 @@ should be rebuilt. Components do not own native window or renderer handles.
 `App.dispatch()` adds the hit-test or focus target and its stable action id to
 the event before calling the component.
 
-`CounterState` is the reference implementation of this contract. The counter
+`moxi_demo.CounterState` is the reference implementation of this contract. The counter
 example uses the same lifecycle as a user component:
 
 ```mojo
@@ -108,32 +119,35 @@ semantic-action events. Logical key constants and modifier flags are defined in
 
 ## Frame and event lifecycle
 
-The current pipeline is:
+The ordinary root rebuild starts with the component's state and bounds.
 
 ```text
-Component state
-      │ build(root bounds)
-      ▼
-ColumnView + ViewNode children
-      │ layout()
-      ▼
-App ── route ──> focus/hit-test ──> Component.update(Event)
- │                                      │
- │ rebuild + reconcile                  │ state change
- ▼                                      ▼
-ColumnRuntime ──> retained Widgets ──> PaintCommands
-                                           │
-                                           ▼
-                                  Renderer ──> AppKit canvas
-                                           ▲
-                    Event ◄── WindowBackend
+Component.build(bounds) → ColumnView.layout() → ColumnRuntime.reconcile()
+                                                        │
+                                                        ▼
+                                          PaintCommands → Renderer
+
+WindowBackend → Event → App.dispatch() → focus or hit test → component
+                                                              │
+                          rebuild if update() returns True ◄──┘
 ```
 
-The retained paint stream can also be translated with `scene_from_paint()` to
-the backend-neutral `Scene` IR. Scene rendering is an explicit second seam; it
-does not change the widget reconciliation contract. `Scene` can be consumed by
-the deterministic software renderer, the macOS Metal renderer, or the SVG
-serializer used by the Web-target export path.
+For a routed component event, [`App`](src/moxi/app_runtime.mojo) first tries
+localized dispatch. If no child handles it, `update_retained()` can request
+a repaint without rebuilding the view. Otherwise `update()` decides whether
+to rebuild the root.
+
+Components can opt into model history with `history_options`. Tree history
+retains alternate redo branches. Independently, `App.run_session()` restores
+the model before the first build and saves it after a successful run. Each
+new application starts with fresh in-memory history. See
+[Save a model and undo its edits](docs/authoring/application-guide.md#save-a-model-and-undo-its-edits).
+
+[`scene_from_paint()`](src/moxi/paint.mojo) converts widget paint commands to
+`Scene` for software, Metal or SVG output. It maps some controls to styled
+text alone. The [retained workbench](docs/architecture/adr-005-host-frame-contract.md)
+sends paint, a canvas scene, semantics and resource identities together in
+a `FramePacket` to a `FrameRenderer`.
 
 For capabilities, a component constructs an invocation from the same routed
 event or from an agent adapter, sends it through `CapabilityBus`, then applies
@@ -305,8 +319,8 @@ and render loop. They advance tasks and requests using monotonic elapsed time,
 wait for the earliest deadline, and paint only invalidated frames. Components
 request animation ticks explicitly with `request_animation_frames()`.
 
-The original `Runtime`, `CounterRuntime`, `Label`, and `Button` entry points
-remain available as compatibility helpers. New composed code should use
+Core retains `Runtime`, `Label` and `Button`. The counter-specific runtime
+lives in `moxi_demo.counter_runtime`. New composed code should use
 `Component`, `App`, `ColumnView`, and `ColumnRuntime`.
 
 ## Rendering and windowing
@@ -318,7 +332,7 @@ remain available as compatibility helpers. New composed code should use
 | Control identity, state, and interaction | The Mojo runtime reconciles the view tree, hit-tests laid-out nodes, tracks focus and presses, and routes actions to components. |
 | Layout and text | Moxi places controls and decides how to use measured text. Native paragraph measurement and painting use Core Text on macOS and Pango in the Linux workbench. Font metrics can therefore change geometry across hosts. |
 | Painting | Moxi describes a frame with ordered paint commands and canvas geometry. The AppKit renderer paints catalog controls on a shared view. Metal can draw supported scene content. The software scene renderer can exercise drawing headlessly. |
-| Desktop integration | The host owns the window, delivers native input, and connects text input, clipboard, and accessibility to the OS. The macOS host also uses a native field editor for focused single-line inputs. The provisional Linux workbench uses GTK4 and Cairo and implements a subset of the macOS controls. |
+| Desktop integration | The host owns the window, delivers native input, and connects text input, clipboard, and accessibility to the OS. The macOS host uses native editors for focused single-line and multiline inputs. The provisional Linux workbench uses GTK4 and Cairo and implements a subset of the macOS controls. |
 
 For example, when a user presses a button, AppKit delivers a mouse event to
 `MoxiCanvasView`. The host translates it into a Moxi event. The Mojo runtime
@@ -356,34 +370,32 @@ pins exact measured paragraphs and rejects invalid resource leases before paint.
 and its single-window, producer-scoped resource limits.
 
 `MacOSRenderer` sends commands across the narrow Objective-C C ABI. The AppKit
-shim currently supports up to 128 slots for each leaf kind per frame and draws
-them on one native canvas; rejected slots are counted by
-`MacOSWindow.command_overflow_count()` instead of disappearing silently.
+shim starts each window with 1,024 slots per leaf kind and grows the tables
+on demand to 4,096. Ordered paint and custom primitives have separate limits.
+A mounted component may occupy several slots.
+`MacOSWindow.command_overflow_count()` reports rejected commands. See
+[AppKit table storage](docs/canvas-table-storage-evidence.md).
+
 `MacOSWindow` owns the resizable window lifecycle, reports its current content
 size, and translates pointer down/move/up, key, committed text, marked-text
 composition, and resize input into logical `Event` values. Its native FIFO holds
 64 pending events and exposes `event_queue_depth()` and
 `dropped_event_count()` for backpressure diagnostics. AppKit replacement ranges
 for committed text cross the event boundary as codepoint offsets. Buttons and
-checkboxes expose hover, pressed, enabled, and focus state. Focused
-single-line text inputs use an AppKit `NSTextField` field editor for native
-caret, selection, clipboard, keyboard, and IME behavior; multiline inputs keep
-the custom text-input client so wrapping and marked-text geometry remain under
-Moxi control. The custom path draws a keyboard focus ring, selection highlight,
-and underlined marked-text composition.
-When `wrap_text` is set, the AppKit shim uses character-boundary line breaks
-inside the command bounds; the core's deterministic measurement and the
-native rectangle therefore agree on the opt-in line-count behavior.
-When a command carries clip metadata, AppKit saves the graphics state and
-clips that command to the rectangle before drawing it.
-Command-C/X/V are routed through the portable text-input clipboard state; a
-`MacOSClipboard` can synchronize those commands with the system pasteboard;
-the core remains backend-neutral and `MemoryClipboard` covers headless tests.
-The canvas also implements `NSTextInputClient`: AppKit delivers marked-text
-updates, committed strings, cancellation, and command selectors through the
-same bounded event queue. The candidate window is anchored to the focused
-text-input caret for the requested character range. After each rendered frame,
-`MacOSRenderer` publishes the semantic snapshot as an owned
+checkboxes expose hover, pressed, enabled, and focus state.
+
+AppKit uses an `NSTextField` field editor for focused single-line inputs.
+Focused wrapped inputs use a [native multiline editor](native/macos_source_editor.inc)
+built from an `NSTextView` inside an `NSScrollView`. AppKit handles selection,
+editing and composition while Moxi owns the model. The canvas draws unfocused
+inputs and clips commands to their declared clip rectangles. When the canvas
+itself handles text input, its `NSTextInputClient` methods queue composition,
+commits, cancellation and command selectors. It reports the requested
+character rectangle to AppKit for IME candidate placement. Portable clipboard
+commands can use `MacOSClipboard` for the system pasteboard or
+`MemoryClipboard` in tests.
+
+After each rendered frame, `MacOSRenderer` publishes the semantic snapshot as an owned
 `NSAccessibilityElement` hierarchy rooted at the canvas, including container
 ancestry, visible/selected child collections, and screen-space frames. Catalog `AXPress`, `AXIncrement`,
 `AXDecrement`, `AXPick`, `AXExpand`, and `AXCollapse` actions are routed back
@@ -407,13 +419,19 @@ actions through AT-SPI. `LinuxClipboard` exchanges Unicode text with the desktop
 its one-second read deadline preserves queued input within a finite overflow
 contract. External AT-SPI/clipboard checks run separately from headless contracts.
 Legacy widget parity, rich text, GPU acceleration and incremental rendering remain
-unavailable. Physical input and Wayland acceptance remain unverified.
+unavailable. A [headless Wayland replay](experiments/wayland-host/README.md)
+exercises keyboard input, modal focus recovery and resize in Sway. Physical
+input and Wayland accessibility remain unverified.
 
 `Scene` and `SceneRenderer` are a richer shape/resource boundary separate from
 the widget paint stream. `SceneRecorder` preserves commands for tests, and
 `SoftwareSceneRenderer` provides deterministic headless pixels for basic
-rectangles, gradients, conservative line/path bounds, clipping, opacity
-layers, and affine transforms. `MacOSMetalRenderer` batches supported
+rectangles, gradients, lines, typed path strokes, closed linear polygon fills,
+portable labels, clipping, opacity layers and affine transforms. Legacy string
+paths use their bounds. See the [raster support table](docs/API.md#scene-rendering)
+for the differences between the software and Canvas backends.
+
+`MacOSMetalRenderer` batches supported
 rectangles, rounded rectangles, gradients, and lines into reusable/growing
 per-frame buffers and ordered draw submissions; `MacOSMetalWindow` presents the
 same scene through an AppKit `CAMetalLayer`, including drawable-size/scale
@@ -427,8 +445,7 @@ Unicode texture text, registered file-backed image textures, flattened
 quadratic/cubic/elliptical-arc paths, concave simple polygons, and bounded
 even-odd compound/self-intersecting fills. A bounded text-texture cache reports
 hits and rasterizations separately; malformed/overlarge paths and unregistered
-images remain explicit fallbacks. The software path remains the deterministic
-oracle for path bounds rather than full path tessellation.
+images remain explicit fallbacks. Complex path fills can differ from software.
 
 `Plot`, `PlotDataTable`, `PlotSpec`, and `PlotRuntime` form the first
 application library on the scene contract; they live in the sibling
@@ -463,14 +480,18 @@ without probing platform internals.
 `HostContract` define the common lifecycle/scale contract for macOS-style
 hosts, iOS, Android, and Web. Named iOS/Android/Web adapters normalize host
 input and provide deterministic software fallbacks (plus SVG frame export on
-Web). `native/hosts/` contains the platform-owned UIKit/Metal, Android-NDK,
-and browser lifecycle/input shims. The iOS simulator target links one Mojo app
-from `examples/mobile/` against the shared UIKit presenter. Its C ABI carries
-logical-point drawing commands, controls, input and elapsed frame time. The
-Mojo entry owns scene layout and interaction semantics. `native/android/`
-builds the Android host demo and `native/web/host_demo.html` runs in a browser. This macOS package does not link those SDK/runtime surfaces;
-`HostContract` therefore continues to fail closed for Mojo package-side native
-availability even though the host artifacts themselves are buildable.
+Web). The package-side `HostContract` reports native support as unavailable
+for these three targets. Source builds link the platform SDKs separately.
+
+The [hosted applications](examples/mobile/README.md) share a
+[Mojo entry point](native/hosts/portable_app.mojo) that connects the selected
+application to its presenter. The C ABI carries drawing commands, controls,
+input and elapsed frame time. The application owns layout and interaction.
+Apple builds target the iOS simulator, iOS devices or Mac Catalyst. Android
+links the Mojo object into an ARM64 shared library. The browser build
+retargets Mojo-generated LLVM IR to Wasm64 and uses a Canvas host.
+The standalone Android and browser host demos and the
+[DOM widget host](docs/moxi-on-the-web.md) exercise separate paths.
 
 `TestRenderer` records a frame without a platform window. `TestWindow` queues
 backend-neutral events and exposes the same window lifecycle shape, allowing

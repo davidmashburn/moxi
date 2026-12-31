@@ -34,7 +34,7 @@ if [ ! -f "$ndk_root/build/cmake/android.toolchain.cmake" ]; then
   exit 1
 fi
 
-cmake_dir="$build_dir/cmake-$abi"
+cmake_dir="$build_dir/cmake-shell-$abi"
 classes_dir="$build_dir/classes"
 dex_dir="$build_dir/dex"
 package_dir="$build_dir/package"
@@ -45,7 +45,7 @@ keystore="$build_dir/debug.keystore"
 
 mkdir -p "$classes_dir" "$dex_dir" "$package_dir/lib/$abi"
 
-"$cmake_bin" -S native/android -B "$cmake_dir" \
+"$cmake_bin" -S native/tests/android-shell -B "$cmake_dir" \
   -DANDROID_ABI="$abi" \
   -DANDROID_PLATFORM="android-$api_level" \
   -DCMAKE_TOOLCHAIN_FILE="$ndk_root/build/cmake/android.toolchain.cmake" \
@@ -57,7 +57,7 @@ cp "$cmake_dir/libmoxi_host.so" "$package_dir/lib/$abi/libmoxi_host.so"
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
   -classpath "$android_jar" \
   -d "$classes_dir" \
-native/android/src/main/java/org/moxi/host/MoxiActivity.java
+  native/tests/android-shell/MoxiActivity.java
 
 java_classes=()
 while IFS= read -r class_file; do
@@ -73,7 +73,7 @@ cp "$dex_dir/classes.dex" "$package_dir/classes.dex"
 "$build_tools/aapt2" link \
   -o "$unsigned_apk" \
   -I "$android_jar" \
-  --manifest native/android/AndroidManifest.xml \
+  --manifest native/tests/android-shell/AndroidManifest.xml \
   --min-sdk-version 26 \
   --target-sdk-version "$api_level" \
   --version-code 1 \

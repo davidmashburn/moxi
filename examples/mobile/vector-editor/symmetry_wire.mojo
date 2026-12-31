@@ -1,6 +1,6 @@
 """One authored gesture and its page axes, regardless of reflection count."""
-from moxi_vector.archive import _put_float, _float, _unsigned
-from moxi_vector.archive import ArchiveLimits, _source_mark_bytes, _append_mark, _validate_frame, _decode_frame
+from moxi_vector.wire import append_float64 as _put_float, read_float64 as _float, read_unsigned as _unsigned
+from moxi_vector.archive import ArchiveLimits, mark_frame_bytes, append_mark_frame, decode_mark_at
 from moxi_vector.drawing_svg import DRAWING_SVG_MAX_MARK_POINTS
 from moxi_vector.studio import Studio
 from moxi_vector.fill import fill_valid
@@ -33,7 +33,7 @@ def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Floa
         payload = base.pen_record(stage,0)
         size = len(payload)
     else:
-        size = _source_mark_bytes(mark,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
+        size = mark_frame_bytes(mark,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
     if HEADER+size > LIMIT and (path or not behind or mode != Mirror.OFF):
         raise Error("Mirrored gesture too large")
     var data = List[UInt8](capacity=HEADER+size+Int(Bool(tilt)))
@@ -60,7 +60,7 @@ def encode(stage: Studio, mode: Mirror, layer: Int, width: Float64, height: Floa
     if path:
         data.extend(payload^)
     else:
-        _append_mark(data,mark)
+        append_mark_frame(data,mark,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
     return data^
 
 
@@ -87,10 +87,11 @@ def decode(mut book: Studio, data: List[UInt8]) raises:
         base.read_pen(stage,payload,True)
     else:
         # Validate in place so a long underpainting needs no payload copy.
-        _ = _validate_frame(data,header,ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS))
-        if Int(_unsigned(data,header,4)) != len(data)-header:
+        if len(data)-header < 4 or Int(_unsigned(data,header,4)) != len(data)-header:
             raise Error("Trailing brush data")
-        stage.append_mark(_decode_frame(data,header))
+        stage.append_mark(decode_mark_at(
+            data, header, ArchiveLimits(max_points_per_mark=DRAWING_SVG_MAX_MARK_POINTS),
+        ))
     var w = _float(data,3)
     var h = _float(data,11)
     if radial:

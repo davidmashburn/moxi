@@ -1,5 +1,5 @@
 """Opt-in import of Data Workbench's selected CSV for sensor-curve-v1."""
-from moxi_demo.workbench_data import WorkbenchData
+from moxi_plot.numeric_table import NumericTable
 from cohort import THRESHOLD
 from model import Investigation
 
@@ -13,7 +13,7 @@ def investigation_from_selection(csv: String) raises -> Investigation:
     """Resolve a frozen subset against the original sample axis, never CSV offsets."""
     if csv.byte_length() > MAX_SELECTION_BYTES:
         raise Error("Sensor selection exceeds 1 KiB")
-    var selected = WorkbenchData()
+    var selected = NumericTable()
     var loaded = selected.load_csv_text(csv)
     if not loaded.accepted:
         raise Error(String("Invalid workbench selection: ", loaded.message))

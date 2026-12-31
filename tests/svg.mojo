@@ -8,7 +8,7 @@ from moxi import (
     test_check,
 )
 from moxi_plot import Plot
-from moxi_plot.fixtures import make_plot_scenario
+from moxi_demo.plot_fixtures import make_plot_scenario
 
 
 def test_clip_ids() raises:

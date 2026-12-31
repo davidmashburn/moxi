@@ -5,10 +5,10 @@ from moxi import (
     Color,
     SoftwareSceneRenderer,
     SvgSceneRenderer,
-    canonical_canvas_scene_fixtures,
     test_check,
 )
-from moxi_plot.fixtures import make_canvas_scene
+from moxi_demo.scenarios import canonical_canvas_scene_fixtures
+from moxi_demo.plot_fixtures import make_canvas_scene
 
 
 def check_fixture(fixture_index: Int) raises -> Int:

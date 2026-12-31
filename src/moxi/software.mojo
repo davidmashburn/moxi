@@ -72,56 +72,6 @@ def _with_opacity(color: Color, opacity: Float32) -> Color:
     return Color(color.red, color.green, color.blue, color.alpha * value)
 
 
-def _compose(outer: Transform, inner: Transform) -> Transform:
-    """Compose two affine transforms in scene order."""
-    return Transform(
-        outer.m11 * inner.m11 + outer.m21 * inner.m12,
-        outer.m12 * inner.m11 + outer.m22 * inner.m12,
-        outer.m11 * inner.m21 + outer.m21 * inner.m22,
-        outer.m12 * inner.m21 + outer.m22 * inner.m22,
-        outer.m11 * inner.tx + outer.m21 * inner.ty + outer.tx,
-        outer.m12 * inner.tx + outer.m22 * inner.ty + outer.ty,
-    )
-
-
-def _transformed_bounds(transform: Transform, bounds: Rect) -> Rect:
-    var top_left = transform.apply(Point(bounds.x, bounds.y))
-    var top_right = transform.apply(Point(bounds.x + bounds.width, bounds.y))
-    var bottom_left = transform.apply(Point(bounds.x, bounds.y + bounds.height))
-    var bottom_right = transform.apply(
-        Point(bounds.x + bounds.width, bounds.y + bounds.height)
-    )
-    var left = top_left.x
-    var right = top_left.x
-    var top = top_left.y
-    var bottom = top_left.y
-    if top_right.x < left:
-        left = top_right.x
-    if top_right.x > right:
-        right = top_right.x
-    if top_right.y < top:
-        top = top_right.y
-    if top_right.y > bottom:
-        bottom = top_right.y
-    if bottom_left.x < left:
-        left = bottom_left.x
-    if bottom_left.x > right:
-        right = bottom_left.x
-    if bottom_left.y < top:
-        top = bottom_left.y
-    if bottom_left.y > bottom:
-        bottom = bottom_left.y
-    if bottom_right.x < left:
-        left = bottom_right.x
-    if bottom_right.x > right:
-        right = bottom_right.x
-    if bottom_right.y < top:
-        top = bottom_right.y
-    if bottom_right.y > bottom:
-        bottom = bottom_right.y
-    return Rect(left, top, right - left, bottom - top)
-
-
 def _line_distance_squared(
     px: Float32,
     py: Float32,
@@ -315,23 +265,23 @@ struct SoftwareSceneRenderer(SceneRenderer):
                 self.opacity = self.layer_stack[len(self.layer_stack) - 1]
                 self.layer_stack = restored^
         elif command.kind == SCENE_TRANSFORM:
-            self.transform = _compose(self.transform, command.transform)
+            self.transform = self.transform.composed(command.transform)
         elif command.kind == SCENE_RESET_TRANSFORM:
             self.transform = Transform()
         elif command.kind == SCENE_RECT:
             self.fill_rect(
-                _transformed_bounds(self.transform, command.bounds),
+                command.bounds.transformed(self.transform),
                 _with_opacity(command.fill, self.opacity * command.opacity),
             )
         elif command.kind == SCENE_ROUNDED_RECT:
             self.fill_rounded_rect(
-                _transformed_bounds(self.transform, command.bounds),
+                command.bounds.transformed(self.transform),
                 _with_opacity(command.fill, self.opacity * command.opacity),
                 command.corner_radius,
             )
         elif command.kind == SCENE_LINEAR_GRADIENT:
             self.fill_gradient(
-                _transformed_bounds(self.transform, command.bounds),
+                command.bounds.transformed(self.transform),
                 self.transform.apply(command.gradient_start),
                 self.transform.apply(command.gradient_end),
                 _with_opacity(
@@ -367,12 +317,12 @@ struct SoftwareSceneRenderer(SceneRenderer):
             )
         elif command.kind == SCENE_PATH:
             self.fill_rect(
-                _transformed_bounds(self.transform, command.bounds),
+                command.bounds.transformed(self.transform),
                 _with_opacity(command.fill, self.opacity * command.opacity),
             )
         elif command.kind == SCENE_TEXT and command.has_text_style and uses_label_ink(command.text_style):
             for pixel in raster_label_ink(command.text, command.bounds, command.text_style):
-                self.fill_rect(_transformed_bounds(self.transform, pixel), _with_opacity(command.fill, self.opacity * command.opacity))
+                self.fill_rect(pixel.transformed(self.transform), _with_opacity(command.fill, self.opacity * command.opacity))
         elif command.kind == SCENE_TEXT or command.kind == SCENE_IMAGE:
             # Text bounds describe layout, not glyph ink. Filling the line
             # would obscure overlays such as translucent carets.

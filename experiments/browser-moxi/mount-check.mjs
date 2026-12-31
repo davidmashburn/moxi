@@ -37,12 +37,12 @@ const click = async id=>{
 try {
   const hashes={};
   const served=['dist/browser.wasm','dist/counter.wasm','dist/runtime-test.wasm','counter.html',
-    'runtime.mjs','moxi-browser.mjs','fdg/input.mjs','../shared/memory64.mjs','../shared/demo.css',
+    'runtime.mjs','moxi-browser.mjs','fdg/input.mjs','../../native/hosts/web-shared/memory64.mjs','../shared/demo.css',
     '../../native/hosts/moxi_web_host.mjs'];
   const digest = bytes=>createHash('sha256').update(bytes).digest('hex');
   const model=process.env.MOXI_COUNTER_MODEL || path.resolve(here,'../../src/moxi_demo/authoring_examples/counter.mojo');
   for(const file of [...served,'dist/counter-native.txt','dist/toolchain.txt','counter/adapter.mojo','counter/native.mojo',
-    'browser.mojo','support.mojo','mount-check.mjs','fdg/adapter.mojo','fdg/exports.mojo','build.sh','retarget.py',
+    'browser.mojo','support.mojo','mount-check.mjs','fdg/adapter.mojo','fdg/exports.mojo','build.sh','../../native/hosts/web-shared/retarget.py',
     '../../pixi.lock','../../pixi.toml','../../scripts/canvas-build-backend']) {
     hashes[file]=digest(await readFile(path.join(here,file)));
   }

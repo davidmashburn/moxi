@@ -87,7 +87,7 @@ siblings and reorderable data still require deliberate identity boundaries.
 | Reuse | Component/ComponentSlot child routing | Borrow ordinary nested fields | Generic value/handler helpers; explicit forwarding to nested state |
 
 This is a qualitative comparison of inspected source, not a controlled timing or
-line-count benchmark; the existing `src/moxi/form.mojo` example has fewer features
+line-count benchmark; the existing `src/moxi_demo/form.mojo` example has fewer features
 than the experimental greeting form.
 
 The composition cost is substantial. `TwoForms` contains ten forwarding methods

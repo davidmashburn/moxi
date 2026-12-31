@@ -64,7 +64,7 @@ if [[ $(uname -s) == Darwin ]]; then
   "$build/reader" 10000 giant
   "$build/reader" 10000 torn
   objc=(-fobjc-arc -fmodules -Wall -Wextra -Werror)
-  clang "${objc[@]}" -c native/ios/MoxiSVGImport.m -o "$build/svg_import.o"
+  clang "${objc[@]}" -c native/tests/MoxiSVGImport.m -o "$build/svg_import.o"
   clang "${objc[@]}" tests/vector_svg_import.m "$build/svg_import.o" -framework Foundation -o "$build/xml"
   "$build/xml"
   clang "${objc[@]}" -DMOXI_SVG_IMPORT_NO_MAIN -c tests/vector_svg_import.m -o "$build/svg_test.o"

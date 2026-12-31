@@ -1,6 +1,7 @@
 """Desktop/mobile lesson metrics for CoreText and HarfBuzz catalog demos."""
 
-from moxi import MacOSTextShaper, HarfBuzzTextShaper, canonical_text_coretext_fixture, default_label_style, test_check
+from moxi import MacOSTextShaper, HarfBuzzTextShaper, default_label_style, test_check
+from moxi_demo.scenarios import canonical_text_coretext_fixture
 from moxi.font_collection import FontCollection
 from moxi.host_text import inspected_result
 from moxi_demo.text_shaping_lesson import (

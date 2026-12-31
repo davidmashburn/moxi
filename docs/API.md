@@ -52,7 +52,7 @@ surface.
 | `WindowManager` / `WindowId` | Bounded portable multi-window ownership model. |
 | `Renderer` / `PaintCommands` | Backend-neutral complete-frame and optional incremental paint boundary. |
 | `TestWindow` / `TestRenderer` | Deterministic headless integration adapters. |
-| `LiveScriptState` | Ordinary component shell for a development-reloadable canvas module. |
+| `moxi_demo.LiveScriptState` | Ordinary component shell for a development-reloadable canvas module. |
 
 `TypedSubtreeExecutor[ComponentType]` is the localized lifecycle for a
 component-owned surface. It retains one typed component/view/runtime, maps a
@@ -70,7 +70,17 @@ localized hooks (`supports_localized_execution()`, `localized_view()`, and
 `localized_dispatch()`) are dispatched through that keyed lane by `App`; the
 parent is recomposed around the updated child and
 `ExecutionWorkCounters.root_fallbacks` stays at zero for child-local updates.
-Components using only `build()`/`update()` retain the root-wide fallback path.
+If localized dispatch leaves the event unhandled, `App` calls
+`Component.update_retained(event, view)`. Returning `True` repaints retained
+output without rebuilding. Otherwise `update(event, view)` can request a
+root rebuild by returning `True`.
+
+Set `Component.history_options` to opt into undo and redo for `component.model`.
+With `HistoryMode.TREE`, `app.redo_branches()` lists alternate futures and
+`app.redo(index)` selects one. Independently, `App.run_session()` restores the
+model from a matching `SessionFile` before the first build, starts with fresh
+history and saves after a successful run. A restore or run failure leaves
+the file unchanged. See [Save a model and undo its edits](authoring/application-guide.md#save-a-model-and-undo-its-edits).
 
 `App.run()` and `run_with_clipboard()` advance tasks and requests from monotonic
 elapsed time and wait until input or the next deadline. Components needing
@@ -136,14 +146,34 @@ remains process-neutral.
 
 ## Focused import paths
 
-The compatibility root remains available for existing 0.5 callers, while new
-code can opt into smaller support surfaces: `moxi.authoring` for supported
+The core root exports reusable UI and host APIs. Focused imports include `moxi.authoring` for supported
 ordinary-model authoring, `moxi_plot.plot_api` for provisional plot
 data/spec/runtime types, `moxi.host_api` for portable and macOS host adapters,
 and `moxi.experimental_api` for capability, text-engine, and Metal
 integrations. Source consumers of the line-fractal demo import `moxi_fractal`.
-Import `InteractionShowcaseState`, its widget IDs, and `ThemeShowcaseState`
-from `moxi_demo`. The collection and theme primitives remain available in `moxi`.
+Import the sample screens, control IDs and canonical scenarios from
+`moxi_demo`. This includes `CounterState`, `CounterView`, `CounterRuntime`,
+`FormState`, `LiveScriptState`, `InteractionShowcaseState` and `ThemeShowcaseState`. The general
+`Runtime`, collection and theme primitives remain in `moxi`. See the
+[migration manifest](api-compatibility.tsv) for individual exports. Direct
+imports of `moxi.scenarios` and `moxi_plot.fixtures` now use
+`moxi_demo.scenarios` and `moxi_demo.plot_fixtures` respectively.
+The demo package also exports `make_plot_scenario` and `make_plot_data_fixture`.
+Direct source imports of `layout_workbench`, `layout_workbench_replay`, and
+`lifecycle_workbench` now use the `moxi_demo` prefix. Import
+`make_counter_column` from `moxi_demo.counter_view`. The reusable numeric CSV model
+is `moxi_plot.numeric_table.NumericTable`. The demo keeps the `WorkbenchData`
+alias and supplies the sample dataset.
+
+Instance-driven views can use `drain_events` from `moxi.event_loop`.
+It pumps an `EventSource`, dispatches at most 64 events by default, and
+calls `EventPresenter.publish` after each dispatch and once at the end of
+a successful batch. The caller chooses the wait and retry policy.
+
+Direct callers of `moxi.desktop.reset_input()` must now handle or propagate
+errors. This operation requires the AppKit backend. Other backends report an
+unsupported operation without linking the AppKit input-reset symbol.
+
 Each package records its public modules and their support lanes in the
 corresponding API inventory. Run `pixi run api-status-check` to validate them.
 The authoring package has its own focused support
@@ -213,8 +243,8 @@ checked/expanded state, optional numeric ranges, and action masks without a
 native dependency. The macOS adapter publishes the complete catalog as an
 AppKit accessibility tree and translates AX
 press/pick/increment/decrement/expand/collapse actions back to the logical
-event path. Focused single-line text inputs additionally use an AppKit
-`NSTextField` field editor; multiline inputs retain the custom IME client. The
+event path. AppKit uses an `NSTextField` field editor for focused single-line
+inputs and a scrolling `NSTextView` for focused multiline inputs. The
 Web host maps snapshots to ARIA, while the iOS and Android host artifacts
 expose virtual native accessibility nodes. See [accessibility.md](accessibility.md)
 for the platform mapping and current fidelity limits.
@@ -248,25 +278,47 @@ reallocation, resize, per-resource, and fallback counters. `PlatformTarget`,
 lifecycle, resize, scale-factor, and native-host status rules across the named
 mobile/browser targets. `IOSBackend`, `AndroidBackend`, and `WebBackend`
 normalize host input and expose deterministic software fallbacks;
-`WebBackend.svg_frame()` is the browser-compatible export path. Native host
-shims and local demo artifacts are provided under `native/hosts/`,
-`native/ios/`, `native/android/`, and `native/web/`. The workspace now resolves
-the portable package for `osx-arm64` and `linux-64`; `pixi run headless-check`
-is the Linux package/plot smoke lane. The iOS, Android, and Web host shims
-remain separate from Mojo runtime integration for those targets. Public package
-availability still depends on the release-channel preflight and upload step.
+`WebBackend.svg_frame()` is the browser-compatible export path.
+
+The [hosted application builds](../examples/mobile/README.md) compile a shared
+Mojo entry point for UIKit, Mac Catalyst, Android ARM64 and browser Canvas.
+Apps that implement document import, image staging or copy must now declare
+`moxi.host_documents.HostedDocuments` alongside `moxi.app_host.HostedApp`.
+Without that opt-in, the C entry points reject these operations even if
+the app defines methods with matching names. The former `SvgReceiver`,
+`DocumentTransfer.parse_svg` and `moxi_host_svg_parse` callback API is
+retired. Use `DocumentTransfer.read` with a portable decoder, as shown in
+[Ink’s SVG importer](../examples/vector_editor/svg_import.md).
+The browser build retargets LLVM IR to Wasm64. These builds are independent
+of the workspace package targets, `osx-arm64` and `linux-64`. The
+[support matrix](support-matrix.md) distinguishes source builds, available
+toolchains and device evidence. `pixi run headless-check` exercises the Linux
+package and plotting imports. Public package availability still depends on
+release-channel preflight and upload.
+
 `MacOSWindow` and `LinuxWindow` expose
 native queue depth, dropped-event, and draw-command-overflow counters for
 adapter diagnostics.
 
-`Scene`, `SceneCommand`, and `SceneRenderer` are the richer drawing boundary.
-`SoftwareSceneRenderer` is a deterministic headless rasterizer for basic
-shapes, gradients, lines, path bounds, clipping, layers, and transforms.
-`CanvasSceneRenderer` is the provisional `canvas_mojo` raster/export adapter
-for the same scene boundary. It supports the portable geometry subset,
-rectangular clipping, transforms, opacity, raw RGBA, PNG, and BMP export;
-text, images, and string paths report explicit fallbacks until their neutral
-resource contracts are complete. Malformed scene input is reported through
+## Scene rendering
+
+`Scene`, `SceneCommand` and `SceneRenderer` describe drawing independently of
+widget painting. `SoftwareSceneRenderer` provides deterministic headless pixels.
+`CanvasSceneRenderer` uses `canvas_mojo` for rasterization and raw RGBA, PNG
+and BMP export. Both support basic shapes, gradients, clipping, transforms
+and opacity layers.
+
+| Command | [Software](../src/moxi/software.mojo) | [Canvas](../src/moxi/canvas_renderer.mojo) |
+| --- | --- | --- |
+| Line | Strokes the segment | Strokes the segment |
+| Typed path | Fills a single closed linear contour when stroke width is zero. Otherwise strokes the path, including quadratic and cubic segments. | Uses an even-odd fill and applies a visible stroke when specified. |
+| Legacy string path | Fills the transformed bounds | Counts a fallback |
+| Portable label | Draws fixed-width glyphs | Draws the same glyphs |
+| Other text and images | Leaves pixels unchanged | Counts a fallback |
+
+A [portable label](../src/moxi/label_font.mojo) uses Moxi Mono directly or
+as the fallback for anchored text with an alphabetic baseline. Canvas reports
+unsupported commands in `fallback_count` and malformed scene input through
 `error_count()`, `error_code()`, and `error_message()` using the stable
 `CANVAS_RENDER_*` codes; export I/O remains an ordinary Mojo `raises` boundary.
 `canonical_canvas_scene_fixtures()` and `make_canvas_scene()` supply the
@@ -283,8 +335,8 @@ rasterization for Unicode text; image files must be registered before use.
 Quadratic/cubic curves, elliptical arcs, and concave simple polygons are
 supported, and compound/self-intersecting paths use a bounded even-odd
 scanline tessellator. Malformed or overlarge paths and unsupported resources
-retain explicit fallback behavior. The software renderer remains a bounds
-oracle for paths, so pixel parity for complex path geometry is a later slice.
+retain explicit fallback behavior. Complex fills can produce different pixels
+in Metal and software.
 `pixi run native-scene-parity` replays a compact scene through both renderers
 and checks structural counters/fallbacks. `pixi run native-screenshot-check`
 also captures the offscreen Metal texture and applies the checked-in
@@ -375,12 +427,12 @@ the complete visible approval flow.
 | --- | --- |
 | Public exports | [`src/moxi/__init__.mojo`](../src/moxi/__init__.mojo) |
 | Application authoring | [`src/moxi/authoring/__init__.mojo`](../src/moxi/authoring/__init__.mojo), [`docs/authoring/README.md`](authoring/README.md), [`examples/authoring/README.md`](../examples/authoring/README.md) |
-| Views and layout | [`src/moxi/view_leaf.mojo`](../src/moxi/view_leaf.mojo), [`src/moxi/view_node.mojo`](../src/moxi/view_node.mojo), [`src/moxi/column_view.mojo`](../src/moxi/column_view.mojo), [`src/moxi/counter_view.mojo`](../src/moxi/counter_view.mojo), [`src/moxi/layout.mojo`](../src/moxi/layout.mojo) |
+| Views and layout | [`src/moxi/view_leaf.mojo`](../src/moxi/view_leaf.mojo), [`src/moxi/view_node.mojo`](../src/moxi/view_node.mojo), [`src/moxi/column_view.mojo`](../src/moxi/column_view.mojo), [`src/moxi_demo/counter_view.mojo`](../src/moxi_demo/counter_view.mojo), [`src/moxi/layout.mojo`](../src/moxi/layout.mojo) |
 | Controls and editing | [`src/moxi/controls_basic.mojo`](../src/moxi/controls_basic.mojo), [`src/moxi/controls_text.mojo`](../src/moxi/controls_text.mojo), [`src/moxi/controls_collection.mojo`](../src/moxi/controls_collection.mojo), [`src/moxi/controls_state.mojo`](../src/moxi/controls_state.mojo), [`src/moxi/control_state.mojo`](../src/moxi/control_state.mojo) |
 | Runtime and invalidation | [`src/moxi/widget.mojo`](../src/moxi/widget.mojo), [`src/moxi/column_runtime.mojo`](../src/moxi/column_runtime.mojo), [`src/moxi/legacy_runtime.mojo`](../src/moxi/legacy_runtime.mojo), [`src/moxi/invalidation.mojo`](../src/moxi/invalidation.mojo) |
 | Scene and resources | [`src/moxi/scene.mojo`](../src/moxi/scene.mojo), [`src/moxi/software.mojo`](../src/moxi/software.mojo), [`src/moxi/resources.mojo`](../src/moxi/resources.mojo) |
 | Collection interactions | [`src/moxi/collection_state.mojo`](../src/moxi/collection_state.mojo), [`src/moxi/reorder.mojo`](../src/moxi/reorder.mojo), [`src/moxi/scrollbar.mojo`](../src/moxi/scrollbar.mojo), [`src/moxi/popup.mojo`](../src/moxi/popup.mojo), [`src/moxi_demo/interaction_showcase.mojo`](../src/moxi_demo/interaction_showcase.mojo) |
-| Live development host | [`src/moxi/live_script.mojo`](../src/moxi/live_script.mojo), [`src/moxi/macos.mojo`](../src/moxi/macos.mojo), [`native/macos_window.m`](../native/macos_window.m), [`tests/live_reload.mojo`](../tests/live_reload.mojo) |
+| Live development host | [`src/moxi_demo/live_script.mojo`](../src/moxi_demo/live_script.mojo), [`src/moxi/macos.mojo`](../src/moxi/macos.mojo), [`native/macos_window.m`](../native/macos_window.m), [`tests/live_reload.mojo`](../tests/live_reload.mojo) |
 | Plotting | [`docs/plotting.md`](plotting.md), [`src/moxi_plot/plotting.mojo`](../src/moxi_plot/plotting.mojo), [`src/moxi_plot/plot_marks.mojo`](../src/moxi_plot/plot_marks.mojo), [`src/moxi_plot/plot_point.mojo`](../src/moxi_plot/plot_point.mojo), [`src/moxi_plot/plot_series.mojo`](../src/moxi_plot/plot_series.mojo), [`src/moxi_plot/plot_data.mojo`](../src/moxi_plot/plot_data.mojo), [`src/moxi_plot/plot_spec.mojo`](../src/moxi_plot/plot_spec.mojo), [`src/moxi_plot/plot_spec_names.mojo`](../src/moxi_plot/plot_spec_names.mojo), [`src/moxi_plot/plot_spec_json.mojo`](../src/moxi_plot/plot_spec_json.mojo), [`src/moxi_plot/plot_spec_types.mojo`](../src/moxi_plot/plot_spec_types.mojo), [`src/moxi_plot/plot_runtime.mojo`](../src/moxi_plot/plot_runtime.mojo), [`src/moxi/plot_selection.mojo`](../src/moxi/plot_selection.mojo), [`src/moxi_plot/plot_link.mojo`](../src/moxi_plot/plot_link.mojo), [`src/moxi_plot/plot_view.mojo`](../src/moxi_plot/plot_view.mojo), [`src/moxi/plot_render.mojo`](../src/moxi/plot_render.mojo), [`src/moxi_plot/plot_render_bridge.mojo`](../src/moxi_plot/plot_render_bridge.mojo), [`src/moxi/svg.mojo`](../src/moxi/svg.mojo) |
 | Performance | [`src/moxi/performance.mojo`](../src/moxi/performance.mojo), [`docs/performance.md`](performance.md), [`docs/benchmarking.md`](benchmarking.md), [`scripts/benchmark.sh`](../scripts/benchmark.sh), [`scripts/benchmark_compare.py`](../scripts/benchmark_compare.py), [`scripts/benchmark_policy_check.py`](../scripts/benchmark_policy_check.py), [`benchmarks/result-schema.json`](../benchmarks/result-schema.json), [`benchmarks/benchmark-policy.json`](../benchmarks/benchmark-policy.json), [`benchmarks/results/`](../benchmarks/results/) |
 | Platform targets | [`src/moxi/platform.mojo`](../src/moxi/platform.mojo), [`src/moxi/platform_adapters.mojo`](../src/moxi/platform_adapters.mojo), [`src/moxi/targets.mojo`](../src/moxi/targets.mojo), [`src/moxi/host_contract.mojo`](../src/moxi/host_contract.mojo), [`native/hosts/`](../native/hosts/) |

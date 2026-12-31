@@ -95,7 +95,9 @@ def run(root, tmp, filter_edits):
     elif "var state: Pointer[DataWorkbenchState, Self.origin]" not in builder or ".copy()" in builder:
         raise ValueError("Unrecognized row builder; review copy probe sites")
 
-    model = src / "moxi_demo/workbench_data.mojo"
+    model = src / "moxi_plot/numeric_table.mojo"
+    if not model.is_file():  # Archived sources before the table extraction.
+        model = src / "moxi_demo/workbench_data.mojo"
     count(model, "def _rebuild_visible(", "        self.visible_rows =", Counter.VISIBLE_REBUILDS)
     count(model, "def _rebuild_visible(", "            var include = True", Counter.FILTER_SOURCE_ROWS)
     count(model, "def _sort_visible_in_place(", "        var scratch =", Counter.SORT_INPUT_ROWS, "count")

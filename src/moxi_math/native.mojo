@@ -1,6 +1,7 @@
 """Small reusable editor host. Backend-free consumer needs no Python imports."""
+from moxi.local_files import temporary_path
 from moxi_math.input import poll_math_event
-from std.ffi import external_call
+from std.time import sleep
 from moxi import App, Rect, WindowConfig
 from moxi.event import NONE_KIND
 from moxi.desktop import DesktopWindow, DesktopRenderer
@@ -14,12 +15,13 @@ def _local_action(mut editor: MathEditor) raises:
         editor.zoom=max(Float32(.5),min(Float32(2),editor.zoom+(Float32(.1) if action==MATH_ZOOM_IN else Float32(-.1))))
     elif action==MATH_SAVE or action==MATH_OPEN:
         try:
+            var path = temporary_path("moxi-math-consumer.moxi")
             if action==MATH_SAVE:
-                with open("/tmp/moxi-math-consumer.moxi","w") as file:
+                with open(path,"w") as file:
                     file.write(editor.state.save_text())
-                editor.state.status="Saved /tmp/moxi-math-consumer.moxi"
+                editor.state.status="Saved " + path
             else:
-                with open("/tmp/moxi-math-consumer.moxi","r") as file:
+                with open(path,"r") as file:
                     editor.state.load_text(file.read())
                     editor.withdraw_math_input()
         except e:
@@ -60,6 +62,6 @@ def run_math_editor(title: String, text: String, font_path: String) raises:
                 _local_action(app.component)
                 app.rebuild()
             present_math_frame(app,renderer)
-            external_call["usleep",Int32](UInt32(16000))
+            sleep(0.016)
     finally:
         close_math_font()

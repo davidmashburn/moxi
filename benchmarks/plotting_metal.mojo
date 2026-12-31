@@ -1,7 +1,7 @@
 """Metal plot-packet benchmark over the shared line/scatter fixture."""
 
 from moxi import MacOSMetalRenderer, Rect
-from moxi_plot.fixtures import make_plot_scenario
+from moxi_demo.plot_fixtures import make_plot_scenario
 from moxi_plot.plot_render_bridge import render_plot
 
 

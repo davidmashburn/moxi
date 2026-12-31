@@ -11,7 +11,8 @@ from std.time import perf_counter_ns, sleep
 from std.collections import List
 from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig
-from moxi.event import (Event, NONE_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND, DRAG_UPDATE_KIND, DROP_KIND, POINTER_CANCEL_KIND, WINDOW_RESIZED_KIND, KEY_DOWN_KIND, TEXT_INPUT_KIND, SCROLL_KIND, KEY_ENTER, KEY_ESCAPE, KEY_LEFT, KEY_RIGHT, MOD_SHIFT, MOD_COMMAND, FOCUS_KIND)
+from moxi.event_loop import EventPresenter, drain_events
+from moxi.event import (Event, POINTER_DOWN_KIND, POINTER_UP_KIND, DRAG_UPDATE_KIND, DROP_KIND, POINTER_CANCEL_KIND, WINDOW_RESIZED_KIND, KEY_DOWN_KIND, TEXT_INPUT_KIND, SCROLL_KIND, KEY_ENTER, KEY_ESCAPE, KEY_LEFT, KEY_RIGHT, MOD_SHIFT, MOD_COMMAND, FOCUS_KIND)
 from moxi_spatial import (SpatialViewport, SpatialNode, SpatialObject, SpatialPoint, SpatialTool, SpatialCommand, SpatialMetric, SpatialComponent, SpatialProjection, SpatialState, SpatialClip, SpatialAnchorPolicy, SpatialTiming)
 
 struct View(ImplicitlyCopyable):
@@ -126,7 +127,7 @@ def draw_view(view: SpatialViewport, slot: Int32, x: Float32, tool: SpatialTool)
     return ok
 
 
-struct Assembly:
+struct Assembly(EventPresenter):
     var frames: List[Rect]
     var control_builds: Int
     var left: SpatialViewport
@@ -393,22 +394,14 @@ struct Assembly:
         self.dirty = False
         return (left_rendered, right_rendered)
 
-
-def drain(mut window: DesktopWindowInstance, mut app: Assembly) raises:
-    window.pump()
-    for _ in range(64):
-        var event = window.poll_event()
-        if event.kind == NONE_KIND:
-            break
-        app.dispatch(event)
-        _ = app.draw()
-    _ = app.draw()
+    def publish(mut self) raises:
+        _ = self.draw()
 
 
 def inject(mut window: DesktopWindowInstance, mut app: Assembly, kind: Int, x: Float32 = 0, y: Float32 = 0, key: Int = 0, modifiers: Int = 0) raises:
     window.activate()
     desktop_replay.inject(Int32(kind),x,y,Int32(key),Int32(modifiers))
-    drain(window,app)
+    drain_events(window, app)
 
 
 def capture(mut app: Assembly, directory: String, name: String) raises:
@@ -437,13 +430,13 @@ def settle(mut window: DesktopWindowInstance, mut app: Assembly) raises:
     var start = perf_counter_ns()
     while app.left.state() == SpatialState.COMPUTING and perf_counter_ns()-start < 3_000_000_000:
         window.wait(0.01)
-        drain(window,app)
+        drain_events(window, app)
     if app.left.state() != SpatialState.READY:
         raise Error("Shared worker failed to settle")
 
 
 def replay(mut window: DesktopWindowInstance, mut app: Assembly, directory: String) raises:
-    drain(window,app)
+    drain_events(window, app)
     capture(app,directory,"01-initial")
     if app.left.metric(SpatialMetric.GEOMETRY_ID) != app.right.metric(SpatialMetric.GEOMETRY_ID) or app.left.metric(SpatialMetric.UPLOADS) != 1 or app.left.metric(SpatialMetric.FRAME_BUILDS) != 1:
         raise Error("Views did not reuse one geometry buffer")
@@ -521,7 +514,7 @@ def replay(mut window: DesktopWindowInstance, mut app: Assembly, directory: Stri
     inject(window,app,POINTER_DOWN_KIND,80,495)
     var text: String = "0.25"
     desktop_replay.numeric_input(text)
-    drain(window,app)
+    drain_events(window, app)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ENTER)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ESCAPE)
     if app.left.metric(SpatialMetric.HISTORY) != history+1:
@@ -532,7 +525,7 @@ def replay(mut window: DesktopWindowInstance, mut app: Assembly, directory: Stri
     sleep(0.08)
     app.action(Control.SLOW)
     sleep(0.72)
-    drain(window,app)
+    drain_events(window, app)
     if app.left.metric(SpatialMetric.REJECTED) == 0:
         raise Error("Stale worker rejection not observed")
     app.message = "Old worker completion rejected by shared revision; both views retain the last accepted geometry."
@@ -596,7 +589,7 @@ def main() raises:
             raise Error("Build with replay support to run --replay")
     else:
         while window.is_open():
-            drain(window,app)
+            drain_events(window, app)
             window.wait(Float32(0.016 if app.left.state() == SpatialState.COMPUTING else 60.0))
     app.right.close()
     app.left.close()

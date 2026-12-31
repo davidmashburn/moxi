@@ -7,7 +7,6 @@ from moxi import (
     ButtonControl,
     ColumnRuntime,
     Event,
-    FormState,
     FocusEvent,
     KEY_A,
     KEY_C,
@@ -28,7 +27,6 @@ from moxi import (
     ROLE_BUTTON,
     ROLE_LABEL,
     ROLE_TEXT_INPUT,
-    RowState,
     TestRenderer,
     TestWindow,
     TextInputState,
@@ -36,8 +34,8 @@ from moxi import (
     TextInputEvent,
     WindowConfig,
     make_row,
-    NEXT_BUTTON_ID,
 )
+from moxi_demo import FormState, RowState, NEXT_BUTTON_ID
 
 
 def main() raises:

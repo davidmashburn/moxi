@@ -70,12 +70,13 @@ headers/grid/selection, tree disclosure and branch state, menu checkmarks,
 dialog title chrome, tab selection, and a canvas grid. These visuals are fed
 by the same semantic selected/expanded flags used by AX.
 
-Focused single-line text inputs now receive an AppKit `NSTextField` overlay.
-AppKit owns the field editor's caret, selection, clipboard, keyboard commands,
-and IME composition while Moxi continues to own the value and rebuild model.
-Multiline input intentionally remains on the custom `NSTextInputClient` path
-until a native text-view overlay can preserve its wrapping and composition
-geometry.
+AppKit uses an `NSTextField` field editor for focused single-line inputs.
+For a focused wrapped input, the [multiline editor](../native/macos_source_editor.inc)
+places an `NSTextView` inside an `NSScrollView`. AppKit handles editing,
+selection, scrolling and composition while Moxi owns the value and rebuilds
+the view. The canvas still implements `NSTextInputClient` for text events
+directed to the canvas itself. See the [desktop evidence](support-matrix.md#desktop-host-evidence)
+for open IME and screen-reader checks.
 
 This is semantic/native depth for the macOS slice, not a claim of complete
 platform-native behavior. Editable table cells, menu tracking, system dialog

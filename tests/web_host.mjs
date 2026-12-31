@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {createMemory64Allocator} from "../experiments/shared/memory64.mjs";
+import {createMemory64Allocator} from "../native/hosts/web-shared/memory64.mjs";
 import {
   MoxiWebHost,
   MoxiRasterPresenter,

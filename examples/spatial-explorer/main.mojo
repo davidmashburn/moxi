@@ -11,7 +11,8 @@ from std.time import sleep, perf_counter_ns
 from std.collections import List
 from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig
-from moxi.event import (Event, NONE_KIND, POINTER_DOWN_KIND, POINTER_UP_KIND,
+from moxi.event_loop import EventPresenter, drain_events
+from moxi.event import (Event, POINTER_DOWN_KIND, POINTER_UP_KIND,
     DRAG_UPDATE_KIND, DROP_KIND, POINTER_CANCEL_KIND, WINDOW_RESIZED_KIND, KEY_DOWN_KIND,
     TEXT_INPUT_KIND, SCROLL_KIND, KEY_TAB, KEY_ENTER, KEY_ESCAPE, KEY_LEFT,
     KEY_RIGHT, KEY_UP, KEY_DOWN, MOD_SHIFT, MOD_COMMAND, FOCUS_KIND)
@@ -81,7 +82,7 @@ def readout(value: Float64) -> String:
     return String(Float64(Int(value * 1000)) / 1000)
 
 
-struct Explorer:
+struct Explorer(EventPresenter):
     var frames: List[Rect]
     var control_builds: Int
     var spatial: SpatialViewport
@@ -378,23 +379,14 @@ struct Explorer:
         self.dirty = False
         return ok
 
-
-def drain(mut window: DesktopWindowInstance, mut app: Explorer) raises:
-    window.pump()
-    for _ in range(64):
-        var event = window.poll_event()
-        if event.kind == NONE_KIND:
-            break
-        app.dispatch(event)
-        # Freeze and publish each dispatched event before routing the next one.
-        _ = app.draw()
-    _ = app.draw()
+    def publish(mut self) raises:
+        _ = self.draw()
 
 
 def inject(mut window: DesktopWindowInstance, mut app: Explorer, kind: Int, x: Float32 = 0, y: Float32 = 0, key: Int = 0, modifiers: Int = 0) raises:
     window.activate()
     desktop_replay.inject(Int32(kind),x,y,Int32(key),Int32(modifiers))
-    drain(window,app)
+    drain_events(window, app)
 
 
 def capture(mut app: Explorer, directory: String, name: String) raises:
@@ -408,7 +400,7 @@ def settle(mut window: DesktopWindowInstance, mut app: Explorer) raises:
     var start = perf_counter_ns()
     while app.spatial.state() == SpatialState.COMPUTING and perf_counter_ns()-start < 3_000_000_000:
         window.wait(0.01)
-        drain(window,app)
+        drain_events(window, app)
     if app.spatial.state() != SpatialState.READY:
         raise Error("Spatial generation did not become ready")
 
@@ -422,7 +414,7 @@ def handle_point(app: Explorer) raises -> SpatialPoint:
 
 
 def replay(mut window: DesktopWindowInstance, mut app: Explorer, directory: String) raises:
-    drain(window,app)
+    drain_events(window, app)
     app.message = "Initial generated mesh. Three stable IDs; public Mojo consumer."
     app.dirty = True
     capture(app,directory,"01-initial")
@@ -448,11 +440,11 @@ def replay(mut window: DesktopWindowInstance, mut app: Explorer, directory: Stri
     app.action(Control.PROJECTION)
     capture(app,directory,"05-orthographic")
     app.action(Control.SLOW)
-    drain(window,app)
+    drain_events(window, app)
     # Let the worker take the slow request, then supersede it with another slow
     # request. Poll while navigating, so the first completion is actually rejected.
     window.wait(0.03)
-    drain(window,app)
+    drain_events(window, app)
     app.action(Control.SLOW)
     app.action(Control.ORBIT)
     inject(window,app,KEY_DOWN_KIND,key=118)
@@ -461,7 +453,7 @@ def replay(mut window: DesktopWindowInstance, mut app: Explorer, directory: Stri
     var started = perf_counter_ns()
     while app.spatial.metric(SpatialMetric.REJECTED) == 0 and perf_counter_ns()-started < 2_000_000_000:
         window.wait(0.01)
-        drain(window,app)
+        drain_events(window, app)
     if app.spatial.metric(SpatialMetric.REJECTED) == 0:
         raise Error("No actual stale worker rejection observed")
     app.message = "Slow completion rejected. Newer request still pending; camera remains live."
@@ -510,7 +502,7 @@ def replay(mut window: DesktopWindowInstance, mut app: Explorer, directory: Stri
     inject(window,app,POINTER_DOWN_KIND,900,450)
     var numeric_value: String = "0.75"
     desktop_replay.numeric_input(numeric_value)
-    drain(window,app)
+    drain_events(window, app)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ENTER)
     inject(window,app,KEY_DOWN_KIND,key=KEY_ESCAPE)
     inject(window,app,KEY_DOWN_KIND,key=KEY_UP)
@@ -572,7 +564,7 @@ def main() raises:
             raise Error("Build with replay support to run --replay")
     else:
         while window.is_open():
-            drain(window,app)
+            drain_events(window, app)
             window.wait(Float32(0.016 if app.spatial.state() == SpatialState.COMPUTING else 60.0))
     app.spatial.close()
     window.close()

@@ -3,13 +3,11 @@
 #include "button_state.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
-#include <dlfcn.h>
 #include <mach/mach_time.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
 #include <string.h>
 
 @class MoxiWindowState;
@@ -104,7 +102,6 @@
 #define MOXI_ROLE_CANVAS 20
 #define MOXI_ROLE_SEPARATOR 21
 
-typedef int (*MoxiLiveFrameFunction)(float, float, float, float);
 
 // Shared only by a marked native commit and the exact evidence it queues.
 @interface MoxiMarkedCommit : NSObject
@@ -230,9 +227,6 @@ typedef struct {
     NSRect clipFrame;
 } MoxiScrollbarSlot;
 
-static NSTask *moxi_demo_task;
-static void *moxi_live_handle;
-static MoxiLiveFrameFunction moxi_live_frame;
 static void moxi_copy_color(float destination[4], float red, float green, float blue, float alpha);
 #include "macos_window_state.h"
 
@@ -6096,178 +6090,9 @@ float moxi_window_height(void) {
     return NSHeight(moxi_canvas.bounds);
 }
 
-static BOOL moxi_demo_task_name_is_safe(NSString *task) {
-    NSUInteger length = [task length];
-    if (length == 0 || length > 64) {
-        return NO;
-    }
-    for (NSUInteger index = 0; index < length; index++) {
-        unichar value = [task characterAtIndex:index];
-        BOOL lowercase = value >= 'a' && value <= 'z';
-        BOOL digit = value >= '0' && value <= '9';
-        if (!lowercase && !digit && value != '-' && value != '_') {
-            return NO;
-        }
-    }
-    return YES;
-}
-
-long long moxi_dev_source_mtime_ns(const char *path) {
-    if (path == NULL) {
-        return -1;
-    }
-    struct stat info;
-    if (stat(path, &info) != 0) {
-        return -1;
-    }
-    return (long long)info.st_mtimespec.tv_sec * 1000000000LL +
-        (long long)info.st_mtimespec.tv_nsec;
-}
-
-int moxi_dev_build_live_script(const char *source, const char *output) {
-    @autoreleasepool {
-        if (source == NULL || output == NULL) {
-            return 0;
-        }
-        NSString *sourcePath = [NSString stringWithUTF8String:source];
-        NSString *outputPath = [NSString stringWithUTF8String:output];
-        if (sourcePath == nil || outputPath == nil ||
-            ![sourcePath hasSuffix:@".mojo"] ||
-            ![[NSFileManager defaultManager] fileExistsAtPath:sourcePath]) {
-            return 0;
-        }
-
-        NSTask *process = [[NSTask alloc] init];
-        process.executableURL = [NSURL fileURLWithPath:@"/usr/bin/env"];
-        process.arguments = @[
-            @"mojo",
-            @"build",
-            @"--emit",
-            @"shared-lib",
-            @"-I",
-            @"src",
-            sourcePath,
-            @"-Xlinker",
-            @"-undefined",
-            @"-Xlinker",
-            @"dynamic_lookup",
-            @"-o",
-            outputPath,
-        ];
-        process.currentDirectoryURL = [NSURL fileURLWithPath:
-            [[NSFileManager defaultManager] currentDirectoryPath]
-            isDirectory:YES];
-        process.standardOutput = [NSFileHandle fileHandleWithStandardOutput];
-        process.standardError = [NSFileHandle fileHandleWithStandardError];
-
-        NSError *error = nil;
-        if (![process launchAndReturnError:&error]) {
-            return 0;
-        }
-        [process waitUntilExit];
-        if (process.terminationStatus != 0) {
-            return 0;
-        }
-        return [[NSFileManager defaultManager] fileExistsAtPath:outputPath]
-            ? 1
-            : 0;
-    }
-}
-
-int moxi_dev_load_live_script(const char *path) {
-    @autoreleasepool {
-        if (path == NULL) {
-            return 0;
-        }
-        void *next_handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (next_handle == NULL) {
-            return 0;
-        }
-        MoxiLiveFrameFunction next_frame =
-            (MoxiLiveFrameFunction)dlsym(next_handle, "moxi_live_frame");
-        if (next_frame == NULL) {
-            dlclose(next_handle);
-            return 0;
-        }
-        if (moxi_live_handle != NULL) {
-            dlclose(moxi_live_handle);
-        }
-        moxi_live_handle = next_handle;
-        moxi_live_frame = next_frame;
-        return 1;
-    }
-}
-
-int moxi_dev_render_live_script(
-    float x,
-    float y,
-    float width,
-    float height
-) {
-    if (moxi_live_frame == NULL) {
-        return 0;
-    }
-    return moxi_live_frame(x, y, width, height);
-}
-
-void moxi_dev_clear_live_script(void) {
-    if (moxi_live_handle != NULL) {
-        dlclose(moxi_live_handle);
-        moxi_live_handle = NULL;
-        moxi_live_frame = NULL;
-    }
-}
-
+#if defined(MOXI_DESKTOP_DEVELOPMENT) && MOXI_DESKTOP_DEVELOPMENT
 #include "macos_live_editor.inc"
-
-int moxi_demo_launch(const char *task) {
-    @autoreleasepool {
-        if (task == NULL) {
-            return 0;
-        }
-        NSString *taskName = [NSString stringWithUTF8String:task];
-        if (taskName == nil || !moxi_demo_task_name_is_safe(taskName)) {
-            return 0;
-        }
-        if (moxi_demo_task != nil && [moxi_demo_task isRunning]) {
-            return 0;
-        }
-
-        NSTask *process = [[NSTask alloc] init];
-        process.executableURL = [NSURL fileURLWithPath:@"/bin/zsh"];
-        process.arguments = @[
-            @"-lc",
-            [NSString stringWithFormat:@"exec pixi run %@", taskName],
-        ];
-        process.currentDirectoryURL = [NSURL fileURLWithPath:
-            [[NSFileManager defaultManager] currentDirectoryPath]
-            isDirectory:YES];
-        process.standardOutput = [NSFileHandle fileHandleWithStandardOutput];
-        process.standardError = [NSFileHandle fileHandleWithStandardError];
-
-        NSError *error = nil;
-        if (![process launchAndReturnError:&error]) {
-            return 0;
-        }
-        moxi_demo_task = process;
-        return 1;
-    }
-}
-
-int moxi_demo_is_running(void) {
-    @autoreleasepool {
-        return moxi_demo_task != nil && [moxi_demo_task isRunning] ? 1 : 0;
-    }
-}
-
-int moxi_demo_exit_status(void) {
-    @autoreleasepool {
-        if (moxi_demo_task == nil || [moxi_demo_task isRunning]) {
-            return -1;
-        }
-        return (int)[moxi_demo_task terminationStatus];
-    }
-}
+#endif
 
 /* Dispose only this instance; other windows and the process event pump survive. */
 int moxi_window_destroy_instance(uint64_t handle) {

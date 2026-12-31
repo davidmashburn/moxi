@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Catch platform dependencies in demo applications and portable vector code."""
+"""Check both core package independence and platform access in portable code."""
 import io
 import re
 import sys
@@ -50,6 +50,23 @@ def source_issues(path, text, symbols):
             yield f"{path}:{row}: keep platform and ABI access behind Moxi"
 
 
+def core_issues(path, text):
+    # A sibling dependency would break installations of the standalone core.
+    # Inspect imports only, so example code in docstrings remains harmless.
+    try:
+        start = True
+        package = False
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type in (tokenize.INDENT, tokenize.DEDENT, tokenize.COMMENT, tokenize.NL):
+                continue
+            if package and tok.type == tokenize.NAME and tok.string.startswith("moxi_"):
+                yield f"{path}:{tok.start[0]}: core cannot import sibling package {tok.string}"
+            package = start and tok.string in {"from", "import"}
+            start = tok.type == tokenize.NEWLINE or tok.string == ";"
+    except (IndentationError, tokenize.TokenError) as error:
+        yield f"{path}: cannot check source: {error}"
+
+
 def check(root):
     icons = (root / "src/moxi/tool_icons.mojo").read_text()
     host = (root / "native/ios/MoxiAppViewController").with_suffix(".m").read_text()
@@ -61,6 +78,11 @@ def check(root):
     # also legitimate document content and labels.
     symbols = {name for _, name in mapping if "." in name}
     paths = {path for directory in PORTABLE for path in (root / directory).rglob("*")}
+    for path in sorted((root / "src/moxi").rglob("*.mojo")):
+        yield from core_issues(path.relative_to(root), path.read_text())
+    paths.update(root / name for name in (
+        "src/moxi_math/view.mojo", "src/moxi_plot/axis_text.mojo",
+    ))
     # Some teaching components live beside the primitives they exercise.
     # Their catalog source still belongs to the application boundary.
     catalog = root / "src/moxi_demo/demo_entry.mojo"

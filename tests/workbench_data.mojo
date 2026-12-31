@@ -1,4 +1,4 @@
-"""App-local numerical workbench data and CSV contract tests."""
+"""Numeric table, workbench fixture, and CSV contract tests."""
 
 from std.collections import List
 

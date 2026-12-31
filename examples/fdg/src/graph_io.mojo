@@ -1,6 +1,6 @@
 """Bounded JSON adapter for the original nodes/links data shape."""
 from std.collections import List
-from moxi.json import json_document_is_valid, json_char, json_skip_whitespace, json_parse_value
+from moxi.json import json_read_string, json_is_control, json_document_is_valid, json_char, json_skip_whitespace, json_parse_value
 from layout import Layout
 
 struct Reader:
@@ -16,50 +16,14 @@ struct Reader:
         if self.peek() != expected:
             raise Error(String("Expected ", expected, " at character ", self.pos))
         self.pos += 1
-    def hex4(mut self) -> Int:
-        var code = 0
-        for _ in range(4):
-            var glyph = ord(json_char(self.text, self.pos))
-            self.pos += 1
-            var digit = glyph - 48
-            if glyph >= 97:
-                digit = glyph - 87
-            elif glyph >= 65:
-                digit = glyph - 55
-            code = code * 16 + digit
-        return code
     def string(mut self) raises -> String:
-        self.take(chr(34))
-        var result = String("")
-        while json_char(self.text, self.pos) != chr(34):
-            var glyph = json_char(self.text, self.pos)
-            self.pos += 1
-            if glyph == chr(92):
-                glyph = json_char(self.text, self.pos)
-                self.pos += 1
-                if glyph == "u":
-                    var code = self.hex4()
-                    if code >= 0xD800 and code <= 0xDBFF:
-                        if json_char(self.text, self.pos) != chr(92) or json_char(self.text, self.pos + 1) != "u":
-                            raise Error("Unpaired Unicode surrogate")
-                        self.pos += 2
-                        var low = self.hex4()
-                        if low < 0xDC00 or low > 0xDFFF:
-                            raise Error("Invalid Unicode surrogate pair")
-                        code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00
-                    elif code >= 0xDC00 and code <= 0xDFFF:
-                        raise Error("Unpaired Unicode surrogate")
-                    if code < 32:
-                        raise Error("Control characters are not supported in graph labels")
-                    result += chr(code)
-                elif glyph == "n" or glyph == "r" or glyph == "t" or glyph == "b" or glyph == "f":
-                    raise Error("Control characters are not supported in graph labels")
-                else:
-                    result += glyph
-            else:
-                result += glyph
-        self.pos += 1
+        _ = self.peek()
+        var result = json_read_string(self.text, self.pos)
+        for glyph in result.codepoints():
+            if json_is_control(String(glyph)):
+                raise Error("Control characters are not supported in graph labels")
         return result
+
     def scalar(mut self) raises -> String:
         if self.peek() == chr(34):
             return self.string()

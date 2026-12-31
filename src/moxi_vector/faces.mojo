@@ -6,7 +6,8 @@ Removing both directions of a selected seam joins adjacent regions.
 """
 from std.math import atan2
 from .ink import InkVertex
-from .fill import _on_segment, contour_winding
+from .fill import contour_winding
+from .predicates import point_on_segment
 from .polygon import _turn, _validate, _same, polygon_points
 from .contours import shifted
 from .boolean import BooleanOp, _region, validate_boundary, Overlay, split_overlay, _inside, _empty_links, _keep, boundary_path
@@ -72,7 +73,7 @@ def _enters(loop: List[InkVertex], p: InkVertex, q: InkVertex) -> Bool:
         var b = loop[i]
         # A diagonal may pass precisely through two vertices. Test whether
         # either direction enters the open interior wedge at a touched node.
-        if _on_segment(p.x,p.y,q.x,q.y,b.x,b.y):
+        if point_on_segment(p.x,p.y,q.x,q.y,b.x,b.y):
             var c = loop[(i+1)%count]
             var convex = _turn(a,b,c) >= 0
             for j in range(2):
@@ -81,10 +82,10 @@ def _enters(loop: List[InkVertex], p: InkVertex, q: InkVertex) -> Bool:
                 var right = _turn(b,c,t) > 0
                 if (left and right) or (not convex and (left or right)):
                     return True
-        if _on_segment(a.x,a.y,b.x,b.y,p.x,p.y):
+        if point_on_segment(a.x,a.y,b.x,b.y,p.x,p.y):
             if not _same(a,p) and not _same(b,p) and _turn(a,b,q) > 0:
                 return True
-        if _on_segment(a.x,a.y,b.x,b.y,q.x,q.y):
+        if point_on_segment(a.x,a.y,b.x,b.y,q.x,q.y):
             if not _same(a,q) and not _same(b,q) and _turn(a,b,p) > 0:
                 return True
         if (_turn(a,b,p)*_turn(a,b,q) < 0 and _turn(p,q,a)*_turn(p,q,b) < 0):

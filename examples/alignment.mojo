@@ -1,6 +1,7 @@
 """Interactive 0.5 alignment demo."""
 
-from moxi import AlignmentState, App, Rect, WindowConfig
+from moxi import App, Rect, WindowConfig
+from moxi_demo import AlignmentState
 from moxi.desktop import DesktopRenderer, DesktopWindow
 
 

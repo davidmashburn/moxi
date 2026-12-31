@@ -1,6 +1,7 @@
 """Behavior tests for slider, toggle, radio, and multiline state helpers."""
 
 from moxi import (
+    Event,
     KEY_ENTER,
     KEY_RIGHT,
     MultilineTextState,
@@ -8,6 +9,8 @@ from moxi import (
     RadioGroupState,
     Rect,
     SliderState,
+    TextInputEvent,
+    TextInputState,
     ToggleState,
     test_check,
 )
@@ -29,6 +32,15 @@ def main():
     test_check(radio.select(2))
     test_check(radio.is_selected(2))
     test_check(not radio.is_selected(3))
+
+    var field = TextInputState("abc")
+    # Neither endpoint alone selects a replacement. Use the current cursor.
+    test_check(field.handle_edit_event(Event(TextInputEvent("d", 0, -1))))
+    test_check(field.text == "abcd")
+    test_check(field.handle_edit_event(Event(TextInputEvent("e", -1, 1))))
+    test_check(field.text == "abcde")
+    test_check(field.handle_edit_event(Event(TextInputEvent("X", 1, 4))))
+    test_check(field.text == "aXe")
 
     var multiline = MultilineTextState("one")
     test_check(multiline.handle_key(KEY_ENTER, 0))

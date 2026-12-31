@@ -2,7 +2,7 @@
 
 from std.collections import List
 from std.sys.defines import get_defined_int
-from .host_capabilities import CANVAS_ONLY
+from .host_capabilities import CANVAS_ONLY, HAS_CORETEXT
 from .apple_bundle import ios_bundle_resource_path
 from .coretext import MacOSTextShaper
 from .font_collection import FontCollection
@@ -20,7 +20,7 @@ def inspected_result(var result: ShapedText, text: String, style: Style,
 
 
 def inspect_system_text(text: String, style: Style, width: Float32, direction: Int) -> Tuple[ShapedText, Bool]:
-    comptime if CANVAS_ONLY:
+    comptime if not HAS_CORETEXT:
         return (PortableTextShaper().shape(text, style, width, direction), False)
     else:
         var shaper = MacOSTextShaper()

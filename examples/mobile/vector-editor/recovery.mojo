@@ -31,7 +31,8 @@ from moxi_vector.ink import InkVertex
 from moxi_vector.drawing_svg import DRAWING_SVG_MAX_MARK_POINTS
 from moxi_vector.bezier import BezierKnot, BezierKind, BezierPath
 from moxi_vector.studio import KnotEdit
-from moxi_vector.archive import ARCHIVE_HEADER_BYTES, MARK_HEADER_BYTES, VERTEX_BYTES, _put, _put_float, _unsigned, _float
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
+from moxi_vector.archive import ARCHIVE_HEADER_BYTES, MARK_HEADER_BYTES, VERTEX_BYTES
 
 # Synchronous admission has a separate domain from async recovery status.
 comptime ADMITTED = docs.ADMITTED

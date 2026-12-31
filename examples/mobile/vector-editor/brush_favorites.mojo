@@ -2,7 +2,7 @@
 from moxi import app_host as h
 from moxi import host_preferences as preferences
 from moxi_vector.ink import LINEAR_PRESSURE, MIN_MIDPOINT, MAX_MIDPOINT
-from moxi_vector.archive import _put, _put_float, _unsigned, _float
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
 from response_panel import Response
 
 # Persisted tool IDs. Keep in sync with the preset bar.

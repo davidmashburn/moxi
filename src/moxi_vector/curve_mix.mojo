@@ -6,7 +6,7 @@ instead of choosing one side of a nearly tangent intersection.
 """
 from .bezier import BezierPath, BezierSegment, BezierKind, BezierKnot, _flatness, _guard, _distance, _norm, _subdivide
 from .boolean import MAX_BOOLEAN_INPUT, BooleanOp, Overlay, _region, _exclude, _directions, _ring_edges, _split_pairs, _links, _empty_links
-from .fill import _intersects
+from .predicates import segments_intersect
 from .ink import InkVertex
 from .polygon import _same, _MIN_EDGE, _MAX_COORD
 
@@ -100,7 +100,7 @@ def _unclear(first: Piece, second: Piece, adjacent: Bool) raises -> Bool:
     if (_distance(a.p0,b.p0,b.p3) <= band or _distance(a.p3,b.p0,b.p3) <= band
             or _distance(b.p0,a.p0,a.p3) <= band or _distance(b.p3,a.p0,a.p3) <= band):
         return True
-    return _intersects(a.p0,a.p3,b.p0,b.p3) and not _transverse(a,b)
+    return segments_intersect(a.p0,a.p3,b.p0,b.p3) and not _transverse(a,b)
 
 
 def _point(p: InkVertex, x: Float64, y: Float64) raises -> InkVertex:

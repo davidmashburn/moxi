@@ -7,16 +7,18 @@ from moxi import (
     TEXT_DIRECTION_AUTO,
     TEXT_LAYOUT_PORTABLE,
     TextLayoutRequest,
-    canonical_text_auto_rtl_fixture,
-    canonical_text_combining_fixture,
-    canonical_text_mixed_bidi_fixture,
-    canonical_text_rtl_fixture,
     default_label_style,
     fallback_font_id,
     script_id,
     layout_text,
     shape_text,
     test_check,
+)
+from moxi_demo.scenarios import (
+    canonical_text_auto_rtl_fixture,
+    canonical_text_combining_fixture,
+    canonical_text_mixed_bidi_fixture,
+    canonical_text_rtl_fixture,
 )
 
 

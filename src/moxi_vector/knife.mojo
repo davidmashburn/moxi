@@ -1,7 +1,7 @@
 """Split a simple closed path at successive entries and exits of a blade."""
 from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _halves, flatten_bezier
 from .polygon import _MAX_COORD, _MIN_EDGE, _same, _turn, _validate
-from .fill import _intersects
+from .predicates import segments_intersect
 from .boolean import BooleanOp, MAX_BOOLEAN_INPUT
 from .curve_mix import combine_curves
 from .nib import Nib
@@ -253,7 +253,7 @@ def slice_path(path: BezierPath, blade: List[InkVertex], scale: Float64) raises 
                     +(p.y-q.y)*(q.y-blade[i-2].y) <= 0):
                 raise Error("Reversing cut")
             for j in range(i-2):
-                if _intersects(q,p,blade[j],blade[j+1]):
+                if segments_intersect(q,p,blade[j],blade[j+1]):
                     raise Error("Do not cross the blade")
     var sign = _simple(path,scale)
     var scan = Scan()

@@ -1,5 +1,5 @@
 """Polygon overlay stores the two original slots and ordered operation."""
-from moxi_vector.archive import _put, _unsigned, _put_float, _float
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned, append_float64 as _put_float, read_float64 as _float
 from moxi_vector.boolean import BooleanOp
 from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length
 from moxi_vector.boolean import MAX_BOOLEAN_VERTICES

@@ -21,7 +21,7 @@ browser="$repo/experiments/browser-moxi"
 # Mojo emits @export only from the entry module, as in the shared FDG build.
 cat "$browser/browser.mojo" "$here/density.mojo" > "$here/dist/density-entry.mojo"
 mojo build "$here/dist/density-entry.mojo" -I "$browser" -I "$here" -I "$repo/src" --emit llvm -o "$here/dist/density.ll"
-python3 "$browser/retarget.py" "$here/dist/density.ll"
+python3 "$repo/native/hosts/web-shared/retarget.py" "$here/dist/density.ll"
 clang -target wasm64-unknown-unknown -c -O2 "$here/dist/density.portable.ll" -o "$here/dist/density.o"
 "$lld_path" -flavor wasm -mwasm64 --no-entry --export=moxi_abi_version --export=moxi_capabilities \
   --export=moxi_create --export=moxi_destroy --export=moxi_resize --export=moxi_event --export=moxi_render --export=moxi_status \

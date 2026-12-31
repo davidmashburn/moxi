@@ -5,7 +5,7 @@ share boundary vertices, so even a translucent arrow paints exactly once.
 """
 from std.math import sqrt
 from .bezier import BezierKind, BezierSegment, _subdivide
-from .fill import _orient
+from .predicates import orientation_sign
 from .ink import InkVertex
 from .parallel import _line, _round, _sub, _length, _dot, _add
 
@@ -81,7 +81,7 @@ def continue_line(mut source: List[BezierSegment], s: BezierSegment) -> Bool:
     var a = prev.p0
     var b = prev.p3
     var c = s.p3
-    if _orient(a.x,a.y,b.x,b.y,c.x,c.y) != 0 or _dot(_sub(b,a),_sub(c,b)) <= 0:
+    if orientation_sign(a.x,a.y,b.x,b.y,c.x,c.y) != 0 or _dot(_sub(b,a),_sub(c,b)) <= 0:
         return False
     source[last] = _line(a,c)
     return True

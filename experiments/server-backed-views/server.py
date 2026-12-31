@@ -24,7 +24,7 @@ STATIC_FILES = {
     for name in ('index.html', 'demo.mjs', 'adapter.mjs', 'local.mjs',
                  'local-worker.mjs', 'dist/density.wasm')
 } | {'/experiments/browser-moxi/runtime.mjs', '/experiments/browser-moxi/fdg/input.mjs',
-     '/experiments/shared/memory64.mjs',
+     '/native/hosts/web-shared/memory64.mjs',
      '/experiments/shared/demo.css',
      '/native/hosts/moxi_web_host.mjs'}
 

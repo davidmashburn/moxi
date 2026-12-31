@@ -104,9 +104,11 @@ never recursively expands an over-depth tree. The measured interactive target
 is 1,000 nodes; 10,000-node documents are stress cases, not a frame-rate promise.
 
 Save/Reopen uses `moxi-math/1` followed by a newline and canonical notation. The
-workbench saves the active block to `/tmp/moxi-d02-document.moxi`; the minimal
-consumer uses `/tmp/moxi-math-consumer.moxi`. These are example host destinations,
-not an editor-imposed storage service. Tabs, cursor, history and viewport are not
+workbench saves the active block as `moxi-d02-document.moxi` and the minimal
+consumer uses `moxi-math-consumer.moxi`. Both use the host temporary directory
+(the first nonempty value of `TMPDIR`, `TEMP`, or `TMP`, falling back to `/tmp`).
+If that directory differs from `/tmp`, copy any earlier example save there to
+reopen it. The examples leave existing saves in place. Tabs, cursor, history and viewport are not
 persisted. Unknown envelope versions are rejected.
 
 Runtime IDs are not serialized. Text edits reconcile unchanged prefixes/suffixes

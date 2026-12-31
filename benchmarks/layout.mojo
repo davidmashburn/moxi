@@ -8,9 +8,9 @@ from moxi import (
     SoftwareSceneRenderer,
     VirtualRecycler,
     VirtualListState,
-    WxStyleState,
     scene_from_paint,
 )
+from moxi_demo import WxStyleState
 
 
 def main() raises:

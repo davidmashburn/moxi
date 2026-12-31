@@ -11,7 +11,7 @@ unchanged. Native compilation also tracks the host source, headers, and include
 files. Changed inputs or missing outputs trigger a rebuild; the launch task
 still runs every time. The first build after an edit can therefore take longer
 than reopening an unchanged demo. After changing Xcode or the system SDK, remove
-`native/macos_window.o`, `dist/moxi-demo`, and `dist/moxi-demo-browser` to force
+`native/macos_development_window.o`, `dist/moxi-demo`, and `dist/moxi-demo-browser` to force
 fresh builds with the new system toolchain.
 
 `data-workbench` also caches its executable and signed application bundle;
@@ -151,13 +151,10 @@ asynchronous build. A changed draft is identified separately from the running
 snapshot. `Revert` restores the original source and rebuilds it; neither action
 writes the example file. Drafts last only for the current browser session.
 
-The example defines an ordinary `EditableShowcase(Component)` and exports:
-
-```mojo
-@export
-def moxi_live_frame(x, y, width, height) abi("C") -> Int32:
-    ...
-```
+The example defines an ordinary `EditableShowcase(Component)` and a
+`live_scene(bounds: Rect) -> Scene` function. Both the draft editor and the
+saved-file loader wrap that function in a `moxi_live_frame` C export for the
+host. A module that already defines this entry point keeps its own export.
 
 A successful build replaces the scene in the existing component-owned canvas.
 Compiler diagnostics appear below the editor, with file/line locations. Compiler

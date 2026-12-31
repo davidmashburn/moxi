@@ -1,7 +1,8 @@
 """Interactive wxPython-style teaching demo for Moxi."""
 
-from moxi import App, Rect, WindowConfig, WxStyleState
-from moxi.wxstyle import WX_APP_ICON_RESOURCE
+from moxi import App, Rect, WindowConfig
+from moxi_demo import WxStyleState
+from moxi_demo.wxstyle import WX_APP_ICON_RESOURCE
 from moxi.desktop import DesktopClipboard, DesktopRenderer, DesktopWindow, register_application_icon
 
 

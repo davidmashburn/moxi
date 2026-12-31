@@ -19,7 +19,7 @@ import moxi.pixel_transform as turns
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import PixelPlane, PixelPatch, TileBounds, TILE_SIDE, MAX_SIDE, TILE_BYTES
 from moxi_vector.studio import Studio, MAX_LAYERS, PixelOrigin, ApplyMask
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from ink_wire import MAX_RECORD_BYTES
 
 

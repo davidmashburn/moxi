@@ -4,7 +4,8 @@ from .polygon import _MAX_COORD, _turn, _validate
 from .bezier import BezierPath
 from .boolean import _add_node, _split, _crossing, MAX_BOOLEAN_VERTICES
 from .faces import Side, _next, MAX_FACES
-from .fill import _intersects, _on_segment, contour_winding
+from .fill import contour_winding
+from .predicates import segments_intersect, point_on_segment
 
 comptime SEGMENTS = 384
 comptime MAX_LINKS = 3*MAX_BOOLEAN_VERTICES
@@ -65,20 +66,20 @@ struct Boundaries(Movable):
                 var t = self.lines[j]
                 var c = pool[t.a]
                 var d = pool[t.b]
-                if not _intersects(a,b,c,d):
+                if not segments_intersect(a,b,c,d):
                     continue
                 var contact = False
                 cost -= len(cuts[i])+len(cuts[j])
-                if _on_segment(a.x,a.y,b.x,b.y,c.x,c.y):
+                if point_on_segment(a.x,a.y,b.x,b.y,c.x,c.y):
                     _split(cuts[i],pool,a,t.a)
                     contact = True
-                if _on_segment(a.x,a.y,b.x,b.y,d.x,d.y):
+                if point_on_segment(a.x,a.y,b.x,b.y,d.x,d.y):
                     _split(cuts[i],pool,a,t.b)
                     contact = True
-                if _on_segment(c.x,c.y,d.x,d.y,a.x,a.y):
+                if point_on_segment(c.x,c.y,d.x,d.y,a.x,a.y):
                     _split(cuts[j],pool,c,s.a)
                     contact = True
-                if _on_segment(c.x,c.y,d.x,d.y,b.x,b.y):
+                if point_on_segment(c.x,c.y,d.x,d.y,b.x,b.y):
                     _split(cuts[j],pool,c,s.b)
                     contact = True
                 if not contact:
@@ -188,7 +189,7 @@ def _bridge(mut pool: List[InkVertex], mut sides: List[Side], mut outgoing: List
         var a = pool[i]
         var b = target.p
         for prior in result:
-            if _intersects(a,b,prior.a,prior.b):
+            if segments_intersect(a,b,prior.a,prior.b):
                 raise Error("Overlapping gap repairs")
         if j < 0:
             # Split the projected side directly. Rounding a point on a

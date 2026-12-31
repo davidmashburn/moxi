@@ -10,7 +10,7 @@ from std.math import isfinite, sqrt
 from std.memory import bitcast
 from .ink import InkVertex
 from .visibility import InkBounds
-from .fill import _orient
+from .predicates import orientation_sign
 from .gradient import Gradient
 from .svg_ink import _paint
 from .svg_stream import SvgByteSink, SvgStream, SvgStreamState
@@ -320,7 +320,7 @@ struct BezierPath(Movable):
             var b = self._knots[index]
             var c = self._knots[(index+1)%n]
             if (a.outgoing != BezierKind.LINE or b.outgoing != BezierKind.LINE
-                    or _orient(a.x,a.y,b.x,b.y,c.x,c.y) != 0
+                    or orientation_sign(a.x,a.y,b.x,b.y,c.x,c.y) != 0
                     or b.x < min(a.x,c.x) or b.x > max(a.x,c.x)
                     or b.y < min(a.y,c.y) or b.y > max(a.y,c.y)):
                 return False
@@ -363,8 +363,8 @@ def _flatness(s: BezierSegment) -> Float64:
         return 0
     # Distance to the finite chord, not its supporting line: catches retraces,
     # cusps, a zero-length chord, and collinear overshooting control polygons.
-    if (_orient(s.p0.x,s.p0.y,s.p3.x,s.p3.y,s.p1.x,s.p1.y) == 0
-            and _orient(s.p0.x,s.p0.y,s.p3.x,s.p3.y,s.p2.x,s.p2.y) == 0
+    if (orientation_sign(s.p0.x,s.p0.y,s.p3.x,s.p3.y,s.p1.x,s.p1.y) == 0
+            and orientation_sign(s.p0.x,s.p0.y,s.p3.x,s.p3.y,s.p2.x,s.p2.y) == 0
             and min(s.p0.x,s.p3.x) <= min(s.p1.x,s.p2.x)
             and max(s.p1.x,s.p2.x) <= max(s.p0.x,s.p3.x)
             and min(s.p0.y,s.p3.y) <= min(s.p1.y,s.p2.y)
@@ -719,13 +719,13 @@ struct BezierHitState(ImplicitlyCopyable, Equatable):
 def _on(p: InkVertex, a: InkVertex, b: InkVertex) -> Bool:
     return (min(a.x,b.x) <= p.x <= max(a.x,b.x)
             and min(a.y,b.y) <= p.y <= max(a.y,b.y)
-            and _orient(a.x,a.y,b.x,b.y,p.x,p.y) == 0)
+            and orientation_sign(a.x,a.y,b.x,b.y,p.x,p.y) == 0)
 
 
 def _winding(a: InkVertex, b: InkVertex, p: InkVertex) -> Int:
-    if a.y <= p.y < b.y and _orient(a.x,a.y,b.x,b.y,p.x,p.y) > 0:
+    if a.y <= p.y < b.y and orientation_sign(a.x,a.y,b.x,b.y,p.x,p.y) > 0:
         return 1
-    if b.y <= p.y < a.y and _orient(a.x,a.y,b.x,b.y,p.x,p.y) < 0:
+    if b.y <= p.y < a.y and orientation_sign(a.x,a.y,b.x,b.y,p.x,p.y) < 0:
         return -1
     return 0
 
@@ -749,7 +749,7 @@ struct _BezierArea(ImplicitlyCopyable):
             if p.x != self.first.x or p.y != self.first.y:
                 self.second = p
                 self.have_second = True
-        elif _orient(self.first.x,self.first.y,self.second.x,self.second.y,p.x,p.y) != 0:
+        elif orientation_sign(self.first.x,self.first.y,self.second.x,self.second.y,p.x,p.y) != 0:
             self.area = True
 
     def segment(mut self, s: BezierSegment):

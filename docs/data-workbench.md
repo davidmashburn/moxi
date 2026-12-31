@@ -52,7 +52,8 @@ Resolve the error and export again before using the file.
 
 ## Source and boundaries
 
-- `src/moxi_demo/workbench_data.mojo` owns import, row identity, filtering,
+- `src/moxi_demo/workbench_data.mojo` supplies the sample data.
+- `src/moxi_plot/numeric_table.mojo` owns import, row identity, filtering,
   sorting, selection, and selected-row CSV generation.
 - `src/moxi_demo/data_workbench.mojo` owns the application controls, table,
   plot state, and event routing.

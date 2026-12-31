@@ -18,6 +18,8 @@ tests=(
   examples/authoring/workspace_check.mojo
   examples/authoring/draft_revert_check.mojo
   tests/component.mojo
+  tests/json_string.mojo
+  tests/event_loop.mojo
   tests/session_file.mojo
   tests/app_session.mojo
   tests/history.mojo
@@ -110,6 +112,8 @@ tests=(
   tests/conversation.mojo
   tests/scenarios.mojo
 )
+
+bash tests/desktop_capabilities.sh
 
 for test_file in "${tests[@]}"; do
   echo "==> $test_file"

@@ -4,6 +4,7 @@ from moxi import test_check
 from moxi_demo import INTERACTION_SHOWCASE_MENU_ID, InteractionShowcaseState
 from moxi import (
     App,
+    ACTION_PRESS,
     ActionEvent,
     CLICK_KIND,
     ClickEvent,
@@ -11,12 +12,7 @@ from moxi import (
     Component,
     ComponentSlot,
     CompositionEvent,
-    COMPOSED_COUNTER_ID_OFFSET,
-    COMPOSED_COUNTER_SLOT_ID,
-    ComposedState,
-    COUNTER_INCREMENT_ACTION,
     Event,
-    FormState,
     KeyedSubtreeDescriptor,
     PANEL_KIND,
     Point,
@@ -26,6 +22,13 @@ from moxi import (
     Rect,
     ROOT_SCROLL_ID,
     ScrollEvent,
+)
+from moxi_demo import (
+    COMPOSED_COUNTER_ID_OFFSET,
+    COMPOSED_COUNTER_SLOT_ID,
+    ComposedState,
+    COUNTER_INCREMENT_ACTION,
+    FormState,
 )
 
 
@@ -200,7 +203,7 @@ def main():
 
     # The interaction child owns a nested menu stack. A recomposition of its
     # sibling must preserve both popup layers, not only the top-level entry.
-    var menu = Event(ActionEvent(INTERACTION_SHOWCASE_MENU_ID))
+    var menu = Event(ActionEvent(ACTION_PRESS))
     menu.set_target(
         PRESERVATION_INTERACTION_ID_OFFSET + INTERACTION_SHOWCASE_MENU_ID
     )

@@ -4,10 +4,10 @@ from moxi import (
     ACTION_INCREMENT, ACTION_PRESS, Event, KeyEvent, KEY_ENTER, KEY_SPACE,
     Rect, SemanticActionEvent, test_check,
 )
-from moxi.alignment import AlignmentState, START_BUTTON_ID
+from moxi_demo.alignment import AlignmentState, START_BUTTON_ID
 from moxi.component import Component
-from moxi.nested import NestedState, FIRST_ACTION_ID
-from moxi.row import RowState, NEXT_BUTTON_ID
+from moxi_demo.nested import NestedState, FIRST_ACTION_ID
+from moxi_demo.row import RowState, NEXT_BUTTON_ID
 from moxi_demo.animation_demo import AnimationDemo, ANIMATION_RESET_ID
 
 

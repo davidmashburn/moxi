@@ -1,6 +1,6 @@
 """Run the native Mojo gearbox; optional first argument chooses a session file."""
 
-from std.os import getenv
+from moxi.system_services import application_support_directory
 from std.sys import argv
 from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig
@@ -12,8 +12,9 @@ from gearbox_demo.controller import Gearbox
 
 def main() raises:
     var args = argv()
-    var path = String(getenv("HOME"), "/Library/Application Support/Moxi/gearbox-mojo.json")
-    if len(args) > 1: path = args[1]
+    var path = args[1] if len(args) > 1 else String(
+        application_support_directory(), "/Moxi/gearbox-mojo.json",
+    )
     var session = SessionFile[GearboxState](path)
     var gearbox = Gearbox()
     var restored = session.restore(gearbox.state)

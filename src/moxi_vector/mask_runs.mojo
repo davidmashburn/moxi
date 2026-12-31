@@ -12,7 +12,7 @@ from moxi.pixel_channel import (
     low_bits, _MaskTile, _SharedTile,
 )
 from moxi.pixel_mask import LayerMask
-from .archive import _put, _unsigned
+from .wire import append_unsigned as _put, read_unsigned as _unsigned
 from .pixel_runs import reserve_span
 
 

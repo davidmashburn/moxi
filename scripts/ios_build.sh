@@ -107,7 +107,7 @@ if [[ $MOXI_IOS_ROTATABLE_TABLET == 1 ]]; then
 fi
 if [[ $MOXI_IOS_DOCUMENT_SERVICES == 0 ]]; then
   build_settings+=("GCC_PREPROCESSOR_DEFINITIONS=\$(inherited) MOXI_NO_DOCUMENT_SERVICES=1"
-    "EXCLUDED_SOURCE_FILE_NAMES=\$(inherited) MoxiDrawings.m MoxiInkLibrary.m MoxiSVGImport.m MoxiExportStream.m MoxiRecoveryLog.m MoxiRasterExport.m MoxiInkRaster.m moxi_ink_journal.c moxi_ink_quota.c")
+    "EXCLUDED_SOURCE_FILE_NAMES=\$(inherited) MoxiDrawings.m MoxiInkLibrary.m MoxiExportStream.m MoxiRecoveryLog.m MoxiRasterExport.m MoxiInkRaster.m moxi_ink_journal.c moxi_ink_quota.c")
 fi
 if ((${#harfbuzz_ldflags[@]})); then
   hb_extra=""

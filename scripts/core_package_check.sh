@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 
 mkdir "$work/source" "$work/lib" "$work/consumer"
 cp -R "$repo/src/moxi" "$work/source/"
-cp "$repo/tests/counter.mojo" "$work/consumer/main.mojo"
+cp "$repo/tests/smoke.mojo" "$work/consumer/main.mojo"
 (
     cd "$work/source"
     mojo precompile moxi -o "$work/lib/moxi.mojoc"

@@ -1,5 +1,5 @@
 """Keep replacement path controls exact through recovery."""
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.studio import Studio, MAX_PATH_KNOTS
 from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length
 

@@ -45,12 +45,14 @@ references to groups with images, CSS on images and external resources are
 unsupported. A plain export with several fragments can reopen as several
 pixel layers and can exceed import limits, including the 64-layer maximum.
 
-## Legacy host interface
+## Legacy reader fixture
 
-Existing callback consumers can still use the single-paint host API. Ink uses
-the shared reader above on Apple, Android and web.
+The hosted app ABI no longer provides `moxi_host_svg_parse` or
+`DocumentTransfer.parse_svg`. Use `DocumentTransfer.read` to supply bytes to
+the portable reader. Ink uses this path on Apple, Android and web. The
+standalone Foundation reader below is retained for regression tests.
 
-`native/ios/MoxiSVGImport.h` is a small C interface implemented using Foundation
+`native/tests/MoxiSVGImport.h` is a small C interface implemented using Foundation
 and NSXMLParser. It requires no device UI or filesystem access. Invoke it on a
 worker with an immutable, bounded UTF-8 byte buffer:
 
@@ -284,9 +286,9 @@ pixels out of 1,048,576 around two arc highlights.
 The legacy bridge can be checked separately on macOS.
 
 ```sh
-clang -fobjc-arc -fmodules -Wall -Wextra -Werror native/ios/MoxiSVGImport.m tests/vector_svg_import.m -framework Foundation -o /tmp/moxi-svg-import-native-check
+clang -fobjc-arc -fmodules -Wall -Wextra -Werror native/tests/MoxiSVGImport.m tests/vector_svg_import.m -framework Foundation -o /tmp/moxi-svg-import-native-check
 /usr/bin/time -l /tmp/moxi-svg-import-native-check
-clang -fobjc-arc -fmodules -Wall -Wextra -Werror -c native/ios/MoxiSVGImport.m -o /tmp/moxi-svg-import.o
+clang -fobjc-arc -fmodules -Wall -Wextra -Werror -c native/tests/MoxiSVGImport.m -o /tmp/moxi-svg-import.o
 clang -fobjc-arc -fmodules -Wall -Wextra -Werror -DMOXI_SVG_IMPORT_NO_MAIN -c tests/vector_svg_import.m -o /tmp/moxi-svg-import-test.o
 mojo build -O3 -I src -Xlinker /tmp/moxi-svg-import.o -Xlinker /tmp/moxi-svg-import-test.o -Xlinker -framework -Xlinker Foundation tests/vector_editor/svg_import_check.mojo -o /tmp/moxi-svg-import-check
 /usr/bin/time -l /tmp/moxi-svg-import-check

@@ -4,8 +4,8 @@ from std.testing import assert_equal, assert_true
 
 from moxi.event import WINDOW_RESIZED_KIND
 from moxi.event_replay import event_replay_from_json
-from moxi.layout_workbench import LayoutWorkbench
-from moxi.layout_workbench_replay import WorkbenchController, WORKBENCH_REPLAY_ROWS, canonical_layout_workbench_replay, layout_workbench_chart
+from moxi_demo.layout_workbench import LayoutWorkbench
+from moxi_demo.layout_workbench_replay import WorkbenchController, WORKBENCH_REPLAY_ROWS, canonical_layout_workbench_replay, layout_workbench_chart
 from moxi.geometry import Point, Rect, Size
 from moxi.paint import paint_semantics_equal
 from moxi.retained_leaf import RetainedPresentation

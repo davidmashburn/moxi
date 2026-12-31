@@ -5,23 +5,26 @@ for an atomic select/render/AX/present operation and close() to dispose it.
 Application models deliberately outlive a close/reopen cycle.
 """
 from std.ffi import external_call
+from .desktop_capabilities import HAS_WINDOW_INSTANCES
 from .backend import BACKEND_MACOS_APPKIT
 from .native_window import NativeWindow
 from .native_frame import NativeFrameRenderer
 from .window import WindowConfig
 from .event import Event
+from .event_loop import EventSource
 from .frame import FramePacket, submit_frame
 from .geometry import Size
 from .control_state import MenuState, DialogState
 from std.collections import List
 
 
-struct MacOSWindowInstance:
+struct MacOSWindowInstance(EventSource):
     var handle: UInt64
     var transport: NativeWindow[BACKEND_MACOS_APPKIT, True]
     var renderer: NativeFrameRenderer[BACKEND_MACOS_APPKIT]
 
     def __init__(out self):
+        comptime assert HAS_WINDOW_INSTANCES, "Selected host does not provide HAS_WINDOW_INSTANCES"
         self.handle = 0
         self.transport = NativeWindow[BACKEND_MACOS_APPKIT, True]()
         self.renderer = NativeFrameRenderer[BACKEND_MACOS_APPKIT]()

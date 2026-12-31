@@ -252,13 +252,8 @@ intptr_t moxi_app_image_budget(void);
 intptr_t moxi_app_prepare_image(intptr_t context, intptr_t budget);
 int32_t moxi_app_finish_image(intptr_t handle, int32_t apply);
 int32_t moxi_app_import_image(intptr_t context);
-// The stage and UTF-8 span stay inside this synchronous worker call.
+// The application reads from this borrowed context during the worker call.
 int32_t moxi_app_import_paths(intptr_t context);
-typedef int32_t (*MoxiSvgPage)(void *stage, double width, double height);
-typedef int32_t (*MoxiSvgPath)(void *stage, const uint8_t *data, intptr_t length,
-                               uint32_t color, int32_t filled, double width,
-                               double a, double b, double c, double d, double e, double f);
-int32_t moxi_host_svg_parse(intptr_t context, void *stage, MoxiSvgPage page, MoxiSvgPath path);
 intptr_t moxi_host_drawing_read(intptr_t context, void *bytes, intptr_t capacity);
 int32_t moxi_host_drawing_write(intptr_t context, const void *bytes, int32_t count);
 enum { MOXI_DRAWINGS_LIST, MOXI_DRAWINGS_IMPORT, MOXI_DRAWINGS_COPY, MOXI_DRAWINGS_PLACE };

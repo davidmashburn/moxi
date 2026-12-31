@@ -14,7 +14,7 @@ Moxi has two text paths with deliberately different support claims:
 
 ## Shared corpus
 
-`canonical_text_corpus()` in `moxi.scenarios` is the source for portable tests,
+`canonical_text_corpus()` in `moxi_demo.scenarios` is the source for portable tests,
 CoreText replay, and HarfBuzz collection tests. Its ten cases cover combining
 marks, emoji modifiers/ZWJ/keycaps/flag pairs, explicit and auto RTL, mixed
 scripts, Devanagari marks/conjuncts, narrow wrapping, long unbroken text,

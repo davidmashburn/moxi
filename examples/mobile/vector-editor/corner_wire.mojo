@@ -1,5 +1,5 @@
 """Store construction inputs in page units, independent of a later camera."""
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.corners import CornerSpec, CornerStyle
 from moxi_vector.studio import Studio
 

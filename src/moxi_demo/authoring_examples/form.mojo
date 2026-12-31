@@ -3,7 +3,7 @@ from moxi.view_node import RecipeRole
 from moxi.authoring import HandlerHost, Screen, UI
 from moxi.palette import light_tokens
 from moxi.style import Theme
-from moxi.scenarios import (
+from moxi_demo.scenarios import (
     canonical_form_hint,
     canonical_form_submit_label,
     canonical_form_title,

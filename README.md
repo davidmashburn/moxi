@@ -74,10 +74,10 @@ To write your own application, start with the [authoring guide](docs/authoring/R
 1. **Identity-based reconciliation.** Declarative view trees are reconciled
    onto retained runtime state by stable id, reusing nodes across rebuilds
    instead of rebuilding a widget tree from scratch.
-2. **Backend-neutral paint streams.** Views produce an ordered,
-   backend-neutral `PaintCommand`/`Scene` stream; native AppKit, a batched
-   Metal path, and a deterministic software renderer all consume the same
-   contract.
+2. **Backend-neutral rendering.** AppKit draws widget paint commands. A
+   conversion to `Scene` lets Metal and the headless software renderer draw
+   the supported subset. The retained workbench publishes a frame with
+   paint, canvas geometry and accessibility data.
 3. **Headless-first testing.** Deterministic headless renderers, golden-image
    corpora, and shared conformance fixtures make behavior testable without a display.
 
@@ -184,7 +184,8 @@ that manage view trees and lifecycle directly. Components own state and produce
 lightweight views; `App` owns the current view and retained runtime:
 
 ```mojo
-from moxi import App, CounterState, Event, Rect
+from moxi import App, Event, Rect
+from moxi_demo import CounterState
 
 var app = App[CounterState](
     CounterState(),
@@ -281,12 +282,15 @@ stable keys and typed owner/context routing preserve logical state through
 changes. The lower-level `Component`/`App` lifecycle described here remains
 available when an application needs direct view-tree control.
 
-Views are Mojo value types. A component owns application state, builds a
-lightweight declarative view, and handles events; `App` owns the retained
-runtime and reconciles the declarative tree into an ordered `PaintCommands`
-stream on every update. Native AppKit renders that stream directly, or it can
-be translated into the backend-neutral `Scene`/`SceneRenderer` path for the
-Metal and software backends.
+Views are Mojo values. A component owns application state and declares a view
+tree. When an event requires a rebuild, `App` reconciles the new tree with
+retained state. An event can also update retained output without a rebuild.
+
+- Widget renderers consume `PaintCommands` through `Renderer`.
+- `scene_from_paint()` translates supported commands to `Scene`. Metal and
+  software implement `SceneRenderer`. Some controls translate to text alone.
+- The [retained workbench](docs/layout-workbench.md) sends a `FramePacket`
+  to a `FrameRenderer`. Its host owns the window and presents the result.
 
 A Moxi button on macOS is a hit target in the Mojo layout tree and a paint
 command drawn on a shared AppKit canvas. AppKit supplies the window and delivers

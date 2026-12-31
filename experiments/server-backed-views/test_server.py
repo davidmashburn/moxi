@@ -37,20 +37,22 @@ class Contracts(unittest.TestCase):
 
     def test_shared_runtime_assets_are_allowlisted_individually(self):
         browser_path = '/experiments/browser-moxi/'
-        asset_url = self.url + browser_path + 'fdg/input.mjs'
-        source = (Path(__file__).resolve().parents[1] / 'browser-moxi/fdg/input.mjs').read_bytes()
-
+        shared_path = '/native/hosts/web-shared/'
+        root = Path(__file__).resolve().parents[2]
         for method in ('GET', 'HEAD'):
-            with self.subTest(method=method), urlopen(Request(asset_url, method=method)) as response:
-                self.assertEqual(response.status, 200)
-                self.assertIn(response.headers.get_content_type(), ('text/javascript', 'application/javascript'))
-                self.assertEqual(int(response.headers['Content-Length']), len(source))
-                self.assertEqual(response.read(), source if method == 'GET' else b'')
+            for path in (browser_path + 'fdg/input.mjs', shared_path + 'memory64.mjs'):
+                source = (root / path.lstrip('/')).read_bytes()
+                with self.subTest(method=method, path=path), urlopen(Request(self.url + path, method=method)) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertIn(response.headers.get_content_type(), ('text/javascript', 'application/javascript'))
+                    self.assertEqual(int(response.headers['Content-Length']), len(source))
+                    self.assertEqual(response.read(), source if method == 'GET' else b'')
 
-            for name in ('fdg/', 'fdg/adapter.mojo', 'fdg/exports.mojo', 'retarget.py'):
-                with self.subTest(method=method, name=name):
+            for path in (browser_path + 'fdg/', browser_path + 'fdg/adapter.mojo',
+                         browser_path + 'fdg/exports.mojo', shared_path + 'retarget.py'):
+                with self.subTest(method=method, path=path):
                     with self.assertRaises(HTTPError) as error:
-                        urlopen(Request(self.url + browser_path + name, method=method))
+                        urlopen(Request(self.url + path, method=method))
                     with error.exception as response:
                         self.assertEqual(response.code, 404)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from moxi import PlotSpec, plot
 
 ROOT = Path(__file__).resolve().parents[2]
-REGISTRY_SOURCE = ROOT/'src/moxi/scenarios.mojo'
+REGISTRY_SOURCE = ROOT/'src/moxi_demo/scenarios.mojo'
 REGISTRY_PATH = ROOT/'tests/fixtures/wave_b/registry.json'
 
 

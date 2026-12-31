@@ -11,7 +11,7 @@ from ..geometry import Rect
 from ..style import Theme, ThemeOverride
 from ..controls_text import TextInputControl, TextInputState
 from ..event import (
-    Event, KeyEvent, TextInputEvent, ACTION_KIND, KEY_DOWN_KIND,
+    Event, KeyEvent, TextInputEvent, ACTION_KIND,
     TEXT_INPUT_KIND, COMPOSITION_UPDATE_KIND, COMPOSITION_END_KIND,
     KEY_X, MOD_COMMAND, TASK_RESULT_KIND,
 )
@@ -41,21 +41,7 @@ def activated(event: Event) -> Bool:
 
 
 def edit(mut state: TextInputState, event: Event) -> Bool:
-    if event.kind == COMPOSITION_UPDATE_KIND:
-        state.set_composition(event.text, event.selection_start, event.selection_end)
-        return True
-    if event.kind == COMPOSITION_END_KIND:
-        if not state.has_composition():
-            return False
-        state.clear_composition()
-        return True
-    if event.kind == TEXT_INPUT_KIND:
-        if event.replacement_start >= 0 and event.replacement_end >= 0:
-            return state.replace_text_range(event.text, event.replacement_start, event.replacement_end)
-        return state.insert_text(event.text)
-    if event.kind == KEY_DOWN_KIND:
-        return state.handle_key(event.key, event.modifiers)
-    return False
+    return state.handle_edit_event(event)
 
 
 struct Control[S: ImplicitlyCopyable](ImplicitlyCopyable):

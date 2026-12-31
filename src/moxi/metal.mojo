@@ -11,6 +11,7 @@ checked against the software renderer.
 from std.collections import List
 from std.memory import Pointer
 from std.ffi import external_call
+from .desktop_capabilities import HAS_ACCELERATED_WINDOW
 
 from .backend import BACKEND_GPU, BackendCapabilities, backend_capabilities
 from .segment_canvas import CanvasLineSegment, SegmentCanvasPainter
@@ -45,57 +46,6 @@ from .plot_render import (
 from .resources import ImageResource
 from .style import Color
 from .window import WindowBackend, WindowConfig
-
-
-def _compose(outer: Transform, inner: Transform) -> Transform:
-    """Compose two affine transforms in scene order."""
-    return Transform(
-        outer.m11 * inner.m11 + outer.m21 * inner.m12,
-        outer.m12 * inner.m11 + outer.m22 * inner.m12,
-        outer.m11 * inner.m21 + outer.m21 * inner.m22,
-        outer.m12 * inner.m21 + outer.m22 * inner.m22,
-        outer.m11 * inner.tx + outer.m21 * inner.ty + outer.tx,
-        outer.m12 * inner.tx + outer.m22 * inner.ty + outer.ty,
-    )
-
-
-def _transformed_bounds(transform: Transform, bounds: Rect) -> Rect:
-    """Return the axis-aligned bounds used by both portable renderers."""
-    var top_left = transform.apply(Point(bounds.x, bounds.y))
-    var top_right = transform.apply(Point(bounds.x + bounds.width, bounds.y))
-    var bottom_left = transform.apply(Point(bounds.x, bounds.y + bounds.height))
-    var bottom_right = transform.apply(
-        Point(bounds.x + bounds.width, bounds.y + bounds.height)
-    )
-    var left = top_left.x
-    var right = top_left.x
-    var top = top_left.y
-    var bottom = top_left.y
-    if top_right.x < left:
-        left = top_right.x
-    if top_right.x > right:
-        right = top_right.x
-    if top_right.y < top:
-        top = top_right.y
-    if top_right.y > bottom:
-        bottom = top_right.y
-    if bottom_left.x < left:
-        left = bottom_left.x
-    if bottom_left.x > right:
-        right = bottom_left.x
-    if bottom_left.y < top:
-        top = bottom_left.y
-    if bottom_left.y > bottom:
-        bottom = bottom_left.y
-    if bottom_right.x < left:
-        left = bottom_right.x
-    if bottom_right.x > right:
-        right = bottom_right.x
-    if bottom_right.y < top:
-        top = bottom_right.y
-    if bottom_right.y > bottom:
-        bottom = bottom_right.y
-    return Rect(left, top, right - left, bottom - top)
 
 
 def _with_opacity(color: Color, opacity: Float32) -> Color:
@@ -145,6 +95,7 @@ struct MacOSMetalRenderer(SceneRenderer):
     var frame_gpu_timing_available: Bool
 
     def __init__(out self, width: Int = 640, height: Int = 480):
+        comptime assert HAS_ACCELERATED_WINDOW, "Selected host does not provide HAS_ACCELERATED_WINDOW"
         self.width = width if width > 0 else 1
         self.height = height if height > 0 else 1
         self.initialized = external_call["moxi_metal_init", Int32](
@@ -231,11 +182,11 @@ struct MacOSMetalRenderer(SceneRenderer):
                     restored.append(self.layer_stack[index])
                 self.layer_stack = restored^
         elif command.kind == SCENE_TRANSFORM:
-            self.transform = _compose(self.transform, command.transform)
+            self.transform = self.transform.composed(command.transform)
         elif command.kind == SCENE_RESET_TRANSFORM:
             self.transform = Transform()
         elif command.kind == SCENE_RECT:
-            var bounds = _transformed_bounds(self.transform, command.bounds)
+            var bounds = command.bounds.transformed(self.transform)
             var color = _with_opacity(command.fill, self.opacity * command.opacity)
             external_call["moxi_metal_draw_rect", NoneType](
                 bounds.x, bounds.y, bounds.width, bounds.height,
@@ -243,7 +194,7 @@ struct MacOSMetalRenderer(SceneRenderer):
             )
             self.frame_rect_count += 1
         elif command.kind == SCENE_ROUNDED_RECT:
-            var bounds = _transformed_bounds(self.transform, command.bounds)
+            var bounds = command.bounds.transformed(self.transform)
             var color = _with_opacity(command.fill, self.opacity * command.opacity)
             external_call["moxi_metal_draw_rounded_rect", NoneType](
                 bounds.x, bounds.y, bounds.width, bounds.height,
@@ -262,7 +213,7 @@ struct MacOSMetalRenderer(SceneRenderer):
             )
             self.frame_line_count += 1
         elif command.kind == SCENE_CLIP:
-            var bounds = _transformed_bounds(self.transform, command.bounds)
+            var bounds = command.bounds.transformed(self.transform)
             external_call["moxi_metal_push_clip", NoneType](
                 bounds.x, bounds.y, bounds.width, bounds.height,
             )
@@ -270,7 +221,7 @@ struct MacOSMetalRenderer(SceneRenderer):
         elif command.kind == SCENE_POP_CLIP:
             external_call["moxi_metal_pop_clip", NoneType]()
         elif command.kind == SCENE_LINEAR_GRADIENT:
-            var bounds = _transformed_bounds(self.transform, command.bounds)
+            var bounds = command.bounds.transformed(self.transform)
             var start = self.transform.apply(command.gradient_start)
             var end = self.transform.apply(command.gradient_end)
             var start_color = _with_opacity(
@@ -668,6 +619,7 @@ struct MacOSMetalCanvasPainter(SegmentCanvasPainter):
     var total_frame_ms: Float32
 
     def __init__(out self, width: Int = 920, height: Int = 620):
+        comptime assert HAS_ACCELERATED_WINDOW, "Selected host does not provide HAS_ACCELERATED_WINDOW"
         self.width = width if width > 0 else 1
         self.height = height if height > 0 else 1
         self.initialized = external_call["moxi_metal_init", Int32](
@@ -1068,6 +1020,7 @@ struct MacOSMetalWindow(WindowBackend):
     var opened: Bool
 
     def __init__(out self):
+        comptime assert HAS_ACCELERATED_WINDOW, "Selected host does not provide HAS_ACCELERATED_WINDOW"
         self.config = WindowConfig("Moxi Metal", 640.0, 480.0)
         self.opened = False
 

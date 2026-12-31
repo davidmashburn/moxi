@@ -1,4 +1,5 @@
 """Real Moxi App/host, optional persistent worker, and executable capture replay."""
+from moxi.local_files import temporary_path
 from moxi_math.input import poll_math_event
 from moxi_math import present_math_frame
 from std.time import sleep
@@ -11,7 +12,7 @@ from moxi_math import MathEditor, MathEditorState, MathCommand, open_math_font, 
 from moxi_math.computation import MathComputation, MathOperation
 from moxi_math.view import MATH_SAVE, MATH_OPEN, MATH_EXPAND, MATH_DIFFERENTIATE, MATH_EVALUATE, MATH_SUBSTITUTE, MATH_APPLY, MATH_CANCEL, MATH_RESULT, MATH_SCRATCH, MATH_MAIN, MATH_ZOOM_IN, MATH_ZOOM_OUT
 
-comptime SAVE_PATH = "/tmp/moxi-d02-document.moxi"
+comptime SAVE_NAME = "moxi-d02-document.moxi"
 
 def key(mut editor: MathEditor, code: Int, modifiers: Int = 0) raises:
     var event=Event()
@@ -143,12 +144,13 @@ def process_actions(mut editor: MathEditor, mut blocks: List[MathEditorState], m
     elif action==MATH_ZOOM_IN or action==MATH_ZOOM_OUT:
         editor.zoom=max(Float32(.5),min(Float32(2),editor.zoom+(Float32(.1) if action==MATH_ZOOM_IN else Float32(-.1))))
     elif action==MATH_SAVE:
-        with open(SAVE_PATH,"w") as file:
+        var path = temporary_path(SAVE_NAME)
+        with open(path,"w") as file:
             file.write(editor.state.save_text())
-        editor.state.status="Saved " + SAVE_PATH
+        editor.state.status="Saved " + path
     elif action==MATH_OPEN:
         try:
-            with open(SAVE_PATH,"r") as file:
+            with open(temporary_path(SAVE_NAME),"r") as file:
                 editor.state.load_text(file.read())
                 editor.withdraw_math_input()
         except e:

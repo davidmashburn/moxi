@@ -15,6 +15,13 @@ comptime DESKTOP_BACKEND = BACKEND_LINUX + Int(CompilationTarget.is_macos()) * (
 )
 
 
+# iOS uses the portable host with a linked CoreText adapter. GTK and
+# browser/Android canvases have no CoreText symbols.
+comptime HAS_CORETEXT = not CANVAS_ONLY and (
+    DESKTOP_BACKEND == BACKEND_MACOS_APPKIT or get_defined_int["MOXI_PORTABLE_HOST", 0]() != 0
+)
+
+
 def host_backend() -> BackendCapabilities:
     """Describe the selected presenter, including hosted cross-compiles."""
     comptime if CANVAS_ONLY:

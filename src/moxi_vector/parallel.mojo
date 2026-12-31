@@ -10,7 +10,8 @@ from .boolean import curved
 from .curve_mix import PAIR_LIMIT, Mesh, _delta, _unit, _forward
 from .ink import InkVertex
 from .polygon import _MIN_EDGE, _same, _validate
-from .fill import _intersects, _location
+from .fill import _location
+from .predicates import segments_intersect
 from .offset import MAX_OFFSET, MITER_LIMIT, MAX_OFFSET_KNOTS, parallel_path
 
 comptime FIT_ERROR = 0.01
@@ -224,7 +225,7 @@ def _relation(a: BezierPath, b: BezierPath, mut budget: Int) raises -> Tuple[Int
     var sy = _validate(y)
     for i in range(len(x)):
         for j in range(len(y)):
-            if _intersects(x[i],x[(i+1)%len(x)],y[j],y[(j+1)%len(y)]):
+            if segments_intersect(x[i],x[(i+1)%len(x)],y[j],y[(j+1)%len(y)]):
                 raise Error("Offset boundaries intersect")
     return (sx,sy,_location(y,x[0].x,x[0].y),_location(x,y[0].x,y[0].y))
 

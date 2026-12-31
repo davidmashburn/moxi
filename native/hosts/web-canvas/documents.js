@@ -63,7 +63,7 @@ function createExport(api,read,invalidate) {
 // add (never put) makes competing tabs fail visibly instead of overwriting history.
 async function createDocuments(api,heap,painter,invalidate) {
   const dialog = document.querySelector('dialog'), picker = document.querySelector('input[type=file]');
-  const READY = 0, WAITING = -1, FAILED = -3, SAVING = -5;
+  const READY = 0, WAITING = -1, NO_SELECTION = -2, FAILED = -3, SAVING = -5;
   const IDLE = 0, PENDING = 1, SAVED = 2, CANCELLED = 3, EXPORT_FAILED = 4;
   const ACCEPTED = 1, INVALID = -1, FULL = -2, BUSY = -3, READ_ONLY = -4, WRITE_FAILED = -5;
   const MAX_QUEUE = 20*1024*1024, MAX_PENDING = 512;
@@ -84,12 +84,33 @@ async function createDocuments(api,heap,painter,invalidate) {
   const db = await request(open);
   db.onversionchange = () => db.close();
   const names = () => db.transaction('names').objectStore('names');
-  let doc = sessionStorage[key] || localStorage[key] || 'default';
-  if (!(await request(names().get(doc)))) {
-    doc = 'default';
-    await request(db.transaction('names','readwrite').objectStore('names').put('Drawing 1',doc));
+  const choice = key + '.open';
+  let doc = null;
+  async function selectDocument(restore,create) {
+    // A picker choice crosses one reload even when auto-restore is disabled.
+    const explicit = sessionStorage[choice];
+    const selected = explicit || (restore && (sessionStorage[key] || localStorage[key] || 'default'));
+    // Serialize the empty check and initial insert across tabs.
+    const tx = db.transaction('names','readwrite');
+    const store = tx.objectStore('names');
+    let id = null;
+    if (selected && await request(store.get(selected)) !== undefined) id = selected;
+    else if (restore && selected !== 'default' && await request(store.get('default')) !== undefined)
+      id = 'default';
+    else if (create && await request(store.count()) === 0) {
+      id = 'default';
+      await request(store.add('Drawing 1',id));
+    }
+    await new Promise((resolve,reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    if (explicit) sessionStorage.removeItem(choice);
+    if (id) sessionStorage[key] = id;
+    doc = id;
+    loading = false;
+    invalidate();
   }
-  sessionStorage[key] = doc;
   let seq = 0, used = 0, limit = 0, pending = 0, queued = 0, failed = false, loading = false, eof = false;
   const batch = [];
   function fail() {
@@ -128,6 +149,7 @@ async function createDocuments(api,heap,painter,invalidate) {
   function switchTo(id) {
     if (pending || failed) throw Error('Wait for saving to finish or export a copy first.');
     sessionStorage[key] = localStorage[key] = id;
+    sessionStorage[choice] = id;
     location.reload();
   }
   async function publish(title,records) {
@@ -212,7 +234,7 @@ async function createDocuments(api,heap,painter,invalidate) {
     if (picker.files.length) transfer(picker.files[0],placing).catch(report);
     picker.value = '';
   };
-  let status = IDLE, chunks, png, acquired = false;
+  let status = IDLE, chunks, svgExtension, png, acquired = false;
   function finish(result) { status = result; invalidate(); }
   async function save(blob,ext) {
     if (!blob) return finish(EXPORT_FAILED);
@@ -224,10 +246,17 @@ async function createDocuments(api,heap,painter,invalidate) {
     finish(SAVED); // Browser acknowledges handoff only.
   }
   return {
-    open_library(max) { limit = Number(max); },
+    open_library(max,restore,create) {
+      if (limit || failed) return;
+      if (max <= 0) return fail();
+      limit = Number(max);
+      loading = true;
+      selectDocument(restore,create).catch(fail);
+    },
     recovery_next() {
       if (failed) return FAILED;
       if (loading) return WAITING;
+      if (!doc) return NO_SELECTION;
       if (batch.length) return batch[0].length;
       if (!eof) { fetchPage(); return WAITING; }
       return pending ? SAVING : READY;
@@ -276,12 +305,14 @@ async function createDocuments(api,heap,painter,invalidate) {
       staged.push(heap.range(p,n).slice());
       return 1;
     },
-    svg_parse: (handle,stage,page,path) => parseSvg(api,heap,input,stage,page,path),
-    svg_begin() { status = PENDING; chunks = []; return 1; },
+    svg_begin(editable) {
+      svgExtension = editable ? 'ink.svg' : 'svg';
+      status = PENDING; chunks = []; return 1;
+    },
     svg_ready: () => 1,
     svg_write(handle,p,n) { chunks.push(heap.range(p,n).slice()); return n; },
     svg_finish(result) {
-      if (result === SAVED) save(new Blob(chunks,{type:'image/svg+xml'}),'svg').catch(() => finish(EXPORT_FAILED));
+      if (result === SAVED) save(new Blob(chunks,{type:'image/svg+xml'}),svgExtension).catch(() => finish(EXPORT_FAILED));
       else finish(result);
       chunks = null;
     },
@@ -312,56 +343,4 @@ async function createDocuments(api,heap,painter,invalidate) {
     file_export_status: () => status,
     ack_file_export() { status = IDLE; },
   };
-}
-
-// Accept only paths whose entire appearance can be represented by the shared importer.
-function parseSvg(api,heap,data,stage,page,path) {
-  const xml = new TextDecoder().decode(data);
-  if (/<!DOCTYPE|<\?xml-stylesheet/i.test(xml)) return 0;
-  const root = new DOMParser().parseFromString(xml,'image/svg+xml').documentElement;
-  const allowed = (node,attrs) => node.getAttributeNames().every(a => attrs.includes(a));
-  if (root.localName !== 'svg' || !allowed(root,['xmlns','width','height','viewBox','version','id'])) return 0;
-  const box = root.getAttribute('viewBox')?.trim().split(/[ ,\s]+/).map(Number);
-  if (box && (box.length !== 4 || box[0] !== 0 || box[1] !== 0)) return 0;
-  const width = Number(root.getAttribute('width')?.replace(/px$/,'') ?? box?.[2]);
-  const height = Number(root.getAttribute('height')?.replace(/px$/,'') ?? box?.[3]);
-  if (box && (box[2] !== width || box[3] !== height)) return 0;
-  const table = api.__indirect_function_table;
-  if (!table.get(page)(stage,width,height)) return 0;
-  const paths = [];
-  for (const child of root.children) {
-    if (child.localName === 'g') {
-      if (!allowed(child,['id','opacity','xmlns:inkscape','inkscape:groupmode','inkscape:label']) ||
-          Number(child.getAttribute('opacity') ?? 1) !== 1) return 0;
-      for (const node of child.children) paths.push(node);
-    } else paths.push(child);
-  }
-  for (const node of paths) {
-    if (node.localName !== 'path' || node.children.length ||
-        !allowed(node,['id','d','fill','stroke','stroke-width','fill-rule','stroke-linecap',
-                       'stroke-linejoin','opacity','fill-opacity','stroke-opacity'])) return 0;
-    if ((node.getAttribute('fill-rule') ?? 'nonzero') !== 'nonzero') return 0;
-    const fill = node.getAttribute('fill') ?? '#000000', stroke = node.getAttribute('stroke') ?? 'none';
-    const solid = fill !== 'none';
-    if (solid === (stroke !== 'none')) return 0;
-    let paint = solid ? fill : stroke;
-    if (!solid && (node.getAttribute('stroke-linecap') !== 'round' ||
-                   node.getAttribute('stroke-linejoin') !== 'round')) return 0;
-    const rgb = /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i.exec(paint);
-    if (rgb) paint = '#' + rgb.slice(1).map(n => Number(n).toString(16).padStart(2,'0')).join('');
-    if (/^#[0-9a-f]{3}$/i.test(paint)) paint = paint.replace(/[0-9a-f]/gi,c => c+c);
-    if (!/^#[0-9a-f]{6}$/i.test(paint)) return 0;
-    const opacity = Number(node.getAttribute('opacity') ?? 1);
-    const alpha = Number(node.getAttribute(solid ? 'fill-opacity' : 'stroke-opacity') ?? 1);
-    if (!(opacity >= 0 && opacity <= 1 && alpha >= 0 && alpha <= 1)) return 0;
-    const rgba = parseInt(paint.slice(1),16)*256 + Math.round(255*opacity*alpha);
-    const d = new TextEncoder().encode(node.getAttribute('d') || '');
-    const p = heap.alloc(8,d.length);
-    heap.range(p,d.length).set(d);
-    const ok = table.get(path)(stage,p,BigInt(d.length),rgba,
-      +solid,Number(node.getAttribute('stroke-width') ?? 1),1,0,0,1,0,0);
-    heap.free(p);
-    if (!ok) return 0;
-  }
-  return 1;
 }

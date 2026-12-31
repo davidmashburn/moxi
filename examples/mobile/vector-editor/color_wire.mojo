@@ -1,6 +1,6 @@
 """History stores the target set once. Replay recovers prior colors in paint order."""
 from std.collections import List
-from moxi_vector.archive import _unsigned, _put
+from moxi_vector.wire import read_unsigned as _unsigned, append_unsigned as _put
 from moxi_vector.palette import Palette, MAX_SWATCHES
 from moxi_vector.studio import Studio, MAX_DRAWING_MARKS, MAX_LAYERS
 

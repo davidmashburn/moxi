@@ -1,12 +1,13 @@
 """Exercise the opt-in editor through App, retained paint and scene backends."""
 from moxi import (
     App, ClickEvent, ColumnView, Component, CompositionEvent, Event, FocusEvent,
-    FontCollection, FormState, KeyEvent, KEY_BACKSPACE, KEY_C, KEY_DELETE,
+    FontCollection, KeyEvent, KEY_BACKSPACE, KEY_C, KEY_DELETE,
     KEY_DOWN, KEY_ESCAPE, KEY_HOME, KEY_LEFT, KEY_RIGHT, KEY_TAB, KEY_UP,
     KEY_V, KEY_X, KEY_Y, KEY_Z, MOD_COMMAND, MOD_CONTROL, MOD_OPTION,
     MOD_SHIFT, Point, PointerEvent, POINTER_DOWN_KIND, POINTER_UP_KIND, Rect,
     TestRenderer, TextInputEvent, scene_from_paint,
 )
+from moxi_demo import FormState
 from moxi.multi_caret import TextAffinity, TextEditTarget, TextSelection
 from moxi.multi_caret_control import KEY_D, MultiCaretControl, dispatch_captured
 from moxi.scene import Scene, SCENE_RECT, SCENE_TEXT

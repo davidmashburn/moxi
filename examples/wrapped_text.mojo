@@ -1,6 +1,7 @@
 """Native demo for Moxi's opt-in wrapped-text layout."""
 
-from moxi import App, Rect, WindowConfig, WrappedTextState
+from moxi import App, Rect, WindowConfig
+from moxi_demo import WrappedTextState
 from moxi.desktop import DesktopRenderer, DesktopWindow
 
 

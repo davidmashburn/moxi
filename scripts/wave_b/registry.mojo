@@ -1,5 +1,5 @@
-"""Serialize the registry owned by src/moxi/scenarios.mojo for every E02 consumer."""
-from moxi.scenarios import canonical_wave_b_scenarios
+"""Serialize the registry owned by src/moxi_demo/scenarios.mojo for every E02 consumer."""
+from moxi_demo.scenarios import canonical_wave_b_scenarios
 
 
 def main():

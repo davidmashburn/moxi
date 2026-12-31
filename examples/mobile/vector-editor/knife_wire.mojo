@@ -1,5 +1,5 @@
 """Store the small replacement contours, independent of pointer sampling."""
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.studio import Studio
 from moxi_vector.knife import MAX_PIECES, MAX_RESULT
 from moxi_vector.bezier import BezierPath, encode_bezier, decode_bezier, bezier_frame_length

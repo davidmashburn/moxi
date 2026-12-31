@@ -7,7 +7,6 @@ from moxi import (
     COMPOSITION_UPDATE_KIND,
     CompositionEvent,
     Event,
-    FormState,
     FocusEvent,
     KEY_BACKSPACE,
     KEY_C,
@@ -33,6 +32,7 @@ from moxi import (
     ClickEvent,
     TEXT_INPUT_VIEW_KIND,
 )
+from moxi_demo import FormState
 
 
 def main() raises:

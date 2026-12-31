@@ -233,71 +233,7 @@ REORDER_CANCELLED	moxi.reorder	provisional	stateful UI support primitives
 REORDER_DROPPED	moxi.reorder	provisional	stateful UI support primitives
 REORDER_NO_INDEX	moxi.reorder	provisional	stateful UI support primitives
 ReorderInteraction	moxi.reorder	provisional	stateful UI support primitives
-COUNTER_INCREMENT_ACTION	moxi.app	demo/support	examples, recipes, or validation support
-CounterState	moxi.app	demo/support	examples, recipes, or validation support
-AlignmentState	moxi.alignment	demo/support	examples, recipes, or validation support
 App	moxi.app_runtime	stable-core	retained reconciliation and lifecycle
-FormState	moxi.form	demo/support	examples, recipes, or validation support
-COMPOSED_COUNTER_ID_OFFSET	moxi.composed	demo/support	examples, recipes, or validation support
-COMPOSED_COUNTER_SLOT_ID	moxi.composed	demo/support	examples, recipes, or validation support
-COMPOSED_TITLE_ID	moxi.composed	demo/support	examples, recipes, or validation support
-ComposedState	moxi.composed	demo/support	examples, recipes, or validation support
-NestedState	moxi.nested	demo/support	examples, recipes, or validation support
-NEXT_BUTTON_ID	moxi.row	demo/support	examples, recipes, or validation support
-PREVIOUS_BUTTON_ID	moxi.row	demo/support	examples, recipes, or validation support
-RowState	moxi.row	demo/support	examples, recipes, or validation support
-WX_ACTIONS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_AGENT_RESET_BUTTON_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_AGENT_RESET_ACTION	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_APPROVE_RESET_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_APPROVE_RESET_ACTION	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_APPROVAL_STATUS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_ADVANCED_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_SLIDER_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_SWITCH_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_RADIO_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_IMAGE_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_MULTILINE_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_COMBO_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_LIST_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_TABLE_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_TREE_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_MENU_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_DIALOG_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_TABS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_CANVAS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_SEPARATOR_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_BACKEND_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_BODY_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_CANCEL_BUTTON_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_CAPABILITIES_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_CAPABILITY_STATUS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_COMPONENT_SLOT_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_COUNTER_ID_OFFSET	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_CONTEXT_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_HEADER_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_HELP_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_LAYOUT_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_NAME_FIELD_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_NAME_LABEL_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_OK_BUTTON_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_PANEL_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_PROGRESS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_RICH_TEXT_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_REMEMBER_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_RESET_BUTTON_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_SPACER_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_STATUS_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_SUBTITLE_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_SUBMIT_ACTION	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_CANCEL_ACTION	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_REMEMBER_ACTION	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_RESET_ACTION	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WX_TITLE_ID	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WxStyleState	moxi.wxstyle	demo/support	examples, recipes, or validation support
-WRAPPED_BODY_ID	moxi.wrapped	demo/support	examples, recipes, or validation support
-WRAPPED_TITLE_ID	moxi.wrapped	demo/support	examples, recipes, or validation support
-WrappedTextState	moxi.wrapped	demo/support	examples, recipes, or validation support
 ALIGN_CENTER	moxi.layout	stable-core	layout and virtualization math
 ALIGN_END	moxi.layout	stable-core	layout and virtualization math
 ALIGN_START	moxi.layout	stable-core	layout and virtualization math
@@ -461,7 +397,6 @@ PaintCommands	moxi.paint	stable-core	portable paint/scene rendering
 Renderer	moxi.paint	stable-core	portable paint/scene rendering
 scene_from_paint	moxi.paint	stable-core	portable paint/scene rendering
 ColumnRuntime	moxi.column_runtime	stable-core	retained reconciliation and lifecycle
-CounterRuntime	moxi.legacy_runtime	stable-core	retained reconciliation and lifecycle
 Runtime	moxi.legacy_runtime	stable-core	retained reconciliation and lifecycle
 Widget	moxi.widget	stable-core	retained reconciliation and lifecycle
 Color	moxi.style	stable-core	portable styling, measurement, or text boundaries
@@ -531,7 +466,6 @@ Button	moxi.view_leaf	stable-core	portable view declarations and composition
 Label	moxi.view_leaf	stable-core	portable view declarations and composition
 ColumnView	moxi.column_view	stable-core	portable view declarations and composition
 make_row	moxi.column_view	stable-core	portable view declarations and composition
-CounterView	moxi.counter_view	stable-core	portable view declarations and composition
 TestRenderer	moxi.testing	demo/support	examples, recipes, or validation support
 TestWindow	moxi.testing	demo/support	examples, recipes, or validation support
 test_check	moxi.testing	demo/support	examples, recipes, or validation support
@@ -578,53 +512,6 @@ native_widget_kind	moxi.native_widgets	host-adapter	platform and native-host ada
 AndroidBackend	moxi.targets	host-adapter	platform and native-host adapters
 IOSBackend	moxi.targets	host-adapter	platform and native-host adapters
 WebBackend	moxi.targets	host-adapter	platform and native-host adapters
-SCENARIO_NONE	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_FORM	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_THEME	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_COLLECTION	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_TEXT	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_PLOT	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_CAPABILITY	moxi.scenarios	demo/support	examples, recipes, or validation support
-SCENARIO_FRACTAL	moxi.scenarios	demo/support	examples, recipes, or validation support
-SpecializedPlotScenario	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_wave_b_scenarios	moxi.scenarios	demo/support	examples, recipes, or validation support
-ScenarioDescriptor	moxi.scenarios	demo/support	examples, recipes, or validation support
-ScenarioRegistry	moxi.scenarios	demo/support	examples, recipes, or validation support
-ThemeModeFixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-ScenarioStep	moxi.scenarios	demo/support	examples, recipes, or validation support
-TextCorpusFixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-CanvasSceneFixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-CANVAS_SCENE_PRIMITIVES	moxi.scenarios	demo/support	examples, recipes, or validation support
-CANVAS_SCENE_THEME_DARK	moxi.scenarios	demo/support	examples, recipes, or validation support
-CANVAS_SCENE_THEME_LIGHT	moxi.scenarios	demo/support	examples, recipes, or validation support
-CANVAS_SCENE_PLOT	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_scenarios	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_canvas_scene_fixtures	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_canvas_scene_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-make_canvas_scene	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_form_title	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_form_hint	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_form_submit_label	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_theme_title	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_theme_selector_label	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_theme_modes	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_theme_mode_name	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_theme_status	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_theme_golden_mode	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_coretext_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_fallback_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_fallback_caption	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_combining_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_rtl_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_auto_rtl_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_mixed_bidi_fixture	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_text_corpus	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_capability_title	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_capability_initial_status	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_capability_hint	moxi.scenarios	demo/support	examples, recipes, or validation support
-canonical_capability_steps	moxi.scenarios	demo/support	examples, recipes, or validation support
-InteractionScenario	moxi.scenarios	demo/support	examples, recipes, or validation support
-make_interaction_foundation_scenario	moxi.scenarios	demo/support	examples, recipes, or validation support
 FRAME_BUDGET_60_HZ_MS	moxi.performance	provisional	stateful UI support primitives
 FRAME_BUDGET_120_HZ_MS	moxi.performance	provisional	stateful UI support primitives
 PerformanceCounters	moxi.performance	provisional	stateful UI support primitives
@@ -658,11 +545,6 @@ HarfBuzzParagraph	moxi.font_collection	experimental	owned optional HarfBuzz font
 MacOSMetalCanvasPainter	moxi.metal	experimental	experimental or optional integration
 MacOSMetalRenderer	moxi.metal	experimental	experimental or optional integration
 MacOSMetalWindow	moxi.metal	experimental	experimental or optional integration
-LIVE_SCRIPT_CANVAS_ID	moxi.live_script	demo/support	examples, recipes, or validation support
-LIVE_SCRIPT_DETAIL_ID	moxi.live_script	demo/support	examples, recipes, or validation support
-LIVE_SCRIPT_STATUS_ID	moxi.live_script	demo/support	examples, recipes, or validation support
-LIVE_SCRIPT_TITLE_ID	moxi.live_script	demo/support	examples, recipes, or validation support
-LiveScriptState	moxi.live_script	demo/support	examples, recipes, or validation support
 SurfaceMetrics	moxi.frame	provisional	portable frame publication and host/renderer boundaries
 FrameResource	moxi.frame	provisional	portable frame publication and host/renderer boundaries
 FramePacket	moxi.frame	provisional	portable frame publication and host/renderer boundaries

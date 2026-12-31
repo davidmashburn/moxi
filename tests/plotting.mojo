@@ -48,7 +48,7 @@ from moxi_plot.plotting import (
 )
 from moxi_plot.axis_text import measure_axis_line
 from std.math import ceil
-from moxi_plot.fixtures import make_plot_scenario
+from moxi_demo.plot_fixtures import make_plot_scenario
 
 
 def check_reversed_panels() raises:

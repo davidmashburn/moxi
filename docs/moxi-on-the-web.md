@@ -42,7 +42,7 @@ Open [your local app](http://127.0.0.1:8776/) and click **Count: 0**. It changes
 | --- | --- |
 | `index.html` | A copy of your app’s optional `page.html`, or the default shell containing an empty mount element and a module script. |
 | `page.wasm` | Your compiled `Page` and the Mojo code that exposes mounting, rendering and event handling to the host. |
-| `native/hosts/` and `experiments/shared/` | Shared ES modules copied with their relative paths intact. They load Wasm, exchange widget descriptions and input, and update the DOM. |
+| `native/hosts/` and its `web-shared/` modules | Shared ES modules copied with their relative paths intact. They load Wasm, exchange widget descriptions and input, and update the DOM. |
 
 For the starter, **View Page Source** shows the empty mount element. After the module runs, **Inspect Element** shows a real HTML button inside it. Changing the label in Mojo changes what Wasm asks the host to render. The build emits neither a JavaScript version of `Page` nor prerendered control markup. The reload client is added only by the development server. [Build script](../native/hosts/web-page/build.sh) · [Default HTML](../native/hosts/web-page/index.html)
 

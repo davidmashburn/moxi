@@ -4,7 +4,7 @@
 from std.collections import List
 
 
-from moxi.scenarios import SCENARIO_NONE, canonical_scenarios
+from .scenarios import SCENARIO_NONE, canonical_scenarios
 from .catalog_types import (
     DEMO_NOT_IMPLEMENTED_ID,
     DEMO_PAGE_NOT_IMPLEMENTED,
@@ -193,7 +193,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "Nested Containers",
             DEMO_CATEGORY_COMPONENTS,
             "Type a name in the column, then select a button in the separate row.",
-            "src/moxi/nested.mojo",
+            "src/moxi_demo/nested.mojo",
             "nested-demo",
             DEMO_PAGE_NESTED,
             True,
@@ -204,7 +204,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "Composed Components",
             DEMO_CATEGORY_COMPONENTS,
             "Mount a typed counter slot and route events back to its local controls.",
-            "src/moxi/composed.mojo",
+            "src/moxi_demo/composed.mojo",
             "composed-demo",
             DEMO_PAGE_COMPOSED,
             True,
@@ -215,7 +215,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "wxPython-style Showcase",
             DEMO_CATEGORY_COMPONENTS,
             "Request an agent reset and see why approval is a separate action.",
-            "src/moxi/wxstyle.mojo",
+            "src/moxi_demo/wxstyle.mojo",
             "wx-style-demo",
             DEMO_PAGE_WX_STYLE,
             True,
@@ -281,7 +281,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "Row Layout",
             DEMO_CATEGORY_LAYOUT,
             "Lay out two buttons with a fixed spacer and room to shrink.",
-            "src/moxi/row.mojo",
+            "src/moxi_demo/row.mojo",
             "row-demo",
             DEMO_PAGE_ROW,
             True,
@@ -292,7 +292,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "Alignment",
             DEMO_CATEGORY_LAYOUT,
             "Move the column contents horizontally while keeping them vertically centered.",
-            "src/moxi/alignment.mojo",
+            "src/moxi_demo/alignment.mojo",
             "alignment-demo",
             DEMO_PAGE_ALIGNMENT,
             True,
@@ -303,7 +303,7 @@ struct DemoCatalog(ImplicitlyCopyable):
             "Wrapped Text",
             DEMO_CATEGORY_LAYOUT,
             "Narrow the text area to see the estimated wrapped height grow.",
-            "src/moxi/wrapped.mojo",
+            "src/moxi_demo/wrapped.mojo",
             "wrapped-text-demo",
             DEMO_PAGE_WRAPPED,
             True,

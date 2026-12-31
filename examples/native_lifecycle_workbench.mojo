@@ -1,6 +1,6 @@
 """Two production Moxi/AppKit windows with independently retained models."""
 from std.collections import List
-from moxi.lifecycle_workbench import LifecycleWorkbench, DIALOG_RESULT_ID
+from moxi_demo.lifecycle_workbench import LifecycleWorkbench, DIALOG_RESULT_ID
 from moxi.desktop import reset_input
 from moxi.desktop import DesktopWindowInstance
 from moxi.window import WindowConfig

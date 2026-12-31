@@ -1,6 +1,7 @@
 """Canonical scenario registry contract test."""
 
-from moxi import (
+from moxi import test_check
+from moxi_demo.scenarios import (
     SCENARIO_CAPABILITY,
     SCENARIO_COLLECTION,
     SCENARIO_FORM,
@@ -10,9 +11,9 @@ from moxi import (
     SCENARIO_THEME,
     ScenarioRegistry,
     canonical_scenarios,
+    canonical_wave_b_scenarios,
     canonical_capability_steps,
     canonical_theme_modes,
-    test_check,
 )
 from moxi_fractal import canonical_fractal_cases, canonical_fractal_depths, canonical_fractal_preset_ids
 from moxi_demo import DemoCatalog, DEMO_FORM_ID
@@ -21,6 +22,7 @@ from moxi_demo import DemoCatalog, DEMO_FORM_ID
 def main():
     var registry = canonical_scenarios()
     test_check(registry.is_valid())
+    test_check(len(canonical_wave_b_scenarios()) == 14)
     test_check(registry.count() == 19)
     test_check(registry.index_for_id(SCENARIO_FORM) == 0)
     test_check(registry.index_for_id(SCENARIO_THEME) == 1)

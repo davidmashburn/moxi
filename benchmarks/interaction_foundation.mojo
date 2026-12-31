@@ -5,6 +5,8 @@ from moxi import (
     Point,
     Rect,
     VirtualRecycler,
+)
+from moxi_demo.scenarios import (
     canonical_scenarios,
     make_interaction_foundation_scenario,
 )

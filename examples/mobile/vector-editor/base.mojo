@@ -16,10 +16,8 @@ from moxi_vector.ink import InkVertex
 from moxi_vector.gradient import Gradient
 from moxi import host_documents as docs
 from std.memory import bitcast
-from moxi_vector.archive import (
-    ArchiveLimits, MARK_HEADER_BYTES, VERTEX_BYTES, encode_archive, _put, _put_float,
-    _unsigned, _float, _validate_frame, _decode_frame,
-)
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
+from moxi_vector.archive import ArchiveLimits, MARK_HEADER_BYTES, VERTEX_BYTES, encode_archive, validate_mark_frame, decode_mark_at
 from moxi.compositing import BlendMode
 from moxi_vector.studio import Studio, Mark, Layer, LayerStyle, LayerOrder, Translation, Placement, MAX_LAYERS, MAX_DRAWING_MARKS
 from moxi_vector.drawing_svg import DrawingSvgDecoder, DrawingSvgSource
@@ -551,7 +549,7 @@ def read_block(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> 
         if not (abs(_float(data, pos+8)) <= 1e10 and abs(_float(data, pos+16)) <= 1e10):
             raise Error("Invalid placement")
         pos += PLACEMENT_BYTES
-        var n = _validate_frame(data, pos, ArchiveLimits())
+        var n = validate_mark_frame(data, pos, ArchiveLimits())
         pos += MARK_HEADER_BYTES
         for _ in range(n):
             if not (abs(_float(data, pos)) <= 1e12 and abs(_float(data, pos+8)) <= 1e12
@@ -563,7 +561,7 @@ def read_block(mut studio: Studio, data: List[UInt8], remaining: Int) raises -> 
     pos = BLOCK_HEADER
     for _ in range(count):
         var slot = len(studio.marks)
-        var mark = _decode_frame(data, pos+PLACEMENT_BYTES)
+        var mark = decode_mark_at(data, pos+PLACEMENT_BYTES)
         mark.layer = Int(_unsigned(data, pos, 8))
         var dx = _float(data, pos+8)
         var dy = _float(data, pos+16)

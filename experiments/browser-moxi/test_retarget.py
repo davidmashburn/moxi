@@ -1,6 +1,9 @@
 """Exercise the audited IR rewrites with a separately linked Wasm fixture."""
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "native/hosts/web-shared"))
 from retarget import convert, float32_hex
 
 assert float32_hex(0.56) == '0x3FE1EB8520000000'

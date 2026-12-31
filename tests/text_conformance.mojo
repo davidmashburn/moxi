@@ -2,13 +2,13 @@
 
 from moxi import (
     TextInputState,
-    canonical_text_corpus,
     clamp_text_boundary,
     default_label_style,
     next_text_boundary,
     shape_text,
     test_check,
 )
+from moxi_demo.scenarios import canonical_text_corpus
 
 
 def grapheme_count(text: String) -> Int:

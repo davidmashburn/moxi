@@ -16,6 +16,7 @@ from uuid import uuid4
 
 HOST = Path(__file__).resolve().parent
 REPO = HOST.parents[2]
+SHARED = HOST.parent / "web-shared"
 STATUS = "/__moxi/status"
 CLIENT = "/__moxi/dev.mjs"
 
@@ -34,10 +35,10 @@ class Site:
 
 def sources(app):
     paths = {app / "page.html", HOST / "build.sh", HOST / "index.html", HOST / "mount.mjs",
-             HOST / "browser.mojo", REPO / "experiments/browser-moxi/retarget.py"}
+             HOST / "browser.mojo", SHARED / "retarget.py"}
     paths.update((REPO / "native/hosts").glob("moxi_web_*.mjs"))
-    paths.update((REPO / "experiments/shared").glob("*.mjs"))
-    for root in (app, REPO / "src", REPO / "experiments/shared"):
+    paths.update(SHARED.glob("*.mjs"))
+    for root in (app, REPO / "src", SHARED):
         for directory, children, files in os.walk(root):
             children[:] = [name for name in children
                            if not name.startswith(".") and name not in {"dist", "node_modules"}]

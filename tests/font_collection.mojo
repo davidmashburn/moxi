@@ -1,7 +1,17 @@
 """Portable collection policy and shared-corpus HarfBuzz integration."""
-from moxi import (FontCollection, MissingFontPolicy, FontTextStatus, HarfBuzzTextShaper,
-                  TextInputState, canonical_text_corpus, next_text_boundary,
-                  default_label_style, test_check, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL)
+from moxi import (
+    FontCollection,
+    MissingFontPolicy,
+    FontTextStatus,
+    HarfBuzzTextShaper,
+    TextInputState,
+    next_text_boundary,
+    default_label_style,
+    test_check,
+    TEXT_DIRECTION_LTR,
+    TEXT_DIRECTION_RTL,
+)
+from moxi_demo.scenarios import canonical_text_corpus
 
 
 def main() raises:

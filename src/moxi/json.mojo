@@ -244,6 +244,62 @@ def json_parse_string(value: String, mut index: Int) -> Bool:
     return False
 
 
+def _hex_quad(value: String, mut index: Int) -> Int:
+    # json_parse_string already established four ASCII hex digits.
+    var code = 0
+    for _ in range(4):
+        var glyph = ord(json_char(value, index))
+        index += 1
+        var digit = glyph - 48
+        if glyph >= 97:
+            digit = glyph - 87
+        elif glyph >= 65:
+            digit = glyph - 55
+        code = code * 16 + digit
+    return code
+
+
+def json_read_string(value: String, mut index: Int) raises -> String:
+    """Decode one quoted string. Commit the codepoint cursor only on success."""
+    var end = index
+    if index < 0 or not json_parse_string(value, end):
+        raise Error("Invalid JSON string")
+    var pos = index + 1
+    var result = String("")
+    while pos < end - 1:
+        var glyph = json_char(value, pos)
+        pos += 1
+        if glyph == chr(92):
+            glyph = json_char(value, pos)
+            pos += 1
+            if glyph == "u":
+                var code = _hex_quad(value, pos)
+                if 0xD800 <= code <= 0xDBFF:
+                    if json_char(value, pos) != chr(92) or json_char(value, pos + 1) != "u":
+                        raise Error("Unpaired Unicode surrogate")
+                    pos += 2
+                    var low = _hex_quad(value, pos)
+                    if low < 0xDC00 or low > 0xDFFF:
+                        raise Error("Invalid Unicode surrogate pair")
+                    code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00
+                elif 0xDC00 <= code <= 0xDFFF:
+                    raise Error("Unpaired Unicode surrogate")
+                glyph = chr(code)
+            elif glyph == "b":
+                glyph = chr(8)
+            elif glyph == "f":
+                glyph = chr(12)
+            elif glyph == "n":
+                glyph = chr(10)
+            elif glyph == "r":
+                glyph = chr(13)
+            elif glyph == "t":
+                glyph = chr(9)
+        result += glyph
+    index = end
+    return result
+
+
 def json_parse_number(value: String, mut index: Int) -> Bool:
     var start = index
     if json_char(value, index) == "-":

@@ -1,10 +1,8 @@
 """CoreText shaping smoke demo using the shared shaped-run contract."""
 
 from moxi.host_text import inspect_system_text
-from moxi import (
-    canonical_text_coretext_fixture,
-    default_label_style,
-)
+from moxi import default_label_style
+from moxi_demo.scenarios import canonical_text_coretext_fixture
 
 
 def main() raises:

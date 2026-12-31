@@ -1,7 +1,7 @@
 import {MoxiWidgetView, WidgetEvent} from "../moxi_web_view.mjs";
-import {createMemory64Allocator, supportsMemory64} from "../../../experiments/shared/memory64.mjs";
-import {compilerImports} from "../../../experiments/shared/compiler-imports.mjs";
-import {widgetImport} from "../../../experiments/shared/widget-import.mjs";
+import {createMemory64Allocator, supportsMemory64} from "../web-shared/memory64.mjs";
+import {compilerImports} from "../web-shared/compiler-imports.mjs";
+import {widgetImport} from "../web-shared/widget-import.mjs";
 
 async function loadRuntime(url, revision) {
   if (!supportsMemory64()) throw new Error("This page needs WebAssembly memory64.");

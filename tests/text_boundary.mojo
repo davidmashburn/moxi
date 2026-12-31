@@ -2,11 +2,11 @@
 
 from moxi import (
     TextInputState,
-    canonical_text_combining_fixture,
     clamp_text_boundary,
     next_text_boundary,
     previous_text_boundary,
 )
+from moxi_demo.scenarios import canonical_text_combining_fixture
 from moxi.testing import test_check
 from moxi.text_boundary import is_combining_mark
 

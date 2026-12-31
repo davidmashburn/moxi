@@ -2,6 +2,7 @@
 
 
 from .event import (
+    Event, COMPOSITION_UPDATE_KIND, COMPOSITION_END_KIND, TEXT_INPUT_KIND, KEY_DOWN_KIND,
     KEY_A,
     KEY_BACKSPACE,
     KEY_C,
@@ -411,6 +412,28 @@ struct TextInputState(ImplicitlyCopyable):
         if not extend:
             self.anchor = -1
         return changed
+
+    def handle_edit_event(mut self, event: Event) -> Bool:
+        """Apply a routed single-line edit. The caller owns targeting and shortcuts.
+
+        Composition updates count as handled. An end with no active composition
+        returns False. A replacement requires both endpoints.
+        """
+        if event.kind == COMPOSITION_UPDATE_KIND:
+            self.set_composition(event.text, event.selection_start, event.selection_end)
+            return True
+        if event.kind == COMPOSITION_END_KIND:
+            if not self.has_composition():
+                return False
+            self.clear_composition()
+            return True
+        if event.kind == TEXT_INPUT_KIND:
+            if event.replacement_start >= 0 and event.replacement_end >= 0:
+                return self.replace_text_range(event.text, event.replacement_start, event.replacement_end)
+            return self.insert_text(event.text)
+        if event.kind == KEY_DOWN_KIND:
+            return self.handle_key(event.key, event.modifiers)
+        return False
 
     def handle_key(mut self, key: Int, modifiers: Int) -> Bool:
         var extend = (modifiers & MOD_SHIFT) != 0

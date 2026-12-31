@@ -30,18 +30,7 @@ struct Controls(Component):
         return view^
     def update(mut self,event: Event,view: ColumnView) -> Bool:
         if event.target == 1:
-            if event.kind == TEXT_INPUT_KIND:
-                if event.replacement_start >= 0:
-                    return self.input.replace_text_range(event.text,event.replacement_start,event.replacement_end)
-                return self.input.insert_text(event.text)
-            if event.kind == COMPOSITION_UPDATE_KIND:
-                self.input.set_composition(event.text,event.selection_start,event.selection_end)
-                return True
-            if event.kind == COMPOSITION_END_KIND:
-                self.input.clear_composition()
-                return True
-            if event.kind == KEY_DOWN_KIND:
-                return self.input.handle_key(event.key,event.modifiers)
+            return self.input.handle_edit_event(event) or event.kind == COMPOSITION_END_KIND
         if event.target == 2 and (event.kind == CLICK_KIND or (event.kind == KEY_DOWN_KIND and (event.key == KEY_ENTER or event.key == KEY_SPACE))):
             self.clicks += 1
             return True

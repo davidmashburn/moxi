@@ -91,7 +91,7 @@ from pathlib import Path
 paths = ["benchmarks/data_workbench.mojo", "scripts/workbench_benchmark.sh",
          "native/workbench_benchmark_config.c", "native/benchmark_clock.c",
          "native/macos_window.m", "src/moxi_demo/data_workbench.mojo",
-         "src/moxi_demo/workbench_data.mojo", "src/moxi_plot/plot_data.mojo"]
+         "src/moxi_demo/workbench_data.mojo", "src/moxi_plot/numeric_table.mojo", "src/moxi_plot/plot_data.mojo"]
 Path(sys.argv[1]).write_text(json.dumps({p: hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths}, indent=2) + "\n")
 PY
 echo "  $clock_build_command"

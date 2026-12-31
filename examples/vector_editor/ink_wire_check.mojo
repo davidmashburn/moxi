@@ -4,7 +4,8 @@ from std.sys import argv
 from std.time import perf_counter_ns
 import ink_wire as wire
 import recovery as log
-from moxi_vector.archive import encode_mark, decode_mark, _put, _put_float
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float
+from moxi_vector.archive import encode_mark, decode_mark
 from moxi_vector.studio import Mark, Studio, LayerStyle
 from moxi_vector.ink import InkVertex
 from moxi_vector.drawing_svg import DRAWING_SVG_MAX_MARK_POINTS

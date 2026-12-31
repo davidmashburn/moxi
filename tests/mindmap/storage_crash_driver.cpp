@@ -59,9 +59,10 @@ int trial_rename(const char *from, const char *to) {
 }
 #define fsync trial_fsync
 #define rename trial_rename
-#include "../../src/moxi_mindmap/storage.cpp"
+#include "../../native/posix_versioned_files.cpp"
 #undef rename
 #undef fsync
+#include "../../src/moxi_mindmap/storage.cpp"
 
 static void emit(uint64_t value) {
     std::cout << moxi_mm_result_ok(value) << '\n';

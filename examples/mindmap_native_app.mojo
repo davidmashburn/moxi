@@ -1,4 +1,5 @@
 """Real AppKit input loop and deterministic replay through the same public controller."""
+from moxi.local_files import temporary_path
 from moxi import desktop_frame, desktop_replay
 from std.collections import List
 from std.sys import argv
@@ -214,7 +215,7 @@ def replay(mut map: MindMapApp, mut window: DesktopWindowInstance, mut paint: De
     map.execute(MapCommand.OUTLINE)
     capture(map, window, paint, graph, path + "/09-crosslink-outline.png")
     key(map, KEY_ESCAPE)
-    var file = LocalFile(String("/tmp/moxi-d04-replay-", perf_counter_ns(), ".moxi"))
+    var file = LocalFile(temporary_path(String("moxi-d04-replay-", perf_counter_ns(), ".moxi")))
     file.save(map.doc)
     print("recovery_fixture", file.path)
     map.select(4)

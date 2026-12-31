@@ -2,7 +2,7 @@
 from std.math import round
 from moxi import desktop_frame
 from moxi import ColumnView, Component, Event, Rect, Color, Scene, TextInputControl, TextInputState
-from moxi.event import TEXT_INPUT_KIND, KEY_DOWN_KIND, COMPOSITION_UPDATE_KIND, COMPOSITION_END_KIND, KEY_F2
+from moxi.event import KEY_DOWN_KIND, COMPOSITION_END_KIND, KEY_F2
 from moxi.scene import SCENE_TEXT
 from moxi_plot import PlotSpec, PlotDataTable, PlotView
 from cohort import THRESHOLD
@@ -124,17 +124,7 @@ struct InvestigationScreen(Component):
             input = self.c2_input
         elif event.target != NAME_ID:
             return False
-        var changed = False
-        if event.kind == COMPOSITION_UPDATE_KIND:
-            input.set_composition(event.text, event.selection_start, event.selection_end)
-            changed = True
-        elif event.kind == COMPOSITION_END_KIND:
-            input.clear_composition()
-            changed = True
-        elif event.kind == TEXT_INPUT_KIND:
-            changed = input.replace_text_range(event.text, event.replacement_start, event.replacement_end) if event.replacement_start >= 0 else input.insert_text(event.text)
-        elif event.kind == KEY_DOWN_KIND:
-            changed = input.handle_key(event.key, event.modifiers)
+        var changed = input.handle_edit_event(event) or event.kind == COMPOSITION_END_KIND
         if event.target == NAME_ID:
             self.name_input = input
             self.model.name = input.text

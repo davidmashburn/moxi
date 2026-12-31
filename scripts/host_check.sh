@@ -10,6 +10,18 @@ cd "$repo_dir"
 clang++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only \
   native/hosts/moxi_android_host.cpp
 
+# Exercise selection without an emulator or access to a real drawing library.
+if javac --version >/dev/null 2>&1 && java --version >/dev/null 2>&1; then
+  (
+    classes="$(mktemp -d)"
+    trap 'rm -rf "$classes"' EXIT
+    javac -d "$classes" native/android/hosted/DrawingFiles.java tests/DrawingFilesTest.java
+    java -ea -cp "$classes" org.moxi.host.DrawingFilesTest
+  )
+else
+  echo "Android drawing selection test skipped: JDK unavailable"
+fi
+
 android_sdk_root="${ANDROID_SDK_ROOT:-/opt/homebrew/share/android-commandlinetools}"
 android_ndk_root="${ANDROID_NDK_HOME:-/opt/homebrew/share/android-ndk}"
 if [ -f "$android_sdk_root/platforms/android-35/android.jar" ] && \
@@ -30,7 +42,7 @@ else
 fi
 
 rg -q "AccessibilityNodeProvider|ACTION_SET_TEXT" \
-  native/android/src/main/java/org/moxi/host/MoxiActivity.java
+  native/tests/android-shell/MoxiActivity.java
 rg -q "UIAccessibilityElement|moxi_ios_host_set_accessibility_node" \
   native/hosts/moxi_ios_host.m native/hosts/moxi_ios_host.h
 

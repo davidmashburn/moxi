@@ -142,6 +142,13 @@ Each demo supplies `HostedApp` in `application.mojo` (`frame`, `input`, optional
 `-I examples/mobile/<id>`. See [`moxi_app.h`](../../native/hosts/moxi_app.h) and
 [`mojo_apple_runtime.c`](../../native/hosts/mojo_apple_runtime.c).
 
+Apps with document operations must also declare `HostedDocuments` from
+[`moxi.host_documents`](../../src/moxi/host_documents.mojo). For example,
+[Ink](vector-editor/application.mojo) declares both traits. When migrating an
+existing app, add this conformance even if it already defines import or copy
+methods. Without it, the shared C adapter rejects document operations and
+reports no image budget.
+
 `pixi run mobile-app-tests` exercises models and records the C presenter ABI per
 app (no simulator required).
 

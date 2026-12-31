@@ -1,6 +1,6 @@
 """Shared native acceptance screen using portable frames and normalized input."""
-from moxi.layout_workbench import LayoutWorkbench
-from moxi.layout_workbench_replay import WorkbenchController, layout_workbench_chart
+from moxi_demo.layout_workbench import LayoutWorkbench
+from moxi_demo.layout_workbench_replay import WorkbenchController, layout_workbench_chart
 from moxi.frame import submit_frame
 from moxi.desktop import DesktopFrameRenderer, DesktopClipboard, DesktopWindow
 from moxi.window import WindowConfig

@@ -42,7 +42,7 @@ build_app() {
   fi
   cat "${sources[@]}" > "$out/$name-entry.mojo"
   mojo build "$out/$name-entry.mojo" "${includes[@]}" --emit llvm -o "$out/$name.ll"
-  python3 "$here/retarget.py" "$out/$name.ll"
+  python3 "$repo/native/hosts/web-shared/retarget.py" "$out/$name.ll"
   clang -target wasm64-unknown-unknown -Wno-override-module -c -O2 "$out/$name.portable.ll" -o "$out/$name.o"
   "$lld_path" -flavor wasm -mwasm64 --no-entry --export=moxi_create --export=moxi_destroy --export=moxi_event \
     --export=moxi_resize --export=moxi_render --export=moxi_status --export=moxi_abi_version --export=moxi_capabilities \

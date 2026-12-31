@@ -1,6 +1,7 @@
 """Hidden AppKit canvas client. Run with bash tests/multi_caret_appkit.sh."""
 from std.ffi import external_call
-from moxi import App, ColumnView, Component, Event, FontCollection, FormState, Rect, scene_from_paint
+from moxi import App, ColumnView, Component, Event, FontCollection, Rect, scene_from_paint
+from moxi_demo import FormState
 from moxi.macos import MacOSCanvasSceneRenderer, MacOSRenderer, MacOSWindow
 from moxi.scene import SCENE_RECT, SCENE_TEXT
 from moxi.multi_caret import TextEditTarget, TextSelection

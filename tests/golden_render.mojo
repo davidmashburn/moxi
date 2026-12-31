@@ -11,15 +11,17 @@ from moxi import (
     SoftwareSceneRenderer,
     SliderControl,
     Transform,
+    scene_from_paint,
+    test_check,
+)
+from moxi_demo.scenarios import (
     canonical_theme_golden_mode,
     canonical_text_fallback_caption,
     canonical_text_fallback_fixture,
     canonical_scenarios,
-    scene_from_paint,
-    test_check,
 )
 from moxi_demo import ThemeShowcaseState
-from moxi_plot.fixtures import make_plot_scenario
+from moxi_demo.plot_fixtures import make_plot_scenario
 
 
 comptime GOLDEN_RENDERER_VERSION = "software-v1"

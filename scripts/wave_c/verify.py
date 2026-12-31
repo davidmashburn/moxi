@@ -14,7 +14,7 @@ ARC_WEIGHT_SCALES=(('normal',1e-37,False),('subnormal',1e-40,False),
 def runtime_source_hash():
     paths = sorted(p for folder in ('src/moxi', 'src/moxi_plot', 'python/moxi', 'scripts/wave_c')
                    for p in (ROOT/folder).rglob('*') if p.is_file() and p.suffix in ('.mojo', '.py'))
-    paths += [ROOT/name for name in ('tests/fixtures/wave_c/cases.json',
+    paths += [ROOT/name for name in ('src/moxi_demo/scenarios.mojo', 'tests/fixtures/wave_c/cases.json',
               'tests/plot_specialized_c.mojo', 'docs/dataviz-capabilities.tsv', 'pixi.lock')]
     inputs = {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     return hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest()

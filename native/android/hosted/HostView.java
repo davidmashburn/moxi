@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 /** One portable app instance and its native view hierarchy, confined to the UI thread. */
 final class HostView extends ViewGroup {
     static { System.loadLibrary("moxi_host"); }
-    private native long create(String file, String output);
+    private native long create(String output);
     private native void destroy(long handle);
     private native boolean frame(long handle,float w,float h,float dt);
     private native void input(long handle,int kind,int id,float x,float y);
@@ -52,13 +52,17 @@ final class HostView extends ViewGroup {
     private int mask;
     private boolean ink, capture, highRate, fast;
 
-    HostView(CanvasActivity activity, File file) {
+    private String openLibrary(boolean restore,boolean create) throws java.io.IOException {
+        return activity.openLibrary(restore,create);
+    }
+
+    HostView(CanvasActivity activity) {
         super(activity);
         this.activity = activity;
         scale = getResources().getDisplayMetrics().density;
         setWillNotDraw(false);
         setFocusableInTouchMode(true);
-        handle = create(file.getPath(), activity.output.getPath());
+        handle = create(activity.output.getPath());
         if (handle == 0) throw new IllegalStateException("Cannot allocate hosted application");
     }
     void close() {
@@ -246,7 +250,7 @@ final class HostView extends ViewGroup {
             case MASK: mask = arg; break;
             case DRAWINGS: post(() -> { if (handle != 0) activity.drawings(arg); }); break;
             case EXPORT_STATUS: return activity.status;
-            case EXPORT_SET: activity.svgStatus(arg); break;
+            case EXPORT_SET: activity.svgStatus(arg,a != 0); break;
             case PNG_BEGIN:
                 if (!painter.beginPng(arg,(int)a)) return 0;
                 activity.status = CanvasActivity.PENDING;

@@ -60,21 +60,21 @@ Alpha’s drafts with a fresh one while preserving Alpha itself.
 
 ## `nested`
 
-Type a name and press Two. [NestedState](../../src/moxi/nested.mojo) lays out a
+Type a name and press Two. [NestedState](../../src/moxi_demo/nested.mojo) lays out a
 column and an action row. A single update method handles both, so selecting the
 button changes the caption and leaves the input model intact.
 
 ## `composed`
 
 Press Increment inside the child panel. The parent mounts a
-[typed counter slot](../../src/moxi/composed.mojo) with an ID offset. The slot
+[typed counter slot](../../src/moxi_demo/composed.mojo) with an ID offset. The slot
 translates the target back into the child’s local IDs. Unlike the two greetings,
 this child owns mutable state and can rebuild its part of the parent view.
 
 ## `wx-style`
 
 Enter a name, choose Agent reset, then Approve reset. The
-[control sampler](../../src/moxi/wxstyle.mojo) stores a pending request ID and
+[control sampler](../../src/moxi_demo/wxstyle.mojo) stores a pending request ID and
 enables approval only while that request exists. A narrow layout puts the two
 related controls together on a second row. The desktop host can supply the icon
 resource. Hosts without that image can show a placeholder.
@@ -119,21 +119,21 @@ Use this pattern for missing functionality, never for an operation in progress.
 
 ## `row`
 
-Choose Previous and then Next. [RowState](../../src/moxi/row.mojo) tracks the
+Choose Previous and then Next. [RowState](../../src/moxi_demo/row.mojo) tracks the
 selected button by ID even as its caption changes. Narrow the window. The spacer
 stays 32 points wide and the two buttons share the remaining room up to 140 each.
 
 ## `alignment`
 
 Choose Start, Center and End at the same window size.
-[AlignmentState](../../src/moxi/alignment.mojo) changes the column’s horizontal
+[AlignmentState](../../src/moxi_demo/alignment.mojo) changes the column’s horizontal
 cross alignment. Its vertical justification stays centered. At a width of 500,
 each 180-point control moves between x positions 24, 160 and 296.
 
 ## `wrapped`
 
 Narrow the window until the paragraph takes another line.
-[The body label](../../src/moxi/wrapped.mojo) opts into wrapping and intrinsic
+[The body label](../../src/moxi_demo/wrapped.mojo) opts into wrapping and intrinsic
 height separately. The preferred width sets where to wrap. A deterministic text
 estimate determines how much vertical room the label requests. The host uses
 its own font metrics to paint the lines, so line breaks can vary by host.

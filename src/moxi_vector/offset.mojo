@@ -1,7 +1,7 @@
 """Mitered parallel contours that keep every edge of a simple ring."""
 from std.math import sqrt
 from .bezier import BezierPath
-from .fill import _intersects
+from .predicates import segments_intersect
 from .ink import InkVertex
 from .polygon import _validate, polygon_points, _MIN_EDGE, _MAX_COORD
 
@@ -50,7 +50,7 @@ def parallel_path(path: BezierPath, distance: Int, capacity: Int,
         if Float64(sign)*((b.y-a.y)*v.x-(b.x-a.x)*v.y) <= _MIN_EDGE:
             raise Error("Offset collapses an edge")
         for j in range(n):
-            if _intersects(a,b,src[j],src[(j+1)%n]):
+            if segments_intersect(a,b,src[j],src[(j+1)%n]):
                 raise Error("Offset crosses the original")
     if _validate(dst) != sign:
         raise Error("Offset reverses the polygon")

@@ -1,7 +1,7 @@
 """WxPython-style teaching scenario and nested composition contract test."""
 
 from moxi import test_check
-from moxi.wxstyle import wx_preview_height
+from moxi_demo.wxstyle import wx_preview_height
 from moxi import (
     App,
     Event,
@@ -27,6 +27,8 @@ from moxi import (
     TEXT_INPUT_VIEW_KIND,
     TextInputEvent,
     TestRenderer,
+)
+from moxi_demo import (
     WxStyleState,
     WX_ACTIONS_ID,
     WX_AGENT_RESET_BUTTON_ID,

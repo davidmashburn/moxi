@@ -97,6 +97,6 @@ native/ios/MoxiInkLibrary.h	backend	native/ios/MoxiInkLibrary.m, native/ios/Moxi
 native/ios/MoxiInkLibrary.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Atomic drawing publication and selection
 tests/vector_ink_library.m	backend-test	scripts/test_vector_editor.sh	Library isolation, lock and recovery contracts
 tests/vector_ink_quota.m	backend-test	scripts/test_vector_editor.sh	Verify working drawing capacity, queue pressure and save failures
-native/ios/MoxiSVGImport.m	backend	native/ios/MoxiHost.xcodeproj/project.pbxproj, scripts/test_vector_editor.sh	Foundation SVG path and style reader
+native/tests/MoxiSVGImport.m	backend-test	scripts/test_vector_editor.sh	Legacy Foundation SVG reader fixture
 tests/vector_svg_import.m	backend-test	scripts/test_vector_editor.sh	Ordinary SVG validation and path conversion fixtures
 tests/vector_workspace_bench.m	backend-test	scripts/bench_vector_editor.sh	Editor cache and input replay benchmark

@@ -1,7 +1,8 @@
 """State and hit-testing contract test for the counter scenario."""
 
 from moxi import test_check
-from moxi import App, ClickEvent, CounterState, Point, Rect
+from moxi import App, ClickEvent, Point, Rect
+from moxi_demo import CounterState
 
 
 def main():

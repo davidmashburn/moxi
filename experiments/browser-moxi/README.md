@@ -259,7 +259,7 @@ automation does **not** establish Safari coverage. See the
   Moxi scene and semantics transfer.
 - `runtime.mjs`: handle registry, bounded allocator, audited imports, feature
   gate, trap poisoning, and JS owners.
-- `retarget.py`, `test_retarget.py`, `runtime-check.mjs`: narrow IR conversion
+- `../../native/hosts/web-shared/retarget.py`, `test_retarget.py`, `runtime-check.mjs`: narrow IR conversion
   and independent executable tests of the new compiler/runtime operations.
 - `native.mojo`, `verify.mjs`, `check.mjs`: independent native oracle and the
   same state/render/lifecycle checks in Node and browsers.

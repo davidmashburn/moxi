@@ -33,7 +33,7 @@ def page(name,body,revision):
 def main():
     p=argparse.ArgumentParser();p.add_argument('reference',type=Path);p.add_argument('actual',type=Path);a=p.parse_args()
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
-    scope=['python/moxi','src/moxi_plot','src/moxi','scripts/wave_b','scripts/demo_slideshows.py','tests/plot_wave_b.mojo','tests/plot_specialized.mojo','tests/python/test_specialized.py','tests/package_consumer.mojo','tests/scene_extended_path.mojo','tests/python/test_wave_b.py','tests/fixtures/wave_b','pixi.toml','pixi.lock']
+    scope=['python/moxi','src/moxi_plot','src/moxi','src/moxi_demo/scenarios.mojo','scripts/wave_b','scripts/demo_slideshows.py','tests/plot_wave_b.mojo','tests/plot_specialized.mojo','tests/python/test_specialized.py','tests/package_consumer.mojo','tests/scene_extended_path.mojo','tests/python/test_wave_b.py','tests/fixtures/wave_b','pixi.toml','pixi.lock']
     files=sorted(p for name in scope for p in ((ROOT/name).rglob('*') if (ROOT/name).is_dir() else [ROOT/name]) if p.is_file() and '__pycache__' not in p.parts and p.name not in ('observed.json','source-state.json','results.json'))
     hashes={str(p.relative_to(ROOT)):digest(p) for p in files}
     source_state=dict(revision=revision,dirty=bool(subprocess.check_output(['git','status','--porcelain','--',*scope],cwd=ROOT)),files=hashes,sha256=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest())

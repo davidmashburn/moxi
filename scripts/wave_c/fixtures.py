@@ -8,7 +8,7 @@ from moxi import PlotSpec, plot
 ROOT=Path(__file__).resolve().parents[2]
 PAYLOADS=json.loads((ROOT/'tests/fixtures/wave_c/cases.json').read_text())
 # The registry owns membership and order; JSON owns only the input payloads.
-NAMES=re.findall(r'"Specialized [^"]+", "wave-c-([a-z_]+)"', (ROOT/'src/moxi/scenarios.mojo').read_text())
+NAMES=re.findall(r'"Specialized [^"]+", "wave-c-([a-z_]+)"', (ROOT/'src/moxi_demo/scenarios.mojo').read_text())
 CASES=[dict(id=name,**PAYLOADS[name]) for name in NAMES]
 assert set(NAMES)==set(PAYLOADS), 'registry and fixture payloads differ'
 INVENTORY={row['upstream_mark']:row for row in csv.DictReader((ROOT/'docs/dataviz-capabilities.tsv').open(),delimiter='\t')}

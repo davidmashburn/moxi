@@ -9,7 +9,7 @@ from moxi import (
     default_panel_style,
     default_surface_style,
 )
-from moxi_plot.fixtures import make_plot_scenario
+from .plot_fixtures import make_plot_scenario
 
 
 comptime PLOT_SCENE_CANVAS_ID = 1

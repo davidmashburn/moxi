@@ -1,5 +1,4 @@
 #import "MoxiDrawings.h"
-#import "MoxiSVGImport.h"
 #import "MoxiInkLibrary.h"
 #import "../hosts/moxi_app.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -46,41 +45,6 @@ int32_t moxi_host_drawing_write(intptr_t context, const void *bytes, int32_t cou
     input->result = moxi_ink_journal_stage_append(input->journal, bytes, (uint32_t)count,
                                                     input->limit);
     return input->result == MOXI_INK_JOURNAL_OK;
-}
-
-typedef struct {
-    void *stage;
-    MoxiSvgPage page;
-    MoxiSvgPath path;
-} SvgCallbacks;
-
-static int beginPage(void *context, double width, double height) {
-    SvgCallbacks *callbacks = context;
-    return callbacks->page(callbacks->stage, width, height);
-}
-
-static int appendPath(void *context, const MoxiSVGImportPath *p) {
-    SvgCallbacks *callbacks = context;
-    return callbacks->path(callbacks->stage, p->data, (intptr_t)p->length, p->color, p->filled,
-                           p->width, p->a, p->b, p->c, p->d, p->e, p->f);
-}
-
-int32_t moxi_host_svg_parse(intptr_t context, void *stage, MoxiSvgPage page, MoxiSvgPath path) {
-    DrawingInput *input = (DrawingInput *)context;
-    if (!input || !stage || !page || !path || !input->remaining ||
-        input->remaining > moxi_svg_import_limits().max_bytes) return 0;
-    const size_t size = (size_t)input->remaining;
-    uint8_t *bytes = malloc(size);
-    if (!bytes) return 0;
-    while (input->remaining) {
-        if (moxi_host_drawing_read(context, bytes + size - input->remaining, (intptr_t)input->remaining) <= 0)
-            break;
-    }
-    SvgCallbacks callbacks = {stage, page, path};
-    int32_t accepted = !input->remaining && moxi_svg_import(bytes, size, NULL, &callbacks,
-                                                           beginPage, appendPath, NULL, 0);
-    free(bytes);
-    return accepted;
 }
 
 // Classification belongs to the portable document consumer. Do not advance
@@ -136,11 +100,8 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
                         reason = @"This image is damaged or uses an unsupported format or size.";
                     else if (editable)
                         reason = @"The editable drawing is damaged or was changed outside the editor.";
-                    else if ((uint64_t)info.st_size > moxi_svg_import_limits().max_bytes)
-                        reason = @"Plain SVG files can be up to 32 MiB.";
                     else
-                        reason = @"This SVG could not be opened. Use simple filled paths or round strokes. "
-                                  "Convert text, effects, compound paths and unsupported arcs first.";
+                        reason = @"This SVG is damaged or uses unsupported features.";
                 }
             }
             close(fd);
@@ -176,6 +137,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     __weak UIAlertController *weakAlert = alert;
     [alert addAction:[UIAlertAction actionWithTitle:@"Create" style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *action) {
+            (void)action;
             NSString *name = [weakAlert.textFields.firstObject.text
                 stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
             self.choose(nil, name.length ? name : @"Untitled");
@@ -319,6 +281,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     if (name.length > 100) name = @"Drawing copy";
     __block BOOL overLimit = NO;
     [_library createDrawingNamed:name writer:^BOOL(MoxiInkJournal *journal, NSError **error) {
+        (void)error;
         // Only the library queue waits. Fetch one owned record from the main
         // thread, release it after append, and keep all disk I/O off the UI.
         DrawingInput output = {-1, 0, journal, MOXI_INK_JOURNAL_OK, self->_limit, NULL};

@@ -6,7 +6,8 @@ then has a unique classification. Retain every disjoint simple cycle, with holes
 """
 from .bezier import BezierPath, BezierKind, flatten_bezier
 from .polygon import _MIN_EDGE, _turn, _same, _validate, polygon_points
-from .fill import _intersects, _on_segment, contour_winding
+from .fill import contour_winding
+from .predicates import segments_intersect, point_on_segment
 from .ink import InkVertex
 
 comptime MAX_BOOLEAN_INPUT = 256
@@ -58,7 +59,7 @@ def _nesting(rings: List[List[InkVertex]], mut depth: List[Int]) raises -> List[
             if j < i:
                 for m in range(len(a)):
                     for k in range(len(b)):
-                        if _intersects(a[m],a[(m+1)%len(a)],b[k],b[(k+1)%len(b)]):
+                        if segments_intersect(a[m],a[(m+1)%len(a)],b[k],b[(k+1)%len(b)]):
                             raise Error("Touching region outlines")
             var sign = contour_winding(b,a[0].x,a[0].y)[0]
             winding += sign
@@ -216,19 +217,19 @@ def _split_pairs(mut pool: List[InkVertex], mut a_edges: List[List[Int]],
             var di = b_edges[j][len(b_edges[j])-1]
             var c = pool[ci]
             var d = pool[di]
-            if not _intersects(a,b,c,d):
+            if not segments_intersect(a,b,c,d):
                 continue
             var contact = False
-            if _on_segment(a.x,a.y,b.x,b.y,c.x,c.y):
+            if point_on_segment(a.x,a.y,b.x,b.y,c.x,c.y):
                 _split(a_edges[i],pool,a,ci)
                 contact = True
-            if _on_segment(a.x,a.y,b.x,b.y,d.x,d.y):
+            if point_on_segment(a.x,a.y,b.x,b.y,d.x,d.y):
                 _split(a_edges[i],pool,a,di)
                 contact = True
-            if _on_segment(c.x,c.y,d.x,d.y,a.x,a.y):
+            if point_on_segment(c.x,c.y,d.x,d.y,a.x,a.y):
                 _split(b_edges[j],pool,c,ai)
                 contact = True
-            if _on_segment(c.x,c.y,d.x,d.y,b.x,b.y):
+            if point_on_segment(c.x,c.y,d.x,d.y,b.x,b.y):
                 _split(b_edges[j],pool,c,bi)
                 contact = True
             if not contact:

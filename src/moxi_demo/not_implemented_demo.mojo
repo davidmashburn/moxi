@@ -1,6 +1,6 @@
 """Host-owned controls around two independent informational components."""
 
-from moxi.app import CounterState
+from .app import CounterState
 from moxi.component import Component, ComponentSlot
 from moxi.hosted_component import HostedComponentState
 from moxi.column_view import ColumnView

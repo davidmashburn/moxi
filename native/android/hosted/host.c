@@ -12,14 +12,9 @@
 extern void moxi_app_ink_input(const MoxiInkSample *);
 
 typedef struct {
-    JNIEnv *env;
-    jstring source;
     FILE *input;
     MoxiInkJournal *output;
     uint64_t limit;
-    void *stage;
-    MoxiSvgPage page;
-    MoxiSvgPath path;
 } Transfer;
 
 // Fixed-size native-order commands. See Painter.java for the decoder.
@@ -34,7 +29,7 @@ typedef struct {
     jmethodID batch, text, control, controlState, service, preference;
     jmethodID gradient, bitmap, extent, field, clearHints, describe, offer, decode;
     Command commands[CAPACITY];
-    int used, shortcuts;
+    int used, shortcuts, editable;
     Storage *storage;
     char *export_path;
     FILE *svg;
@@ -45,13 +40,11 @@ static _Thread_local Host *host;
 Storage *current_storage(void) { return host->storage; }
 void *moxi_host_app_state(void) { return host->state; }
 
-jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
+jlong JNI(create)(JNIEnv *env, jobject view, jstring output) {
     Host *h = calloc(1, sizeof(*h));
     if (!h) return 0;
-    const char *file = (*env)->GetStringUTFChars(env, path, NULL);
-    h->storage = storage_create(file);
-    (*env)->ReleaseStringUTFChars(env, path, file);
-    file = (*env)->GetStringUTFChars(env, output, NULL);
+    h->storage = storage_create();
+    const char *file = (*env)->GetStringUTFChars(env, output, NULL);
     h->export_path = strdup(file);
     (*env)->ReleaseStringUTFChars(env, output, file);
     if (!h->storage || !h->export_path) {
@@ -82,6 +75,26 @@ jlong JNI(create)(JNIEnv *env, jobject view, jstring path, jstring output) {
     host = h;
     moxi_app_reset();
     return (jlong)h;
+}
+
+int storage_select(int restore, int create, char **path) {
+    JNIEnv *env = host->env;
+    jclass cls = (*env)->GetObjectClass(env,host->view);
+    jmethodID method = cls ? (*env)->GetMethodID(env,cls,"openLibrary","(ZZ)Ljava/lang/String;") : NULL;
+    jstring file = method ? (*env)->CallObjectMethod(env,host->view,method,!!restore,!!create) : NULL;
+    if (cls) (*env)->DeleteLocalRef(env,cls);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return 0;
+    }
+    if (!file) return method != NULL;
+    const char *name = (*env)->GetStringUTFChars(env,file,NULL);
+    if (name) {
+        *path = strdup(name);
+        (*env)->ReleaseStringUTFChars(env,file,name);
+    } else if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env,file);
+    return *path != NULL;
 }
 
 static int preference(int key, int save, void *data, int size) {
@@ -282,8 +295,8 @@ int32_t moxi_host_png_margin(void) { return 0; }
 int32_t moxi_host_png_submit(void) { return service(PNG_SUBMIT,0,0,0,0); }
 void moxi_host_png_cancel(void) { service(PNG_CANCEL,0,0,0,0); }
 int32_t moxi_host_svg_begin(int32_t editable) {
-    (void)editable;
     if (host->svg) return 0;
+    host->editable = editable;
     host->svg = fopen(host->export_path,"wb");
     if (host->svg) service(EXPORT_SET,MOXI_FILE_EXPORT_PENDING,0,0,0);
     return host->svg != NULL;
@@ -296,7 +309,7 @@ intptr_t moxi_svg_sink_write(intptr_t context,const uint8_t *data,intptr_t count
 void moxi_host_svg_finish(int32_t result) {
     if (!host->svg || fclose(host->svg)) result = MOXI_FILE_EXPORT_FAILED;
     host->svg = NULL;
-    service(EXPORT_SET,result,0,0,0);
+    service(EXPORT_SET,result,host->editable,0,0);
 }
 
 intptr_t moxi_host_drawing_read(intptr_t ctx,void *data,intptr_t size) {
@@ -361,7 +374,7 @@ jboolean JNI(finishImage)(JNIEnv *env,jobject view,jlong handle,jlong prepared) 
 
 jboolean JNI(load)(JNIEnv *env,jclass cls,jstring source,jstring target,jlong limit) {
     (void)cls;
-    Transfer t = {.env=env,.source=source};
+    Transfer t = {0};
     const char *file = (*env)->GetStringUTFChars(env,source,NULL);
     t.input = fopen(file,"rb");
     (*env)->ReleaseStringUTFChars(env,source,file);
@@ -382,33 +395,6 @@ jboolean JNI(load)(JNIEnv *env,jclass cls,jstring source,jstring target,jlong li
         moxi_ink_journal_close(t.output);
     }
     fclose(t.input);
-    return ok;
-}
-
-int32_t moxi_host_svg_parse(intptr_t ctx,void *object,MoxiSvgPage page,MoxiSvgPath path) {
-    Transfer *t = (Transfer *)ctx;
-    t->stage = object;
-    t->page = page;
-    t->path = path;
-    JNIEnv *env = t->env;
-    jclass svg = (*env)->FindClass(env,"org/moxi/host/Svg");
-    jmethodID parse = (*env)->GetStaticMethodID(env,svg,"parse","(Ljava/lang/String;J)Z");
-    return (*env)->CallStaticBooleanMethod(env,svg,parse,t->source,(jlong)t);
-}
-jboolean Java_org_moxi_host_Svg_page(JNIEnv *env,jclass cls,jlong ctx,jdouble w,jdouble h) {
-    (void)env; (void)cls;
-    Transfer *t = (Transfer *)ctx;
-    return t->page(t->stage,w,h);
-}
-jboolean Java_org_moxi_host_Svg_path(JNIEnv *env,jclass cls,jlong ctx,jbyteArray data,jint rgba,
-                                      jboolean filled,jdouble width) {
-    (void)cls;
-    Transfer *t = (Transfer *)ctx;
-    jsize n = (*env)->GetArrayLength(env,data);
-    jbyte *p = (*env)->GetByteArrayElements(env,data,NULL);
-    if (!p) return 0;
-    int ok = t->path(t->stage,(uint8_t *)p,n,rgba,filled,width,1,0,0,1,0,0);
-    (*env)->ReleaseByteArrayElements(env,data,p,JNI_ABORT);
     return ok;
 }
 

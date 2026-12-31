@@ -101,6 +101,22 @@ def main() raises:
     test_check(scoped_renderer.pixel(1, 1).blue > 0.2)
     test_check(scoped_renderer.pixel(10, 10).green > 0.5)
 
+    # Apply the quarter turn in local coordinates, then translate.
+    var nested = Scene()
+    nested.append_transform(26, Transform().translated(12.0, 5.0))
+    nested.append_transform(27, Transform(0.0, 1.0, -1.0, 0.0))
+    nested.append_rect(
+        28,
+        Rect(1.0, 2.0, 3.0, 4.0),
+        Color(0.0, 1.0, 0.0, 1.0),
+    )
+    var nested_renderer = SoftwareSceneRenderer(16, 16, Color(0.0, 0.0, 0.0, 1.0))
+    nested_renderer.render_scene(nested)
+    test_check(nested_renderer.pixel(6, 6).green == 1.0)
+    test_check(nested_renderer.pixel(9, 8).green == 1.0)
+    test_check(nested_renderer.pixel(10, 8).green == 0.0)
+    test_check(nested_renderer.pixel(9, 9).green == 0.0)
+
     var primitives = Scene()
     primitives.append_rounded_rect(
         30,

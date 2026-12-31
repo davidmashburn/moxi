@@ -6,9 +6,9 @@ from moxi import (
     Color,
     Rect,
     Style,
-    WrappedTextState,
     measure_text_wrapped,
 )
+from moxi_demo import WrappedTextState
 
 
 def main():

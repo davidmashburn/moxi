@@ -46,7 +46,7 @@ pixi run bash scripts/build_hosted_web.sh
 open output/vector/web/index.html
 ```
 
-The build uses Mojo, the [LLVM adapter](../../experiments/browser-moxi/retarget.py),
+The build uses Mojo, the [LLVM adapter](../../native/hosts/web-shared/retarget.py),
 Clang with a wasm64 target and wasm LLD. The Mojo compiler emits host LLVM IR
 and the adapter handles a limited set of instructions. Recheck imports and the
 browser tests after compiler upgrades. This build path is experimental.
@@ -70,6 +70,11 @@ without a pen. Driver-specific buttons, device configuration, pen rotation and
 ExpressKey programming are outside this adapter.
 
 ## Documents and limits
+
+Ink asks the host to restore the selected drawing and create a drawing if the
+library is empty. Other apps can choose each behavior independently when they
+open the library. The suggested export names are `Drawing.ink.svg` for editable
+SVG and `Drawing.svg` for plain SVG.
 
 - Android replays the shared journal on a background worker. Each drawing has
   a 128 MiB limit including framing. The queue holds up to 512 records or

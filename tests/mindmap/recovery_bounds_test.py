@@ -2,7 +2,7 @@
 
 Usage: python3 tests/mindmap/recovery_bounds_test.py LIBRARY [SCRATCH_PARENT]
 No Mojo compiler, UI, or existing user document is needed. The library itself
-must first be built from storage.cpp with the project's normal libxml2 linkage.
+must first be built from storage.cpp and posix_versioned_files.cpp with the project's normal libxml2 linkage.
 """
 import ctypes as c
 import hashlib

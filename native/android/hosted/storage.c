@@ -28,11 +28,9 @@ struct Storage {
     uint32_t index, count;
 };
 
-Storage *storage_create(const char *path) {
+Storage *storage_create(void) {
     Storage *s = calloc(1, sizeof(*s));
     if (!s) return NULL;
-    s->path = strdup(path);
-    if (!s->path) { free(s); return NULL; }
     pthread_mutex_init(&s->lock, NULL);
     pthread_cond_init(&s->changed, NULL);
     s->status = WAITING;
@@ -111,11 +109,12 @@ void storage_close(Storage *s) {
 
 void moxi_host_open_library(int64_t limit, int32_t restore, int32_t create) {
     Storage *s = current_storage();
-    if (s->started) return;
+    if (s->started || s->status != WAITING) return;
+    if (limit <= 0) { s->status = FAILED; return; }
     s->limit = limit;
-    // The activity supplies an already selected private library path.
-    if (!restore || !create || limit <= 0 || pthread_create(&s->worker, NULL, run, s))
-        s->status = FAILED;
+    if (!storage_select(restore, create, &s->path)) s->status = FAILED;
+    else if (!s->path) s->status = READ_ONLY;
+    else if (pthread_create(&s->worker, NULL, run, s)) s->status = FAILED;
     else s->started = 1;
 }
 

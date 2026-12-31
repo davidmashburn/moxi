@@ -4,10 +4,15 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from check_app_boundary import check, source_issues
+from check_app_boundary import check, core_issues, source_issues
 
 
 class ApplicationBoundary(unittest.TestCase):
+    def test_core_independence(self):
+        for source in ("from moxi_demo.lesson import Widget", "import moxi_plot as plots"):
+            self.assertTrue(list(core_issues("core", source)))
+        self.assertFalse(list(core_issues("core", '"import moxi_demo"\nfrom .paint import moxi_renderer')))
+
     def test_platform_escape_hatches(self):
         for source in [
             "from std.ffi import external_call as call",

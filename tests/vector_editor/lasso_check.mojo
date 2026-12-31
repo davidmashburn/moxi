@@ -20,7 +20,8 @@ from std.math import cos, sin
 from std.sys import argv, size_of
 from std.testing import assert_equal, assert_true
 from moxi_vector.ink import InkVertex
-from moxi_vector.lasso import Lasso, LassoSelection, LassoScan, select_lasso, _orient, LASSO_MAX_VERTICES
+from moxi_vector.predicates import orientation_sign
+from moxi_vector.lasso import Lasso, LassoSelection, LassoScan, select_lasso, LASSO_MAX_VERTICES
 from moxi_vector.studio import Studio, Mark, LayerStyle
 from moxi_vector.visibility import InkBounds
 
@@ -71,14 +72,14 @@ def same(a: LassoSelection, b: LassoSelection) raises:
 
 def geometry() raises:
     # Cancellation erases this determinant in ordinary Float64 products.
-    assert_equal(_orient(0,0,1e12,1e12-1,1e12-1,1e12-2),-1)
-    assert_equal(_orient(0,0,1e12-1,1e12-2,1e12,1e12-1),1)
-    assert_equal(_orient(0,0,1e12,1e12,1e12-1,1e12-1),0)
+    assert_equal(orientation_sign(0,0,1e12,1e12-1,1e12-1,1e12-2),-1)
+    assert_equal(orientation_sign(0,0,1e12-1,1e12-2,1e12,1e12-1),1)
+    assert_equal(orientation_sign(0,0,1e12,1e12,1e12-1,1e12-1),0)
     for power in range(11):
         var d = Float64(1<<power)
         for scale in range(1,5):
             var k = Float64(scale)*1e11
-            assert_equal(_orient(0,0,k,k-d,k-d,k-2*d),-1)
+            assert_equal(orientation_sign(0,0,k,k-d,k-d,k-2*d),-1)
     var tiny = rectangle(0,0,1e-200,1e-200)
     assert_true(tiny.valid())
     assert_true(tiny.contains(5e-201,5e-201))

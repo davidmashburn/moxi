@@ -30,9 +30,14 @@ manifest = json.loads(
 goldens = {entry["name"]: entry for entry in manifest.get("entries", [])}
 
 records = []
+catalog = set()
 for line in Path(os.environ["MOXI_SCENARIO_OUTPUT"]).read_text(
     encoding="utf-8"
 ).splitlines():
+    if line.startswith("DEMO|"):
+        _, task, source, scenario_id = (field.strip() for field in line.split("|"))
+        catalog.add((task, int(scenario_id), source))
+        continue
     if not line.startswith("SCENARIO|"):
         continue
     fields = [field.strip() for field in line.split("|")]
@@ -94,10 +99,13 @@ for record in records:
         raise SystemExit(
             f"{record['fixture']}: missing benchmark {record['benchmark']}"
         )
-    demo_source = (repo / "src/moxi_demo/demo_entry.mojo").read_text(encoding="utf-8")
-    if not record["fixture"].startswith("wave-c-") and (record["source"] not in demo_source or record["task"] not in demo_source):
+    # A catalog lesson can point at its model while the scenario runs an example.
+    if not record["fixture"].startswith("wave-c-") and not any(
+        task == record["task"] and scenario_id == record["id"] and (repo / source).is_file()
+        for task, scenario_id, source in catalog
+    ):
         raise SystemExit(
-            f"{record['fixture']}: demo catalog is missing source/task mapping"
+            f"{record['fixture']}: demo catalog is missing a matching task and lesson source"
         )
     for golden_name in record["goldens"]:
         entry = goldens.get(golden_name)

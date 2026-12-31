@@ -33,8 +33,8 @@ case "$mode" in
     ;;
   shell|fallback)
     activity=org.moxi.host.MoxiActivity
-    java_source=native/android/src/main/java/org/moxi/host/MoxiActivity.java
-    manifest=native/android/AndroidManifest.xml
+    java_source=native/tests/android-shell/MoxiActivity.java
+    manifest=native/tests/android-shell/AndroidManifest.xml
     library="$work/package/lib/arm64-v8a/libmoxi_host.so"
     exports=(Java_org_moxi_host_MoxiActivity_nativeAction
              Java_org_moxi_host_MoxiActivity_nativeCounterText moxi_android_host_action)
@@ -46,7 +46,7 @@ case "$mode" in
         counter_object="$work/action.o"
         exports+=(moxi_mobile_action)
     fi
-    "${CMAKE:-cmake}" -S native/android -B "$work/cmake" \
+    "${CMAKE:-cmake}" -S native/tests/android-shell -B "$work/cmake" \
         -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
         -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
         -DCMAKE_BUILD_TYPE=Release "-DMOXI_ANDROID_COUNTER_OBJECT=$counter_object"

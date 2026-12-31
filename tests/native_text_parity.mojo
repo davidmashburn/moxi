@@ -2,11 +2,11 @@
 
 from moxi import (
     MacOSTextShaper,
-    canonical_text_corpus,
     default_label_style,
     shape_text,
     test_check,
 )
+from moxi_demo.scenarios import canonical_text_corpus
 
 
 def main() raises:

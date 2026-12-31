@@ -33,7 +33,7 @@ if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
   "$consumer/venv/bin/python" -I -c 'import runpy,sys; sys.path.insert(0,"tests"); sys.argv=["tests/probe.py",sys.argv[1]]; runpy.run_path("tests/probe.py",run_name="__main__")' "$artifacts")
 # The existing suite stays authoritative for the unchanged facade.
 cp -R "$root/tests/python" "$consumer/tests/python"
-mkdir -p "$consumer/tests/fixtures" "$consumer/scripts/wave_b" "$consumer/scripts/wave_c" "$consumer/src/moxi" "$consumer/docs"
+mkdir -p "$consumer/tests/fixtures" "$consumer/scripts/wave_b" "$consumer/scripts/wave_c" "$consumer/src/moxi_demo" "$consumer/docs"
 cp -R "$root/tests/fixtures/wave_a" "$root/tests/fixtures/wave_b" "$root/tests/fixtures/wave_c" "$consumer/tests/fixtures/"
 cp "$root/tests/test_specialized_c.py" "$consumer/tests/"
 # Copy the fixture and comparison helpers used by the tests. Keep the facade wheel-only.
@@ -44,7 +44,7 @@ cp "$root/scripts/wave_b/"{annotations,framing,verify}.py "$consumer/scripts/wav
 mkdir -p "$consumer/examples/python-annotations"
 cp "$root/examples/gearbox.py" "$consumer/examples/"
 cp "$root/examples/python-annotations/render.py" "$consumer/examples/python-annotations/"
-cp "$root/src/moxi/scenarios.mojo" "$consumer/src/moxi/"
+cp "$root/src/moxi_demo/scenarios.mojo" "$consumer/src/moxi_demo/"
 cp "$root/docs/dataviz-capabilities.tsv" "$consumer/docs/"
 facade_status=0
 (cd "$consumer" && env -i HOME="$consumer/home" PATH=/usr/bin:/bin \

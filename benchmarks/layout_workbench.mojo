@@ -10,8 +10,8 @@ from std.sys.defines import get_defined_int
 from moxi.accessibility import AccessibilitySnapshot
 from moxi.backend import BACKEND_MACOS_APPKIT
 from moxi.frame import FrameHost, SurfaceMetrics
-from moxi.layout_workbench import LayoutWorkbench
-from moxi.layout_workbench_replay import layout_workbench_chart
+from moxi_demo.layout_workbench import LayoutWorkbench
+from moxi_demo.layout_workbench_replay import layout_workbench_chart
 from moxi.geometry import Size
 from moxi.native_frame import NativeFrameRenderer
 from moxi.native_window import publish_native_accessibility

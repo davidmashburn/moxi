@@ -1,6 +1,7 @@
 """Independent copies. One bounded record stores exact, transformed author geometry."""
 import base
-from moxi_vector.archive import _put, _unsigned, encode_mark, decode_mark
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
+from moxi_vector.archive import encode_mark, decode_mark
 from moxi_vector.bezier import BezierPath, BezierKnot
 from moxi_vector.fill import fill_valid
 from moxi_vector.ink import InkVertex

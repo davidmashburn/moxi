@@ -13,8 +13,8 @@ from moxi import (
     Rect,
     TEXT_INPUT_VIEW_KIND,
     TextInputEvent,
-    NestedState,
 )
+from moxi_demo import NestedState
 
 
 def main():

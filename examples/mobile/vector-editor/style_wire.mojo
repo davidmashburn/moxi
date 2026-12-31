@@ -1,7 +1,7 @@
 """A local appearance is a paint record with no object identity, plus a source frame."""
 from moxi.host_preferences import LIMIT, preference_checksum
 from moxi_vector.appearance import SavedStyle
-from moxi_vector.archive import _put, _put_float, _unsigned, _float
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
 from moxi_vector.visibility import InkBounds
 import paint_wire
 

@@ -127,7 +127,7 @@ def main():
  root=ROOT/'artifacts/demo-slideshows';revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
  results=json.loads((a.moxi/'results.json').read_text())
  assert results['runtime_source_sha256'] == runtime_source_hash(), 'Runtime inputs differ from the verified/captured build'
- scopes=['python/moxi','src/moxi_plot','src/moxi/scenarios.mojo','scripts/wave_c','tests/plot_specialized_c.mojo','tests/test_specialized_c.py','tests/fixtures/wave_c/cases.json','pixi.toml','pixi.lock','docs/dataviz-capabilities.tsv','docs/plot-specialized-wave-c.md']
+ scopes=['python/moxi','src/moxi_plot','src/moxi_demo/scenarios.mojo','scripts/wave_c','tests/plot_specialized_c.mojo','tests/test_specialized_c.py','tests/fixtures/wave_c/cases.json','pixi.toml','pixi.lock','docs/dataviz-capabilities.tsv','docs/plot-specialized-wave-c.md']
  files=sorted(p for name in scopes for p in ((ROOT/name).rglob('*') if (ROOT/name).is_dir() else [ROOT/name]) if p.is_file() and '__pycache__' not in p.parts)
  hashes={str(p.relative_to(ROOT)):digest(p) for p in files};source_hash=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
  dirty=subprocess.check_output(['git','status','--porcelain','--',*scopes],cwd=ROOT,text=True)

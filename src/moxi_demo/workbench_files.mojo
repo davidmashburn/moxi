@@ -2,7 +2,7 @@
 
 from moxi.local_files import write_text_checked
 
-from .workbench_data import WORKBENCH_MAX_CSV_BYTES
+from moxi_plot.numeric_table import WORKBENCH_MAX_CSV_BYTES
 
 
 def read_workbench_csv(path: String) raises -> String:

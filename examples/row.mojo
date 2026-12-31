@@ -1,6 +1,7 @@
 """Interactive row demo for reusable controls and horizontal layout."""
 
-from moxi import App, Rect, RowState, WindowConfig
+from moxi import App, Rect, WindowConfig
+from moxi_demo import RowState
 from moxi.desktop import DesktopRenderer, DesktopWindow
 
 

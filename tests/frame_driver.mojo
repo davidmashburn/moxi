@@ -9,7 +9,6 @@ from moxi import (
     App,
     ColumnView,
     Component,
-    CounterState,
     Event,
     FRAME_TICK_KIND,
     INVALIDATE_CONTENT,
@@ -26,6 +25,7 @@ from moxi import (
     WindowBackend,
     test_check,
 )
+from moxi_demo import CounterState
 from moxi.accessibility import AccessibilitySnapshot
 
 

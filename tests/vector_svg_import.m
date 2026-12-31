@@ -1,4 +1,4 @@
-#import "../native/ios/MoxiSVGImport.h"
+#import "../native/tests/MoxiSVGImport.h"
 #import <Foundation/Foundation.h>
 #include <assert.h>
 #include <math.h>

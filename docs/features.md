@@ -74,7 +74,8 @@ Components own state and produce lightweight views. `CounterState` is the
 reference component. `App` owns the current view and retained runtime:
 
 ```mojo
-from moxi import App, CounterState, Event, Rect
+from moxi import App, Event, Rect
+from moxi_demo import CounterState
 
 var app = App[CounterState](
     CounterState(),
@@ -141,10 +142,10 @@ backend can override `supports_incremental()`; `App.render()` then clears
 removed regions and submits only changed commands.
 
 `MacOSWindow.event_queue_depth()`, `dropped_event_count()`, and
-`command_overflow_count()` expose native backpressure and the current
-128-slot-per-kind draw limit. Core action/capability/task queues accept
-configurable capacities; the native arrays remain bounded and report overflow
-instead of treating dropped input or draw slots as silent success.
+`command_overflow_count()` expose native backpressure. AppKit grows per-kind
+draw tables from 1,024 to 4,096 slots per window. Ordered paint and custom
+primitives have separate limits. See [table storage and growth](canvas-table-storage-evidence.md).
+Core action, capability and task queues accept configurable capacities.
 
 For a standard loop, open a `WindowBackend` and call `app.run(window,
 renderer)`. Use `app.run_with_clipboard(window, renderer, clipboard)` when
@@ -291,9 +292,10 @@ clipboard commands.
 - A native macOS AppKit window and canvas renderer.
 - Optional incremental renderer dispatch for changed and removed regions.
 - Headless renderer/window backends for deterministic integration tests.
-- A backend-neutral scene/resource boundary plus a deterministic software
-  scene renderer for shape, gradient, line, path-bound, clipping, layer, and
-  transform contract tests.
+- A deterministic software renderer for shapes, gradients, lines, typed path
+  strokes, closed linear polygon fills, portable labels, clipping, layers and
+  transforms. Legacy string paths use their bounds. See the
+  [raster support table](API.md#scene-rendering).
 - A macOS Metal scene renderer with offscreen checksums, batched geometry,
   dynamic vertex-buffer growth, blending, rounded rectangles, gradients,
   nested clips, transform/layer state, embedded ASCII GPU glyphs, CoreText
@@ -378,7 +380,7 @@ The shared 10,000-row workload is available from
 `make_interaction_foundation_scenario()` and the repeatable benchmark is
 `pixi run interaction-benchmark`.
 
-`canonical_scenarios()` is the source-controlled registry for the seven
+`moxi_demo.canonical_scenarios()` is the source-controlled registry for the 19
 scenario descriptors and their demo, test, benchmark, and golden consumers;
 its deterministic `fixture_size` and `fixture_seed` fields also supply the
 default collection and plot data used by those consumers. The same module owns
@@ -429,6 +431,10 @@ its evidence is in [support-matrix.md](support-matrix.md).
   `pixi run host-check` checks the host artifacts. The Mojo workspace targets
   `osx-arm64` and `linux-64`. The [browser runtime experiment](browser-moxi-runtime.md)
   uses a separate compiler route for a bounded application.
+
+The [hosted applications](../examples/mobile/README.md) compile a shared
+Mojo entry point for UIKit, Mac Catalyst, Android ARM64 and browser Canvas.
+See the [support matrix](support-matrix.md) for the separate build commands.
 
 `pixi run ios-build` builds Spring Study for the arm64 iOS simulator at
 `output/ios-host-sim/MoxiHost.app`. `pixi run ios-build counter` builds Counter
@@ -788,7 +794,7 @@ scenarios and are covered by headless tests.
 
 The learning-oriented wxPython-style slice is in
 [../examples/wx_style.mojo](../examples/wx_style.mojo) and uses `WxStyleState`
-from [../src/moxi/wxstyle.mojo](../src/moxi/wxstyle.mojo). It keeps the
+from [../src/moxi_demo/wxstyle.mojo](../src/moxi_demo/wxstyle.mojo). It keeps the
 familiar `Frame -> Panel -> BoxSizer -> control` vocabulary while showing the
 actual Moxi lifecycle: build, route, stable action, capability authorization,
 update, rebuild, and render. It includes every currently shipped control kind,

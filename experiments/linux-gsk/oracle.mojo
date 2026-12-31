@@ -2,7 +2,7 @@
 from std.sys import argv
 from std.testing import assert_equal
 from moxi.geometry import Rect
-from moxi.layout_workbench_replay import layout_workbench_chart
+from moxi_demo.layout_workbench_replay import layout_workbench_chart
 from moxi.software import SoftwareSceneRenderer
 
 

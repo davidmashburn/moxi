@@ -1,5 +1,5 @@
 """Reorder the original selection deterministically within its layer."""
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.stacking import Depth, STACK_LIMIT
 from moxi_vector.studio import Studio
 

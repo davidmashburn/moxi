@@ -16,7 +16,7 @@ public final class CanvasActivity extends Activity {
     private static final int LIST=0, IMPORT=1, COPY=2, PLACE=3, MORE=1, DONE=2;
     private static final int OPEN=10, SAVE=11, INSERT_IMAGE=12;
     static final int IDLE=0, PENDING=1, SAVED=2, CANCELLED=3, FAILED=4;
-    private static final String SELECTED="selected", EXT=".journal";
+    private static final String SELECTED="selected";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private HostView view;
     private File directory, current;
@@ -34,29 +34,25 @@ public final class CanvasActivity extends Activity {
         prefs = getSharedPreferences("library",MODE_PRIVATE);
         try {
             output = File.createTempFile("export-", ".tmp", getCacheDir());
-            String name = prefs.getString(SELECTED,null);
-            File file = name == null ? null : new File(directory,name);
-            if (file == null || !file.isFile()) {
-                File[] files = drawings();
-                file = files.length == 0 ? fresh() : files[0];
-            }
-            select(file);
+            select(null);
         } catch (IOException e) { message("Cannot open local storage"); finish(); }
     }
-    private File[] drawings() {
-        File[] files = directory.listFiles((d,name) -> name.endsWith(EXT));
-        if (files == null) return new File[0];
-        Arrays.sort(files,Comparator.comparingLong(File::lastModified).reversed());
-        return files;
-    }
-    private File fresh() throws IOException {
-        return File.createTempFile("drawing-",EXT,directory);
+
+    // Called only when the portable app opens its library. Explicit picker
+    // choices take priority over automatic restoration on a new view.
+    String openLibrary(boolean restore, boolean create) throws IOException {
+        if (current == null) {
+            String name = restore ? prefs.getString(SELECTED,null) : null;
+            current = DrawingFiles.open(directory,name,restore,create);
+            if (current == null) return null;
+        }
+        prefs.edit().putString(SELECTED,current.getName()).apply();
+        return current.getPath();
     }
     private void select(File file) {
         if (view != null) view.close();
         current = file;
-        prefs.edit().putString(SELECTED,file.getName()).apply();
-        view = new HostView(this,file);
+        view = new HostView(this);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(view);
@@ -101,7 +97,9 @@ public final class CanvasActivity extends Activity {
         if (busy != null || isFinishing()) return;
         switch (action) {
             case LIST:
-                File[] files = drawings();
+                File[] files;
+                try { files = DrawingFiles.list(directory); }
+                catch (IOException e) { message("Cannot list drawings"); return; }
                 String[] labels = new String[files.length+1];
                 labels[0] = "New drawing";
                 for (int i=0;i<files.length;i++) {
@@ -112,7 +110,7 @@ public final class CanvasActivity extends Activity {
                 }
                 new AlertDialog.Builder(this).setTitle("Drawings").setItems(labels,(dialog,index) -> {
                     try {
-                        File next = index == 0 ? fresh() : files[index-1];
+                        File next = index == 0 ? DrawingFiles.fresh(directory) : files[index-1];
                         if (!next.equals(current)) select(next);
                     } catch (IOException e) { message("Cannot create drawing"); }
                 }).show();
@@ -145,7 +143,7 @@ public final class CanvasActivity extends Activity {
     private void publish(File stage,boolean ok) {
         resumeView();
         if (stage != null && ok && !isDestroyed() && !isFinishing()) {
-            File file = new File(directory,stage.getName().replace(".stage",EXT));
+            File file = new File(directory,stage.getName().replace(".stage",DrawingFiles.EXT));
             if (!file.exists() && stage.renameTo(file)) { select(file); return; }
         }
         if (stage != null) stage.delete();
@@ -183,7 +181,7 @@ public final class CanvasActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!place) { publish(result,valid); return; }
                     resumeView();
-                    boolean active = !isDestroyed() && !isFinishing() && owner.equals(current);
+                    boolean active = !isDestroyed() && !isFinishing() && Objects.equals(owner,current);
                     if (!view.placeImage(image,active) && active)
                         message("Cannot add image. Check PNG or JPEG format, size and drawing space.");
                 });
@@ -199,8 +197,8 @@ public final class CanvasActivity extends Activity {
             out.write(chunk,0,n);
         }
     }
-    void svgStatus(int result) {
-        if (result == SAVED) view.post(() -> offer("image/svg+xml","Drawing.svg"));
+    void svgStatus(int result,boolean editable) {
+        if (result == SAVED) view.post(() -> offer("image/svg+xml",editable ? "Drawing.ink.svg" : "Drawing.svg"));
         else status = result;
     }
     void savePng(Bitmap bitmap) {

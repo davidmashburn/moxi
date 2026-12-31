@@ -2,7 +2,8 @@
 import base
 import ink_wire
 import recovery
-from moxi_vector.archive import encode_mark, _put, _put_float, _append_mark
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float
+from moxi_vector.archive import encode_mark, append_mark_frame
 from moxi_vector.ink import InkVertex
 from moxi_vector.studio import Studio, Mark, LayerStyle, Placement, Translation
 from moxi_vector.bezier import BezierPath
@@ -104,7 +105,7 @@ def mixed() raises:
     _put(old,0,8)
     _put_float(old,0)
     _put_float(old,0)
-    _append_mark(old,source.marks[0])
+    append_mark_frame(old,source.marks[0])
     journal.apply(dest,old^)
     var writer = base.CopyCursor()
     writer.slot = 1

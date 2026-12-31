@@ -139,12 +139,16 @@ clicks behind keyboard events through synchronous pointer grabs. This test
 configuration also retains Alt+F4 for the clean-close check. It belongs only to
 the isolated session; keep the desktop user's configuration intact.
 
-GTK-simple Unicode preedit/commit is synthetic input. The separate real Japanese
-input-method run is recorded in [VM validation](vm-validation.md). Physical
-keyboard/trackpad use and Wayland remain unverified. An external AT-SPI client
-now checks the published hierarchy, roles, hints, state, Unicode text/caret/
-selection, focus, window-relative bounds and addressed activation. Spoken Orca
-navigation remains unverified. The separate macOS manual checks below remain open.
+GTK-simple Unicode preedit/commit is synthetic input.
+[VM validation](vm-validation.md) records a real Japanese input-method run.
+The [headless Wayland replay](../experiments/wayland-host/README.md) exercises
+virtual keyboard input, modal focus recovery and output resize in Sway.
+Physical keyboard and trackpad use remain unverified.
+
+On X11, an external AT-SPI client checks the published hierarchy, roles,
+hints, state, Unicode text, caret, selection, focus, window-relative bounds
+and addressed activation. Spoken Orca navigation remains unverified.
+The separate macOS manual checks below remain open.
 
 On the recorded Ubuntu guest, real IBus/Mozc conversion, selected-range commit,
 Escape cancellation and modal focus cancellation pass. Candidate text is visible

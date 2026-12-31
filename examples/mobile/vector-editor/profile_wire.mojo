@@ -1,6 +1,6 @@
 """One self-contained local profile. No coordinates or drawing references."""
 from moxi.host_preferences import LIMIT, preference_checksum
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.widths import WidthStamp
 from moxi_vector.profile_fit import MAX_KNOTS, UNIT, code, compact
 

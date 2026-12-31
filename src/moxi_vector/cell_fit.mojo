@@ -1,7 +1,7 @@
 """Refine approximate chords near other strokes before tracing cells."""
 from .bezier import BezierKind, BezierPath, BezierSegment, _distance, _flatness, _guard, _halves, _subdivide, _extreme
 from .cells import Boundaries, SEGMENTS
-from .fill import _on_segment
+from .predicates import point_on_segment
 from .ink import InkVertex
 from .polygon import _same
 
@@ -24,7 +24,7 @@ def _near(p: InkVertex, chord: Chord, margin: Float64) -> Bool:
         return False
     if _same(p,a) or _same(p,b):
         return False
-    if not chord.error and _on_segment(a.x,a.y,b.x,b.y,p.x,p.y):
+    if not chord.error and point_on_segment(a.x,a.y,b.x,b.y,p.x,p.y):
         return False
     return _distance(p,a,b) <= margin
 
@@ -36,8 +36,8 @@ def _covers(line: Chord, arc: Chord) -> Bool:
         return False
     var a = line.s.p0
     var b = line.s.p3
-    return (_on_segment(a.x,a.y,b.x,b.y,arc.s.p0.x,arc.s.p0.y)
-            and _on_segment(a.x,a.y,b.x,b.y,arc.s.p3.x,arc.s.p3.y))
+    return (point_on_segment(a.x,a.y,b.x,b.y,arc.s.p0.x,arc.s.p0.y)
+            and point_on_segment(a.x,a.y,b.x,b.y,arc.s.p3.x,arc.s.p3.y))
 
 
 def _uncertain(a: Chord, b: Chord) -> Bool:

@@ -5,7 +5,6 @@ from moxi import (
     ALIGN_CENTER,
     ALIGN_END,
     ALIGN_START,
-    AlignmentState,
     App,
     ButtonControl,
     ColumnView,
@@ -18,6 +17,7 @@ from moxi import (
     Rect,
     make_row,
 )
+from moxi_demo import AlignmentState
 
 
 def main():

@@ -1,5 +1,5 @@
 from std.testing import assert_true, assert_equal, assert_almost_equal
-from moxi.layout_workbench import LayoutWorkbench
+from moxi_demo.layout_workbench import LayoutWorkbench
 from moxi.geometry import Size, Point
 from moxi.event import Event, TextInputEvent, CompositionEvent
 from moxi.accessibility import ROLE_DIALOG, ROLE_MENU

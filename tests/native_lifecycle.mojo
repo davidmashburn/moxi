@@ -1,7 +1,7 @@
 """Real Moxi frames, native AX edits/actions, sheets and AppKit drag callbacks."""
 from std.ffi import external_call
 from moxi.native_instance import MacOSWindowInstance
-from moxi.lifecycle_workbench import LifecycleWorkbench, NEXT_ID, REOPEN_ID, ROW_ID_BASE, DIALOG_RESULT_ID, DEEP_OFFSET
+from moxi_demo.lifecycle_workbench import LifecycleWorkbench, NEXT_ID, REOPEN_ID, ROW_ID_BASE, DIALOG_RESULT_ID, DEEP_OFFSET
 from moxi.window import WindowConfig
 from moxi.event import NONE_KIND
 

@@ -10,11 +10,11 @@ from moxi import (
     SoftwareSceneRenderer,
     SvgSceneRenderer,
     Transform,
-    canonical_canvas_scene_fixtures,
     test_check,
 )
+from moxi_demo.scenarios import canonical_canvas_scene_fixtures
 from moxi.scene import *
-from moxi_plot.fixtures import make_canvas_scene
+from moxi_demo.plot_fixtures import make_canvas_scene
 
 
 def color(c: Color) -> String:

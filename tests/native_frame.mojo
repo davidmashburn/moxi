@@ -4,7 +4,7 @@ from moxi import test_check, Size
 from moxi.backend import BACKEND_MACOS_APPKIT, BACKEND_LINUX
 from moxi.frame import SurfaceMetrics, FramePacket
 from moxi.native_frame import NativeFrameRenderer
-from moxi.layout_workbench import LayoutWorkbench
+from moxi_demo.layout_workbench import LayoutWorkbench
 
 
 def rejected[kind: Int](mut renderer: NativeFrameRenderer[kind], packet: FramePacket) raises -> Bool:

@@ -12,7 +12,7 @@ from std.collections import List
 
 
 from moxi.accessibility import ACTION_COLLAPSE, ACTION_EXPAND, ACTION_PRESS
-from moxi.alignment import AlignmentState
+from .alignment import AlignmentState
 from moxi.authoring import HandlerHost
 from moxi.tasks import RequestScheduler
 from .authoring_examples.counter import Counter
@@ -22,7 +22,7 @@ from .authoring_examples.shared import Desk
 from .authoring_examples.workspace import Workspace
 from moxi_demo.capability_walkthrough import CapabilityWalkthroughState
 from moxi.component import Component, ComponentSlot
-from moxi.composed import ComposedState
+from .composed import ComposedState
 from moxi.controls_collection import ComboBoxControl
 from moxi.controls_basic import ButtonControl, LabelControl
 from moxi.controls_text import TextInputControl, TextInputState
@@ -55,10 +55,10 @@ from .interaction_showcase import (
     InteractionShowcaseState,
 )
 from moxi.layout import ALIGN_START, ALIGN_STRETCH, JUSTIFY_START, ROW_AXIS
-from moxi.live_script import LIVE_SCRIPT_CANVAS_ID, LiveScriptState
-from moxi.nested import NestedState
+from .live_script import LIVE_SCRIPT_CANVAS_ID, LiveScriptState
+from .nested import NestedState
 from moxi.paint import CANVAS_KIND, PaintCommand
-from moxi.row import RowState
+from .row import RowState
 from .theme_showcase import ThemeShowcaseState
 from moxi.style import (
     Color,
@@ -70,9 +70,9 @@ from moxi.style import (
 from moxi.column_view import ColumnView
 from moxi.palette import light_tokens
 from moxi.tokens import dark_tokens
-from moxi.wrapped import WrappedTextState
+from .wrapped import WrappedTextState
 from .not_implemented_demo import NotImplementedDemo
-from moxi.wxstyle import WxStyleState, wx_preview_height
+from .wxstyle import WxStyleState, wx_preview_height
 from .showcase import SHOWCASE_CANVAS_ID, SHOWCASE_HELLO_WINDOW, ShowcaseState
 from moxi.scene import Scene
 from .demo_entry import DemoCatalog, DemoEntry
@@ -1554,37 +1554,18 @@ struct DemoBrowserState(Component):
                 return self.live_script.route(event, view)
 
         if event.target == DEMO_SEARCH_ID:
-            if event.kind == COMPOSITION_UPDATE_KIND:
-                self.search.set_composition(
-                    event.text,
-                    event.selection_start,
-                    event.selection_end,
-                )
-                return True
-            if event.kind == COMPOSITION_END_KIND:
-                if not self.search.has_composition():
-                    return False
-                self.search.clear_composition()
-                return True
+            if event.kind == COMPOSITION_UPDATE_KIND or event.kind == COMPOSITION_END_KIND:
+                return self.search.handle_edit_event(event)
             if event.kind == TEXT_INPUT_KIND:
-                if event.replacement_start >= 0 and event.replacement_end >= 0:
-                    var changed = self.search.replace_text_range(
-                        event.text,
-                        event.replacement_start,
-                        event.replacement_end,
-                    )
-                    if changed:
-                        self._refresh_search_results()
-                    return changed
-                var inserted = self.search.insert_text(event.text)
-                if inserted:
+                var changed = self.search.handle_edit_event(event)
+                if changed:
                     self._refresh_search_results()
-                return inserted
+                return changed
             if event.kind == KEY_DOWN_KIND:
                 if event.key == KEY_ESCAPE and not self.search.has_composition():
                     return self.clear_search()
                 var previous = self.search.text
-                var handled = self.search.handle_key(event.key, event.modifiers)
+                var handled = self.search.handle_edit_event(event)
                 if previous != self.search.text:
                     self._refresh_search_results()
                 return handled

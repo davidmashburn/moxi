@@ -1,5 +1,5 @@
 """Record the chosen endpoint pair so replay never needs to break distance ties."""
-from moxi_vector.archive import _put, _unsigned
+from moxi_vector.wire import append_unsigned as _put, read_unsigned as _unsigned
 from moxi_vector.studio import Studio
 
 comptime RECORD = UInt8(21)

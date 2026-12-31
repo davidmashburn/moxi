@@ -164,11 +164,6 @@ void moxi_host_svg_finish(int32_t result) {
         svg_cancelled++;
     }
 }
-int32_t moxi_host_svg_parse(intptr_t context, void *stage, MoxiSvgPage page, MoxiSvgPath add) {
-    (void)context; (void)stage; (void)page; (void)add;
-    assert(0 && "Ink should use the shared SVG reader");
-    return 0;
-}
 static intptr_t import_cursor;
 static int32_t import_request = -1;
 void moxi_host_drawings(int32_t importing) { import_request = importing; }
@@ -876,6 +871,15 @@ static void near(float a, float b) { assert(fabsf(a-b) < 0.0001f); }
 
 int main(void) {
     moxi_app_reset();
+#if MOXI_TEST_COUNTER
+    uint8_t prefix[] = "<svg>";
+    assert(moxi_app_import_kind(prefix, sizeof prefix - 1, 500) == MOXI_IMPORT_REJECT);
+    assert(!moxi_app_import_drawing(42) && !moxi_app_import_paths(42));
+    assert(!moxi_app_import_image(42) && !moxi_app_image_budget());
+    assert(!moxi_app_prepare_image(42, 1024) && !moxi_app_finish_image(0, 1));
+    assert(moxi_app_drawing_copy(42, 1) == MOXI_COPY_FAILED);
+    assert(moxi_app_drawing_copy_slice(42, 1) == MOXI_COPY_FAILED);
+#endif
 #if MOXI_TEST_VECTOR_EDITOR
     assert(!frame(0) && controls == 15 && !ink_points);
     assert(!(ink_keys & (moxi_ink_command_mask(MOXI_INK_COMMAND_UNDO) |

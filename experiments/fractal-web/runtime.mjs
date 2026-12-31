@@ -1,13 +1,13 @@
-import {compilerImports} from "../shared/compiler-imports.mjs";
-import {widgetImport} from "../shared/widget-import.mjs";
-import { createMemory64Allocator, supportsMemory64 } from "../shared/memory64.mjs";
+import {compilerImports} from "../../native/hosts/web-shared/compiler-imports.mjs";
+import {widgetImport} from "../../native/hosts/web-shared/widget-import.mjs";
+import { createMemory64Allocator, supportsMemory64 } from "../../native/hosts/web-shared/memory64.mjs";
 export { supportsMemory64 };
 /** Experimental memory64 host for Mojo's actual FractalState + RGBA raster. */
 export const Limits = Object.freeze({ memory: 64 * 1024 * 1024, instances: 8 });
 export const Status = Object.freeze({ ok: 0, invalidHandle: -1, invalidInput: -2 });
 export const EventKind = Object.freeze({ down: 1, up: 5, move: 6, frame: 10, cancel: 19 });
 export const RuntimeState = Object.freeze({ ready: "ready", failed: "failed", disposed: "disposed" });
-export {DiagnosticImports} from "../shared/compiler-imports.mjs";
+export {DiagnosticImports} from "../../native/hosts/web-shared/compiler-imports.mjs";
 
 // moxi_inspect field numbers are the wire contract with browser.mojo.
 const Field = Object.freeze({

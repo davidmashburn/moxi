@@ -13,7 +13,7 @@ from moxi_plot import (
     PlotSpec,
     plot_from_spec,
 )
-from moxi_plot.fixtures import make_plot_data_fixture
+from moxi_demo.plot_fixtures import make_plot_data_fixture
 
 
 def main() raises:

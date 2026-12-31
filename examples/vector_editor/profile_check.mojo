@@ -1,7 +1,7 @@
 """Local width profiles must be bounded, portable and independent of artwork."""
 from std.time import perf_counter_ns
 from moxi.host_preferences import preference_checksum
-from moxi_vector.archive import _put
+from moxi_vector.wire import append_unsigned as _put
 from moxi_vector.ink import InkVertex
 from moxi_vector.widths import WidthStamp, WIDTH_LIMIT
 from moxi_vector.profile_fit import MAX_KNOTS, TOLERANCE

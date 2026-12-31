@@ -12,7 +12,7 @@ from moxi.controls_basic import ButtonControl
 from moxi.event import Event
 from moxi.hosted_component import HostedSceneState
 from moxi_plot import PlotView, plot_from_spec
-from moxi_plot.fixtures import make_plot_data_fixture
+from .plot_fixtures import make_plot_data_fixture
 from moxi_plot.plot_data import PlotDataTable
 
 from moxi import SvgSceneRenderer

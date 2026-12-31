@@ -1,5 +1,5 @@
 """One-axis absolute positions. Replay is independent of sorting and page size."""
-from moxi_vector.archive import _put, _put_float, _float, _unsigned
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_float64 as _float, read_unsigned as _unsigned
 from moxi_vector.arrange import MAX_ARRANGE
 from moxi_vector.studio import Studio, AxisPlacement
 

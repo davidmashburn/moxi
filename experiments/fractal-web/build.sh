@@ -13,14 +13,14 @@ lld_path="$(dirname "$manifest")/.pixi/envs/default/bin/lld"
 grep -q 'Mojo 1.1.0 (8189361e)' "$here/dist/toolchain.txt" || { echo 'Unvalidated Mojo compiler'; exit 2; }
 grep -q 'Apple clang version 21.0.0 (clang-2100.3.34.2)' "$here/dist/toolchain.txt" || { echo 'Unvalidated Clang compiler'; exit 2; }
 grep -q '^LLD 24.0.0$' "$here/dist/toolchain.txt" || { echo 'Unvalidated Wasm linker'; exit 2; }
-mojo build "$here/browser.mojo" -I "$repo/src" -I "$repo/benchmarks" -I "$repo/experiments/shared" --emit llvm -o "$here/dist/fractal.ll"
+mojo build "$here/browser.mojo" -I "$repo/src" -I "$repo/benchmarks" -I "$repo/native/hosts/web-shared" --emit llvm -o "$here/dist/fractal.ll"
 variant=fractal
 case "${1:-}" in
     '') ;;
     --host-math) variant=fractal.host-math ;;
     *) echo "Usage: $0 [--host-math]" >&2; exit 2 ;;
 esac
-python3 "$here/../browser-moxi/retarget.py" "$here/dist/fractal.ll" "$@"
+python3 "$repo/native/hosts/web-shared/retarget.py" "$here/dist/fractal.ll" "$@"
 clang -target wasm64-unknown-unknown -Wno-override-module -c -O2 "$here/dist/fractal.portable.ll" -o "$here/dist/fractal.o"
 exports=(create destroy preset preset_count preset_name fixture depth flags reset advance event inspect pixels text widgets widget_event paint)
 symbols=()

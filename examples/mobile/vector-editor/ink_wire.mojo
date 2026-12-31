@@ -5,7 +5,7 @@ Each vertex carries x, y and width in that order. A flat nib writes width
 only on the first vertex. Full-precision columns retain their Float64 bits.
 """
 from std.memory import bitcast
-from moxi_vector.archive import _put, _put_float, _unsigned, _float
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
 from moxi_vector.ink import InkVertex
 from moxi_vector.fill import fill_valid
 from moxi_vector.studio import Mark, MAX_LAYERS

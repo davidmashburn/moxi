@@ -2,7 +2,8 @@
 
 from moxi import test_check
 from moxi import ComponentSlot
-from moxi import App, ClickEvent, ColumnView, Component, CounterState, Point, Rect
+from moxi import App, ClickEvent, ColumnView, Component, Point, Rect
+from moxi_demo import CounterState
 from moxi import ActionEvent, Event, History, SessionState, session_decode, session_encode
 
 

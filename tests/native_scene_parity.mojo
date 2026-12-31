@@ -8,9 +8,9 @@ from moxi import (
     Scene,
     SceneTextStyle,
     SoftwareSceneRenderer,
-    canonical_text_coretext_fixture,
     test_check,
 )
+from moxi_demo.scenarios import canonical_text_coretext_fixture
 
 
 def main() raises:

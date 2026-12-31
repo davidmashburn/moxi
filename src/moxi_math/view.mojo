@@ -1,5 +1,6 @@
-"""Native math editor component and shared presentation. No backend dependency."""
-from std.ffi import external_call
+"""Math editor component and shared scene presentation."""
+from . import presentation_backend as presentation
+from .presentation_backend import scene_item as _item
 from moxi.host_capabilities import HAS_MATH_TYPESETTING
 from moxi import ColumnView, Rect
 from moxi.component import Component
@@ -286,7 +287,7 @@ struct MathEditor(Component):
                 if not self.state.text_mode:
                     self._editor_command(MathCommand.TEXT)
                 if self.state.document.nodes[self.state.document.root].kind!=MathKind.HOLE:
-                    external_call["moxi_math_source_click",NoneType](event.position.x,event.position.y)
+                    presentation.source_click(event.position.x, event.position.y)
                 self.state.focused=True
                 return True
             if self.state.text_mode and event.target==MATH_SOURCE:
@@ -351,7 +352,7 @@ struct MathEditor(Component):
                     # Ranges refer to the published leaf, independent of a FIFO
                     # selection change within it. Implicit typing still belongs
                     # at the caret reached by the preceding FIFO events.
-                    external_call["moxi_math_discard_addressed_input", NoneType]()
+                    presentation.discard_addressed_input()
                 return handled
             return self._route(event)
         except e:
@@ -374,17 +375,11 @@ struct MathEditor(Component):
     def withdraw_math_input(mut self):
         """Retire 2D preedit before a different owner can reuse this snapshot."""
         self.state.composition = ""
-        var empty = String("")
-        external_call["moxi_math_input_state", NoneType](
-            empty.as_c_string_span().ptr(), Int32(0), Int32(0), Int32(0),
-            Float32(0), Float32(0), Float32(0), Float32(0),
-        )
+        presentation.publish_input("", 0, 0, False, Rect(0, 0, 0, 0))
 
     def sync_source_selection(mut self):
         if self.state.text_mode and self.state.focused:
-            var source=self.state.source.text.as_c_string_span()
-            var start=Int(external_call["moxi_math_source_endpoint",Int32](source.ptr(),Int32(0)))
-            var end=Int(external_call["moxi_math_source_endpoint",Int32](source.ptr(),Int32(1)))
+            var start, end = presentation.source_selection(self.state.source.text)
             if start>=0 and end>=start and (start!=self.state.source.selection_start() or end!=self.state.source.selection_end()):
                 self.state.source.anchor=start if start!=end else -1
                 self.state.source.cursor=end
@@ -497,26 +492,18 @@ struct MathEditor(Component):
                 return True
             if event.key==99 or event.key==120:
                 var text=self.state.copy_text()
-                var ptr=text.as_c_string_span()
-                var fragment=String(FRAGMENT_PREFIX, self.state.copy_fragment_text())
-                var format = String(FRAGMENT_TYPE)
-                var fragment_ptr=fragment.as_c_string_span()
-                external_call["moxi_math_clipboard", NoneType](ptr.ptr(),format.as_c_string_span().ptr(),fragment_ptr.ptr())
+                var fragment = String(FRAGMENT_PREFIX, self.state.copy_fragment_text())
+                presentation.copy_fragment(text, FRAGMENT_TYPE, fragment)
                 if event.key==120:
                     if not self.state.has_range_selection():
                         self.state.select(self.state.target())
                     self.state.delete()
                 return True
             if event.key==118:
-                var format = String(FRAGMENT_TYPE)
-                var prefix = String(FRAGMENT_PREFIX)
-                var count=Int(external_call["moxi_math_paste_begin",Int32](format.as_c_string_span().ptr(),prefix.as_c_string_span().ptr(),Int32(MAX_PASTE_BYTES)))
-                if count<0:
+                var payload = presentation.read_clipboard(FRAGMENT_TYPE, FRAGMENT_PREFIX, MAX_PASTE_BYTES)
+                if not payload:
                     raise Error("Clipboard exceeds the 1 MiB math text limit")
-                var text=String("")
-                for i in range(count):
-                    text+=chr(Int(external_call["moxi_math_paste_codepoint",Int32](Int32(i))))
-                self.state.paste(text)
+                self.state.paste(payload.value())
                 return True
         if event.key==KEY_BACKSPACE or event.key==KEY_DELETE:
             self.delete_hold.delete(self.state,event.key,event.key_repeat)
@@ -550,13 +537,16 @@ struct MathEditor(Component):
         self.last_caret_offset=self.state.caret.offset
         self.last_revision=self.state.document.revision
         self.scroll_x=max(Float32(0),min(self.scroll_x,max(Float32(0),self.layout.snapshot.width*self.zoom-self.viewport.width+40)))
+    def publish_keymap(self):
+        presentation.begin_keymap()
+        for key in String("acvx").codepoints():
+            presentation.bind_key(ord(String(key)), MOD_COMMAND)
+        for binding in self.keymap.bindings:
+            presentation.bind_key(binding.key, binding.modifiers)
+
     def begin_presentation(self):
         """Draw the editor before any read-only notation sharing its native scene."""
-        external_call["moxi_math_keymap_begin",NoneType]()
-        for key in String("acvx").codepoints():
-            external_call["moxi_math_keymap_add", NoneType](Int32(ord(String(key))), Int32(MOD_COMMAND))
-        for binding in self.keymap.bindings:
-            external_call["moxi_math_keymap_add",NoneType](Int32(binding.key),Int32(binding.modifiers))
+        self.publish_keymap()
         begin_math_scene(
             self.viewport,
             self.zoom,
@@ -572,9 +562,6 @@ struct MathEditor(Component):
     def present(self):
         self.begin_presentation()
         self.end_presentation()
-
-def _item(kind: Int, glyph: Int, x: Float32, y: Float32, width: Float32, height: Float32, tone: Int = 0):
-    external_call["moxi_math_scene_item",NoneType](Int32(kind),Int32(glyph),x,y,width,height,Int32(tone))
 
 def prescript_base(snapshot: MathSnapshot, caret: MathPosition) -> Int:
     """Find the owner of the nearest enclosing left script."""
@@ -608,23 +595,24 @@ def begin_math_scene(
         oy = viewport.y + max(
             Float32(0.0), (viewport.height - content_height * zoom) / 2.0,
         )
-    external_call["moxi_math_scene_begin", NoneType](
-        viewport.x, viewport.y, viewport.width, viewport.height, ox, oy, zoom,
-    )
+    presentation.begin_scene(viewport, ox, oy, zoom)
+
 
 def _publish_math_input(snapshot: MathSnapshot, state: MathEditorState):
     var caret=snapshot.caret(state.caret)
     var node=state.document.nodes[state.index()]
     var token=node.kind==MathKind.TOKEN or node.kind==MathKind.ERROR
     var leaf=node.text if token else String("")
-    var leaf_ptr=leaf.as_c_string_span()
-    external_call["moxi_math_input_state",NoneType](leaf_ptr.ptr(),Int32(state.selection_start() if token else 0),Int32(state.selection_end() if token else 0),Int32(state.focused and not state.text_mode),caret.x,caret.y,caret.width,caret.height)
+    presentation.publish_input(
+        leaf, state.selection_start() if token else 0, state.selection_end() if token else 0,
+        state.focused and not state.text_mode, caret,
+    )
 
 
 def end_math_scene(snapshot: MathSnapshot, state: MathEditorState):
     _publish_math_input(snapshot, state)
-    external_call["moxi_math_scene_end",NoneType]()
-    external_call["moxi_math_track_source_selection",NoneType](Int32(state.focused and state.text_mode))
+    presentation.end_scene(state.focused and state.text_mode)
+
 
 def _emit_readonly_math_items(snapshot: MathSnapshot):
     """Glyphs and rules for the active scene region (no extra scene_region push)."""
@@ -637,16 +625,15 @@ def _emit_readonly_math_items(snapshot: MathSnapshot):
 def draw_math_readonly(snapshot: MathSnapshot, viewport: Rect, zoom: Float32, scroll_x: Float32, a11y_label: String, a11y_value: String):
     if viewport.width <= 0 or viewport.height <= 0:
         return
-    external_call["moxi_math_scene_region",NoneType](viewport.x,viewport.y,viewport.width,viewport.height,viewport.x+max(Float32(0),(viewport.width-snapshot.width*zoom)/2)-scroll_x,viewport.y+max(Float32(0),(viewport.height-snapshot.height*zoom)/2),zoom,Int32(0))
+    var ox = viewport.x + max(Float32(0), (viewport.width - snapshot.width * zoom) / 2) - scroll_x
+    var oy = viewport.y + max(Float32(0), (viewport.height - snapshot.height * zoom) / 2)
+    presentation.add_region(viewport, ox, oy, zoom, False)
     _emit_readonly_math_items(snapshot)
     var summary=a11y_value if a11y_value != "" else a11y_label
-    var label_copy = a11y_label
-    var summary_copy = summary
-    var label_ptr=label_copy.as_c_string_span()
-    var value_ptr=summary_copy.as_c_string_span()
     var width=max(Float32(1), snapshot.width)
     var height=max(Float32(1), snapshot.height if snapshot.height > 0 else Float32(24))
-    external_call["moxi_math_semantic",NoneType](label_ptr.ptr(),value_ptr.ptr(),Float32(0),Float32(0),width,height)
+    presentation.semantic(a11y_label, summary, Rect(0, 0, width, height))
+
 
 def draw_math_content(snapshot: MathSnapshot, state: MathEditorState):
     if state.focused and not state.text_mode and len(snapshot.prescript_bases)>0:
@@ -673,9 +660,7 @@ def draw_math_content(snapshot: MathSnapshot, state: MathEditorState):
             label+=" · focused"
         if region.id==state.selected:
             label+=" · selected"
-        var label_ptr=label.as_c_string_span()
-        var value_ptr=value.as_c_string_span()
-        external_call["moxi_math_semantic",NoneType](label_ptr.ptr(),value_ptr.ptr(),region.bounds.x,region.bounds.y,region.bounds.width,region.bounds.height)
+        presentation.semantic(label, value, region.bounds)
     for glyph in snapshot.glyphs:
         _item(0,glyph.id,glyph.x,glyph.y,0,glyph.size,2 if glyph.id==0 else 0)
     for rule in snapshot.rules:
@@ -686,10 +671,9 @@ def draw_math_content(snapshot: MathSnapshot, state: MathEditorState):
     if state.drag_target>=0:
         var target=snapshot.bounds(state.drag_target)
         _item(2,0,target.x-2,target.y-2,target.width+4,target.height+4,3)
-    var text=state.composition
-    var ptr=text.as_c_string_span()
-    var caret=snapshot.caret(state.caret)
-    external_call["moxi_math_composition",NoneType](ptr.ptr(),caret.x,caret.y)
+    var caret = snapshot.caret(state.caret)
+    presentation.composition(state.composition, caret.x, caret.y)
+
 
 def draw_math(snapshot: MathSnapshot, state: MathEditorState, viewport: Rect, zoom: Float32 = 1, scroll_x: Float32 = 0):
     begin_math_scene(viewport, zoom, scroll_x)
@@ -724,16 +708,7 @@ def replay_hosted_math_canvas(
                 label += " · focused"
             if region.id == state.selected:
                 label += " · selected"
-            var label_ptr = label.as_c_string_span()
-            var value_ptr = value.as_c_string_span()
-            external_call["moxi_math_semantic", NoneType](
-                label_ptr.ptr(),
-                value_ptr.ptr(),
-                region.bounds.x,
-                region.bounds.y,
-                region.bounds.width,
-                region.bounds.height,
-            )
+            presentation.semantic(label, value, region.bounds)
     _emit_readonly_math_items(snapshot)
     if state.focused and not state.text_mode and (
         state.selected < 0 or state.has_range_selection()

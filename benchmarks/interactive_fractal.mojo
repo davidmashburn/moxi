@@ -14,9 +14,8 @@ from moxi import (
     MacOSMetalCanvasPainter,
     Point,
     Rect,
-    SCENARIO_FRACTAL,
-    canonical_scenarios,
 )
+from moxi_demo.scenarios import SCENARIO_FRACTAL, canonical_scenarios
 from moxi_fractal import (
     canonical_fractal_cases,
     FRACTAL_CANVAS_HEIGHT,

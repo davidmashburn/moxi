@@ -25,9 +25,9 @@ const sha256 = data => createHash('sha256').update(data).digest('hex');
 const nativeCheck = JSON.parse(await readFile(path.join(here,'dist/check.json'),'utf8'));
 const exportedRevision = process.env.MOXI_SOURCE_REVISION;
 if (exportedRevision) assert.match(exportedRevision,/^[0-9a-f]{40}$/,'Exported source revision must be a full commit SHA');
-const sourceInputs = ['browser.mojo','support.mojo','fdg/adapter.mojo','fdg/exports.mojo','fdg/input.mjs','moxi-browser.mjs','runtime.mjs','demo.mjs','index.html','retarget.py','build.sh',
+const sourceInputs = ['browser.mojo','support.mojo','fdg/adapter.mojo','fdg/exports.mojo','fdg/input.mjs','moxi-browser.mjs','runtime.mjs','demo.mjs','index.html','../../native/hosts/web-shared/retarget.py','build.sh',
   'native.mojo','verify.mjs','check.mjs','runtime-check.mjs','test_retarget.py','target.mojo','serve.py',
-  '../shared/memory64.mjs','../shared/demo.css','../../native/hosts/moxi_web_host.mjs','engine-check.mjs'];
+  '../../native/hosts/web-shared/memory64.mjs','../shared/demo.css','../../native/hosts/moxi_web_host.mjs','engine-check.mjs'];
 const sourceHashes = Object.fromEntries(await Promise.all(sourceInputs.map(async name =>
   [name,sha256(await readFile(path.join(here,name)))])));
 const result = {engine, capturedAt:new Date().toISOString(), origin:origin.href,
@@ -196,7 +196,7 @@ try {
   result.userAgent=await page.evaluate(()=>navigator.userAgent);
   result.memory64=await page.evaluate(async()=> (await import('./runtime.mjs')).supportsMemory64());
   // Match the served artifact/modules to this checkout, including the shared host.
-  for (const name of ['dist/browser.wasm','runtime.mjs','moxi-browser.mjs','fdg/input.mjs','demo.mjs','verify.mjs','../shared/memory64.mjs','../../native/hosts/moxi_web_host.mjs']) {
+  for (const name of ['dist/browser.wasm','runtime.mjs','moxi-browser.mjs','fdg/input.mjs','demo.mjs','verify.mjs','../../native/hosts/web-shared/memory64.mjs','../../native/hosts/moxi_web_host.mjs']) {
     const response=await context.request.get(new URL(name,origin).href);assert.equal(response.status(),200);
     assert.equal(sha256(await response.body()),sha256(await readFile(path.join(here,name))),`served ${name} differs`);
   }

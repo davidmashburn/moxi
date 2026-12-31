@@ -24,7 +24,7 @@ from moxi_plot import (
     SCALE_TEMPORAL,
     TYPE_NOMINAL,
 )
-from moxi_plot.fixtures import make_plot_data_fixture, make_plot_scenario
+from .plot_fixtures import make_plot_data_fixture, make_plot_scenario
 from moxi.scene import Scene
 from moxi.style import (
     Color,

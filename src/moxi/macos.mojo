@@ -1,6 +1,9 @@
 """Native macOS specializations and AppKit development services."""
 
 from std.ffi import external_call
+from std.tempfile import TemporaryDirectory
+from .local_files import write_text_checked
+from .desktop_capabilities import HAS_DESKTOP_DEVELOPMENT
 from .backend import BACKEND_MACOS_APPKIT
 from .native_clipboard import NativeClipboard
 from .geometry import Rect
@@ -38,6 +41,7 @@ struct MacOSFileWatcher:
     var last_mtime: Int64
 
     def __init__(out self):
+        comptime assert HAS_DESKTOP_DEVELOPMENT, "Selected host does not provide HAS_DESKTOP_DEVELOPMENT"
         self.path = ""
         self.last_mtime = -1
 
@@ -70,6 +74,37 @@ struct MacOSFileWatcher:
         self.last_mtime = -1
 
 
+def _live_module_source(source: String) -> String:
+    """Adapt a scene function for the loader, preserving explicit ABI modules."""
+    var text = source
+    # Ignore commented signatures when selecting a top-level entry point.
+    var scene = source.startswith("def live_scene(") or "\ndef live_scene(" in source
+    var frame = source.startswith("def moxi_live_frame(") or "\ndef moxi_live_frame(" in source
+    if scene and not frame:
+        text += '''
+from moxi.desktop import DesktopCanvasSceneRenderer
+
+@export
+def moxi_live_frame(
+    x: Float32,
+    y: Float32,
+    width: Float32,
+    height: Float32,
+) abi("C") -> Int32:
+    """Render one edited component scene into the host-owned canvas."""
+    var bounds = Rect(x, y, width, height)
+    var scene = live_scene(bounds)
+    var renderer = DesktopCanvasSceneRenderer()
+    renderer.set_clip(bounds)
+    try:
+        renderer.render_scene(scene)
+    except:
+        return -1
+    return Int32(scene.count())
+'''
+    return text^
+
+
 struct MacOSLiveScript:
     """Build, load, and invoke Moxi's small development C ABI."""
 
@@ -77,36 +112,37 @@ struct MacOSLiveScript:
     var build_revision: Int
 
     def __init__(out self):
+        comptime assert HAS_DESKTOP_DEVELOPMENT, "Selected host does not provide HAS_DESKTOP_DEVELOPMENT"
         self.loaded = False
         self.build_revision = 0
 
     def reload(mut self, source: String, mtime: Int64) -> Bool:
         """Compile a source module and atomically swap its exported frame."""
         self.build_revision += 1
-        var output = String(
-            "/tmp/moxi-live-",
-            self.build_revision,
-            "-",
-            mtime,
-            ".dylib",
-        )
-        var source_copy = source
-        var output_copy = output
-        var c_source = source_copy.as_c_string_span()
-        var c_output = output_copy.as_c_string_span()
-        var built = external_call["moxi_dev_build_live_script", Int32](
-            c_source.ptr(),
-            c_output.ptr(),
-        )
-        if built == 0:
-            return False
-        var loaded = external_call["moxi_dev_load_live_script", Int32](
-            c_output.ptr()
-        )
-        if loaded == 0:
-            return False
-        self.loaded = True
-        return True
+        try:
+            with TemporaryDirectory() as root:
+                var module = source
+                with open(source, "r") as file:
+                    var text = file.read()
+                    var wrapped = _live_module_source(text)
+                    if wrapped != text:
+                        module = root + "/live.mojo"
+                        write_text_checked(module, wrapped)
+                var output = String(root, "/frame-", self.build_revision, "-", mtime, ".dylib")
+                var c_source = module.as_c_string_span()
+                var c_output = output.as_c_string_span()
+                if not external_call["moxi_dev_build_live_script", Int32](
+                    c_source.ptr(), c_output.ptr()
+                ):
+                    return False
+                # dlopen retains the image after the scratch directory closes.
+                if not external_call["moxi_dev_load_live_script", Int32](c_output.ptr()):
+                    return False
+                self.loaded = True
+                return True
+        except:
+            pass
+        return False
 
     def render(mut self, bounds: Rect) -> Bool:
         """Render the currently loaded module into its component canvas."""
@@ -144,35 +180,14 @@ struct MacOSLiveEditor:
     var handle: UInt64
 
     def __init__(out self):
+        comptime assert HAS_DESKTOP_DEVELOPMENT, "Selected host does not provide HAS_DESKTOP_DEVELOPMENT"
         self.handle = external_call["moxi_dev_editor_create", UInt64]()
 
     def __deinit__(deinit self):
         external_call["moxi_dev_editor_destroy", NoneType](self.handle)
 
     def start(mut self, source: String) -> Bool:
-        var text = source
-        if "def live_scene(" in source:
-            text += '''
-from moxi.desktop import DesktopCanvasSceneRenderer
-
-@export
-def moxi_live_frame(
-    x: Float32,
-    y: Float32,
-    width: Float32,
-    height: Float32,
-) abi("C") -> Int32:
-    """Render one edited component scene into the host-owned canvas."""
-    var bounds = Rect(x, y, width, height)
-    var scene = live_scene(bounds)
-    var renderer = DesktopCanvasSceneRenderer()
-    renderer.set_clip(bounds)
-    try:
-        renderer.render_scene(scene)
-    except:
-        return -1
-    return Int32(scene.count())
-'''
+        var text = _live_module_source(source)
         if "\x00" in text:
             return False
         var utf8 = text.as_c_string_span()
@@ -202,6 +217,7 @@ struct MacOSDemoRunner:
     """Launch one validated Pixi task as a sibling demo process."""
 
     def __init__(out self):
+        comptime assert HAS_DESKTOP_DEVELOPMENT, "Selected host does not provide HAS_DESKTOP_DEVELOPMENT"
         pass
 
     def launch(mut self, task: String) raises -> Bool:

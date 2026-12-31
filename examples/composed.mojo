@@ -1,6 +1,7 @@
 """Native demo for typed component slots and stable action routing."""
 
-from moxi import App, ComposedState, Rect, WindowConfig
+from moxi import App, Rect, WindowConfig
+from moxi_demo import ComposedState
 from moxi.desktop import DesktopRenderer, DesktopWindow
 
 

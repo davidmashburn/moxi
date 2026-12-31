@@ -10,7 +10,6 @@ layout_primitives	stable-core	layout and virtualization math
 view_leaf	stable-core	portable view declarations and composition
 view_node	stable-core	portable view declarations and composition
 column_view	stable-core	portable view declarations and composition
-counter_view	stable-core	portable view declarations and composition
 paint	stable-core	portable paint/scene rendering
 scene	stable-core	portable paint/scene rendering
 scene_path	stable-core	portable paint/scene rendering
@@ -59,19 +58,9 @@ targets	host-adapter	platform and native-host adapters
 native_widgets	host-adapter	platform and native-host adapters
 macos	host-adapter	platform and native-host adapters
 svg	host-adapter	platform and native-host adapters
-app	demo/support	examples, recipes, or validation support
-alignment	demo/support	examples, recipes, or validation support
-composed	demo/support	examples, recipes, or validation support
-form	demo/support	examples, recipes, or validation support
-nested	demo/support	examples, recipes, or validation support
-row	demo/support	examples, recipes, or validation support
-wxstyle	demo/support	examples, recipes, or validation support
-wrapped	demo/support	examples, recipes, or validation support
 testing	demo/support	examples, recipes, or validation support
 tokens	demo/support	examples, recipes, or validation support
 recipes	demo/support	examples, recipes, or validation support
-live_script	demo/support	examples, recipes, or validation support
-scenarios	demo/support	examples, recipes, or validation support
 capability_types	experimental	experimental or optional integration
 capability_bus	experimental	experimental or optional integration
 json	experimental	experimental or optional integration

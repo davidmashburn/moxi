@@ -11,9 +11,6 @@ from moxi import (
     KEY_ENTER,
     KEY_ESCAPE,
     MOD_COMMAND,
-    SCENARIO_COLLECTION,
-    canonical_scenarios,
-    make_interaction_foundation_scenario,
     Point,
     POPUP_COMBO,
     POPUP_DIALOG,
@@ -30,6 +27,11 @@ from moxi import (
     TreeCollectionState,
     place_popup,
     test_check,
+)
+from moxi_demo.scenarios import (
+    SCENARIO_COLLECTION,
+    canonical_scenarios,
+    make_interaction_foundation_scenario,
 )
 
 

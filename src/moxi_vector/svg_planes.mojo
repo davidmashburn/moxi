@@ -11,7 +11,7 @@ from moxi.pixel_tiles import MAX_SIDE, TILE_SIDE, TILE_BYTES
 from .pixel_runs import write_tile, read_tiles, TILE_HEADER, RUN_HEADER, SAMPLES
 from .pixel_table import append_table, install_table, WITH_ORIGINS, MaskQueue
 from .studio import Studio, PIXEL_BUDGET
-from .archive import _unsigned
+from .wire import read_unsigned as _unsigned
 
 comptime _MIN_TILE = TILE_HEADER+RUN_HEADER+4
 comptime _MAX_TILE = TILE_HEADER+SAMPLES*(RUN_HEADER+4)

@@ -47,8 +47,8 @@ experiments/spatial-probe/gallery.py	native/tests/macos_window_replay.m
 experiments/workbench-selection/native-draw.sh	native/tests/macos_input_metrics.m
 experiments/workbench-selection/native-fill-probe.patch	switch.m
 experiments/workbench-selection/native-filter.sh	native/tests/macos_input_metrics.m
-native/ios/MoxiHost.xcodeproj/project.pbxproj	main.m | MoxiAppViewController.m | MoxiRecoveryLog.m | MoxiExportStream.m | MoxiInkCommands.m | MoxiSVGImport.m | MoxiDrawings.m | MoxiInkLibrary.m | MoxiRasterExport.m | MoxiInkRaster.m | moxi_ios_host.m | ios_coretext_shape.m | sourcecode.c.objc main.m | sourcecode.c.objc MoxiAppViewController.m | sourcecode.c.objc MoxiRecoveryLog.m | sourcecode.c.objc MoxiExportStream.m | sourcecode.c.objc MoxiInkCommands.m | sourcecode.c.objc MoxiSVGImport.m | sourcecode.c.objc MoxiDrawings.m | sourcecode.c.objc MoxiInkLibrary.m | sourcecode.c.objc MoxiRasterExport.m | sourcecode.c.objc MoxiInkRaster.m | sourcecode.c.objc moxi_ios_host.m | sourcecode.c.objc ios_coretext_shape.m
-scripts/ios_build.sh	MoxiDrawings.m | MoxiInkLibrary.m | MoxiSVGImport.m | MoxiExportStream.m | MoxiRecoveryLog.m | MoxiRasterExport.m | MoxiInkRaster.m
+native/ios/MoxiHost.xcodeproj/project.pbxproj	main.m | MoxiAppViewController.m | MoxiRecoveryLog.m | MoxiExportStream.m | MoxiInkCommands.m | MoxiDrawings.m | MoxiInkLibrary.m | MoxiRasterExport.m | MoxiInkRaster.m | moxi_ios_host.m | ios_coretext_shape.m | sourcecode.c.objc main.m | sourcecode.c.objc MoxiAppViewController.m | sourcecode.c.objc MoxiRecoveryLog.m | sourcecode.c.objc MoxiExportStream.m | sourcecode.c.objc MoxiInkCommands.m | sourcecode.c.objc MoxiDrawings.m | sourcecode.c.objc MoxiInkLibrary.m | sourcecode.c.objc MoxiRasterExport.m | sourcecode.c.objc MoxiInkRaster.m | sourcecode.c.objc moxi_ios_host.m | sourcecode.c.objc ios_coretext_shape.m
+scripts/ios_build.sh	MoxiDrawings.m | MoxiInkLibrary.m | MoxiExportStream.m | MoxiRecoveryLog.m | MoxiRasterExport.m | MoxiInkRaster.m
 scripts/ios_math_native.sh	$repo_dir/native/ios/ios_math_font.m | ios_math_font.m
 scripts/ios_metal_native.sh	$repo_dir/native/macos_metal.m
 native/tests/build_timing_probe.sh	$out/parts.m | $out/path-window.m | native/tests/macos_frame_metrics.m
@@ -73,4 +73,4 @@ tests/mindmap/storage_test.py	bad{i}.mm | misnested.mm | mixed.mm | rich-only.mm
 tests/multi_caret_appkit.sh	tests/multi_caret_appkit.m
 tests/workbench_input.sh	native/tests/macos_workbench_input.m
 scripts/bench_vector_editor.sh	tests/vector_workspace_bench.m
-scripts/test_vector_editor.sh	tests/vector_export_stream.m | tests/vector_ink_commands.m | tests/vector_ink_journal_host_bench.m | tests/vector_ink_library.m | tests/vector_ink_quota.m | tests/vector_ink_raster.m | tests/vector_svg_import.m
+scripts/test_vector_editor.sh	native/tests/MoxiSVGImport.m | tests/vector_export_stream.m | tests/vector_ink_commands.m | tests/vector_ink_journal_host_bench.m | tests/vector_ink_library.m | tests/vector_ink_quota.m | tests/vector_ink_raster.m | tests/vector_svg_import.m

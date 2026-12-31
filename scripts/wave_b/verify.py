@@ -17,7 +17,7 @@ def runtime_source_hash():
     paths = sorted(p for folder in ('src/moxi','src/moxi_plot','python/moxi','tests/fixtures/wave_b')
                    for p in (ROOT/folder).rglob('*') if p.is_file() and p.suffix in ('.mojo','.py','.json')
                    and p.name not in ('observed.json','source-state.json'))
-    paths += [ROOT/'tests/plot_wave_b.mojo', ROOT/'pixi.lock']
+    paths += [ROOT/'src/moxi_demo/scenarios.mojo', ROOT/'tests/plot_wave_b.mojo', ROOT/'pixi.lock']
     inputs = {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     return hashlib.sha256(json.dumps(inputs,sort_keys=True).encode()).hexdigest()
 

@@ -1,6 +1,6 @@
 import {GraphLimits, graphTransfer, validateGraph} from './fdg/input.mjs';
 export {Control, AppField, NodeField, validateGraph} from './fdg/input.mjs';
-import {createMemory64Allocator, supportsMemory64} from '../shared/memory64.mjs';
+import {createMemory64Allocator, supportsMemory64} from '../../native/hosts/web-shared/memory64.mjs';
 export {supportsMemory64};
 /** Explicit single-threaded memory64 runtime for the experimental browser subset. */
 export const Limits = Object.freeze({memory: 64 * 1024 * 1024, instances: 8, ...GraphLimits, textBytes: 512, dimension: 4096});

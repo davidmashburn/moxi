@@ -6,7 +6,6 @@ from std.ffi import external_call
 from std.memory import Pointer, stack_allocation
 
 from .compositing import BlendMode
-from .host_documents import DocumentTransfer, IMPORT_REJECT, PreparedImage
 from .accessibility import ACTION_PRESS, AccessibilitySnapshot
 
 comptime STATE_BYTES = 16384
@@ -160,43 +159,6 @@ trait HostedApp:
 
     def input(mut self, kind: Int32, id: Int32, x: Float32, y: Float32):
         ...
-
-    @staticmethod
-    def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
-        """Classify a bounded prefix without consuming the document stream."""
-        return IMPORT_REJECT
-
-    @staticmethod
-    def import_drawing(context: DocumentTransfer) -> Int32:
-        """Optional background read, with no access to window or presenter state."""
-        return 0
-
-    @staticmethod
-    def import_image(context: DocumentTransfer) -> Int32:
-        """Read an image into a staged drawing without touching live state."""
-        return 0
-
-    def image_budget(self) -> Int:
-        """Remaining decoded bytes for image placement, zero if unavailable."""
-        return 0
-
-    @staticmethod
-    def prepare_image(context: DocumentTransfer, budget: Int) raises -> PreparedImage:
-        """Decode on a worker without touching window state."""
-        raise Error("Image placement unavailable")
-
-    def place_image(mut self, var image: PreparedImage) -> Int32:
-        """Finish a pending image placement on the originating UI thread."""
-        return 0
-
-    @staticmethod
-    def import_paths(context: DocumentTransfer) -> Int32:
-        """Optional ordinary SVG import on the library worker."""
-        return 0
-
-    def drawing_copy(mut self, context: DocumentTransfer, first: Bool) -> Int32:
-        """Emit one history-free record on the window thread, returning failure, more or done."""
-        return 0
 
     def ink_input(mut self, sample: InkInput):
         """Opt-in stylus events delivered in viewport coordinates."""

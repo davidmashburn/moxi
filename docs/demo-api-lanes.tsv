@@ -8,3 +8,16 @@ demo_walkthrough	demo/support	examples, recipes, or validation support
 interaction_showcase	demo/support	examples, recipes, or validation support
 theme_showcase	demo/support	examples, recipes, or validation support
 capability_walkthrough	demo/support	examples, recipes, or validation support
+app	demo/support	examples, recipes, or validation support
+form	demo/support	examples, recipes, or validation support
+alignment	demo/support	examples, recipes, or validation support
+nested	demo/support	examples, recipes, or validation support
+row	demo/support	examples, recipes, or validation support
+composed	demo/support	examples, recipes, or validation support
+wxstyle	demo/support	examples, recipes, or validation support
+wrapped	demo/support	examples, recipes, or validation support
+counter_view	demo/support	examples, recipes, or validation support
+scenarios	demo/support	examples, recipes, or validation support
+counter_runtime	demo/support	examples, recipes, or validation support
+plot_fixtures	demo/support	shared plot fixtures for demos, tests, and benchmarks
+live_script	demo/support	examples, recipes, or validation support

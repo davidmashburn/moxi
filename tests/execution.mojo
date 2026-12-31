@@ -4,8 +4,6 @@ from std.collections import List
 
 from moxi import (
     ActionEvent,
-    COUNTER_INCREMENT_ACTION,
-    CounterState,
     Event,
     KeyedSubtreeDescriptor,
     KeyedSubtreeExecutor,
@@ -15,6 +13,7 @@ from moxi import (
     TypedSubtreeExecutor,
     test_check,
 )
+from moxi_demo import COUNTER_INCREMENT_ACTION, CounterState
 
 
 def main():

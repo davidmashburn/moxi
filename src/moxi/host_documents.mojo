@@ -6,7 +6,6 @@ host publishes a staging area only after the producer reports success.
 """
 from .pixel_tiles import PixelPlane
 from std.ffi import external_call
-from std.memory import Pointer
 
 comptime IMPORT_REJECT = 0
 comptime IMPORT_EDITABLE = 1
@@ -64,31 +63,6 @@ def save_copy():
     external_call["moxi_host_drawings", NoneType](Int32(_COPY))
 
 
-trait SvgReceiver:
-    """Rejecting any element aborts the import without publishing its prefix."""
-
-    def page(mut self, width: Float64, height: Float64) -> Bool:
-        ...
-
-    def path(mut self, text: String, color: UInt32, filled: Bool, width: Float64,
-             a: Float64, b: Float64, c: Float64, d: Float64, e: Float64, f: Float64) -> Bool:
-        ...
-
-
-def _page[T: SvgReceiver](stage: Pointer[T, MutUntrackedOrigin],
-                          width: Float64, height: Float64) abi("C") -> Int32:
-    return Int32(stage[].page(width, height))
-
-
-def _path[T: SvgReceiver](stage: Pointer[T, MutUntrackedOrigin], data: Pointer[UInt8, MutUntrackedOrigin],
-                         length: Int, color: UInt32, filled: Int32, width: Float64, a: Float64, b: Float64,
-                         c: Float64, d: Float64, e: Float64, f: Float64) abi("C") -> Int32:
-    if not 0 < length <= 4*1024*1024 or not 0 <= Int(filled) <= 1:
-        return 0
-    var text = String(unsafe_from_utf8=Span(unsafe_ptr=data, length=length))
-    return Int32(stage[].path(text, color, filled != 0, width, a,b,c,d,e,f))
-
-
 @fieldwise_init
 struct DocumentTransfer(ImplicitlyCopyable):
     var _handle: Int
@@ -103,10 +77,6 @@ struct DocumentTransfer(ImplicitlyCopyable):
         if not 0 < len(data) <= 0x7fffffff or not external_call["moxi_host_drawing_write", Int32](
                 self._handle, data.unsafe_ptr(), Int32(len(data))):
             raise Error("Cannot stage document record")
-
-    def parse_svg[T: SvgReceiver](self, mut receiver: T) -> Bool:
-        return external_call["moxi_host_svg_parse", Int32](
-            self._handle, Pointer(to=receiver), _page[T], _path[T]) != 0
 
 
 # Admission is advisory. Only append reserves space. Positive next sizes
@@ -186,3 +156,44 @@ def submit_png() -> Bool:
 
 def cancel_png():
     external_call["moxi_host_png_cancel", NoneType]()
+
+
+trait HostedDocuments:
+    """Opt in alongside HostedApp. Unsupported operations fail without changing state."""
+
+    @staticmethod
+    def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
+        """Classify a bounded prefix without consuming the document stream."""
+        return IMPORT_REJECT
+
+    @staticmethod
+    def import_drawing(context: DocumentTransfer) -> Int32:
+        """Optional background read, with no access to window or presenter state."""
+        return 0
+
+    @staticmethod
+    def import_image(context: DocumentTransfer) -> Int32:
+        """Read an image into a staged drawing without touching live state."""
+        return 0
+
+    def image_budget(self) -> Int:
+        """Remaining decoded bytes for image placement, zero if unavailable."""
+        return 0
+
+    @staticmethod
+    def prepare_image(context: DocumentTransfer, budget: Int) raises -> PreparedImage:
+        """Decode on a worker without touching window state."""
+        raise Error("Image placement unavailable")
+
+    def place_image(mut self, var image: PreparedImage) -> Int32:
+        """Finish a pending image placement on the originating UI thread."""
+        return 0
+
+    @staticmethod
+    def import_paths(context: DocumentTransfer) -> Int32:
+        """Optional ordinary SVG import on the library worker."""
+        return 0
+
+    def drawing_copy(mut self, context: DocumentTransfer, first: Bool) -> Int32:
+        """Emit one history-free record on the window thread, returning failure, more or done."""
+        return 0

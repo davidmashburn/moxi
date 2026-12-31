@@ -1,5 +1,5 @@
 """Sparse absolute anchor changes. Ordinary moves need no handle payload."""
-from moxi_vector.archive import _put, _put_float, _unsigned, _float
+from moxi_vector.wire import append_unsigned as _put, append_float64 as _put_float, read_unsigned as _unsigned, read_float64 as _float
 from moxi_vector.anchor_set import AnchorSet, at_position, copy_geometry
 from moxi_vector.bezier import BezierKind, BezierKnot
 from moxi_vector.studio import Studio, MAX_PATH_KNOTS

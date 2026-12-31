@@ -46,7 +46,8 @@ from moxi import (
 from moxi.controls_basic import ButtonControl
 from moxi_plot import PlotDataTable, PlotSpec, PlotView, PlotSelection
 
-from .workbench_data import CsvLoadResult, WorkbenchData, _parse_decimal, make_workbench_fixture
+from moxi_plot.numeric_table import CsvLoadResult, NumericTable as WorkbenchData, parse_decimal
+from .workbench_data import make_workbench_fixture
 from .workbench_files import read_workbench_csv, write_workbench_export
 
 
@@ -647,7 +648,7 @@ struct DataWorkbenchState(Component):
     def _apply_threshold(mut self) -> Bool:
         # Only finite fixed decimals can replace the current threshold.
         # Reject overflow instead of applying an infinite filter.
-        var parsed = _parse_decimal(self.threshold_input.text, allow_exponent=False)
+        var parsed = parse_decimal(self.threshold_input.text, allow_exponent=False)
         if not parsed.valid:
             self.status = String("Filter error: threshold must be numeric")
             return True

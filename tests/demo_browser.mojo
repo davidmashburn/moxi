@@ -7,7 +7,6 @@ from moxi import (
     ACTION_PRESS,
     App,
     ClickEvent,
-    WX_TITLE_ID,
     DRAG_BEGIN_KIND,
     DRAG_UPDATE_KIND,
     DROP_KIND,
@@ -26,11 +25,11 @@ from moxi import (
     ScrollEvent,
     SCROLLBAR_KIND,
     SCENE_ROUNDED_RECT,
-    LIVE_SCRIPT_CANVAS_ID,
     TextInputEvent,
     ActionEvent,
     test_check,
 )
+from moxi_demo import LIVE_SCRIPT_CANVAS_ID, WX_TITLE_ID
 from moxi_demo.demo_browser import DEMO_STORY_CODE_ID, DEMO_STORY_CODE_HINT_ID
 from moxi_demo import (
     CAPABILITY_WALKTHROUGH_AGENT_RESET_ID,
@@ -95,7 +94,7 @@ from moxi_demo import (
     SHOWCASE_PLOT_TOGGLE_MARKS_ID,
     SHOWCASE_PLOT,
 )
-from moxi.wxstyle import WX_PANEL_ID
+from moxi_demo.wxstyle import WX_PANEL_ID
 from moxi_demo.demo_browser import (
     DEMO_CATEGORY_ROW_TWO_ID, DEMO_STORY_PREVIEW_ID,
 )

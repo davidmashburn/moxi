@@ -11,8 +11,9 @@ from std.math import cos, sin
 from std.sys import size_of
 from std.testing import assert_equal, assert_true
 from moxi_vector.ink import InkVertex
+from moxi_vector.predicates import orientation_sign
 from moxi_vector.fill import (fill_valid, fill_bounds, fill_contains, fill_sweep_hit,
-    fill_nearest_node, fill_lasso_hit, _orient, FILL_MAX_LASSO_POINTS)
+    fill_nearest_node, fill_lasso_hit, FILL_MAX_LASSO_POINTS)
 from moxi_vector.lasso import Lasso
 from moxi_vector.visibility import InkBounds
 
@@ -180,15 +181,15 @@ def contracts() raises:
     assert_true(not fill_contains(tiny,9e-201,9e-201))
     assert_equal(fill_nearest_node(tiny,1e-201,0,2e-201),0)
     assert_true(fill_sweep_hit(tiny,-1e-201,1e-201,2e-201,1e-201,0))
-    assert_equal(_orient(0,0,1000000000000,999999999999,999999999999,999999999998),-1)
+    assert_equal(orientation_sign(0,0,1000000000000,999999999999,999999999999,999999999998),-1)
     var thin: List[InkVertex] = [InkVertex(0,0,0),
         InkVertex(1000000000000,999999999999,0),InkVertex(999999999999,999999999998,0)]
     assert_true(fill_valid(thin))
     assert_true(fill_contains(thin,0,0))
     for power in range(8,40):
         var d = Float64(1 << power)
-        assert_equal(_orient(0,0,d,d-1,d-1,d-2),-1)
-        assert_equal(_orient(0,0,d-1,d-2,d,d-1),1)
+        assert_equal(orientation_sign(0,0,d,d-1,d-1,d-2),-1)
+        assert_equal(orientation_sign(0,0,d-1,d-2,d,d-1),1)
     var huge = rectangle(999999999990,999999999990,10,10)
     assert_true(fill_contains(huge,999999999995,999999999995))
     assert_true(fill_sweep_hit(huge,999999999989,999999999995,999999999989,999999999995,1))

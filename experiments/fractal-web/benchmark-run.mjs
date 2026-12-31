@@ -66,7 +66,7 @@ try {
   assert.deepEqual(errors, []);
   const sources = ['benchmark.mjs', 'benchmark.html', 'benchmark-prepare.py', 'benchmark-run.mjs',
     'runtime.mjs', 'browser.mojo', '../../benchmarks/fractal_fixtures.mojo',
-    'dist/fractal.wasm', 'dist/fractal.host-math.wasm', '../shared/memory64.mjs', '../browser-moxi/retarget.py', '../../native/hosts/moxi_web_host.mjs'];
+    'dist/fractal.wasm', 'dist/fractal.host-math.wasm', '../../native/hosts/web-shared/memory64.mjs', '../../native/hosts/web-shared/retarget.py', '../../native/hosts/moxi_web_host.mjs'];
   const hashes = {};
   for (const name of sources) {
     try {hashes[name] = createHash('sha256').update(await readFile(path.resolve(here, name))).digest('hex');}

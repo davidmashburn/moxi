@@ -91,8 +91,8 @@ and selection of the repaired range frame. No HTTP requests, failed requests or
 page errors occurred. [deck-check.json](deck-check.json) records the observations,
 HTML/checker/screenshot hashes, browser and capture time.
 
-Both full-page screenshots were inspected: [wide](deck-1440.png) and
-[narrow](deck-390.png). Captions and contact buttons wrap without horizontal
+Both full-page screenshots were inspected. The captures `deck-1440.png`
+and `deck-390.png` are local artifacts excluded from version control. Captions and contact buttons wrap without horizontal
 overflow. The narrow native frame is an overview; full-resolution text inspection
 used the original PNG. Reproduce remained collapsed; its expanded layout was
 not checked. Reload verifies deck initialization, not application persistence.
