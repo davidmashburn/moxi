@@ -1,4 +1,4 @@
-"""A small reusable RGBA8 sample for connected pattern fills."""
+"""A small reusable RGBA8 sample for connected fills and brush textures."""
 from std.math import ceil, floor
 from std.memory import ArcPointer
 from .pixel_marquee import PixelMarquee

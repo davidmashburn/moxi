@@ -1,10 +1,14 @@
-"""Layer-anchored brush coverage. No image or per-stroke noise state."""
+"""Layer-anchored procedural or sampled brush coverage."""
+from .pixel_pattern import PixelPattern
+from .pixel_tone import luma
 
 
 comptime SOLID = 0
 comptime GRAIN = 1
 comptime WEAVE = 2
 comptime DOTS = 3
+comptime ALPHA = 4
+comptime DARKNESS = 5
 comptime MAX_SHIFT = 3
 
 
@@ -34,14 +38,18 @@ struct PixelTexture(ImplicitlyCopyable):
     var kind: Int
     var depth: Int
     var shift: Int
+    var pattern: PixelPattern
 
-    def __init__(out self, kind: Int = SOLID, depth: Int = 100, shift: Int = 0):
+    def __init__(out self, kind: Int = SOLID, depth: Int = 100, shift: Int = 0,
+                 pattern: PixelPattern = PixelPattern()):
         self.kind = kind
         self.depth = depth
         self.shift = shift
+        self.pattern = pattern
 
     def valid(self) -> Bool:
-        return SOLID <= self.kind <= DOTS and 0 <= self.depth <= 100 and 0 <= self.shift <= MAX_SHIFT
+        return (SOLID <= self.kind <= DARKNESS and 0 <= self.depth <= 100
+                and 0 <= self.shift <= MAX_SHIFT and (self.kind <= DOTS or self.pattern.active()))
 
     def active(self) -> Bool:
         return self.kind != SOLID and self.depth > 0
@@ -52,6 +60,14 @@ struct PixelTexture(ImplicitlyCopyable):
             return coverage
         var u = x >> self.shift
         var v = y >> self.shift
-        var sample = _grain(u,v) if self.kind == GRAIN else _weave(u,v) if self.kind == WEAVE else _dots(u,v)
+        var sample: Int
+        if self.kind == ALPHA or self.kind == DARKNESS:
+            var pixel = self.pattern.sample(u,v)
+            sample = Int(pixel & 255)
+            if self.kind == DARKNESS:
+                # Black carries the current ink. White and hidden RGB leave gaps.
+                sample = (sample*(255-luma(pixel))+127)//255
+        else:
+            sample = _grain(u,v) if self.kind == GRAIN else _weave(u,v) if self.kind == WEAVE else _dots(u,v)
         var weight = 25500-(255-sample)*self.depth
         return UInt8((Int(coverage)*weight+12750)//25500)
