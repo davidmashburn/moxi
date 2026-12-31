@@ -19,6 +19,7 @@ def gestures(svg: String) raises:
     app.dispatch(A_LEFT, 0, 0)
     var frame = view.frame(app, metrics)
     assert_false(frame.semantics.node_for_id(CONFIRM).enabled)
+    assert_true(frame.semantics.node_for_id(REFRESH).focused)
     var box = frame.semantics.node_for_id(REFRESH).bounds
     var point = Point(box.x + 15, box.y + 15)
     for click in range(2):

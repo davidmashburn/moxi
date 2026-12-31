@@ -150,7 +150,7 @@ struct View:
             self.stale = stale
             self.input.pressed = IDLE
             self.shown = app.a.pending
-            self.input.focus = DISCARD if pending else SUGGEST
+            self.input.focus = REFRESH if stale else (PREVIEW if pending else SUGGEST)
         if (self.input.focus == RESTORE_LEFT and not app.left.available
                 or self.input.focus == RESTORE_RIGHT and not app.right.available
                 or self.input.focus == KEEP and not app.choosing()):
@@ -181,7 +181,11 @@ struct View:
             detail = String("A’s left wing from ", color_name(app.a.observed), " to ",
                             color_name(app.a.suggested))
             if stale:
-                detail += " · out of date"
+                var left_changed = app.a.changed(LEFT_WING)
+                var right_changed = app.a.changed(RIGHT_WING)
+                var cause = String("Both wings" if left_changed and right_changed else (
+                    "Left wing" if left_changed else "Right wing"))
+                detail = String(cause, " changed · refresh ", color_name(app.a.suggested))
         _label(packet, 306, detail, Rect(x + Float32(52 if pending else 18), y + 568, 385, 42),
                15, WARNING if stale else MUTED)
         # A second click on Refresh must never approve the replacement.

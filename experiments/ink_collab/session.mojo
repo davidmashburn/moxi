@@ -44,17 +44,22 @@ struct Editor(Movable):
         return True
 
     @no_inline
-    def propose(mut self, wing: Int, rgb: Int, *, paired: Bool = False) raises -> Int:
+    def propose(mut self, wing: Int, rgb: Int, *, paired: Bool = False,
+                replacing: Int = NO_REQUEST) raises -> Int:
         # The trusted host supplies the script's dependency set. A paired
         # palette reads both wings, even though it changes only one.
-        if self.pending or not self._policy.allow_proposal(wing, rgb):
+        if replacing != self.pending or not self._policy.allow_proposal(wing, rgb):
             return NO_REQUEST
-        self.observed = self.replica.color(wing)
-        self._basis = self.replica.version(wing)
-        self.paired = paired
-        self._other_basis = ""
+        # Finish all fallible reads before replacing a displayed review.
+        var observed = self.replica.color(wing)
+        var basis = self.replica.version(wing)
+        var other = String()
         if paired:
-            self._other_basis = self.replica.version(RIGHT_WING if wing == LEFT_WING else LEFT_WING)
+            other = self.replica.version(RIGHT_WING if wing == LEFT_WING else LEFT_WING)
+        self.observed = observed
+        self._basis = basis^
+        self.paired = paired
+        self._other_basis = other^
         self.target = wing
         self.suggested = rgb
         self.pending = self._next
@@ -67,13 +72,15 @@ struct Editor(Movable):
         self.pending = NO_REQUEST
         return True
 
-    def stale(self) raises -> Bool:
+    def changed(self, wing: Int) raises -> Bool:
         if self.pending == NO_REQUEST:
             return False
-        if self.replica.version(self.target) != self._basis:
-            return True
-        var other = RIGHT_WING if self.target == LEFT_WING else LEFT_WING
-        return self.paired and self.replica.version(other) != self._other_basis
+        if wing == self.target:
+            return self.replica.version(wing) != self._basis
+        return self.paired and self.replica.version(wing) != self._other_basis
+
+    def stale(self) raises -> Bool:
+        return self.changed(LEFT_WING) or self.changed(RIGHT_WING)
 
     @no_inline
     def accept(mut self, request: Int, approved: Bool) raises -> Int:

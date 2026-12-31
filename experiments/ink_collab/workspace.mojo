@@ -144,14 +144,16 @@ struct Workspace(Movable):
             if shown_request == NO_REQUEST or shown_request != self.a.pending or self.a.stale():
                 return
             self.preview = not self.preview
-            self.status = ("Private preview in A. Neither copy has changed." if self.preview
-                           else "Showing the current fills in both copies.")
+            self.status = ("Private preview. No edits shared." if self.preview
+                           else "Showing both committed drawings.")
             return
         elif action == PAIR or action == SUGGEST or action == REFRESH:
             var paired = action == PAIR or (action == REFRESH and self.a.paired)
+            var replacing = NO_REQUEST
             if action == REFRESH:
-                if not self.a.stale() or not self.a.reject(shown_request):
+                if not self.a.stale() or shown_request != self.a.pending:
                     return
+                replacing = shown_request
             var current = self.a.replica.color(LEFT_WING)
             var rgb = CORAL
             if paired:
@@ -159,20 +161,26 @@ struct Workspace(Movable):
                 rgb = TEAL if right == IRIS else (IRIS if right == DEFAULT_RGB else CORAL)
             if current == rgb:
                 rgb = IRIS if current == CORAL else CORAL
-            if self.a.propose(LEFT_WING, rgb, paired=paired) == NO_REQUEST:
+            if self.a.propose(LEFT_WING, rgb, paired=paired, replacing=replacing) == NO_REQUEST:
                 return
-            self.status = "Preview the swatch in A before accepting it."
+            self.status = "Preview the swatch in A."
         elif action == DISCARD:
             if self.a.reject(shown_request):
-                self.status = "Suggestion dismissed. Both drawings are unchanged."
+                self.status = "Dismissed without changing the art."
         elif action == CONFIRM:
             if shown_request == NO_REQUEST or shown_request != self.a.pending:
+                return
+            # Two events can refer to the same published frame. Preserve
+            # the stale suggestion for Refresh if an edit landed first.
+            if self.a.stale():
+                self.preview = False
+                self.status = "The colors changed. Refresh to review again."
                 return
             var result = self.a.accept(shown_request, True)
             if result == STALE:
                 self.status = "The colors changed. Ask for a new suggestion."
             elif result == APPLIED:
-                self.status = "Applied the suggestion. Undo in A to restore the previous fill."
+                self.status = "Applied the color. Undo in A to revert."
             else:
                 self.status = "This suggestion is no longer available."
         elif action == A_UNDO or action == B_UNDO:
@@ -180,10 +188,10 @@ struct Workspace(Movable):
             self.status = "Undid one local edit." if changed else "No local edit to undo."
         elif action == A_LEFT or action == A_RIGHT:
             _paint(self.a, LEFT_WING if action == A_LEFT else RIGHT_WING, TEAL)
-            self.status = "A painted a wing. Press the same color again to return to gold."
+            self.status = "A painted a wing. Repeat for gold."
         elif action == B_LEFT or action == B_RIGHT:
             _paint(self.b, LEFT_WING if action == B_LEFT else RIGHT_WING, IRIS)
-            self.status = "B painted a wing. Press the same color again to return to gold."
+            self.status = "B painted a wing. Repeat for gold."
         else:
             return
         if self.connected:
@@ -198,6 +206,11 @@ struct Workspace(Movable):
             self.left.finish(self.a, LEFT_WING, left_b)
             self.right.finish(self.a, RIGHT_WING, right_b)
             if self.choosing():
-                self.status = "Both artists edited the same wing."
+                if action == LINK:
+                    self.status = "Both artists edited the same wing."
+                elif action == RESTORE_LEFT:
+                    self.status = "Restored the left wing."
+                elif action == RESTORE_RIGHT:
+                    self.status = "Restored the right wing."
         if not self.a.pending or self.a.stale():
             self.preview = False

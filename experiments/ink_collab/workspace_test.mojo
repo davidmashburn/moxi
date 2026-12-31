@@ -27,6 +27,13 @@ def review() raises:
     press(w, B_LEFT)
     assert_true(w.a.stale())
     var before = w.a.replica.update()
+    # Accept queued against the previous view must leave Refresh possible.
+    w.dispatch(CONFIRM, id, 0)
+    assert_equal(w.a.pending, id)
+    assert_true(w.a.stale())
+    assert_true(w.a.changed(LEFT_WING))
+    assert_false(w.a.changed(RIGHT_WING))
+    assert_true(bytes_equal(before, w.a.replica.update()))
     w.dispatch(REFRESH, id + 1, 0)
     assert_equal(w.a.pending, id)
     press(w, REFRESH)
