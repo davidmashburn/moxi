@@ -18,6 +18,7 @@ import moxi.pixel_tone as tones
 import moxi.pixel_transform as turns
 import moxi.pixel_adjustment as adjust
 import gradient_tools as gradients
+from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_gradient import GradientRamp, PixelGradient
 from moxi.pixel_flood import ColorSelection, PixelFlood
 from std.math import ceil, floor, sqrt
@@ -256,7 +257,7 @@ struct PixelJob(Movable):
         self.gradient = PixelGradient(book.planes[book.layers[book.pixel_target].plane],ramp)
 
     def __init__(out self, book: Studio, point: InkSample, source: UInt32, tolerance: Int,
-                 selection: Int32 = NO_MARQUEE) raises:
+                 selection: Int32 = NO_MARQUEE, pattern: PixelPattern = PixelPattern()) raises:
         self = Self()
         ref layer = book.layers[book.pixel_target]
         var x = Int(floor(point.x))-layer.origin.x
@@ -264,7 +265,7 @@ struct PixelJob(Movable):
         if selection == SELECT_COLOR or selection == SELECT_CONNECTED:
             self.search = ColorSelection(book.planes[layer.plane],x,y,selection == SELECT_CONNECTED,tolerance)
         else:
-            self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance)
+            self.fill = PixelFlood(book.planes[layer.plane],x,y,source,tolerance,pattern=pattern)
 
     def __init__(out self, book: Studio, select_alpha: Bool = False) raises:
         self = Self()
@@ -603,6 +604,7 @@ struct PixelJob(Movable):
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
             comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < mirrors.STEADY < SPACING < mirrors.SOFT < mirrors.MINIMUM < EFFECT
             comptime assert EFFECT+adjust.COUNT <= texture_panel.OPEN
+            comptime assert texture_panel.BACK < gradients.SOLID
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
@@ -1078,7 +1080,7 @@ struct PixelTools(Movable):
         self.clone = CloneTool()
         self.marquee.preview = None
         self.marquee.armed = NO_MARQUEE
-        self.gradient.active = False
+        self.gradient.kind = gradients.SOLID
         self.bucket = False
         self.positioning = False
         self.panel = False
@@ -1349,7 +1351,7 @@ struct PixelTools(Movable):
         h.button(CLONE,left+160,bottom-44,64,44,"Clone","",h.STYLE_TOOL,
                  accent if self.clone.active else panel,chrome if self.clone.active else paper,14)
         h.control_state(CLONE,idle and editable,self.clone.active)
-        if self.bucket and self.gradient.active:
+        if self.bucket and self.gradient.kind == gradients.GRADIENT:
             if self.gradient.fade:
                 h.text(4,left+232,bottom-44,rail-232,44,"To clear",14,color=paper)
             else:

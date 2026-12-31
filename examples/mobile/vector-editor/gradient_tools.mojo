@@ -1,11 +1,16 @@
-"""Pixel gradient gesture, color stops and preview options."""
+"""Pixel fill sources, gradient gestures, color stops and preview options."""
 from moxi import app_host as h
+from moxi.pixel_pattern import PixelPattern
+from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
 from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
 from moxi_vector.studio import Studio
 
 
+comptime SOLID = 1220
+comptime PATTERN = SOLID+1
+comptime CAPTURE = PATTERN+1
 comptime GRADIENT = 986
 comptime SET_END = GRADIENT+1
 comptime SHAPE = SET_END+1
@@ -15,7 +20,8 @@ comptime SPREAD = REVERSE+1
 
 
 struct GradientTool(ImplicitlyCopyable):
-    var active: Bool
+    var kind: Int
+    var tile: PixelPattern
     var radial: Bool
     var fade: Bool
     var reverse: Bool
@@ -24,7 +30,8 @@ struct GradientTool(ImplicitlyCopyable):
     var axis: GradientAxis
 
     def __init__(out self):
-        self.active = False
+        self.kind = SOLID
+        self.tile = PixelPattern()
         self.radial = False
         self.fade = True
         self.reverse = False
@@ -32,9 +39,29 @@ struct GradientTool(ImplicitlyCopyable):
         self.second = 0xFFFFFFFF
         self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
 
+    def capture(mut self, book: Studio, region: PixelMarquee) raises:
+        ref layer = book.layers[book.current_layer]
+        var local = region.local(layer.origin.x,layer.origin.y)
+        var fresh = PixelPattern(book.planes[layer.plane],local)
+        self.tile = fresh
+        self.kind = PATTERN
+
+    def pattern(self) -> PixelPattern:
+        return self.tile if self.kind == PATTERN else PixelPattern()
+
+    def title(self, threshold: Int, alpha: Int) -> String:
+        var opacity = (alpha*100+127)//255
+        if self.kind == GRADIENT:
+            return String("Drag a gradient · ",opacity,"%")
+        if self.kind == PATTERN:
+            return String("Pattern ",self.tile.width(),"×",self.tile.height()," · Threshold ",threshold," · ",opacity,"%")
+        return String("Tap to fill · Threshold ",threshold," · ",opacity,"%")
+
     def change(mut self, id: Int32, color: UInt32):
         if id == GRADIENT:
-            self.active = not self.active
+            self.kind = SOLID if self.kind == GRADIENT else GRADIENT
+        elif id == SOLID or (id == PATTERN and self.tile.active()):
+            self.kind = Int(id)
         elif id == SET_END:
             self.second = color
             self.fade = False
@@ -82,11 +109,12 @@ struct GradientTool(ImplicitlyCopyable):
 
     def _option(self, id: Int32, x: Float32, y: Float32, width: Float32, enabled: Bool,
                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var label = ("Gradient" if id == GRADIENT else "Set end" if id == SET_END else
+        var label = ("Solid" if id == SOLID else "Pattern" if id == PATTERN else "Capture" if id == CAPTURE else
+                     "Gradient" if id == GRADIENT else "Set end" if id == SET_END else
                      ("Radial" if self.radial else "Linear") if id == SHAPE else
                      "Fade" if id == FADE else "Reverse" if id == REVERSE else
                      "Repeat" if self.spread == REPEAT else "Reflect" if self.spread == REFLECT else "Extend")
-        var on = ((id == GRADIENT and self.active) or (id == FADE and self.fade)
+        var on = ((Int(id) == self.kind) or (id == FADE and self.fade)
                   or (id == REVERSE and self.reverse))
         h.button(id,x,y,width,44,label,"",h.STYLE_TOOL,accent if on else panel,chrome if on else paper,14)
         h.control_state(id,enabled,on)
@@ -95,8 +123,10 @@ struct GradientTool(ImplicitlyCopyable):
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var span = (rail+4)/4
         self._option(GRADIENT,left,top,span-4,idle,chrome,panel,paper,accent)
-        if not self.active:
-            h.text(6,left+span+6,top,rail-span-6,44,"Fill connected pixels",14,color=paper)
+        if self.kind != GRADIENT:
+            self._option(SOLID,left+span,top,span-4,idle,chrome,panel,paper,accent)
+            self._option(PATTERN,left+2*span,top,span-4,idle and self.tile.active(),chrome,panel,paper,accent)
+            self._option(CAPTURE,left+3*span,top,span-4,idle,chrome,panel,paper,accent)
             return
         self._option(SHAPE,left+span,top,span-4,idle,chrome,panel,paper,accent)
         self._option(FADE,left+2*span,top,span-4,idle,chrome,panel,paper,accent)

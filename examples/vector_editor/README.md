@@ -330,6 +330,18 @@ Set the fill opacity with the slider beside the swatches. Choose **Cancel
 fill** or press Escape during processing to undo the preview. A finished
 fill takes one Undo. Touch **Fill** again to return to the brush.
 
+To repeat part of your artwork, draw a plain **Rectangle** selection
+on a pixel layer and choose **Fill → Capture**. Use an unfeathered
+rectangle up to 256 × 256 pixels entirely inside the layer. Capture
+reads the original pixels before the layer mask and opacity. Transparent
+parts leave gaps. **Deselect** or choose the area you want to fill.
+
+Choose **Fill → Pattern** to reuse the sample on another pixel layer.
+Tap a connected area. The pattern repeats from that layer’s upper left,
+so nearby fills line up. Threshold and fill opacity still apply. Choose
+**Solid** to use the current color again. Ink keeps one sample until you
+replace it or reopen the document. Filled pixels stay in the artwork.
+
 Choose **Pixel brush → Clone** and tap a source point on the active layer.
 Paint elsewhere to copy pixels from around the crosshair. By default each
 stroke restarts at the source. Turn on **Aligned** to keep the same offset
