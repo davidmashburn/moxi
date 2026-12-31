@@ -2,6 +2,7 @@
 from .pixel_channel import (
     ChannelRef, PixelChannel, SIDE, STRIDE, MAX_CHANNEL_TILES, _MaskTile, _SharedTile,
 )
+from .pixel_flow import NO_BUILDUP, deposit
 from .pixel_lasso import MaskRow
 from .pixel_mask import LayerMask, _copy_tile
 
@@ -10,7 +11,7 @@ comptime _UNIT = SIDE*SIDE//8
 
 
 def painted(value: UInt8, weight: UInt8, reveal: Bool) -> UInt8:
-    """Blend towards white or black once, with the strongest dab in this stroke."""
+    """Blend towards white or black once, with the coverage of the stroke."""
     var next = Int(value)*(255-Int(weight))
     if reveal:
         next += 255*Int(weight)
@@ -18,7 +19,7 @@ def painted(value: UInt8, weight: UInt8, reveal: Bool) -> UInt8:
 
 
 struct MaskInk(Movable):
-    """Accumulate maximum opacity in a sparse channel, then freeze for replay.
+    """Accumulate stroke opacity in a sparse channel, then freeze for replay.
 
     Keep the same channel on screen while a long stroke is encoded. This
     avoids a second copy or flashing back to the old mask after pen-up.
@@ -48,12 +49,15 @@ struct MaskInk(Movable):
 
     def add(mut self, mask: LayerMask, x: Int, y: Int, bits: UInt64, alpha: UInt8,
             weights: List[UInt8], level: Int, selected: MaskRow, first: Int, end: Int,
-            mut row: List[UInt32]) raises -> Bool:
+            mut row: List[UInt32], flow: Int = NO_BUILDUP) raises -> Bool:
         if not self._live:
             raise Error("Mask stroke already finished")
         ref stroke = self._live.value()
         var n = min(SIDE,stroke.width-x)
         var base = MaskRow(0)
+        var prior = MaskRow(0)
+        if flow != NO_BUILDUP:
+            stroke._hard_row(x,y,n,prior,False)
         mask.channel._row(x+first,y,0,end-first,base)
         var any = False
         for i in range(n):
@@ -61,6 +65,15 @@ struct MaskInk(Movable):
             if not (bits & (UInt64(1) << UInt64(i))):
                 continue
             var clip = level if level >= 0 else Int(selected[i-first])
+            if flow != NO_BUILDUP:
+                var limit = UInt8((clip*Int(alpha)+127)//255)
+                var next = deposit(prior[i],weights[i],flow,limit)
+                # A near-white mask may need several reveal dabs before
+                # the first visible change. Retain that partial progress.
+                if next > prior[i] and painted(base[i-first],limit,self.reveal) != base[i-first]:
+                    row[i] = UInt32(next)
+                    any = True
+                continue
             var amount = (Int(weights[i])*clip+127)//255
             var weight = UInt8((amount*Int(alpha)+127)//255)
             # No journal or memory charge for painting white on white.

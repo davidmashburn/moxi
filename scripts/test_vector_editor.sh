@@ -118,6 +118,7 @@ mojo run -D ASSERT=all -I src tests/vector_editor/saved_selections_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/mask_brush_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/selection_history_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/mask_paint_history_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_flow_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/quick_overlay_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/quick_mask_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/mask_paint_check.mojo

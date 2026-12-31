@@ -2,6 +2,7 @@
 from .pixel_tone import OFF, BLUR, SHARPEN, PixelTone
 from .pixel_kernel import ColorSum, FOCUS_RADIUS, weighted, filter_color
 from .pixel_lasso import MaskRow, MASK_SPAN
+from .pixel_flow import NO_BUILDUP, deposit
 from .pixel_mask_paint import MaskDelta, MaskInk
 from .pixel_channel import ChannelRef
 from .pixel_mask import LayerMask
@@ -623,8 +624,8 @@ struct PixelPlane(Movable):
 
     def _brush_row(mut self, x: Int, y: Int, var bits: UInt64, source: UInt32,
                    erase: Bool, mut weights: List[UInt8], mut colors: List[UInt32],
-                   tone: PixelTone, mut columns: List[ColorSum]) raises:
-        """Apply a brush to one clipped row, keeping maximum coverage."""
+                   tone: PixelTone, mut columns: List[ColorSum], flow: Int = NO_BUILDUP) raises:
+        """Apply a clipped brush row, keeping peak coverage unless spraying."""
         if (not self._editing or not self.contains(x,y) or x%TILE_SIDE
                 or len(weights) != TILE_SIDE or len(colors) != TILE_SIDE
                 or (self.width-x < TILE_SIDE and bits >> UInt64(self.width-x))):
@@ -656,7 +657,7 @@ struct PixelPlane(Movable):
         if self._ink:
             try:
                 if self._ink.value().add(self.mask,x,y,bits,UInt8(source & 255),
-                                         weights,level,selected,first,end,colors):
+                                         weights,level,selected,first,end,colors,flow):
                     self._changed(key)
             except error:
                 self.cancel()
@@ -665,6 +666,11 @@ struct PixelPlane(Movable):
         if tone.filtering():
             self._focus_columns(x,y,columns,colors)
         _ = self.row_before_edit(x,y,colors)
+        if flow != NO_BUILDUP:
+            bits = self._spray(key,offset,bits,weights,flow,level,selected,first,end,colors)
+            if bits:
+                self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+            return
         if level < 0 or self._alpha_locked or retouch:
             for i in range(first,end):
                 var bit = UInt64(1) << UInt64(i)
@@ -697,6 +703,38 @@ struct PixelPlane(Movable):
                 self._write_row(key,offset,y,bits,colors)
             else:
                 self._paint_row_once(x,y,bits,source,colors,-1,weights,erase)
+
+    def _spray(mut self, key: Int, offset: Int, var bits: UInt64, mut weights: List[UInt8],
+               flow: Int, level: Int, selected: MaskRow, first: Int, end: Int,
+               colors: List[UInt32]) raises -> UInt64:
+        # Reuse the same single byte per covered cell as the regular
+        # brush. Blend once against the original so opacity stays bounded.
+        var index = offset//4
+        if key not in self._coverage:
+            # Skip fully locked or clipped rows before allocating a tile.
+            var any = False
+            for i in range(first,end):
+                if ((bits >> UInt64(i)) & 1 and (not self._alpha_locked or (colors[i] & 255))
+                        and (level > 0 or selected[i-first]) and Int(weights[i])*flow >= 128):
+                    any = True
+                    break
+            if not any:
+                return 0
+            self._allocate_mask(key)
+        ref coverage = self._coverage[key]
+        for i in range(first,end):
+            var bit = UInt64(1) << UInt64(i)
+            if not (bits & bit):
+                continue
+            var limit = UInt8(level) if level >= 0 else selected[i-first]
+            var previous = coverage[index+i]
+            var value = deposit(previous,weights[i],flow,limit)
+            if value == previous or (self._alpha_locked and not (colors[i] & 255)):
+                bits &= ~bit
+                continue
+            coverage[index+i] = value
+            weights[i] = value
+        return bits
 
     def _strongest(mut self, key: Int, offset: Int, var bits: UInt64, weights: List[UInt8]) raises -> UInt64:
         """Keep the strongest coverage so overlapping dabs do not build up."""
