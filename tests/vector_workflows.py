@@ -2984,6 +2984,53 @@ def exercise(page, args):
     expect_red((764,330,32,32))
     print("Passed mirrored smooth pressure paint, erase and Quick Mask")
 
+    # A narrow tip follows the stroke even without pen axes. A right
+    # angle turns the long axis at the corner without changing spacing.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(31/255))
+    click("Stroke","Tip","Follow")
+    nib_value("Tip roundness",0)
+    nib_value("Tip angle",0)
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    for mode in ("Round","Fixed","Pen tilt","Follow"):
+        expect(button(mode)).to_be_in_viewport()
+    expect(button("Follow")).to_have_attribute("aria-pressed","true")
+    capture("pixel-follow-compact")
+    click("Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    def corner_stroke():
+        page.mouse.move(200,200)
+        page.mouse.down()
+        page.mouse.move(200,320)
+        page.mouse.move(320,320)
+    thin = [(212,200,210,210),(212,260,32,32),(200,260,210,210),
+            (260,332,32,32),(330,320,210,210)]
+    corner_stroke()
+    expect_red(*thin)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect_red((200,260,32,32),(260,320,32,32))
+    corner_stroke()
+    page.mouse.up()
+    expect_red(*thin)
+    click("Stroke","Tip")
+    expect(button("Follow")).to_have_attribute("aria-pressed","true")
+    nib_value("Tip angle",.5)
+    click("Done")
+    drag(400,200,400,320)
+    broad = [(412,260,210,210),(400,330,32,32)]
+    expect_red(*broad)
+    capture("pixel-follow-corner")
+    click("Undo")
+    expect_red(*thin,(412,260,32,32))
+    click("Redo")
+    reload()
+    expect_red(*thin,*broad)
+    print("Passed direction-following tip, offset, compact, cancellation, undo and replay")
+
     # Check both axes on canvas. A mouse has no tilt and stays round in Pen tilt.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
     click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")

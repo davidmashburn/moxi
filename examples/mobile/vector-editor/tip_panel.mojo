@@ -3,12 +3,12 @@ import fade_panel as fades
 from moxi import app_host as h
 from moxi.pixel_jitter import BrushJitter, MAX_JITTER
 from moxi_vector.pixel_symmetry import OpacityPressure
-from moxi_vector.pixel_angle import NibSettings, ROUND, FIXED, PEN, MIN_ROUNDNESS, MAX_ROUNDNESS, MAX_ANGLE
+from moxi_vector.pixel_angle import NibSettings, ROUND, FIXED, PEN, FOLLOW, MIN_ROUNDNESS, MAX_ROUNDNESS, MAX_ANGLE
 
 
 comptime OPEN = 1250
 comptime MODE = OPEN+1
-comptime ASPECT = MODE+PEN+1
+comptime ASPECT = MODE+FOLLOW+1
 comptime ANGLE = ASPECT+1
 comptime BACK = ANGLE+1
 comptime MIN_OPACITY = BACK+1
@@ -47,11 +47,11 @@ struct TipPanel(ImplicitlyCopyable):
             self.jitter.amount = Int(h.clamp(x,0,1)*MAX_JITTER+0.5)
         elif id == MIN_OPACITY:
             self.opacity.minimum = Int(h.clamp(x,0,1)*100+0.5)
-        elif MODE <= id <= MODE+PEN:
+        elif MODE <= id <= MODE+FOLLOW:
             self.shape.mode = id-MODE
         elif id == ASPECT and self.shape.mode != ROUND:
             self.shape.roundness = MIN_ROUNDNESS+Int(h.clamp(x,0,1)*_RANGE+0.5)
-        elif id == ANGLE and self.shape.mode == FIXED:
+        elif id == ANGLE and (self.shape.mode == FIXED or self.shape.mode == FOLLOW):
             self.shape.angle = Int(h.clamp(x,0,1)*MAX_ANGLE+0.5)
         else:
             return False
@@ -74,10 +74,11 @@ struct TipPanel(ImplicitlyCopyable):
         h.slider(MIN_OPACITY,left+144,bottom-244,rail-144,44,"Minimum brush opacity",
                  Float32(self.opacity.minimum)/100,accent,panel)
         h.control_state(MIN_OPACITY,idle,False)
-        var cell = (rail+4)/3
-        for mode in range(ROUND,PEN+1):
+        var cell = (rail+4)/4
+        for mode in range(ROUND,FOLLOW+1):
             var chosen = self.shape.mode == mode
-            var name = String("Round" if mode == ROUND else "Fixed" if mode == FIXED else "Pen tilt")
+            var name = String("Round" if mode == ROUND else "Fixed" if mode == FIXED
+                              else "Pen tilt" if mode == PEN else "Follow")
             h.button(Int32(MODE+mode),left+Float32(mode)*cell,bottom-194,cell-4,44,name^,"",h.STYLE_TOOL,
                      accent if chosen else panel,chrome if chosen else paper,14)
             h.control_state(Int32(MODE+mode),idle,chosen)
@@ -85,9 +86,9 @@ struct TipPanel(ImplicitlyCopyable):
         h.text(5,left,bottom-144,124,44,String("Roundness ",width,"%"),14,color=paper)
         h.slider(ASPECT,left+124,bottom-144,rail-124,44,"Tip roundness",Float32(width-MIN_ROUNDNESS)/_RANGE,accent,panel)
         h.control_state(ASPECT,idle and self.shape.mode != ROUND,False)
-        h.text(6,left,bottom-94,124,44,String("Angle ",self.shape.angle,"°"),14,color=paper)
+        h.text(6,left,bottom-94,124,44,String("Offset " if self.shape.mode == FOLLOW else "Angle ",self.shape.angle,"°"),14,color=paper)
         h.slider(ANGLE,left+124,bottom-94,rail-124,44,"Tip angle",Float32(self.shape.angle)/MAX_ANGLE,accent,panel)
-        h.control_state(ANGLE,idle and self.shape.mode == FIXED,False)
+        h.control_state(ANGLE,idle and (self.shape.mode == FIXED or self.shape.mode == FOLLOW),False)
         var active = self.fade.brush.active()
         h.button(fades.OPEN,left+76,bottom-44,rail-152,44,"Fade","",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)

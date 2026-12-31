@@ -48,6 +48,13 @@ the tip with your pen. Hold it upright for a round mark and lean it over
 to reach the chosen roundness. A mouse or a pen without tilt draws round
 marks in this mode. **Round** restores the default brush.
 
+Choose **Follow** to turn the tip with your stroke. Set **Offset** to
+0° to run the long axis along the stroke or 90° to paint across it. A tap
+uses the offset from horizontal. Once you move, the tip follows the
+direction of the smoothed stroke. Pausing keeps the last angle, including
+when spraying. Mirrored strokes reflect the tip as well as its position.
+Follow works with a mouse, touch or pen and needs no tilt sensor.
+
 In **Tip**, lower **Min opacity** to shade with pen pressure. At 0%,
 half pressure gives half the brush opacity. At 50%, the same pressure
 gives three quarters. Set **Min size** to 100% in **Stroke** to vary
