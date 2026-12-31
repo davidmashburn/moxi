@@ -27,3 +27,62 @@ The longer-term goal is to let an artist try alternatives while the rest of the 
 6. **Raster and extensions.** Try overlapping translucent strokes in opposite orders. A tile winner can erase unrelated pixels, and brush order affects color. Compare deterministic replay with bounded tile checkpoints against separate layers and manual resolution. Require pixel comparisons across backends. Only then consider reusable collaboration APIs for other Moxi applications.
 
 The first decision is whether the two-wing trial preserves artistic intent under concurrent editing. If it cannot explain a lost fill or a surprising undo, keep alternatives visible and resolve that behavior before expanding the document schema. No live model, shared service, mobile integration or change to existing undo semantics is required for this first trial.
+
+## First results · December 31
+
+The prototype is on `feat/ink-collaboration` under `experiments/ink_collab`.
+The interactive trial through `a91bc142` uses two real ymo documents, one
+trusted macOS process and a script that can offer a swatch. It has no live
+model, remote service or dependency on an in-progress Ink editor change.
+The command to open it from that worktree is
+`pixi run --locked bash experiments/ink_collab/run.sh native`.
+
+### What to keep
+
+- **Treat a preview as a private view.** [Patchwork](https://www.inkandswitch.com/project/patchwork/)
+  explores how creative people compare versions. For two fills, retain
+  just the proposed edit and what it read. A fixed left swatch remained
+  valid after a right edit. A left edit followed by a return to the same
+  RGB required a new review. The host checks the published request ID,
+  current winning item and approval before painting. A discarded suggestion
+  creates no shared undo entry.
+- **Exchange deletions even when clocks agree.** A real undo changed the
+  visible fill without changing either insertion clock. The differential
+  exchange in `0eeef7be` still delivered it. One paint behind after 500,
+  the vector and reply were 28 bytes against 3,755 for a complete update.
+  With the first paint, a full update was one byte smaller. This excludes
+  transport overhead and extra round trips.
+- **Keep disputed colors visible.** Both copies picked the same winner,
+  but reversing writer IDs could change that answer. The window retains
+  the other color and lets the original artist reapply it as a new paint.
+  Restoring one wing preserves the other choice. This depends on seeing
+  both heads before exchange. A third device joining after the merge
+  cannot recover that alternative from the winning map value alone.
+
+### What still fails outside the fixture
+
+| Question | Evidence | Decision |
+| --- | --- | --- |
+| Which path is the same after import? | Identical paths traded places and produced identical bare SVG. Explicit IDs survived a layer move and reopen in `ef3d4c45`. | Carry stable IDs with marks. Reject missing and duplicate IDs. Define copy and restore semantics before allowing ID reuse. |
+| Can two people bend one curve? | Whole-path writes lost one edit on different knots. Named knots kept both in `cb28f2e7`. Changing the same knot still lost one gesture. | Keep an anchor and both handles together. Recheck topology before replaying a reshape. |
+| Can the merged layer map drive rendering? | Two legal moves formed a cycle. The four-group projection in `8e9659f3` reached each live group once for all 1,296 parent assignments. Releasing one edge revived an earlier request. | Explain and allow cancellation of a suppressed move before exposing it in the editor. |
+| Does convergence imply pixel equality? | A tile winner lost 48 exclusive pixels and changed the crossing. Ordered replay kept both strokes in `5c114fda`, but Canvas and RasterImage disagreed on five pixels. | Specify brush coverage, compositing order and rounding before sharing checkpoints across renderers. |
+| Can a late preview come back? | In `d062af74`, even an unseen higher sequence failed after its receiver-granted window expired. The late committed fill still applied. | Keep the preview out of the document. Require a fresh grant after expiry and schedule a redraw when idle. |
+| Can an update cross a process boundary? | Two restarted local writers in `57a3b34f` converged and rejected stale routes and incomplete frames. The sender identity came from the harness. | Keep arbitrary updates out of the agent API. Establish trusted transport and membership separately before connecting devices. |
+
+### Verification boundary
+
+The macOS host replay exercised offline editing, reconnect, stale refresh,
+rejection, approval, local undo and independent recovery of lost fills.
+A separate pointer replay checked a double-click on Refresh and a press
+held across disconnect. In one 21-action in-memory run, dispatch through
+frame submission took 5–89 ms. The 12 connected exchanges took 32–167 µs.
+This excludes physical display refresh. Profile projection and raster work
+before optimizing replication further.
+
+The [Yjs update API](https://docs.yjs.dev/api/document-updates) provided an
+independent interoperability check via Yjs 13.6.33. The atomic receipt
+trial in `fedfb177` reopened both sides of an injected SQLite commit fault.
+It uses private ymo journal methods. Neither this nor a passing in-memory
+merge certifies a general recovery format. A supported map version accessor
+and durable map journal remain upstream requirements for a shared library.
