@@ -166,7 +166,9 @@ mojo run -D ASSERT=all -I src tests/vector_editor/ora_stack_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_composite_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/png_rows_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/ora_manifest_check.mojo
-python3 tests/openraster_fixtures.py "$build/ora.bin"
+python3 tests/openraster_fixtures.py "$build/ora.bin" "$build/input.ora"
+mojo run -D ASSERT=all -I src tests/vector_editor/ora_writer_check.mojo "$build/input.ora" "$build/output.ora"
+python3 tests/ora_writer_validate.py "$build/output.ora"
 mojo run -D ASSERT=all -I src tests/vector_editor/openraster_check.mojo "$build/ora.bin"
 python3 tests/png_fixtures.py "$build/png.bin"
 python3 tests/jpeg_fixtures.py "$build/jpeg.bin"
