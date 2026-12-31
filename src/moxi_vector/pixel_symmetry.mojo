@@ -1,5 +1,6 @@
 """One stabilized, spaced or symmetric pressure gesture on a pixel layer or its mask."""
 from std.math import isfinite, sqrt
+from moxi.pixel_fade import BrushFade
 from moxi.pixel_jitter import BrushJitter
 from moxi.pixel_brush import PixelBrush
 from moxi.pixel_nib import PixelNib
@@ -77,6 +78,8 @@ struct PixelSymmetry(Movable):
     var _air: Airbrush
     var _clock: SprayClock
     var _size: SizePressure
+    var _fade: BrushFade
+    var _distance: Float64
     var _jitter: BrushJitter
     var _opacity: OpacityPressure
     var _stamping: Bool
@@ -92,10 +95,12 @@ struct PixelSymmetry(Movable):
                  cy: Float64, tilt: Int = 0, spacing: Int = CONTINUOUS,
                  steady: Int = 0, scale: Float64 = 1, size: SizePressure = SizePressure(),
                  air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
-                 opacity: OpacityPressure = OpacityPressure(), jitter: BrushJitter = BrushJitter()) raises:
-        var stamping = air.active() or shape.active() or opacity.active() or jitter.active()
+                 opacity: OpacityPressure = OpacityPressure(), jitter: BrushJitter = BrushJitter(),
+                 fade: BrushFade = BrushFade()) raises:
+        var stamping = air.active() or shape.active() or opacity.active() or jitter.active() or fade.active()
         var plain = spacing == CONTINUOUS and not steady and not size.active() and not stamping
-        if (mode.value < 0 or not jitter.valid() or not opacity.valid() or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
+        if (mode.value < 0 or not jitter.valid() or not fade.valid() or not opacity.valid()
+                or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
                 or not 0 <= steady <= MAX_STEADY or not (scale > 0 and isfinite(scale))
                 or not CONTINUOUS <= spacing <= MAX_SPACING
                 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
@@ -107,6 +112,8 @@ struct PixelSymmetry(Movable):
         self._last = shape.resolve(TiltNib.fallback())
         self._air = air
         self._clock = SprayClock()
+        self._fade = fade
+        self._distance = 0
         self._jitter = jitter
         self._opacity = opacity
         self._stamping = stamping
@@ -212,6 +219,7 @@ struct PixelSymmetry(Movable):
         # never changes spacing. Carry the unused interval around corners
         # and never add an extra mark just because a sample arrived.
         if not self._started:
+            self._distance = 0  # Start each guide contour with a fresh fade.
             self._emit(plane,x,y,p,nib,work)
             self._clock.start(now)
             self._next = self._step
@@ -244,12 +252,14 @@ struct PixelSymmetry(Movable):
                     count += 1
                     at = self._next+Float64(count)*self._step
                 self._emit(plane,self._x+dx*t,self._y+dy*t,self._pressure+(p-self._pressure)*t,
-                           interpolate(self._last,nib,t),work)
+                           interpolate(self._last,nib,t),work,t*length)
+            if self._fade.active():
+                self._distance += length
             self._next = at-length
         return work
 
     def _emit(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-              pressure: Float64, nib: PixelNib, mut work: Int) raises:
+              pressure: Float64, nib: PixelNib, mut work: Int, along: Float64 = 0) raises:
         if self._step > 0 and not self._stamping:
             for i in range(len(self._tips)):
                 self._tips[i].lift()
@@ -260,6 +270,9 @@ struct PixelSymmetry(Movable):
         var size = self._size.size(pressure)
         if self._stamping:
             var strength = self._opacity.strength(pressure)
+            # Timed dabs use their position along the current segment.
+            # A stationary spray repeats the last distance without advancing.
+            size,strength = self._fade.apply(self._distance+along,size,strength)
             # Displace the dab only. The next interval still begins on
             # the unperturbed centerline, independently of input packets.
             var dx,dy = self._jitter.offset(self._tips[0].diameter)

@@ -160,6 +160,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/pixel_marquee_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/selection_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/guide_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_fade_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/fade_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_jitter_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_symmetry_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/captured_texture_check.mojo
