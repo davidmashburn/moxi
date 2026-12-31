@@ -3,6 +3,7 @@ from std.math import abs, ceil, floor, isfinite, sqrt
 from .pixel_kernel import ColorSum, FOCUS_RADIUS
 from .pixel_texture import PixelTexture
 from .pixel_tone import OFF, PixelTone
+from .pixel_nib import PixelNib
 from .pixel_flow import NO_BUILDUP, MAX_FLOW
 from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
@@ -55,11 +56,21 @@ struct PixelBrush(ImplicitlyCopyable):
     def spray(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
               pressure: Float64, flow: Int, mut work: Int) raises -> Tuple[Float64,Float64]:
         """One isolated impression. Higher flow deposits more of the remaining ink."""
-        if not 1 <= flow <= MAX_FLOW or self.cloning or self.tone.kind != OFF:
+        if not 1 <= flow <= MAX_FLOW:
             plane.cancel()
             raise Error("Invalid airbrush tip")
+        return self.dab(plane,x,y,pressure,PixelNib(),work,flow)
+
+    def dab(mut self, mut plane: PixelPlane, x: Float64, y: Float64, pressure: Float64,
+            nib: PixelNib, mut work: Int, flow: Int = NO_BUILDUP) raises -> Tuple[Float64,Float64]:
+        """One oriented mark. Never sweep an ellipse between unrelated centers."""
+        if not nib.valid() or not NO_BUILDUP <= flow <= MAX_FLOW or self.cloning or self.tone.kind != OFF:
+            plane.cancel()
+            raise Error("Invalid brush impression")
         self.lift()
-        return self._draw(plane,x,y,pressure,work,flow)
+        var center = self._draw(plane,x,y,pressure,work,flow,nib)
+        self.lift()
+        return center
 
     def draw_budgeted(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
                       pressure: Float64, mut work: Int) raises -> Tuple[Float64,Float64]:
@@ -71,10 +82,10 @@ struct PixelBrush(ImplicitlyCopyable):
         Return the actual center and charge all tips for the same input
         sample to one work counter starting at zero.
         """
-        return self._draw(plane,x,y,pressure,work,NO_BUILDUP)
+        return self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib())
 
     def _draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64, pressure: Float64,
-              mut work: Int, flow: Int) raises -> Tuple[Float64,Float64]:
+              mut work: Int, flow: Int, nib: PixelNib) raises -> Tuple[Float64,Float64]:
         if not (0 <= work <= _MAX_WORK and self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
                 and 0 <= self.hardness <= 100 and self.tone.valid() and self.texture.valid()
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
@@ -104,13 +115,14 @@ struct PixelBrush(ImplicitlyCopyable):
             var t = (0.5-self._radius)/(r-self._radius)
             var sx = self._x+t*(x-self._x)
             var sy = self._y+t*(y-self._y)
-            self._sweep(plane,sx,sy,0.5,work,flow)
-        self._sweep(plane,x,y,r,work,flow)
+            self._sweep(plane,sx,sy,0.5,work,flow,nib)
+        self._sweep(plane,x,y,r,work,flow,nib)
         return x,y
 
     def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-               raw: Float64, mut work: Int, flow: Int) raises:
+               raw: Float64, mut work: Int, flow: Int, nib: PixelNib) raises:
         var r = max(0.5,raw)
+        var stretch = nib.stretch(r)
         var start = max(0.5,self._radius)
         var dx = x-self._x
         var dy = y-self._y
@@ -166,7 +178,10 @@ struct PixelBrush(ImplicitlyCopyable):
                     var edge: Float64
                     var px = Float64(col)+0.5-self._x
                     var radius = start
-                    if length > abs(dr):
+                    if stretch > 0:
+                        # A dab uses the existing circular bounds and budget.
+                        edge = nib.inset(px,py,r,stretch)
+                    elif length > abs(dr):
                         var along = px*ux+py*uy
                         var normal = abs(px*uy-py*ux)
                         var t = max(0.0,min(length,along+normal*skew))
