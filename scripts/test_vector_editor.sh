@@ -110,6 +110,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/mixed_svg_check.mojo "$buil
 python3 tests/mixed_svg_validate.py "$build/mixed.svg" "$build/sparse.svg"
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_temperature_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_balance_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_color_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_mixer_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_exposure_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/effect_input_check.mojo

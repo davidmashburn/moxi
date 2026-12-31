@@ -2,7 +2,8 @@
 from std.collections import List
 from .pixel_effects import (PixelEffect, BRIGHTNESS, CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES,
                             STOP, MAX_EXPOSURE, BLACK_SCALE, BLACK_LIMIT)
-from .hsl import adjust_rgb
+from .pixel_color import GRAYSCALE, HUE, SATURATION, THRESHOLD, cross_channel
+from . import pixel_color
 from .pixel_histogram import PixelHistogram
 from .pixel_lasso import MaskRow
 from .pixel_levels import PixelLevels
@@ -10,15 +11,10 @@ from .pixel_curves import PixelCurves
 from .pixel_temperature import PixelTemperature
 from .pixel_mixer import PixelMixer, MixerTable
 from .pixel_neighborhood import BoxFilter, MAX_RADIUS, MAX_SHARPEN, SHARPEN_RADIUS
-from .pixel_tone import luma
 from .pixel_tiles import PixelPlane, TILE_SIDE
 
 
-comptime GRAYSCALE = 2
 comptime CLEAR = 4
-comptime HUE = 5
-comptime SATURATION = 6
-comptime THRESHOLD = 7
 comptime BLUR = 8
 comptime SHARPEN = 9
 comptime MIXER = EXPOSURE+1
@@ -36,9 +32,9 @@ def _separate_curves(kind: Int) -> Bool:
 def minimum(kind: Int) -> Int:
     if kind == EXPOSURE:
         return -MAX_EXPOSURE
-    if kind == HUE:
-        return -180
-    return -100 if kind == BRIGHTNESS or kind == CONTRAST or kind == SATURATION else 0
+    if cross_channel(kind):
+        return pixel_color.minimum(kind)
+    return -100 if kind == BRIGHTNESS or kind == CONTRAST else 0
 
 
 def maximum(kind: Int) -> Int:
@@ -50,7 +46,7 @@ def maximum(kind: Int) -> Int:
         return MAX_RADIUS
     if kind == SHARPEN:
         return MAX_SHARPEN
-    return 180 if kind == HUE else 255 if kind == THRESHOLD else 100
+    return pixel_color.maximum(kind) if cross_channel(kind) else 100
 
 
 def default_amount(kind: Int) -> Int:
@@ -119,10 +115,13 @@ struct PixelAdjustment(Movable):
         self._keys = List[Int]() if unchanged else plane.stored_keys()
         self._next = 0
         self._row = List[UInt32](length=TILE_SIDE,fill=0)
-        self._curve = List[Int](capacity=768 if _separate_curves(kind) else 256)
+        self._curve = List[Int]()
         self._window = None
         self._identity = False
         self.histogram = PixelHistogram()
+        if cross_channel(kind):
+            return
+        self._curve = List[Int](capacity=768 if _separate_curves(kind) else 256)
         if per_channel(kind):
             self._map(levels,curves)
             return
@@ -183,8 +182,9 @@ struct PixelAdjustment(Movable):
         var alpha = Int(old & 255)
         if self.kind == CLEAR:
             return (old & 0xFFFFFF00) | UInt32(_mix(alpha,self._curve[alpha],weight))
-        if self.kind == MIXER:
-            var mixed = self._mix_table.value().apply(old)
+        if self.kind == MIXER or cross_channel(self.kind):
+            var mixed = (self._mix_table.value().apply(old) if self.kind == MIXER
+                         else pixel_color.apply(self.kind,self.amount,old))
             if weight == 255:
                 return mixed
             var faded = UInt32(alpha)
@@ -192,24 +192,11 @@ struct PixelAdjustment(Movable):
                 var shift = UInt32(8+8*c)
                 faded |= UInt32(_mix(Int((old >> shift) & 255),Int((mixed >> shift) & 255),weight)) << shift
             return faded
-        var gray = 0
-        var rgb = UInt32(0)
-        if self.kind == HUE or self.kind == SATURATION:
-            rgb = adjust_rgb(old & 0xFFFFFF00,self.amount if self.kind == HUE else 0,
-                             self.amount if self.kind == SATURATION else 0,0)
-        elif self.kind == GRAYSCALE or self.kind == THRESHOLD:
-            gray = luma(old)
         var result = UInt32(alpha)
         comptime for c in range(3):
             var shift = UInt32(8+8*c)
             var before = Int((old >> shift) & 255)
             var after = self._curve[before+(256*c if _separate_curves(self.kind) else 0)]
-            if self.kind == GRAYSCALE:
-                after = (before*(100-self.amount)+gray*self.amount+50)//100
-            elif self.kind == THRESHOLD:
-                after = 255 if gray >= self.amount else 0
-            elif self.kind == HUE or self.kind == SATURATION:
-                after = Int((rgb >> shift) & 255)
             result |= UInt32(_mix(before,after,weight)) << shift
         return result
 
