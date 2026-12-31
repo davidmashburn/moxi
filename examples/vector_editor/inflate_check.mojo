@@ -22,11 +22,13 @@ def number(data: List[UInt8], start: Int) -> Int:
     return n
 
 
-def verify(data: List[UInt8], start: Int, size: Int, count: Int, valid: Bool, batch: Bool) raises:
+def verify[raw: Bool](data: List[UInt8], start: Int, size: Int, count: Int, valid: Bool, batch: Bool) raises:
     var bytes = List[UInt8](capacity=size)
     for i in range(size):
         bytes.append(data[start+i])
-    var reader = ZlibReader[Input](Input(bytes^,0),count)
+    if valid:
+        bytes.append(0xAB)
+    var reader = ZlibReader[Input,raw](Input(bytes^,0),count)
     if batch:
         for i in range(0,count,4097):
             var row = List[UInt8](length=min(4097,count-i),fill=0)
@@ -39,9 +41,11 @@ def verify(data: List[UInt8], start: Int, size: Int, count: Int, valid: Bool, ba
             var value = reader.byte()
             if valid:
                 assert value == data[start+size+i]
-    reader.finish()
-    if reader.source.at != size:
-        raise Error("Trailing bytes")
+    var source = reader^.finish_and_take()
+    if source.at != size:
+        raise Error("Trailing bytes or read beyond member")
+    if valid:
+        assert source.byte() == 0xAB
 
 
 def main() raises:
@@ -54,18 +58,22 @@ def main() raises:
         var size = number(data,at)
         var count = number(data,at+4)
         var valid = data[at+8] != 0
-        at += 9
+        var raw = data[at+9] != 0
+        at += 10
         for batch in [False,True]:
             var accepted = False
             try:
-                verify(data,at,size,count,valid,batch)
+                if raw:
+                    verify[True](data,at,size,count,valid,batch)
+                else:
+                    verify[False](data,at,size,count,valid,batch)
                 accepted = True
             except error:
                 if valid:
                     print("Failed valid fixture",total,size,count)
                     raise error^
-            assert accepted == valid, String("Wrong zlib admission at ",total)
+            assert accepted == valid, String("Wrong decompression admission at ",total)
         at += size+(count if valid else 0)
         total += 1
     assert at == len(data) and total > 150
-    print("Passed independent zlib fixtures:",total)
+    print("Passed independent zlib and raw DEFLATE fixtures:",total)

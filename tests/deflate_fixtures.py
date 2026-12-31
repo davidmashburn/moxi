@@ -64,9 +64,36 @@ def streams():
         yield changed, samples[-1], False
 
 
+def raw_streams():
+    # Fixed nine-bit literals move the final seven-bit end code through
+    # every possible byte alignment, including no padding at all.
+    samples = [bytes(range(240, 240+i)) for i in range(9)]
+    samples += [bytes(range(256))*330, random.Random(13).randbytes(65538)]
+    kinds = set()
+    for sample in samples:
+        for level, strategy in ((0, 0), (6, 0), (9, zlib.Z_FIXED)):
+            encoder = zlib.compressobj(level, zlib.DEFLATED, -15, 8, strategy)
+            stream = encoder.compress(sample)+encoder.flush()
+            kinds.add((stream[0] >> 1) & 3)
+            yield stream, sample, True
+            yield stream[:-1], sample, False
+            yield stream+b"!", sample, False
+            yield stream, sample+b"!", False
+            if sample:
+                yield stream, sample[:-1], False
+    assert kinds == {0, 1, 2}
+    encoder = zlib.compressobj(wbits=-15)
+    stream = (encoder.compress(samples[-2])+encoder.flush(zlib.Z_SYNC_FLUSH)
+              +encoder.compress(samples[-1])+encoder.flush())
+    yield stream, samples[-2]+samples[-1], True
+    for bad in ("07", "0101000000", "030200", "fdffff", "05000000"):
+        yield bytes.fromhex(bad), b"", False
+
+
 with open(sys.argv[1], "wb") as output:
-    for encoded, decoded, valid in streams():
-        output.write(struct.pack("<IIB", len(encoded), len(decoded), valid))
-        output.write(encoded)
-        if valid:
-            output.write(decoded)
+    for raw, corpus in ((False, streams()), (True, raw_streams())):
+        for encoded, decoded, valid in corpus:
+            output.write(struct.pack("<IIBB", len(encoded), len(decoded), valid, raw))
+            output.write(encoded)
+            if valid:
+                output.write(decoded)

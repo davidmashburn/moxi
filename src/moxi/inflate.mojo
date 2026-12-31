@@ -1,4 +1,4 @@
-"""Bounded, pull-based zlib decompression for portable image readers.
+"""Bounded, pull-based zlib and raw DEFLATE decompression for portable image readers.
 
 RFC 1950 and RFC 1951. The owner supplies a byte-limited source, requests
 exactly the expected number of bytes, then calls finish before publication.
@@ -77,7 +77,10 @@ struct _Tree(Movable):
                 slot += 1
 
 
-struct ZlibReader[R: ZlibSource](Movable):
+struct ZlibReader[R: ZlibSource, raw: Bool = False](Movable):
+    """Raw members have no header or checksum. The container must verify
+    the compressed byte count and supply its own integrity check.
+    """
     var source: Self.R
     var _literals: _Tree
     var _distances: _Tree
@@ -96,16 +99,21 @@ struct ZlibReader[R: ZlibSource](Movable):
     var _s2: Int
 
     def __init__(out self, var source: Self.R, expected: Int) raises:
-        var cmf = Int(source.byte())
-        var flags = Int(source.byte())
-        if ((cmf & 15) != 8 or cmf > 127 or (flags & 32)
-                or (256*cmf+flags)%31 or expected < 0):
-            raise Error("Invalid zlib header or unsupported dictionary")
+        if expected < 0:
+            raise Error("Negative decompression limit")
+        var window = _WINDOW
+        comptime if not Self.raw:
+            var cmf = Int(source.byte())
+            var flags = Int(source.byte())
+            if ((cmf & 15) != 8 or cmf > 127 or (flags & 32)
+                    or (256*cmf+flags)%31):
+                raise Error("Invalid zlib header or unsupported dictionary")
+            window = 1 << (8+(cmf >> 4))
         self.source = source^
         self._literals = _Tree()
         self._distances = _Tree()
         self._history = List[UInt8](length=_WINDOW,fill=0)
-        self._window = 1 << (8+(cmf >> 4))
+        self._window = window
         self._bits = 0
         self._count = 0
         self._remaining = expected
@@ -135,9 +143,16 @@ struct ZlibReader[R: ZlibSource](Movable):
 
     @staticmethod
     def _decode(mut bits: Int, mut count: Int, mut source: Self.R, tree: _Tree) raises -> Int:
-        # At most one byte of the zlib trailer can be prefetched. It stays
-        # in the bit accumulator and is consumed by finish().
+        # Zlib may prefetch one trailer byte, consumed by finish(). Raw
+        # members end at the last code. Try the zero-extended prefix before
+        # fetching more, accepting only codes already fully buffered.
         while count < _QUICK:
+            comptime if Self.raw:
+                var prefix = tree.quick[bits]
+                if prefix and (prefix & 15) <= count:
+                    count -= prefix & 15
+                    bits >>= prefix & 15
+                    return prefix >> 4
             bits |= Int(source.byte()) << count
             count += 8
         var entry = tree.quick[bits & (_SIZE-1)]
@@ -277,8 +292,9 @@ struct ZlibReader[R: ZlibSource](Movable):
         var value = self._value()
         self._history[self._produced & _MASK] = UInt8(value)
         self._produced += 1
-        self._s1 += value
-        self._s2 += self._s1
+        comptime if not Self.raw:
+            self._s1 += value
+            self._s2 += self._s1
         return UInt8(value)
 
     def byte(mut self) raises -> UInt8:
@@ -286,8 +302,9 @@ struct ZlibReader[R: ZlibSource](Movable):
             raise Error("Zlib output limit")
         self._remaining -= 1
         var value = self._emit()
-        self._s1 %= _ADLER
-        self._s2 %= _ADLER
+        comptime if not Self.raw:
+            self._s1 %= _ADLER
+            self._s2 %= _ADLER
         return value
 
     def read(mut self, mut row: List[UInt8]) raises:
@@ -299,8 +316,9 @@ struct ZlibReader[R: ZlibSource](Movable):
         for start in range(0,len(row),2048):
             for i in range(start,min(len(row),start+2048)):
                 row[i] = self._emit()
-            self._s1 %= _ADLER
-            self._s2 %= _ADLER
+            comptime if not Self.raw:
+                self._s1 %= _ADLER
+                self._s2 %= _ADLER
 
     def expect_size(mut self, size: Int) raises:
         """Narrow the output limit once an inner header declares its size."""
@@ -317,8 +335,9 @@ struct ZlibReader[R: ZlibSource](Movable):
         if self._remaining or self._next() != -1:
             raise Error("Wrong zlib output size")
         self._align()
-        var sum = 0
-        for _ in range(4):
-            sum = sum*256+self._take(8)
-        if sum != (self._s2 << 16)+self._s1:
-            raise Error("Zlib checksum mismatch")
+        comptime if not Self.raw:
+            var sum = 0
+            for _ in range(4):
+                sum = sum*256+self._take(8)
+            if sum != (self._s2 << 16)+self._s1:
+                raise Error("Zlib checksum mismatch")
