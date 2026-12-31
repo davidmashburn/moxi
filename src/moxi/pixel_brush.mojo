@@ -70,6 +70,36 @@ struct PixelBrush(ImplicitlyCopyable):
         var work = 0
         _ = self.draw_budgeted(plane,x,y,pressure,work)
 
+    def draw_from(mut self, mut planes: List[PixelPlane], target: Int, source: Int,
+                  x: Float64, y: Float64, pressure: Float64 = 1) raises:
+        """Exact Clone with an independent, committed source in the same stack.
+
+        The brush offset maps destination cells to source cells. Layer origins
+        and the choice of source belong to the caller. Never borrow a tile
+        from the mutable destination or retain a reference between samples.
+        """
+        if not 0 <= target < len(planes):
+            raise Error("Invalid clone destination")
+        if (not 0 <= source < len(planes) or source == target or not self.cloning
+                or self.projection or self.fixed() or self.tone.kind != OFF or self.erase):
+            planes[target].cancel()
+            raise Error("Choose another layer for Exact Clone")
+        # Separate the borrows in constant time. Move only plane headers,
+        # keeping the list capacity and every sparse tile allocation intact.
+        var last = planes.pop()
+        if source < len(planes):
+            swap(last,planes[source])
+        var input = Optional(last^)
+        var dest = source if target == len(planes) else target
+        try:
+            var work = 0
+            _ = self._draw(planes[dest],x,y,pressure,work,NO_BUILDUP,PixelNib(),255,input)
+        finally:
+            var back = input.take()
+            if source < len(planes):
+                swap(back,planes[source])
+            planes.append(back^)
+
     def spray(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
               pressure: Float64, flow: Int, mut work: Int) raises -> Tuple[Float64,Float64]:
         """One isolated impression. Higher flow deposits more of the remaining ink."""
@@ -103,7 +133,8 @@ struct PixelBrush(ImplicitlyCopyable):
         return self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib(),255)
 
     def _draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64, pressure: Float64,
-              mut work: Int, flow: Int, nib: PixelNib, strength: UInt8) raises -> Tuple[Float64,Float64]:
+              mut work: Int, flow: Int, nib: PixelNib, strength: UInt8,
+              external: Optional[PixelPlane] = None) raises -> Tuple[Float64,Float64]:
         if not (0 <= work <= _MAX_WORK and self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
                 and 0 <= self.hardness <= 100 and self.tone.valid() and self.texture.valid()
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
@@ -148,12 +179,13 @@ struct PixelBrush(ImplicitlyCopyable):
             var t = (0.5-self._radius)/(r-self._radius)
             var sx = self._x+t*(x-self._x)
             var sy = self._y+t*(y-self._y)
-            self._sweep(plane,sx,sy,0.5,work,flow,nib,strength)
-        self._sweep(plane,x,y,r,work,flow,nib,strength)
+            self._sweep(plane,sx,sy,0.5,work,flow,nib,strength,external)
+        self._sweep(plane,x,y,r,work,flow,nib,strength,external)
         return x,y
 
     def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-               raw: Float64, mut work: Int, flow: Int, nib: PixelNib, strength: UInt8) raises:
+               raw: Float64, mut work: Int, flow: Int, nib: PixelNib, strength: UInt8,
+               external: Optional[PixelPlane]) raises:
         var r = max(0.5,raw)
         var stretch = nib.stretch(r)
         var start = max(0.5,self._radius)
@@ -250,14 +282,15 @@ struct PixelBrush(ImplicitlyCopyable):
                         weights[col-base] = coverage
                         bits |= UInt64(1) << UInt64(col-base)
                     else:
-                        self._cover(plane,col,row,coverage)
+                        self._cover(plane,col,row,coverage,external)
                 if bits:
                     plane._brush_row(base,row,bits,self.color,self.erase,weights,colors,self.tone,columns,flow)
         self._x = x
         self._y = y
         self._radius = raw
 
-    def _cover(self, mut plane: PixelPlane, x: Int, y: Int, coverage: UInt8) raises:
+    def _cover(self, mut plane: PixelPlane, x: Int, y: Int, coverage: UInt8,
+               external: Optional[PixelPlane]) raises:
         var color = self.color
         if self.cloning:
             var source: UInt32
@@ -266,9 +299,14 @@ struct PixelBrush(ImplicitlyCopyable):
             else:
                 var sx = x+self.offset_x
                 var sy = y+self.offset_y
-                if not plane.contains(sx,sy):
-                    return
-                source = plane.sample(sx,sy,False)
+                if external:
+                    if not external.value().contains(sx,sy):
+                        return
+                    source = external.value().sample(sx,sy,False)
+                else:
+                    if not plane.contains(sx,sy):
+                        return
+                    source = plane.sample(sx,sy,False)
             var alpha = ((source & 255)*(self.color & 255)+127)//255
             if not alpha:
                 return
