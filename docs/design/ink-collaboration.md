@@ -86,3 +86,89 @@ trial in `fedfb177` reopened both sides of an injected SQLite commit fault.
 It uses private ymo journal methods. Neither this nor a passing in-memory
 merge certifies a general recovery format. A supported map version accessor
 and durable map journal remain upstream requirements for a shared library.
+
+## Second pass · what to ship in a trial
+
+Use the window in `201e790d` to try the interaction. The smallest useful
+feature is a **private palette review**. The artist can keep working, see
+a possible change on their own copy, and decide whether to share it. Keep
+authorship, review and replication separate.
+
+1. Start `bash experiments/ink_collab/run.sh native` in the Mojo environment.
+   Give it a new local directory to keep a session. Connect with **C**.
+2. Press **D** for a color chosen from both wings. Press **V** to preview
+   it on A. B still sees the original. Paint B's right wing with **K**.
+   The preview closes, the review reports an outdated color and Accept
+   becomes unavailable. **R** refreshes the suggestion. Press **V** to
+   inspect the new result, then **A** to apply it or **X** to dismiss.
+3. Close the window. Use `run.sh native SESSION` to resume both drawings or
+   `run.sh export SESSION NEW_DIRECTORY` to save both as editable SVG.
+   The session retains disconnected edits and unresolved swatches. A new
+   opening has fresh undo stacks and no pending approval. The exports
+   contain only committed drawing data.
+
+The native replay exercised 28 actions with saves enabled. A second
+process reopened the session and exported matching drawings. At every
+step the cached and uncached PNGs were byte-identical. The four-image
+cache used about 4.79 MiB beyond the panes. In the original 21-action
+benchmark (`a1cc727d`), median paired projection time fell 53% over 35
+runs. On the longer native replay 13 images needed rendering and 17 were
+reused. Dispatch through submission took 4.9–30.2 ms on one busy M4.
+These samples exclude physical display time and do not establish an
+end-to-end speedup.
+
+### Three design decisions before adding another device
+
+**1. Capture observations before calling a worker.** In `0e5b984d`, the
+script read two gold wings. While it worked, the right wing changed. An
+adapter that first captured versions on reply made the old answer look
+current. The delayed host retained its own original versions and sent the
+script only the requested colors and a correlation handle. It checked
+those versions before publishing and again before approval. This closed
+the gap across eight combinations of dependency, timing and a return to
+the same color. Keep the current synchronous script until the host owns
+request cancellation, expiration and the identity of each opening.
+
+**2. Represent choices explicitly.** [Automerge's conflict model](https://automerge.org/docs/reference/documents/conflicts/)
+offers a useful comparison. Reading one display value and inspecting all
+concurrent assignments serve different purposes. In `f4c1cc0e` a third
+artist could recover both colors from 74 bytes, versus one visible value
+from a 65-byte single-key update. After 100 sequential paints the reopened
+copies encoded 2,904 versus 42 bytes. More importantly, undo of a
+resolution restored both original colors even after a peer saw the
+resolution and replaced it with coral.
+
+[Stewen and Kleppmann's work on replicated undo](https://martin.kleppmann.com/2024/04/22/undo-replicated-register.html)
+motivates specifying what the artist expects before choosing a data
+structure. In `df612999` withdrawing a resolution removed its influence
+only. Coral kept earlier colors hidden if its author had seen them or the
+resolution. An independent coral paint left the original dispute visible.
+All 360 duplicated delivery orders agreed with those outcomes, including
+fresh readers. This four-paint experiment deliberately omits redo. With
+this rule an undo can be invisible. Test whether artists expect an
+explicit **Reapply** action instead.
+
+**3. Bound retained history.** In `584e1f4b` the window's synchronous
+journal reached 2,260,992 bytes after 512 connected edits, although the
+latest state was only 7,318 bytes. The last 16 saves took a median 17.81
+ms each in one run. History checks dominated the measured cost. Test a
+verified copy into a new session before considering automatic rotation.
+Keep the old revision readable until the new one has been independently
+opened, and reject stale writers during any eventual handoff.
+
+### Painting and recovery
+
+In `8dedac2a` four discrepancies were round caps versus major-axis
+endpoint sampling. The fifth was integer truncation versus rounding at
+the crossing. The reference calculation matched 512 rendered tiles. A
+diagonal stroke changed the set of painted pixels. Pick a versioned
+reference renderer before exchanging raster checkpoints.
+
+In `4fa52310` a late stroke made a previously valid checkpoint miss 52
+pixels. Appending it on top still gave 11 wrong crossings. Invalidate
+each affected tile from the earliest changed operation. The previous
+strictly earlier checkpoint plus replay matched all 76 deliveries.
+One column of padding fixed the seam for the tested axis-aligned strokes.
+Reverse delivery required more draw calls than full replay. Keep the
+stroke records and measure real workloads before selecting a checkpoint
+interval.
