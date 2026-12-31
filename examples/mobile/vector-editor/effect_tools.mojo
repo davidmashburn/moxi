@@ -1,0 +1,235 @@
+"""Edit whole-layer color effects. Only Apply changes the document."""
+from moxi import app_host as h
+from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
+                                CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE)
+from moxi.pixel_temperature import PixelTemperature
+from moxi_vector.studio import Studio
+from recovery import Recovery
+import pixel_wire
+import exposure_tools as exposure
+import temperature_tools as kelvin
+
+
+comptime OPEN = 1280
+comptime ADD = OPEN+1
+comptime PREVIOUS = ADD+1
+comptime NEXT = PREVIOUS+1
+comptime TOGGLE = NEXT+1
+comptime EARLIER = TOGGLE+1
+comptime LATER = EARLIER+1
+comptime REMOVE = LATER+1
+comptime REVERT = REMOVE+1
+comptime ORIGINAL = REVERT+1
+comptime EDIT = ORIGINAL+1
+comptime BACK = EDIT+1
+comptime AMOUNT = BACK+1
+comptime LOWER = AMOUNT+1
+comptime RAISE = LOWER+1
+comptime PICK = RAISE+1
+comptime CHOICES = 5
+
+
+def _name(kind: Int) -> String:
+    return ("Brightness" if kind == BRIGHTNESS else "Contrast" if kind == CONTRAST
+            else "Invert RGB" if kind == NEGATIVE else "Exposure" if kind == EXPOSURE else "Kelvin")
+
+
+def _preset(i: Int) -> PixelEffect:
+    if i == 4:
+        return PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(5000,6500))
+    if i == 3:
+        return PixelEffect(EXPOSURE,50)
+    if i == 2:
+        return PixelEffect(NEGATIVE,100)
+    return PixelEffect(BRIGHTNESS if not i else CONTRAST,20)
+
+
+struct EffectPanel(Movable):
+    var layer: Int
+    var revision: UInt64
+    var initial: LayerEffects
+    var draft: LayerEffects
+    var index: Int
+    var picking: Bool
+    var editing: Bool
+    var original: Bool
+    var source_kelvin: Bool
+
+    def __init__(out self, book: Studio) raises:
+        var layer = book.current_layer
+        if not book.pixel_editable(layer):
+            raise Error("Choose an unlocked visible pixel layer")
+        var stack = book.planes[book.layers[layer].plane].effects
+        self.layer = layer
+        self.revision = book.revision
+        self.initial = stack
+        self.draft = stack
+        self.index = max(0,len(stack)-1)
+        self.picking = not len(stack)
+        self.editing = False
+        self.original = False
+        self.source_kelvin = False
+
+    def preview(self) -> LayerEffects:
+        return LayerEffects() if self.original else self.draft
+
+    def publish(self, mut book: Studio, mut journal: Recovery) raises:
+        if book.current_layer != self.layer or self.revision != book.revision:
+            raise Error("Layer changed during preview")
+        var record = pixel_wire.effect_change(self.layer,self.draft)
+        if journal.admit(len(record)):
+            book.set_effects(self.layer,self.draft,self.revision)
+            journal.write(record^)
+
+    def change(mut self, id: Int32, x: Float32) raises:
+        if id == REVERT:
+            self.draft = self.initial
+            self.index = max(0,len(self.draft)-1)
+            self.original = False
+            self.picking = not len(self.draft)
+            self.editing = False
+            return
+        if id == BACK:
+            self.picking = False
+            self.editing = False
+            return
+        var stack = self.draft.recipe()
+        if self.picking:
+            if not PICK <= Int(id) < PICK+CHOICES or len(stack) == MAX_EFFECTS:
+                return
+            stack.append(_preset(Int(id)-PICK))
+            self.index = len(stack)-1
+            self.picking = False
+        elif id == ADD:
+            self.picking = len(stack) < MAX_EFFECTS
+            self.original = False
+            return
+        elif id == ORIGINAL:
+            self.original = not self.original
+            return
+        elif not len(stack):
+            return
+        else:
+            var item = stack.get(self.index)
+            if self.editing:
+                if item.kind == EXPOSURE and exposure.LOWER <= Int(id) <= exposure.BLACK:
+                    exposure.change(item.amount,item.black,id,x)
+                elif item.kind == TEMPERATURE and kelvin.ORIGINAL <= Int(id) <= kelvin.RESET:
+                    if id == kelvin.ORIGINAL or id == kelvin.INTENDED:
+                        self.source_kelvin = id == kelvin.ORIGINAL
+                        return
+                    kelvin.change(item.temperature,self.source_kelvin,id,x)
+                elif (item.kind != EXPOSURE and item.kind != TEMPERATURE
+                      and (id == AMOUNT or id == LOWER or id == RAISE)):
+                    var low = 0 if item.kind == NEGATIVE else -100
+                    if id == AMOUNT:
+                        item.amount = low+Int(h.clamp(x,0,1)*Float32(100-low)+0.5)
+                    else:
+                        item.amount = max(low,min(100,item.amount+(1 if id == RAISE else -1)))
+                else:
+                    return
+                stack.replace(self.index,item)
+            elif id == PREVIOUS or id == NEXT or id == EARLIER or id == LATER:
+                var target = self.index+(-1 if id == PREVIOUS or id == EARLIER else 1)
+                if not 0 <= target < len(stack):
+                    return
+                if id == EARLIER or id == LATER:
+                    stack.move(self.index,target)
+                self.index = target
+            elif id == TOGGLE:
+                item.enabled = not item.enabled
+                stack.replace(self.index,item)
+            elif id == REMOVE:
+                stack.remove(self.index)
+                self.index = max(0,min(self.index,len(stack)-1))
+            elif id == EDIT:
+                self.source_kelvin = False
+                self.editing = True
+            else:
+                return
+        self.original = False
+        self.draft = LayerEffects(stack)
+
+    def title(self) -> String:
+        if self.original:
+            return "Original · No effects"
+        if self.picking:
+            return "Add effect · Whole layer"
+        return String("Layer effects · ",len(self.draft),"/",MAX_EFFECTS)
+
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+                 panel: UInt32, paper: UInt32, accent: UInt32):
+        var top = bottom-144
+        h.rect(left-8,top-8,rail+16,158,12,chrome)
+        if self.picking:
+            h.text(4,left+4,top,rail-8,44,"Add effect to entire layer",14,weight=h.WEIGHT_BOLD,color=paper)
+            var cell = (rail+4)/3
+            for i in range(CHOICES+1):
+                var id = Int32(PICK+i if i < CHOICES else BACK)
+                var label = _name(_preset(i).kind) if i < CHOICES else String("Back")
+                h.button(id,left+cell*Float32(i%3),top+50*Float32(1+i//3),cell-4,44,label,"",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(id,True,False)
+            return
+        var count = len(self.draft)
+        var item = _preset(0)
+        if count:
+            try:
+                item = self.draft.recipe().get(self.index)
+            except:
+                assert False, "Missing selected effect"
+        if self.editing:
+            if item.kind == TEMPERATURE:
+                top = bottom-244
+                h.rect(left-8,top-8,rail+16,258,12,chrome)
+                kelvin.controls(item.temperature,self.source_kelvin,True,left,bottom,rail,chrome,panel,paper,accent)
+            elif item.kind == EXPOSURE:
+                top = bottom-194
+                h.rect(left-8,top-8,rail+16,208,12,chrome)
+                exposure.controls(item.amount,item.black,True,left,bottom,rail,chrome,panel,paper,accent)
+            else:
+                var low = 0 if item.kind == NEGATIVE else -100
+                h.button(LOWER,left,top+50,52,44,"−1","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(LOWER,item.amount > low,False)
+                h.button(RAISE,left+rail-52,top+50,52,44,"+1","",h.STYLE_TOOL,panel,paper,14)
+                h.control_state(RAISE,item.amount < 100,False)
+                h.text(5,left+60,top+50,rail-120,44,String("Amount ",item.amount,"%"),14,color=paper)
+                h.slider(AMOUNT,left,top+100,rail,44,"Effect amount",Float32(item.amount-low)/Float32(100-low),accent,panel)
+                h.control_state(AMOUNT,True,False)
+            h.text(4,left+4,top,rail-84,44,String(_name(item.kind),"" if item.enabled else " · Hidden"),
+                   14,weight=h.WEIGHT_BOLD,color=paper)
+            h.button(BACK,left+rail-76,top,76,44,"Done","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(BACK,True,False)
+            return
+        var title = String("No effects")
+        if count:
+            title = String(self.index+1,"/",count,"  ",_name(item.kind))
+            if not item.enabled:
+                title += " · Off"
+            elif item.kind == EXPOSURE:
+                title += String(" ",exposure.ev(item.amount))
+            elif item.kind == TEMPERATURE:
+                title += String(" ",item.temperature.intended," K")
+            else:
+                title += String(" ",item.amount,"%")
+        h.button(PREVIOUS,left,top,48,44,"Prev","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(PREVIOUS,self.index > 0,False)
+        h.text(4,left+56,top,rail-112,44,title,14,weight=h.WEIGHT_BOLD,color=paper)
+        h.button(NEXT,left+rail-48,top,48,44,"Next","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(NEXT,self.index+1 < count,False)
+        var step = (rail+4)/5
+        for i in range(5):
+            var id = Int32(ADD if not i else TOGGLE+i-1)
+            var label = ("+ Add" if id == ADD else ("Hide" if item.enabled else "Show") if id == TOGGLE
+                         else "Earlier" if id == EARLIER else "Later" if id == LATER else "Remove")
+            var enabled = (count < MAX_EFFECTS if id == ADD else self.index > 0 if id == EARLIER
+                           else self.index+1 < count if id == LATER else count > 0)
+            h.button(id,left+step*Float32(i),top+50,step-4,44,label,"",h.STYLE_TOOL,panel,paper,13)
+            h.control_state(id,enabled,False)
+        var cell = (rail+4)/3
+        h.button(REVERT,left,top+100,cell-4,44,"Revert","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(REVERT,self.draft != self.initial,False)
+        h.button(ORIGINAL,left+cell,top+100,cell-4,44,"Original","",h.STYLE_TOOL,
+                 accent if self.original else panel,chrome if self.original else paper,14)
+        h.control_state(ORIGINAL,count > 0,self.original)
+        h.button(EDIT,left+2*cell,top+100,cell-4,44,"Edit","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(EDIT,count > 0,False)

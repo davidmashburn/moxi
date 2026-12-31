@@ -2,6 +2,7 @@
 import gradient_tools as gradients
 import selection_tools as slots
 import mask_tools as masks
+import effect_tools as fx
 import pixel_tools as pixels
 import pixel_wire
 from moxi.pixel_tiles import PixelPlane
@@ -1581,7 +1582,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 h.end()
                 return keep_loading or exporting or self.pending_total > 0
             if self.pixel.job and (self.pixel.job.value()[].effect or self.pixel.job.value()[].gradient
-                                   or self.pixel.job.value()[].edges):
+                                   or self.pixel.job.value()[].edges or self.pixel.job.value()[].filters):
                 self.pixel.job.value()[].controls(self.pixel.gradient,left,bottom,rail,style.alpha_locked,
                                                  CHROME,PANEL,PAPER,ACCENT)
                 h.end()
@@ -1690,6 +1691,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.pixel.job.value()[].turn.value().result.visit_tiles(
                     target,self.viewport.x0-x,self.viewport.y0-y,self.viewport.x1-x,self.viewport.y1-y,False)
                 return
+            if preview and layer == self.studio.current_layer and self.pixel.job and self.pixel.job.value()[].filters:
+                self.studio.planes[index].visit_tiles(target,self.viewport.x0-x,self.viewport.y0-y,
+                    self.viewport.x1-x,self.viewport.y1-y,True,self.pixel.job.value()[].filters.value().preview())
+                return
             self.studio.planes[index].visit_tiles(target,self.viewport.x0-x,self.viewport.y0-y,
                                                  self.viewport.x1-x,self.viewport.y1-y,preview)
         except:
@@ -1697,8 +1702,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
             assert False, "Pixel tile disappeared during drawing"
 
     def paint_active_pixels(mut self, layer: Int):
-        if self.pixel.dragging or (self.pixel.job and self.pixel.job.value()[].ready and self.pixel.job.value()[].turn):
-            # Preserve the committed image during a move or transform preview.
+        if self.pixel.dragging or (self.pixel.job and self.pixel.job.value()[].ready
+                and (self.pixel.job.value()[].turn or self.pixel.job.value()[].filters)):
+            # Preserve the committed image during a move, transform or effects preview.
             self.paint_plane(layer,True)
             return
         var index = self.studio.layers[layer].plane
@@ -2703,10 +2709,19 @@ struct App(h.HostedApp, docs.HostedDocuments):
         h.control_state(LAYER_UP, idle and pos+1 < n, False)
         var title = String("Pixels " if self.on_pixels() else "Layer " if rail >= 390 else "L", index+1, " · ", pos+1, "/", n)
         if self.on_pixels():
-            var width = min(Float32(100),rail-194)
-            if rail >= 396:
-                h.text(3,left+110,y,rail-198-width,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
-            h.button(pixels.DUPLICATE,left+rail-84-width,y,width,44,"Duplicate","",h.STYLE_TOOL,PANEL,PAPER,14)
+            var compact = rail < 392
+            var width = Float32(56 if compact else 100)
+            var fx_width = Float32(48 if compact else 88)
+            var fx_x = left+rail-88-width-fx_width
+            if rail >= 490:
+                h.text(3,left+110,y,fx_x-left-114,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
+            var count = len(self.studio.planes[self.studio.layers[index].plane].effects)
+            var label = String("FX" if compact else "Effects")
+            if count:
+                label += String(" ",count)
+            h.button(fx.OPEN,fx_x,y,fx_width,44,label,"",h.STYLE_TOOL,PANEL,PAPER,14)
+            h.control_state(fx.OPEN,ready and self.studio.pixel_editable(index),False)
+            h.button(pixels.DUPLICATE,left+rail-84-width,y,width,44,"Copy" if compact else "Duplicate","",h.STYLE_TOOL,PANEL,PAPER,14)
             h.control_state(pixels.DUPLICATE,ready and n < MAX_LAYERS and self.studio.pixel_editable(index),False)
         elif self.studio.layers[index].boundary.count():
             var width = min(Float32(86),rail-194)
@@ -4253,6 +4268,17 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.pixel.close()
                     self.status = "Moxi Ink"
                     return
+            if self.showing_layers and id == fx.OPEN:
+                if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
+                    try:
+                        self.pixel.close()
+                        self.pixel.job = OwnedPointer(pixels.PixelJob(fx.EffectPanel(self.studio)))
+                        self.showing_layers = False
+                        self.eraser.selected = False
+                        self.status = "Moxi Ink"
+                    except error:
+                        self.status = String(error)
+                return
             if self.showing_layers and slots.NEXT <= Int(id) <= slots.CLEAR:
                 try:
                     if id == slots.NEXT or id == slots.MODE:
@@ -6114,6 +6140,16 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                     kind == h.POINTER_UP or kind == h.TOUCH_END,kind == h.POINTER_CANCEL)
             elif action and not self.pixel.gradient.axis.dragging() and not self.pixel.job.value()[].moving_corner():
                 try:
+                    if self.pixel.job.value()[].filters:
+                        ref filters = self.pixel.job.value()[].filters.value()
+                        if id == pixels.APPLY_ADJUST:
+                            if not filters.original and filters.initial != filters.draft:
+                                filters.publish(self.studio,self.journal)
+                                self.pixel.job = None
+                                self.layer_epoch += 1
+                        else:
+                            filters.change(id,x)
+                        return
                     if self.pixel.job.value()[].gradient and gradients.SHAPE <= Int(id) <= gradients.SPREAD:
                         if not self.pixel.job.value()[].writer:
                             self.pixel.gradient.change(id,self.studio.color)

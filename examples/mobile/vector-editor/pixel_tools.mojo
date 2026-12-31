@@ -1,4 +1,5 @@
 """Pixel layer commands. Keep the vector presets intact when switching tools."""
+from effect_tools import EffectPanel
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 import moxi.pixel_levels as levels
@@ -222,6 +223,7 @@ def display_mask(mut image: MaskPreview, region: PixelMarquee, x: Float32, y: Fl
 
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
+    var filters: Optional[EffectPanel]
     var resample: Optional[ResampleSettings]
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
@@ -240,6 +242,7 @@ struct PixelJob(Movable):
     var writer: Optional[pixel_wire.PatchWriter]
 
     def __init__(out self):
+        self.filters = None
         self.trim = None
         self.turn = None
         self.extraction = None
@@ -287,6 +290,11 @@ struct PixelJob(Movable):
     def __init__(out self, book: Studio, region: PixelMarquee) raises:
         self = Self()
         self.extraction = pixel_wire.SelectionCopy(book,region)
+
+    def __init__(out self, var panel: EffectPanel):
+        self = Self()
+        self.filters = panel^
+        self.ready = True
 
     def __init__(out self, var saved: SelectionJob):
         self = Self()
@@ -399,6 +407,8 @@ struct PixelJob(Movable):
             journal.write(record^)
 
     def title(self) -> String:
+        if self.filters:
+            return self.filters.value().title()
         if self.saved:
             return String("Saving selection ",self.saved.value().slot+1,"…")
         if self.mask:
@@ -618,7 +628,9 @@ struct PixelJob(Movable):
 
     def controls(mut self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        if self.edges:
+        if self.filters:
+            self.filters.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+        elif self.edges:
             self.edges.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.gradient:
             tool.preview(left,bottom,rail,not self.writer and not tool.axis.dragging(),chrome,panel,paper,accent)
@@ -667,6 +679,8 @@ struct PixelJob(Movable):
         h.control_state(STOP_JOB,True,False)
         h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Apply","",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging()
+                        and (not self.filters or (not self.filters.value().original
+                             and self.filters.value().draft != self.filters.value().initial))
                         and (not self.edges or self.edges.value().displayed)
                         and not (self.curves and self.curves.value().dragging),False)
 

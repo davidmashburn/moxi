@@ -1070,15 +1070,16 @@ struct PixelPlane(Movable):
         self._last_dirty = key
 
     def _present[S: PixelTileSink](self, mut sink: S, box: TileBounds,
-                                   data: List[UInt8], mut scratch: List[UInt8], live: Bool = True) raises:
+                                   data: List[UInt8], mut scratch: List[UInt8],
+                                   effects: LayerEffects, live: Bool = True) raises:
         if live and self._ink:
             self._ink.value().project(self.mask,box.x,box.y,data,scratch)
-        elif self.mask.enabled or self.effects.active():
+        elif self.mask.enabled or effects.active():
             self.mask.project_tile(box.x,box.y,data,scratch)
         else:
             sink.tile(box,data)
             return
-        self.effects.project_rgba(scratch)
+        effects.project_rgba(scratch)
         sink.tile(box,scratch)
 
     def visit_updates[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
@@ -1101,9 +1102,9 @@ struct PixelPlane(Movable):
                 continue
             var i = self._index.get(key,-1)
             if i >= 0:
-                self._present(sink,box,self._pending[i].data,scratch)
+                self._present(sink,box,self._pending[i].data,scratch,self.effects)
             elif key in self._tiles:
-                self._present(sink,box,self._tiles[key][],scratch)
+                self._present(sink,box,self._tiles[key][],scratch,self.effects)
             else:
                 if not len(blank):
                     blank = List[UInt8](length=TILE_BYTES,fill=0)
@@ -1111,7 +1112,8 @@ struct PixelPlane(Movable):
         return True
 
     def visit_tiles[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
-                                      right: Float64, bottom: Float64, preview: Bool = True) raises:
+                                      right: Float64, bottom: Float64, preview: Bool = True,
+                                      draft: Optional[LayerEffects] = None) raises:
         """Visit only the visible portion of the sparse directory.
 
         Use direct lookups for a small viewport, even on a huge document.
@@ -1125,6 +1127,8 @@ struct PixelPlane(Movable):
         var x1 = (Int(ceil(min(right,Float64(self.width))))+TILE_SIDE-1)//TILE_SIDE
         var y1 = (Int(ceil(min(bottom,Float64(self.height))))+TILE_SIDE-1)//TILE_SIDE
         var scratch = List[UInt8]()
+        # Drafts replace the stack for one draw. Exports always see committed effects.
+        var effects = draft.value() if preview and draft else self.effects
         var live = preview and self._editing
         if (x1-x0)*(y1-y0) <= len(self._tiles)+(len(self._pending) if live else 0):
             for y in range(y0,y1):
@@ -1132,19 +1136,19 @@ struct PixelPlane(Movable):
                     var key = y*_STRIDE+x
                     var index = self._index.get(key,-1) if live else -1
                     if index >= 0:
-                        self._present(sink,self._bounds(key),self._pending[index].data,scratch,live)
+                        self._present(sink,self._bounds(key),self._pending[index].data,scratch,effects,live)
                     elif key in self._tiles:
-                        self._present(sink,self._bounds(key),self._tiles[key][],scratch,live)
+                        self._present(sink,self._bounds(key),self._tiles[key][],scratch,effects,live)
             return
         for key in self._tiles.keys():
             if (x0 <= key%_STRIDE < x1 and y0 <= key//_STRIDE < y1
                     and not (live and key in self._index)):
-                self._present(sink,self._bounds(key),self._tiles[key][],scratch,live)
+                self._present(sink,self._bounds(key),self._tiles[key][],scratch,effects,live)
         if live:
             for i in range(len(self._pending)):
                 ref change = self._pending[i]
                 if x0 <= change.key%_STRIDE < x1 and y0 <= change.key//_STRIDE < y1:
-                    self._present(sink,self._bounds(change.key),change.data,scratch,live)
+                    self._present(sink,self._bounds(change.key),change.data,scratch,effects,live)
 
     def stored_keys(self) -> List[Int]:
         """Opaque addresses valid until the next edit. Never copy tile data."""

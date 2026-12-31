@@ -80,6 +80,13 @@ def main() raises:
     assert not book.planes[0].visit_updates(display,0,0,65,1)
     book.planes[0].visit_tiles(display,0,0,65,1)
     assert display.calls == 1 and display.color == 0x00DDEE40
+    var preview = Display(0,0)
+    book.planes[0].visit_tiles(preview,0,0,65,1,True,LayerEffects())
+    assert preview.color == 0xFF221140
+    book.planes[0].visit_tiles(preview,0,0,1,1,True,second)
+    assert preview.color == second.apply(0xFF221140)
+    book.planes[0].visit_tiles(preview,0,0,65,1,False,LayerEffects())
+    assert preview.color == display.color and book.planes[0].effects == effect
     book.planes[0].presented()
     book.begin_pixels(1)
     reject(book,second,book.revision)
