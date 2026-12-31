@@ -39,6 +39,7 @@ this reconciliation does not schedule them.
 - [Two people editing one calculation](docs/design/overnight-december-23.md) — proposed December 22–23 work on collaborative editing, installation, canvas performance and exports.
 
 - [Mojo roadmap adoption](docs/design/mojo-roadmap.md) — proposed event, callback and async experiments with host compatibility checks.
+- [Collaborative Ink](docs/design/ink-collaboration.md) — two offline artists, selective undo and approval of suggested colors.
 - [Collaborative numerical scratchpad](docs/design/collaborative-scratchpad.md) — proposed integration test for peer edits, authorized suggestions, recovery and replay.
 
 - [Keep Objective-C inside the Apple backends](docs/design/apple-backend-boundary.md) — implemented on `feat/portable-apple-demos`; integration into `main` is pending.
