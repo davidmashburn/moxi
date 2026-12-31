@@ -94,7 +94,27 @@ def sampling() raises:
         assert failed
 
 
-def compare(locked: Bool, shape: Int, spread: Int) raises:
+def midpoints() raises:
+    for bad in [-1,0,100,101]:
+        var failed = False
+        try:
+            _ = GradientRamp(0,0,1,0,0,0xFFFFFFFF,shape=LINEAR,midpoint=bad)
+        except:
+            failed = True
+        assert failed
+    for mid in [1,25,50,75,99]:
+        var ramp = GradientRamp(0.5,0,200.5,0,0,0xFFFFFFFF,shape=LINEAR,midpoint=mid)
+        assert ramp.sample(0,0) == 0 and ramp.sample(200,0) == 0xFFFFFFFF
+        assert ramp.sample(mid,0) == 0x40404040
+        assert ramp.sample(2*mid,0) == 0x80808080
+        assert ramp.sample(100+mid,0) == 0xBFBFBFBF
+    for spread in [REPEAT,REFLECT]:
+        var ramp = GradientRamp(0.5,0,100.5,0,0,0xFFFFFFFF,shape=LINEAR,spread=spread,midpoint=25)
+        assert ramp.sample(-75 if spread == REPEAT else -25,0) == 0x80808080
+        assert ramp.sample(125 if spread == REPEAT else 175,0) == 0x80808080
+
+
+def compare(locked: Bool, shape: Int, spread: Int, midpoint: Int = 50) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
     var b = PixelPlane(133,71,16*TILE_BYTES)
     a.begin()
@@ -111,7 +131,8 @@ def compare(locked: Bool, shape: Int, spread: Int) raises:
     mask.inverted = shape == RADIAL or shape == SQUARE
     a.begin(alpha_locked=locked,selection=mask)
     b.begin(alpha_locked=locked,selection=mask)
-    var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,shape=shape,spread=spread)
+    var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,
+                            shape=shape,spread=spread,midpoint=midpoint)
     var job = PixelGradient(a,ramp)
     while not job.advance(a,1):
         pass
@@ -180,9 +201,11 @@ def sparse() raises:
 def main() raises:
     handles()
     sampling()
+    midpoints()
     for locked in [False,True]:
         for shape in [LINEAR,RADIAL,BILINEAR,SQUARE,CONE,SWEEP]:
             for spread in [EXTEND,REPEAT,REFLECT]:
                 compare(locked,shape,spread)
+                compare(locked,shape,spread,23)
     sparse()
     print("Gradient stops, repeats, locks, compound feather, sparse culling, rollback and undo passed")

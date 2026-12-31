@@ -31,6 +31,7 @@ struct GradientRamp(ImplicitlyCopyable):
     var radial: Bool
     var _shape: Int
     var spread: Int
+    var _midpoint: Float64
     var _x: Float64
     var _y: Float64
     var _dx: Float64
@@ -42,7 +43,11 @@ struct GradientRamp(ImplicitlyCopyable):
         self = Self(x,y,u,v,first,last,shape=RADIAL if radial else LINEAR,spread=spread)
 
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
-                 first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND) raises:
+                 first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND,
+                 midpoint: Int = 50) raises:
+        if not 1 <= midpoint <= 99:
+            raise Error("Gradient midpoint must be from 1 to 99 percent")
+        self._midpoint = Float64(midpoint)/100
         if not LINEAR <= shape <= SWEEP:
             raise Error("Unknown gradient shape")
         var dx = u-x
@@ -95,6 +100,13 @@ struct GradientRamp(ImplicitlyCopyable):
             return self.first
         elif t >= 1:
             return self.last
+        # Set the 50/50 mix inside each copy, including mirrored copies.
+        # Preserve the original arithmetic for the default ramp.
+        if self._midpoint != 0.5:
+            if t < self._midpoint:
+                t = 0.5*t/self._midpoint
+            else:
+                t = 0.5+0.5*(t-self._midpoint)/(1-self._midpoint)
         var color = UInt32(0)
         comptime for channel in range(4):
             var shift = UInt32(channel*8)
