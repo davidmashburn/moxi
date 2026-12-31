@@ -418,7 +418,7 @@ def check_turn_batches() raises:
     assert book.planes[0].width == width and book.cursor == cursor
 
 
-def check_rotation() raises:
+def check_rotation_and_shear() raises:
     var book = Studio()
     var cold = Recovery()
     cold.apply(book,encode_archive(book,129,67))
@@ -435,12 +435,22 @@ def check_rotation() raises:
     var hidden = LayerMask(ChannelRef(channel^),False).inverted()
     book.set_mask(1,hidden)
     var cursor = book.cursor
-    for kind in [turns.ROTATE,turns.ROTATE_NEAREST]:
-        for angle in [-180,-33,41,180]:
-            var op = turns.PixelTransform(book.planes[0],kind,1 << 20,degrees=angle)
+    for kind in [turns.ROTATE,turns.ROTATE_NEAREST,turns.SHEAR_X,turns.SHEAR_Y,
+                 turns.SHEAR_X_NEAREST,turns.SHEAR_Y_NEAREST]:
+        var shearing = turns.is_shear(kind)
+        var limit = 129 if kind == turns.SHEAR_Y or kind == turns.SHEAR_Y_NEAREST else 67
+        if not shearing:
+            limit = 180
+        for value in [-limit,-33,41,limit]:
+            var op = turns.PixelTransform(book.planes[0],kind,1 << 20,
+                                          degrees=0 if shearing else value,shear=value if shearing else 0)
             var record = pixel_wire.transform(1,op)
-            assert len(record) == pixel_wire.ROTATE_BYTES
-            assert Int(record[4])+256*Int(record[5]) == angle+180
+            if shearing:
+                assert len(record) == 7
+                assert Int(record[4])+256*Int(record[5])+65536*Int(record[6]) == value+(1 << 20)
+            else:
+                assert len(record) == pixel_wire.ROTATE_BYTES
+                assert Int(record[4])+256*Int(record[5]) == value+180
             for failure in range(7):
                 var bad = record.copy()
                 if failure == 0:
@@ -449,6 +459,11 @@ def check_rotation() raises:
                     bad.append(0)
                 elif failure == 2:
                     bad[3] = turns.RIGHT
+                elif shearing and (failure == 3 or failure == 4):
+                    # Zero displacement and one past the allowed slope.
+                    bad[4] = 0 if failure == 3 else UInt8(limit+1)
+                    bad[5] = 0
+                    bad[6] = 16
                 elif failure == 3:
                     bad[4] = 180
                     bad[5] = 0
@@ -461,6 +476,12 @@ def check_rotation() raises:
                     _ = bad.pop()
                     _ = bad.pop()
                 refused(book,cold,bad^)
+            if shearing:
+                var budget = book.pixel_budget
+                book.pixel_budget = book.pixel_bytes()+TILE_BYTES-1
+                refused(book,cold,record.copy())
+                book.pixel_budget = budget
+                assert book.planes[0].mask == hidden and book.layers[1].origin == origin
             while not op.advance(book.planes[0],1):
                 pass
             var position = PixelOrigin(origin.x+op.dx,origin.y+op.dy)
@@ -1241,7 +1262,7 @@ def main() raises:
     check_patch_batches()
     check_layer_batches()
     check_crop()
-    check_rotation()
+    check_rotation_and_shear()
     check_scale()
     check_mask_turn()
     check_turn_batches()

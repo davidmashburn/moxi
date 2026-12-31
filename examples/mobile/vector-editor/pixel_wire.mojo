@@ -32,6 +32,8 @@ comptime DUPLICATE = UInt8(92)
 comptime COPY_AREA = UInt8(93)
 comptime TRANSFORM = UInt8(94)
 comptime TRANSFORM_BYTES = 4
+comptime SHEAR_BYTES = TRANSFORM_BYTES+3
+comptime SHEAR_BIAS = 1 << 20
 comptime ROTATE_BYTES = TRANSFORM_BYTES+2
 comptime ANGLE_BIAS = 180
 comptime SCALE_BYTES = TRANSFORM_BYTES+8
@@ -228,6 +230,13 @@ def transform(layer: Int, kind: Int) raises -> List[UInt8]:
 
 
 def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
+    if turns.is_shear(turn.kind):
+        comptime assert MAX_SIDE <= SHEAR_BIAS
+        if not 0 < layer < MAX_LAYERS or not -MAX_SIDE <= turn.shear <= MAX_SIDE or not turn.shear:
+            raise Error("Invalid layer shear")
+        var skewed: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turn.kind)]
+        _put(skewed,UInt64(turn.shear+SHEAR_BIAS),3)
+        return skewed^
     if turn.kind == turns.ROTATE or turn.kind == turns.ROTATE_NEAREST:
         if not 0 < layer < MAX_LAYERS or not 0 < abs(turn.degrees) <= ANGLE_BIAS:
             raise Error("Invalid layer rotation")
@@ -316,7 +325,8 @@ struct LayerReader(Movable):
             var kind = Int(data[3])
             var scaling = kind == turns.SMOOTH or kind == turns.NEAREST
             var rotating = kind == turns.ROTATE or kind == turns.ROTATE_NEAREST
-            var size = (ROTATE_BYTES if rotating else SCALE_BYTES if scaling
+            var shearing = turns.is_shear(kind)
+            var size = (SHEAR_BYTES if shearing else ROTATE_BYTES if rotating else SCALE_BYTES if scaling
                         else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
             if len(data) != size:
                 raise Error("Invalid pixel transform size")
@@ -325,7 +335,10 @@ struct LayerReader(Movable):
                 box = TileBounds(Int(_unsigned(data,4,4)),Int(_unsigned(data,8,4)),
                                  Int(_unsigned(data,12,4)),Int(_unsigned(data,16,4)))
             ref source = book.planes[book.layers[layer].plane]
-            if rotating:
+            if shearing:
+                var shear = Int(_unsigned(data,4,3))-SHEAR_BIAS
+                self._turn = turns.PixelTransform(source,kind,free,shear=shear)
+            elif rotating:
                 var degrees = Int(_unsigned(data,4,2))-ANGLE_BIAS
                 self._turn = turns.PixelTransform(source,kind,free,degrees=degrees)
             elif scaling:
