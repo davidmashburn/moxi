@@ -1181,13 +1181,14 @@ struct PixelTools(Movable):
 
     def spacing_control(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                         panel: UInt32, paper: UInt32, accent: UInt32):
-        var label = String("Spacing off") if not self.spacing else String("Spacing ",self.spacing,"%")
+        var label = String("Spacing ",self.spacing,"%") if self.spacing else String(
+            "Auto spacing" if self.mirror.air.active() else "Spacing off")
         h.text(7,left,y,104,44,label^,14,color=paper)
         h.slider(SPACING,left+104,y,width-104,44,"Brush spacing",Float32(self.spacing)/MAX_SPACING,accent,panel)
         h.control_state(SPACING,idle,False)
 
     def panel_height(self) -> Float32:
-        if self.mirror.pattern.expanded:
+        if self.mirror.pattern.expanded or self.mirror.air.expanded:
             return Float32(mirrors.HEIGHT)
         if self.mirror.expanded:
             return Float32(mirrors.HEIGHT+50*Int(self.compact_spacing))
@@ -1458,7 +1459,7 @@ struct PixelTools(Movable):
     def quick_to(mut self, point: InkSample, end: Bool) raises:
         ref q = self.quick.value()[]
         if self.tips:
-            self.tips.value().draw(q.plane,point.x,point.y,point.pressure,end)
+            self.tips.value().draw(q.plane,point.x,point.y,point.pressure,end,UInt64(perf_counter_ns()))
         else:
             self.stroke.draw(q.plane,point.x,point.y,point.pressure)
         if end:
@@ -1467,7 +1468,20 @@ struct PixelTools(Movable):
             self.quick_drawing = False
             self.tips = None
 
+    def spray_frame(mut self, mut book: Studio) raises -> Bool:
+        if not self.tips or not self.tips.value().needs_frames():
+            return False
+        if self.quick_drawing:
+            self.tips.value().hold(self.quick.value()[].plane,UInt64(perf_counter_ns()))
+        elif book.pixel_target >= 0 and not self.job:
+            var plane = book.layers[book.pixel_target].plane
+            self.tips.value().hold(book.planes[plane],UInt64(perf_counter_ns()))
+        else:
+            return False
+        return True
+
     def start_tips(mut self, book: Studio, width: Float32, height: Float32, scale: Float32) raises:
+        var air = self.mirror.air.settings()
         self.stroke.texture = self.mirror.pattern.brush
         if self.mirroring():
             var origin = PixelOrigin(0,0) if self.quick else book.layers[book.pixel_target].origin
@@ -1475,12 +1489,12 @@ struct PixelTools(Movable):
             var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
             var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
             self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode),self.spacing,
-                                      self.mirror.steady,Float64(scale),self.mirror.size)
+                                      self.mirror.steady,Float64(scale),self.mirror.size,air)
         # Called only for paint, masks and erasing. An inverted pen
         # can erase without switching away from another selected tool.
-        elif self.spacing or self.mirror.steady or self.mirror.size.active():
+        elif self.spacing or self.mirror.steady or self.mirror.size.active() or air.active():
             self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing,
-                                      steady=self.mirror.steady,scale=Float64(scale),size=self.mirror.size)
+                                      steady=self.mirror.steady,scale=Float64(scale),size=self.mirror.size,air=air)
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32,
               width: Float32, height: Float32, scale: Float32) raises:
@@ -1529,7 +1543,7 @@ struct PixelTools(Movable):
         if self.heal:
             self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
         elif self.tips:
-            self.tips.value().draw(book.planes[plane],x,y,point.pressure,end)
+            self.tips.value().draw(book.planes[plane],x,y,point.pressure,end,UInt64(perf_counter_ns()))
         else:
             self.stroke.draw(book.planes[plane],x,y,point.pressure)
 

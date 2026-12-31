@@ -26,7 +26,7 @@ order you made edits across both kinds of layer.
 The diameter slider runs from 1 to 256 pixels, with extra room for small
 sizes. Lower **Hardness** to fade the edge of the brush or clone stamp.
 Light pressure narrows the stroke and can soften the center of a soft tip.
-Overlapping passes in one stroke use the strongest coverage at each pixel.
+By default, overlapping passes keep the strongest coverage at each pixel.
 
 Turn on **Pixel brush → Pencil** for crisp edges. The tip snaps to the
 pixel grid. Set the diameter to 1 to edit individual pixels. Opacity and
@@ -38,7 +38,22 @@ stroke. Move the slider to space marks by 1–200% of the chosen diameter,
 with a minimum step of one layer pixel. At 200% a full-width gap separates
 the marks. Pen pressure changes their size while the distance stays fixed.
 The pencil, brush, eraser and mask share this setting. Mirrored copies stay
-in step and overlapping marks take the strongest coverage in one stroke.
+in step. Turn on spray to let overlapping marks build up.
+
+Choose **Pixel brush → Stroke → Spray → Airbrush** to build up color by
+holding still or passing over the same area. **Flow** sets how much of
+the remaining coverage each mark adds. **Rate** adds 1–60 marks per
+second at the current tip. Choose **Motion only** to build up with
+movement alone. **Off** returns to the regular brush. Tap **Spray** on
+the brush bar to reopen Stroke while spray is active without a mirror.
+
+While spraying, **Auto spacing** places a mark every tenth of the
+diameter as you drag, with a one-pixel minimum. Move the spacing slider
+for a different interval. A paused frame catches up by at most four
+timed marks per tip. Holding paints at the last reported position.
+Opacity and soft selections still limit the result. Pencil, eraser,
+layer masks and Quick Mask share the setting. Lift to finish a single
+undo step or press Escape to cancel the stroke.
 
 Choose **Pixel brush → Stroke → Texture** for **Grain**, a woven fabric
 (**Weave**), or staggered **Dots**. Raise **Depth** to let more of the

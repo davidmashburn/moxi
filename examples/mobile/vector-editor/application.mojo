@@ -775,6 +775,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # A queued write may fail while a second gesture is in progress.
             # Roll back the preview, leaving the last completed edit exportable.
             self.cancel()
+        if self.pixel.tips:
+            try:
+                if self.pixel.spray_frame(self.studio):
+                    keep_loading = True
+            except error:
+                self.pixel.abort(self.studio)
+                self.status = String(error)
         if self.pixel.quick_pending():
             var preparing = self.pixel.quick.value()[].preparing()
             try:
