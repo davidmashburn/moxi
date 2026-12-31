@@ -251,6 +251,20 @@ coverage at the edges. Fill cannot cross unselected pixels. Sampling and
 vector edits still work anywhere. The outline is a temporary guide and
 disappears when you reopen the drawing. PNG exports the entire page.
 
+To paint a selection, open **Layers** on a pixel layer and choose
+**Quick Mask** beside the saved selections. On a phone, tap the brush
+icon at the end of the slot row. Red covers excluded areas. With no
+selection the entire page starts red. Use **Add** to select and
+**Remove** to subtract. The eraser end of a pen reverses the current
+brush. Reduce opacity for partial selection or hardness for a soft edge.
+
+**Undo** and **Redo** stay within Quick Mask, with up to 64 recent strokes
+depending on the size of the edits. **Cancel** restores the original
+selection. **Use** returns to the pixel tools with the new selection.
+If you remove everything, the empty selection still blocks painting
+until you choose **Deselect**. To keep the result after closing the
+drawing, save it in a selection slot.
+
 To keep a selection for later, open **Layers** on a pixel layer and
 choose **Save selection**. Tap **Selection 1/8** to cycle through eight
 slots shared by the drawing. An occupied slot shows **Overwrite**.

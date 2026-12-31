@@ -775,6 +775,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
             # A queued write may fail while a second gesture is in progress.
             # Roll back the preview, leaving the last completed edit exportable.
             self.cancel()
+        if self.pixel.quick_pending():
+            var preparing = self.pixel.quick.value()[].preparing()
+            try:
+                if not self.pixel.advance_quick(INTERACTIVE_NS):
+                    keep_loading = True
+            except error:
+                if preparing:
+                    self.pixel.close()
+                self.status = String(error)
         if self.pixel.job:
             try:
                 var previous = self.studio.current_layer
@@ -984,7 +993,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.selection.overlay(self.studio, page.x, page.y, page.scale)
             elif self.nodes.slot >= 0 and not self.along and not self.path_type and not self.palette and not self.width_draft and not self.paint_draft and not self.simplify_draft and not self.contour_draft:
                 self.handles(min_x+w)
-            if painting:
+            if self.pixel.quick:
+                try:
+                    self.pixel.quick_overlay(page.x,page.y,page.scale,self.viewport.x0,self.viewport.y0,
+                                             self.viewport.x1,self.viewport.y1)
+                except error:
+                    self.status = String(error)
+            elif painting:
                 var edging = self.pixel.job and self.pixel.job.value()[].edges
                 if edging:
                     if self.pixel.job.value()[].ready:
@@ -1031,6 +1046,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if result >= files.FILE_EXPORT_SAVED:
             files.acknowledge_hosted_file_export()
         var idle = not self.busy() and not self.camera.navigating and self.journal.status != log.WAITING
+        if self.pixel.quick:
+            self.quick_controls(width,top,bottom,idle and not self.pixel.quick_pending())
+            h.end()
+            return keep_loading or exporting or self.pending_total > 0
         if self.path_type and self.path_type.value()[].tool.editing:
             shortcuts.publish(1 << (shortcuts.KEY_ESCAPE-1))
             self.path_type.value()[].tool.editor(width,top,PANEL,PAPER,ACCENT,CHROME)
@@ -1081,7 +1100,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if drafting:
             keys = ((1 << (shortcuts.KEY_UNDO-1)) | (1 << (shortcuts.KEY_FIT-1)) | (1 << (shortcuts.KEY_ESCAPE-1))) if idle else 0
             idle = False
-        if self.pixel.job or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
+        if self.pixel.job or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing or self.shape.active or self.path_type or self.guides.rulers.active or self.eraser.active or self.bucket or self.builder or self.palette or self.mixing or self.cycling or self.stamps or self.along or self.blending or self.sampler or self.eraser.finishing or self.tracing or self.choosing_match or self.matching or self.transform_draft or self.width_draft or self.paint_draft or self.simplify_draft or self.knife or self.redraw or self.anchors_draft or self.contour_draft or self.opacity_draft:
             keys = 1 << (shortcuts.KEY_ESCAPE-1)
         shortcuts.publish(keys)
         if self.focused and self.eraser.finishing:
@@ -2314,7 +2333,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.invalidate_prefix()
         # A slow callback may include a missed frame. Keep the budget fixed.
         # A zero-delta startup tick still uses the small fixed point limit.
-        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging
+        self.interactive_paint = (self.shape.active or self.pen.active or self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing
             or self.eraser.active or self.nodes.active or self.selection.active or self.camera.navigating)
         var quantum = INTERACTIVE_NS if self.interactive_paint else IDLE_NS
         self.paint_deadline = Int(perf_counter_ns()) + quantum if dt > 0 else 0
@@ -2575,6 +2594,39 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 or (not self.on_pixels() and self.preset == SHAPE_PRESET and not self.focused and not self.nodes.selected
                     and not self.showing_layers and not self.showing_brushes and not self.file_menu
                     and not self.eraser.selected and y >= self.paper_bottom-self.shape.height()))
+
+    def quick_controls(mut self, width: Float32, top: Float32, bottom: Float32, idle: Bool):
+        var rail = min(width-16,Float32(650))
+        var left = (width-rail)/2
+        var right = left+rail
+        var keys = 1 << (shortcuts.KEY_ESCAPE-1)
+        var undo = idle and self.pixel.quick.value()[].can_undo()
+        var redo = idle and self.pixel.quick.value()[].can_redo()
+        if undo:
+            keys |= 1 << (shortcuts.KEY_UNDO-1)
+        if redo:
+            keys |= 1 << (shortcuts.KEY_REDO-1)
+        if idle:
+            keys |= 1 << (shortcuts.KEY_FIT-1)
+        shortcuts.publish(keys)
+        var title = String("Quick Mask · Red is excluded" if rail >= 482 else "Quick Mask")
+        if self.pixel.quick_pending():
+            title = "Preparing…" if self.pixel.quick.value()[].preparing() else "Finishing…"
+        elif self.status != "Moxi Ink":
+            title = self.status
+        h.text(1,left,top,rail-184,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
+        h.button(UNDO,right-180,top,48,44,"Undo",icons.UNDO,h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(UNDO,undo,False)
+        h.button(REDO,right-128,top,48,44,"Redo",icons.REDO,h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(REDO,redo,False)
+        h.button(slots.CANCEL_QUICK,right-76,top,76,44,"Cancel","",h.STYLE_TOOL,PANEL,PAPER,14)
+        h.control_state(slots.CANCEL_QUICK,not self.pixel.quick_drawing,False)
+        self.pixel.compact_spacing = rail < pixels.INLINE_SPACING
+        self.pixel.compact_mask = rail < 480
+        self.pixel.controls(left,bottom,rail,idle,True,False,CHROME,PANEL,PAPER,ACCENT)
+        h.text(2,left,bottom+8,112,44,String("Size ",Int(self.pixel.diameter)," px"),14,color=PAPER)
+        h.slider(SIZE,left+112,bottom+8,rail-112,44,"Brush diameter",self.pixel.size_value(),ACCENT,PANEL)
+        h.control_state(SIZE,idle,False)
 
     def layer_controls(mut self, left: Float32, bottom: Float32, rail: Float32, idle: Bool):
         var index = self.studio.current_layer
@@ -2870,6 +2922,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
 
     def pixel_to(mut self, point: InkSample, end: Bool):
         try:
+            if self.pixel.quick_drawing:
+                self.pixel.quick_to(point,end)
+                return
             if self.pixel.marquee.dragging:
                 self.pixel.marquee.drag(point,end)
                 return
@@ -2907,7 +2962,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.status = String(error)
 
     def busy(self) -> Bool:
-        return (Bool(self.pixel.job) or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
+        return (Bool(self.pixel.job) or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing or Bool(self.path_type) or self.guides.rulers.active or self.shape.active or self.pen.active or self.studio.active or self.eraser.active
                 or self.nodes.active or self.selection.active or Bool(self.tracing) or self.choosing_match or Bool(self.matching) or Bool(self.transform_draft)
                 or Bool(self.bucket) or Bool(self.builder) or Bool(self.cycling) or Bool(self.palette) or Bool(self.mixing) or Bool(self.stamps) or Bool(self.along) or Bool(self.blending) or Bool(self.sampler) or Bool(self.width_draft) or Bool(self.paint_draft) or Bool(self.simplify_draft) or Bool(self.knife) or Bool(self.redraw) or Bool(self.anchors_draft) or Bool(self.contour_draft) or self.opacity_draft > 0)
 
@@ -3001,6 +3056,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if self.pixel.mirror.rays.picking and not inverted:
                     self.pixel.mirror.rays.place(self.pixel.mirror.mode,sample.x,sample.y)
                     return False
+                if self.pixel.quick:
+                    if self.pixel.quick_pending() or not self.journal.writable():
+                        return False
+                    self.pixel.begin_quick(self.studio,sample,inverted,self.page.width,self.page.height,self.page.scale)
+                    return True
                 if self.pixel.picking and not inverted:
                     self.status = "Moxi Ink" if self.pixel.pick(self.studio,sample) else "No visible pixel"
                     return False
@@ -4116,6 +4176,39 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.busy() or self.camera.navigating:
             return
         if self.on_pixels():
+            if self.showing_layers and id == slots.QUICK_MASK and self.journal.writable():
+                try:
+                    self.pixel.start_quick(self.page.width,self.page.height)
+                    self.showing_layers = False
+                    self.eraser.selected = False
+                    self.focused = False
+                    self.status = "Moxi Ink"
+                except error:
+                    self.status = String(error)
+                return
+            if self.pixel.quick:
+                if id == slots.CANCEL_QUICK or (id == masks.DONE and not self.pixel.quick_pending()):
+                    try:
+                        self.pixel.finish_quick(id == masks.DONE)
+                        self.status = "Moxi Ink"
+                    except error:
+                        self.status = String(error)
+                    return
+                if self.pixel.quick_pending():
+                    return
+                if id == UNDO or id == REDO:
+                    if id == UNDO:
+                        _ = self.pixel.quick.value()[].undo()
+                    else:
+                        _ = self.pixel.quick.value()[].redo()
+                    return
+                if id == masks.HIDE or id == masks.REVEAL:
+                    self.pixel.reveal = id == masks.REVEAL
+                    return
+                if self.pixel.mirror.action(id,x):
+                    return
+                if id != pixels.PENCIL and id != pixels.SPACING and id != pixels.HARDNESS and id != pixels.ALPHA and id != SIZE:
+                    return
             if (id == EDIT or id == POINTS or id == LASSO or id == BOX_SELECT or id == DRAW_BEHIND
                     or PRESET <= Int(id) < PRESET+len(self.presets)):
                 return
@@ -4869,8 +4962,16 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 or self.focused or self.nodes.selected or self.pen.draft.count() > 0)
 
     def shortcut(mut self, key: Int32):
-        if (self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
+        if (self.studio.active or self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing or self.shape.active or self.eraser.active) and key == shortcuts.KEY_ESCAPE:
             self.cancel()
+            return
+        if self.pixel.quick:
+            if key == shortcuts.KEY_ESCAPE:
+                self.action(slots.CANCEL_QUICK,0)
+            elif key == shortcuts.KEY_UNDO or key == shortcuts.KEY_REDO:
+                self.action(Int32(UNDO if key == shortcuts.KEY_UNDO else REDO),0)
+            elif key == shortcuts.KEY_FIT and not self.busy() and not self.camera.navigating:
+                self.camera = Camera()
             return
         if self.guides.armed() and key == shortcuts.KEY_ESCAPE:
             self.guides.rulers.cancel()
@@ -6067,7 +6168,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             if kind == h.POINTER_CANCEL:
                 self.cancel()
             elif kind == h.TOUCH_UPDATE or kind == h.POINTER_MOVE or kind == h.TOUCH_END or kind == h.POINTER_UP:
-                if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging:
+                if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing:
                     self.pixel_to(self.page.sample(1,x,y),kind == h.TOUCH_END or kind == h.POINTER_UP)
                     return
                 if self.guides.rulers.active:
@@ -6237,7 +6338,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if event.phase == h.INK_CANCEL:
             self.cancel()
             return
-        if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging:
+        if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing:
             if event.phase == h.INK_UPDATE or event.phase == h.INK_END:
                 self.pixel_to(self.page.sample(Int(event.sample_id),event.x,event.y,event.pressure,event.timestamp),
                               event.phase == h.INK_END)

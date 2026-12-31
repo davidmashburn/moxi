@@ -1,5 +1,6 @@
 """Page-space selection slots, independent of the active pixel layer."""
 from std.math import ceil
+from moxi import tool_icons as icons
 from moxi import app_host as h
 from moxi.pixel_channel import ChannelRef
 import moxi.pixel_marquee as modes
@@ -10,6 +11,8 @@ from pixel_wire import SelectionChange
 from recovery import Recovery
 
 
+comptime QUICK_MASK = 1230
+comptime CANCEL_QUICK = QUICK_MASK+1
 comptime NEXT = 1022
 comptime SAVE = NEXT+1
 comptime RECALL = SAVE+1
@@ -80,8 +83,12 @@ struct SelectionSlots(ImplicitlyCopyable):
                  accent: UInt32, chrome: UInt32):
         var occupied = saved.occupied(self.slot)
         var wide = rail >= 502
-        var first = rail*Float32(0.25)
-        var cell = (rail+4-first)/4
+        var quick = Float32(100 if wide else 48)
+        var first = (rail-quick)*Float32(0.25)
+        var cell = (rail-quick+4-first)/4
+        h.button(QUICK_MASK,left+rail-quick+4,y,quick-4,44,"Quick Mask","" if wide else icons.BRUSH,
+                 h.STYLE_TOOL,panel,paper,14)
+        h.control_state(QUICK_MASK,idle and writable,False)
         var x = left+first
         var name = String("Selection " if wide else "Slot ",self.slot+1,"/",SELECTION_SLOTS)
         h.button(NEXT,left,y,first-4,44,name,"",h.STYLE_TOOL,panel,accent if occupied else paper,14)

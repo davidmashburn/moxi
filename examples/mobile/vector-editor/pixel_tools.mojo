@@ -25,6 +25,8 @@ from std.math import ceil, floor, sqrt
 from moxi import tool_icons as icons
 from moxi import app_host as h
 import moxi.pixel_marquee as modes
+from moxi.pixel_quick_mask import QuickMask
+import selection_tools as slots
 from moxi.pixel_preview import MaskPreview
 from moxi.pixel_lasso import MAX_LASSO_POINTS, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
@@ -948,6 +950,8 @@ struct CloneTool(ImplicitlyCopyable):
 
 
 struct PixelTools(Movable):
+    var quick: Optional[OwnedPointer[QuickMask]]
+    var quick_drawing: Bool
     var slots: SelectionSlots
     var mask_layer: Int
     var reveal: Bool
@@ -985,6 +989,8 @@ struct PixelTools(Movable):
     var diameter: Float64
 
     def __init__(out self):
+        self.quick = None
+        self.quick_drawing = False
         self.slots = SelectionSlots()
         self.mask_layer = -1
         self.reveal = False
@@ -1023,6 +1029,9 @@ struct PixelTools(Movable):
 
     def abort(mut self, mut book: Studio):
         self.tips = None
+        if self.quick_drawing:
+            self.quick.value()[].cancel_stroke()
+            self.quick_drawing = False
         self.mirror.rays.picking = False
         self.gradient.axis.cancel()
         self.heal = None
@@ -1074,6 +1083,8 @@ struct PixelTools(Movable):
             self.retouch_id = Int(id)
 
     def close(mut self):
+        self.quick = None
+        self.quick_drawing = False
         self.mirror.close()
         self.mask_layer = -1
         self.retouch_id = NO_RETOUCH
@@ -1180,7 +1191,7 @@ struct PixelTools(Movable):
             return Float32(mirrors.HEIGHT)
         if self.mirror.expanded:
             return Float32(mirrors.HEIGHT+50*Int(self.compact_spacing))
-        if self.mask_layer >= 0:
+        if self.quick or self.mask_layer >= 0:
             return Float32(TOOL_HEIGHT+50*Int(self.compact_mask)+50*Int(self.compact_spacing))
         if self.marquee.picking_color():
             return Float32(102+50*Int(self.marquee.region.active()))
@@ -1198,6 +1209,8 @@ struct PixelTools(Movable):
             var active = (not self.reveal if i == 0 else self.reveal if i == 1 else self.pencil if i == 2 else False)
             var id = Int32(masks.HIDE if i == 0 else masks.REVEAL if i == 1 else PENCIL if i == 2 else masks.DONE)
             var label = String("Hide" if i == 0 else "Reveal" if i == 1 else "Pencil" if i == 2 else "Done")
+            if self.quick:
+                label = String("Remove" if i == 0 else "Add" if i == 1 else "Pencil" if i == 2 else "Use")
             h.button(id,left+Float32(i if i < 3 else 4)*cell,y,cell-4,44,label,"",h.STYLE_TOOL,
                      accent if active else panel,chrome if active else paper,14)
             h.control_state(id,idle,active)
@@ -1232,7 +1245,7 @@ struct PixelTools(Movable):
         if self.mirror.expanded:
             self.mirror.controls(left,bottom,rail,idle,self.compact_spacing,chrome,panel,paper,accent)
             return
-        if self.mask_layer >= 0:
+        if self.quick or self.mask_layer >= 0:
             self.mask_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
             return
         if self.marquee.picking_color():
@@ -1389,10 +1402,75 @@ struct PixelTools(Movable):
         self.alpha = Int(color & 255)
         return True
 
+    def start_quick(mut self, width: Float32, height: Float32) raises:
+        comptime assert gradients.CAPTURE < slots.QUICK_MASK
+        var session = QuickMask(self.marquee.region,Int(ceil(width)),Int(ceil(height)))
+        self.close()
+        self.quick = OwnedPointer(session^)
+        self.panel = True
+        self.reveal = True
+
+    def finish_quick(mut self, use: Bool) raises:
+        if use and self.quick.value()[].changed():
+            self.marquee.region = self.quick.value()[].selection()
+        self.close()
+        self.panel = True
+        if self.marquee.region.active():
+            self.marquee.preview = MaskPreview()
+
+    def quick_pending(self) -> Bool:
+        return self.quick and not self.quick_drawing and self.quick.value()[].busy()
+
+    def advance_quick(mut self, budget: Int) raises -> Bool:
+        var deadline = Int(perf_counter_ns())+budget
+        ref q = self.quick.value()[]
+        while not q.advance(16):
+            if Int(perf_counter_ns()) >= deadline:
+                return False
+        return True
+
+    def quick_overlay(mut self, x: Float32, y: Float32, scale: Float32, left: Float64,
+                      top: Float64, right: Float64, bottom: Float64) raises:
+        ref q = self.quick.value()[]
+        if q.preparing():
+            return
+        var x0 = max(0,Int(floor(left)))
+        var y0 = max(0,Int(floor(top)))
+        var x1 = min(q.plane.width,Int(ceil(right)))
+        var y1 = min(q.plane.height,Int(ceil(bottom)))
+        if x0 >= x1 or y0 >= y1:
+            return
+        _ = q.refresh(x0,y0,x1,y1)
+        ref image = q.overlay
+        h.bitmap_bytes(image.pixels,image.width,image.height,
+                       x+Float32(x0)*scale,y+Float32(y0)*scale,
+                       Float32(image.span_x)*scale,Float32(image.span_y)*scale)
+
+    def begin_quick(mut self, book: Studio, point: InkSample, inverted: Bool,
+                    width: Float32, height: Float32, scale: Float32) raises:
+        self.tips = None
+        self.quick.value()[].begin(self.reveal != inverted)
+        self.quick_drawing = True
+        self.stroke = PixelBrush.start(self.diameter,UInt32(self.alpha),False,self.pencil,self.hardness)
+        self.start_tips(book,width,height,scale)
+        self.quick_to(point,False)
+
+    def quick_to(mut self, point: InkSample, end: Bool) raises:
+        ref q = self.quick.value()[]
+        if self.tips:
+            self.tips.value().draw(q.plane,point.x,point.y,point.pressure,end)
+        else:
+            self.stroke.draw(q.plane,point.x,point.y,point.pressure)
+        if end:
+            q.end()
+            _ = q.advance(4)
+            self.quick_drawing = False
+            self.tips = None
+
     def start_tips(mut self, book: Studio, width: Float32, height: Float32, scale: Float32) raises:
         self.stroke.texture = self.mirror.pattern.brush
         if self.mirroring():
-            var origin = book.layers[book.pixel_target].origin
+            var origin = PixelOrigin(0,0) if self.quick else book.layers[book.pixel_target].origin
             var mode = self.mirror.mode
             var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
             var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
