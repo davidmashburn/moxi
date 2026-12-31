@@ -163,6 +163,7 @@ python3 tests/zip_writer_validate.py "$build/stored.zip"
 python3 tests/zip_fixtures.py "$build/zip.bin"
 mojo run -D ASSERT=all -I src tests/vector_editor/zip_reader_check.mojo "$build/zip.bin"
 mojo run -D ASSERT=all -I src tests/vector_editor/ora_stack_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/pixel_composite_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/ora_manifest_check.mojo
 python3 tests/openraster_fixtures.py "$build/ora.bin"
 mojo run -D ASSERT=all -I src tests/vector_editor/openraster_check.mojo "$build/ora.bin"
