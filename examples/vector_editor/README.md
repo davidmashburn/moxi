@@ -536,6 +536,16 @@ from the first stroke that changes pixels. A canceled or empty stroke
 leaves the offset unset. **Source** lets you pick another point.
 Tap **Clone** again to return to painting.
 
+To retouch on a separate layer, add **+ Pixels** above the image, then
+choose **Pixel brush → Clone → Exact**. Tap **From this layer** to cycle
+through other visible pixel layers, starting below the destination. A
+locked layer can supply a sample. **Raw layer** reads the original pixels
+before masks, effects and layer opacity. Tap the source point and paint,
+or choose **Registered** to copy the same spot on the page even when
+the layers have moved. **Source** returns to picking a point. Changing
+the source layer clears the offset. Fixed, Heal and Perspective use the
+active layer and ask for a fresh point when leaving a different layer.
+
 Choose **Clone → Fixed** to stamp the same patch all along a stroke.
 The crosshair stays put. Drag **Brush spacing** toward 200% for separate
 copies. At zero, Ink places a stamp every tenth of the brush diameter,

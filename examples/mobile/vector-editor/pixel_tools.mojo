@@ -33,6 +33,7 @@ import moxi.pixel_marquee as modes
 from moxi.pixel_quick_mask import QuickMask
 import selection_tools as slots
 from moxi.pixel_preview import MaskPreview
+from moxi_vector.clone_layers import CloneLayers
 from clone_grid import CloneGrid
 from moxi.pixel_lasso import MAX_LASSO_POINTS, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
@@ -116,6 +117,9 @@ comptime STROKE_SELECTION = CLEAR_GUIDE+1
 comptime PERSPECTIVE = 1260
 comptime REDRAW = PERSPECTIVE+1
 comptime FIXED = REDRAW+1
+comptime REGISTERED = FIXED+1
+comptime CLONE_LAYER = REGISTERED+1
+comptime RESTART = 0
 comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
@@ -1029,13 +1033,14 @@ struct MarqueeTool(Movable):
 
 
 struct CloneTool(ImplicitlyCopyable):
-    """Source point and aligned offset in page pixels on the active layer."""
+    """Source and destination share page coordinates, even on moved layers."""
     var active: Bool
     var choosing: Bool
-    var aligned: Bool
+    var alignment: Int
     var method: Int
     var grid: CloneGrid
-    var registered: Bool
+    var has_offset: Bool
+    var layers: CloneLayers
     var source_x: Int
     var source_y: Int
     var dx: Int
@@ -1048,14 +1053,52 @@ struct CloneTool(ImplicitlyCopyable):
         self.choosing = active
         self.method = EXACT
         self.grid = CloneGrid()
-        self.aligned = False
-        self.registered = False
+        self.layers = CloneLayers()
+        self.alignment = RESTART
+        self.has_offset = False
         self.source_x = 0
         self.source_y = 0
         self.dx = 0
         self.dy = 0
         self.marker = PixelVertex(0,0)
         self.visible = False
+
+    def toggle(mut self, book: Studio):
+        self = CloneTool(not self.active)
+        if self.active:
+            self.layers = CloneLayers(book)
+
+    def aligned(self) -> Bool:
+        return self.alignment == ALIGNED
+
+    def sources(self) -> Bool:
+        return self.active and self.method == EXACT and self.layers.available
+
+    def reset_source(mut self):
+        self.alignment = RESTART
+        self.choosing = True
+        self.visible = False
+        self.has_offset = False
+
+    def configure(mut self, book: Studio, id: Int):
+        if id == CLONE_LAYER and self.sources():
+            self.layers.advance(book)
+            self.reset_source()
+        elif id == REGISTERED and self.sources() and self.layers.other():
+            var enable = self.alignment != REGISTERED
+            self.reset_source()
+            if enable:
+                self.alignment = REGISTERED
+                self.choosing = False
+        elif id == SOURCE and not self.laying_out():
+            if self.alignment == REGISTERED:
+                self.reset_source()
+            self.choosing = True
+        elif id == ALIGNED and not self.fixed():
+            if self.alignment == REGISTERED:
+                self.reset_source()
+            self.alignment = RESTART if self.aligned() else ALIGNED
+            self.has_offset = False
 
     def fixed(self) -> Bool:
         return self.active and self.method == FIXED
@@ -1068,19 +1111,24 @@ struct CloneTool(ImplicitlyCopyable):
             return String("Tap plane corner ",self.grid.count+1," of 4")
         if self.choosing:
             return String("Tap a heal source" if self.method == HEAL else "Tap a clone source")
+        if self.alignment == REGISTERED:
+            return String("Clone · Registered")
         if self.fixed():
             return String("Clone · Fixed source")
         var label = String("Perspective" if self.method == PERSPECTIVE else "Heal" if self.method == HEAL else "Clone")
-        return String(label," · Aligned" if self.aligned else " · Restart at source")
+        return String(label," · Aligned" if self.aligned() else " · Restart at source")
 
     def select(mut self, id: Int):
         if id == self.method:
             return
+        if self.layers.other():
+            self.layers.source = self.layers.target
+            self.reset_source()
         if id == FIXED:
-            self.aligned = False
-            self.registered = False
+            self.alignment = RESTART
+            self.has_offset = False
         if self.method == PERSPECTIVE or id == PERSPECTIVE:
-            self.registered = False
+            self.has_offset = False
             self.grid = CloneGrid()
         if id == REDRAW or id == PERSPECTIVE:
             self.choosing = True
@@ -1121,26 +1169,27 @@ struct CloneTool(ImplicitlyCopyable):
         if self.laying_out():
             self.grid.add(PixelVertex(point.x,point.y))
             return True
-        ref layer = book.layers[book.current_layer]
         var x = Int(floor(point.x))
         var y = Int(floor(point.y))
-        if not book.planes[layer.plane].contains(x-layer.origin.x,y-layer.origin.y):
+        if not self.layers.contains(book,x,y):
             return False
         if self.grid.surface:
             self.grid.check(PixelVertex(Float64(x)+0.5,Float64(y)+0.5))
         self.source_x = x
         self.source_y = y
         self.choosing = False
-        self.registered = False
+        self.has_offset = False
         return True
 
     def start(self, point: InkSample, diameter: Float64, opacity: Int, hardness: Int,
               origin: PixelOrigin) raises -> PixelBrush:
+        if self.alignment == REGISTERED:
+            return PixelBrush.clone(diameter,UInt8(opacity),0,0,hardness)
         if self.fixed():
             return PixelBrush.fixed_clone(diameter,UInt8(opacity),self.source_x-origin.x,
                                           self.source_y-origin.y,hardness)
-        var dx = self.dx if self.registered else self.source_x-Int(floor(point.x))
-        var dy = self.dy if self.registered else self.source_y-Int(floor(point.y))
+        var dx = self.dx if self.has_offset else self.source_x-Int(floor(point.x))
+        var dy = self.dy if self.has_offset else self.source_y-Int(floor(point.y))
         var brush = PixelBrush.clone(diameter,UInt8(opacity),dx,dy,hardness)
         if self.grid.surface:
             var source = PixelVertex(Float64(self.source_x)+0.5,Float64(self.source_y)+0.5)
@@ -1148,8 +1197,8 @@ struct CloneTool(ImplicitlyCopyable):
         return brush
 
     def accept(mut self, stroke: PixelBrush):
-        if self.aligned and stroke.cloning:
-            self.registered = True
+        if self.aligned() and stroke.cloning:
+            self.has_offset = True
             self.dx = stroke.offset_x
             self.dy = stroke.offset_y
 
@@ -1158,7 +1207,7 @@ struct CloneTool(ImplicitlyCopyable):
             return
         if self.method == PERSPECTIVE and not live:
             self.grid.overlay(x,y,scale,light,dark)
-        if self.choosing or (live and not self.visible):
+        if self.choosing or (live and not self.visible) or (not live and self.alignment == REGISTERED):
             return
         var px = x+Float32(self.marker.x if live else Float64(self.source_x)+0.5)*scale
         var py = y+Float32(self.marker.y if live else Float64(self.source_y)+0.5)*scale
@@ -1479,7 +1528,7 @@ struct PixelTools(Movable):
         if self.marquee.outlining():
             return Float32(52+50*Int(self.marquee.armed == SELECT_POLYGON)+50*Int(self.marquee.region.active()))
         return Float32(TOOL_HEIGHT+50*Int(self.marquee.region.active())+50
-                       +50*Int(self.split_selection_row())+50*Int(self.guide_controls())
+                       +50*Int(self.split_selection_row())+50*Int(self.guide_controls())+50*Int(self.clone.sources())
                        +50*Int(self.retouching() or ((self.brush_mode() or self.clone.active) and self.compact_spacing)))
 
     def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
@@ -1553,6 +1602,16 @@ struct PixelTools(Movable):
             var pencil = self.pencil and not self.clone.active
             var start = Float32(156)
             if self.clone.active:
+                if self.clone.sources():
+                    var other = self.clone.layers.other()
+                    var registered = self.clone.alignment == REGISTERED
+                    var label = String("Raw layer ",self.clone.layers.source+1) if other else String("From this layer")
+                    h.button(CLONE_LAYER,left,y,rail-118,44,label^,"",h.STYLE_TOOL,panel,paper,14)
+                    h.control_state(CLONE_LAYER,idle,False)
+                    h.button(REGISTERED,left+rail-114,y,114,44,"Registered","",h.STYLE_TOOL,
+                             accent if registered else panel,chrome if registered else paper,14)
+                    h.control_state(REGISTERED,idle and other,registered)
+                    y += 50
                 start = self.clone.controls(left,y,idle,chrome,panel,paper,accent)
                 if self.compact_spacing:
                     start = 0
@@ -1659,8 +1718,8 @@ struct PixelTools(Movable):
                      accent if picking else panel,chrome if picking else paper,14)
             h.control_state(SOURCE,idle and not self.clone.laying_out(),picking)
             h.button(ALIGNED,left+78,bottom-44,76,44,"Aligned","",h.STYLE_TOOL,
-                     accent if self.clone.aligned else panel,chrome if self.clone.aligned else paper,14)
-            h.control_state(ALIGNED,idle and not self.clone.fixed(),self.clone.aligned)
+                     accent if self.clone.aligned() else panel,chrome if self.clone.aligned() else paper,14)
+            h.control_state(ALIGNED,idle and not self.clone.fixed(),self.clone.aligned())
         else:
             var icon = icons.CANCEL if self.picking else icons.SAMPLE_COLOR
             h.button(SAMPLE,left,bottom-44,44,44,"Cancel" if self.picking else "Sample pixel",icon,
@@ -1863,6 +1922,8 @@ struct PixelTools(Movable):
             self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
         elif self.tips:
             self.tips.value().draw(book.planes[plane],x,y,point.pressure,end,UInt64(perf_counter_ns()),pen)
+        elif self.stroke.cloning and self.clone.layers.other():
+            self.clone.layers.draw(book,self.stroke,x,y,point.pressure)
         else:
             self.stroke.draw(book.planes[plane],x,y,point.pressure)
 

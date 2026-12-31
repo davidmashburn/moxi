@@ -4507,7 +4507,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 return
             if id == pixels.CLONE and self.pixel.panel:
                 if self.journal.writable() and self.studio.pixel_editable(self.studio.current_layer):
-                    self.pixel.clone = pixels.CloneTool(not self.pixel.clone.active)
+                    self.pixel.clone.toggle(self.studio)
                     self.pixel.picking = False
                     self.pixel.bucket = False
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
@@ -4520,13 +4520,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
                     self.status = "Moxi Ink"
                     return
-                if id == pixels.SOURCE or (id == pixels.ALIGNED and not self.pixel.clone.fixed()):
+                if (id == pixels.SOURCE or id == pixels.ALIGNED
+                        or id == pixels.CLONE_LAYER or id == pixels.REGISTERED):
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
-                    if id == pixels.SOURCE:
-                        self.pixel.clone.choosing = True
-                    else:
-                        self.pixel.clone.aligned = not self.pixel.clone.aligned
-                        self.pixel.clone.registered = False
+                    self.pixel.clone.configure(self.studio,Int(id))
                     self.status = "Moxi Ink"
                     return
                 if id == pixels.SAMPLE or id == pixels.FILL or id == pixels.ADJUST:
