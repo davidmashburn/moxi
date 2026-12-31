@@ -1,7 +1,6 @@
 """Centered rotation and single-axis shear with bounded, shared RGBA and mask gathers."""
-from .pixel_kernel import weighted
 from .pixel_lasso import MaskRow, MASK_SPAN
-from .pixel_scale import _color
+from .pixel_scale import blend_four
 from .pixel_tiles import PixelPlane, TileBounds, TILE_SIDE, MAX_SIDE
 
 
@@ -223,11 +222,8 @@ struct PixelRotation(Movable):
                     var total = Int(p[k])*a+Int(p[k+1])*b+Int(p[k+stride])*c+Int(p[k+stride+1])*d
                     self.row[i] = UInt32((total+_AREA//2)//_AREA)
                 else:
-                    var total = weighted(p[k]).cast[DType.int64]()*Int64(a)
-                    total += weighted(p[k+1]).cast[DType.int64]()*Int64(b)
-                    total += weighted(p[k+stride]).cast[DType.int64]()*Int64(c)
-                    total += weighted(p[k+stride+1]).cast[DType.int64]()*Int64(d)
-                    self.row[i] = _color(total,_AREA,nearest)
+                    self.row[i] = blend_four(p[k],p[k+1],p[k+stride],p[k+stride+1],
+                                             a,b,c,d,_AREA,nearest)
             comptime if mask:
                 # Define the cutoff in layer coordinates, independent of
                 # which neighboring tiles happen to have been queued.

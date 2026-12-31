@@ -71,6 +71,16 @@ def _color(total: _Sum, divisor: Int, hidden: UInt32) -> UInt32:
     return color
 
 
+def blend_four(p: UInt32, q: UInt32, r: UInt32, s: UInt32, a: Int, b: Int,
+               c: Int, d: Int, area: Int, hidden: UInt32) -> UInt32:
+    """Bilinear taps in premultiplied space with caller-defined edge rules."""
+    var total = weighted(p).cast[DType.int64]()*Int64(a)
+    total += weighted(q).cast[DType.int64]()*Int64(b)
+    total += weighted(r).cast[DType.int64]()*Int64(c)
+    total += weighted(s).cast[DType.int64]()*Int64(d)
+    return _color(total,area,hidden)
+
+
 struct PixelScaler(Movable):
     """Scratch space for one bounded destination row and its source taps."""
     var _nearest: Bool

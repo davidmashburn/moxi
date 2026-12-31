@@ -1,6 +1,7 @@
 """Project a translation across a plane picked by four ordered corners."""
 from .pixel_lasso import PixelVertex
-from .pixel_tiles import MAX_SIDE
+from .pixel_tiles import MAX_SIDE, PixelPlane
+from .pixel_scale import blend_four
 
 
 comptime _LIMIT = MAX_SIDE*16
@@ -97,3 +98,31 @@ struct ClonePlane(ImplicitlyCopyable):
         if not (src > _NEAR and dst > _NEAR):
             raise Error("Choose both points on the visible side of the surface")
         return CloneShift(dest,source,self._gx/dst,self._gy/dst,src/dst)
+
+
+comptime _PHASE = 1 << 14
+
+
+def clone_sample(plane: PixelPlane, shift: CloneShift, x: Int, y: Int) raises -> UInt32:
+    """Read only pre-stroke pixels. Ignore projected centers outside the layer.
+
+    Coordinates follow the page convention: the first pixel spans [0,1)
+    with center 0.5. At the edges extend the last half-cell to the border.
+    """
+    var ok,u,v = shift.map(Float64(x)+0.5,Float64(y)+0.5)
+    if not ok or u < 0 or v < 0 or u >= Float64(plane.width) or v >= Float64(plane.height):
+        return 0
+    var px = max(0.0,u-0.5)
+    var py = max(0.0,v-0.5)
+    var i = Int(px)
+    var j = Int(py)
+    var p = plane.sample(i,j,False)
+    var fx = Int((px-Float64(i))*_PHASE+0.5)
+    var fy = Int((py-Float64(j))*_PHASE+0.5)
+    if not fx and not fy:
+        return p
+    var right = min(plane.width-1,i+1)
+    var bottom = min(plane.height-1,j+1)
+    return blend_four(p,plane.sample(right,j,False),plane.sample(i,bottom,False),
+                      plane.sample(right,bottom,False),(_PHASE-fx)*(_PHASE-fy),
+                      fx*(_PHASE-fy),(_PHASE-fx)*fy,fx*fy,_PHASE*_PHASE,0)

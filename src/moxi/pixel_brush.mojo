@@ -1,5 +1,6 @@
 """Round pressure brush for sparse RGBA8 planes."""
 from std.math import abs, ceil, floor, isfinite, sqrt
+from .pixel_perspective import CloneShift, clone_sample
 from .pixel_kernel import ColorSum, FOCUS_RADIUS
 from .pixel_texture import PixelTexture
 from .pixel_tone import OFF, PixelTone
@@ -25,6 +26,7 @@ struct PixelBrush(ImplicitlyCopyable):
     var hardness: Int
     var tone: PixelTone
     var texture: PixelTexture
+    var projection: Optional[CloneShift]
     var _x: Float64
     var _y: Float64
     var _radius: Float64
@@ -32,17 +34,17 @@ struct PixelBrush(ImplicitlyCopyable):
     @staticmethod
     def start(diameter: Float64, color: UInt32, erase: Bool = False,
               pencil: Bool = False, hardness: Int = 100, texture: PixelTexture = PixelTexture()) -> Self:
-        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),texture,0,0,-1)
+        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),texture,None,0,0,-1)
 
     @staticmethod
     def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int, hardness: Int = 100) -> Self:
         """Sample the original pixel at destination + offset for this stroke."""
-        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),PixelTexture(),0,0,-1)
+        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),PixelTexture(),None,0,0,-1)
 
     @staticmethod
     def retouch(diameter: Float64, tone: PixelTone, hardness: Int = 100,
                 pencil: Bool = False) -> Self:
-        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,PixelTexture(),0,0,-1)
+        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,PixelTexture(),None,0,0,-1)
 
     def lift(mut self):
         """Start a new dab without ending the plane's coverage transaction."""
@@ -166,7 +168,8 @@ struct PixelBrush(ImplicitlyCopyable):
                 hi = max(l,h)
             var left = max(0,Int(floor(lo-reach)))
             var right = min(plane.width,Int(ceil(hi+reach)))
-            work += 1+max(0,right-left)
+            # A perspective tip can read four committed cells per pixel.
+            work += 1+max(0,right-left)*(4 if self.projection else 1)
             if work > _MAX_WORK:
                 plane.cancel()
                 raise Error("Brush span exceeds work limit")
@@ -226,11 +229,15 @@ struct PixelBrush(ImplicitlyCopyable):
     def _cover(self, mut plane: PixelPlane, x: Int, y: Int, coverage: UInt8) raises:
         var color = self.color
         if self.cloning:
-            var sx = x+self.offset_x
-            var sy = y+self.offset_y
-            if not plane.contains(sx,sy):
-                return
-            var source = plane.sample(sx,sy,False)
+            var source: UInt32
+            if self.projection:
+                source = clone_sample(plane,self.projection.value(),x,y)
+            else:
+                var sx = x+self.offset_x
+                var sy = y+self.offset_y
+                if not plane.contains(sx,sy):
+                    return
+                source = plane.sample(sx,sy,False)
             var alpha = ((source & 255)*(self.color & 255)+127)//255
             if not alpha:
                 return
