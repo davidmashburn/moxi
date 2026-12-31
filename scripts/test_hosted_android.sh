@@ -50,7 +50,7 @@ sed -e "s/package=\"@PACKAGE@\"/package=\"$package\"/" \
     <instrumentation android:name=\"org.moxi.host.$runner\" android:targetPackage=\"$package\"/>
 " native/android/hosted/AndroidManifest.xml > "$tmp/AndroidManifest.xml"
 javac --release 11 -classpath "$jar" -d "$tmp/classes" native/android/hosted/*.java "tests/$runner.java"
-d8 --lib "$jar" --min-api 30 --output "$tmp/test" "$tmp/classes/org/moxi/host/$runner.class"
+d8 --lib "$jar" --min-api 30 --output "$tmp/test" "$tmp/classes/org/moxi/host/$runner"*.class
 mv "$tmp/test/classes.dex" "$tmp/classes2.dex"
 aapt2 link -I "$jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 30 \
   --target-sdk-version 36 -A "$tmp/assets" -o "$tmp/test.apk"

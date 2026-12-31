@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.io.*;
 
 /** Device test in a separate package and private data directory. */
@@ -876,6 +878,116 @@ public final class AndroidPen extends Instrumentation {
             jpegStage.delete();
         }
     }
+    // Let the native picker boundary run without reading or writing a user file.
+    private final class LayerPicker extends ActivityMonitor {
+        final File saved = new File(activity.getCacheDir(),"private.ora");
+        byte[] expected;
+        long limit;
+        int opens, saves;
+        @Override public ActivityResult onStartActivity(Intent intent) {
+            if (Intent.ACTION_OPEN_DOCUMENT.equals(intent.getAction())) {
+                opens++;
+                File source = new File(activity.getCacheDir(),"layers.ora");
+                return new ActivityResult(Activity.RESULT_OK,new Intent().setData(android.net.Uri.fromFile(source)));
+            }
+            if (!Intent.ACTION_CREATE_DOCUMENT.equals(intent.getAction())) {
+                failure = new AssertionError("Unexpected activity during exchange");
+                return new ActivityResult(Activity.RESULT_CANCELED,null);
+            }
+            saves++;
+            try {
+                check("image/openraster".equals(intent.getType()),"Incorrect ORA MIME type");
+                check("Drawing.ora".equals(intent.getStringExtra(Intent.EXTRA_TITLE)),"Incorrect ORA filename");
+                CanvasActivity host = (CanvasActivity)activity;
+                check(host.status == CanvasActivity.PENDING,"Export completed before picker");
+                try (java.util.zip.ZipFile archive = new java.util.zip.ZipFile(host.output)) {
+                    check(archive.size()==7 && archive.getEntry("stack.xml")!=null &&
+                          archive.getEntry("mergedimage.png")!=null &&
+                          archive.getEntry("Thumbnails/thumbnail.png")!=null,"Incomplete ORA");
+                }
+                if (saves == 2) {
+                    expected = java.nio.file.Files.readAllBytes(host.output.toPath());
+                    limit = view.fileLimit();
+                    return new ActivityResult(Activity.RESULT_OK,new Intent().setData(android.net.Uri.fromFile(saved)));
+                }
+            } catch (Throwable t) { failure = t; }
+            return new ActivityResult(Activity.RESULT_CANCELED,null);
+        }
+    }
+
+    // Inspect actual frames on the main thread. The journal can still be
+    // flushing after a stroke, or replaying after a drawing switch.
+    private void awaitFrame(String error,java.util.function.BooleanSupplier ready) throws Throwable {
+        CountDownLatch done = new CountDownLatch(1);
+        View root = activity.getWindow().getDecorView();
+        Runnable frame = new Runnable() {
+            @Override public void run() {
+                try {
+                    if (failure == null && !ready.getAsBoolean()) {
+                        root.postOnAnimation(this);
+                        return;
+                    }
+                } catch (Throwable t) { failure = t; }
+                done.countDown();
+            }
+        };
+        runOnMainSync(frame);
+        try {
+            check(done.await(15,TimeUnit.SECONDS),error);
+            if (failure != null) throw failure;
+        } finally {
+            runOnMainSync(() -> root.removeCallbacks(frame));
+        }
+    }
+
+    private void tapWhenEnabled(String title) throws Throwable {
+        awaitFrame("Control not ready: "+title,() -> {
+            for (int i=0;i<view.getChildCount();i++) {
+                View child = view.getChildAt(i);
+                if (title.equals(child.getContentDescription()) && child.isEnabled())
+                    return child.performClick();
+            }
+            return false;
+        });
+    }
+
+    private void exchangeLayers() throws Throwable {
+        LayerPicker picker = new LayerPicker();
+        CanvasActivity host = (CanvasActivity)activity;
+        addMonitor(picker);
+        try {
+            tapWhenEnabled("Files and export");
+            tapWhenEnabled("Open artwork");
+            awaitFrame("Layered open did not replace the drawing",() -> {
+                ViewGroup content = activity.findViewById(android.R.id.content);
+                ViewGroup scroll = (ViewGroup)content.getChildAt(0);
+                if (scroll == null || !(scroll.getChildAt(0) instanceof HostView) || scroll.getChildAt(0) == view)
+                    return false;
+                view = (HostView)scroll.getChildAt(0);
+                return true;
+            });
+            tapWhenEnabled("Files and export");
+            tapWhenEnabled("OpenRaster");
+            awaitFrame("ORA cancellation did not settle",() ->
+                picker.saves == 1 && host.status == CanvasActivity.IDLE && !host.output.exists());
+            check(!picker.saved.exists(),"Cancelled ORA created a file");
+            tapWhenEnabled("Files and export");
+            tapWhenEnabled("OpenRaster");
+            awaitFrame("ORA save did not settle",() ->
+                picker.saves == 2 && host.status == CanvasActivity.IDLE && !host.output.exists());
+            check(picker.opens == 1 && picker.saves == 2,"Unexpected picker request count");
+            check(java.util.Arrays.equals(picker.expected,java.nio.file.Files.readAllBytes(picker.saved.toPath())),
+                  "ORA changed during provider copy");
+            File staged = new File(activity.getCacheDir(),"exported.stage");
+            check(HostView.load(picker.saved.getPath(),staged.getPath(),picker.limit),
+                  "Cannot reopen exported layers");
+        } finally {
+            // Even after a timeout, a queued offer must never reach DocumentsUI.
+            runOnMainSync(activity::finish);
+            waitForIdleSync();
+            removeMonitor(picker);
+        }
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -890,11 +1002,12 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG, JPEG, OpenRaster and SVG");
+            exchangeLayers();
+            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG, JPEG, OpenRaster import, export, picker cancellation and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {
-            if (activity != null) runOnMainSync(activity::finish);
+            if (activity != null && !activity.isFinishing()) runOnMainSync(activity::finish);
             finish(result.containsKey("failure") ? Activity.RESULT_CANCELED : Activity.RESULT_OK,result);
         }
     }
