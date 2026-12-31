@@ -2745,6 +2745,70 @@ def exercise(page, args):
         brush_width(row,radius)
     print("Passed size pressure curves, minimum, fixed width, compact controls, mask, cancel and replay")
 
+    # Check both axes on canvas. A mouse has no tilt and stays round in Pen tilt.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(31/255))
+    click("Stroke","Tip")
+    expect(button("Tip roundness")).to_be_disabled()
+    expect(button("Tip angle")).to_be_disabled()
+    click("Fixed")
+    nib_value("Tip roundness",0)
+    nib_value("Tip angle",.5)
+    capture("pixel-tip")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    capture("pixel-tip-compact")
+    click("Back")
+    expect(button("Tip")).to_have_attribute("aria-pressed","true")
+    capture("pixel-tip-stroke")
+    click("Done")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    page.mouse.click(228,210)
+    expect_red((228,222,210,210),(240,210,32,32))
+    click("Stroke","Tip","Pen tilt")
+    expect(button("Tip angle")).to_be_disabled()
+    click("Done")
+    page.mouse.click(314,210)
+    expect_red((314,222,210,210),(326,210,210,210))
+    def tilted_pen(y,stop="pointerup"):
+        page.evaluate("""([y,stop]) => {
+            const canvas = document.querySelector("canvas");
+            for (const [type,x] of [["pointerdown",400],["pointermove",480],[stop,480]]) {
+                const end = type === stop;
+                const start = type === "pointerdown";
+                canvas.dispatchEvent(new PointerEvent(type,{pointerType:"pen",pointerId:76,
+                    clientX:x,clientY:y,button:0,buttons:end?0:1,pressure:end?0:1,
+                    altitudeAngle:Math.PI/4,azimuthAngle:start?0:Math.PI/2,
+                    tiltX:start?45:0,tiltY:start?0:45}));
+            }
+        }""",[y,stop])
+    tilted_pen(290,"pointercancel")
+    tilted_pen(350)
+    expect_red((400,290,32,32),(388,350,210,210),(400,362,32,32),(480,362,210,210),(492,350,32,32))
+    capture("pixel-tip-ink")
+    click("Undo")
+    expect_red((400,350,32,32))
+    click("Redo")
+    click("Layers, layer 2","White","Paint mask","Stroke","Tip","Fixed")
+    nib_value("Tip roundness",0)
+    nib_value("Tip angle",0)
+    click("Done")
+    page.mouse.click(314,210)
+    expect_red((326,210,32,32),(314,222,210,210))
+    click("Undo")
+    expect_red((326,210,210,210))
+    click("Done","Layers, layer 2","Quick Mask","Stroke","Flip X","Done")
+    page.mouse.click(200,300)
+    expect_red((210,300,32,32),(200,310,141,146),(814,300,32,32),(824,310,141,146))
+    click("Cancel")
+    expect_red((824,310,32,32))
+    print("Passed shaped layer masks and mirrored Quick Mask")
+    reload()
+    expect_red((228,222,210,210),(240,210,32,32),(388,350,210,210),(480,362,210,210))
+    print("Passed fixed tip, mouse fallback, simulated tilt rotation, compact controls, cancel and replay")
+
     # Check the live result before release so a final input event cannot
     # stand in for stationary frame scheduling.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')

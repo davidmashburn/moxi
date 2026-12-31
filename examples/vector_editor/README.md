@@ -33,12 +33,26 @@ pixel grid. Set the diameter to 1 to edit individual pixels. Opacity and
 selection coverage still apply. Tap **Pencil** again to restore the round
 brush and its previous hardness.
 
-Use **Brush spacing** for dotted strokes. The left end keeps the continuous
-stroke. Move the slider to space marks by 1–200% of the chosen diameter,
+Use **Brush spacing** for dotted strokes. The left end keeps a regular round
+stroke continuous. Move the slider to space marks by 1–200% of the chosen diameter,
 with a minimum step of one layer pixel. At 200% a full-width gap separates
 the marks. Pen pressure changes their size while the distance stays fixed.
 The pencil, brush, eraser and mask share this setting. Mirrored copies stay
 in step. Turn on spray to let overlapping marks build up.
+
+Choose **Pixel brush → Stroke → Tip** to change the brush footprint.
+**Fixed** sets a long axis from 0° (horizontal) to 180°, clockwise on
+the page. Lower **Roundness** for a narrower mark. At 20%, the short
+axis is one fifth as wide, with a one-pixel minimum. **Pen tilt** turns
+the tip with your pen. Hold it upright for a round mark and lean it over
+to reach the chosen roundness. A mouse or a pen without tilt draws round
+marks in this mode. **Round** restores the default brush.
+
+A shaped tip uses **Auto spacing** at the left end of the spacing slider,
+with the same interval as spray. Set a smaller interval for a smoother
+line at light pressure. A mirror reflects the angle as well as the
+position of each mark. The pencil, eraser and both kinds of mask share
+the tip. Saved artwork retains the painted pixels.
 
 Choose **Pixel brush → Stroke → Spray → Airbrush** to build up color by
 holding still or passing over the same area. **Flow** sets how much of

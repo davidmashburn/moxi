@@ -1,0 +1,56 @@
+"""Shape controls shared by the pixel brush, pencil, eraser and masks."""
+from moxi import app_host as h
+from moxi_vector.pixel_angle import NibSettings, ROUND, FIXED, PEN, MIN_ROUNDNESS, MAX_ROUNDNESS, MAX_ANGLE
+
+
+comptime OPEN = 1250
+comptime MODE = OPEN+1
+comptime ASPECT = MODE+PEN+1
+comptime ANGLE = ASPECT+1
+comptime BACK = ANGLE+1
+comptime _RANGE = MAX_ROUNDNESS-MIN_ROUNDNESS
+
+
+struct TipPanel(ImplicitlyCopyable):
+    var expanded: Bool
+    var shape: NibSettings
+
+    def __init__(out self):
+        self.expanded = False
+        self.shape = NibSettings()
+
+    def action(mut self, id: Int, x: Float32) -> Bool:
+        if id == BACK:
+            self.expanded = False
+        elif MODE <= id <= MODE+PEN:
+            self.shape.mode = id-MODE
+        elif id == ASPECT and self.shape.mode != ROUND:
+            self.shape.roundness = MIN_ROUNDNESS+Int(h.clamp(x,0,1)*_RANGE+0.5)
+        elif id == ANGLE and self.shape.mode == FIXED:
+            self.shape.angle = Int(h.clamp(x,0,1)*MAX_ANGLE+0.5)
+        else:
+            return False
+        return True
+
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, done: Int32,
+                 idle: Bool, chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        var cell = (rail+4)/3
+        for mode in range(ROUND,PEN+1):
+            var chosen = self.shape.mode == mode
+            var name = String("Round" if mode == ROUND else "Fixed" if mode == FIXED else "Pen tilt")
+            h.button(Int32(MODE+mode),left+Float32(mode)*cell,bottom-194,cell-4,44,name^,"",h.STYLE_TOOL,
+                     accent if chosen else panel,chrome if chosen else paper,14)
+            h.control_state(Int32(MODE+mode),idle,chosen)
+        var width = MAX_ROUNDNESS if self.shape.mode == ROUND else self.shape.roundness
+        h.text(5,left,bottom-144,124,44,String("Roundness ",width,"%"),14,color=paper)
+        h.slider(ASPECT,left+124,bottom-144,rail-124,44,"Tip roundness",Float32(width-MIN_ROUNDNESS)/_RANGE,accent,panel)
+        h.control_state(ASPECT,idle and self.shape.mode != ROUND,False)
+        h.text(6,left,bottom-94,124,44,String("Angle ",self.shape.angle,"°"),14,color=paper)
+        h.slider(ANGLE,left+124,bottom-94,rail-124,44,"Tip angle",Float32(self.shape.angle)/MAX_ANGLE,accent,panel)
+        h.control_state(ANGLE,idle and self.shape.mode == FIXED,False)
+        h.button(BACK,left,bottom-44,72,44,"Back","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(BACK,idle,False)
+        var hint = String("Round tip" if not self.shape.active() else "Tilt to narrow" if self.shape.mode == PEN else "Fixed angle")
+        h.text(7,left+76,bottom-44,rail-152,44,hint^,14,align=h.ALIGN_CENTER,color=paper)
+        h.button(done,left+rail-72,bottom-44,72,44,"Done","",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(done,idle,False)

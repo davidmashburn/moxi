@@ -16,7 +16,7 @@ from moxi_vector.svg_markup import SVG_INPUT_BYTES
 from moxi_vector.studio import MAX_PATH_KNOTS
 from moxi_vector.guide import PathMeasure
 from moxi_vector.fill import fill_valid
-from moxi_vector.tilt import TiltState
+from moxi_vector.tilt import TiltNib, TiltState, tilt_nib
 from moxi_vector.paint_match import Attribute, PaintReference
 import match_panel as match_ui
 from moxi_vector.same_paint import SamePaintScan
@@ -2927,10 +2927,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.pixel.abort(self.studio)
                 self.status = String(error)
 
-    def pixel_to(mut self, point: InkSample, end: Bool):
+    def pixel_to(mut self, point: InkSample, end: Bool, pen: TiltNib = TiltNib.fallback()):
         try:
             if self.pixel.quick_drawing:
-                self.pixel.quick_to(point,end)
+                self.pixel.quick_to(point,end,pen)
                 return
             if self.pixel.marquee.dragging:
                 self.pixel.marquee.drag(point,end)
@@ -2961,7 +2961,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                         self.pixel.job = OwnedPointer(pixels.PixelJob(self.studio,point,color,self.pixel.threshold,
                                                                     pattern=self.pixel.gradient.pattern()))
                 return
-            self.pixel.draw(self.studio,point,end)
+            self.pixel.draw(self.studio,point,end,pen)
             if end:
                 self.pixel.finish(self.studio,self.journal)
         except error:
@@ -3055,7 +3055,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.studio.active:
             self.cancel_live()
 
-    def begin(mut self, sample: InkSample, inverted: Bool = False) -> Bool:
+    def begin(mut self, sample: InkSample, inverted: Bool = False, pen: TiltNib = TiltNib.fallback()) -> Bool:
         if self.busy() or not sample.valid():
             return False
         if self.on_pixels():
@@ -3066,7 +3066,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if self.pixel.quick:
                     if self.pixel.quick_pending() or not self.journal.writable():
                         return False
-                    self.pixel.begin_quick(self.studio,sample,inverted,self.page.width,self.page.height,self.page.scale)
+                    self.pixel.begin_quick(self.studio,sample,inverted,self.page.width,self.page.height,self.page.scale,pen)
                     return True
                 if self.pixel.picking and not inverted:
                     self.status = "Moxi Ink" if self.pixel.pick(self.studio,sample) else "No visible pixel"
@@ -3093,7 +3093,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.pixel.start_move(self.studio.layers[self.studio.current_layer].origin,sample)
                     return True
                 self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter,
-                                 self.page.width,self.page.height,self.page.scale)
+                                 self.page.width,self.page.height,self.page.scale,pen)
                 return True
             except error:
                 self.pixel.abort(self.studio)
@@ -6224,6 +6224,11 @@ struct App(h.HostedApp, docs.HostedDocuments):
             return self.studio.live.append_prediction(sample)
         return self.studio.live.append(sample)
 
+    def pixel_tip(self, event: h.InkInput) -> TiltNib:
+        if not self.on_pixels() or not self.pixel.mirror.nib.shape.active():
+            return TiltNib.fallback()
+        return tilt_nib(Float64(event.altitude),Float64(event.azimuth-self.page.view.angle),event.flags)
+
     def ink_input(mut self, event: h.InkInput):
         if self.pixel.job and (self.pixel.job.value()[].gradient or self.pixel.job.value()[].curves):
             if event.phase == h.INK_CANCEL or ((event.flags & h.INK_PREDICTED) == 0 and
@@ -6333,7 +6338,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 if guide != guide_ui.GuideAction.NONE:
                     self.guides.rulers.arm(guide)
             if self.begin(self.page.sample(Int(event.sample_id), event.x, event.y, event.pressure, event.timestamp),
-                          (event.flags & h.INK_INVERTED) != 0):
+                          (event.flags & h.INK_INVERTED) != 0,self.pixel_tip(event)):
                 if self.preset == TILT_PRESET and self.studio.active:
                     _ = self.tilt.attach_start(self.studio.live, Float64(event.altitude), Float64(event.azimuth-self.page.view.angle), event.flags)
                 self.stylus = True
@@ -6348,7 +6353,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
         if self.studio.pixel_target >= 0 or self.pixel.dragging or self.pixel.marquee.dragging or self.pixel.quick_drawing:
             if event.phase == h.INK_UPDATE or event.phase == h.INK_END:
                 self.pixel_to(self.page.sample(Int(event.sample_id),event.x,event.y,event.pressure,event.timestamp),
-                              event.phase == h.INK_END)
+                              event.phase == h.INK_END,self.pixel_tip(event))
             return
         if self.guides.rulers.active:
             if (event.flags & h.INK_PREDICTED) == 0 and (event.phase == h.INK_UPDATE or event.phase == h.INK_END):

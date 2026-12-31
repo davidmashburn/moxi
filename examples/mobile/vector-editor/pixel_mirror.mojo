@@ -4,6 +4,7 @@ from moxi_vector.pixel_symmetry import MAX_STEADY, SizePressure
 from moxi_vector.ink import SOFT_PRESSURE, LINEAR_PRESSURE, FIRM_PRESSURE
 from moxi_vector.symmetry import Mirror
 import spokes
+import tip_panel as tip
 import spray_panel as spray
 import texture_panel as texture
 
@@ -36,6 +37,7 @@ struct PixelMirror(ImplicitlyCopyable):
     var expanded: Bool
     var steady: Int
     var size: SizePressure
+    var nib: tip.TipPanel
     var air: spray.SprayPanel
     var pattern: texture.TexturePanel
 
@@ -44,11 +46,13 @@ struct PixelMirror(ImplicitlyCopyable):
         self.rays = spokes.Spokes()
         self.steady = 0
         self.size = SizePressure()
+        self.nib = tip.TipPanel()
         self.air = spray.SprayPanel()
         self.pattern = texture.TexturePanel()
         self.expanded = False
 
     def close(mut self):
+        self.nib.expanded = False
         self.air.expanded = False
         self.pattern.expanded = False
         self.expanded = False
@@ -62,6 +66,8 @@ struct PixelMirror(ImplicitlyCopyable):
             return False
         if Int(id) == DONE:
             self.close()
+        elif self.nib.expanded:
+            return self.nib.action(Int(id),x)
         elif self.air.expanded:
             return self.air.action(Int(id),x)
         elif id == spray.OPEN:
@@ -72,6 +78,9 @@ struct PixelMirror(ImplicitlyCopyable):
         elif id == texture.OPEN:
             self.rays.picking = False
             self.pattern.expanded = True
+        elif id == tip.OPEN:
+            self.rays.picking = False
+            self.nib.expanded = True
         elif SOFT <= Int(id) <= FIRM:
             self.size.midpoint = _midpoint(Int(id))
         elif id == MINIMUM:
@@ -90,7 +99,7 @@ struct PixelMirror(ImplicitlyCopyable):
 
     def button(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active() or self.pattern.brush.active() or self.air.active()
+        var active = self.mode != Mirror.OFF or self.steady != 0 or self.size.active() or self.pattern.brush.active() or self.air.active() or self.nib.shape.active()
         var name = label(self.mode) if self.mode != Mirror.OFF else String("Spray" if self.air.active() else "Steady" if self.steady else "Stroke")
         h.button(OPEN,left,y,width,44,name^,"",h.STYLE_TOOL,
                  accent if active else panel,chrome if active else paper,14)
@@ -98,6 +107,9 @@ struct PixelMirror(ImplicitlyCopyable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, compact: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        if self.nib.expanded:
+            self.nib.controls(left,bottom,rail,Int32(DONE),idle,chrome,panel,paper,accent)
+            return
         if self.air.expanded:
             self.air.controls(left,bottom,rail,Int32(DONE),idle,chrome,panel,paper,accent)
             return
@@ -118,8 +130,12 @@ struct PixelMirror(ImplicitlyCopyable):
         var start = left+rail-span
         var minimum = String("Min size ",self.size.minimum,"%")
         h.text(MINIMUM_LABEL,start,row,104,44,minimum^,14,color=paper)
-        h.slider(MINIMUM,start+104,row,span-104,44,"Minimum brush size",Float32(self.size.minimum)/100,accent,panel)
+        h.slider(MINIMUM,start+104,row,span-168,44,"Minimum brush size",Float32(self.size.minimum)/100,accent,panel)
         h.control_state(MINIMUM,idle,False)
+        var shaped = self.nib.shape.active()
+        h.button(tip.OPEN,left+rail-60,row,60,44,"Tip","",h.STYLE_TOOL,
+                 accent if shaped else panel,chrome if shaped else paper,14)
+        h.control_state(tip.OPEN,idle,shaped)
         var value = String("Steady ",self.steady," pt") if self.steady else String("Steady off")
         h.text(7,left,bottom-144,104,44,value^,14,color=paper)
         h.slider(Int32(STEADY),left+104,bottom-144,rail-248,44,"Stroke stabilization",
