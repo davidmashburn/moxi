@@ -1,8 +1,9 @@
-"""Incremental, revision-bound SVG export to a private picker staging file."""
+"""Incremental, revision-bound SVG and OpenRaster export to a private picker staging file."""
 from moxi import host_documents as docs
 from std.memory import OwnedPointer
 from std.time import perf_counter_ns
 from moxi import host_file_export as files
+from moxi_vector.ora_writer import OpenRasterWriter
 from moxi_vector.studio import Studio, PlainSvgProjection
 from moxi_vector.drawing_svg import DrawingSvgPhase
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
@@ -20,6 +21,7 @@ struct ExportIssue(ImplicitlyCopyable, Equatable):
     var value: Int
     comptime NONE = Self(0)
     comptime EDITABLE = Self(1)
+    comptime OPENRASTER = Self(3)
     comptime TOO_LARGE = Self(2)
 
 
@@ -28,6 +30,8 @@ struct Export(Movable):
     var stream: Optional[SvgStream[HostedSvgSink]]
     var projection: Optional[OwnedPointer[PlainSvgProjection]]
     var editable: Optional[OwnedPointer[SizedDrawingSvg]]
+    var ora: Optional[OwnedPointer[OpenRasterWriter]]
+    var detail: String
     var revision: UInt64
     var slot: Int
 
@@ -36,11 +40,22 @@ struct Export(Movable):
         self.stream = None
         self.projection = None
         self.editable = None
+        self.ora = None
+        self.detail = ""
         self.revision = 0
         self.slot = 0
 
     def active(self) -> Bool:
-        return Bool(self.stream)
+        return Bool(self.stream) or Bool(self.ora)
+
+    def begin_ora(mut self, studio: Studio, width: Float32, height: Float32) raises:
+        # Reject lossy conversions before requesting private storage.
+        var writer = OwnedPointer(OpenRasterWriter(studio, Float64(width), Float64(height)))
+        if self.active() or not docs.begin_openraster():
+            raise Error("ORA export unavailable")
+        self.issue = ExportIssue.NONE
+        self.revision = studio.revision
+        self.ora = writer^
 
     def begin(mut self, studio: Studio, width: Float32, height: Float32,
               editable: Bool = False) -> Bool:
@@ -62,6 +77,8 @@ struct Export(Movable):
             return False
 
     def progress(self, studio: Studio) -> String:
+        if self.ora:
+            return self.ora.value()[].progress()
         var total = max(1, len(studio.marks))
         if self.editable:
             ref plan = self.editable.value()[]
@@ -97,7 +114,8 @@ struct Export(Movable):
         self.stream = None
         self.projection = None
         self.editable = None
-        docs.finish_svg(result)
+        self.ora = None
+        docs.finish_document(result)
 
     def cancel(mut self):
         if self.active():
@@ -122,10 +140,15 @@ struct Export(Movable):
         if self.revision != studio.revision:
             self.cancel()
             return False
-        if not docs.svg_ready():
+        if not docs.document_ready():
             return False
         var measuring = Bool(self.editable) and self.editable.value()[].measuring()
         try:
+            if self.ora:
+                if self._write_ora(studio):
+                    self.finish(files.FILE_EXPORT_SAVED)
+                    return False
+                return True
             if self.editable:
                 if not self.editable.value()[].advance(self.stream.value(), studio, VERTEX_BUDGET, SLOT_BUDGET):
                     return True
@@ -139,10 +162,24 @@ struct Export(Movable):
             if not done:
                 return True
             self.finish(files.FILE_EXPORT_SAVED)
-        except:
-            if self.editable and (measuring or self.stream.value().exceeded_limit):
+        except error:
+            if self.ora:
+                self.issue = ExportIssue.OPENRASTER
+                self.detail = String(error)
+            elif self.editable and (measuring or self.stream.value().exceeded_limit):
                 self.issue = ExportIssue.EDITABLE
             elif self.stream.value().exceeded_limit:
                 self.issue = ExportIssue.TOO_LARGE
             self.finish(files.FILE_EXPORT_FAILED)
         return False
+
+    def _write_ora(mut self, studio: Studio) raises -> Bool:
+        ref writer = self.ora.value()[]
+        var done = writer.advance(studio)
+        var offset = 0
+        while offset < len(writer.output):
+            var count = docs.write_document(writer.output[offset:])
+            if count <= 0 or count > len(writer.output)-offset:
+                raise Error("ORA write failed · Check storage")
+            offset += count
+        return done

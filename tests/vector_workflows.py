@@ -1,10 +1,12 @@
 """Exercise node editing, page layout and repeats through the hosted app."""
 import base64
 import argparse
+import io
 import math
 from pathlib import Path
 import re
 import struct
+import zipfile
 import xml.etree.ElementTree as ET
 
 from playwright.sync_api import expect, sync_playwright
@@ -6285,21 +6287,63 @@ def exercise(page, args):
             expect(button("Undo")).to_be_disabled()
             expect(button("Layers, layer 3, Shade & ink")).to_be_enabled()
 
+    def save_ora():
+        click(FILES)
+        with page.expect_download() as download:
+            click("OpenRaster")
+        assert download.value.suggested_filename == "Drawing.ora"
+        payload = download.value.path().read_bytes()
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            assert archive.testzip() is None
+            assert archive.read("mimetype") == b"image/openraster"
+            assert b"Shade &amp; ink" in archive.read("stack.xml")
+        return payload
+
     choose_ora(ora)
     expect_red((396,340,108,114),(650,340,229,231))
+    page.set_viewport_size(dict(width=320,height=640))
+    click(FILES)
+    expect(button("OpenRaster")).to_be_enabled()
+    capture("openraster-save-compact")
+    click(FILES)
+    original_archive = save_ora()
+    page.set_viewport_size(dict(width=1024,height=768))
+    choose_ora(original_archive)
+    assert save_ora() == original_archive
     original_ora = export("openraster-original",MIXED_EDITABLE)
     drag(382,330,406,345)
     expect(button("Undo")).to_be_enabled()
     painted_ora = export(title=MIXED_EDITABLE)
+    painted_archive = save_ora()
+    assert painted_archive != original_archive
     assert painted_ora != original_ora
     reload()
     assert export(title=MIXED_EDITABLE) == painted_ora
     click("Undo")
     assert export(title=MIXED_EDITABLE) == original_ora
+    assert save_ora() == original_archive
     click("Redo")
     choose_ora(ora[:-1],damaged=True)
     reload()
     assert export(title=MIXED_EDITABLE) == painted_ora
+    assert save_ora() == painted_archive
+    choose_ora(painted_archive)
+    assert save_ora() == painted_archive
+    click("Layers, layer 3, Shade & ink","Lock alpha","Layers, layer 3, Shade & ink")
+    downloads = []
+    def record_download(download):
+        downloads.append(download.suggested_filename)
+    page.on("download",record_download)
+    try:
+        click(FILES,"OpenRaster")
+        expect(page.get_by_text("Use editable SVG to keep alpha locks",exact=True)).to_be_visible()
+        assert not downloads
+        click("Undo")
+        assert save_ora() == painted_archive
+        assert downloads == ["Drawing.ora"]
+    finally:
+        page.remove_listener("download",record_download)
+    print("Passed layered ORA export, stable reimport, loss refusal and retry")
     load(original_ora,"Pixels · Shade & ink")
     assert export(title=MIXED_EDITABLE) == original_ora
     click("Layers, layer 3, Shade & ink")

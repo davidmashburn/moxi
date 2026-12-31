@@ -136,9 +136,15 @@ void moxi_host_png_cancel(void) {
 }
 static char streamed_svg[65536];
 static int32_t streamed_size, svg_staging, svg_blocked, svg_cancelled;
+static int32_t stream_format, stream_short, stream_reject, stream_failed;
 static int svg_pause_after_write, svg_ready_calls;
 int32_t moxi_host_svg_begin(int32_t editable) {
-    assert(editable == 0 || editable == 1);
+    return moxi_host_document_begin(editable ? MOXI_DOCUMENT_EDITABLE_SVG : MOXI_DOCUMENT_SVG);
+}
+
+int32_t moxi_host_document_begin(int32_t format) {
+    assert(format >= MOXI_DOCUMENT_SVG && format <= MOXI_DOCUMENT_OPENRASTER);
+    stream_format = format;
     assert(!svg_staging);
     streamed_size = 0;
     svg_staging = 1;
@@ -149,7 +155,10 @@ int32_t moxi_host_svg_ready(void) {
     return !svg_blocked && !(svg_pause_after_write && streamed_size);
 }
 intptr_t moxi_svg_sink_write(intptr_t context, const uint8_t *bytes, intptr_t count) {
-    assert(context == 0 && svg_staging && count > 0 && count <= 4096);
+    assert(context == 0 && svg_staging && count > 0);
+    assert(count <= (stream_format == MOXI_DOCUMENT_OPENRASTER ? 65536 : 4096));
+    if (stream_reject && streamed_size) return -1;
+    if (stream_short && count > 7) count = 7;
     if ((size_t)streamed_size + (size_t)count > sizeof streamed_svg) return -1;
     memcpy(streamed_svg+streamed_size, bytes, (size_t)count);
     streamed_size += (int32_t)count;
@@ -159,9 +168,14 @@ void moxi_host_svg_finish(int32_t result) {
     assert(svg_staging);
     svg_staging = 0;
     if (result == MOXI_FILE_EXPORT_SAVED) {
-        assert(moxi_host_offer_file_export("Drawing.svg", "image/svg+xml", streamed_svg, streamed_size) == 0);
+        int ora = stream_format == MOXI_DOCUMENT_OPENRASTER;
+        assert(moxi_host_offer_file_export(ora ? "Drawing.ora" : "Drawing.svg",
+            ora ? "image/openraster" : "image/svg+xml", streamed_svg, streamed_size) == 0);
     } else if (result == MOXI_FILE_EXPORT_CANCELLED) {
         svg_cancelled++;
+    } else {
+        assert(result == MOXI_FILE_EXPORT_FAILED);
+        stream_failed++;
     }
 }
 static intptr_t import_cursor;
@@ -1749,6 +1763,36 @@ int main(void) {
     streamed_size = sizeof png;
     assert(moxi_app_import_image(42) && ink_records == 3 && import_cursor == streamed_size);
     assert(ink_journal[1][0] == 87 && ink_journal[2][0] == 89);
+    // Export a recovered pixel document. Block and queue a competing PNG
+    // before redraw, cancel, then force a partial write failure and retry.
+    ink_cursor = 0;
+    moxi_app_reset();
+    assert(!frame(0));
+    int offers = moxi_host_test_file_export_offer_count();
+    int last_png = png_width, cancelled = svg_cancelled, failed = stream_failed;
+    svg_blocked = 1;
+    moxi_app_input(MOXI_APP_ACTION, 100, 0, 0);
+    assert(svg_staging && stream_format == MOXI_DOCUMENT_OPENRASTER);
+    moxi_app_input(MOXI_APP_ACTION, 131, 0, 0);
+    assert(png_width == last_png && !frame(0) && !streamed_size);
+    moxi_app_input(MOXI_APP_ACTION, 130, 0, 0);
+    assert(!svg_staging && svg_cancelled == cancelled + 1);
+    svg_blocked = 0;
+    stream_short = stream_reject = 1;
+    moxi_app_input(MOXI_APP_ACTION, 100, 0, 0);
+    for (int i=0; svg_staging && i<100; i++) frame(0);
+    assert(!svg_staging && stream_failed == failed + 1 && streamed_size == 7);
+    assert(moxi_host_test_file_export_offer_count() == offers);
+    stream_reject = 0;
+    moxi_app_input(MOXI_APP_ACTION, 100, 0, 0);
+    for (int i=0; svg_staging && i<100; i++) frame(0);
+    assert(!svg_staging && moxi_host_test_file_export_offer_count() == offers + 1);
+    assert(streamed_size > 22 && !memcmp(streamed_svg, "PK\003\004", 4));
+    assert(!memcmp(streamed_svg + streamed_size - 22, "PK\005\006", 4));
+    assert(!frame(0));
+    stream_short = 0;
+    memcpy(streamed_svg, png, sizeof png);
+    streamed_size = sizeof png;
     ink_cursor = ink_records = 0;
     // Placement borrows a read-only worker transfer, then consumes it once
     // on the live window. Closing the picker must not publish any edits.

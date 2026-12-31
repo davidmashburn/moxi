@@ -18,7 +18,7 @@ async function fixture() {
     const appName = "test", report = e => { throw Error(e); };
     ${source}
     window.start = async (restore,create) => {
-      const host = window.host = await createDocuments({}, {}, {}, () => {});
+      const host = window.host = await createDocuments({}, {range: () => new Uint8Array([80,75,0,255])}, {}, () => {});
       host.open_library(4096n, restore, create);
       let status;
       while ((status = host.recovery_next()) === -1)
@@ -67,10 +67,23 @@ try {
   assert.equal(await page.evaluate(k => sessionStorage[k],key),"default");
   for (const editable of [0,1]) {
     const download = page.waitForEvent("download");
-    await page.evaluate(flag => { host.svg_begin(flag); host.svg_finish(2); },editable);
+    await page.evaluate(flag => { host.svg_begin(flag); host.svg_finish(2); host.ack_file_export(); },editable);
     assert.equal((await download).suggestedFilename(),editable ? "Drawing.ink.svg" : "Drawing.svg");
   }
-  console.log("Web library flags, explicit selection, concurrent opens and SVG filenames passed");
+  const download = page.waitForEvent("download");
+  assert.deepEqual(await page.evaluate(() => {
+    const results = [host.document_begin(99), host.document_begin(2), host.svg_begin(0)];
+    host.svg_finish(3);
+    host.ack_file_export();
+    results.push(host.document_begin(2));
+    host.svg_write(0,0,4);
+    host.svg_finish(2);
+    return results;
+  }),[0,1,0,1]);
+  const file = await download;
+  assert.equal(file.suggestedFilename(),"Drawing.ora");
+  assert.deepEqual([...await readFile(await file.path())],[80,75,0,255]);
+  console.log("Web library flags, explicit selection, concurrent opens and SVG / ORA downloads passed");
 } finally {
   await browser.close();
 }

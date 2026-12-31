@@ -15,6 +15,7 @@ import java.util.concurrent.*;
 public final class CanvasActivity extends Activity {
     private static final int LIST=0, IMPORT=1, COPY=2, PLACE=3, MORE=1, DONE=2;
     private static final int OPEN=10, SAVE=11, INSERT_IMAGE=12;
+    private static final int SVG=0, EDITABLE_SVG=1, OPENRASTER=2; // moxi_app.h
     static final int IDLE=0, PENDING=1, SAVED=2, CANCELLED=3, FAILED=4;
     private static final String SELECTED="selected";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -197,9 +198,13 @@ public final class CanvasActivity extends Activity {
             out.write(chunk,0,n);
         }
     }
-    void svgStatus(int result,boolean editable) {
-        if (result == SAVED) view.post(() -> offer("image/svg+xml",editable ? "Drawing.ink.svg" : "Drawing.svg"));
-        else status = result;
+    void documentStatus(int result,int format) {
+        if (result == FAILED || result == CANCELLED) finishExport(result);
+        else if (result != SAVED) status = result;
+        else if (format == OPENRASTER) view.post(() -> offer("image/openraster","Drawing.ora"));
+        else if (format == SVG || format == EDITABLE_SVG)
+            view.post(() -> offer("image/svg+xml",format == EDITABLE_SVG ? "Drawing.ink.svg" : "Drawing.svg"));
+        else finishExport(FAILED);
     }
     void savePng(Bitmap bitmap) {
         io.execute(() -> {

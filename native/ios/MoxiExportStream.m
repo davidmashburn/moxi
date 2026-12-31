@@ -1,4 +1,5 @@
 #import "MoxiExportStream.h"
+#import "../hosts/moxi_app.h"
 #import <errno.h>
 #import <fcntl.h>
 #import <unistd.h>
@@ -17,9 +18,16 @@ static const NSUInteger exportLimit = 256 * 1024 * 1024;
     BOOL _ioError;
 }
 
-- (instancetype)initEditable:(BOOL)editable refresh:(void (^)(void))refresh {
+- (instancetype)initFormat:(int32_t)format refresh:(void (^)(void))refresh {
     if (!(self = [super init])) return nil;
     _fd = -1;
+    NSString *filename;
+    switch (format) {
+        case MOXI_DOCUMENT_SVG: filename = @"Drawing.svg"; break;
+        case MOXI_DOCUMENT_EDITABLE_SVG: filename = @"Drawing.ink.svg"; break;
+        case MOXI_DOCUMENT_OPENRASTER: filename = @"Drawing.ora"; break;
+        default: return nil;
+    }
     _refresh = [refresh copy];
     _writer = dispatch_queue_create("org.moxi.ink.svg", DISPATCH_QUEUE_SERIAL);
     dispatch_async(_writer, ^{
@@ -28,7 +36,7 @@ static const NSUInteger exportLimit = 256 * 1024 * 1024;
         if ([NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO
                attributes:nil error:nil]) {
             self->_folder = dir;
-            self->_url = [dir URLByAppendingPathComponent:editable ? @"Drawing.ink.svg" : @"Drawing.svg"];
+            self->_url = [dir URLByAppendingPathComponent:filename];
             self->_fd = open(self->_url.fileSystemRepresentation, O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, 0600);
         }
         self->_ioError = self->_fd < 0;

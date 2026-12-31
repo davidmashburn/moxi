@@ -12,11 +12,13 @@ static void spinUntil(BOOL (^done)(void)) {
     assert(done());
 }
 
-static NSURL *run(BOOL publish, BOOL overflow, BOOL editable) {
+#import "../native/hosts/moxi_app.h"
+
+static NSURL *run(BOOL publish, BOOL overflow, int32_t format, NSString *expected) {
     __block BOOL awake = NO;
     __block BOOL finished = NO;
     __block NSURL *result;
-    MoxiExportStream *sink = [[MoxiExportStream alloc] initEditable:editable refresh:^{ awake = YES; }];
+    MoxiExportStream *sink = [[MoxiExportStream alloc] initFormat:format refresh:^{ awake = YES; }];
     uint8_t piece[4096] = {0};
     assert(sink.ready);
     for (int i = 0; i < 256; i++) {
@@ -36,7 +38,7 @@ static NSURL *run(BOOL publish, BOOL overflow, BOOL editable) {
     spinUntil(^BOOL { return finished; });
     assert((result != nil) == (publish && !overflow));
     if (result) {
-        assert([result.lastPathComponent isEqualToString:editable ? @"Drawing.ink.svg" : @"Drawing.svg"]);
+        assert([result.lastPathComponent isEqualToString:expected]);
         NSData *data = [NSData dataWithContentsOfURL:result];
         assert(data.length == sizeof piece * 256);
         for (int i=0; i<256; i++) assert(((const uint8_t *)data.bytes)[i*sizeof piece] == i);
@@ -47,12 +49,14 @@ static NSURL *run(BOOL publish, BOOL overflow, BOOL editable) {
 
 int main(void) {
     @autoreleasepool {
-        NSURL *file = run(YES, NO, NO);
+        NSURL *file = run(YES, NO, MOXI_DOCUMENT_SVG, @"Drawing.svg");
         spinUntil(^BOOL { return ![NSFileManager.defaultManager fileExistsAtPath:file.path]; });
-        file = run(YES, NO, YES);
+        file = run(YES, NO, MOXI_DOCUMENT_EDITABLE_SVG, @"Drawing.ink.svg");
         spinUntil(^BOOL { return ![NSFileManager.defaultManager fileExistsAtPath:file.path]; });
-        run(NO, NO, NO);
-        run(YES, YES, NO);
-        puts("SVG queue backpressure, byte order, cancellation, failure and cleanup passed");
+        file = run(YES, NO, MOXI_DOCUMENT_OPENRASTER, @"Drawing.ora");
+        spinUntil(^BOOL { return ![NSFileManager.defaultManager fileExistsAtPath:file.path]; });
+        run(NO, NO, MOXI_DOCUMENT_OPENRASTER, nil);
+        run(YES, YES, MOXI_DOCUMENT_SVG, nil);
+        puts("Document queue backpressure, byte order, cancellation, failure and cleanup passed");
     }
 }

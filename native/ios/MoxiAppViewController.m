@@ -1369,11 +1369,15 @@ void moxi_host_png_cancel(void) {
 }
 
 int32_t moxi_host_svg_begin(int32_t editable) {
+    return moxi_host_document_begin(editable ? MOXI_DOCUMENT_EDITABLE_SVG : MOXI_DOCUMENT_SVG);
+}
+
+int32_t moxi_host_document_begin(int32_t format) {
     MoxiAppViewController *app = currentApp;
     if (!app || app.exportPickerVisible || app.svgStream ||
         app.fileExportStatus != MOXI_FILE_EXPORT_IDLE) return 0;
     __weak MoxiAppViewController *weakApp = app;
-    app.svgStream = [[MoxiExportStream alloc] initEditable:editable != 0 refresh:^{ [weakApp.canvas setNeedsDisplay]; }];
+    app.svgStream = [[MoxiExportStream alloc] initFormat:format refresh:^{ [weakApp.canvas setNeedsDisplay]; }];
     if (!app.svgStream) return 0;
     app.fileExportStatus = MOXI_FILE_EXPORT_PENDING;
     return 1;

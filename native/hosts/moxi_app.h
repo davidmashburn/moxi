@@ -264,6 +264,10 @@ enum { MOXI_COPY_FAILED, MOXI_COPY_MORE, MOXI_COPY_DONE };
 int32_t moxi_app_drawing_copy(intptr_t context, int32_t first);
 int32_t moxi_app_drawing_copy_slice(intptr_t context, int32_t first);
 void moxi_host_drawings(int32_t action);
+/* Open a private binary stream. All formats share the original SVG
+ * ready/write/finish callbacks. Publish only a successfully closed stream. */
+enum { MOXI_DOCUMENT_SVG, MOXI_DOCUMENT_EDITABLE_SVG, MOXI_DOCUMENT_OPENRASTER };
+int32_t moxi_host_document_begin(int32_t format);
 int32_t moxi_host_svg_begin(int32_t editable);
 /* The host pushes a transparent, page-space drawing context only when
  * acquire returns a positive row count. Submit pops it exactly once.

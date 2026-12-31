@@ -235,7 +235,21 @@ async function createDocuments(api,heap,painter,invalidate) {
     if (picker.files.length) transfer(picker.files[0],placing).catch(report);
     picker.value = '';
   };
-  let status = IDLE, chunks, svgExtension, png, acquired = false;
+  const SVG = 0, EDITABLE_SVG = 1, OPENRASTER = 2; // moxi_app.h
+  let status = IDLE, chunks, extension, mime, png, acquired = false;
+  function beginDocument(format) {
+    if (status !== IDLE) return 0;
+    if (format === OPENRASTER) {
+      extension = 'ora';
+      mime = 'image/openraster';
+    } else if (format === SVG || format === EDITABLE_SVG) {
+      extension = format === EDITABLE_SVG ? 'ink.svg' : 'svg';
+      mime = 'image/svg+xml';
+    } else return 0;
+    status = PENDING;
+    chunks = [];
+    return 1;
+  }
   function finish(result) { status = result; invalidate(); }
   async function save(blob,ext) {
     if (!blob) return finish(EXPORT_FAILED);
@@ -306,19 +320,17 @@ async function createDocuments(api,heap,painter,invalidate) {
       staged.push(heap.range(p,n).slice());
       return 1;
     },
-    svg_begin(editable) {
-      svgExtension = editable ? 'ink.svg' : 'svg';
-      status = PENDING; chunks = []; return 1;
-    },
+    document_begin: beginDocument,
+    svg_begin: editable => beginDocument(editable ? EDITABLE_SVG : SVG),
     svg_ready: () => 1,
     svg_write(handle,p,n) { chunks.push(heap.range(p,n).slice()); return n; },
     svg_finish(result) {
-      if (result === SAVED) save(new Blob(chunks,{type:'image/svg+xml'}),svgExtension).catch(() => finish(EXPORT_FAILED));
+      if (result === SAVED) save(new Blob(chunks,{type:mime}),extension).catch(() => finish(EXPORT_FAILED));
       else finish(result);
       chunks = null;
     },
     png_begin(w,h) {
-      if (w*h > 16*1024*1024 || Math.max(w,h) > 16384) return 0;
+      if (status !== IDLE || w*h > 16*1024*1024 || Math.max(w,h) > 16384) return 0;
       png = painter.surface(w,h);
       if (!png) return 0;
       status = PENDING;

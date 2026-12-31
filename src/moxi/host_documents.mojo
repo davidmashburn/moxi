@@ -123,16 +123,36 @@ def begin_svg(editable: Bool) -> Bool:
     return external_call["moxi_host_svg_begin", Int32](Int32(editable)) != 0
 
 
-def svg_ready() -> Bool:
+comptime DOCUMENT_OPENRASTER = 2
+
+
+def begin_openraster() -> Bool:
+    return external_call["moxi_host_document_begin", Int32](Int32(DOCUMENT_OPENRASTER)) != 0
+
+
+# The original stream callbacks carry opaque bytes, including embedded NUL.
+def document_ready() -> Bool:
     return external_call["moxi_host_svg_ready", Int32]() != 0
 
 
-def write_svg(data: Span[UInt8, _]) -> Int:
+def write_document(data: Span[UInt8, _]) -> Int:
     return external_call["moxi_svg_sink_write", Int](Int(0), data.unsafe_ptr(), len(data))
 
 
-def finish_svg(result: Int32):
+def finish_document(result: Int32):
     external_call["moxi_host_svg_finish", NoneType](result)
+
+
+def svg_ready() -> Bool:
+    return document_ready()
+
+
+def write_svg(data: Span[UInt8, _]) -> Int:
+    return write_document(data)
+
+
+def finish_svg(result: Int32):
+    finish_document(result)
 
 
 def begin_png(width: Int, height: Int) -> Bool:

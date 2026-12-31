@@ -147,6 +147,7 @@ comptime OUTLINE_STROKE = 322
 comptime DRAW_BEHIND = 359
 comptime MIRROR = 321
 comptime BEHIND = 306
+comptime OPENRASTER = 100
 comptime UNDO = 101
 comptime REDO = 102
 comptime EXPORT = 103
@@ -1076,6 +1077,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         elif result == files.FILE_EXPORT_FAILED:
             if self.export_job.issue == ExportIssue.EDITABLE:
                 self.status = "Editable SVG unavailable · Try Plain SVG"
+            elif self.export_job.issue == ExportIssue.OPENRASTER:
+                self.status = self.export_job.detail.copy()
             elif self.export_job.issue == ExportIssue.TOO_LARGE:
                 self.status = "SVG over 256 MiB · Try PNG"
             else:
@@ -2018,10 +2021,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
                room.journal_label(self.journal.remaining(), self.journal.status), 12, color=PAPER)
         h.button(PNG_SCALE, left+rail-80, y+3*step, 80, row, String(self.raster.scale, "× PNG"), "", h.STYLE_TOOL, PANEL, PAPER, 14)
         h.control_state(PNG_SCALE, idle, False)
-        h.button(EXPORT, left, y+4*step, half-6, row, "Plain SVG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
+        var first = (rail+6)*0.29 if mixed else half
+        var last = (rail+6)*0.60 if mixed else half
+        h.button(EXPORT, left, y+4*step, first-6, row, "Plain SVG", "", h.STYLE_TOOL, PANEL, PAPER, 15)
+        if mixed:
+            h.button(OPENRASTER, left+first, y+4*step, last-first-6, row, "OpenRaster", "", h.STYLE_TOOL, PANEL, PAPER, 13)
+            h.control_state(OPENRASTER, idle, False)
         h.control_state(EXPORT, ready, False)
         var label = String("PNG  ", self.raster.pixels(self.page.width), "×", self.raster.pixels(self.page.height))
-        h.button(PNG, left+half, y+4*step, half-6, row, label, "", h.STYLE_TOOL, ACCENT, CHROME, 13)
+        h.button(PNG, left+last, y+4*step, rail-last, row, label, "", h.STYLE_TOOL, ACCENT, CHROME, 13)
         h.control_state(PNG, ready, False)
 
     def can_cache_live(self) -> Bool:
@@ -4872,7 +4880,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 else:
                     docs.show_library()
             return
-        if id == PNG and self.studio.has_visible_art():
+        if (id == PNG and self.studio.has_visible_art() and not self.export_job.active()
+                and not self.raster.active() and files.hosted_file_export_status() == files.FILE_EXPORT_IDLE):
             if not self.raster.begin(self.page.width, self.page.height, self.studio.revision):
                 self.status = "PNG unavailable"
             return
@@ -5052,6 +5061,12 @@ struct App(h.HostedApp, docs.HostedDocuments):
             self.eraser.selected = False
             self.nodes = Nodes()
             self.studio.color = pigment(Int(id)-SWATCH)
+        elif id == OPENRASTER and self.studio.has_pixels() and not self.raster.active() and not self.export_job.active():
+            try:
+                self.export_job.begin_ora(self.studio, self.page.width, self.page.height)
+                _ = self.export_job.advance(self.studio)
+            except error:
+                self.status = String(error)
         elif (id == EDITABLE or (id == EXPORT and self.studio.has_visible_art())) and not self.raster.active():
             if self.export_job.active():
                 self.export_job.cancel()

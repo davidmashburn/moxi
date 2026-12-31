@@ -250,9 +250,9 @@ final class HostView extends ViewGroup {
             case MASK: mask = arg; break;
             case DRAWINGS: post(() -> { if (handle != 0) activity.drawings(arg); }); break;
             case EXPORT_STATUS: return activity.status;
-            case EXPORT_SET: activity.svgStatus(arg,a != 0); break;
+            case EXPORT_SET: activity.documentStatus(arg,(int)a); break;
             case PNG_BEGIN:
-                if (!painter.beginPng(arg,(int)a)) return 0;
+                if (activity.status != CanvasActivity.IDLE || !painter.beginPng(arg,(int)a)) return 0;
                 activity.status = CanvasActivity.PENDING;
                 return 1;
             case PNG_ACQUIRE: return painter.acquire(arg);

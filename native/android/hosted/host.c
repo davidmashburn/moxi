@@ -29,7 +29,7 @@ typedef struct {
     jmethodID batch, text, control, controlState, service, preference;
     jmethodID gradient, bitmap, extent, field, clearHints, describe, offer, decode;
     Command commands[CAPACITY];
-    int used, shortcuts, editable;
+    int used, shortcuts, document_format;
     Storage *storage;
     char *export_path;
     FILE *svg;
@@ -295,8 +295,13 @@ int32_t moxi_host_png_margin(void) { return 0; }
 int32_t moxi_host_png_submit(void) { return service(PNG_SUBMIT,0,0,0,0); }
 void moxi_host_png_cancel(void) { service(PNG_CANCEL,0,0,0,0); }
 int32_t moxi_host_svg_begin(int32_t editable) {
-    if (host->svg) return 0;
-    host->editable = editable;
+    return moxi_host_document_begin(editable ? MOXI_DOCUMENT_EDITABLE_SVG : MOXI_DOCUMENT_SVG);
+}
+
+int32_t moxi_host_document_begin(int32_t format) {
+    if (format < MOXI_DOCUMENT_SVG || format > MOXI_DOCUMENT_OPENRASTER ||
+        host->svg || moxi_host_file_export_status() != MOXI_FILE_EXPORT_IDLE) return 0;
+    host->document_format = format;
     host->svg = fopen(host->export_path,"wb");
     if (host->svg) service(EXPORT_SET,MOXI_FILE_EXPORT_PENDING,0,0,0);
     return host->svg != NULL;
@@ -309,7 +314,7 @@ intptr_t moxi_svg_sink_write(intptr_t context,const uint8_t *data,intptr_t count
 void moxi_host_svg_finish(int32_t result) {
     if (!host->svg || fclose(host->svg)) result = MOXI_FILE_EXPORT_FAILED;
     host->svg = NULL;
-    service(EXPORT_SET,result,host->editable,0,0);
+    service(EXPORT_SET,result,host->document_format,0,0);
 }
 
 intptr_t moxi_host_drawing_read(intptr_t ctx,void *data,intptr_t size) {

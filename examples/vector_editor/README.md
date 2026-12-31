@@ -630,16 +630,15 @@ space. Edits that do not fit these formats keep whole tiles.
 Saving a copy can free room for edits when history occupies most of the
 budget. Older versions of Ink may run out of room replaying a long history.
 
-## Open layered artwork from GIMP
+## Exchange layered artwork with GIMP
 
 Choose **Files → Open artwork** and select an OpenRaster (`.ora`) file.
 Ink creates a drawing with separate pixel layers above an empty vector
 layer. It keeps the layer order, names, offsets, visibility, edit locks,
 opacity, supported blend modes and selected layer. The active layer's
 name appears in the Layers panel. Long captions are shortened, and
-the Layers control keeps the full name for accessibility. Use **Save editable SVG** to keep
-the layers for another session in Ink. Named layers require a version of
-Ink that reads pixel table version 7. Ink cannot yet save back to ORA.
+the Layers control keeps the full name for accessibility. Named layers
+require a version of Ink that reads pixel table version 7.
 
 Use a flat stack of up to 63 embedded PNG layers with whole percentages
 of opacity from 1 to 100 and names up to 255 UTF-8 bytes. Convert groups,
@@ -649,6 +648,24 @@ their archive integrity. It rejects an unsupported stack without replacing
 your current drawing. The file, its unpacked entries combined, and the
 decoded layers combined must each fit 64 MiB. The decoded limit counts
 each 64 × 64 tile in full, including transparent areas.
+
+To send edited layers back to GIMP, select a pixel layer and choose
+**Files → OpenRaster**. Open the resulting `Drawing.ora` in GIMP.
+It includes **hidden layers, pixels outside the page and color values
+under full transparency**. Use **PNG** for a single rendered page when
+sharing the original layer data would be inappropriate.
+
+Ink also writes a merged image and a thumbnail for viewers. **Stop**
+discards a running export before the save dialog opens. The page needs
+whole pixel dimensions, at most 32,768 per side and 16,777,216 pixels
+in total. The archive, including previews, must fit 64 MiB. Ink compresses
+repeated pixel values. Detailed photographs can take more space than they
+did in the original file and exceed the limit on export.
+
+Keep a **Save editable SVG** copy for work with vector artwork, extra
+vector layers, masks, alpha locks, saved selections, adjustments or
+Exclusion blending. Ink declines to write ORA when these features would
+be lost. Neither export includes the undo history.
 
 ## Open or place a PNG or JPEG
 
