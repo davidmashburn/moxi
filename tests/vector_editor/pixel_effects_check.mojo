@@ -5,7 +5,8 @@ from std.sys import size_of
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (LayerEffects, LEVELS, CURVES, EFFECT_BYTES, CONTROL_BYTES,
-                                _ToneControls, _Stored, _Compiled)
+                                _ToneControls, _Stored, _Compiled, _Stage, STAGE_BYTES, MAP_BYTES,
+                                HUE, SATURATION, GRAYSCALE, THRESHOLD)
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_effects import MAX_EFFECTS, PixelEffects, PixelEffect, EffectTable
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES
@@ -126,4 +127,52 @@ def main() raises:
     var invalid = PixelEffect(curves)
     invalid.kind = TEMPERATURE
     assert not invalid.valid()
+    assert size_of[_Stage]() <= STAGE_BYTES
+    for bad in [PixelEffect(HUE,181),PixelEffect(HUE,-181),PixelEffect(SATURATION,101),
+                PixelEffect(SATURATION,-101),PixelEffect(THRESHOLD,-1),PixelEffect(THRESHOLD,256),
+                PixelEffect(GRAYSCALE,101),PixelEffect(GRAYSCALE,-1),PixelEffect(HUE,0,1)]:
+        assert not bad.valid()
+    var mixed = PixelEffects()
+    mixed.append(PixelEffect(HUE,0))
+    mixed.append(PixelEffect(SATURATION,0))
+    mixed.append(PixelEffect(GRAYSCALE,0))
+    mixed.append(PixelEffect(THRESHOLD,0,enabled=False))
+    assert not EffectTable(mixed).active() and LayerEffects(mixed).payload_bytes() == EFFECT_BYTES
+    mixed.replace(3,PixelEffect(THRESHOLD,0))
+    assert EffectTable(mixed).apply(0x00000001) == 0xFFFFFF01
+    assert LayerEffects(mixed).payload_bytes() == EFFECT_BYTES+STAGE_BYTES
+    check_stack(mixed)
+    mixed.replace(0,PixelEffect(HUE,-137))
+    mixed.replace(1,PixelEffect(SATURATION,63))
+    mixed.replace(2,PixelEffect(GRAYSCALE,37))
+    mixed.replace(3,PixelEffect(THRESHOLD,118))
+    check_stack(mixed)
+    mixed.append(PixelEffect(EXPOSURE,35,5))
+    mixed.append(PixelEffect(curves))
+    mixed.append(PixelEffect(BRIGHTNESS,-19))
+    mixed.append(PixelEffect(NEGATIVE,77))
+    var charge = EFFECT_BYTES+4*STAGE_BYTES+CONTROL_BYTES
+    assert LayerEffects(mixed).payload_bytes() == charge
+    check_stack(mixed)
+    # Five independent runs would require nine slots. Four fit in eight.
+    for i in range(4):
+        mixed.move(i+4,2*i)
+    assert LayerEffects(mixed).payload_bytes() == charge+3*MAP_BYTES
+    check_stack(mixed)
+    mixed.move(7,0)
+    check_stack(mixed)
+    mixed.replace(4,PixelEffect(SATURATION,100,enabled=False))
+    check_stack(mixed)
+    var all_color = PixelEffects()
+    for i in range(MAX_EFFECTS):
+        all_color.append(PixelEffect(HUE,i+1))
+    assert LayerEffects(all_color).payload_bytes() == EFFECT_BYTES+MAX_EFFECTS*STAGE_BYTES
+    check_stack(all_color)
+    var invalid_data = List[UInt8](length=7,fill=17)
+    var failed = False
+    try:
+        EffectTable(all_color).project_rgba(invalid_data)
+    except:
+        failed = True
+    assert failed and invalid_data == List[UInt8](length=7,fill=17)
     print("Passed editable layer effects, ordered table fusion and RGBA projection")

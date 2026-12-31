@@ -2,7 +2,7 @@
 from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, LevelRange
 from moxi.pixel_effects import (PixelEffects, PixelEffect, LayerEffects, MAX_EFFECTS,
-                                NEGATIVE, BRIGHTNESS, EXPOSURE, TEMPERATURE)
+                                NEGATIVE, BRIGHTNESS, EXPOSURE, TEMPERATURE, SATURATION, THRESHOLD)
 from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_tiles import TILE_BYTES
@@ -42,6 +42,8 @@ def main() raises:
     stack.append(PixelEffect(BRIGHTNESS,-40,enabled=False))
     for i in range(3,MAX_EFFECTS):
         stack.append(PixelEffect(EXPOSURE,-100+i,i))
+    stack.replace(3,PixelEffect(SATURATION,-100))
+    stack.replace(6,PixelEffect(THRESHOLD,255))
     var full = LayerEffects(stack)
     var data = pixel_wire.effect_change(1,full)
     assert len(data) == 44 and not pixel_wire.staged(data)

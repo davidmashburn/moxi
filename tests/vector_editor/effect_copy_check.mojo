@@ -3,7 +3,7 @@ from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_curves import PixelCurves, MAX_POINTS
 from moxi.pixel_levels import CHANNELS
-from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE
+from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE, HUE, GRAYSCALE
 from moxi_vector.studio import Studio, PixelOrigin
 from moxi_vector.pixel_table import WITH_EFFECTS, WITH_TONES
 from moxi_vector.archive import encode_archive
@@ -29,6 +29,8 @@ def main() raises:
     source.add_pixel_layer(1,1)
     source.add_pixel_layer(1,1)
     stack.replace(0,PixelEffect(NEGATIVE,100))
+    stack.replace(1,PixelEffect(HUE,-180))
+    stack.replace(4,PixelEffect(GRAYSCALE,88))
     source.set_effects(3,LayerEffects(stack),source.revision)
     var saved = source.planes[0].mask.channel
     source.save_selection(6,saved,source.revision)

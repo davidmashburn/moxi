@@ -1,8 +1,8 @@
 """Editable, alpha-preserving layer effects on straight RGBA8 pixels.
 
 Entries run bottom to top. Compile independent channel curves once at edit
-time, preserving the rounding of each step. No preview-sized image or
-per-pixel traversal of the effect list is needed.
+time. Cross-channel operations separate runs of fused curves. Each step
+rounds exactly as a direct edit, without a preview-sized image.
 """
 from std.memory import ArcPointer
 from std.collections import Optional
@@ -10,6 +10,8 @@ from std.math import pow
 from .srgb import linear_srgb, srgb_byte
 from .pixel_levels import PixelLevels, CHANNELS
 from .pixel_curves import PixelCurves
+from . import pixel_color
+from .pixel_color import cross_channel, HUE, SATURATION, GRAYSCALE, THRESHOLD
 from .pixel_temperature import PixelTemperature
 
 
@@ -91,14 +93,16 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
             return -MAX_EXPOSURE <= self.amount <= MAX_EXPOSURE and -BLACK_LIMIT <= self.black <= BLACK_LIMIT
         if self.black:
             return False
+        if cross_channel(self.kind):
+            return pixel_color.minimum(self.kind) <= self.amount <= pixel_color.maximum(self.kind)
         if self.kind == NEGATIVE:
             return 0 <= self.amount <= 100
         return (self.kind == BRIGHTNESS or self.kind == CONTRAST) and -100 <= self.amount <= 100
 
     def append_curves(self, mut table: List[Int]) raises:
         """Share exact transfer functions with immediate adjustments."""
-        if not self.valid():
-            raise Error("Invalid layer effect")
+        if not self.valid() or cross_channel(self.kind):
+            raise Error("Expected a per-channel layer effect")
         if self.kind == LEVELS:
             self.levels().append_curves(table)
         elif self.kind == CURVES:
@@ -165,29 +169,30 @@ struct PixelEffects(Copyable, Movable, Equatable, Sized):
         _ = self._items.pop()
 
 
-struct EffectTable(Copyable, Movable):
-    """At most 768 bytes per current plane. Empty for a net identity."""
+struct _ChannelMap(Copyable, Movable):
+    """One 768-byte lookup per independent run. Empty for a net identity."""
     var _bytes: List[UInt8]
 
     def __init__(out self):
         self._bytes = List[UInt8]()
 
-    def __init__(out self, stack: PixelEffects) raises:
+    def __init__(out self, stack: PixelEffects, start: Int, end: Int) raises:
         self._bytes = List[UInt8]()
-        if not len(stack):
+        if start == end:
             return
         var values = List[UInt8](capacity=768)
         for i in range(768):
             values.append(UInt8(i%256))
         var curve = List[Int](capacity=768)
-        for item in stack._items:
-            if not item.enabled:
+        for pos in range(start,end):
+            ref item = stack._items[pos]
+            if not item.enabled or cross_channel(item.kind):
                 continue
             curve.clear()
             item.append_curves(curve)
             for i in range(768):
-                var start = (i//256)*256 if len(curve) == 768 else 0
-                values[i] = UInt8(curve[start+Int(values[i])])
+                var offset = (i//256)*256 if len(curve) == 768 else 0
+                values[i] = UInt8(curve[offset+Int(values[i])])
         for i in range(768):
             if Int(values[i]) != i%256:
                 self._bytes = values^
@@ -215,6 +220,85 @@ struct EffectTable(Copyable, Movable):
             if data[i+3]:
                 comptime for c in range(3):
                     data[i+c] = self._bytes[(2-c)*256+Int(data[i+c])]
+
+
+# The base allowance includes one channel map. Each cross-channel stage
+# adds settings and a descriptor for any following map.
+comptime STAGE_BYTES = 64
+comptime MAP_BYTES = 768
+
+
+@fieldwise_init
+struct _Stage(Copyable, Movable):
+    var kind: Int
+    var amount: Int
+    var following: _ChannelMap
+
+
+def _splits_run(item: PixelEffect) -> Bool:
+    return (item.enabled and cross_channel(item.kind)
+            and (item.kind == THRESHOLD or item.amount != 0))
+
+
+struct EffectTable(Copyable, Movable):
+    """Fuse adjacent per-channel operations without crossing an RGB effect."""
+    var _initial: _ChannelMap
+    var _stages: List[_Stage]
+
+    def __init__(out self):
+        self._initial = _ChannelMap()
+        self._stages = List[_Stage]()
+
+    def __init__(out self, stack: PixelEffects) raises:
+        var count = 0
+        for item in stack._items:
+            count += Int(_splits_run(item))
+        self._stages = List[_Stage](capacity=count)
+        var start = 0
+        while start < len(stack) and not _splits_run(stack._items[start]):
+            start += 1
+        self._initial = _ChannelMap(stack,0,start)
+        while start < len(stack):
+            ref item = stack._items[start]
+            var end = start+1
+            while end < len(stack) and not _splits_run(stack._items[end]):
+                end += 1
+            self._stages.append(_Stage(item.kind,item.amount,_ChannelMap(stack,start+1,end)))
+            start = end
+
+    def active(self) -> Bool:
+        return self._initial.active() or len(self._stages) != 0
+
+    def extra_bytes(self) -> Int:
+        var maps = Int(self._initial.active())
+        for stage in self._stages:
+            maps += Int(stage.following.active())
+        return STAGE_BYTES*len(self._stages)+MAP_BYTES*max(0,maps-1)
+
+    def apply(self, color: UInt32) -> UInt32:
+        if not len(self._stages):
+            return self._initial.apply(color)
+        if not (color & 255):
+            return color
+        var result = self._initial.apply(color)
+        for stage in self._stages:
+            result = stage.following.apply(pixel_color.apply(stage.kind,stage.amount,result))
+        return result
+
+    def project_rgba(self, mut data: List[UInt8]) raises:
+        if not len(self._stages):
+            self._initial.project_rgba(data)
+            return
+        if len(data)%4:
+            raise Error("Incomplete effect pixel")
+        for i in range(0,len(data),4):
+            if data[i+3]:
+                var color = UInt32(data[i+3])
+                comptime for c in range(3):
+                    color |= UInt32(data[i+c]) << UInt32(24-8*c)
+                var result = self.apply(color)
+                comptime for c in range(3):
+                    data[i+c] = UInt8((result >> UInt32(24-8*c)) & 255)
 
 
 # Conservatively reserve the maximum parameter list and table, plus headers.
@@ -254,7 +338,8 @@ struct _Stored(ImplicitlyCopyable, Equatable):
 struct _Compiled(Movable):
     var stack: List[_Stored]
     var table: EffectTable
-    var controls: Int
+    var extra: Int
+    var tones: Bool
 
 
 struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
@@ -272,7 +357,9 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
             for item in stack._items:
                 entries.append(_Stored(item))
                 controls += Int(Bool(item._tones))
-            self._data = Optional(ArcPointer(_Compiled(entries^,EffectTable(stack),controls)))
+            var table = EffectTable(stack)
+            var extra = CONTROL_BYTES*controls+table.extra_bytes()
+            self._data = Optional(ArcPointer(_Compiled(entries^,table^,extra,controls > 0)))
 
     def __len__(self) -> Int:
         return len(self._data.value()[].stack) if self._data else 0
@@ -290,10 +377,10 @@ struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
         return self._data.value()[].stack == other._data.value()[].stack
 
     def payload_bytes(self) -> Int:
-        return EFFECT_BYTES+CONTROL_BYTES*self._data.value()[].controls if self._data else 0
+        return EFFECT_BYTES+self._data.value()[].extra if self._data else 0
 
     def has_tones(self) -> Bool:
-        return self._data and self._data.value()[].controls > 0
+        return self._data and self._data.value()[].tones
 
     def active(self) -> Bool:
         return self._data and self._data.value()[].table.active()

@@ -2,7 +2,7 @@
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_effects import (PixelEffects, PixelEffect, LayerEffects, NEGATIVE,
-                                BRIGHTNESS, EXPOSURE)
+                                BRIGHTNESS, EXPOSURE, HUE, GRAYSCALE)
 from moxi.pixel_tiles import TILE_BYTES, TileBounds
 from moxi.png_writer import PngWriter
 from moxi_vector.studio import Studio, LayerStyle, BakeEffects, PixelOrigin
@@ -48,6 +48,7 @@ def main() raises:
     var stack = PixelEffects()
     stack.append(PixelEffect(NEGATIVE,100))
     stack.append(PixelEffect(EXPOSURE,-100,enabled=False))
+    stack.append(PixelEffect(HUE,120))
     var fx = LayerEffects(stack)
     cold.apply(book,pixel_wire.effect_change(1,fx))
     var stale = BakeEffects(book,1)
@@ -93,8 +94,8 @@ def main() raises:
     assert not book.can_redo() and before < book.pixel_bytes() < before+TILE_BYTES
     for _ in range(3):
         assert book.cursor == cursor+1 and not len(book.planes[0].effects)
-        assert book.planes[0].sample(0,0) == 0xEEDDCC7F
-        assert book.planes[0].sample(576,0) == 0xEEDDCC7F
+        assert book.planes[0].sample(0,0) == 0xCCEEDD7F
+        assert book.planes[0].sample(576,0) == 0xCCEEDD7F
         assert book.planes[0].sample(1,0) == 0xABCDEF00 and book.planes[0].mask == mask
         var baked = PngWriter(book.planes[0],TileBounds(0,0,640,1))
         assert baked.advance(book.planes[0]) and baked.output == png.output
@@ -104,6 +105,7 @@ def main() raises:
         cold.apply(book,[REDO_RECORD])
     cold.apply(book,[UNDO_RECORD])
     stack.replace(0,PixelEffect(BRIGHTNESS,0))
+    stack.replace(2,PixelEffect(GRAYSCALE,0))
     var identity = LayerEffects(stack)
     cold.apply(book,pixel_wire.effect_change(1,identity))
     assert book.pixel_bytes() == before+identity.payload_bytes() and not book.can_redo()
