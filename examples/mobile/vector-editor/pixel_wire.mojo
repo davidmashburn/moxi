@@ -516,14 +516,14 @@ struct LayerReader(Movable):
         var count = min(TILES_PER_BLOCK,self._remaining)
         if count and self._patch:
             ref patch = self._patch.value()
-            self._cursor = read_tiles(patch.plane,self._data,count,self._cursor)
+            self._cursor = read_tiles(patch.plane,self._data,count,self._cursor,recovery=True)
             patch.seal(count)
             self._remaining -= count
         elif count:
             ref plane = self._plane.value()
             if self._data[0] == PLACE:
                 plane.begin()
-                self._cursor = read_tiles(plane,self._data,count,self._cursor)
+                self._cursor = read_tiles(plane,self._data,count,self._cursor,recovery=True)
                 # Also rejects tiles repeated across batch boundaries.
                 plane.install_initial()
             else:
@@ -641,7 +641,7 @@ struct PatchWriter(Movable):
         for _ in range(tiles):
             if self._tile_index == plane.pending_count():
                 break
-            if write_tile(plane,self._tile_index,self._data,self._colors,self._limit,recovery=True):
+            if write_tile(plane,self._tile_index,self._data,self._colors,self._limit,recovery=True,repeat_rows=True):
                 self._changes += 1
             self._tile_index += 1
         return self._tile_index == plane.pending_count()
@@ -666,7 +666,7 @@ def encode(book: Studio, limit: Int = MAX_RECORD_BYTES) raises -> List[UInt8]:
 
 
 def _apply(mut plane: PixelPlane, data: List[UInt8], count: Int) raises:
-    if read_tiles(plane,data,count,HEADER) != len(data):
+    if read_tiles(plane,data,count,HEADER,recovery=True) != len(data):
         raise Error("Trailing pixel data")
 
 
@@ -682,7 +682,7 @@ def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises 
     _put(data,UInt64(stop-first),4)
     var colors = List[UInt32](length=TILE_SIDE,fill=0)
     for i in range(first,stop):
-        if not write_tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True,recovery=True):
+        if not write_tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True,recovery=True,repeat_rows=True):
             raise Error("Empty stored tile")
     return data^
 
@@ -716,7 +716,7 @@ def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -
     var colors = List[UInt32](length=TILE_SIDE,fill=0)
     var keys = plane.stored_keys()
     for key in keys:
-        if not write_tile(plane,key,data,colors,limit,True,recovery=True):
+        if not write_tile(plane,key,data,colors,limit,True,recovery=True,repeat_rows=True):
             raise Error("Empty image tile")
     return data^
 

@@ -646,10 +646,14 @@ blank layer. All pixel layers and their undo history share 64 MiB of tile
 storage. Each placement must also fit one 16 MiB recovery record, which
 can rule out detailed images even when the compressed file is small.
 For recovery, Ink splits rows where sharing colors or opacity saves space.
-A single row can mix flat colors, gradients and varying opacity without
-losing transparent RGB values.
-For example, a fully opaque 2048 × 2048 photograph fits the record limit.
-Older builds cannot replay records that use shared color or opacity.
+A fully opaque 2048 × 2048 photograph fits the record limit. Ink can also
+store identical consecutive rows once when each row has a single run of
+changed pixels. A solid 64 × 64 tile then takes 14 bytes in the journal.
+Both methods preserve RGB values under fully transparent pixels.
+
+Ink reads earlier recovery records. Older builds cannot replay records
+that use repeated rows or other encodings they predate. Save an editable
+SVG before switching builds. Its pixel encoding is unchanged.
 
 The [PNG reader](../../src/moxi/png.mojo) accepts still, non-interlaced
 PNG with 8-bit RGB, RGBA or grayscale with alpha. Grayscale and indexed
