@@ -82,11 +82,7 @@ struct Editor(Movable):
 
 
 def exchange(mut a: Editor, mut b: Editor) raises:
-    # Capture both offline states before applying either update.
-    var first = a.replica.update()
-    var second = b.replica.update()
-    a.replica.receive(second)
-    b.replica.receive(first)
+    a.replica.sync(b.replica)
     for wing in range(LEFT_WING, RIGHT_WING + 1):
         if (a.replica.color(wing) != b.replica.color(wing)
                 or a.replica.version(wing) != b.replica.version(wing)):

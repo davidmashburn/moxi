@@ -1,5 +1,6 @@
 """Headless delivery, conflict, and local undo checks for Ink."""
 
+from ymo.binary import bytes_equal
 from replica import Replica, LEFT_WING, RIGHT_WING, DEFAULT_RGB
 
 comptime RED = 0xFF0000
@@ -14,10 +15,7 @@ def _same(a: Replica, b: Replica) raises:
 
 
 def _exchange(mut a: Replica, mut b: Replica) raises:
-    var first = a.update()
-    var second = b.update()
-    a.receive(second)
-    b.receive(first)
+    a.sync(b)
     _same(a, b)
 
 
@@ -45,6 +43,31 @@ def _independent() raises:
     if a.undo() or not b.undo():
         raise Error("Undo history must stay local")
     _exchange(a, b)
+
+
+def _incremental_replay() raises:
+    var a = Replica(1)
+    var b = Replica(2)
+    a.paint(LEFT_WING, RED)
+    _exchange(a, b)
+    a.paint(RIGHT_WING, BLUE)
+    var paint = a.diff(b.state_vector())
+    if len(paint) >= len(a.update()):
+        raise Error("Expected the diff to omit the shared paint")
+    b.receive(paint)
+    b.receive(paint)
+    _same(a, b)
+    if not a.undo() or a.color(RIGHT_WING) != DEFAULT_RGB:
+        raise Error("Expected a deletion-only undo")
+    if not bytes_equal(a.state_vector(), b.state_vector()):
+        raise Error("A deletion should not advance insertion clocks")
+    var deletion = a.diff(b.state_vector())
+    _exchange(a, b)
+    b.receive(deletion)
+    b.receive(paint)
+    _same(a, b)
+    if b.undo():
+        raise Error("Incremental replay leaked into local undo")
 
 
 def _conflict() raises:
@@ -101,6 +124,7 @@ def _shadowed() raises:
 
 def main() raises:
     _independent()
+    _incremental_replay()
     _conflict()
     _aba()
     _shadowed()

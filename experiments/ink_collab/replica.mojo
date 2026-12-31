@@ -54,6 +54,20 @@ struct Replica(Movable):
     def update(self) raises -> List[UInt8]:
         return self._doc.encode_update()
 
+    def state_vector(self) raises -> List[UInt8]:
+        return self._doc.encode_state_vector()
+
+    def diff(self, peer_vector: List[UInt8]) raises -> List[UInt8]:
+        return self._doc.encode_diff(peer_vector)
+
+    def sync(mut self, mut peer: Self) raises:
+        # Capture both offline heads before either receive. Even equal
+        # insertion clocks can hide a deletion, so send both delete sets.
+        var to_peer = self.diff(peer.state_vector())
+        var to_self = peer.diff(self.state_vector())
+        self.receive(to_self)
+        peer.receive(to_peer)
+
     def receive(mut self, update: List[UInt8]) raises:
         self._doc.apply_update(update, "peer")
 
