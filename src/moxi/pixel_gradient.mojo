@@ -1,5 +1,5 @@
 """Incremental two-stop gradients on sparse pixel layers."""
-from std.math import floor, sqrt
+from std.math import atan2, floor, pi, sqrt
 from .pixel_lasso import MaskRow
 from .pixel_tiles import PixelPlane, TileBounds, TILE_SIDE
 
@@ -8,6 +8,8 @@ comptime LINEAR = 0
 comptime RADIAL = 1
 comptime BILINEAR = 2
 comptime SQUARE = 3
+comptime CONE = 4
+comptime SWEEP = 5
 
 comptime EXTEND = 0
 comptime REPEAT = 1
@@ -41,7 +43,7 @@ struct GradientRamp(ImplicitlyCopyable):
 
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
                  first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND) raises:
-        if not LINEAR <= shape <= SQUARE:
+        if not LINEAR <= shape <= SWEEP:
             raise Error("Unknown gradient shape")
         var dx = u-x
         var dy = v-y
@@ -68,6 +70,19 @@ struct GradientRamp(ImplicitlyCopyable):
             t = sqrt((dx*dx+dy*dy)/self._length2)
         elif self._shape == SQUARE:
             t = max(abs(dx),abs(dy))/max(abs(self._dx),abs(self._dy))
+        elif self._shape == CONE or self._shape == SWEEP:
+            # In downward-positive layer coordinates the cross product
+            # below measures counterclockwise turns from the handle.
+            if dx == 0 and dy == 0:
+                t = 0.5
+            else:
+                var angle = atan2(dx*self._dy-dy*self._dx,dx*self._dx+dy*self._dy)/pi
+                if self._shape == CONE:
+                    t = abs(angle)
+                else:
+                    t = angle*0.5
+                    if t < 0:
+                        t += 1
         else:
             t = (dx*self._dx+dy*self._dy)/self._length2
             if self._shape == BILINEAR:
@@ -91,6 +106,9 @@ struct GradientRamp(ImplicitlyCopyable):
     def _empty(self, box: TileBounds) -> Bool:
         """Cull clamped transparent tails before subdividing a sparse sheet."""
         if self.spread != EXTEND or ((self.first & 255) and (self.last & 255)):
+            return False
+        # Angular ramps have no clamped tail beyond the handle.
+        if self._shape == CONE or self._shape == SWEEP:
             return False
         var x0 = Float64(box.x)+0.5-self._x
         var x1 = Float64(box.right)-0.5-self._x

@@ -4,7 +4,7 @@ from moxi_vector.ink import InkSample
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi.pixel_channel import PixelChannel
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
-from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE
+from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import GradientRamp, PixelGradient, EXTEND, REPEAT, REFLECT
 
 
@@ -58,7 +58,20 @@ def sampling() raises:
     var bilateral = GradientRamp(0.5,0.5,6.5,8.5,first,last,shape=BILINEAR)
     assert bilateral.sample(3,4) == bilateral.sample(-3,-4) == linear.sample(3,2)
     assert bilateral.sample(-8,6) == first and bilateral.sample(-6,-8) == last
-    for shape in [-1,SQUARE+1]:
+    var cone = GradientRamp(0.5,0.5,3.5,4.5,first,last,shape=CONE)
+    var sweep = GradientRamp(0.5,0.5,3.5,4.5,first,last,shape=SWEEP)
+    assert cone.sample(0,0) == sweep.sample(0,0) == linear.sample(3,2)
+    assert cone.sample(6,8) == sweep.sample(6,8) == first
+    assert cone.sample(-3,-4) == last
+    assert cone.sample(-4,3) == cone.sample(4,-3) == linear.sample(3,2)
+    assert sweep.sample(-4,3) == linear.sample(4,2)
+    assert sweep.sample(4,-3) == linear.sample(2,2)
+    assert sweep.sample(-3,-4) == linear.sample(3,2)
+    # The seam follows the handle. Points immediately across it can
+    # differ by nearly the full color range.
+    assert sweep.sample(30004,39997) == first
+    assert sweep.sample(29996,40003) == last
+    for shape in [-1,SWEEP+1]:
         var invalid = False
         try:
             _ = GradientRamp(1,2,3,4,first,last,shape=shape)
@@ -168,7 +181,7 @@ def main() raises:
     handles()
     sampling()
     for locked in [False,True]:
-        for shape in [LINEAR,RADIAL,BILINEAR,SQUARE]:
+        for shape in [LINEAR,RADIAL,BILINEAR,SQUARE,CONE,SWEEP]:
             for spread in [EXTEND,REPEAT,REFLECT]:
                 compare(locked,shape,spread)
     sparse()
