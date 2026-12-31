@@ -29,6 +29,7 @@ struct PixelBrush(ImplicitlyCopyable):
     var tone: PixelTone
     var texture: PixelTexture
     var projection: Optional[CloneShift]
+    var _anchor: Optional[Tuple[Int,Int]]
     var _x: Float64
     var _y: Float64
     var _radius: Float64
@@ -36,17 +37,29 @@ struct PixelBrush(ImplicitlyCopyable):
     @staticmethod
     def start(diameter: Float64, color: UInt32, erase: Bool = False,
               pencil: Bool = False, hardness: Int = 100, texture: PixelTexture = PixelTexture()) -> Self:
-        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),texture,None,0,0,-1)
+        return Self(diameter,color,erase,False,0,0,pencil,hardness,PixelTone(),texture,None,None,0,0,-1)
 
     @staticmethod
     def clone(diameter: Float64, opacity: UInt8, dx: Int, dy: Int, hardness: Int = 100) -> Self:
         """Sample the original pixel at destination + offset for this stroke."""
-        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),PixelTexture(),None,0,0,-1)
+        return Self(diameter,UInt32(opacity),False,True,dx,dy,False,hardness,PixelTone(),PixelTexture(),None,None,0,0,-1)
+
+    @staticmethod
+    def fixed_clone(diameter: Float64, opacity: UInt8, x: Int, y: Int, hardness: Int = 100) raises -> Self:
+        """Repeat a patch centered on a layer pixel. Each draw places one dab."""
+        if not (-MAX_SIDE <= x <= MAX_SIDE and -MAX_SIDE <= y <= MAX_SIDE):
+            raise Error("Invalid clone anchor")
+        var brush = Self.clone(diameter,opacity,0,0,hardness)
+        brush._anchor = (x,y)
+        return brush
+
+    def fixed(self) -> Bool:
+        return Bool(self._anchor)
 
     @staticmethod
     def retouch(diameter: Float64, tone: PixelTone, hardness: Int = 100,
                 pencil: Bool = False) -> Self:
-        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,PixelTexture(),None,0,0,-1)
+        return Self(diameter,0,False,False,0,0,pencil,hardness,tone,PixelTexture(),None,None,0,0,-1)
 
     def lift(mut self):
         """Start a new dab without ending the plane's coverage transaction."""
@@ -98,6 +111,18 @@ struct PixelBrush(ImplicitlyCopyable):
                 and abs(x) <= MAX_SIDE*16 and abs(y) <= MAX_SIDE*16):
             plane.cancel()
             raise Error("Invalid brush sample")
+        if self._anchor:
+            if self.projection or not self.cloning:
+                plane.cancel()
+                raise Error("Invalid fixed clone")
+            self.lift()
+            var sx,sy = self._anchor.value()
+            # Center each impression on one cell. A tiny tolerance keeps
+            # interpolated grid crossings stable across packet boundaries.
+            x = floor(x+1e-8)+0.5
+            y = floor(y+1e-8)+0.5
+            self.offset_x = sx-Int(floor(x))
+            self.offset_y = sy-Int(floor(y))
         if plane.painting_mask() and (self.cloning or self.erase or self.tone.kind != OFF):
             plane.cancel()
             raise Error("Choose a brush or pencil for the mask")
@@ -248,4 +273,6 @@ struct PixelBrush(ImplicitlyCopyable):
             if not alpha:
                 return
             color = (source & 0xFFFFFF00) | alpha
-        plane.paint(x,y,color,coverage,self.erase,once=True)
+        # A fixed patch can bring different colors to the same destination
+        # cell. Composite in path order while reading the original source.
+        plane.paint(x,y,color,coverage,self.erase,once=not self.fixed())

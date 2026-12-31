@@ -98,7 +98,10 @@ struct PixelSymmetry(Movable):
                  opacity: OpacityPressure = OpacityPressure(), jitter: BrushJitter = BrushJitter(),
                  fade: BrushFade = BrushFade()) raises:
         var stamping = air.active() or shape.active() or opacity.active() or jitter.active() or fade.active()
-        var plain = spacing == CONTINUOUS and not steady and not size.active() and not stamping
+        var plain = spacing == CONTINUOUS and not steady and not size.active() and not stamping and not brush.fixed()
+        # A fixed clone borrows distance sampling alone. Its source stays
+        # anchored, even when a single pointer packet spans many marks.
+        var fixed = brush.fixed() and mode == Mirror.OFF and not stamping and not steady and not size.active()
         if (mode.value < 0 or not jitter.valid() or not fade.valid() or not opacity.valid()
                 or not shape.valid() or not air.valid() or not size.valid() or (mode == Mirror.OFF and (plain or tilt != 0))
                 or not 0 <= steady <= MAX_STEADY or not (scale > 0 and isfinite(scale))
@@ -106,7 +109,7 @@ struct PixelSymmetry(Movable):
                 or (mode.rotating() and not MIN_SPOKES <= mode.sectors() <= MAX_SPOKES)
                 or not -MAX_TILT <= tilt <= MAX_TILT or (mode.rotating() and tilt != 0)
                 or not (abs(cx) <= 2*MAX_SIDE and abs(cy) <= 2*MAX_SIDE)
-                or brush.cloning or brush.tone.kind != OFF):
+                or (brush.cloning and not fixed) or brush.tone.kind != OFF):
             raise Error("Invalid pixel symmetry")
         self._shape = shape
         self._last = shape.resolve(TiltNib.fallback())
@@ -121,7 +124,7 @@ struct PixelSymmetry(Movable):
         self._lag = min(Float64(MAX_SIDE),Float64(steady)/scale)
         self._started = False
         # Distance marks keep fast gestures connected even at low rates.
-        var interval = DEFAULT_SPACING if stamping and spacing == CONTINUOUS else spacing
+        var interval = DEFAULT_SPACING if (stamping or fixed) and spacing == CONTINUOUS else spacing
         self._step = Float64(0) if interval == CONTINUOUS else max(1.0,brush.diameter*Float64(interval)/100)
         self._next = 0
         self._x = 0
