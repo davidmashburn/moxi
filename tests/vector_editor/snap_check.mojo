@@ -126,6 +126,13 @@ def check_query(studio: Studio, x: Float64, y: Float64, zoom: Float64 = 1,
     var expected = oracle(studio,x,y,zoom,tolerance_px,layer,locked,targets,exclude_slot,exclude_node)
     var indexed = SnapCursor(studio,x,y,zoom,tolerance_px,layer,locked,targets,exclude_slot,exclude_node)
     same(finish(indexed,studio,3),expected)
+    # A three-unit burst cannot batch any nonempty row. A larger burst
+    # must make the same choices and consume exactly the same total work.
+    var batch = SnapCursor(studio,x,y,zoom,tolerance_px,layer,locked,targets,exclude_slot,exclude_node)
+    same(finish(batch,studio,512),expected)
+    assert_equal(batch.work_total,indexed.work_total)
+    assert_equal(batch.anchors_tested,indexed.anchors_tested)
+    assert_equal(batch.rows_done,indexed.rows_done)
     var full = SnapCursor(studio,x,y,zoom,tolerance_px,layer,locked,targets,exclude_slot,exclude_node,indexed=False)
     same(finish(full,studio,7),expected)
 
@@ -215,6 +222,29 @@ def exact_contracts() raises:
     assert_true(old.advance(studio,1) and old.result().stale)
     check_query(studio,0,0)
     print("Completed exact snaps in tie order across cache modes and stale edits")
+
+
+def batch_contracts() raises:
+    var studio = Studio()
+    for n in range(1,25):
+        var points = List[InkVertex]()
+        for i in range(n):
+            points.append(InkVertex(Float64(i+1),Float64(n),2))
+        studio.append_mark(Mark(points^,0xAABBCCFF))
+    for k in range(3):
+        # Early exit in the middle, excluded anchor, or no exact hit.
+        var x = 9.0 if k<2 else 9.25
+        var skip = -1 if k == 0 else 23
+        var expected = oracle(studio,x,24,exclude_slot=skip,exclude_node=8)
+        var single = SnapCursor(studio,x,24,1,exclude_slot=skip,exclude_node=8)
+        same(finish(single,studio,1),expected)
+        for budget in range(2,74):
+            var scan = SnapCursor(studio,x,24,1,exclude_slot=skip,exclude_node=8)
+            same(finish(scan,studio,budget),expected)
+            assert_equal(scan.work_total,single.work_total)
+            assert_equal(scan.anchors_tested,single.anchors_tested)
+            assert_equal(scan.rows_done,single.rows_done)
+    print("Batched snap costs and winners matched single steps at every burst boundary")
 
 
 def closer_contracts() raises:
@@ -795,6 +825,7 @@ def main() raises:
     contracts()
     edge_contracts()
     exact_contracts()
+    batch_contracts()
     closer_contracts()
     randomized()
     var large = len(argv())>1 and argv()[1] == "--large"

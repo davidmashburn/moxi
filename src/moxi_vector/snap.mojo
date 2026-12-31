@@ -225,19 +225,12 @@ struct SnapCursor(Movable):
         var distance = dx*dx+dy*dy
         if distance>self._radius_squared:
             return
-        var better = not self._best.found or distance<self._best.distance_squared
-        if self._best.found and distance == self._best.distance_squared:
-            # Topmost layer visited first. IDs carry no stacking information.
-            better = ((self._layer == self._best.layer and self._paint_position>self._best.paint_position)
-                or (self._layer == self._best.layer and self._paint_position == self._best.paint_position
-                    and (kind.value<self._best.kind.value
-                         or (kind == self._best.kind and node<self._best.node))))
-        if better:
+        # Traversal already visits ties in priority order, including the
+        # first anchor over the center of the same mark.
+        if not self._best.found or distance<self._best.distance_squared:
             self._best = SnapResult(True,False,False,self._slot,node,kind,self._layer,
                                     self._paint_position,x,y,distance)
-            # Visit top layers and rows first, then anchors in node order,
-            # then the center. No later tie can win, even when a tiny
-            # nonzero offset also squares to zero.
+            # No later tie can win even when a tiny offset squares to zero.
             if distance == 0:
                 self.state = SnapState.COMPLETE
             elif self._indexed and distance < self._radius_squared*.25:
@@ -333,6 +326,27 @@ struct SnapCursor(Movable):
                     self.state = SnapState.STALE
                     continue
                 self._node_count = studio.curves[self._curve].count() if self._curve>=0 else len(mark.points)
+                # When all anchors fit, use the mark already in hand. Charge
+                # each anchor and both phase transitions exactly as below.
+                # Longer paths, curves and missing bounds remain resumable.
+                if (self._curve < 0 and self._anchors and self._node_count+2 <= budget-self.work_last
+                        and box.valid()):
+                    var offset = studio.offset(slot)
+                    for k in range(self._node_count):
+                        self.anchors_tested += 1
+                        self.work_last += 1
+                        self.work_total += 1
+                        if slot != self._exclude_slot or k != self._exclude_node:
+                            var pt = mark.points[k]
+                            self._consider(pt.x+offset.x,pt.y+offset.y,k,SnapKind.ANCHOR)
+                            if self.state == SnapState.COMPLETE:
+                                break
+                    if self.state == SnapState.RUNNING:
+                        self.work_last += 2
+                        self.work_total += 2
+                        if self._centers:
+                            self._consider((box.x0+box.x1)/2,(box.y0+box.y1)/2,-1,SnapKind.CENTER)
+                    continue
                 self._node = 0
                 self._render = 0
                 var delta = studio.offset(slot)

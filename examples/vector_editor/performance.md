@@ -210,6 +210,14 @@ overlapping bounds defeated that shortcut and the median rose by 2.2 ms
 completion in bursts of 512 work units. The interactive tool skips unfinished
 queries at its deadline, so a long scan here can mean no snap on the canvas.
 
+A follow-up run compared the narrower search above (feb2a413) with processing
+a cached mark’s anchors together when they fit in the remaining burst. The
+overlapping case fell from 41.845 to 32.449 ms at the median and was faster
+in all ten pairs. Both versions used 7,874 bursts and 4,031,253 units of work.
+The indexed nearby median stayed at 0.217 ms. Without the index it was 44.887
+and 45.092 ms respectively. Batching saves repeated lookups and transitions
+but still scans every overlapping mark.
+
 ### Swapping colors across a large selection
 
 Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/color_check.mojo --million`. In an early local Mac run, grouping a contiguous million-mark selection into two colors took 62 slices, with a slowest slice of 722 µs. The synchronous swap took 14.04 ms. The history charge was 4,000,080 bytes and the journal entry was 26 bytes. That size depends on contiguous slots and a small palette. A sparse selection can require four bytes per selected slot just for the indices. This measures the core edit and excludes rendering, input, file I/O and total memory footprint. The swap alone exceeded one 120 Hz frame on this machine.
