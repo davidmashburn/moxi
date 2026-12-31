@@ -4,6 +4,7 @@ from moxi_vector.ink import InkSample
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
 from moxi.pixel_channel import PixelChannel
 from moxi.pixel_marquee import PixelMarquee, SUBTRACT, ADD
+from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE
 from moxi.pixel_gradient import GradientRamp, PixelGradient, EXTEND, REPEAT, REFLECT
 
 
@@ -51,6 +52,19 @@ def sampling() raises:
     assert circle.sample(3,4) == linear.sample(3,2)
     assert circle.sample(10,0) == last
     assert circle.sample(0,-11) == last
+    var square = GradientRamp(0.5,0.5,6.5,8.5,first,last,shape=SQUARE)
+    assert square.sample(4,4) == square.sample(-4,0) == linear.sample(3,2)
+    assert square.sample(-8,2) == last and square.sample(0,0) == first
+    var bilateral = GradientRamp(0.5,0.5,6.5,8.5,first,last,shape=BILINEAR)
+    assert bilateral.sample(3,4) == bilateral.sample(-3,-4) == linear.sample(3,2)
+    assert bilateral.sample(-8,6) == first and bilateral.sample(-6,-8) == last
+    for shape in [-1,SQUARE+1]:
+        var invalid = False
+        try:
+            _ = GradientRamp(1,2,3,4,first,last,shape=shape)
+        except:
+            invalid = True
+        assert invalid
     var saw = GradientRamp(1.5,0.5,5.5,0.5,first,last,False,REPEAT)
     var mirror = GradientRamp(1.5,0.5,5.5,0.5,first,last,False,REFLECT)
     assert saw.sample(5,0) == first and mirror.sample(5,0) == last
@@ -67,7 +81,7 @@ def sampling() raises:
         assert failed
 
 
-def compare(locked: Bool, radial: Bool, spread: Int) raises:
+def compare(locked: Bool, shape: Int, spread: Int) raises:
     var a = PixelPlane(133,71,16*TILE_BYTES)
     var b = PixelPlane(133,71,16*TILE_BYTES)
     a.begin()
@@ -81,10 +95,10 @@ def compare(locked: Bool, radial: Bool, spread: Int) raises:
     var mask = PixelMarquee(2.75,7.25,128.5,69.5,True,False,11)
     var cut = PixelMarquee(55.75,62.5,82,79,False,False)
     mask = mask.combined(cut,SUBTRACT)
-    mask.inverted = radial
+    mask.inverted = shape == RADIAL or shape == SQUARE
     a.begin(alpha_locked=locked,selection=mask)
     b.begin(alpha_locked=locked,selection=mask)
-    var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,radial,spread)
+    var ramp = GradientRamp(17.25,37,62.5,73.5,0xCC3344D9,0x1768FF00,shape=shape,spread=spread)
     var job = PixelGradient(a,ramp)
     while not job.advance(a,1):
         pass
@@ -125,6 +139,19 @@ def sparse() raises:
     assert job.advance(plane,64) and plane.pending_count() == 1
     assert plane.sample(end,end) == 0x0000FFFF and plane.sample(end-5,end) == 0
     plane.cancel()
+    plane.begin()
+    job = PixelGradient(plane,GradientRamp(last,last,last-3,last-5,0xAA5544FF,0,shape=SQUARE))
+    assert job.advance(plane,64) and plane.pending_count() == 1
+    assert plane.sample(end,end) == 0xAA5544FF and plane.sample(end-5,end) == 0
+    plane.cancel()
+    # Both ends of the first tile are clear. Only a narrow stripe is painted.
+    var strip = PixelPlane(MAX_SIDE,3,TILE_BYTES)
+    strip.begin()
+    job = PixelGradient(strip,GradientRamp(32.5,0,31.5,0,0x118844FF,0,shape=BILINEAR))
+    assert job.advance(strip,64) and strip.pending_count() == 1
+    for x in range(64):
+        assert strip.sample(x,2) == UInt32(0x118844FF if x == 32 else 0)
+    strip.cancel()
     plane.begin(TILE_BYTES)
     job = PixelGradient(plane,ramp)
     var failed = False
@@ -141,8 +168,8 @@ def main() raises:
     handles()
     sampling()
     for locked in [False,True]:
-        for radial in [False,True]:
+        for shape in [LINEAR,RADIAL,BILINEAR,SQUARE]:
             for spread in [EXTEND,REPEAT,REFLECT]:
-                compare(locked,radial,spread)
+                compare(locked,shape,spread)
     sparse()
     print("Gradient stops, repeats, locks, compound feather, sparse culling, rollback and undo passed")

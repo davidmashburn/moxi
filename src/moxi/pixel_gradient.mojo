@@ -4,6 +4,11 @@ from .pixel_lasso import MaskRow
 from .pixel_tiles import PixelPlane, TileBounds, TILE_SIDE
 
 
+comptime LINEAR = 0
+comptime RADIAL = 1
+comptime BILINEAR = 2
+comptime SQUARE = 3
+
 comptime EXTEND = 0
 comptime REPEAT = 1
 comptime REFLECT = 2
@@ -20,7 +25,9 @@ struct GradientRamp(ImplicitlyCopyable):
     """
     var first: UInt32
     var last: UInt32
+    # Preserve the radial switch for two-shape callers.
     var radial: Bool
+    var _shape: Int
     var spread: Int
     var _x: Float64
     var _y: Float64
@@ -30,6 +37,12 @@ struct GradientRamp(ImplicitlyCopyable):
 
     def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
                  first: UInt32, last: UInt32, radial: Bool = False, spread: Int = EXTEND) raises:
+        self = Self(x,y,u,v,first,last,shape=RADIAL if radial else LINEAR,spread=spread)
+
+    def __init__(out self, x: Float64, y: Float64, u: Float64, v: Float64,
+                 first: UInt32, last: UInt32, *, shape: Int, spread: Int = EXTEND) raises:
+        if not LINEAR <= shape <= SQUARE:
+            raise Error("Unknown gradient shape")
         var dx = u-x
         var dy = v-y
         var length2 = dx*dx+dy*dy
@@ -43,14 +56,22 @@ struct GradientRamp(ImplicitlyCopyable):
         self._length2 = length2
         self.first = first
         self.last = last
-        self.radial = radial
+        self.radial = shape == RADIAL
+        self._shape = LINEAR if self.radial else shape
         self.spread = spread
 
     def sample(self, x: Int, y: Int) -> UInt32:
         var dx = Float64(x)+0.5-self._x
         var dy = Float64(y)+0.5-self._y
-        var t = (sqrt((dx*dx+dy*dy)/self._length2) if self.radial else
-                 (dx*self._dx+dy*self._dy)/self._length2)
+        var t: Float64
+        if self.radial:
+            t = sqrt((dx*dx+dy*dy)/self._length2)
+        elif self._shape == SQUARE:
+            t = max(abs(dx),abs(dy))/max(abs(self._dx),abs(self._dy))
+        else:
+            t = (dx*self._dx+dy*self._dy)/self._length2
+            if self._shape == BILINEAR:
+                t = abs(t)
         if self.spread == REPEAT:
             t -= floor(t)
         elif self.spread == REFLECT:
@@ -75,13 +96,18 @@ struct GradientRamp(ImplicitlyCopyable):
         var x1 = Float64(box.right)-0.5-self._x
         var y0 = Float64(box.y)+0.5-self._y
         var y1 = Float64(box.bottom)-0.5-self._y
-        if self.radial:
+        if self.radial or self._shape == SQUARE:
             var a = max(0.0,max(x0,-x1))
             var b = max(0.0,max(y0,-y1))
-            return not (self.last & 255) and a*a+b*b >= self._length2
-        if not (self.first & 255):
-            return max(x0*self._dx,x1*self._dx)+max(y0*self._dy,y1*self._dy) <= 0
-        return min(x0*self._dx,x1*self._dx)+min(y0*self._dy,y1*self._dy) >= self._length2
+            if self.radial:
+                return not (self.last & 255) and a*a+b*b >= self._length2
+            return not (self.last & 255) and max(a,b) >= max(abs(self._dx),abs(self._dy))
+        var high = max(x0*self._dx,x1*self._dx)+max(y0*self._dy,y1*self._dy)
+        var low = min(x0*self._dx,x1*self._dx)+min(y0*self._dy,y1*self._dy)
+        if self._shape == BILINEAR:
+            # A box straddling the axis can be opaque even if every corner is clear.
+            return not (self.last & 255) and (low >= self._length2 or high <= -self._length2)
+        return high <= 0 if not (self.first & 255) else low >= self._length2
 
 
 struct PixelGradient(Movable):
