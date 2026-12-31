@@ -498,3 +498,70 @@ These tests exercise different boundaries. The first uses the real
 Studio journal operations. The second holds local geometry and shared
 fills separately in memory. Neither proves that a failed disk write
 can roll back an already accepted change in both models.
+
+### Keep a move between its neighboring paints
+
+Use one manager for consecutive paints until the next local geometry
+command. Keep one timeline entry and one Undo step per paint. The
+[origin mechanism in Yjs](https://docs.yjs.dev/api/undo-manager)
+explains how a manager selects transactions. It cannot order a paint
+relative to an independent Studio move.
+
+In `0c2cf0d2`, this grouping passed the ordering, partial Undo, peer
+overwrite and branching cases. At 512 paints with a move every 16,
+it left 32 named managers after a branch. One per paint left 513.
+Median time for 17 Undos fell from 30.4 to 19.1 ms in three runs.
+A move after every paint still needed 512 managers. A single run of
+512 paints still took 39.7 ms to undo the last 17. Test a bounded
+history with overlapping retained items before promising a session
+length. These timings exclude display, I/O and compilation.
+
+The Studio host and chronology checks from `7cab0cfd` also passed against
+a clean archive of `main` at `825946d4`. This cross-check used committed
+files and the same dependency lock as the trial.
+
+## What a room can leave out
+
+[Yjs documents why merging update buffers retains deleted content](https://docs.yjs.dev/api/document-updates).
+[Document garbage collection](https://docs.yjs.dev/api/y.doc) trades
+the ability to restore past content for less retained data. Keep the
+artist's original document with its Undo data. Load a complete update
+into a temporary replica with no local edits and publish from there.
+
+In `e3790857`, an independent Yjs 13.6.33 reader decoded all four pairs
+of original and filtered frames. A paint followed by Undo sent no RGB.
+An approved color followed by Undo sent only the restored base color.
+Both kept the original deletion ranges. Two author orders and two Undo
+orders gave the same winning versions and later edits as full snapshots.
+At 512 alternating paints, frames shrank from 7,102 to 4,552 bytes.
+Median preparation time rose from 0.45 to 2.55 ms over nine calls.
+
+Keep the distinction visible. A filtered update can still reveal which
+wing changed, the writer ID, edit clocks and deletion ranges.
+Earlier frames remain readable. Undo can deliberately restore a previous
+color as a new visible edit. A fresh edition starts a different history.
+Before adopting filtering, check every persisted row, including after
+reopening and forwarding, and refuse unexpected payloads before sending.
+
+## A shared freehand layer
+
+**Replicate one entry per completed stroke, in drawing order.** In
+`0a78427c` two artists drew across each other offline. Storing one
+archive per layer under a single map key lost a stroke. Storing Ink's
+individual mark frames in a ymo array kept both. The respective updates
+were 174 and 214 bytes for these two three-point inputs.
+
+The two drawings and a late reader agreed at eight checkpoints under
+both author assignments. The 48 projections compared editable strokes,
+a locked underlay and every pixel of a 64 × 64 rendering. Changing the
+ordering of concurrent red and blue strokes changed 138 red-channel
+samples at the crossing. A later green stroke from the lower-numbered
+author always went on top. Sorting by author alone would break that
+ordering. Undo and Redo could remove and restore the middle stroke.
+
+Keep live pen motion private. On pen-up, append the finished mark
+in page coordinates. Its archive frame preserves positions and widths.
+The trial recovers pressure only for its fixed linear brush. It promises
+no general reconstruction of raw stylus data. Test arbitrary reshaping
+separately before replicating edits to existing points. The color
+filter above has no demonstrated effect on stroke payloads.
