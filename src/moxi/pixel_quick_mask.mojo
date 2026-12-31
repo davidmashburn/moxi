@@ -4,6 +4,7 @@ from .pixel_marquee import PixelMarquee
 from .pixel_mask import LayerMask
 from .pixel_mask_paint import MaskDelta, MaskPaint
 from .pixel_morphology import SelectionFilter, SNAPSHOT
+from .pixel_quick_overlay import QuickOverlay
 from .pixel_tiles import PixelPlane
 
 
@@ -19,6 +20,7 @@ struct QuickMask(Movable):
     Keep the original marquee outside this session for Cancel and unchanged
     Done. Use the scratch plane only with a mask brush between begin and end.
     """
+    var overlay: QuickOverlay
     var plane: PixelPlane
     var _snapshot: Optional[SelectionFilter]
     var _paint: Optional[MaskPaint]
@@ -28,6 +30,7 @@ struct QuickMask(Movable):
     var _adding: Bool
 
     def __init__(out self, source: PixelMarquee, width: Int, height: Int) raises:
+        self.overlay = QuickOverlay()
         self.plane = PixelPlane(width,height,2*CHANNEL_BYTES)
         self._snapshot = None
         self._paint = None
@@ -44,6 +47,9 @@ struct QuickMask(Movable):
             self.plane.install_mask(mask.inverted() if source.inverted else mask)
         else:
             self._snapshot = SelectionFilter(source,width,height,SNAPSHOT,0)
+
+    def refresh(mut self, left: Int, top: Int, right: Int, bottom: Int) raises -> Int:
+        return self.overlay._refresh(self.plane,left,top,right,bottom)
 
     def preparing(self) -> Bool:
         return Bool(self._snapshot)

@@ -9,6 +9,31 @@ comptime _BLOCK = 8
 comptime _OPACITY = 128
 
 
+def _tint(mut pixels: List[UInt8], offset: Int, alpha: UInt8):
+    pixels[offset] = 255
+    pixels[offset+1] = 36
+    pixels[offset+2] = 68
+    pixels[offset+3] = alpha
+
+
+def _background(mut pixels: List[UInt8], alpha: UInt8):
+    # Repeat four identical RGBA pixels per complete vector. The trailing
+    # zero to three pixels use the same scalar tint as the frozen preview.
+    var block = SIMD[DType.uint8,16](0)
+    comptime for i in range(4):
+        block[i*4] = 255
+        block[i*4+1] = 36
+        block[i*4+2] = 68
+        block[i*4+3] = alpha
+    var at = 0
+    while at+16 <= len(pixels):
+        pixels.unsafe_ptr().unsafe_store[width=16](at,block)
+        at += 16
+    while at+4 <= len(pixels):
+        _tint(pixels,at,alpha)
+        at += 4
+
+
 struct MaskPreview(Movable):
     """Sample a regular grid of page pixels, retaining at most 1 MiB of RGBA8.
 
@@ -81,10 +106,7 @@ struct MaskPreview(Movable):
                     var x = self.left+(2*col+1)*self.span_x//(2*self.width)
                     var coverage = level if level >= 0 else Int(self._region.coverage(x,y))
                     var offset = 4*(row*self.width+col)
-                    self.pixels[offset] = 255
-                    self.pixels[offset+1] = 36
-                    self.pixels[offset+2] = 68
-                    self.pixels[offset+3] = UInt8(((255-coverage)*_OPACITY+127)//255)
+                    _tint(self.pixels,offset,UInt8(((255-coverage)*_OPACITY+127)//255))
             self._column = right
             if right == self.width:
                 self._column = 0
