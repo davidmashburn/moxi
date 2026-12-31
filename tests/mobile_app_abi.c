@@ -1296,6 +1296,9 @@ int main(void) {
     ink_records = ink_cursor = 0;
     streamed_svg[streamed_size-1] ^= 1;
     const uint8_t prefix[] = "<svg>\n<metadata id=\"moxi-drawing-v1\">";
+    const uint8_t archive[] = {0x50,0x4b,3,4};
+    assert(moxi_app_import_kind(archive, sizeof archive, 64 * 1024 * 1024) == MOXI_IMPORT_EDITABLE);
+    assert(moxi_app_import_kind(archive, sizeof archive, 64 * 1024 * 1024 + 1) == MOXI_IMPORT_TOO_LARGE);
     assert(moxi_app_import_kind(prefix, sizeof prefix - 1, 500) == MOXI_IMPORT_EDITABLE);
     assert(moxi_app_import_kind(prefix, 5, 500) == MOXI_IMPORT_PATHS);
     assert(moxi_app_import_kind(prefix, 5, 32 * 1024 * 1024) == MOXI_IMPORT_PATHS);

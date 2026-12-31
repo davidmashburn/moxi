@@ -67,7 +67,7 @@ def save_copy():
 struct DocumentTransfer(ImplicitlyCopyable):
     var _handle: Int
 
-    def read(self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
+    def read[origin: MutOrigin](self, data: Span[UInt8, origin]) raises -> Int:
         var n = external_call["moxi_host_drawing_read", Int](self._handle, data.unsafe_ptr(), len(data))
         if n < 0 or n > len(data):
             raise Error("Cannot read document")

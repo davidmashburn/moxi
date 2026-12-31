@@ -616,6 +616,8 @@ public final class AndroidPen extends Instrumentation {
         click("Move");
         event(PEN,MotionEvent.ACTION_DOWN,.60f,.35f,.7f,false);
         event(PEN,MotionEvent.ACTION_UP,.80f,.65f,0,false);
+        // Publish the placement before beginning the next gesture.
+        view.draw(new Canvas(pixels));
         event(PEN,MotionEvent.ACTION_DOWN,.20f,.65f,.7f,false);
         event(PEN,MotionEvent.ACTION_MOVE,.50f,.45f,.7f,false);
         event(PEN,MotionEvent.ACTION_UP,.80f,.45f,0,false);
@@ -755,9 +757,11 @@ public final class AndroidPen extends Instrumentation {
         pixels.getPixels(dab,0,width,0,0,width,height);
         click("Pen pressure sizes stamps");
         view.draw(new Canvas(pixels));
+        // Sample every pixel above the center line. On shorter screens
+        // the lower band includes the changing Pattern controls.
         int resized = 0;
-        for (int y=height*3/8;y<height*5/8;y+=2)
-            for (int x=0;x<width;x+=2)
+        for (int y=height*3/8;y<height/2;y++)
+            for (int x=0;x<width;x++)
                 if (pixels.getPixel(x,y) != dab[y*width+x]) resized++;
         check(resized > 50,"Pressure did not resize the stamped preview");
         click("Single");
@@ -768,14 +772,14 @@ public final class AndroidPen extends Instrumentation {
         pixels.getPixels(dab,0,width,0,0,width,height);
         stroke(PEN,.45f,.80f,true,false);
         view.draw(new Canvas(pixels));
-        for (int y=height*3/8;y<height*5/8;y+=2)
-            for (int x=0;x<width;x+=2)
+        for (int y=height*3/8;y<height/2;y++)
+            for (int x=0;x<width;x++)
                 check(pixels.getPixel(x,y) == dab[y*width+x],"Cancelled Art brush lost the preview");
         click("Pen pressure varies width");
         view.draw(new Canvas(pixels));
         resized = 0;
-        for (int y=height*3/8;y<height*5/8;y+=2)
-            for (int x=0;x<width;x+=2)
+        for (int y=height*3/8;y<height/2;y++)
+            for (int x=0;x<width;x++)
                 if (pixels.getPixel(x,y) != dab[y*width+x]) resized++;
         check(resized > 50,"Pressure did not resize the Art brush");
         pixels.getPixels(dab,0,width,0,0,width,height);
@@ -783,14 +787,14 @@ public final class AndroidPen extends Instrumentation {
         click("More tiles");
         view.draw(new Canvas(pixels));
         int patterned = 0;
-        for (int y=height*3/8;y<height*5/8;y+=2)
-            for (int x=0;x<width;x+=2)
+        for (int y=height*3/8;y<height/2;y++)
+            for (int x=0;x<width;x++)
                 if (pixels.getPixel(x,y) != dab[y*width+x]) patterned++;
         check(patterned > 50,"Pattern did not repeat the stamp");
         click("Once");
         view.draw(new Canvas(pixels));
-        for (int y=height*3/8;y<height*5/8;y+=2)
-            for (int x=0;x<width;x+=2)
+        for (int y=height*3/8;y<height/2;y++)
+            for (int x=0;x<width;x++)
                 check(pixels.getPixel(x,y) == dab[y*width+x],"Once did not restore the brush");
         click("Single");
         click("Rotate stamp 90°");
@@ -818,6 +822,16 @@ public final class AndroidPen extends Instrumentation {
         File stage = new File(activity.getCacheDir(),"sample.stage");
         check(HostView.load(svg.getPath(),stage.getPath(),view.fileLimit()),"Fixture SVG rejected");
         check(stage.length() > 16,"Empty import");
+        File ora = new File(activity.getCacheDir(),"layers.ora");
+        try (InputStream in=activity.getAssets().open("layers.ora"); OutputStream out=new FileOutputStream(ora)) {
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n=in.read(buffer)) != -1) out.write(buffer,0,n);
+        }
+        File oraStage = new File(activity.getCacheDir(),"layers.stage");
+        check(HostView.load(ora.getPath(),oraStage.getPath(),view.fileLimit()),"Native OpenRaster rejected");
+        check(oraStage.length() > 64,"Empty layered drawing");
+        check(HostView.prepareImage(ora.getPath(),view.fileLimit()) == 0,"Layered file admitted as a flat image");
         File png = File.createTempFile("image-", ".png",activity.getCacheDir());
         File imageStage = File.createTempFile("image-", ".stage",activity.getCacheDir());
         File jpeg = File.createTempFile("image-", ".jpg",activity.getCacheDir());
@@ -876,7 +890,7 @@ public final class AndroidPen extends Instrumentation {
                 } catch (Throwable t) { failure = t; }
             });
             if (failure != null) throw failure;
-            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG, JPEG and SVG");
+            result.putString("result","PASS Android native pen, pixel paint and erasure, width profiles and detail, spiral, similar color selection, cancellation, history, eviction, inversion, pressure curves, ruler, vanishing point, two- and three-point perspective, Rings, oval, Warp, undo, tilt, swatches, favorites, stamps, pressure spray, Art brush, pattern, lettering, gradient, layer blending, staged copy, PNG, JPEG, OpenRaster and SVG");
         } catch (Throwable t) {
             result.putString("failure",android.util.Log.getStackTraceString(t));
         } finally {

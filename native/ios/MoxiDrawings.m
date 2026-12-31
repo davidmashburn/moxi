@@ -99,7 +99,7 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
                     else if (kind == MOXI_IMPORT_IMAGE)
                         reason = @"This image is damaged or uses an unsupported format or size.";
                     else if (editable)
-                        reason = @"The editable drawing is damaged or was changed outside the editor.";
+                        reason = @"This editable drawing is damaged or uses unsupported features.";
                     else
                         reason = @"This SVG is damaged or uses unsupported features.";
                 }
@@ -332,7 +332,8 @@ static BOOL importDrawing(NSURL *source, MoxiInkJournal *journal, uint64_t limit
     if (_busy || !_owner || _owner.presentedViewController || (_log && !_log.canLeave)) return;
     _busy = YES;
     if (importing) {
-        [self pickTypes:@[UTTypeSVG, UTTypePNG, UTTypeJPEG]];
+        UTType *ora = [UTType typeWithFilenameExtension:@"ora"];
+        [self pickTypes:ora ? @[UTTypeSVG, UTTypePNG, UTTypeJPEG, ora] : @[UTTypeSVG, UTTypePNG, UTTypeJPEG]];
         return;
     }
     [_library refreshWithCompletion:^(MoxiInkLibrarySnapshot *snapshot, NSError *error) {

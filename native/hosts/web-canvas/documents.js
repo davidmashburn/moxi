@@ -212,7 +212,8 @@ async function createDocuments(api,heap,painter,invalidate) {
         const load = kind === IMAGE ? api.moxi_app_import_image :
           kind === EDITABLE ? api.moxi_app_import_drawing : api.moxi_app_import_paths;
         if (!load(1n)) throw Error(kind === IMAGE ?
-          'Cannot import this image. No drawing was changed.' : 'Cannot import this SVG. No drawing was changed.');
+          'Cannot import this image. No drawing was changed.' : kind === EDITABLE ?
+          'Cannot import this editable drawing. No drawing was changed.' : 'Cannot import this SVG. No drawing was changed.');
       } else {
         let result = api.moxi_app_drawing_copy_slice(1n,1);
         while (result === MORE) {

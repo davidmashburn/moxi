@@ -6,6 +6,7 @@ import effect_tools as fx
 import pixel_tools as pixels
 import pixel_wire
 from moxi.pixel_tiles import PixelPlane
+from moxi.zip_reader import has_zip_signature
 from moxi.image_reader import is_image, read_image, MAX_IMAGE_BYTES
 from moxi.host_pixels import PixelPresenter
 from moxi import app_host as h
@@ -219,6 +220,23 @@ def pigment(i: Int) -> UInt32:
     if i == 4:
         return 0xE69D23FF
     return 0x202332FF
+
+
+def layer_caption(name: String, limit: Int) -> String:
+    # Keep the full UTF-8 name on the Layers control for assistive input.
+    var text = String()
+    var count = 0
+    for c in name.codepoints():
+        if count >= limit:
+            text += "…"
+            break
+        var ch = String(c)
+        if ord(ch) < 32:
+            text += " "
+        else:
+            text += ch
+        count += 1
+    return text^
 
 
 def color_name(i: Int) -> String:
@@ -470,6 +488,8 @@ struct InkPrefix(ImplicitlyCopyable):
 struct App(h.HostedApp, docs.HostedDocuments):
     @staticmethod
     def import_kind(prefix: Span[UInt8, _], size: Int) -> Int:
+        if has_zip_signature(prefix):
+            return docs.IMPORT_EDITABLE if size <= MAX_IMAGE_BYTES else docs.IMPORT_TOO_LARGE
         if is_image(prefix):
             return docs.IMPORT_IMAGE if size <= MAX_IMAGE_BYTES else docs.IMPORT_TOO_LARGE
         if size > MAX_SVG_BYTES:
@@ -1220,6 +1240,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
             title = String("Drawing ", self.pending_from*100//self.pending_total, "%")
         var index = self.studio.current_layer
         var style = self.studio.layers[index].style
+        ref name = self.studio.layers[index].pixel_name
+        if painting and name.byte_length() and (title == "Moxi Ink" or (self.showing_layers and title == "Saved")):
+            var state = String(" · Hidden" if not style.visible else " · Locked" if style.locked else
+                               " · Alpha locked" if style.alpha_locked else "")
+            if self.showing_layers and width-16 < 490:
+                title = String(self.studio.order.position(index)+1,"/",len(self.studio.layers),
+                               " · ",layer_caption(name,16),state)
+            elif not style.visible or style.locked:
+                title = String(layer_caption(name,20),state)
         if title == "Moxi Ink" and not (self.studio.editable(index) or self.studio.pixel_editable(index)):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
         if title == "Moxi Ink" and painting and self.pixel.mirror.rays.picking:
@@ -1244,7 +1273,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
                      "Pixels · Outside selection" if self.pixel.marquee.region.inverted else
                      String("Pixels · ",self.pixel.marquee.region.count()," shapes") if self.pixel.marquee.region.count() > 1 else
                      "Pixels · Inside selection" if self.pixel.marquee.region.active() else
-                     String("Pixels · Alpha locked") if style.alpha_locked else String("Pixels · Layer ",index+1))
+                     String("Pixels · Alpha locked") if style.alpha_locked else
+                     String("Pixels · ",layer_caption(name,24))
+                     if name.byte_length() else String("Pixels · Layer ",index+1))
         if painting and self.pixel.positioning and not self.pixel.job and width-16 < pixels.POSITION_MIN:
             var position = self.pixel.preview if self.pixel.dragging else self.studio.layers[index].origin
             title = String("Move · X ",position.x,"   Y ",position.y)
@@ -1299,6 +1330,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
         var layer_bg = ACCENT if self.showing_layers else PANEL
         var layer_fg = CHROME if self.showing_layers else PAPER
         var layer_name = String("Layers, layer ", index+1)
+        if self.studio.layers[index].pixel_name.byte_length():
+            layer_name += String(", ",self.studio.layers[index].pixel_name)
         h.button(LAYERS, tool_x+step_top, top, step_top-4, 44, layer_name, icons.LAYERS, h.STYLE_TOOL, layer_bg, layer_fg, 14)
         h.control_state(LAYERS, idle, self.showing_layers)
         var drawing = not self.eraser.selected and not self.nodes.selected and not self.pixel.positioning
@@ -2725,6 +2758,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
             var fx_width = Float32(48 if compact else 88)
             var fx_x = left+rail-88-width-fx_width
             if rail >= 490:
+                if self.studio.layers[index].pixel_name.byte_length():
+                    var space = max(3,Int((fx_x-left-114)/9)-7)
+                    title = String(pos+1,"/",n," · ",layer_caption(self.studio.layers[index].pixel_name,space))
                 h.text(3,left+110,y,fx_x-left-114,44,title,14,weight=h.WEIGHT_BOLD,color=PAPER)
             var count = len(self.studio.planes[self.studio.layers[index].plane].effects)
             var label = String("FX" if compact else "Effects")

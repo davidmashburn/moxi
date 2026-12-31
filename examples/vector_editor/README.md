@@ -630,6 +630,26 @@ space. Edits that do not fit these formats keep whole tiles.
 Saving a copy can free room for edits when history occupies most of the
 budget. Older versions of Ink may run out of room replaying a long history.
 
+## Open layered artwork from GIMP
+
+Choose **Files → Open artwork** and select an OpenRaster (`.ora`) file.
+Ink creates a drawing with separate pixel layers above an empty vector
+layer. It keeps the layer order, names, offsets, visibility, edit locks,
+opacity, supported blend modes and selected layer. The active layer's
+name appears in the Layers panel. Long captions are shortened, and
+the Layers control keeps the full name for accessibility. Use **Save editable SVG** to keep
+the layers for another session in Ink. Named layers require a version of
+Ink that reads pixel table version 7. Ink cannot yet save back to ORA.
+
+Use a flat stack of up to 63 embedded PNG layers with whole percentages
+of opacity from 1 to 100 and names up to 255 UTF-8 bytes. Convert groups,
+unsupported blend modes and filters in a separate copy first. Ink reads
+the source layers directly and ignores the viewer previews after checking
+their archive integrity. It rejects an unsupported stack without replacing
+your current drawing. The file, its unpacked entries combined, and the
+decoded layers combined must each fit 64 MiB. The decoded limit counts
+each 64 × 64 tile in full, including transparent areas.
+
 ## Open or place a PNG or JPEG
 
 Choose **Files → Open artwork**. A PNG or JPEG opens as a new drawing with one

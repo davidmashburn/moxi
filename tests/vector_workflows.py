@@ -6258,7 +6258,7 @@ def exercise(page, args):
     damaged = editable.replace(b'data:image/png;base64,i',b'data:image/png;base64,j')
     assert damaged != editable
     chooser.value.set_files(dict(name="Broken.svg",mimeType="image/svg+xml",buffer=damaged))
-    expect(page.get_by_text("Cannot import this SVG.",exact=False)).to_be_visible()
+    expect(page.get_by_text("Cannot import this editable drawing.",exact=False)).to_be_visible()
     reload()
     expect_red((420,316,210,210))
     click("Undo")
@@ -6267,6 +6267,54 @@ def exercise(page, args):
     reload()
     expect_red((420,316,210,210))
     print("Passed exact mixed SVG, hidden pixels, alpha lock, full bounds, damaged preview and replay")
+
+    from openraster_fixtures import fixtures as ora_fixtures
+    ora = next(ora_fixtures())[1]
+    def choose_ora(data, *, damaged=False):
+        click(FILES)
+        with page.expect_file_chooser() as chooser:
+            click("Open artwork")
+        assert ".ora" in page.locator("input[type=file]").get_attribute("accept").split(",")
+        file = dict(name="Studio.ora",mimeType="image/openraster",buffer=data)
+        if damaged:
+            chooser.value.set_files(file)
+            expect(page.get_by_text("Cannot import this editable drawing.",exact=False)).to_be_visible()
+        else:
+            with page.expect_navigation():
+                chooser.value.set_files(file)
+            expect(button("Undo")).to_be_disabled()
+            expect(button("Layers, layer 3, Shade & ink")).to_be_enabled()
+
+    choose_ora(ora)
+    expect_red((396,340,108,114),(650,340,229,231))
+    original_ora = export("openraster-original",MIXED_EDITABLE)
+    drag(382,330,406,345)
+    expect(button("Undo")).to_be_enabled()
+    painted_ora = export(title=MIXED_EDITABLE)
+    assert painted_ora != original_ora
+    reload()
+    assert export(title=MIXED_EDITABLE) == painted_ora
+    click("Undo")
+    assert export(title=MIXED_EDITABLE) == original_ora
+    click("Redo")
+    choose_ora(ora[:-1],damaged=True)
+    reload()
+    assert export(title=MIXED_EDITABLE) == painted_ora
+    load(original_ora,"Pixels · Shade & ink")
+    assert export(title=MIXED_EDITABLE) == original_ora
+    click("Layers, layer 3, Shade & ink")
+    expect(page.get_by_text("3/4 · Shade & ink",exact=True)).to_be_visible()
+    capture("openraster-layers")
+    page.set_viewport_size(dict(width=360,height=720))
+    expect(page.get_by_text("3/4 · Shade & ink",exact=True)).to_be_visible()
+    click("↑")
+    expect(button("Layers, layer 4, 風")).to_be_visible()
+    expect(page.get_by_text("4/4 · 風 · Hidden",exact=True)).to_be_visible()
+    capture("openraster-compact")
+    click("↓")
+    page.set_viewport_size(dict(width=1024,height=768))
+    print("Passed OpenRaster original layers, brush edit, undo, redo, failed import, replay and editable SVG")
+    click("Layers, layer 3, Shade & ink")
 
     # Blend each layer once, against lower artwork and never the paper.
     source = (SVG+b'<rect x="100" y="100" width="400" height="260" fill="#805030"/>'

@@ -8,6 +8,9 @@ from moxi_vector.saved_selections import SELECTION_SLOTS
 from moxi.pixel_mask import LayerMask
 from moxi_vector.mask_runs import MaskWriter
 import pixel_wire
+from moxi.zip_reader import has_zip_signature
+from moxi_vector.openraster import read_openraster
+from moxi_vector.drawing_svg import DrawingSvgDocument
 from moxi.image_reader import ImageSource, read_image
 from moxi_vector.pixel_table import WITH_ORIGINS, WITH_MASKS, WITH_SELECTIONS, MaskQueue, append_table, table_size, install_table
 import ink_wire
@@ -58,11 +61,34 @@ comptime WRITE_MANIFEST = -1
 comptime MAX_COPY_POINTS = (MAX_RECORD_BYTES-BLOCK_HEADER-PLACEMENT_BYTES-MARK_HEADER_BYTES)//VERTEX_BYTES
 
 
-@fieldwise_init
 struct DrawingReader(DrawingSvgSource, ImageSource):
     var context: docs.DocumentTransfer
+    var prefix: List[UInt8]
+    var at: Int
+
+    def __init__(out self, context: docs.DocumentTransfer):
+        self.context = context
+        self.prefix = List[UInt8]()
+        self.at = 0
+
+    def probe_archive(mut self) raises -> Bool:
+        # Transfers are forward only. Replay the signature for either codec.
+        self.prefix = List[UInt8](length=4,fill=0)
+        var used = 0
+        while used < len(self.prefix):
+            var n = self.context.read(Span(self.prefix)[used:])
+            if not n:
+                raise Error("Truncated drawing")
+            used += n
+        return has_zip_signature(Span(self.prefix))
 
     def read(mut self, data: Span[UInt8, MutAnyOrigin]) raises -> Int:
+        if self.at < len(self.prefix):
+            var n = min(len(data),len(self.prefix)-self.at)
+            for i in range(n):
+                data[i] = self.prefix[self.at+i]
+            self.at += n
+            return n
         return self.context.read(data)
 
 
@@ -153,12 +179,19 @@ def stage_image(context: docs.DocumentTransfer) raises:
         pass
 
 
-def stage(context: docs.DocumentTransfer) raises:
-    # Called on the library worker. Never borrow the displayed application's state.
-    var decoder = DrawingSvgDecoder[DrawingReader](DrawingReader(context))
+def _editable(context: docs.DocumentTransfer) raises -> DrawingSvgDocument:
+    var input = DrawingReader(context)
+    if input.probe_archive():
+        return read_openraster(input^)
+    var decoder = DrawingSvgDecoder[DrawingReader](input^)
     while not decoder.advance(4096, 4096):
         pass
-    var drawing = decoder.take()
+    return decoder.take()
+
+
+def stage(context: docs.DocumentTransfer) raises:
+    # Called on the library worker. Never borrow the displayed application's state.
+    var drawing = _editable(context)
     if not (drawing.width >= 1 and drawing.width <= MAX_PAGE and drawing.height >= 1 and drawing.height <= MAX_PAGE
             and Float64(Float32(drawing.width)) == drawing.width
             and Float64(Float32(drawing.height)) == drawing.height):

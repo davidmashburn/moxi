@@ -40,6 +40,9 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$tmp/classes" "$tmp/assets" "$tmp/test"
 cp examples/vector_editor/fixtures/moth.svg "$tmp/assets/"
+if [[ "$id" == vector-editor ]]; then
+    python3 tests/openraster_fixtures.py "$tmp/ora.bin" "$tmp/assets/layers.ora"
+fi
 unzip -q "$apk" classes.dex 'lib/*' -d "$tmp"
 sed -e "s/package=\"@PACKAGE@\"/package=\"$package\"/" \
     -e "s/@TITLE@/Host verification/g" \

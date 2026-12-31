@@ -23,6 +23,16 @@ comptime _MAX_NAME = 512
 comptime _MAX_VERSION = 20
 
 
+def has_zip_signature(prefix: Span[UInt8, _]) -> Bool:
+    """Identify a candidate archive only. A reader still validates the file."""
+    if len(prefix) < 4:
+        return False
+    for i in range(4):
+        if Int(prefix[i]) != ((_LOCAL >> (8*i)) & 255):
+            return False
+    return True
+
+
 @fieldwise_init
 struct _Entry(Movable):
     var name: String
