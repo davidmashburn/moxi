@@ -92,8 +92,10 @@ struct PixelMarquee(ImplicitlyCopyable, Equatable):
         self._steps = None
 
     @staticmethod
-    def polygon(points: List[PixelVertex], feather: Int = 0) raises -> Self:
-        var shape = PixelLasso(points)
+    def polygon(points: List[PixelVertex], feather: Int = 0, *,
+                ends: List[Int] = List[Int](), even_odd: Bool = True) raises -> Self:
+        """Close each contour independently. Ends are exclusive, defaulting to one loop."""
+        var shape = PixelLasso(points,ends,even_odd)
         var result = Self(shape.left,shape.top,shape.right,shape.bottom,False,False,feather)
         result.lasso = LassoRef(shape^)
         return result

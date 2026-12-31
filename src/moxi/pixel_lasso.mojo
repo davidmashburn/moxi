@@ -1,4 +1,4 @@
-"""Bounded even-odd polygon coverage for freehand pixel selections.
+"""Bounded polygon coverage for freehand selections and compound paths.
 
 Split at vertex heights and edge crossings. Within each horizontal band,
 ordered pairs of edges enclose disjoint trapezoids. Integrate only the
@@ -28,6 +28,7 @@ struct PixelVertex(ImplicitlyCopyable, Equatable):
 struct _Edge(ImplicitlyCopyable):
     var a: PixelVertex
     var b: PixelVertex
+    var direction: Int
 
     def at(self, y: Float64) -> Float64:
         if y == self.a.y:
@@ -41,6 +42,15 @@ struct _Edge(ImplicitlyCopyable):
 struct _Side(ImplicitlyCopyable):
     var start: Float64
     var end: Float64
+
+
+@fieldwise_init
+struct _Hit(ImplicitlyCopyable):
+    var side: _Side
+    var direction: Int
+
+    def key(self) -> Float64:
+        return self.side.start+self.side.end
 
 
 def _quantize(area: Float64, span: Float64) -> UInt8:
@@ -120,39 +130,58 @@ def _crossings(edges: List[_Edge], mut levels: List[Float64]) raises:
                 _level(levels,top+(bottom-top)*(p/(p-q)))
 
 
-def _split(points: List[PixelVertex]) raises -> List[_Piece]:
+def _split(points: List[PixelVertex], ends: List[Int], even_odd: Bool) raises -> List[_Piece]:
     var levels = List[Float64]()
     var edges = List[_Edge]()
-    var prev = points[len(points)-1]
-    for vertex in points:
-        _level(levels,vertex.y)
-        if prev.y < vertex.y:
-            edges.append(_Edge(prev,vertex))
-        elif prev.y > vertex.y:
-            edges.append(_Edge(vertex,prev))
-        prev = vertex
+    var start = 0
+    for end in ends:
+        if end < start+3 or end > len(points):
+            raise Error("Invalid selection contour")
+        var prev = points[end-1]
+        for i in range(start,end):
+            var vertex = points[i]
+            _level(levels,vertex.y)
+            if prev.y < vertex.y:
+                edges.append(_Edge(prev,vertex,1))
+            elif prev.y > vertex.y:
+                edges.append(_Edge(vertex,prev,-1))
+            prev = vertex
+        start = end
+    if start != len(points):
+        raise Error("Incomplete selection outline")
     _crossings(edges,levels)
     var pieces = List[_Piece]()
-    var sides = List[_Side]()
+    var hits = List[_Hit]()
+    var work = 0
     for i in range(1,len(levels)):
         var top = levels[i-1]
         var bottom = levels[i]
-        sides.clear()
+        hits.clear()
         for edge in edges:
             if edge.a.y >= bottom or edge.b.y <= top:
                 continue
-            var side = _Side(edge.at(top),edge.at(bottom))
-            var index = len(sides)
-            while index > 0 and sides[index-1].start+sides[index-1].end > side.start+side.end:
+            # Nested nonzero contours can contribute many crossings but
+            # just one filled interval. Bound the sort work independently.
+            work += 1
+            if work > 4*_MAX_PIECES:
+                raise Error("Selection outline is too complex")
+            var hit = _Hit(_Side(edge.at(top),edge.at(bottom)),edge.direction)
+            var index = len(hits)
+            while index > 0 and hits[index-1].key() > hit.key():
                 index -= 1
-            sides.insert(index,side)
-        if len(sides)%2 or len(pieces)+len(sides)//2 > _MAX_PIECES:
-            raise Error("Selection outline is too complex")
-        for j in range(0,len(sides),2):
-            var l = sides[j]
-            var r = sides[j+1]
-            if l.start != r.start or l.end != r.end:
-                pieces.append(_Piece(top,bottom,l,r))
+            hits.insert(index,hit)
+        var winding = 0
+        var left = _Side(0,0)
+        for hit in hits:
+            if winding == 0:
+                left = hit.side
+            winding = (1-winding) if even_odd else winding+hit.direction
+            if winding == 0 and (left.start != hit.side.start or left.end != hit.side.end):
+                if len(pieces) == _MAX_PIECES:
+                    raise Error("Selection outline is too complex")
+                pieces.append(_Piece(top,bottom,left,hit.side))
+        if winding != 0:
+            raise Error("Unbalanced selection outline")
     if not len(pieces):
         raise Error("Draw a selection with an interior")
     return pieces^
@@ -160,13 +189,16 @@ def _split(points: List[PixelVertex]) raises -> List[_Piece]:
 
 struct PixelLasso(Movable):
     var _points: List[PixelVertex]
+    var _ends: List[Int]
+    var _even_odd: Bool
     var _pieces: List[_Piece]
     var left: Float64
     var top: Float64
     var right: Float64
     var bottom: Float64
 
-    def __init__(out self, points: List[PixelVertex]) raises:
+    def __init__(out self, points: List[PixelVertex], ends: List[Int] = List[Int](),
+                 even_odd: Bool = True) raises:
         if len(points) < 3 or len(points) > MAX_LASSO_POINTS:
             raise Error("Invalid selection point count")
         var lo = points[0]
@@ -179,7 +211,11 @@ struct PixelLasso(Movable):
             lo.y = min(lo.y,point.y)
             hi.x = max(hi.x,point.x)
             hi.y = max(hi.y,point.y)
-        self._pieces = _split(points)
+        if len(ends) > len(points)//3:
+            raise Error("Too many selection contours")
+        self._ends = ends.copy() if len(ends) else [len(points)]
+        self._even_odd = even_odd
+        self._pieces = _split(points,self._ends,even_odd)
         self._points = points.copy()
         self.left = lo.x
         self.top = lo.y
@@ -281,7 +317,14 @@ struct LassoRef(ImplicitlyCopyable, Equatable):
             return False
         ref a = self._shape.value()[]
         ref b = other._shape.value()[]
-        return Pointer(to=a) == Pointer(to=b) or a._points == b._points
+        return (Pointer(to=a) == Pointer(to=b) or
+                (a._even_odd == b._even_odd and a._ends == b._ends and a._points == b._points))
+
+    def contour_count(self) -> Int:
+        return len(self._shape.value()[]._ends) if self._shape else 0
+
+    def contour_end(self, index: Int) -> Int:
+        return self._shape.value()[]._ends[index]
 
     def count(self) -> Int:
         return self._shape.value()[].count() if self._shape else 0
