@@ -20,6 +20,13 @@ comptime MODE_MASK = REPEATED | SHARED_ALPHA
 comptime COUNT_MASK = SHARED_ALPHA-1
 comptime SAMPLES = TILE_SIDE*TILE_SIDE
 
+# In a recovery tile with this count flag, the low seven span bits
+# give width, the next six hold height minus one and bit 13 is reserved.
+# Old readers reject the flagged count before writing any tile samples.
+comptime _ROW_SPANS = 1 << 15
+comptime _HEIGHT_SHIFT = 7
+comptime _WIDTH_MASK = (1 << _HEIGHT_SHIFT)-1
+
 
 def set_field(mut data: List[UInt8], offset: Int, value: Int, count: Int) raises:
     if (count != 2 and count != 4) or not 0 <= offset <= len(data)-count or not 0 <= value < 1 << (8*count):
@@ -180,7 +187,10 @@ def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
     return runs != 0
 
 
-def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int) raises -> Int:
+def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int,
+               recovery: Bool = False) raises -> Int:
+    """Decode into an unpublished edit. The caller cancels on any error."""
+    comptime assert TILE_SIDE == 64
     if count < 0 or not 0 <= start <= len(data):
         raise Error("Invalid pixel span range")
     var values = List[UInt32](length=TILE_SIDE,fill=0)
@@ -192,6 +202,10 @@ def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int)
         var tx = Int(_unsigned(data,cursor,2))
         var ty = Int(_unsigned(data,cursor+2,2))
         var runs = Int(_unsigned(data,cursor+4,2))
+        var spans = recovery and (runs & _ROW_SPANS) != 0
+        if spans:
+            runs &= ~_ROW_SPANS
+        var tall = False
         cursor += TILE_HEADER
         var key = tx+ty*(MAX_SIDE//TILE_SIDE)
         if (not plane.contains(tx*TILE_SIDE,ty*TILE_SIDE) or key in seen
@@ -205,10 +219,16 @@ def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int)
             var first = Int(_unsigned(data,cursor,2))
             var code = Int(_unsigned(data,cursor+2,2))
             var n = code & COUNT_MASK
+            var height = 1
+            if spans:
+                height += n >> _HEIGHT_SHIFT
+                n &= _WIDTH_MASK
+                tall |= height > 1
             var mode = code & MODE_MASK
             cursor += RUN_HEADER
             var size = _span_bytes(mode,n)
             if (first < end or first >= SAMPLES or n == 0 or n > TILE_SIDE-first%TILE_SIDE
+                    or height > TILE_SIDE-first//TILE_SIDE
                     or (n == 1 and (mode == SHARED_ALPHA or mode == SHARED_RGB))
                     or cursor+size > len(data)):
                 raise Error("Invalid pixel span")
@@ -229,7 +249,11 @@ def read_tiles(mut plane: PixelPlane, data: List[UInt8], count: Int, start: Int)
             else:
                 for i in range(n):
                     values[i] = UInt32(_unsigned(data,cursor+4*i,4))
-            plane.put_run(x,y,values,n,require_changes=True)
+            for dy in range(height):
+                plane.put_run(x,y+dy,values,n,require_changes=True)
             cursor += size
-            end = first+n
+            # No following span may revisit a row covered before the last.
+            end = first+(height-1)*TILE_SIDE+n
+        if spans and not tall:
+            raise Error("Missing repeated pixel row")
     return cursor
