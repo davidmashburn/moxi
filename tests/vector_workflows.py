@@ -7694,6 +7694,59 @@ def exercise(page, args):
     assert paths(export())==paths(result)
     print("Passed Blend spacing, compact controls, color bias, Escape, undo and recovery")
 
+    spine_art = (endpoints[:-6] + b'<path fill="none" stroke="#102040" stroke-width="3" '
+                 b'stroke-linecap="round" stroke-linejoin="round" d="M480 80 L480 480"/></svg>')
+    load(spine_art)
+    initial = export()
+    click("Edit","Box","Select all","Align","Blend")
+    expect(button("Spine 1/1")).to_be_disabled()
+    expect(page.get_by_text("Blend · 5 copies · Open",exact=True)).to_be_visible()
+    expect_red((460,336,128,128))
+    capture("blend-spine")
+    click("Cancel","Done")
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===360")
+    click("Align","Blend","Backwards","Follow")
+    for name in ("Backwards","Follow"):
+        expect(button(name)).to_have_attribute("aria-pressed","true")
+    expect(button("Apply")).to_be_in_viewport()
+    capture("blend-spine-compact")
+    page.keyboard.press("Escape")
+    page.set_viewport_size(dict(width=1024,height=768))
+    click("Done")
+    expect(button("Undo")).to_be_disabled()
+    assert export()==initial
+    click("Align","Blend","Follow","Backwards","Spacing","Start","Steps","Apply")
+    result = export("blend-spine")
+    assert len(paths(result))==8 and paths(result)[:3]==paths(initial)
+    for shape,y in zip(paths(result)[3:],[480,455,380,255,80]):
+        check_close(numbers(shape),[430,y+50,430,y-50,530,y-50,530,y+50])
+    assert ET.fromstring(result).findall(".//{*}path")[5].get("fill")=="rgb(80,80,88)"
+    click("Undo")
+    assert export()==initial
+    click("Redo")
+    reload()
+    assert export()==result
+    load(export("blend-spine-editable",EDITABLE))
+    assert paths(export())==paths(result)
+
+    loops = (endpoints[:-6] + b'<path fill="#4A7A8A" d="M340 80 L640 80 L640 480 L340 480 Z"/></svg>')
+    load(loops)
+    initial = export()
+    click("Edit","Box","Select all","Align","Blend")
+    expect(page.get_by_text("Blend · 5 copies · Loop",exact=True)).to_be_visible()
+    click("Spine 1/3","Spine 2/3")
+    expect(button("Spine 3/3")).to_be_enabled()
+    click("Apply")
+    result = export("blend-loop")
+    assert len(paths(result))==8 and paths(result)[:3]==paths(initial)
+    # Five equal intervals around a 1400-unit loop. The last returns to the seam.
+    check_close(numbers(paths(result)[3]),[290,30,390,30,390,130,290,130])
+    check_close(numbers(paths(result)[7]),[290,310,390,310,390,410,290,410])
+    click("Undo")
+    assert export()==initial
+    print("Passed Blend spine choices, compact preview, rotation, travel, spacing, seam, undo and replay")
+
     palette_art = (SVG + b'<path fill="#1C8875" d="M100 100 L320 100 L320 300 L100 300 Z"/>'
         b'<path fill="#EB7740" d="M260 200 L440 200 L440 360 L260 360 Z"/>'
         b'<path fill="#3757AA" d="M500 100 L680 100 L680 220 L500 220 Z"/>'

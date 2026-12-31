@@ -261,6 +261,16 @@ Tap **Spacing** to change where the steps fall. **Start** clusters them near the
 
 Color and opacity normally follow each shape’s position. Drag **Color bias** toward **Back** or **Front** to favor that source’s fill and stroke colors without moving the paths or changing their widths. **Neutral** restores the original color progression. Tap **Steps** to change the count without losing the spacing settings.
 
+### Blend along a spine
+
+Select three paths and tap **Align → Blend**. Ink uses one as a guide, called the spine, and blends the other two in stacking order. Try two filled shapes and an open curve. Ink prefers an open guide when several paths qualify. Tap **Spine** to cycle through the choices. Each switch resets the anchor pairing.
+
+Ink adds a copy of each source and the steps between them. The copies start and end at the tips of an open guide. On a closed guide Ink leaves one interval for the return to the start, so the last copy stays clear of the seam. **Spacing** controls the distribution along the guide and the progression between shapes.
+
+**Backwards** changes the direction of travel. **Reverse** changes which anchors match. Turn on **Follow** to rotate copies with the tangent. Each copy pivots around the center of its unrotated bounds, even for an asymmetric shape. If the guide doubles back sharply, try turning off **Follow**.
+
+**Apply** keeps the guide and both originals. The copies are independent paths. Editing the spine later leaves them in place. Undo once to remove the whole set.
+
 ## Reshape a leaf
 
 1. Select the leaf and tap on an edge away from an anchor. Drag the edge to bend it while keeping both anchors fixed. A straight edge becomes a cubic. Presses near an anchor or active handle move that point instead. A tap without dragging leaves a small cross at the proposed insertion. **Insert here** splits that segment at the projected position. Use **Insert midpoint** with a node selected to bisect the next segment. At the last node of an open path the preceding segment is used.

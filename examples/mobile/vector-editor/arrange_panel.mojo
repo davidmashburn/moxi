@@ -163,11 +163,12 @@ struct ArrangePanel(ImplicitlyCopyable):
         else:
             var y = bottom-98
             h.rect(x-8,y-6,width+16,108,12,chrome)
-            var step = (width+4)/Float32(6 if count == 2 else 5)
+            var can_blend = count == 2 or count == 3
+            var step = (width+4)/Float32(6 if can_blend else 5)
             h.button(LAYER,x+width-step+4,y,step-4,44,"Layer","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(LAYER,idle and writable and count <= MAX_ARRANGE
                             and len(studio.marks)+count <= MAX_DRAWING_MARKS,False)
-            if count == 2:
+            if can_blend:
                 h.button(bp.SHOW,x+4*step,y,step-4,44,"Blend","",h.STYLE_TOOL,panel,paper,14)
                 h.control_state(bp.SHOW,idle and writable,False)
             for i in range(4):

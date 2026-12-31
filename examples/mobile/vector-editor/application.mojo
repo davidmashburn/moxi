@@ -4710,14 +4710,18 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.status = "Tap to select again"
             return
         if id == bp.SHOW:
-            if (self.selection.enabled and self.selection.layout.shown and self.journal.writable()
-                    and len(self.selection.result.slots) == 2):
-                var a = self.selection.result.slots[0]
-                var b = self.selection.result.slots[1]
-                if compatible(self.studio,a,b):
-                    self.blending = OwnedPointer(bp.BlendPanel(self.studio,a,b))
-                else:
-                    self.status = "Use simple paths with like paint"
+            if self.selection.enabled and self.selection.layout.shown and self.journal.writable():
+                ref slots = self.selection.result.slots
+                if len(slots) == 3:
+                    try:
+                        self.blending = OwnedPointer(bp.BlendPanel.guided(self.studio,slots))
+                    except error:
+                        self.status = String(error)
+                elif len(slots) == 2:
+                    if compatible(self.studio,slots[0],slots[1]):
+                        self.blending = OwnedPointer(bp.BlendPanel(self.studio,slots[0],slots[1]))
+                    else:
+                        self.status = "Use simple paths with like paint"
             return
         if (ap.SHOW <= Int(id) <= ap.GAPS or ap.KEY <= Int(id) <= ap.MORE or ap.BACK <= Int(id) <= ap.FRONT
                 or ap.LAYER <= Int(id) <= ap.INSIDE):
