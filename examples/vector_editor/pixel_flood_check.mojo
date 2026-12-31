@@ -5,6 +5,7 @@ from moxi.pixel_lasso import MaskRow
 from moxi.pixel_marquee import ADD, SUBTRACT, INTERSECT
 from moxi.pixel_channel import MAX_CHANNEL_TILES, PixelChannel
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_flood import ColorSelection, PixelFlood
 
 
@@ -544,7 +545,80 @@ def alpha_mask() raises:
     assert stopped and full.coverage(MAX_CHANNEL_TILES//8*64,0) == 0
 
 
+def patterns() raises:
+    var colors = [UInt32(0xEA7413FF),UInt32(0x2244FF00),UInt32(0x0099CC7F),
+                  UInt32(0x20804030),UInt32(0xFFF088FF),UInt32(0x58122500)]
+    var source = PixelPlane(300,256,40*TILE_BYTES)
+    source.begin()
+    for i in range(6):
+        source.put(63+i%3,63+i//3,colors[i])
+    assert source.commit()
+    var largest = PixelPattern(source,PixelMarquee(0,0,256,256,False,False))
+    assert largest.width()*largest.height()*4 == 262144
+    for box in [PixelMarquee.all(),PixelMarquee(-1,0,1,1,False,False),PixelMarquee(0,0,257,1,False,False),
+                PixelMarquee(63,63,66,65,True,False),PixelMarquee(63,63,66,65,False,True),
+                PixelMarquee(63,63,66,65,False,False,1),PixelMarquee(64,63,65,64,False,False)]:
+        var refused = False
+        try:
+            _ = PixelPattern(source,box)
+        except:
+            refused = True
+        assert refused
+    var stamp = PixelPattern(source,PixelMarquee(63.2,63,65.4,65,False,False))
+    assert source.undo() and not source.tile_count()
+    assert stamp.width() == 3 and stamp.height() == 2
+    for locked in [False,True]:
+        for strength in [1,127,255]:
+            var a = PixelPlane(131,6,16*TILE_BYTES)
+            var b = PixelPlane(131,6,16*TILE_BYTES)
+            a.begin()
+            b.begin()
+            for y in range(6):
+                for x in range(131):
+                    var old = UInt32(0x83A3CE00) | UInt32(0 if x == 65 and y < 4 else 187)
+                    a.put(x,y,old)
+                    b.put(x,y,old)
+            assert a.commit() and b.commit()
+            var box = PixelMarquee(0,0,131,6,False,False,2)
+            a.begin(alpha_locked=locked,selection=box)
+            b.begin(alpha_locked=locked)
+            var fill = PixelFlood(a,63,3,UInt32(strength),255,pattern=stamp)
+            while not fill.advance(a,1):
+                pass
+            for y in range(6):
+                for x in range(131):
+                    var src = colors[(y%2)*3+x%3]
+                    var alpha = Int(Float64(Int(src & 255)*strength*Int(box.coverage(x,y)))/65025.0+0.5)
+                    b.paint(x,y,(src & 0xFFFFFF00) | UInt32(alpha))
+                    assert a.sample(x,y) == b.sample(x,y)
+            assert a.commit() == b.commit()
+            if a.can_undo():
+                assert a.undo() and a.redo()
+    # Matching the solid color never suppresses a patterned fill.
+    var plane = PixelPlane(130,1,16*TILE_BYTES)
+    plane.begin()
+    for x in range(130):
+        plane.put(x,0,UInt32(0xFFFFFFFF if x != 100 else 0x222222FF))
+    assert plane.commit()
+    plane.begin()
+    var flood = PixelFlood(plane,1,0,0xFFFFFFFF,pattern=stamp)
+    while not flood.advance(plane,1):
+        pass
+    assert plane.sample(0,0) == colors[0] and plane.sample(1,0) == 0xFFFFFFFF
+    assert plane.sample(99,0) == colors[0] and plane.sample(102,0) == 0xFFFFFFFF
+    assert plane.commit() and plane.undo()
+    plane.begin()
+    var limited = PixelFlood(plane,2,0,255,limit=1,pattern=stamp)
+    var failed = False
+    try:
+        _ = limited.advance(plane,8)
+    except:
+        failed = True
+    assert failed and not plane.pending_count() and plane.redo() and plane.sample(99,0) == colors[0]
+
+
 def main() raises:
+    patterns()
     for rows in [1,7,64,1024]:
         reference(131,139,rows)
         reference(64,64,rows)
@@ -560,4 +634,4 @@ def main() raises:
     channel_rows()
     compare_rows()
     threshold()
-    print("Contiguous fill and selection, sparse color and alpha masks, tolerance, locked alpha, memory limits and undo passed")
+    print("Patterns, contiguous fill and selection, sparse color and alpha masks, tolerance, locked alpha, memory limits and undo passed")

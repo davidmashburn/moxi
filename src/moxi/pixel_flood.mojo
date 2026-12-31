@@ -2,7 +2,8 @@
 from .pixel_channel import PixelChannel, SIDE, LIMIT, low_bits
 from .pixel_marquee import PixelMarquee
 from std.collections import Dict, List
-from .pixel_tiles import MAX_SIDE, PixelPlane, TILE_SIDE
+from .pixel_tiles import MAX_SIDE, PixelPlane, TILE_SIDE, _address
+from .pixel_pattern import PixelPattern
 
 
 # Two 64-bit row masks per row, plus at most one pending item per row.
@@ -112,21 +113,24 @@ struct PixelFlood(Movable):
     var _weights: List[UInt8]
     var _seed: UInt32
     var _source: UInt32
+    var _pattern: PixelPattern
     var _tolerance: Int
 
     def __init__(out self, plane: PixelPlane, x: Int, y: Int, source: UInt32,
-                 tolerance: Int = 0, limit: Int = MAX_MASK_TILES) raises:
+                 tolerance: Int = 0, limit: Int = MAX_MASK_TILES,
+                 pattern: PixelPattern = PixelPattern()) raises:
         comptime assert TILE_SIDE == 64
         if (not plane.contains(x,y) or not 0 <= tolerance <= 255
                 or not 1 <= limit <= MAX_MASK_TILES or plane.pending_count()):
             raise Error("Invalid pixel fill")
         self._seed = plane.sample(x,y,False)
         self._source = source
+        self._pattern = pattern
         self._tolerance = tolerance
         self._wave = _Wave(limit)
         self._colors = List[UInt32](length=TILE_SIDE,fill=0)
         self._weights = List[UInt8](length=TILE_SIDE,fill=0)
-        if source & 255 and (source != self._seed or tolerance or (source & 255) != 255):
+        if source & 255 and (pattern.active() or source != self._seed or tolerance or (source & 255) != 255):
             self._wave.start(x,y)
 
     def _step(mut self, mut plane: PixelPlane) raises:
@@ -146,7 +150,33 @@ struct PixelFlood(Movable):
                 allowed |= UInt64(1) << UInt64(i)
         var reached = self._wave.reach(x,y,allowed,plane.width,plane.height)
         if reached:
-            plane._paint_row_once(x,y,reached,self._source,self._colors,level,self._weights)
+            if self._pattern.active():
+                self._pattern_row(plane,x,y,reached,level)
+            else:
+                plane._paint_row_once(x,y,reached,self._source,self._colors,level,self._weights)
+
+    def _pattern_row(mut self, mut plane: PixelPlane, x: Int, y: Int, bits: UInt64, level: Int) raises:
+        # Transparent samples leave holes without interrupting connectivity.
+        # A later wave can reach a different part of this same tile row.
+        var changed = UInt64(0)
+        var opacity = self._source & 255
+        for i in range(TILE_SIDE):
+            var bit = UInt64(1) << UInt64(i)
+            if not (bits & bit):
+                continue
+            var color = self._pattern.sample(x+i,y)
+            var weight = UInt32(255) if level == 255 else UInt32(self._weights[i])
+            var alpha = ((color & 255)*opacity*weight+32512)//65025
+            if not alpha:
+                continue
+            var old = self._colors[i]
+            var result = plane._over(old,color,alpha)
+            if result != old:
+                changed |= bit
+                self._colors[i] = result
+        if changed:
+            var key, offset = _address(x,y)
+            plane._write_row(key,offset,y,changed,self._colors)
 
     def advance(mut self, mut plane: PixelPlane, rows: Int) raises -> Bool:
         """Process up to rows aligned spans, reporting completion. Abort on error."""
