@@ -441,3 +441,60 @@ containing the accepted edit and its exact publication intent. Derive
 the outbound update from that record, bind it to one room and support
 a visible pending state. Decide how Pause affects queued deliveries
 before building retries. The current experiments give no such guarantee.
+
+### Which completion can release a paint?
+
+In `51877f42`, checking Ready and the current Share switch produced
+**10 publication attempts across 11 cases**. Only two were warranted.
+A guarded host made those two attempts, one after a clean save and one
+on the first delivery of a duplicated completion. Neither host sent
+anything. The log and fault injection were real. The host supplied
+identity, revision and consent changes.
+
+Keep the decision only after this edit successfully enters the queue.
+Tie it to the open drawing, command, post-edit revision and current
+Share generation. Clear it on error, Undo, Pause or reopening. A later
+Redo or Share starts a different decision. Consume the decision once
+before attempting delivery.
+
+A second test exposed a hole even in that rule. After teal saved, a
+new review requested gold. A duplicate Ready for teal released gold
+early. The write for gold then failed. A refresh that queried the
+current log saw Saving and subsequently the error, so it never released
+gold. Serialize this check with the host and verify the source of the
+notification. The result covers one outstanding review.
+
+## The first editable drawing
+
+The next integration should keep Ink's own paths, layers and pressure
+strokes editable. Two tests on `feat/ink-collaboration` narrow the work.
+
+1. **Bind consent to a path.** In `6e0c92e2`, two outlined paths had
+   identical gold fills. The host followed one explicit restack from
+   slot 0 to 1. Substituting the other gold path, an obsolete slot, a
+   different opening or an altered color failed. The refreshed review
+   wrote one teal fill with the original alpha. Undo, Redo, journal
+   replay and reopening an editable copy preserved the other marks and
+   the hidden locked layer. A second test fed Ink three prefixes from
+   the native log above. It restored gold, teal, then gold with Redo
+   available. Require a new review after an untracked revision. The test
+   gives no stable identity across reopening or general reshape.
+2. **Give the artist one local Undo order.** In `7cab0cfd`, importing a
+   peer fill as an ordinary Studio command made Undo remove the peer's
+   paint and could discard a pending move's Redo. Keeping two independent
+   stacks also failed. After a paint, a move and another paint, a peer
+   replaced the last paint with the same color. The CRDT skipped the
+   replaced paint and undid the first paint, reaching past the move.
+
+The candidate draws shared fills over a disposable copy of the local
+geometry. A timeline orders local commands. In the same sequence, Undo
+first reversed the move, then the earlier paint. Redo restored both in
+order. The peer's exact winning version survived, including across
+duplicate delivery. Choose this behavior for the next trial. Measure
+the cost of retaining a separate undo manager per paint and of rebuilding
+the display copy before choosing the implementation.
+
+These tests exercise different boundaries. The first uses the real
+Studio journal operations. The second holds local geometry and shared
+fills separately in memory. Neither proves that a failed disk write
+can roll back an already accepted change in both models.
