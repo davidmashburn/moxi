@@ -1,7 +1,7 @@
 """Check the retained mixer against the direct preview and its wire format."""
 from std.sys import size_of
 from moxi.pixel_mixer import MixRow, PixelMixer, MixerMatrix, MixerTable, LIMIT
-from moxi.srgb import LinearSRGB
+from moxi.srgb import LinearSRGB, linear_srgb, srgb_byte
 from moxi_vector.mixer_recipe import MIXER_BYTES, read_mixer, write_mixer
 
 
@@ -15,6 +15,13 @@ def reject(data: List[UInt8], start: Int):
     assert failed and at == start
 
 
+def reference(row: MixRow, preserve: Bool, rgba: UInt32) -> UInt32:
+    var r = linear_srgb(rgba >> 24)*Float64(row.red)
+    var g = linear_srgb(rgba >> 16)*Float64(row.green)
+    var b = linear_srgb(rgba >> 8)*Float64(row.blue)
+    return UInt32(srgb_byte((r+g+b)/Float64(row.divisor(preserve))+1e-12))
+
+
 def compare(spec: PixelMixer, light: LinearSRGB) raises:
     var preview = MixerTable(spec)
     var matrix = MixerMatrix(spec)
@@ -22,7 +29,11 @@ def compare(spec: PixelMixer, light: LinearSRGB) raises:
     for r in range(256):
         for g in range(256):
             var old = UInt32((r << 24) | (g << 16) | (((73*r+131*g)%256) << 8) | (1+r%255))
-            assert matrix.apply(light,old) == preview.apply(old)
+            var expected = ((reference(spec.red,spec.preserve,old) << 24)
+                            | (reference(spec.green,spec.preserve,old) << 16)
+                            | (reference(spec.blue,spec.preserve,old) << 8) | (old & 255))
+            assert matrix.apply(light,old) == expected and preview.apply(old) == expected
+            assert preview.apply(old & 0xFFFFFF00) == (expected & 0xFFFFFF00)
 
 
 def main() raises:

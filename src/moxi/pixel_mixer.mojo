@@ -100,6 +100,9 @@ struct MixerMatrix(ImplicitlyCopyable):
     def apply(self, light: LinearSRGB, original: UInt32) -> UInt32:
         if not (original & 255):
             return original
+        return self._mix(light,original)
+
+    def _mix(self, light: LinearSRGB, original: UInt32) -> UInt32:
         var r = light.decode(Int(original >> 24))
         var g = light.decode(Int((original >> 16) & 255))
         var b = light.decode(Int((original >> 8) & 255))
@@ -108,30 +111,15 @@ struct MixerMatrix(ImplicitlyCopyable):
 
 
 struct MixerTable(Movable):
-    """Nine weighted input ramps, prepared once for each preview."""
+    """A direct preview owns the transfer ramp that layer effects share."""
+    var _matrix: MixerMatrix
     var _light: LinearSRGB
-    var _terms: List[Float64]
 
     def __init__(out self, spec: PixelMixer) raises:
-        if not spec.valid():
-            raise Error("Invalid channel gain")
+        self._matrix = MixerMatrix(spec)
         self._light = LinearSRGB()
-        self._terms = List[Float64](capacity=9*256)
-        for i in range(RED,BLUE+1):
-            var row = spec[i]
-            var divisor = Float64(row.divisor(spec.preserve))
-            for j in range(RED,BLUE+1):
-                var factor = Float64(row.red if j == RED else row.green if j == GREEN else row.blue)/divisor
-                for v in range(256):
-                    self._terms.append(factor*self._light.decode(v))
 
     def apply(self, original: UInt32) -> UInt32:
-        var r = Int(original >> 24)
-        var g = 256+Int((original >> 16) & 255)
-        var b = 512+Int((original >> 8) & 255)
-        var color = original & 255
-        comptime for c in range(3):
-            comptime base = c*3*256
-            var y = self._terms[base+r]+self._terms[base+g]+self._terms[base+b]
-            color |= _encode(self._light,y) << UInt32(24-8*c)
-        return color
+        # A raw color lookup also remaps hidden RGB. PixelAdjustment
+        # checks visibility before calling it.
+        return self._matrix._mix(self._light,original)
