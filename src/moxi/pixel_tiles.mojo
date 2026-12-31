@@ -857,7 +857,18 @@ struct PixelPlane(Movable):
             return
         if tone.filtering():
             self._focus_columns(x,y,columns,colors)
-        _ = self.row_before_edit(x,y,colors)
+        # These bits can only be removed from here on. Scratch outside
+        # them is stale, even when a previous row used a different tile.
+        if key in self._tiles:
+            ref data = self._tiles[key][]
+            var todo = bits
+            while todo:
+                var i = Int(count_trailing_zeros(todo))
+                todo &= todo-1
+                colors[i] = _sample(data,offset+i*4)
+        else:
+            for i in range(TILE_SIDE):
+                colors[i] = 0
         if flow != NO_BUILDUP:
             bits = self._spray(key,offset,bits,weights,flow,level,selected,first,end,colors)
             if bits:
@@ -933,14 +944,15 @@ struct PixelPlane(Movable):
         if key not in self._coverage:
             self._allocate_mask(key)
         ref mask = self._coverage[key]
-        for i in range(TILE_SIDE):
-            var bit = UInt64(1) << UInt64(i)
-            if bits & bit:
-                var index = offset//4+i
-                if weights[i] <= mask[index]:
-                    bits &= ~bit
-                else:
-                    mask[index] = weights[i]
+        var todo = bits
+        while todo:
+            var i = Int(count_trailing_zeros(todo))
+            todo &= todo-1
+            var index = offset//4+i
+            if weights[i] <= mask[index]:
+                bits &= ~(UInt64(1) << UInt64(i))
+            else:
+                mask[index] = weights[i]
         return bits
 
     def paint(mut self, x: Int, y: Int, source: UInt32, var coverage: UInt8 = 255,
@@ -1075,10 +1087,11 @@ struct PixelPlane(Movable):
             for i in range(TILE_SIDE):
                 scratch[i] = source
         else:
-            for i in range(TILE_SIDE):
+            var todo = mask
+            while todo:
+                var i = Int(count_trailing_zeros(todo))
+                todo &= todo-1
                 var bit = UInt64(1) << UInt64(i)
-                if not (selected & bit):
-                    continue
                 var weight = UInt8(255) if level == 255 else weights[i]
                 var dest = scratch[i]
                 if erase:
@@ -1103,9 +1116,11 @@ struct PixelPlane(Movable):
         self._changed(key)
         self._pending[index].rows |= UInt64(1) << UInt64(y%TILE_SIDE)
         ref pending = self._pending[index].data
-        for i in range(TILE_SIDE):
-            if (selected >> UInt64(i)) & 1:
-                _store(pending,offset+i*4,scratch[i])
+        var todo = selected
+        while todo:
+            var i = Int(count_trailing_zeros(todo))
+            todo &= todo-1
+            _store(pending,offset+i*4,scratch[i])
 
     def _exchange(mut self, mut changes: List[_Version], from_preview: Bool = False, pack: Bool = False):
         # A compact difference works in either direction. Whole versions

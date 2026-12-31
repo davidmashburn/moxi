@@ -235,6 +235,47 @@ def tips() raises:
         assert failed and not plane.commit()
 
 
+def sparse_rows() raises:
+    # Disjoint bits at both ends, an empty middle tile, then a partial
+    # tile. Scratch from a populated neighbor must never become a backdrop.
+    var plane = PixelPlane(131,3,10*TILE_BYTES)
+    var scalar = PixelPlane(131,3,10*TILE_BYTES)
+    plane.begin()
+    scalar.begin()
+    for x in [0,1,31,63,128,130]:
+        var old = UInt32(0x12AB3400) | UInt32(x+10)
+        plane.put(x,1,old)
+        scalar.put(x,1,old)
+    assert plane.commit() and scalar.commit()
+    var scratch = List[UInt32](length=64,fill=0xFFFFFFFF)
+    for lock in [False,True]:
+        plane.begin(alpha_locked=lock)
+        scalar.begin(alpha_locked=lock)
+        for base in [0,64,128]:
+            var bits = UInt64(5) if base == 128 else UInt64(0x8000000080000001)
+            plane.paint_row_once(base,1,bits,0x99BBEE80,scratch)
+            for i in range(min(64,131-base)):
+                if bits & (UInt64(1) << UInt64(i)):
+                    scalar.paint(base+i,1,0x99BBEE80)
+                assert plane.sample(base+i,1) == scalar.sample(base+i,1)
+        plane.cancel()
+        scalar.cancel()
+
+        # Exercise the brush backdrop loader across the same tile seams.
+        plane.begin(alpha_locked=lock)
+        scalar.begin(alpha_locked=lock)
+        var brush = PixelBrush.start(12,0x99BBEE80,pencil=True)
+        brush.draw(plane,0,1)
+        brush.draw(plane,131,1)
+        for y in range(3):
+            for x in range(131):
+                scalar.paint(x,y,0x99BBEE80,once=True)
+                assert plane.sample(x,y) == scalar.sample(x,y)
+        assert plane.payload_bytes() == scalar.payload_bytes()
+        plane.cancel()
+        scalar.cancel()
+
+
 def broad_rows() raises:
     # Compare repeated wider dabs to scalar paint, including the switch
     # from a narrow tip and the last partial tile row and column.
@@ -254,7 +295,7 @@ def broad_rows() raises:
             plane.begin(alpha_locked=locked,selection=selection)
             scalar.begin(alpha_locked=locked,selection=selection)
             var brush = PixelBrush.start(256,0xB048107F,erase,hardness=0)
-            for radius in [8,32,112,128,112]:
+            for radius in [4,5,6,7,8,12,32,112,128,112]:
                 brush.draw(plane,64.5,64.5,Float64(radius)/128)
                 for y in range(67):
                     for x in range(139):
@@ -350,6 +391,7 @@ def main() raises:
     textures()
     tones()
     focus()
+    sparse_rows()
     broad_rows()
     tips()
     cloning()

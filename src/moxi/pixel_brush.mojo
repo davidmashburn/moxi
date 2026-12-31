@@ -10,6 +10,8 @@ from .pixel_tiles import PixelPlane, MAX_SIDE, TILE_SIDE
 
 
 comptime MAX_DIAMETER = 256
+# Keep scalar paint for small tips where row setup costs more than it saves.
+comptime _ROW_RADIUS = 6.0
 comptime _MAX_WORK = 1 << 20
 
 
@@ -146,7 +148,7 @@ struct PixelBrush(ImplicitlyCopyable):
         # hardness only the outermost pixel is softened.
         var fade = 1.0+max(0.0,self.diameter-1)*Float64(100-self.hardness)/200
         # Wide fixed-color tips amortize tile lookups across a whole row.
-        var batch = flow != NO_BUILDUP or plane.painting_mask() or self.tone.kind != OFF or (not self.cloning and reach >= 16)
+        var batch = flow != NO_BUILDUP or plane.painting_mask() or self.tone.kind != OFF or (not self.cloning and max(start,r) >= _ROW_RADIUS)
         var weights = List[UInt8]()
         var colors = List[UInt32]()
         var columns = List[ColorSum]()
