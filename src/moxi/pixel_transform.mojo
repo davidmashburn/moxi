@@ -1,4 +1,4 @@
-"""Whole-layer crops, scaling, flips, rotations and shears on a sparse pixel grid."""
+"""Whole-layer crops, scaling, flips, rotations, shears and perspective on a sparse pixel grid."""
 from std.collections import Dict, List
 from std.math import ceil, floor
 from .pixel_marquee import PixelMarquee
@@ -6,6 +6,8 @@ from .pixel_mask import LayerMask
 from .pixel_channel import SIDE, STRIDE
 from .pixel_mask_transform import MaskSampler
 from .pixel_rotation import PixelRotation
+from .pixel_warp import PixelWarp, WarpCorners
+from .pixel_warp_sampler import WarpSampler, MAX_FANOUT
 from .pixel_scale import PixelScaler
 from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
@@ -23,7 +25,13 @@ comptime SHEAR_X = 9
 comptime SHEAR_Y = 10
 comptime SHEAR_X_NEAREST = 11
 comptime SHEAR_Y_NEAREST = 12
+comptime WARP = 13
+comptime WARP_NEAREST = 14
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
+
+
+def is_warp(kind: Int) -> Bool:
+    return kind == WARP or kind == WARP_NEAREST
 
 
 def is_shear(kind: Int) -> Bool:
@@ -90,13 +98,16 @@ struct PixelTransform(Movable):
     var _scale: Optional[PixelScaler]
     var degrees: Int
     var shear: Int
+    var warp: Optional[WarpSampler]
     var _rotation: Optional[PixelRotation]
     var _failed: Bool
 
     def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
                  box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0,
-                 degrees: Int = 0, shear: Int = 0) raises:
-        if not FLIP_X <= kind <= SHEAR_Y_NEAREST or not source.tile_count():
+                 degrees: Int = 0, shear: Int = 0, frame: Optional[WarpCorners] = None) raises:
+        if is_warp(kind) != Bool(frame) or (frame and degrees):
+            raise Error("Choose four corners for a perspective transform")
+        if not FLIP_X <= kind <= WARP_NEAREST or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
         self._width = source.width
@@ -113,7 +124,14 @@ struct PixelTransform(Movable):
         self._rotation = None
         if is_shear(kind) != Bool(shear):
             raise Error("Choose a nonzero shear displacement for a shear transform")
-        if kind == ROTATE or kind == ROTATE_NEAREST or is_shear(kind):
+        self.warp = None
+        if frame:
+            var geometry = PixelWarp(source.width,source.height,frame.value())
+            self.dx = geometry.dx
+            self.dy = geometry.dy
+            self.result = PixelPlane(geometry.width,geometry.height,budget)
+            self.warp = WarpSampler(geometry,kind == WARP_NEAREST,budget)
+        elif kind == ROTATE or kind == ROTATE_NEAREST or is_shear(kind):
             var vertical = kind == SHEAR_Y or kind == SHEAR_Y_NEAREST
             var nearest = kind == ROTATE_NEAREST or kind == SHEAR_X_NEAREST or kind == SHEAR_Y_NEAREST
             var angle = PixelRotation(source.width,source.height,degrees,nearest,shear,vertical)
@@ -204,7 +222,7 @@ struct PixelTransform(Movable):
             raise Error("Pixel layer changed during transform")
         if source.mask != self._source_mask:
             raise Error("Layer mask changed during transform")
-        if not self._mask and (self._scale or self._rotation):
+        if not self._mask and (self._scale or self._rotation or self.warp):
             self.result.begin()
         for _ in range(tiles):
             if not len(self._dest):
@@ -220,11 +238,19 @@ struct PixelTransform(Movable):
                     box.bottom = min(box.bottom,self.dy+self.result.height)
                     if box.x >= box.right or box.y >= box.bottom:
                         continue
-                if self._rotation:
-                    var area = self._rotation.value().project(box)
+                if self._rotation or self.warp:
+                    var area = (self.warp.value().geometry.project(box) if self.warp else
+                                self._rotation.value().project(box))
+                    if self.warp:
+                        var cols = (area.right-1)//TILE_SIDE-area.x//TILE_SIDE+1
+                        var rows = (area.bottom-1)//TILE_SIDE-area.y//TILE_SIDE+1
+                        if cols*rows > MAX_FANOUT:
+                            raise Error("Perspective stretches one tile too far")
                     for row in range(area.y//TILE_SIDE,(area.bottom-1)//TILE_SIDE+1):
                         for col in range(area.x//TILE_SIDE,(area.right-1)//TILE_SIDE+1):
                             self._queue(col,row)
+                    if self.warp and len(self._seen) > self.warp.value().scheduling_limit:
+                        raise Error("Perspective transform requires too many tiles")
                 elif self._scale:
                     self._scaled_tiles(box)
                 else:
@@ -240,7 +266,22 @@ struct PixelTransform(Movable):
             var key = self._dest[len(self._dest)-1]
             var x = key%_STRIDE*TILE_SIDE
             var y = key//_STRIDE*TILE_SIDE
-            if self._rotation:
+            if self.warp:
+                ref warp = self.warp.value()
+                var width = min(TILE_SIDE,self.result.width-x)
+                var bottom = min(y+TILE_SIDE,self.result.height)
+                if self._mask:
+                    ref coverage = self._mask.value()
+                    for j in range(y,bottom):
+                        warp.sample_row[True](source,x,j,width)
+                        for i in range(width):
+                            coverage._row[i] = warp.row[i]
+                        coverage._write(x,j)
+                else:
+                    for j in range(y,bottom):
+                        warp.sample_row[False](source,x,j,width)
+                        self.result.put_run(x,j,warp.row,width)
+            elif self._rotation:
                 ref rotation = self._rotation.value()
                 var width = min(TILE_SIDE,self.result.width-x)
                 var bottom = min(y+TILE_SIDE,self.result.height)
@@ -285,7 +326,7 @@ struct PixelTransform(Movable):
             return False
         # Publish into the private result in bounded batches. Avoid a
         # final pass over all output pixels when the preview becomes ready.
-        if self._scale or self._rotation:
+        if self._scale or self._rotation or self.warp:
             if self.result.pending_count():
                 self.result.install_initial()
             else:
