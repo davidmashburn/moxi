@@ -60,9 +60,10 @@ struct Mailbox(Movable):
     var _route: Pair
     var _prefix: Int
     var _restored: Bool
+    var _read_only: Bool
 
     @no_inline
-    def __init__(out self, path: String, svg: String, member: Int) raises:
+    def __init__(out self, path: String, svg: String, member: Int, *, read_only: Bool = False) raises:
         if not path or "\0" in path or not svg or (member != 1 and member != 2):
             raise Error("Expected a local room and member 1 or 2")
         var marker: String
@@ -87,13 +88,14 @@ struct Mailbox(Movable):
         # Pair encodes JS-safe integers. SQLite still checks the full IDs.
         self._route = Pair(1 + first % MAX_SAFE_INTEGER,
                            1 + second % MAX_SAFE_INTEGER, _EPOCH, member, peer)
-        var owner = Journal(self._outbox, expected=self._mine)
+        var owner = Journal(self._outbox, expected=self._mine, read_only=read_only)
         self.published = owner.head()
         self._prefix = owner.prefix(self.published)
-        var remote = Journal(self._inbox, expected=self._other, read_only=True)
-        _ = remote.head()
+        # An interrupted peer write must not block an offline opening.
+        # Validate its journal identity on the first read in poll().
         self.received = 0
         self._restored = False
+        self._read_only = read_only
 
     def _check(self, db: Journal) raises:
         if db.head() != self.published or db.prefix(self.published) != self._prefix:
@@ -103,7 +105,7 @@ struct Mailbox(Movable):
     def restore_own(mut self, mut target: Replica) raises:
         if self._restored:
             raise Error("Mailbox already restored")
-        var db = Journal(self._outbox, expected=self._mine)
+        var db = Journal(self._outbox, expected=self._mine, read_only=self._read_only)
         self._check(db)
         if self.published:
             var route = self._route
@@ -114,6 +116,8 @@ struct Mailbox(Movable):
 
     @no_inline
     def publish(mut self, source: Replica) raises:
+        if self._read_only:
+            raise Error("Cannot publish from a read-only mailbox")
         if self.published and not self._restored:
             raise Error("Restore the last publication before editing")
         var frame = self._route.send(source)

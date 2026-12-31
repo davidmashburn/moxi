@@ -174,6 +174,14 @@ struct Persistence:
         self._last = _snapshot(app)
         return app^
 
+    def check_current(self) raises:
+        """Recheck even when the in-memory drawing itself has not changed."""
+        if not self._path or self._seq < 0:
+            raise Error("Expected a restored Ink session")
+        var db = Journal(self._path + _DATABASE, expected=self._identity, read_only=True)
+        if db.head() != self._seq or db.prefix(self._seq) != self._prefix:
+            raise Error("Ink session changed in another window. Reopen it.")
+
     @no_inline
     def save(mut self, app: Workspace) raises:
         if not self._path:

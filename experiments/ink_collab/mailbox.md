@@ -11,7 +11,11 @@ Call `create_room(path, svg)` once with a new directory under a trusted
 parent. It reserves the directory exclusively, creates two empty SQLite
 journals and writes the drawing and then the room marker. Leave incomplete
 rooms aside. The ordered journal identities distinguish rooms. Each open
-checks the exact drawing and pins both full identities. The frame uses
+checks the exact drawing and pins both full identities. It checks the
+owner's journal immediately. The receiving side checks the peer's journal
+on each poll, so a peer waiting for rollback cannot block offline work.
+A mailbox opened with `read_only=True` can inspect and restore a
+publication but cannot publish or perform journal recovery. The frame uses
 their JS-safe integer projections as document and session IDs, epoch 1
 and fixed logical members 1 and 2.
 

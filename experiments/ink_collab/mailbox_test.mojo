@@ -99,6 +99,13 @@ def _verify() raises:
     var restart = Replica(34)
     same.restore_own(restart)
     assert_equal(restart.version(RIGHT_WING), "20/0")
+    var inspect = Mailbox(BOTH, BASE, 1, read_only=True)
+    var snapshot = Replica(35)
+    inspect.restore_own(snapshot)
+    assert_equal(snapshot.version(RIGHT_WING), "20/0")
+    with assert_raises():
+        inspect.publish(snapshot)
+    assert_equal(inspect.published, 4)
     restart.paint(LEFT_WING, IRIS)
     same.publish(restart)
     assert_true(b.poll(right))
