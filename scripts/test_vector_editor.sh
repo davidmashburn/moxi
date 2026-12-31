@@ -157,6 +157,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/pixel_mask_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_morphology_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/compound_lasso_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_marquee_check.mojo
+mojo run -D ASSERT=all -I src tests/vector_editor/selection_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/guide_stroke_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/pixel_symmetry_check.mojo
 mojo run -D ASSERT=all -I src tests/vector_editor/captured_texture_check.mojo

@@ -2,6 +2,7 @@
 from std.collections import List
 from std.math import abs, ceil, sqrt
 from moxi.pixel_tiles import MAX_SIDE
+from .selection_trace import SelectionTrace
 from .bezier import BezierPath, flatten_bezier
 
 
@@ -42,6 +43,29 @@ struct PixelGuide(Movable):
         else:
             self._append(path,dx,dy)
 
+    def __init__(out self, var trace: SelectionTrace) raises:
+        """The tracer only returns closed, axis-aligned contours. Skip curve subdivision."""
+        var path = trace^.finish()
+        self._points = List[GuidePoint]()
+        self.length = 0
+        var start = 0
+        for i in range(path.count()):
+            var k = path.knot(i)
+            self._add(GuidePoint(k.x,k.y,i == start))
+            if k.loop or i+1 == path.count():
+                var first = path.knot(start)
+                self._add(GuidePoint(first.x,first.y,False))
+                start = i+1
+
+    def _add(mut self, p: GuidePoint) raises:
+        if self.count() >= MAX_GUIDE_POINTS:
+            raise Error("Too many guide points")
+        if not p.start:
+            self.length += p.distance(self._points[len(self._points)-1])
+            if self.length > MAX_GUIDE_LENGTH:
+                raise Error("Guide is too long")
+        self._points.append(p)
+
     def _append(mut self, path: BezierPath, dx: Float64, dy: Float64) raises:
         # Flattening repeats the first anchor only for closed contours.
         var flat = flatten_bezier(path,error_px=0.125,max_points=MAX_GUIDE_POINTS-len(self._points))
@@ -49,11 +73,7 @@ struct PixelGuide(Movable):
             var p = GuidePoint(flat[i].x+dx,flat[i].y+dy,i == 0)
             if not (abs(p.x) <= 4*MAX_SIDE and abs(p.y) <= 4*MAX_SIDE):
                 raise Error("Guide is too far from the page")
-            if i:
-                self.length += p.distance(self._points[len(self._points)-1])
-                if self.length > MAX_GUIDE_LENGTH:
-                    raise Error("Guide is too long")
-            self._points.append(p)
+            self._add(p)
 
     def count(self) -> Int:
         return len(self._points)

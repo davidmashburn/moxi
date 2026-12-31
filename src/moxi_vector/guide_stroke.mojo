@@ -8,6 +8,7 @@ from .pixel_angle import NibSettings
 from .pixel_guide import PixelGuide, GuideCursor
 from .pixel_symmetry import PixelSymmetry, CONTINUOUS
 from .symmetry import Mirror
+from .selection_trace import SelectionTrace
 
 
 # Actual brush work covers scanlines and candidate pixels across all tips.
@@ -16,17 +17,16 @@ comptime MAX_STROKE_WORK = 1 << 28
 comptime _TARGET_WORK = 1 << 16
 
 
-struct GuideStroke(Movable):
-    """Own one cursor. Caller opens the plane transaction and decides whether to keep the preview."""
-    var _cursor: GuideCursor
+struct GuideBrush(Movable):
+    """Freeze the tip and its page-to-layer mapping before tracing starts."""
+    var _span: Int
     var _brush: PixelBrush
     var _tips: Optional[PixelSymmetry]
     var _x: Float64
     var _y: Float64
     var _remaining: Int
-    var _failed: Bool
 
-    def __init__(out self, guide: PixelGuide, brush: PixelBrush, origin_x: Int = 0, origin_y: Int = 0,
+    def __init__(out self, brush: PixelBrush, origin_x: Int = 0, origin_y: Int = 0,
                  mode: Mirror = Mirror.OFF, cx: Float64 = 0, cy: Float64 = 0, tilt: Int = 0,
                  spacing: Int = CONTINUOUS, air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
                  budget: Int = MAX_STROKE_WORK) raises:
@@ -39,7 +39,6 @@ struct GuideStroke(Movable):
         self._brush = brush
         self._tips = None
         self._remaining = budget
-        self._failed = False
         var span = 64
         if mode != Mirror.OFF or tilt or spacing or air.active() or shape.active():
             self._tips = PixelSymmetry(brush,mode,cx-self._x,cy-self._y,tilt,spacing,air=air,shape=shape)
@@ -47,29 +46,66 @@ struct GuideStroke(Movable):
             if spacing or air.active() or shape.active():
                 var side = Int(ceil(brush.diameter))+4
                 span = max(1,min(span,_TARGET_WORK//(side*side*mode.count())))
-        self._cursor = GuideCursor(guide,span)
+        self._span = span
+
+
+struct GuideStroke(Movable):
+    """Caller opens the transaction. A centered selection stroke needs an unclipped plane."""
+    var _cursor: Optional[GuideCursor]
+    var _trace: Optional[SelectionTrace]
+    var _ink: GuideBrush
+    var _failed: Bool
+    var selection: Bool
+
+    def __init__(out self, guide: PixelGuide, brush: PixelBrush, origin_x: Int = 0, origin_y: Int = 0,
+                 mode: Mirror = Mirror.OFF, cx: Float64 = 0, cy: Float64 = 0, tilt: Int = 0,
+                 spacing: Int = CONTINUOUS, air: Airbrush = Airbrush(), shape: NibSettings = NibSettings(),
+                 budget: Int = MAX_STROKE_WORK) raises:
+        self = Self(guide,GuideBrush(brush,origin_x,origin_y,mode,cx,cy,tilt,spacing,air,shape,budget))
+
+    def __init__(out self, guide: PixelGuide, var ink: GuideBrush) raises:
+        self._ink = ink^
+        self._cursor = GuideCursor(guide,self._ink._span)
+        self._trace = None
+        self._failed = False
+        self.selection = False
+
+    def __init__(out self, var trace: SelectionTrace, var ink: GuideBrush):
+        self._ink = ink^
+        self._cursor = None
+        self._trace = trace^
+        self._failed = False
+        self.selection = True
 
     def advance(mut self, mut plane: PixelPlane) raises -> Bool:
         """At most one brush segment per call. A failed preview cannot be resumed."""
         if self._failed:
             raise Error("Guide stroke was cancelled")
-        if self._cursor.done():
-            return True
         try:
-            var p = self._cursor.next()
-            var x = p.x-self._x
-            var y = p.y-self._y
+            if self._trace:
+                if self._trace.value().advance(16):
+                    var trace = self._trace.take()
+                    var guide = PixelGuide(trace^)
+                    self._cursor = GuideCursor(guide,self._ink._span)
+                return False
+            ref cursor = self._cursor.value()
+            if cursor.done():
+                return True
+            var p = cursor.next()
+            ref ink = self._ink
+            var x = p.x-ink._x
+            var y = p.y-ink._y
             var work = 0
-            if self._tips:
-                work = self._tips.value().guide_point(plane,x,y,p.start)
+            if ink._tips:
+                work = ink._tips.value().guide_point(plane,x,y,p.start)
             else:
                 if p.start:
-                    self._brush.lift()
-                _ = self._brush.draw_budgeted(plane,x,y,1,work)
-            self._remaining -= work
-            if self._remaining < 0:
+                    ink._brush.lift()
+                _ = ink._brush.draw_budgeted(plane,x,y,1,work)
+            ink._remaining -= work
+            if ink._remaining < 0:
                 raise Error("Try a shorter guide or a smaller brush")
-            return self._cursor.done()
+            return cursor.done()
         except error:
             self._failed = True
             plane.cancel()
