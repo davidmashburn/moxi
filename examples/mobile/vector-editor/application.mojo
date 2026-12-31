@@ -1224,12 +1224,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                      "Drag to select an ellipse" if self.pixel.marquee.armed == pixels.SELECT_OVAL else
                      String("Tap corners · ",self.pixel.marquee.corners()," placed") if polygon else
                      "Draw a freehand selection" if self.pixel.marquee.armed == pixels.SELECT_LASSO else
-                     "Tap a heal source" if self.pixel.clone.choosing and self.pixel.clone.healing else
-                     "Tap a clone source" if self.pixel.clone.choosing else
-                     "Heal · Aligned" if self.pixel.clone.healing and self.pixel.clone.aligned else
-                     "Heal · Restart at source" if self.pixel.clone.healing else
-                     "Clone · Aligned" if self.pixel.clone.aligned else
-                     "Clone · Restart at source" if self.pixel.clone.active else
+                     self.pixel.clone.title() if self.pixel.clone.active else
                      "Tap a pixel to sample" if self.pixel.picking else
                      self.pixel.gradient.title(self.pixel.threshold,self.pixel.alpha) if self.pixel.bucket else
                      String("Drag to move layer") if self.pixel.positioning else
@@ -4358,8 +4353,8 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.status = "Moxi Ink"
                 return
             if self.pixel.clone.active:
-                if id == pixels.EXACT or id == pixels.HEAL:
-                    self.pixel.clone.healing = id == pixels.HEAL
+                if id == pixels.EXACT or id == pixels.HEAL or id == pixels.PERSPECTIVE or id == pixels.REDRAW:
+                    self.pixel.clone.select(Int(id))
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
                     self.status = "Moxi Ink"
                     return

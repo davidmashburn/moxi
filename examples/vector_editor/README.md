@@ -392,6 +392,19 @@ from the first stroke that changes pixels. A canceled or empty stroke
 leaves the offset unset. **Source** lets you pick another point.
 Tap **Clone** again to return to painting.
 
+Choose **Clone → Perspective** to copy a texture along a receding surface.
+Tap four corners of a rectangle as it appears in the picture, going
+around its edges in either direction. Tap a source on the active layer,
+then paint on the same side of the horizon. The crosshair tracks the
+projected source as you draw. A row of bricks, for example, narrows as
+you copy it toward the vanishing point.
+
+**Aligned** carries the first placement across strokes. **Source** picks
+a new sample on the same plane. **Redraw** starts the four corners over.
+Switch to **Exact** for ordinary copying or **Heal** to match surrounding
+light. The plane is a drawing guide. Only painted pixels enter history
+and the saved document.
+
 The brush reads the layer as it was at the start of each stroke, even
 where the stroke overlaps the source. Transparent or out-of-bounds samples
 leave the destination alone. Pressure changes the brush size. Opacity and
