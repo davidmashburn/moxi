@@ -5,7 +5,7 @@ Each IDAT holds a byte-aligned section of one zlib stream. Try fixed Huffman
 runs at distance four (flat RGBA and empty space), falling back to a stored
 block for noisy regions. RFC 1950 and RFC 1951 sections 3.2.4 through 3.2.6.
 """
-from .pixel_tiles import PixelPlane, TileBounds
+from .pixel_tiles import PixelPlane, TileBounds, MAX_SIDE
 from .png_chunks import IHDR, IDAT, IEND, SRGB, crc_table
 
 comptime _BLOCK = 8192
@@ -97,11 +97,44 @@ struct _Fixed(Movable):
         return len(self.data) < len(raw)+5
 
 
+trait PngRows:
+    """Fill the requested prefix with straight RGBA8 in scanline order."""
+    comptime Source: Movable & Deinitable
+    comptime preserve_hidden_rgb: Bool
+
+    def gather(mut self, source: Self.Source, x: Int, y: Int, n: Int,
+               mut row: List[UInt32]) raises:
+        ...
+
+
+@fieldwise_init
+struct _Projection(PngRows):
+    comptime Source = PixelPlane
+    comptime preserve_hidden_rgb = False
+
+    def gather(mut self, source: PixelPlane, x: Int, y: Int, n: Int,
+               mut row: List[UInt32]) raises:
+        source.committed_span(x,y,n,row)
+        source.mask.project_span(x,y,n,row)
+        source.effects.project_span(n,row)
+
+
+@fieldwise_init
+struct EditableRows(PngRows):
+    """Unmodified source samples for editable documents, including hidden RGB."""
+    comptime Source = PixelPlane
+    comptime preserve_hidden_rgb = True
+
+    def gather(mut self, source: PixelPlane, x: Int, y: Int, n: Int,
+               mut row: List[UInt32]) raises:
+        source.committed_span(x,y,n,row)
+
+
 struct PngWriter(Movable):
     """Drain output after each advance. Keep the source unchanged throughout.
 
-    The half-open crop is in plane coordinates. Reset RGB under zero alpha
-    so invisible color is not recoverable from the published image.
+    The half-open crop is in source coordinates. The public projection via
+    advance removes transparent RGB. EditableRows explicitly retains it.
     """
     var output: List[UInt8]
     var _area: TileBounds
@@ -118,6 +151,11 @@ struct PngWriter(Movable):
     def __init__(out self, plane: PixelPlane, area: TileBounds) raises:
         if not (0 <= area.x < area.right <= plane.width and 0 <= area.y < area.bottom <= plane.height):
             raise Error("Invalid PNG area")
+        self = Self(area)
+
+    def __init__(out self, area: TileBounds) raises:
+        if not (0 <= area.x < area.right <= MAX_SIDE and 0 <= area.y < area.bottom <= MAX_SIDE):
+            raise Error("Invalid PNG source dimensions")
         self.output = List[UInt8](capacity=_BLOCK+128)
         self._area = area
         self._x = area.x
@@ -156,19 +194,17 @@ struct PngWriter(Movable):
         self.output.append(0)
         self._end_chunk(start)
 
-    def _gather(mut self, plane: PixelPlane) raises:
+    def _gather[R: PngRows](mut self, mut rows: R, source: R.Source) raises:
         self._raw.clear()
         while self._y < self._area.bottom and len(self._raw)+5 <= _BLOCK:
             if self._filter:
                 self._raw.append(0)
                 self._filter = False
             var n = min(self._area.right-self._x,(_BLOCK-len(self._raw))//4)
-            plane.committed_span(self._x,self._y,n,self._row)
-            plane.mask.project_span(self._x,self._y,n,self._row)
-            plane.effects.project_span(n,self._row)
+            rows.gather(source,self._x,self._y,n,self._row)
             for i in range(n):
                 var pixel = self._row[i]
-                _word(self._raw,Int(pixel) if pixel & 255 else 0)
+                _word(self._raw,Int(pixel) if R.preserve_hidden_rgb or pixel & 255 else 0)
             self._x += n
             if self._x == self._area.right:
                 self._x = self._area.x
@@ -182,13 +218,17 @@ struct PngWriter(Movable):
         self._b %= _ADLER
 
     def advance(mut self, plane: PixelPlane) raises -> Bool:
+        var rows = _Projection()
+        return self.advance_rows(rows,plane)
+
+    def advance_rows[R: PngRows](mut self, mut rows: R, source: R.Source) raises -> Bool:
         self.output.clear()
         if self._y == self._area.bottom:
             return True
         var first = self._y == self._area.y and self._x == self._area.x
         if first:
             self._header()
-        self._gather(plane)
+        self._gather(rows,source)
         var last = self._y == self._area.bottom
         var start = len(self.output)
         _word(self.output,0)
