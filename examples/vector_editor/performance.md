@@ -8,7 +8,7 @@ These are development measurements from an Apple silicon Mac with 32 GiB of RAM,
 
 | Operation | Observation | Scope |
 | --- | --- | --- |
-| Copy a shaded style through a million unrelated marks | 117 µs probing in 123 slices, about 1 µs fitting and 1–2 µs encoding and applying, 90 journal bytes | Three native eyedropper_check runs with sparse marks in front of a translated, locked reference. Excludes rendering, scheduling and storage. |
+| Copy a shaded style through a million unrelated marks | Original scan measured 117 µs probing in 123 slices, about 1 µs fitting and 1–2 µs encoding and applying, 90 journal bytes | Three native eyedropper_check runs with sparse marks in front of a translated, locked reference. Excludes rendering, scheduling and storage. |
 | Bend a saved compound path and ink line over 16,384 input positions | 0.127 ms, 516 knots and 129 ink points, 14,081 journal bytes | One Mac run of `ribbon_check.mojo`. Timed after sampling, excluding rendering and encoding. Straight trails with linear pressure use two frames. |
 | Record a 16,384-point trail, separately stage 64 copies of a path and pressure stroke | 0.29 ms and 0.12 ms | One Mac run of `stamps_check.mojo`. Excludes host input, paint, encoding and journal writes. A two-point guide and dense collinear version produced identical bytes. |
 | Capture and open a 256-object stamp, then stage a rotated copy | 60,427 bytes, 0.40 ms to capture and open, 0.04 ms to stage | One Mac run of `stamps_check.mojo`. No host preference I/O, journal writes or paint. Only the open slot is decoded. The four optional values each have a 64 KiB limit. |
@@ -27,6 +27,36 @@ These are development measurements from an Apple silicon Mac with 32 GiB of RAM,
 On an 11-inch iPad Pro simulator, I opened the generated 88,096,767-byte file, drew two gold strokes and selected all 499,950 blue marks by their source RGB. Deleting them grew the file by 1,999,825 bytes. After a fresh launch only the red and gold marks were visible. Undo appended 25 bytes and restored blue. The selection count returned to 499,950. A full repaint still took seconds. This checks the interaction and recovery path, with no claim about physical Pencil latency.
 
 The [workspace measurements](workspace.md) document the earlier cache, culling and synchronous query comparisons. Their total times should be compared with like-for-like work. A fast pointer callback alone can mean that work was deferred.
+
+### Eyedropper and Behind on a sparse layer
+
+A cached group of 32 marks can often be ruled out with one bounds test.
+Counting all 32 against a limit of 8,192 positions spread a short search
+across many updates. Eyedropper and Behind now have a separate allowance
+of 32,768 rejected blocks per update, shared across layers and the wrap
+back to the front. They keep the existing limits on individual positions
+and samples. The scan reuses the visibility cache.
+
+| Search through a million unrelated dots | Position budget | With block allowance |
+| --- | ---: | ---: |
+| Eyedropper, front dot hidden | 123 calls, 220 µs | 1 call, 146 µs |
+| Behind, front dot selected | 123 calls, 238 µs | 1 call, 144 µs |
+
+Both modes found the same back dot. On an Apple M4, each of ten processes
+averaged 50 complete queries per mode. The table reports the median of
+those averages, rounded to microseconds. These are native elapsed times
+without waits between calls. The editor advances each pending search once
+per update. The test excludes display scheduling, drawing and pen latency.
+The translated gradient in the earlier style test is a different fixture.
+
+Dense overlap can still require many updates. With 16,386 misses on
+alternating sides of a tap, the block bounds span the tap and both modes
+need three calls. Dropping the cache also restores individual checks.
+
+To repeat, build [hit_frame_check.mojo](../../tests/vector_editor/hit_frame_check.mojo)
+with `mojo build -j 2 -O3 -D ASSERT=all -I src`. Run ten times with
+`--million`, adding `--reverse` on alternate runs to swap the order of the
+two modes. The program reports nanoseconds per query.
 
 ## Drawing over a large scene
 
