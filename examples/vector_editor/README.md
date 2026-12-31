@@ -33,6 +33,23 @@ pixel grid. Set the diameter to 1 to edit individual pixels. Opacity and
 selection coverage still apply. Tap **Pencil** again to restore the round
 brush and its previous hardness.
 
+Choose **Pixel brush → Mirror** to paint reflected copies on a pixel
+layer or its mask. **Flip X** mirrors left and right, **Flip Y** mirrors
+top and bottom, and **Both** paints four copies. Use the angle slider
+to tilt the axes. **Radial** repeats the stroke around a center with
+two to eight spokes. **Pair** adds a reflection to each spoke.
+
+Use **Place** and tap the canvas to move the center. **Reset** restores
+the page center for that mode. Tap **Done** to return to the brush.
+The highlighted button shows the active mode. Open it and choose **Off**
+to stop. Pixel and vector symmetry have independent settings.
+
+The pencil, brush, eraser and mask share the pixel symmetry settings.
+Selections clip each copy separately. Crossings keep the strongest coverage
+and one Undo removes the whole stroke. Clone, retouch and fill work on
+one location at a time. Very wide or fast strokes with many copies can
+exceed the work limit. Ink cancels the whole gesture in that case.
+
 Choose **Pixel brush → Retouch** to lighten with **Dodge** or darken with
 **Burn**. Tap **Midtones** to cycle through highlights, shadows and back.
 The bottom slider sets exposure. The selected range weights the effect by

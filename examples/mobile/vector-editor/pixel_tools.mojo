@@ -29,6 +29,9 @@ from moxi.pixel_lasso import MAX_LASSO_POINTS, PixelVertex
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_heal import PixelHeal
 from moxi.pixel_smudge import PixelSmudge
+from moxi_vector.pixel_symmetry import PixelSymmetry
+from moxi_vector.symmetry import Mirror
+import pixel_mirror as mirrors
 from moxi.pixel_brush import PixelBrush, MAX_DIAMETER
 from moxi.pixel_tiles import MAX_SIDE, TileBounds
 from moxi_vector.studio import Studio, PixelOrigin
@@ -576,7 +579,7 @@ struct PixelJob(Movable):
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
             comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < kelvin.ORIGINAL
-            comptime assert kelvin.RESET < EFFECT
+            comptime assert kelvin.RESET < mirrors.OPEN < mirrors.DONE < EFFECT
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns
@@ -935,6 +938,8 @@ struct PixelTools(Movable):
     var rate: Int
     var heal: Optional[OwnedPointer[PixelHeal]]
     var smudge: Optional[OwnedPointer[PixelSmudge]]
+    var mirror: mirrors.PixelMirror
+    var tips: Optional[PixelSymmetry]
     var stroke: PixelBrush
     var panel: Bool
     var gradient: gradients.GradientTool
@@ -978,6 +983,8 @@ struct PixelTools(Movable):
         self.heal = None
         self.smudge = None
         self.stroke = PixelBrush.start(1,0)
+        self.mirror = mirrors.PixelMirror()
+        self.tips = None
         self.panel = False
         self.picking = False
         self.alpha = 255
@@ -986,6 +993,8 @@ struct PixelTools(Movable):
         self.diameter = 12
 
     def abort(mut self, mut book: Studio):
+        self.tips = None
+        self.mirror.rays.picking = False
         self.gradient.axis.cancel()
         self.heal = None
         self.smudge = None
@@ -994,6 +1003,11 @@ struct PixelTools(Movable):
         self.dragging = False
         self.choosing_seed = False
         book.cancel_pixels()
+
+    def mirroring(self) -> Bool:
+        return (self.mirror.mode != Mirror.OFF and not self.bucket and not self.retouching()
+                and not self.clone.active and not self.picking and not self.marquee.armed
+                and not self.positioning and not self.job)
 
     def retouching(self) -> Bool:
         return self.retouch_id != NO_RETOUCH
@@ -1031,6 +1045,7 @@ struct PixelTools(Movable):
             self.retouch_id = Int(id)
 
     def close(mut self):
+        self.mirror.close()
         self.mask_layer = -1
         self.retouch_id = NO_RETOUCH
         self.clone = CloneTool()
@@ -1105,6 +1120,8 @@ struct PixelTools(Movable):
         self.diameter = 1+floor(v*v*(MAX_DIAMETER-1)+0.5)
 
     def panel_height(self) -> Float32:
+        if self.mirror.expanded:
+            return mirrors.HEIGHT
         if self.mask_layer >= 0:
             return Float32(TOOL_HEIGHT+50*Int(self.compact_mask))
         if self.marquee.picking_color():
@@ -1116,13 +1133,14 @@ struct PixelTools(Movable):
 
     def mask_controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool,
                       chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
-        var cell = (rail+4)/4
+        var cell = (rail+4)/5
         var y = bottom-self.panel_height()+8
+        self.mirror.button(left+3*cell,y,cell-4,idle,chrome,panel,paper,accent)
         for i in range(4):
             var active = (not self.reveal if i == 0 else self.reveal if i == 1 else self.pencil if i == 2 else False)
             var id = Int32(masks.HIDE if i == 0 else masks.REVEAL if i == 1 else PENCIL if i == 2 else masks.DONE)
             var label = String("Hide" if i == 0 else "Reveal" if i == 1 else "Pencil" if i == 2 else "Done")
-            h.button(id,left+Float32(i)*cell,y,cell-4,44,label,"",h.STYLE_TOOL,
+            h.button(id,left+Float32(i if i < 3 else 4)*cell,y,cell-4,44,label,"",h.STYLE_TOOL,
                      accent if active else panel,chrome if active else paper,14)
             h.control_state(id,idle,active)
         var wide = rail >= 480
@@ -1148,6 +1166,9 @@ struct PixelTools(Movable):
             return
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
+        if self.mirror.expanded:
+            self.mirror.controls(left,bottom,rail,idle,chrome,panel,paper,accent)
+            return
         if self.mask_layer >= 0:
             self.mask_controls(left,bottom,rail,idle,chrome,panel,paper,accent)
             return
@@ -1161,6 +1182,8 @@ struct PixelTools(Movable):
             self.gradient.controls(left,bottom-height+8,rail,idle,chrome,panel,paper,accent)
         else:
             var y = bottom-height+8
+            var symmetry = not self.clone.active and not self.retouching()
+            var compact = symmetry and rail < 410
             var pencil = self.pencil and not self.clone.active
             if self.clone.active:
                 var heal = self.clone.healing
@@ -1171,17 +1194,29 @@ struct PixelTools(Movable):
                          accent if heal else panel,chrome if heal else paper,14)
                 h.control_state(HEAL,idle,heal)
             else:
-                h.button(PENCIL,left,y,70,44,"Pencil","",h.STYLE_TOOL,
+                h.button(PENCIL,left,y,Float32(56 if compact else 70),44,"Pencil","",h.STYLE_TOOL,
                          accent if pencil else panel,chrome if pencil else paper,14)
                 h.control_state(PENCIL,idle,pencil)
                 var active = self.retouching()
-                h.button(RETOUCH,left+74,y,74,44,"Retouch","",h.STYLE_TOOL,
+                h.button(RETOUCH,left+Float32(60 if compact else 74),y,Float32(66 if compact else 74),44,"Retouch","",h.STYLE_TOOL,
                          accent if active else panel,chrome if active else paper,14)
                 h.control_state(RETOUCH,idle and editable,active)
-            var wide = rail >= 384
-            var label = String("Hardness ",100 if pencil else self.hardness,"%") if wide else String("Hardness")
-            var start = Float32(266 if wide else 224)
-            h.text(6,left+156,y,start-156,44,label,14,color=paper)
+            var start = Float32(156)
+            if compact:
+                self.mirror.button(left+130,y,56,idle,chrome,panel,paper,accent)
+                start = 192
+            elif symmetry:
+                self.mirror.button(left+152,y,66,idle,chrome,panel,paper,accent)
+                start = 224
+            if rail >= start+186:
+                h.text(6,left+start,y,110,44,String("Hardness ",100 if pencil else self.hardness,"%"),14,color=paper)
+                start += 110
+            elif rail >= start+136:
+                h.text(6,left+start,y,68,44,"Hardness",14,color=paper)
+                start += 68
+            else:
+                h.text(6,left+start,y,40,44,"Hard",14,color=paper)
+                start += 40
             h.slider(HARDNESS,left+start,y,rail-start,44,"Brush hardness",
                      Float32(1) if pencil else Float32(self.hardness)/100,accent,panel)
             h.control_state(HARDNESS,idle and not pencil,False)
@@ -1284,7 +1319,17 @@ struct PixelTools(Movable):
         self.alpha = Int(color & 255)
         return True
 
-    def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32) raises:
+    def start_tips(mut self, book: Studio, width: Float32, height: Float32) raises:
+        if self.mirroring():
+            var origin = book.layers[book.pixel_target].origin
+            var mode = self.mirror.mode
+            var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
+            var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
+            self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode))
+
+    def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32,
+              width: Float32, height: Float32) raises:
+        self.tips = None
         book.begin_pixels(book.current_layer,self.marquee.region)
         if self.mask_layer >= 0:
             if self.mask_layer != book.current_layer:
@@ -1292,6 +1337,7 @@ struct PixelTools(Movable):
             self.stroke_reveal = self.reveal != erase
             book.planes[book.layers[self.mask_layer].plane].begin_mask(self.stroke_reveal)
             self.stroke = PixelBrush.start(self.diameter,UInt32(self.alpha),False,self.pencil,self.hardness)
+            self.start_tips(book,width,height)
             self.draw(book,point)
             return
         if self.bucket and not erase:
@@ -1314,6 +1360,7 @@ struct PixelTools(Movable):
             self.stroke = PixelBrush.start(Float64(size) if erase else self.diameter,
                                            (book.color & 0xFFFFFF00) | UInt32(self.alpha),erase,
                                            self.pencil and not erase,100 if erase else self.hardness)
+            self.start_tips(book,width,height)
         self.draw(book,point)
 
     def draw(mut self, mut book: Studio, point: InkSample) raises:
@@ -1326,6 +1373,8 @@ struct PixelTools(Movable):
             return
         if self.heal:
             self.heal.value()[].draw(book.planes[plane],x,y,point.pressure)
+        elif self.tips:
+            self.tips.value().draw(book.planes[plane],x,y,point.pressure)
         else:
             self.stroke.draw(book.planes[plane],x,y,point.pressure)
 
@@ -1334,6 +1383,7 @@ struct PixelTools(Movable):
             self.clone.marker_y = Int(floor(point.y))+self.stroke.offset_y
 
     def finish(mut self, mut book: Studio, mut journal: Recovery) raises:
+        self.tips = None
         if self.mask_layer >= 0:
             var stroke = book.planes[book.layers[book.pixel_target].plane].seal_mask()
             if not stroke.tiles():

@@ -911,6 +911,8 @@ struct App(h.HostedApp):
                 if (not painting and self.width_brush() and not self.nodes.selected and not self.eraser.selected
                         and not self.selection.enabled and not self.sampler):
                     self.guides.draw_axis(self.viewport,page.x,page.y,page.scale,self.studio.active)
+                if painting and self.pixel.mirroring() and not self.showing_layers and not self.sampler:
+                    self.pixel.mirror.rays.guides(self.pixel.mirror.mode,page.x,page.y,page.scale,page.width,page.height)
                 if (not painting and self.mirror != Mirror.OFF and not self.nodes.selected and not self.eraser.selected
                         and self.preset != PEN_PRESET and self.preset != SHAPE_PRESET and not self.sampler):
                     self.rays.guides(self.mirror,page.x,page.y,page.scale,page.width,page.height)
@@ -1183,6 +1185,8 @@ struct App(h.HostedApp):
         var style = self.studio.layers[index].style
         if title == "Moxi Ink" and not (self.studio.editable(index) or self.studio.pixel_editable(index)):
             title = String("Layer ", index+1, " locked" if style.visible else " hidden")
+        if title == "Moxi Ink" and painting and self.pixel.mirror.rays.picking:
+            title = "Tap to place the symmetry center"
         if title == "Moxi Ink" and painting:
             title = (String("Pixels ",index+1," · ",self.studio.order.position(index)+1,"/",len(self.studio.layers),
                             " · Alpha locked" if style.alpha_locked else "") if self.showing_layers and width < 412 else
@@ -2993,6 +2997,9 @@ struct App(h.HostedApp):
             return False
         if self.on_pixels():
             try:
+                if self.pixel.mirror.rays.picking and not inverted:
+                    self.pixel.mirror.rays.place(self.pixel.mirror.mode,sample.x,sample.y)
+                    return False
                 if self.pixel.picking and not inverted:
                     self.status = "Moxi Ink" if self.pixel.pick(self.studio,sample) else "No visible pixel"
                     return False
@@ -3017,7 +3024,8 @@ struct App(h.HostedApp):
                 if self.pixel.positioning and not inverted:
                     self.pixel.start_move(self.studio.layers[self.studio.current_layer].origin,sample)
                     return True
-                self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter)
+                self.pixel.begin(self.studio,sample,inverted or self.eraser.selected,self.eraser.diameter,
+                                 self.page.width,self.page.height)
                 return True
             except error:
                 self.pixel.abort(self.studio)
@@ -4111,6 +4119,12 @@ struct App(h.HostedApp):
                     or PRESET <= Int(id) < PRESET+len(self.presets)):
                 return
             if id == ERASE and self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                return
+            if (self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active
+                    and not self.pixel.retouching() and self.pixel.mirror.action(id,x)):
+                self.pixel.picking = False
+                self.pixel.marquee.armed = pixels.NO_MARQUEE
+                self.status = "Moxi Ink"
                 return
             if self.pixel.mask_layer >= 0:
                 if id == masks.HIDE or id == masks.REVEAL:
