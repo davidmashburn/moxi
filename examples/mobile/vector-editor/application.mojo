@@ -4202,7 +4202,7 @@ struct App(h.HostedApp):
                     self.eraser.selected = False
                     self.status = "Moxi Ink"
                 return
-            if self.pixel.positioning and pixels.TURN <= Int(id) <= pixels.SCALE:
+            if self.pixel.positioning and (pixels.TURN <= Int(id) <= pixels.SCALE or id == pixels.ROTATE):
                 if self.journal.writable():
                     try:
                         self.studio.begin_pixels(self.studio.current_layer)
@@ -5983,8 +5983,8 @@ struct App(h.HostedApp):
                         if self.pixel.job.value()[].apply_edges(self.studio,self.pixel.marquee):
                             self.pixel.job = None
                         return
-                    if self.pixel.job.value()[].scale and id != pixels.APPLY_TURN:
-                        self.pixel.job.value()[].change_scale(self.studio,id,x)
+                    if self.pixel.job.value()[].resample and id != pixels.APPLY_TURN:
+                        self.pixel.job.value()[].change_resample(self.studio,id,x)
                     elif self.pixel.job.value()[].turn:
                         if id == pixels.APPLY_TURN and self.pixel.job.value()[].ready:
                             self.pixel.job.value()[].publish_turn(self.studio,self.journal)

@@ -102,6 +102,14 @@ choose **Apply transform** or **Cancel transform**. The operation moves
 the entire layer, including pixels beyond the page, without resampling.
 To turn just a selection, use **Copy to layer** first.
 
+Use **Move layer → Rotate** for other angles. Drag **Angle** between
+−180° and 180°, tap a preset, or step by one degree. Positive angles
+turn clockwise. **0°** restores the original preview. Choose **Smooth**
+for soft edges or **Nearest** for pixel art. The layer expands around
+its center to fit the rotated pixels, including those outside the page.
+Its mask rotates with it, even when disabled. **Apply transform** keeps
+the preview as one edit. The page and other layers stay in place.
+
 Use **Move layer → Scale** to resize the whole layer around its center,
 including off-page pixels. Set **Width** or **Height** from 25% to 400%
 within the layer size limit. Turn **Link** off to stretch just one axis.

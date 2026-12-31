@@ -11,7 +11,7 @@ from moxi.pixel_mixer import PixelMixer
 import exposure_tools as exposure
 import mask_tools as masks
 from edge_tools import EdgePanel
-from scale_tools import ScaleSettings
+from scale_tools import ResampleSettings, ROTATE
 import level_tools
 from curve_tools import CurvePanel
 import moxi.pixel_tone as tones
@@ -211,7 +211,7 @@ def display_mask(mut image: MaskPreview, region: PixelMarquee, x: Float32, y: Fl
 
 struct PixelJob(Movable):
     """Incremental edits. Adjustments wait for approval after preview."""
-    var scale: Optional[ScaleSettings]
+    var resample: Optional[ResampleSettings]
     var trim: Optional[turns.PixelTrim]
     var turn: Optional[turns.PixelTransform]
     var extraction: Optional[pixel_wire.SelectionCopy]
@@ -237,7 +237,7 @@ struct PixelJob(Movable):
         self.effect = None
         self.ready = False
         self.writer = None
-        self.scale = None
+        self.resample = None
         self.original_temperature = False
         self.level_channel = levels.RGB
         self.curves = None
@@ -296,15 +296,15 @@ struct PixelJob(Movable):
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
             self.trim = turns.PixelTrim(source)
-        elif command != SCALE:
+        elif command != SCALE and command != ROTATE:
             var kind = Int(command)-TURN
             var box = TileBounds(0,0,0,0)
             if kind == turns.CROP:
                 box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
             self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
-        if command == SCALE:
-            self.scale = ScaleSettings(source.width,source.height)
-            self.rescale(book)
+        if command == SCALE or command == ROTATE:
+            self.resample = ResampleSettings(source.width,source.height,command == ROTATE)
+            self.rebuild_preview(book)
         if self.turn and not self.preview_origin(layer.origin).valid():
             raise Error("Move this layer closer to the page first")
 
@@ -318,17 +318,26 @@ struct PixelJob(Movable):
         book.cancel_pixels()
         return True
 
-    def change_scale(mut self, book: Studio, id: Int32, value: Float32) raises:
+    def change_resample(mut self, book: Studio, id: Int32, value: Float32) raises:
         ref source = book.planes[book.layers[book.pixel_target].plane]
-        if self.scale.value().change(id,value,source.width,source.height):
-            self.rescale(book)
+        if self.resample.value().change(id,value,source.width,source.height):
+            self.rebuild_preview(book)
 
-    def rescale(mut self, book: Studio) raises:
+    def rebuild_preview(mut self, book: Studio) raises:
         # Drop the previous result before allocating the next preview.
         self.turn = None
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
-        var spec = self.scale.value()
+        var spec = self.resample.value()
+        if spec.rotating:
+            self.ready = spec.degrees == 0
+            if not self.ready:
+                var mode = turns.ROTATE_NEAREST if spec.nearest else turns.ROTATE
+                self.turn = turns.PixelTransform(source,mode,book.pixel_budget-book.pixel_bytes(),
+                                                 degrees=spec.degrees)
+                if not self.preview_origin(layer.origin).valid():
+                    raise Error("Move this layer closer to the page first")
+            return
         var w = scaled(source.width,spec.horizontal)
         var h = scaled(source.height,spec.vertical)
         self.ready = w == source.width and h == source.height
@@ -360,11 +369,13 @@ struct PixelJob(Movable):
             return "Preparing layer mask…" if self.mask.value().snapshot else "Saving layer mask…"
         if self.edges:
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
-        if self.scale:
+        if self.resample:
+            var rotating = self.resample.value().rotating
             if not self.turn:
-                return "Scale · Original size"
+                return "Rotate · Original angle" if rotating else "Scale · Original size"
             ref result = self.turn.value().result
-            return String("Preview · " if self.ready else "Preparing · ","Scale ",result.width," × ",result.height)
+            return String("Preview · " if self.ready else "Preparing · ",
+                          "Rotate " if rotating else "Scale ",result.width," × ",result.height)
         if self.trim and not self.turn:
             return "Finding visible pixels…"
         if self.turn:
@@ -510,7 +521,7 @@ struct PixelJob(Movable):
                 if self.mask.value().advance(book,journal,ENCODE_TILES):
                     return True
             elif self.turn:
-                if self.turn.value().advance(book.planes[plane],ADJUST_TILES if self.scale else ENCODE_TILES):
+                if self.turn.value().advance(book.planes[plane],ADJUST_TILES if self.resample else ENCODE_TILES):
                     self.ready = True
                     break
             elif self.trim:
@@ -1073,14 +1084,14 @@ struct PixelTools(Movable):
                 origin = job.preview_origin(origin)
             var half = (rail+4)/2
             var y = bottom-44
-            if job.scale:
-                job.scale.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+            if job.resample:
+                job.resample.value().controls(left,bottom,rail,chrome,panel,paper,accent)
                 y = bottom+8
             h.button(STOP_JOB,left,y,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(STOP_JOB,True,False)
             h.button(APPLY_TURN,left+half,y,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
             h.control_state(APPLY_TURN,job.ready and Bool(job.turn),False)
-            if job.scale:
+            if job.resample:
                 return
         else:
             var active = self.marquee.region.active()
@@ -1099,8 +1110,17 @@ struct PixelTools(Movable):
                 h.button(id,left+Float32(kind)*cell_width,bottom-44,cell_width-4,44,
                          "Trim" if trim else transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,enabled,False)
-        var cell = min(Float32(104),rail*0.23)
-        h.text(2,left,bottom+8,rail-2*cell-4,44,String("X ",origin.x,"   Y ",origin.y),14,color=paper)
+        var cell = min(Float32(104),rail*0.22)
+        var space = rail-2*cell-4
+        if not self.job:
+            space -= cell
+            h.button(ROTATE,left+rail-3*cell,bottom+8,cell-4,44,"Rotate","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(ROTATE,idle and book.planes[book.layers[book.current_layer].plane].tile_count() > 0,False)
+        if space < 150:
+            h.text(2,left,bottom+8,space,22,String("X ",origin.x),14,color=paper)
+            h.text(3,left,bottom+30,space,22,String("Y ",origin.y),14,color=paper)
+        else:
+            h.text(2,left,bottom+8,space,44,String("X ",origin.x,"   Y ",origin.y),14,color=paper)
         h.button(CENTER,left+rail-2*cell,bottom+8,cell-4,44,"Center","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(CENTER,idle,False)
         h.button(RESET,left+rail-cell,bottom+8,cell,44,"Reset","",h.STYLE_TOOL,panel,paper,14)
