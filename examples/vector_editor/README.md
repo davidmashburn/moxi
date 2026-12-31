@@ -536,6 +536,13 @@ from the first stroke that changes pixels. A canceled or empty stroke
 leaves the offset unset. **Source** lets you pick another point.
 Tap **Clone** again to return to painting.
 
+Choose **Clone → Fixed** to stamp the same patch all along a stroke.
+The crosshair stays put. Drag **Brush spacing** toward 200% for separate
+copies. At zero, Ink places a stamp every tenth of the brush diameter,
+at least one pixel apart. Spacing is shared with the paintbrush. Overlapping
+copies build up opacity. **Fixed** clears the aligned offset. Choose
+**Exact** to follow the pointer again.
+
 Choose **Clone → Perspective** to copy a texture along a receding surface.
 Tap four corners of a rectangle as it appears in the picture, going
 around its edges in either direction. Tap a source on the active layer,

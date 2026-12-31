@@ -4488,7 +4488,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                 self.pixel.marquee.armed = pixels.NO_MARQUEE
                 self.status = "Moxi Ink"
                 return
-            if id == pixels.SPACING and self.pixel.panel and self.pixel.brush_mode():
+            if id == pixels.SPACING and self.pixel.panel and (self.pixel.brush_mode() or self.pixel.clone.fixed()):
                 self.pixel.space_dabs(x)
                 return
             if id == pixels.HARDNESS and self.pixel.panel and not self.pixel.bucket:
@@ -4514,12 +4514,13 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     self.status = "Moxi Ink"
                 return
             if self.pixel.clone.active:
-                if id == pixels.EXACT or id == pixels.HEAL or id == pixels.PERSPECTIVE or id == pixels.REDRAW:
+                if (id == pixels.EXACT or id == pixels.HEAL or id == pixels.FIXED
+                        or id == pixels.PERSPECTIVE or id == pixels.REDRAW):
                     self.pixel.clone.select(Int(id))
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
                     self.status = "Moxi Ink"
                     return
-                if id == pixels.SOURCE or id == pixels.ALIGNED:
+                if id == pixels.SOURCE or (id == pixels.ALIGNED and not self.pixel.clone.fixed()):
                     self.pixel.marquee.armed = pixels.NO_MARQUEE
                     if id == pixels.SOURCE:
                         self.pixel.clone.choosing = True

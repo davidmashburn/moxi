@@ -115,6 +115,7 @@ comptime CLEAR_GUIDE = STROKE_GUIDE+1
 comptime STROKE_SELECTION = CLEAR_GUIDE+1
 comptime PERSPECTIVE = 1260
 comptime REDRAW = PERSPECTIVE+1
+comptime FIXED = REDRAW+1
 comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
@@ -1056,6 +1057,9 @@ struct CloneTool(ImplicitlyCopyable):
         self.marker = PixelVertex(0,0)
         self.visible = False
 
+    def fixed(self) -> Bool:
+        return self.active and self.method == FIXED
+
     def laying_out(self) -> Bool:
         return self.method == PERSPECTIVE and not self.grid.surface
 
@@ -1064,12 +1068,17 @@ struct CloneTool(ImplicitlyCopyable):
             return String("Tap plane corner ",self.grid.count+1," of 4")
         if self.choosing:
             return String("Tap a heal source" if self.method == HEAL else "Tap a clone source")
+        if self.fixed():
+            return String("Clone · Fixed source")
         var label = String("Perspective" if self.method == PERSPECTIVE else "Heal" if self.method == HEAL else "Clone")
         return String(label," · Aligned" if self.aligned else " · Restart at source")
 
     def select(mut self, id: Int):
         if id == self.method:
             return
+        if id == FIXED:
+            self.aligned = False
+            self.registered = False
         if self.method == PERSPECTIVE or id == PERSPECTIVE:
             self.registered = False
             self.grid = CloneGrid()
@@ -1082,13 +1091,12 @@ struct CloneTool(ImplicitlyCopyable):
     def controls(self, left: Float32, y: Float32, idle: Bool, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32) -> Float32:
         var x = left
-        for id in [EXACT,HEAL,PERSPECTIVE,REDRAW]:
-            if id == REDRAW and self.method != PERSPECTIVE:
-                break
+        var last = REDRAW if self.method == PERSPECTIVE else FIXED
+        for id in [EXACT,HEAL,PERSPECTIVE,last]:
             var chosen = self.method == id
             var width = Float32(100 if id == PERSPECTIVE else 68 if id == REDRAW else 58)
             var label = String("Exact" if id == EXACT else "Heal" if id == HEAL else
-                               "Perspective" if id == PERSPECTIVE else "Redraw")
+                               "Perspective" if id == PERSPECTIVE else "Fixed" if id == FIXED else "Redraw")
             h.button(Int32(id),x,y,width,44,label^,"",h.STYLE_TOOL,
                      accent if chosen else panel,chrome if chosen else paper,14)
             h.control_state(Int32(id),idle,chosen)
@@ -1098,7 +1106,10 @@ struct CloneTool(ImplicitlyCopyable):
     def track(mut self, point: InkSample, stroke: PixelBrush, origin: PixelOrigin):
         var px = floor(point.x)+0.5
         var py = floor(point.y)+0.5
-        if stroke.projection:
+        if stroke.fixed():
+            self.visible = True
+            self.marker = PixelVertex(Float64(self.source_x)+0.5,Float64(self.source_y)+0.5)
+        elif stroke.projection:
             var ok,sx,sy = stroke.projection.value().map(px-Float64(origin.x),py-Float64(origin.y))
             self.visible = ok
             self.marker = PixelVertex(sx+Float64(origin.x),sy+Float64(origin.y))
@@ -1125,6 +1136,9 @@ struct CloneTool(ImplicitlyCopyable):
 
     def start(self, point: InkSample, diameter: Float64, opacity: Int, hardness: Int,
               origin: PixelOrigin) raises -> PixelBrush:
+        if self.fixed():
+            return PixelBrush.fixed_clone(diameter,UInt8(opacity),self.source_x-origin.x,
+                                          self.source_y-origin.y,hardness)
         var dx = self.dx if self.registered else self.source_x-Int(floor(point.x))
         var dy = self.dy if self.registered else self.source_y-Int(floor(point.y))
         var brush = PixelBrush.clone(diameter,UInt8(opacity),dx,dy,hardness)
@@ -1439,7 +1453,7 @@ struct PixelTools(Movable):
     def spacing_control(self, left: Float32, y: Float32, width: Float32, idle: Bool,
                         panel: UInt32, paper: UInt32, accent: UInt32):
         var label = String("Spacing ",self.spacing,"%") if self.spacing else String(
-            "Auto spacing" if self.mirror.air.active() or self.mirror.nib.active() else "Spacing off")
+            "Auto spacing" if self.clone.fixed() or self.mirror.air.active() or self.mirror.nib.active() else "Spacing off")
         h.text(7,left,y,104,44,label^,14,color=paper)
         h.slider(SPACING,left+104,y,width-104,44,"Brush spacing",Float32(self.spacing)/MAX_SPACING,accent,panel)
         h.control_state(SPACING,idle,False)
@@ -1564,6 +1578,10 @@ struct PixelTools(Movable):
                 else:
                     end -= 222
                     self.spacing_control(left+end+12,y,210,idle,panel,paper,accent)
+            elif self.clone.fixed():
+                var width = min(Float32(210),rail/2-6)
+                end -= width+12
+                self.spacing_control(left+end+12,y,width,idle,panel,paper,accent)
             if end >= start+186:
                 h.text(6,left+start,y,110,44,String("Hardness ",100 if pencil else self.hardness,"%"),14,color=paper)
                 start += 110
@@ -1642,7 +1660,7 @@ struct PixelTools(Movable):
             h.control_state(SOURCE,idle and not self.clone.laying_out(),picking)
             h.button(ALIGNED,left+78,bottom-44,76,44,"Aligned","",h.STYLE_TOOL,
                      accent if self.clone.aligned else panel,chrome if self.clone.aligned else paper,14)
-            h.control_state(ALIGNED,idle,self.clone.aligned)
+            h.control_state(ALIGNED,idle and not self.clone.fixed(),self.clone.aligned)
         else:
             var icon = icons.CANCEL if self.picking else icons.SAMPLE_COLOR
             h.button(SAMPLE,left,bottom-44,44,44,"Cancel" if self.picking else "Sample pixel",icon,
@@ -1820,7 +1838,9 @@ struct PixelTools(Movable):
         elif self.clone.active and not erase:
             var origin = book.layers[book.current_layer].origin
             self.stroke = self.clone.start(point,self.diameter,self.alpha,self.hardness,origin)
-            if self.clone.method == HEAL:
+            if self.clone.fixed():
+                self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing)
+            elif self.clone.method == HEAL:
                 self.heal = OwnedPointer(PixelHeal(self.diameter,UInt8(self.alpha),self.stroke.offset_x,
                                                    self.stroke.offset_y,self.hardness))
         else:
