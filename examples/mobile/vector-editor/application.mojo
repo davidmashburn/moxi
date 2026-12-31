@@ -2941,7 +2941,10 @@ struct App(h.HostedApp, docs.HostedDocuments):
         ref job = self.pixel.job.value()[]
         if not job.writer and job.curves.value().point(id,x,y,pen,begin,end,cancel):
             try:
-                job.preview_curves(self.studio,self.pixel.marquee.region)
+                if job.filters:
+                    job.filters.value().edit_curve(job.curves.value().spec)
+                else:
+                    job.preview_curves(self.studio,self.pixel.marquee.region)
             except error:
                 self.pixel.abort(self.studio)
                 self.status = String(error)
@@ -6156,8 +6159,9 @@ struct App(h.HostedApp, docs.HostedDocuments):
             elif action and not self.pixel.gradient.axis.dragging() and not self.pixel.job.value()[].moving_corner():
                 try:
                     if self.pixel.job.value()[].filters:
-                        ref filters = self.pixel.job.value()[].filters.value()
-                        if filters.bake:
+                        ref job = self.pixel.job.value()[]
+                        ref filters = job.filters.value()
+                        if filters.bake or (job.curves and job.curves.value().dragging):
                             return
                         if id == pixels.APPLY_ADJUST:
                             if filters.confirming:
@@ -6168,7 +6172,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
                                 self.pixel.job = None
                                 self.layer_epoch += 1
                         else:
-                            filters.change(self.studio,id,x)
+                            filters.change(self.studio,job.curves,id,x)
                         return
                     if self.pixel.job.value()[].gradient and gradients.SHAPE <= Int(id) <= gradients.SPREAD:
                         if not self.pixel.job.value()[].writer:

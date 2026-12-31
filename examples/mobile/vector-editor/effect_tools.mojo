@@ -2,6 +2,8 @@
 from moxi import app_host as h
 from moxi.pixel_effects import (LayerEffects, PixelEffect, MAX_EFFECTS, BRIGHTNESS,
                                 CONTRAST, NEGATIVE, EXPOSURE, TEMPERATURE, LEVELS, CURVES)
+from curve_tools import CurvePanel
+from moxi.pixel_curves import PixelCurves
 from moxi.pixel_levels import PixelLevels, RGB
 from moxi_vector.effect_input import EffectInput
 import level_tools
@@ -29,7 +31,7 @@ comptime AMOUNT = BACK+1
 comptime LOWER = AMOUNT+1
 comptime RAISE = LOWER+1
 comptime PICK = RAISE+1
-comptime CHOICES = 6
+comptime CHOICES = 7
 comptime BAKE = PICK+CHOICES
 
 
@@ -40,6 +42,8 @@ def _name(kind: Int) -> String:
 
 
 def _preset(i: Int) -> PixelEffect:
+    if i == 6:
+        return PixelEffect(PixelCurves())
     if i == 5:
         return PixelEffect(PixelLevels())
     if i == 4:
@@ -118,7 +122,15 @@ struct EffectPanel(Movable):
             book.set_effects(self.layer,self.draft,self.revision)
             journal.write(record^)
 
-    def change(mut self, book: Studio, id: Int32, x: Float32) raises:
+    def edit_curve(mut self, spec: PixelCurves) raises:
+        var stack = self.draft.recipe()
+        var item = stack.get(self.index)
+        if not self.editing or item.kind != CURVES:
+            raise Error("Select a curve before editing points")
+        stack.replace(self.index,PixelEffect(spec,enabled=item.enabled))
+        self.draft = LayerEffects(stack)
+
+    def change(mut self, book: Studio, mut curves: Optional[CurvePanel], id: Int32, x: Float32) raises:
         if self.bake:
             return
         if self.confirming:
@@ -130,6 +142,11 @@ struct EffectPanel(Movable):
             return
         if id == REVERT or id == BACK:
             self.input = None
+            curves = None
+        elif curves:
+            if curves.value().change(id,x):
+                self.edit_curve(curves.value().spec)
+            return
         if id == REVERT:
             self.draft = self.initial
             self.index = max(0,len(self.draft)-1)
@@ -198,10 +215,13 @@ struct EffectPanel(Movable):
             elif id == REMOVE:
                 stack.remove(self.index)
                 self.index = max(0,min(self.index,len(stack)-1))
-            elif id == EDIT and item.kind != CURVES:
-                if item.kind == LEVELS:
+            elif id == EDIT:
+                if item.kind == LEVELS or item.kind == CURVES:
                     self.input = EffectInput(book,stack,self.index)
                     self.level_channel = RGB
+                    if item.kind == CURVES:
+                        curves = CurvePanel()
+                        curves.value().spec = item.curves()
                 self.source_kelvin = False
                 self.editing = True
             else:
@@ -220,7 +240,7 @@ struct EffectPanel(Movable):
             return "Add effect · Whole layer"
         return String("Layer effects · ",len(self.draft),"/",MAX_EFFECTS)
 
-    def controls(self, left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
+    def controls(self, mut curves: Optional[CurvePanel], left: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32):
         var top = bottom-Float32(194 if self.picking else 144)
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
@@ -249,7 +269,12 @@ struct EffectPanel(Movable):
             except:
                 assert False, "Missing selected effect"
         if self.editing:
-            if item.kind == LEVELS:
+            if curves:
+                top = bottom-Float32(244 if rail >= 460 else 344)
+                h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+                curves.value().controls(self.input.value().histogram,True,left,bottom,rail,
+                                        chrome,panel,paper,accent)
+            elif item.kind == LEVELS:
                 top = bottom-Float32(294 if rail >= 490 else 394)
                 h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
                 level_tools.controls(item.levels(),self.level_channel,self.input.value().histogram,
@@ -274,7 +299,7 @@ struct EffectPanel(Movable):
             h.text(4,left+4,top,rail-84,44,String(_name(item.kind),"" if item.enabled else " · Hidden"),
                    14,weight=h.WEIGHT_BOLD,color=paper)
             h.button(BACK,left+rail-76,top,76,44,"Done","",h.STYLE_TOOL,panel,paper,14)
-            h.control_state(BACK,True,False)
+            h.control_state(BACK,not curves or not curves.value().dragging,False)
             return
         var title = String("No effects")
         if count:
@@ -308,6 +333,6 @@ struct EffectPanel(Movable):
                  accent if self.original else panel,chrome if self.original else paper,14)
         h.control_state(ORIGINAL,count > 0,self.original)
         h.button(EDIT,left+2*cell,top+100,cell-4,44,"Edit","",h.STYLE_TOOL,panel,paper,14)
-        h.control_state(EDIT,count > 0 and item.kind != CURVES,False)
+        h.control_state(EDIT,count > 0,False)
         h.button(BAKE,left+3*cell,top+100,cell-4,44,"Bake","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(BAKE,self.can_bake(),False)

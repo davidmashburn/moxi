@@ -241,6 +241,7 @@ struct PixelJob(Movable):
     var effect: Optional[adjust.PixelAdjustment]
     var original_temperature: Bool
     var level_channel: Int
+    # The same graph can drive a pixel adjustment or a layer effect.
     var curves: Optional[CurvePanel]
     var ready: Bool
     var writer: Optional[pixel_wire.PatchWriter]
@@ -691,7 +692,7 @@ struct PixelJob(Movable):
     def controls(mut self, tool: gradients.GradientTool, left: Float32, bottom: Float32, rail: Float32, locked: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.filters:
-            self.filters.value().controls(left,bottom,rail,chrome,panel,paper,accent)
+            self.filters.value().controls(self.curves,left,bottom,rail,chrome,panel,paper,accent)
         elif self.trace:
             self.trace.value().controls(left,bottom,rail,chrome,panel,paper,accent)
         elif self.edges:

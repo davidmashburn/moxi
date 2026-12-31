@@ -446,6 +446,12 @@ It counts the whole layer by pixel opacity, even outside the selection
 or behind the layer mask. You can move the sliders while Ink reads the
 layer. **Stretch** and **Auto** use the finished histogram.
 
+For a targeted change, add **Curves**, choose **Edit**, and tap the
+graph to add a point. Drag it to change the tone and lift to preview.
+The histogram shows the input to that effect. Switch between **RGB**
+and the three color channels to edit each curve independently. Turn
+**Smooth** off to connect points with straight lines.
+
 Use **Done** to return to the stack. **Earlier** and **Later** change
 the order, **Hide** bypasses one effect, and **Original** previews
 the source. **Apply** keeps the settings in the editable drawing. To
