@@ -36,6 +36,7 @@ comptime COPY_AREA = UInt8(93)
 comptime TRANSFORM = UInt8(94)
 comptime TRANSFORM_BYTES = 4
 comptime COORD_BYTES = 3
+comptime BOUNDARY_BYTES = TRANSFORM_BYTES+4*COORD_BYTES
 comptime WARP_BYTES = TRANSFORM_BYTES+8*COORD_BYTES
 comptime SHEAR_BYTES = TRANSFORM_BYTES+3
 comptime SHEAR_BIAS = 1 << 20
@@ -260,6 +261,18 @@ def _corner(data: List[UInt8], index: Int) raises -> WarpPoint:
 
 
 def transform(layer: Int, turn: turns.PixelTransform) raises -> List[UInt8]:
+    if turn.kind == turns.BOUNDARY:
+        # Source-relative offsets use a bias. Sizes remain unsigned so a
+        # dimension is never inferred from a possibly clipped endpoint.
+        comptime assert MAX_SIDE*2 < 1 << (8*COORD_BYTES)
+        if not 0 < layer < MAX_LAYERS or not PixelOrigin(turn.dx,turn.dy).valid():
+            raise Error("Invalid layer bounds record")
+        var bounds: List[UInt8] = [TRANSFORM,SRGB8_V1,UInt8(layer),UInt8(turn.kind)]
+        _put(bounds,UInt64(turn.dx+MAX_SIDE),COORD_BYTES)
+        _put(bounds,UInt64(turn.dy+MAX_SIDE),COORD_BYTES)
+        _put(bounds,UInt64(turn.result.width),COORD_BYTES)
+        _put(bounds,UInt64(turn.result.height),COORD_BYTES)
+        return bounds^
     if turns.is_warp(turn.kind):
         comptime assert CORNER_LIMIT*2 < 1 << (8*COORD_BYTES)
         if not 0 < layer < MAX_LAYERS or not turn.warp:
@@ -370,11 +383,21 @@ struct LayerReader(Movable):
             var rotating = kind == turns.ROTATE or kind == turns.ROTATE_NEAREST
             var shearing = turns.is_shear(kind)
             var warping = turns.is_warp(kind)
-            var size = (WARP_BYTES if warping else SHEAR_BYTES if shearing else ROTATE_BYTES if rotating
+            var size = (BOUNDARY_BYTES if kind == turns.BOUNDARY else WARP_BYTES if warping
+                        else SHEAR_BYTES if shearing else ROTATE_BYTES if rotating
                         else SCALE_BYTES if scaling else CROP_BYTES if kind == turns.CROP else TRANSFORM_BYTES)
             if len(data) != size:
                 raise Error("Invalid pixel transform size")
             var box = TileBounds(0,0,0,0)
+            if kind == turns.BOUNDARY:
+                var x = Int(_unsigned(data,TRANSFORM_BYTES,COORD_BYTES))-MAX_SIDE
+                var y = Int(_unsigned(data,TRANSFORM_BYTES+COORD_BYTES,COORD_BYTES))-MAX_SIDE
+                var w = Int(_unsigned(data,TRANSFORM_BYTES+2*COORD_BYTES,COORD_BYTES))
+                var h = Int(_unsigned(data,TRANSFORM_BYTES+3*COORD_BYTES,COORD_BYTES))
+                var origin = book.layers[layer].origin
+                if not PixelOrigin(origin.x+x,origin.y+y).valid():
+                    raise Error("New layer bounds lie too far from the page")
+                box = TileBounds(x,y,x+w,y+h)
             if kind == turns.CROP:
                 box = TileBounds(Int(_unsigned(data,4,4)),Int(_unsigned(data,8,4)),
                                  Int(_unsigned(data,12,4)),Int(_unsigned(data,16,4)))
