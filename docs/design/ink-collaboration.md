@@ -2,6 +2,27 @@
 
 Proposed December 31, 2026. Start with the [Ink drawing workspace](ink-drawing-parity.md), the [shared input model](multi-input-and-collaboration.md) and the [scratchpad trial](collaborative-scratchpad.md). The experiment starts from [Moxi main at e1421f73](https://github.com/davidmashburn/moxi/tree/e1421f73) and [ymo at 6e3be012](https://github.com/davidmashburn/ymo/tree/6e3be012). It needs no uncommitted editor work.
 
+## Recommendation
+
+**Give artists a shared drawing and a private place to try changes.**
+Moxi Ink renders the drawing and owns the editing controls. The capability
+bus decides which colors a helper may read and which proposed change the
+artist may accept. A CRDT merges accepted edits between trusted replicas.
+Keep the review, its preview and its pinned alternatives local. An artist
+can accept a color while sharing is paused and decide later what to send.
+
+Start with two fills in a fixed drawing. Let an artist see a replaced
+paint and reapply it. Make the cost of Share visible. The current update
+can disclose old colors, including ones the artist undid. Offer a fresh
+edition for sharing only the current colors and an editable SVG for
+leaving the collaboration altogether.
+
+The working proof is under `experiments/ink_collab` on
+`feat/ink-collaboration`. Start with `live.md` for two native windows
+on one Mac or `README.md` for a single window with both drawings.
+The assistant is a script. The peer is another local process. The
+experiments use no service or live model and leave the shipping app alone.
+
 ## The drawing session
 
 Open the same moth on two devices. While offline, one artist paints the upper left wing teal and the other paints the upper right wing violet. Each sees their own change immediately. After reconnecting, both see both edits. A scripted assistant can offer coral for one wing. Show the artist what the assistant saw and which fill would change. An edit to the other wing should leave this offer usable. A change to the proposed wing should require a fresh look, even if the color has returned to its original value.
@@ -369,3 +390,54 @@ the full two-process crash and racing-writer suites. Preserve private
 save before public send, readback and verification after commit. Measure
 a receiver that saves every edit and an interrupted restart. A faster
 append alone leaves unbounded storage and frame growth unresolved.
+
+## Who can publish an approved edit?
+
+**The artist authorizes three separate actions.** Let a helper read
+specific colors, apply one reviewed edit locally, and share work with
+a peer. None grants the next. The drawing is the authority on what
+survived a save. A helper cannot use a successful proposal as a receipt
+for a durable edit.
+
+### What the recovery log tells us
+
+In `68aeb44a`, the iOS recovery log ran under Foundation on macOS.
+While the worker had finished and the main thread still owed a completion,
+all five cases reported Saving. After completion the same Ready state
+covered three quite different histories.
+
+| Event | Live status | Acknowledged / file bytes | Replayed after the base drawing |
+| --- | --- | ---: | --- |
+| Approved teal | Ready | 218 / 218 | Teal |
+| Undo while saving teal | Ready | 243 / 243 | Teal, then Undo |
+| Busy queue refused teal | Ready | 184 / 184 | Nothing |
+| Disk filled during the record | No space | 184 / 205 | Nothing, read only |
+| Final sync failed | Failed | 184 / 218 | Teal, Ready on reopen |
+
+The final case used an injected sync error followed by a normal reopen.
+The OS could still read the written bytes. This cannot predict what would
+survive power loss. Retrying an ambiguous write blindly risks doing it
+twice. Triggering publication from Ready alone can send a refused or
+undone edit.
+
+### What to keep private after a crash
+
+For the interactive trial, reopen paused. Show the drawing as recovered
+and let the artist make a new sharing decision. Keep the existing room's
+history disclosure visible. Recovering an approved color does not restore
+the earlier consent to send it.
+
+A durable automatic sender would promise something different. The
+[transactional outbox pattern](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)
+records the change and its delivery intent together. A retrying relay
+needs a stable identifier and a receiver that ignores duplicates.
+[SQLite's attached database rules](https://www.sqlite.org/lang_attach.html)
+only give cross-file atomicity under specific conditions. Ink's native
+drawing log is a separate format. Committing a SQLite outbox alongside it
+would leave a crash between the two writes.
+
+If artists need unattended delivery, test one authoritative record
+containing the accepted edit and its exact publication intent. Derive
+the outbound update from that record, bind it to one room and support
+a visible pending state. Decide how Pause affects queued deliveries
+before building retries. The current experiments give no such guarantee.
