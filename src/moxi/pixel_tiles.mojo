@@ -97,26 +97,30 @@ def _components[pack: Bool, count: Int, masked: Bool = False](
     var fixed = UInt32(0)
     comptime if masked and not pack:
         fixed = _sample(other,_COMPONENT_BYTES)
-    for i in range(0,TILE_BYTES,16):
-        var words = bitcast[DType.uint32,4](source.unsafe_ptr().unsafe_load[width=16](i))
+    # Keep the four-pixel mask path. For color planes, read adjacent
+    # channel differences together, then rebuild complete RGBA groups.
+    comptime lanes = 4 if masked else 8
+    comptime assert TILE_BYTES % (4*lanes) == 0
+    for i in range(0,TILE_BYTES,4*lanes):
+        var words = bitcast[DType.uint32,lanes](source.unsafe_ptr().unsafe_load[width=4*lanes](i))
         var index = 1+i//4
         comptime if pack:
-            var next = bitcast[DType.uint32,4](other.unsafe_ptr().unsafe_load[width=16](i))
+            var next = bitcast[DType.uint32,lanes](other.unsafe_ptr().unsafe_load[width=4*lanes](i))
             var diff = words ^ next
             comptime for k in range(count):
                 var values = ((diff >> shifts[k]) & 255).cast[DType.uint8]()
-                dest.unsafe_ptr().unsafe_store[width=4](index+k*_COMPONENT_BYTES,values)
+                dest.unsafe_ptr().unsafe_store[width=lanes](index+k*_COMPONENT_BYTES,values)
         else:
             var result = words
             comptime for k in range(count):
-                var values = other.unsafe_ptr().unsafe_load[width=4](index+k*_COMPONENT_BYTES)
+                var values = other.unsafe_ptr().unsafe_load[width=lanes](index+k*_COMPONENT_BYTES)
                 result ^= values.cast[DType.uint32]() << shifts[k]
             comptime if masked:
                 # Each mask byte covers two consecutive groups of four.
                 var bits = UInt32(other[_MASK_START+i//32]) >> UInt32((i//4)%8)
-                var active = (SIMD[DType.uint32,4](1,2,4,8) & bits).ne(0)
-                result ^= active.select(SIMD[DType.uint32,4](fixed),0)
-            dest.unsafe_ptr().unsafe_store[width=16](i,bitcast[DType.uint8,16](result))
+                var active = (SIMD[DType.uint32,lanes](1,2,4,8) & bits).ne(0)
+                result ^= active.select(SIMD[DType.uint32,lanes](fixed),0)
+            dest.unsafe_ptr().unsafe_store[width=4*lanes](i,bitcast[DType.uint8,4*lanes](result))
 
 
 def _channel_count(components: UInt32) -> Int:
