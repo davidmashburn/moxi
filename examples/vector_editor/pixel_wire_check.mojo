@@ -966,6 +966,8 @@ def check_compact_replay() raises:
         for tile in range(3):
             var x = tile*64
             book.planes[0].put(x,63,UInt32((j+1)*256+tile))
+            if tile < 2:
+                book.planes[0].put(x+63,63,UInt32(j+1) << 24)
             # Replay never sees this restored row.
             book.planes[0].put(x,62,1)
             book.planes[0].put(x,62,0)
@@ -973,13 +975,14 @@ def check_compact_replay() raises:
         assert book.commit_pixels()
         pixel_wire.decode(restored,data^)
         var edits = 6 if j == 100 else j
-        assert book.pixel_bytes() == 3*(TILE_BYTES+edits*7)
+        assert book.pixel_bytes() == 3*TILE_BYTES+5*edits*7
         assert restored.pixel_bytes() == book.pixel_bytes()
         for tile in range(3):
             assert restored.planes[0].sample(tile*64,63) == UInt32((j+1)*256+tile)
     assert not book.can_redo() and not restored.can_redo()
     book.undo()
     restored.undo()
+    assert book.planes[0].sample(127,63) == 6<<24 and restored.planes[0].sample(127,63) == 6<<24
     assert book.planes[0].sample(0,63) == 6*256 and restored.planes[0].sample(0,63) == 6*256
 
 

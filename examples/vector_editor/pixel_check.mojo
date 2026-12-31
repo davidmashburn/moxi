@@ -582,14 +582,14 @@ def check_compact_history() raises:
     assert latest.sample(63,63) == 2048 and original.sample(63,63) == 0x01020300
     for _ in range(2048):
         assert plane.undo()
-    # Span both ends of one row. Discard the restored row and old redo.
+    # Keep only the two changed endpoints. Discard the restored row and old redo.
     plane.begin()
     plane.put(0,63,0x01000000)
     plane.put(63,63,0xCC000000)
     plane.put(1,1,1)
     plane.put(1,1,0)
     assert plane.commit() and not plane.can_redo()
-    assert plane.payload_bytes() == TILE_BYTES+259
+    assert plane.payload_bytes() == TILE_BYTES+14
     assert plane.undo() and plane.sample(0,63) == 0 and plane.sample(63,63) == 0x01020300
     assert plane.redo() and plane.sample(0,63) == 0x01000000 and plane.sample(63,63) == 0xCC000000
     # Dense edits keep a whole version, including on redo.
@@ -597,7 +597,7 @@ def check_compact_history() raises:
     for y in range(16):
         for x in range(64):
             plane.put(x,y,0xFFFFFFFF)
-    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES+259
+    assert plane.commit() and plane.payload_bytes() == 2*TILE_BYTES+14
     assert plane.undo() and plane.sample(63,15) == 0
     assert plane.redo() and plane.sample(63,15) == 0xFFFFFFFF
     assert plane.undo()
@@ -613,8 +613,49 @@ def check_compact_history() raises:
     plane.begin()
     plane.put(0,63,0)
     plane.put(63,63,0)
-    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+259
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+14
     assert not plane.tile_count() and plane.undo() and plane.sample(63,63) == 0xCC000000
+
+
+def check_split_history() raises:
+    var plane = PixelPlane(64,64,2*TILE_BYTES+224)
+    plane.begin()
+    plane.put(17,17,0x01020300)
+    assert plane.commit()
+    var source = plane.duplicate(TILE_BYTES)
+    plane.begin()
+    for y in range(16):
+        plane.put(0,y,0xFF)
+        plane.put(63,y,0x01000000)
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+224
+    var rails = plane.duplicate(TILE_BYTES)
+    # A third edit fits exactly, including its preview. Exercise all SIMD
+    # lanes and channels, adjacent spans across block edges and single holes.
+    plane.begin()
+    var size = 0
+    for y in range(16,24):
+        size += 9  # row tag and bitmap
+        for x in range(64):
+            if (x+y)%5 != 0:
+                plane.put(x,y,UInt32(1) << UInt32(8*(y%4)))
+                size += 4
+    assert plane.commit() and plane.payload_bytes() == TILE_BYTES+224+size
+    var painted = plane.duplicate(TILE_BYTES)
+    for _ in range(2):
+        assert plane.undo()
+        for y in range(24):
+            for x in range(64):
+                assert plane.sample(x,y) == rails.sample(x,y)
+        assert plane.undo()
+        for y in range(24):
+            for x in range(64):
+                assert plane.sample(x,y) == source.sample(x,y)
+        assert plane.redo() and plane.redo()
+        for y in range(24):
+            for x in range(64):
+                assert plane.sample(x,y) == painted.sample(x,y)
+    assert rails.sample(0,0) == 255 and source.sample(0,0) == 0
+    assert rails.sample(17,17) == 0x01020300 and painted.sample(17,17) == 256
 
 
 def check_history_cutoffs() raises:
@@ -637,8 +678,8 @@ def check_history_cutoffs() raises:
         assert plane.commit()
         plane.begin()
         for y in range(16):
-            plane.put(0,y,1)
-            plane.put(last-1 if y == 15 else 63,y,1)
+            for x in range(last if y == 15 else 64):
+                plane.put(x,y,1)
         assert plane.commit()
         var version = 4096 if last == 52 else TILE_BYTES
         assert plane.payload_bytes() == TILE_BYTES+version
@@ -670,6 +711,7 @@ def measure() raises:
 
 
 def main() raises:
+    check_split_history()
     check_history_cutoffs()
     check_compact_history()
     check_trim()

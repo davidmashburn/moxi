@@ -8,7 +8,8 @@ from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
 from std.utils import StaticTuple
-from std.memory import ArcPointer
+from std.memory import ArcPointer, bitcast
+from std.bit import count_trailing_zeros, pop_count
 from std.collections import Dict, List
 
 
@@ -73,53 +74,95 @@ def _xor(mut dest: List[UInt8], offset: Int, left: Span[UInt8, _], right: Span[U
         i += 1
 
 
+# The high bit of the in-memory row number identifies a bitmap instead
+# of a span. At four runs, nine header bytes beat four three-byte headers.
+comptime _BITMAP = 128
+comptime _BITMAP_HEADER = 9
+
+
+def _scatter[pack: Bool](mut dest: List[UInt8], source: List[UInt8], other: List[UInt8],
+                         base: Int, var p: Int, var mask: UInt64) -> Int:
+    # A set bit names one four-byte pixel in this row. The packed side
+    # has exactly one four-byte slot per set bit, in increasing x order.
+    assert 0 <= base <= len(source)-TILE_SIDE*4
+    comptime if pack:
+        assert len(source) == len(other) and 0 <= p <= len(dest)-4*Int(pop_count(mask))
+    else:
+        assert len(source) == len(dest) and 0 <= p <= len(other)-4*Int(pop_count(mask))
+    while mask:
+        var pos = base+4*Int(count_trailing_zeros(mask))
+        mask &= mask-1
+        var left = source.unsafe_ptr().unsafe_load[width=4](pos)
+        var right = other.unsafe_ptr().unsafe_load[width=4](pos if pack else p)
+        dest.unsafe_ptr().unsafe_store[width=4](p if pack else pos,left ^ right)
+        p += 4
+    return p
+
+
+def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> UInt64:
+    """One bit per RGBA pixel, including invisible colors."""
+    comptime assert TILE_SIDE == 64
+    assert len(old) == TILE_BYTES and len(new) == TILE_BYTES and 0 <= base <= TILE_BYTES-256
+    var weights = SIMD[DType.uint32,4](1,2,4,8)
+    var bits = SIMD[DType.uint32,4](0)
+    # Each lane collects one pixel out of every four. Only compare whole
+    # pixels for equality, so host byte order does not affect the mask.
+    var low = UInt64(0)
+    comptime for j in range(16):
+        var pos = base+j*16
+        var diff = old.unsafe_ptr().unsafe_load[width=16](pos) ^ new.unsafe_ptr().unsafe_load[width=16](pos)
+        var changed = bitcast[DType.uint32,4](diff).ne(0).cast[DType.uint32]()
+        bits |= changed*(weights << UInt32(4*(j%8)))
+        comptime if j == 7:
+            low = UInt64(bits.reduce_add())
+            bits = SIMD[DType.uint32,4](0)
+    return low | (UInt64(bits.reduce_add()) << 32)
+
+
 def _difference(old: List[UInt8], new: List[UInt8], rows: UInt64) -> List[UInt8]:
-    """One XOR span per changed row. Empty means keep the full version."""
-    var first = StaticTuple[UInt8,TILE_SIDE](0)
-    var end = StaticTuple[UInt8,TILE_SIDE](0)
+    """Pack changed pixels only. Empty means keep the full version."""
+    var masks = StaticTuple[UInt64,TILE_SIDE](0)
     var size = 0
-    for row in range(TILE_SIDE):
-        if not ((rows >> UInt64(row)) & 1):
-            continue
-        var base = row*TILE_SIDE*4
-        # Skip equal 16-pixel blocks before finding exact endpoints.
-        var x = 0
-        while x+16 <= TILE_SIDE:
-            var pos = base+x*4
-            if old[pos:pos+64] != new[pos:pos+64]:
-                break
-            x += 16
-        while x < TILE_SIDE and _sample(old,base+x*4) == _sample(new,base+x*4):
-            x += 1
-        if x == TILE_SIDE:
-            continue
-        var right = TILE_SIDE
-        while right-x > 16:
-            var pos = base+right*4
-            if old[pos-64:pos] != new[pos-64:pos]:
-                break
-            right -= 16
-        while right > x+1 and _sample(old,base+right*4-4) == _sample(new,base+right*4-4):
-            right -= 1
-        size += 3+(right-x)*4
+    var pending = rows
+    while pending:
+        var row = Int(count_trailing_zeros(pending))
+        pending &= pending-1
+        var mask = _changed_pixels(old,new,row*TILE_SIDE*4)
+        masks[row] = mask
+        # A header costs three bytes. Even a one-pixel gap costs four.
+        var starts = mask & ~(mask << 1)
+        size += min(_BITMAP_HEADER,3*Int(pop_count(starts)))+4*Int(pop_count(mask))
         if size > _DELTA_LIMIT:
             return List[UInt8]()
-        first[row] = UInt8(x)
-        end[row] = UInt8(right)
     var data = List[UInt8](length=size,fill=0)
     var p = 0
-    for row in range(TILE_SIDE):
-        if not end[row]:
+    pending = rows
+    while pending:
+        var row = Int(count_trailing_zeros(pending))
+        pending &= pending-1
+        var mask = masks[row]
+        var starts = mask & ~(mask << 1)
+        if 3*Int(pop_count(starts)) > _BITMAP_HEADER:
+            data[p] = UInt8(row | _BITMAP)
+            _store(data,p+1,UInt32(mask >> 32))
+            _store(data,p+5,UInt32(mask & 0xFFFFFFFF))
+            p = _scatter[True](data,old,new,row*TILE_SIDE*4,p+_BITMAP_HEADER,mask)
             continue
-        data[p] = UInt8(row)
-        data[p+1] = first[row]
-        data[p+2] = end[row]
-        p += 3
-        var base = row*TILE_SIDE*4
-        var start = base+4*Int(first[row])
-        var stop = base+4*Int(end[row])
-        _xor(data,p,old[start:stop],new[start:stop])
-        p += stop-start
+        var ends = mask & ~(mask >> 1)
+        while ends:
+            var first = Int(count_trailing_zeros(starts))
+            var end = 1+Int(count_trailing_zeros(ends))
+            ends &= ends-1
+            starts &= starts-1
+            data[p] = UInt8(row)
+            data[p+1] = UInt8(first)
+            data[p+2] = UInt8(end)
+            p += 3
+            var start = (row*TILE_SIDE+first)*4
+            var stop = (row*TILE_SIDE+end)*4
+            _xor(data,p,old[start:stop],new[start:stop])
+            p += stop-start
+    assert p == size
     return data^
 
 
@@ -128,7 +171,12 @@ def _toggle(source: List[UInt8], delta: List[UInt8]) -> _Tile:
     var result = source.copy()
     var p = 0
     while p < len(delta):
-        var base = Int(delta[p])*TILE_SIDE*4
+        var tag = Int(delta[p])
+        var base = (tag & ~_BITMAP)*TILE_SIDE*4
+        if tag & _BITMAP:
+            var mask = (UInt64(_sample(delta,p+1)) << 32) | UInt64(_sample(delta,p+5))
+            p = _scatter[False](result,source,delta,base,p+_BITMAP_HEADER,mask)
+            continue
         var first = base+4*Int(delta[p+1])
         var end = base+4*Int(delta[p+2])
         p += 3
