@@ -291,3 +291,81 @@ SVG metadata or withdraw information from earlier recipients.
 4. Before a longer trial, measure idle mailbox reads and save latency as
    journals grow. Keep the 64 KiB frame limit explicit and make recovery
    from a full room possible without discarding the artist’s local work.
+
+## What a click authorizes
+
+The four questions above now have local trials on
+`feat/ink-collaboration`. The next decision is which operation becomes
+the authoritative Ink edit when approval, saving and publication can
+succeed independently.
+
+### Palette review
+
+**Separate reading a drawing, proposing a color and painting it.**
+In `5146e8a1` the trusted UI authorizes one local palette read before
+either helper sees any RGB. Suggest reads the left wing. Pair reads
+both. Refresh repeats the prior scope. Trying a pin needs only the saved
+color. Each result needs its own approval. A disabled read, proposal or
+acceptance can be retried without losing an existing review.
+
+An earlier delayed callback could approve a replacement. The artist
+had been looking at a right-wing suggestion, recalled a teal left-wing
+pin and then the old Accept painted the left wing. In `4e87f79d` the
+host keeps the job handle and the displayed editor request together.
+It also notices a review that appeared and was dismissed while a job
+was in flight. Tests cover expiry, cancellation, duplicate replies and
+equal-color replacements. This is a trusted in-process script. A separate
+worker would need its own isolation and a policy for data already released.
+
+**Keep one key per independently editable fill.** In `fa114425` storing
+both wings as one value lost a concurrent left paint when the other
+artist changed only the right. Independent keys preserved both.
+A grouped local action still cannot promise a coordinated palette after
+merge. A applied coral and violet. B saw both and painted the right wing
+teal. After both undid their own changes the drawing could still be
+gold and violet. B's Undo had created a new violet item that A could
+not undo. Pair in the current UI reads two colors and changes only one.
+See `palette-transactions.md` for the sixteen traces.
+
+### Input and publication
+
+- In `efa15b62` the picker selected the opposite wing zero times in
+  392,189 pixel-center checks. All 1,486 differences were between one
+  wing and no hit near a boundary. Clicks in `09c8ef90` ignore occluded
+  fills and require press and release on the same exposed wing.
+- In `912fc1f8` a second click on Pause after a redraw could restart
+  sharing. A headless reproduction advanced the outbox from 1 to 2 and
+  the peer received the next paint at 3. In `c0f9b0fa` Share (C), Pause
+  (U) and Receive (G) each have a stable position and command. In the
+  native two-window replay the outbox stayed at 3 through repeated Pause,
+  a paint and Receive. Explicit Share advanced it to 4.
+- An oversized update now leaves the drawing editable and pauses sharing
+  (`912fc1f8`). A 65,527-byte update occupied 65,554 bytes with its
+  routing header. The private save survived, the original peer saw the
+  previous colors, and a new edition delivered the current colors in a
+  93-byte frame. The replay also checked another paint, Undo and retry.
+  Offer an edition explicitly because it changes history and membership.
+
+### Longer sessions
+
+The idle poll is a low priority. In `9a22a027`, after 512 publications
+the median poll following a 150 ms sleep took 0.64–0.74 ms. Catching up
+from 256 took 3.08–3.35 ms in a reader with little private history. The
+last twelve paint commands took 39–49 ms at the median before rendering.
+The two sender databases held 4.21 MiB together. Each edit saves two
+growing snapshots and verifies each journal repeatedly.
+
+A disposable ymo variant compared the expected workspace and prefix
+during the existing locked append scan. It saved a redundant history
+scan per journal. In two runs at 512, medians were 21–23 ms compared
+with 34–35 ms for equivalent optimized C builds. Load fell during the
+comparison. Treat the direction as promising and the magnitude as
+uncertain. The variant rejected a divergent prior history at the same
+head, stale base, wrong workspace and damaged earlier row. It passed
+C-level exits around commit. No ymo change was retained or shipped.
+
+Keep the current checks until a supported conditional append can pass
+the full two-process crash and racing-writer suites. Preserve private
+save before public send, readback and verification after commit. Measure
+a receiver that saves every edit and an interrupted restart. A faster
+append alone leaves unbounded storage and frame growth unresolved.
