@@ -77,6 +77,24 @@ separate strokes line up even when you zoom or move the layer. Mirrored
 tips sample the same pattern at their own positions. The pencil, eraser
 and mask brush share the texture. Choose **Solid** to turn it off.
 
+For your own texture, make a plain **Rectangle** selection up to
+256 × 256 pixels inside a pixel layer. In **Stroke → Texture**, choose
+**Capture**. The sample comes from the original pixels, before the
+layer mask, effects and opacity. Return with **Done**, then **Deselect**
+to paint outside the rectangle. You can switch layers or ink colors.
+
+* **Alpha** repeats the sample's opacity. An opaque shape carries the
+  current ink and a transparent gap leaves the canvas untouched at full
+  depth.
+* **Darkness** also uses brightness. At full depth, opaque black carries
+  all the ink, gray carries less and white leaves a gap.
+
+The sample stays fixed when you change the source. Capture a new sample
+to replace it. Brush and Fill keep separate samples. You can use a
+captured texture while painting a mask, then return to a pixel layer to
+capture another. Reloading restores the painted pixels and clears the
+temporary sample.
+
 Open **Pixel brush → Stroke** and raise **Steady** to smooth out small
 wobbles. The tip trails your pointer by up to 32 screen points at any
 zoom. Lift to finish at the pointer. Spaced brushes still leave their

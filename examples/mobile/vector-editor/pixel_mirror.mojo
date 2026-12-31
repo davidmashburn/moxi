@@ -105,7 +105,7 @@ struct PixelMirror(ImplicitlyCopyable):
                  accent if active else panel,chrome if active else paper,14)
         h.control_state(OPEN,idle,active)
 
-    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, compact: Bool,
+    def controls(self, left: Float32, bottom: Float32, rail: Float32, idle: Bool, compact: Bool, can_capture: Bool,
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         if self.nib.expanded:
             self.nib.controls(left,bottom,rail,Int32(DONE),idle,chrome,panel,paper,accent)
@@ -114,7 +114,7 @@ struct PixelMirror(ImplicitlyCopyable):
             self.air.controls(left,bottom,rail,Int32(DONE),idle,chrome,panel,paper,accent)
             return
         if self.pattern.expanded:
-            self.pattern.controls(left,bottom,rail,Int32(DONE),idle,chrome,panel,paper,accent)
+            self.pattern.controls(left,bottom,rail,Int32(DONE),idle,can_capture,chrome,panel,paper,accent)
             return
         var row = bottom-194
         var top = row-50 if compact else row

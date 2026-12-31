@@ -19,6 +19,13 @@ comptime REVERSE = FADE+1
 comptime SPREAD = REVERSE+1
 
 
+def capture_pattern(book: Studio, region: PixelMarquee) raises -> PixelPattern:
+    """Take a frozen sample in layer coordinates for a fill or brush."""
+    ref layer = book.layers[book.current_layer]
+    var local = region.local(layer.origin.x,layer.origin.y)
+    return PixelPattern(book.planes[layer.plane],local)
+
+
 struct GradientTool(ImplicitlyCopyable):
     var kind: Int
     var tile: PixelPattern
@@ -40,10 +47,7 @@ struct GradientTool(ImplicitlyCopyable):
         self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
 
     def capture(mut self, book: Studio, region: PixelMarquee) raises:
-        ref layer = book.layers[book.current_layer]
-        var local = region.local(layer.origin.x,layer.origin.y)
-        var fresh = PixelPattern(book.planes[layer.plane],local)
-        self.tile = fresh
+        self.tile = capture_pattern(book,region)
         self.kind = PATTERN
 
     def pattern(self) -> PixelPattern:

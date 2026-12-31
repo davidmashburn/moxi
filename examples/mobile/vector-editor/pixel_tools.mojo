@@ -1392,7 +1392,9 @@ struct PixelTools(Movable):
         return self.compact_mask and self.marquee.region.active() and not self.marquee.armed
 
     def panel_height(self) -> Float32:
-        if self.mirror.pattern.expanded or self.mirror.air.expanded or self.mirror.nib.expanded:
+        if self.mirror.pattern.expanded:
+            return Float32(mirrors.HEIGHT+50)
+        if self.mirror.air.expanded or self.mirror.nib.expanded:
             return Float32(mirrors.HEIGHT)
         if self.mirror.expanded:
             return Float32(mirrors.HEIGHT+50*Int(self.compact_spacing))
@@ -1449,7 +1451,8 @@ struct PixelTools(Movable):
         var height = self.panel_height()
         h.rect(left-8,bottom-height,rail+16,height+6,12,chrome)
         if self.mirror.expanded:
-            self.mirror.controls(left,bottom,rail,idle,self.compact_spacing,chrome,panel,paper,accent)
+            self.mirror.controls(left,bottom,rail,idle,self.compact_spacing,
+                                 not self.quick and self.mask_layer < 0,chrome,panel,paper,accent)
             return
         if self.quick or self.mask_layer >= 0:
             self.mask_controls(left,bottom,rail,idle,chrome,panel,paper,accent)

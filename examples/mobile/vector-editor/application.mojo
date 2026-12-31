@@ -1,5 +1,6 @@
 """Portable native ink workspace. App state belongs to one document window."""
 import gradient_tools as gradients
+import texture_panel as textures
 import selection_tools as slots
 import mask_tools as masks
 import effect_tools as fx
@@ -4310,6 +4311,15 @@ struct App(h.HostedApp, docs.HostedDocuments):
                     or PRESET <= Int(id) < PRESET+len(self.presets)):
                 return
             if id == ERASE and self.studio.layers[self.studio.current_layer].style.alpha_locked:
+                return
+            if (id == textures.CAPTURE and self.pixel.panel and self.pixel.mirror.pattern.expanded
+                    and self.pixel.mask_layer < 0):
+                try:
+                    var sample = gradients.capture_pattern(self.studio,self.pixel.marquee.region)
+                    self.pixel.mirror.pattern.install(sample)
+                    self.status = "Moxi Ink"
+                except error:
+                    self.status = String(error)
                 return
             if (self.pixel.panel and not self.pixel.bucket and not self.pixel.clone.active
                     and not self.pixel.retouching() and self.pixel.mirror.action(id,x)):
