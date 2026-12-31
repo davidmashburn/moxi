@@ -1,4 +1,4 @@
-"""Project a translation across a plane picked by four ordered corners."""
+"""Four-corner projective geometry and clone sampling."""
 from .pixel_lasso import PixelVertex
 from .pixel_tiles import MAX_SIDE, PixelPlane
 from .pixel_scale import blend_four
@@ -56,6 +56,24 @@ def _turn(a: PixelVertex, b: PixelVertex, c: PixelVertex) raises -> Float64:
     return det
 
 
+struct PlaneWeights(ImplicitlyCopyable):
+    """Signed homogeneous weights, each the turn opposite its corner."""
+    var a: Float64
+    var b: Float64
+    var c: Float64
+    var d: Float64
+
+    def __init__(out self, a: PixelVertex, b: PixelVertex, c: PixelVertex, d: PixelVertex) raises:
+        if not (_inside(a) and _inside(b) and _inside(c) and _inside(d)):
+            raise Error("Choose four corners on the page")
+        self.a = _turn(b,c,d)
+        self.b = _turn(c,d,a)
+        self.c = _turn(d,a,b)
+        self.d = _turn(a,b,c)
+        if not (self.b/self.c > _NEAR and self.d/self.c > _NEAR and self.a/self.c > _NEAR):
+            raise Error("Choose a convex surface in order around its edge")
+
+
 struct ClonePlane(ImplicitlyCopyable):
     """A perspective grid needs only its horizon to translate a texture.
 
@@ -67,20 +85,16 @@ struct ClonePlane(ImplicitlyCopyable):
     var _gy: Float64
 
     def __init__(out self, a: PixelVertex, b: PixelVertex, c: PixelVertex, d: PixelVertex) raises:
-        if not (_inside(a) and _inside(b) and _inside(c) and _inside(d)):
-            raise Error("Choose four corners on the page")
+        var weights = PlaneWeights(a,b,c,d)
         var ux = b.x-a.x
         var uy = b.y-a.y
         var vx = d.x-a.x
         var vy = d.y-a.y
-        var det = _turn(d,a,b)
+        var det = weights.c
         # Write C-A = r(B-A) + s(D-A). The homogeneous corners
         # form a parallelogram after dividing by their horizon values.
-        var r = _turn(c,d,a)/det
-        var s = _turn(a,b,c)/det
-        var opposite = _turn(b,c,d)/det
-        if not (r > _NEAR and s > _NEAR and opposite > _NEAR):
-            raise Error("Choose a convex surface in order around its edge")
+        var r = weights.b/det
+        var s = weights.d/det
         var along = (s-1)/r
         var across = (r-1)/s
         self._a = a
