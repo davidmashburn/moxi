@@ -38,8 +38,11 @@ occupied slot should refuse to start. Run `init` only once.
 ## Try it
 
 1. Artist 1 paints the **Left wing** with **Q**. Artist 2 paints the
-   **Right wing** with **W**. Each sees one change. Repeating a paint
-   restores gold. **Z** undoes a local edit from this opening.
+   **Right wing** with **W**. Each sees one change. You can also click
+   the [exposed fill of either upper wing](picking.md). Eyes, highlights,
+   the body and lower wings ignore clicks. Picture clicks are disabled
+   during a private preview. Repeating a paint restores gold. **Z** undoes
+   a local edit from this opening.
 2. Artist 1 chooses **Share history** with **C**. Artist 2 chooses
    **Receive** with **G**. Artist 2 now sees teal and violet, stays
    paused and has sent nothing. Artist 1 still sees teal and gold.
@@ -131,6 +134,7 @@ bash experiments/ink_collab/mailbox.sh
 bash experiments/ink_collab/live_test.sh
 bash experiments/ink_collab/live_crash.sh
 bash experiments/ink_collab/edition.sh
+bash experiments/ink_collab/picking.sh
 bash experiments/ink_collab/live.sh replay "$trial/frames"
 ```
 

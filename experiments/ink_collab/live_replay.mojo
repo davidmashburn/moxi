@@ -17,6 +17,17 @@ from workspace import (
 )
 
 
+def _mouse(view: LiveView, x: Float32, y: Float32, down: Bool):
+    external_call["trial_pointer", NoneType](
+        view.bounds.x + x, view.bounds.y + y, Int32(down)
+    )
+
+
+def _click(view: LiveView, x: Float32, y: Float32):
+    _mouse(view, x, y, True)
+    _mouse(view, x, y, False)
+
+
 struct Replay:
     var path: String
     var step: Int
@@ -85,8 +96,22 @@ struct Replay:
             assert_equal(view.left, DEFAULT_RGB)
             assert_equal(view.right, TEAL)
         self.action = self.steps[self.step]
+        if self.step == 0:
+            _click(view, 49, 88)  # dark eye
+            _click(view, 108, 128)  # body
+            _click(view, 3, 3)  # paper
+            _mouse(view, 78, 104, True)
+            _mouse(view, 139, 104, False)  # opposite wing
+            _mouse(view, 78, 104, True)
+            _mouse(view, -45, 289, False)  # matching button, different origin
+        if self.step == 11:
+            _mouse(view, 139, 104, False)  # held across incoming replacement
         if self.step == 0 or self.step == 1:
             external_call["scratchpad_key", NoneType](Int32(ord("q") if app.member == 1 else ord("w")))
+        elif self.step == 7 or self.step == 16:
+            _click(view, 139, 104)
+        elif self.step == 10 or self.step == 15:
+            _click(view, 78, 104)
         elif self.action != IDLE:
             assert_true(frame.semantics.node_for_id(self.action).enabled)
             external_call["moxi_lifecycle_press", NoneType](Int32(self.action))
@@ -98,6 +123,8 @@ struct Replay:
     @no_inline
     def check(mut self, app: Live, view: LiveView, handled: Int) raises:
         assert_equal(handled, Int(self.action != IDLE))
+        if self.step == 9:
+            _mouse(view, 139, 104, True)
         if self.step == 6 or self.step == 8:
             assert_equal(view.left, CORAL)
             assert_true(app.w.preview)

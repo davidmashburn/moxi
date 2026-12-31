@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 args=(-j 1 -O1 -I src -I "$dest" -I "$ymo" -I experiments/scratchpad)
 window=native/macos_window.m
 if [[ $1 == replay ]]; then
-  window=native/tests/macos_scratchpad_probe.m
+  window="$dest/host/tests/macos_pointer_probe.m"
   args+=(-D ASSERT=all -D INK_REPLAY=1)
 fi
 cc -std=gnu11 -Wall -Wextra -Werror -c "$dest/host/posix_file_lock.c" -o "$work/lock.o"

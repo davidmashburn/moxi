@@ -72,7 +72,7 @@ def _open(room: String, svg: String, member: Int) raises:
         var handled = 0
         var redraw = False
         while event.kind != NONE_KIND:
-            var action = view.input.dispatch(event, frame.semantics)
+            var action = view.respond(event, frame.semantics)
             if action != IDLE:
                 comptime if replay:
                     assert_equal(action, test.action)

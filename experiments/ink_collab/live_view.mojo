@@ -1,5 +1,11 @@
 """One artist's local drawing, private review and optional paint recovery."""
 
+from moxi.accessibility import AccessibilitySnapshot
+from moxi.event import (
+    Event, POINTER_DOWN_KIND, POINTER_UP_KIND, CLICK_KIND,
+    POINTER_CANCEL_KIND, DRAG_BEGIN_KIND, DROP_KIND, WINDOW_RESIZED_KIND, FOCUS_KIND,
+)
+from picking import MothPicker, NO_WING
 from moxi.frame import FramePacket, SurfaceMetrics
 from moxi.geometry import Rect
 from moxi.invalidation import INVALIDATE_ALL
@@ -29,6 +35,10 @@ def live_config(member: Int) -> WindowConfig:
 struct LiveView:
     var bitmaps: Bitmaps
     var input: Panel
+    var picker: MothPicker
+    var bounds: Rect
+    var _picture_press: Bool
+    var _preview: Bool
     var shown: Int
     var generation: Int
     var pin_revision: Int
@@ -39,7 +49,11 @@ struct LiveView:
     var _stale: Bool
     var _seen: Int
 
-    def __init__(out self, svg: String):
+    def __init__(out self, svg: String) raises:
+        self.picker = MothPicker(svg)
+        self.bounds = Rect(0, 0, 0, 0)
+        self._picture_press = False
+        self._preview = False
         self.bitmaps = Bitmaps(svg)
         self.input = Panel()
         self.input.focus = A_LEFT
@@ -52,6 +66,44 @@ struct LiveView:
         self._image = RasterImage()
         self._stale = False
         self._seen = 0
+
+    @no_inline
+    def respond(mut self, event: Event, ax: AccessibilitySnapshot) -> Int:
+        # A picture press can finish only on the same exposed wing.
+        # The two accessible wing buttons remain independent targets.
+        var kind = event.kind
+        if (kind == POINTER_CANCEL_KIND or kind == DRAG_BEGIN_KIND or kind == DROP_KIND
+                or kind == WINDOW_RESIZED_KIND or kind == FOCUS_KIND):
+            self._picture_press = False
+            self.input.pressed = IDLE
+        if kind == POINTER_DOWN_KIND or kind == CLICK_KIND:
+            self._picture_press = self.bounds.contains(event.position)
+            if self._picture_press:
+                self.input.pressed = IDLE
+                var wing = self.picker.hit(event.position, self.bounds)
+                var action = IDLE
+                if not self._preview and wing != NO_WING:
+                    action = A_LEFT if wing == LEFT_WING else A_RIGHT
+                    self.input.focus = action
+                if kind == CLICK_KIND:
+                    self._picture_press = False
+                    return action
+                self.input.pressed = action
+                return IDLE
+        elif kind == POINTER_UP_KIND and self._picture_press:
+            self._picture_press = False
+            var pressed = self.input.pressed
+            self.input.pressed = IDLE
+            var hit = self.picker.hit(event.position, self.bounds)
+            if not self._preview and ((pressed == A_LEFT and hit == LEFT_WING)
+                                     or (pressed == A_RIGHT and hit == RIGHT_WING)):
+                return pressed
+            return IDLE
+        var command = self.input.dispatch(event, ax)
+        if command != IDLE and self._picture_press:
+            self.input.pressed = IDLE
+            self._picture_press = False
+        return command
 
     @no_inline
     def frame(mut self, app: Live, metrics: SurfaceMetrics) raises -> FramePacket:
@@ -72,6 +124,11 @@ struct LiveView:
         var offer_left = app.last.available(LEFT_WING)
         var offer_right = app.last.available(RIGHT_WING)
 
+        var bounds = Rect(x + 144, y + 110, 216, 270)
+        if self.bounds.x != bounds.x or self.bounds.y != bounds.y or preview != self._preview:
+            self.input.pressed = IDLE
+        self.bounds = bounds
+        self._preview = preview
         # Never carry a held press across a new review, remote edit or offer.
         if (self.generation != app.generation or self.last_revision != app.last.revision
                 or self._seen != app.seen() or self.left != left or self.right != right):
@@ -117,11 +174,11 @@ struct LiveView:
                 Rect(x + 320, y + 16, 184, 38), focus, down, True, True)
 
         packet.scene.append_rounded_rect(203, Rect(x, y + 73, 504, 363), WHITE, 16)
-        _label(packet, 204, "Private preview" if preview else "Your drawing",
+        _label(packet, 204, "Private preview" if preview else "Click an upper wing",
                Rect(x + 17, y + 78, 188, 34), 17, WARNING if preview else INK, 650)
         _label(packet, 205, String("Left · ", color_name(left), "     Right · ", color_name(right)),
                Rect(x + 268, y + 78, 224, 34), 15, MUTED, 500, True)
-        packet.scene.append_bitmap(206, Rect(x + 144, y + 110, 216, 270), self._image)
+        packet.scene.append_bitmap(206, self.bounds, self._image)
         _button(packet, A_LEFT, "Left wing", "Q", Rect(x + 14, y + 385, 162, 38), focus, down)
         _button(packet, A_RIGHT, "Right wing", "W", Rect(x + 184, y + 385, 164, 38), focus, down)
         _button(packet, A_UNDO, "Undo", "Z", Rect(x + 356, y + 385, 134, 38), focus, down)

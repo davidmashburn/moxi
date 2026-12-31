@@ -72,5 +72,9 @@ SVG projection. It scans in reverse paint order using `fill_contains` and
 `stroke_hit` with zero extra radius. It is limited to this fixture's simple
 opaque paths and current upper-wing bindings. Rebuild it if the geometry,
 paint order or raster scale changes. The comparison covers Canvas bitmap
-samples before AppKit resampling. Native input handling and final screen
-pixels were outside this isolated trial.
+samples before AppKit resampling. The [two-window replay](live.md#replay-and-inspect) also drove the
+native AppKit mouse callbacks. Both artists painted exposed fills. Clicks
+on the eye, body and paper dispatched no commands. Pressing one wing
+and releasing on the other or on the matching button did nothing, as
+did releasing a press after a peer's replacement arrived. This checks
+specific input points. It does not measure final screen coverage.
