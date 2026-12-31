@@ -170,6 +170,53 @@ def edge_contracts() raises:
     print("Snap tolerance rounding and reordered layer ties passed")
 
 
+def exact_contracts() raises:
+    var studio = Studio()
+    assert_true(studio.change_layer(1,LayerStyle(True,False,100)))
+    add_point(studio,0,0,layer=1)
+    add_point(studio,0,0)
+    var ends = List[InkVertex]()
+    ends.append(InkVertex(-1,0,2))
+    ends.append(InkVertex(1,0,2))
+    studio.append_mark(Mark(ends^,0xAABBCCFF))
+    # Topmost center wins even over an exact anchor on the row below.
+    assert_true(studio.move_layer(0,1))
+    var middle = SnapCursor(studio,0,0,1)
+    var hit = finish(middle,studio,1)
+    same(hit,oracle(studio,0,0))
+    assert_true(hit.slot == 2 and hit.kind == SnapKind.CENTER)
+    assert_equal(middle.rows_done,1)
+    # The first node wins even if its nonzero offset squares to zero.
+    var nodes = List[InkVertex]()
+    nodes.append(InkVertex(1e-180,0,2))
+    nodes.append(InkVertex(0,0,2))
+    nodes.append(InkVertex(0,0,2))
+    studio.append_mark(Mark(nodes^,0xAABBCCFF))
+    add_point(studio,0,0,color=0xABCDEF00)
+    for cache in range(3):
+        if cache == 1:
+            studio.layers[0].visibility.use_blocks = False
+        elif cache == 2:
+            studio.layers[0].visibility.release()
+        for skip in range(-1,1):
+            var omit = -1 if skip<0 else 3
+            var cursor = SnapCursor(studio,0,0,1,0,exclude_slot=omit,exclude_node=skip)
+            var result = finish(cursor,studio,1)
+            same(result,oracle(studio,0,0,tolerance_px=0,exclude_slot=omit,exclude_node=skip))
+            assert_true(result.slot == 3 and result.node == skip+1)
+            assert_equal(cursor.anchors_tested,skip+2)
+            assert_equal(cursor.rows_done,2)
+            assert_true(cursor.advance(studio,1) and cursor.work_last == 0)
+        check_query(studio,0,0,exclude_slot=3)
+        check_query(studio,0,0,targets=SnapTargets.CENTERS)
+    var old = SnapCursor(studio,0,0,1)
+    _ = finish(old,studio,1)
+    assert_true(studio.move_layer(1,1))
+    assert_true(old.advance(studio,1) and old.result().stale)
+    check_query(studio,0,0)
+    print("Completed exact snaps in tie order across cache modes and stale edits")
+
+
 def contracts() raises:
     var studio = Studio()
     check_query(studio,0,0)
@@ -516,6 +563,12 @@ def stress(count: Int) raises:
     start = ticks()
     expected = oracle(sparse,0,0)
     print("dense ascending oracle_us=",ticks()-start)
+    var exact = oracle(sparse,.125,.25)
+    measured(sparse,.125,.25,exact,"dense-exact-index")
+    measured(sparse,.125,.25,exact,"dense-exact-full",indexed=False)
+    var nearest = SnapCursor(sparse,.125,.25,1)
+    same(finish(nearest,sparse,512),exact)
+    assert_true(nearest.rows_done<=17*13)
     measured(sparse,0,0,expected,"dense-index-capped")
     measured(sparse,0,0,expected,"dense-index-largeburst",budget=32768)
     measured(sparse,0,0,expected,"dense-full-cursor",indexed=False)
@@ -678,6 +731,7 @@ def main() raises:
     grid_contracts()
     contracts()
     edge_contracts()
+    exact_contracts()
     randomized()
     var large = len(argv())>1 and argv()[1] == "--large"
     stress(1000000 if large else 100000)

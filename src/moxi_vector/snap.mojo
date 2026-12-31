@@ -231,8 +231,11 @@ struct SnapCursor(Movable):
         if better:
             self._best = SnapResult(True,False,False,self._slot,node,kind,self._layer,
                                     self._paint_position,x,y,distance)
-        # No early zero-distance exit: completing all candidates also preserves
-        # exact tie rules when squared subnormal distances round to zero.
+            # Visit top layers and rows first, then anchors in node order,
+            # then the center. No later tie can win, even when a tiny
+            # nonzero offset also squares to zero.
+            if distance == 0:
+                self.state = SnapState.COMPLETE
 
     def _extend_bounds(mut self, x: Float64, y: Float64, width: Float64, filled: Bool):
         if (not isfinite(x) or not isfinite(y) or abs(x)>1e12 or abs(y)>1e12
