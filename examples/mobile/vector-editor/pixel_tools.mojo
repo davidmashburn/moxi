@@ -766,10 +766,16 @@ struct PixelJob(Movable):
             h.slider(STRENGTH,left+66,bottom-44,rail-66,44,"Adjustment amount",value,accent,panel)
             h.control_state(STRENGTH,not self.writer,False)
         var bake = self.filters and self.filters.value().confirming
-        h.button(STOP_JOB,left,bottom+8,rail/2-2,44,"Cancel bake" if bake and not self.ready else "Cancel",
+        var action = rail/2-2
+        if self.gradient:
+            action = (rail-8)/3
+            h.button(gradients.LIGHT,left+action+4,bottom+8,action,44,"Linear RGB","",h.STYLE_TOOL,
+                     accent if tool.linear_light else panel,chrome if tool.linear_light else paper,14)
+            h.control_state(gradients.LIGHT,not self.writer and not tool.axis.dragging(),tool.linear_light)
+        h.button(STOP_JOB,left,bottom+8,action,44,"Cancel bake" if bake and not self.ready else "Cancel",
                  "",h.STYLE_TOOL,panel,paper,14)
         h.control_state(STOP_JOB,True,False)
-        h.button(APPLY_ADJUST,left+rail/2+2,bottom+8,rail/2-2,44,"Bake effects" if bake else "Create path" if self.trace else "Apply",
+        h.button(APPLY_ADJUST,left+rail-action,bottom+8,action,44,"Bake effects" if bake else "Create path" if self.trace else "Apply",
                  "",h.STYLE_TOOL,accent,chrome,14)
         h.control_state(APPLY_ADJUST,self.ready and not tool.axis.dragging()
                         and (bake or not self.filters or (not self.filters.value().original

@@ -521,15 +521,26 @@ Tap the shape name to cycle through six ways to shade the image.
   the two colors meeting along the handle.
 
 Drag either end to adjust the gradient or drag the line to move both
-ends. Move **Midpoint** to choose where the colors or opacities mix
-equally. At 25%, the first quarter of each copy covers half the color
-change. **Center** restores 50%. **Reverse** swaps the stops and keeps
-the midpoint in place.
+ends. Move **Midpoint** to shift the transition within each copy.
+**Center** restores 50%. **Reverse** swaps the stops and keeps the
+midpoint in place.
+
+Tap **Straight** next to **Center** to cycle through six transitions.
+The same transition applies to color and opacity.
+
+- **Straight** mixes evenly on each side of the midpoint. At 25%, the
+  first quarter of the gradient covers half the change.
+- **Curved** follows a smooth power curve through the halfway mix.
+  Move the midpoint away from 50% to see the curve.
+- **Sine** softens both ends and changes fastest near the midpoint.
+- **Fast start** and **Slow start** use opposite circular arcs. At
+  the midpoint about 87% or 13% of the change is complete.
+- **Step** switches directly to the second stop at the midpoint.
 
 Turn on **Linear RGB** to mix light intensities. For example, black
 and white meet at a lighter gray (188 instead of 128 on a scale of
 0–255). Opacity stays the same. A fade to transparent uses a single
-color, so only the midpoint changes its appearance.
+color, so switching color spaces has no effect on it.
 
 Tap **Extend** to repeat the ramp,
 then **Repeat** to reflect each alternate copy. The angular shapes

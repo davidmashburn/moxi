@@ -3,6 +3,7 @@ from moxi import app_host as h
 from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
+from moxi.pixel_gradient import STRAIGHT, CURVED, SINE, SPHERE_INCREASING, SPHERE_DECREASING, STEP
 from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
 from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
@@ -21,6 +22,7 @@ comptime SPREAD = REVERSE+1
 comptime MIDPOINT = 1380
 comptime LIGHT = MIDPOINT+1
 comptime CENTER = LIGHT+1
+comptime TRANSITION = CENTER+1
 comptime PREVIEW_HEIGHT = 102
 
 
@@ -39,6 +41,7 @@ struct GradientTool(ImplicitlyCopyable):
     var reverse: Bool
     var spread: Int
     var midpoint: Int
+    var transition: Int
     var linear_light: Bool
     var second: UInt32
     var axis: GradientAxis
@@ -51,6 +54,7 @@ struct GradientTool(ImplicitlyCopyable):
         self.reverse = False
         self.spread = EXTEND
         self.midpoint = 50
+        self.transition = STRAIGHT
         self.linear_light = False
         self.second = 0xFFFFFFFF
         self.axis = GradientAxis(InkSample(0,0,0),InkSample(0,0,0))
@@ -95,6 +99,8 @@ struct GradientTool(ImplicitlyCopyable):
             if self.midpoint == value:
                 return False
             self.midpoint = value
+        elif id == TRANSITION:
+            self.transition = (self.transition+1)%(STEP+1)
         elif id == LIGHT:
             self.linear_light = not self.linear_light
         elif SHAPE <= Int(id) <= SPREAD:
@@ -111,7 +117,7 @@ struct GradientTool(ImplicitlyCopyable):
                             self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
                             shape=self.shape,spread=self.spread,
-                            midpoint=self.midpoint,linear_light=self.linear_light)
+                            midpoint=self.midpoint,linear_light=self.linear_light,transition=self.transition)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
                 foreground: UInt32):
@@ -176,9 +182,11 @@ struct GradientTool(ImplicitlyCopyable):
         h.control_state(MIDPOINT,enabled,False)
         h.button(CENTER,center,row,62,44,"Center","",h.STYLE_TOOL,panel,paper,14)
         h.control_state(CENTER,enabled and self.midpoint != 50,False)
-        h.button(LIGHT,center+66,row,92,44,"Linear RGB","",h.STYLE_TOOL,
-                 accent if self.linear_light else panel,chrome if self.linear_light else paper,14)
-        h.control_state(LIGHT,enabled,self.linear_light)
+        var label_mode = ("Straight" if self.transition == STRAIGHT else "Curved" if self.transition == CURVED
+                          else "Sine" if self.transition == SINE else "Fast start" if self.transition == SPHERE_INCREASING
+                          else "Slow start" if self.transition == SPHERE_DECREASING else "Step")
+        h.button(TRANSITION,center+66,row,92,44,label_mode,"",h.STYLE_TOOL,panel,paper,14)
+        h.control_state(TRANSITION,enabled,False)
         var span = (rail+4)/4
         for i in range(4):
             self._option(Int32(SHAPE+i),left+Float32(i)*span,bottom-44,span-4,
