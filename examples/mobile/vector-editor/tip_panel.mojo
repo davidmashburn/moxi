@@ -1,5 +1,6 @@
 """Shape controls shared by the pixel brush, pencil, eraser and masks."""
 from moxi import app_host as h
+from moxi.pixel_jitter import BrushJitter, MAX_JITTER
 from moxi_vector.pixel_symmetry import OpacityPressure
 from moxi_vector.pixel_angle import NibSettings, ROUND, FIXED, PEN, MIN_ROUNDNESS, MAX_ROUNDNESS, MAX_ANGLE
 
@@ -10,25 +11,30 @@ comptime ASPECT = MODE+PEN+1
 comptime ANGLE = ASPECT+1
 comptime BACK = ANGLE+1
 comptime MIN_OPACITY = BACK+1
+comptime JITTER = MIN_OPACITY+1
 comptime _RANGE = MAX_ROUNDNESS-MIN_ROUNDNESS
 
 
 struct TipPanel(ImplicitlyCopyable):
     var expanded: Bool
     var opacity: OpacityPressure
+    var jitter: BrushJitter
     var shape: NibSettings
 
     def __init__(out self):
         self.expanded = False
         self.opacity = OpacityPressure()
+        self.jitter = BrushJitter()
         self.shape = NibSettings()
 
     def active(self) -> Bool:
-        return self.shape.active() or self.opacity.active()
+        return self.shape.active() or self.opacity.active() or self.jitter.active()
 
     def action(mut self, id: Int, x: Float32) -> Bool:
         if id == BACK:
             self.expanded = False
+        elif id == JITTER:
+            self.jitter.amount = Int(h.clamp(x,0,1)*MAX_JITTER+0.5)
         elif id == MIN_OPACITY:
             self.opacity.minimum = Int(h.clamp(x,0,1)*100+0.5)
         elif MODE <= id <= MODE+PEN:
@@ -43,6 +49,10 @@ struct TipPanel(ImplicitlyCopyable):
 
     def controls(self, left: Float32, bottom: Float32, rail: Float32, done: Int32,
                  idle: Bool, chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
+        h.text(9,left,bottom-294,144,44,String("Jitter ",self.jitter.amount,"%"),14,color=paper)
+        h.slider(JITTER,left+144,bottom-294,rail-144,44,"Brush jitter",
+                 Float32(self.jitter.amount)/MAX_JITTER,accent,panel)
+        h.control_state(JITTER,idle,False)
         h.text(8,left,bottom-244,144,44,String("Min opacity ",self.opacity.minimum,"%"),14,color=paper)
         h.slider(MIN_OPACITY,left+144,bottom-244,rail-144,44,"Minimum brush opacity",
                  Float32(self.opacity.minimum)/100,accent,panel)

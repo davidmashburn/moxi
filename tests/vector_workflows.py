@@ -2747,6 +2747,74 @@ def exercise(page, args):
         brush_width(row,radius)
     print("Passed size pressure curves, minimum, fixed width, compact controls, mask, cancel and replay")
 
+    # Scatter is frozen per gesture and repeated exactly by pixel history.
+    load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
+    click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")
+    nib_value("Brush diameter",math.sqrt(11/255))
+    click("Stroke","Tip")
+    expect(button("Brush jitter")).to_have_value("0")
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    nib_value("Brush jitter",1)
+    expect(page.get_by_text("Jitter 200%",exact=True)).to_be_visible()
+    assert button("Brush jitter").bounding_box()["height"] >= 44
+    capture("jitter-compact")
+    click("Back")
+    expect(button("Tip")).to_have_attribute("aria-pressed","true")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    click("Done")
+    expect(page.get_by_text("Auto spacing",exact=True)).to_be_visible()
+
+    def scatter(row):
+        return page.evaluate("""async row => {
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            const canvas = document.querySelector('canvas');
+            const data = canvas.getContext('2d').getImageData(560,row-36,400,72).data;
+            const points = [];
+            for (let i=0; i<data.length; i+=4)
+                if (data[i]===210) points.push(i/4);
+            return points;
+        }""",row)
+
+    page.mouse.move(600,156)
+    page.mouse.down()
+    page.mouse.move(920,156,steps=4)
+    assert scatter(156)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert not scatter(156)
+    drag(600,156,920,156)
+    expect(button("Undo")).to_be_enabled()
+    capture("jitter-first")
+    dots = scatter(156)
+    assert dots and 5 <= dots[0]//400 < 24 and 48 <= dots[-1]//400 <= 66
+    drag(600,244,920,244)
+    capture("jitter-pair")
+    other = scatter(244)
+    assert other and dots != other
+    click("Undo")
+    expect(button("Redo")).to_be_enabled()
+    assert not scatter(244) and scatter(156) == dots
+    click("Redo","Eraser")
+    assert scatter(244) == other
+    drag(600,244,920,244)
+    erased = scatter(244)
+    assert 0 < len(erased) < len(other)
+    click("Undo")
+    assert scatter(244) == other
+    click("Pixel brush","Pixel brush","Stroke","Tip")
+    nib_value("Brush jitter",0)
+    click("Done")
+    expect(page.get_by_text("Spacing off",exact=True)).to_be_visible()
+    drag(600,332,920,332)
+    expect_red((760,332,210,210),(760,340,32,32))
+    reload()
+    expect_red((760,332,210,210))
+    assert scatter(156) == dots and scatter(244) == other
+    capture("jitter-restored")
+    print("Passed compact brush jitter, bounded spread, distinct strokes, cancel, eraser, zero, history and reload")
+
     # Isolate pen opacity from brush size, including compact controls.
     load(SVG+b'<rect width="1024" height="652" fill="#204080"/></svg>')
     click("Layers, layer 1","+ Pixels","Red","Pixel brush","Pencil")

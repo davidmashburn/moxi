@@ -1415,9 +1415,11 @@ struct PixelTools(Movable):
                                      pencil=self.pencil,hardness=self.hardness,texture=self.mirror.pattern.brush)
         var mode = self.mirror.mode
         var job = PixelJob()
+        var jitter = self.mirror.nib.jitter.stroke()
         var ink = GuideBrush(brush,origin.x,origin.y,mode,
                              self.mirror.rays.cx(mode,width),self.mirror.rays.cy(mode,height),
-                             self.mirror.rays.tilt(mode),self.spacing,self.mirror.air.settings(),self.mirror.nib.shape)
+                             self.mirror.rays.tilt(mode),self.spacing,self.mirror.air.settings(),self.mirror.nib.shape,
+                             jitter=jitter)
         if selection:
             # Use the selection as the centerline. Clipping to it would lose half the mark.
             var trace = SelectionTrace(self.marquee.region,Int(ceil(width)),Int(ceil(height)))
@@ -1448,7 +1450,9 @@ struct PixelTools(Movable):
         return self.compact_mask and self.marquee.region.active() and not self.marquee.armed
 
     def panel_height(self) -> Float32:
-        if self.mirror.pattern.expanded or self.mirror.nib.expanded:
+        if self.mirror.nib.expanded:
+            return Float32(mirrors.HEIGHT+100)
+        if self.mirror.pattern.expanded:
             return Float32(mirrors.HEIGHT+50)
         if self.mirror.air.expanded:
             return Float32(mirrors.HEIGHT)
@@ -1769,6 +1773,7 @@ struct PixelTools(Movable):
 
     def start_tips(mut self, book: Studio, width: Float32, height: Float32, scale: Float32) raises:
         var opacity = self.mirror.nib.opacity
+        var jitter = self.mirror.nib.jitter.stroke()
         var shape = self.mirror.nib.shape
         var air = self.mirror.air.settings()
         self.stroke.texture = self.mirror.pattern.brush
@@ -1778,12 +1783,14 @@ struct PixelTools(Movable):
             var x = self.mirror.rays.cx(mode,width)-Float64(origin.x)
             var y = self.mirror.rays.cy(mode,height)-Float64(origin.y)
             self.tips = PixelSymmetry(self.stroke,mode,x,y,self.mirror.rays.tilt(mode),self.spacing,
-                                      self.mirror.steady,Float64(scale),self.mirror.size,air,shape,opacity)
+                                      self.mirror.steady,Float64(scale),self.mirror.size,air,shape,opacity,jitter)
         # Called only for paint, masks and erasing. An inverted pen
         # can erase without switching away from another selected tool.
-        elif self.spacing or self.mirror.steady or self.mirror.size.active() or air.active() or shape.active() or opacity.active():
+        elif (self.spacing or self.mirror.steady or self.mirror.size.active() or air.active()
+              or shape.active() or opacity.active() or jitter.active()):
             self.tips = PixelSymmetry(self.stroke,Mirror.OFF,0,0,spacing=self.spacing,
-                                      steady=self.mirror.steady,scale=Float64(scale),size=self.mirror.size,air=air,shape=shape,opacity=opacity)
+                                      steady=self.mirror.steady,scale=Float64(scale),size=self.mirror.size,air=air,
+                                      shape=shape,opacity=opacity,jitter=jitter)
 
     def begin(mut self, mut book: Studio, point: InkSample, erase: Bool, size: Float32,
               width: Float32, height: Float32, scale: Float32, pen: TiltNib = TiltNib.fallback()) raises:

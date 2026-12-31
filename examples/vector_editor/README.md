@@ -54,7 +54,14 @@ gives three quarters. Set **Min size** to 100% in **Stroke** to vary
 opacity without changing width. Size curves only affect width. Return
 **Min opacity** to 100% to disable opacity changes.
 
-A shaped tip or pressure-sensitive opacity uses **Auto spacing** at the
+Raise **Jitter** in **Tip** to scatter marks around your stroke. At 100%,
+each center can move up to one brush diameter in any direction. At 200%,
+it can move up to two. The distance uses the size you chose, even at light
+pressure. Each stroke gets a new pattern. A mirror reflects that pattern,
+and Undo and Redo keep the original marks. Return **Jitter** to 0% to
+place each mark on the stroke again.
+
+Jitter, a shaped tip or pressure-sensitive opacity uses **Auto spacing** at the
 left end of the spacing slider, with the same interval as spray.
 Set a smaller interval for a smoother line at light pressure. A mirror
 reflects the angle as well as the position of each mark. The pencil,
