@@ -495,6 +495,30 @@ so nearby fills line up. Threshold and fill opacity still apply. Choose
 **Solid** to use the current color again. Ink keeps one sample until you
 replace it or reopen the document. Filled pixels stay in the artwork.
 
+Choose **Pixel brush → Fill → Gradient** and drag on the layer. The
+first color fades to transparent by default. To use two colors, choose
+the destination swatch, tap **Set end**, then choose the starting swatch.
+The gradient covers the selection or, without a selection, the layer.
+
+Tap the shape name to cycle through six ways to shade the image.
+
+- **Linear** changes color along the drag.
+- **Radial** draws rings around the start point.
+- **Bilinear** mirrors the linear gradient on both sides of the start.
+- **Square** draws squares parallel to the layer edges. The larger of
+  the horizontal and vertical drag distances sets the half-width.
+- **Cone** starts along the handle and shades equally around both sides
+  to the opposite direction.
+- **Sweep** changes color counterclockwise through a full turn, with
+  the two colors meeting along the handle.
+
+Drag either end to adjust the gradient or drag the line to move both
+ends. **Reverse** swaps the stops. Tap **Extend** to repeat the ramp,
+then **Repeat** to reflect each alternate copy. The angular shapes
+already cover the full turn. Choose **Apply** for a single undo step.
+The saved layer contains the painted pixels. Choose **Cancel** to
+discard the preview.
+
 Choose **Pixel brush → Clone** and tap a source point on the active layer.
 Paint elsewhere to copy pixels from around the crosshair. By default each
 stroke restarts at the source. Turn on **Aligned** to keep the same offset

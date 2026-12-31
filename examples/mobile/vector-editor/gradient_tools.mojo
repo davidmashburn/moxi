@@ -2,6 +2,7 @@
 from moxi import app_host as h
 from moxi.pixel_pattern import PixelPattern
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_gradient import LINEAR, RADIAL, BILINEAR, SQUARE, CONE, SWEEP
 from moxi.pixel_gradient import EXTEND, REPEAT, REFLECT, GradientRamp
 from moxi_vector.gradient_axis import GradientAxis
 from moxi_vector.ink import InkSample
@@ -29,7 +30,7 @@ def capture_pattern(book: Studio, region: PixelMarquee) raises -> PixelPattern:
 struct GradientTool(ImplicitlyCopyable):
     var kind: Int
     var tile: PixelPattern
-    var radial: Bool
+    var shape: Int
     var fade: Bool
     var reverse: Bool
     var spread: Int
@@ -39,7 +40,7 @@ struct GradientTool(ImplicitlyCopyable):
     def __init__(out self):
         self.kind = SOLID
         self.tile = PixelPattern()
-        self.radial = False
+        self.shape = LINEAR
         self.fade = True
         self.reverse = False
         self.spread = EXTEND
@@ -70,7 +71,7 @@ struct GradientTool(ImplicitlyCopyable):
             self.second = color
             self.fade = False
         elif id == SHAPE:
-            self.radial = not self.radial
+            self.shape = (self.shape+1)%(SWEEP+1)
         elif id == FADE:
             self.fade = not self.fade
         elif id == REVERSE:
@@ -85,7 +86,7 @@ struct GradientTool(ImplicitlyCopyable):
         return GradientRamp(self.axis.start.x-Float64(origin.x),self.axis.start.y-Float64(origin.y),
                             self.axis.end.x-Float64(origin.x),self.axis.end.y-Float64(origin.y),
                             last if self.reverse else first,first if self.reverse else last,
-                            self.radial,self.spread)
+                            shape=self.shape,spread=self.spread)
 
     def overlay(self, x: Float32, y: Float32, scale: Float32, paper: UInt32, chrome: UInt32,
                 foreground: UInt32):
@@ -115,7 +116,9 @@ struct GradientTool(ImplicitlyCopyable):
                 chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var label = ("Solid" if id == SOLID else "Pattern" if id == PATTERN else "Capture" if id == CAPTURE else
                      "Gradient" if id == GRADIENT else "Set end" if id == SET_END else
-                     ("Radial" if self.radial else "Linear") if id == SHAPE else
+                     ("Linear" if self.shape == LINEAR else "Radial" if self.shape == RADIAL else
+                      "Bilinear" if self.shape == BILINEAR else "Square" if self.shape == SQUARE else
+                      "Cone" if self.shape == CONE else "Sweep") if id == SHAPE else
                      "Fade" if id == FADE else "Reverse" if id == REVERSE else
                      "Repeat" if self.spread == REPEAT else "Reflect" if self.spread == REFLECT else "Extend")
         var on = ((Int(id) == self.kind) or (id == FADE and self.fade)
