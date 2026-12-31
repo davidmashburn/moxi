@@ -490,8 +490,15 @@ For example, a fill of `#204080` picks up `#23437d` but leaves `#244080` alone. 
 
    Tap **Turn copies** to keep each motif **Upright**, for example to put upright digits or icons around a dial. Pick a center away from the motif first. With zero radius all the upright copies would coincide, so Copy is disabled. The pivot used for Rotate and Stretch stays separate.
 
-5. Use **Along** to make a border, string of beads or row of stitches. Select a single continuous path and the artwork to repeat with Box or Lasso, then open **Transform → Along**. The first open path in selection order serves as the guide. If all are closed, the first eligible loop wins. Use **Guide** to cycle through the candidates. Ink treats all other selected objects as one motif and centers its painted bounds on each placement.
-   Adjust the count, size and extra angle. **Follow** turns each motif along the path. Switch it off for upright copies or when a sharp reversal makes the direction ambiguous. Open paths include both ends. Loops visit the start once. **Add copies** selects the new objects and leaves both the original motif and the guide in place. The copies are independent. Undo removes the batch.
+5. Use **Along** to make a border, string of beads or row of stitches. Select a single continuous path and the artwork to repeat with Box or Lasso, then open **Transform → Along**. The first open path in selection order serves as the guide. If all are closed, the first eligible loop wins. Use **Guide** to cycle through the candidates. Ink treats all other selected objects as one motif and initially centers its painted bounds on each placement.
+
+   Adjust the count, size and extra angle. **Follow** turns each motif along the path. Switch it off for upright copies or when a sharp reversal makes the direction ambiguous. At full spacing, open paths include both ends. Loops visit the start once.
+
+   Tap **Placement** to change how the motif sits on the guide. Tap **X** to cycle through center, left and right, and **Y** for middle, top and bottom. Size and angle changes keep that point on the guide. Tap **Placement** again to return to count, size and angle.
+
+   **Spacing** sets the distance between copies to 10–100% of the normal step. **Shift** moves the first copy by a percentage of the entire path. To slide a row along an open path, reduce spacing first. For example, 60% spacing with 20% shift centers the row. Ink limits the shift to keep the last copy on the path. On a loop the row can wrap around the start.
+
+   **Add copies** selects the new objects and leaves both the original motif and the guide in place. The copies are independent. Undo removes the batch.
 
 ## Budgets and recovery
 

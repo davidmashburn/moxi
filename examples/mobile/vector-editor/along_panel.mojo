@@ -2,7 +2,8 @@
 from moxi import app_host as h
 from moxi import tool_icons as icons
 from moxi_vector.studio import Studio
-from along import Along, candidates
+from moxi_vector.arrange import Alignment
+from along import Along, candidates, MIN_SPACING
 
 comptime SHOW = 457
 comptime NEXT = 458
@@ -14,6 +15,17 @@ comptime ANGLE = 463
 comptime SIZE = 464
 comptime CANCEL = 465
 comptime ADD = 466
+comptime PLACE = 1400
+comptime X_ANCHOR = 1401
+comptime Y_ANCHOR = 1402
+comptime SPACING = 1403
+comptime SHIFT = 1404
+
+
+def next_anchor(value: Alignment) -> Alignment:
+    if value == Alignment.CENTER:
+        return Alignment.START
+    return Alignment.END if value == Alignment.START else Alignment.CENTER
 
 
 struct AlongPanel(Movable):
@@ -26,6 +38,11 @@ struct AlongPanel(Movable):
     var turn: Bool
     var angle: Int
     var scale: Int
+    var positioning: Bool
+    var horizontal: Alignment
+    var vertical: Alignment
+    var spacing: Int
+    var shift: Int
     var batch: Studio
     var title: String
 
@@ -40,6 +57,11 @@ struct AlongPanel(Movable):
         self.angle = 0
         self.scale = 100
         self.batch = Studio()
+        self.positioning = False
+        self.horizontal = Alignment.CENTER
+        self.vertical = Alignment.CENTER
+        self.spacing = 100
+        self.shift = 0
         self.title = String()
         self.choose(book)
 
@@ -61,15 +83,48 @@ struct AlongPanel(Movable):
             return
         try:
             ref route = self.layout.value()
+            self.shift = min(self.shift,route.max_shift(self.spacing))
+            route.distribute(self.spacing,self.shift)
+            route.attach(self.horizontal,self.vertical)
             self.batch = route.stage(book,self.count,self.turn,Float64(self.angle),Float64(self.scale)/100)
             self.title = String("Along · ",self.count," copies", " · Loop" if route.guide.closed else " · Open")
         except:
             self.title = "Try fewer copies or turn off Follow"
 
+    def shift_limit(self) -> Int:
+        if self.layout:
+            return self.layout.value().max_shift(self.spacing)
+        return 0
+
+    def adjust_position(mut self, id: Int, x: Float32, book: Studio):
+        if id == X_ANCHOR:
+            self.horizontal = next_anchor(self.horizontal)
+        elif id == Y_ANCHOR:
+            self.vertical = next_anchor(self.vertical)
+        elif id == SPACING and x >= 0 and x <= 1:
+            var spacing = MIN_SPACING+Int(Float32(100-MIN_SPACING)*x+0.5)
+            if spacing == self.spacing:
+                return
+            self.spacing = spacing
+        elif id == SHIFT and x >= 0 and x <= 1 and self.shift_limit() > 0:
+            var shift = Int(Float32(self.shift_limit())*x+0.5)
+            if shift == self.shift:
+                return
+            self.shift = shift
+        else:
+            return
+        self.preview(book)
+
     def adjust(mut self, id: Int, x: Float32, book: Studio):
         if id == NEXT and len(self.guides) > 1:
             self.index = (self.index+1)%len(self.guides)
             self.choose(book)
+            return
+        if id == PLACE:
+            self.positioning = not self.positioning
+            return
+        if self.positioning and id != TURN:
+            self.adjust_position(id,x,book)
             return
         var count = self.count
         var scale = self.scale
@@ -94,26 +149,52 @@ struct AlongPanel(Movable):
 
     def controls(self, x: Float32, bottom: Float32, rail: Float32, chrome: UInt32,
                  panel: UInt32, paper: UInt32, accent: UInt32, writable: Bool):
-        var y = bottom-148
-        h.rect(x-8,y-6,rail+16,156,12,chrome)
-        h.button(LESS,x,y,44,44,"Fewer copies",icons.DECREASE,h.STYLE_TOOL,panel,paper,14)
-        h.control_state(LESS,self.count > 2,False)
-        h.button(MORE,x+rail-44,y,44,44,"More copies",icons.INCREASE,h.STYLE_TOOL,panel,paper,14)
-        h.control_state(MORE,self.count < self.limit,False)
-        h.text(4,x+46,y,44,44,String(self.count),14,align=h.ALIGN_CENTER,color=paper)
-        h.slider(COUNT,x+94,y,rail-146,44,"Copies along path",
-                 Float32(self.count-2)/Float32(max(1,self.limit-2)),accent,panel)
-        h.control_state(COUNT,self.limit > 2,False)
         var step = (rail+4)/2
-        y += 50
-        h.text(5,x,y,58,44,String(self.scale,"%"),14,color=paper)
-        h.slider(SIZE,x+52,y,step-62,44,"Motif size",Float32(self.scale-25)/175,accent,panel)
-        h.text(6,x+step,y,56,44,String(self.angle,"°"),14,color=paper)
-        h.slider(ANGLE,x+step+52,y,step-60,44,"Motif angle",Float32(self.angle+180)/360,accent,panel)
-        y += 50
-        h.button(NEXT,x,y,step-4,44,String("Guide ",self.index+1,"/",len(self.guides)),"",h.STYLE_TOOL,panel,paper,14)
+        var y = bottom-148
+        if self.positioning:
+            y -= 50
+        h.rect(x-8,y-6,rail+16,bottom-y+8,12,chrome)
+        if self.positioning:
+            var across = String("X · Center")
+            var down = String("Y · Middle")
+            if self.horizontal != Alignment.CENTER:
+                across = "X · Left" if self.horizontal == Alignment.START else "X · Right"
+            if self.vertical != Alignment.CENTER:
+                down = "Y · Top" if self.vertical == Alignment.START else "Y · Bottom"
+            h.button(X_ANCHOR,x,y,step-4,44,across,"",h.STYLE_TOOL,panel,paper,14)
+            h.button(Y_ANCHOR,x+step,y,step-4,44,down,"",h.STYLE_TOOL,panel,paper,14)
+            y += 50
+            h.text(5,x,y,110,44,String("Spacing ",self.spacing,"%"),14,color=paper)
+            h.slider(SPACING,x+112,y,rail-120,44,"Along spacing",
+                     Float32(self.spacing-MIN_SPACING)/Float32(100-MIN_SPACING),accent,panel)
+            y += 50
+            var limit = self.shift_limit()
+            h.text(6,x,y,110,44,String("Shift ",self.shift,"%"),14,color=paper)
+            h.slider(SHIFT,x+112,y,rail-120,44,"Along shift",Float32(self.shift)/Float32(max(1,limit)),accent,panel)
+            h.control_state(SHIFT,limit > 0,False)
+            y += 50
+        else:
+            h.button(LESS,x,y,44,44,"Fewer copies",icons.DECREASE,h.STYLE_TOOL,panel,paper,14)
+            h.control_state(LESS,self.count > 2,False)
+            h.button(MORE,x+rail-44,y,44,44,"More copies",icons.INCREASE,h.STYLE_TOOL,panel,paper,14)
+            h.control_state(MORE,self.count < self.limit,False)
+            h.text(4,x+46,y,44,44,String(self.count),14,align=h.ALIGN_CENTER,color=paper)
+            h.slider(COUNT,x+94,y,rail-146,44,"Copies along path",
+                     Float32(self.count-2)/Float32(max(1,self.limit-2)),accent,panel)
+            h.control_state(COUNT,self.limit > 2,False)
+            y += 50
+            h.text(5,x,y,58,44,String(self.scale,"%"),14,color=paper)
+            h.slider(SIZE,x+52,y,step-62,44,"Motif size",Float32(self.scale-25)/175,accent,panel)
+            h.text(6,x+step,y,56,44,String(self.angle,"°"),14,color=paper)
+            h.slider(ANGLE,x+step+52,y,step-60,44,"Motif angle",Float32(self.angle+180)/360,accent,panel)
+            y += 50
+        var third = (rail+4)/3
+        h.button(NEXT,x,y,third-4,44,String("Guide ",self.index+1,"/",len(self.guides)),"",h.STYLE_TOOL,panel,paper,14)
         h.control_state(NEXT,len(self.guides)>1,False)
-        h.button(TURN,x+step,y,step-4,44,"Follow","",h.STYLE_TOOL,
+        h.button(PLACE,x+third,y,third-4,44,"Placement","",h.STYLE_TOOL,
+                 accent if self.positioning else panel,chrome if self.positioning else paper,14)
+        h.control_state(PLACE,True,self.positioning)
+        h.button(TURN,x+2*third,y,third-4,44,"Follow","",h.STYLE_TOOL,
                  accent if self.turn else panel,chrome if self.turn else paper,14)
         h.control_state(TURN,True,self.turn)
         h.button(CANCEL,x,bottom+8,step-4,44,"Cancel","",h.STYLE_TOOL,panel,paper,14)

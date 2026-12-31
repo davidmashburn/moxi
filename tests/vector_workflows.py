@@ -2335,6 +2335,56 @@ def exercise(page, args):
     assert len(loop) == 19
     check_close(numbers(loop[3])[:2],[170,100])
     check_close(numbers(loop[-2])[:2],[170,275])
+    # Use a known two-unit outline to distinguish painted and geometric edges.
+    outlined = motif.replace(b'fill="#EB7740"',b'fill="#EB7740" stroke="#441100" stroke-width="2" '
+                             b'stroke-linejoin="round" stroke-linecap="round"')
+    load(SVG+guide+b'd="M200 100H900"/>'+outlined)
+    original = export()
+    click("Edit","Box","Select all","Transform","Along","Placement")
+    expect(button("Copies along path")).to_be_hidden()
+    expect(button("Along shift")).to_be_disabled()
+    click("X · Center","Y · Middle")
+    nib_value("Along spacing",0.5)  # 55% of the original 100-unit step
+    nib_value("Along shift",0.4)    # 18% of the 700-unit guide
+    click("Placement","Follow","Placement")
+    expect(button("X · Left")).to_be_visible()
+    expect(button("Y · Top")).to_be_visible()
+    page.set_viewport_size(dict(width=360,height=700))
+    page.wait_for_function("document.querySelector('canvas').width === 360")
+    capture("along-placement")
+    click("Add copies")
+    page.set_viewport_size(dict(width=1024,height=768))
+    placed = export("along-placement")
+    copies = paths(placed)
+    assert len(copies) == 19 and copies[:3] == paths(original)
+    for i in range(8):
+        check_close(numbers(copies[3+2*i])[:2],[327+55*i,126])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == placed
+
+    load(SVG+b'<rect x="200" y="100" width="400" height="300" fill="#aaccee"/>'+motif)
+    click("Edit","Box","Select all","Transform","Along","Follow","Placement")
+    nib_value("Along shift",0.5)
+    click("Add copies")
+    shifted = paths(export())
+    assert len(shifted) == 19
+    for i in range(8):
+        check_close(numbers(shifted[3+2*i]),numbers(loop[3+2*((i+4)%8)]))
+
+    load(SVG+guide+b'd="M200 100H900"/>'+motif)
+    original = export()
+    click("Edit","Box","Select all","Transform","Along","Placement","Guide 1/3")
+    nib_value("Along shift",0.75)
+    click("Guide 2/3","Guide 3/3")
+    expect(button("Along shift")).to_be_disabled()
+    nib_value("Along spacing",0.5)
+    check_close([float(button("Along shift").input_value())],[0])
+    button("Cancel").press("Escape")
+    assert export() == original
+    print("Passed Along placement, painted corner, spacing, shift, wrap and guide change")
     print("Passed Follow, guide switch, open and closed repeat, escape, undo and reload")
 
     # Keep Inkscape layers and composite overlapping children as one group.
