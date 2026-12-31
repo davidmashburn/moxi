@@ -1,4 +1,8 @@
 """Expanded blends between two paths with matched Bézier segments."""
+from std.math import atan2
+from .affine import Affine
+from .guide import PathMeasure
+from .bezier import bezier_geometry_bounds
 from .bezier import BezierKind, BezierKnot, BezierPath, BezierSegment, _subdivide
 from .ink import InkVertex
 from .contours import oriented, shifted
@@ -129,9 +133,12 @@ def matched_count(p: BezierPath, q: BezierPath) -> Int:
     return a+b-x+(0 if p.closed else 1)
 
 
-def step_limit(p: BezierPath, q: BezierPath) -> Int:
+def step_limit(p: BezierPath, q: BezierPath, on_spine: Bool = False) -> Int:
     var size = matched_count(p,q)
-    return min(MAX_STEPS,MAX_BLEND_KNOTS//size) if size >= 2 else 0
+    if size < 2:
+        return 0
+    # Leave the originals in place. A guide needs two endpoint copies too.
+    return max(0,min(MAX_STEPS,MAX_BLEND_KNOTS//size-2*Int(on_spine)))
 
 
 def matched_controls(path: BezierPath, other: BezierPath, reverse: Bool = False,
@@ -182,14 +189,68 @@ def matched_controls(path: BezierPath, other: BezierPath, reverse: Bool = False,
     return knots^
 
 
+struct BlendSpine(Movable):
+    """A measured guide cached across previews. No document references."""
+    var guide: PathMeasure
+    var follow: Bool
+    var backwards: Bool
+
+    def __init__(out self):
+        self.guide = PathMeasure()
+        self.follow = False
+        self.backwards = False
+
+    def __init__(out self, book: Studio, slot: Int) raises:
+        if not book.can_touch(slot) or book.marks[slot].curve < 0:
+            raise Error("Choose an editable path as the spine")
+        var offset = book.offset(slot)
+        self.guide = PathMeasure(book.curves[Int(book.marks[slot].curve)],offset.x,offset.y)
+        self.follow = False
+        self.backwards = False
+
+    def active(self) -> Bool:
+        return self.guide.length > 0
+
+    def place(self, mut path: BezierPath, t: Float64, span: Int) raises:
+        if not self.active() or not (t >= 0 and t <= 1) or not 2 <= span <= MAX_STEPS+1:
+            raise Error("Invalid blend placement")
+        # Reserve one interval for the return to the seam. Both source
+        # colors still appear exactly once, even in a closed blend.
+        var intervals = span+Int(self.guide.closed)
+        var u = t*(Float64(span)/Float64(intervals))
+        var d = self.guide.length*(1-u if self.backwards else u)
+        var target = self.guide.at(d)
+        var angle: Float64 = 0
+        if self.follow:
+            var radius = min(Float64(0.5),self.guide.length/(4*Float64(intervals)))
+            var v = self.guide.direction(d,radius)
+            angle = atan2(v.y,v.x)*(180/3.141592653589793)
+            if self.backwards:
+                angle += 180
+        # Match Along. Keep the interpolated contour's local bounds
+        # center on the guide and rotate around that pivot. Re-centering
+        # a rotated asymmetric path would slide it as the tangent turns.
+        var box = bezier_geometry_bounds(path)
+        var x = box.x0+(box.x1-box.x0)/2
+        var y = box.y0+(box.y1-box.y0)/2
+        var matrix = Affine(angle,pivot_x=x,pivot_y=y,translate_x=target.x-x,translate_y=target.y-y)
+        for i in range(path.count()):
+            var k = path.knot(i)
+            var p = matrix.point(k.x,k.y)
+            var a = matrix.point(k.in_x,k.in_y)
+            var b = matrix.point(k.out_x,k.out_y)
+            path.set_knot(i,BezierKnot(p.x,p.y,a.x,a.y,b.x,b.y,k.outgoing))
+
+
 def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
-          phase: Int = 0, spacing: BlendSpacing = BlendSpacing()) raises -> Studio:
+          phase: Int = 0, spacing: BlendSpacing = BlendSpacing(),
+          spine: BlendSpine = BlendSpine()) raises -> Studio:
     """Stage ordinary paths in back-to-front order. No references survive."""
     if book.active or not spacing.valid() or not compatible(book,a,b) or not 1 <= steps <= MAX_STEPS:
         raise Error("Choose two compatible paths and a valid step count")
     ref p = book.curves[Int(book.marks[a].curve)]
     ref q = book.curves[Int(book.marks[b].curve)]
-    if steps > step_limit(p,q):
+    if steps > step_limit(p,q,spine.active()):
         raise Error("Too many blend nodes")
     var back = matched_controls(p,q)
     var front = matched_controls(q,p,reverse,phase)
@@ -198,7 +259,8 @@ def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
     var left = book.path_paint(a)
     var right = book.path_paint(b)
     var batch = Studio()
-    for step in range(1,steps+1):
+    var ends = Int(spine.active())
+    for step in range(1-ends,steps+1+ends):
         var t,paint,total = spacing.weights(step,steps+1)
         var path = BezierPath(MAX_PATH_KNOTS)
         for i in range(len(back)):
@@ -212,6 +274,8 @@ def blend(book: Studio, a: Int, b: Int, steps: Int, reverse: Bool = False,
                 _mix(x.out_x,y.out_x,t),_mix(x.out_y,y.out_y,t),kind))
         path.set_closed(p.closed)
         path.even_odd = p.even_odd
+        if spine.active():
+            spine.place(path,t,steps+1)
         batch.append_curve(path^,_color(left.color,right.color,paint,total),
                            _mix(left.width,right.width,t),0,record=False,filled=left.filled,
                            outline=_color(left.outline,right.outline,paint,total))
