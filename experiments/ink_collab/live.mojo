@@ -14,6 +14,7 @@ from workspace import (
 
 
 comptime RECEIVE = 120
+comptime TOO_LARGE = "Saved locally. History too large to share. Start a new edition."
 
 
 def private_path(room: String, box: Mailbox) -> String:
@@ -101,6 +102,18 @@ struct Live:
             self.last.observe_local(self.w.a, wing)
 
     @no_inline
+    def _publish(mut self) raises -> Bool:
+        if self._mail.publish_if_fits(self.w.a.replica):
+            return True
+        # The local save succeeded. Invalidate queued actions on the
+        # old sharing state and keep the artist's working copy open.
+        if self.online:
+            self.generation += 1
+        self.online = False
+        self.w.status = TOO_LARGE
+        return False
+
+    @no_inline
     def dispatch(mut self, action: Int, request: Int, generation: Int,
                  pins: Int, offers: Int) raises:
         if generation != self.generation:
@@ -117,7 +130,8 @@ struct Live:
             else:
                 # Publish first. The other artist can still be offline.
                 self._local.check_current()
-                self._mail.publish(self.w.a.replica)
+                if not self._publish():
+                    return
                 self.online = True
                 self.w.status = "Sharing new edits with this room."
                 _ = self.poll()
@@ -175,4 +189,4 @@ struct Live:
         # offline, inspect the durable state and explicitly resume sharing.
         self._local.save(self.w)
         if self.online and (new_left or new_right):
-            self._mail.publish(self.w.a.replica)
+            _ = self._publish()

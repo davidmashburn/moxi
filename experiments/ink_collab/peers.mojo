@@ -5,6 +5,7 @@ from replica import Replica
 
 
 comptime MAX_FRAME = 64 * 1024
+comptime LIMIT_ERROR = "Snapshot exceeds the trial frame limit"
 comptime _INK = 0x494E4B
 comptime _VERSION = 1
 
@@ -25,10 +26,8 @@ struct Pair(ImplicitlyCopyable):
         if self.member <= 0 or self.peer <= 0 or self.member == self.peer:
             raise Error("Expected two active members")
 
-    def send(self, source: Replica) raises -> List[UInt8]:
+    def _write_header(self, mut frame: Buf, length: Int) raises:
         self._check()
-        var update = source.update()
-        var frame = Buf()
         frame.write_varuint(_INK)
         frame.write_varuint(_VERSION)
         frame.write_varuint(self.document)
@@ -36,11 +35,28 @@ struct Pair(ImplicitlyCopyable):
         frame.write_varuint(self.epoch)
         frame.write_varuint(self.member)
         frame.write_varuint(self.peer)
-        frame.write_varuint(len(update))
+        frame.write_varuint(length)
+
+    def frame_size(self, length: Int) raises -> Int:
+        var header = Buf()
+        self._write_header(header, length)
+        return len(header.data) + length
+
+    def encode_if_fits(self, source: Replica) raises -> List[UInt8]:
+        """Empty means over budget. All other errors still stop publication."""
+        var update = source.update()
+        var frame = Buf()
+        self._write_header(frame, len(update))
         if len(frame.data) + len(update) > MAX_FRAME:
-            raise Error("Snapshot exceeds the trial frame limit")
+            return List[UInt8]()
         frame.write_bytes(update)
         return frame.as_list()
+
+    def send(self, source: Replica) raises -> List[UInt8]:
+        var result = self.encode_if_fits(source)
+        if not result:
+            raise Error(LIMIT_ERROR)
+        return result^
 
     def deliver(
         self, mut target: Replica, mailbox_owner: Int, frame: List[UInt8]

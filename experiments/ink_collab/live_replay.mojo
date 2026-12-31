@@ -6,7 +6,7 @@ from std.os.path import exists
 from std.time import perf_counter_ns
 from std.testing import assert_equal, assert_true, assert_false
 from moxi.frame import FramePacket
-from live import Live, RECEIVE
+from live import Live, RECEIVE, TOO_LARGE
 from live_view import LiveView
 from panel import IDLE
 from replica import LEFT_WING, DEFAULT_RGB
@@ -29,6 +29,7 @@ def _click(view: LiveView, x: Float32, y: Float32):
 
 
 struct Replay:
+    var full_room: Bool
     var path: String
     var step: Int
     var action: Int
@@ -36,7 +37,8 @@ struct Replay:
     var artists: List[Int]
     var steps: List[Int]
 
-    def __init__(out self, room: String):
+    def __init__(out self, room: String, full_room: Bool = False):
+        self.full_room = full_room
         self.path = room + "/step-"
         self.deadline = Int(perf_counter_ns()) + 30_000_000_000
         self.step = 0
@@ -47,6 +49,9 @@ struct Replay:
                       A_RIGHT, FIRST_PIN, CONFIRM, A_LEFT, RESTORE_LEFT,
                       KEEP, A_UNDO, LINK, A_LEFT, A_RIGHT, RECEIVE, LINK, IDLE,
                       SUGGEST, PIN, PREVIEW]
+        if full_room:
+            self.artists = [1, 1, 1, 1, 1]
+            self.steps = [LINK, A_LEFT, A_LEFT, A_UNDO, LINK]
 
     @no_inline
     def ready(mut self, app: Live, view: LiveView, frame: FramePacket) raises -> Bool:
@@ -58,6 +63,14 @@ struct Replay:
             self.step += 1
         if self.step == len(self.steps):
             return False
+        if self.full_room:
+            self.action = self.steps[self.step]
+            assert_true(frame.semantics.node_for_id(self.action).enabled)
+            if self.action == A_LEFT:
+                _click(view, 78, 104)
+            else:
+                external_call["moxi_lifecycle_press", NoneType](Int32(self.action))
+            return True
         # A marker may become visible just after the last poll. Wait for
         # that exact publication to reach the visible frame before input.
         var expected = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 3, 4, 5, 4, 5, 5, 5]
@@ -123,6 +136,16 @@ struct Replay:
     @no_inline
     def check(mut self, app: Live, view: LiveView, handled: Int) raises:
         assert_equal(handled, Int(self.action != IDLE))
+        if self.full_room:
+            assert_equal(app.sent(), 1)
+            assert_equal(app.online, self.step == 0)
+            assert_equal(view.left, [CORAL, TEAL, DEFAULT_RGB, TEAL, TEAL][self.step])
+            assert_equal(view.right, IRIS)
+            if self.step == 1 or self.step == 4:
+                assert_equal(app.w.status, String(TOO_LARGE))
+            self.capture(String("step-", self.step, ".png"))
+            self.step += 1
+            return
         if self.step == 9:
             _mouse(view, 139, 104, True)
         if self.step == 6 or self.step == 8:

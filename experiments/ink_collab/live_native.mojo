@@ -14,6 +14,7 @@ from edition import publish_edition
 from export_moths import _write_and_reopen
 from live import Live, private_path
 from live_replay import Replay
+from room_limit import load_history
 from live_view import LiveView, live_config
 from mailbox import Mailbox, create_room
 from moth import project_moth
@@ -47,16 +48,19 @@ def _export(room: String, svg: String, member: Int, dest: String) raises:
 
 
 @no_inline
-def _open(room: String, svg: String, member: Int) raises:
+def _open(room: String, svg: String, member: Int, full_room: Bool = False) raises:
     comptime replay = get_defined_int["INK_REPLAY", 0]()
     var app = Live(room, svg, member)
+    comptime if replay:
+        if full_room:
+            _ = load_history(app)
     var view = LiveView(svg)
     var window = MacOSWindow()
     var renderer = NativeFrameRenderer[BACKEND_MACOS_APPKIT]()
     window.open(live_config(member))
     var frame = view.frame(app, window.metrics())
     submit_frame(window, renderer, frame)
-    var test = Replay(room)
+    var test = Replay(room, full_room)
     while window.is_open():
         var testing = False
         comptime if replay:
@@ -106,6 +110,11 @@ def main() raises:
     var svg: String
     with open("examples/vector_editor/fixtures/moth.svg", "r") as file:
         svg = file.read()
+    comptime if get_defined_int["INK_REPLAY", 0]():
+        if args[1] == "full-room" and len(args) == 3:
+            create_room(room, svg)
+            _open(room, svg, 1, True)
+            return
     if args[1] == INIT and len(args) == 3:
         create_room(room, svg)
     elif args[1] == EXPORT and len(args) == 5:

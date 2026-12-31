@@ -119,7 +119,9 @@ to allow SQLite rollback, inspect the result and decide whether to resume.
 [The crash trial](live-crash.md) shows what each artist can see after
 a process exits on either side of the publication commit.
 A read-only export cannot perform recovery. Each full publication must
-fit the 64 KiB frame limit. The journals grow, and saves run on the UI
+fit the [64 KiB frame limit](room-limit.md). An oversized publication
+pauses sharing. Keep editing locally or start a new edition when ready.
+The [journals grow](mailbox-cost.md), and saves run on the UI
 thread. Use small experiments. There is no network service, device
 enrollment, file access control or automated history cleanup.
 
@@ -135,6 +137,7 @@ bash experiments/ink_collab/live_test.sh
 bash experiments/ink_collab/live_crash.sh
 bash experiments/ink_collab/edition.sh
 bash experiments/ink_collab/picking.sh
+bash experiments/ink_collab/room_limit.sh
 bash experiments/ink_collab/live.sh replay "$trial/frames"
 ```
 
@@ -143,5 +146,6 @@ Compare `one/step-6.png` with `two/before-7.png` for a private preview,
 repaint offer and `two/step-17.png` for receiving while paused. The
 [probe](live_probe.py) checks slot exclusion, matching reopened SVGs and
 creation of a separate edition without changing either source log.
-The last frame shows an unaccepted coral preview. Neither export should
-contain that preview on the left wing.
+The last paired frame shows an unaccepted coral preview. Neither export
+should contain that preview on the left wing. A separate five-step replay
+checks the full-room warning in `full/step-1.png` and `full/step-4.png`.

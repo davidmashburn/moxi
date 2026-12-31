@@ -90,6 +90,17 @@ def exercise(binary: Path, captures: Path, root: Path) -> None:
     require(files(root) == current, "Overwrote existing edition")
 
 
+def full_room(binary: Path, captures: Path, root: Path) -> None:
+    directory = captures / "full"
+    directory.mkdir()
+    subprocess.run(
+        [binary, "full-room", root / "large"],
+        env={**os.environ, "MOXI_LIFECYCLE_CAPTURE_DIR": str(directory)},
+        check=True, timeout=45,
+    )
+    require(len(list(directory.glob("step-*.png"))) == 5, "Incomplete full-room trial")
+
+
 def stop_if_running(process: subprocess.Popen) -> None:
     if process.poll() is None:
         process.kill()
@@ -99,4 +110,5 @@ def stop_if_running(process: subprocess.Popen) -> None:
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="ink-pair-") as temp:
         exercise(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(temp))
-    print("PASS slot exclusion, two windows, 23 steps, private logs, identical exports and separate edition")
+        full_room(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(temp))
+    print("PASS full-room pause, slot exclusion, two windows, 23 steps, private logs, identical exports and separate edition")

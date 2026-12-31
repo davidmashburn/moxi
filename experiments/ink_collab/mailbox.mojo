@@ -4,7 +4,7 @@ from std.os import mkdir
 from ymo.binary import MAX_SAFE_INTEGER, bytes_equal
 from ymo.journal import Journal, Request
 from ymo.lifecycle import new_guid
-from peers import Pair
+from peers import Pair, LIMIT_ERROR
 from replica import Replica
 
 
@@ -116,11 +116,18 @@ struct Mailbox(Movable):
 
     @no_inline
     def publish(mut self, source: Replica) raises:
+        if not self.publish_if_fits(source):
+            raise Error(LIMIT_ERROR)
+
+    @no_inline
+    def publish_if_fits(mut self, source: Replica) raises -> Bool:
         if self._read_only:
             raise Error("Cannot publish from a read-only mailbox")
         if self.published and not self._restored:
             raise Error("Restore the last publication before editing")
-        var frame = self._route.send(source)
+        var frame = self._route.encode_if_fits(source)
+        if not frame:
+            return False
         var db = Journal(self._outbox, expected=self._mine)
         self._check(db)
         # The locked append rechecks the base. Different random bodies prevent
@@ -133,6 +140,7 @@ struct Mailbox(Movable):
         self._prefix = db.prefix(seq)
         self.published = seq
         self._restored = True
+        return True
 
     @no_inline
     def poll(mut self, mut target: Replica) raises -> Bool:
