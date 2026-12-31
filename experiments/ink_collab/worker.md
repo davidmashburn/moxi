@@ -9,11 +9,26 @@ Run `bash experiments/ink_collab/worker.sh` with Mojo activated and ymo
 at `../ymo` or `YMO_ROOT`. It builds a disposable headless test with the
 real Moxi capability bus and ymo document. No account or service is used.
 
-## The host's call path
+## Shared with the interactive demos
+
+Both windows use the synchronous helper in [Workspace.dispatch](workspace.mojo).
+**Suggest** grants one local read of the left wing. **Pair colors** grants
+one read of both, left first. **Refresh** uses the scope of the stale
+review. Each of these actions calls [Policy.allow_release](policy.mojo)
+before looking up helper RGBs. The bus receives the wing indices. The
+pure helper receives the selected RGBs and returns a single color.
+
+If release or proposal is disabled, a stale review stays available for
+another Refresh. A disabled Accept leaves the review open and applying it
+later requires a fresh click. A pin recall uses its saved swatch to create
+a new proposal without invoking the helper or requesting a palette read.
+The previous request cannot approve the recalled color.
+
+## The delayed host's call path
 
 1. An artist requests a suggestion for one wing or a pair. The trusted UI
    supplies the target, dependencies and consent for this read. In
-   [PaletteHost.request](worker.mojo), the existing Policy authorizes
+   [PaletteHost.request](worker.mojo), the same Policy authorizes
    `ink.palette.release` as `CALLER_AGENT` with an ordered list of wing
    indices. Denial returns no colors and no job. Only after authorization
    does `delayed.Host.start` read the versions and RGBs.
@@ -73,9 +88,9 @@ outstanding job, cancel its handle. Approval to read never authorizes a
 paint. The bus authorizes the trusted adapter, which owns the arguments
 and performs the operation. The script has no capability dispatcher.
 
-This is an in-process, typed simulation with one job or review per host.
+The delayed trial is an in-process simulation with one job or review per host.
 It relies on a trusted scheduler, serialized turns, unique opening epochs
-and monotonic ticks. It reuses internal Policy and Host methods. It
+and monotonic ticks. It reuses the shared Policy and internal Host methods. It
 provides no process isolation, transport, durable job recovery or real
-timer. The test drives explicit UI decisions programmatically. It does
-not change the interactive app.
+timer. The test drives explicit UI decisions programmatically. The interactive
+demos use the synchronous rule and do not schedule delayed workers.

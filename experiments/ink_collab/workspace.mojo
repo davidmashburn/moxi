@@ -40,6 +40,17 @@ def color_name(rgb: Int) -> String:
     return "gold"
 
 
+def _suggest(left: Int, right: Optional[Int] = None) -> Int:
+    """The local helper receives only the approved RGB values."""
+    var rgb = CORAL
+    if right:
+        var other = right.value()
+        rgb = TEAL if other == IRIS else (IRIS if other == DEFAULT_RGB else CORAL)
+    if left == rgb:
+        return IRIS if left == CORAL else CORAL
+    return rgb
+
+
 def _paint(mut editor: Editor, target: Int, rgb: Int) raises:
     var next_color = DEFAULT_RGB if editor.replica.color(target) == rgb else rgb
     if not editor.paint(target, next_color):
@@ -167,19 +178,25 @@ struct Workspace(Movable):
             return
         elif action == PAIR or action == SUGGEST or action == REFRESH:
             var paired = action == PAIR or (action == REFRESH and self.a.paired)
-            var replacing = NO_REQUEST
+            if shown_request != self.a.pending:
+                return
             if action == REFRESH:
-                if not self.a.stale() or shown_request != self.a.pending:
+                if not self.a.stale():
                     return
-                replacing = shown_request
+            elif self.a.pending != NO_REQUEST:
+                return
+            # This click allows only the requested local read. Refresh
+            # reuses the prior scope and replaces the review only on success.
+            if not self.a._policy.allow_release(LEFT_WING, paired, True):
+                self.status = "The helper cannot read these colors."
+                return
             var current = self.a.replica.color(LEFT_WING)
-            var rgb = CORAL
+            var right: Optional[Int] = None
             if paired:
-                var right = self.a.replica.color(RIGHT_WING)
-                rgb = TEAL if right == IRIS else (IRIS if right == DEFAULT_RGB else CORAL)
-            if current == rgb:
-                rgb = IRIS if current == CORAL else CORAL
-            if self.a.propose(LEFT_WING, rgb, paired=paired, replacing=replacing) == NO_REQUEST:
+                right = self.a.replica.color(RIGHT_WING)
+            var rgb = _suggest(current, right)
+            if self.a.propose(LEFT_WING, rgb, paired=paired, replacing=shown_request) == NO_REQUEST:
+                self.status = "Suggestions are unavailable."
                 return
             self.status = "Preview the swatch in A."
         elif action == DISCARD:
@@ -200,7 +217,8 @@ struct Workspace(Movable):
             elif result == APPLIED:
                 self.status = "Applied the color. Undo in A to revert."
             else:
-                self.status = "This suggestion is no longer available."
+                self.status = "Accept is unavailable. The suggestion is still open."
+                return
         elif action == A_UNDO or action == B_UNDO:
             var changed = self.a.undo() if action == A_UNDO else self.b.undo()
             self.status = "Undid one local edit." if changed else "No local edit to undo."

@@ -7,10 +7,10 @@ from moxi.capability_types import (
 from ymo.binary import bytes_equal
 from delayed import Host, script, IDLE, TEAL, TTL
 from pins import Pins
-from policy import PROPOSE, ACCEPT
+from policy import RELEASE, PROPOSE, ACCEPT
 from replica import DEFAULT_RGB, LEFT_WING, RIGHT_WING
 from session import Editor, NO_REQUEST, APPLIED, DENIED, STALE, exchange
-from worker import PaletteHost, RELEASE
+from worker import PaletteHost
 
 
 def _bus(app: PaletteHost, name: String, status: Int, approved: Bool) raises:

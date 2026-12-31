@@ -15,6 +15,12 @@ comptime PAINT = "ink.paint"
 comptime PROPOSE = "ink.propose"
 comptime ACCEPT = "ink.accept"
 comptime UNDO = "ink.undo"
+comptime RELEASE = "ink.palette.release"
+comptime _RELEASE_SCHEMA = (
+    '{"type":"object","required":["wings"],"properties":{"wings":'
+    '{"type":"array","items":{"type":"integer","enum":[0,1]},'
+    '"minItems":1,"maxItems":2,"uniqueItems":true}},"additionalProperties":false}'
+)
 comptime _COLOR_SCHEMA = (
     '{"type":"object","required":["target","rgb"],"properties":{'
     '"target":{"type":"integer","enum":[0,1]},'
@@ -37,6 +43,7 @@ struct Policy(ImplicitlyCopyable):
         self._bus = CapabilityBus()
         self._sequence = 0
         self._register(PAINT, "Paint a wing", True, _COLOR_SCHEMA)
+        self._register(RELEASE, "Give the local helper the selected colors", True, _RELEASE_SCHEMA)
         self._register(PROPOSE, "Suggest a wing color", False, _COLOR_SCHEMA)
         self._register(ACCEPT, "Apply a confirmed suggestion", True, _COLOR_SCHEMA)
         self._register(UNDO, "Undo the last color change", True, "{}")
@@ -83,6 +90,16 @@ struct Policy(ImplicitlyCopyable):
         if agent:
             return self._color(PAINT, target, rgb, CALLER_AGENT, False)
         return self._color(PAINT, target, rgb, CALLER_UI, True)
+
+    def allow_release(mut self, target: Int, paired: Bool, approved: Bool) -> Bool:
+        """Authorize one local read, target first. The bus sees no color values."""
+        if target != 0 and target != 1:
+            return False
+        var wings = String(target)
+        if paired:
+            wings += String(",", 1 - target)
+        var args = String('{"wings":[', wings, "]}")
+        return self._authorize(RELEASE, CALLER_AGENT, args, approved)
 
     def allow_proposal(mut self, target: Int, rgb: Int) raises -> Bool:
         return self._color(PROPOSE, target, rgb, CALLER_AGENT, False)

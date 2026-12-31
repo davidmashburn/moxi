@@ -1,17 +1,7 @@
 """Trusted palette adapter. A local worker gets colors and returns one integer."""
 
-from moxi import CALLER_AGENT
 from delayed import Host, Query, IDLE
-from replica import LEFT_WING, RIGHT_WING
 from session import DENIED, NO_REQUEST
-
-comptime RELEASE = "ink.palette.release"
-comptime _SCHEMA = (
-    '{"type":"object","required":["wings"],"properties":{"wings":'
-    '{"type":"array","items":{"type":"integer","enum":[0,1]},'
-    '"minItems":1,"maxItems":2,"uniqueItems":true}},"additionalProperties":false}'
-)
-
 
 @fieldwise_init
 struct Review(ImplicitlyCopyable):
@@ -30,9 +20,6 @@ struct PaletteHost(Movable):
 
     def __init__(out self, client: Int, epoch: Int) raises:
         self._host = Host(client, epoch)
-        self._host._editor._policy._register(
-            RELEASE, "Give the local palette worker the selected colors", True, _SCHEMA
-        )
 
     def advance(mut self, *, now: Int) raises:
         self._host._advance(now)
@@ -43,16 +30,9 @@ struct PaletteHost(Movable):
     ) raises -> Query:
         """Trusted UI entry point. The scheduler retains the handle."""
         self.advance(now=now)
-        if (self._host._active != IDLE or self._host._editor.pending != NO_REQUEST
-                or (target != LEFT_WING and target != RIGHT_WING)):
+        if self._host._active != IDLE or self._host._editor.pending != NO_REQUEST:
             return Query(String(IDLE), List[Int]())
-        var wings = String(target)
-        if paired:
-            wings += String(",", RIGHT_WING if target == LEFT_WING else LEFT_WING)
-        var args = String('{"wings":[', wings, "]}")
-        if not self._host._editor._policy._authorize(
-            RELEASE, CALLER_AGENT, args, allow_release
-        ):
+        if not self._host._editor._policy.allow_release(target, paired, allow_release):
             return Query(String(IDLE), List[Int]())
         return self._host.start(target, paired, now=now)
 
