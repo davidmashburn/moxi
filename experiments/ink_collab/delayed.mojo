@@ -38,6 +38,8 @@ struct Host(Movable):
     var _clock: Int
     var _sent: Int
     var _active: String
+    var _at_dispatch: Int
+    var _owned: Int
     var _target: Int
     var _paired: Bool
     var _basis: String
@@ -50,25 +52,40 @@ struct Host(Movable):
         self._clock = 0
         self._sent = 0
         self._active = IDLE
+        self._at_dispatch = NO_REQUEST
+        self._owned = NO_REQUEST
         self._target = LEFT_WING
         self._paired = False
         self._basis = ""
         self._other_basis = ""
 
+    def _detach(mut self):
+        self._active = IDLE
+        self._owned = NO_REQUEST
+
+    def _check_owner(mut self):
+        # Another UI path can replace a published review, or open and
+        # dismiss its own review while this job is still waiting.
+        if self._active != IDLE and (
+            self._editor.pending != self._owned
+            or (self._owned == NO_REQUEST and self._editor._next != self._at_dispatch)
+        ):
+            self._detach()
+
     def cancel(mut self, handle: String) -> Bool:
+        self._check_owner()
         if handle == IDLE or handle != self._active:
             return False
-        self._active = IDLE
-        if self._editor.pending != NO_REQUEST:
-            var pending = self._editor.pending
-            return self._editor.reject(pending)
-        return True
+        var owned = self._owned
+        self._detach()
+        return owned == NO_REQUEST or self._editor.reject(owned)
 
     def _advance(mut self, now: Int) raises:
         # Trusted event-loop time. It never comes from the reply.
         if now < self._clock:
             raise Error("Host clock regressed")
         self._clock = now
+        self._check_owner()
         if self._active != IDLE and now - self._sent >= TTL:
             var expired = self._active
             _ = self.cancel(expired)
@@ -89,6 +106,7 @@ struct Host(Movable):
         self._serial += 1
         self._active = String(self._epoch, "/", self._serial)
         self._sent = now
+        self._at_dispatch = self._editor._next
         return Query(self._active, colors^)
 
     def reply(mut self, handle: String, rgb: Int, *, now: Int) raises -> Bool:
@@ -102,19 +120,18 @@ struct Host(Movable):
             return False
         if self._paired and self._editor.replica.version(other(self._target)) != self._other_basis:
             return False
-        if self._editor.propose(self._target, rgb, paired=self._paired) == NO_REQUEST:
+        self._owned = self._editor.propose(self._target, rgb, paired=self._paired)
+        if self._owned == NO_REQUEST:
             return False
         self._active = handle
         return True
 
     def review(mut self, handle: String, approved: Bool, *, now: Int) raises -> Int:
         self._advance(now)
-        if handle == IDLE or handle != self._active or self._editor.pending == NO_REQUEST:
+        if handle == IDLE or handle != self._active or self._owned == NO_REQUEST:
             return DENIED
-        var pending = self._editor.pending
-        var outcome = self._editor.accept(pending, approved)
-        if self._editor.pending == NO_REQUEST:
-            self._active = IDLE
+        var outcome = self._editor.accept(self._owned, approved)
+        self._check_owner()
         return outcome
 
 
@@ -212,6 +229,47 @@ def lifecycle() raises:
     assert_false(h._editor.undo())
 
 
+@no_inline
+def replacement(published: Bool) raises:
+    # Whichever event is first must leave the other UI's review intact.
+    comptime CANCEL = 0
+    comptime EXPIRE = 1
+    comptime DELIVER = 2
+    comptime APPROVE = 3
+    for event in [CANCEL, EXPIRE, DELIVER, APPROVE]:
+        var h = Host(1, 105 + 4 * Int(published) + event)
+        var q = h.start(RIGHT_WING, False, now=0)
+        if published:
+            assert_true(h.reply(q.handle, script(q.colors), now=1))
+        var prior = h._editor.pending
+        var fresh = h._editor.propose(LEFT_WING, TEAL, replacing=prior)
+        assert_true(fresh != NO_REQUEST and fresh != prior)
+        var before = h._editor.replica.update()
+        if event == CANCEL:
+            assert_false(h.cancel(q.handle))
+        elif event == EXPIRE:
+            h._advance(TTL)
+        elif event == DELIVER:
+            assert_false(h.reply(q.handle, IRIS, now=2))
+        else:
+            assert_equal(h.review(q.handle, True, now=2), DENIED)
+        assert_equal(h._active, String(IDLE))
+        assert_equal(h._editor.pending, fresh)
+        assert_true(bytes_equal(before, h._editor.replica.update()))
+        assert_equal(h._editor.accept(fresh, True), APPLIED)
+        assert_equal(h._editor.replica.color(LEFT_WING), TEAL)
+
+
+def dismissed_while_waiting() raises:
+    var h = Host(1, 113)
+    var q = h.start(RIGHT_WING, False, now=0)
+    var fresh = h._editor.propose(LEFT_WING, TEAL)
+    assert_true(h._editor.reject(fresh))
+    assert_false(h.reply(q.handle, IRIS, now=1))
+    assert_equal(h._editor.pending, NO_REQUEST)
+    assert_true(h.start(RIGHT_WING, False, now=2).handle != IDLE)
+
+
 def reopen() raises:
     var h = Host(1, 103)
     assert_true(h._editor.paint(LEFT_WING, IRIS))
@@ -239,4 +297,7 @@ def main() raises:
     unrelated()
     lifecycle()
     reopen()
-    print("PASS delayed replies, eight dependency cases, unrelated edits, approval, lifecycle and reopen")
+    replacement(False)
+    replacement(True)
+    dismissed_while_waiting()
+    print("PASS delayed replies, eight dependency cases, unrelated edits, approval, lifecycle, reopen and shared review ownership")
