@@ -4,6 +4,7 @@ Layer zero is always a vector layer. Plane indices follow stable layer IDs,
 independent of display order. The high bit of each ID stores alpha lock.
 """
 from std.collections import Optional
+from .effect_recipe import read_recipe, write_recipe, RECIPE_BYTES
 from .saved_selections import SELECTION_SLOTS
 from moxi.pixel_mask import LayerMask
 from .mask_runs import MASK_HEADER, MaskReader, UNIT, header
@@ -15,6 +16,7 @@ comptime SRGB8_V1 = UInt8(1)
 comptime WITH_ORIGINS = UInt8(2)
 comptime WITH_MASKS = UInt8(3)
 comptime WITH_SELECTIONS = UInt8(4)
+comptime WITH_EFFECTS = UInt8(5)
 comptime SLOT_BYTES = 8+MASK_HEADER
 comptime SELECTION_BYTES = SELECTION_SLOTS*SLOT_BYTES
 comptime LOCK_ALPHA = UInt8(128)
@@ -43,6 +45,7 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
     if not 1 <= studio.pixel_count < len(studio.layers) <= MAX_LAYERS or studio.is_pixel(0):
         raise Error("The base layer must contain vectors")
     var saved = studio.selections.count > 0
+    var adjusted = False
     var masked = saved
     var moved = False
     for i in range(len(studio.layers)):
@@ -54,8 +57,10 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
             if studio.layers[i].plane >= len(studio.planes):
                 raise Error("Missing pixel layer")
             masked = masked or studio.planes[studio.layers[i].plane].mask.present()
+            adjusted = adjusted or len(studio.planes[studio.layers[i].plane].effects) != 0
+    masked = masked or adjusted
     var count = 0
-    prefix.append(WITH_SELECTIONS if saved else WITH_MASKS if masked else
+    prefix.append(WITH_EFFECTS if adjusted else WITH_SELECTIONS if saved else WITH_MASKS if masked else
                   WITH_ORIGINS if moved else SRGB8_V1)
     prefix.append(UInt8(studio.pixel_count))
     for i in range(len(studio.layers)):
@@ -65,8 +70,6 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
                 raise Error("Invalid pixel layer")
             count += 1
             ref plane = studio.planes[studio.layers[i].plane]
-            if len(plane.effects):
-                raise Error("This format cannot preserve layer effects")
             if not plane.mask.fits(plane.width,plane.height):
                 raise Error("Invalid layer mask dimensions")
             prefix.append(UInt8(i) | (LOCK_ALPHA if studio.layers[i].style.alpha_locked else UInt8(0)))
@@ -81,9 +84,11 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
                 else:
                     for _ in range(MASK_HEADER):
                         prefix.append(0)
+            if adjusted:
+                write_recipe(prefix,plane.effects,True)
     if count != studio.pixel_count:
         raise Error("Inconsistent pixel layer count")
-    if saved:
+    if saved or adjusted:
         for slot in range(SELECTION_SLOTS):
             var channel = studio.selections.get(slot)
             if channel.active():
@@ -112,13 +117,14 @@ def read_selection(data: List[UInt8], at: Int, available: Int) raises -> MaskRea
 
 
 def table_size(version: UInt8, count: Int) raises -> Int:
-    if (version != SRGB8_V1 and version != WITH_ORIGINS and version != WITH_MASKS and version != WITH_SELECTIONS
-            or not 1 <= count < MAX_LAYERS):
+    if not SRGB8_V1 <= version <= WITH_EFFECTS or not 1 <= count < MAX_LAYERS:
         raise Error("Invalid pixel layer table")
     var stride = PLANE_BYTES+(ORIGIN_BYTES if version != SRGB8_V1 else 0)
-    if version == WITH_MASKS or version == WITH_SELECTIONS:
+    if version >= WITH_MASKS:
         stride += MASK_HEADER
-    return 2+count*stride+(SELECTION_BYTES if version == WITH_SELECTIONS else 0)
+    if version == WITH_EFFECTS:
+        stride += RECIPE_BYTES
+    return 2+count*stride+(SELECTION_BYTES if version >= WITH_SELECTIONS else 0)
 
 
 struct MaskQueue(Movable):
@@ -160,7 +166,8 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
     var size = table_size(data[offset],Int(data[offset+1]))
     if size > len(data)-offset:
         raise Error("Truncated pixel layer table")
-    var saved = data[offset] == WITH_SELECTIONS
+    var saved = data[offset] >= WITH_SELECTIONS
+    var adjusted = False
     if saved:
         size -= SELECTION_BYTES
     var stride = (size-2)//Int(data[offset+1])
@@ -201,8 +208,17 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
                 masked = True
             elif _unsigned(data,at,MASK_HEADER):
                 raise Error("Invalid absent mask header")
+        if data[offset] == WITH_EFFECTS:
+            var effects = read_recipe(data,i+PLANE_BYTES+ORIGIN_BYTES+MASK_HEADER,True)
+            available -= effects.payload_bytes()
+            if available < 0:
+                raise Error("Layer effects exceed pixel budget")
+            adjusted = adjusted or len(effects) != 0
+            plane.install_effects(effects)
         studio.planes.append(plane^)
         studio.pixel_count += 1
+    if data[offset] == WITH_EFFECTS and not adjusted:
+        raise Error("Redundant layer effect table")
     if data[offset] == WITH_MASKS and not masked:
         raise Error("Redundant mask table")
     if saved:
@@ -227,6 +243,6 @@ def install_table(mut studio: Studio, data: List[UInt8], offset: Int, mut masks:
                 masks.readers.append(Optional[MaskReader]())
                 var result = reader^.finish()
                 studio.selections.install(slot,result.channel,0)
-        if not populated:
+        if not populated and not adjusted:
             raise Error("Redundant selection table")
     return counts^

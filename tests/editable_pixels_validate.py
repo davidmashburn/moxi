@@ -61,7 +61,7 @@ def validate(reader, fixture, folder):
     subprocess.run([reader, "--load", control], check=True)
     invalid = [
         changed("missing-feature", 12, b"\x05"),
-        changed("unsupported-table", table, b"\x05"),
+        changed("unsupported-table", table, b"\x06"),
         changed("empty-table", table+1, b"\x00"),
         changed("pixel-base", first, b"\x80"),
         changed("duplicate-layer", first+21, b"\x01"),
@@ -175,6 +175,44 @@ def validate_selections(reader, fixture, folder):
     print(f"Verified saved selection frames and rejected {len(invalid)} malformed models")
 
 
+def validate_effects(reader, fixture, folder):
+    image, = ET.parse(fixture).iter(SVG+"image")
+    # The projection trims the transparent edge. Its RGB stays in the editable source.
+    assert samples(image, 0, 0, 1, 1) == bytes.fromhex("00 ed cb a9 ff")
+    opening = b'<metadata id="moxi-drawing-v1">\n'
+    closing = b'</metadata>\n'
+    header, tail = fixture.read_bytes().split(opening)
+    model, projection = tail.split(closing)
+    data = base64.b64decode(model, validate=False)
+    assert checksum(data[:-8]) == int.from_bytes(data[-8:], "little")
+    table = 64 + 2*16
+    assert data[table:table+2] == bytes([5, 1])
+    first = table + 2 + 27
+    assert data[first] == 2
+    assert struct.unpack_from("<BHH", data, first+1) == (3, 1100, 100)
+    assert struct.unpack_from("<BHH", data, first+6) == (128+14, 3200, 6400)
+    assert data[first+11:first+41] == bytes(30)
+    invalid = []
+    for name, offset, replacement in (
+        ("redundant-effects", first, bytes(41)),
+        ("too-many-effects", first, b"\x09"),
+        ("unknown-effect", first+1, b"\x7f"),
+        ("effect-out-of-range", first+2, struct.pack("<H", 1101)),
+        ("effect-black", first+4, b"\x65"),
+        ("effect-disabled-kelvin", first+7, bytes(2)),
+        ("effect-padding", first+40, b"\x01"),
+        ("effect-projection", first+1, b"\x83"),
+    ):
+        changed = bytearray(data)
+        changed[offset:offset+len(replacement)] = replacement
+        struct.pack_into("<Q", changed, len(changed)-8, checksum(changed[:-8]))
+        path = folder / (name + ".svg")
+        path.write_bytes(header + opening + base64.encodebytes(changed) + closing + projection)
+        invalid.append(path)
+    subprocess.run([reader, "--reject", *invalid], check=True)
+    print(f"Verified projected effect colors and rejected {len(invalid)} malformed models")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         validate(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), Path(temp))
@@ -182,3 +220,5 @@ if __name__ == "__main__":
             validate_masks(Path(sys.argv[1]).resolve(), Path(sys.argv[3]), Path(temp))
         if len(sys.argv) > 4:
             validate_selections(Path(sys.argv[1]).resolve(), Path(sys.argv[4]), Path(temp))
+        if len(sys.argv) > 5:
+            validate_effects(Path(sys.argv[1]).resolve(), Path(sys.argv[5]), Path(temp))

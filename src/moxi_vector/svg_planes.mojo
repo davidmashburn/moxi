@@ -50,7 +50,7 @@ struct PlaneWriter(Movable):
             var free = PIXEL_BUDGET
             for i in range(studio.pixel_count):
                 ref plane = studio.planes[i]
-                free -= plane.tile_count()*TILE_BYTES+plane.mask.payload_bytes()
+                free -= plane.tile_count()*TILE_BYTES+plane.mask.payload_bytes()+plane.effects.payload_bytes()
                 if free < 0:
                     raise Error("Editable pixel budget exceeded")
                 var keys = plane.stored_keys()

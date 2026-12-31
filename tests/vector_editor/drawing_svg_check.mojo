@@ -11,6 +11,8 @@ from moxi_vector.studio import PathPaint
 from moxi_vector.sized_svg import SizedDrawingSvg, SizePhase
 from moxi_vector.svg_editable import encode_editable_ink
 from moxi_vector.ink import InkVertex
+from moxi.pixel_effects import PixelEffects, PixelEffect, LayerEffects, NEGATIVE, TEMPERATURE
+from moxi.pixel_temperature import PixelTemperature
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_tiles import MAX_SIDE, TILE_BYTES
@@ -539,6 +541,43 @@ def masked_editable() raises:
     print("Editable masks, hidden source pixels, mask-only layers and disabled sparse mask passed")
 
 
+def editable_effects() raises:
+    var book = Studio()
+    book.add_pixel_layer(2,1)
+    book.begin_pixels(1)
+    book.planes[0].put(0,0,0x123456FF)
+    book.planes[0].put(1,0,0xABCDEF00)
+    assert book.commit_pixels()
+    var baseline = encoded(book)
+    var stack = PixelEffects()
+    stack.append(PixelEffect(NEGATIVE,100))
+    stack.append(PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(3200,6400),enabled=False))
+    var effects = LayerEffects(stack)
+    book.set_effects(1,effects,book.revision)
+    var text = encoded(book,1,1)
+    var output = FileSink("moxi-drawing-effects.svg")
+    assert output.write(text.as_bytes()) == text.byte_length()
+    output.close()
+    var result = decoded(text,1)
+    ref copy = result.studio
+    assert not copy.cursor and copy.pixel_bytes() == book.pixel_bytes()
+    assert copy.planes[0].effects == effects and copy.planes[0].sample(0,0) == 0x123456FF
+    assert copy.planes[0].sample(1,0) == 0xABCDEF00
+    assert encoded(copy) == text
+    copy.set_effects(1,LayerEffects(),copy.revision)
+    assert encoded(copy) == baseline
+    copy.undo()
+    assert encoded(copy) == text
+    stack.replace(1,PixelEffect(TEMPERATURE,0,temperature=PixelTemperature(3200,6400)))
+    var ordered = LayerEffects(stack)
+    copy.set_effects(1,ordered,copy.revision)
+    var active = decoded(encoded(copy),1)
+    assert active.studio.planes[0].effects == ordered
+    stack.move(1,0)
+    assert active.studio.planes[0].effects.apply(0x123456FF) != LayerEffects(stack).apply(0x123456FF)
+    print("Editable layer effects, disabled temperature, original samples and removal passed")
+
+
 def saved_selections() raises:
     var book = Studio()
     book.add_pixel_layer(65,1)
@@ -848,6 +887,7 @@ def main() raises:
     sized_exports()
     dual_paint()
     mixed_plain()
+    editable_effects()
     saved_selections()
     masked_editable()
     mixed_editable()

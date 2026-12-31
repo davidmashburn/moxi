@@ -1,0 +1,61 @@
+"""Effects in a history-free drawing with masks, saved selections and empty planes."""
+from moxi.pixel_channel import PixelChannel, ChannelRef
+from moxi.pixel_mask import LayerMask
+from moxi.pixel_effects import PixelEffect, PixelEffects, LayerEffects, MAX_EFFECTS, NEGATIVE, EXPOSURE
+from moxi_vector.studio import Studio, PixelOrigin
+from moxi_vector.pixel_table import WITH_EFFECTS
+from moxi_vector.archive import encode_archive
+from recovery import Recovery
+import base
+
+
+def main() raises:
+    var source = Studio()
+    source.add_pixel_layer(2,1)
+    source.begin_pixels(1)
+    source.planes[0].put(0,0,0xDE11337F)
+    assert source.commit_pixels()
+    var mask = PixelChannel(2,1,False)
+    mask.add_alpha(0,0,[100,230])
+    source.set_mask(1,LayerMask(ChannelRef(mask^)))
+    source.move_pixels(1,PixelOrigin(-3,2))
+    var stack = PixelEffects()
+    for i in range(MAX_EFFECTS):
+        stack.append(PixelEffect(EXPOSURE,-100+i,-100+i,enabled=i%2 == 0))
+    var effects = LayerEffects(stack)
+    source.set_effects(1,effects,source.revision)
+    source.add_pixel_layer(1,1)
+    source.add_pixel_layer(1,1)
+    stack.replace(0,PixelEffect(NEGATIVE,100))
+    source.set_effects(3,LayerEffects(stack),source.revision)
+    var saved = source.planes[0].mask.channel
+    source.save_selection(6,saved,source.revision)
+    var header = base.manifest(source)
+    assert header[1] == WITH_EFFECTS
+    var book = Studio()
+    var cold = Recovery()
+    cold.apply(book,encode_archive(Studio(),64,16))
+    book.pixel_budget = source.pixel_bytes()-1
+    var failed = False
+    try:
+        cold.apply(book,header.copy())
+    except:
+        failed = True
+    assert failed and not book.has_pixels() and not book.pixel_bytes()
+    book.pixel_budget += 1
+    cold.apply(book,header.copy())
+    var writer = base.CopyCursor()
+    while cold.prefix.pending():
+        var block = writer.next_pixels(source)
+        assert len(block) > 0
+        cold.apply(book,block^)
+    assert not len(writer.next_pixels(source))
+    assert not book.cursor and book.pixel_bytes() == source.pixel_bytes()
+    assert book.planes[0].effects == effects and not len(book.planes[1].effects)
+    assert book.planes[2].effects == LayerEffects(stack) and not book.planes[2].tile_count()
+    assert book.layers[1].origin == PixelOrigin(-3,2)
+    assert book.planes[0].sample(0,0) == 0xDE11337F
+    assert book.planes[0].mask.channel.coverage(1,0,0) == 230
+    assert book.selections.recall(6).coverage(0,0) == 100
+    assert base.manifest(book) == header
+    print("Passed effect snapshots, empty planes, saved selections, masks and exact budget")
