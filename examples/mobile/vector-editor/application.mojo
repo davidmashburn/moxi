@@ -905,7 +905,7 @@ struct App(h.HostedApp, docs.HostedDocuments):
             if self.pixel.job and self.pixel.job.value()[].moving_corner():
                 self.pixel.job.value()[].resample.value().handles.dragging = False
             # These previews live entirely in page coordinates.
-            if not self.pixel.job and not self.along and not self.stamps and not (self.redraw and
+            if not self.pixel.job and not self.along and not self.blending and not self.stamps and not (self.redraw and
                     (self.redraw.value()[].edges or (self.redraw.value()[].corners and not self.redraw.value()[].active))):
                 self.cancel()
         if self.studio.active:
