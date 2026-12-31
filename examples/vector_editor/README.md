@@ -171,6 +171,18 @@ from the original layer and keeps the distance within the new range.
 **0 px** resets the preview. Choose **Smooth** or **Nearest**, then
 **Apply transform**. Apply twice to shear in both directions.
 
+Choose **Move layer → Warp** to fit a pixel layer to a surface in
+perspective. Drag a corner, or select its button and drag anywhere on the
+canvas to move it by the same distance. This also works for corners hidden
+by the controls or outside the page. Keep the four corners in order around
+a convex shape. If the edges cross, Ink keeps the last valid preview.
+
+Release to preview from the original layer. **Smooth** interpolates color
+and opacity. **Nearest** keeps each sampled pixel intact. The mask follows
+even when disabled. **Reset corners** restores the original shape, and
+**Apply transform** commits one undoable edit. Large stretches can exceed
+the tile or memory limit. For a smaller area, use **Copy to layer** first.
+
 Use **Move layer → Scale** to resize the whole layer around its center,
 including off-page pixels. Set **Width** or **Height** from 25% to 400%
 within the layer size limit. Turn **Link** off to stretch just one axis.

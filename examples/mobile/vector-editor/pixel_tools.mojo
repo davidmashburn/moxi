@@ -11,6 +11,8 @@ from moxi.pixel_mixer import PixelMixer
 import exposure_tools as exposure
 import mask_tools as masks
 from edge_tools import EdgePanel
+from warp_tools import WARP, PANEL_HEIGHT
+from moxi.pixel_warp import WarpCorners
 from scale_tools import ResampleSettings, ROTATE, SHEAR, AXIS_Y
 import level_tools
 from curve_tools import CurvePanel
@@ -107,6 +109,7 @@ comptime REDRAW = PERSPECTIVE+1
 comptime HEAL = EXACT+1
 comptime MASK_FRAME_NS = 2_000_000
 comptime NO_RETOUCH = 0
+comptime POSITION_MIN = 356
 comptime TURN_HEIGHT = 52
 comptime NO_MARQUEE = 0
 comptime TOOL_HEIGHT = 102
@@ -304,13 +307,13 @@ struct PixelJob(Movable):
             if region.active():
                 raise Error("Deselect before trimming the whole layer")
             self.trim = turns.PixelTrim(source)
-        elif command != SCALE and command != ROTATE and command != SHEAR:
+        elif command != SCALE and command != ROTATE and command != SHEAR and command != WARP:
             var kind = Int(command)-TURN
             var box = TileBounds(0,0,0,0)
             if kind == turns.CROP:
                 box = turns.crop_bounds(source,region.local(layer.origin.x,layer.origin.y))
             self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),box)
-        if command == SCALE or command == ROTATE or command == SHEAR:
+        if command == SCALE or command == ROTATE or command == SHEAR or command == WARP:
             self.resample = ResampleSettings(source.width,source.height,Int(command))
             self.rebuild_preview(book)
         if self.turn and not self.preview_origin(layer.origin).valid():
@@ -326,6 +329,20 @@ struct PixelJob(Movable):
         book.cancel_pixels()
         return True
 
+    def warping(self) -> Bool:
+        return self.resample and self.resample.value().mode == WARP
+
+    def moving_corner(self) -> Bool:
+        return self.warping() and self.resample.value().handles.dragging
+
+    def warp_point(mut self, book: Studio, point: InkSample, scale: Float64, pen: Bool,
+                   begin: Bool, end: Bool, cancel: Bool) raises:
+        ref layer = book.layers[book.pixel_target]
+        ref source = book.planes[layer.plane]
+        if self.resample.value().handles.drag(point,scale,layer.origin,source.width,source.height,
+                                              pen,begin,end,cancel):
+            self.rebuild_preview(book)
+
     def change_resample(mut self, book: Studio, id: Int32, value: Float32) raises:
         ref source = book.planes[book.layers[book.pixel_target].plane]
         if self.resample.value().change(id,value,source.width,source.height):
@@ -337,6 +354,13 @@ struct PixelJob(Movable):
         ref layer = book.layers[book.pixel_target]
         ref source = book.planes[layer.plane]
         var spec = self.resample.value()
+        if spec.mode == WARP:
+            var frame = spec.handles.frame
+            self.ready = frame == WarpCorners.rectangle(source.width,source.height)
+            if not self.ready:
+                var kind = turns.WARP_NEAREST if spec.nearest else turns.WARP
+                self.turn = turns.PixelTransform(source,kind,book.pixel_budget-book.pixel_bytes(),frame=frame)
+            return
         if spec.mode == ROTATE or spec.mode == SHEAR:
             self.ready = spec.amount == 0
             if not self.ready:
@@ -385,12 +409,20 @@ struct PixelJob(Movable):
             return "Preview · Selection edges" if self.edges.value().displayed else "Updating selection…"
         if self.resample:
             ref spec = self.resample.value()
+            if spec.mode == WARP:
+                if spec.handles.dragging:
+                    return "Perspective · Release to preview"
+                if spec.handles.rejected:
+                    return "Perspective · Invalid corners"
+                if not self.turn:
+                    return "Perspective · Original"
             if not self.turn:
                 if spec.mode == SHEAR:
                     return "Shear · Original" if spec.limit else "Shear · Layer size limit"
                 return "Rotate · Original angle" if spec.mode == ROTATE else "Scale · Original size"
             ref result = self.turn.value().result
-            var action = "Rotate " if spec.mode == ROTATE else "Shear " if spec.mode == SHEAR else "Scale "
+            var action = ("Warp " if spec.mode == WARP else "Rotate " if spec.mode == ROTATE else
+                          "Shear " if spec.mode == SHEAR else "Scale ")
             return String("Preview · " if self.ready else "Preparing · ",action,result.width," × ",result.height)
         if self.trim and not self.turn:
             return "Finding visible pixels…"
@@ -1183,7 +1215,7 @@ struct PixelTools(Movable):
             h.button(STOP_JOB,left,y,half-4,44,"Cancel transform","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(STOP_JOB,True,False)
             h.button(APPLY_TURN,left+half,y,half-4,44,"Apply transform","",h.STYLE_TOOL,accent,chrome,14)
-            h.control_state(APPLY_TURN,job.ready and Bool(job.turn),False)
+            h.control_state(APPLY_TURN,job.ready and Bool(job.turn) and not job.moving_corner(),False)
             if job.resample:
                 return
         else:
@@ -1203,18 +1235,24 @@ struct PixelTools(Movable):
                 h.button(id,left+Float32(kind)*cell_width,bottom-44,cell_width-4,44,
                          "Trim" if trim else transform_label(kind),icon,h.STYLE_TOOL,panel,paper,14)
                 h.control_state(id,enabled,False)
-        # Reserve two lines for signed million-pixel origins on phones.
-        var cell = min(Float32(104),max(Float32(48),(rail-92)/4))
+        # On the narrowest screens show the origin in the title.
+        var cell = min(Float32(104),max(Float32(52),(rail-96)/5))
+        if rail < POSITION_MIN:
+            cell = rail/5
         var space = rail-2*cell-4
         if not self.job:
-            space -= 2*cell
+            space -= 3*cell
             ref source = book.planes[book.layers[book.current_layer].plane]
             var enabled = idle and source.tile_count() > 0
+            h.button(WARP,left+rail-5*cell,bottom+8,cell-4,44,"Warp","",h.STYLE_TOOL,panel,paper,14)
+            h.control_state(WARP,enabled,False)
             h.button(SHEAR,left+rail-4*cell,bottom+8,cell-4,44,"Shear","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(SHEAR,enabled and (source.width < MAX_SIDE or source.height < MAX_SIDE),False)
             h.button(ROTATE,left+rail-3*cell,bottom+8,cell-4,44,"Rotate","",h.STYLE_TOOL,panel,paper,14)
             h.control_state(ROTATE,enabled,False)
-        if space < 150:
+        if space <= 0:
+            pass
+        elif space < 150:
             h.text(2,left,bottom+8,space,22,String("X ",origin.x),14,color=paper)
             h.text(3,left,bottom+30,space,22,String("Y ",origin.y),14,color=paper)
         else:

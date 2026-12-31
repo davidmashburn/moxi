@@ -1,6 +1,7 @@
-"""Whole-layer scale, rotation and shear controls. Keep original samples until Apply."""
+"""Whole-layer scale, rotation, shear and perspective controls. Keep original samples until Apply."""
 from moxi import app_host as h
 from moxi.pixel_scale import MIN_PERCENT, MAX_PERCENT, scaled
+from warp_tools import WarpHandles, WARP
 from moxi.pixel_tiles import MAX_SIDE
 
 
@@ -36,6 +37,7 @@ def _preset(i: Int) -> Int:
 
 
 struct ResampleSettings(ImplicitlyCopyable):
+    var handles: WarpHandles
     var horizontal: Int
     var vertical: Int
     var linked: Bool
@@ -46,6 +48,7 @@ struct ResampleSettings(ImplicitlyCopyable):
     var limit: Int
 
     def __init__(out self, width: Int, height: Int, mode: Int):
+        self.handles = WarpHandles(width,height)
         self.mode = mode
         self.axis = AXIS_X if width < MAX_SIDE else AXIS_Y
         self.amount = 0
@@ -57,6 +60,14 @@ struct ResampleSettings(ImplicitlyCopyable):
 
     def change(mut self, id: Int32, value: Float32, width: Int, height: Int) -> Bool:
         """Return whether to replace the current preview."""
+        if self.mode == WARP:
+            if self.handles.dragging:
+                return False
+            if id == SMOOTH or id == NEAREST:
+                var changed = self.nearest != (id == NEAREST)
+                self.nearest = id == NEAREST
+                return changed
+            return self.handles.change(id,width,height)
         if self.mode == ROTATE or self.mode == SHEAR:
             var before = self.amount
             if id == SMOOTH or id == NEAREST:
@@ -115,6 +126,16 @@ struct ResampleSettings(ImplicitlyCopyable):
                  chrome: UInt32, panel: UInt32, paper: UInt32, accent: UInt32):
         var top = bottom-144
         h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
+        if self.mode == WARP:
+            self.handles.controls(left,top,rail,panel,paper,accent,chrome)
+            var half = (rail+4)/2
+            for i in range(2):
+                var id = Int32(NEAREST if i else SMOOTH)
+                var active = self.nearest == Bool(i)
+                h.button(id,left+Float32(i)*half,top+100,half-4,44,"Nearest" if i else "Smooth","",
+                         h.STYLE_TOOL,accent if active else panel,chrome if active else paper,14)
+                h.control_state(id,not self.handles.dragging,active)
+            return
         var span = (rail+4)/4
         if self.mode == ROTATE or self.mode == SHEAR:
             var shear = self.mode == SHEAR
