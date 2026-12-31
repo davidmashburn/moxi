@@ -172,3 +172,57 @@ One column of padding fixed the seam for the tested axis-aligned strokes.
 Reverse delivery required more draw calls than full replay. Keep the
 stroke records and measure real workloads before selecting a checkpoint
 interval.
+
+## Private choices and durable edits
+
+### What stays on the artist’s screen
+
+In `880cd5f3` each opening has two private swatches. Pinning remembers a
+color and its observations. Choosing a pin shows the same RGB on the
+current drawing under a new request. **Retry** asks to see that exact
+color again. **Refresh** asks the palette rule to recompute from current
+inputs. Neither approves anything. A queued acceptance after another
+edit leaves the review available and points to the input that changed
+(`6514f02b`). Keep approval separate from both actions.
+
+A 45-step AppKit replay covered editing both copies, swapping pins, stale
+review, explicit acceptance, undo, reopen and export. All 45 PNG files
+matched when the same experiment was built over committed Moxi
+`d1b9fbbb`. This checks that revision and fixture. It says nothing about
+uncommitted editor changes or an artist’s ability to find the controls.
+
+### What has an identity
+
+In `70376d9d` deleting a path and creating a replacement with the same SVG
+ID and geometry yielded **byte-identical SVGs**. The other artist's
+concurrent teal edit belonged to the erased object. The new object stayed
+gold. Recovering a copy of the erased path gave it a third identity. A
+delayed violet edit affected only the hidden original. Keep path lifetimes
+in the collaboration document and check them at review time. A matching
+SVG or matching paint version alone is insufficient.
+
+In `9c5524ee` the alternative paint register tracked which earlier paints
+each writer had observed. Undo withdrew one paint and preserved the
+effect of other live paints. It passed 240 orders with duplicates and
+agreed with a separate exact-history model in 32 runs of 54 actions
+across three writers. An independent Yjs client could author a paint and
+read Mojo withdrawals. Fifty paints took 1,582 bytes for
+one writer and 7,237 for fifty. Keep this outside the window for now.
+Measure long-lived sessions with frequent restarts and ask whether a
+visibly unchanged undo is understandable.
+
+### Recovery without changing the source
+
+In `56d173cb` copying a verified 512-edit revision to a new journal
+reduced the active database from 2,260,992 to 24,576 bytes. The next 16
+saves had median times of 16.06 and 1.34 ms in one run, 18.11 and 2.02
+ms in another. The source stays independently writable. Keeping both
+uses more total space. A copy is a fork and cannot switch the live
+writer safely without a separate handoff.
+
+An interruption with dirty pages on disk also exposed a recovery
+requirement. A read-only SQLite connection could not roll back the
+unfinished write. In `a783d7b0`, read-only export failed without changing
+the files. Reopening the existing identity in the interactive window
+allowed SQLite to recover the prior committed revision. Repeat with a
+failure between local save and publication in the two-process trial.
