@@ -543,7 +543,7 @@ struct PatchWriter(Movable):
         for _ in range(tiles):
             if self._tile_index == plane.pending_count():
                 break
-            if write_tile(plane,self._tile_index,self._data,self._colors,self._limit):
+            if write_tile(plane,self._tile_index,self._data,self._colors,self._limit,recovery=True):
                 self._changes += 1
             self._tile_index += 1
         return self._tile_index == plane.pending_count()
@@ -584,7 +584,7 @@ def snapshot(plane: PixelPlane, layer: Int, keys: List[Int], first: Int) raises 
     _put(data,UInt64(stop-first),4)
     var colors = List[UInt32](length=TILE_SIDE,fill=0)
     for i in range(first,stop):
-        if not write_tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True):
+        if not write_tile(plane,keys[i],data,colors,MAX_RECORD_BYTES,True,recovery=True):
             raise Error("Empty stored tile")
     return data^
 
@@ -618,7 +618,7 @@ def place(plane: PixelPlane, layer: Int, limit: Int = MAX_RECORD_BYTES) raises -
     var colors = List[UInt32](length=TILE_SIDE,fill=0)
     var keys = plane.stored_keys()
     for key in keys:
-        if not write_tile(plane,key,data,colors,limit,True):
+        if not write_tile(plane,key,data,colors,limit,True,recovery=True):
             raise Error("Empty image tile")
     return data^
 

@@ -498,7 +498,9 @@ Undo removes the whole placement in one step. Choose **+ Pixels** for a
 blank layer. All pixel layers and their undo history share 64 MiB of tile
 storage. Each placement must also fit one 16 MiB recovery record, which
 can rule out detailed images even when the compressed file is small.
-Ink stores a shared opacity or color once per row segment when possible.
+For recovery, Ink splits rows where sharing colors or opacity saves space.
+A single row can mix flat colors, gradients and varying opacity without
+losing transparent RGB values.
 For example, a fully opaque 2048 × 2048 photograph fits the record limit.
 Older builds cannot replay records that use shared color or opacity.
 

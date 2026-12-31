@@ -5,6 +5,7 @@ representation against transparent black, including any invisible RGB.
 The caller owns the envelope, tile budget and publication transaction.
 """
 from std.collections import Dict, List
+from std.utils import StaticTuple
 from moxi.pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE
 from .archive import _put, _unsigned
 
@@ -42,9 +43,64 @@ def _span_bytes(mode: Int, n: Int) -> Int:
     return 4*n
 
 
+comptime _Plan = StaticTuple[UInt16,TILE_SIDE]
+
+
+@fieldwise_init
+struct _Choice(ImplicitlyCopyable):
+    """Cheapest suffix that starts with a span of this mode."""
+    var mode: Int
+    var end: Int
+    var cost: Int
+
+    def extend(mut self, stop: Int, single: Int, matches: Bool, stride: Int):
+        # Prepending a matching sample adds the same number of bytes for
+        # every possible endpoint, so only the previous best can win.
+        if matches and self.cost+stride <= single:
+            self.cost += stride
+        else:
+            self.end = stop
+            self.cost = single
+
+    def consider(mut self, candidate: Self):
+        if candidate.cost < self.cost or (candidate.cost == self.cost and candidate.end > self.end):
+            self = candidate
+
+
+def _plan(mut codes: _Plan, colors: List[UInt32], first: Int, stop: Int):
+    """Minimize journal bytes over a contiguous row in linear time."""
+    # All four modes cost eight bytes at length one. Repeated wins
+    # singleton ties because shared components need at least two samples.
+    comptime one = RUN_HEADER+4
+    var same = _Choice(REPEATED,stop,one)
+    var alpha = _Choice(SHARED_ALPHA,stop,one)
+    var rgb = _Choice(SHARED_RGB,stop,one)
+    var raw = _Choice(LITERAL,stop,one)
+    var cost = one
+    codes[stop-1] = UInt16(REPEATED | 1)
+    for i in range(stop-2,first-1,-1):
+        var diff = colors[i] ^ colors[i+1]
+        same.extend(i+1,cost+one,diff == 0,0)
+        alpha.extend(i+1,cost+one,(diff & 255) == 0,3)
+        rgb.extend(i+1,cost+one,(diff >> 8) == 0,1)
+        raw.extend(i+1,cost+one,True,4)
+        var best = same
+        best.consider(alpha)
+        best.consider(rgb)
+        best.consider(raw)
+        cost = best.cost
+        codes[i] = UInt16(best.mode | (best.end-i))
+
+
 def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
-               mut colors: List[UInt32], limit: Int, stored: Bool = False) raises -> Bool:
-    """Append a pending change by index or a snapshot by stored tile key."""
+               mut colors: List[UInt32], limit: Int, stored: Bool = False,
+               recovery: Bool = False) raises -> Bool:
+    """Append a pending change by index or a snapshot by stored tile key.
+
+    Editable SVG requires the canonical one-span encoding. Only recovery
+    records may subdivide contiguous samples into cheaper adjacent spans.
+    """
+    var codes = _Plan(0)
     var bounds = plane.stored_bounds(index) if stored else plane.pending_bounds(index)
     var start = len(data)
     var runs = 0
@@ -64,12 +120,22 @@ def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
                 _put(data,0,2)
             var first = x
             var changed: UInt32 = 0
+            var repeats = False
+            var shared = False
+            var previous = color
+            x += 1
+            mask >>= 1
             while mask & 1:
-                changed |= color ^ colors[x]
+                var sample = colors[x]
+                if recovery:
+                    var diff = previous ^ sample
+                    repeats |= diff == 0
+                    shared |= (diff & 255) == 0 or (diff >> 8) == 0
+                    previous = sample
+                changed |= color ^ sample
                 x += 1
                 mask >>= 1
             var n = x-first
-            var offset = row*TILE_SIDE+first
             var mode = LITERAL
             if not changed:
                 mode = REPEATED
@@ -77,23 +143,38 @@ def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
                 mode = SHARED_ALPHA
             elif not (changed >> 8):
                 mode = SHARED_RGB
-            reserve_span(data,RUN_HEADER+_span_bytes(mode,n),limit)
-            _put(data,UInt64(offset),2)
-            _put(data,UInt64(n | mode),2)
-            if mode == REPEATED:
-                _put(data,UInt64(color),4)
-            elif mode == SHARED_ALPHA:
-                data.append(UInt8(color & 255))
-                for col in range(first,x):
-                    _put(data,UInt64(colors[col] >> 8),3)
-            elif mode == SHARED_RGB:
-                _put(data,UInt64(color >> 8),3)
-                for col in range(first,x):
-                    data.append(UInt8(colors[col] & 255))
+            # Two spans cost at least 16 bytes. A literal needs adjacent
+            # samples sharing a component to improve. A shared-component
+            # span already uses that saving and needs an exact repeat.
+            var can_split = shared if mode == LITERAL else repeats and mode != REPEATED
+            if n >= 4 and can_split:
+                _plan(codes,colors,first,x)
             else:
-                for col in range(first,x):
-                    _put(data,UInt64(colors[col]),4)
-            runs += 1
+                codes[first] = UInt16(n | mode)
+            while first < x:
+                var code = Int(codes[first])
+                n = code & COUNT_MASK
+                mode = code & MODE_MASK
+                color = colors[first]
+                var offset = row*TILE_SIDE+first
+                reserve_span(data,RUN_HEADER+_span_bytes(mode,n),limit)
+                _put(data,UInt64(offset),2)
+                _put(data,UInt64(n | mode),2)
+                if mode == REPEATED:
+                    _put(data,UInt64(color),4)
+                elif mode == SHARED_ALPHA:
+                    data.append(UInt8(color & 255))
+                    for col in range(first,first+n):
+                        _put(data,UInt64(colors[col] >> 8),3)
+                elif mode == SHARED_RGB:
+                    _put(data,UInt64(color >> 8),3)
+                    for col in range(first,first+n):
+                        data.append(UInt8(colors[col] & 255))
+                else:
+                    for col in range(first,first+n):
+                        _put(data,UInt64(colors[col]),4)
+                runs += 1
+                first += n
     if runs:
         set_field(data,start+4,runs,2)
     return runs != 0

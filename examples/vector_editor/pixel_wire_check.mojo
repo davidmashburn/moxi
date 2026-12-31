@@ -945,6 +945,81 @@ def check_alpha_lock() raises:
     assert failed and book.planes[0].sample(1,0) == 0x80007F40
 
 
+def minimum_row_bytes(colors: List[UInt32]) -> Int:
+    # Independent forward reference. Try every last span of each prefix.
+    var costs = List[Int](length=len(colors)+1,fill=0)
+    for stop in range(1,len(colors)+1):
+        var least = 4+4*stop
+        var changed = UInt32(0)
+        for start in range(stop-1,-1,-1):
+            changed |= colors[start] ^ colors[stop-1]
+            var count = stop-start
+            var body = 4*count
+            if changed == 0:
+                body = 4
+            elif (changed & 255) == 0:
+                body = 1+3*count
+            elif (changed >> 8) == 0:
+                body = 3+count
+            least = min(least,costs[start]+4+body)
+        costs[stop] = least
+    return costs[len(colors)]
+
+
+def check_span_choices() raises:
+    var book = Studio()
+    book.add_pixel_layer(64,64)
+    var expected = pixel_wire.HEADER+pixel_wire.TILE_HEADER
+    book.begin_pixels(1)
+    # Each length starts at a different column. Include repeated colors,
+    # invisible gradients, varying opacity and mixed literal endpoints.
+    for y in range(64):
+        var row = List[UInt32]()
+        for x in range(y+1):
+            var color = UInt32(0x20304000)
+            var part = (x+3*y)%23
+            if part >= 19:
+                color += UInt32(x*0x010203+1)
+            elif part >= 12:
+                color += UInt32(x+1)
+            elif part >= 5:
+                color += UInt32(x+1) << 16
+            row.append(color)
+            book.planes[0].put(63-y+x,y,color)
+        expected += minimum_row_bytes(row)
+    var refused_limit = False
+    try:
+        _ = pixel_wire.encode(book,expected-1)
+    except:
+        refused_limit = True
+    assert refused_limit
+    var record = pixel_wire.encode(book,expected)
+    assert len(record) == expected
+    assert book.commit_pixels()
+    var restored = Studio()
+    restored.add_pixel_layer(64,64)
+    pixel_wire.decode(restored,record^)
+    ref plane = book.planes[0]
+    var placed = Studio()
+    var image = pixel_wire.place(plane,1)
+    assert len(image) == expected-pixel_wire.HEADER+pixel_wire.PLACE_HEADER
+    pixel_wire.decode(placed,image^)
+    var snapshot = pixel_wire.snapshot(plane,1,plane.stored_keys(),0)
+    assert len(snapshot) == expected
+    var copy = PixelPlane(64,64,TILE_BYTES)
+    assert pixel_wire.load_snapshot(copy,1,1,snapshot) == 0
+    for y in range(64):
+        for x in range(64):
+            var sample = plane.sample(x,y)
+            assert restored.planes[0].sample(x,y) == sample
+            assert placed.planes[0].sample(x,y) == sample
+            assert copy.sample(x,y) == sample
+    restored.undo()
+    assert not restored.planes[0].tile_count()
+    restored.redo()
+    assert restored.planes[0].sample(63,63) == plane.sample(63,63)
+
+
 def check_compact_replay() raises:
     var book = Studio()
     var restored = Studio()
@@ -1160,6 +1235,7 @@ def main() raises:
     var book = Studio()
     check_apply_mask()
     check_mask_edits()
+    check_span_choices()
     check_compact_replay()
     check_alpha_lock()
     check_patch_batches()
