@@ -177,6 +177,7 @@ mojo run -D ASSERT=all -I src examples/vector_editor/png_writer_check.mojo "$bui
 python3 tests/png_writer_validate.py "$build/projection.png"
 mojo run -D ASSERT=all -I src tests/vector_editor/ora_preview_check.mojo "$build/merged.png" "$build/thumb.png"
 python3 tests/ora_preview_validate.py "$build/merged.png" "$build/thumb.png"
+mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor tests/vector_editor/mixed_pixels_check.mojo
 mojo run -D ASSERT=all -I src examples/vector_editor/pixel_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/bucket_check.mojo
 mojo run -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/ribbon_check.mojo
