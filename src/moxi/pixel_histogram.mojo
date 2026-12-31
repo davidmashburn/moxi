@@ -1,6 +1,6 @@
 """Input distribution of the visible, selected portion of a pixel layer."""
 from std.collections import List
-from .pixel_levels import RGB, RED, CHANNELS
+from .pixel_levels import RGB, RED, CHANNELS, PixelLevels
 
 
 comptime BINS = 256
@@ -41,6 +41,43 @@ struct PixelHistogram(Movable):
         if channel == RGB:
             return self._bins[input]+self._bins[BINS+input]+self._bins[2*BINS+input]
         return self._bins[(channel-RED)*BINS+input]
+
+    def balance(self, mut spec: PixelLevels) -> Bool:
+        """Stretch each channel independently, skipping at most 0.05% per tail.
+
+        Derive endpoints from original alpha * selection weights. Compare
+        integer mass to a floor so even tiny contributions count. Keep
+        manual output limits, gamma and the master curve intact.
+        """
+        if not self.ready:
+            return False
+        var total = UInt64(0)
+        for i in range(BINS):
+            total += self._bins[i]
+        if not total:
+            return False
+        # Every channel gets the same weight from each pixel.
+        var budget = total // 2000
+        var changed = False
+        for channel in range(RED,CHANNELS):
+            var base = (channel-RED)*BINS
+            var low = 0
+            var high = BINS-1
+            var left = budget
+            while self._bins[base+low] <= left:
+                left -= self._bins[base+low]
+                low += 1
+            var right = budget
+            while self._bins[base+high] <= right:
+                right -= self._bins[base+high]
+                high -= 1
+            var curve = spec[channel]
+            if low < high and (curve.black != low or curve.white != high):
+                curve.black = low
+                curve.white = high
+                spec[channel] = curve
+                changed = True
+        return changed
 
     def span(self, channel: Int) -> Tuple[Int,Int,UInt64]:
         """First and last occupied bins and peak weight, or (-1, -1, 0)."""

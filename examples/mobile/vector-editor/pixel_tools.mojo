@@ -432,7 +432,7 @@ struct PixelJob(Movable):
             self.level_channel = Int(id)-level_tools.CHANNEL
             return
         elif kind == adjust.LEVELS and (level_tools.RESET <= Int(id) <= level_tools.HIGH
-                                      or id == level_tools.STRETCH):
+                                      or id == level_tools.STRETCH or id == level_tools.AUTO):
             if not level_tools.change(spec,self.level_channel,id,value,self.effect.value().histogram):
                 return
             amount = 0
@@ -556,7 +556,7 @@ struct PixelJob(Movable):
                                  not self.writer,
                                  left,bottom,rail,chrome,panel,paper,accent)
         else:
-            comptime assert mixer_tools.RESET_ALL < EFFECT
+            comptime assert mixer_tools.RESET_ALL < level_tools.AUTO < EFFECT
             comptime assert SELECT_THRESHOLD < level_tools.CHANNEL
             var columns = 6 if rail >= 530 else 5 if rail >= 436 else 4
             var rows = (adjust.COUNT+columns-1)//columns

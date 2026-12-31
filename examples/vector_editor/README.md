@@ -351,6 +351,13 @@ darkest and lightest occupied values of the selected channel. Gamma and
 output settings stay as you set them. Stretch is unavailable when there
 are fewer than two distinct values.
 
+Use **Auto** in Levels for automatic white balance. It sets input black
+and white separately for red, green and blue. Like [GIMP’s White Balance](https://docs.gimp.org/3.0/en/gimp-layer-white-balance.html),
+it ignores rare extremes. Ink skips up to 0.05% of the weighted samples
+at each end. A channel with no remaining contrast stays as you set it.
+The RGB master, gamma and output ranges also stay unchanged. Select any
+channel to refine the preview before you apply it.
+
 Choose **Curves** to adjust a particular range of tones. The graph runs
 from dark on the left to light on the right. Tap the graph to add a point,
 then drag it up to lighten those tones or down to darken them. Release to

@@ -12,6 +12,7 @@ comptime WHITE = BLACK+1
 comptime GAMMA = WHITE+1
 comptime LOW = GAMMA+1
 comptime HIGH = LOW+1
+comptime AUTO = 1050
 comptime STRETCH = 1001
 
 
@@ -22,6 +23,8 @@ def name(channel: Int) -> String:
 
 def change(mut spec: levels.PixelLevels, channel: Int, id: Int32, value: Float32,
            histogram: PixelHistogram) -> Bool:
+    if id == AUTO:
+        return histogram.balance(spec)
     var v = h.clamp(value,0,1)
     var byte = Int(v*255+0.5)
     var curve = spec[channel]
@@ -83,13 +86,16 @@ def controls(spec: levels.PixelLevels, channel: Int, histogram: PixelHistogram, 
     var wide = rail >= 490
     var top = bottom-Float32(244 if wide else 344)
     h.rect(left-8,top-8,rail+16,bottom-top+14,12,chrome)
-    var span = (rail+4)/Float32(levels.CHANNELS+1)
+    var span = (rail+4)/Float32(levels.CHANNELS+2)
     for i in range(levels.CHANNELS+1):
         var id = Int32(CHANNEL+i)
         var active = i == channel
         h.button(id,left+Float32(i)*span,top,span-4,44,"Reset" if id == RESET else name(i),
                  "",h.STYLE_TOOL,accent if active else panel,chrome if active else paper,14)
         h.control_state(id,idle,active)
+    var balanced = spec
+    h.button(AUTO,left+rail-span+4,top,span-4,44,"Auto","",h.STYLE_TOOL,panel,paper,14)
+    h.control_state(AUTO,idle and histogram.balance(balanced),False)
     top += 50
     var low, high, peak = histogram.span(channel)
     var caption = String("Reading…" if not histogram.ready else "Empty" if not peak else

@@ -4070,6 +4070,58 @@ def exercise(page, args):
     expect_red((180,240,32,32))
     print("Passed Levels input histograms, flat ranges, selection, stretch, undo and replay")
 
+    # Auto uses all three original distributions, even from a single
+    # channel. Reset just one curve, then reconstruct it from the same data.
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Pixel brush","Adjust","Levels","Green","Auto")
+    expect(button("Auto")).to_be_disabled()
+    expect(page.get_by_text("Input black 32",exact=True)).to_be_visible()
+    expect(page.get_by_text("Input white 64",exact=True)).to_be_visible()
+    click("Blue")
+    expect(page.get_by_text("Input black 64",exact=True)).to_be_visible()
+    expect(page.get_by_text("Input white 128",exact=True)).to_be_visible()
+    click("Red")
+    expect(page.get_by_text("Input white 224",exact=True)).to_be_visible()
+    expect_red((180,240,0,0))
+    click("Reset")
+    expect_red((180,240,32,32))
+    page.set_viewport_size(dict(width=320,height=700))
+    page.wait_for_function("document.querySelector('canvas').width===320")
+    click("Auto")
+    expect(button("Auto")).to_be_disabled()
+    expect(button("Apply")).to_be_enabled()
+    capture("pixel-auto-compact")
+    page.set_viewport_size(dict(width=1024,height=768))
+    page.wait_for_function("document.querySelector('canvas').width===1024")
+    def expect_balanced():
+        page.wait_for_function("""() => {
+            const rgba = document.querySelector('canvas').getContext('2d').getImageData(180,240,1,1).data;
+            return rgba[0]===0 && rgba[1]===255 && rgba[2]===255 && rgba[3]===255;
+        }""")
+    expect_balanced()
+    click("Cancel")
+    expect_red((180,240,32,32))
+    click("Rectangle")
+    drag(130,180,235,270)
+    click("Adjust","Levels")
+    expect(button("Apply")).to_be_enabled()
+    expect(button("Auto")).to_be_disabled()
+    click("Cancel")
+    load(PAIR)
+    click("Layers, layer 1")
+    place_png(image)
+    click("Pixel brush","Adjust","Levels","Auto","Apply")
+    expect(button("Adjust")).to_be_enabled()
+    reload()
+    expect_balanced()
+    click("Undo")
+    expect_red((180,240,32,32))
+    click("Redo")
+    expect_balanced()
+    print("Passed automatic white balance, per-channel refinement, flat selection, compact controls and replay")
+
     # The graph edits only its channel. Pen cancel restores both the selected
     # point and the previous preview. Apply stores exact pixels in the journal.
     load(PAIR)
