@@ -226,3 +226,68 @@ unfinished write. In `a783d7b0`, read-only export failed without changing
 the files. Reopening the existing identity in the interactive window
 allowed SQLite to recover the prior committed revision. Repeat with a
 failure between local save and publication in the two-process trial.
+
+## When does another artist see my work?
+
+Use the two-window trial in `experiments/ink_collab/live.md` on
+`feat/ink-collaboration`. It runs two macOS processes on one computer.
+Each has its own local SQLite log. A separate pair of sender journals
+lets either artist leave and return. The artist slot is a local convention.
+Anyone with access to the files can inspect both drawings.
+
+| Artist action | What leaves the local drawing |
+| --- | --- |
+| Preview, pin, reject | Nothing from the review |
+| Paint or accept while paused | Nothing yet |
+| Receive | Nothing. Merge the other artist’s last publication once. |
+| Share history | A full update, including previous edits. Keep exchanging changes. |
+| Export SVG | The saved picture and editable paths in a new file |
+| Start an edition | The base SVG and two saved fills in a new room with fresh history |
+
+**Keep Receive separate from Share.** An artist can see what changed
+before deciding whether to publish. In `d5cfc331` an offline paint and
+undo left a gold wing on screen. The peer could still read the exact
+undone RGB in a 38-byte update inside a 49-byte frame. An unaccepted
+preview left the frame byte-identical. A paused editor needs a visible
+warning about history before the first share and every resumption.
+
+A fresh edition (`7ff73146`, `ab2eda74`) gives the other artist an
+editable starting point. A decoded 68-byte seed contained two RGB
+assignments by one new writer, no predecessors and no deletions. The
+guest received it and two later changes while keeping an empty outbox.
+Neither artist could undo the seed. Starting the edition left both
+source mailboxes and the author’s private database byte-identical.
+This copies a trusted fixture verbatim. It cannot sanitize arbitrary
+SVG metadata or withdraw information from earlier recipients.
+
+### Failure and replay evidence
+
+- In `8437df20` two senders racing the same journal head produced one
+  winner. In `705a68ed` a stale private writer could no longer publish
+  an old drawing. A peer log awaiting recovery does not block opening
+  the other artist’s own drawing.
+- The 23-step AppKit replay in `16c8ff51` covered two isolated previews
+  and drawings, a stale paired proposal, reapplying a replaced paint
+  (`4a9ae825`), receiving while paused and matching reopened SVGs. A
+  replacement may have been deliberate. Describe only the observed
+  change. Never call it a concurrent edit on this evidence alone.
+- In `fd6e5555` the writer exited just before or just after the sender
+  commit. Its private teal paint survived both exits. The open peer saw
+  gold in the first case and teal in the second. Reopening paused and
+  explicitly sharing again worked in both. A duplicate publication
+  advanced the sender sequence without changing the peer’s update bytes
+  or private revision. A missing acknowledgement leaves delivery unknown.
+
+### Next decisions
+
+1. Check what a palette helper may read before sending it any colors.
+   Bind the returning choice to the exact review the artist saw, even
+   when another command replaces the pending suggestion.
+2. Compare a two-wing transaction with a single palette value under
+   concurrent single-wing edits. Inspect both the merged palette and
+   local undo before promising an indivisible change.
+3. Let artists paint the visible wing directly. Compare pointer targeting
+   against rendered pixels at several sizes and preserve keyboard access.
+4. Before a longer trial, measure idle mailbox reads and save latency as
+   journals grow. Keep the 64 KiB frame limit explicit and make recovery
+   from a full room possible without discarding the artist’s local work.
