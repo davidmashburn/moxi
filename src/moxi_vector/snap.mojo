@@ -1,5 +1,5 @@
 """Visit visible anchors and centers in bounded steps. Only act on a complete result."""
-from std.math import isfinite
+from std.math import isfinite, sqrt
 from .studio import Studio
 from .visibility import InkBounds, VISIBILITY_BLOCK
 
@@ -148,11 +148,7 @@ struct SnapCursor(Movable):
         self._query_y = y
         var radius = tolerance_px/zoom
         self._radius_squared = radius*radius
-        # The final distance uses rounded subtraction and squaring. A tight
-        # box can discard an eligible filled vertex near cancellation or when
-        # tiny squared distances underflow. Only pad the broad phase.
-        var guard = 8e-15*max(1.0,max(radius,max(abs(x),abs(y))))
-        self._view = InkBounds(x-radius-guard,y-radius-guard,x+radius+guard,y+radius+guard)
+        self._view = Self._search_box(x,y,radius)
         self._layer = studio.order.at(len(studio.layers)-1) if layer<0 else layer
         self._only_layer = layer>=0
         self._locked = include_locked
@@ -180,6 +176,14 @@ struct SnapCursor(Movable):
         self._bounds = InkBounds.empty()
         self._bad_bounds = False
         self._best = SnapResult(False,False,False,-1,-1,SnapKind.NONE,-1,-1,x,y,self._radius_squared)
+
+    @staticmethod
+    def _search_box(x: Float64, y: Float64, radius: Float64) -> InkBounds:
+        # The final distance uses rounded subtraction and squaring. A tight
+        # box can discard an eligible filled vertex near cancellation or when
+        # tiny squared distances underflow. Only pad the broad phase.
+        var guard = 8e-15*max(1.0,max(radius,max(abs(x),abs(y))))
+        return InkBounds(x-radius-guard,y-radius-guard,x+radius+guard,y+radius+guard)
 
     @staticmethod
     def _style(studio: Studio, layer: Int) -> Int:
@@ -236,6 +240,11 @@ struct SnapCursor(Movable):
             # nonzero offset also squares to zero.
             if distance == 0:
                 self.state = SnapState.COMPLETE
+            elif self._indexed and distance < self._radius_squared*.25:
+                # Halve the search radius or better before paying for a new
+                # box. The best result still ranks every surviving candidate.
+                self._radius_squared = distance
+                self._view = Self._search_box(self._query_x,self._query_y,sqrt(distance))
 
     def _extend_bounds(mut self, x: Float64, y: Float64, width: Float64, filled: Bool):
         if (not isfinite(x) or not isfinite(y) or abs(x)>1e12 or abs(y)>1e12

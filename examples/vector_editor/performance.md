@@ -187,6 +187,29 @@ pixi run bash scripts/bench_vector_editor.sh 1000 spread 2 base 2 pixels long-op
 pixi run bash scripts/bench_vector_editor.sh 1 spread 2 base 1 count stroke-limit
 ```
 
+### Snapping through a million overlapping marks
+
+Run `mojo run -j 2 -O3 -D ASSERT=all -I src tests/vector_editor/snap_check.mojo --bench-snap`.
+The table gives median search times in milliseconds across ten paired Apple M4
+runs, alternating build order. Both builds ran the same harness against a
+million single-point marks. Each result matched an independent scan in
+ascending paint order. Timing excludes setup, that scan, drawing and input.
+
+| Query | Before (35c63d7b) | After | Anchors tested after |
+| --- | ---: | ---: | ---: |
+| Exact hit near the front | 40.615 | 0.011 | 196 |
+| Closest point at the back, others mostly outside the new radius | 39.469 | 0.217 | 2 |
+| Same nearby query without an index | 44.927 | 44.991 | 1,000,000 |
+| Overlapping bounds, no exact hit | 39.352 | 41.569 | 1,000,000 |
+
+An exact hit settles ties because the search starts at the front. A closer
+point can also shrink the search box for whole blocks and individual marks.
+The nearby case still spent 31,323 work units checking the index. Fully
+overlapping bounds defeated that shortcut and the median rose by 2.2 ms
+(range 35.1–53.0 ms before, 38.5–45.1 ms after). These searches ran to
+completion in bursts of 512 work units. The interactive tool skips unfinished
+queries at its deadline, so a long scan here can mean no snap on the canvas.
+
 ### Swapping colors across a large selection
 
 Run `mojo run -j 2 -D ASSERT=all -I src -I examples/mobile/vector-editor examples/vector_editor/color_check.mojo --million`. In an early local Mac run, grouping a contiguous million-mark selection into two colors took 62 slices, with a slowest slice of 722 µs. The synchronous swap took 14.04 ms. The history charge was 4,000,080 bytes and the journal entry was 26 bytes. That size depends on contiguous slots and a small palette. A sparse selection can require four bytes per selected slot just for the indices. This measures the core edit and excludes rendering, input, file I/O and total memory footprint. The swap alone exceeded one 120 Hz frame on this machine.

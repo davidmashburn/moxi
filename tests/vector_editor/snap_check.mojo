@@ -217,6 +217,32 @@ def exact_contracts() raises:
     print("Completed exact snaps in tie order across cache modes and stale edits")
 
 
+def closer_contracts() raises:
+    var studio = Studio()
+    add_point(studio,0,-.5)
+    for _ in range(4096):
+        add_point(studio,8,0)
+    add_point(studio,1,0)
+    for blocks in range(2):
+        studio.layers[0].visibility.use_blocks = Bool(blocks)
+        var cursor = SnapCursor(studio,0,0,1)
+        var result = finish(cursor,studio,1)
+        same(result,oracle(studio,0,0))
+        assert_equal(result.slot,0)
+        assert_equal(cursor.marks_tested,2)
+        if blocks:
+            assert_true(cursor.bounds_tested<512)
+    # A candidate in an uncached tail must also narrow cached blocks.
+    studio.layers[0].visibility.release()
+    for i in range(len(studio.marks)-1):
+        assert_true(studio.layers[0].visibility.append(studio.bounds(i)))
+    var tail = SnapCursor(studio,0,0,1)
+    same(finish(tail,studio),oracle(studio,0,0))
+    assert_equal(tail.fallback_rows,1)
+    assert_equal(tail.marks_tested,2)
+    print("Closer nonzero snaps preserved through block, row and partial index pruning")
+
+
 def contracts() raises:
     var studio = Studio()
     check_query(studio,0,0)
@@ -509,6 +535,40 @@ def make_scene(count: Int, dense: Bool, max_bytes: Int) -> Studio:
     return studio^
 
 
+def timed_query(studio: Studio, x: Float64, y: Float64, label: String, indexed: Bool = True) raises:
+    var expected = oracle(studio,x,y)
+    var start = perf_counter_ns()
+    var cursor = SnapCursor(studio,x,y,1,indexed=indexed)
+    var bursts = 1
+    while not cursor.advance(studio,512):
+        bursts += 1
+    var elapsed = perf_counter_ns()-start
+    var result = cursor.result()
+    same(result,expected)
+    print(label,elapsed,bursts,cursor.work_total,cursor.marks_tested,result.slot,result.node,
+          result.kind.value,result.distance_squared)
+
+
+def benchmark() raises:
+    # Use identical queries and an independent oracle for both binaries.
+    comptime COUNT = 1_000_000
+    var studio = make_scene(COUNT,True,64*1024*1024)
+    assert_equal(studio.layers[0].visibility.count(),COUNT)
+    timed_query(studio,.125,.25,"exact")
+    timed_query(studio,.125,.25,"exact-no-index",indexed=False)
+    timed_query(studio,0,0,"overlapping")
+    # Every row falls within tolerance, but only one can improve on the
+    # topmost point. It lies under all the other rows.
+    studio.layers[0].visibility.release()
+    for i in range(COUNT):
+        var x = .5 if i == 0 else (1.0 if i == COUNT-1 else 8.0)
+        studio.marks[i].points[0] = InkVertex(x,0,2)
+        assert_true(studio.layers[0].visibility.append(studio.marks[i].bounds()))
+    studio.revision += 1
+    timed_query(studio,0,0,"nearby")
+    timed_query(studio,0,0,"nearby-no-index",indexed=False)
+
+
 def stress(count: Int) raises:
     var setup = ticks()
     var sparse = make_scene(count,False,32*1024*1024)
@@ -727,11 +787,15 @@ def grid_contracts() raises:
 
 
 def main() raises:
+    if len(argv())>1 and argv()[1] == "--bench-snap":
+        benchmark()
+        return
     ruler_contracts()
     grid_contracts()
     contracts()
     edge_contracts()
     exact_contracts()
+    closer_contracts()
     randomized()
     var large = len(argv())>1 and argv()[1] == "--large"
     stress(1000000 if large else 100000)

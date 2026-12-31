@@ -8816,6 +8816,25 @@ def exercise(page, args):
     assert export() == group
     print("Passed Pencil closure target, fill, mirrored underpainting, cancellation, node edit and replay")
 
+    # Artwork snapping uses the closest visible anchor or center, in screen points.
+    load(PAIR)
+    original = export()
+    click("Brushes, Ink","Snapping","Pen")
+    page.mouse.click(100,156)  # exact anchor
+    page.mouse.click(246,269)  # ten points from the center of the first rectangle
+    page.mouse.click(411,291)  # eleven points from the second center
+    page.mouse.click(555,172)  # near the second rectangle's upper right corner
+    click("Finish")
+    aligned = export("artwork-snap")
+    assert len(paths(aligned)) == 3
+    check_close(numbers(paths(aligned)[2]),[100,100,240,205,411,235,550,120])
+    click("Undo")
+    assert export() == original
+    click("Redo")
+    reload()
+    assert export() == aligned
+    print("Passed exact and nearby artwork snapping, tolerance, undo, redo and reload")
+
     # Position construction lines without editing the drawing or consuming undo.
     load(LEAF)
     original = export()
