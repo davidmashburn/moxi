@@ -1,10 +1,11 @@
-"""Whole-layer crops, scaling, flips and quarter turns on a sparse pixel grid."""
+"""Whole-layer crops, scaling, flips and rotations on a sparse pixel grid."""
 from std.collections import Dict, List
 from std.math import ceil, floor
 from .pixel_marquee import PixelMarquee
 from .pixel_mask import LayerMask
 from .pixel_channel import SIDE, STRIDE
 from .pixel_mask_transform import MaskSampler
+from .pixel_rotation import PixelRotation
 from .pixel_scale import PixelScaler
 from .pixel_tiles import PixelPlane, TILE_SIDE, MAX_SIDE, TileBounds
 
@@ -16,6 +17,8 @@ comptime RIGHT = 3
 comptime CROP = 4
 comptime SMOOTH = 5
 comptime NEAREST = 6
+comptime ROTATE = 7
+comptime ROTATE_NEAREST = 8
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
 
 
@@ -71,16 +74,20 @@ struct PixelTransform(Movable):
     var _height: Int
     var _keys: List[Int]
     var _cursor: Int
+    var _colors: List[Int]
     var _seen: Dict[Int,Bool]
     var _dest: List[Int]
     var _source_mask: LayerMask
     var _mask: Optional[MaskSampler]
     var _scale: Optional[PixelScaler]
+    var degrees: Int
+    var _rotation: Optional[PixelRotation]
     var _failed: Bool
 
     def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
-                 box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0) raises:
-        if not FLIP_X <= kind <= NEAREST or not source.tile_count():
+                 box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0,
+                 degrees: Int = 0) raises:
+        if not FLIP_X <= kind <= ROTATE_NEAREST or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
         self._width = source.width
@@ -92,7 +99,15 @@ struct PixelTransform(Movable):
         self.dy = -self.dx
         self._scale = None
         self._failed = False
-        if kind == SMOOTH or kind == NEAREST:
+        self.degrees = degrees
+        self._rotation = None
+        if kind == ROTATE or kind == ROTATE_NEAREST:
+            var angle = PixelRotation(source.width,source.height,degrees,kind == ROTATE_NEAREST)
+            self.dx = source.width//2-angle.width//2
+            self.dy = source.height//2-angle.height//2
+            self.result = PixelPlane(angle.width,angle.height,budget)
+            self._rotation = angle^
+        elif kind == SMOOTH or kind == NEAREST:
             self._scale = PixelScaler(source,width,height,kind == NEAREST)
             self.dx = source.width//2-width//2
             self.dy = source.height//2-height//2
@@ -110,12 +125,16 @@ struct PixelTransform(Movable):
                                      source.width if turn else source.height,budget)
         self._source_mask = source.mask
         self._mask = None
+        self._colors = List[Int]()
         if source.mask.present():
             # Mask exceptions need not overlap any stored RGBA tile.
             # Reuse the scheduler in two phases, installing the mask
             # first so RGBA allocation sees the remaining budget.
             comptime assert SIDE == TILE_SIDE and STRIDE == _STRIDE
             self._mask = MaskSampler(source.mask,self.result.width,self.result.height,budget)
+            # Snapshot both key sets before the first batch. Crossing
+            # from coverage to color must not rescan the entire layer.
+            self._colors = source.stored_keys()
             self._keys = List[Int](capacity=source.mask.channel.tiles())
             for key in source.mask.channel._data.value()[]._tiles.keys():
                 self._keys.append(key)
@@ -141,8 +160,11 @@ struct PixelTransform(Movable):
 
     def _queue(mut self, col: Int, row: Int):
         var key = row*_STRIDE+col
-        if key not in self._seen:
-            self._seen[key] = True
+        # A destination can be visited once per phase. Retag entries
+        # in place so switching phases does not clear a large dictionary.
+        var masking = Bool(self._mask)
+        if self._seen.get(key,not masking) != masking:
+            self._seen[key] = masking
             self._dest.append(key)
 
     def _scaled_tiles(mut self, box: TileBounds):
@@ -168,7 +190,7 @@ struct PixelTransform(Movable):
             raise Error("Pixel layer changed during transform")
         if source.mask != self._source_mask:
             raise Error("Layer mask changed during transform")
-        if not self._mask and self._scale:
+        if not self._mask and (self._scale or self._rotation):
             self.result.begin()
         for _ in range(tiles):
             if not len(self._dest):
@@ -184,7 +206,12 @@ struct PixelTransform(Movable):
                     box.bottom = min(box.bottom,self.dy+self.result.height)
                     if box.x >= box.right or box.y >= box.bottom:
                         continue
-                if self._scale:
+                if self._rotation:
+                    var area = self._rotation.value().project(box)
+                    for row in range(area.y//TILE_SIDE,(area.bottom-1)//TILE_SIDE+1):
+                        for col in range(area.x//TILE_SIDE,(area.right-1)//TILE_SIDE+1):
+                            self._queue(col,row)
+                elif self._scale:
                     self._scaled_tiles(box)
                 else:
                     # A rotated or cropped source spans at most four tiles.
@@ -199,7 +226,24 @@ struct PixelTransform(Movable):
             var key = self._dest[len(self._dest)-1]
             var x = key%_STRIDE*TILE_SIDE
             var y = key//_STRIDE*TILE_SIDE
-            if self._mask:
+            if self._rotation:
+                ref rotation = self._rotation.value()
+                var width = min(TILE_SIDE,self.result.width-x)
+                var bottom = min(y+TILE_SIDE,self.result.height)
+                if self._mask:
+                    ref coverage = self._mask.value()
+                    rotation.gather[True](source,x,y)
+                    for j in range(y,bottom):
+                        rotation.sample_row[True](width)
+                        for i in range(width):
+                            coverage._row[i] = rotation.row[i]
+                        coverage._write(x,j)
+                else:
+                    rotation.gather[False](source,x,y)
+                    for j in range(y,bottom):
+                        rotation.sample_row[False](width)
+                        self.result.put_run(x,j,rotation.row,width)
+            elif self._mask:
                 ref coverage = self._mask.value()
                 if self._scale:
                     coverage.scale(x,y,self._width,self._height,self.kind == NEAREST)
@@ -221,14 +265,13 @@ struct PixelTransform(Movable):
         if self._mask:
             if self._cursor == len(self._keys) and not len(self._dest):
                 self.result.install_mask(self._mask.take().finish())
-                self._keys = source.stored_keys()
-                self._seen = Dict[Int,Bool]()
+                swap(self._keys,self._colors)
                 self._cursor = 0
             self._failed = False
             return False
         # Publish into the private result in bounded batches. Avoid a
         # final pass over all output pixels when the preview becomes ready.
-        if self._scale:
+        if self._scale or self._rotation:
             if self.result.pending_count():
                 self.result.install_initial()
             else:
