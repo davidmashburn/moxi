@@ -1,6 +1,10 @@
-# Shared colors in Moxi Ink
+# Drawing together in Moxi Ink
 
-Paint one moth in two offline copies. Connect them, inspect a scripted color
+**[Draw together in Duet](duet.md)** to try freehand collaboration.
+Draw on either page, combine the strokes and ask a script to mirror
+one of them. A preview stays private until you accept it.
+
+For the **paired color demo**, paint one moth in two offline copies. Connect them, inspect a scripted color
 suggestion, and recover a color after simultaneous edits. The paired demo runs both artists
 inside one macOS window. Each has a separate ymo document and undo history.
 By default the window starts fresh. You can also keep a local session.
@@ -159,6 +163,22 @@ Each note includes reproduction instructions.
 
 ## Research notes
 
+- [Applying a review in Studio](studio.md) follows a path through a
+  restack and an editable save. [Journal completion](save_gate.md)
+  checks which edits are safe to release. [Local Undo order](chronology.md)
+  compares three ways to keep a peer’s paint through a geometry change.
+  [Grouping paints between moves](chronology_cost.md) measures how many
+  Undo managers each approach needs.
+- [One entry per stroke](marks.md) compares sharing editable marks with
+  replacing the whole freehand layer. Only the first kept both drawings.
+  [A Yjs round trip](marks_oracle.md) verifies that both readers can add
+  editable strokes.
+- [Filtering outgoing history](filtered.md) checks whether an independent
+  Yjs reader can recover colors an artist undid before sharing.
+  [Checking the outgoing bytes](visible_update.md) reports the cost of
+  verifying a full room and the cases that must stop publication.
+- [An interrupted Share](live-crash.md) tests both sides of a local
+  outbox commit while the other artist stays open.
 - [Palette permissions](worker.md) separate a local read, a suggestion and
   consent to apply it. [Paired edits](palette-transactions.md) show why one
   local Undo can restore only part of a palette.
@@ -180,7 +200,7 @@ Each note includes reproduction instructions.
 - [Raster checkpoints](checkpoints.md) show when late operations require
   a tile to be repainted.
 
-Both demos assume trusted peers. Never feed them arbitrary
+These demos assume trusted peers. Never feed them arbitrary
 updates. The bus authorizes local commands and cannot authorize the contents
 of a raw document update. The trial has no peer authentication, remote
 revocation, general shared layer tree, or production file format.
