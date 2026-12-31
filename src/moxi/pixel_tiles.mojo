@@ -145,6 +145,38 @@ def _scatter[pack: Bool](mut dest: List[UInt8], source: List[UInt8], other: List
     return p
 
 
+def _compare_row[against_tile: Bool](new: List[UInt8], old: List[UInt8], row: Int,
+                                    mut colors: List[UInt32]) -> Tuple[UInt64,Bool]:
+    """Read 64 RGBA samples, tracking changed pixels and scratch-row equality."""
+    comptime assert TILE_SIDE == 64
+    assert len(colors) == TILE_SIDE and 0 <= row < TILE_SIDE and len(new) == TILE_BYTES
+    comptime if against_tile:
+        assert len(old) == TILE_BYTES
+    var bits = SIMD[DType.uint32,4](0)
+    var weights = SIMD[DType.uint32,4](1,2,4,8)
+    var difference = SIMD[DType.uint32,4](0)
+    var low = UInt64(0)
+    comptime for j in range(16):
+        var offset = row*TILE_SIDE*4+j*16
+        var raw = new.unsafe_ptr().unsafe_load[width=16](offset)
+        var changes = raw
+        comptime if against_tile:
+            changes ^= old.unsafe_ptr().unsafe_load[width=16](offset)
+        var changed = bitcast[DType.uint32,4](changes).ne(0)
+        bits |= changed.cast[DType.uint32]()*(weights << UInt32(4*(j%8)))
+        comptime if j == 7:
+            low = UInt64(bits.reduce_add())
+            bits = SIMD[DType.uint32,4](0)
+        # Compare raw words for coverage, but expose numeric RGBA on all hosts.
+        var samples = SIMD[DType.uint32,4](0)
+        comptime for k in range(4):
+            samples[k] = ((UInt32(raw[k*4]) << 24) | (UInt32(raw[k*4+1]) << 16)
+                          | (UInt32(raw[k*4+2]) << 8) | UInt32(raw[k*4+3]))
+        difference |= samples ^ colors.unsafe_ptr().unsafe_load[width=4](4*j)
+        colors.unsafe_ptr().unsafe_store[width=4](4*j,samples)
+    return low | (UInt64(bits.reduce_add()) << 32), difference.reduce_or() == 0
+
+
 def _changed_pixels(old: List[UInt8], new: List[UInt8], base: Int) -> Tuple[UInt64,UInt32,UInt32]:
     """One bit per RGBA pixel, including invisible colors."""
     comptime assert TILE_SIDE == 64
@@ -1355,15 +1387,15 @@ struct PixelPlane(Movable):
 
     def stored_row(self, key: Int, row: Int, mut colors: List[UInt32]) raises -> UInt64:
         """Snapshot a row against transparent black, preserving invisible RGB."""
+        var mask, _ = self.compare_stored_row(key,row,colors)
+        return mask
+
+    def compare_stored_row(self, key: Int, row: Int, mut colors: List[UInt32]) raises -> Tuple[UInt64,Bool]:
+        """Also report whether this row matches the previous contents of colors."""
         if not (0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):
             raise Error("Invalid stored row")
         ref tile = self._tiles[key][]
-        var mask = UInt64(0)
-        for x in range(TILE_SIDE):
-            var sample = _sample(tile,(row*TILE_SIDE+x)*4)
-            colors[x] = sample
-            mask |= UInt64(sample != 0) << UInt64(x)
-        return mask
+        return _compare_row[False](tile,tile,row,colors)
 
     def adopt_initial(mut self, budget: Int) raises:
         """Transfer a finished, history-free plane into a new budget domain."""
@@ -1402,27 +1434,20 @@ struct PixelPlane(Movable):
         Padding stays zero in both versions, including partial edge tiles.
         Look up the old buffer once per row, never once per pixel.
         """
+        var mask, _ = self.compare_pending_row(i,row,colors)
+        return mask
+
+    def compare_pending_row(self, i: Int, row: Int, mut colors: List[UInt32]) raises -> Tuple[UInt64,Bool]:
+        """Also report whether this row matches the previous contents of colors."""
         comptime assert TILE_SIDE <= 64
         if not (0 <= i < len(self._pending) and 0 <= row < TILE_SIDE and len(colors) == TILE_SIDE):
             raise Error("Invalid preview row")
         ref change = self._pending[i]
         if not (change.rows & (UInt64(1) << UInt64(row))):
-            return 0
-        var start = row*TILE_SIDE*4
-        var mask = UInt64(0)
+            return 0,False
         if change.key in self._tiles:
-            ref old = self._tiles[change.key][]
-            for x in range(TILE_SIDE):
-                var offset = start+4*x
-                var sample = _sample(change.data,offset)
-                colors[x] = sample
-                mask |= UInt64(sample != _sample(old,offset)) << UInt64(x)
-        else:
-            for x in range(TILE_SIDE):
-                var sample = _sample(change.data,start+4*x)
-                colors[x] = sample
-                mask |= UInt64(sample != 0) << UInt64(x)
-        return mask
+            return _compare_row[True](change.data,self._tiles[change.key][],row,colors)
+        return _compare_row[False](change.data,change.data,row,colors)
 
     def damage(self, undone: Bool = False) -> List[TileBounds]:
         """Changed tile rectangles immediately after commit, redo or undo."""

@@ -101,18 +101,37 @@ def _plan(mut codes: _Plan, colors: List[UInt32], first: Int, stop: Int):
 
 def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
                mut colors: List[UInt32], limit: Int, stored: Bool = False,
-               recovery: Bool = False) raises -> Bool:
+               recovery: Bool = False, repeat_rows: Bool = False) raises -> Bool:
     """Append a pending change by index or a snapshot by stored tile key.
 
     Editable SVG requires the canonical one-span encoding. Only recovery
     records may subdivide contiguous samples into cheaper adjacent spans.
+    When requested, fold identical single-span rows in place before
+    reserving more bytes. An exact-fit limit need only cover final bytes.
     """
+    if repeat_rows and not recovery:
+        raise Error("Repeated rows require recovery encoding")
+    var prior = UInt64(0)
+    var field = 0
+    var extended = False
     var codes = _Plan(0)
     var bounds = plane.stored_bounds(index) if stored else plane.pending_bounds(index)
     var start = len(data)
     var runs = 0
     for row in range(bounds.bottom-bounds.y):
-        var mask = plane.stored_row(index,row,colors) if stored else plane.pending_row(index,row,colors)
+        var mask, same = (plane.compare_stored_row(index,row,colors) if stored
+                          else plane.compare_pending_row(index,row,colors))
+        # The scratch row still held the preceding samples. Equal colors
+        # alone are insufficient for patches, which can differ in coverage.
+        if prior and prior == mask and same:
+            var old = Int(_unsigned(data,field,2))
+            set_field(data,field,old+(1 << _HEIGHT_SHIFT),2)
+            extended = True
+            continue
+        var coverage = mask
+        prior = 0
+        var before = runs
+        var row_start = len(data) if runs else start+TILE_HEADER
         var x = 0
         while mask:
             if not (mask & 1):
@@ -182,8 +201,12 @@ def write_tile(plane: PixelPlane, index: Int, mut data: List[UInt8],
                         _put(data,UInt64(colors[col]),4)
                 runs += 1
                 first += n
+        # A second span cannot be reordered past the decoder's cursor.
+        if repeat_rows and runs == before+1:
+            prior = coverage
+            field = row_start+2
     if runs:
-        set_field(data,start+4,runs,2)
+        set_field(data,start+4,runs | (_ROW_SPANS if extended else 0),2)
     return runs != 0
 
 
