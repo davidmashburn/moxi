@@ -1,4 +1,4 @@
-"""Compare the tiled rotation to floating-point pixel-center sampling."""
+"""Compare tiled rotations and shears to floating-point pixel-center sampling."""
 from std.math import sin, cos, ceil, floor
 import moxi.pixel_transform as turns
 from moxi.pixel_tiles import PixelPlane, TILE_BYTES, MAX_SIDE
@@ -9,9 +9,15 @@ from moxi.pixel_channel import PixelChannel, ChannelRef
 comptime BUDGET = 8 << 20
 
 
-def rotate(source: PixelPlane, degrees: Int, nearest: Bool = False, batch: Int = 1) raises -> PixelPlane:
+def rotate(source: PixelPlane, degrees: Int, nearest: Bool = False, batch: Int = 1,
+           shear: Int = 0, vertical: Bool = False) raises -> PixelPlane:
     var mode = turns.ROTATE_NEAREST if nearest else turns.ROTATE
-    var job = turns.PixelTransform(source,mode,BUDGET,degrees=degrees)
+    if shear:
+        if vertical:
+            mode = turns.SHEAR_Y_NEAREST if nearest else turns.SHEAR_Y
+        else:
+            mode = turns.SHEAR_X_NEAREST if nearest else turns.SHEAR_X
+    var job = turns.PixelTransform(source,mode,BUDGET,degrees=degrees,shear=shear)
     assert job.dx+job.result.width//2 == source.width//2
     assert job.dy+job.result.height//2 == source.height//2
     var calls = 0
@@ -54,16 +60,20 @@ def right_angles(source: PixelPlane) raises:
                 assert result.mask.channel.coverage(u,v,0) == source.mask.channel.coverage(x,y,0)
 
 
-def reference(source: PixelPlane, angle: Int) raises:
-    var result = rotate(source,angle)
-    var nearest = rotate(source,angle,True,7)
+def reference(source: PixelPlane, angle: Int, shear: Int = 0, vertical: Bool = False) raises:
+    var result = rotate(source,angle,False,1,shear,vertical)
+    var nearest = rotate(source,angle,True,7,shear,vertical)
     var radians = Float64(angle)*3.141592653589793/180.0
     var c = cos(radians)
     var s = sin(radians)
     var w = Float64(source.width)
     var h = Float64(source.height)
-    assert result.width == Int(ceil(w*abs(c)+h*abs(s)))
-    assert result.height == Int(ceil(w*abs(s)+h*abs(c)))
+    if shear:
+        assert result.width == source.width+(0 if vertical else abs(shear))
+        assert result.height == source.height+(abs(shear) if vertical else 0)
+    else:
+        assert result.width == Int(ceil(w*abs(c)+h*abs(s)))
+        assert result.height == Int(ceil(w*abs(s)+h*abs(c)))
     assert not result.mask.enabled and result.mask.channel.base
     for y in range(result.height):
         for x in range(result.width):
@@ -71,11 +81,20 @@ def reference(source: PixelPlane, angle: Int) raises:
             var dy = Float64(y)+0.5-Float64(result.height)*0.5
             var u = c*dx+s*dy+(w-1)*0.5
             var v = c*dy-s*dx+(h-1)*0.5
+            if vertical:
+                v -= Float64(shear)*dx/w
+            else:
+                u += Float64(shear)*dy/h
             var ix = Int(floor(u+0.5))
             var iy = Int(floor(v+0.5))
-            # Exact half-cell ties depend on floating-point evaluation order.
-            if abs(u+0.5-Float64(ix)) > 1e-8 and abs(v+0.5-Float64(iy)) > 1e-8 and (
-                    abs(u-0.5-Float64(ix)) > 1e-8 and abs(v-0.5-Float64(iy)) > 1e-8):
+            # Verify shear ties too, using exact integer reference indices.
+            if shear:
+                if vertical:
+                    iy = y+(-abs(shear)*source.width-(2*x+1-source.width)*shear+source.width)//(2*source.width)
+                else:
+                    ix = x+(-abs(shear)*source.height+(2*y+1-source.height)*shear+source.height)//(2*source.height)
+            if shear or (abs(u+0.5-Float64(ix)) > 1e-8 and abs(v+0.5-Float64(iy)) > 1e-8 and (
+                    abs(u-0.5-Float64(ix)) > 1e-8 and abs(v-0.5-Float64(iy)) > 1e-8)):
                 var inside = source.contains(ix,iy)
                 var expected = source.sample(ix,iy) if inside else UInt32(0)
                 assert nearest.sample(x,y) == expected
@@ -122,6 +141,11 @@ def sparse() raises:
     var middle = result.height//2
     assert (result.sample(result.width-1,middle) & 255) != 0
     assert result.mask.channel.coverage(0,middle,0) < 255
+    var skewed = rotate(source,0,True,shear=side)
+    assert skewed.width == MAX_SIDE and skewed.height == side
+    assert skewed.sample(MAX_SIDE-2,0) == 0xDEADBEFF
+    assert skewed.mask.channel.coverage(0,side-1,0) < 255
+    assert skewed.tile_count() == 1 and skewed.mask.channel.tiles() == 1
     var job = turns.PixelTransform(source,turns.ROTATE,TILE_BYTES-1,degrees=45)
     var failed = False
     try:
@@ -149,10 +173,65 @@ def sparse() raises:
         assert failed
 
 
+def thin_shear() raises:
+    var source = PixelPlane(MAX_SIDE,1,BUDGET)
+    source.begin()
+    source.put(0,0,0x123456FF)
+    assert source.commit()
+    var channel = PixelChannel(MAX_SIDE,1,False)
+    channel.add(MAX_SIDE-64,0,UInt64(1) << 63)
+    source.install_mask(LayerMask(ChannelRef(channel^)))
+    var result = rotate(source,0,True,shear=MAX_SIDE-1,vertical=True)
+    assert result.width == MAX_SIDE and result.height == MAX_SIDE
+    assert result.sample(0,0) == 0x123456FF
+    assert result.mask.channel.coverage(MAX_SIDE-1,MAX_SIDE-1,0) == 255
+    assert not result.mask.channel.base and result.mask.channel.tiles() == 1
+    for i in range(2):
+        var rejected = False
+        try:
+            if i:
+                _ = turns.PixelTransform(source,turns.SHEAR_Y,BUDGET,degrees=1,shear=1)
+            else:
+                _ = turns.PixelTransform(source,turns.SHEAR_X,BUDGET,shear=1)
+        except:
+            rejected = True
+        assert rejected
+
+
+def invalid_shear(source: PixelPlane) raises:
+    for displacement in [0,source.height+1,-source.height-1,-9223372036854775808]:
+        var rejected = False
+        try:
+            _ = turns.PixelTransform(source,turns.SHEAR_X,BUDGET,shear=displacement)
+        except:
+            rejected = True
+        assert rejected
+    var job = turns.PixelTransform(source,turns.SHEAR_Y,TILE_BYTES-1,shear=-1)
+    var failed = False
+    try:
+        while not job.advance(source,1):
+            pass
+    except:
+        failed = True
+    assert failed
+    failed = False
+    try:
+        _ = job^.finish()
+    except:
+        failed = True
+    assert failed and source.mask.present()
+
+
 def main() raises:
     var source = pattern()
     right_angles(source)
     for angle in [-173,-57,1,37,121]:
         reference(source,angle)
+    for by in [1,-31,source.height,-source.height]:
+        reference(source,0,by)
+    for by in [-1,32,source.width,-source.width]:
+        reference(source,0,by,True)
+    thin_shear()
+    invalid_shear(source)
     sparse()
-    print("Rotation angles, sparse support, coverage, alpha, nearest and budget checks passed")
+    print("Rotation angles, signed shears, sparse support, coverage, alpha, nearest and budget checks passed")

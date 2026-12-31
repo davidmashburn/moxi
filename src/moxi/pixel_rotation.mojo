@@ -1,4 +1,4 @@
-"""Centered whole-degree rotation with bounded, shared RGBA and mask gathers."""
+"""Centered rotation and single-axis shear with bounded, shared RGBA and mask gathers."""
 from .pixel_kernel import weighted
 from .pixel_lasso import MaskRow, MASK_SPAN
 from .pixel_scale import _color
@@ -12,7 +12,9 @@ comptime _STEP = 2*_ONE
 comptime _PHASE = 1 << 14
 comptime _AREA = _PHASE*_PHASE
 # A rotated 64x64 grid spans at most ceil(63*sqrt(2))+2 source taps.
-comptime _SIDE = 96
+# With |slope| <= 1 a shear spans at most 128x65 or 65x128.
+comptime _CAPACITY = 96*96
+comptime _SPAN = 2*TILE_SIDE
 
 
 def _sine(angle: Int) -> Int:
@@ -65,7 +67,10 @@ struct PixelRotation(Movable):
     var _w: Int
     var _h: Int
     var _c: Int
-    var _s: Int
+    var _xy: Int
+    var _yx: Int
+    var _unit: Int
+    var _stride: Int
     var _nearest: Bool
     var _patch: List[UInt32]
     var _span: List[UInt32]
@@ -76,23 +81,40 @@ struct PixelRotation(Movable):
     var _top: Int
     var _pad: UInt32
 
-    def __init__(out self, w: Int, h: Int, degrees: Int, nearest: Bool) raises:
+    def __init__(out self, w: Int, h: Int, degrees: Int, nearest: Bool,
+                 shear: Int = 0, vertical: Bool = False) raises:
         comptime assert TILE_SIDE == 64
-        if not -180 <= degrees <= 180 or not degrees:
-            raise Error("Choose a nonzero rotation between -180 and 180 degrees")
         self._w = w
         self._h = h
-        var c = _sine(450+degrees)
-        var s = _sine(360+degrees)
-        self.width = _extent(w,h,abs(c),abs(s))
-        self.height = _extent(w,h,abs(s),abs(c))
-        self._c = _coordinate(c)
-        self._s = _coordinate(s)
+        self._stride = 0
+        if shear:
+            # Positive displacement tilts clockwise. Keep the exact ratio
+            # so nearest-neighbor half-cell ties are stable across tiles.
+            var across = w if vertical else h
+            if degrees or not -across <= shear <= across:
+                raise Error("Shear requires a single axis and slope at most one")
+            self.width = w if vertical else w+abs(shear)
+            self.height = h+abs(shear) if vertical else h
+            self._unit = across
+            self._c = across
+            self._xy = 0 if vertical else -shear
+            self._yx = shear if vertical else 0
+        else:
+            if not -180 <= degrees <= 180 or not degrees:
+                raise Error("Choose a nonzero rotation between -180 and 180 degrees")
+            var c = _sine(450+degrees)
+            var s = _sine(360+degrees)
+            self.width = _extent(w,h,abs(c),abs(s))
+            self.height = _extent(w,h,abs(s),abs(c))
+            self._unit = _ONE
+            self._c = _coordinate(c)
+            self._yx = _coordinate(s)
+            self._xy = -self._yx
         if self.width > MAX_SIDE or self.height > MAX_SIDE:
-            raise Error("Rotated layer exceeds the layer limit")
+            raise Error("Transformed layer exceeds the layer limit")
         self._nearest = nearest
-        self._patch = List[UInt32](length=_SIDE*_SIDE,fill=0)
-        self._span = List[UInt32](length=_SIDE,fill=0)
+        self._patch = List[UInt32](length=_CAPACITY,fill=0)
+        self._span = List[UInt32](length=_SPAN,fill=0)
         self.row = List[UInt32](length=TILE_SIDE,fill=0)
         self._u = 0
         self._v = 0
@@ -105,43 +127,46 @@ struct PixelRotation(Movable):
         # bilinear support. All coordinates below are in half pixels.
         var x = box.x+box.right-self._w
         var y = box.y+box.bottom-self._h
-        var u = self.width*_ONE+x*self._c-y*self._s
-        var v = self.height*_ONE+x*self._s+y*self._c
+        var step = 2*self._unit
+        var u = self.width*self._unit+x*self._c+y*self._xy
+        var v = self.height*self._unit+x*self._yx+y*self._c
         var w = box.right-box.x+2
         var h = box.bottom-box.y+2
-        var du = w*abs(self._c)+h*abs(self._s)
-        var dv = w*abs(self._s)+h*abs(self._c)
-        return TileBounds(max(0,(u-du)//_STEP),max(0,(v-dv)//_STEP),
-                          min(self.width,(u+du+_STEP-1)//_STEP),
-                          min(self.height,(v+dv+_STEP-1)//_STEP))
+        var du = w*abs(self._c)+h*abs(self._xy)
+        var dv = w*abs(self._yx)+h*abs(self._c)
+        return TileBounds(max(0,(u-du)//step),max(0,(v-dv)//step),
+                          min(self.width,(u+du+step-1)//step),
+                          min(self.height,(v+dv+step-1)//step))
 
     def gather[mask: Bool](mut self, source: PixelPlane, x: Int, y: Int) raises:
         # Inverse map the first output pixel center. Read the enclosing
         # source patch in contiguous spans, even across tile boundaries.
         var a = 2*x+1-self.width
         var b = 2*y+1-self.height
-        var u = (self._w-1)*_ONE+a*self._c+b*self._s
-        var v = (self._h-1)*_ONE-a*self._s+b*self._c
+        var step = 2*self._unit
+        var u = (self._w-1)*self._unit+a*self._c-b*self._xy
+        var v = (self._h-1)*self._unit-a*self._yx+b*self._c
         var dx = 2*(min(TILE_SIDE,self.width-x)-1)
         var dy = 2*(min(TILE_SIDE,self.height-y)-1)
-        var left = (u+min(0,dx*self._c)+min(0,dy*self._s))//_STEP
-        var top = (v+min(0,-dx*self._s)+min(0,dy*self._c))//_STEP
-        var right = (u+max(0,dx*self._c)+max(0,dy*self._s))//_STEP+2
-        var bottom = (v+max(0,-dx*self._s)+max(0,dy*self._c))//_STEP+2
-        assert right-left <= _SIDE and bottom-top <= _SIDE
-        self._u = u-left*_STEP
-        self._v = v-top*_STEP
+        var left = (u+min(0,dx*self._c)+min(0,-dy*self._xy))//step
+        var top = (v+min(0,-dx*self._yx)+min(0,dy*self._c))//step
+        var right = (u+max(0,dx*self._c)+max(0,-dy*self._xy))//step+2
+        var bottom = (v+max(0,-dx*self._yx)+max(0,dy*self._c))//step+2
+        self._stride = right-left
+        assert self._stride <= _SPAN and self._stride*(bottom-top) <= _CAPACITY
+        self._u = u-left*step
+        self._v = v-top*step
         var start = max(0,left)
         var n = min(self._w,right)-start
         var pad = UInt32(0)
         comptime if mask:
             if source.mask.channel.base:
                 pad = 255
-        self._left = left*_STEP
-        self._top = top*_STEP
+        self._left = left*step
+        self._top = top*step
         self._pad = pad
         for sy in range(top,bottom):
-            var offset = (sy-top)*_SIDE
+            var offset = (sy-top)*self._stride
             for i in range(right-left):
                 self._patch[offset+i] = pad
             if n <= 0:
@@ -170,14 +195,23 @@ struct PixelRotation(Movable):
                         self._patch[pos+i] = self._span[i]
 
     def sample_row[mask: Bool](mut self, count: Int):
+        if self._unit == _ONE:
+            self._sample_row[mask,True](count)
+        else:
+            self._sample_row[mask,False](count)
+
+    def _sample_row[mask: Bool, rotating: Bool](mut self, count: Int):
+        # Keep the power-of-two divisor constant for rotations.
+        var step = _STEP if rotating else 2*self._unit
+        var stride = self._stride
         var u = self._u
         var v = self._v
         ref p = self._patch
         for i in range(count):
-            var k = (v//_STEP)*_SIDE+u//_STEP
-            var fx = (u%_STEP)//(_STEP//_PHASE)
-            var fy = (v%_STEP)//(_STEP//_PHASE)
-            var nearest = p[k+Int(fx >= _PHASE//2)+_SIDE*Int(fy >= _PHASE//2)]
+            var k = (v//step)*stride+u//step
+            var fx = ((u%step)*_PHASE)//step
+            var fy = ((v%step)*_PHASE)//step
+            var nearest = p[k+Int(fx >= _PHASE//2)+stride*Int(fy >= _PHASE//2)]
             if self._nearest or (not fx and not fy):
                 self.row[i] = nearest
             else:
@@ -186,22 +220,22 @@ struct PixelRotation(Movable):
                 var c = (_PHASE-fx)*fy
                 var d = fx*fy
                 comptime if mask:
-                    var total = Int(p[k])*a+Int(p[k+1])*b+Int(p[k+_SIDE])*c+Int(p[k+_SIDE+1])*d
+                    var total = Int(p[k])*a+Int(p[k+1])*b+Int(p[k+stride])*c+Int(p[k+stride+1])*d
                     self.row[i] = UInt32((total+_AREA//2)//_AREA)
                 else:
                     var total = weighted(p[k]).cast[DType.int64]()*Int64(a)
                     total += weighted(p[k+1]).cast[DType.int64]()*Int64(b)
-                    total += weighted(p[k+_SIDE]).cast[DType.int64]()*Int64(c)
-                    total += weighted(p[k+_SIDE+1]).cast[DType.int64]()*Int64(d)
+                    total += weighted(p[k+stride]).cast[DType.int64]()*Int64(c)
+                    total += weighted(p[k+stride+1]).cast[DType.int64]()*Int64(d)
                     self.row[i] = _color(total,_AREA,nearest)
             comptime if mask:
                 # Define the cutoff in layer coordinates, independent of
                 # which neighboring tiles happen to have been queued.
-                var reach = _ONE if self._nearest else _STEP
-                if (not -reach <= u+self._left < (self._w-1)*_STEP+reach
-                        or not -reach <= v+self._top < (self._h-1)*_STEP+reach):
+                var reach = step//2 if self._nearest else step
+                if (not -reach <= u+self._left < (self._w-1)*step+reach
+                        or not -reach <= v+self._top < (self._h-1)*step+reach):
                     self.row[i] = self._pad
             u += 2*self._c
-            v -= 2*self._s
-        self._u += 2*self._s
+            v -= 2*self._yx
+        self._u -= 2*self._xy
         self._v += 2*self._c

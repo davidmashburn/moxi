@@ -1,4 +1,4 @@
-"""Whole-layer crops, scaling, flips and rotations on a sparse pixel grid."""
+"""Whole-layer crops, scaling, flips, rotations and shears on a sparse pixel grid."""
 from std.collections import Dict, List
 from std.math import ceil, floor
 from .pixel_marquee import PixelMarquee
@@ -19,7 +19,15 @@ comptime SMOOTH = 5
 comptime NEAREST = 6
 comptime ROTATE = 7
 comptime ROTATE_NEAREST = 8
+comptime SHEAR_X = 9
+comptime SHEAR_Y = 10
+comptime SHEAR_X_NEAREST = 11
+comptime SHEAR_Y_NEAREST = 12
 comptime _STRIDE = MAX_SIDE//TILE_SIDE
+
+
+def is_shear(kind: Int) -> Bool:
+    return SHEAR_X <= kind <= SHEAR_Y_NEAREST
 
 
 def crop_bounds(source: PixelPlane, selection: PixelMarquee) raises -> TileBounds:
@@ -81,13 +89,14 @@ struct PixelTransform(Movable):
     var _mask: Optional[MaskSampler]
     var _scale: Optional[PixelScaler]
     var degrees: Int
+    var shear: Int
     var _rotation: Optional[PixelRotation]
     var _failed: Bool
 
     def __init__(out self, source: PixelPlane, kind: Int, budget: Int,
                  box: TileBounds = TileBounds(0,0,0,0), width: Int = 0, height: Int = 0,
-                 degrees: Int = 0) raises:
-        if not FLIP_X <= kind <= ROTATE_NEAREST or not source.tile_count():
+                 degrees: Int = 0, shear: Int = 0) raises:
+        if not FLIP_X <= kind <= SHEAR_Y_NEAREST or not source.tile_count():
             raise Error("Choose a pixel layer with content to transform")
         self.kind = kind
         self._width = source.width
@@ -100,9 +109,14 @@ struct PixelTransform(Movable):
         self._scale = None
         self._failed = False
         self.degrees = degrees
+        self.shear = shear
         self._rotation = None
-        if kind == ROTATE or kind == ROTATE_NEAREST:
-            var angle = PixelRotation(source.width,source.height,degrees,kind == ROTATE_NEAREST)
+        if is_shear(kind) != Bool(shear):
+            raise Error("Choose a nonzero shear displacement for a shear transform")
+        if kind == ROTATE or kind == ROTATE_NEAREST or is_shear(kind):
+            var vertical = kind == SHEAR_Y or kind == SHEAR_Y_NEAREST
+            var nearest = kind == ROTATE_NEAREST or kind == SHEAR_X_NEAREST or kind == SHEAR_Y_NEAREST
+            var angle = PixelRotation(source.width,source.height,degrees,nearest,shear,vertical)
             self.dx = source.width//2-angle.width//2
             self.dy = source.height//2-angle.height//2
             self.result = PixelPlane(angle.width,angle.height,budget)
