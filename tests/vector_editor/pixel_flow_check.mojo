@@ -3,6 +3,7 @@ from moxi.pixel_brush import PixelBrush
 from moxi.pixel_channel import PixelChannel, ChannelRef
 from moxi.pixel_flow import deposit
 from moxi.pixel_marquee import PixelMarquee
+from moxi.pixel_nib import PixelNib
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_quick_mask import QuickMask
 from moxi.pixel_texture import PixelTexture, GRAIN
@@ -111,7 +112,48 @@ def limits() raises:
         assert v == UInt8(cap)
 
 
+def strength() raises:
+    var plane = PixelPlane(MAX_SIDE,MAX_SIDE,16*TILE_BYTES)
+    var work = 0
+    var nib = PixelNib()
+    var brush = PixelBrush.start(9,0x44556680,pencil=True)
+    plane.begin(available=0)
+    var x,y = brush.dab(plane,64,20,1,nib,work,strength=0)
+    assert x == 64.5 and y == 20.5 and work == 0 and not plane.commit()
+    # Both scalar paint and the wide row path use the strongest coverage,
+    # independent of the order of impressions and the stored brush color.
+    for width in [9,17]:
+        for second in [False,True]:
+            brush = PixelBrush.start(Float64(width),0x44556680,pencil=True)
+            plane.begin(selection=PixelMarquee(63.5,0,68,90,False,False))
+            for high in [second,not second]:
+                _ = brush.dab(plane,64,20,1,nib,work,strength=UInt8(128 if high else 64))
+            assert plane.sample(62,20) == 0 and plane.sample(63,20) == 0x44556620
+            assert plane.sample(64,20) == 0x44556640 and plane.sample(68,20) == 0
+            assert plane.commit() and plane.undo() and not plane.tile_count()
+    plane.begin()
+    brush = PixelBrush.start(17,0x445566FF,hardness=0)
+    _ = brush.dab(plane,64.5,20.5,1,nib,work,strength=90)
+    assert plane.sample(64,20) == 0x4455665A
+    assert plane.sample(70,20) == 0x4455661E
+    assert plane.commit()
+    plane.begin()
+    brush = PixelBrush.start(9,0,erase=True,pencil=True)
+    _ = brush.dab(plane,64,20,1,nib,work,strength=128)
+    assert plane.sample(64,20) == 0x4455662D
+    plane.cancel()
+    assert plane.sample(64,20) == 0x4455665A
+    plane.begin()
+    brush = PixelBrush.start(3,255,pencil=True)
+    _ = brush.dab(plane,64,40,1,nib,work,128,128)
+    assert plane.sample(64,40) == 64
+    _ = brush.dab(plane,64,40,1,nib,work,128,128)
+    assert plane.sample(64,40) == 112
+    plane.cancel()
+
+
 def main() raises:
+    strength()
     buildup()
     masks()
     limits()

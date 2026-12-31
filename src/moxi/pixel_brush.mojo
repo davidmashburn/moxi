@@ -66,13 +66,14 @@ struct PixelBrush(ImplicitlyCopyable):
         return self.dab(plane,x,y,pressure,PixelNib(),work,flow)
 
     def dab(mut self, mut plane: PixelPlane, x: Float64, y: Float64, pressure: Float64,
-            nib: PixelNib, mut work: Int, flow: Int = NO_BUILDUP) raises -> Tuple[Float64,Float64]:
-        """One oriented mark. Never sweep an ellipse between unrelated centers."""
+            nib: PixelNib, mut work: Int, flow: Int = NO_BUILDUP,
+            strength: UInt8 = 255) raises -> Tuple[Float64,Float64]:
+        """One oriented mark. Strength scales tip coverage before selection and flow."""
         if not nib.valid() or not NO_BUILDUP <= flow <= MAX_FLOW or self.cloning or self.tone.kind != OFF:
             plane.cancel()
             raise Error("Invalid brush impression")
         self.lift()
-        var center = self._draw(plane,x,y,pressure,work,flow,nib)
+        var center = self._draw(plane,x,y,pressure,work,flow,nib,strength)
         self.lift()
         return center
 
@@ -86,10 +87,10 @@ struct PixelBrush(ImplicitlyCopyable):
         Return the actual center and charge all tips for the same input
         sample to one work counter starting at zero.
         """
-        return self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib())
+        return self._draw(plane,x,y,pressure,work,NO_BUILDUP,PixelNib(),255)
 
     def _draw(mut self, mut plane: PixelPlane, var x: Float64, var y: Float64, pressure: Float64,
-              mut work: Int, flow: Int, nib: PixelNib) raises -> Tuple[Float64,Float64]:
+              mut work: Int, flow: Int, nib: PixelNib, strength: UInt8) raises -> Tuple[Float64,Float64]:
         if not (0 <= work <= _MAX_WORK and self.diameter > 0 and self.diameter <= MAX_DIAMETER and isfinite(pressure)
                 and 0 <= self.hardness <= 100 and self.tone.valid() and self.texture.valid()
                 and -MAX_SIDE*32 <= self.offset_x <= MAX_SIDE*32
@@ -109,6 +110,9 @@ struct PixelBrush(ImplicitlyCopyable):
             var offset = Float64(size%2)*0.5
             x = floor(x+0.5-offset)+offset
             y = floor(y+0.5-offset)+offset
+        if not strength:
+            # Even an empty impression supplies the snapped center for mirrors.
+            return x,y
         if self._radius < 0:
             self._x = x
             self._y = y
@@ -119,12 +123,12 @@ struct PixelBrush(ImplicitlyCopyable):
             var t = (0.5-self._radius)/(r-self._radius)
             var sx = self._x+t*(x-self._x)
             var sy = self._y+t*(y-self._y)
-            self._sweep(plane,sx,sy,0.5,work,flow,nib)
-        self._sweep(plane,x,y,r,work,flow,nib)
+            self._sweep(plane,sx,sy,0.5,work,flow,nib,strength)
+        self._sweep(plane,x,y,r,work,flow,nib,strength)
         return x,y
 
     def _sweep(mut self, mut plane: PixelPlane, x: Float64, y: Float64,
-               raw: Float64, mut work: Int, flow: Int, nib: PixelNib) raises:
+               raw: Float64, mut work: Int, flow: Int, nib: PixelNib, strength: UInt8) raises:
         var r = max(0.5,raw)
         var stretch = nib.stretch(r)
         var start = max(0.5,self._radius)
@@ -205,12 +209,12 @@ struct PixelBrush(ImplicitlyCopyable):
                         edge = radius-sqrt(px*px+v*v)
                     if not (edge > -0.5):
                         continue
-                    var coverage = UInt8(255)
+                    var coverage = strength
                     if self.pencil:
                         if edge < 0:
                             continue
                     else:
-                        coverage = UInt8(min(1.0,(edge+0.5)/fade)*255.0+0.5)
+                        coverage = UInt8(min(1.0,(edge+0.5)/fade)*Float64(strength)+0.5)
                         if not coverage:
                             continue
                     if self.texture.active():
