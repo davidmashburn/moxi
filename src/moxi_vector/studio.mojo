@@ -35,6 +35,7 @@ from .saved_selections import SavedSelections
 from moxi.pixel_channel import ChannelRef
 from moxi.pixel_marquee import PixelMarquee
 from moxi.pixel_mask_paint import MaskDelta, MaskPaint
+from moxi.pixel_effects import LayerEffects
 from moxi.pixel_mask import LayerMask
 from moxi.pixel_tiles import PixelPlane, PixelPatch, MAX_SIDE, MaskTransfer
 from moxi.compositing import BlendMode
@@ -295,7 +296,8 @@ comptime APPLY_MASK = -34
 comptime INVERT_MASK = -35
 comptime PAINT_MASK = -36
 comptime EDIT_SELECTION = -37
-comptime BEHIND_GROUP = EDIT_SELECTION
+comptime EDIT_EFFECTS = -38
+comptime BEHIND_GROUP = EDIT_EFFECTS
 comptime MAX_UNDERPAINT = 64
 comptime ADD_PIXELS = -27
 comptime REPLACE_PIXELS = -31
@@ -743,6 +745,8 @@ struct Studio(Movable):
     var parked_cursor: Int
     var parked_paint: List[MaskDelta]
     var mask_paint_cursor: Int
+    var parked_effects: List[LayerEffects]
+    var effect_cursor: Int
     var parked_masks: List[LayerMask]
     var mask_cursor: Int
     var parked_bytes: Int
@@ -816,6 +820,8 @@ struct Studio(Movable):
         self.parked_cursor = 0
         self.parked_paint = List[MaskDelta]()
         self.mask_paint_cursor = 0
+        self.parked_effects = List[LayerEffects]()
+        self.effect_cursor = 0
         self.parked_masks = List[LayerMask]()
         self.mask_cursor = 0
         self.parked_bytes = 0
@@ -963,6 +969,9 @@ struct Studio(Movable):
         # Selection copies retain raw selected pixels and inherit the
         # source mask separately. A full duplicate already shares it.
         var charge = plane.payload_bytes()-plane.mask.payload_bytes()+source.mask.payload_bytes()
+        charge += source.effects.payload_bytes()-plane.effects.payload_bytes()
+        if len(plane.effects) and plane.effects != source.effects:
+            raise Error("A pixel copy must preserve layer effects")
         if (plane.width != source.width or plane.height != source.height
                 or (plane.mask.present() and plane.mask != source.mask)
                 or charge > self.pixel_budget-self.pixel_bytes()):
@@ -970,6 +979,7 @@ struct Studio(Movable):
         plane.adopt_initial(self.pixel_budget)
         if source.mask.present() and not plane.mask.present():
             plane.install_mask(source.mask)
+        plane.install_effects(source.effects)
         self._record(DUPLICATE_PIXELS)
         self.planes.append(plane^)
         self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
@@ -991,6 +1001,8 @@ struct Studio(Movable):
         if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
                 or not origin.valid() or plane.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
             raise Error("Cannot replace this pixel layer")
+        if plane.effects != self.planes[self.layers[layer].plane].effects:
+            raise Error("A transform must preserve layer effects")
         var previous = self.planes[self.layers[layer].plane].mask
         if previous.present() != plane.mask.present() or previous.enabled != plane.mask.enabled:
             raise Error("A transform must preserve the layer mask")
@@ -1000,6 +1012,20 @@ struct Studio(Movable):
         self.parked_bytes += plane.payload_bytes()
         self.parked_planes.append(plane^)
         self._restore_pixels(REPLACE_PIXELS,False)
+        self.pixel_cursor += 1
+
+    def set_effects(mut self, layer: Int, effects: LayerEffects, revision: UInt64) raises:
+        """Exchange the recipe without making a new version of each tile."""
+        if (self.active or self.pixel_target >= 0 or not self.pixel_editable(layer)
+                or self.revision != revision or effects.payload_bytes() > self.pixel_budget-self.pixel_bytes()):
+            raise Error("Cannot change layer effects")
+        if self.planes[self.layers[layer].plane].effects == effects:
+            raise Error("Layer effects unchanged")
+        self._record(EDIT_EFFECTS)
+        self.pixel_edits.append(PixelEdit(layer,self.layers[layer].origin))
+        self.parked_effects.append(effects)
+        self.parked_bytes += effects.payload_bytes()
+        self._restore_pixels(EDIT_EFFECTS,False)
         self.pixel_cursor += 1
 
     def set_mask(mut self, layer: Int, mask: LayerMask) raises:
@@ -1058,7 +1084,14 @@ struct Studio(Movable):
 
     def _restore_pixels(mut self, operation: Int, undoing: Bool):
         self.current_layer = self.pixel_edits[self.pixel_cursor].layer
-        if operation == TOGGLE_MASK or operation == INVERT_MASK:
+        if operation == EDIT_EFFECTS:
+            self.effect_cursor -= Int(undoing)
+            ref plane = self.planes[self.layers[self.current_layer].plane]
+            ref other = self.parked_effects[self.effect_cursor]
+            self.parked_bytes += plane.effects.payload_bytes()-other.payload_bytes()
+            plane._exchange_effects(other)
+            self.effect_cursor += Int(not undoing)
+        elif operation == TOGGLE_MASK or operation == INVERT_MASK:
             ref plane = self.planes[self.layers[self.current_layer].plane]
             var mask = plane.mask
             if operation == INVERT_MASK:
@@ -1140,6 +1173,8 @@ struct Studio(Movable):
         self.selections.discard_redo()
         while len(self.parked_paint) > self.mask_paint_cursor:
             self.parked_bytes -= self.parked_paint.pop().payload_bytes()
+        while len(self.parked_effects) > self.effect_cursor:
+            self.parked_bytes -= self.parked_effects.pop().payload_bytes()
         while len(self.parked_masks) > self.mask_cursor:
             self.parked_bytes -= self.parked_masks.pop().payload_bytes()
         while len(self.parked_planes) > self.parked_cursor:
@@ -3260,7 +3295,7 @@ struct Studio(Movable):
                 self.refresh_bounds(Int(entry.slot))
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
               or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK
-              or count == INVERT_MASK or count == PAINT_MASK):
+              or count == INVERT_MASK or count == PAINT_MASK or count == EDIT_EFFECTS):
             self.pixel_cursor -= 1
             self._restore_pixels(count,True)
         elif count == EDIT_SELECTION:
@@ -3383,7 +3418,7 @@ struct Studio(Movable):
             self.move_cursor += 1
         elif (count == EDIT_PIXELS or count == MOVE_PIXELS or count == REPLACE_PIXELS
               or count == SET_MASK or count == TOGGLE_MASK or count == APPLY_MASK
-              or count == INVERT_MASK or count == PAINT_MASK):
+              or count == INVERT_MASK or count == PAINT_MASK or count == EDIT_EFFECTS):
             self._restore_pixels(count,False)
             self.pixel_cursor += 1
         elif count == DUPLICATE_PIXELS:

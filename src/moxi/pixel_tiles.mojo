@@ -5,6 +5,7 @@ from .pixel_lasso import MaskRow, MASK_SPAN
 from .pixel_flow import NO_BUILDUP, deposit
 from .pixel_mask_paint import MaskDelta, MaskInk
 from .pixel_channel import ChannelRef
+from .pixel_effects import LayerEffects
 from .pixel_mask import LayerMask
 from .pixel_marquee import PixelMarquee
 from std.math import ceil
@@ -226,6 +227,7 @@ struct PixelPlane(Movable):
     var width: Int
     var height: Int
     var mask: LayerMask
+    var effects: LayerEffects
     var _limit: Int
     var _edit_limit: Int
     var _buffers: Int
@@ -249,6 +251,7 @@ struct PixelPlane(Movable):
             raise Error("Invalid pixel extent or budget")
         self.width = width
         self.height = height
+        self.effects = LayerEffects()
         self.mask = LayerMask()
         self._limit = budget
         self._edit_limit = self._limit
@@ -269,7 +272,7 @@ struct PixelPlane(Movable):
         self._cursor = 0
 
     def payload_bytes(self) -> Int:
-        return (self._buffers*TILE_BYTES + self._delta_bytes
+        return (self._buffers*TILE_BYTES + self._delta_bytes + self.effects.payload_bytes()
                 + len(self._coverage)*TILE_SIDE*TILE_SIDE + self.mask.payload_bytes()
                 + (self._ink.value().payload_bytes() if self._ink else 0))
 
@@ -278,6 +281,18 @@ struct PixelPlane(Movable):
         delta.exchange(self.mask)
         for i in range(delta.count()):
             self._changed(delta._entries[i].key)
+
+    def _exchange_effects(mut self, mut other: LayerEffects):
+        assert not self._editing
+        swap(self.effects,other)
+        self._tracking = False
+        self._last_dirty = -1
+        self._dirty = Dict[Int,Bool]()
+
+    def install_effects(mut self, var effects: LayerEffects) raises:
+        if self._editing or self.payload_bytes()-self.effects.payload_bytes()+effects.payload_bytes() > self._limit:
+            raise Error("Cannot install layer effects")
+        self._exchange_effects(effects)
 
     def _exchange_mask(mut self, mut other: LayerMask):
         """Owner has validated the mask and charged both sides of history."""
@@ -297,9 +312,10 @@ struct PixelPlane(Movable):
         """Share only current tiles. Charge the full logical size so an
         independent saved copy can reload even without sharing.
         """
-        if self._editing or available < len(self._tiles)*TILE_BYTES+self.mask.payload_bytes():
+        if self._editing or available < len(self._tiles)*TILE_BYTES+self.mask.payload_bytes()+self.effects.payload_bytes():
             raise Error("Cannot duplicate an active or oversized pixel layer")
         var result = Self(self.width,self.height,self._limit)
+        result.effects = self.effects
         result.mask = self.mask
         result._buffers = len(self._tiles)
         result._tiles = self._tiles.copy()
@@ -1057,12 +1073,13 @@ struct PixelPlane(Movable):
                                    data: List[UInt8], mut scratch: List[UInt8], live: Bool = True) raises:
         if live and self._ink:
             self._ink.value().project(self.mask,box.x,box.y,data,scratch)
-            sink.tile(box,scratch)
-        elif self.mask.enabled:
+        elif self.mask.enabled or self.effects.active():
             self.mask.project_tile(box.x,box.y,data,scratch)
-            sink.tile(box,scratch)
         else:
             sink.tile(box,data)
+            return
+        self.effects.project_rgba(scratch)
+        sink.tile(box,scratch)
 
     def visit_updates[S: PixelTileSink](self, mut sink: S, left: Float64, top: Float64,
                                         right: Float64, bottom: Float64) raises -> Bool:

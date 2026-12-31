@@ -65,6 +65,8 @@ def append_table(mut prefix: List[UInt8], studio: Studio) raises:
                 raise Error("Invalid pixel layer")
             count += 1
             ref plane = studio.planes[studio.layers[i].plane]
+            if len(plane.effects):
+                raise Error("This format cannot preserve layer effects")
             if not plane.mask.fits(plane.width,plane.height):
                 raise Error("Invalid layer mask dimensions")
             prefix.append(UInt8(i) | (LOCK_ALPHA if studio.layers[i].style.alpha_locked else UInt8(0)))

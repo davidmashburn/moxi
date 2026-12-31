@@ -4,6 +4,8 @@ Entries run bottom to top. Compile independent channel curves once at edit
 time, preserving the rounding of each step. No preview-sized image or
 per-pixel traversal of the effect list is needed.
 """
+from std.memory import ArcPointer
+from std.collections import Optional
 from std.math import pow
 from .srgb import linear_srgb, srgb_byte
 from .pixel_temperature import PixelTemperature
@@ -74,7 +76,7 @@ struct PixelEffect(ImplicitlyCopyable, Equatable):
 
 
 struct PixelEffects(Copyable, Movable, Equatable, Sized):
-    """Small ordered recipe. History holds only the parameters."""
+    """Small ordered recipe. Each entry stores the original settings."""
     var _items: List[PixelEffect]
 
     def __init__(out self):
@@ -165,3 +167,63 @@ struct EffectTable(Copyable, Movable):
             if data[i+3]:
                 comptime for c in range(3):
                     data[i+c] = self._bytes[(2-c)*256+Int(data[i+c])]
+
+
+# Conservatively reserve the maximum parameter list and table, plus headers.
+# Count each retained reference even when a duplicate shares its allocation.
+comptime EFFECT_BYTES = 1280
+
+
+@fieldwise_init
+struct _Compiled(Movable):
+    var stack: PixelEffects
+    var table: EffectTable
+
+
+struct LayerEffects(ImplicitlyCopyable, Equatable, Sized):
+    """Share a frozen stack between duplicates, transforms and history."""
+    var _data: Optional[ArcPointer[_Compiled]]
+
+    def __init__(out self):
+        self._data = None
+
+    def __init__(out self, stack: PixelEffects) raises:
+        self._data = None
+        if len(stack):
+            self._data = Optional(ArcPointer(_Compiled(stack.copy(),EffectTable(stack))))
+
+    def __len__(self) -> Int:
+        return len(self._data.value()[].stack) if self._data else 0
+
+    def recipe(self) -> PixelEffects:
+        if self._data:
+            return self._data.value()[].stack.copy()
+        return PixelEffects()
+
+    def __eq__(self, other: Self) -> Bool:
+        if not self._data or not other._data:
+            return Bool(self._data) == Bool(other._data)
+        return self._data.value()[].stack == other._data.value()[].stack
+
+    def payload_bytes(self) -> Int:
+        return EFFECT_BYTES if self._data else 0
+
+    def active(self) -> Bool:
+        return self._data and self._data.value()[].table.active()
+
+    def apply(self, color: UInt32) -> UInt32:
+        if self._data:
+            return self._data.value()[].table.apply(color)
+        return color
+
+    def project_rgba(self, mut data: List[UInt8]) raises:
+        if self._data:
+            self._data.value()[].table.project_rgba(data)
+
+    def project_span(self, n: Int, mut colors: List[UInt32]) raises:
+        if not 0 <= n <= len(colors):
+            raise Error("Invalid layer effect span")
+        if self.active():
+            ref table = self._data.value()[].table
+            for i in range(n):
+                colors[i] = table.apply(colors[i])

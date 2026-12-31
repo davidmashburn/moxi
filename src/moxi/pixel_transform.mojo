@@ -155,6 +155,7 @@ struct PixelTransform(Movable):
         else:
             self.result = PixelPlane(source.height if turn else source.width,
                                      source.width if turn else source.height,budget)
+        self.result.install_effects(source.effects)
         self._source_mask = source.mask
         self._mask = None
         self._colors = List[Int]()
@@ -163,7 +164,8 @@ struct PixelTransform(Movable):
             # Reuse the scheduler in two phases, installing the mask
             # first so RGBA allocation sees the remaining budget.
             comptime assert SIDE == TILE_SIDE and STRIDE == _STRIDE
-            self._mask = MaskSampler(source.mask,self.result.width,self.result.height,budget)
+            self._mask = MaskSampler(source.mask,self.result.width,self.result.height,
+                                     budget-source.effects.payload_bytes())
             # Snapshot both key sets before the first batch. Crossing
             # from coverage to color must not rescan the entire layer.
             self._colors = source.stored_keys()
@@ -220,6 +222,8 @@ struct PixelTransform(Movable):
         self._failed = True
         if source.width != self._width or source.height != self._height:
             raise Error("Pixel layer changed during transform")
+        if source.effects != self.result.effects:
+            raise Error("Layer effects changed during transform")
         if source.mask != self._source_mask:
             raise Error("Layer mask changed during transform")
         if not self._mask and (self._scale or self._rotation or self.warp):
